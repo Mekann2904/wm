@@ -297,6 +297,12 @@ def analyze(root, files, declarations, edges, out):
             dir_symbols[(a, b)] |= file_symbols[(relative(source), relative(target))]
     tsv(os.path.join(out, "xref-dir.tsv"), ["from_dir", "to_dir", "refs", "symbols"],
         sorted((a, b, n, len(dir_symbols[(a, b)])) for (a, b), n in dir_edges.items()))
+    dir_symbol_refs = Counter()
+    for path, _line, _kind, _name, uses in declarations:
+        for target, count in uses.items():
+            dir_symbol_refs[(directory_of(root, target), directory_of(root, path), relative(path), _name)] += count
+    tsv(os.path.join(out, "xref-dir-symbols.tsv"), ["from_dir", "to_dir", "declared_in", "symbol", "refs"],
+        sorted((a, b, f, n, c) for (a, b, f, n), c in dir_symbol_refs.items()))
     short = {d: d.split("/")[-1] for d in dirs}
     with open(os.path.join(out, "xref-dir-matrix.txt"), "w", encoding="utf-8") as handle:
         handle.write("rows use the symbols declared in the column directory (reference count)\n")

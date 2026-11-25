@@ -22,6 +22,7 @@ edges plus the strongly connected components of both graphs.
     python3 tools/xref.py --out DIR [--package DIR] [--self-test]"""
 
 TYPE_KINDS = {5, 10, 11, 23}
+EXTENSION_KIND = 3
 FUNCTION_KINDS = {6, 9, 12}
 KIND_NAMES = {5: "class", 6: "method", 7: "property", 8: "field", 9: "init", 10: "enum", 11: "protocol",
               12: "function", 13: "variable", 14: "let", 22: "case", 23: "struct", 26: "typealias"}
@@ -138,11 +139,13 @@ def line_text(path, line):
 
 
 def is_extension_header(path, symbol):
-    if symbol.get("kind") not in TYPE_KINDS:
+    if symbol.get("kind") not in TYPE_KINDS and symbol.get("kind") != EXTENSION_KIND:
         return False
     start = symbol["selectionRange"]["start"]
-    prefix = line_text(path, start["line"])[: start["character"]]
-    return bool(EXTENSION_KEYWORD.search(prefix)) and not DECL_KEYWORD.search(prefix)
+    line = line_text(path, start["line"])
+    prefix = line[: start["character"]]
+    named = re.search(r"\bextension\s+%s\b" % re.escape(symbol["name"]), line)
+    return bool(EXTENSION_KEYWORD.search(prefix) or named) and not DECL_KEYWORD.search(prefix)
 
 
 def name_key(name):
@@ -280,13 +283,18 @@ def analyze(root, files, declarations, edges, out):
                     ",".join(sorted(relative(t) for t in uses))) for p, line, kind, name, uses in declarations]
     tsv(os.path.join(out, "xref-symbols.tsv"),
         ["file", "line", "kind", "symbol", "refs", "files", "used_in"], symbol_rows)
-    file_edges = Counter()
+    file_edges, symbol_edges = Counter(), Counter()
     file_symbols = defaultdict(set)
-    for source, target, count in edges:
-        file_edges[(relative(source), relative(target))] += count
-        file_symbols[(relative(source), relative(target))].add((source, target))
+    for path, _line, kind, name, uses in declarations:
+        for target, count in uses.items():
+            a, b = relative(target), relative(path)
+            file_edges[(a, b)] += count
+            file_symbols[(a, b)].add(name)
+            symbol_edges[(a, b, name, kind)] += count
     tsv(os.path.join(out, "xref-file.tsv"), ["from_file", "to_file", "refs", "symbols"],
         sorted((a, b, n, len(file_symbols[(a, b)])) for (a, b), n in file_edges.items()))
+    tsv(os.path.join(out, "xref-symbol-edges.tsv"), ["from_file", "to_file", "symbol", "kind", "refs"],
+        sorted((a, b, name, kind, n) for (a, b, name, kind), n in symbol_edges.items()))
     dirs = sorted({directory_of(root, p) for p in files})
     dir_edges = Counter()
     dir_symbols = defaultdict(set)

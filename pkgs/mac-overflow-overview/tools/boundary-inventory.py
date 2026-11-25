@@ -181,8 +181,23 @@ def parse_handling(code, start, end):
         return "test fixture"
     if re.match(r"!|\s*as!", code[end + 1:end + 6]) or re.search(r"(?:try!|as!\s*[\w.<>?,\[\]]+)\s*$", prefix):
         return "forced"
-    checked = CHECK_PREFIX.search(prefix) or CHECK_PREFIX.search(previous) or CHECK_INFIX.search(statement) or CHECK_INFIX.search(previous)
-    return "checked at site" if checked else "assigned or passed on"
+    continues = previous.rstrip().endswith(("=", "(", ",", "&&", "||", "where", "else", ":", "?")) or prefix.startswith(("&&", "||", "."))
+    earlier = previous if continues else ""
+    checked = CHECK_PREFIX.search(prefix) or CHECK_PREFIX.search(earlier) or CHECK_INFIX.search(statement) or CHECK_INFIX.search(earlier)
+    if checked:
+        return "checked at site"
+    following = "\n".join(code[end:end + 900].split("\n")[:6])
+    if re.search(r"\breturn\s*(?:try\?\s*)?\s*$", prefix):
+        return "returned as optional"
+    assigned = re.search(r"(?:let|var)\s+(\w+)\s*(?::\s*[\w.?\[\]]+)?\s*=\s*(?:try\?\s*)?$", prefix)
+    if not assigned:
+        return "passed on as optional"
+    name = re.escape(assigned.group(1))
+    if re.search(r"\b(?:guard let|if let|case let|while let)\s+%s\b" % name, following) or \
+            re.search(r"\b%s\s*(?:\?\?|==\s*nil|!=\s*nil|\.flatMap|\.map)" % name, following) or \
+            re.search(r"\b(?:guard|if)\s+%s\b" % name, following):
+        return "unwrapped within 5 lines"
+    return "no check within 5 lines"
 
 
 def inventory(root, paths):
@@ -242,7 +257,7 @@ def write(out, rows):
             if name == "parse-number":
                 handling[how][scope] += 1
         for how, counts in sorted(handling.items(), key=lambda item: -sum(item[1].values())):
-            handle.write("%-24s product=%4d test=%4d cli=%3d\n" % (how, counts["product"], counts["test"], counts["cli"]))
+            handle.write("%-34s product=%4d test=%4d cli=%3d\n" % (how, counts["product"], counts["test"], counts["cli"]))
         handle.write("\ncategory counts by directory\n")
         for directory in sorted(by_dir):
             handle.write("%s: %s\n" % (directory, ", ".join("%s=%d" % (name, by_dir[directory][name]) for name in categories if by_dir[directory][name])))
@@ -250,9 +265,9 @@ def write(out, rows):
         for scope, path, line, name, how, site in rows:
             if scope != "test" and how == "forced":
                 handle.write("%s:%d %s %s\n" % (path, line, name, site))
-        handle.write("\nproduct and cli parse sites that only assign or pass the optional on\n")
+        handle.write("\nproduct and cli parse sites whose optional is not unwrapped at the site\n")
         for scope, path, line, name, how, site in rows:
-            if scope != "test" and name == "parse-number" and how in {"assigned or passed on", "returned as optional"}:
+            if scope != "test" and name == "parse-number" and how in {"no check within 5 lines", "returned as optional", "passed on as optional"}:
                 handle.write("%s:%d %s %s\n" % (path, line, how, site))
 
 
@@ -260,6 +275,12 @@ SELF_TEST_SOURCES = {
     "Sources/Core/A.swift": 'import AppKit\n'
                             + 'let n = Int("12")!\n'
                             + 'if !flag.isEmpty { print(flag as? String ?? "") }\n'
+                            + 'let a = Int("13")\n'
+                            + 'guard let a else { return }\n'
+                            + 'let b = Int("14")\n'
+                            + 'func take(_ v: Int?) {}\n'
+                            + 'take(Int("15"))\n'
+                            + 'func give(_ s: String) -> Int? { Int(s) }\n'
                             + 'let m = Int(args[1]) ?? 0\n'
                             + 'if let v = Double(text) { print(v) }\n'
                             + 'let s = "// Int(\\"x\\") AXUIElementCreateApplication(pid)"\n'
@@ -277,6 +298,10 @@ SELF_TEST_EXPECTED = (
     ("product", "Sources/Core/A.swift", "parse-number", "forced"),
     ("product", "Sources/Core/A.swift", "parse-number", "checked at site"),
     ("product", "Sources/Core/A.swift", "parse-number", "checked at site"),
+    ("product", "Sources/Core/A.swift", "parse-number", "unwrapped within 5 lines"),
+    ("product", "Sources/Core/A.swift", "parse-number", "no check within 5 lines"),
+    ("product", "Sources/Core/A.swift", "parse-number", "passed on as optional"),
+    ("product", "Sources/Core/A.swift", "parse-number", "passed on as optional"),
     ("product", "Sources/Core/A.swift", "process-launch", ""),
     ("product", "Sources/Core/A.swift", "process-launch", ""),
     ("product", "Sources/Core/A.swift", "subprocess-path", ""),

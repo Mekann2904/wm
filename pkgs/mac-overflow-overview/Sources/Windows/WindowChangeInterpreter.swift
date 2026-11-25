@@ -1,0 +1,504 @@
+import AppKit
+import CoreGraphics
+import Foundation
+
+final class WindowChangeInterpreter {
+    private unowned let engine: Engine
+
+    private var dragArmed: Set<WindowId> = []
+    private struct DragOrigin {
+        let monitor: MonitorId
+        let index: Int
+        let workspace: Workspace?
+        let state: WorkspaceState?
+        var dropSnapshot: (monitor: MonitorId, index: Int, state: WorkspaceState)? {
+            state.map { (monitor, index, $0) }
+        }
+    }
+    private var dragOriginState: [WindowId: DragOrigin] = [:]
+    private struct ResizeOrigin {
+        let monitor: MonitorId
+        let display: DisplayIdentity
+        let index: Int
+        let workspace: Workspace?
+        let state: WorkspaceState?
+        let panelWidth: Double?
+    }
+    private var resizeOriginState: [WindowId: ResizeOrigin] = [:]
+    private var lastPreviewAt: [WindowId: CFTimeInterval] = [:]
+    private var resizeArmed: Set<WindowId> = []
+    private var reassertTimers: [WindowId: Timer] = [:]
+    private var dragPollTimer: Timer?
+
+    var hasActiveDrags: Bool {
+        !dragArmed.isEmpty || !resizeArmed.isEmpty
+    }
+
+    func isDragging(_ id: WindowId) -> Bool {
+        dragArmed.contains(id)
+    }
+
+    func isResizing(_ id: WindowId) -> Bool {
+        resizeArmed.contains(id)
+    }
+
+    static func shouldScheduleReassert(
+        id: WindowId,
+        isTiled: Bool,
+        assigned: Bool,
+        windowAge: CFTimeInterval,
+        dragging: Bool
+    ) -> Bool {
+        isTiled && assigned && !dragging
+            && windowAge >= Engine.DragGate.minimumAge
+    }
+
+    private func scheduleReassertIfEligible(_ id: WindowId) {
+        guard let record = engine.catalog.records[id],
+            WindowChangeInterpreter.shouldScheduleReassert(
+                id: id,
+                isTiled: record.isTiled,
+                assigned: engine.assignments[id] != nil,
+                windowAge: CFAbsoluteTimeGetCurrent() - record.createdAt,
+                dragging: engine.changes.isDragging(id)
+            )
+        else { return }
+        let epoch = engine.assignment(of: id).map { engine.contextEpoch(on: $0.monitor) }
+        reassertTimers[id]?.invalidate()
+        reassertTimers[id] = Timer.scheduledTimer(
+            withTimeInterval: InteractionLatencyPolicy.externalReassertDelay,
+            repeats: false
+        ) { [weak self] _ in
+            guard let self else { return }
+            self.reassertTimers[id] = nil
+            guard epoch.map({ self.engine.isCurrent($0) }) ?? true else { return }
+            self.engine.reassertExternalDrift(id)
+        }
+        RunLoop.main.add(reassertTimers[id]!, forMode: .common)
+    }
+
+    private func cancelReassert(_ id: WindowId) {
+        reassertTimers[id]?.invalidate()
+        reassertTimers[id] = nil
+    }
+
+    init(engine: Engine) {
+        self.engine = engine
+    }
+
+    func interpret(id: WindowId, resized: Bool) {
+        interpretNow(id, resized: resized)
+    }
+
+    static func mayArmDrag(id: WindowId, dragArmed: Set<WindowId>, resizeArmed: Set<WindowId>) -> Bool {
+        if dragArmed.contains(id) || resizeArmed.contains(id) { return true }
+        return dragArmed.isEmpty && resizeArmed.isEmpty
+    }
+
+    static func dropLocation(
+        assigned: (monitor: MonitorId, index: Int)?,
+        origin: (monitor: MonitorId, index: Int, state: WorkspaceState)?
+    ) -> (monitor: MonitorId, index: Int)? {
+        if let assigned { return assigned }
+        guard let origin else { return nil }
+        return (monitor: origin.monitor, index: origin.index)
+    }
+
+    static func isResizeObservation(
+        previous: Box,
+        current: Box,
+        appliedTarget: Box?,
+        threshold: Double = 0.5
+    ) -> Bool {
+        guard abs(current.width - previous.width) >= threshold
+            || abs(current.height - previous.height) >= threshold
+        else { return false }
+        if let appliedTarget,
+            abs(current.width - appliedTarget.width) < threshold,
+            abs(current.height - appliedTarget.height) < threshold
+        {
+            return false
+        }
+        return true
+    }
+
+    func interpretNow(_ id: WindowId, resized: Bool) {
+        guard let record = engine.catalog.records[id], engine.belongsToActiveSpace(record) else { return }
+        guard !engine.slideInFlight else { return }
+        let previousFrame = record.frame
+        if let info = AXKernel.windowServerInfo(id) {
+            record.frame = info.bounds
+            record.frameObservedAt = CFAbsoluteTimeGetCurrent()
+        }
+        if let target = engine.lastApplied[id],
+            abs(record.frame.x - target.x) < 0.5, abs(record.frame.y - target.y) < 0.5,
+            abs(record.frame.width - target.width) < 0.5,
+            abs(record.frame.height - target.height) < 0.5
+        {
+            return
+        }
+        if engine.applier.classifyOwnWriteInFlight(id, observed: record.frame) {
+            return
+        }
+        if engine.isParkedTarget(id, actual: record.frame) {
+            return
+        }
+        engine.applier.invalidate(id)
+
+        if Engine.shouldProbeNativeFullscreen(
+            flagged: record.isNativeFullscreen,
+            frame: record.frame,
+            monitors: engine.store.monitors
+        ) {
+            engine.probeNativeFullscreen(id: id)
+        }
+
+        if CFAbsoluteTimeGetCurrent() - record.createdAt < Engine.DragGate.minimumAge {
+            return
+        }
+
+        if mouseButtonDown {
+            guard WindowChangeInterpreter.mayArmDrag(id: id, dragArmed: dragArmed, resizeArmed: resizeArmed) else {
+                return
+            }
+            let resizing = WindowChangeInterpreter.isResizeObservation(
+                previous: previousFrame,
+                current: record.frame,
+                appliedTarget: engine.lastApplied[id]
+            )
+            if resizing {
+                if dragArmed.remove(id) != nil {
+                    Trace.log("drag→resize reclassify id=\(id) notified-moved=\(!resized)")
+                    restoreDragOrigin(id)
+                }
+                if !resizeArmed.contains(id) {
+                    Trace.log("resize arm id=\(id) notified-resized=\(resized)")
+                    beginResize(id)
+                }
+            } else if !resizeArmed.contains(id) {
+                beginDrag(id)
+            }
+            armDragTracking()
+            if !resizing, dragArmed.contains(id) {
+                let now = CFAbsoluteTimeGetCurrent()
+                if lastPreviewAt[id].map({ now - $0 }) ?? 1 > 0.04 {
+                    lastPreviewAt[id] = now
+                    Trace.log("drag arm+preview id=\(id) frame=(\(record.frame.x),\(record.frame.y))")
+                    if let origin = dragOriginState[id] {
+                        engine.dragPreview(
+                            id: id, monitorID: origin.monitor, workspaceIndex: origin.index
+                        )
+                    } else if let location = engine.assignments[id] {
+                        engine.dragPreview(
+                            id: id, monitorID: location.monitor, workspaceIndex: location.index
+                        )
+                    }
+                }
+            }
+            if resizeArmed.contains(id) {
+                let now = CFAbsoluteTimeGetCurrent()
+                if lastPreviewAt[id].map({ now - $0 }) ?? 1 > InteractionLatencyPolicy.inputBatchInterval {
+                    lastPreviewAt[id] = now
+                    Trace.log("resize preview id=\(id) frame=(\(record.frame.x),\(record.frame.y),\(record.frame.width)x\(record.frame.height))")
+                    resizePreview(id)
+                }
+            }
+            return
+        }
+        if resizeArmed.remove(id) != nil {
+            stopTrackingIfIdle()
+            interpretUserResize(id)
+        } else if dragArmed.remove(id) != nil {
+            stopTrackingIfIdle()
+            interpretUserDrag(id)
+        } else if engine.isPanelWindow(id) {
+            engine.snapPanelBackToDock()
+        } else {
+            scheduleReassertIfEligible(id)
+        }
+    }
+
+    func beginDrag(_ id: WindowId) {
+        guard !dragArmed.contains(id) else { return }
+        let location = engine.assignment(of: id)
+        let monitor = location?.monitor
+            ?? (engine.isPanelWindow(id) ? engine.panelMonitor()?.id : engine.catalog.records[id].flatMap { engine.observedWindowMonitor($0)?.id })
+        guard let monitor else { return }
+        dragArmed.insert(id)
+        let workspace = location.flatMap { engine.workspaceContext(monitorID: $0.monitor, index: $0.index)?.workspace }
+        dragOriginState[id] = DragOrigin(monitor: monitor, index: location?.index ?? -1,
+                                         workspace: workspace, state: workspace?.state)
+    }
+
+    func windowIDs(on monitor: MonitorId) -> Set<WindowId> {
+        Set(dragOriginState.filter { $0.value.monitor == monitor }.keys)
+            .union(resizeOriginState.filter { $0.value.monitor == monitor }.keys)
+    }
+
+    func cancelContext(on monitor: MonitorId, windowIDs: Set<WindowId> = []) {
+        for id in self.windowIDs(on: monitor).union(windowIDs) {
+            if let origin = dragOriginState[id], let state = origin.state {
+                origin.workspace?.state = state
+            }
+            restoreResizeOrigin(id)
+            windowRemoved(id)
+        }
+        engine.dropIndicator.hide()
+        stopTrackingIfIdle()
+        for id in Array(reassertTimers.keys) {
+            if engine.assignment(of: id)?.monitor == monitor { cancelReassert(id) }
+        }
+    }
+
+    private func armDragTracking() {
+        guard dragPollTimer == nil else { return }
+        dragPollTimer = Timer.scheduledTimer(withTimeInterval: 0.04, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            if self.dragArmed.isEmpty && self.resizeArmed.isEmpty {
+                self.stopTracking()
+                return
+            }
+            if !self.mouseButtonDown {
+                let dragged = self.dragArmed
+                let resized = self.resizeArmed
+                self.dragArmed.removeAll()
+                self.resizeArmed.removeAll()
+                self.stopTracking()
+                for id in resized { self.interpretUserResize(id) }
+                for id in dragged where !resized.contains(id) { self.interpretUserDrag(id) }
+            }
+        }
+        RunLoop.main.add(dragPollTimer!, forMode: .common)
+    }
+
+    func stopTracking() {
+        dragPollTimer?.invalidate()
+        dragPollTimer = nil
+    }
+
+    func windowRemoved(_ id: WindowId) {
+        cancelReassert(id)
+        dragArmed.remove(id)
+        resizeArmed.remove(id)
+        dragOriginState[id] = nil
+        resizeOriginState[id] = nil
+        lastPreviewAt[id] = nil
+        stopTrackingIfIdle()
+    }
+
+    private func stopTrackingIfIdle() {
+        if dragArmed.isEmpty && resizeArmed.isEmpty {
+            stopTracking()
+        }
+    }
+
+    private func restoreDragOrigin(_ id: WindowId) {
+        defer {
+            dragOriginState[id] = nil
+            lastPreviewAt[id] = nil
+            engine.dropIndicator.hide()
+        }
+        guard let origin = dragOriginState[id], let workspace = origin.workspace,
+            let state = origin.state, engine.store.contains(workspace, on: origin.monitor),
+            let monitor = engine.store.monitor(with: origin.monitor)
+        else { return }
+        workspace.state = state
+        engine.relayout(monitor: monitor, animated: false)
+    }
+
+    func beginResize(_ id: WindowId) {
+        resizeArmed.insert(id)
+        if engine.isPanelWindow(id) {
+            guard let monitor = engine.panelMonitor() else { return }
+            resizeOriginState[id] = ResizeOrigin(
+                monitor: monitor.id, display: monitor.display, index: -1, workspace: nil, state: nil,
+                panelWidth: engine.panelWidthsByDisplay[monitor.display]
+            )
+            return
+        }
+        guard let location = engine.assignments[id],
+            let monitor = engine.store.monitor(with: location.monitor),
+            let context = engine.workspaceContext(monitorID: location.monitor, index: location.index)
+        else { return }
+        resizeOriginState[id] = ResizeOrigin(
+            monitor: location.monitor,
+            display: monitor.display,
+            index: location.index,
+            workspace: context.workspace,
+            state: context.workspace.state,
+            panelWidth: engine.panelWidthsByDisplay[monitor.display]
+        )
+    }
+
+    private func restoreResizeOrigin(_ id: WindowId) {
+        guard let origin = resizeOriginState[id] else { return }
+        if let state = origin.state, let workspace = origin.workspace,
+            engine.store.contains(workspace, on: origin.monitor)
+        {
+            workspace.state = state
+        }
+        engine.panelWidthsByDisplay[origin.display] = origin.panelWidth
+    }
+
+    private func resizePreview(_ id: WindowId) {
+        restoreResizeOrigin(id)
+        if engine.isPanelWindow(id) {
+            if !engine.panelMaximized {
+                engine.previewPanelUserResize(id)
+            }
+            return
+        }
+        engine.applyUserResize(id: id, live: true)
+    }
+
+    private func interpretUserResize(_ id: WindowId) {
+        defer {
+            resizeOriginState[id] = nil
+            lastPreviewAt[id] = nil
+        }
+        restoreResizeOrigin(id)
+        if engine.isPanelWindow(id) {
+            if engine.panelMaximized {
+                engine.togglePanelMaximize()
+                return
+            }
+            engine.applyPanelUserResize(id)
+            return
+        }
+        engine.applyUserResize(id: id, live: false)
+    }
+
+    func interpretUserDrag(_ id: WindowId) {
+        dragArmed.remove(id)
+        defer {
+            dragOriginState[id] = nil
+            lastPreviewAt[id] = nil
+            cancelReassert(id)
+            engine.dropIndicator.hide()
+        }
+        guard let record = engine.catalog.records[id] else { return }
+
+        if engine.isPanelWindow(id) {
+            engine.snapPanelBackToDock()
+            return
+        }
+
+        if let location = engine.assignments[id],
+            let context = engine.workspaceContext(monitorID: location.monitor, index: location.index),
+            context.workspace.maximized == id
+        {
+            engine.relayout(monitor: context.monitor, animated: false)
+            return
+        }
+
+        let source = engine.assignment(of: id) ?? dragOriginState[id].map { ($0.monitor, $0.index) }
+        if let source, let point = engine.dropJudgingPoint(id: id),
+            let monitor = engine.store.monitor(at: point), monitor.id != source.monitor {
+            guard let target = engine.userPlacementTarget(for: record, to: monitor, from: source.monitor) else {
+                restoreDragOrigin(id)
+                if let origin = engine.store.monitor(with: source.monitor) { engine.relayout(monitor: origin, animated: false) }
+                return
+            }
+            let pinned = engine.pinnedPlacements[id] != nil
+            engine.prepareUserPlacement(record, target: target, from: source.monitor)
+            if record.isTiled {
+                engine.insertWindow(id, at: point, preferring: monitor)
+            } else {
+                let frame = record.frame.clamped(into: engine.tilingArea(for: monitor))
+                if pinned { engine.pinnedPlacements[id] = Engine.PinnedPlacement(monitor: monitor.id, frame: frame) }
+                else { target.workspace.floating[id] = frame }
+                engine.applyFrame(id, frame, on: monitor.id)
+            }
+            if let origin = engine.store.monitor(with: source.monitor) { engine.relayout(monitor: origin, animated: false) }
+            engine.refreshCaptureWanted()
+            return
+        }
+
+        if !record.isTiled {
+            if let location = engine.floatingAssignments[id],
+                let context = engine.workspaceContext(monitorID: location.monitor, index: location.index)
+            {
+                context.workspace.floating[id] = record.frame
+            }
+            engine.lastApplied[id] = record.frame
+            return
+        }
+
+        guard let point = engine.pointerLocation(),
+            let dropPoint = engine.dropJudgingPoint(id: id)
+        else {
+            Trace.log("drop lost id=\(id) reason=no-pointer")
+            return
+        }
+        Trace.log("drop id=\(id) pointer=(\(point.x),\(point.y)) judged=(\(dropPoint.x),\(dropPoint.y))")
+
+        if engine.parker.isParked(
+            record.frame, monitors: engine.store.monitors
+        ) {
+            if let origin = dragOriginState[id], let workspace = origin.workspace,
+                let state = origin.state, engine.store.contains(workspace, on: origin.monitor),
+                let monitor = engine.store.monitor(with: origin.monitor)
+            {
+                workspace.state = state
+                engine.relayout(monitor: monitor, animated: false)
+            } else if let last = engine.lastApplied[id] {
+                engine.applyFrame(id, last)
+            }
+            return
+        }
+
+        let dropLocation = WindowChangeInterpreter.dropLocation(
+            assigned: engine.assignments[id],
+            origin: dragOriginState[id]?.dropSnapshot
+        )
+
+        if let location = dropLocation,
+            let context = engine.workspaceContext(monitorID: location.monitor, index: location.index)
+        {
+            let monitor = context.monitor
+            let workspace = context.workspace
+            let planning = engine.dropPlanContext(
+                monitor: monitor,
+                workspaceIndex: location.index
+            )
+            if let planned = Model.planMove(
+                workspace.state,
+                id,
+                planning.targets,
+                planning.contentPoint(dropPoint),
+                dropArea: planning.dropArea,
+                policy: engine.modelPolicy(on: location.monitor)
+            ) {
+                workspace.state = planned
+                if engine.focusedWindowID == id {
+                    workspace.state.focused = nil
+                }
+                let anchorColumn = workspace.state.columns.firstIndex { $0.contains(id) }
+                let page = anchorColumn.flatMap {
+                    Model.pageForColumn(
+                        workspace.state,
+                        policy: engine.modelPolicy(on: location.monitor),
+                        column: $0,
+                        direction: 0
+                    )
+                }
+                if let page {
+                    workspace.state.displayedPage = page
+                }
+                Trace.log("drop plan ok id=\(id) content=(\(planning.contentPoint(dropPoint).x),\(planning.contentPoint(dropPoint).y)) anchor=\(page.map { String($0.anchorWindow) } ?? "?") depth=\(page.map { String($0.columnCount) } ?? "?")")
+            } else if let origin = dragOriginState[id], let state = origin.state {
+                workspace.state = state
+                if engine.focusedWindowID == id {
+                    workspace.state.focused = nil
+                }
+                Trace.log("drop plan invalid id=\(id) → snapshot restore")
+            }
+            engine.relayout(monitor: monitor, animated: false)
+        }
+    }
+
+    private var mouseButtonDown: Bool {
+        CGEventSource.buttonState(.combinedSessionState, button: .left)
+            || CGEventSource.buttonState(.combinedSessionState, button: .right)
+    }
+}

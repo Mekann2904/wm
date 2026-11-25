@@ -1,0 +1,129 @@
+import Foundation
+
+extension SelfTest {
+    mutating func sharedSpaceBatchPreservesBothHibernatedProjections() {
+        let a = Self.isolatedDisplay(901, x: 100_000)
+        let b = Self.isolatedDisplay(902, x: 101_000)
+        let engine = Engine(config: Config(), monitors: [a, b])
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [a.id: 7, b.id: 7]
+        let oldA = engine.store.activeWorkspace(for: a.id)!
+        let oldB = engine.store.activeWorkspace(for: b.id)!
+        let recordA = Self.isolatedRecord(993_810, on: a, space: 7)
+        let recordB = Self.isolatedRecord(993_820, on: b, space: 7)
+        for record in [recordA, recordB] { engine.catalog.register(record) }
+        oldA.state.columns = [[recordA.windowID]]
+        oldB.state.columns = [[recordB.windowID]]
+        func snapshot(_ id: Int) -> SpaceSight.Snapshot {
+            .init(displays: [a.id: .init(id: id, isUserSpace: true),
+                b.id: .init(id: id, isUserSpace: true)], focusedSpace: id, separateSpaces: false)
+        }
+        engine.commitSpaceSnapshot(snapshot(9))
+        check(engine.spaceOfDisplay == [a.id: 9, b.id: 9]
+              && !engine.canPublish(recordA, to: a.id) && !engine.canPublish(recordB, to: b.id),
+              "shared native switch revokes both outgoing publication destinations")
+        engine.commitSpaceSnapshot(snapshot(7))
+        check(engine.store.activeWorkspace(for: a.id) === oldA && engine.store.activeWorkspace(for: b.id) === oldB
+              && oldA.state.columns == [[recordA.windowID]] && oldB.state.columns == [[recordB.windowID]],
+              "shared round trip restores distinct per-display workspace objects without double ownership")
+    }
+
+    mutating func managedDisplaySnapshotDecoding() {
+        let uuidA = "00000000-0000-0000-0000-000000000001"
+        let uuidB = "00000000-0000-0000-0000-000000000002"
+        let a = MonitorInfo(id: 901, workArea: Box(width: 1000, height: 800),
+                            frame: Box(width: 1000, height: 800), uuid: uuidA)
+        let b = MonitorInfo(id: 902, workArea: Box(x: 1000, width: 1000, height: 800),
+                            frame: Box(x: 1000, width: 1000, height: 800), uuid: uuidB)
+        func display(_ uuid: String, _ id: Int, type: Int = 0) -> [String: Any] {
+            ["Display Identifier": uuid, "Current Space": ["ManagedSpaceID": id],
+             "Spaces": [["ManagedSpaceID": id, "type": type]]]
+        }
+        let high = 4_294_967_297
+        let payload = [display(uuidA, high), display(uuidB, 8, type: 4)]
+        let separate = SpaceSight.decodeSnapshot(payload, monitors: [a, b], separateSpaces: true, focusedSpace: high)
+        check(separate?.displays[a.id]?.id == high, "managed snapshot preserves Space ids beyond Int32")
+        check(separate?.displays[b.id]?.isUserSpace == false, "fullscreen/system Space is observed but not a tiling context")
+        let main = SpaceSight.decodeSnapshot([display("Main", 7)], monitors: [a, b], separateSpaces: false, focusedSpace: 7)
+        check(main?.displays == [a.id: .init(id: 7, isUserSpace: true), b.id: .init(id: 7, isUserSpace: true)],
+              "confirmed shared Main group expands to all connected displays")
+        let uuidShared = SpaceSight.decodeSnapshot([display(uuidA, 7)], monitors: [a], separateSpaces: false, focusedSpace: 7)
+        check(uuidShared?.displays[a.id]?.id == 7, "shared mode accepts the UUID form measured on one physical display")
+        check(SpaceSight.decodeSnapshot([display(uuidA, 7), display(uuidB, 8)], monitors: [a, b],
+              separateSpaces: false, focusedSpace: 7) == nil, "contradictory shared display Spaces are not guessed away")
+        check(SpaceSight.decodeSnapshot([display("Main", 7)], monitors: [a, b],
+              separateSpaces: true, focusedSpace: 7) == nil, "Main cannot authorize separate-Space display owners")
+        check(SpaceSight.decodeSnapshot([display(uuidA, 7)], monitors: [a, b],
+              separateSpaces: true, focusedSpace: 7) == nil, "incomplete separate-display observation stays unknown")
+        check(SpaceSight.decodeSnapshot([display(uuidA, 7), display(uuidA, 7)], monitors: [a],
+              separateSpaces: true, focusedSpace: 7) == nil, "duplicate display identities are rejected")
+        var malformed = display(uuidA, 7)
+        malformed["Current Space"] = ["ManagedSpaceID": true]
+        check(SpaceSight.decodeSnapshot([malformed], monitors: [a], separateSpaces: true, focusedSpace: 7) == nil,
+              "boolean/invalid Space identity cannot authorize a context")
+        malformed = display(uuidA, 7)
+        malformed["Spaces"] = [["ManagedSpaceID": 8, "type": 0]]
+        check(SpaceSight.decodeSnapshot([malformed], monitors: [a], separateSpaces: true, focusedSpace: 7) == nil,
+              "current Space must exist exactly once in the managed list")
+    }
+
+    mutating func unknownTopologyPreservesModelsWithoutAuthorizingWork() {
+        let a = Self.isolatedDisplay(901, x: 100_000)
+        let b = Self.isolatedDisplay(902, x: 101_000)
+        let engine = Engine(config: Config(), monitors: [a, b])
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [a.id: 7, b.id: 8]
+        let record = Self.isolatedRecord(993_610, on: a, space: 7)
+        record.presumedMinimized = false
+        engine.catalog.register(record)
+        let source = engine.store.activeWorkspace(for: a.id)!
+        let neighbour = engine.store.activeWorkspace(for: b.id)!
+        source.state = WorkspaceState(columns: [[record.windowID]])
+        let before = source.state
+        engine.readSpaceSnapshot = { _ in nil }
+        engine.spaceDidChange(to: 7)
+        engine.pruneForeignWindows()
+        engine.switchToWorkspace(target: .id(3), monitorID: a.id)
+        engine.pan(monitorID: a.id, direction: 1)
+        engine.applyFrame(record.windowID, record.frame, on: a.id)
+        check(source.state == before && engine.store.activeWorkspace(for: a.id) === source
+              && engine.store.activeWorkspace(for: b.id) === neighbour && engine.store.workspaceIDs(for: a.id) == [1],
+              "unknown topology suspends commands without pruning, switching or changing either model")
+        check(engine.lastApplied[record.windowID] == nil && !engine.requestFocus(record.windowID).didApply,
+              "unknown multi-display topology cannot authorize frame or focus writes")
+        let known = SpaceSight.Snapshot(displays: [a.id: .init(id: 7, isUserSpace: true),
+            b.id: .init(id: 8, isUserSpace: true)], focusedSpace: 7, separateSpaces: true)
+        record.presumedMinimized = true
+        engine.readSpaceSnapshot = { _ in known }
+        engine.spaceDidChange(to: 7)
+        check(engine.suspendedDisplays.isEmpty && engine.store.activeWorkspace(for: a.id) === source,
+              "valid same-owner observation resumes the retained projection rather than rebuilding it")
+    }
+
+    mutating func topologyConfirmationKeepsItsDeadlineAndRejectsFlaps() {
+        let a = Self.isolatedDisplay(901, x: 100_000)
+        let b = Self.isolatedDisplay(902, x: 101_000)
+        let engine = Engine(config: Config(), monitors: [a, b])
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [a.id: 7, b.id: 8]
+        var observed = 9
+        engine.readSpaceSnapshot = { _ in SpaceSight.Snapshot(displays: [
+            a.id: .init(id: 7, isUserSpace: true), b.id: .init(id: observed, isUserSpace: true)
+        ], focusedSpace: 7, separateSpaces: true) }
+        engine.spaceDidChange(to: 7)
+        let first = engine.spaceChangeConfirmTimer
+        engine.spaceDidChange(to: 7)
+        first?.fire()
+        check(engine.spaceOfDisplay[b.id] == 9, "repeated identical observations do not postpone the pending switch")
+        observed = 10
+        engine.spaceDidChange(to: 7)
+        observed = 11
+        engine.spaceChangeConfirmTimer?.fire()
+        check(engine.spaceOfDisplay[b.id] == 9 && engine.suspendedDisplays.contains(b.id),
+              "nonmatching confirmation cannot install or write through a flapping topology")
+        engine.spaceDidChange(to: 7)
+        engine.spaceChangeConfirmTimer?.fire()
+        check(engine.spaceOfDisplay[b.id] == 11 && !engine.suspendedDisplays.contains(b.id),
+              "the later stable full observation installs the actual owner")
+    }
+}

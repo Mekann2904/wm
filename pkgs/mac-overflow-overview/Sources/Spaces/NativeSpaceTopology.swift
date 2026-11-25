@@ -1,0 +1,59 @@
+import CoreFoundation
+import Foundation
+
+extension SpaceSight {
+    struct DisplaySpace: Equatable {
+        let id: Int
+        let isUserSpace: Bool
+    }
+
+    struct Snapshot: Equatable {
+        let displays: [MonitorId: DisplaySpace]
+        let focusedSpace: Int?
+        let separateSpaces: Bool
+    }
+
+    static func decodeSnapshot(_ payload: [[String: Any]], monitors: [MonitorInfo],
+                               separateSpaces: Bool, focusedSpace: Int?) -> Snapshot? {
+        guard !payload.isEmpty, !monitors.isEmpty else { return nil }
+        func integer(_ value: Any?, positive: Bool = false) -> Int? {
+            guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+                let unsigned = UInt64(number.stringValue), let result = Int(exactly: unsigned),
+                !positive || result > 0 else { return nil }
+            return result
+        }
+        func space(_ display: [String: Any]) -> DisplaySpace? {
+            guard let current = display["Current Space"] as? [String: Any],
+                let id = integer(current["ManagedSpaceID"], positive: true),
+                let spaces = display["Spaces"] as? [[String: Any]] else { return nil }
+            let matching = spaces.filter { integer($0["ManagedSpaceID"], positive: true) == id }
+            guard matching.count == 1, let type = integer(matching[0]["type"]) else { return nil }
+            return DisplaySpace(id: id, isUserSpace: type == 0)
+        }
+        var decoded: [MonitorId: DisplaySpace] = [:]
+        var identifiers = Set<String>()
+        var shared: DisplaySpace?
+        for display in payload {
+            guard let identifier = display["Display Identifier"] as? String,
+                identifiers.insert(identifier.lowercased()).inserted,
+                let current = space(display) else { return nil }
+            if identifier == "Main" {
+                guard !separateSpaces, payload.count == 1 else { return nil }
+            } else {
+                guard let uuid = UUID(uuidString: identifier)?.uuidString,
+                    let monitor = monitors.first(where: { $0.uuid.flatMap(UUID.init(uuidString:))?.uuidString == uuid }),
+                    decoded[monitor.id] == nil else { return nil }
+                decoded[monitor.id] = current
+            }
+            if !separateSpaces {
+                guard shared == nil || shared == current else { return nil }
+                shared = current
+            }
+        }
+        if !separateSpaces, let shared {
+            decoded = Dictionary(uniqueKeysWithValues: monitors.map { ($0.id, shared) })
+        }
+        guard decoded.count == monitors.count else { return nil }
+        return Snapshot(displays: decoded, focusedSpace: focusedSpace, separateSpaces: separateSpaces)
+    }
+}

@@ -1,0 +1,627 @@
+import Foundation
+
+extension Engine {
+    enum PanSettle {
+        static let isolatedInterval: CFTimeInterval = 0.15
+        static let trailingDelay = InteractionLatencyPolicy.panTrailingDelay
+        static let maxBurstProgress = InteractionLatencyPolicy.panProgressInterval
+        static let crossGestureGap: CFTimeInterval = 0.35
+    }
+}
+
+extension Engine {
+    static func workspaceSlideOffset(workAreaHeight: Double) -> Double {
+        max(workAreaHeight, 0)
+    }
+
+    static func workspaceSlideOffsets(
+        forward: Bool,
+        workAreaHeight: Double
+    ) -> (incoming: Double, outgoing: Double) {
+        let slide = workspaceSlideOffset(workAreaHeight: workAreaHeight)
+        return forward ? (slide, -slide) : (-slide, slide)
+    }
+
+    @discardableResult
+    func crossWorkspace(monitorID: MonitorId, direction: Int, wheelGap: CFTimeInterval? = nil) -> Bool {
+        let now = CFAbsoluteTimeGetCurrent()
+        if let previous = lastCrossWorkspaceAt[monitorID], now - previous < 0.1 {
+            return false
+        }
+        if let wheelGap {
+            guard wheelGap >= PanSettle.crossGestureGap else { return false }
+            guard !slideInFlight(on: monitorID) else { return false }
+        }
+        guard let adjacent = store.adjacentWorkspace(for: monitorID, direction: direction) else {
+            return false
+        }
+        lastCrossWorkspaceAt[monitorID] = now
+        switchWorkspace(monitorID: monitorID, toIndex: adjacent)
+        return true
+    }
+
+    private func resolveWorkspace(
+        target: WorkspaceTarget,
+        monitorID: MonitorId,
+        currentWorkspaceID: Int
+    ) -> Workspace? {
+        let wanted: Int
+        switch target {
+        case .next:
+            wanted = store.adjacentWorkspaceID(beyond: currentWorkspaceID, direction: 1, for: monitorID)
+                ?? currentWorkspaceID + 1
+        case .previous:
+            wanted = store.adjacentWorkspaceID(beyond: currentWorkspaceID, direction: -1, for: monitorID)
+                ?? currentWorkspaceID - 1
+        case .id(let id):
+            wanted = id
+        }
+        if relativeMoveWouldCreateBeyondEmptyDoor(
+            target: target,
+            monitorID: monitorID,
+            currentWorkspaceID: currentWorkspaceID,
+            wanted: wanted
+        ) {
+            return nil
+        }
+        return store.ensureWorkspace(id: wanted, for: monitorID)
+    }
+
+    private func relativeMoveWouldCreateBeyondEmptyDoor(
+        target: WorkspaceTarget,
+        monitorID: MonitorId,
+        currentWorkspaceID: Int,
+        wanted: Int
+    ) -> Bool {
+        switch target {
+        case .next, .previous:
+            break
+        case .id:
+            return false
+        }
+        guard store.index(ofWorkspace: wanted, for: monitorID) == nil else { return false }
+        let list = store.workspaces(for: monitorID)
+        guard let sourceIndex = store.index(ofWorkspace: currentWorkspaceID, for: monitorID),
+            list.indices.contains(sourceIndex)
+        else { return false }
+        let source = list[sourceIndex]
+        guard source.state.columns.isEmpty, source.floating.isEmpty else { return false }
+        if case .next = target {
+            return sourceIndex == list.count - 1
+        }
+        return sourceIndex == 0
+    }
+
+    @discardableResult
+    public func switchWorkspace(monitorID: MonitorId, toIndex: Int, forceInstant: Bool = false) -> MutationOutcome {
+        validateTopologyBeforeMutation()
+        guard !suspendedDisplays.contains(monitorID) else { return .refusedSuspended(monitorID) }
+        guard let context = workspaceContext(monitorID: monitorID, index: toIndex),
+            toIndex != store.activeWorkspaceIndex(for: monitorID)
+        else { return .unchanged }
+        if store.activeWorkspace(for: monitorID)?.overlayRetreat == true {
+            onOverlayDismiss?()
+            store.activeWorkspace(for: monitorID)?.overlayRetreat = false
+        }
+        if workspaceSlideProxy.isActive(on: monitorID) {
+            workspaceSlideProxy.finishNow(on: monitorID)
+        }
+        let panState = work(on: monitorID).pan
+        if panState.pending { flushPanSettle(on: monitorID) }
+        noteInput(on: monitorID)
+        let focusRequest = issueFocusRequest()
+        guard let selection = store.selectWorkspace(id: context.workspace.id, for: monitorID) else {
+            return .unchanged
+        }
+        let monitor = context.monitor
+        let previousIndex = selection.previous
+        let targetIndex = selection.next
+
+        if animator.instant || forceInstant {
+            park(monitorID: monitorID, workspaceIndex: previousIndex)
+            publishBoxes(monitor: monitor, animated: false)
+            pruneEmptyInactiveWorkspaces(on: monitorID)
+            overlay?.workspaceChanged(monitorID: monitorID)
+            focusSwitchedWorkspaceAnchor(monitorID: monitorID)
+            return .applied
+        }
+
+        animator.finishForeignAnimations(kind: .workspaceSlide, on: monitorID)
+
+        let outgoing = resolveTargetBoxes(monitor: monitor, workspaceIndex: previousIndex)
+        let incoming = resolveTargetBoxes(monitor: monitor, workspaceIndex: targetIndex)
+
+        let forward = targetIndex > previousIndex
+        let offsets = Engine.workspaceSlideOffsets(
+            forward: forward,
+            workAreaHeight: monitor.workArea.height
+        )
+        let incomingOffset = offsets.incoming
+        let outgoingOffset = offsets.outgoing
+
+        var entries: [Animator.Entry] = []
+        for (id, box) in incoming {
+            guard let record = catalog.records[id] else { continue }
+            let staged = lastApplied[id] ?? record.frame
+            entries.append(
+                Animator.Entry(
+                    id: id,
+                    element: record.element,
+                    from: Box(
+                        x: box.x, y: box.y + incomingOffset,
+                        width: staged.width, height: staged.height
+                    ),
+                    to: box, monitor: monitorID
+                )
+            )
+        }
+        for (id, box) in outgoing {
+            guard let record = catalog.records[id] else { continue }
+            let from = lastApplied[id] ?? record.frame
+            entries.append(
+                Animator.Entry(
+                    id: id,
+                    element: record.element,
+                    from: from,
+                    to: Box(
+                        x: box.x, y: box.y + outgoingOffset,
+                        width: box.width, height: box.height
+                    ), monitor: monitorID
+                )
+            )
+        }
+
+        let incomingWorkspace = store.workspaces(for: monitorID)[targetIndex]
+        let outgoingWorkspace = store.workspaces(for: monitorID)[previousIndex]
+        for (id, saved) in incomingWorkspace.floating {
+            guard let record = catalog.records[id] else { continue }
+            let frame = saved.clamped(into: tilingArea(for: monitor))
+            let parked = lastApplied[id] ?? record.frame
+            entries.append(Animator.Entry(id: id, element: record.element, from: parked, to: frame, monitor: monitorID))
+        }
+        for (id, _) in outgoingWorkspace.floating {
+            guard let record = catalog.records[id] else { continue }
+            let from = lastApplied[id] ?? record.frame
+            entries.append(
+                Animator.Entry(
+                    id: id,
+                    element: record.element,
+                    from: from,
+                    to: parkFrame(for: record, monitor: monitor), monitor: monitorID
+                )
+            )
+        }
+
+        if store.workspaces(for: monitorID).indices.contains(previousIndex) {
+            deferred.parks.append((monitorID, store.workspaces(for: monitorID)[previousIndex].id))
+        }
+
+        overlay?.workspaceChanged(monitorID: monitorID)
+        if !entries.isEmpty {
+            let generation = publicationCoordinator.begin(on: monitorID)
+            let epoch = contextEpoch(on: monitorID)
+            var realIncoming = incoming
+            for (id, saved) in incomingWorkspace.floating {
+                realIncoming[id] = saved.clamped(into: tilingArea(for: monitor))
+            }
+            let proxyEntries = entries.map { entry in
+                WorkspaceSlideProxy.Entry(id: entry.id, from: entry.from, to: entry.to)
+            }
+            if workspaceSlideProxy.animate(
+                monitor: monitor,
+                viewport: slideCoverRegion(for: monitor),
+                entries: proxyEntries,
+                duration: config.animationDurationMs / 1000.0,
+                applyRealFrames: { [weak self] in
+                    guard let self, self.isCurrent(epoch),
+                        self.publicationCoordinator.latest(on: monitorID) == generation else { return }
+                    for (id, frame) in realIncoming { self.applyFrame(id, frame, on: monitorID) }
+                    self.parkPending(on: monitorID)
+                },
+                completion: { [weak self] in
+                    guard let self, self.isCurrent(epoch),
+                        self.proxySlideGenerations[monitorID] == generation else { return }
+                    self.proxySlideGenerations[monitorID] = nil
+                    self.completeProxyWorkspaceSlide(
+                        generation: generation,
+                        focusMonitor: monitorID,
+                        focusRequest: focusRequest
+                    )
+                }
+            ) {
+                proxySlideGenerations[monitorID] = generation
+                deferred.prunes.insert(monitorID)
+                notePublishedBoxes(incoming, for: monitor)
+                return .applied
+            }
+            _ = publicationCoordinator.complete(generation, .cancelled)
+        }
+        if entries.isEmpty {
+            animator.animate(entries: [], kind: .workspaceSlide, generation: publicationCoordinator.begin(on: monitorID),
+                             on: monitorID, completion: nil)
+            parkPending(on: monitorID)
+            pruneEmptyInactiveWorkspaces(on: monitorID)
+            if !forward {
+                focusSwitchedWorkspaceAnchor(monitorID: monitorID)
+            }
+            fullReconcileAsync()
+        } else {
+            animator.animate(
+                entries: entries,
+                kind: .workspaceSlide,
+                generation: publicationCoordinator.begin(on: monitorID),
+                on: monitorID,
+                completion: forward ? nil : { [weak self] in
+                    guard let self, self.mayLandPublicationFocus(on: monitorID, request: focusRequest) else { return }
+                    self.focusSwitchedWorkspaceAnchor(monitorID: monitorID)
+                }
+            )
+            deferred.prunes.insert(monitorID)
+        }
+        notePublishedBoxes(incoming, for: monitor)
+        if forward {
+            focusSwitchedWorkspaceAnchor(monitorID: monitorID)
+        }
+        return .applied
+    }
+
+    func focusSwitchedWorkspaceAnchor(monitorID: MonitorId) {
+        focusWorkspaceAnchor(
+            monitorID: monitorID,
+            workspaceIndex: store.activeWorkspaceIndex(for: monitorID)
+        )
+    }
+
+    func focusWorkspaceAnchor(monitorID: MonitorId, workspaceIndex: Int) {
+        guard let context = workspaceContext(monitorID: monitorID, index: workspaceIndex) else { return }
+        let anchor = maximizedWindow(monitorID: monitorID, workspaceIndex: workspaceIndex)
+            ?? context.workspace.state.focused
+            ?? context.workspace.state.displayedPage?.anchorWindow
+            ?? visibleAnchor(monitor: context.monitor, workspace: context.workspace)
+        guard let anchor else {
+            releaseParkedFocus(on: monitorID, workspaceIndex: workspaceIndex)
+            return
+        }
+        _ = requestFocus(anchor)
+    }
+
+    private func releaseParkedFocus(on monitorID: MonitorId, workspaceIndex: Int) {
+        guard store.activeWorkspaceIndex(for: monitorID) == workspaceIndex,
+            let focused = focusedWindowID,
+            assignment(of: focused)?.monitor == monitorID,
+            !focusReportIsVisible(focused)
+        else { return }
+        focusArbiter.discardIntent(on: monitorID)
+        focusedWindowID = nil
+    }
+
+    private func visibleAnchor(monitor: MonitorInfo, workspace: Workspace) -> WindowId? {
+        let geometry = layoutGeometry(workspace.state, monitor: monitor)
+        let area = tilingArea(for: monitor)
+        return Engine.raiseOrder(
+            columns: workspace.state.columns,
+            boxes: geometry.boxes,
+            viewport: workspace.state.viewport,
+            area: Box(x: 0, y: 0, width: area.width, height: area.height),
+            floating: [],
+            focused: nil
+        ).first
+    }
+
+    @discardableResult
+    public func pan(monitorID: MonitorId, direction: Int, steps: Int = 1) -> MutationOutcome {
+        validateTopologyBeforeMutation()
+        let panStart = CFAbsoluteTimeGetCurrent()
+        guard !suspendedDisplays.contains(monitorID) else { return .refusedSuspended(monitorID) }
+        guard let monitor = store.monitor(with: monitorID),
+            let workspace = store.activeWorkspace(for: monitorID)
+        else { return .unchanged }
+        let panState = work(on: monitorID).pan
+        if workspaceSlideProxy.isActive(on: monitorID) {
+            workspaceSlideProxy.finishNow(on: monitorID)
+        }
+        noteInput(on: monitorID)
+        panState.focusRequest = issueFocusRequest()
+        let activeIndex = store.activeWorkspaceIndex(for: monitorID)
+        if zenWindow(monitorID: monitorID, workspaceIndex: activeIndex) != nil {
+            exitZen(monitorID: monitorID, workspaceIndex: activeIndex)
+            relayout(monitor: monitor, animated: !animator.instant)
+            return .applied
+        }
+        if store.activeWorkspace(for: monitorID)?.overlayRetreat == true {
+            onOverlayDismiss?()
+            store.activeWorkspace(for: monitorID)?.overlayRetreat = false
+            relayout(monitor: monitor, animated: !animator.instant)
+            return .applied
+        }
+        let magnitude = max(1, steps)
+
+        var moved = false
+        for _ in 0..<magnitude {
+            let geometry = layoutGeometry(workspace.state, monitor: monitor)
+            let tilingWidth = tilingArea(for: monitor).width
+            let maxViewport = Model.clampViewport(
+                .greatestFiniteMagnitude,
+                geometry.contentWidth,
+                tilingWidth
+            )
+            guard
+                let next = Model.panViewport(
+                    workspace.state.viewport,
+                    maxViewport,
+                    tilingWidth,
+                    direction,
+                    1.0 / Double(visibleColumns(on: monitorID)),
+                    columnGap: config.innerGap
+                )
+            else {
+                let crossed = crossWorkspace(
+                    monitorID: monitorID,
+                    direction: direction,
+                    wheelGap: panStart - panState.lastFlushAt
+                )
+                return crossed || moved ? .applied : .unchanged
+            }
+            let selectedPage = Model.pageAtViewport(
+                workspace.state,
+                policy: modelPolicy(on: monitorID),
+                geometry: geometry,
+                viewport: next,
+                areaWidth: tilingWidth,
+                direction: direction
+            )
+            workspace.state.displayedPage = selectedPage
+            let targetGeometry = layoutGeometry(workspace.state, monitor: monitor)
+            let selectedViewport = selectedPage.flatMap { targetGeometry.boxes[$0.anchorWindow]?.x }
+                ?? anchorForViewport(targetGeometry, next, tilingWidth)
+            workspace.state.viewport = Model.clampViewport(
+                selectedViewport,
+                targetGeometry.contentWidth,
+                tilingWidth
+            )
+            moved = true
+        }
+
+        let now = clock()
+        panState.monitorID = monitorID
+        let isolated = now - panState.lastFlushAt > PanSettle.isolatedInterval
+        if !animator.instant {
+            flushPanSettle(on: monitorID, direction: direction)
+        } else if isolated || now - panState.burstOriginAt > PanSettle.maxBurstProgress {
+            panState.burstOriginAt = now
+            flushPanSettle(on: monitorID)
+        } else {
+            panState.pending = true
+            panState.timer?.invalidate()
+            let epoch = contextEpoch(on: monitorID)
+            panState.timer = Timer.scheduledTimer(
+                withTimeInterval: PanSettle.trailingDelay,
+                repeats: false
+            ) { [weak self] _ in
+                guard let self, self.isCurrent(epoch) else { return }
+                self.flushPanSettle(on: monitorID)
+            }
+            RunLoop.main.add(panState.timer!, forMode: .common)
+        }
+        panState.lastFlushAt = now
+        Trace.log(
+            "pan model dir=\(direction) steps=\(magnitude) isolated=\(isolated) "
+                + "pending=\(panState.pending) elapsed=\(Trace.ms(panStart))"
+        )
+        return .applied
+    }
+
+    private func flushPanSettle(on monitorID: MonitorId, direction: Int = 0) {
+        let panState = work(on: monitorID).pan
+        panState.timer?.invalidate()
+        panState.timer = nil
+        let wasPending = panState.pending
+        panState.pending = false
+        guard let monitor = store.monitor(with: monitorID),
+            let workspace = store.activeWorkspace(for: monitorID)
+        else { return }
+        let index = store.activeWorkspaceIndex(for: monitorID)
+        parkPending(on: monitorID)
+
+        let panStart = CFAbsoluteTimeGetCurrent()
+        let boxes = publishBoxes(
+            monitor: monitor, animated: true, panDirection: direction
+        )
+        Trace.log(
+            "pan applied boxes=\(boxes.count) settled=\(wasPending) "
+                + "elapsed=\(Trace.ms(panStart))"
+        )
+        if wasPending { pruneEmptyInactiveWorkspaces(on: monitorID) }
+        if wasPending, !mayLandPublicationFocus(on: monitorID, request: panState.focusRequest) { return }
+
+        if maximizedWindow(monitorID: monitorID, workspaceIndex: index) != nil {
+            return
+        }
+        let visibleBoxes = boxes.filter { _, box in
+            box.visibleWithinWidth(of: tilingArea(for: monitor))
+        }
+        let pointerTarget = pointerLocation().flatMap { point in
+            Engine.window(
+                at: point,
+                floating: activeFloating(in: monitor, index: index),
+                boxes: visibleBoxes
+            )
+        }
+        let anchorFallback: () -> WindowId? = { [weak self] in
+            guard let self else { return nil }
+            let geometry = self.layoutGeometry(workspace.state, monitor: monitor)
+            let area = self.tilingArea(for: monitor)
+            let visibleOrder = Engine.raiseOrder(
+                columns: workspace.state.columns,
+                boxes: geometry.boxes,
+                viewport: workspace.state.viewport,
+                area: Box(x: 0, y: 0, width: area.width, height: area.height),
+                floating: [],
+                focused: nil
+            )
+            return Engine.panFocusTarget(
+                focused: self.focusedWindowID,
+                visibleOrder: visibleOrder,
+                pageAnchor: workspace.state.displayedPage?.anchorWindow,
+                focusedIsPanel: self.focusedWindowID.map { self.isPanelWindow($0) } ?? false
+            )
+        }
+        if let replacement = pointerTarget ?? anchorFallback(),
+            Engine.panFocusHandoffNeeded(replacement: replacement, focused: focusedWindowID)
+        {
+            _ = requestFocus(replacement)
+        }
+    }
+
+    private func anchorForViewport(_ geometry: Geometry, _ viewport: Double, _ areaWidth: Double) -> Double {
+        var anchor: Double?
+        for box in geometry.boxes.values {
+            if box.x + box.width > viewport && box.x < viewport + areaWidth {
+                if anchor == nil || box.x < anchor! { anchor = box.x }
+            }
+        }
+        return anchor ?? viewport
+    }
+
+    public func moveWindow(direction: FocusDirection) {
+        alignInputFocusToPointer()
+        let moveStart = CFAbsoluteTimeGetCurrent()
+        guard let focused = focusedWindowID, let location = assignments[focused],
+            store.workspaces(for: location.monitor).indices.contains(location.index)
+        else { return }
+
+        if let maximized = maximizedWindow(monitorID: location.monitor, workspaceIndex: location.index) {
+            if focused != maximized {
+                focusWindow(maximized)
+            }
+            return
+        }
+        guard let other = neighbor(of: focused, direction: direction, location: location)
+        else { return }
+
+        guard let context = workspaceContext(monitorID: location.monitor, index: location.index)
+        else { return }
+        let workspace = context.workspace
+        guard let first = findWindow(focused, in: workspace.state),
+            let second = findWindow(other, in: workspace.state)
+        else { return }
+        workspace.state.columns[first.column][first.slot] = other
+        workspace.state.columns[second.column][second.slot] = focused
+
+        relayout(monitor: context.monitor, animated: !animator.instant)
+        Trace.log("move \(direction) enqueued elapsed=\(Trace.ms(moveStart))")
+        focusWindow(focused)
+    }
+
+    @discardableResult
+    public func moveNodeToWorkspace(target: WorkspaceTarget, follow: Bool) -> MutationOutcome {
+        validateTopologyBeforeMutation()
+        alignInputFocusToPointer()
+        guard let focused = focusedWindowID, let location = assignment(of: focused),
+            let record = catalog.records[focused],
+            let sourceContext = workspaceContext(monitorID: location.monitor, index: location.index)
+        else { return .unchanged }
+        if let refusal = publicationRefusal(record, to: location.monitor) { return commandOutcome(refusal) }
+        let sourceLocation = location
+
+        guard let targetWorkspace = resolveWorkspace(
+            target: target,
+            monitorID: sourceLocation.monitor,
+            currentWorkspaceID: sourceContext.workspace.id
+        ), targetWorkspace !== sourceContext.workspace,
+            let targetIndex = store.index(ofWorkspace: targetWorkspace.id, for: sourceLocation.monitor),
+            let destination = workspaceContext(monitorID: sourceLocation.monitor, index: targetIndex)
+        else { return .unchanged }
+        let wasMaximized = sourceContext.workspace.maximized == focused
+        let floatingFrame = sourceContext.workspace.floating[focused]
+        cancelWindowTransferWork(id: focused, from: sourceLocation.monitor)
+        removeWindow(id: focused)
+        if let floatingFrame {
+            destination.workspace.floating[focused] = floatingFrame
+        } else {
+            Model.insert(&destination.workspace.state, focused, nil, policy: modelPolicy(on: destination.monitor.id))
+        }
+        if wasMaximized {
+            destination.workspace.maximized = focused
+        }
+
+        if follow {
+            destination.workspace.state.focused = focused
+            switchWorkspace(monitorID: sourceLocation.monitor, toIndex: targetIndex)
+        } else {
+            if store.activeWorkspace(for: sourceLocation.monitor)?.id != targetWorkspace.id {
+                park(monitorID: sourceLocation.monitor, workspaceIndex: targetIndex)
+            }
+            if let monitor = store.monitor(with: sourceLocation.monitor) {
+                relayout(monitor: monitor, animated: !animator.instant)
+            }
+            focusWorkspaceAnchor(
+                monitorID: sourceLocation.monitor,
+                workspaceIndex: store.activeWorkspaceIndex(for: sourceLocation.monitor)
+            )
+        }
+        pruneEmptyInactiveWorkspaces(on: sourceLocation.monitor)
+        return .applied
+    }
+
+    public enum WorkspaceTarget {
+        case next, previous
+        case id(Int)
+    }
+
+    @discardableResult
+    public func switchToWorkspace(
+        target: WorkspaceTarget,
+        monitorID: MonitorId?,
+        forceInstant: Bool = false
+    ) -> MutationOutcome {
+        validateTopologyBeforeMutation()
+        let id: MonitorId
+        if let monitorID {
+            id = monitorID
+        } else {
+            id = inputMonitorID()
+        }
+
+        guard !suspendedDisplays.contains(id) else { return .refusedSuspended(id) }
+        let currentIndex = store.activeWorkspaceIndex(for: id)
+        guard let currentContext = workspaceContext(monitorID: id, index: currentIndex) else { return .unchanged }
+        guard let next = resolveWorkspace(
+            target: target,
+            monitorID: id,
+            currentWorkspaceID: currentContext.workspace.id
+        ), let nextIndex = store.index(ofWorkspace: next.id, for: id) else { return .unchanged }
+        return switchWorkspace(monitorID: id, toIndex: nextIndex, forceInstant: forceInstant)
+    }
+
+    public enum ColumnTarget {
+        case count(Int), next, previous
+    }
+
+    @discardableResult
+    public func setColumns(_ target: ColumnTarget, monitorID: MonitorId? = nil) -> MutationOutcome {
+        let id = monitorID ?? inputMonitorID()
+        guard !suspendedDisplays.contains(id) else { return .refusedSuspended(id) }
+        guard let monitor = store.monitor(with: id) else { return .unchanged }
+        let current = visibleColumns(on: id)
+        switch target {
+        case .count(let count):
+            visibleColumnsByDisplay[monitor.display] = count
+        case .next:
+            visibleColumnsByDisplay[monitor.display] = current >= 4 ? 2 : current + 1
+        case .previous:
+            visibleColumnsByDisplay[monitor.display] = current <= 2 ? 4 : current - 1
+        }
+        let policy = modelPolicy(on: id)
+        let active = store.activeWorkspaceIndex(for: id)
+        for (index, workspace) in store.workspaces(for: id).enumerated() {
+            pruneGroupsKeepingThePage(workspace, monitor: monitor, policy: policy)
+            if index == active, workspace.state.focused != nil {
+                workspace.state.focused = nil
+            }
+        }
+        relayout(monitor: monitor, animated: !animator.instant)
+        return .applied
+    }
+
+}

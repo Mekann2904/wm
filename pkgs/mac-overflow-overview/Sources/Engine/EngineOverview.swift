@@ -1,0 +1,429 @@
+import Foundation
+
+extension Engine {
+    public struct OverviewWorkspace {
+        public let workspaceIndex: Int
+        public let workspaceID: Int
+        public let active: Bool
+        public let maximized: WindowId?
+        public let tiledBoxes: [WindowId: Box]
+        public let floatingBoxes: [WindowId: Box]
+        public let contentWidth: Double
+    }
+
+    public static let floatingDropAnchor = (x: 40.0, y: 20.0)
+
+    public func floatingDropContentBox(
+        for record: WindowRecord,
+        monitor: MonitorInfo,
+        contentPoint: Point
+    ) -> Box {
+        let area = tilingArea(for: monitor)
+        let contentArea = Box(x: 0, y: 0, width: area.width, height: area.height)
+        return Box(
+            x: contentPoint.x - Engine.floatingDropAnchor.x,
+            y: contentPoint.y - Engine.floatingDropAnchor.y,
+            width: record.frame.width,
+            height: record.frame.height
+        ).clamped(into: contentArea)
+    }
+
+    public func overviewWorkspaces(monitorID: MonitorId) -> (monitor: MonitorInfo, workspaces: [OverviewWorkspace])? {
+        guard let monitor = store.monitor(with: monitorID) else { return nil }
+        let active = store.activeWorkspaceIndex(for: monitorID)
+        let area = tilingArea(for: monitor)
+        let list = store.workspaces(for: monitorID)
+        var result: [OverviewWorkspace] = []
+
+        func contentWidth(tiled: [WindowId: Box], floating: [WindowId: Box]) -> Double {
+            let maxTiled = tiled.values.map { $0.x + $0.width }.max() ?? 0
+            let maxFloating = floating.values.map { $0.x + $0.width }.max() ?? 0
+            return max(maxTiled, maxFloating, area.width, 1)
+        }
+
+        for (storeIndex, workspace) in list.enumerated() {
+            let geometry = layoutGeometry(workspace.state, monitor: monitor)
+            let tiled: [WindowId: Box] = geometry.boxes
+            var floating: [WindowId: Box] = [:]
+            for (id, location) in floatingAssignments
+            where location.monitor == monitorID && (location.index == storeIndex || location.index == -1) {
+                let frame = workspace.floating[id] ?? lastApplied[id] ?? catalog.records[id]?.frame ?? Box()
+                floating[id] = Box(
+                    x: frame.x - area.x,
+                    y: frame.y - area.y,
+                    width: frame.width,
+                    height: frame.height
+                )
+            }
+            let maximized = maximizedWindow(monitorID: monitorID, workspaceIndex: storeIndex)
+            var boxes = tiled
+            if let maximized {
+                boxes[maximized] = maximizedContentBox(
+                    monitor: monitor,
+                    viewport: workspace.state.viewport
+                )
+            }
+            result.append(
+                OverviewWorkspace(
+                    workspaceIndex: result.count,
+                    workspaceID: workspace.id,
+                    active: storeIndex == active,
+                    maximized: maximized,
+                    tiledBoxes: boxes,
+                    floatingBoxes: floating,
+                    contentWidth: contentWidth(tiled: boxes, floating: floating)
+                )
+            )
+        }
+        return (monitor, result)
+    }
+
+    public func planOverviewDrop(
+        id: WindowId,
+        intoMonitor monitorID: MonitorId,
+        workspaceIndex: Int,
+        contentPoint: Point
+    ) -> WorkspaceState? {
+        guard let context = workspaceContext(monitorID: monitorID, index: workspaceIndex) else {
+            return nil
+        }
+        let monitor = context.monitor
+        let workspace = context.workspace
+        guard let record = catalog.records[id],
+            userPlacementTarget(for: record, to: monitor, workspaceIndex: workspaceIndex) != nil
+        else { return nil }
+        let area = tilingArea(for: monitor)
+        let geometry = layoutGeometry(workspace.state, monitor: monitor)
+        let dropArea = Box(
+            x: 0,
+            y: 0,
+            width: max(geometry.contentWidth, area.width),
+            height: area.height
+        )
+        return Model.planMove(
+            workspace.state,
+            id,
+            overviewTargets(monitorID: monitorID, workspaceIndex: workspaceIndex),
+            contentPoint,
+            dropArea: dropArea,
+            policy: modelPolicy(on: monitor.id)
+        )
+    }
+
+    @discardableResult
+    public func overviewDrop(
+        id: WindowId,
+        intoMonitor monitorID: MonitorId,
+        workspaceIndex: Int,
+        contentPoint: Point
+    ) -> Bool {
+        validateTopologyBeforeMutation()
+        guard let context = workspaceContext(monitorID: monitorID, index: workspaceIndex) else {
+            return false
+        }
+        let monitor = context.monitor
+        let workspace = context.workspace
+        guard let record = catalog.records[id],
+            let placement = userPlacementTarget(for: record, to: monitor, workspaceIndex: workspaceIndex)
+        else { return false }
+
+        if !record.isTiled {
+            let source = assignment(of: id)?.monitor
+            prepareUserPlacement(record, target: placement, from: source)
+            let area = tilingArea(for: monitor)
+            let content = floatingDropContentBox(
+                for: record, monitor: monitor, contentPoint: contentPoint
+            )
+            let frame = Box(
+                x: area.x + content.x,
+                y: area.y + content.y,
+                width: content.width,
+                height: content.height
+            )
+            workspace.floating[id] = frame
+            let target = store.activeWorkspaceIndex(for: monitorID) == workspaceIndex
+                ? frame : parkFrame(for: record, monitor: monitor)
+            applyFrame(id, target, on: monitorID)
+            if let source, source != monitorID, let sourceMonitor = store.monitor(with: source) {
+                relayout(monitor: sourceMonitor, animated: false)
+            }
+            pruneEmptyInactiveWorkspaces(on: monitorID)
+            if let source, source != monitorID {
+                pruneEmptyInactiveWorkspaces(on: source)
+            }
+            refreshCaptureWanted()
+            return true
+        }
+
+        guard let planned = planOverviewDrop(
+            id: id,
+            intoMonitor: monitorID,
+            workspaceIndex: workspaceIndex,
+            contentPoint: contentPoint
+        ) else { return false }
+
+        let source = assignments[id]
+        let wasMaximized = source.flatMap { location in
+            workspaceContext(monitorID: location.monitor, index: location.index)?.workspace.maximized
+        } == id
+        prepareUserPlacement(record, target: placement, from: source?.monitor)
+        workspace.state = planned
+        if wasMaximized {
+            workspace.maximized = id
+        }
+        if store.activeWorkspaceIndex(for: monitorID) == workspaceIndex, focusedWindowID == id {
+            workspace.state.focused = nil
+        }
+
+        relayout(monitor: monitor, animated: false)
+        if let source, source.monitor != monitorID,
+            let sourceMonitor = store.monitor(with: source.monitor)
+        {
+            relayout(monitor: sourceMonitor, animated: false)
+        }
+        if store.activeWorkspaceIndex(for: monitorID) != workspaceIndex {
+            applyFrame(id, parkFrame(for: record, monitor: monitor), on: monitorID)
+        }
+        pruneEmptyInactiveWorkspaces(on: monitorID)
+        if let source, source.monitor != monitorID {
+            pruneEmptyInactiveWorkspaces(on: source.monitor)
+        }
+        refreshCaptureWanted()
+        return true
+    }
+
+    public func overviewTargets(monitorID: MonitorId, workspaceIndex: Int) -> [WindowId: Box] {
+        guard let snapshot = overviewWorkspaces(monitorID: monitorID),
+            snapshot.workspaces.indices.contains(workspaceIndex)
+        else { return [:] }
+        return snapshot.workspaces[workspaceIndex].tiledBoxes
+    }
+
+    public func commitOverviewSelection(_ id: WindowId) {
+        var browsingZen = false
+        if let location = assignment(of: id) {
+            browsingZen = zenWindow(
+                monitorID: location.monitor,
+                workspaceIndex: store.activeWorkspaceIndex(for: location.monitor)
+            ) != nil
+        }
+        if let location = assignment(of: id),
+            location.index >= 0,
+            store.workspaces(for: location.monitor).indices.contains(location.index)
+        {
+            store.workspaces(for: location.monitor)[location.index].state.focused = id
+            if location.index != store.activeWorkspaceIndex(for: location.monitor) {
+                switchWorkspace(monitorID: location.monitor, toIndex: location.index)
+            }
+        }
+        if browsingZen, swapZenTarget(id, startIfAbsent: true) {
+            return
+        }
+        focusWindow(id)
+    }
+
+    public func setOverview(open: Bool, monitorID: MonitorId?) {
+        overviewOpenMonitorID = open ? (monitorID ?? store.monitors.first?.id) : nil
+        if open {
+            updateCaptureSlotSizes()
+        }
+        capture.setOverview(open: open)
+    }
+
+    public func overviewOpen(on monitor: MonitorId) -> Bool {
+        overviewOpenMonitorID == monitor
+    }
+
+    public struct Status: Codable {
+        public struct WorkspaceStatus: Codable {
+            public var id: Int
+            public var active: Bool
+            public var viewport: Double
+            public var columns: [[WindowId]]
+            public var floating: [WindowId]
+            public var applications: [String]
+            public var focused: WindowId?
+            public var maximized: WindowId?
+            public var zen: WindowId?
+            public var zenMaximized: Bool?
+        }
+
+        public struct MonitorStatus: Codable {
+            public var id: MonitorId
+            public var displayUUID: String?
+            public var nativeSpace: Int?
+            public var publicationSuspended: Bool
+            public var visibleColumns: Int
+            public var workArea: Box
+            public var workspaces: [WorkspaceStatus]
+        }
+
+        public struct PanelStatus: Codable {
+            public var open: Bool
+            public var windowId: WindowId?
+            public var width: Double
+            public var reservedWidth: Double
+            public var maximized: Bool
+        }
+
+        public struct DeliveryStatus: Codable {
+            public enum Stage: String, Codable { case write, verify }
+            public enum UnplacedReason: String, Codable {
+                case appFrame = "app-frame"
+                case writeFailure = "write-failure"
+            }
+            public struct Waiting: Codable {
+                public var id: WindowId
+                public var owner: String
+                public var stage: Stage
+            }
+            public struct Unplaced: Codable {
+                public var id: WindowId
+                public var owner: String
+                public var reason: UnplacedReason
+                public var requested: Box?
+                public var shown: Box?
+            }
+            public var settling: Bool
+            public var outstanding: [Waiting]
+            public var unplaced: [Unplaced]
+            public var gaveUp: [WindowId]
+
+            public init(
+                settling: Bool,
+                outstanding: [Waiting],
+                unplaced: [Unplaced],
+                gaveUp: [WindowId] = []
+            ) {
+                self.settling = settling
+                self.outstanding = outstanding
+                self.unplaced = unplaced
+                self.gaveUp = gaveUp
+            }
+
+            public init(from decoder: Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                settling = try container.decode(Bool.self, forKey: .settling)
+                outstanding = try container.decode([Waiting].self, forKey: .outstanding)
+                unplaced = try container.decode([Unplaced].self, forKey: .unplaced)
+                gaveUp = try container.decodeIfPresent([WindowId].self, forKey: .gaveUp) ?? []
+            }
+        }
+
+        public var executablePath: String
+        public var accessibilityTrusted: Bool
+        public var screenCaptureAuthorized: Bool
+        public var space: Int?
+        public var visibleColumns: Int
+        public var innerGap: Double
+        public var outerGap: Double
+        public var animationDurationMs: Double
+        public var overviewOpen: Bool
+        public var focusedWindow: WindowId?
+        public var delivery: DeliveryStatus?
+        public var panel: PanelStatus?
+        public var monitors: [MonitorStatus]
+    }
+
+    public func deliveryStatus() -> Status.DeliveryStatus {
+        let unsettled = applier.unsettledWrites()
+        let constraints = applier.acceptedConstraints()
+        var outstanding: [Status.DeliveryStatus.Waiting] = []
+        for id in unsettled.queued.union(unsettled.verifying).sorted() {
+            outstanding.append(
+                Status.DeliveryStatus.Waiting(
+                    id: id,
+                    owner: catalog.records[id]?.ownerName ?? "",
+                    stage: unsettled.queued.contains(id) ? .write : .verify
+                )
+            )
+        }
+        var unplaced: [Status.DeliveryStatus.Unplaced] = []
+        for record in catalog.records.values.sorted(by: { $0.windowID < $1.windowID }) {
+            let id = record.windowID
+            if record.tilingMode == .writeFailureFloating {
+                unplaced.append(
+                    Status.DeliveryStatus.Unplaced(
+                        id: id, owner: record.ownerName, reason: .writeFailure
+                    )
+                )
+            } else if let constraint = constraints[id] {
+                unplaced.append(
+                    Status.DeliveryStatus.Unplaced(
+                        id: id,
+                        owner: record.ownerName,
+                        reason: .appFrame,
+                        requested: constraint.target,
+                        shown: constraint.shown
+                    )
+                )
+            }
+        }
+        return Status.DeliveryStatus(
+            settling: slideInFlight || displayWork.values.contains { $0.pan.pending },
+            outstanding: outstanding,
+            unplaced: unplaced,
+            gaveUp: gaveUpWrites.sorted()
+        )
+    }
+
+    public func statusJSON() -> String {
+        var monitors: [Status.MonitorStatus] = []
+        for monitor in store.monitors {
+            let active = store.activeWorkspaceIndex(for: monitor.id)
+            let workspaces = store.workspaces(for: monitor.id).enumerated().map { index, workspace in
+                let windowIDs = Set(workspace.state.columns.flatMap { $0 })
+                    .union(workspace.floating.keys)
+                let applications = Set(windowIDs.compactMap { catalog.records[$0]?.ownerName }).sorted()
+                return Status.WorkspaceStatus(
+                    id: workspace.id,
+                    active: index == active,
+                    viewport: workspace.state.viewport,
+                    columns: workspace.state.columns,
+                    floating: Array(workspace.floating.keys),
+                    applications: applications,
+                    focused: workspace.state.focused,
+                    maximized: workspace.maximized,
+                    zen: zenWindow(monitorID: monitor.id, workspaceIndex: index),
+                    zenMaximized: workspace.zen != nil && workspace.zenMaximized
+                )
+            }
+            monitors.append(
+                Status.MonitorStatus(id: monitor.id, displayUUID: monitor.uuid,
+                    nativeSpace: spaceOfDisplay[monitor.id], publicationSuspended: suspendedDisplays.contains(monitor.id),
+                    visibleColumns: visibleColumns(on: monitor.id),
+                    workArea: monitor.workArea, workspaces: workspaces)
+            )
+        }
+
+        let status = Status(
+            executablePath: Bundle.main.executableURL?.resolvingSymlinksInPath().path ?? CommandLine.arguments[0],
+            accessibilityTrusted: AXKernel.isTrusted(),
+            screenCaptureAuthorized: CaptureManager.authorized,
+            space: activeSpaceID,
+            visibleColumns: config.visibleColumns,
+            innerGap: config.innerGap,
+            outerGap: config.outerGap,
+            animationDurationMs: config.animationDurationMs,
+            overviewOpen: overlay?.isOpen ?? false,
+            focusedWindow: focusedWindowID,
+            delivery: deliveryStatus(),
+            panel: panelEnabled
+                ? Status.PanelStatus(
+                    open: panel?.open ?? false,
+                    windowId: panelSelectedWindow(),
+                    width: panelMonitor().map { panelWidth(for: $0) } ?? config.panel.width,
+                    reservedWidth: panelMonitor().map { panelReservedWidth(for: $0) }
+                        ?? (config.panel.width + max(config.innerGap, 0)),
+                    maximized: panelMaximized
+                )
+                : nil,
+            monitors: monitors
+        )
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        guard let data = try? encoder.encode(status) else { return "{}" }
+        return String(data: data, encoding: .utf8) ?? "{}"
+    }
+}

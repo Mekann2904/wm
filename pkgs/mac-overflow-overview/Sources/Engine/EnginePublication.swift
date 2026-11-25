@@ -1,0 +1,258 @@
+import AppKit
+import Foundation
+
+extension Engine {
+    func healModel(monitorID: MonitorId, workspaceIndex: Int) {
+        guard let context = workspaceContext(monitorID: monitorID, index: workspaceIndex) else { return }
+        let workspace = context.workspace
+        let allIds = workspace.state.columns.flatMap { $0 }
+        let known = Set(catalog.records.keys).union(catalog.windowServerIDs ?? Set(allIds))
+        let stale = allIds.filter { !known.contains($0) }
+        guard !stale.isEmpty else { return }
+        if SessionSight.blind { return }
+
+        let present = allIds.filter { known.contains($0) }
+        _ = Model.reconcile(
+            &workspace.state,
+            present,
+            policy: modelPolicy(on: monitorID)
+        )
+        for id in stale { lastApplied[id] = nil }
+        if let focused = workspace.state.focused, stale.contains(focused) {
+            workspace.state.focused = workspace.state.columns.first?.first
+        }
+        if let focused = focusedWindowID, stale.contains(focused) {
+            focusedWindowID = nil
+        }
+        if let maximized = workspace.maximized, stale.contains(maximized) {
+            workspace.maximized = nil
+        }
+    }
+
+    func applyFloating(for monitor: MonitorInfo, workspaceIndex: Int) {
+        for (id, where_) in floatingAssignments
+        where where_.monitor == monitor.id && (where_.index == workspaceIndex || where_.index == -1) {
+            guard catalog.records[id] != nil else { continue }
+            if pinnedPlacements[id] != nil { continue }
+            let frame = workspaceFloatingFrame(id: id, monitor: monitor).clamped(into: tilingArea(for: monitor))
+            applyFrame(id, frame, on: monitor.id)
+        }
+    }
+
+    private func workspaceFloatingFrame(id: WindowId, monitor: MonitorInfo) -> Box {
+        let index = store.activeWorkspaceIndex(for: monitor.id)
+        if let workspace = store.workspaces(for: monitor.id).indices.contains(index)
+            ? store.workspaces(for: monitor.id)[index] : nil,
+            let saved = workspace.floating[id]
+        {
+            return saved
+        }
+        return lastApplied[id] ?? catalog.records[id]?.frame ?? monitor.workArea
+    }
+
+    func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId? = nil, forceSize: Bool = false) {
+        guard let record = catalog.records[id] else { return }
+        if frameWriteSuppressed(record, to: monitor) {
+            return
+        }
+        if changes.isDragging(id) || changes.isResizing(id) {
+            Trace.log("refused write-during-gesture id=\(id) frame=(\(frame.x),\(frame.y))")
+            return
+        }
+        lastApplied[id] = frame
+        applier.enqueue(
+            record,
+            frame: frame,
+            verifiable: !parker.isParked(frame, monitors: store.monitors),
+            anchoredRight: isPanelWindow(id),
+            forceSize: forceSize
+        )
+    }
+
+    static func frameIsVisiblyNew(_ last: Box?, _ next: Box) -> Bool {
+        guard let last else { return true }
+        return last.x.rounded() != next.x.rounded()
+            || last.y.rounded() != next.y.rounded()
+            || last.width.rounded() != next.width.rounded()
+            || last.height.rounded() != next.height.rounded()
+    }
+
+    func dispatchFrame(entry: Animator.Entry, frame: Box) -> Bool {
+        guard let record = catalog.records[entry.id] else { return false }
+        if frameWriteSuppressed(record, to: entry.monitor) {
+            return true
+        }
+        guard Engine.frameIsVisiblyNew(lastApplied[entry.id], frame) else { return true }
+        lastApplied[entry.id] = frame
+        applier.enqueue(record, frame: frame, anchoredRight: isPanelWindow(entry.id))
+        return true
+    }
+
+    func animationDidComplete(_ animation: Animator.Animation) {
+        guard let generation = animation.generation else { return }
+        let outcome: PublicationOutcome = animation.cancelled ? .cancelled : .committed
+        switch publicationCoordinator.complete(generation, outcome) {
+        case .commit, .fallback:
+            if slideInFlight(on: animation.monitor) {
+                break
+            }
+            settleAfterPublication(on: animation.monitor)
+            animation.completion?()
+            animation.completion = nil
+        case .ignore:
+            break
+        }
+    }
+
+    func completeProxyWorkspaceSlide(
+        generation: PublicationGeneration,
+        focusMonitor: MonitorId,
+        focusRequest: FocusRequest? = nil
+    ) {
+        guard publicationCoordinator.complete(generation, .committed) == .commit else { return }
+        if slideInFlight(on: focusMonitor) {
+            return
+        }
+        settleAfterPublication(on: focusMonitor)
+        if mayLandPublicationFocus(on: focusMonitor, request: focusRequest) { focusSwitchedWorkspaceAnchor(monitorID: focusMonitor) }
+        prewarmAdjacentWorkspaceSlides(on: focusMonitor)
+    }
+
+    private func prewarmAdjacentWorkspaceSlides(on monitorID: MonitorId) {
+        guard !animator.instant,
+            let monitor = store.monitor(with: monitorID) else { return }
+        let active = store.activeWorkspaceIndex(for: monitorID)
+        let list = store.workspaces(for: monitorID)
+        var entries: [WorkspaceSlide.Entry] = []
+        for index in [active - 1, active + 1] where list.indices.contains(index) {
+            let boxes = resolveTargetBoxes(monitor: monitor, workspaceIndex: index)
+            for (id, box) in boxes {
+                entries.append(WorkspaceSlide.Entry(id: id, from: box, to: box))
+            }
+            for (id, saved) in list[index].floating {
+                let box = saved.clamped(into: tilingArea(for: monitor))
+                entries.append(WorkspaceSlide.Entry(id: id, from: box, to: box))
+            }
+        }
+        slidePrewarmSink(entries)
+    }
+
+    func mayLandPublicationFocus(on monitor: MonitorId, request: FocusRequest? = nil) -> Bool {
+        if let request { return focusRequestIsCurrent(request, on: monitor) }
+        guard let focused = focusedWindowID, let owner = assignment(of: focused)?.monitor else { return true }
+        return owner == monitor
+    }
+
+    func settleAfterPublication(on monitorID: MonitorId) {
+        guard let monitor = store.monitor(with: monitorID) else { return }
+        parkPending(on: monitorID)
+        pruneEmptyInactiveWorkspaces(on: monitorID)
+        deferred.prunes.remove(monitorID)
+        drainPendingAdoptions(on: monitorID)
+        relayout(monitor: monitor, animated: false)
+        persistState()
+    }
+
+    func drainPendingAdoptions(on monitor: MonitorId? = nil) {
+        if let id = pendingPanelAdoption, monitor == nil || panelMonitor()?.id == monitor {
+            pendingPanelAdoption = nil
+            if let record = catalog.records[id], canBackgroundAdoptPanel(record) {
+                adoptPanel(record)
+            }
+        }
+        let ids = deferred.adoptions.filter { id in
+            monitor == nil || deferred.createdPlacements[id]?.monitor == monitor
+                || (deferred.createdPlacements[id] == nil && catalog.records[id].flatMap { spaceMonitor(for: $0)?.id } == monitor)
+        }
+        let drained = Set(ids)
+        deferred.adoptions.removeAll { drained.contains($0) }
+        for id in ids {
+            guard let record = catalog.records[id], let target = createdPlacementTarget(for: record) else { continue }
+            _ = adoptCreatedPlacement(record, target: target)
+        }
+        refreshCaptureWanted()
+    }
+
+    func pruneEmptyInactiveWorkspaces(on display: MonitorId? = nil) {
+        for monitor in store.monitors where display == nil || monitor.id == display {
+            _ = store.pruneEmptyInactive(for: monitor.id)
+        }
+    }
+
+    static func raiseOrder(
+        columns: [[WindowId]],
+        boxes: [WindowId: Box],
+        viewport: Double,
+        area: Box,
+        floating: [(id: WindowId, frame: Box, pinned: Bool)],
+        focused: WindowId?
+    ) -> [WindowId] {
+        var order: [WindowId] = []
+        var seen = Set<WindowId>()
+        for column in columns {
+            for id in column where !seen.contains(id) {
+                guard let box = boxes[id] else { continue }
+                if Box(x: box.x - viewport, y: box.y, width: box.width, height: box.height).overlaps(area) {
+                    order.append(id)
+                    seen.insert(id)
+                }
+            }
+        }
+        for entry in floating where !seen.contains(entry.id) {
+            if entry.pinned || entry.frame.overlaps(area) {
+                order.append(entry.id)
+                seen.insert(entry.id)
+            }
+        }
+        if let focused, let index = order.firstIndex(of: focused) {
+            order.remove(at: index)
+            order.append(focused)
+        }
+        return order
+    }
+
+    func parkPending(on display: MonitorId? = nil) {
+        let pending = deferred.parks.filter { display == nil || $0.0 == display }
+        deferred.parks.removeAll { display == nil || $0.0 == display }
+        for (monitorID, workspaceID) in pending {
+            guard let index = store.index(ofWorkspace: workspaceID, for: monitorID),
+                store.activeWorkspace(for: monitorID)?.id != workspaceID
+            else { continue }
+            park(monitorID: monitorID, workspaceIndex: index)
+        }
+    }
+
+    static func captureSlotPixels(for box: Box, scale: Double) -> (width: Int, height: Int) {
+        (
+            max(Int((box.width * scale).rounded()), 1),
+            max(Int((box.height * scale).rounded()), 1)
+        )
+    }
+
+    func parkFrame(for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner? = nil) -> Box {
+        let size = lastApplied[record.windowID] ?? record.frame
+        return parker.parkedFrame(
+            windowSize: (size.width, size.height),
+            monitor: monitor,
+            corner: corner ?? ParkCorner.parkingCorner(for: monitor, monitors: store.monitors)
+        )
+    }
+
+    func park(monitorID: MonitorId, workspaceIndex: Int) {
+        guard let context = workspaceContext(monitorID: monitorID, index: workspaceIndex) else { return }
+        let monitor = context.monitor
+        let workspace = context.workspace
+        for id in workspace.state.columns.flatMap({ $0 }) {
+            guard let record = catalog.records[id] else { continue }
+            applyFrame(id, parkFrame(for: record, monitor: monitor), on: monitor.id)
+        }
+        for id in Array(workspace.floating.keys) {
+            guard let record = catalog.records[id] else { continue }
+            let current = lastApplied[id] ?? record.frame
+            if !parker.isParked(current, monitors: store.monitors) {
+                workspace.floating[id] = current
+            }
+            applyFrame(id, parkFrame(for: record, monitor: monitor), on: monitor.id)
+        }
+    }
+}

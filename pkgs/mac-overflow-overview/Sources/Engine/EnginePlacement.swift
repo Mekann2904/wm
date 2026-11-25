@@ -1,0 +1,184 @@
+import Foundation
+
+extension Engine {
+    func demoteToFloating(_ record: WindowRecord) {
+        guard record.classification == .tiled,
+            record.tilingMode == .tiled,
+            let location = assignments[record.windowID],
+            moveToFloating(record, at: location, frame: record.frame, mode: .writeFailureFloating)
+        else { return }
+
+        FileHandle.standardError.write(
+            Data("[mac-overflow-overview] demoted window \(record.windowID) (\(record.ownerName)) to floating after repeated AX write failures\n".utf8)
+        )
+        if let monitor = store.monitor(with: location.monitor) {
+            relayout(monitor: monitor, animated: false)
+            if store.activeWorkspaceIndex(for: monitor.id) != location.index {
+                applyFrame(record.windowID, parkFrame(for: record, monitor: monitor), on: monitor.id)
+            }
+        }
+    }
+
+    public func floatForCapsOverlay(_ record: WindowRecord) {
+        guard assignments[record.windowID] != nil || floatingAssignments[record.windowID] != nil
+        else {
+            record.tilingMode = .userFloating
+            return
+        }
+        let monitorID = (assignments[record.windowID] ?? floatingAssignments[record.windowID])?.monitor
+        removeWindow(id: record.windowID)
+        record.tilingMode = .userFloating
+        FileHandle.standardError.write(
+            Data("[mac-overflow-overview] caps overlay: window \(record.windowID) (\(record.ownerName)) left the workspace model\n".utf8)
+        )
+        if let monitorID, let monitor = store.monitor(with: monitorID) {
+            relayout(monitor: monitor, animated: false)
+        }
+    }
+
+    public func releaseCapsOverlayWindow(_ id: WindowId) {
+        catalog.floatingWindowIDs.remove(id)
+    }
+
+    func demoteUnlessMinimized(_ record: WindowRecord) {
+        let id = record.windowID
+        let element = record.element
+        let epoch = assignment(of: id).map { contextEpoch(on: $0.monitor) }
+        AXKernel.lane(for: record.pid).async { [weak self] in
+            let minimized = AXKernel.isMinimized(element)
+            DispatchQueue.main.async {
+                guard let self, epoch.map({ self.isCurrent($0) }) ?? true,
+                    let live = self.catalog.records[id],
+                    live.writeFailures >= Animator.FailurePolicy.consecutiveFailureLimit
+                else { return }
+                if minimized {
+                    live.writeFailures = 0
+                    live.presumedMinimized = true
+                    Trace.log("demotion skipped (minimized) id=\(id)")
+                } else {
+                    self.demoteToFloating(live)
+                }
+            }
+        }
+    }
+
+    typealias WindowLocations = [WindowId: (monitor: MonitorId, index: Int)]
+
+    func placementSnapshot() -> WindowLocations {
+        assignments.merging(floatingAssignments) { tiled, _ in tiled }
+    }
+
+    public func assignment(of id: WindowId) -> (monitor: MonitorId, index: Int)? {
+        assignment(of: id, in: nil)
+    }
+
+    func assignment(of id: WindowId, in locations: WindowLocations?) -> (monitor: MonitorId, index: Int)? {
+        if let locations { return locations[id] }
+        if let location = store.location(of: id) { return location }
+        return pinnedPlacements[id].map { ($0.monitor, -1) }
+    }
+
+    @discardableResult
+    private func moveToFloating(
+        _ record: WindowRecord,
+        at location: (monitor: MonitorId, index: Int),
+        frame: Box,
+        mode: TilingMode
+    ) -> Bool {
+        guard mode != .tiled,
+            let assigned = assignments[record.windowID],
+            assigned.monitor == location.monitor,
+            assigned.index == location.index,
+            let context = workspaceContext(monitorID: location.monitor, index: location.index)
+        else { return false }
+
+        removeWindow(id: record.windowID)
+        record.tilingMode = mode
+        context.workspace.floating[record.windowID] = frame
+        return true
+    }
+
+    func insertWindow(
+        _ id: WindowId,
+        at point: Point?,
+        preferring preferred: MonitorInfo? = nil,
+        snapToTarget: Bool = false
+    ) {
+        guard let destination = Engine.insertionDestination(
+            point: point,
+            preferred: preferred,
+            monitors: store.monitors
+        ) else { return }
+        guard destination.planByPointer,
+            let point,
+            let workspace = store.activeWorkspace(for: destination.monitor.id)
+        else {
+            applyInsertion(nil, for: id, monitor: destination.monitor, snapToTarget: snapToTarget)
+            return
+        }
+        let context = dropPlanContext(
+            monitor: destination.monitor,
+            workspaceIndex: store.activeWorkspaceIndex(for: destination.monitor.id)
+        )
+        let planned = Model.planInsertion(
+            workspace.state,
+            context.targets,
+            context.contentPoint(point),
+            dropArea: context.dropArea
+        )
+        applyInsertion(planned, for: id, monitor: destination.monitor, snapToTarget: snapToTarget)
+    }
+
+    static func insertionDestination(
+        point: Point?,
+        preferred: MonitorInfo?,
+        monitors: [MonitorInfo]
+    ) -> (monitor: MonitorInfo, planByPointer: Bool)? {
+        if let preferred {
+            let pointerOnHint = point.map { preferred.frame.contains($0) } ?? false
+            return (preferred, pointerOnHint)
+        }
+        guard let monitor = point.flatMap({ pointer in
+            monitors.first { $0.workArea.contains(pointer) }
+                ?? monitors.first { $0.frame.contains(pointer) }
+        }) ?? monitors.first else { return nil }
+        return (monitor, point != nil)
+    }
+
+    func applyInsertion(
+        _ insertion: Insertion?,
+        for id: WindowId,
+        monitor: MonitorInfo,
+        workspaceIndex: Int? = nil,
+        snapToTarget: Bool = false
+    ) {
+        let index = workspaceIndex ?? store.activeWorkspaceIndex(for: monitor.id)
+        guard let context = workspaceContext(monitorID: monitor.id, index: index) else { return }
+        let workspace = context.workspace
+        let columnsBefore = workspace.state.columns.count
+        Model.insert(&workspace.state, id, insertion, policy: modelPolicy(on: monitor.id))
+        if workspace.state.columns.count > columnsBefore,
+            let position = findWindow(id, in: workspace.state)
+        {
+            let page = Model.pageForColumn(
+                workspace.state,
+                policy: modelPolicy(on: monitor.id),
+                column: position.column,
+                direction: 1
+            )
+            if let pageTarget = selectPage(page, workspace: workspace, monitor: monitor) {
+                let geometry = layoutGeometry(workspace.state, monitor: monitor)
+                workspace.state.viewport = Model.clampViewport(
+                    pageTarget,
+                    geometry.contentWidth,
+                    tilingArea(for: monitor).width
+                )
+            }
+        }
+        relayout(
+            monitor: monitor,
+            animated: !animator.instant,
+            snap: snapToTarget ? [id] : []
+        )
+    }
+}

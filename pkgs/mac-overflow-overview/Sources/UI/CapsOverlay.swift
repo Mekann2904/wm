@@ -1,0 +1,589 @@
+import AppKit
+import CoreGraphics
+import Foundation
+
+final class CapsOverlayController {
+    private unowned let engine: Engine
+    private var config: Config
+    private(set) var shown = false
+    private var windowID: WindowId?
+    private var windowFrame: Box?
+    private var windowElement: AXUIElement?
+    private var tickTimer: Timer?
+    private var launchAttempts = 0
+    private var launchTimer: Timer?
+    private var workspaceObservers: [NSObjectProtocol] = []
+    private var ownedWindowID: WindowId?
+    private var retreatMonitorID: MonitorId?
+
+    static func persistedOwnerPlausible(_ id: WindowId, bundleIdentifier: String) -> Bool {
+        guard
+            let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier).first
+        else { return false }
+        guard
+            let raw = CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(truncatingIfNeeded: id))
+        else { return true }
+        let listing = AXKernel.parseWindowList(raw).first { $0.id == id }
+        guard let listing else { return true }
+        return listing.pid == app.processIdentifier
+    }
+    private var summoning = false
+    private var summonExclusions: Set<WindowId> = []
+    private var lastDedicatedLaunchAt: CFAbsoluteTime?
+    private var liftAssertUntil: CFAbsoluteTime?
+    private var holdsFocus = false
+    private var releasedThisSummon = false
+    private var ownedMissCount = 0
+    private var centeringPending = false
+    init(engine: Engine, config: Config) {
+        self.engine = engine
+        self.config = config
+        if let persisted = loadPersistedOwnership() {
+            if Self.persistedOwnerPlausible(persisted, bundleIdentifier: config.capsOverlay.bundleIdentifier) {
+                ownedWindowID = persisted
+                engine.catalog.floatingWindowIDs = [persisted]
+                OverlayLog.write("restored ownership id=\(persisted)")
+            } else {
+                releasePersistedOwnership()
+                OverlayLog.write("dropped stale ownership id=\(persisted)")
+            }
+        }
+    }
+
+    func start() {
+        let center = NSWorkspace.shared.notificationCenter
+        workspaceObservers.append(
+            center.addObserver(
+                forName: NSWorkspace.didTerminateApplicationNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] note in
+                self?.appTerminated(note)
+            }
+        )
+    }
+
+    func stop() {
+        for observer in workspaceObservers {
+            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+        }
+        workspaceObservers.removeAll()
+        endShow()
+    }
+
+    func refresh(config: Config) {
+        let bundleChanged = config.capsOverlay.bundleIdentifier
+            != self.config.capsOverlay.bundleIdentifier
+        self.config = config
+        if bundleChanged, ownedWindowID != nil {
+            summoning = false
+            summonExclusions = []
+            releaseOwnedWindow()
+            if shown { clearWindow() }
+        }
+    }
+
+    func toggle() {
+        shown ? hide() : show()
+    }
+
+    func show() {
+        releasedThisSummon = false
+        guard let app = targetApp() else {
+            launch()
+            return
+        }
+        let summonMonitor = targetMonitor()
+        if CapsOverlayRules.zenOwnsSummonMonitor(
+            workspaces: engine.store.workspaces(for: summonMonitor.id),
+            activeWorkspaceID: engine.store.activeWorkspace(for: summonMonitor.id)?.id
+        ) {
+            engine.setZen(on: false)
+        }
+        shown = true
+        centeringPending = true
+        app.unhide()
+        if ownedWindowID == nil {
+            adoptPersistedDedicatedWindow(pid: app.processIdentifier)
+        }
+        if let owned = ownedWindowID {
+            captureWindow(pid: app.processIdentifier)
+            if windowID == owned {
+                liftAssertUntil = CFAbsoluteTimeGetCurrent() + 2.5
+                settle()
+                activate()
+                armTick()
+                OverlayLog.write("show id=\(windowID.map(String.init) ?? "nil")")
+                return
+            }
+            OverlayLog.write("show pending id=\(owned)")
+            ownedMissCount = 0
+            liftAssertUntil = CFAbsoluteTimeGetCurrent() + 2.5
+            settle()
+            activate()
+            armTick()
+            return
+        }
+        summonDedicatedWindow(pid: app.processIdentifier)
+    }
+
+    func hide() {
+        parkDedicatedWindow()
+        endShow()
+        OverlayLog.write("hide")
+    }
+
+    private func endShow() {
+        shown = false
+        centeringPending = false
+        summoning = false
+        summonExclusions = []
+        cancelLaunch()
+        engine.setOverlayRetreat(on: false, monitorID: retreatMonitorID ?? targetMonitor().id)
+        retreatMonitorID = nil
+        liftAssertUntil = nil
+        holdsFocus = false
+        releasedThisSummon = false
+        clearWindow()
+        tickTimer?.invalidate()
+        tickTimer = nil
+    }
+
+    private func publishFrame(_ frame: Box) {
+        if let id = windowID, engine.catalog.records[id] != nil {
+            engine.applyFrame(id, frame)
+        } else if let element = windowElement {
+            _ = applyFrame(frame, to: element)
+        }
+    }
+
+    private func parkDedicatedWindow() {
+        let monitor = targetMonitor()
+        if let id = windowID, let record = engine.catalog.records[id] {
+            engine.applyFrame(id, engine.parkFrame(for: record, monitor: monitor, corner: .bottomRight))
+        } else if let element = windowElement, let frame = windowFrame {
+            let parked = Parker().parkedFrame(
+                windowSize: (frame.width, frame.height),
+                monitor: monitor,
+                corner: .bottomRight
+            )
+            _ = applyFrame(parked, to: element)
+        }
+    }
+
+    private func cancelLaunch() {
+        launchTimer?.invalidate()
+        launchTimer = nil
+    }
+
+    func holdsFollowMouse() -> Bool {
+        shown && holdsFocus
+    }
+
+    func releaseFocusHold() {
+        holdsFocus = false
+        releasedThisSummon = true
+    }
+
+    func activate() {
+        guard let app = targetApp(), let element = windowElement else { return }
+        liftWindow(app: app, element: element)
+    }
+
+    private func liftWindow(app: NSRunningApplication, element: AXUIElement) {
+        holdsFocus = true
+        app.activate(options: [])
+        AXUIElementPerformAction(element, kAXRaiseAction as CFString)
+        let appElement = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetAttributeValue(element, kAXMainAttribute as CFString, kCFBooleanTrue)
+        AXUIElementSetAttributeValue(
+            appElement,
+            kAXFocusedWindowAttribute as CFString,
+            element
+        )
+    }
+
+    private func assertLiftWhileFresh() {
+        guard let app = targetApp(), let element = windowElement,
+            CapsOverlayRules.liftWhileFresh(
+                shown: shown,
+                liftAssertUntil: liftAssertUntil,
+                now: CFAbsoluteTimeGetCurrent(),
+                releasedThisSummon: releasedThisSummon,
+                overlayWindowIsFront: overlayWindowIsFront()
+            )
+        else { return }
+        liftWindow(app: app, element: element)
+    }
+
+    var statusDescription: String {
+        if !shown { return "hidden" }
+        return appIsActive() ? "shown active" : "shown inactive"
+    }
+
+    private func targetApp() -> NSRunningApplication? {
+        NSWorkspace.shared.runningApplications.first {
+            $0.bundleIdentifier == config.capsOverlay.bundleIdentifier
+        }
+    }
+
+    private func appIsActive() -> Bool {
+        NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+            == config.capsOverlay.bundleIdentifier
+    }
+
+    private func overlayWindowIsFront() -> Bool {
+        guard appIsActive(), let app = targetApp(), let id = windowID else { return false }
+        let appElement = AXUIElementCreateApplication(app.processIdentifier)
+        return FocusController.focusedWindow(of: appElement) == id
+    }
+
+    private func targetMonitor() -> MonitorInfo {
+        if let id = engine.focusedWindowID,
+            let frame = engine.catalog.records[id]?.frame
+        {
+            let center = Point(x: frame.x + frame.width / 2, y: frame.y + frame.height / 2)
+            if let monitor = engine.store.monitors.first(where: { $0.frame.contains(center) }) {
+                return monitor
+            }
+        }
+        return engine.store.monitors.first
+            ?? MonitorInfo(id: 0, workArea: Box(), frame: Box(), backingScale: 1)
+    }
+
+    @discardableResult
+    private func settle() -> Bool {
+        guard let app = targetApp() else { return false }
+        let held = windowElement != nil && windowID != nil
+        let readable = windowElement.flatMap { AXKernel.frame(of: $0) } != nil
+        if CapsOverlayRules.captureNeeded(heldWindow: held, frameReadable: readable) {
+            captureWindow(pid: app.processIdentifier)
+        }
+        guard windowFrame != nil else { return false }
+        claimWindow()
+        if centeringPending {
+            let target = engine.zenArea(for: targetMonitor())
+            publishFrame(target)
+            windowFrame = target
+            centeringPending = false
+        }
+        engine.setOverlayRetreat(on: true, monitorID: targetMonitor().id)
+        retreatMonitorID = targetMonitor().id
+        return true
+    }
+
+    func expectsNewcomer(_ record: WindowRecord) -> Bool {
+        guard summoning else { return false }
+        return NSRunningApplication.runningApplications(withBundleIdentifier: config.capsOverlay.bundleIdentifier)
+            .contains { $0.processIdentifier == record.pid }
+    }
+
+    func interactionFrame() -> Box? {
+        guard shown, ownedWindowID != nil else { return nil }
+        return windowFrame
+    }
+
+    private func claimWindow() {
+        guard let id = windowID else { return }
+        ownedWindowID = id
+        ownedMissCount = 0
+        summoning = false
+        summonExclusions = []
+        engine.catalog.floatingWindowIDs = [id]
+        persistOwnership()
+        if let record = engine.catalog.records[id], record.isTiled {
+            engine.floatForCapsOverlay(record)
+        }
+    }
+
+    private func releaseOwnedWindow() {
+        let released = ownedWindowID
+        ownedWindowID = nil
+        releasePersistedOwnership()
+        if let released { engine.releaseCapsOverlayWindow(released) }
+    }
+
+    private func adoptPersistedDedicatedWindow(pid: pid_t) {
+        guard let record = engine.catalog.records.values.first(where: {
+            $0.pid == pid && $0.tilingMode == .userFloating
+        }) else { return }
+        ownedWindowID = record.windowID
+        OverlayLog.write("adopted persisted dedicated window id=\(record.windowID)")
+    }
+
+    private func reclaimIfTiled() {
+        guard let id = windowID, let record = engine.catalog.records[id], record.isTiled
+        else { return }
+        engine.floatForCapsOverlay(record)
+    }
+
+    private func captureWindow(pid: pid_t) {
+        let appElement = AXUIElementCreateApplication(pid)
+        let windows = AXKernel.elementArrayValue(
+            appElement,
+            kAXWindowsAttribute as String
+        )
+        var ownedElement: AXUIElement?
+        var ownedFrame: Box?
+        var candidates: [CapsOverlayRules.SummonCandidate] = []
+        for element in windows {
+            guard AXKernel.stringValue(element, kAXRoleAttribute as String) == "AXWindow",
+                AXKernel.stringValue(element, kAXSubroleAttribute as String) == "AXStandardWindow",
+                let frame = AXKernel.frame(of: element),
+                let id = AXKernel.windowID(of: element),
+                !engine.isPanelWindow(id)
+            else { continue }
+            if let owned = ownedWindowID, id == owned {
+                ownedElement = element
+                ownedFrame = frame
+                continue
+            }
+            guard summoning, !summonExclusions.contains(id) else { continue }
+            candidates.append(
+                CapsOverlayRules.SummonCandidate(element: element, id: id, frame: frame)
+            )
+        }
+        if let ownedElement, let ownedFrame {
+            windowElement = ownedElement
+            windowFrame = ownedFrame
+            windowID = ownedWindowID
+            return
+        }
+        let mainWindow = AXKernel.elementValue(
+            appElement,
+            kAXMainWindowAttribute as String
+        )
+        let mainID = mainWindow.flatMap(AXKernel.windowIDIfWindow)
+        let target = CapsOverlayRules.keyWindowTarget(
+            candidates: candidates,
+            mainID: mainID
+        )
+        windowElement = target?.element
+        windowFrame = target?.frame
+        windowID = target?.id
+    }
+
+    private func clearWindow() {
+        windowElement = nil
+        windowFrame = nil
+        windowID = nil
+    }
+
+    private func applyFrame(_ frame: Box, to element: AXUIElement) -> Bool {
+        var size = CGSize(width: frame.width, height: frame.height)
+        guard let sizeValue = AXValueCreate(.cgSize, &size) else { return false }
+        var point = CGPoint(x: frame.x, y: frame.y)
+        guard let positionValue = AXValueCreate(.cgPoint, &point) else { return false }
+        guard AXUIElementSetAttributeValue(
+            element, kAXSizeAttribute as CFString, sizeValue
+        ) == .success else { return false }
+        return AXUIElementSetAttributeValue(
+            element, kAXPositionAttribute as CFString, positionValue
+        ) == .success
+    }
+
+    private func launch() {
+        shown = true
+        centeringPending = true
+        summoning = true
+        summonExclusions = []
+        launchAttempts = 0
+        let bundleID = config.capsOverlay.bundleIdentifier
+        guard
+            let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
+        else {
+            OverlayLog.write("no application for \(bundleID)")
+            hide()
+            return
+        }
+        NSWorkspace.shared.openApplication(
+            at: url,
+            configuration: NSWorkspace.OpenConfiguration()
+        ) { _, error in
+            if let error {
+                OverlayLog.write("launch failed: \(error)")
+            }
+        }
+        OverlayLog.write("launching \(bundleID)")
+        armTick()
+        launchTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            self?.pollLaunched()
+        }
+        RunLoop.main.add(launchTimer!, forMode: .common)
+    }
+
+    private func summonDedicatedWindow(pid: pid_t) {
+        summoning = true
+        summonExclusions = standardWindowIDs(pid: pid)
+        let throttled = lastDedicatedLaunchAt.map { CFAbsoluteTimeGetCurrent() - $0 < 3.0 }
+            ?? false
+        if throttled {
+            OverlayLog.write("dedicated launch throttled (baseline \(summonExclusions.count))")
+        } else {
+            lastDedicatedLaunchAt = CFAbsoluteTimeGetCurrent()
+            let bundleID = config.capsOverlay.bundleIdentifier
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+            let extra = config.capsOverlay.launchArgument
+                .split(separator: " ").map(String.init)
+            process.arguments = ["-n", "-b", bundleID]
+                + (extra.isEmpty ? [] : ["--args"] + extra)
+            OverlayLog.write(
+                "launching dedicated window \(bundleID) \(extra.joined(separator: " "))"
+            )
+            do {
+                try process.run()
+            } catch {
+                OverlayLog.write("dedicated launch failed: \(error.localizedDescription)")
+                hide()
+                return
+            }
+        }
+        launchAttempts = 0
+        armTick()
+        launchTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            self?.pollLaunched()
+        }
+        RunLoop.main.add(launchTimer!, forMode: .common)
+    }
+
+    private static var ownershipFileURL: URL {
+        URL(fileURLWithPath: NSHomeDirectory() + "/Library/Application Support/mac-overflow-overview/caps-overlay.json")
+    }
+
+    private struct PersistedOwnership: Codable {
+        var ownedWindowID: WindowId
+    }
+
+    private func persistOwnership() {
+        guard let id = ownedWindowID,
+            let data = try? JSONEncoder().encode(PersistedOwnership(ownedWindowID: id))
+        else { return }
+        try? data.write(to: Self.ownershipFileURL)
+    }
+
+    private func loadPersistedOwnership() -> WindowId? {
+        guard let data = try? Data(contentsOf: Self.ownershipFileURL),
+            let parsed = try? JSONDecoder().decode(PersistedOwnership.self, from: data)
+        else { return nil }
+        return parsed.ownedWindowID
+    }
+
+    private func releasePersistedOwnership() {
+        try? FileManager.default.removeItem(at: Self.ownershipFileURL)
+    }
+
+    private func standardWindowIDs(pid: pid_t) -> Set<WindowId> {
+        let appElement = AXUIElementCreateApplication(pid)
+        var ids = Set<WindowId>()
+        for element in AXKernel.elementArrayValue(appElement, kAXWindowsAttribute as String) {
+            guard AXKernel.stringValue(element, kAXRoleAttribute as String) == "AXWindow",
+                AXKernel.stringValue(element, kAXSubroleAttribute as String) == "AXStandardWindow",
+                let id = AXKernel.windowID(of: element)
+            else { continue }
+            ids.insert(id)
+        }
+        return ids
+    }
+
+    private func pollLaunched() {
+        launchAttempts += 1
+        guard launchAttempts <= 20 else {
+            OverlayLog.write("launch window never appeared")
+            hide()
+            return
+        }
+        guard shown else {
+            cancelLaunch()
+            OverlayLog.write("launch cancelled")
+            return
+        }
+        guard settle() else { return }
+        cancelLaunch()
+        liftAssertUntil = CFAbsoluteTimeGetCurrent() + 2.5
+        activate()
+        OverlayLog.write("launched, window id=\(windowID.map(String.init) ?? "nil")")
+    }
+
+    private func armTick() {
+        tickTimer?.invalidate()
+        tickTimer = Timer.scheduledTimer(withTimeInterval: 0.7, repeats: true) { [weak self] _ in
+            self?.tick()
+        }
+        RunLoop.main.add(tickTimer!, forMode: .common)
+    }
+
+    private func tick() {
+        guard shown else { return }
+        guard targetApp() != nil else {
+            hide()
+            return
+        }
+        if launchTimer == nil {
+            if let element = windowElement, windowID != nil,
+                let frame = AXKernel.frame(of: element)
+            {
+                windowFrame = frame
+                ownedMissCount = CapsOverlayRules.ownedWindowLadder(
+                    frameReadable: true,
+                    heldID: windowID,
+                    ownedID: ownedWindowID,
+                    misses: ownedMissCount
+                ).misses
+                if centeringPending {
+                    settle()
+                }
+                let monitor = targetMonitor()
+                if CapsOverlayRules.zenOwnsSummonMonitor(
+                    workspaces: engine.store.workspaces(for: monitor.id),
+                    activeWorkspaceID: engine.store.activeWorkspace(for: monitor.id)?.id
+                ) {
+                    hide()
+                    return
+                }
+            } else {
+                settle()
+                let ladder = CapsOverlayRules.ownedWindowLadder(
+                    frameReadable: false,
+                    heldID: windowID,
+                    ownedID: ownedWindowID,
+                    misses: ownedMissCount
+                )
+                ownedMissCount = ladder.misses
+                if ladder.release {
+                    OverlayLog.write("owned window gone id=\(ownedWindowID!)")
+                    releaseOwnedWindow()
+                    hide()
+                    return
+                }
+            }
+        }
+        reclaimIfTiled()
+        assertLiftWhileFresh()
+    }
+
+    private func appTerminated(_ note: Notification) {
+        guard
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey]
+                as? NSRunningApplication,
+            app.bundleIdentifier == config.capsOverlay.bundleIdentifier
+        else { return }
+        guard targetApp() == nil else { return }
+        if shown {
+            endShow()
+        }
+        releaseOwnedWindow()
+        summoning = false
+        summonExclusions = []
+        lastDedicatedLaunchAt = nil
+        OverlayLog.write("app terminated")
+    }
+}
+
+private enum OverlayLog {
+    static func write(_ message: String) {
+        FileHandle.standardError.write(
+            Data("[mac-overflow-overview] caps overlay: \(message)\n".utf8)
+        )
+    }
+}

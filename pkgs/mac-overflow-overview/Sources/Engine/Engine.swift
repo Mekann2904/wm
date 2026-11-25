@@ -1,0 +1,754 @@
+import AppKit
+import CoreGraphics
+import Foundation
+
+public final class Engine {
+    public let catalog = WindowCatalog()
+    public let observer = WindowObserver()
+    public let applier = FrameApplier()
+    public let store: WorkspaceStore
+    var activeSpaceID: Int?
+    var spaceOfDisplay: [MonitorId: Int] = [:] {
+        didSet { visibleSpaceIDs = Set(spaceOfDisplay.values) }
+    }
+    private(set) var visibleSpaceIDs: Set<Int> = []
+    var spaceContexts: [SpaceContextKey: SpaceContextBox] = [:] {
+        didSet {
+            hibernatedWindowIDs = spaceContexts.values.reduce(into: []) { $0.formUnion($1.windowIDs) }
+        }
+    }
+    private(set) var hibernatedWindowIDs: Set<WindowId> = []
+    var contextGenerations: [MonitorId: UInt64] = [:]
+    var spaceTracker: SpaceTracker?
+    var spaceChangeConfirmTimer: Timer?
+    var pendingSpaceSnapshot: SpaceSight.Snapshot?
+    var suspendedDisplays: Set<MonitorId> = []
+    public let parker = Parker()
+    let wallpaperCache = WallpaperCache()
+    let workspaceSlideProxy: WorkspaceSlideProxy
+    var slidePrewarmSink: ([WorkspaceSlide.Entry]) -> Void = { WorkspaceSlideProxy.prewarmSnapshots($0) }
+    var proxySlideGenerations: [MonitorId: PublicationGeneration] = [:]
+    public internal(set) var config: Config
+    var animator: Animator!
+    public let capture: CaptureManager
+    public var overlay: OverviewCoordinator?
+    var activeBorder: ActiveBorderController?
+
+    lazy var focusArbiter = FocusArbiter(engine: self)
+    lazy var changes = WindowChangeInterpreter(engine: self)
+    let dropIndicator = DropIndicator()
+    lazy var stateWriter = StateWriter()
+
+    struct PinnedPlacement {
+        var monitor: MonitorId
+        var frame: Box
+    }
+    var pinnedPlacements: [WindowId: PinnedPlacement] = [:]
+
+    struct PanelState {
+        var windows: [Int: WindowId] = [:]
+        var selected: Int = 0
+        var open: Bool = false
+    }
+
+    struct PanelCloseStreak {
+        var closes: Int
+        var dockedAt: CFAbsoluteTime
+    }
+
+    public enum PanelAction {
+        case on, off, toggle
+    }
+
+    var panel: PanelState?
+    var panelLaunchPending = false
+    var panelContentSince: CFAbsoluteTime?
+    var pendingPanelDecision: Set<WindowId> = []
+    var panelLastLaunchAt: [Int: CFAbsoluteTime] = [:]
+    var panelLaunch: (String, [String]) throws -> Void = Engine.openPanelProcess
+    var panelAppIsRunning: (String) -> Bool = Engine.panelAppRunning
+    var panelCloseStreak: [Int: PanelCloseStreak] = [:]
+    var panelLossExpectedIds: Set<WindowId> = []
+    var panelLossMaybeAliveIds: Set<WindowId> = []
+    var panelRefillDelayOverride: CFTimeInterval?
+    var panelRefillWork: DispatchWorkItem?
+    var panelLaunchAttempts = 0
+    var panelWidthsByDisplay: [DisplayIdentity: Double] = [:]
+    var panelMaximized = false
+    var pendingPanelAdoption: WindowId?
+    var onPanelChanged: (() -> Void)?
+
+    var assignments: [WindowId: (monitor: MonitorId, index: Int)] {
+        var result: [WindowId: (monitor: MonitorId, index: Int)] = [:]
+        for monitor in store.monitors {
+            for (index, workspace) in store.workspaces(for: monitor.id).enumerated() {
+                for id in workspace.state.columns.flatMap({ $0 }) {
+                    result[id] = (monitor.id, index)
+                }
+            }
+        }
+        return result
+    }
+
+    var floatingAssignments: [WindowId: (monitor: MonitorId, index: Int)] {
+        var result: [WindowId: (monitor: MonitorId, index: Int)] = [:]
+        for monitor in store.monitors {
+            for (index, workspace) in store.workspaces(for: monitor.id).enumerated() {
+                for id in workspace.floating.keys { result[id] = (monitor.id, index) }
+            }
+        }
+        for (id, placement) in pinnedPlacements { result[id] = (placement.monitor, -1) }
+        return result
+    }
+    var lastApplied: [WindowId: Box] = [:]
+
+    var gaveUpWrites: Set<WindowId> = []
+
+    var readNativeFullscreen: (AXUIElement) -> Bool? = { AXKernel.boolValue($0, kAXFullScreenAttribute as String) }
+    var nativeFullscreenProbes: Set<WindowId> = []
+    var nativeFullscreenBlindPids: Set<pid_t> = []
+
+    var readWindowServerFrames: (Set<WindowId>) -> [WindowId: Box] = AXKernel.windowServerFrames
+
+    public var capsOverlayExpectsNewcomer: ((WindowRecord) -> Bool)?
+
+    public var overlayInteractionFrame: (() -> Box?)?
+
+    public var onOverlayDismiss: (() -> Void)?
+    public internal(set) var focusedWindowID: WindowId?
+
+    public internal(set) var overviewOpenMonitorID: MonitorId?
+
+    var visibleColumnsByDisplay: [DisplayIdentity: Int] = [:]
+
+    func visibleColumns(for display: DisplayIdentity?) -> Int {
+        max(display.flatMap { visibleColumnsByDisplay[$0] } ?? config.visibleColumns, 1)
+    }
+
+    func visibleColumns(on monitor: MonitorId?) -> Int {
+        visibleColumns(for: monitor.flatMap { store.monitor(with: $0)?.display })
+    }
+
+    func modelPolicy(for display: DisplayIdentity?) -> LayoutPolicy {
+        LayoutPolicy(visibleColumns: visibleColumns(for: display))
+    }
+
+    func modelPolicy(on monitor: MonitorId? = nil) -> LayoutPolicy {
+        modelPolicy(for: monitor.flatMap { store.monitor(with: $0)?.display })
+    }
+
+    func pruneGroupsKeepingThePage(
+        _ workspace: Workspace,
+        monitor: MonitorInfo,
+        policy: LayoutPolicy
+    ) {
+        let hadPage = workspace.state.displayedPage != nil
+        Model.pruneGroups(&workspace.state, policy: policy)
+        if let page = workspace.state.displayedPage,
+            page.columnCount < min(workspace.state.columns.count, policy.visibleColumns),
+            let column = workspace.state.columns.firstIndex(where: { $0.contains(page.anchorWindow) })
+        {
+            workspace.state.displayedPage = Model.pageForColumn(
+                workspace.state,
+                policy: policy,
+                column: column,
+                direction: 0
+            )
+            return
+        }
+        guard hadPage, workspace.state.displayedPage == nil else { return }
+        workspace.state.displayedPage = Model.pageAtViewport(
+            workspace.state,
+            policy: policy,
+            geometry: layoutGeometry(workspace.state, monitor: monitor),
+            viewport: workspace.state.viewport,
+            areaWidth: tilingArea(for: monitor).width,
+            direction: 0
+        )
+    }
+
+    private var reconcileTimer: Timer?
+    struct LaunchProbe: Equatable {
+        let generation: UInt64
+        var attempt: Int
+    }
+    struct LaunchScanResult {
+        let drafts: [NewWindowDraft]
+        let needsAnotherProbe: Bool
+    }
+    var launchProbes: [pid_t: LaunchProbe] = [:]
+    var nextLaunchProbeGeneration: UInt64 = 1
+    private let publicationSequence = LayoutGenerationSequence()
+    var publicationCoordinator: LayoutPublicationCoordinator!
+
+    var lastInputActivityAt: CFAbsoluteTime? { displayWork.values.compactMap(\.lastInputActivityAt).max() }
+    private(set) var inputSerial: UInt64 = 0
+
+    func noteFocusInput(on monitor: MonitorId) {
+        inputSerial &+= 1
+        work(on: monitor).lastInputSerial = inputSerial
+    }
+
+    var lastLayoutBoxes: [WindowId: Box] = [:]
+    private(set) var layoutGeneration: UInt = 0
+    var frameEvidenceVersion: UInt = 0
+    var followMouseMemo: (key: EngineFocusSupport.FollowMouseKey, context: EngineFocusSupport.FollowMouseContext)?
+    var followMemoHits = 0
+    var followMemoMisses = 0
+    private var lastLayoutBoxOwners: [MonitorId: Set<WindowId>] = [:]
+
+    func notePublishedBoxes(_ boxes: [WindowId: Box], for monitor: MonitorInfo) {
+        let published = Set(boxes.keys)
+        for (id, owned) in lastLayoutBoxOwners where id != monitor.id {
+            lastLayoutBoxOwners[id] = owned.subtracting(published)
+        }
+        for id in lastLayoutBoxOwners[monitor.id] ?? [] {
+            lastLayoutBoxes[id] = nil
+        }
+        for (id, box) in boxes {
+            lastLayoutBoxes[id] = box
+        }
+        lastLayoutBoxOwners[monitor.id] = published
+        layoutGeneration &+= 1
+    }
+
+    func discardPublishedBoxes(on monitor: MonitorId) {
+        for id in lastLayoutBoxOwners.removeValue(forKey: monitor) ?? [] { lastLayoutBoxes[id] = nil }
+        layoutGeneration &+= 1
+    }
+
+    var lastWanted: Set<WindowId> = []
+    struct DeferredIntake {
+        var adoptions: [WindowId] = []
+        var parks: [(MonitorId, workspaceID: Int)] = []
+        var prunes: Set<MonitorId> = []
+        var tilingModeRestores: [WindowId: TilingMode] = [:]
+        var floatingRestores: [WindowId: StatePersistence.FloatingDisposition] = [:]
+        var createdPlacements: [WindowId: ContextEpoch] = [:]
+    }
+    var deferred = DeferredIntake()
+    var displayWork: [MonitorId: DisplayWork] = [:]
+    var blindnessStreak = 0
+    var lastCrossWorkspaceAt: [MonitorId: CFAbsoluteTime] = [:]
+
+    let clock: () -> CFAbsoluteTime
+    var readSpaceSnapshot: ([MonitorInfo]) -> SpaceSight.Snapshot?
+    var nativeSpaceSession: String? = NativeSpaceSession.current
+
+    var repairAttentionRequired = true
+
+    var reconcileQuietTicks = 0
+    var lastExternalActivityAt: CFAbsoluteTime?
+
+    public init(config: Config, monitors: [MonitorInfo] = MonitorInfo.all(),
+                clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent) {
+        self.clock = clock
+        self.readSpaceSnapshot = SpaceSight.snapshot
+        self.config = config
+        publicationCoordinator = LayoutPublicationCoordinator(sequence: publicationSequence)
+        store = WorkspaceStore(monitors: monitors)
+        capture = CaptureManager(
+            activeIntervalMs: config.captureFrameIntervalMs,
+            idleIntervalMs: config.captureIdleFrameIntervalMs
+        )
+        capture.seedSnapshot = WorkspaceSlide.cachedSnapshotImage
+        workspaceSlideProxy = WorkspaceSlideProxy(wallpaperCache: wallpaperCache)
+        animator = makeAnimator()
+        applier.onWriteResults = { [weak self] succeeded, failed in
+            guard let self else { return }
+            for id in succeeded {
+                self.catalog.records[id]?.writeFailures = 0
+                self.gaveUpWrites.remove(id)
+            }
+            self.gaveUpWrites.formUnion(failed)
+            guard failed.isEmpty || !SessionSight.blind else { return }
+            if !failed.isEmpty { repairAttentionRequired = true }
+            for id in failed {
+                guard let record = self.catalog.records[id] else { continue }
+                record.writeFailures += 1
+                if record.writeFailures >= Animator.FailurePolicy.consecutiveFailureLimit {
+                    self.demoteUnlessMinimized(record)
+                }
+            }
+        }
+        applier.onFrameMismatch = { [weak self] id, target, observed in
+            self?.handleFrameMismatch(id, target: target, observed: observed)
+        }
+    }
+
+    private func makeAnimator() -> Animator {
+        Animator(
+            duration: config.animationDurationMs / 1000.0,
+            easing: config.bezier,
+            apply: { [weak self] entry, frame in
+                guard let self else { return false }
+                return self.dispatchFrame(entry: entry, frame: frame)
+            },
+            onComplete: { [weak self] animation in
+                self?.animationDidComplete(animation)
+            }
+        )
+    }
+
+    static func shouldDeferReconcile(
+        lastInputActivityAt: CFAbsoluteTime?,
+        pendingFrameWrites: Bool
+    ) -> Bool {
+        if pendingFrameWrites { return true }
+        guard let lastInputActivityAt else { return false }
+        return CFAbsoluteTimeGetCurrent() - lastInputActivityAt < 0.5
+    }
+
+    public func start(promptForAccessibility: Bool = false) -> Bool {
+        guard AXKernel.isTrusted(prompt: promptForAccessibility) else {
+            if promptForAccessibility {
+                FileHandle.standardError.write(
+                    Data(
+                        "[mac-overflow-overview] Accessibility permission missing; requested the system permission dialog.\n".utf8
+                    )
+                )
+            }
+            return false
+        }
+
+        wireObserver()
+        startSpaceTracking()
+        restoreOrRebuild()
+
+        reconcileTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            self.observeSpaceTopology()
+            guard !self.slideInFlight else {
+                self.reconcileQuietTicks = 0
+                return
+            }
+            guard !Engine.shouldDeferReconcile(
+                lastInputActivityAt: self.lastInputActivityAt,
+                pendingFrameWrites: self.applier.hasPendingWork
+                    || self.displayWork.values.contains { $0.pan.pending }
+                    || self.changes.hasActiveDrags
+            ) else {
+                self.reconcileQuietTicks = 0
+                return
+            }
+            self.reconcileScanTick()
+        }
+        RunLoop.main.add(reconcileTimer!, forMode: .common)
+
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(screensChanged),
+            name: NSApplication.didChangeScreenParametersNotification,
+            object: nil
+        )
+        return true
+    }
+
+    func cancelProxySlide(on monitor: MonitorId? = nil) {
+        for (id, generation) in Array(proxySlideGenerations) where monitor == nil || monitor == id {
+            proxySlideGenerations[id] = nil
+            _ = publicationCoordinator.complete(generation, .cancelled)
+            if deferred.prunes.remove(id) != nil {
+                pruneEmptyInactiveWorkspaces(on: id)
+            }
+        }
+        workspaceSlideProxy.cancel(on: monitor)
+    }
+
+    public func shutdownRestore() {
+        persistStateNow()
+        reconcileTimer?.invalidate()
+        for work in displayWork.values { work.pan.cancel() }
+        changes.stopTracking()
+        overlay?.close(immediate: true)
+        activeBorder?.stop()
+        cancelProxySlide()
+        animator.finishAllNow()
+
+        for monitor in store.monitors {
+            restoreMonitor(monitor)
+        }
+    }
+
+    public func tilingArea(for monitor: MonitorInfo) -> Box {
+        var area = monitor.workArea.insetBy(max(config.outerGap, 0))
+        if panelReservesWidth(on: monitor) {
+            let reserved = panelReservedWidth(for: monitor)
+            if area.width - reserved > 100 {
+                area.width -= reserved
+            }
+        }
+        return area
+    }
+
+    public func setOverlayRetreat(on: Bool, monitorID: MonitorId) {
+        if on {
+            landCover(on: monitorID)
+            guard let workspace = store.activeWorkspace(for: monitorID),
+                !workspace.overlayRetreat
+            else { return }
+            workspace.overlayRetreat = true
+            if let monitor = store.monitor(with: monitorID) {
+                relayout(monitor: monitor, animated: false)
+            }
+            return
+        }
+        for monitor in store.monitors {
+            let armed = store.workspaces(for: monitor.id).filter { $0.overlayRetreat }
+            if armed.isEmpty { continue }
+            for workspace in armed {
+                workspace.overlayRetreat = false
+            }
+            relayout(monitor: monitor, animated: false)
+        }
+    }
+
+    func isOverlayRetreatActive(for id: WindowId) -> Bool {
+        guard let location = assignment(of: id),
+            let context = workspaceContext(monitorID: location.monitor, index: location.index)
+        else { return false }
+        return context.workspace.overlayRetreat
+    }
+
+    public func layoutGeometry(_ state: WorkspaceState, monitor: MonitorInfo) -> Geometry {
+        let count = state.columns.count
+        let visible = visibleColumns(on: monitor.id)
+        let pageColumns = count == 0 ? visible : min(count, visible)
+        let area = tilingArea(for: monitor)
+        let gap = max(config.innerGap, 0)
+        let gapFraction = area.width > 0 ? gap / area.width : 0
+        let fraction = pageColumns <= 1
+            ? 1.0
+            : (1.0 - gapFraction * Double(pageColumns - 1)) / Double(pageColumns)
+        let policy = LayoutPolicy(visibleColumns: visible)
+        let preferred = state.displayedPage.flatMap { Model.profileForPage(state, $0) }
+        let widths = Model.applyGroupColumnWidths(
+            state,
+            policy: policy,
+            widths: Array(repeating: fraction, count: count),
+            gapFraction: gapFraction,
+            preferredGroup: preferred,
+            ordinaryOnly: preferred == nil
+        )
+        let rowGapFraction = area.height > 0 ? gap / area.height : 0
+        let heights = Model.groupRowHeights(state, policy: policy, gapFraction: rowGapFraction)
+        return Model.geometry(
+            state,
+            Box(x: 0, y: 0, width: area.width, height: area.height),
+            columnWidths: widths,
+            rowHeights: heights,
+            columnGap: gap,
+            rowGap: gap
+        )
+    }
+
+    static func alignBoxPreservingSize(_ box: Box) -> Box {
+        Box(
+            x: box.x.rounded(),
+            y: box.y.rounded(),
+            width: max(1, box.width.rounded()),
+            height: max(1, box.height.rounded())
+        )
+    }
+
+    struct ResolvedTargets {
+        let boxes: [WindowId: Box]
+        let parked: Set<WindowId>
+    }
+
+    func resolveTargetBoxes(
+        monitor: MonitorInfo,
+        workspaceIndex: Int,
+        pinViewport: Bool = false
+    ) -> [WindowId: Box] {
+        resolveTargets(
+            monitor: monitor,
+            workspaceIndex: workspaceIndex,
+            pinViewport: pinViewport
+        ).boxes
+    }
+
+    func resolveTargets(
+        monitor: MonitorInfo,
+        workspaceIndex: Int,
+        pinViewport: Bool = false
+    ) -> ResolvedTargets {
+        guard let context = workspaceContext(monitorID: monitor.id, index: workspaceIndex) else {
+            return ResolvedTargets(boxes: [:], parked: [])
+        }
+        let workspace = context.workspace
+        Model.pruneGroups(&workspace.state, policy: modelPolicy(on: monitor.id))
+        let geometry = layoutGeometry(workspace.state, monitor: monitor)
+        if !pinViewport, let page = workspace.state.displayedPage,
+            let anchor = geometry.boxes[page.anchorWindow]
+        {
+            workspace.state.viewport = anchor.x
+        }
+        let area = tilingArea(for: monitor)
+        workspace.state.viewport = Model.clampViewport(
+            workspace.state.viewport,
+            geometry.contentWidth,
+            area.width
+        )
+        var result: [WindowId: Box] = [:]
+        var parked: Set<WindowId> = []
+        let corner = ParkCorner.parkingCorner(for: monitor, monitors: store.monitors)
+        func park(_ id: WindowId, _ size: (width: Double, height: Double)) {
+            result[id] = parker.parkedFrame(
+                windowSize: size,
+                monitor: monitor,
+                corner: corner
+            )
+            parked.insert(id)
+        }
+        for (id, box) in geometry.boxes {
+            let screenBox = Engine.alignBoxPreservingSize(
+                Box(
+                    x: box.x + area.x - workspace.state.viewport,
+                    y: box.y + area.y,
+                    width: box.width,
+                    height: box.height
+                )
+            )
+            if screenBox.overlaps(area) {
+                result[id] = screenBox
+            } else {
+                park(id, (screenBox.width, screenBox.height))
+            }
+        }
+        if let maximized = workspace.maximized, result[maximized] != nil {
+            result[maximized] = area
+            parked.remove(maximized)
+        }
+        if let zen = zenWindow(monitorID: monitor.id, workspaceIndex: workspaceIndex),
+            result[zen] != nil
+        {
+            workspace.maximized = nil
+            result[zen] = Engine.zenTargetBox(
+                area: zenArea(for: monitor),
+                widthFraction: workspace.zenMaximized ? 1.0 : config.zen.widthFraction
+            )
+            parked.remove(zen)
+            let others = result.filter { $0.key != zen }
+            for (id, box) in others {
+                park(id, (box.width, box.height))
+            }
+        }
+        if workspace.overlayRetreat,
+            zenWindow(monitorID: monitor.id, workspaceIndex: workspaceIndex) == nil
+        {
+            let bottom = monitor.workArea.y + monitor.workArea.height
+            let retreating = result
+            for (id, box) in retreating {
+                result[id] = Box(
+                    x: box.x,
+                    y: bottom - 1,
+                    width: box.width,
+                    height: box.height
+                )
+            }
+        }
+        return ResolvedTargets(boxes: result, parked: parked)
+    }
+
+    func singleWindowTarget(
+        _ id: WindowId,
+        monitor: MonitorInfo,
+        workspaceIndex: Int
+    ) -> Box? {
+        guard let context = workspaceContext(monitorID: monitor.id, index: workspaceIndex) else {
+            return nil
+        }
+        let viewport = context.workspace.state.viewport
+        defer { context.workspace.state.viewport = viewport }
+        return resolveTargetBoxes(monitor: monitor, workspaceIndex: workspaceIndex)[id]
+    }
+
+    struct DropPlanContext {
+        let targets: [WindowId: Box]
+        let dropArea: Box
+        let viewport: Double
+
+        func contentPoint(_ screen: Point) -> Point {
+            Point(x: screen.x + viewport, y: screen.y)
+        }
+    }
+
+    func dropPlanContext(
+        monitor: MonitorInfo,
+        workspaceIndex: Int,
+        pinViewport: Bool = false
+    ) -> DropPlanContext {
+        let resolved = resolveTargets(
+            monitor: monitor,
+            workspaceIndex: workspaceIndex,
+            pinViewport: pinViewport
+        )
+        let viewport = workspaceContext(monitorID: monitor.id, index: workspaceIndex)?.workspace.state.viewport ?? 0
+        return DropPlanContext(
+            targets: resolved.boxes
+                .filter { !resolved.parked.contains($0.key) }
+                .mapValues { box in
+                    Box(x: box.x + viewport, y: box.y, width: box.width, height: box.height)
+                },
+            dropArea: Box(
+                x: monitor.workArea.x + viewport,
+                y: monitor.workArea.y,
+                width: monitor.workArea.width,
+                height: monitor.workArea.height
+            ),
+            viewport: viewport
+        )
+    }
+
+    func relayoutAll(animated: Bool) {
+        for monitor in store.monitors {
+            relayout(monitor: monitor, animated: animated)
+        }
+        refreshCaptureWanted()
+    }
+
+    static func relayoutSnapSplit(ids: [WindowId], animated: Bool, snap: Set<WindowId>) -> Set<WindowId> {
+        guard animated else { return Set(ids) }
+        return Set(ids).intersection(snap)
+    }
+
+    func relayout(monitor: MonitorInfo, animated: Bool, snap: Set<WindowId> = []) {
+        let index = store.activeWorkspaceIndex(for: monitor.id)
+        healModel(monitorID: monitor.id, workspaceIndex: index)
+        selectFocusedPage(monitor: monitor, workspaceIndex: index)
+        publishBoxes(monitor: monitor, animated: animated, snap: snap)
+        showPanelFrames(on: monitor)
+    }
+
+    func forgetWindowRecord(_ id: WindowId) {
+        catalog.forget(id)
+        gaveUpWrites.remove(id)
+        observer.forget(window: id)
+        lastApplied[id] = nil
+    }
+
+    func forgetWindow(_ id: WindowId) {
+        pendingPanelDecision.remove(id)
+        deferred.adoptions.removeAll { $0 == id }
+        forgetWindowRecord(id)
+        applier.forget(window: id)
+        changes.windowRemoved(id)
+        removeWindow(id: id)
+    }
+
+    func removeWindow(id: WindowId) {
+        if let location = assignments[id],
+            let context = workspaceContext(monitorID: location.monitor, index: location.index)
+        {
+            let workspace = context.workspace
+            Model.remove(&workspace.state, id, policy: modelPolicy(on: location.monitor))
+            if workspace.state.focused == id {
+                workspace.state.focused = workspace.state.columns.first?.first ?? workspace.floating.keys.min()
+            }
+            if workspace.maximized == id {
+                workspace.maximized = nil
+            }
+        }
+        if let location = floatingAssignments[id], location.index >= 0,
+            let context = workspaceContext(monitorID: location.monitor, index: location.index)
+        {
+            let workspace = context.workspace
+            workspace.floating[id] = nil
+            if workspace.state.focused == id {
+                workspace.state.focused = workspace.state.columns.first?.first ?? workspace.floating.keys.min()
+            }
+        }
+        deferred.tilingModeRestores[id] = nil
+        deferred.floatingRestores[id] = nil
+        deferred.createdPlacements[id] = nil
+        pinnedPlacements[id] = nil
+    }
+
+    @objc private func screensChanged() {
+        let monitors = MonitorInfo.all()
+        guard !monitors.isEmpty else { return }
+        let affected = updateDisplayContexts(to: monitors)
+        validateTopologyBeforeMutation()
+        workspaceSlideProxy.prune(keeping: Set(store.monitors.map(\.id)))
+        workspaceSlideProxy.prewarm(monitors: store.monitors.filter { affected.contains($0.id) })
+        for monitor in store.monitors where affected.contains(monitor.id) && !suspendedDisplays.contains(monitor.id) {
+            let active = store.activeWorkspaceIndex(for: monitor.id)
+            for index in store.workspaces(for: monitor.id).indices where index != active {
+                park(monitorID: monitor.id, workspaceIndex: index)
+            }
+            relayout(monitor: monitor, animated: false)
+        }
+        overlay?.refresh()
+        refreshCaptureWanted()
+        fullReconcileAsync()
+        persistState()
+    }
+
+    public func reloadConfig(_ newConfig: Config) {
+        let columnsChanged = newConfig.visibleColumns != config.visibleColumns
+        config = newConfig
+        if !panelEnabled {
+            if panel != nil { clearPanel() }
+            panelLaunchPending = false
+        } else if panel != nil {
+            reconcilePanelSlots()
+        }
+        onPanelChanged?()
+        overlay?.close()
+        cancelProxySlide()
+        activeBorder?.noteAppearanceChanged()
+        animator.finishAllNow()
+        animator = makeAnimator()
+        capture.updateIntervals(
+            activeMs: config.captureFrameIntervalMs,
+            idleMs: config.captureIdleFrameIntervalMs
+        )
+        capture.setOverview(open: false)
+        for monitor in store.monitors {
+            let active = store.activeWorkspaceIndex(for: monitor.id)
+            for (index, workspace) in store.workspaces(for: monitor.id).enumerated() {
+                pruneGroupsKeepingThePage(
+                    workspace,
+                    monitor: monitor,
+                    policy: modelPolicy(on: monitor.id)
+                )
+                if columnsChanged, visibleColumnsByDisplay[monitor.display] == nil,
+                    index == active, workspace.state.focused != nil {
+                    workspace.state.focused = nil
+                }
+            }
+        }
+        relayoutAll(animated: false)
+    }
+
+    func workspaceContext(
+        monitorID: MonitorId,
+        index: Int
+    ) -> (monitor: MonitorInfo, workspace: Workspace)? {
+        guard let monitor = store.monitor(with: monitorID),
+            store.workspaces(for: monitorID).indices.contains(index)
+        else { return nil }
+        return (monitor, store.workspaces(for: monitorID)[index])
+    }
+
+    enum DragGate {
+        static let minimumAge: CFAbsoluteTime = 0.65
+    }
+
+    var readPointerLocation: (() -> Point?)?
+
+    func pointerLocation() -> Point? {
+        if let readPointerLocation { return readPointerLocation() }
+        let location = NSEvent.mouseLocation
+        guard let primary = NSScreen.screens.first else { return nil }
+        let maxY = primary.frame.origin.y + primary.frame.height
+        return Point(x: Double(location.x), y: Double(maxY - location.y))
+    }
+
+    func isParkedTarget(_ id: WindowId, actual: Box) -> Bool {
+        guard let target = lastApplied[id] else { return false }
+        return parker.isParked(target, monitors: store.monitors)
+            && parker.isParked(actual, monitors: store.monitors)
+    }
+}

@@ -1,0 +1,74 @@
+{
+  lib,
+  stdenv,
+  swift,
+  python3,
+  apple-sdk_14,
+}:
+
+stdenv.mkDerivation (finalAttrs: {
+  pname = "mac-overflow-overview";
+  version = "0.1.0";
+  src = ./mac-overflow-overview;
+
+  nativeBuildInputs = [ swift python3 ];
+  buildInputs = [ apple-sdk_14 ];
+
+  buildPhase = ''
+    runHook preBuild
+
+    pi_svg="$(python3 embed-svg.py --recolor '#000=#fff' Assets/pi.svg | base64 | tr -d '\n')"
+    codex_svg="$(python3 embed-svg.py --recolor 'currentColor=#fff' Assets/codex.svg | base64 | tr -d '\n')"
+    cloudflare_svg="$(python3 embed-svg.py --recolor 'currentColor=#fff' Assets/cloudflare.svg | base64 | tr -d '\n')"
+    google_svg="$(python3 embed-svg.py --recolor 'currentColor=#fff' Assets/google.svg | base64 | tr -d '\n')"
+    cat > Sources/Bar/EmbeddedBarAssets.swift <<EOF
+    import AppKit
+    import Foundation
+
+    enum BarAssets {
+        private static func svg(_ encoded: String) -> NSImage? {
+            guard let data = Data(base64Encoded: encoded),
+                  let image = NSImage(data: data) else { return nil }
+            image.isTemplate = false
+            return image
+        }
+
+        static let piIcon = svg("$pi_svg")
+        static let codexIcon = svg("$codex_svg")
+        static let cloudflareIcon = svg("$cloudflare_svg")
+        static let googleIcon = svg("$google_svg")
+    }
+    EOF
+
+    swiftc -O \
+      $(find Sources -name '*.swift' | sort) \
+      -framework Cocoa \
+      -framework CoreVideo \
+      -framework ScreenCaptureKit \
+      -framework AudioToolbox \
+      -framework IOKit \
+      -o mac-overflow-overview
+    runHook postBuild
+  '';
+
+  doCheck = true;
+  checkPhase = ''
+    runHook preCheck
+    ./mac-overflow-overview --self-test
+    swiftc -O tests/RuntimeLatencyMonitor.swift -framework CoreGraphics -o runtime-latency-monitor
+    ./runtime-latency-monitor --self-test
+    runHook postCheck
+  '';
+
+  installPhase = ''
+    runHook preInstall
+    install -Dm555 mac-overflow-overview $out/bin/mac-overflow-overview
+    runHook postInstall
+  '';
+
+  meta = {
+    description = "Overflow-columns layout and workspace overview for macOS";
+    mainProgram = "mac-overflow-overview";
+    platforms = lib.platforms.darwin;
+  };
+})

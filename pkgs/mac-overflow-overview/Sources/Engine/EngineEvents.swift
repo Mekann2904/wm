@@ -1,0 +1,337 @@
+import AppKit
+import Foundation
+
+extension Engine {
+    func wireObserver() {
+        observer.addHandler { [weak self] event in
+            self?.handle(event)
+        }
+        observer.echoCheck = { [weak self] id in
+            self?.applier.consumeEcho(id) ?? false
+        }
+        observer.destroyCheck = { [weak self] id in
+            self?.windowDestroyed(id)
+        }
+        observer.onAppLaunched = { [weak self] pid in
+            self?.beginLaunchProbes(pid: pid)
+        }
+        observer.onAppTerminated = { [weak self] pid in
+            self?.launchProbes[pid] = nil
+            FocusController.forget(pid: pid)
+            self?.applier.forget(pid: pid)
+        }
+        observer.start()
+    }
+
+    private func beginLaunchProbes(pid: pid_t) {
+        let probe = LaunchProbe(generation: nextLaunchProbeGeneration, attempt: 0)
+        nextLaunchProbeGeneration &+= 1
+        launchProbes[pid] = probe
+        scheduleLaunchProbe(pid: pid, probe: probe)
+    }
+
+    private func scheduleLaunchProbe(pid: pid_t, probe: LaunchProbe) {
+        guard let delay = InteractionLatencyPolicy.launchProbeDelay(afterAttempt: probe.attempt) else {
+            if launchProbes[pid] == probe { launchProbes[pid] = nil }
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, self.launchProbes[pid] == probe else { return }
+            self.adoptWindowsOfLaunchedApp(pid: pid) { [weak self] result in
+                guard let self, self.launchProbes[pid] == probe else { return }
+                for draft in result.drafts where self.catalog.records[draft.windowID] == nil {
+                    self.windowCreated(draft.windowID, draft: draft)
+                }
+                guard result.needsAnotherProbe else {
+                    self.launchProbes[pid] = nil
+                    return
+                }
+                if InteractionLatencyPolicy.shouldRearmLaunchObserver(
+                    attempt: probe.attempt
+                ) {
+                    self.observer.rearmApp(pid: pid)
+                }
+                var next = probe
+                next.attempt += 1
+                self.launchProbes[pid] = next
+                self.scheduleLaunchProbe(pid: pid, probe: next)
+            }
+        }
+    }
+
+    private func handle(_ event: WindowEvent) {
+        lastExternalActivityAt = CFAbsoluteTimeGetCurrent()
+        switch event {
+        case .created(let id, let draft):
+            windowCreated(id, draft: draft)
+        case .focused(let id):
+            guard catalog.records[id] != nil else { break }
+            acknowledgeFocusReport(
+                id,
+                acknowledgeWorkspace: !slideInFlight(forWindow: id),
+                reveal: false
+            )
+        case .moved(let id):
+            frameEvidenceVersion &+= 1
+            activeBorder?.noteExternalFrameChange(id)
+            changes.interpret(id: id, resized: false)
+        case .resized(let id):
+            frameEvidenceVersion &+= 1
+            activeBorder?.noteExternalFrameChange(id)
+            changes.interpret(id: id, resized: true)
+        case .focusedAppChanged(let pid):
+            focusedAppChanged(pid)
+        case .destroyed:
+            break
+        }
+    }
+
+    private func adoptWindowsOfLaunchedApp(
+        pid: pid_t,
+        completion: @escaping (LaunchScanResult) -> Void
+    ) {
+        let appElement = AXUIElementCreateApplication(pid)
+        AXKernel.applyMessagingTimeout(appElement)
+        WindowCatalog.scanQueue.async {
+            var windowsRef: CFTypeRef?
+            let copied = AXUIElementCopyAttributeValue(
+                appElement,
+                kAXWindowsAttribute as CFString,
+                &windowsRef
+            ) == .success
+            let elements = copied ? (windowsRef as? [AXUIElement] ?? []) : []
+            var drafts: [NewWindowDraft] = []
+            var hasWarmup = !copied || elements.isEmpty
+            for element in elements {
+                switch WindowCatalog.classifyCreated(element) {
+                case .draft(let draft): drafts.append(draft)
+                case .warmup: hasWarmup = true
+                case .unmanaged: break
+                }
+            }
+            let result = LaunchScanResult(
+                drafts: drafts,
+                needsAnotherProbe: hasWarmup
+            )
+            DispatchQueue.main.async { completion(result) }
+        }
+    }
+
+    func windowCreated(_ id: WindowId, draft: NewWindowDraft?) {
+        if let draft {
+            if catalog.records[id] == nil {
+                catalog.register(
+                    WindowRecord(
+                        windowID: id,
+                        pid: draft.pid,
+                        element: draft.element,
+                        appElement: draft.appElement,
+                        ownerName: draft.ownerName,
+                        title: draft.title ?? "",
+                        classification: draft.classification,
+                        frame: draft.frame
+                    )
+                )
+            }
+            guard let record = catalog.records[id] else { return }
+            if Engine.fullscreenShaped(draft.frame, monitors: store.monitors) {
+                probeNativeFullscreen(id: id)
+            }
+            adoptCreatedWindow(record, titleKnown: draft.title != nil)
+            if draft.title == nil {
+                let element = draft.element
+                AXKernel.lane(for: draft.pid).async { [weak self] in
+                    let title = AXKernel.stringValue(element, kAXTitleAttribute as String) ?? ""
+                    DispatchQueue.main.async {
+                        self?.catalog.records[id]?.title = title
+                        self?.panelTitleCompleted(id)
+                    }
+                }
+            }
+            return
+        }
+        catalog.refreshAsync { [weak self] in
+            guard let self else { return }
+            if let record = self.catalog.records[id] {
+                self.adoptCreatedWindow(record, titleKnown: true)
+            } else {
+                self.observeKnownApps()
+            }
+        }
+    }
+
+    func adoptCreatedWindow(_ record: WindowRecord, titleKnown: Bool = true) {
+        validateTopologyBeforeMutation()
+        guard let observed = admissionTarget(for: record) else {
+            spaceLog("foreign or unseen created id=\(record.windowID) owner=\(record.ownerName)")
+            observeKnownApps()
+            return
+        }
+        stampAdmission(record, target: observed)
+        let target = assignment(of: record.windowID) == nil
+            ? (createdPlacementTarget(for: record) ?? observed) : observed
+        let epoch = target.epoch
+        if canBackgroundAdoptPanel(record) {
+            if slideInFlight(on: panelMonitor()?.id ?? target.monitor.id) {
+                pendingPanelAdoption = record.windowID
+            } else {
+                adoptPanel(record)
+            }
+            observeKnownApps()
+            refreshCaptureWanted()
+            return
+        }
+        if panelWantsTitleDecision(record, titleKnown: titleKnown) {
+            pendingPanelDecision.insert(record.windowID)
+            observeKnownApps()
+            refreshCaptureWanted()
+            return
+        }
+        if slideInFlight(on: target.monitor.id) {
+            if !deferred.adoptions.contains(record.windowID) {
+                deferred.adoptions.append(record.windowID)
+            }
+            observeKnownApps()
+            refreshCaptureWanted()
+            return
+        }
+        _ = adoptCreatedPlacement(record, target: target)
+        let appIsFrontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier == record.pid
+        let adoptedWindowID = record.windowID
+        let appElement = record.appElement
+        let focusRequest = issueFocusRequest()
+        if appIsFrontmost {
+            AXKernel.lane(for: record.pid).async { [weak self] in
+                let focused = FocusController.focusedWindow(of: appElement)
+                guard focused == adoptedWindowID else { return }
+                DispatchQueue.main.async {
+                    guard let self, self.isCurrent(epoch),
+                        self.focusedWindowID == nil || self.focusedWindowID == adoptedWindowID,
+                        let live = self.catalog.records[adoptedWindowID],
+                        self.belongsToActiveSpace(live),
+                        !self.slideInFlight(on: epoch.monitor)
+                    else { return }
+                    self.acceptFocusObservation(adoptedWindowID, request: focusRequest, reveal: true)
+                }
+            }
+        }
+        observeKnownApps()
+        refreshCaptureWanted()
+
+        let adoptedID = record.windowID
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+            guard let self, self.isCurrent(epoch) else { return }
+            guard !self.slideInFlight(on: epoch.monitor),
+                let location = self.assignments[adoptedID], location.monitor == epoch.monitor,
+                location.index == self.store.activeWorkspaceIndex(for: location.monitor),
+                let context = self.workspaceContext(monitorID: location.monitor, index: location.index),
+                context.workspace.id == target.workspace.id,
+                let record = self.catalog.records[adoptedID],
+                CFAbsoluteTimeGetCurrent() - record.createdAt < 2.0,
+                !self.changes.isDragging(adoptedID)
+            else { return }
+            guard let box = self.singleWindowTarget(
+                adoptedID,
+                monitor: context.monitor,
+                workspaceIndex: location.index
+            ),
+                let pending = self.applier.adoptionReassertTarget(adoptedID, target: box)
+            else { return }
+            self.applier.invalidate(adoptedID)
+            self.applyFrame(adoptedID, pending)
+        }
+    }
+
+    func windowDestroyed(_ id: WindowId) {
+        windowDestroyedNow(id)
+    }
+
+    static func mismatchRewriteForcesSize(target: Box, observed: Box) -> Bool {
+        abs(target.width - observed.width) > 1 || abs(target.height - observed.height) > 1
+    }
+
+    func handleFrameMismatch(_ id: WindowId, target: Box, observed: Box) {
+        repairAttentionRequired = true
+        guard lastApplied[id] == target else { return }
+        guard let record = catalog.records[id] else {
+            applier.accept(id, infeasible: target, shown: observed)
+            return
+        }
+        if record.isNativeFullscreen {
+            applier.deferVerification(id)
+            return
+        }
+        let forceSize = Engine.mismatchRewriteForcesSize(target: target, observed: observed)
+        if CFAbsoluteTimeGetCurrent() - record.createdAt < Engine.DragGate.minimumAge * 2 {
+            Trace.log("verify young rewrite id=\(id) owner=\(record.ownerName)")
+            applier.invalidate(id)
+            applier.deferVerification(id)
+            applyFrame(id, target, forceSize: forceSize)
+            return
+        }
+        if changes.isDragging(id) {
+            applier.deferVerification(id)
+            return
+        }
+        guard applier.verificationExhausted(id) else {
+            Trace.log("verify rewrite id=\(id) owner=\(record.ownerName)")
+            applier.invalidate(id)
+            applyFrame(id, target, forceSize: forceSize)
+            return
+        }
+        applier.accept(id, infeasible: target, shown: observed)
+    }
+
+    func reassertExternalDrift(_ id: WindowId) {
+        guard !changes.isDragging(id),
+            let location = assignments[id], !slideInFlight(on: location.monitor),
+            let context = workspaceContext(monitorID: location.monitor, index: location.index),
+            let record = catalog.records[id],
+            record.isTiled,
+            CFAbsoluteTimeGetCurrent() - record.createdAt >= Engine.DragGate.minimumAge,
+            let box = singleWindowTarget(id, monitor: context.monitor, workspaceIndex: location.index),
+            !applier.isConstrained(id, frame: box)
+        else { return }
+        Trace.log("external reassert id=\(id) owner=\(record.ownerName) target=(\(box.x),\(box.y))")
+        applier.invalidate(id)
+        applyFrame(id, box)
+    }
+
+    func windowDestroyedNow(_ id: WindowId) {
+        if AXKernel.windowServerInfo(id) != nil {
+            return
+        }
+        lastExternalActivityAt = CFAbsoluteTimeGetCurrent()
+        if isPanelWindow(id) {
+            panelWindowDied(id)
+            return
+        }
+        let heldFocus = focusedWindowID == id
+        if heldFocus { focusArbiter.beginClose(id) }
+        let location = assignments[id] ?? floatingAssignments[id]
+        forgetWindow(id)
+        if focusedWindowID == id {
+            focusedWindowID = nil
+        }
+        if let monitorID = location?.monitor, let monitor = store.monitor(with: monitorID) {
+            pruneEmptyInactiveWorkspaces(on: monitorID)
+            relayout(monitor: monitor, animated: false)
+        }
+        if heldFocus { focusArbiter.restoreCloseFocus() }
+        refreshCaptureWanted()
+    }
+
+    private func focusedAppChanged(_ pid: pid_t) {
+        guard let record = catalog.records.values.first(where: { $0.pid == pid }) else { return }
+        let appElement = record.appElement
+        let request = issueFocusRequest()
+        AXKernel.lane(for: pid).async { [weak self] in
+            guard let id = FocusController.focusedWindow(of: appElement) else { return }
+            DispatchQueue.main.async {
+                guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
+                self?.acceptFocusObservation(id, request: request, reveal: false)
+            }
+        }
+    }
+
+}

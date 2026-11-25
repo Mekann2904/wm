@@ -1,0 +1,57 @@
+import Foundation
+
+public struct Point: Equatable {
+    public var x: Double = 0
+    public var y: Double = 0
+
+    public init(x: Double = 0, y: Double = 0) {
+        self.x = x
+        self.y = y
+    }
+}
+
+public struct Box: Equatable, Codable {
+    public var x: Double = 0
+    public var y: Double = 0
+    public var width: Double = 0
+    public var height: Double = 0
+
+    public init(x: Double = 0, y: Double = 0, width: Double = 0, height: Double = 0) {
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+    }
+
+    public func contains(_ point: Point) -> Bool {
+        point.x >= x && point.x < x + width && point.y >= y && point.y < y + height
+    }
+}
+
+extension Box {
+    public func overlaps(_ other: Box) -> Bool {
+        x < other.x + other.width
+            && other.x < x + width
+            && y < other.y + other.height
+            && other.y < y + height
+    }
+
+    public func visibleWithinWidth(of area: Box) -> Bool {
+        x < area.x + area.width && x + width > area.x
+    }
+
+    public func insetBy(_ amount: Double) -> Box {
+        let width = max(0, width - 2 * amount)
+        let height = max(0, height - 2 * amount)
+        return Box(x: x + amount, y: y + amount, width: width, height: height)
+    }
+
+    public func clamped(into area: Box) -> Box {
+        Box(
+            x: min(max(x, area.x), area.x + max(area.width - width, 0)),
+            y: min(max(y, area.y), area.y + max(area.height - height, 0)),
+            width: width,
+            height: height
+        )
+    }
+}

@@ -1,0 +1,318 @@
+import Foundation
+
+public enum StatePersistence {
+    public static let currentVersion = 10
+
+    static var testPathOverride: String?
+
+    public static var path: String {
+        testPathOverride ?? (NSHomeDirectory() + "/Library/Application Support/mac-overflow-overview/state.json")
+    }
+
+    public struct Snapshot: Codable, Equatable {
+        public var version: Int
+        public var savedAt: Double
+        public var monitors: [MonitorSnapshot]
+        public var lastApplied: [FrameEntry]
+        public var focusedWindowID: WindowId?
+        public var inactiveMonitors: [MonitorSnapshot]?
+        public var visibleColumnsByDisplay: [String: Int]?
+        public var panelWidthsByDisplay: [String: Double]?
+
+        public static func == (left: Snapshot, right: Snapshot) -> Bool {
+            left.version == right.version
+                && left.monitors == right.monitors
+                && left.lastApplied == right.lastApplied
+                && left.focusedWindowID == right.focusedWindowID
+                && left.inactiveMonitors == right.inactiveMonitors
+                && left.visibleColumnsByDisplay == right.visibleColumnsByDisplay
+                && left.panelWidthsByDisplay == right.panelWidthsByDisplay
+        }
+
+        public init(
+            version: Int = currentVersion,
+            savedAt: Double = 0,
+            monitors: [MonitorSnapshot] = [],
+            lastApplied: [FrameEntry] = [],
+            focusedWindowID: WindowId? = nil,
+            inactiveMonitors: [MonitorSnapshot]? = nil,
+            visibleColumnsByDisplay: [String: Int]? = nil,
+            panelWidthsByDisplay: [String: Double]? = nil
+        ) {
+            self.version = version
+            self.savedAt = savedAt
+            self.monitors = monitors
+            self.lastApplied = lastApplied
+            self.focusedWindowID = focusedWindowID
+            self.inactiveMonitors = inactiveMonitors
+            self.visibleColumnsByDisplay = visibleColumnsByDisplay
+            self.panelWidthsByDisplay = panelWidthsByDisplay
+        }
+    }
+
+    public struct MonitorSnapshot: Codable, Equatable {
+        public var monitorID: MonitorId
+        public var displayUUID: String?
+        public var nativeSpaceID: Int?
+        public var windowServerSession: String?
+        public var monitorFrame: Box?
+        public var visibleColumns: Int?
+        public var activeWorkspaceID: Int
+        public var workspaces: [WorkspaceSnapshot]
+        public var pinned: [FloatingPlacement]
+        public var panelWidth: Double?
+
+        public init(
+            monitorID: MonitorId,
+            activeWorkspaceID: Int,
+            workspaces: [WorkspaceSnapshot],
+            pinned: [FloatingPlacement] = [],
+            panelWidth: Double? = nil,
+            displayUUID: String? = nil,
+            nativeSpaceID: Int? = nil,
+            windowServerSession: String? = nil,
+            monitorFrame: Box? = nil,
+            visibleColumns: Int? = nil
+        ) {
+            self.monitorID = monitorID
+            self.displayUUID = displayUUID
+            self.nativeSpaceID = nativeSpaceID
+            self.windowServerSession = windowServerSession
+            self.monitorFrame = monitorFrame
+            self.visibleColumns = visibleColumns
+            self.activeWorkspaceID = activeWorkspaceID
+            self.workspaces = workspaces
+            self.pinned = pinned
+            self.panelWidth = panelWidth
+        }
+    }
+
+    public struct WorkspaceSnapshot: Codable, Equatable {
+        public var id: Int
+        public var state: WorkspaceState
+        public var floating: [FloatingPlacement]
+        public var maximized: WindowId?
+        public var zen: WindowId?
+        public var zenMaximized: Bool?
+        public var graftedFrom: String?
+        public var graftedOriginID: Int?
+        public var wasActiveOnOrigin: Bool?
+
+        public init(
+            id: Int,
+            state: WorkspaceState,
+            floating: [FloatingPlacement] = [],
+            maximized: WindowId? = nil,
+            zen: WindowId? = nil,
+            zenMaximized: Bool? = nil,
+            graftedFrom: String? = nil,
+            graftedOriginID: Int? = nil,
+            wasActiveOnOrigin: Bool? = nil
+        ) {
+            self.id = id
+            self.state = state
+            self.floating = floating
+            self.maximized = maximized
+            self.zen = zen
+            self.zenMaximized = zenMaximized
+            self.graftedFrom = graftedFrom
+            self.graftedOriginID = graftedOriginID
+            self.wasActiveOnOrigin = wasActiveOnOrigin
+        }
+
+        public var floatingFrames: [WindowId: Box] {
+            Dictionary(uniqueKeysWithValues: floating.map { ($0.id, $0.frame) })
+        }
+    }
+
+    public enum FloatingDisposition: String, Codable, Equatable {
+        case naturallyFloating
+        case userFloating
+        case writeFailureFloating
+
+        public init?(tilingMode: TilingMode) {
+            switch tilingMode {
+            case .tiled: return nil
+            case .userFloating: self = .userFloating
+            case .writeFailureFloating: self = .writeFailureFloating
+            }
+        }
+
+        public var tilingMode: TilingMode? {
+            switch self {
+            case .naturallyFloating: nil
+            case .userFloating: .userFloating
+            case .writeFailureFloating: .writeFailureFloating
+            }
+        }
+    }
+
+    public struct FloatingPlacement: Codable, Equatable {
+        public var id: WindowId
+        public var disposition: FloatingDisposition
+        public var frame: Box
+
+        public init(id: WindowId, disposition: FloatingDisposition, frame: Box) {
+            self.id = id
+            self.disposition = disposition
+            self.frame = frame
+        }
+    }
+
+    public struct FrameEntry: Codable, Equatable {
+        public var id: WindowId
+        public var box: Box
+
+        public init(id: WindowId, box: Box) {
+            self.id = id
+            self.box = box
+        }
+    }
+
+    public static func isValid(_ snapshot: Snapshot) -> Bool {
+        guard snapshot.version == currentVersion else { return false }
+        var monitorIDs = Set<MonitorId>()
+        var displayUUIDs = Set<String>()
+        var windowIDs = Set<WindowId>()
+
+        for monitor in snapshot.monitors {
+            guard monitorIDs.insert(monitor.monitorID).inserted else { return false }
+            if let uuid = monitor.displayUUID {
+                guard let normalized = UUID(uuidString: uuid)?.uuidString,
+                    displayUUIDs.insert(normalized).inserted else { return false }
+            }
+        }
+        for monitor in snapshot.inactiveMonitors ?? [] {
+            guard monitor.nativeSpaceID != nil, let session = monitor.windowServerSession, !session.isEmpty else { return false }
+        }
+        var owners = Set<String>()
+        for monitor in snapshot.monitors + (snapshot.inactiveMonitors ?? []) {
+            if let uuid = monitor.displayUUID, UUID(uuidString: uuid) == nil { return false }
+            let identity = monitor.displayUUID.flatMap { UUID(uuidString: $0)?.uuidString } ?? "runtime:\(monitor.monitorID)"
+            guard owners.insert("\(identity):\(monitor.nativeSpaceID ?? 0)").inserted else { return false }
+            if let space = monitor.nativeSpaceID, space <= 0 { return false }
+            if monitor.windowServerSession?.isEmpty == true { return false }
+            let workspaceIDs = Set(monitor.workspaces.map(\.id))
+            guard workspaceIDs.count == monitor.workspaces.count,
+                workspaceIDs.contains(monitor.activeWorkspaceID)
+            else { return false }
+
+            for workspace in monitor.workspaces {
+                let columns = workspace.state.columns
+                guard columns.allSatisfy({ !$0.isEmpty }) else { return false }
+                guard
+                    workspace.state.pageGroups.allSatisfy({ group in
+                        guard group.firstColumn >= 0 else { return false }
+                        let end = group.firstColumn.addingReportingOverflow(group.columnShares.count)
+                        return !end.overflow && end.partialValue <= columns.count
+                    })
+                else { return false }
+                let tiled = columns.flatMap { $0 }
+                guard Set(tiled).count == tiled.count else { return false }
+                for id in tiled where !windowIDs.insert(id).inserted { return false }
+                for placement in workspace.floating where !windowIDs.insert(placement.id).inserted {
+                    return false
+                }
+                if let focused = workspace.state.focused,
+                    !tiled.contains(focused), !workspace.floating.contains(where: { $0.id == focused })
+                { return false }
+                if let displayed = workspace.state.displayedPage, !tiled.contains(displayed.anchorWindow) {
+                    return false
+                }
+                if let maximized = workspace.maximized, !tiled.contains(maximized) { return false }
+                if let zen = workspace.zen, !tiled.contains(zen) { return false }
+            }
+            for placement in monitor.pinned where !windowIDs.insert(placement.id).inserted {
+                return false
+            }
+            if let panelWidth = monitor.panelWidth,
+                !(160...min(4096, 100_000)).contains(panelWidth)
+            {
+                return false
+            }
+        }
+
+        guard Set(snapshot.lastApplied.map(\.id)).count == snapshot.lastApplied.count else { return false }
+        if let focused = snapshot.focusedWindowID, !windowIDs.contains(focused) { return false }
+        return true
+    }
+
+    public static func liveFiltered(_ snapshot: Snapshot, liveIds: Set<WindowId>) -> Snapshot {
+        var filtered = snapshot
+        func filterMonitor(_ monitor: MonitorSnapshot) -> MonitorSnapshot {
+            var updated = monitor
+            updated.workspaces = monitor.workspaces.map { workspace in
+                var updated = workspace
+                let filtered = workspace.state.columns.map { column in
+                    column.filter { liveIds.contains($0) }
+                }
+                var newIndex: [Int: Int] = [:]
+                var surviving: [[WindowId]] = []
+                for (old, column) in filtered.enumerated() where !column.isEmpty {
+                    newIndex[old] = surviving.count
+                    surviving.append(column)
+                }
+                updated.state.columns = surviving
+                updated.state.pageGroups = workspace.state.pageGroups.compactMap { group in
+                    let span = group.firstColumn..<(group.firstColumn + group.columnShares.count)
+                    guard span.allSatisfy({ newIndex[$0] != nil }), let first = newIndex[group.firstColumn]
+                    else { return nil }
+                    var shifted = group
+                    shifted.firstColumn = first
+                    return shifted
+                }
+                if let focused = updated.state.focused, !liveIds.contains(focused) {
+                    updated.state.focused = updated.state.columns.first?.first
+                }
+                if let displayed = updated.state.displayedPage,
+                    !liveIds.contains(displayed.anchorWindow)
+                {
+                    updated.state.displayedPage = nil
+                }
+                if let maximized = updated.maximized, !liveIds.contains(maximized) {
+                    updated.maximized = nil
+                }
+                if let zen = updated.zen, !liveIds.contains(zen) {
+                    updated.zen = nil
+                    updated.zenMaximized = nil
+                }
+                updated.floating = workspace.floating.filter { liveIds.contains($0.id) }
+                return updated
+            }
+            updated.pinned = monitor.pinned.filter { liveIds.contains($0.id) }
+            return updated
+        }
+        filtered.monitors = snapshot.monitors.map(filterMonitor)
+        filtered.inactiveMonitors = snapshot.inactiveMonitors?.map(filterMonitor)
+        filtered.lastApplied = snapshot.lastApplied.filter { liveIds.contains($0.id) }
+        if let focused = filtered.focusedWindowID, !liveIds.contains(focused) {
+            filtered.focusedWindowID = nil
+        }
+        return filtered
+    }
+
+    @discardableResult
+    public static func save(_ snapshot: Snapshot, to path: String = StatePersistence.path) -> Bool {
+        guard isValid(snapshot) else { return false }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        guard let data = try? encoder.encode(snapshot) else { return false }
+
+        let directory = (path as NSString).deletingLastPathComponent
+        try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+        let temporary = "\(path).tmp.\(getpid()).\(UUID().uuidString)"
+        guard FileManager.default.createFile(atPath: temporary, contents: data) else { return false }
+        if let handle = FileHandle(forWritingAtPath: temporary) {
+            _ = try? handle.synchronize()
+            try? handle.close()
+        }
+        if rename(temporary, path) == 0 { return true }
+        try? FileManager.default.removeItem(atPath: temporary)
+        return false
+    }
+
+    public static func load(from path: String = StatePersistence.path) -> Snapshot? {
+        guard let data = FileManager.default.contents(atPath: path) else { return nil }
+        return StatePersistenceMigration.decode(data)
+    }
+}

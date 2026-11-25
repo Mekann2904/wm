@@ -1,0 +1,840 @@
+import AppKit
+import ApplicationServices
+import Foundation
+
+public final class FrameApplier {
+    struct ApplyOutcome {
+        let applied: Bool
+        let sizeWritten: Bool
+    }
+
+    typealias ApplyFrame = (WindowRecord, Box, Box?, Bool, Bool) -> Bool
+
+    private final class WriteTicket {
+        private let lock = NSLock()
+        private var valid = true
+        var isValid: Bool { lock.lock(); defer { lock.unlock() }; return valid }
+        func cancel() { lock.lock(); valid = false; lock.unlock() }
+    }
+
+    private struct Item {
+        let ticket: WriteTicket
+        let lifetime: WriteTicket
+        let record: WindowRecord
+        let frame: Box
+        let verifiable: Bool
+        let anchoredRight: Bool
+        let forceSize: Bool
+        var sizeWritten: Bool
+    }
+
+    private final class ApplicationWriter {
+        private weak var owner: FrameApplier?
+        private let lane: AXKernel.ApplicationLane
+        private let stateLock = NSLock()
+        private var desired: [WindowId: Item] = [:]
+        private var latest: [WindowId: Item] = [:]
+        private struct PendingRetry {
+            let item: Item
+            let deadline: DispatchTime
+        }
+
+        private var retryCounts: [WindowId: Int] = [:]
+        private var pendingRetries: [WindowId: PendingRetry] = [:]
+        private var retryWake: DispatchWorkItem?
+        private var verifyAt: [WindowId: CFTimeInterval] = [:]
+        private var verifyAttempts: [WindowId: Int] = [:]
+        private var verifyWake: DispatchWorkItem?
+        private var drainScheduled = false
+        private var stopped = false
+
+        init(owner: FrameApplier, lane: AXKernel.ApplicationLane) {
+            self.owner = owner
+            self.lane = lane
+        }
+
+        func enqueue(_ item: Item) {
+            let id = item.record.windowID
+            stateLock.lock()
+            guard !stopped else {
+                stateLock.unlock()
+                return
+            }
+            guard item.ticket.isValid else { stateLock.unlock(); return }
+            if latest[id]?.frame != item.frame {
+                retryCounts[id] = 0
+                verifyAttempts[id] = nil
+                verifyAt[id] = nil
+            }
+            latest[id] = item
+            desired[id] = item
+            pendingRetries[id] = nil
+            scheduleRetryWakeLocked()
+            let shouldSchedule = !drainScheduled
+            if shouldSchedule { drainScheduled = true }
+            stateLock.unlock()
+
+            if shouldSchedule {
+                lane.async { [weak self] in self?.drain() }
+            }
+        }
+
+        func forget(window id: WindowId) { forget(windows: [id]) }
+
+        func forget(windows ids: Set<WindowId>) {
+            stateLock.lock()
+            for id in ids {
+                desired[id] = nil
+                latest[id] = nil
+                retryCounts[id] = nil
+                pendingRetries[id] = nil
+                verifyAt[id] = nil
+                verifyAttempts[id] = nil
+            }
+            scheduleRetryWakeLocked()
+            scheduleVerifyWakeLocked()
+            stateLock.unlock()
+            for id in ids { owner?.clearPending(id) }
+        }
+
+        func cancel() {
+            stateLock.lock()
+            stopped = true
+            let ids = Set(desired.keys).union(pendingRetries.keys)
+            desired.removeAll()
+            pendingRetries.removeAll()
+            verifyAt.removeAll()
+            verifyAttempts.removeAll()
+            retryWake?.cancel()
+            retryWake = nil
+            verifyWake?.cancel()
+            verifyWake = nil
+            stateLock.unlock()
+            for id in ids { owner?.clearPending(id) }
+        }
+
+        func stopAndFlush() {
+            lane.sync { [self] in
+                stateLock.lock()
+                stopped = true
+                retryWake?.cancel()
+                retryWake = nil
+                verifyWake?.cancel()
+                verifyWake = nil
+                verifyAt.removeAll()
+                verifyAttempts.removeAll()
+                var pending = pendingRetries.mapValues(\.item)
+                for (id, item) in desired { pending[id] = item }
+                pendingRetries.removeAll()
+                desired.removeAll()
+                drainScheduled = false
+                stateLock.unlock()
+
+                for (id, item) in ordered(pending) {
+                    guard item.ticket.isValid else { continue }
+                    AXKernel.applyMessagingTimeout(item.record.element)
+                    let previous = owner?.lastWrittenBox(id)
+                    let ok = owner?.applyFrame(
+                        item.record,
+                        item.frame,
+                        previous,
+                        item.anchoredRight
+                            && FrameApplier.anchoredRightMovesFirst(
+                                reference: previous ?? item.record.frame,
+                                target: item.frame
+                            ),
+                        item.forceSize,
+                        item.sizeWritten
+                    ).applied ?? false
+                    if ok { owner?.recordLastWritten(id, item.frame, ticket: item.ticket) }
+                    owner?.clearPending(id, ticket: item.ticket)
+                    owner?.report(ok ? .succeeded(id) : .failed(id), ticket: item.ticket)
+                }
+            }
+        }
+
+        private func drain() {
+            stateLock.lock()
+            let work = desired
+            desired.removeAll()
+            drainScheduled = false
+            let isStopped = stopped
+            stateLock.unlock()
+            guard !isStopped else {
+                for (id, item) in work { owner?.clearPending(id, ticket: item.ticket) }
+                return
+            }
+
+            let orderedWork = ordered(work)
+            let callCount = orderedWork.reduce(into: 0) { total, entry in
+                total += expectedAXCallCount(entry.key, item: entry.value)
+            }
+            let callTimeout = InteractionLatencyPolicy.frameCallTimeout(
+                callCount: callCount
+            )
+            Trace.log("drain begin pid=\(lane.pid) windows=\(work.count) calls=\(callCount)")
+            let startedAt = CFAbsoluteTimeGetCurrent()
+            for (id, item) in orderedWork {
+                guard item.lifetime.isValid else { continue }
+                if let previous = owner?.lastWrittenBox(id), FrameApplier.boxesEqual(previous, item.frame) {
+                    complete(id, item: item, result: nil)
+                    continue
+                }
+
+                let writeStart = CFAbsoluteTimeGetCurrent()
+                let previous = owner?.lastWrittenBox(id)
+                AXKernel.applyMessagingTimeout(item.record.element, seconds: callTimeout)
+                let outcome = owner?.applyFrame(
+                    item.record,
+                    item.frame,
+                    previous,
+                    item.anchoredRight
+                        && FrameApplier.anchoredRightMovesFirst(
+                            reference: previous ?? item.record.frame,
+                            target: item.frame
+                        ),
+                    item.forceSize,
+                    item.sizeWritten
+                ) ?? ApplyOutcome(applied: false, sizeWritten: item.sizeWritten)
+                AXKernel.applyMessagingTimeout(item.record.element)
+                if outcome.applied {
+                    owner?.recordLastWritten(id, item.frame, ticket: item.lifetime)
+                    if item.verifiable {
+                        stateLock.lock()
+                        verifyAt[id] = CFAbsoluteTimeGetCurrent()
+                            + InteractionLatencyPolicy.frameVerificationDelay
+                        scheduleVerifyWakeLocked()
+                        stateLock.unlock()
+                    }
+                    guard isLatest(id, item) else { continue }
+                    Trace.log("write ok id=\(id) pid=\(lane.pid) owner=\(item.record.ownerName) \(Trace.ms(writeStart))")
+                    complete(id, item: item, result: .succeeded(id))
+                } else {
+                    var retried = item
+                    retried.sizeWritten = outcome.sizeWritten
+                    scheduleRetryOrFail(id, item: retried, writeStartedAt: writeStart)
+                }
+            }
+            Trace.log("drain end pid=\(lane.pid) total=\(Trace.ms(startedAt))")
+        }
+
+        private func expectedAXCallCount(_ id: WindowId, item: Item) -> Int {
+            let reference = owner?.lastWrittenBox(id) ?? item.record.frame
+            let sizeChanges = reference.width != item.frame.width
+                || reference.height != item.frame.height
+            let writesSize = item.forceSize || (sizeChanges && !item.sizeWritten)
+            return writesSize ? 2 : 1
+        }
+
+        private func ordered(_ work: [WindowId: Item]) -> [(key: WindowId, value: Item)] {
+            var hasRightwardMotion = false
+            let horizontalRight = work.allSatisfy { id, item in
+                let from = owner?.lastWrittenBox(id) ?? item.record.frame
+                if item.frame.x > from.x { hasRightwardMotion = true }
+                return item.frame.x >= from.x
+                    && item.frame.y == from.y
+                    && item.frame.width == from.width && item.frame.height == from.height
+            }
+            let movesRight = horizontalRight && hasRightwardMotion
+            return work.sorted { left, right in
+                if abs(left.value.frame.x - right.value.frame.x) > 0.5 {
+                    return movesRight ? left.value.frame.x > right.value.frame.x
+                        : left.value.frame.x < right.value.frame.x
+                }
+                if abs(left.value.frame.y - right.value.frame.y) > 0.5 {
+                    return left.value.frame.y < right.value.frame.y
+                }
+                return left.key < right.key
+            }
+        }
+
+        private func isLatest(_ id: WindowId, _ item: Item) -> Bool {
+            stateLock.lock()
+            defer { stateLock.unlock() }
+            guard !stopped, let current = latest[id] else { return false }
+            return current.ticket === item.ticket && item.ticket.isValid
+        }
+
+        private func complete(_ id: WindowId, item: Item, result: WriteResult?) {
+            stateLock.lock()
+            let current = latest[id]?.ticket === item.ticket && item.ticket.isValid
+            if current { retryCounts[id] = 0 }
+            let stillPending = desired[id] != nil || pendingRetries[id] != nil
+            stateLock.unlock()
+            guard current, !stillPending else { return }
+            owner?.clearPending(id, ticket: item.ticket)
+            if let result { owner?.report(result, ticket: item.ticket) }
+        }
+
+        private func scheduleRetryOrFail(
+            _ id: WindowId,
+            item: Item,
+            writeStartedAt: CFAbsoluteTime
+        ) {
+            stateLock.lock()
+            guard !stopped, latest[id]?.ticket === item.ticket, item.ticket.isValid else {
+                stateLock.unlock()
+                return
+            }
+            retryCounts[id, default: 0] += 1
+            let count = retryCounts[id, default: 0]
+            stateLock.unlock()
+
+            guard let delay = InteractionLatencyPolicy.frameRetryDelay(count: count) else {
+                Trace.log("write FAILED id=\(id) pid=\(lane.pid) \(Trace.ms(writeStartedAt))")
+                stateLock.lock()
+                if !stopped, latest[id]?.ticket === item.ticket, item.ticket.isValid {
+                    owner?.invalidate(id)
+                }
+                stateLock.unlock()
+                complete(id, item: item, result: .failed(id))
+                return
+            }
+
+            Trace.log("write busy-retry id=\(id) pid=\(lane.pid) lane=\(delay)s \(Trace.ms(writeStartedAt))")
+            stateLock.lock()
+            guard !stopped, latest[id]?.ticket === item.ticket, item.ticket.isValid else {
+                stateLock.unlock()
+                return
+            }
+            pendingRetries[id] = PendingRetry(
+                item: item,
+                deadline: .now() + delay
+            )
+            scheduleRetryWakeLocked()
+            stateLock.unlock()
+        }
+
+        private func scheduleRetryWakeLocked() {
+            retryWake?.cancel()
+            retryWake = nil
+            guard !stopped,
+                let next = pendingRetries.values.min(by: {
+                    $0.deadline.uptimeNanoseconds < $1.deadline.uptimeNanoseconds
+                })
+            else { return }
+            let work = DispatchWorkItem { [weak self] in self?.fireDueRetries() }
+            retryWake = work
+            lane.asyncAfter(deadline: next.deadline, execute: work)
+        }
+
+        private func scheduleVerifyWakeLocked() {
+            verifyWake?.cancel()
+            verifyWake = nil
+            guard !stopped,
+                let next = verifyAt.values.min()
+            else { return }
+            let delay = max(0, next - CFAbsoluteTimeGetCurrent())
+            let work = DispatchWorkItem { [weak self] in self?.fireDueVerifications() }
+            verifyWake = work
+            lane.asyncAfter(deadline: .now() + delay, execute: work)
+        }
+
+        func deferVerification(_ id: WindowId) {
+            stateLock.lock()
+            guard verifyAt[id] != nil || verifyAttempts[id] != nil else {
+                stateLock.unlock()
+                return
+            }
+            verifyAttempts[id] = nil
+            verifyAt[id] = CFAbsoluteTimeGetCurrent()
+                + InteractionLatencyPolicy.frameVerificationDelay
+            scheduleVerifyWakeLocked()
+            stateLock.unlock()
+        }
+
+        func acceptVerification(_ id: WindowId) {
+            stateLock.lock()
+            verifyAt[id] = nil
+            verifyAttempts[id] = nil
+            scheduleVerifyWakeLocked()
+            stateLock.unlock()
+        }
+
+        func verificationAttemptCount(_ id: WindowId) -> Int {
+            stateLock.lock()
+            defer { stateLock.unlock() }
+            return verifyAttempts[id] ?? 0
+        }
+
+        func unsettledVerifications() -> Set<WindowId> {
+            stateLock.lock()
+            defer { stateLock.unlock() }
+            return Set(verifyAt.keys).union(verifyAttempts.keys)
+        }
+
+        private func fireDueVerifications() {
+            let now = CFAbsoluteTimeGetCurrent()
+            stateLock.lock()
+            verifyWake = nil
+            var comparable: [WindowId: Item] = [:]
+            for (id, deadline) in verifyAt where deadline <= now {
+                verifyAt[id] = nil
+                let item = latest[id]
+                guard let item, item.ticket.isValid, desired[id] == nil, pendingRetries[id] == nil else {
+                    verifyAt[id] = now + InteractionLatencyPolicy.frameVerificationDelay
+                    continue
+                }
+                comparable[id] = item
+            }
+            scheduleVerifyWakeLocked()
+            stateLock.unlock()
+            guard !comparable.isEmpty, !stopped else { return }
+
+            let observed = owner?.probeFrames(Set(comparable.keys)) ?? [:]
+            var mismatches: [(WindowId, Item, Box)] = []
+            stateLock.lock()
+            for (id, item) in comparable {
+                guard item.ticket.isValid, latest[id]?.ticket === item.ticket,
+                    let frame = observed[id]
+                else { continue }
+                let target = item.frame
+                if FrameApplier.verificationMatch(target, frame) {
+                    verifyAttempts[id] = nil
+                } else {
+                    let attempts = (verifyAttempts[id] ?? 0) + 1
+                    verifyAttempts[id] = attempts
+                    if attempts <= InteractionLatencyPolicy.frameVerificationRewrites + 1 {
+                        verifyAt[id] = CFAbsoluteTimeGetCurrent()
+                            + InteractionLatencyPolicy.frameVerificationDelay
+                        mismatches.append((id, item, frame))
+                    }
+                }
+            }
+            scheduleVerifyWakeLocked()
+            stateLock.unlock()
+            for (id, item, frame) in mismatches {
+                let target = item.frame
+                Trace.log("verify mismatch id=\(id) pid=\(lane.pid) target=(\(target.x),\(target.y),\(target.width)x\(target.height)) observed=(\(frame.x),\(frame.y),\(frame.width)x\(frame.height))")
+                owner?.reportMismatch(id, target: target, observed: frame, ticket: item.ticket)
+            }
+        }
+
+        private func fireDueRetries() {
+            let now = DispatchTime.now().uptimeNanoseconds
+            stateLock.lock()
+            retryWake = nil
+            let due = pendingRetries.filter { $0.value.deadline.uptimeNanoseconds <= now }
+            for (id, pending) in due {
+                pendingRetries[id] = nil
+                if !stopped, latest[id]?.ticket === pending.item.ticket, pending.item.ticket.isValid {
+                    desired[id] = pending.item
+                }
+            }
+            scheduleRetryWakeLocked()
+            let shouldDrain = !desired.isEmpty && !drainScheduled
+            if shouldDrain { drainScheduled = true }
+            stateLock.unlock()
+            if shouldDrain { drain() }
+        }
+    }
+
+    private enum WriteResult {
+        case succeeded(WindowId)
+        case failed(WindowId)
+    }
+
+    private let injectedApplyFrame: ApplyFrame?
+    private let lanesLock = NSLock()
+    private var writers: [pid_t: ApplicationWriter] = [:]
+    private var acceptingWrites = true
+
+    private let cacheLock = NSLock()
+    private var pendingFrames: Set<WindowId> = []
+    private var windowPids: [WindowId: pid_t] = [:]
+    private var writeTickets: [WindowId: WriteTicket] = [:]
+    private var writeLifetimes: [WindowId: WriteTicket] = [:]
+    private var lastWritten: [WindowId: Box] = [:]
+    private var lastWrittenAt: [WindowId: CFAbsoluteTime] = [:]
+    struct AcceptedConstraint {
+        let target: Box
+        let shown: Box?
+    }
+
+    private var constraints: [WindowId: AcceptedConstraint] = [:]
+
+    var probeFrames: (Set<WindowId>) -> [WindowId: Box] = AXKernel.windowServerFrames
+    var onWrite: ((WindowId, CFString, Box) -> Bool)?
+    var onFrameMismatch: ((WindowId, Box, Box) -> Void)?
+
+    private var pendingEchoes: [WindowId: CFAbsoluteTime] = [:]
+    private let echoLock = NSLock()
+    private let echoDuration: Double = 0.35
+
+    var onWriteResults: (([WindowId], [WindowId]) -> Void)?
+
+    init(applyFrame: ApplyFrame? = nil) {
+        injectedApplyFrame = applyFrame
+    }
+
+    private func applyFrame(
+        _ record: WindowRecord,
+        _ frame: Box,
+        _ previous: Box?,
+        _ positionFirst: Bool,
+        _ forceSize: Bool,
+        _ sizeWritten: Bool
+    ) -> ApplyOutcome {
+        if let injectedApplyFrame {
+            return ApplyOutcome(
+                applied: injectedApplyFrame(record, frame, previous, positionFirst, forceSize),
+                sizeWritten: false
+            )
+        }
+        return FrameApplier.applyStrike(
+            record, frame, previous: previous,
+            positionFirst: positionFirst, forceSize: forceSize,
+            sizeWritten: sizeWritten
+        ) { element, attribute, value in
+            if onWrite?(record.windowID, attribute, frame) ?? false { return .success }
+            return AXUIElementSetAttributeValue(element, attribute, value)
+        }
+    }
+
+    func registerEcho(_ id: WindowId) {
+        echoLock.lock()
+        pendingEchoes[id] = CFAbsoluteTimeGetCurrent() + echoDuration
+        echoLock.unlock()
+    }
+
+    func consumeEcho(_ id: WindowId) -> Bool {
+        echoLock.lock()
+        defer { echoLock.unlock() }
+        guard let deadline = pendingEchoes[id] else { return false }
+        if CFAbsoluteTimeGetCurrent() > deadline {
+            pendingEchoes[id] = nil
+            return false
+        }
+        return true
+    }
+
+    func sweepExpired() {
+        let now = CFAbsoluteTimeGetCurrent()
+        echoLock.lock()
+        pendingEchoes = pendingEchoes.filter { $0.value > now }
+        echoLock.unlock()
+    }
+
+    func invalidate(_ id: WindowId) {
+        cacheLock.lock()
+        lastWritten[id] = nil
+        lastWrittenAt[id] = nil
+        cacheLock.unlock()
+    }
+
+    func enqueue(
+        _ record: WindowRecord,
+        frame: Box,
+        verifiable: Bool = true,
+        anchoredRight: Bool = false,
+        forceSize: Bool = false
+    ) {
+        lanesLock.lock()
+        guard acceptingWrites else {
+            lanesLock.unlock()
+            return
+        }
+        let writer: ApplicationWriter
+        if let existing = writers[record.pid] {
+            writer = existing
+        } else {
+            writer = ApplicationWriter(owner: self, lane: AXKernel.lane(for: record.pid))
+            writers[record.pid] = writer
+        }
+        lanesLock.unlock()
+
+        cacheLock.lock()
+        windowPids[record.windowID] = record.pid
+        if let constraint = constraints[record.windowID] {
+            if FrameApplier.verificationMatch(constraint.target, frame) {
+                cacheLock.unlock()
+                return
+            }
+            constraints[record.windowID] = nil
+        }
+        cacheLock.unlock()
+        let ticket = WriteTicket()
+        cacheLock.lock()
+        writeTickets[record.windowID]?.cancel()
+        writeTickets[record.windowID] = ticket
+        pendingFrames.insert(record.windowID)
+        let lifetime = writeLifetimes[record.windowID] ?? WriteTicket()
+        writeLifetimes[record.windowID] = lifetime
+        cacheLock.unlock()
+        registerEcho(record.windowID)
+        writer.enqueue(
+            Item(ticket: ticket, lifetime: lifetime, record: record, frame: frame, verifiable: verifiable, anchoredRight: anchoredRight, forceSize: forceSize, sizeWritten: false)
+        )
+    }
+
+    func cancelPending(windowIDs: Set<WindowId>) {
+        var byPID: [pid_t: Set<WindowId>] = [:]
+        cacheLock.lock()
+        for id in windowIDs {
+            writeTickets.removeValue(forKey: id)?.cancel()
+            writeLifetimes.removeValue(forKey: id)?.cancel()
+            if let pid = windowPids[id] { byPID[pid, default: []].insert(id) }
+            if pendingFrames.contains(id) {
+                lastWritten[id] = nil
+                lastWrittenAt[id] = nil
+            }
+            pendingFrames.remove(id)
+        }
+        cacheLock.unlock()
+        lanesLock.lock()
+        let affected = byPID.compactMap { pid, ids in writers[pid].map { ($0, ids) } }
+        lanesLock.unlock()
+        for (writer, ids) in affected { writer.forget(windows: ids) }
+    }
+
+    func forget(window id: WindowId) {
+        cacheLock.lock()
+        writeTickets.removeValue(forKey: id)?.cancel()
+        writeLifetimes.removeValue(forKey: id)?.cancel()
+        let pid = windowPids.removeValue(forKey: id)
+        pendingFrames.remove(id)
+        lastWritten[id] = nil
+        lastWrittenAt[id] = nil
+        constraints[id] = nil
+        cacheLock.unlock()
+
+        if let pid {
+            lanesLock.lock()
+            let writer = writers[pid]
+            lanesLock.unlock()
+            writer?.forget(window: id)
+        }
+        echoLock.lock()
+        pendingEchoes[id] = nil
+        echoLock.unlock()
+    }
+
+    func forget(pid: pid_t) {
+        lanesLock.lock()
+        let writer = writers.removeValue(forKey: pid)
+        lanesLock.unlock()
+        writer?.cancel()
+
+        cacheLock.lock()
+        let ids = windowPids.compactMap { $0.value == pid ? $0.key : nil }
+        for id in ids {
+            writeTickets.removeValue(forKey: id)?.cancel()
+            writeLifetimes.removeValue(forKey: id)?.cancel()
+            windowPids[id] = nil
+            pendingFrames.remove(id)
+            lastWritten[id] = nil
+            lastWrittenAt[id] = nil
+            constraints[id] = nil
+        }
+        cacheLock.unlock()
+        echoLock.lock()
+        for id in ids { pendingEchoes[id] = nil }
+        echoLock.unlock()
+    }
+
+    private func clearPending(_ id: WindowId, ticket: WriteTicket? = nil) {
+        cacheLock.lock()
+        if ticket == nil || writeTickets[id] === ticket { pendingFrames.remove(id) }
+        cacheLock.unlock()
+    }
+
+    private func lastWrittenBox(_ id: WindowId) -> Box? {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        return lastWritten[id]
+    }
+
+    private func recordLastWritten(_ id: WindowId, _ box: Box, ticket: WriteTicket) {
+        cacheLock.lock()
+        guard ticket.isValid else { cacheLock.unlock(); return }
+        lastWritten[id] = box
+        lastWrittenAt[id] = CFAbsoluteTimeGetCurrent()
+        cacheLock.unlock()
+    }
+
+    private func report(_ result: WriteResult, ticket: WriteTicket) {
+        guard let onWriteResults else { return }
+        DispatchQueue.main.async {
+            guard ticket.isValid else { return }
+            switch result {
+            case .succeeded(let id): onWriteResults([id], [])
+            case .failed(let id): onWriteResults([], [id])
+            }
+        }
+    }
+
+    func adoptionReassertTarget(_ id: WindowId, target: Box) -> Box? {
+        guard let observed = probeFrames([id])[id] else { return target }
+        return FrameApplier.verificationMatch(target, observed) ? nil : target
+    }
+
+    func isConstrained(_ id: WindowId, frame: Box) -> Bool {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        guard let constraint = constraints[id] else { return false }
+        return FrameApplier.verificationMatch(constraint.target, frame)
+    }
+
+    func verificationExhausted(_ id: WindowId) -> Bool {
+        let attempts = writer(for: id)?.verificationAttemptCount(id) ?? 0
+        return attempts > InteractionLatencyPolicy.frameVerificationRewrites
+    }
+
+    func deferVerification(_ id: WindowId) {
+        writer(for: id)?.deferVerification(id)
+    }
+
+    func accept(_ id: WindowId, infeasible target: Box, shown: Box? = nil) {
+        Trace.log("frame accepted id=\(id) target=(\(target.x),\(target.y),\(target.width)x\(target.height))")
+        cacheLock.lock()
+        constraints[id] = AcceptedConstraint(target: target, shown: shown)
+        cacheLock.unlock()
+        writer(for: id)?.acceptVerification(id)
+    }
+
+    private func writer(for id: WindowId) -> ApplicationWriter? {
+        cacheLock.lock()
+        let pid = windowPids[id]
+        cacheLock.unlock()
+        guard let pid else { return nil }
+        lanesLock.lock()
+        defer { lanesLock.unlock() }
+        return writers[pid]
+    }
+
+    private func reportMismatch(_ id: WindowId, target: Box, observed: Box, ticket: WriteTicket) {
+        DispatchQueue.main.async { [weak self] in
+            guard ticket.isValid else { return }
+            self?.onFrameMismatch?(id, target, observed)
+        }
+    }
+
+    var hasPendingWork: Bool {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        return !pendingFrames.isEmpty
+    }
+
+    func unsettledWrites() -> (queued: Set<WindowId>, verifying: Set<WindowId>) {
+        cacheLock.lock()
+        let queued = pendingFrames
+        cacheLock.unlock()
+        lanesLock.lock()
+        let current = Array(writers.values)
+        lanesLock.unlock()
+        var verifying: Set<WindowId> = []
+        for writer in current {
+            verifying.formUnion(writer.unsettledVerifications())
+        }
+        return (queued, verifying)
+    }
+
+    func acceptedConstraints() -> [WindowId: AcceptedConstraint] {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        return constraints
+    }
+
+    func classifyOwnWriteInFlight(_ id: WindowId, observed: Box) -> Bool {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        return Self.ownWriteInFlight(
+            pending: pendingFrames.contains(id),
+            lastWritten: lastWritten[id],
+            writtenAt: lastWrittenAt[id],
+            observed: observed,
+            now: CFAbsoluteTimeGetCurrent()
+        )
+    }
+
+    static func ownWriteInFlight(
+        pending: Bool,
+        lastWritten: Box?,
+        writtenAt: CFAbsoluteTime?,
+        observed: Box,
+        now: CFAbsoluteTime
+    ) -> Bool {
+        if pending { return true }
+        guard let lastWritten else { return false }
+        if boxesEqual(lastWritten, observed) { return true }
+        if let writtenAt, now - writtenAt < 0.15 { return true }
+        return false
+    }
+
+    func flushAndWait() {
+        lanesLock.lock()
+        acceptingWrites = false
+        let currentWriters = Array(writers.values)
+        lanesLock.unlock()
+        for writer in currentWriters { writer.stopAndFlush() }
+    }
+
+    private static func boxesEqual(_ left: Box, _ right: Box) -> Bool {
+        abs(left.x - right.x) < 0.5 && abs(left.y - right.y) < 0.5
+            && abs(left.width - right.width) < 0.5
+            && abs(left.height - right.height) < 0.5
+    }
+
+    static func verificationMatch(_ target: Box, _ observed: Box) -> Bool {
+        abs(target.x - observed.x) <= 1 && abs(target.y - observed.y) <= 1
+            && abs(target.width - observed.width) <= 1
+            && abs(target.height - observed.height) <= 1
+    }
+
+    static func applyNow(
+        _ record: WindowRecord,
+        _ frame: Box,
+        previous: Box?,
+        positionFirst: Bool = false,
+        forceSize: Bool = false,
+        setAttribute: (AXUIElement, CFString, CFTypeRef) -> AXError
+    ) -> Bool {
+        applyStrike(
+            record, frame, previous: previous,
+            positionFirst: positionFirst, forceSize: forceSize,
+            setAttribute: setAttribute
+        ).applied
+    }
+
+    private static func applyStrike(
+        _ record: WindowRecord,
+        _ frame: Box,
+        previous: Box?,
+        positionFirst: Bool = false,
+        forceSize: Bool = false,
+        sizeWritten: Bool = false,
+        setAttribute: (AXUIElement, CFString, CFTypeRef) -> AXError
+    ) -> ApplyOutcome {
+        let reference = previous ?? record.frame
+        let sizeChanges = reference.width != frame.width || reference.height != frame.height
+        var size = CGSize(width: frame.width, height: frame.height)
+        guard let sizeValue = AXValueCreate(.cgSize, &size) else {
+            return ApplyOutcome(applied: false, sizeWritten: sizeWritten)
+        }
+        var point = CGPoint(x: frame.x, y: frame.y)
+        guard let positionValue = AXValueCreate(.cgPoint, &point) else {
+            return ApplyOutcome(applied: false, sizeWritten: sizeWritten)
+        }
+        var sizeAccepted = sizeWritten
+        func writeSize() -> Bool {
+            if sizeWritten && !forceSize { return true }
+            guard sizeChanges || forceSize else { return true }
+            guard setAttribute(
+                record.element, kAXSizeAttribute as CFString, sizeValue
+            ) == .success else { return false }
+            sizeAccepted = true
+            return true
+        }
+        func writePosition() -> Bool {
+            setAttribute(
+                record.element, kAXPositionAttribute as CFString, positionValue
+            ) == .success
+        }
+        let applied = positionFirst ? writePosition() && writeSize() : writeSize() && writePosition()
+        return ApplyOutcome(applied: applied, sizeWritten: sizeAccepted)
+    }
+
+    static func anchoredRightMovesFirst(reference: Box, target: Box) -> Bool {
+        target.x > reference.x + 0.5
+    }
+}

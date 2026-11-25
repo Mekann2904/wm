@@ -116,10 +116,10 @@ def sites(root, files, seed, sample, everything):
     return sorted(random.Random(seed).sample(found, sample))
 
 
-def write_mutants(out, rows):
+def write_mutants(out, rows, null_rows=()):
     with open(os.path.join(out, "mutation-mutants.tsv"), "w", encoding="utf-8") as handle:
         handle.write("file\tline\tfrom\tto\tverdict\treason\tbuild_s\trun_s\texit\tnew_failures\tfirst_new_failures\n")
-        for row in rows:
+        for row in list(rows) + list(null_rows):
             handle.write("\t".join(str(cell) for cell in row) + "\n")
 
 
@@ -157,9 +157,9 @@ def measure(root, work, files, seed, sample, everything, baseline_runs, nulls, f
         label, reason, new = verdict(outcome, baseline)
         rows.append((name, 0, "none", "none", "null-" + label, reason, "%.0f" % build_seconds, "%.0f" % outcome[1],
                      outcome[0], len(new), "; ".join(message for _, message in sorted(new)[:3])))
-        print("null %d/%d: %s %s%s" % (index + 1, nulls, label, reason and "(%s)" % reason or ""),
-              file=sys.stderr, flush=True)
+        print("null %d/%d: %s%s" % (index + 1, nulls, label, " (%s)" % reason if reason else ""), file=sys.stderr, flush=True)
         write_mutants(out, rows)
+    null_rows, rows = rows, []
     chosen = sites(root, files, seed, sample, everything)
     for index, (name, line, orig, mut) in enumerate(chosen, 1):
         target = os.path.join(work, name)
@@ -182,11 +182,11 @@ def measure(root, work, files, seed, sample, everything, baseline_runs, nulls, f
         print("mutant %d/%d: %s:%d %s -> %s %s%s" % (index, len(chosen), name, line, orig.strip(), mut.strip(), label,
                                                      " (%s)" % reason if reason else ""), file=sys.stderr, flush=True)
         write_mutants(out, rows)
-    return binary, baseline, rows, seconds
+    return binary, baseline, rows, null_rows, seconds
 
 
-def write_report(out, root, files, binary, baseline, rows, seed, build_seconds):
-    write_mutants(out, rows)
+def write_report(out, root, files, binary, baseline, rows, null_rows, seed, build_seconds):
+    write_mutants(out, rows, null_rows)
     def score(selected):
         killed = sum(1 for row in selected if row[4] == "killed")
         counted = sum(1 for row in selected if row[4] in ("killed", "survived"))
@@ -197,9 +197,8 @@ def write_report(out, root, files, binary, baseline, rows, seed, build_seconds):
         handle.write("seed: %s\n" % seed)
         handle.write("baseline build seconds: %.0f\n" % build_seconds)
         handle.write("baseline failed checks (union): %d\n" % len(baseline))
-        nulls = [row for row in rows if row[4].startswith("null-")]
         handle.write("null runs (unmutated rebuild and rerun): %d, of which killed: %d\n" % (
-            len(nulls), sum(1 for row in nulls if row[4] == "null-killed")))
+            len(null_rows), sum(1 for row in null_rows if row[4] == "null-killed")))
         killed, counted = score(rows)
         handle.write("mutants: %d  killed: %d  survived: %d  invalid: %d  score: %s\n" % (
             len(rows), killed, counted - killed, len(rows) - counted,
@@ -256,10 +255,10 @@ def self_test():
         with open(os.path.join(root, "Sources", "ProbeCLI", "main.swift"), "w", encoding="utf-8") as handle:
             handle.write(PROBE_SOURCE)
         out = os.path.join(scratch, "out")
-        binary, baseline, rows, _ = measure(root, os.path.join(scratch, "work"), ["Sources/ProbeCLI/main.swift"], 1, 0,
-                                            True, 1, 0, set(), 300, out)
+        binary, baseline, rows, null_rows, _ = measure(root, os.path.join(scratch, "work"), ["Sources/ProbeCLI/main.swift"], 1, 0,
+                                                       True, 1, 2, set(), 300, out)
         os.makedirs(out, exist_ok=True)
-        write_report(out, root, ["Sources/ProbeCLI/main.swift"], binary, baseline, rows, 1, 0.0)
+        write_report(out, root, ["Sources/ProbeCLI/main.swift"], binary, baseline, rows, null_rows, 1, 0.0)
         got = [(row[1], row[2], row[3], row[4]) for row in rows]
         print("probe rows: %s" % got)
         expected = [(13, "<=", "<", "survived"), (17, "==", "!=", "killed"), (18, "==", "!=", "killed"), (19, "==", "!=", "survived")]
@@ -268,7 +267,8 @@ def self_test():
             return 1
         with open(os.path.join(out, "mutation-summary.txt"), encoding="utf-8") as handle:
             summary = handle.read()
-        if "mutants: 4  killed: 2  survived: 2  invalid: 0  score: 50.0%" not in summary:
+        if "mutants: 4  killed: 2  survived: 2  invalid: 0  score: 50.0%" not in summary \
+                or "null runs (unmutated rebuild and rerun): 2, of which killed: 0" not in summary:
             print("SELF-TEST FAILED: the summary does not report 2 killed of 4 counted mutants")
             return 1
         print("SELF-TEST PASSED: the swap that breaks a check is killed, the equivalent boundary swap and the "
@@ -297,10 +297,11 @@ def main():
         sys.exit(USAGE)
     root = os.path.realpath(args.package)
     files = args.files.split(",")
-    binary, baseline, rows, seconds = measure(root, args.work, files, args.seed, args.sample, args.all,
-                                              args.baseline_runs, args.nulls, known_flaky(args.known_flaky), args.timeout, args.out)
+    binary, baseline, rows, null_rows, seconds = measure(root, args.work, files, args.seed, args.sample, args.all,
+                                                         args.baseline_runs, args.nulls, known_flaky(args.known_flaky),
+                                                         args.timeout, args.out)
     os.makedirs(args.out, exist_ok=True)
-    write_report(args.out, root, files, binary, baseline, rows, args.seed, seconds)
+    write_report(args.out, root, files, binary, baseline, rows, null_rows, args.seed, seconds)
     killed = sum(1 for row in rows if row[4] == "killed")
     counted = sum(1 for row in rows if row[4] in ("killed", "survived"))
     print("mutation-score: %d mutants, %d/%d killed -> %s" % (len(rows), killed, counted, os.path.realpath(args.out)))

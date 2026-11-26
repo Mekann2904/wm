@@ -141,13 +141,13 @@ final class WallpaperPanelController {
         clickMonitors.append(
             NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] _ in
                 self?.dismissForOutsideClick()
-            }
+            } as Any
         )
         clickMonitors.append(
             NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
                 self?.dismissForOutsideClick()
                 return event
-            }
+            } as Any
         )
     }
 

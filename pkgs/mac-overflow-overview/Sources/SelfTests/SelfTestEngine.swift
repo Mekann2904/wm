@@ -1272,7 +1272,7 @@ extension SelfTest {
 
     mutating func minimizedWindowRules() {
         let element = AXUIElementCreateSystemWide()
-        var record = WindowRecord(
+        let record = WindowRecord(
             windowID: WindowId(1),
             pid: 111,
             element: element,

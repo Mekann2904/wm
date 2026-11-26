@@ -87,7 +87,7 @@ extension SelfTest {
 
         var shifted = WorkspaceState(columns: [[1], [2]])
         let shiftedGeo = Model.geometry(shifted, Box(width: 900, height: 600), 0.5)
-        let shiftedGroup = Model.groupVisiblePage(
+        _ = Model.groupVisiblePage(
             &shifted, policy: policy, geometry: shiftedGeo, viewport: 0, areaWidth: 900
         )
         Model.insert(&shifted, 5, Insertion(column: 0, slot: 0), policy: policy)

@@ -345,7 +345,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
                 request.command
             )
         case "columns":
-            guard let first = args.first else { return .failure("columns requires 2|3|4|next|prev") }
+            guard !args.isEmpty else { return .failure("columns requires 2|3|4|next|prev") }
             var monitorID: MonitorId?
             var targetArgs = args
             if let flagIndex = args.firstIndex(of: "--monitor") {

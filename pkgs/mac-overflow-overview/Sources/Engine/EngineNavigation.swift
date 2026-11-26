@@ -119,7 +119,7 @@ extension Engine {
 
         if animator.instant || forceInstant {
             park(monitorID: monitorID, workspaceIndex: previousIndex)
-            publishBoxes(monitor: monitor, animated: false)
+            _ = publishBoxes(monitor: monitor, animated: false)
             pruneEmptyInactiveWorkspaces(on: monitorID)
             overlay?.workspaceChanged(monitorID: monitorID)
             focusSwitchedWorkspaceAnchor(monitorID: monitorID)

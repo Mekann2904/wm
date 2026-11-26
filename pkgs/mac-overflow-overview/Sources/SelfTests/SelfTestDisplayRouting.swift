@@ -206,7 +206,7 @@ extension SelfTest {
               && snapshot.monitors.first { $0.monitorID == b.id }?.visibleColumns == 2,
               "the snapshot carries per-display density")
         let restarted = freshEngine()
-        for (monitor, base) in bases {
+        for (_, base) in bases {
             for offset in 0..<3 { restarted.catalog.register(engine.catalog.records[base + WindowId(offset)]!) }
         }
         if let data = try? JSONEncoder().encode(snapshot), let decoded = StatePersistenceMigration.decode(data) {

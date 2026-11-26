@@ -17,7 +17,7 @@ extension Engine {
                 abs(frame.height - mFrame.height),
             ]
             if deltas.allSatisfy({ $0 <= fullscreenShapeTolerance }),
-                deltas.filter { $0 > 0 }.count <= 1
+                deltas.filter({ $0 > 0 }).count <= 1
             { return true }
             if frame.width >= fullscreenWidthFraction * mFrame.width,
                 frame.height < fullscreenSliverMaxHeight

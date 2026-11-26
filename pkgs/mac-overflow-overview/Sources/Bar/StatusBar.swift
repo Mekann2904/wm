@@ -358,7 +358,7 @@ final class BarController {
             guard let layer = window["kCGWindowLayer"] as? Int, layer == 24 || layer == 25 else { continue }
             guard let bounds = window["kCGWindowBounds"] as? [String: Any],
                 let x = bounds["X"] as? Double,
-                let y = bounds["Y"] as? Double,
+                bounds["Y"] is Double,
                 let width = bounds["Width"] as? Double,
                 let height = bounds["Height"] as? Double,
                 height <= 60, height > 0
@@ -493,11 +493,11 @@ final class BarController {
         let mask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         clickMonitors.append(NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] _ in
             self?.dismissPopupsForOutsideClick()
-        })
+        } as Any)
         clickMonitors.append(NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
             self?.dismissPopupsForOutsideClick()
             return event
-        })
+        } as Any)
     }
 
     private func dismissPopupsForOutsideClick() {

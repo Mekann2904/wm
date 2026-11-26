@@ -1406,7 +1406,7 @@ extension SelfTest {
         for loss in 1...3 {
             check(Self.dockBudgetWindow(rebuild, 500 + loss), "fixture docks window \(loss) for the engine loss")
             rebuildNow += refill
-            rebuild.updateDisplayContexts(to: [monitor])
+            _ = rebuild.updateDisplayContexts(to: [monitor])
             rebuild.sweepDeadPanelWindows(alive: [:])
             check(
                 rebuild.panel?.open == true && (rebuild.panelCloseStreak[0]?.closes ?? 0) == 0,
@@ -1433,7 +1433,7 @@ extension SelfTest {
         check(user.setPanel(.on), "fixture opens the dock for the user close after a loss")
         check(Self.dockBudgetWindow(user, 600), "fixture docks the window for the user close")
         userNow += refill
-        user.updateDisplayContexts(to: [monitor])
+        _ = user.updateDisplayContexts(to: [monitor])
         user.sweepDeadPanelWindows(alive: [:])
         check(
             user.panel?.open == true && (user.panelCloseStreak[0]?.closes ?? 0) == 0,
@@ -1521,7 +1521,7 @@ extension SelfTest {
         check(engine.setPanel(.on), "fixture opens the dock for the surviving record")
         let id = WindowId(900)
         check(Self.dockBudgetWindow(engine, 900), "the dock keeps the window the rebuild will mark")
-        engine.updateDisplayContexts(to: [monitor])
+        _ = engine.updateDisplayContexts(to: [monitor])
         check(engine.panelLossExpectedIds.contains(id), "the rebuild marks the surviving window")
         engine.panel?.windows[0] = nil
         check(Self.dockBudgetWindow(engine, 900), "the surviving window's slot takes its record again")
@@ -1545,7 +1545,7 @@ extension SelfTest {
         check(engine.setPanel(.on), "fixture opens the dock for the sweep liveness")
         let id = WindowId(910)
         check(Self.dockBudgetWindow(engine, 910), "the dock keeps the window the sweep will find alive")
-        engine.updateDisplayContexts(to: [monitor])
+        _ = engine.updateDisplayContexts(to: [monitor])
         check(engine.panelLossExpectedIds.contains(id), "the rebuild marks the window before the sweep")
         let living: [WindowId: Box] = [id: Box(x: 660, y: 8, width: 332, height: 784)]
         engine.sweepDeadPanelWindows(alive: living)
@@ -1563,8 +1563,7 @@ extension SelfTest {
     mutating func panelCloseBudgetWaitsForASecondSweepSighting() {
         let monitor = Self.budgetMonitor()
         let config = Self.budgetConfig()
-        let refill = Engine.panelRefillDelay(appRunning: true)
-        var now: CFAbsoluteTime = 1000
+        let now: CFAbsoluteTime = 1000
         let engine = Self.engineFixture(monitors: [monitor], config: config, clock: { now })
         let launches = PanelLaunchCounter()
         engine.panelAppIsRunning = { _ in true }
@@ -1572,7 +1571,7 @@ extension SelfTest {
         check(engine.setPanel(.on), "fixture opens the dock for the animation race")
         let id = WindowId(930)
         check(Self.dockBudgetWindow(engine, 930), "the dock keeps the window the sweep will list once")
-        engine.updateDisplayContexts(to: [monitor])
+        _ = engine.updateDisplayContexts(to: [monitor])
         check(engine.panelLossExpectedIds.contains(id), "the rebuild marks the window before the race")
         engine.sweepDeadPanelWindows(alive: [id: Box(x: 660, y: 8, width: 332, height: 784)])
         check(engine.panelLossExpectedIds.contains(id), "one living sighting keeps the mark")
@@ -1595,7 +1594,7 @@ extension SelfTest {
         check(engine.setPanel(.on), "fixture opens the dock for the Space restore")
         let id = WindowId(940)
         check(Self.dockBudgetWindow(engine, 940), "the dock keeps the window the rebuild will mark")
-        engine.updateDisplayContexts(to: [monitor])
+        _ = engine.updateDisplayContexts(to: [monitor])
         check(engine.panelLossExpectedIds.contains(id), "the rebuild marks the window before the restore")
         engine.panel?.windows[0] = nil
         engine.catalog.register(Self.budgetWindow(940))
@@ -1679,7 +1678,7 @@ extension SelfTest {
         check(engine.setPanel(.on), "fixture opens the two-slot dock for the trip")
         check(Self.dockBudgetWindow(engine, 800), "the first slot takes a window before the trip")
         check(Self.dockBudgetWindow(engine, 801), "the second slot keeps a survivor across the trip")
-        engine.updateDisplayContexts(to: [monitor])
+        _ = engine.updateDisplayContexts(to: [monitor])
         check(
             engine.panelLossExpectedIds.contains(WindowId(800))
                 && engine.panelLossExpectedIds.contains(WindowId(801)),

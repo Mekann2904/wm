@@ -1360,7 +1360,7 @@ extension SelfTest {
     }
 
     mutating func workspaceStoreRebuildMerge() {
-        var store = WorkspaceStore(
+        let store = WorkspaceStore(
             monitors: [MonitorInfo(id: 1, workArea: Box(), frame: Box())]
         )
         var second = WorkspaceState()

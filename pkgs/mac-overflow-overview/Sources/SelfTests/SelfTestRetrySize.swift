@@ -41,7 +41,7 @@ extension SelfTest {
             let engine = Self.engineFixture(monitors: [monitor], config: config)
             let pid: pid_t = 998_910
             let id: WindowId = 998_911
-            Self.retrySizeFixtureRecord(id, on: monitor, pid: pid, engine: engine)
+            _ = Self.retrySizeFixtureRecord(id, on: monitor, pid: pid, engine: engine)
             let probe = FrameRetrySizeProbe(id: id)
             probe.attach(to: engine)
             defer { Self.tearDownRetrySizeFixture(engine, pid: pid) }
@@ -124,7 +124,7 @@ extension SelfTest {
             let engine = Self.engineFixture(monitors: [monitor], config: config)
             let pid: pid_t = 998_940
             let id: WindowId = 998_941
-            Self.retrySizeFixtureRecord(id, on: monitor, pid: pid, engine: engine)
+            _ = Self.retrySizeFixtureRecord(id, on: monitor, pid: pid, engine: engine)
             let probe = FrameRetrySizeProbe(id: id)
             probe.attach(to: engine)
             defer { Self.tearDownRetrySizeFixture(engine, pid: pid) }

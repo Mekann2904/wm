@@ -222,7 +222,7 @@ extension SelfTest {
         }
 
         for follow in [false, true] {
-            let (engine, id) = freshEngine()
+            let (engine, _) = freshEngine()
             engine.store.selectWorkspace(id: 2, for: monitor.id)
             engine.moveNodeToWorkspace(target: .id(2), follow: follow)
             check(

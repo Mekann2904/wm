@@ -622,7 +622,7 @@ public final class Engine {
         let index = store.activeWorkspaceIndex(for: monitor.id)
         healModel(monitorID: monitor.id, workspaceIndex: index)
         selectFocusedPage(monitor: monitor, workspaceIndex: index)
-        publishBoxes(monitor: monitor, animated: animated, snap: snap)
+        _ = publishBoxes(monitor: monitor, animated: animated, snap: snap)
         showPanelFrames(on: monitor)
     }
 

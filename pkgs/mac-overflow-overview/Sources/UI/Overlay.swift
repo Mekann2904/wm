@@ -431,7 +431,6 @@ public final class OverviewCoordinator: OverviewPresenting {
             return nil
         }
         let origin = Self.centeredSlot(centeredWorkspaceID[monitorID], in: base.workspaces)
-            ?? base.workspaces.firstIndex { $0.active } ?? 0
         return OverviewModel.transition(
             base.finalPlan,
             base.outputWidth,

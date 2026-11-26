@@ -398,6 +398,23 @@ def report(out, edges, rank, baseline, sources, note, directories, plugins=()):
     return passed
 
 
+def live_engines(root, files):
+    found = []
+    for listed in sorted(files):
+        path = listed[2:] if listed.startswith("./") else listed
+        path = path[path.find("Sources/"):] if "Sources/" in path else path
+        test = path.startswith("Sources/SelfTests/") or (
+            path.startswith("Sources/Plugin") and os.path.basename(path).startswith("SelfTest"))
+        if not test or path.endswith("SelfTestDisplayIsolation.swift"):
+            continue
+        with open(os.path.join(root, path), encoding="utf-8") as handle:
+            text = handle.read()
+        for match in re.finditer(r"(?<![A-Za-z0-9_])Engine\(", text):
+            if "windowList:" not in text[match.end():match.end() + 400]:
+                found.append("%s:%d" % (path, text.count("\n", 0, match.start()) + 1))
+    return found
+
+
 def gate(out, root, layers, sources, sil, text_only, xref, baseline, compare):
     owner, kinds, files = declarations(root, sources)
     directories = sorted(set(files.values()))
@@ -443,7 +460,11 @@ def gate(out, root, layers, sources, sil, text_only, xref, baseline, compare):
         notes.append("xref comparison: %d pairs here only %s, %d pairs xref only %s\n" % (
             len(only_here), only_here, len(only_xref), only_xref))
     passed = report(out, edges, rank, baseline, described, "".join(notes), directories, plugins)
-    return 0 if passed else 1
+    live = live_engines(root, files)
+    if live:
+        out.write("test engines that reach the window server: %s\n" % ", ".join(live))
+        out.write("layer gate: FAIL\n")
+    return 0 if passed and not live else 1
 
 
 class Sink:
@@ -692,6 +713,22 @@ def self_test(scratch):
     code = gate(sink, root, layers, "Sources", None, True, None, rows + [("Low", "Mid", "step 2")], None)
     check.append(code == 1 and "directory Loose is outside the layer order" in sink.joined()
                  and "pairs that point up the order: 2" in sink.joined() and "layer gate: FAIL" in sink.joined())
+    hermetic = {"Sources/SelfTests/A.swift": "SelfTests", "Sources/SelfTests/B.swift": "SelfTests",
+                "Sources/SelfTests/SelfTestDisplayIsolation.swift": "SelfTests", "Sources/PluginAlpha/SelfTestA.swift": "PluginAlpha",
+                "Sources/Daemon/DaemonMain.swift": "Daemon"}
+    contents = {
+        "Sources/SelfTests/A.swift": "let engine = Engine(config: Config(), monitors: [])\n",
+        "Sources/SelfTests/B.swift": "let a = Self.isolatedEngine(config: Config())\nlet b = Engine(\n    config: Config(), windowList: { _ in [] }\n)\n",
+        "Sources/SelfTests/SelfTestDisplayIsolation.swift": "Engine(config: c, monitors: m, windowList: { _ in [] })\n",
+        "Sources/PluginAlpha/SelfTestA.swift": "let engine = Engine(config: Config(), monitors: [])\n",
+        "Sources/Daemon/DaemonMain.swift": "let engine = Engine(config: config)\n",
+    }
+    for path, text in contents.items():
+        os.makedirs(os.path.dirname(os.path.join(root, path)), exist_ok=True)
+        with open(os.path.join(root, path), "w", encoding="utf-8") as handle:
+            handle.write(text)
+    check.append(live_engines(root, hermetic) == ["Sources/PluginAlpha/SelfTestA.swift:1", "Sources/SelfTests/A.swift:1"])
+    check.append(live_engines(root, {"./" + k: v for k, v in hermetic.items()}) == live_engines(root, hermetic))
     if not all(check):
         raise SystemExit("SELF-TEST FAILED: %s" % check)
     return "SELF-TEST PASSED: %d checks; a SIL block belongs to the directory of its outermost declaration, " \
@@ -699,7 +736,7 @@ def self_test(scratch):
            "the library targets of Package.swift are read in dependency order, a written type name counts and a string does not, " \
            "a new pair rejects, a stale baseline line rejects, a directory outside the order rejects, " \
            "a Plugin directory joins the Plugins rank and a plugin that uses a plugin rejects, " \
-           "and a block of a plugin's own module stays in that plugin" % len(check)
+           "and a block of a plugin's own module stays in that plugin, and a test that builds Engine without a window list is reported" % len(check)
 
 
 def main():

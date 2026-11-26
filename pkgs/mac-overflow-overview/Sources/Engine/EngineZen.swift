@@ -27,7 +27,7 @@ extension Engine {
         )
     }
 
-    func zenArea(for monitor: MonitorInfo) -> Box {
+    public func zenArea(for monitor: MonitorInfo) -> Box {
         monitor.workArea.insetBy(max(config.outerGap, 0))
     }
 

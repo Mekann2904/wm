@@ -386,7 +386,7 @@ extension Engine {
     func anchorFloatingWindow(_ record: WindowRecord, locations: WindowLocations? = nil) {
         guard record.isFloating, assignment(of: record.windowID, in: locations) == nil,
             !catalog.floatingWindowIDs.contains(record.windowID), !isPanelWindow(record.windowID),
-            capsOverlayExpectsNewcomer?(record) != true,
+            layoutExtension?.expectsNewcomer(record) != true,
             !pendingPanelDecision.contains(record.windowID),
             let target = admissionTarget(for: record, locations: locations)
         else { return }

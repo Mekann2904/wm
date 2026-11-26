@@ -11,5 +11,6 @@ enum InstalledPlugins {
         PluginWallpaper.Feature.self,
     ]
     static let selfTestSuites: [SelfTestSuite] =
+        PluginCapsOverlay.Feature.selfTests +
         PluginWallpaper.Feature.selfTests
 }

@@ -119,7 +119,7 @@ extension Engine {
         }
     }
 
-    func isPanelWindow(_ id: WindowId) -> Bool {
+    public func isPanelWindow(_ id: WindowId) -> Bool {
         panel?.windows.values.contains(id) ?? false
     }
 

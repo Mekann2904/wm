@@ -9,7 +9,7 @@ private func ioHIDSetModifierLockState(
     _ handle: io_connect_t, _ selector: Int32, _ state: Bool
 ) -> kern_return_t
 
-public final class InputController {
+public final class InputController: InputExtensionClaiming {
     public enum ClickAction: Equatable {
         case workspace(next: Bool)
         case moveNode(next: Bool, follow: Bool)
@@ -34,11 +34,20 @@ public final class InputController {
     private weak var engine: Engine?
     private var keyHandler: ((Ipc.Request) -> Void)?
     let freshKittyLaunch = Observers()
-    var capsOverlayHoldsFocus: (() -> Bool)?
-    var onCapsOverlayFocusRelease: (() -> Void)?
+    var inputExtension: (any InputExtension)?
     private var config = Config()
 
     public init() {}
+
+    func claim(inputExtension entry: any InputExtension) -> Bool {
+        guard inputExtension == nil else {
+            let line = "[mac-overflow-overview] \(type(of: entry)) cannot claim the input extension; it has an owner\n"
+            FileHandle.standardError.write(Data(line.utf8))
+            return false
+        }
+        inputExtension = entry
+        return true
+    }
 
     public static func keyRequest(flags: CGEventFlags, keyCode: UInt16) -> Ipc.Request? {
         let relevant: CGEventFlags = [.maskCommand, .maskAlternate, .maskControl, .maskShift]
@@ -121,8 +130,8 @@ public final class InputController {
         flags.subtracting(.maskAlphaShift)
     }
 
-    public static func capsOverlayKeyDecision(enabled: Bool) -> (toggle: Bool, consume: Bool) {
-        CapsOverlayRules.keyDecision(enabled: enabled)
+    public static func capsLockDecision(enabled: Bool) -> (toggle: Bool, consume: Bool) {
+        enabled ? (true, true) : (false, false)
     }
 
     public static func wheelDecision(
@@ -251,7 +260,7 @@ public final class InputController {
             guard let self, let engine,
                 !self.systemGestureOverlayActive,
                 !engine.focusArbiter.shouldSuppressPointerTracking(),
-                self.capsOverlayHoldsFocus?() != true,
+                self.inputExtension?.holdsFocus() != true,
                 !buttonsDown(),
                 !engine.changes.hasActiveDrags,
                 let point = pointer()
@@ -314,7 +323,7 @@ public final class InputController {
                 handleOptionTap(event: event)
                 return Unmanaged.passRetained(event)
             }
-            let caps = Self.capsOverlayKeyDecision(enabled: config.capsOverlay.enabled)
+            let caps = Self.capsLockDecision(enabled: config.capsOverlay.enabled)
             if caps.toggle,
                 UInt16(event.getIntegerValueField(.keyboardEventKeycode)) == Self.capsLockKeyCode
             {
@@ -405,7 +414,7 @@ public final class InputController {
             if optionPressed { optionChordUsed = true }
             let point = Point(x: event.location.x, y: event.location.y)
             engine?.notePointerSelection(at: point, systemPicker: systemGestureOverlayActive)
-            onCapsOverlayFocusRelease?()
+            inputExtension?.releaseFocusHold()
             let decision = InputController.clickDecision(
                 flags: event.flags,
                 right: type == .rightMouseDown
@@ -432,7 +441,7 @@ public final class InputController {
                     return Unmanaged.passRetained(event)
                 }
             }
-            if systemGestureOverlayActive || capsOverlayHoldsFocus?() == true {
+            if systemGestureOverlayActive || inputExtension?.holdsFocus() == true {
                 return Unmanaged.passRetained(event)
             }
             engine?.focusWindow(at: point)

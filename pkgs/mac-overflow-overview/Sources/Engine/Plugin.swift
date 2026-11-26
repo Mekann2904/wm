@@ -72,9 +72,20 @@ public struct PluginContext {
 public protocol PluginHost: AnyObject {
     var monitors: [MonitorInfo] { get }
     var focusedWindowID: WindowId? { get }
+    var records: [WindowId: WindowRecord] { get }
+    var floatingWindowIDs: Set<WindowId> { get set }
+    func workspaces(for monitor: MonitorId) -> [Workspace]
+    func activeWorkspace(for monitor: MonitorId) -> Workspace?
     func claim(layoutExtension: any LayoutExtension) -> Bool
     func claim(inputExtension: any InputExtension) -> Bool
     @discardableResult func add(command: PluginCommandSpec) -> Bool
+    func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool)
+    func parkFrame(for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner?) -> Box
+    func zenArea(for monitor: MonitorInfo) -> Box
+    func isPanelWindow(_ id: WindowId) -> Bool
+    func detachOwnedWindow(_ record: WindowRecord)
+    func releaseOwnedWindow(_ id: WindowId)
+    @discardableResult func setZen(on: Bool) -> Bool
     func setOverlayRetreat(on: Bool, monitorID: MonitorId)
     func noteWallpaperApplied(_ url: URL)
 }
@@ -88,6 +99,10 @@ public protocol LayoutExtension: AnyObject {
 public protocol InputExtension: AnyObject {
     func holdsFocus() -> Bool
     func releaseFocusHold()
+}
+
+protocol InputExtensionClaiming: AnyObject {
+    func claim(inputExtension: any InputExtension) -> Bool
 }
 
 public final class PluginCommands {
@@ -109,16 +124,33 @@ public final class PluginCommands {
 extension Engine: PluginHost {
     public var monitors: [MonitorInfo] { store.monitors }
 
+    public var records: [WindowId: WindowRecord] { catalog.records }
+
+    public var floatingWindowIDs: Set<WindowId> {
+        get { catalog.floatingWindowIDs }
+        set { catalog.floatingWindowIDs = newValue }
+    }
+
+    public func workspaces(for monitor: MonitorId) -> [Workspace] {
+        store.workspaces(for: monitor)
+    }
+
+    public func activeWorkspace(for monitor: MonitorId) -> Workspace? {
+        store.activeWorkspace(for: monitor)
+    }
+
     public func claim(layoutExtension entry: any LayoutExtension) -> Bool {
-        guard layoutExtension == nil else { return false }
+        guard layoutExtension == nil else {
+            let line = "[mac-overflow-overview] \(type(of: entry)) cannot claim the layout extension; it has an owner\n"
+            FileHandle.standardError.write(Data(line.utf8))
+            return false
+        }
         layoutExtension = entry
         return true
     }
 
     public func claim(inputExtension entry: any InputExtension) -> Bool {
-        guard inputExtension == nil else { return false }
-        inputExtension = entry
-        return true
+        input?.claim(inputExtension: entry) ?? false
     }
 
     @discardableResult public func add(command: PluginCommandSpec) -> Bool {

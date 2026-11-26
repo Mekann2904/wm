@@ -100,7 +100,7 @@ extension Engine {
             toIndex != store.activeWorkspaceIndex(for: monitorID)
         else { return .unchanged }
         if store.activeWorkspace(for: monitorID)?.overlayRetreat == true {
-            onOverlayDismiss?()
+            layoutExtension?.overlayDismissed()
             store.activeWorkspace(for: monitorID)?.overlayRetreat = false
         }
         if workspaceSlideProxy.isActive(on: monitorID) {
@@ -329,7 +329,7 @@ extension Engine {
             return .applied
         }
         if store.activeWorkspace(for: monitorID)?.overlayRetreat == true {
-            onOverlayDismiss?()
+            layoutExtension?.overlayDismissed()
             store.activeWorkspace(for: monitorID)?.overlayRetreat = false
             relayout(monitor: monitor, animated: !animator.instant)
             return .applied

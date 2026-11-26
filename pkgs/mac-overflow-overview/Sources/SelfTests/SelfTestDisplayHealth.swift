@@ -52,9 +52,9 @@ extension SelfTest {
             check(engine.focusedWindowID == local.windowID,
                   "a delayed inactive-workspace report cannot steal the internal focus")
             let input = InputController()
+            let focusHold = FocusHoldFixture()
+            input.inputExtension = focusHold
             var dragging = false
-            var holdsFocus = false
-            input.capsOverlayHoldsFocus = { holdsFocus }
             let timer = input.startPointerTracking(
                 engine: engine, pointer: { pointer }, buttonsDown: { dragging }, surfaces: { [] })
             engine.focusArbiter.noteUserInteraction()
@@ -63,10 +63,10 @@ extension SelfTest {
             timer.fire()
             check(engine.focusedWindowID == current.windowID, "stationary tracking does not interrupt a drag")
             dragging = false
-            holdsFocus = true
+            focusHold.holds = true
             timer.fire()
             check(engine.focusedWindowID == current.windowID, "stationary tracking respects caps focus ownership")
-            holdsFocus = false
+            focusHold.holds = false
             timer.fire()
             check(engine.focusedWindowID == local.windowID,
                   "stationary pointer regains focus after another window takes focus")

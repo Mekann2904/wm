@@ -346,7 +346,7 @@ public final class ActiveBorderController: ActiveBorderPresenting {
             hide()
             return
         }
-        if let overlayFrame = engine.overlayInteractionFrame?(), overlayFrame.overlaps(frame) {
+        if let overlayFrame = engine.layoutExtension?.interactionFrame(), overlayFrame.overlaps(frame) {
             hide()
             return
         }

@@ -2044,7 +2044,7 @@ extension SelfTest {
             recovery.panelContentSince != nil,
             "the vacant shown slot keeps its recovery and the give-up deadline"
         )
-        recovery.floatForCapsOverlay(overlayOwned)
+        recovery.detachOwnedWindow(overlayOwned)
         check(
             overlayOwned.tilingMode == .userFloating && !recovery.isPanelWindow(overlayOwned.windowID),
             "the caps summon owns the window, the dock never does"

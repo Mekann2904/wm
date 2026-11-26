@@ -2,110 +2,46 @@
 import ApplicationServices
 import Foundation
 
+private final class OverlayFrameFixture: LayoutExtension {
+    let frame: Box?
+
+    init(frame: Box?) {
+        self.frame = frame
+    }
+
+    func expectsNewcomer(_ record: WindowRecord) -> Bool { false }
+    func interactionFrame() -> Box? { frame }
+    func overlayDismissed() {}
+}
+
+private final class DismissCounterFixture: LayoutExtension {
+    private(set) var count = 0
+
+    func expectsNewcomer(_ record: WindowRecord) -> Bool { false }
+    func interactionFrame() -> Box? { nil }
+    func overlayDismissed() { count += 1 }
+}
+
+private final class NewcomerGateFixture: LayoutExtension {
+    let windowID: WindowId?
+
+    init(windowID: WindowId?) {
+        self.windowID = windowID
+    }
+
+    func expectsNewcomer(_ record: WindowRecord) -> Bool { record.windowID == windowID }
+    func interactionFrame() -> Box? { nil }
+    func overlayDismissed() {}
+}
+
+final class FocusHoldFixture: InputExtension {
+    var holds = false
+
+    func holdsFocus() -> Bool { holds }
+    func releaseFocusHold() {}
+}
+
 extension SelfTest {
-    mutating func capsOverlayRules() {
-        var key = CapsOverlayRules.keyDecision(enabled: true)
-        check(key.toggle && key.consume, "enabled caps lock toggles and consumes")
-        key = CapsOverlayRules.keyDecision(enabled: false)
-        check(!key.toggle && !key.consume, "disabled caps lock is native")
-        let tapLayer = InputController.capsOverlayKeyDecision(enabled: true)
-        check(tapLayer.consume, "the tap layer mirrors the same policy")
-
-        check(
-            InputController.capsCorrectionFlags(.maskAlphaShift).isEmpty,
-            "correction clears a lone alpha-shift"
-        )
-        check(
-            InputController.capsCorrectionFlags([.maskAlphaShift, .maskAlternate, .maskShift])
-                == [.maskAlternate, .maskShift],
-            "correction keeps non-alpha bits"
-        )
-
-    }
-
-    mutating func capsOverlayLadderRules() {
-        check(
-            !CapsOverlayRules.captureNeeded(heldWindow: true, frameReadable: true),
-            "a live owned window needs no capture"
-        )
-        let readable = CapsOverlayRules.ownedWindowLadder(
-            frameReadable: true, heldID: 7, ownedID: 7, misses: 2
-        )
-        check(
-            readable.misses == 0 && !readable.release,
-            "a readable frame clears the owned window's miss count"
-        )
-
-        check(
-            CapsOverlayRules.captureNeeded(heldWindow: true, frameReadable: false),
-            "a held owned window whose frame no longer reads goes back to the capture"
-        )
-        let relisted = CapsOverlayRules.ownedWindowLadder(
-            frameReadable: false, heldID: 7, ownedID: 7, misses: 2
-        )
-        check(
-            relisted.misses == 0 && !relisted.release,
-            "a capture that lists the owned window again clears the miss count"
-        )
-
-        func closedPass(misses: Int) -> (misses: Int, release: Bool) {
-            let capture = CapsOverlayRules.captureNeeded(heldWindow: true, frameReadable: false)
-            let heldID: WindowId? = capture ? nil : 7
-            return CapsOverlayRules.ownedWindowLadder(
-                frameReadable: false, heldID: heldID, ownedID: 7, misses: misses
-            )
-        }
-        let first = closedPass(misses: 0)
-        check(first.misses == 1 && !first.release, "a closed owned window's first pass counts one miss")
-        let second = closedPass(misses: first.misses)
-        check(second.misses == 2 && !second.release, "a second pass counts two misses and keeps the overlay")
-        let third = closedPass(misses: second.misses)
-        check(
-            third.release && third.misses == 0,
-            "the third consecutive miss of a closed owned window hides the overlay and releases it"
-        )
-
-        let newcomer = CapsOverlayRules.ownedWindowLadder(
-            frameReadable: false, heldID: 9, ownedID: 7, misses: 2
-        )
-        check(
-            newcomer.misses == 0 && !newcomer.release,
-            "a capture that settles on another window clears the miss count"
-        )
-    }
-
-    mutating func capsOverlayLiftReleaseRules() {
-        let now = CFAbsoluteTimeGetCurrent()
-        let fresh = now + 2.5
-        check(
-            CapsOverlayRules.liftWhileFresh(
-                shown: true, liftAssertUntil: fresh, now: now,
-                releasedThisSummon: false, overlayWindowIsFront: false
-            ),
-            "a fresh summon that sits behind a sibling lifts again"
-        )
-        check(
-            !CapsOverlayRules.liftWhileFresh(
-                shown: true, liftAssertUntil: fresh, now: now,
-                releasedThisSummon: false, overlayWindowIsFront: true
-            ),
-            "the app's own key window needs no lift"
-        )
-        check(
-            !CapsOverlayRules.liftWhileFresh(
-                shown: true, liftAssertUntil: now - 1, now: now,
-                releasedThisSummon: false, overlayWindowIsFront: false
-            ),
-            "the tick stops lifting once the assert window expired"
-        )
-        check(
-            !CapsOverlayRules.liftWhileFresh(
-                shown: true, liftAssertUntil: fresh, now: now,
-                releasedThisSummon: true, overlayWindowIsFront: false
-            ),
-            "a mouse-down inside the assert window keeps the focus"
-        )
-    }
 
     mutating func capsOverlayReleaseUnpinsTheReleasedWindow() {
         let monitor = MonitorInfo(
@@ -128,15 +64,7 @@ extension SelfTest {
             engine.assignments[releasedID] == nil,
             "a window that takes a still-pinned id stays out of the tiling"
         )
-        let third = CapsOverlayRules.ownedWindowLadder(
-            frameReadable: false, heldID: nil, ownedID: releasedID, misses: 2
-        )
-        check(
-            third.release && third.misses == 0,
-            "the third consecutive miss still releases the owned window"
-        )
-
-        engine.releaseCapsOverlayWindow(releasedID)
+        engine.releaseOwnedWindow(releasedID)
 
         check(
             !engine.catalog.floatingWindowIDs.contains(releasedID),
@@ -168,9 +96,9 @@ extension SelfTest {
         Model.insert(&workspace.state, WindowId(7), nil, policy: engine.modelPolicy())
         engine.lastLayoutBoxes[WindowId(7)] = Box(x: 0, y: 0, width: 400, height: 800)
 
-        engine.overlayInteractionFrame = {
-            Box(x: 400, y: 0, width: 600, height: 800)
-        }
+        engine.layoutExtension = OverlayFrameFixture(
+            frame: Box(x: 400, y: 0, width: 600, height: 800)
+        )
         check(
             engine.focusWindow(at: Point(x: 950, y: 400), surfaces: { [] }) == nil,
             "pointer inside the overlay frame focuses nothing"
@@ -188,7 +116,7 @@ extension SelfTest {
             !overlayFrame.overlaps(Box(x: 0, y: 0, width: 400, height: 800)),
             "a tile beside the overlay does not overlap it"
         )
-        engine.overlayInteractionFrame = nil
+        engine.layoutExtension = nil
 
         let newcomer = WindowRecord(
             windowID: WindowId(8), pid: 222, element: element, appElement: element,
@@ -196,10 +124,10 @@ extension SelfTest {
             frame: Box(x: 0, y: 0, width: 100, height: 100)
         )
         engine.catalog.register(newcomer)
-        engine.capsOverlayExpectsNewcomer = { $0.windowID == WindowId(8) }
+        engine.layoutExtension = NewcomerGateFixture(windowID: WindowId(8))
         engine.adoptCreatedWindow(newcomer)
         check(engine.assignments[WindowId(8)] == nil, "a summon-flight newcomer stays unassigned")
-        engine.capsOverlayExpectsNewcomer = nil
+        engine.layoutExtension = nil
         engine.adoptCreatedWindow(newcomer)
         check(engine.assignments[WindowId(8)] != nil, "after the flight the newcomer tiles")
     }
@@ -270,12 +198,12 @@ extension SelfTest {
             "clearing the flag restores the ordinary boxes verbatim"
         )
 
-        var dismissed = 0
-        engine.onOverlayDismiss = { dismissed += 1 }
+        let dismissal = DismissCounterFixture()
+        engine.layoutExtension = dismissal
         workspace.overlayRetreat = true
         engine.pan(monitorID: monitor.id, direction: 1)
         check(
-            dismissed == 1 && !workspace.overlayRetreat,
+            dismissal.count == 1 && !workspace.overlayRetreat,
             "a pan dismisses the overlay and clears the retreat"
         )
         workspace.overlayRetreat = true
@@ -286,10 +214,10 @@ extension SelfTest {
         workspace.overlayRetreat = true
         engine.switchWorkspace(monitorID: monitor.id, toIndex: 1)
         check(
-            dismissed == 2 && !workspace.overlayRetreat,
+            dismissal.count == 2 && !workspace.overlayRetreat,
             "a workspace switch dismisses the overlay"
         )
-        engine.onOverlayDismiss = nil
+        engine.layoutExtension = nil
     }
 
     mutating func capsOverlayRetreatTeardownRules() {
@@ -399,10 +327,7 @@ extension SelfTest {
         }
 
         func zenOwnsTheMonitor() -> Bool {
-            CapsOverlayRules.zenOwnsSummonMonitor(
-                workspaces: engine.store.workspaces(for: monitor.id),
-                activeWorkspaceID: engine.store.activeWorkspace(for: monitor.id)?.id
-            )
+            engine.store.activeWorkspace(for: monitor.id)?.zen != nil
         }
 
         engine.focusedWindowID = WindowId(1)
@@ -461,47 +386,11 @@ extension SelfTest {
         )
     }
 
-    mutating func capsOverlayPrefersTheKeyWindow() {
-        let large = AXUIElementCreateApplication(994_013)
-        let key = AXUIElementCreateApplication(994_014)
-        let candidates = [
-            CapsOverlayRules.SummonCandidate(
-                element: large,
-                id: WindowId(13),
-                frame: Box(x: 0, y: 0, width: 1200, height: 800)
-            ),
-            CapsOverlayRules.SummonCandidate(
-                element: key,
-                id: WindowId(14),
-                frame: Box(x: 0, y: 0, width: 800, height: 600)
-            ),
-        ]
-
-        let target = CapsOverlayRules.keyWindowTarget(
-            candidates: candidates,
-            mainID: WindowId(14)
-        )
-        check(
-            target?.id == WindowId(14) && target?.frame.width == 800,
-            "the summon targets the key window, not the larger sibling"
-        )
-
-        let fallback = CapsOverlayRules.keyWindowTarget(
-            candidates: candidates,
-            mainID: WindowId(15)
-        )
-        check(
-            fallback?.id == WindowId(13) && fallback?.frame.width == 1200,
-            "a key-window id outside the candidates keeps the largest fallback"
-        )
-
-        let unread = CapsOverlayRules.keyWindowTarget(
-            candidates: candidates,
-            mainID: nil
-        )
-        check(
-            unread?.id == WindowId(13) && unread?.frame.width == 1200,
-            "an unreadable key window keeps the largest fallback"
-        )
+    mutating func inputExtensionClaimsAreSingleOwner() {
+        let input = InputController()
+        let first = FocusHoldFixture()
+        let second = FocusHoldFixture()
+        check(input.claim(inputExtension: first), "the first input claimant owns the extension")
+        check(!input.claim(inputExtension: second), "a second input claimant is refused")
     }
 }

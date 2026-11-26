@@ -1,9 +1,10 @@
 import AppKit
 import CoreGraphics
 import Foundation
+import OverflowKit
 
-final class CapsOverlayController {
-    private unowned let engine: Engine
+final class CapsOverlayController: LayoutExtension, InputExtension {
+    private unowned let host: any PluginHost
     private var config: Config
     private(set) var shown = false
     private var windowID: WindowId?
@@ -31,17 +32,17 @@ final class CapsOverlayController {
     private var summonExclusions: Set<WindowId> = []
     private var lastDedicatedLaunchAt: CFAbsoluteTime?
     private var liftAssertUntil: CFAbsoluteTime?
-    private var holdsFocus = false
+    private var holdingFocus = false
     private var releasedThisSummon = false
     private var ownedMissCount = 0
     private var centeringPending = false
-    init(engine: Engine, config: Config) {
-        self.engine = engine
+    init(host: any PluginHost, config: Config) {
+        self.host = host
         self.config = config
         if let persisted = loadPersistedOwnership() {
             if Self.persistedOwnerPlausible(persisted, bundleIdentifier: config.capsOverlay.bundleIdentifier) {
                 ownedWindowID = persisted
-                engine.catalog.floatingWindowIDs = [persisted]
+                host.floatingWindowIDs = [persisted]
                 OverlayLog.write("restored ownership id=\(persisted)")
             } else {
                 releasePersistedOwnership()
@@ -95,10 +96,10 @@ final class CapsOverlayController {
         }
         let summonMonitor = targetMonitor()
         if CapsOverlayRules.zenOwnsSummonMonitor(
-            workspaces: engine.store.workspaces(for: summonMonitor.id),
-            activeWorkspaceID: engine.store.activeWorkspace(for: summonMonitor.id)?.id
+            workspaces: host.workspaces(for: summonMonitor.id),
+            activeWorkspaceID: host.activeWorkspace(for: summonMonitor.id)?.id
         ) {
-            engine.setZen(on: false)
+            host.setZen(on: false)
         }
         shown = true
         centeringPending = true
@@ -139,10 +140,10 @@ final class CapsOverlayController {
         summoning = false
         summonExclusions = []
         cancelLaunch()
-        engine.setOverlayRetreat(on: false, monitorID: retreatMonitorID ?? targetMonitor().id)
+        host.setOverlayRetreat(on: false, monitorID: retreatMonitorID ?? targetMonitor().id)
         retreatMonitorID = nil
         liftAssertUntil = nil
-        holdsFocus = false
+        holdingFocus = false
         releasedThisSummon = false
         clearWindow()
         tickTimer?.invalidate()
@@ -150,8 +151,8 @@ final class CapsOverlayController {
     }
 
     private func publishFrame(_ frame: Box) {
-        if let id = windowID, engine.catalog.records[id] != nil {
-            engine.applyFrame(id, frame)
+        if let id = windowID, host.records[id] != nil {
+            host.applyFrame(id, frame, on: nil, forceSize: false)
         } else if let element = windowElement {
             _ = applyFrame(frame, to: element)
         }
@@ -159,8 +160,13 @@ final class CapsOverlayController {
 
     private func parkDedicatedWindow() {
         let monitor = targetMonitor()
-        if let id = windowID, let record = engine.catalog.records[id] {
-            engine.applyFrame(id, engine.parkFrame(for: record, monitor: monitor, corner: .bottomRight))
+        if let id = windowID, let record = host.records[id] {
+            host.applyFrame(
+                id,
+                host.parkFrame(for: record, monitor: monitor, corner: .bottomRight),
+                on: nil,
+                forceSize: false
+            )
         } else if let element = windowElement, let frame = windowFrame {
             let parked = Parker().parkedFrame(
                 windowSize: (frame.width, frame.height),
@@ -176,12 +182,12 @@ final class CapsOverlayController {
         launchTimer = nil
     }
 
-    func holdsFollowMouse() -> Bool {
-        shown && holdsFocus
+    func holdsFocus() -> Bool {
+        shown && holdingFocus
     }
 
     func releaseFocusHold() {
-        holdsFocus = false
+        holdingFocus = false
         releasedThisSummon = true
     }
 
@@ -191,7 +197,7 @@ final class CapsOverlayController {
     }
 
     private func liftWindow(app: NSRunningApplication, element: AXUIElement) {
-        holdsFocus = true
+        holdingFocus = true
         app.activate(options: [])
         AXUIElementPerformAction(element, kAXRaiseAction as CFString)
         let appElement = AXUIElementCreateApplication(app.processIdentifier)
@@ -239,15 +245,15 @@ final class CapsOverlayController {
     }
 
     private func targetMonitor() -> MonitorInfo {
-        if let id = engine.focusedWindowID,
-            let frame = engine.catalog.records[id]?.frame
+        if let id = host.focusedWindowID,
+            let frame = host.records[id]?.frame
         {
             let center = Point(x: frame.x + frame.width / 2, y: frame.y + frame.height / 2)
-            if let monitor = engine.store.monitors.first(where: { $0.frame.contains(center) }) {
+            if let monitor = host.monitors.first(where: { $0.frame.contains(center) }) {
                 return monitor
             }
         }
-        return engine.store.monitors.first
+        return host.monitors.first
             ?? MonitorInfo(id: 0, workArea: Box(), frame: Box(), backingScale: 1)
     }
 
@@ -262,14 +268,18 @@ final class CapsOverlayController {
         guard windowFrame != nil else { return false }
         claimWindow()
         if centeringPending {
-            let target = engine.zenArea(for: targetMonitor())
+            let target = host.zenArea(for: targetMonitor())
             publishFrame(target)
             windowFrame = target
             centeringPending = false
         }
-        engine.setOverlayRetreat(on: true, monitorID: targetMonitor().id)
+        host.setOverlayRetreat(on: true, monitorID: targetMonitor().id)
         retreatMonitorID = targetMonitor().id
         return true
+    }
+
+    func overlayDismissed() {
+        hide()
     }
 
     func expectsNewcomer(_ record: WindowRecord) -> Bool {
@@ -289,10 +299,10 @@ final class CapsOverlayController {
         ownedMissCount = 0
         summoning = false
         summonExclusions = []
-        engine.catalog.floatingWindowIDs = [id]
+        host.floatingWindowIDs = [id]
         persistOwnership()
-        if let record = engine.catalog.records[id], record.isTiled {
-            engine.floatForCapsOverlay(record)
+        if let record = host.records[id], record.isTiled {
+            host.detachOwnedWindow(record)
         }
     }
 
@@ -300,11 +310,11 @@ final class CapsOverlayController {
         let released = ownedWindowID
         ownedWindowID = nil
         releasePersistedOwnership()
-        if let released { engine.releaseCapsOverlayWindow(released) }
+        if let released { host.releaseOwnedWindow(released) }
     }
 
     private func adoptPersistedDedicatedWindow(pid: pid_t) {
-        guard let record = engine.catalog.records.values.first(where: {
+        guard let record = host.records.values.first(where: {
             $0.pid == pid && $0.tilingMode == .userFloating
         }) else { return }
         ownedWindowID = record.windowID
@@ -312,9 +322,9 @@ final class CapsOverlayController {
     }
 
     private func reclaimIfTiled() {
-        guard let id = windowID, let record = engine.catalog.records[id], record.isTiled
+        guard let id = windowID, let record = host.records[id], record.isTiled
         else { return }
-        engine.floatForCapsOverlay(record)
+        host.detachOwnedWindow(record)
     }
 
     private func captureWindow(pid: pid_t) {
@@ -331,7 +341,7 @@ final class CapsOverlayController {
                 AXKernel.stringValue(element, kAXSubroleAttribute as String) == "AXStandardWindow",
                 let frame = AXKernel.frame(of: element),
                 let id = AXKernel.windowID(of: element),
-                !engine.isPanelWindow(id)
+                !host.isPanelWindow(id)
             else { continue }
             if let owned = ownedWindowID, id == owned {
                 ownedElement = element
@@ -535,8 +545,8 @@ final class CapsOverlayController {
                 }
                 let monitor = targetMonitor()
                 if CapsOverlayRules.zenOwnsSummonMonitor(
-                    workspaces: engine.store.workspaces(for: monitor.id),
-                    activeWorkspaceID: engine.store.activeWorkspace(for: monitor.id)?.id
+                    workspaces: host.workspaces(for: monitor.id),
+                    activeWorkspaceID: host.activeWorkspace(for: monitor.id)?.id
                 ) {
                     hide()
                     return

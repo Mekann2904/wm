@@ -20,10 +20,10 @@ AX API + 画面外駐機による仮想workspace (SIP無効化なし) で実装�
 | `Slide/` | 4 | 2 |
 | `Windows/` | 4 | 4 |
 | `Engine/` | 5 | 34 |
-| `UI/` | 6 | 6 |
+| `UI/` | 6 | 4 |
 | `Daemon/` | 7 | 2 |
-| `SelfTests/` | 7 | 32 |
-| `PluginCapsOverlay/` | 8 | 1 |
+| `SelfTests/` | 7 | 33 |
+| `PluginCapsOverlay/` | 8 | 4 |
 | `PluginKittyTint/` | 8 | 1 |
 | `PluginWallpaper/` | 8 | 3 |
 | `CLI/` | 9 | 2 |
@@ -78,8 +78,8 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `Engine/EngineNavigation.swift` | workspace切替・pan・window移動・column密度 |
 | `Engine/EngineMaximize.swift` | maximize (Hyprland `fullscreen` mode 1 core相当): `Workspace.maximized`フラグ、tiling area pin、focus lock、move no-op |
 | `Engine/EngineNativeFullscreen.swift` | native fullscreenの検出 (`fullscreenShaped`・flag不一致)・probe・復帰。frameとmonitorから判定するpure層とengine操作 |
-| `UI/CapsOverlay.swift` | caps overlay: Caps Lock toggle、中央配置、tile退避、workspace model外管理 |
-| `UI/CapsOverlayRules.swift` | caps overlayのpure規則: keyのtoggle/consume、capture要否、zen所有、key window選択のladder |
+| `PluginCapsOverlay/CapsOverlay.swift` | caps overlay: Caps Lock toggle、中央配置、tile退避、workspace model外管理。`LayoutExtension`と`InputExtension`を単一所有し、engineの操作は`PluginHost`越しにだけ呼ぶ |
+| `PluginCapsOverlay/CapsOverlayRules.swift` | caps overlayのpure規則: capture要否、zen所有、key window選択のladder |
 | `Engine/EngineZen.swift` | zen mode: `Workspace.zen`フラグで対象windowを中央揃え領域 (panel予約なし) 中央·所定幅 (default 0.6) にpinし、他windowをcorner駐機に退けるpublication-only override。focus gate・pan退出・overview選択commitのzen swap・dockのz軸raise |
 | `Engine/UIOutlets.swift` | EngineがUIに求める操作のprotocol (`OverviewPresenting`/`ActiveBorderPresenting`)。実装は`UI/`が持ち、EngineはUIの型名を書かない |
 | `Engine/Plugin.swift` | pluginのprotocol (`OverflowPlugin`/`PluginCommandSpec`/`PluginContext`/`PluginEvents`/`PluginHost`)、`Engine`が準拠するhostと単一所有の`LayoutExtension`/`InputExtension`、commandの登録 (`PluginCommands`) |
@@ -117,11 +117,12 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `SelfTests/SelfTestDisplayHealth.swift` / `SelfTests/SelfTestDisplayIsolation.swift` / `SelfTests/SelfTestDisplayOverrides.swift` / `SelfTests/SelfTestDisplayRouting.swift` / `SelfTests/SelfTestDisplayTransfer.swift` | displayの分離・routing・override・transfer: 画面ごとのcontextを越えてfocus/publicationが干渉しないこと |
 | `SelfTests/SelfTestSpace.swift` / `SelfTests/SelfTestSpaceRouting.swift` / `SelfTests/SelfTestSpaceTopology.swift` / `SelfTests/SelfTestSuspension.swift` | display contextのassignment/focus、native switchのepoch、managed snapshotの往復、suspended displayの応答 |
 | `SelfTests/SelfTestLatency.swift` / `SelfTests/SelfTestBorder.swift` / `SelfTests/SelfTestDelivery.swift` / `SelfTests/SelfTestOpenReassert.swift` / `SelfTests/SelfTestRetry.swift` / `SelfTests/SelfTestRetrySize.swift` / `SelfTests/SelfTestTrace.swift` | 100ms budgetの検証ラダー (retry・border tick・delivery owed write)、openの0.6秒再適用、trace seam |
-| `SelfTests/SelfTestPanel.swift` / `SelfTests/SelfTestMaximize.swift` / `SelfTests/SelfTestZen.swift` / `SelfTests/SelfTestNativeFullscreen.swift` / `SelfTests/SelfTestCapsOverlay.swift` / `SelfTests/SelfTestBar.swift` / `SelfTests/SelfTestTint.swift` | panel dock、maximize/zen/native fullscreen、caps overlay、status bar、solid-black tint |
+| `SelfTests/SelfTestPanel.swift` / `SelfTests/SelfTestMaximize.swift` / `SelfTests/SelfTestZen.swift` / `SelfTests/SelfTestNativeFullscreen.swift` / `SelfTests/SelfTestBar.swift` / `SelfTests/SelfTestTint.swift` | panel dock、maximize/zen/native fullscreen、status bar、solid-black tint |
+| `SelfTests/SelfTestCapsLock.swift` / `SelfTests/SelfTestOverlaySeam.swift` | caps lockのkey決定 (core inputが`caps-overlay.enabled`を読む)、layout/input extension越しのengine gate (overlay frame・newcomer・retreat・zen・release) |
 | `SelfTests/SelfTestPersistence.swift` / `SelfTests/SelfTestWallpaperCache.swift` | state.jsonのflushと版移行、共用wallpaper cache (bound計算・hit/再decode契約・実decode上限) |
 | `SelfTests/SelfTestSuite.swift` | pluginのself-test suiteの型 (`SelfTestSuite`/`PluginSelfTests`)。`SelfTest.run(pluginSuites:)`はcoreのsuiteの後にpluginのsuiteを走らせる |
-| `PluginCapsOverlay/Plugin.swift` / `PluginKittyTint/Plugin.swift` / `PluginWallpaper/Plugin.swift` | pluginの入口。`PluginWallpaper`は壁紙picker (`WallpaperPanelController`) と左端stripを所有し、`wallpaper` commandを宣言する。`PluginCapsOverlay`と`PluginKittyTint`はまだ空の`start()`だけ |
-| `PluginWallpaper/SelfTestWallpaperPanel.swift` | 壁紙pickerのself-test (frame・listing・scroll・hit test・apply script)。自由関数を`Feature.selfTests`に並べ、`InstalledPlugins`経由で走る |
+| `PluginCapsOverlay/Plugin.swift` / `PluginKittyTint/Plugin.swift` / `PluginWallpaper/Plugin.swift` | pluginの入口。`PluginCapsOverlay`は`CapsOverlayController`を所有し、layout/input extensionを1回だけclaimして`caps-overlay <toggle|status>` commandを宣言する。`PluginWallpaper`は壁紙picker (`WallpaperPanelController`) と左端stripを所有し、`wallpaper` commandを宣言する。`PluginKittyTint`は購読だけで`start()`は空 |
+| `PluginCapsOverlay/SelfTestCapsOverlay.swift` / `PluginWallpaper/SelfTestWallpaperPanel.swift` | pluginのself-test (caps overlayのpure規則とclaimの単一所有、壁紙pickerのframe・listing・scroll・hit test・apply script)。自由関数を`Feature.selfTests`に並べ、`InstalledPlugins`経由で走る |
 | `tests/RuntimeLatencyMonitor.swift` | CGWindowList frame cluster計測。Nix checkでpure cluster self-testを実行 |
 
 ## コマンド

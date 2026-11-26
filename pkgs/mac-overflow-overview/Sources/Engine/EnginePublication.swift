@@ -50,7 +50,7 @@ extension Engine {
         return lastApplied[id] ?? catalog.records[id]?.frame ?? monitor.workArea
     }
 
-    func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId? = nil, forceSize: Bool = false) {
+    public func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId? = nil, forceSize: Bool = false) {
         guard let record = catalog.records[id] else { return }
         if frameWriteSuppressed(record, to: monitor) {
             return
@@ -229,7 +229,7 @@ extension Engine {
         )
     }
 
-    func parkFrame(for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner? = nil) -> Box {
+    public func parkFrame(for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner? = nil) -> Box {
         let size = lastApplied[record.windowID] ?? record.frame
         return parker.parkedFrame(
             windowSize: (size.width, size.height),

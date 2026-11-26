@@ -19,7 +19,7 @@ extension Engine {
         }
     }
 
-    public func floatForCapsOverlay(_ record: WindowRecord) {
+    public func detachOwnedWindow(_ record: WindowRecord) {
         guard assignments[record.windowID] != nil || floatingAssignments[record.windowID] != nil
         else {
             record.tilingMode = .userFloating
@@ -36,7 +36,7 @@ extension Engine {
         }
     }
 
-    public func releaseCapsOverlayWindow(_ id: WindowId) {
+    public func releaseOwnedWindow(_ id: WindowId) {
         catalog.floatingWindowIDs.remove(id)
     }
 

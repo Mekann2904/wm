@@ -1,17 +1,13 @@
 import AppKit
 import CoreGraphics
 import Foundation
+import OverflowKit
 
 enum CapsOverlayRules {
     struct SummonCandidate {
         let element: AXUIElement
         let id: WindowId
         let frame: Box
-    }
-
-    static func keyDecision(enabled: Bool) -> (toggle: Bool, consume: Bool) {
-        guard enabled else { return (false, false) }
-        return (true, true)
     }
 
     static func captureNeeded(heldWindow: Bool, frameReadable: Bool) -> Bool {

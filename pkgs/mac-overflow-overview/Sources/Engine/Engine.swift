@@ -33,6 +33,7 @@ public final class Engine {
     public let capture: CaptureManager
     var overlay: (any OverviewPresenting)?
     var activeBorder: (any ActiveBorderPresenting)?
+    weak var input: (any InputExtensionClaiming)?
 
     lazy var focusArbiter = FocusArbiter(engine: self)
     lazy var changes = WindowChangeInterpreter(engine: self)
@@ -80,7 +81,6 @@ public final class Engine {
     let backgroundChanged = ObserversOf<URL>()
     let commands = PluginCommands()
     var layoutExtension: (any LayoutExtension)?
-    var inputExtension: (any InputExtension)?
 
     var assignments: [WindowId: (monitor: MonitorId, index: Int)] {
         var result: [WindowId: (monitor: MonitorId, index: Int)] = [:]
@@ -114,11 +114,6 @@ public final class Engine {
 
     var readWindowServerFrames: (Set<WindowId>) -> [WindowId: Box] = AXKernel.windowServerFrames
 
-    public var capsOverlayExpectsNewcomer: ((WindowRecord) -> Bool)?
-
-    public var overlayInteractionFrame: (() -> Box?)?
-
-    public var onOverlayDismiss: (() -> Void)?
     public internal(set) var focusedWindowID: WindowId?
 
     public internal(set) var overviewOpenMonitorID: MonitorId?

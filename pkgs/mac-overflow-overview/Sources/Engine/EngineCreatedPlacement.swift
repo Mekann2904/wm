@@ -20,7 +20,7 @@ extension Engine {
     func adoptCreatedPlacement(_ record: WindowRecord, target: AdmissionTarget) -> Bool {
         guard assignment(of: record.windowID) == nil, !isPanelWindow(record.windowID),
             !pendingPanelDecision.contains(record.windowID), !catalog.floatingWindowIDs.contains(record.windowID),
-            capsOverlayExpectsNewcomer?(record) != true, record.classification != .unmanaged else { return false }
+            layoutExtension?.expectsNewcomer(record) != true, record.classification != .unmanaged else { return false }
         focusArbiter.cancelSelection()
         let origin = observedWindowMonitor(record)?.frame ?? target.monitor.frame
         prepareUserPlacement(record, target: target, from: nil)

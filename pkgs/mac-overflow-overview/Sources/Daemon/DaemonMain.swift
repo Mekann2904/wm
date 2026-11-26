@@ -56,7 +56,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
     let overlay: OverviewCoordinator
     let activeBorder: ActiveBorderController
     let sidePanelButton = SidePanelButtonController()
-    let capsOverlay: CapsOverlayController
     let server: Ipc.Server
     let plugins: [any OverflowPlugin]
     let configPath: String
@@ -78,9 +77,9 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
     ) {
         let engine = Engine(config: config, monitors: monitors)
         self.engine = engine
+        engine.input = input
         overlay = OverviewCoordinator(engine: engine)
         activeBorder = ActiveBorderController(engine: engine)
-        capsOverlay = CapsOverlayController(engine: engine, config: config)
         self.configPath = configPath
         let box = handlerBox
         server = Ipc.Server { request, respond in
@@ -132,22 +131,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
-        capsOverlay.start()
-        engine.overlayInteractionFrame = { [weak capsOverlay] in
-            capsOverlay?.interactionFrame()
-        }
-        engine.onOverlayDismiss = { [weak capsOverlay] in
-            capsOverlay?.hide()
-        }
-        engine.capsOverlayExpectsNewcomer = { [weak capsOverlay] record in
-            capsOverlay?.expectsNewcomer(record) ?? false
-        }
-        input.capsOverlayHoldsFocus = { [weak capsOverlay] in
-            capsOverlay?.holdsFollowMouse() ?? false
-        }
-        input.onCapsOverlayFocusRelease = { [weak capsOverlay] in
-            capsOverlay?.releaseFocusHold()
-        }
         for plugin in plugins {
             for command in type(of: plugin).commands {
                 if !engine.add(command: command) {
@@ -218,7 +201,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         activeBorder.stop()
         sidePanelButton.stop()
         for plugin in plugins.reversed() { plugin.stop() }
-        capsOverlay.stop()
     }
 
     private func refreshSidePanelButton() {
@@ -431,20 +413,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
             }
             return .success()
 
-        case "caps-overlay":
-            guard engine.config.capsOverlay.enabled else {
-                return .failure("caps-overlay: disabled in config")
-            }
-            switch args.first ?? "toggle" {
-            case "toggle":
-                capsOverlay.toggle()
-                return .success(capsOverlay.statusDescription)
-            case "status":
-                return .success(capsOverlay.statusDescription)
-            default:
-                return .failure("caps-overlay: expected toggle or status")
-            }
-
         case "zen":
             let action = args.first ?? "toggle"
             switch action {
@@ -505,7 +473,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
             }
             engine.reloadConfig(config)
             input.updateConfig(config)
-            capsOverlay.refresh(config: config)
             for plugin in plugins { plugin.reload(config: config, monitors: engine.store.monitors) }
             refreshSidePanelButton()
             return .success()

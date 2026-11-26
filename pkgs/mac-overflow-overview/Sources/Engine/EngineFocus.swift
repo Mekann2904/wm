@@ -72,7 +72,7 @@ extension Engine {
             }
             return nil
         }
-        if let overlayFrame = overlayInteractionFrame?(), overlayFrame.contains(point) {
+        if let overlayFrame = layoutExtension?.interactionFrame(), overlayFrame.contains(point) {
             return nil
         }
         let index = store.activeWorkspaceIndex(for: monitor.id)

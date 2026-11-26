@@ -13,7 +13,7 @@ extension Engine {
                 !isPanelWindow(id), !catalog.floatingWindowIDs.contains(id),
                 !pendingPanelDecision.contains(id), !heldFromAdoption.contains(id),
                 pendingPanelAdoption != id,
-                capsOverlayExpectsNewcomer?(record) != true,
+                layoutExtension?.expectsNewcomer(record) != true,
                 !changes.isDragging(id), !changes.isResizing(id) else { continue }
             orphans.append(record)
         }

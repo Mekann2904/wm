@@ -203,7 +203,7 @@ public enum AXKernel {
         return AXIsProcessTrusted()
     }
 
-    static func stringValue(_ element: AXUIElement, _ attribute: String) -> String? {
+    public static func stringValue(_ element: AXUIElement, _ attribute: String) -> String? {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success,
             let value
@@ -211,7 +211,7 @@ public enum AXKernel {
         return value as? String
     }
 
-    static func elementValue(_ element: AXUIElement, _ attribute: String) -> AXUIElement? {
+    public static func elementValue(_ element: AXUIElement, _ attribute: String) -> AXUIElement? {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success,
             let value
@@ -232,7 +232,7 @@ public enum AXKernel {
         boolValue(element, kAXMinimizedAttribute as String) == true
     }
 
-    static func elementArrayValue(_ element: AXUIElement, _ attribute: String) -> [AXUIElement] {
+    public static func elementArrayValue(_ element: AXUIElement, _ attribute: String) -> [AXUIElement] {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success,
             let value, CFGetTypeID(value) == CFArrayGetTypeID()
@@ -249,16 +249,16 @@ public enum AXKernel {
         hasAttribute(element, "AXMinimizeButton") && hasAttribute(element, "AXZoomButton")
     }
 
-    struct CGWindowSnapshot {
-        let id: WindowId
-        let pid: pid_t
-        let layer: Int
-        let ownerName: String?
-        let bounds: Box?
-        let onScreen: Bool
+    public struct CGWindowSnapshot {
+        public let id: WindowId
+        public let pid: pid_t
+        public let layer: Int
+        public let ownerName: String?
+        public let bounds: Box?
+        public let onScreen: Bool
     }
 
-    static func parseWindowList(_ raw: CFArray) -> [CGWindowSnapshot] {
+    public static func parseWindowList(_ raw: CFArray) -> [CGWindowSnapshot] {
         var snapshots: [CGWindowSnapshot] = []
         for case let dict as NSDictionary in (raw as NSArray) {
             guard let idNumber = dict.object(forKey: kCGWindowNumber) as? NSNumber
@@ -400,7 +400,7 @@ public enum AXKernel {
         return surfaces
     }
 
-    static func frame(of element: AXUIElement) -> Box? {
+    public static func frame(of element: AXUIElement) -> Box? {
         guard
             let position = value(of: element, kAXPositionAttribute as String, AXValueType.cgPoint),
             let size = value(of: element, kAXSizeAttribute as String, AXValueType.cgSize)
@@ -526,7 +526,7 @@ public enum FocusController {
         focusLock.unlock()
     }
 
-    static func focusedWindow(of appElement: AXUIElement) -> WindowId? {
+    public static func focusedWindow(of appElement: AXUIElement) -> WindowId? {
         guard let element = AXKernel.elementValue(appElement, kAXFocusedWindowAttribute as String) else {
             return nil
         }

@@ -61,7 +61,6 @@ guard let request = Ipc.parseArguments(arguments, pluginCommands: pluginCommandN
               fullscreen [toggle|on|off]
               overview <toggle|on|off>
               panel <toggle|on|off>
-              caps-overlay <toggle|status>
               zen <toggle|on|off|swap window-id>
               measure-corners
               prepare-restart

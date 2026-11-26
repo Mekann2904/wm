@@ -18,6 +18,8 @@ matrix with the prediction made from the previous xref report. Without
     python3 tools/step-verify.py --out DIR [--before HEAD] [--runs 3] [--no-sil] \\
         [--sil-move OLD=NEW ...] [--predict-from PREV_XREF_DIR] [--move SPEC ...] [--move-symbol SPEC ...]
 
+--xref-skip is passed to xref.py as --skip for the measured tree and for the
+--before tree alike, so the two matrices count the same files.
 --sil-move and --sil-fileid take the same values as sil-proof.py (--move and
 --fileid), --move/--move-symbol the values of xref-whatif.py. The exit status is 0 only when every check is green.
 Exit status 2 means a check could not run; its error is in the log.
@@ -96,11 +98,13 @@ def selftest(out, binary, runs, known_flaky):
         runs, len(failed), len(outside)) + ("" if not outside else " e.g. %s" % outside[:3])
 
 
-def xref(out, package=None, name="xref"):
+def xref(out, package=None, name="xref", skip=()):
     directory = os.path.join(out, name)
     command = [sys.executable, os.path.join(TOOLS, "xref.py"), "--out", directory]
     if package:
         command += ["--package", package]
+    if skip:
+        command += ["--skip"] + list(skip)
     code, path = log(out, name, command)
     if code != 0:
         return False, None, "xref failed, see %s" % path
@@ -135,6 +139,8 @@ def main():
     parser.add_argument("--sil-move", action="append", default=[])
     parser.add_argument("--sil-fileid", action="append", default=[])
     parser.add_argument("--predict-from", help="xref directory of the previous step; default: an xref run on --before")
+    parser.add_argument("--xref-skip", action="append", default=[], metavar="DIR",
+                        help="directory whose files xref.py keeps closed (see its --skip)")
     parser.add_argument("--move", action="append", default=[])
     parser.add_argument("--move-symbol", action="append", default=[])
     args = parser.parse_args()
@@ -157,7 +163,7 @@ def main():
         ok, text = selftest(args.out, os.path.join(BUILD, "debug", "mac-overflow-overview"), args.runs, KNOWN_FLAKY)
         checks.append((ok, text))
     if ok:
-        ok, measured, text = xref(args.out)
+        ok, measured, text = xref(args.out, skip=args.xref_skip)
         checks.append((ok, text))
     if ok and (args.predict_from or args.move or args.move_symbol):
         previous = args.predict_from
@@ -165,7 +171,7 @@ def main():
             if args.no_sil:
                 ok, text = False, "prediction needs --predict-from or the SIL step (which archives --before)"
             else:
-                ok, previous, text = xref(args.out, getattr(sil, "tree", None), "xref-before")
+                ok, previous, text = xref(args.out, getattr(sil, "tree", None), "xref-before", args.xref_skip)
                 checks.append((ok, text))
         if ok:
             ok, text = predict(args.out, previous, args.move, args.move_symbol, measured)

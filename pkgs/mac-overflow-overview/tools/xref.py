@@ -26,7 +26,13 @@ is declared in. xref-declarations.tsv also lists the symbols whose name appears
 in no other file; they get no reference query, but the references written
 inside them are attributed to them.
 
-    python3 tools/xref.py --out DIR [--package DIR] [--self-test]"""
+    python3 tools/xref.py --out DIR [--package DIR] [--sources DIR ...] [--skip DIR ...] [--self-test]
+
+--skip DIR keeps the files under DIR closed. They are still scanned and the
+references written inside them still count through the index store, but their
+symbols get no query. SourceKit crashes on some files of another target that
+reach a lazy or internal member through @testable import (measured on Xcode 27.2
+with a crash report in SynthesizeAccessorRequest), so such a directory stays closed."""
 
 TYPE_KINDS = {5, 10, 11, 23}
 EXTENSION_KIND = 3
@@ -170,7 +176,12 @@ def build_index(root, report):
     return finished.returncode, errors, time.time() - started
 
 
-def collect(root, files, report):
+def under(path, root, directories):
+    relative = os.path.relpath(path, root)
+    return any(relative == d or relative.startswith(d + os.sep) for d in directories)
+
+
+def collect(root, files, report, skip=()):
     identifiers = {}
     for path in files:
         with open(path, encoding="utf-8") as handle:
@@ -184,7 +195,7 @@ def collect(root, files, report):
     server = LanguageServer(root, os.path.join(report, "sourcekit-lsp.stderr.log"))
     declarations, edges, failures, unhandled, headers, local, unqueried = [], [], [], [], [], [], []
     started = time.time()
-    for done, path in enumerate(files, 1):
+    for done, path in enumerate([f for f in files if not under(f, root, skip)], 1):
         others = set().union(*(identifiers[o] for o in files if o != path)) if len(files) > 1 else set()
         server.open(path)
         symbols = None
@@ -445,11 +456,14 @@ def analyze(root, files, declarations, edges, headers, local, unqueried, out):
         sorted((d, fan_out[d], fan_in[d]) for d in dirs))
 
 
-def write_report(out, root, files, declarations, edges, headers, failures, seconds):
+def write_report(out, root, files, declarations, edges, headers, failures, seconds, skip=()):
     by_file = Counter(p for p, *_ in declarations)
     with open(os.path.join(out, "xref-summary.txt"), "w", encoding="utf-8") as handle:
         handle.write("package: %s\n" % root)
-        handle.write("swift files opened: %d\n" % len(files))
+        opened = [p for p in files if not under(p, root, skip)]
+        handle.write("swift files opened: %d of %d\n" % (len(opened), len(files)))
+        if skip:
+            handle.write("files kept closed: %d under %s\n" % (len(files) - len(opened), ", ".join(skip)))
         handle.write("symbols queried: %d (%d with cross-file uses)\n" % (
             len(declarations), sum(1 for d in declarations if d[4])))
         handle.write("file edges: %d  reference uses: %d\n" % (len({(a, b) for a, b, _ in edges}), sum(e[2] for e in edges)))
@@ -471,9 +485,9 @@ def run(args):
     files = swift_files(root, args.sources)
     if not files:
         sys.exit("no swift files under %s" % root)
-    declarations, edges, failures, headers, local, unqueried, seconds = collect(root, files, out)
+    declarations, edges, failures, headers, local, unqueried, seconds = collect(root, files, out, args.skip)
     analyze(root, files, declarations, edges, headers, local, unqueried, out)
-    write_report(out, root, files, declarations, edges, headers, failures, seconds)
+    write_report(out, root, files, declarations, edges, headers, failures, seconds, args.skip)
     print("xref: %d files, %d symbols queried, %d file edges, failures %d -> %s" % (
         len(files), len(declarations), len({(a, b) for a, b, _ in edges}), len(failures), out))
     return 1 if any("not part of any target" not in f[1] for f in failures) else 0
@@ -535,6 +549,17 @@ def self_test():
             print("SELF-TEST FAILED: expected exactly %s" % sorted(PROBE_EDGES))
             return 1
         print("probe 1 passed: %d edges exactly as declared; the ignored file adds no edge; the extension header adds no edge to Middle" % len(got))
+        declarations, edges, failures, _headers, _local, _unqueried, _ = collect(
+            root, files, tempfile.mkdtemp(prefix="xref-probe-out-"), ["Sources/Middle"])
+        got = {(os.path.relpath(a, root), os.path.relpath(b, root)) for a, b, _ in edges}
+        names = {d[3] for d in declarations}
+        closed = PROBE_EDGES - {("Sources/CLI/main.swift", "Sources/Middle/Middle.swift")}
+        if got != closed or failures or not {"doubled()", "tripled()"} <= names or any(n.startswith("run") for n in names):
+            print("SELF-TEST FAILED: with Middle closed expected exactly %s and no Middle declaration, got %s %s" % (
+                sorted(closed), sorted(got), sorted(names)))
+            return 1
+        print("probe 3 passed: with Sources/Middle closed the references written inside it still count, "
+              "the references to its symbols and its declarations are gone")
     broken = dict(SELF_TEST_SOURCES)
     broken["Sources/Middle/Middle.swift"] = broken["Sources/Middle/Middle.swift"].replace("leaf.doubled()", "leaf.missing()")
     with tempfile.TemporaryDirectory(prefix="xref-probe-") as temporary:
@@ -556,6 +581,8 @@ def main():
     parser.add_argument("--package", default=os.getcwd(), help="package root that holds Package.swift")
     parser.add_argument("--sources", nargs="*", default=["Sources", "Tests"], help="subdirectories to scan")
     parser.add_argument("--out", help="output directory for the TSV and text reports")
+    parser.add_argument("--skip", nargs="*", default=[], metavar="DIR",
+                        help="directories whose files stay closed; references written inside them still count")
     parser.add_argument("--self-test", action="store_true", help="run against a generated probe package")
     args = parser.parse_args()
     if args.self_test:

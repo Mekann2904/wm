@@ -378,7 +378,7 @@ def analyze(root, files, declarations, edges, headers, local, out):
         for a in dirs:
             cells = "".join((str(dir_edges[(a, b)]) if dir_edges[(a, b)] else ".").rjust(9) for b in dirs)
             handle.write(short[a].ljust(width) + cells + "\n")
-    file_pairs = {(relative(a), relative(b)) for a, b in file_edges}
+    file_pairs = set(file_edges)
     dir_pairs = set(dir_edges)
     cross_pairs = {(a, b) for a, b in file_pairs
                    if directory_of(root, os.path.join(root, a)) != directory_of(root, os.path.join(root, b))}

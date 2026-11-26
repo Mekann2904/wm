@@ -9,6 +9,25 @@ AX API + 画面外駐機による仮想workspace (SIP無効化なし) で実装�
 
 `Sources/`は機能ごとのfolderに分かれる (`Engine/`、`Model/`、`Windows/`、`Spaces/`、`UI/`、`Bar/`、`Wallpaper/`、`Slide/`、`Persistence/`、`Support/`、`Daemon/`、`SelfTests/`)。以下の表のpathは`Sources/`基準の相対pathである。
 
+<!-- sources-counts -->
+| ディレクトリ | 層 | ファイル数 |
+|---|---|---|
+| `Model/` | 1 | 6 |
+| `Support/` | 2 | 6 |
+| `Bar/` | 3 | 7 |
+| `Spaces/` | 3 | 5 |
+| `Wallpaper/` | 3 | 2 |
+| `Persistence/` | 4 | 2 |
+| `Slide/` | 4 | 2 |
+| `Windows/` | 4 | 4 |
+| `Engine/` | 5 | 32 |
+| `UI/` | 6 | 6 |
+| `CLI/` | 7 | 1 |
+| `Daemon/` | 7 | 2 |
+| `SelfTests/` | 7 | 31 |
+| `tests/` | - | 1 |
+<!-- /sources-counts -->
+
 moduleは2つで、`Package.swift`とnix buildが同じ分け方をする。`OverflowKit`は`SelfTests/`と`CLI/`を除く`Sources/`、`OverflowSelfTests`は`SelfTests/`で`@testable import OverflowKit`により内部に触れる。`CLI/`はexecutableで両方に依存する。`@testable`のために`OverflowKit`は`-enable-testing`でcompileする (`Package.swift`の`unsafeFlags`)。
 
 | ファイル | 役割 |
@@ -24,10 +43,12 @@ moduleは2つで、`Package.swift`とnix buildが同じ分け方をする。`Ove
 | `Support/OverviewAppearance.swift` | overview描画のpure層: 表示可否の判定、backdropの不透明度、枠の幅と角丸、`#rrggbb`の色、枠の描画 (`CGContext`) |
 | `Support/InteractionLatencyPolicy.swift` | 100ms budgetのcanonical分解 (input/animation/AX/probe/retry/検証ラダー/reassert/proxy期限) |
 | `Windows/AXKernel.swift` | window列挙・識別(`_AXUIElementGetWindow`とSkyLight角丸queryがprivate)・採用分類 (`classifyCreated`単一分類器)、per-PID AX lane、focus |
+| `Windows/WindowCatalog.swift` | window scanの台帳: 既知frameの差分・layout surface intake・floating集合・scan generation |
 | `Engine/FrameApplier.swift` | per-PID latest-target ownership、request identityによるcontext取消 (queued write/retry/probe/遅延result)、独立retry timer、bounded frame publication、verified publication (着地probe・制約受容)、shutdown flush。書込順序は駐機windowはresize-first (不可視なうちにsize更新)、dock panel (右端anchored) は右方向移動時position-first (中間状態が常に右端に張り付く) |
 | `Windows/WindowObserver.swift` | AXObserver (作成/破棄/移動/リサイズ/focus)、echo除去、destroyのprobe-first検証 (単一window生存probe ladder)、`NSWorkspace`起動watch (新規appのcreated通知取りこぼし防止)、created通知elementの即時分類 (新規window採用のhot path)、app-level登録の通知種別毎commitと指数backoff |
 | `Spaces/WorkspaceStore.swift` | 可視monitor×workspaceのcanonical membership、display contextのsnapshot/install、欠番skipの前後移動、monitor再構成。point lookupとoperation-local assignment導出 |
 | `Persistence/StatePersistence.swift` | model全体のsnapshot (state.json) 保存・復元。rebuild・crash後のworkspace構造維持 |
+| `Persistence/StatePersistenceMigration.swift` | 旧snapshot (v1–v3のmonitor/workspace形) を現行`Snapshot`へdecodeする移行 |
 | `Engine/Parker.swift` | AeroSpace式corner駐機 (所属monitor単位、~1px覗き許容。駐機cornerは他ディスプレイのはみ出し帯と交差しない側を自動選択) と駐機monitor帰属判定 |
 | `Engine/Animator.swift` | CADisplayLink bezier補間 (duration 0なら即時適用)、書込み失敗でfloating降格。animationはpublication generationを携帯する |
 | `Slide/WorkspaceSlideProxy.swift` | workspace切替のsnapshot proxyアニメーション (単一CA layer treeで全windowを同時移動)。panel再利用・prewarm・並列capture・連続切替の即時着地 (`finishNow`)。coverは`Engine.slideCoverRegion` (開いているside panel dockの外側で終わる) |
@@ -39,19 +60,24 @@ moduleは2つで、`Package.swift`とnix buildが同じ分け方をする。`Ove
 | `Engine/EngineSpace.swift` | (display, native Space) ごとのworkspace群を退避・復元。focus markerから所有権を分離し、変更displayだけをinstall。可視性/destination gate・foreign prune |
 | `Engine/EngineContextWork.swift` | display context lifetime、遅延処理のgeneration、display-local pan burst state、queued AX/gesture/intent/publicationの選択的閉鎖 |
 | `Engine/EngineDisplays.swift` | display UUIDを照合した対象限定の再構成、休眠context保持、runtime ID/geometry変更 |
-| `Spaces/NativeSpaceTopology.swift` / `Spaces/SpaceSight.swift` | managed display snapshotの読取専用SPIと完全なdisplay→Space projectionの検証。unknown/fullscreenはpublication停止 |
+| `Spaces/NativeSpaceTopology.swift` | managed display snapshotの読取専用SPIと完全なdisplay→Space projectionの検証。unknown/fullscreenはpublication停止 |
 | `Spaces/NativeSpaceSession.swift` | 公開sysctl/libprocのboot UUID・WindowServer lifetime evidence。runtime Space IDのsession跨ぎ誤復元を拒否 |
 | `Slide/WorkspaceSlide.swift` | displayごとのproxy panel/capture/completion lifetime |
+| `Engine/EngineSlide.swift` | pan/workspace slideの計画 (`panSlidePlan`・`panEdgeFrame`・`parkedSide`) とcover着地、in-flight frameの追跡 |
 | `Engine/EngineAdmission.swift` | 全intake入口が共有するvalidated destination planning。不可視/foreign/destination不一致をcommit前に拒否 |
 | `Engine/EnginePublication.swift` | frame書込・animation completion・publication settle・parking。既知destinationで認可し、全graphのwindow別走査を避ける |
+| `Engine/EngineMutation.swift` | publicationの拒否 (`PublicationRefusal`) をcommand結果 (`applied`/`unchanged`/`refusedSuspended`) へ写す |
 | `Engine/EngineGestures.swift` | native drag/resizeのpreview・release geometry・drop indicator。origin/lifetimeはWindowChangeInterpreterが所有 |
+| `Engine/DropIndicator.swift` | overviewのdrag配置で出すdrop位置の枠panel (BoxをAppKit座標へ反転して表示) |
 | `Engine/EnginePersistence.swift` | state.json snapshotの保存・復元・handover (`StateWriter` latest-wins) |
 | `Engine/EngineEvents.swift` | AX eventの受け付け・新規window採用・destroy確認 (window server生存probe) |
 | `Engine/EngineFocus.swift` | engine起点focusのtarget解決/認可/model更新/intent enqueueを同期で集約。拒否はfocus不変。外部focus reportの承認・focused-page規則・方向focus |
 | `Engine/EngineFocusSelection.swift` | model上の可視性、明示選択のscope、非同期focus観測のgeneration検証 |
 | `Engine/EngineNavigation.swift` | workspace切替・pan・window移動・column密度 |
 | `Engine/EngineMaximize.swift` | maximize (Hyprland `fullscreen` mode 1 core相当): `Workspace.maximized`フラグ、tiling area pin、focus lock、move no-op |
+| `Engine/EngineNativeFullscreen.swift` | native fullscreenの検出 (`fullscreenShaped`・flag不一致)・probe・復帰。frameとmonitorから判定するpure層とengine操作 |
 | `UI/CapsOverlay.swift` | caps overlay: Caps Lock toggle、中央配置、tile退避、workspace model外管理 |
+| `UI/CapsOverlayRules.swift` | caps overlayのpure規則: keyのtoggle/consume、capture要否、zen所有、key window選択のladder |
 | `Engine/EngineZen.swift` | zen mode: `Workspace.zen`フラグで対象windowを中央揃え領域 (panel予約なし) 中央·所定幅 (default 0.6) にpinし、他windowをcorner駐機に退けるpublication-only override。focus gate・pan退出・overview選択commitのzen swap・dockのz軸raise |
 | `Engine/EngineReconcile.swift` | 2秒reconcile・盲目guard・採用・drift-heal・画面再構築 |
 | `Engine/EngineRecovery.swift` | 所有者のないtiled/floating recordの回収と、非active workspaceの駐機逸脱修復。既存layout・選択・所有者は保持 |
@@ -60,6 +86,7 @@ moduleは2つで、`Package.swift`とnix buildが同じ分け方をする。`Ove
 | `Engine/EngineOverview.swift` | overview橋渡し (drop plan共有)・status JSON |
 | `Engine/EnginePanel.swift` | サイドパネルdock: 採用・開閉・予約 (`tilingArea`から幅を差引き)・rubber-band snap-back・workspace slide cover領域 (`slideCoverRegion` — slide proxyがdockを覆わない) |
 | `UI/SidePanelButton.swift` | 画面端常駐のtoggle strip (borderless panel、clickで開閉)。右端=side panel dock、左端=壁紙picker |
+| `UI/InputController.swift` | event tapの入力: caps lock状態 (`IOHIDSetModifierLockState`)、gesture/click、wheelのworkspace移動 |
 | `Wallpaper/WallpaperCache.swift` | desktop pictureの共用decode cache (slide proxyのcoverとoverview背景で同一fileを1枚だけ保持)。URL+mtime+単調boundキー、decodeはモニタ物理解像度上限のImageIO downsample (2026-08-28の節) |
 | `Wallpaper/WallpaperPanel.swift` | 左端の壁紙picker: daemon所有のoverlay NSPanel。`[wallpaper] directory`の画像list (thumbnailはImageIOでbackground decode)、clickで全desktopへ適用 (System Events経由のosascript)、現在の壁紙はactive gradient枠で強調、outside click・選択で閉じる |
 | `Bar/WallpaperTint.swift` | solid-black mode: 壁紙を≤24px thumbnailで全pixel判定し真っ黒のときだけbar fillを完全不透明黒に、kitty全socketへ`set-colors --all --configured`でruntime-colorable全key (background・tab bar) を黒へpush (戻しは`--reset`、titlebarはkitty.conf側の`macos_titlebar_color background`追記で追従)。bar=常時watch (clock tick)、daemon=picker適用・新規kitty起動eventで再assert。zen modeとは直交 — 壁紙·色には書き込まない |
@@ -68,14 +95,23 @@ moduleは2つで、`Package.swift`とnix buildが同じ分け方をする。`Ove
 | `Engine/FocusArbiter.swift` | engine発focusのintent管理・activation echo guard・ bounded再assert |
 | `Engine/WindowChangeInterpreter.swift` | 外部move/resize分類 (drag/resize解釈)・`DeferredBatch` (入力バースト中の一括遅延) |
 | `Support/Ipc.swift` | unix domain socket JSON lines (server + client) |
+| `Support/SingleInstance.swift` | `primary.lock`のflockで単一instanceを保証し、保持者の実行fileを照合する |
+| `Support/Trace.swift` | trace seam: `trace.enabled`と環境変数で有効化、8MB×3世代の回転、latencyのms整形 |
 | `Bar/BarFormat.swift` | status barのPURE層: 書式・bar geometry・カレンダー/notch推定。glyph/codepoint含めhelperとの一致契約はSelfTestが固定 |
 | `Bar/StatusBar.swift` | status bar (`bar`): 画面ごとのtop strip NSPanel、中央clock・agent monitor card描画、clickでカレンダー+DNS popup、popup内からcontrollerのcursor/game passthrough modeを明示切替、flock単一instance。内蔵パネル稼働中は内蔵のみ表示 (外部専用構成は全画面) |
 | `Bar/ControllerModeClient.swift` | status bar popupからcontroller companionへmode状態照会・切替を行うlocal socket client |
 | `Bar/AgentMonitor.swift` | bar用のローカルcoding agent monitor (lifecycle報告優先 + session file末尾検出fallback。cardはkindではなくsession単位) |
 | `Bar/BarDns.swift` | カレンダーpopup右列のDNS切り替え (networksetup get/set + dig実測latency、pure層はself-test固定) |
-| `main.swift` | `--self-test` / `daemon` / `bar` / CLI。SIGTERM復帰、flock単一instance |
+| `Bar/EmbeddedBarAssets.swift` | `Assets/*.svg`を`embed-svg.py`でbase64化したicon定数 (nix buildのbuildPhaseが生成) |
+| `CLI/main.swift` | `--self-test` / `daemon` / `bar` / CLI。SIGTERM復帰、flock単一instance |
 | `Daemon/DaemonMain.swift` / `Daemon/Bench.swift` | `daemon` コマンドの合成根 (`DaemonMain` と `NSApplicationDelegate`) と開発用の `Bench` |
-| `SelfTests/SelfTest.swift` / `SelfTests/SelfTestLatency.swift` / `SelfTests/SelfTestOpenReassert.swift` | 移植ctestと100ms budget/publication policy/shutdown flush/0.6秒open再適用のtest |
+| `SelfTests/SelfTest.swift` / `SelfTests/SelfTestModel.swift` / `SelfTests/SelfTestEngine.swift` | Hyprland版ctestの移植とmodel/engine core (column挿入・geometry・publication generation・float/workspace保持) |
+| `SelfTests/SelfTestLifecycle.swift` / `SelfTests/SelfTestRestart.swift` / `SelfTests/SelfTestPlatform.swift` | engine入口のlifecycle回帰 (native Space往復・focus flip・gate)、再起動/Cmd+Q/close、platform分類 (wine loader除外・box unmap・画像) |
+| `SelfTests/SelfTestDisplayHealth.swift` / `SelfTests/SelfTestDisplayIsolation.swift` / `SelfTests/SelfTestDisplayOverrides.swift` / `SelfTests/SelfTestDisplayRouting.swift` / `SelfTests/SelfTestDisplayTransfer.swift` | displayの分離・routing・override・transfer: 画面ごとのcontextを越えてfocus/publicationが干渉しないこと |
+| `SelfTests/SelfTestSpace.swift` / `SelfTests/SelfTestSpaceRouting.swift` / `SelfTests/SelfTestSpaceTopology.swift` / `SelfTests/SelfTestSuspension.swift` | display contextのassignment/focus、native switchのepoch、managed snapshotの往復、suspended displayの応答 |
+| `SelfTests/SelfTestLatency.swift` / `SelfTests/SelfTestBorder.swift` / `SelfTests/SelfTestDelivery.swift` / `SelfTests/SelfTestOpenReassert.swift` / `SelfTests/SelfTestRetry.swift` / `SelfTests/SelfTestRetrySize.swift` / `SelfTests/SelfTestTrace.swift` | 100ms budgetの検証ラダー (retry・border tick・delivery owed write)、openの0.6秒再適用、trace seam |
+| `SelfTests/SelfTestPanel.swift` / `SelfTests/SelfTestMaximize.swift` / `SelfTests/SelfTestZen.swift` / `SelfTests/SelfTestNativeFullscreen.swift` / `SelfTests/SelfTestCapsOverlay.swift` / `SelfTests/SelfTestBar.swift` / `SelfTests/SelfTestTint.swift` | panel dock、maximize/zen/native fullscreen、caps overlay、status bar、solid-black tint |
+| `SelfTests/SelfTestPersistence.swift` / `SelfTests/SelfTestWallpaper.swift` | state.jsonのflushと版移行、wallpaper picker/apply script/共用cache |
 | `tests/RuntimeLatencyMonitor.swift` | CGWindowList frame cluster計測。Nix checkでpure cluster self-testを実行 |
 
 ## コマンド
@@ -110,6 +146,54 @@ socket: `~/Library/Application Support/mac-overflow-overview/ipc.sock`
 　　数え直し、満杯なら最初のtrace行で回転する。
 設定: `~/.config/mac-overflow-overview/config.toml`。
 `animation.duration-ms = 0` (default) でAeroSpaceと同じ完全な即時切替になる。
+
+### 設定キー
+
+キーと、そのキーが書くフィールドを製品コードのどのファイルが読むか。`*`はsection全体を受理するcase、`(なし)`は旧キーを弾くためだけに並ぶcase。読むファイル名は`python3 tools/readme-tables.py --list KEY --config DIR`で出る。
+
+<!-- config-keys -->
+| キー | フィールド | 読む製品ファイル数 |
+|---|---|---|
+| `animation.duration-ms` | `animationDurationMs` | 5 |
+| `bar.remote-agent-hosts` | `bar.remoteAgentHosts` | 1 |
+| `border.active-angle` | `border.activeAngle` | 1 |
+| `border.active-color` | `border.activeColor` | 2 |
+| `border.active-color-secondary` | `border.activeColorSecondary` | 1 |
+| `border.corner-radius` | `border.cornerRadius` | 1 |
+| `border.corner-radius-overrides*` | `border.cornerRadiusOverrides` | 1 |
+| `border.glow-color` | `border.activeGlowColor` | 1 |
+| `border.glow-radius` | `border.activeGlowRadius` | 1 |
+| `border.inactive-color` | `border.inactiveColor` | 1 |
+| `border.size` | `border.size` | 2 |
+| `caps-overlay.bundle-identifier` | `capsOverlay.bundleIdentifier` | 1 |
+| `caps-overlay.enabled` | `capsOverlay.enabled` | 2 |
+| `caps-overlay.launch-argument` | `capsOverlay.launchArgument` | 1 |
+| `capture.frame-interval-ms` | `captureFrameIntervalMs` | 1 |
+| `capture.idle-frame-interval-ms` | `captureIdleFrameIntervalMs` | 1 |
+| `input.option-double-tap-argument` | `input.optionDoubleTap.argument` | 1 |
+| `input.option-double-tap-bundle-identifier` | `input.optionDoubleTap.bundleIdentifier` | 1 |
+| `input.option-triple-tap-argument` | `input.optionTripleTap.argument` | 1 |
+| `input.option-triple-tap-bundle-identifier` | `input.optionTripleTap.bundleIdentifier` | 1 |
+| `kitty.command` | `kitty.command` | 1 |
+| `kitty.normal-active-tab-background` | `kitty.normalActiveTabBackground` | 1 |
+| `kitty.normal-active-tab-foreground` | `kitty.normalActiveTabForeground` | 1 |
+| `kitty.normal-background` | `kitty.normalBackground` | 2 |
+| `kitty.normal-inactive-tab-background` | `kitty.normalInactiveTabBackground` | 1 |
+| `kitty.solid-background` | `kitty.solidBackground` | 1 |
+| `kitty.solid-foreground` | `kitty.solidForeground` | 1 |
+| `layout.inner-gap` | `innerGap` | 6 |
+| `layout.outer-gap` | `outerGap` | 6 |
+| `overview.maximum-scale` | `overviewMaximumScale` | 2 |
+| `panel.bundle-identifier` | (なし) | 0 |
+| `panel.launch-argument` | (なし) | 0 |
+| `panel.owner-name` | (なし) | 0 |
+| `panel.width` | `panel.width` | 2 |
+| `panel.width-fraction` | `panel.widthFraction` | 1 |
+| `wallpaper.directory` | `wallpaper.directory` | 1 |
+| `wallpaper.solid-black-threshold` | `wallpaper.solidBlackThreshold` | 1 |
+| `zen.width-fraction` | `zen.widthFraction` | 1 |
+| `visible-columns` | `visibleColumns` | 2 |
+<!-- /config-keys -->
 
 `status`は`delivery` sectionを持ち、frame書込みの結果をengineが既に保持するstateから導出して返す (新しいwriterやcounterは持たない)。
 
@@ -1444,6 +1528,11 @@ costを`--bench`のmedian (5回、2026-11-26) で比べた。Xcode 27.2のbuild�
 ないことを確かめる。載った対が解消されたら行を消す (消さないと失敗する)。毎回、
 `Model/`に`Engine`を書き足したコピーをgateが拒むことも確かめる。
 `python3 tools/layer-gate.py --compare-xref DIR`は`tools/xref.py`の出力との差を並べる。
+
+`checkPhase`は次に`tools/readme-tables.py --check`を走らせる。構成の表が`Sources/`と
+`tests/`の全ファイルを1回ずつ挙げ、ディレクトリごとの層とファイル数のblockが木と一致し、
+設定キーの表が`Config.swift`のキーと一致することを確かめる。表のblockは
+`--write --config DIR` (DIRは`tools/config-usage.py --out`の出力) で作り直す。
 
 `SelfTestLifecycle.swift`は実際のengine入口を通る10個の回帰testを追加する:
 native Space往復と画面間focus flip、切替前のpublication/pan/focus要求の無効化、

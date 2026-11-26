@@ -67,6 +67,7 @@ stdenv.mkDerivation (finalAttrs: {
   checkPhase = ''
     runHook preCheck
     python3 tools/layer-gate.py
+    python3 tools/readme-tables.py --check
     mkdir -p gate-probe
     cp -R Sources gate-probe/Sources
     printf 'enum GateProbe { static func uses(_ engine: Engine) -> Bool { true } }\n' > gate-probe/Sources/Model/GateProbe.swift

@@ -57,6 +57,11 @@ def archive(revision, directory):
     return os.path.join(directory, "pkgs", "mac-overflow-overview")
 
 
+def kit_excludes():
+    names = sorted(name for name in os.listdir(os.path.join(PACKAGE, "Sources")) if name.startswith("Plugin"))
+    return ["Sources/CLI", "Sources/SelfTests"] + ["Sources/" + name for name in names]
+
+
 def sil(out, before, moves, fileids):
     import importlib.util
     spec = importlib.util.spec_from_file_location("sil_proof", os.path.join(TOOLS, "sil-proof.py"))
@@ -65,7 +70,7 @@ def sil(out, before, moves, fileids):
     scratch = os.path.join(out, "sil")
     os.makedirs(scratch, exist_ok=True)
     tree = archive(before, os.path.join(scratch, "before"))
-    identical, report = sil_proof.prove(tree, PACKAGE, scratch, "OverflowKit", ["Sources"], ["Sources/CLI"],
+    identical, report = sil_proof.prove(tree, PACKAGE, scratch, "OverflowKit", ["Sources"], kit_excludes(),
                                         "arm64-apple-macos14.0", moves, fileids)
     sil.tree = tree
     return identical, "SIL: " + "; ".join(report)

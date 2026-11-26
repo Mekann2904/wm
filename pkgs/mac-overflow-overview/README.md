@@ -19,6 +19,7 @@ AX API + 画面外駐機による仮想workspace (SIP無効化なし) で実装�
 | `Model/MonitorInfo.swift` | monitorのid (`MonitorId`)・UUID・workArea/frame (`Box`)・backingScaleと、`NSScreen`からの一覧 (`MonitorInfo.all()`)、displayの同一性 |
 | `Engine/LayoutPublication.swift` | C++ `LayoutPublicationCoordinator` の移植。animated layout publicationのgeneration管理 (commit 33b384a相当) |
 | `Support/Config.swift` | TOMLの厳密サブセットparser (`inner-gap`/`outer-gap`=Hyprland gaps、`[border]`=border_size/col.active_border/col.inactive_border) |
+| `Support/OverviewAppearance.swift` | overview描画のpure層: 表示可否の判定、backdropの不透明度、枠の幅と角丸、`#rrggbb`の色、枠の描画 (`CGContext`) |
 | `Support/InteractionLatencyPolicy.swift` | 100ms budgetのcanonical分解 (input/animation/AX/probe/retry/検証ラダー/reassert/proxy期限) |
 | `Windows/AXKernel.swift` | window列挙・識別(`_AXUIElementGetWindow`とSkyLight角丸queryがprivate)・採用分類 (`classifyCreated`単一分類器)、per-PID AX lane、focus |
 | `Engine/FrameApplier.swift` | per-PID latest-target ownership、request identityによるcontext取消 (queued write/retry/probe/遅延result)、独立retry timer、bounded frame publication、verified publication (着地probe・制約受容)、shutdown flush。書込順序は駐機windowはresize-first (不可視なうちにsize更新)、dock panel (右端anchored) は右方向移動時position-first (中間状態が常に右端に張り付く) |

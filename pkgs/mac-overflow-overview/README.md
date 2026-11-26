@@ -1534,6 +1534,12 @@ costを`--bench`のmedian (5回、2026-11-26) で比べた。Xcode 27.2のbuild�
 設定キーの表が`Config.swift`のキーと一致することを確かめる。表のblockは
 `--write --config DIR` (DIRは`tools/config-usage.py --out`の出力) で作り直す。
 
+`python3 tools/concurrency-warnings.py --out DIR`は`-strict-concurrency=complete`で
+コンパイルし、診断を行ごとに`concurrency-warnings.tsv`、ファイルごとの数
+(`-by-file.tsv`)、ディレクトリ・種類・上位ファイルのsummaryに分ける。`-typecheck`は
+SILの隔離検査を飛ばす (実測でsending系が0件、`-emit-sil -wmo`では91件) ので、
+`-emit-sil -wmo`でコンパイルする。`@MainActor`などの注釈はまだ足していない。
+
 `SelfTestLifecycle.swift`は実際のengine入口を通る10個の回帰testを追加する:
 native Space往復と画面間focus flip、切替前のpublication/pan/focus要求の無効化、
 不可視windowの誤retag・誤採用防止、駐機と複数画面の所属、新規・floating・panel・

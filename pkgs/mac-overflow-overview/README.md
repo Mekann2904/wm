@@ -17,7 +17,7 @@ AX API + 画面外駐機による仮想workspace (SIP無効化なし) で実装�
 | `Engine/Bezier.swift` | hyprutils `CBezierCurve` の移植。`default`制御点 (0.0,0.75),(0.15,1.0) |
 | `Engine/LayoutPublication.swift` | C++ `LayoutPublicationCoordinator` の移植。animated layout publicationのgeneration管理 (commit 33b384a相当) |
 | `Support/Config.swift` | TOMLの厳密サブセットparser (`inner-gap`/`outer-gap`=Hyprland gaps、`[border]`=border_size/col.active_border/col.inactive_border) |
-| `Engine/InteractionLatencyPolicy.swift` | 100ms budgetのcanonical分解 (input/animation/AX/probe/retry/検証ラダー/reassert/proxy期限) |
+| `Support/InteractionLatencyPolicy.swift` | 100ms budgetのcanonical分解 (input/animation/AX/probe/retry/検証ラダー/reassert/proxy期限) |
 | `Windows/AXKernel.swift` | window列挙・識別(`_AXUIElementGetWindow`とSkyLight角丸queryがprivate)・採用分類 (`classifyCreated`単一分類器)、per-PID AX lane、focus |
 | `Engine/FrameApplier.swift` | per-PID latest-target ownership、request identityによるcontext取消 (queued write/retry/probe/遅延result)、独立retry timer、bounded frame publication、verified publication (着地probe・制約受容)、shutdown flush。書込順序は駐機windowはresize-first (不可視なうちにsize更新)、dock panel (右端anchored) は右方向移動時position-first (中間状態が常に右端に張り付く) |
 | `Windows/WindowObserver.swift` | AXObserver (作成/破棄/移動/リサイズ/focus)、echo除去、destroyのprobe-first検証 (単一window生存probe ladder)、`NSWorkspace`起動watch (新規appのcreated通知取りこぼし防止)、created通知elementの即時分類 (新規window採用のhot path)、app-level登録の通知種別毎commitと指数backoff |

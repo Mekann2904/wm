@@ -29,7 +29,7 @@ AX API + 画面外駐機による仮想workspace (SIP無効化なし) で実装�
 | `Windows/Capture.swift` | overview表示中だけwindowごとのSCStream (`desktopIndependentWindow`)を所有し、閉じたら全stream停止 |
 | `UI/Overlay.swift` | monitorごとのNSPanel overview、選択・drag・keyboard・drag配置予覧 (card列は実在workspaceのみ)、Hyprlandと同じwindow枠 (active gradient/inactive、スケール追従)。panelはclose後も破棄せず再利用し、起動時に不可視prewarm — 新規panelのfirst compositeはmainを80-160ms塞ぐため (2026-08-24の節参照) |
 | `UI/ActiveBorder.swift` | 通常tiling中のfocused window枠 (Hyprland `col.active_border`相当): click-through panelが実際のframeを追跡しactive gradientのringを重ねる。角丸解決 (per-app override > window server実測 > default) とglow haloもここ。side panel最大化中はringを隠す (最大化panelがtiling全体を覆うため) |
-| `UI/CornerRadiusMeasure.swift` | `measure-corners`: 管理windowの角丸実測 (1回だけのSCScreenshotManager capture + alpha角の四半円フィット)。macOS 26+のserver実測値の検証と古いmacOSでの実測用 |
+| `Engine/CornerRadiusMeasure.swift` | `measure-corners`: 管理windowの角丸実測 (1回だけのSCScreenshotManager capture + alpha角の四半円フィット)。macOS 26+のserver実測値の検証と古いmacOSでの実測用 |
 | `Engine/Engine.swift` | model単一所有者のコア。宣言・起動/設定・レイアウト解決。以下のextensionは同じownerのImplementationであり、別model authorityではない |
 | `Engine/EngineSpace.swift` | (display, native Space) ごとのworkspace群を退避・復元。focus markerから所有権を分離し、変更displayだけをinstall。可視性/destination gate・foreign prune |
 | `Engine/EngineContextWork.swift` | display context lifetime、遅延処理のgeneration、display-local pan burst state、queued AX/gesture/intent/publicationの選択的閉鎖 |

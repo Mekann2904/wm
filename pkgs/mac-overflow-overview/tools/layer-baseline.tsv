@@ -1,3 +1,2 @@
 from_dir	to_dir	note
 Engine	UI	step 12, OverviewCoordinator and ActiveBorderController, 22 references by xref on 2026-11-26
-Bar	UI	step 7, InputController.recentKittySockets, 2 references by xref on 2026-11-26

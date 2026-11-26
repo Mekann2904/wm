@@ -179,7 +179,7 @@ final class WallpaperTintController {
 
     func pushKittyColors() {
         guard !kittyCommand.isEmpty else { return }
-        for socket in InputController.recentKittySockets() {
+        for socket in recentKittySockets() {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: kittyCommand)
             process.arguments = solidBlack

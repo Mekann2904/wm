@@ -13,7 +13,7 @@ AX API + 画面外駐機による仮想workspace (SIP無効化なし) で実装�
 | ディレクトリ | 層 | ファイル数 |
 |---|---|---|
 | `Model/` | 1 | 6 |
-| `Support/` | 2 | 6 |
+| `Support/` | 2 | 7 |
 | `Bar/` | 3 | 7 |
 | `Spaces/` | 3 | 5 |
 | `Wallpaper/` | 3 | 2 |
@@ -96,6 +96,7 @@ moduleは2つで、`Package.swift`とnix buildが同じ分け方をする。`Ove
 | `Engine/WindowChangeInterpreter.swift` | 外部move/resize分類 (drag/resize解釈)・`DeferredBatch` (入力バースト中の一括遅延) |
 | `Support/Ipc.swift` | unix domain socket JSON lines (server + client) |
 | `Support/SingleInstance.swift` | `primary.lock`のflockで単一instanceを保証し、保持者の実行fileを照合する |
+| `Support/KittySockets.swift` | `/tmp`の`mykitty-*` socketを更新時刻の新しい順に返す (BarとUIの両方から使う) |
 | `Support/Trace.swift` | trace seam: `trace.enabled`と環境変数で有効化、8MB×3世代の回転、latencyのms整形 |
 | `Bar/BarFormat.swift` | status barのPURE層: 書式・bar geometry・カレンダー/notch推定。glyph/codepoint含めhelperとの一致契約はSelfTestが固定 |
 | `Bar/StatusBar.swift` | status bar (`bar`): 画面ごとのtop strip NSPanel、中央clock・agent monitor card描画、clickでカレンダー+DNS popup、popup内からcontrollerのcursor/game passthrough modeを明示切替、flock単一instance。内蔵パネル稼働中は内蔵のみ表示 (外部専用構成は全画面) |

@@ -24,7 +24,7 @@ extension SelfTest {
             id: 902, workArea: Box(x: 3_000_000, y: 0, width: 1000, height: 800),
             frame: Box(x: 3_000_000, y: 0, width: 1000, height: 800)
         )
-        let engine = Engine(config: Config(), monitors: [primary, secondary])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [primary, secondary])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [primary.id: 7, secondary.id: 8]
         engine.store.selectWorkspace(id: 9, for: primary.id)
@@ -67,7 +67,7 @@ extension SelfTest {
 
     mutating func nativeSpaceCancelsQueuedFrames() {
         let monitor = MonitorInfo(id: 901, workArea: Box(x: 100_000, y: 0, width: 1000, height: 800), frame: Box(x: 100_000, y: 0, width: 1000, height: 800))
-        let engine = Engine(config: Config(), monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         let record = Self.routingRecord(992_111, monitor: monitor, space: 7)
@@ -92,7 +92,7 @@ extension SelfTest {
         let monitor = MonitorInfo(id: 901, workArea: Box(x: 100_000, y: 0, width: 1000, height: 800), frame: Box(x: 100_000, y: 0, width: 1000, height: 800))
         var config = Config()
         config.panel.apps = [Config.PanelAppConfig(ownerName: "Routing fixture", titleContains: "dedicated")]
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         let record = Self.routingRecord(992_121, monitor: monitor, space: 7)
@@ -108,7 +108,7 @@ extension SelfTest {
 
     mutating func rejectedFocusAnchorIsAtomic() {
         let monitor = MonitorInfo(id: 901, workArea: Box(x: 100_000, y: 0, width: 1000, height: 800), frame: Box(x: 100_000, y: 0, width: 1000, height: 800))
-        let engine = Engine(config: Config(), monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         let foreign = Self.routingRecord(992_131, monitor: monitor, space: 8)
@@ -125,7 +125,7 @@ extension SelfTest {
         let secondary = MonitorInfo(id: 902, workArea: Box(x: 1000, y: 0, width: 1000, height: 800), frame: Box(x: 1000, y: 0, width: 1000, height: 800))
         var config = Config()
         config.panel.apps = [Config.PanelAppConfig(ownerName: "Routing fixture", titleContains: "dedicated")]
-        let engine = Engine(config: config, monitors: [primary, secondary])
+        let engine = Self.isolatedEngine(config: config, monitors: [primary, secondary])
         engine.activeSpaceID = 8
         engine.spaceOfDisplay = [primary.id: 7, secondary.id: 8]
         engine.readPointerLocation = { Point(x: 1200, y: 200) }
@@ -149,7 +149,7 @@ extension SelfTest {
     mutating func nativeSpaceCancelsGestureOrigins() {
         let monitor = MonitorInfo(id: 901, workArea: Box(x: 100_000, y: 0, width: 1000, height: 800), frame: Box(x: 100_000, y: 0, width: 1000, height: 800))
         for resize in [false, true] {
-            let engine = Engine(config: Config(), monitors: [monitor])
+            let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
             engine.activeSpaceID = 7
             engine.spaceOfDisplay = [monitor.id: 7]
             let record = Self.routingRecord(992_151, monitor: monitor, space: 7)
@@ -178,7 +178,7 @@ extension SelfTest {
     mutating func nativeSpaceKeepsOtherDisplayGesture() {
         let first = MonitorInfo(id: 901, workArea: Box(x: 100_000, y: 0, width: 1000, height: 800), frame: Box(x: 100_000, y: 0, width: 1000, height: 800))
         let second = MonitorInfo(id: 902, workArea: Box(x: 101_000, y: 0, width: 1000, height: 800), frame: Box(x: 101_000, y: 0, width: 1000, height: 800))
-        let engine = Engine(config: Config(), monitors: [first, second])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [first, second])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [first.id: 7, second.id: 8]
         let record = Self.routingRecord(992_161, monitor: second, space: 8)
@@ -212,7 +212,7 @@ extension SelfTest {
         config.panel.apps = [
             Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
         ]
-        let engine = Engine(config: config, monitors: [a, b])
+        let engine = Self.isolatedEngine(config: config, monitors: [a, b])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [a.id: 7, b.id: 8]
         engine.stateWriter = StateWriter { _ in true }
@@ -271,7 +271,7 @@ extension SelfTest {
     mutating func nativeReturnPrunesOnlyItsTransferredMembers() {
         let first = MonitorInfo(id: 901, workArea: Box(x: 100_000, y: 0, width: 1000, height: 800), frame: Box(x: 100_000, y: 0, width: 1000, height: 800))
         let second = MonitorInfo(id: 902, workArea: Box(x: 101_000, y: 0, width: 1000, height: 800), frame: Box(x: 101_000, y: 0, width: 1000, height: 800))
-        let engine = Engine(config: Config(), monitors: [first, second])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [first, second])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [first.id: 7, second.id: 8]
         let stayed = Self.routingRecord(992_181, monitor: first, space: 7)

@@ -339,8 +339,8 @@ extension Engine {
         try process.run()
     }
 
-    static func panelAppRunning(_ bundleIdentifier: String) -> Bool {
-        NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == bundleIdentifier }
+    public static func panelAppRunning(_ bundleIdentifier: String) -> Bool {
+        return NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == bundleIdentifier }
     }
 
     @discardableResult

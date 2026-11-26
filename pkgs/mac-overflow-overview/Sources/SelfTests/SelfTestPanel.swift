@@ -250,7 +250,7 @@ extension SelfTest {
         config.panel.apps = [
             Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
         ]
-        let engine = Engine(config: config, monitors: [monitor, other])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor, other])
         let element = AXUIElementCreateSystemWide()
         engine.catalog.register(
             WindowRecord(
@@ -344,7 +344,7 @@ extension SelfTest {
         config.panel.apps = [
             Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
         ]
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         let element = AXUIElementCreateSystemWide()
         func vivaldi(_ id: WindowId, frame: Box) -> WindowRecord {
             WindowRecord(
@@ -434,7 +434,7 @@ extension SelfTest {
                 launchArgument: ""
             ),
         ]
-        let two = Engine(config: twoSlot, monitors: [monitor])
+        let two = Self.isolatedEngine(config: twoSlot, monitors: [monitor])
         two.panel = Engine.PanelState(windows: [0: WindowId(20)], selected: 0, open: true)
         two.panelLastLaunchAt[1] = CFAbsoluteTimeGetCurrent() + 3600
         two.cyclePanel(1)
@@ -892,7 +892,7 @@ extension SelfTest {
         }
         let reserved: Double = 1000 - 16 - 300 - 8
 
-        let churn = Engine(config: config, monitors: [monitor])
+        let churn = Self.isolatedEngine(config: config, monitors: [monitor])
         check(!churn.ensurePanelWindow(), "cold slot: an owner-name-only slot with no launch on record starts nothing")
         churn.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
         check(
@@ -906,7 +906,7 @@ extension SelfTest {
                 bundleIdentifier: "com.vivaldi.Vivaldi", ownerName: "Vivaldi", titleContains: "", launchArgument: ""
             )
         ]
-        let reopen = Engine(config: launchable, monitors: [monitor])
+        let reopen = Self.isolatedEngine(config: launchable, monitors: [monitor])
         reopen.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
         check(reopen.setPanel(.on), "fixture opens the dock on a slot with a launch in flight")
         reopen.setPanel(.off)
@@ -935,7 +935,7 @@ extension SelfTest {
             "a reopen after the launch's window died issues a new launch and keeps the give-up clock"
         )
 
-        let refill = Engine(config: config, monitors: [monitor])
+        let refill = Self.isolatedEngine(config: config, monitors: [monitor])
         refill.catalog.register(vivaldi(WindowId(50)))
         check(refill.setPanel(.on), "fixture docks and opens the dock")
         refill.panelWindowDestroyed(WindowId(50))
@@ -984,7 +984,7 @@ extension SelfTest {
         let fullWidth: Double = 1000 - 16
         let reserved: Double = fullWidth - 300 - 8
 
-        let opened = Engine(config: config, monitors: [monitor])
+        let opened = Self.isolatedEngine(config: config, monitors: [monitor])
         opened.setPanel(.on)
         check(
             opened.panel?.open != true,
@@ -1004,7 +1004,7 @@ extension SelfTest {
             "one reconcile tick later the strip is still released"
         )
 
-        let refilled = Engine(config: config, monitors: [monitor])
+        let refilled = Self.isolatedEngine(config: config, monitors: [monitor])
         let element = AXUIElementCreateSystemWide()
         refilled.catalog.register(
             WindowRecord(
@@ -1037,7 +1037,7 @@ extension SelfTest {
                 bundleIdentifier: "com.vivaldi.Vivaldi", ownerName: "Vivaldi", titleContains: "", launchArgument: ""
             )
         ]
-        let pending = Engine(config: pendingConfig, monitors: [monitor])
+        let pending = Self.isolatedEngine(config: pendingConfig, monitors: [monitor])
         pending.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
         check(pending.setPanel(.on), "fixture opens the dock on a slot whose launch is in flight")
         check(
@@ -1791,7 +1791,7 @@ extension SelfTest {
         config.panel.apps = [
             Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
         ]
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         let element = AXUIElementCreateSystemWide()
         let docked = WindowRecord(
             windowID: WindowId(10),
@@ -1839,7 +1839,7 @@ extension SelfTest {
         )
 
         let disabled = Config()
-        let disabledEngine = Engine(config: disabled, monitors: [monitor])
+        let disabledEngine = Self.isolatedEngine(config: disabled, monitors: [monitor])
         check(!disabledEngine.panelEnabled, "empty panel config disables the dock")
         check(!disabledEngine.setPanel(.toggle), "setPanel on a disabled dock fails")
         check(!disabledEngine.adoptPanelWindowsIfVacant(), "disabled dock adopts nothing")
@@ -1896,7 +1896,7 @@ extension SelfTest {
         config.panel.apps = [
             Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
         ]
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         let element = AXUIElementCreateSystemWide()
         engine.catalog.register(
             WindowRecord(
@@ -1934,7 +1934,7 @@ extension SelfTest {
         config.panel.apps = [
             Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
         ]
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         let element = AXUIElementCreateSystemWide()
         for (id, owner) in [(WindowId(1), "kitty"), (WindowId(2), "Vivaldi")] {
             engine.catalog.register(
@@ -2096,7 +2096,7 @@ extension SelfTest {
         config.panel.apps = [
             Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
         ]
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         let element = AXUIElementCreateSystemWide()
         let record = WindowRecord(
             windowID: WindowId(10),
@@ -2144,7 +2144,7 @@ extension SelfTest {
             "the resized width is carried in the snapshot"
         )
         check(StatePersistence.isValid(snapshot), "snapshot with a panel width stays valid")
-        let successor = Engine(config: config, monitors: [monitor])
+        let successor = Self.isolatedEngine(config: config, monitors: [monitor])
         _ = successor.restore(from: snapshot)
         check(
             near(successor.panelWidth(for: monitor), 160),
@@ -2191,7 +2191,7 @@ extension SelfTest {
             )
         }
 
-        let engine = Engine(config: config, monitors: [wide])
+        let engine = Self.isolatedEngine(config: config, monitors: [wide])
         let record = dockWindow(frame: Box(x: 3440 - 8 - 300, y: 8, width: 300, height: 1424))
         engine.catalog.register(record)
         check(engine.setPanel(.on), "fixture docks on the wide work area")
@@ -2207,7 +2207,7 @@ extension SelfTest {
             "state.json carries the width the user dragged"
         )
 
-        let scaledEngine = Engine(config: config, monitors: [scaled])
+        let scaledEngine = Self.isolatedEngine(config: config, monitors: [scaled])
         _ = scaledEngine.restore(from: snapshot)
         let restored = dockWindow(frame: Box(x: 0, y: 0, width: 300, height: 300))
         scaledEngine.catalog.register(restored)
@@ -2235,7 +2235,7 @@ extension SelfTest {
             "the tiling area ends at the dock's left border instead of running under it"
         )
 
-        let wideAgain = Engine(config: config, monitors: [wide])
+        let wideAgain = Self.isolatedEngine(config: config, monitors: [wide])
         _ = wideAgain.restore(from: snapshot)
         check(
             near(wideAgain.panelWidth(for: wide), 2064),
@@ -2257,7 +2257,7 @@ extension SelfTest {
         config.panel.apps = [
             Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
         ]
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         let element = AXUIElementCreateSystemWide()
         let record = WindowRecord(
             windowID: WindowId(10), pid: 111, element: element, appElement: element,
@@ -2294,7 +2294,7 @@ extension SelfTest {
         config.panel.apps = [
             Config.PanelAppConfig(ownerName: "kitty", titleContains: "overflow-panel")
         ]
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         engine.activeSpaceID = 5
         engine.spaceOfDisplay = [monitor.id: 5]
         let record = Self.isolatedRecord(52, on: monitor, space: 5)
@@ -2355,7 +2355,7 @@ extension SelfTest {
         config.panel.apps = [
             Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
         ]
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         let element = AXUIElementCreateSystemWide()
         let record = WindowRecord(
             windowID: WindowId(10),
@@ -2437,7 +2437,7 @@ extension SelfTest {
         config.panel.apps = [
             Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
         ]
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         let element = AXUIElementCreateSystemWide()
         let tiled = WindowRecord(
             windowID: WindowId(1),
@@ -2529,7 +2529,7 @@ extension SelfTest {
         config.panel.apps = [
             Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
         ]
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         let element = AXUIElementCreateSystemWide()
         let top = WindowRecord(
             windowID: WindowId(1),
@@ -2635,7 +2635,7 @@ extension SelfTest {
                 launchArgument: "--title overflow-panel second"
             ),
         ]
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         let element = AXUIElementCreateSystemWide()
         func record(_ id: WindowId, _ owner: String, _ title: String, parked: Bool) -> WindowRecord {
             WindowRecord(
@@ -2736,7 +2736,7 @@ extension SelfTest {
         }
         let tilingWidth = 1000.0 - 16 - 300 - 8
 
-        let shorter = Engine(config: fixture([vivaldi, kitty]), monitors: [monitor])
+        let shorter = Self.isolatedEngine(config: fixture([vivaldi, kitty]), monitors: [monitor])
         let dock = shorter.panelFrame(for: monitor)
         shorter.catalog.register(record(WindowId(10), "Vivaldi", ""))
         shorter.catalog.register(record(WindowId(11), "kitty", "overflow-panel"))
@@ -2782,7 +2782,7 @@ extension SelfTest {
             "the removed window keeps no frame the dock wrote"
         )
 
-        let stale = Engine(config: fixture([vivaldi, kitty]), monitors: [monitor])
+        let stale = Self.isolatedEngine(config: fixture([vivaldi, kitty]), monitors: [monitor])
         stale.catalog.register(record(WindowId(20), "Vivaldi", ""))
         check(stale.setPanel(.on), "fixture B: the dock opens")
         stale.panel?.selected = 1
@@ -2803,7 +2803,7 @@ extension SelfTest {
             "the shown dock reserves its strip again after the clamp"
         )
 
-        let vacant = Engine(config: fixture([vivaldi, kitty]), monitors: [monitor])
+        let vacant = Self.isolatedEngine(config: fixture([vivaldi, kitty]), monitors: [monitor])
         vacant.catalog.register(record(WindowId(21), "kitty", "overflow-panel"))
         let fresh = record(WindowId(22), "Vivaldi", "")
         fresh.frame = Box(x: 40, y: 100, width: 300, height: 200)
@@ -2853,7 +2853,7 @@ extension SelfTest {
         config.panel.apps = [
             Config.PanelAppConfig(ownerName: "kitty", titleContains: "overflow-panel")
         ]
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         let element = AXUIElementCreateSystemWide()
         let record = WindowRecord(
             windowID: WindowId(10),
@@ -2930,7 +2930,7 @@ extension SelfTest {
         ]
         let element = AXUIElementCreateApplication(993_002)
         func fixture() -> Engine {
-            let engine = Engine(config: config, monitors: [monitor])
+            let engine = Self.isolatedEngine(config: config, monitors: [monitor])
             engine.readPointerLocation = { Point(x: 200, y: 200) }
             return engine
         }
@@ -3033,7 +3033,7 @@ extension SelfTest {
             Config.PanelAppConfig(ownerName: "Vivaldi"),
             Config.PanelAppConfig(ownerName: "kitty", titleContains: "overflow-panel"),
         ]
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         let element = AXUIElementCreateSystemWide()
         for (id, owner, title) in [
             (WindowId(10), "Vivaldi", ""),
@@ -3127,7 +3127,7 @@ extension SelfTest {
             workArea: Box(x: 0, y: 0, width: 1000, height: 800),
             frame: Box(x: 0, y: 0, width: 1000, height: 800)
         )
-        let engine = Engine(config: Config(), monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         let element = AXUIElementCreateSystemWide()
         engine.catalog.register(
             WindowRecord(
@@ -3289,7 +3289,7 @@ extension SelfTest {
             workArea: Box(x: 0, y: 0, width: 1000, height: 800),
             frame: Box(x: 0, y: 0, width: 1000, height: 800)
         )
-        let engine = Engine(config: Config(), monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         let workspace = engine.store.workspaces(for: monitor.id)[0]
         Model.insert(&workspace.state, WindowId(1), nil, policy: engine.modelPolicy())
         engine.focusedWindowID = WindowId(1)

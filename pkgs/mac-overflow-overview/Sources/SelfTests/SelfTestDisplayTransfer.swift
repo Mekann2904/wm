@@ -28,7 +28,7 @@ extension SelfTest {
         let a = MonitorInfo(id: 901, workArea: Box(x: 100_000, y: 56, width: 2560, height: 1608),
                             frame: Box(x: 100_000, width: 2560, height: 1664),
                             uuid: "00000000-0000-0000-0000-000000000001")
-        let engine = Engine(config: Config(), monitors: [a])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [a.id: 7]
         engine.stateWriter = StateWriter { _ in true }
@@ -83,7 +83,7 @@ extension SelfTest {
         let a = MonitorInfo(id: 901, workArea: Box(x: 100_000, y: 56, width: 2560, height: 1608),
                             frame: Box(x: 100_000, width: 2560, height: 1664),
                             uuid: "00000000-0000-0000-0000-000000000001")
-        let engine = Engine(config: Config(), monitors: [a])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [a.id: 7]
         engine.stateWriter = StateWriter { _ in true }
@@ -122,7 +122,7 @@ extension SelfTest {
         let a = MonitorInfo(id: 901, workArea: Box(x: 100_000, y: 56, width: 2560, height: 1608),
                             frame: Box(x: 100_000, width: 2560, height: 1664),
                             uuid: "00000000-0000-0000-0000-000000000001")
-        let engine = Engine(config: Config(), monitors: [a])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [a.id: 7]
         engine.stateWriter = StateWriter { _ in true }
@@ -155,7 +155,7 @@ extension SelfTest {
     mutating func instantPublicationDrainsParkObligation() {
         let monitor = MonitorInfo(id: 901, workArea: Box(x: 100_000, y: 56, width: 2560, height: 1608),
                                   frame: Box(x: 100_000, width: 2560, height: 1664))
-        let engine = Engine(config: Config(), monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
@@ -180,7 +180,7 @@ extension SelfTest {
         var config = Config()
         config.animationDurationMs = 60
         let monitor = Self.isolatedDisplay(901, x: 100_000)
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
@@ -214,7 +214,7 @@ extension SelfTest {
         check(engine.deferred.adoptions.isEmpty,
               "the inherited adoption obligation is consumed, not left queued")
 
-        let pruned = Engine(config: config, monitors: [monitor])
+        let pruned = Self.isolatedEngine(config: config, monitors: [monitor])
         pruned.activeSpaceID = 7
         pruned.spaceOfDisplay = [monitor.id: 7]
         pruned.stateWriter = StateWriter { _ in true }
@@ -245,7 +245,7 @@ extension SelfTest {
         for (a, b, sourceSpace, targetSpace) in [(primary, external, 3, 1027), (external, primary, 1027, 3)] {
             for path in ["overview", "native-drag", "created", "untagged-created"] {
                 for floating in [false, true] {
-                    let engine = Engine(config: Config(), monitors: [primary, external])
+                    let engine = Self.isolatedEngine(config: Config(), monitors: [primary, external])
                     engine.activeSpaceID = sourceSpace
                     engine.spaceOfDisplay = [a.id: sourceSpace, b.id: targetSpace]
                     engine.readPointerLocation = { Point(x: b.workArea.x + 200, y: b.workArea.y + 200) }
@@ -310,7 +310,7 @@ extension SelfTest {
         let a = Self.isolatedDisplay(901, x: 100_000)
         let b = Self.isolatedDisplay(902, x: 101_000)
         for reason in ["source-suspended", "target-suspended", "source-unknown", "target-unknown", "foreign"] {
-            let engine = Engine(config: Config(), monitors: [a, b])
+            let engine = Self.isolatedEngine(config: Config(), monitors: [a, b])
             engine.activeSpaceID = 7
             engine.spaceOfDisplay = [a.id: 7, b.id: 8]
             let record = Self.isolatedRecord(996_111, on: a, space: 7)
@@ -335,7 +335,7 @@ extension SelfTest {
                   && focus == engine.focusedWindowID && space == record.spaceID,
                   "rejected \(reason) transfer changes neither ownership, focus nor membership")
         }
-        let engine = Engine(config: Config(), monitors: [a, b])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a, b])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [a.id: 7, b.id: 8]
         let record = Self.isolatedRecord(996_112, on: a, space: 7)
@@ -360,7 +360,7 @@ extension SelfTest {
         for deferral in ["slide", "title"] {
             var config = Config()
             if deferral == "title" { config.panel.apps = [.init(ownerName: "Display fixture", titleContains: "dedicated")] }
-            let engine = Engine(config: config, monitors: [a, b])
+            let engine = Self.isolatedEngine(config: config, monitors: [a, b])
             engine.activeSpaceID = 7
             engine.spaceOfDisplay = [a.id: 7, b.id: 8]
             var point = Point(x: b.frame.x + 200, y: 200)
@@ -387,7 +387,7 @@ extension SelfTest {
                   && engine.deferred.createdPlacements[record.windowID] == nil,
                   "\(deferral) completion uses the original display, not the later cursor or app frame")
         }
-        let engine = Engine(config: Config(), monitors: [a, b])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a, b])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [a.id: 7, b.id: 8]
         engine.readPointerLocation = { Point(x: b.frame.x + 200, y: 200) }

@@ -134,7 +134,7 @@ extension SelfTest {
                                   frame: Box(x: 0, y: 0, width: 1000, height: 800))
         var config = Config()
         config.animationDurationMs = 100
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         engine.stateWriter = StateWriter { _ in true }
         let element = AXUIElementCreateSystemWide()
         let record = WindowRecord(
@@ -179,7 +179,7 @@ extension SelfTest {
     mutating func borderHoverTargetRules() {
         let a = Self.isolatedDisplay(901, x: 0)
         let b = Self.isolatedDisplay(902, x: 2_000)
-        let engine = Engine(config: Config(), monitors: [a, b])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a, b])
         engine.store.activeWorkspace(for: a.id)!.state.columns = [[10], [11]]
         engine.store.activeWorkspace(for: b.id)!.state.columns = [[20], [21]]
         engine.lastLayoutBoxes = [
@@ -329,7 +329,7 @@ extension SelfTest {
         )
 
         let a = Self.isolatedDisplay(901, x: 0)
-        let engine = Engine(config: Config(), monitors: [a])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a])
         engine.store.activeWorkspace(for: a.id)!.state.columns = [[10], [11]]
         engine.lastLayoutBoxes = [
             10: Box(x: 8, y: 8, width: 488, height: 784),
@@ -569,7 +569,7 @@ extension SelfTest {
     mutating func overviewSingleMonitorRules() {
         let a = Self.isolatedDisplay(901, x: 0)
         let b = Self.isolatedDisplay(902, x: 2_000)
-        let engine = Engine(config: Config(), monitors: [a, b])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a, b])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [a.id: 7, b.id: 8]
         engine.store.activeWorkspace(for: a.id)!.state.columns = [[10]]

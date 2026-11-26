@@ -119,7 +119,7 @@ extension SelfTest {
         geometry: String,
         heightBoundSidebar: Bool = false
     ) {
-        let engine = Engine(config: Config(), monitors: [a, b])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a, b])
         engine.readPointerLocation = { Point(x: 500, y: 400) }
         let element = AXUIElementCreateSystemWide()
         for (monitor, id) in [(a, windows.presented), (b, windows.sidebar)] {
@@ -200,7 +200,7 @@ extension SelfTest {
                             frame: Box(x: 0, y: 0, width: 1000, height: 800))
         let b = MonitorInfo(id: 802, workArea: Box(x: 1000, y: 0, width: 1000, height: 800),
                             frame: Box(x: 1000, y: 0, width: 1000, height: 800))
-        let engine = Engine(config: Config(), monitors: [a, b])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a, b])
         engine.readPointerLocation = { Point(x: 500, y: 400) }
         let coordinator = OverviewCoordinator(engine: engine)
         engine.overlay = coordinator

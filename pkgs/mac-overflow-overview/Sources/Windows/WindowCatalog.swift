@@ -20,7 +20,13 @@ public final class WindowCatalog {
 
     public var floatingWindowIDs: Set<WindowId> = []
 
-    public init() {}
+    private let windowList: (Set<WindowId>) -> [AXKernel.CGWindowSnapshot]?
+
+    public init(windowList: @escaping (Set<WindowId>) -> [AXKernel.CGWindowSnapshot]? = { _ in
+        AXKernel.windowList()
+    }) {
+        self.windowList = windowList
+    }
 
     var readScan: ((Set<WindowId>, Set<WindowId>) -> Scan)?
     private(set) var windowServerIDs: Set<WindowId>?
@@ -137,8 +143,7 @@ public final class WindowCatalog {
         var pidCount = 0
         var frameReadCount = 0
 
-        let options: CGWindowListOption = []
-        guard let raw = CGWindowListCopyWindowInfo(options, kCGNullWindowID) else {
+        guard let list = windowList(knownAtScanStart) else {
             return Scan(
                 knownAtScanStart: knownAtScanStart,
                 seen: seen,
@@ -152,9 +157,7 @@ public final class WindowCatalog {
 
         var byPID: [pid_t: [AXKernel.CGWindowSnapshot]] = [:]
         var layers: [WindowId: Int] = [:]
-        let intake = WindowCatalog.layoutSurfaceIntake(
-            AXKernel.parseWindowList(raw), ownPID: ownPID
-        )
+        let intake = WindowCatalog.layoutSurfaceIntake(list, ownPID: ownPID)
         byPID = intake.byPID
         layers = intake.layers
         offScreen.formUnion(intake.offScreen)

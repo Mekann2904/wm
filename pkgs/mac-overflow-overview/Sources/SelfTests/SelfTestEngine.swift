@@ -16,7 +16,7 @@ extension SelfTest {
         config.outerGap = 10
         let policy = LayoutPolicy(visibleColumns: 2)
 
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         let workspace = engine.store.workspaces(for: monitor.id)[0]
         for index in 0..<5 {
             Model.insert(&workspace.state, WindowId(index + 1), nil, policy: policy)
@@ -46,7 +46,7 @@ extension SelfTest {
         }
         check(aligned, "applied target boxes are pixel-aligned")
 
-        let switchEngine = Engine(config: config, monitors: [monitor])
+        let switchEngine = Self.isolatedEngine(config: config, monitors: [monitor])
         _ = switchEngine.store.selectWorkspace(id: 2, for: monitor.id)
         switchEngine.store.setActiveWorkspace(index: 0, for: monitor.id)
         switchEngine.store.workspaces(for: monitor.id)[0].floating[77] = Box(
@@ -61,7 +61,7 @@ extension SelfTest {
 
     mutating func overviewFloatingDropClampsIntoTheTilingArea() {
         let monitor = Self.isolatedDisplay(906, x: 0)
-        let engine = Engine(config: Config(), monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
@@ -120,7 +120,7 @@ extension SelfTest {
         config.outerGap = 10
         let policy = LayoutPolicy(visibleColumns: 2)
 
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         _ = engine.store.selectWorkspace(id: 2, for: monitor.id)
         engine.store.setActiveWorkspace(index: 0, for: monitor.id)
         let element = AXUIElementCreateSystemWide()
@@ -180,7 +180,7 @@ extension SelfTest {
         )
         var config = Config()
         config.visibleColumns = 2
-        let engine = Engine(config: config, monitors: [first, second])
+        let engine = Self.isolatedEngine(config: config, monitors: [first, second])
         let element = AXUIElementCreateSystemWide()
         for id in [WindowId(1), WindowId(2), WindowId(3)] {
             engine.catalog.register(
@@ -239,7 +239,7 @@ extension SelfTest {
         config.visibleColumns = 2
         config.innerGap = 5
         config.outerGap = 10
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         let workspace = engine.store.workspaces(for: monitor.id)[0]
         for index in 0..<3 {
             Model.insert(&workspace.state, WindowId(index + 1), nil, policy: LayoutPolicy(visibleColumns: 2))
@@ -272,7 +272,7 @@ extension SelfTest {
         config.outerGap = 10
         let policy = LayoutPolicy(visibleColumns: 2)
 
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         let workspace = engine.store.workspaces(for: monitor.id)[0]
         Model.insert(&workspace.state, WindowId(1), nil, policy: policy)
 
@@ -299,7 +299,7 @@ extension SelfTest {
         )
 
         config.outerGap = 0
-        let flush = Engine(config: config, monitors: [monitor])
+        let flush = Self.isolatedEngine(config: config, monitors: [monitor])
         let flushWorkspace = flush.store.workspaces(for: monitor.id)[0]
         Model.insert(&flushWorkspace.state, WindowId(1), nil, policy: policy)
         let frame = flush.resolveTargetBoxes(monitor: monitor, workspaceIndex: 0)[WindowId(1)]
@@ -359,7 +359,7 @@ extension SelfTest {
         config.visibleColumns = 2
         config.innerGap = 5
         config.outerGap = 10
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         let workspace = engine.store.workspaces(for: monitor.id)[0]
         for index in 0..<5 {
             Model.insert(&workspace.state, WindowId(index + 1), nil, policy: LayoutPolicy(visibleColumns: 2))
@@ -391,7 +391,7 @@ extension SelfTest {
         config.innerGap = 5
         config.outerGap = 10
         let policy = LayoutPolicy(visibleColumns: 2)
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         let workspace = engine.store.workspaces(for: monitor.id)[0]
         for index in 0..<3 {
             Model.insert(&workspace.state, WindowId(index + 1), nil, policy: policy)
@@ -460,7 +460,7 @@ extension SelfTest {
         let policy = LayoutPolicy(visibleColumns: 2)
 
         func fixture() -> (Engine, Workspace) {
-            let engine = Engine(config: config, monitors: [monitor])
+            let engine = Self.isolatedEngine(config: config, monitors: [monitor])
             let element = AXUIElementCreateSystemWide()
             let workspace = engine.store.workspaces(for: monitor.id)[0]
             for index in 0..<3 {
@@ -539,7 +539,7 @@ extension SelfTest {
         config.visibleColumns = 2
         config.innerGap = 5
         config.outerGap = 10
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         let workspace = engine.store.workspaces(for: monitor.id)[0]
         for index in 0..<5 {
             Model.insert(
@@ -583,7 +583,7 @@ extension SelfTest {
             config.visibleColumns = configDefault
             config.innerGap = 5
             config.outerGap = 10
-            let engine = Engine(config: config, monitors: [monitor], clock: { 1_000 })
+            let engine = Self.isolatedEngine(config: config, monitors: [monitor], clock: { 1_000 })
             engine.activeSpaceID = 7
             engine.spaceOfDisplay = [monitor.id: 7]
             engine.stateWriter = StateWriter { _ in true }
@@ -1030,7 +1030,7 @@ extension SelfTest {
         config.visibleColumns = 2
         config.innerGap = 5
         config.outerGap = 10
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         let workspace = engine.store.workspaces(for: monitor.id)[0]
         let policy = LayoutPolicy(visibleColumns: 2)
         Model.insert(&workspace.state, WindowId(1), nil, policy: policy)
@@ -1290,7 +1290,7 @@ extension SelfTest {
         )
         var config = Config()
         config.animationDurationMs = 0
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         engine.catalog.register(record)
         let workspace = engine.store.workspaces(for: monitor.id)[0]
         Model.insert(&workspace.state, WindowId(1), nil, policy: engine.modelPolicy())
@@ -1313,7 +1313,7 @@ extension SelfTest {
             workArea: Box(x: 300_000, y: 0, width: 1200, height: 900),
             frame: Box(x: 300_000, y: 0, width: 1200, height: 900)
         )
-        let engine = Engine(config: Config(), monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
@@ -1411,7 +1411,7 @@ extension SelfTest {
             workArea: Box(x: 500_000, y: 0, width: 1200, height: 900),
             frame: Box(x: 500_000, y: 0, width: 1200, height: 900)
         )
-        let engine = Engine(config: Config(), monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
@@ -1521,7 +1521,7 @@ extension SelfTest {
                                   frame: Box(x: 0, y: 0, width: 1000, height: 800))
         var config = Config()
         config.animationDurationMs = 100
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         engine.stateWriter = StateWriter { _ in true }
         engine.readPointerLocation = { Point(x: 500, y: 400) }
         let element = AXUIElementCreateSystemWide()
@@ -1866,7 +1866,7 @@ extension SelfTest {
             workArea: Box(x: 0, y: 0, width: 1000, height: 800),
             frame: Box(x: 0, y: 0, width: 1000, height: 800)
         )
-        let engine = Engine(config: Config(), monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         let workspace = engine.store.workspaces(for: monitor.id)[0]
 
         workspace.state.columns = [[WindowId(10)]]
@@ -1898,7 +1898,7 @@ extension SelfTest {
         config.panel.apps = [
             Config.PanelAppConfig(ownerName: "Scan sweep fixture", titleContains: "overflow-panel")
         ]
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
@@ -2011,7 +2011,7 @@ extension SelfTest {
         config.panel.apps = [
             Config.PanelAppConfig(ownerName: "Recycle fixture", titleContains: "overflow-panel")
         ]
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
@@ -2116,7 +2116,7 @@ extension SelfTest {
         let element = AXUIElementCreateSystemWide()
         func fixture(_ displayID: MonitorId) -> (Engine, MonitorInfo) {
             let monitor = Self.isolatedDisplay(displayID, x: Double(displayID) * 1_000)
-            let engine = Engine(config: Config(), monitors: [monitor])
+            let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
             engine.activeSpaceID = 7
             engine.spaceOfDisplay = [monitor.id: 7]
             engine.stateWriter = StateWriter { _ in true }
@@ -2179,7 +2179,7 @@ extension SelfTest {
 
     mutating func scanRemovalKeepsARecordRegisteredDuringTheRead() {
         let monitor = Self.isolatedDisplay(904, x: 904_000)
-        let engine = Engine(config: Config(), monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
@@ -2216,7 +2216,7 @@ extension SelfTest {
 
     mutating func scanRemovalKeepsAKnownIDRecreatedDuringTheRead() {
         let monitor = Self.isolatedDisplay(905, x: 905_000)
-        let engine = Engine(config: Config(), monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
@@ -2313,7 +2313,7 @@ extension SelfTest {
             workArea: Box(x: 0, y: 0, width: 1000, height: 800),
             frame: Box(x: 0, y: 0, width: 1000, height: 800)
         )
-        let engine = Engine(config: Config(), monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         engine.stateWriter = StateWriter { _ in true }
         let workspace = engine.store.workspaces(for: monitor.id)[0]
         let element = AXUIElementCreateSystemWide()
@@ -2355,7 +2355,7 @@ extension SelfTest {
         )
         var config = Config()
         config.visibleColumns = 2
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         let workspace = engine.store.workspaces(for: monitor.id)[0]
         let policy = LayoutPolicy(visibleColumns: 2)
         Model.insert(&workspace.state, WindowId(1), nil, policy: policy)
@@ -2616,7 +2616,7 @@ extension SelfTest {
     mutating func dropJudgingFollowsCursor() {
         let a = MonitorInfo(id: 901, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
                             frame: Box(x: 0, y: 0, width: 1000, height: 800))
-        let engine = Engine(config: Config(), monitors: [a])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a])
         engine.readPointerLocation = { Point(x: 990, y: 400) }
         let element = AXUIElementCreateApplication(993_001)
         let record = WindowRecord(windowID: 77, pid: 993_001, element: element, appElement: element,
@@ -2631,7 +2631,7 @@ extension SelfTest {
     mutating func followMouseMemoRebuildRules() {
         let a = MonitorInfo(id: 901, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
                             frame: Box(x: 0, y: 0, width: 1000, height: 800))
-        let engine = Engine(config: Config(), monitors: [a])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a])
         engine.activeSpaceID = 1
         engine.spaceOfDisplay = [a.id: 1]
         engine.stateWriter = StateWriter { _ in true }
@@ -2749,7 +2749,7 @@ extension SelfTest {
         config.outerGap = 10
         let policy = LayoutPolicy(visibleColumns: 2)
 
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         Model.insert(
             &engine.store.workspaces(for: monitor.id)[0].state,
             WindowId(1), nil, policy: policy
@@ -2797,7 +2797,7 @@ extension SelfTest {
             "leaving the empty workspace destroys it again (landing prune)"
         )
 
-        let gateEngine = Engine(config: config, monitors: [monitor])
+        let gateEngine = Self.isolatedEngine(config: config, monitors: [monitor])
         let gateSource = gateEngine.store.workspaces(for: monitor.id)[0]
         Model.insert(&gateSource.state, WindowId(40), nil, policy: policy)
         gateEngine.switchToWorkspace(target: .next, monitorID: monitor.id, forceInstant: true)
@@ -2828,7 +2828,7 @@ extension SelfTest {
             "explicit numeric targets still create (workspace N semantics)"
         )
 
-        let gapEngine = Engine(config: config, monitors: [monitor])
+        let gapEngine = Self.isolatedEngine(config: config, monitors: [monitor])
         for id in [1, 2, 4] {
             _ = gapEngine.store.selectWorkspace(id: id, for: monitor.id)
             let workspace = gapEngine.store.workspace(id: id, for: monitor.id)!

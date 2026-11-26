@@ -19,7 +19,7 @@ extension SelfTest {
         config.panel.apps = [
             Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
         ]
-        let engine = Engine(config: config, monitors: [a, b])
+        let engine = Self.isolatedEngine(config: config, monitors: [a, b])
         engine.spaceOfDisplay = [a.id: 7, b.id: 8]
         engine.activeSpaceID = 8
         engine.stateWriter = StateWriter { _ in true }

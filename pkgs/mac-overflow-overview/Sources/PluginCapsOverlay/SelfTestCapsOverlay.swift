@@ -164,7 +164,9 @@ func capsOverlayPrefersTheKeyWindow(_ test: inout SelfTest) {
 }
 
 func capsOverlayClaimsRefuseASecondOwner(_ test: inout SelfTest) {
-    let engine = Engine(config: Config(), monitors: [])
+    let engine = Engine(
+        config: Config(), monitors: [], windowList: { _ in [] }, appIsRunning: { _ in false }
+    )
     let first = OverlayClaimant()
     let second = OverlayClaimant()
     test.check(engine.claim(layoutExtension: first), "the first layout claimant owns the extension")

@@ -12,7 +12,7 @@ extension SelfTest {
         )
         var config = Config()
         config.visibleColumns = 2
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         let element = AXUIElementCreateSystemWide()
         for index in 0..<3 {
             engine.catalog.register(
@@ -80,7 +80,7 @@ extension SelfTest {
         )
         var config = Config()
         config.visibleColumns = 2
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         let element = AXUIElementCreateSystemWide()
         for index in 0..<3 {
             engine.catalog.register(
@@ -124,7 +124,7 @@ extension SelfTest {
             "follow-mouse does not change focus while a window is maximized"
         )
 
-        let fresh = Engine(config: config, monitors: [monitor])
+        let fresh = Self.isolatedEngine(config: config, monitors: [monitor])
         for index2 in 0..<2 {
             fresh.catalog.register(
                 WindowRecord(
@@ -159,7 +159,7 @@ extension SelfTest {
         )
         var config = Config()
         config.visibleColumns = 2
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         let element = AXUIElementCreateSystemWide()
         for index in 0..<3 {
             engine.catalog.register(

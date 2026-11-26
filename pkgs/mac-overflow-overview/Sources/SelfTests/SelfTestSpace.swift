@@ -43,7 +43,7 @@ extension SelfTest {
         var config = Config()
         config.visibleColumns = 2
         let policy = LayoutPolicy(visibleColumns: 2)
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         let element = AXUIElementCreateSystemWide()
         for id in [WindowId(1), WindowId(2)] {
             engine.catalog.register(
@@ -149,7 +149,7 @@ extension SelfTest {
         var config = Config()
         config.visibleColumns = 2
         let policy = LayoutPolicy(visibleColumns: 2)
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         let element = AXUIElementCreateSystemWide()
         engine.activeSpaceID = 7
         for id in [WindowId(1), WindowId(2)] {
@@ -200,7 +200,7 @@ extension SelfTest {
         let policy = LayoutPolicy(visibleColumns: 2)
 
         func freshEngine() -> (Engine, WindowId) {
-            let engine = Engine(config: config, monitors: [monitor])
+            let engine = Self.isolatedEngine(config: config, monitors: [monitor])
             let element = AXUIElementCreateSystemWide()
             let id = WindowId(1)
             engine.catalog.register(
@@ -273,7 +273,7 @@ extension SelfTest {
 
     mutating func foreignPruneDestroysTheEmptiedInactiveWorkspace() {
         let monitor = Self.isolatedDisplay(901, x: 100_000)
-        let engine = Engine(config: Config(), monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         engine.stateWriter = StateWriter { _ in true }
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]

@@ -26,7 +26,7 @@ extension SelfTest {
         var config = Config()
         config.outerGap = 8
         for monitor in monitors {
-            let engine = Engine(config: config, monitors: [monitor])
+            let engine = Self.isolatedEngine(config: config, monitors: [monitor])
             let maximize = engine.tilingArea(for: monitor)
             check(
                 !Engine.fullscreenShaped(maximize, monitors: monitors),
@@ -70,13 +70,13 @@ extension SelfTest {
         var config = Config()
         config.outerGap = 1
         let menuBarless = Self.fullscreenMonitors[1]
-        let shapedEngine = Engine(config: config, monitors: [menuBarless])
+        let shapedEngine = Self.isolatedEngine(config: config, monitors: [menuBarless])
         check(
             !Engine.fullscreenShaped(shapedEngine.tilingArea(for: menuBarless), monitors: [menuBarless]),
             "shape: a 1 pt outer gap keeps the mode-1 maximize target out of the fullscreen shape"
         )
         config.outerGap = 0.4
-        let fractional = Engine(config: config, monitors: [menuBarless])
+        let fractional = Self.isolatedEngine(config: config, monitors: [menuBarless])
         check(
             !Engine.fullscreenShaped(fractional.tilingArea(for: menuBarless), monitors: [menuBarless]),
             "shape: a sub-point outer gap keeps the mode-1 maximize target out of the fullscreen shape"
@@ -87,7 +87,7 @@ extension SelfTest {
             workArea: Box(x: 100_000, y: 0, width: 2560, height: 1440),
             frame: Box(x: 100_000, y: 0, width: 2560, height: 1440)
         )
-        let created = Engine(config: Config(), monitors: [monitor])
+        let created = Self.isolatedEngine(config: Config(), monitors: [monitor])
         created.activeSpaceID = 7
         created.spaceOfDisplay = [monitor.id: 7]
         created.stateWriter = StateWriter { _ in true }
@@ -176,7 +176,7 @@ extension SelfTest {
         let monitor = Self.fullscreenMonitors[1]
         var config = Config()
         config.outerGap = 8
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
@@ -296,7 +296,7 @@ extension SelfTest {
             workArea: Box(x: 100_000, y: 0, width: 1000, height: 800),
             frame: Box(x: 100_000, y: 0, width: 1000, height: 800)
         )
-        let engine = Engine(config: Config(), monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
@@ -350,7 +350,7 @@ extension SelfTest {
             workArea: Box(x: 100_000, y: 0, width: 1000, height: 800),
             frame: Box(x: 100_000, y: 0, width: 1000, height: 800)
         )
-        let engine = Engine(config: Config(), monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
@@ -445,7 +445,7 @@ extension SelfTest {
             workArea: Box(x: 100_000, y: 0, width: 1000, height: 800),
             frame: Box(x: 100_000, y: 0, width: 1000, height: 800)
         )
-        let engine = Engine(config: Config(), monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
@@ -475,7 +475,7 @@ extension SelfTest {
         let b = MonitorInfo(id: 902, workArea: Box(x: 101_000, width: 1000, height: 800),
                             frame: Box(x: 101_000, width: 1000, height: 800),
                             uuid: "00000000-0000-0000-0000-000000000002")
-        let engine = Engine(config: Config(), monitors: [a, b])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a, b])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [a.id: 7, b.id: 8]
         engine.stateWriter = StateWriter { _ in true }
@@ -517,7 +517,7 @@ extension SelfTest {
             workArea: Box(x: 100_000, y: 0, width: 1000, height: 800),
             frame: Box(x: 100_000, y: 0, width: 1000, height: 800)
         )
-        let engine = Engine(config: Config(), monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         engine.stateWriter = StateWriter { _ in true }
         engine.readNativeFullscreen = { _ in true }
         let discovered = Self.fullscreenRecord(996_041, pid: 996_040, frame: monitor.frame, space: nil)

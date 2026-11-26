@@ -49,7 +49,7 @@ extension SelfTest {
             workArea: Box(x: 0, y: 0, width: 1000, height: 800),
             frame: Box(x: 0, y: 0, width: 1000, height: 800)
         )
-        let engine = Engine(config: Config(), monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         let element = AXUIElementCreateSystemWide()
         let releasedID = WindowId(41)
         engine.catalog.floatingWindowIDs.insert(releasedID)
@@ -83,7 +83,7 @@ extension SelfTest {
             workArea: Box(x: 0, y: 0, width: 1000, height: 800),
             frame: Box(x: 0, y: 0, width: 1000, height: 800)
         )
-        let engine = Engine(config: Config(), monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         let element = AXUIElementCreateSystemWide()
         engine.catalog.register(
             WindowRecord(
@@ -144,7 +144,7 @@ extension SelfTest {
         config.outerGap = 10
         let policy = LayoutPolicy(visibleColumns: 2)
 
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         let element = AXUIElementCreateSystemWide()
         for index in 0..<2 {
             engine.catalog.register(
@@ -236,7 +236,7 @@ extension SelfTest {
         config.innerGap = 5
         config.outerGap = 10
         let policy = LayoutPolicy(visibleColumns: 2)
-        let engine = Engine(config: config, monitors: [summon, other])
+        let engine = Self.isolatedEngine(config: config, monitors: [summon, other])
         let element = AXUIElementCreateSystemWide()
         for (monitorIndex, monitor) in [summon, other].enumerated() {
             let workspace = engine.store.workspaces(for: monitor.id)[0]
@@ -294,7 +294,7 @@ extension SelfTest {
         config.innerGap = 5
         config.outerGap = 10
         let policy = LayoutPolicy(visibleColumns: 2)
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         let element = AXUIElementCreateSystemWide()
         for id: WindowId in [1, 2] {
             engine.catalog.register(

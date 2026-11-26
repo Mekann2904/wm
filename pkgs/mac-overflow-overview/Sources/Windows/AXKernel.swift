@@ -302,6 +302,11 @@ public enum AXKernel {
         return (bounds, info.ownerName ?? "", info.layer, info.pid)
     }
 
+    public static func windowList() -> [CGWindowSnapshot]? {
+        guard let raw = CGWindowListCopyWindowInfo([], kCGNullWindowID) else { return nil }
+        return parseWindowList(raw)
+    }
+
     static func windowServerFrames(_ ids: Set<WindowId>) -> [WindowId: Box] {
         guard !ids.isEmpty,
             let raw = CGWindowListCopyWindowInfo([], kCGNullWindowID)

@@ -5,7 +5,7 @@ extension SelfTest {
     mutating func sharedSpaceBatchPreservesBothHibernatedProjections() {
         let a = Self.isolatedDisplay(901, x: 100_000)
         let b = Self.isolatedDisplay(902, x: 101_000)
-        let engine = Engine(config: Config(), monitors: [a, b])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a, b])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [a.id: 7, b.id: 7]
         let oldA = engine.store.activeWorkspace(for: a.id)!
@@ -71,7 +71,7 @@ extension SelfTest {
     mutating func unknownTopologyPreservesModelsWithoutAuthorizingWork() {
         let a = Self.isolatedDisplay(901, x: 100_000)
         let b = Self.isolatedDisplay(902, x: 101_000)
-        let engine = Engine(config: Config(), monitors: [a, b])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a, b])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [a.id: 7, b.id: 8]
         let record = Self.isolatedRecord(993_610, on: a, space: 7)
@@ -104,7 +104,7 @@ extension SelfTest {
     mutating func topologyConfirmationKeepsItsDeadlineAndRejectsFlaps() {
         let a = Self.isolatedDisplay(901, x: 100_000)
         let b = Self.isolatedDisplay(902, x: 101_000)
-        let engine = Engine(config: Config(), monitors: [a, b])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a, b])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [a.id: 7, b.id: 8]
         var observed = 9

@@ -15,7 +15,7 @@ extension SelfTest {
         let externalWindow = Self.isolatedRecord(997_102, on: external, space: 1027)
 
         func freshEngine(pointer: Point?) -> Engine {
-            let engine = Engine(config: Config(), monitors: [internalDisplay, external])
+            let engine = Self.isolatedEngine(config: Config(), monitors: [internalDisplay, external])
             engine.activeSpaceID = 3
             engine.spaceOfDisplay = [internalDisplay.id: 3, external.id: 1027]
             engine.readPointerLocation = { pointer }
@@ -136,7 +136,7 @@ extension SelfTest {
             max(0, min(a.x + a.width, b.x + b.width) - max(a.x, b.x))
                 * max(0, min(a.y + a.height, b.y + b.height) - max(a.y, b.y))
         }
-        let engine = Engine(config: Config(), monitors: [internalDisplay, external])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [internalDisplay, external])
         engine.activeSpaceID = 1027
         engine.spaceOfDisplay = [internalDisplay.id: 3, external.id: 1027]
         let window = Self.isolatedRecord(997_201, on: external, space: 1027)
@@ -162,7 +162,7 @@ extension SelfTest {
         let a = Self.isolatedDisplay(901, x: 100_000)
         let b = Self.isolatedDisplay(902, x: 101_000)
         func freshEngine() -> Engine {
-            let engine = Engine(config: Config(), monitors: [a, b])
+            let engine = Self.isolatedEngine(config: Config(), monitors: [a, b])
             engine.activeSpaceID = 7
             engine.spaceOfDisplay = [a.id: 7, b.id: 7]
             engine.nativeSpaceSession = "density-fixture"
@@ -223,7 +223,7 @@ extension SelfTest {
         let internalDisplay = Self.isolatedDisplay(901, x: 100_000)
         let external = Self.isolatedDisplay(902, x: 101_000)
         var now: CFAbsoluteTime = 1_000
-        let engine = Engine(config: Config(), monitors: [internalDisplay, external], clock: { now })
+        let engine = Self.isolatedEngine(config: Config(), monitors: [internalDisplay, external], clock: { now })
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [internalDisplay.id: 7, external.id: 7]
         engine.readPointerLocation = { Point(x: external.frame.x + 100, y: 100) }
@@ -276,7 +276,7 @@ extension SelfTest {
         let internalDisplay = Self.isolatedDisplay(907, x: 100_000)
         let external = Self.isolatedDisplay(908, x: 101_000)
         var now: CFAbsoluteTime = 1_000
-        let engine = Engine(config: Config(), monitors: [internalDisplay, external], clock: { now })
+        let engine = Self.isolatedEngine(config: Config(), monitors: [internalDisplay, external], clock: { now })
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [internalDisplay.id: 7, external.id: 7]
         engine.readPointerLocation = { Point(x: external.frame.x + 100, y: 100) }
@@ -346,7 +346,7 @@ extension SelfTest {
         func fixture() -> (engine: Engine, workspace: Workspace, profile: GroupId?) {
             var config = Config()
             config.visibleColumns = 2
-            let engine = Engine(config: config, monitors: [internalDisplay, external], clock: { 1_000 })
+            let engine = Self.isolatedEngine(config: config, monitors: [internalDisplay, external], clock: { 1_000 })
             engine.activeSpaceID = 7
             engine.spaceOfDisplay = [internalDisplay.id: 7, external.id: 7]
             engine.readPointerLocation = { Point(x: external.frame.x + 100, y: 100) }
@@ -443,7 +443,7 @@ extension SelfTest {
 
         var config = Config()
         config.visibleColumns = 2
-        let engine = Engine(config: config, monitors: [internalDisplay, external], clock: { 1_000 })
+        let engine = Self.isolatedEngine(config: config, monitors: [internalDisplay, external], clock: { 1_000 })
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [internalDisplay.id: 7, external.id: 7]
         engine.readPointerLocation = { Point(x: external.frame.x + 100, y: 100) }
@@ -536,7 +536,7 @@ extension SelfTest {
         var config = Config()
         config.visibleColumns = 3
         var now: CFAbsoluteTime = 1_000
-        let engine = Engine(config: config, monitors: [internalDisplay, external], clock: { now })
+        let engine = Self.isolatedEngine(config: config, monitors: [internalDisplay, external], clock: { now })
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [internalDisplay.id: 7, external.id: 7]
         engine.readPointerLocation = { Point(x: external.frame.x + 100, y: 100) }
@@ -601,7 +601,7 @@ extension SelfTest {
 
         var config = Config()
         config.visibleColumns = 2
-        let engine = Engine(config: config, monitors: [internalDisplay, external], clock: { 1_000 })
+        let engine = Self.isolatedEngine(config: config, monitors: [internalDisplay, external], clock: { 1_000 })
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [internalDisplay.id: 7, external.id: 7]
         engine.readPointerLocation = { Point(x: external.frame.x + 100, y: 100) }
@@ -684,7 +684,7 @@ extension SelfTest {
         let internalDisplay = Self.isolatedDisplay(903, x: 100_000)
         let external = Self.isolatedDisplay(904, x: 101_000)
         var now: CFAbsoluteTime = 1_000
-        let engine = Engine(config: Config(), monitors: [internalDisplay, external], clock: { now })
+        let engine = Self.isolatedEngine(config: Config(), monitors: [internalDisplay, external], clock: { now })
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [internalDisplay.id: 7, external.id: 7]
         engine.readPointerLocation = { Point(x: external.frame.x + 100, y: 100) }
@@ -741,7 +741,7 @@ extension SelfTest {
         var now: CFAbsoluteTime = 1_000
         var config = Config()
         config.visibleColumns = 3
-        let engine = Engine(config: config, monitors: [internalDisplay, external], clock: { now })
+        let engine = Self.isolatedEngine(config: config, monitors: [internalDisplay, external], clock: { now })
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [internalDisplay.id: 7, external.id: 7]
         engine.readPointerLocation = { Point(x: external.frame.x + 100, y: 100) }
@@ -821,7 +821,7 @@ extension SelfTest {
         config.visibleColumns = 2
         config.innerGap = 5
         config.outerGap = 10
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.readPointerLocation = { Point(x: monitor.frame.x + 100, y: 100) }

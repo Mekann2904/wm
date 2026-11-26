@@ -3,7 +3,7 @@ import CoreGraphics
 import Foundation
 
 public final class Engine {
-    public let catalog = WindowCatalog()
+    public let catalog: WindowCatalog
     public let observer = WindowObserver()
     public let applier = FrameApplier()
     public let store: WorkspaceStore
@@ -67,7 +67,7 @@ public final class Engine {
     var pendingPanelDecision: Set<WindowId> = []
     var panelLastLaunchAt: [Int: CFAbsoluteTime] = [:]
     var panelLaunch: (String, [String]) throws -> Void = Engine.openPanelProcess
-    var panelAppIsRunning: (String) -> Bool = Engine.panelAppRunning
+    var panelAppIsRunning: (String) -> Bool
     var panelCloseStreak: [Int: PanelCloseStreak] = [:]
     var panelLossExpectedIds: Set<WindowId> = []
     var panelLossMaybeAliveIds: Set<WindowId> = []
@@ -240,8 +240,14 @@ public final class Engine {
     var lastExternalActivityAt: CFAbsoluteTime?
 
     public init(config: Config, monitors: [MonitorInfo] = MonitorInfo.all(),
-                clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent) {
+                clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent,
+                windowList: @escaping (Set<WindowId>) -> [AXKernel.CGWindowSnapshot]? = { _ in
+                    AXKernel.windowList()
+                },
+                appIsRunning: @escaping (String) -> Bool = Engine.panelAppRunning) {
         self.clock = clock
+        catalog = WindowCatalog(windowList: windowList)
+        panelAppIsRunning = appIsRunning
         self.readSpaceSnapshot = SpaceSight.snapshot
         self.config = config
         publicationCoordinator = LayoutPublicationCoordinator(sequence: publicationSequence)

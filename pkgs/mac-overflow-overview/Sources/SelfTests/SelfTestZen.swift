@@ -38,7 +38,7 @@ extension SelfTest {
         config.zen.widthFraction = 0.6
         let policy = LayoutPolicy(visibleColumns: 2)
 
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         let element = AXUIElementCreateSystemWide()
         for index in 0..<4 {
             engine.catalog.register(
@@ -156,7 +156,7 @@ extension SelfTest {
         config.visibleColumns = 2
         config.innerGap = 5
         config.outerGap = 10
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         let element = AXUIElementCreateSystemWide()
         for id: WindowId in [1, 2] {
             engine.catalog.register(
@@ -218,7 +218,7 @@ extension SelfTest {
         config.visibleColumns = 2
         config.innerGap = 5
         config.outerGap = 10
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         let element = AXUIElementCreateSystemWide()
         for id: WindowId in [1, 2, 3] {
             engine.catalog.register(
@@ -288,7 +288,7 @@ extension SelfTest {
         config.innerGap = 5
         config.outerGap = 10
         config.animationDurationMs = 300
-        let engine = Engine(config: config, monitors: [a, b])
+        let engine = Self.isolatedEngine(config: config, monitors: [a, b])
         engine.slidePrewarmSink = { _ in }
         let element = AXUIElementCreateSystemWide()
         for id: WindowId in [1, 3, 4, 5, 6] {
@@ -379,7 +379,7 @@ extension SelfTest {
         config.outerGap = 10
         config.animationDurationMs = 200
         config.panel.apps = [Config.PanelAppConfig()]
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         engine.slidePrewarmSink = { _ in }
         engine.stateWriter = StateWriter { _ in true }
         engine.activeSpaceID = 5
@@ -446,7 +446,7 @@ extension SelfTest {
         )
         var config = Config()
         config.visibleColumns = 2
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         _ = engine.store.selectWorkspace(id: 2, for: monitor.id)
         engine.store.setActiveWorkspace(index: 0, for: monitor.id)
         let element = AXUIElementCreateSystemWide()
@@ -525,7 +525,7 @@ extension SelfTest {
         )
         var config = Config()
         config.visibleColumns = 2
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         _ = engine.store.selectWorkspace(id: 2, for: monitor.id)
         engine.store.setActiveWorkspace(index: 0, for: monitor.id)
         let element = AXUIElementCreateSystemWide()
@@ -613,7 +613,7 @@ extension SelfTest {
             workArea: Box(x: 0, y: 0, width: 1000, height: 800),
             frame: Box(x: 0, y: 0, width: 1000, height: 800)
         )
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         engine.stateWriter = StateWriter { _ in true }
         engine.readPointerLocation = { Point(x: 120, y: 120) }
         let element = AXUIElementCreateSystemWide()
@@ -687,7 +687,7 @@ extension SelfTest {
         config.innerGap = 5
         config.outerGap = 10
         let policy = LayoutPolicy(visibleColumns: 2)
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         let element = AXUIElementCreateSystemWide()
         for index in 0..<5 {
             engine.catalog.register(

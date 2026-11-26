@@ -37,7 +37,7 @@ extension SelfTest {
         )
         var config = Config()
         config.panel.apps = []
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         let first = Self.lifecycleRecord(991_001, frame: Box(x: 0, y: 0, width: 400, height: 600), space: 7)
@@ -99,7 +99,7 @@ extension SelfTest {
         var config = Config()
         config.panel.widthFraction = 0.25
         config.panel.apps = []
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
@@ -124,7 +124,7 @@ extension SelfTest {
             id: 902, workArea: Box(x: 101_000, y: 0, width: 1000, height: 800),
             frame: Box(x: 101_000, y: 0, width: 1000, height: 800)
         )
-        let engine = Engine(config: Config(), monitors: [primary, secondary])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [primary, secondary])
         engine.activeSpaceID = 7
         let map: [MonitorId: Int] = [primary.id: 7, secondary.id: 8]
         engine.spaceOfDisplay = map
@@ -144,7 +144,7 @@ extension SelfTest {
             id: 901, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
             frame: Box(x: 0, y: 0, width: 1000, height: 800)
         )
-        let engine = Engine(config: Config(), monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         let frame = Box(x: 100, y: 100, width: 400, height: 400)
@@ -184,7 +184,7 @@ extension SelfTest {
             id: 901, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
             frame: Box(x: 0, y: 0, width: 1000, height: 800)
         )
-        let engine = Engine(config: Config(), monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         let frame = Box(x: 100, y: 100, width: 400, height: 400)
@@ -203,7 +203,7 @@ extension SelfTest {
             id: 902, workArea: Box(x: 1000, y: 800, width: 1000, height: 800),
             frame: Box(x: 1000, y: 800, width: 1000, height: 800)
         )
-        let diagonal = Engine(config: Config(), monitors: [monitor, neighbor])
+        let diagonal = Self.isolatedEngine(config: Config(), monitors: [monitor, neighbor])
         diagonal.activeSpaceID = 7
         diagonal.spaceOfDisplay = [monitor.id: 7, neighbor.id: 8]
         let parked = Self.lifecycleRecord(
@@ -226,7 +226,7 @@ extension SelfTest {
             id: 902, workArea: Box(x: 1000, y: 0, width: 1000, height: 800),
             frame: Box(x: 1000, y: 0, width: 1000, height: 800)
         )
-        let engine = Engine(config: Config(), monitors: [primary, secondary])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [primary, secondary])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [primary.id: 7, secondary.id: 8]
         for (offset, corner) in [ParkCorner.bottomLeft, .bottomRight].enumerated() {
@@ -259,7 +259,7 @@ extension SelfTest {
         )
         var config = Config()
         config.panel.apps = []
-        let engine = Engine(config: config, monitors: [primary, secondary])
+        let engine = Self.isolatedEngine(config: config, monitors: [primary, secondary])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [primary.id: 7, secondary.id: 8]
         engine.readPointerLocation = { Point(x: 1200, y: 200) }
@@ -304,7 +304,7 @@ extension SelfTest {
         )
         var config = Config()
         config.animationDurationMs = 100
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
@@ -593,7 +593,7 @@ extension SelfTest {
         config.innerGap = 5
         config.outerGap = 10
         config.animationDurationMs = 400
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         engine.slidePrewarmSink = { _ in }
         engine.stateWriter = StateWriter { _ in true }
         defer {
@@ -792,7 +792,7 @@ extension SelfTest {
             id: 901, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
             frame: Box(x: 0, y: 0, width: 1000, height: 800)
         )
-        let engine = Engine(config: Config(), monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         let foreign = Self.lifecycleRecord(991_071, frame: Box(x: 100, y: 100, width: 400, height: 400), space: 8)
@@ -816,7 +816,7 @@ extension SelfTest {
         )
         var config = Config()
         config.panel.apps = [Config.PanelAppConfig(ownerName: "Vivaldi")]
-        let engine = Engine(config: config, monitors: [primary, secondary])
+        let engine = Self.isolatedEngine(config: config, monitors: [primary, secondary])
         engine.activeSpaceID = 8
         engine.spaceOfDisplay = [primary.id: 7, secondary.id: 8]
         let dock = Self.lifecycleRecord(991_041, frame: engine.panelFrame(for: primary), owner: "Vivaldi")
@@ -831,7 +831,7 @@ extension SelfTest {
             id: 901, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
             frame: Box(x: 0, y: 0, width: 1000, height: 800)
         )
-        let engine = Engine(config: Config(), monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         let workspace = engine.store.activeWorkspace(for: monitor.id)!
         workspace.state = WorkspaceState(columns: [[991_081]], focused: 991_081)
         let overlay = Self.lifecycleRecord(991_082, frame: Box(x: 100, y: 100, width: 400, height: 400), classification: .floatingTracked)

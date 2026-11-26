@@ -20,9 +20,24 @@ extension SelfTest {
         return record
     }
 
+    static func isolatedEngine(config: Config, monitors: [MonitorInfo] = MonitorInfo.all(),
+                               clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent) -> Engine {
+        Engine(
+            config: config, monitors: monitors, clock: clock,
+            windowList: { known in
+                known.map {
+                    AXKernel.CGWindowSnapshot(
+                        id: $0, pid: -1, layer: 0, ownerName: nil, bounds: nil, onScreen: true
+                    )
+                }
+            },
+            appIsRunning: { _ in false }
+        )
+    }
+
     static func engineFixture(monitors: [MonitorInfo], config: Config = Config(),
                               clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent) -> Engine {
-        let engine = Engine(config: config, monitors: monitors, clock: clock)
+        let engine = Self.isolatedEngine(config: config, monitors: monitors, clock: clock)
         engine.stateWriter = StateWriter { _ in true }
         engine.readPointerLocation = { nil }
         return engine
@@ -33,7 +48,7 @@ extension SelfTest {
         defer { FocusController.livenessCheck = { NSRunningApplication(processIdentifier: $0) != nil } }
         let a = Self.isolatedDisplay(901, x: 100_000)
         let b = Self.isolatedDisplay(902, x: 101_000)
-        let engine = Engine(config: Config(), monitors: [a, b])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a, b])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [a.id: 7, b.id: 8]
         let record = Self.isolatedRecord(993_710, on: b, space: 8)
@@ -59,7 +74,7 @@ extension SelfTest {
         let a = MonitorInfo(id: 901, workArea: Box(x: 100_000, width: 1000, height: 800),
                             frame: Box(x: 100_000, width: 1000, height: 800), uuid: uuid)
         let b = Self.isolatedDisplay(902, x: 101_000)
-        let engine = Engine(config: Config(), monitors: [a, b])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a, b])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [a.id: 7, b.id: 8]
         let tiled = Self.isolatedRecord(993_620, on: a, space: 7)
@@ -95,7 +110,7 @@ extension SelfTest {
                             frame: Box(x: 101_000, y: 0, width: 1000, height: 800), uuid: uuidB)
         var config = Config()
         config.animationDurationMs = 10_000
-        let engine = Engine(config: config, monitors: [a, b])
+        let engine = Self.isolatedEngine(config: config, monitors: [a, b])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [a.id: 7, b.id: 8]
         let neighbour = engine.store.activeWorkspace(for: b.id)!
@@ -128,7 +143,7 @@ extension SelfTest {
         let uuid = "00000000-0000-0000-0000-000000000001"
         let a = MonitorInfo(id: 901, workArea: Box(x: 100_000, y: 0, width: 1000, height: 800),
                             frame: Box(x: 100_000, y: 0, width: 1000, height: 800), uuid: uuid)
-        let engine = Engine(config: Config(), monitors: [a])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a])
         engine.nativeSpaceSession = "fixture-window-server-lifetime"
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [a.id: 7]
@@ -175,7 +190,7 @@ extension SelfTest {
         for classification in [WindowClass.tiled, .floatingTracked] {
             var config = Config()
             config.animationDurationMs = 10_000
-            let engine = Engine(config: config, monitors: [a, b])
+            let engine = Self.isolatedEngine(config: config, monitors: [a, b])
             engine.activeSpaceID = 7
             engine.spaceOfDisplay = [a.id: 7, b.id: 8]
             let moving = Self.isolatedRecord(993_410, on: a, space: 7)
@@ -196,7 +211,7 @@ extension SelfTest {
     mutating func unchangedFocusedMarkerStillObservesOtherDisplaySwitch() {
         let a = Self.isolatedDisplay(901, x: 100_000)
         let b = Self.isolatedDisplay(902, x: 101_000)
-        let engine = Engine(config: Config(), monitors: [a, b])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a, b])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [a.id: 7, b.id: 8]
         let unchanged = engine.store.activeWorkspace(for: a.id)!
@@ -222,7 +237,7 @@ extension SelfTest {
         for native in [true, false] {
             var config = Config()
             config.animationDurationMs = 100
-            let engine = Engine(config: config, monitors: [a, b])
+            let engine = Self.isolatedEngine(config: config, monitors: [a, b])
             engine.activeSpaceID = 7
             engine.spaceOfDisplay = [a.id: 7, b.id: 8]
             let record = Self.isolatedRecord(993_120, on: b, space: 8)
@@ -249,7 +264,7 @@ extension SelfTest {
         let a = Self.isolatedDisplay(901, x: 100_000)
         let b = Self.isolatedDisplay(902, x: 101_000)
         var now: CFAbsoluteTime = 100
-        let engine = Engine(config: Config(), monitors: [a, b], clock: { now })
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a, b], clock: { now })
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [a.id: 7, b.id: 8]
         for (monitor, space, base) in [(a, 7, WindowId(993_200)), (b, 8, WindowId(993_300))] {
@@ -282,7 +297,7 @@ extension SelfTest {
         let a = Self.isolatedDisplay(901, x: 100_000)
         let b = Self.isolatedDisplay(902, x: 101_000)
         for floating in [false, true] {
-            let engine = Engine(config: Config(), monitors: [a, b])
+            let engine = Self.isolatedEngine(config: Config(), monitors: [a, b])
             engine.activeSpaceID = 7
             engine.spaceOfDisplay = [a.id: 7, b.id: 8]
             engine.suspendedDisplays = [b.id]
@@ -336,7 +351,7 @@ extension SelfTest {
         ]
         for (classification, mode) in modes {
             for follow in [false, true] {
-                let engine = Engine(config: Config(), monitors: [a, b])
+                let engine = Self.isolatedEngine(config: Config(), monitors: [a, b])
                 engine.activeSpaceID = 7
                 engine.spaceOfDisplay = [a.id: 7, b.id: 8]
                 engine.store.selectWorkspace(id: 9, for: a.id)
@@ -381,7 +396,7 @@ extension SelfTest {
         let monitor = Self.isolatedDisplay(901, x: 100_000)
         for movedIsFloating in [false, true] {
             for follow in [false, true] {
-                let engine = Engine(config: Config(), monitors: [monitor])
+                let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
                 engine.activeSpaceID = 7
                 engine.spaceOfDisplay = [monitor.id: 7]
                 engine.store.selectWorkspace(id: 9, for: monitor.id)
@@ -419,7 +434,7 @@ extension SelfTest {
 
     mutating func emptyActiveWorkspaceReleasesParkedFocus() {
         let monitor = Self.isolatedDisplay(901, x: 100_000)
-        let engine = Engine(config: Config(), monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
@@ -452,7 +467,7 @@ extension SelfTest {
         let a = Self.isolatedDisplay(901, x: 100_000)
         let b = Self.isolatedDisplay(902, x: 101_000)
         for follow in [false, true] {
-            let engine = Engine(config: Config(), monitors: [a, b])
+            let engine = Self.isolatedEngine(config: Config(), monitors: [a, b])
             engine.activeSpaceID = 7
             engine.spaceOfDisplay = [a.id: 7, b.id: 8]
             engine.store.selectWorkspace(id: 9, for: a.id)

@@ -168,7 +168,7 @@ extension SelfTest {
 
     mutating func createdAdoptionIdempotence() {
         let monitor = Self.isolatedDisplay(901, x: 100_000)
-        let engine = Engine(config: Config(), monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         engine.readSpaceSnapshot = { _ in
             .init(displays: [monitor.id: .init(id: 5, isUserSpace: true)],
                   focusedSpace: 5, separateSpaces: false)

@@ -83,7 +83,7 @@ extension SelfTest {
             workArea: Box(x: 0, y: 0, width: 1000, height: 800),
             frame: Box(x: 0, y: 0, width: 1000, height: 800)
         )
-        let engine = Engine(config: Config(), monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
 
         _ = engine.store.selectWorkspace(id: 2, for: monitor.id)
         let first = engine.store.workspaces(for: monitor.id)[0]
@@ -213,7 +213,7 @@ extension SelfTest {
 
     mutating func persistedLayoutMetadataMustIndexRealColumns() {
         let monitor = Self.isolatedDisplay(902, x: 102_000)
-        let engine = Engine(config: Config(), monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         let workspace = engine.store.activeWorkspace(for: monitor.id)!
         workspace.state.columns = [[10], [11]]
         workspace.state.focused = 10
@@ -320,7 +320,7 @@ extension SelfTest {
 
     mutating func floatingWorkspaceFocusSnapshotRoundTrip() {
         let monitor = Self.isolatedDisplay(901, x: 100_000)
-        let engine = Engine(config: Config(), monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         let floating = Self.isolatedRecord(993_130, on: monitor, space: 7, classification: .floatingTracked)

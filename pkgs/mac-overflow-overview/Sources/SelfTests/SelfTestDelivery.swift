@@ -37,7 +37,7 @@ extension SelfTest {
         let monitor = Self.isolatedDisplay(903, x: 102_000)
         var config = Config()
         config.visibleColumns = 3
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
@@ -492,7 +492,7 @@ extension SelfTest {
 
     mutating func deliveryJSONContracts() {
         let monitor = Self.isolatedDisplay(904, x: 103_000)
-        let engine = Engine(config: Config(), monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
@@ -517,7 +517,7 @@ extension SelfTest {
 
     mutating func deliveryGiveUpContracts() {
         let monitor = Self.isolatedDisplay(905, x: 104_000)
-        let engine = Engine(config: Config(), monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
@@ -574,7 +574,7 @@ extension SelfTest {
 
     mutating func deliveryPanelDestroyDropsGiveUp() {
         let monitor = Self.isolatedDisplay(913, x: 109_000)
-        let engine = Engine(config: Config(), monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
@@ -607,7 +607,7 @@ extension SelfTest {
 
     mutating func deliveryRebuiltPanelWindowDropsGiveUp() {
         let monitor = Self.isolatedDisplay(914, x: 110_000)
-        let engine = Engine(config: Config(), monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }

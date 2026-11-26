@@ -11,7 +11,7 @@ extension SelfTest {
             let empty = scenario == 2
             var config = Config()
             config.animationDurationMs = 0
-            let engine = Engine(config: config, monitors: [a, b])
+            let engine = Self.isolatedEngine(config: config, monitors: [a, b])
             engine.activeSpaceID = 7
             engine.spaceOfDisplay = [a.id: 7, b.id: 8]
             engine.stateWriter = StateWriter { _ in true }
@@ -80,7 +80,7 @@ extension SelfTest {
         let a = Self.isolatedDisplay(901, x: 100_000)
         let b = Self.isolatedDisplay(902, x: 101_000)
         var now = CFAbsoluteTimeGetCurrent()
-        let engine = Engine(config: Config(), monitors: [a, b], clock: { now })
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a, b], clock: { now })
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [a.id: 7, b.id: 8]
         let local = Self.isolatedRecord(997_841, on: a, space: 7)
@@ -154,7 +154,7 @@ extension SelfTest {
         let b = Self.isolatedDisplay(902, x: 101_000)
         var config = Config()
         config.animationDurationMs = 0
-        let engine = Engine(config: config, monitors: [a, b])
+        let engine = Self.isolatedEngine(config: config, monitors: [a, b])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [a.id: 7, b.id: 8]
         engine.stateWriter = StateWriter { _ in true }
@@ -197,7 +197,7 @@ extension SelfTest {
         let b = Self.isolatedDisplay(902, x: 101_000)
         var config = Config()
         config.animationDurationMs = 0
-        let engine = Engine(config: config, monitors: [a, b])
+        let engine = Self.isolatedEngine(config: config, monitors: [a, b])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [a.id: 7, b.id: 8]
         engine.stateWriter = StateWriter { _ in true }
@@ -248,7 +248,7 @@ extension SelfTest {
 
     mutating func reconcilePreservesExistingLayout() {
         let monitor = Self.isolatedDisplay(901, x: 100_000)
-        let engine = Engine(config: Config(), monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
@@ -275,7 +275,7 @@ extension SelfTest {
     mutating func reconcileRepairsEscapedParking() {
         let a = Self.isolatedDisplay(901, x: 100_000)
         let b = Self.isolatedDisplay(902, x: 101_000)
-        let engine = Engine(config: Config(), monitors: [a, b], clock: { CFAbsoluteTimeGetCurrent() + 10 })
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a, b], clock: { CFAbsoluteTimeGetCurrent() + 10 })
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [a.id: 7, b.id: 8]
         engine.stateWriter = StateWriter { _ in true }
@@ -318,7 +318,7 @@ extension SelfTest {
 
     mutating func reconcileDriftGateEvidenceRules() {
         let monitor = Self.isolatedDisplay(901, x: 100_000)
-        let engine = Engine(config: Config(), monitors: [monitor], clock: { CFAbsoluteTimeGetCurrent() + 10 })
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor], clock: { CFAbsoluteTimeGetCurrent() + 10 })
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
@@ -436,7 +436,7 @@ extension SelfTest {
 
     mutating func reconcileTickPersistsWhenStrideSkipsTheScan() {
         let monitor = Self.isolatedDisplay(901, x: 100_000)
-        let engine = Engine(config: Config(), monitors: [monitor], clock: { CFAbsoluteTimeGetCurrent() + 10 })
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor], clock: { CFAbsoluteTimeGetCurrent() + 10 })
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         let first = Self.isolatedRecord(997_871, on: monitor, space: 7)
@@ -498,7 +498,7 @@ extension SelfTest {
     mutating func transitioningDisplayFramesDoNotHealFight() {
         let a = Self.isolatedDisplay(901, x: 100_000)
         let b = Self.isolatedDisplay(902, x: 101_000)
-        let engine = Engine(config: Config(), monitors: [a, b], clock: { CFAbsoluteTimeGetCurrent() + 10 })
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a, b], clock: { CFAbsoluteTimeGetCurrent() + 10 })
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [a.id: 7, b.id: 8]
         engine.stateWriter = StateWriter { _ in true }
@@ -536,7 +536,7 @@ check(engine.lastApplied[tiled.windowID] == nil,
                             frame: Box(x: 100_000, y: 0, width: 1000, height: 800))
         let b = MonitorInfo(id: 902, workArea: Box(x: 101_000, y: -400, width: 1000, height: 800),
                             frame: Box(x: 101_000, y: -400, width: 1000, height: 800))
-        let engine = Engine(config: Config(), monitors: [a, b])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a, b])
         let workspace = engine.store.activeWorkspace(for: b.id)!
         workspace.state = WorkspaceState(columns: [[997_831], [997_832], [997_833], [997_834]], viewport: 1000)
         let boxes = engine.resolveTargetBoxes(monitor: b, workspaceIndex: 0, pinViewport: true)
@@ -550,7 +550,7 @@ check(engine.lastApplied[tiled.windowID] == nil,
         let monitor = Self.isolatedDisplay(901, x: 100_000)
         var config = Config()
         config.animationDurationMs = 220
-        let engine = Engine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
@@ -608,7 +608,7 @@ check(engine.lastApplied[tiled.windowID] == nil,
     mutating func reconcileRecoversUnownedDispositions() {
         let a = Self.isolatedDisplay(901, x: 100_000)
         let b = Self.isolatedDisplay(902, x: 101_000)
-        let engine = Engine(config: Config(), monitors: [a, b])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a, b])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [a.id: 7, b.id: 8]
         engine.stateWriter = StateWriter { _ in true }

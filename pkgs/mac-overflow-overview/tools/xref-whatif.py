@@ -20,6 +20,10 @@ references written inside the moved symbol's body stay attributed to its old fil
 
 Output: the directory matrix after the moves, the directory cycles that remain,
 the cross-directory edges inside each cycle, and the references the layer order rejects.
+
+  --compare A B                  print the cells where two rendered matrices differ; a dot and 0 both mean no reference
+
+A prediction made before a move and the xref report made after it should compare equal.
 """
 
 
@@ -139,6 +143,34 @@ def render(out, moved, dirs, dir_edges, dir_symbols, cycles, violations, layers)
         out.write("directories outside the order: %s\n" % ", ".join(unlayered))
 
 
+def parse_matrix(path):
+    lines = open(path, encoding="utf-8").read().split("\n")
+    first = 0
+    while not lines[first].startswith(" "):
+        first += 1
+    columns = lines[first].split()
+    rows = {}
+    for line in lines[first + 1:]:
+        cells = line.split()
+        if cells and not line.startswith(" ") and cells[0] in columns and len(cells) == len(columns) + 1:
+            rows[cells[0]] = dict(zip(columns, ["0" if cell == "." else cell for cell in cells[1:]]))
+    return rows
+
+
+def compare_matrices(predicted, actual):
+    expected, measured = parse_matrix(predicted), parse_matrix(actual)
+    compared, differences = 0, []
+    for row in sorted(set(measured) & set(expected)):
+        for column, value in measured[row].items():
+            full = [name for name in expected[row] if name[:8] == column]
+            if not full:
+                continue
+            compared += 1
+            if expected[row][full[0]] != value:
+                differences.append("%s uses %s: predicted %s, measured %s" % (row, column, expected[row][full[0]], value))
+    return compared, differences
+
+
 def self_test(scratch):
     path = os.path.join(scratch, "edges.tsv")
     with open(path, "w", encoding="utf-8") as handle:
@@ -170,6 +202,14 @@ def self_test(scratch):
     render(Sink(), moved, *analyze(moved, ["Low", "Top"]), ["Low", "Top"])
     rendered = "".join(out)
     check.append("directory cycles (strongly connected components, 1)" in rendered and "Low uses Top: refs=2" in rendered)
+    with open(os.path.join(scratch, "matrix-a.txt"), "w", encoding="utf-8") as handle:
+        handle.write(rendered)
+    with open(os.path.join(scratch, "matrix-b.txt"), "w", encoding="utf-8") as handle:
+        handle.write(rendered.replace("    2\n", "    9\n", 1))
+    compared, differences = compare_matrices(os.path.join(scratch, "matrix-a.txt"), os.path.join(scratch, "matrix-a.txt"))
+    check.append(compared == 4 and differences == [])
+    compared, differences = compare_matrices(os.path.join(scratch, "matrix-a.txt"), os.path.join(scratch, "matrix-b.txt"))
+    check.append(compared == 4 and differences == ["Low uses Top: predicted 2, measured 9"])
     if not all(check):
         raise SystemExit("SELF-TEST FAILED: %s" % check)
     return "SELF-TEST PASSED: a 3-directory cycle is reported, a file move that breaks it leaves none, " \
@@ -182,12 +222,21 @@ def main():
         print(self_test(scratch))
         return
     parser = argparse.ArgumentParser(usage=USAGE)
-    parser.add_argument("--xref", required=True, help="directory holding xref-symbol-edges.tsv")
+    parser.add_argument("--xref", help="directory holding xref-symbol-edges.tsv")
     parser.add_argument("--move", action="append", default=[], help="PATH=DIRECTORY")
     parser.add_argument("--move-symbol", action="append", default=[], help="NAME@PATH=DIRECTORY")
     parser.add_argument("--layers", default="", help="comma separated directory order from the bottom")
     parser.add_argument("--out", help="write the report here instead of stdout")
+    parser.add_argument("--compare", nargs=2, metavar=("PREDICTED", "MEASURED"), help="compare two rendered matrices")
     args = parser.parse_args()
+    if not args.compare and not args.xref:
+        parser.error("--xref is required unless --compare is given")
+    if args.compare:
+        compared, differences = compare_matrices(*args.compare)
+        for difference in differences:
+            print(difference)
+        print("matrix cells compared: %d, differing: %d" % (compared, len(differences)))
+        sys.exit(1 if differences else 0)
     rows = load(os.path.join(args.xref, "xref-symbol-edges.tsv"))
     moves = [parse_move(m) for m in args.move + args.move_symbol]
     layers = [d for d in args.layers.split(",") if d]

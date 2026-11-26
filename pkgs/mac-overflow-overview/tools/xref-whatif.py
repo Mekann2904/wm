@@ -12,10 +12,12 @@ files or symbols move, and which references a layer order would reject.
 
 A file move treats every edge of the file as coming from and going to the new
 directory. A symbol move changes the directory that declares that symbol and, when
-xref-body-edges.tsv and xref-declarations.tsv are present, moves the references
+xref-symbol-edges.tsv rows carry the declaring container, a symbol move
+relocates exactly the rows of that symbol and of the declarations nested in it.
+When xref-body-edges.tsv and xref-declarations.tsv are present, it moves the references
 written inside its body and inside the declarations nested in it as well, and
 turns the same-file references to it into cross-directory ones when
-xref-local-edges.tsv is present.
+xref-local-edges.tsv is present; a same-named member of another declaration stays.
 
   --move PATH=DIRECTORY          the file PATH lives in DIRECTORY afterwards
   --move-symbol NAME@PATH=DIRECTORY  the symbol NAME declared in PATH is declared in DIRECTORY afterwards
@@ -39,11 +41,12 @@ def load(path):
     rows = []
     with open(path, encoding="utf-8") as handle:
         header = handle.readline().rstrip("\n").split("\t")
-        if header != ["from_file", "to_file", "symbol", "kind", "refs"]:
+        if header not in (["from_file", "to_file", "symbol", "kind", "refs"],
+                          ["from_file", "to_file", "symbol", "kind", "refs", "container"]):
             raise SystemExit("unexpected header in %s: %s" % (path, header))
         for line in handle:
-            source, target, name, kind, refs = line.rstrip("\n").split("\t")
-            rows.append((source, target, name, kind, int(refs)))
+            cells = line.rstrip("\n").split("\t")
+            rows.append(tuple(cells[:4]) + (int(cells[4]), cells[5] if len(cells) > 5 else ""))
     return rows
 
 
@@ -99,15 +102,17 @@ def apply_moves(rows, moves, body=(), declarations=(), local=()):
         else:
             symbols[(path, name)] = directory
     moving = moving_declarations(declarations, moves)
-    nested = {}
+    by_name = {}
     for path, name, container in moving:
-        nested.setdefault((path, name), set()).add(moving[(path, name, container)])
+        by_name.setdefault((path, name), set()).add(moving[(path, name, container)])
     moved = []
-    for source, target, name, kind, refs in rows:
+    for source, target, name, kind, refs, container in rows:
         a = files.get(source, directory_of(source))
-        b = files.get(target, symbols.get((target, name), directory_of(target)))
-        if b == directory_of(target) and len(nested.get((target, name), ())) == 1:
-            b = next(iter(nested[(target, name)]))
+        b = files.get(target, directory_of(target))
+        if (target, name, container) in moving:
+            b = moving[(target, name, container)]
+        elif container == "" and len(by_name.get((target, name), ())) == 1:
+            b = next(iter(by_name[(target, name)]))
         moved.append((a, source, b, target, name, kind, refs))
     for source, name, container, target, referenced, refs in body:
         if (source, name, container) not in moving:
@@ -115,12 +120,11 @@ def apply_moves(rows, moves, body=(), declarations=(), local=()):
         b = files.get(target, symbols.get((target, referenced), directory_of(target)))
         moved.append((directory_of(source), source, b, target, name, "body", -refs))
         moved.append((moving[(source, name, container)], source, b, target, name, "body", refs))
-    for path, source, container, name, refs in local:
-        if (path, source, container) in moving:
+    for path, source, container, name, to_container, refs in local:
+        if (path, source, container) in moving or (path, name, to_container) not in moving:
             continue
-        targets = {moving[(path, name, d[4])] for d in declarations if d[0] == path and d[3] == name
-                   and (path, name, d[4]) in moving}
-        for target in sorted(targets - {directory_of(path)}):
+        target = moving[(path, name, to_container)]
+        if target != directory_of(path):
             moved.append((directory_of(path), path, target, path, name, "local", refs))
     return moved
 
@@ -239,6 +243,10 @@ def self_test(scratch):
         handle.write("Sources/Mid/Mid.swift\tSources/Top/Top.swift\ttop\tfunc\t1\n")
         handle.write("Sources/Mid/Mid.swift\tSources/Low/Low.swift\tlow\tfunc\t5\n")
     rows = load(path)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write("from_file\tto_file\tsymbol\tkind\trefs\tcontainer\n")
+        for source, target, name, kind, refs, container in rows:
+            handle.write("%s\t%s\t%s\t%s\t%d\t%s\n" % (source, target, name, kind, refs, container))
     check = []
 
     def run(moves, layers):
@@ -265,17 +273,28 @@ def self_test(scratch):
         handle.write("file\tline\tkind\tsymbol\tcontainer\tstart_line\tend_line\n")
         handle.write("Sources/Mid/Mid.swift\t1\textension\tExt\t\t1\t9\n")
         handle.write("Sources/Mid/Mid.swift\t2\tfunc\tinner()\tExt\t2\t4\n")
-        handle.write("Sources/Mid/Mid.swift\t5\tfunc\touter()\tExt\t5\t8\n")
+        handle.write("Sources/Mid/Mid.swift\t5\tfunc\touter()\tExt\t5\t7\n")
+        handle.write("Sources/Mid/Mid.swift\t8\tproperty\tid\tExt\t8\t8\n")
         handle.write("Sources/Mid/Mid.swift\t11\tfunc\tcaller()\t\t11\t13\n")
+        handle.write("Sources/Mid/Mid.swift\t20\tstruct\tOther\t\t20\t22\n")
+        handle.write("Sources/Mid/Mid.swift\t21\tproperty\tid\tOther\t21\t21\n")
     nested_declarations = load_table(os.path.join(scratch, "nested.tsv"),
                                      ["file", "line", "kind", "symbol", "container", "start_line", "end_line"])
     nested_body = [("Sources/Mid/Mid.swift", "outer()", "Ext", "Sources/Top/Top.swift", "top", 2)]
-    nested_local = [("Sources/Mid/Mid.swift", "caller()", "", "inner()", 4), ("Sources/Mid/Mid.swift", "outer()", "Ext", "inner()", 1)]
-    nested_rows = rows + [("Sources/Top/Top.swift", "Sources/Mid/Mid.swift", "inner()", "func", 1)]
+    nested_local = [("Sources/Mid/Mid.swift", "caller()", "", "inner()", "Ext", 4),
+                    ("Sources/Mid/Mid.swift", "outer()", "Ext", "inner()", "Ext", 1),
+                    ("Sources/Mid/Mid.swift", "caller()", "", "id", "Ext", 2), ("Sources/Mid/Mid.swift", "caller()", "", "id", "Other", 5)]
+    nested_rows = rows + [("Sources/Top/Top.swift", "Sources/Mid/Mid.swift", "inner()", "func", 1, "")]
     nested = apply_moves(nested_rows, [parse_move("Ext@Sources/Mid/Mid.swift=Low")], nested_body, nested_declarations, nested_local)
     nested_edges = analyze(nested, [])[1]
-    check.append(nested_edges[("Top", "Low")] == 4 and nested_edges[("Mid", "Low")] == 9
+    check.append(nested_edges[("Top", "Low")] == 4 and nested_edges[("Mid", "Low")] == 11
                  and nested_edges[("Low", "Top")] == 2 and ("Mid", "Top") not in nested_edges)
+    shadowed = apply_moves([("Sources/Top/Top.swift", "Sources/Mid/Mid.swift", "id", "property", 2, "Other"),
+                            ("Sources/Top/Top.swift", "Sources/Mid/Mid.swift", "id", "property", 3, "Ext"),
+                            ("Sources/Top/Top.swift", "Sources/Mid/Mid.swift", "id", "property", 4, "")],
+                           [parse_move("Ext@Sources/Mid/Mid.swift=Low")], (), nested_declarations)
+    shadowed_edges = analyze(shadowed, [])[1]
+    check.append(shadowed_edges[("Top", "Low")] == 7 and shadowed_edges[("Top", "Mid")] == 2)
     out = []
 
     class Sink:
@@ -298,7 +317,8 @@ def self_test(scratch):
         raise SystemExit("SELF-TEST FAILED: %s" % check)
     return "SELF-TEST PASSED: a 3-directory cycle is reported, a file move that breaks it leaves none, " \
            "a symbol move leaves the cycle its old file still closes, a layer order lists the references it rejects, " \
-           "and a nested symbol move relocates body, nested and same-file references"
+           "and a nested symbol move relocates body, nested and same-file references, a same-named " \
+           "member of another declaration only without a container"
 
 
 def main():
@@ -325,7 +345,8 @@ def main():
     rows = load(os.path.join(args.xref, "xref-symbol-edges.tsv"))
     body = load_table(os.path.join(args.xref, "xref-body-edges.tsv"), ["from_file", "from_symbol", "container", "to_file", "to_symbol", "refs"])
     declarations = load_table(os.path.join(args.xref, "xref-declarations.tsv"), ["file", "line", "kind", "symbol", "container", "start_line", "end_line"])
-    local = load_table(os.path.join(args.xref, "xref-local-edges.tsv"), ["file", "from_symbol", "container", "to_symbol", "refs"])
+    local = load_table(os.path.join(args.xref, "xref-local-edges.tsv"),
+                       ["file", "from_symbol", "container", "to_symbol", "to_container", "refs"])
     moves = [parse_move(m) for m in args.move + args.move_symbol]
     layers = [d for d in args.layers.split(",") if d]
     moved = apply_moves(rows, moves, body, declarations, local)

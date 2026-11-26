@@ -86,7 +86,8 @@ def structure(text, root):
 
 def counts(files, root):
     order = tool("layer-gate")
-    rank = order.rank_of(order.LAYERS)
+    names = sorted({path.split("/")[0] for path, kind in files.items() if kind == "sources"})
+    rank = order.rank_of(order.expand_layers(order.LAYERS, order.plugin_directories(names)))
     lines = [COUNT_OPEN, "| ディレクトリ | 層 | ファイル数 |", "|---|---|---|"]
     directories = {}
     for path, kind in files.items():

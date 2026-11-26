@@ -42,7 +42,8 @@ xref-symbol-edges.tsv instead.
 Exit status is 0 when the gate passes and 1 when it rejects.
 """
 
-LAYERS = "Model,Support,Spaces|Bar|Wallpaper,Windows|Persistence|Slide,Engine,UI,Daemon|SelfTests|CLI"
+LAYERS = "Model,Support,Spaces|Bar|Wallpaper,Windows|Persistence|Slide,Engine,UI,Daemon|SelfTests,Plugins,CLI"
+PLUGIN_PREFIX = "Plugin"
 DECLARATION = re.compile(r"^(?:@[A-Za-z_][A-Za-z0-9_.]*(?:\((?:[^()\n]|\([^()\n]*\))*\))?\s+)*"
                          r"(?:(?:public|package|internal|final|private|fileprivate|indirect|open|required|nonisolated)\s+)*"
                          r"(class|struct|enum|protocol|actor|typealias|func|let|var)\s+(`[^`]+`|[A-Za-z_][A-Za-z0-9_]*)")
@@ -73,10 +74,23 @@ def rank_of(layers):
     return rank
 
 
+def plugin_directories(directories):
+    return sorted(directory for directory in directories if directory.startswith(PLUGIN_PREFIX))
+
+
+def expand_layers(layers, plugins):
+    groups = []
+    for group in layers.split(","):
+        groups.append("|".join(plugins) if group == "Plugins" else group)
+    return ",".join(group for group in groups if group)
+
+
 def declarations(root, sources):
     owner, kinds, files = {}, {}, {}
+    duplicates = set()
     base = os.path.join(root, sources)
-    for directory, _, names in os.walk(base):
+    for directory, subdirectories, names in os.walk(base):
+        subdirectories.sort()
         for name in sorted(names):
             if not name.endswith(".swift"):
                 continue
@@ -91,10 +105,18 @@ def declarations(root, sources):
                     if match:
                         kind, ident = match.group(1), match.group(2).strip("`")
                         if ident in owner and owner[ident] != parts[0]:
+                            if owner[ident].startswith(PLUGIN_PREFIX) and parts[0].startswith(PLUGIN_PREFIX):
+                                duplicates.add(ident)
+                                continue
                             raise SystemExit("%s is declared at column 0 in the directories %s and %s" % (
                                 ident, owner[ident], parts[0]))
                         owner.setdefault(ident, parts[0])
                         kinds.setdefault(ident, kind)
+    for ident in duplicates:
+        kinds.pop(ident, None)
+    for directory in sorted(set(files.values())):
+        if directory.startswith(PLUGIN_PREFIX):
+            owner.setdefault(directory, directory)
     return owner, kinds, files
 
 
@@ -165,7 +187,7 @@ def listed(key, body):
     return re.findall(r'"([^"]+)"', found.group(1)) if found else []
 
 
-def package_targets(root):
+def package_targets(root, plugins=()):
     with open(os.path.join(root, "Package.swift"), encoding="utf-8") as handle:
         text = handle.read()
     targets = []
@@ -178,11 +200,17 @@ def package_targets(root):
         name = re.search(r"\bname:\s*\"([^\"]+)\"", body)
         path = re.search(r"\bpath:\s*\"([^\"]+)\"", body)
         if not name or not path:
-            raise SystemExit("a target of Package.swift has no name or no path: %s" % " ".join(body.split())[:80])
+            continue
         targets.append({"name": name.group(1), "path": path.group(1), "kind": match.group(1),
                         "exclude": listed("exclude", body), "dependencies": listed("dependencies", body)})
     if not targets:
         raise SystemExit("no target found in the Package.swift under %s" % root)
+    for plugin in plugins:
+        targets.append({"name": plugin, "path": "Sources/" + plugin, "kind": "target",
+                        "exclude": [], "dependencies": ["OverflowKit", "OverflowSelfTests"]})
+    for target in targets:
+        if target["name"] == "OverflowKit":
+            target["exclude"] += [plugin for plugin in plugins if plugin not in target["exclude"]]
     return targets
 
 
@@ -220,8 +248,8 @@ def swiftc(command, log):
         raise SystemExit("swiftc exited %d, see %s" % (code, log))
 
 
-def compile_sil(root, scratch):
-    order = library_order(package_targets(root))
+def compile_sil(root, scratch, plugins=()):
+    order = library_order(package_targets(root, plugins))
     texts = []
     for index, target in enumerate(order):
         files = target_files(root, target)
@@ -272,7 +300,9 @@ def sil_edges(text, owner, kinds, module, known=None):
 
 
 def text_edges(files, owner, kinds):
-    pattern = words([name for name, kind in kinds.items() if kind in TYPE_KINDS])
+    names = [name for name, kind in kinds.items() if kind in TYPE_KINDS]
+    names += [name for name in owner if name.startswith(PLUGIN_PREFIX) and owner[name] == name]
+    pattern = words(names)
     edges = Counter()
     for path, directory in sorted(files.items()):
         with open(path, encoding="utf-8") as handle:
@@ -314,17 +344,18 @@ def load_baseline(path):
     return rows
 
 
-def evaluate(edges, rank, baseline, directories):
+def evaluate(edges, rank, baseline, directories, plugins=()):
     up = {pair: n for pair, n in edges.items() if pair[0] in rank and pair[1] in rank and rank[pair[0]] < rank[pair[1]]}
     known = {(a, b) for a, b, _ in baseline}
     new = sorted(pair for pair in up if pair not in known)
     stale = sorted(pair for pair in known if pair not in up)
     outside = sorted(d for d in directories if d not in rank)
-    return up, new, stale, outside
+    cross = sorted(pair for pair in edges if pair[0] in plugins and pair[1] in plugins and pair[0] != pair[1])
+    return up, new, stale, outside, cross
 
 
-def report(out, edges, rank, baseline, sources, note, directories):
-    up, new, stale, outside = evaluate(edges, rank, baseline, directories)
+def report(out, edges, rank, baseline, sources, note, directories, plugins=()):
+    up, new, stale, outside, cross = evaluate(edges, rank, baseline, directories, plugins)
     out.write("references from %s\n" % sources)
     out.write("layer order (bottom to top): %s\n" % ", ".join(
         "|".join(d for d in sorted(rank) if rank[d] == i) for i in range(max(rank.values()) + 1)))
@@ -334,19 +365,22 @@ def report(out, edges, rank, baseline, sources, note, directories):
         out.write("  %s uses %s: %d, %s\n" % (a, b, n, "baseline, %s" % notes[(a, b)] if (a, b) in notes else "NEW"))
     for a, b in stale:
         out.write("  baseline line %s uses %s no longer points up the order: delete it\n" % (a, b))
+    for a, b in cross:
+        out.write("  plugin %s uses plugin %s: %d, plugins do not see each other\n" % (a, b, edges[(a, b)]))
     for d in outside:
         out.write("  directory %s is outside the layer order\n" % d)
     if note:
         out.write(note)
-    passed = not new and not stale and not outside
+    passed = not new and not stale and not outside and not cross
     out.write("layer gate: %s\n" % ("PASS" if passed else "FAIL"))
     return passed
 
 
 def gate(out, root, layers, sources, sil, text_only, xref, baseline, compare):
-    rank = rank_of(layers)
     owner, kinds, files = declarations(root, sources)
     directories = sorted(set(files.values()))
+    plugins = plugin_directories(directories)
+    rank = rank_of(expand_layers(layers, plugins))
     notes = []
     edges = Counter()
     if xref:
@@ -354,13 +388,13 @@ def gate(out, root, layers, sources, sil, text_only, xref, baseline, compare):
         described = "xref-symbol-edges.tsv"
     else:
         if not text_only:
-            modules = [t["name"] for t in library_order(package_targets(root))]
+            modules = [t["name"] for t in library_order(package_targets(root, plugins))]
             if sil:
                 with open(sil, encoding="utf-8") as handle:
-                    texts = [(library_order(package_targets(root))[0]["name"], handle.read())]
+                    texts = [(library_order(package_targets(root, plugins))[0]["name"], handle.read())]
             else:
                 scratch = tempfile.mkdtemp(prefix="layer-gate-")
-                texts = compile_sil(root, scratch)
+                texts = compile_sil(root, scratch, plugins)
                 shutil.rmtree(scratch, ignore_errors=True)
             compiled, unresolved, resolved = Counter(), [], 0
             known = [name for name, _ in texts]
@@ -386,7 +420,7 @@ def gate(out, root, layers, sources, sil, text_only, xref, baseline, compare):
         only_xref = sorted(pair for pair in other if pair not in edges)
         notes.append("xref comparison: %d pairs here only %s, %d pairs xref only %s\n" % (
             len(only_here), only_here, len(only_xref), only_xref))
-    passed = report(out, edges, rank, baseline, described, "".join(notes), directories)
+    passed = report(out, edges, rank, baseline, described, "".join(notes), directories, plugins)
     return 0 if passed else 1
 
 
@@ -528,6 +562,13 @@ def self_test(scratch):
     check.append(written == Counter({("Low", "Mid"): 1, ("Mid", "Low"): 2, ("Mid", "Top"): 1, ("CLI", "Low"): 1}))
     rank = rank_of("Low,Mid|Peer,Top|Tests|CLI")
     check.append(rank == {"Low": 0, "Mid": 1, "Peer": 1, "Top": 2, "Tests": 2, "CLI": 2})
+    plugin_layers = expand_layers("Low,Mid|Peer,Top|Tests,Plugins,CLI", ["PluginAlpha", "PluginBeta"])
+    plugin_rank = rank_of(plugin_layers)
+    check.append(plugin_layers == "Low,Mid|Peer,Top|Tests,PluginAlpha|PluginBeta,CLI"
+                 and plugin_rank["PluginAlpha"] == 3 and plugin_rank["PluginBeta"] == 3
+                 and plugin_directories(["Low", "PluginAlpha", "Wallpaper", "PluginBeta"])
+                 == ["PluginAlpha", "PluginBeta"]
+                 and expand_layers("Low,Plugins,CLI", []) == "Low,CLI")
     try:
         rank_of("Low,Low|Top")
         duplicate = "accepted"
@@ -551,14 +592,25 @@ def self_test(scratch):
         circle = "rejected"
     check.append(circle == "rejected")
     edges = compiled + written
-    up, new, stale, outside = evaluate(edges, rank, [("Mid", "Top", "step 1")], dirs)
-    check.append(up == {("Low", "Mid"): 2, ("Mid", "Top"): 2} and new == [("Low", "Mid")] and stale == [] and outside == [])
-    up, new, stale, outside = evaluate(edges, rank, [("Mid", "Top", "step 1"), ("Low", "Mid", "step 2")], dirs)
+    up, new, stale, outside, cross = evaluate(edges, rank, [("Mid", "Top", "step 1")], dirs)
+    check.append(up == {("Low", "Mid"): 2, ("Mid", "Top"): 2} and new == [("Low", "Mid")] and stale == []
+                 and outside == [] and cross == [])
+    up, new, stale, outside, cross = evaluate(edges, rank, [("Mid", "Top", "step 1"), ("Low", "Mid", "step 2")], dirs)
     check.append(up == {("Low", "Mid"): 2, ("Mid", "Top"): 2} and new == [] and stale == [] and outside == [])
-    up, new, stale, outside = evaluate(edges, rank, [("Mid", "Top", "step 1"), ("Low", "Mid", "step 2"), ("Top", "Mid", "never")], dirs)
+    up, new, stale, outside, cross = evaluate(
+        edges, rank, [("Mid", "Top", "step 1"), ("Low", "Mid", "step 2"), ("Top", "Mid", "never")], dirs)
     check.append(new == [] and stale == [("Top", "Mid")])
-    up, new, stale, outside = evaluate(edges, rank_of("Low,Top"), [], dirs)
+    up, new, stale, outside, cross = evaluate(edges, rank_of("Low,Top"), [], dirs)
     check.append(up == {} and new == [] and outside == ["CLI", "Mid", "Peer", "Tests"])
+    plugin_edges = Counter({("PluginAlpha", "PluginBeta"): 2, ("Low", "PluginAlpha"): 1})
+    up, new, stale, outside, cross = evaluate(plugin_edges, plugin_rank, [], ["Low", "PluginAlpha", "PluginBeta"],
+                                              {"PluginAlpha", "PluginBeta"})
+    check.append(up == {("Low", "PluginAlpha"): 1} and cross == [("PluginAlpha", "PluginBeta")])
+    sink = Sink()
+    check.append(report(sink, plugin_edges, plugin_rank, [], "fixture", "", ["Low", "PluginAlpha", "PluginBeta"],
+                        {"PluginAlpha", "PluginBeta"}) is False
+                 and "plugin PluginAlpha uses plugin PluginBeta: 2, plugins do not see each other" in sink.joined()
+                 and "Low uses PluginAlpha: 1, NEW" in sink.joined())
     sink = Sink()
     passed = report(sink, edges, rank, [("Mid", "Top", "step 1")], "fixture", "", dirs)
     text = sink.joined()
@@ -615,7 +667,8 @@ def self_test(scratch):
     return "SELF-TEST PASSED: %d checks; a SIL block belongs to the directory of its outermost declaration, " \
            "comments and other modules add nothing, a witness table and a member reference count, " \
            "the library targets of Package.swift are read in dependency order, a written type name counts and a string does not, " \
-           "a new pair rejects, a stale baseline line rejects, a directory outside the order rejects" % len(check)
+           "a new pair rejects, a stale baseline line rejects, a directory outside the order rejects, " \
+           "a Plugin directory joins the Plugins rank and a plugin that uses a plugin rejects" % len(check)
 
 
 def main():

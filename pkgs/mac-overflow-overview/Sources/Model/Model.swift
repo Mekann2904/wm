@@ -103,13 +103,6 @@ public enum Model {
         }?.id
     }
 
-    public static func groupForWindow(_ state: WorkspaceState, _ id: WindowId) -> GroupId? {
-        for (column, windows) in state.columns.enumerated() where windows.contains(id) {
-            return groupAtColumn(state, column)
-        }
-        return nil
-    }
-
     private static func normalizeShares(_ shares: inout [Double]) {
         guard !shares.isEmpty else { return }
         let sum = shares.reduce(0) { $0 + (($1 > 0 && $1.isFinite) ? $1 : 0) }

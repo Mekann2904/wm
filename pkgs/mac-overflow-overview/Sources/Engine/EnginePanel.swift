@@ -113,12 +113,6 @@ extension Engine {
         return panelTitleMatches(title: title, titleContains: app.titleContains)
     }
 
-    func panelMatches(_ record: WindowRecord) -> Bool {
-        config.panel.apps.contains { app in
-            Engine.panelAppMatches(record: record, title: record.title, app: app)
-        }
-    }
-
     public func isPanelWindow(_ id: WindowId) -> Bool {
         panel?.windows.values.contains(id) ?? false
     }

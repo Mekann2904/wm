@@ -11,7 +11,6 @@ enum BarStyle {
         solidBlackWallpaper ? 1.0 : backgroundAlpha
     }
 
-    static let defaultPadding: CGFloat = 5
     static let labelGap: CGFloat = 4
 
     static let fontFamily = "Hack Nerd Font"

@@ -740,8 +740,6 @@ final class CalendarPopupPanel: NSPanel {
 
     static let defaultHeight: CGFloat = 500
 
-    static let anchorGap: CGFloat = 0
-
     init(
         frame: NSRect,
         month: BarCalendarSpec,

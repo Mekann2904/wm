@@ -28,8 +28,6 @@ enum SpaceSight {
     private static let copyManaged = function(["CGSCopyManagedDisplaySpaces", "SLSCopyManagedDisplaySpaces"],
         as: (@convention(c) (ConnectionID) -> Unmanaged<CFArray>?).self)
 
-    static let isAvailable = connection != nil && active != nil
-
     static func activeSpaceID() -> Int? {
         guard let connection, let active else { return nil }
         let id = active(connection)

@@ -7,7 +7,7 @@ AX API + 画面外駐機による仮想workspace (SIP無効化なし) で実装�
 
 ## 構成
 
-`Sources/`は機能ごとのfolderに分かれる (`Engine/`、`Model/`、`Windows/`、`Spaces/`、`UI/`、`Bar/`、`Wallpaper/`、`Slide/`、`Persistence/`、`Support/`、`SelfTests/`)。以下の表のpathは`Sources/`基準の相対pathである。
+`Sources/`は機能ごとのfolderに分かれる (`Engine/`、`Model/`、`Windows/`、`Spaces/`、`UI/`、`Bar/`、`Wallpaper/`、`Slide/`、`Persistence/`、`Support/`、`Daemon/`、`SelfTests/`)。以下の表のpathは`Sources/`基準の相対pathである。
 
 | ファイル | 役割 |
 |---|---|
@@ -72,6 +72,7 @@ AX API + 画面外駐機による仮想workspace (SIP無効化なし) で実装�
 | `Bar/AgentMonitor.swift` | bar用のローカルcoding agent monitor (lifecycle報告優先 + session file末尾検出fallback。cardはkindではなくsession単位) |
 | `Bar/BarDns.swift` | カレンダーpopup右列のDNS切り替え (networksetup get/set + dig実測latency、pure層はself-test固定) |
 | `main.swift` | `--self-test` / `daemon` / `bar` / CLI。SIGTERM復帰、flock単一instance |
+| `Daemon/DaemonMain.swift` / `Daemon/Bench.swift` | `daemon` コマンドの合成根 (`DaemonMain` と `NSApplicationDelegate`) と開発用の `Bench` |
 | `SelfTests/SelfTest.swift` / `SelfTests/SelfTestLatency.swift` / `SelfTests/SelfTestOpenReassert.swift` | 移植ctestと100ms budget/publication policy/shutdown flush/0.6秒open再適用のtest |
 | `tests/RuntimeLatencyMonitor.swift` | CGWindowList frame cluster計測。Nix checkでpure cluster self-testを実行 |
 

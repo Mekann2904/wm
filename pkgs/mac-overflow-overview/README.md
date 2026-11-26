@@ -14,7 +14,7 @@ AX API + 画面外駐機による仮想workspace (SIP無効化なし) で実装�
 | `Model/Geometry.swift` | `Point`/`Box`基本型とcanonical述語 (`overlaps`/`clamped(into:)`/`visibleWithinWidth`/`insetBy`) |
 | `Model/Model.swift` | C++ `Model` の正確なSwift移植。column構造、挿入規則、geometry、viewport |
 | `Model/OverviewModel.swift` | C++ `OverviewModel` の移植。workspace cardと遷移の幾何 |
-| `Engine/Bezier.swift` | hyprutils `CBezierCurve` の移植。`default`制御点 (0.0,0.75),(0.15,1.0) |
+| `Model/Bezier.swift` | hyprutils `CBezierCurve` の移植。`default`制御点 (0.0,0.75),(0.15,1.0) |
 | `Engine/LayoutPublication.swift` | C++ `LayoutPublicationCoordinator` の移植。animated layout publicationのgeneration管理 (commit 33b384a相当) |
 | `Support/Config.swift` | TOMLの厳密サブセットparser (`inner-gap`/`outer-gap`=Hyprland gaps、`[border]`=border_size/col.active_border/col.inactive_border) |
 | `Support/InteractionLatencyPolicy.swift` | 100ms budgetのcanonical分解 (input/animation/AX/probe/retry/検証ラダー/reassert/proxy期限) |

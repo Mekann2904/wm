@@ -21,7 +21,7 @@ p = x.get('panel')
 if not p:
     print('absent')
 else:
-    print(p['open'], p.get('windowId') or 0, p['width'], p['reservedWidth'])
+    print(int(p['open']), p.get('windowId') or 0, p['width'], p['reservedWidth'])
 "
 }
 

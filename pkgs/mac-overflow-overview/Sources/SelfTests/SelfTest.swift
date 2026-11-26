@@ -276,8 +276,6 @@ public struct SelfTest {
         test.panelAdoptionAndToggle()
         test.panelNeverStealsAssignedWindow()
         test.panelAdoptionDoorsLeaveForeignWindowsAlone()
-        test.wallpaperPanelRules()
-        test.wallpaperEmptyListingRules()
         test.wallpaperTintRules()
         test.wallpaperCacheRules()
         test.panelMultiSlotCycle()

@@ -10,5 +10,6 @@ enum InstalledPlugins {
         PluginKittyTint.Feature.self,
         PluginWallpaper.Feature.self,
     ]
-    static let selfTestSuites: [SelfTestSuite] = []
+    static let selfTestSuites: [SelfTestSuite] =
+        PluginWallpaper.Feature.selfTests
 }

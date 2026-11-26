@@ -2,7 +2,7 @@ import AppKit
 import CoreGraphics
 import Foundation
 
-enum OverviewAppearance {
+public enum OverviewAppearance {
     static func contentReadyToPresent(
         wanted: Set<WindowId>,
         ready: Set<WindowId>,
@@ -31,7 +31,7 @@ enum OverviewAppearance {
         }
     }
 
-    static func drawBorder(
+    public static func drawBorder(
         _ border: Config.BorderConfig,
         active: Bool,
         radius: Double,

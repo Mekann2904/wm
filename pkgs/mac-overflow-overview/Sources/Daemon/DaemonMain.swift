@@ -56,8 +56,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
     let overlay: OverviewCoordinator
     let activeBorder: ActiveBorderController
     let sidePanelButton = SidePanelButtonController()
-    let wallpaperPanel = WallpaperPanelController()
-    let wallpaperButton = SidePanelButtonController()
     let capsOverlay: CapsOverlayController
     let server: Ipc.Server
     let plugins: [any OverflowPlugin]
@@ -192,25 +190,9 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         }
         refreshSidePanelButton()
 
-        wallpaperPanel.start()
-        wallpaperButton.start(
-            onToggle: { [weak self] in
-                _ = self?.wallpaperPanel.setWallpaper(.toggle)
-            },
-            edge: .left
-        )
-        wallpaperPanel.excludeFrame = { [weak wallpaperButton] in
-            wallpaperButton?.hitFrame
-        }
-        wallpaperPanel.onApplied = { [weak self] path in
-            self?.engine.noteWallpaperApplied(URL(fileURLWithPath: path))
-        }
-        refreshWallpaperSurfaces()
-
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
             self?.overlay.prewarm()
             self?.engine.workspaceSlideProxy.prewarm(monitors: self?.engine.store.monitors ?? [])
-            self?.wallpaperPanel.prewarm()
             self?.plugins.forEach { $0.prewarm() }
         }
 
@@ -236,24 +218,12 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         activeBorder.stop()
         sidePanelButton.stop()
         for plugin in plugins.reversed() { plugin.stop() }
-        wallpaperButton.stop()
-        wallpaperPanel.stop()
         capsOverlay.stop()
     }
 
     private func refreshSidePanelButton() {
         sidePanelButton.refresh(
             visible: engine.panelEnabled,
-            monitors: engine.store.monitors,
-            innerGap: engine.config.innerGap,
-            outerGap: engine.config.outerGap
-        )
-    }
-
-    private func refreshWallpaperSurfaces() {
-        wallpaperPanel.refresh(config: engine.config, monitors: engine.store.monitors)
-        wallpaperButton.refresh(
-            visible: wallpaperPanel.enabled,
             monitors: engine.store.monitors,
             innerGap: engine.config.innerGap,
             outerGap: engine.config.outerGap
@@ -461,16 +431,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
             }
             return .success()
 
-        case "wallpaper":
-            let action = args.first ?? "toggle"
-            guard let parsed = WallpaperAction(rawValue: action) else {
-                return .failure("wallpaper: expected toggle|on|off, got `\(action)`")
-            }
-            guard wallpaperPanel.setWallpaper(parsed) else {
-                return .failure("wallpaper: no [wallpaper] directory configured")
-            }
-            return .success()
-
         case "caps-overlay":
             guard engine.config.capsOverlay.enabled else {
                 return .failure("caps-overlay: disabled in config")
@@ -548,7 +508,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
             capsOverlay.refresh(config: config)
             for plugin in plugins { plugin.reload(config: config, monitors: engine.store.monitors) }
             refreshSidePanelButton()
-            refreshWallpaperSurfaces()
             return .success()
 
         default:

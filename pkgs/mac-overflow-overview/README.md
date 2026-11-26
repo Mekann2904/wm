@@ -7,16 +7,15 @@ AX API + 画面外駐機による仮想workspace (SIP無効化なし) で実装�
 
 ## 構成
 
-`Sources/`は機能ごとのfolderに分かれる (`Engine/`、`Model/`、`Windows/`、`Spaces/`、`UI/`、`Bar/`、`Wallpaper/`、`Slide/`、`Persistence/`、`Support/`、`Daemon/`、`SelfTests/`)。pluginは`Plugin`で始まるfolder (`PluginCapsOverlay/`、`PluginKittyTint/`、`PluginWallpaper/`) に分かれ、nixの`plugins`引数がbuild時に選ぶ。以下の表のpathは`Sources/`基準の相対pathである。
+`Sources/`は機能ごとのfolderに分かれる (`Engine/`、`Model/`、`Windows/`、`Spaces/`、`UI/`、`Bar/`、`Slide/`、`Persistence/`、`Support/`、`Daemon/`、`SelfTests/`)。pluginは`Plugin`で始まるfolder (`PluginCapsOverlay/`、`PluginKittyTint/`、`PluginWallpaper/`) に分かれ、nixの`plugins`引数がbuild時に選ぶ。以下の表のpathは`Sources/`基準の相対pathである。
 
 <!-- sources-counts -->
 | ディレクトリ | 層 | ファイル数 |
 |---|---|---|
 | `Model/` | 1 | 6 |
-| `Support/` | 2 | 9 |
+| `Support/` | 2 | 10 |
 | `Bar/` | 3 | 6 |
 | `Spaces/` | 3 | 5 |
-| `Wallpaper/` | 3 | 2 |
 | `Persistence/` | 4 | 2 |
 | `Slide/` | 4 | 2 |
 | `Windows/` | 4 | 4 |
@@ -26,7 +25,7 @@ AX API + 画面外駐機による仮想workspace (SIP無効化なし) で実装�
 | `SelfTests/` | 7 | 32 |
 | `PluginCapsOverlay/` | 8 | 1 |
 | `PluginKittyTint/` | 8 | 1 |
-| `PluginWallpaper/` | 8 | 1 |
+| `PluginWallpaper/` | 8 | 3 |
 | `CLI/` | 9 | 2 |
 | `tests/` | - | 1 |
 <!-- /sources-counts -->
@@ -92,8 +91,8 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `Engine/EnginePanel.swift` | サイドパネルdock: 採用・開閉・予約 (`tilingArea`から幅を差引き)・rubber-band snap-back・workspace slide cover領域 (`slideCoverRegion` — slide proxyがdockを覆わない) |
 | `UI/SidePanelButton.swift` | 画面端常駐のtoggle strip (borderless panel、clickで開閉)。右端=side panel dock、左端=壁紙picker |
 | `UI/InputController.swift` | event tapの入力: caps lock状態 (`IOHIDSetModifierLockState`)、gesture/click、wheelのworkspace移動 |
-| `Wallpaper/WallpaperCache.swift` | desktop pictureの共用decode cache (slide proxyのcoverとoverview背景で同一fileを1枚だけ保持)。URL+mtime+単調boundキー、decodeはモニタ物理解像度上限のImageIO downsample (2026-08-28の節) |
-| `Wallpaper/WallpaperPanel.swift` | 左端の壁紙picker: daemon所有のoverlay NSPanel。`[wallpaper] directory`の画像list (thumbnailはImageIOでbackground decode)、clickで全desktopへ適用 (System Events経由のosascript)、現在の壁紙はactive gradient枠で強調、outside click・選択で閉じる |
+| `Support/WallpaperCache.swift` | desktop pictureの共用decode cache (slide proxyのcoverとoverview背景で同一fileを1枚だけ保持)。URL+mtime+単調boundキー、decodeはモニタ物理解像度上限のImageIO downsample (2026-08-28の節) |
+| `PluginWallpaper/WallpaperPanel.swift` | 左端の壁紙picker: daemon所有のoverlay NSPanel。`[wallpaper] directory`の画像list (thumbnailはImageIOでbackground decode)、clickで全desktopへ適用 (System Events経由のosascript)、現在の壁紙はactive gradient枠で強調、outside click・選択で閉じる |
 | `Engine/EnginePlacement.swift` | tiled/floating遷移・新規window挿入 (`insertWindow`/`applyInsertion`、pointer計画の共有入口) |
 | `Engine/EngineWindowTransfer.swift` / `Engine/EngineCreatedPlacement.swift` | 可視画面間の明示的な配置、ポインター画面への新規配置、title/slide待機中のdisplay選択保持。背景admissionとは分離 |
 | `Engine/FocusArbiter.swift` | engine発focusのintent管理・activation echo guard・ bounded再assert |
@@ -119,9 +118,10 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `SelfTests/SelfTestSpace.swift` / `SelfTests/SelfTestSpaceRouting.swift` / `SelfTests/SelfTestSpaceTopology.swift` / `SelfTests/SelfTestSuspension.swift` | display contextのassignment/focus、native switchのepoch、managed snapshotの往復、suspended displayの応答 |
 | `SelfTests/SelfTestLatency.swift` / `SelfTests/SelfTestBorder.swift` / `SelfTests/SelfTestDelivery.swift` / `SelfTests/SelfTestOpenReassert.swift` / `SelfTests/SelfTestRetry.swift` / `SelfTests/SelfTestRetrySize.swift` / `SelfTests/SelfTestTrace.swift` | 100ms budgetの検証ラダー (retry・border tick・delivery owed write)、openの0.6秒再適用、trace seam |
 | `SelfTests/SelfTestPanel.swift` / `SelfTests/SelfTestMaximize.swift` / `SelfTests/SelfTestZen.swift` / `SelfTests/SelfTestNativeFullscreen.swift` / `SelfTests/SelfTestCapsOverlay.swift` / `SelfTests/SelfTestBar.swift` / `SelfTests/SelfTestTint.swift` | panel dock、maximize/zen/native fullscreen、caps overlay、status bar、solid-black tint |
-| `SelfTests/SelfTestPersistence.swift` / `SelfTests/SelfTestWallpaper.swift` | state.jsonのflushと版移行、wallpaper picker/apply script/共用cache |
+| `SelfTests/SelfTestPersistence.swift` / `SelfTests/SelfTestWallpaperCache.swift` | state.jsonのflushと版移行、共用wallpaper cache (bound計算・hit/再decode契約・実decode上限) |
 | `SelfTests/SelfTestSuite.swift` | pluginのself-test suiteの型 (`SelfTestSuite`/`PluginSelfTests`)。`SelfTest.run(pluginSuites:)`はcoreのsuiteの後にpluginのsuiteを走らせる |
-| `PluginCapsOverlay/Plugin.swift` / `PluginKittyTint/Plugin.swift` / `PluginWallpaper/Plugin.swift` | pluginの入口。`public final class Feature: OverflowPlugin`と空の`start()`だけを持ち、機能は以降のstepで移す |
+| `PluginCapsOverlay/Plugin.swift` / `PluginKittyTint/Plugin.swift` / `PluginWallpaper/Plugin.swift` | pluginの入口。`PluginWallpaper`は壁紙picker (`WallpaperPanelController`) と左端stripを所有し、`wallpaper` commandを宣言する。`PluginCapsOverlay`と`PluginKittyTint`はまだ空の`start()`だけ |
+| `PluginWallpaper/SelfTestWallpaperPanel.swift` | 壁紙pickerのself-test (frame・listing・scroll・hit test・apply script)。自由関数を`Feature.selfTests`に並べ、`InstalledPlugins`経由で走る |
 | `tests/RuntimeLatencyMonitor.swift` | CGWindowList frame cluster計測。Nix checkでpure cluster self-testを実行 |
 
 ## コマンド
@@ -191,8 +191,8 @@ socket: `~/Library/Application Support/mac-overflow-overview/ipc.sock`
 | `kitty.normal-inactive-tab-background` | `kitty.normalInactiveTabBackground` | 1 |
 | `kitty.solid-background` | `kitty.solidBackground` | 1 |
 | `kitty.solid-foreground` | `kitty.solidForeground` | 1 |
-| `layout.inner-gap` | `innerGap` | 6 |
-| `layout.outer-gap` | `outerGap` | 6 |
+| `layout.inner-gap` | `innerGap` | 7 |
+| `layout.outer-gap` | `outerGap` | 7 |
 | `overview.maximum-scale` | `overviewMaximumScale` | 2 |
 | `panel.bundle-identifier` | (なし) | 0 |
 | `panel.launch-argument` | (なし) | 0 |
@@ -1533,7 +1533,7 @@ costを`--bench`のmedian (5回、2026-11-26) で比べた。Xcode 27.2のbuild�
 
 `checkPhase`はその前に`tools/layer-gate.py`を走らせる。moduleごとのSILと各ファイルが
 書いた型名からディレクトリ間の参照を読み、層順序 (`Model`, `Support`,
-`Spaces`/`Bar`/`Wallpaper`, `Windows`/`Persistence`/`Slide`, `Engine`, `UI`,
+`Spaces`/`Bar`, `Windows`/`Persistence`/`Slide`, `Engine`, `UI`,
 `Daemon`/`SelfTests`, `Plugins`, `CLI`) の上向き参照が`tools/layer-baseline.tsv`に載った対以外に
 ないことを確かめる。`Plugins`は`Plugin`で始まるディレクトリが入る予約rankで、pluginが
 別のpluginを名指すと`plugin A uses plugin B`として落ちる。載った対が解消されたら行を消す

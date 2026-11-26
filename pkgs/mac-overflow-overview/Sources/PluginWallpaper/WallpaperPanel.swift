@@ -1,8 +1,9 @@
 import AppKit
 import Foundation
 import ImageIO
+import OverflowKit
 
-public enum WallpaperAction: String {
+enum WallpaperAction: String {
     case on, off, toggle
 }
 

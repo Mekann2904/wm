@@ -1,12 +1,12 @@
 import AppKit
 import Foundation
 
-enum SidePanelEdge {
+public enum SidePanelEdge {
     case left
     case right
 }
 
-final class SidePanelButtonController {
+public final class SidePanelButtonController {
     private var panel: NSPanel?
     private var screenObserver: NSObjectProtocol?
     private var lastVisible = false
@@ -15,12 +15,14 @@ final class SidePanelButtonController {
     private var pillWidth: Double = 8
     private var hitWidth: Double = 8
 
+    public init() {}
+
     var onToggle: (() -> Void)?
     var onScroll: ((Int) -> Void)?
 
-    var hitFrame: NSRect? { panel?.frame }
+    public var hitFrame: NSRect? { panel?.frame }
 
-    func start(
+    public func start(
         onToggle: @escaping () -> Void,
         onScroll: ((Int) -> Void)? = nil,
         edge: SidePanelEdge = .right
@@ -37,7 +39,7 @@ final class SidePanelButtonController {
         }
     }
 
-    func stop() {
+    public func stop() {
         if let screenObserver {
             NotificationCenter.default.removeObserver(screenObserver)
         }
@@ -45,7 +47,7 @@ final class SidePanelButtonController {
         panel?.orderOut(nil)
     }
 
-    func refresh(
+    public func refresh(
         visible: Bool,
         monitors: [MonitorInfo],
         innerGap: Double,

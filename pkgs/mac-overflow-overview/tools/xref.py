@@ -17,7 +17,10 @@ USAGE = """Type-resolved cross references from SourceKit-LSP.
 
 Opens every Swift file of a package, asks the language server for each declared
 symbol and for the places that use it, and writes symbol, file and directory
-edges plus the strongly connected components of both graphs.
+edges plus the strongly connected components of both graphs. Each symbol also
+records where it is declared and which references sit inside which declaration,
+so a symbol move can be replayed afterwards; references inside the declaring
+file are kept in xref-local-edges.tsv.
 
     python3 tools/xref.py --out DIR [--package DIR] [--self-test]"""
 
@@ -122,12 +125,12 @@ def swift_files(root, subdirectories):
     return sorted(files)
 
 
-def flatten(symbols, depth=0, inside_function=False):
+def flatten(symbols, depth=0, inside_function=False, parent=""):
     for symbol in symbols:
         function = inside_function or symbol.get("kind") in FUNCTION_KINDS
-        yield depth, symbol, inside_function
+        yield depth, symbol, inside_function, parent
         if not function:
-            yield from flatten(symbol.get("children") or [], depth + 1, False)
+            yield from flatten(symbol.get("children") or [], depth + 1, False, symbol["name"])
 
 
 def line_text(path, line):
@@ -175,7 +178,7 @@ def collect(root, files, report):
         raise RuntimeError("the index build reported %d compile error(s); references would be incomplete, e.g. %s" % (
             len(index_errors), index_errors[0]))
     server = LanguageServer(root, os.path.join(report, "sourcekit-lsp.stderr.log"))
-    declarations, edges, failures, unhandled = [], [], [], []
+    declarations, edges, failures, unhandled, headers, local = [], [], [], [], [], []
     started = time.time()
     for done, path in enumerate(files, 1):
         others = set().union(*(identifiers[o] for o in files if o != path)) if len(files) > 1 else set()
@@ -189,8 +192,12 @@ def collect(root, files, report):
             else:
                 failures.append((path, str(error)))
         if symbols is not None:
-            for _, symbol, inside_function in flatten(symbols):
-                if inside_function or is_extension_header(path, symbol):
+            for _, symbol, inside_function, parent in flatten(symbols):
+                if inside_function:
+                    continue
+                if is_extension_header(path, symbol):
+                    span = symbol["range"]
+                    headers.append((path, "extension", symbol["name"], parent, span["start"]["line"], span["end"]["line"]))
                     continue
                 if name_key(symbol["name"]) not in others:
                     continue
@@ -201,19 +208,25 @@ def collect(root, files, report):
                     failures.append((path, symbol["name"] + ": " + str(error)))
                     continue
                 uses = Counter()
+                locations = []
                 for reference in references:
                     target = os.path.realpath(reference["uri"].replace("file://", "", 1))
-                    if target != path:
-                        uses[target] += 1
+                    if target == path:
+                        local.append((path, symbol["name"], reference["range"]["start"]["line"]))
+                        continue
+                    uses[target] += 1
+                    locations.append((target, reference["range"]["start"]["line"]))
+                span = symbol["range"]
                 declarations.append((path, start["line"] + 1, KIND_NAMES.get(symbol.get("kind"), str(symbol.get("kind"))),
-                                     symbol["name"], uses))
+                                     symbol["name"], uses, locations, span["start"]["line"], span["end"]["line"], parent))
                 edges += [(target, path, count) for target, count in uses.items()]
         server.close_document(path)
         if done % 10 == 0 or done == len(files):
             print("xref: %d/%d files, %d declarations, %d edges, %.0fs" % (
                 done, len(files), len(declarations), len(edges), time.time() - started), file=sys.stderr, flush=True)
     server.close()
-    return declarations, edges, failures + [(p, "not part of any target") for p in unhandled], time.time() - started
+    return (declarations, edges, failures + [(p, "not part of any target") for p in unhandled], headers, local,
+            time.time() - started)
 
 
 def directory_of(root, path):
@@ -277,15 +290,61 @@ def tsv(path, header, rows):
             handle.write("\t".join(str(cell) for cell in row) + "\n")
 
 
-def analyze(root, files, declarations, edges, out):
+def innermost(ranges, line):
+    best = None
+    for start, end, name, container in ranges:
+        if start <= line <= end and (best is None or start > best[0] or (start == best[0] and end < best[1])):
+            best = (start, end, name, container)
+    return best
+
+
+def declaration_ranges(declarations, headers):
+    ranges = defaultdict(list)
+    for path, _line, _kind, _name, _uses, _locations, start, end, container in declarations:
+        ranges[path].append((start, end, _name, container))
+    for path, _kind, name, container, start, end in headers:
+        ranges[path].append((start, end, name, container))
+    return ranges
+
+
+def body_edges(root, declarations, headers):
+    ranges = declaration_ranges(declarations, headers)
+    edges = Counter()
+    for path, _line, _kind, name, _uses, locations, *_ in declarations:
+        for target, line in locations:
+            found = innermost(ranges[target], line)
+            if found is not None:
+                edges[(target, found[2], found[3], path, name)] += 1
+    return edges
+
+
+def analyze(root, files, declarations, edges, headers, local, out):
     relative = lambda p: os.path.relpath(p, root)
+    ranges = declaration_ranges(declarations, headers)
+    local_rows = Counter()
+    for path, name, line in local:
+        found = innermost(ranges[path], line)
+        if found is not None:
+            local_rows[(path, found[2], found[3], name)] += 1
+    tsv(os.path.join(out, "xref-local-edges.tsv"), ["file", "from_symbol", "container", "to_symbol", "refs"],
+        sorted((relative(p), source, container, name, count) for (p, source, container, name), count in local_rows.items()))
     symbol_rows = [(relative(p), line, kind, name, sum(uses.values()), len(uses),
-                    ",".join(sorted(relative(t) for t in uses))) for p, line, kind, name, uses in declarations]
+                    ",".join(sorted(relative(t) for t in uses))) for p, line, kind, name, uses, *_ in declarations]
+    tsv(os.path.join(out, "xref-declarations.tsv"),
+        ["file", "line", "kind", "symbol", "container", "start_line", "end_line"],
+        sorted((relative(p), line, kind, name, container, start + 1, end + 1)
+               for p, line, kind, name, _uses, _locations, start, end, container in declarations)
+        + [(relative(p), start + 1, kind, name, container, start + 1, end + 1)
+           for p, kind, name, container, start, end in headers])
+    body = body_edges(root, declarations, headers)
+    tsv(os.path.join(out, "xref-body-edges.tsv"), ["from_file", "from_symbol", "container", "to_file", "to_symbol", "refs"],
+        sorted((relative(source), name, container, relative(target), referenced, count)
+               for (source, name, container, target, referenced), count in body.items()))
     tsv(os.path.join(out, "xref-symbols.tsv"),
         ["file", "line", "kind", "symbol", "refs", "files", "used_in"], symbol_rows)
     file_edges, symbol_edges = Counter(), Counter()
     file_symbols = defaultdict(set)
-    for path, _line, kind, name, uses in declarations:
+    for path, _line, kind, name, uses, *_ in declarations:
         for target, count in uses.items():
             a, b = relative(target), relative(path)
             file_edges[(a, b)] += count
@@ -306,7 +365,7 @@ def analyze(root, files, declarations, edges, out):
     tsv(os.path.join(out, "xref-dir.tsv"), ["from_dir", "to_dir", "refs", "symbols"],
         sorted((a, b, n, len(dir_symbols[(a, b)])) for (a, b), n in dir_edges.items()))
     dir_symbol_refs = Counter()
-    for path, _line, _kind, _name, uses in declarations:
+    for path, _line, _kind, _name, uses, *_ in declarations:
         for target, count in uses.items():
             dir_symbol_refs[(directory_of(root, target), directory_of(root, path), relative(path), _name)] += count
     tsv(os.path.join(out, "xref-dir-symbols.tsv"), ["from_dir", "to_dir", "declared_in", "symbol", "refs"],
@@ -365,7 +424,7 @@ def analyze(root, files, declarations, edges, out):
     tsv(os.path.join(out, "xref-cycle-symbols.tsv"), ["file", "line", "kind", "symbol", "cycle_refs", "cycle_files", "used_by_cycle_files"],
         sorted((relative(p), line, kind, name, sum(n for t, n in closing_uses(uses, p).items()), len(closing_uses(uses, p)),
                 ",".join(sorted(relative(t) for t in closing_uses(uses, p))))
-               for p, line, kind, name, uses in declarations if closing_uses(uses, p)))
+               for p, line, kind, name, uses, *_ in declarations if closing_uses(uses, p)))
     fan_in, fan_out = Counter(), Counter()
     for (a, b), n in dir_edges.items():
         fan_out[a] += n
@@ -374,7 +433,7 @@ def analyze(root, files, declarations, edges, out):
         sorted((d, fan_out[d], fan_in[d]) for d in dirs))
 
 
-def write_report(out, root, files, declarations, edges, failures, seconds):
+def write_report(out, root, files, declarations, edges, headers, failures, seconds):
     by_file = Counter(p for p, *_ in declarations)
     with open(os.path.join(out, "xref-summary.txt"), "w", encoding="utf-8") as handle:
         handle.write("package: %s\n" % root)
@@ -400,9 +459,9 @@ def run(args):
     files = swift_files(root, args.sources)
     if not files:
         sys.exit("no swift files under %s" % root)
-    declarations, edges, failures, seconds = collect(root, files, out)
-    analyze(root, files, declarations, edges, out)
-    write_report(out, root, files, declarations, edges, failures, seconds)
+    declarations, edges, failures, headers, local, seconds = collect(root, files, out)
+    analyze(root, files, declarations, edges, headers, local, out)
+    write_report(out, root, files, declarations, edges, headers, failures, seconds)
     print("xref: %d files, %d symbols queried, %d file edges, failures %d -> %s" % (
         len(files), len(declarations), len({(a, b) for a, b, _ in edges}), len(failures), out))
     return 1 if any("not part of any target" not in f[1] for f in failures) else 0
@@ -455,7 +514,7 @@ def self_test():
         root = os.path.realpath(temporary)
         write_probe(root, SELF_TEST_SOURCES)
         files = swift_files(root, ["Sources", "Tests"])
-        declarations, edges, failures, _ = collect(root, files, tempfile.mkdtemp(prefix="xref-probe-out-"))
+        declarations, edges, failures, _headers, _local, _ = collect(root, files, tempfile.mkdtemp(prefix="xref-probe-out-"))
         got = {(os.path.relpath(a, root), os.path.relpath(b, root)) for a, b, _ in edges}
         print("probe edges: %s" % sorted(got))
         print("probe failures: %s" % failures)

@@ -12,9 +12,11 @@ USAGE = """Prove a move-only change: compile two package trees to SIL and compar
 
 Runs `swiftc -emit-sil -wmo` over the sources of one module in each tree, writes one
 SIL file per tree, and compares the two as sorted lists of top-level blocks.
-Normalization replaces the package root with <ROOT> and rewrites the source paths
-given by --move OLD=NEW in the baseline. Line and column positions stay in the
-comparison, so a moved file must keep its line numbers.
+Normalization replaces the package root with <ROOT>, rewrites the source paths
+given by --move OLD=NEW in the baseline, gives the existential opening UUIDs of
+each compile canonical names, and sorts the declaration listing and the blocks.
+The SIL is compiled without debug information, so it carries no source positions;
+a difference in a literal, a type or a call is still a difference.
 
     python3 tools/sil-proof.py --before DIR --after DIR --scratch DIR --module NAME \
         [--sources DIR ...] [--exclude PATH ...] [--move OLD=NEW ...]
@@ -67,7 +69,7 @@ def canonical_uuids(text):
 
 
 def normalize(text, root, moves):
-    text = canonical_uuids(text.replace(root, "<ROOT>"))
+    text = text.replace(root, "<ROOT>")
     for old, new in moves.items():
         text = text.replace("<ROOT>/" + old, "<ROOT>/" + new)
     header, blocks, current = [], [], None
@@ -89,9 +91,10 @@ def normalize(text, root, moves):
         while cut > 1 and (not lines[cut - 1] or lines[cut - 1].startswith("//")):
             cut -= 1
         if cut < len(lines):
-            sorted_blocks.append("\n".join(sorted(lines[cut:])))
-        sorted_blocks.append("\n".join(lines[:cut]))
-    chunks = [chunk for chunk in "\n".join(header).split("\n\n") if chunk.strip()]
+            sorted_blocks.append(canonical_uuids("\n".join(sorted(line for line in lines[cut:] if line))))
+        sorted_blocks.append(canonical_uuids("\n".join(lines[:cut])))
+    chunks = [canonical_uuids("\n".join(line for line in chunk.split("\n") if line))
+              for chunk in "\n".join(header).split("\n\n") if chunk.strip()]
     return "\n\n".join(sorted(chunks)), sorted(sorted_blocks)
 
 
@@ -109,7 +112,13 @@ def prove(before, after, scratch, module, sources, excludes, target, moves):
     identical = header_before == header_after and not only_before and not only_after
     with open(os.path.join(scratch, "DIFF.txt"), "w", encoding="utf-8") as diff:
         if not identical:
-            diff.write("== header before\n%s\n== header after\n%s\n" % (header_before, header_after))
+            before_only = sorted(set(header_before.split("\n\n")) - set(header_after.split("\n\n")))
+            after_only = sorted(set(header_after.split("\n\n")) - set(header_before.split("\n\n")))
+            diff.write("== header chunks only before: %d, only after: %d\n" % (len(before_only), len(after_only)))
+            for chunk in before_only:
+                diff.write("-- header before\n%s\n" % chunk)
+            for chunk in after_only:
+                diff.write("++ header after\n%s\n" % chunk)
             for block in sorted(only_before):
                 diff.write("-- before\n%s\n" % block)
             for block in sorted(only_after):

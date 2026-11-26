@@ -3,6 +3,7 @@ import Foundation
 
 #if canImport(OverflowKit)
 import OverflowKit
+import OverflowSelfTests
 #endif
 
 import AppKit

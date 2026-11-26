@@ -1,5 +1,6 @@
 import XCTest
 @testable import OverflowKit
+import OverflowSelfTests
 
 final class SelfTestBridge: XCTestCase {
     func testBuiltInSelfTestSuitePasses() {

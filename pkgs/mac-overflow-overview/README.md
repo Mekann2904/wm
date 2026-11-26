@@ -9,6 +9,8 @@ AX API + 画面外駐機による仮想workspace (SIP無効化なし) で実装�
 
 `Sources/`は機能ごとのfolderに分かれる (`Engine/`、`Model/`、`Windows/`、`Spaces/`、`UI/`、`Bar/`、`Wallpaper/`、`Slide/`、`Persistence/`、`Support/`、`Daemon/`、`SelfTests/`)。以下の表のpathは`Sources/`基準の相対pathである。
 
+moduleは2つで、`Package.swift`とnix buildが同じ分け方をする。`OverflowKit`は`SelfTests/`と`CLI/`を除く`Sources/`、`OverflowSelfTests`は`SelfTests/`で`@testable import OverflowKit`により内部に触れる。`CLI/`はexecutableで両方に依存する。`@testable`のために`OverflowKit`は`-enable-testing`でcompileする (`Package.swift`の`unsafeFlags`)。
+
 | ファイル | 役割 |
 |---|---|
 | `Model/Geometry.swift` | `Point`/`Box`基本型とcanonical述語 (`overlaps`/`clamped(into:)`/`visibleWithinWidth`/`insetBy`) |
@@ -1430,7 +1432,12 @@ bezier移植・config parser・駐機geometry・workspace navigation・IPC parse
 testを含む。AXとScreenCaptureKitの実機挙動は手動確認。`--self-test`のtraceは
 一時ディレクトリへ書き、liveの`trace.log`と`trace.enabled`には触れない。
 
-`checkPhase`はその前に`tools/layer-gate.py`を走らせる。モジュールのSILと各ファイルが
+`--self-test`と`--bench`は`SelfTests/` (`OverflowSelfTests`) に入る。`-enable-testing`の
+costを`--bench`のmedian (5回、2026-11-26) で比べた。Xcode 27.2のbuildでは、flagなしの
+単一moduleに対してflagありは0.97–1.02倍、3 module分けは0.97–1.03倍だった。nix (swift 5.10.1)
+のbuildでは、分ける前に対して0.92–1.00倍だった。いずれもrun間の揺らぎの中にある。
+
+`checkPhase`はその前に`tools/layer-gate.py`を走らせる。moduleごとのSILと各ファイルが
 書いた型名からディレクトリ間の参照を読み、層順序 (`Model`, `Support`,
 `Spaces`/`Bar`/`Wallpaper`, `Windows`/`Persistence`/`Slide`, `Engine`, `UI`,
 `Daemon`/`SelfTests`/`CLI`) の上向き参照が`tools/layer-baseline.tsv`に載った対以外に

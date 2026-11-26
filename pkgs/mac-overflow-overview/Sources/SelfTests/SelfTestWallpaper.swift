@@ -1,3 +1,4 @@
+@testable import OverflowKit
 import CoreGraphics
 import Foundation
 import ImageIO

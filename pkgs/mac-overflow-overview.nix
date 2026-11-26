@@ -40,8 +40,20 @@ stdenv.mkDerivation (finalAttrs: {
     }
     EOF
 
-    swiftc -O \
-      $(find Sources -name '*.swift' | sort) \
+    kit=( $(find Sources -name '*.swift' | grep -v '^Sources/CLI/' | grep -v '^Sources/SelfTests/' | sort) )
+    selftests=( $(find Sources/SelfTests -name '*.swift' | sort) )
+    mkdir -p modules
+    swiftc -O -wmo -enable-testing -parse-as-library -module-name OverflowKit \
+      -emit-module -emit-module-path modules/OverflowKit.swiftmodule \
+      -emit-object -o OverflowKit.o \
+      ''${kit[@]}
+    swiftc -O -wmo -enable-testing -parse-as-library -module-name OverflowSelfTests \
+      -I modules \
+      -emit-module -emit-module-path modules/OverflowSelfTests.swiftmodule \
+      -emit-object -o OverflowSelfTests.o \
+      ''${selftests[@]}
+    swiftc -O -module-name OverflowCLI -I modules \
+      Sources/CLI/main.swift OverflowKit.o OverflowSelfTests.o \
       -framework Cocoa \
       -framework CoreVideo \
       -framework ScreenCaptureKit \

@@ -1,3 +1,4 @@
+@testable import OverflowKit
 import Foundation
 
 extension SelfTest {

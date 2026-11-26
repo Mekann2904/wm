@@ -193,6 +193,7 @@ def listed(key, body):
 
 
 def package_targets(root, plugins=()):
+    target_path_root = "Sources"
     with open(os.path.join(root, "Package.swift"), encoding="utf-8") as handle:
         text = handle.read()
     targets = []
@@ -210,6 +211,8 @@ def package_targets(root, plugins=()):
                         "exclude": listed("exclude", body), "dependencies": listed("dependencies", body)})
     if not targets:
         raise SystemExit("no target found in the Package.swift under %s" % root)
+    present = sorted(os.listdir(os.path.join(root, target_path_root)))
+    plugins = tuple(plugins) or plugin_directories(present)
     for plugin in plugins:
         targets.append({"name": plugin, "path": "Sources/" + plugin, "kind": "target",
                         "exclude": [], "dependencies": ["OverflowKit", "OverflowSelfTests"]})

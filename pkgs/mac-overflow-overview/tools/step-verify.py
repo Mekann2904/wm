@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+import argparse
+import os
+import subprocess
+import sys
+import tempfile
+
+USAGE = """Verify one Phase 2 step of pkgs/mac-overflow-overview on the real artifact.
+
+Runs, in this order, and stops at the first red result: SIL identity of the
+OverflowKit module between --before (a git revision) and the working tree, a
+debug build of the working tree, N self-test runs whose failures must all be in
+the known flaky set (a known flaky check may fail in every one of the N runs),
+an xref report of the working tree, and a comparison of that report's directory
+matrix with the prediction made from the previous xref report. Without
+--predict-from the prediction is made from an xref run on the --before tree.
+
+    python3 tools/step-verify.py --out DIR [--before HEAD] [--runs 3] [--no-sil] \\
+        [--sil-move OLD=NEW ...] [--predict-from PREV_XREF_DIR] [--move SPEC ...] [--move-symbol SPEC ...]
+
+--sil-move and --move/--move-symbol take the same values as sil-proof.py and
+xref-whatif.py. The exit status is 0 only when every check is green.
+Exit status 2 means a check could not run; its error is in the log.
+
+MOO_KNOWN_FLAKY lists selftest-checks.tsv files (path separator between them)
+whose flaky rows are accepted; a failure anywhere else is red.
+"""
+
+TOOLS = os.path.dirname(os.path.realpath(__file__))
+PACKAGE = os.path.dirname(TOOLS)
+KNOWN_FLAKY = [p for p in os.environ.get("MOO_KNOWN_FLAKY", "").split(os.pathsep) if p]
+BUILD = os.path.join(os.environ.get("TMPDIR", "/tmp"), "moo-step-verify")
+
+
+def log(out, name, command, env=None):
+    path = os.path.join(out, name + ".log")
+    with open(path, "w", encoding="utf-8") as handle:
+        code = subprocess.call(command, stdout=handle, stderr=subprocess.STDOUT, cwd=PACKAGE, env=env)
+    return code, path
+
+
+def archive(revision, directory):
+    os.makedirs(directory, exist_ok=True)
+    root = subprocess.check_output(["git", "rev-parse", "--show-toplevel"], cwd=PACKAGE, universal_newlines=True).strip()
+    name = os.path.relpath(PACKAGE, root)
+    tar = subprocess.Popen(["git", "archive", revision, name], stdout=subprocess.PIPE, cwd=root)
+    untar = subprocess.Popen(["tar", "-x", "-C", directory], stdin=tar.stdout)
+    tar.stdout.close()
+    if untar.wait() != 0 or tar.wait() != 0:
+        raise RuntimeError("git archive %s failed" % revision)
+    return os.path.join(directory, "pkgs", "mac-overflow-overview")
+
+
+def sil(out, before, moves):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("sil_proof", os.path.join(TOOLS, "sil-proof.py"))
+    sil_proof = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sil_proof)
+    scratch = os.path.join(out, "sil")
+    os.makedirs(scratch, exist_ok=True)
+    tree = archive(before, os.path.join(scratch, "before"))
+    identical, report = sil_proof.prove(tree, PACKAGE, scratch, "OverflowKit", ["Sources"], ["Sources/CLI"],
+                                        "arm64-apple-macos14.0", moves)
+    sil.tree = tree
+    return identical, "SIL: " + "; ".join(report)
+
+
+def build(out):
+    code, path = log(out, "build", ["swift", "build", "-c", "debug", "--package-path", PACKAGE, "--scratch-path", BUILD])
+    binary = os.path.join(BUILD, "debug", "mac-overflow-overview")
+    if code != 0 or not os.path.exists(binary):
+        return False, "build failed (exit %d), see %s" % (code, path)
+    return True, "build: %s" % binary
+
+
+def selftest(out, binary, runs, known_flaky):
+    directory = os.path.join(out, "selftest")
+    code, path = log(out, "selftest", [sys.executable, os.path.join(TOOLS, "selftest-stability.py"), "--binary", binary,
+                                       "--runs", str(runs), "--out", directory])
+    if code != 0:
+        return False, "self-test tool failed, see %s" % path
+    failed = set()
+    with open(os.path.join(directory, "selftest-checks.tsv"), encoding="utf-8") as handle:
+        for line in handle.read().splitlines()[1:]:
+            cells = line.split("\t")
+            failed.add((cells[2], cells[0]))
+    known = set()
+    for path in known_flaky:
+        with open(path, encoding="utf-8") as handle:
+            for line in handle.read().splitlines()[1:]:
+                cells = line.split("\t")
+                known.add((cells[2], cells[0]))
+    outside = sorted(failed - known)
+    return not outside, "self-test: %d runs, %d failing checks, %d outside the known flaky set" % (
+        runs, len(failed), len(outside)) + ("" if not outside else " e.g. %s" % outside[:3])
+
+
+def xref(out, package=None, name="xref"):
+    directory = os.path.join(out, name)
+    command = [sys.executable, os.path.join(TOOLS, "xref.py"), "--out", directory]
+    if package:
+        command += ["--package", package]
+    code, path = log(out, name, command)
+    if code != 0:
+        return False, None, "xref failed, see %s" % path
+    with open(os.path.join(directory, "xref-summary.txt"), encoding="utf-8") as handle:
+        summary = [line for line in handle.read().splitlines() if line.startswith(("file edges", "cross-directory"))]
+    return True, directory, "xref: " + "; ".join(summary)
+
+
+def predict(out, previous, moves, symbols, measured):
+    target = os.path.join(out, "xref-whatif-prediction.txt")
+    command = [sys.executable, os.path.join(TOOLS, "xref-whatif.py"), "--xref", previous, "--out", target]
+    for move in moves:
+        command += ["--move", move]
+    for symbol in symbols:
+        command += ["--move-symbol", symbol]
+    code, path = log(out, "xref-whatif", command)
+    if code != 0:
+        return False, "prediction failed, see %s" % path
+    code, path = log(out, "xref-whatif-compare", [sys.executable, os.path.join(TOOLS, "xref-whatif.py"), "--compare", target,
+                                                   os.path.join(measured, "xref-dir-matrix.txt")])
+    with open(path, encoding="utf-8") as handle:
+        last = handle.read().strip().splitlines()[-1]
+    return code == 0, "prediction vs measured: " + last
+
+
+def main():
+    parser = argparse.ArgumentParser(usage=USAGE)
+    parser.add_argument("--out", required=True)
+    parser.add_argument("--before", default="HEAD")
+    parser.add_argument("--runs", type=int, default=3)
+    parser.add_argument("--no-sil", action="store_true")
+    parser.add_argument("--sil-move", action="append", default=[])
+    parser.add_argument("--predict-from", help="xref directory of the previous step; default: an xref run on --before")
+    parser.add_argument("--move", action="append", default=[])
+    parser.add_argument("--move-symbol", action="append", default=[])
+    args = parser.parse_args()
+    os.makedirs(args.out, exist_ok=True)
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+    checks = []
+    if not args.no_sil:
+        try:
+            ok, text = sil(args.out, args.before, dict(m.rsplit("=", 1) for m in args.sil_move))
+        except Exception as error:
+            ok, text = False, "SIL: could not run: %s" % error
+        checks.append((ok, text))
+        if not ok:
+            print(text)
+            return 2 if "could not run" in text else 1
+    ok, text = build(args.out)
+    checks.append((ok, text))
+    if ok:
+        ok, text = selftest(args.out, os.path.join(BUILD, "debug", "mac-overflow-overview"), args.runs, KNOWN_FLAKY)
+        checks.append((ok, text))
+    if ok:
+        ok, measured, text = xref(args.out)
+        checks.append((ok, text))
+    if ok and (args.predict_from or args.move or args.move_symbol):
+        previous = args.predict_from
+        if not previous:
+            if args.no_sil:
+                ok, text = False, "prediction needs --predict-from or the SIL step (which archives --before)"
+            else:
+                ok, previous, text = xref(args.out, getattr(sil, "tree", None), "xref-before")
+                checks.append((ok, text))
+        if ok:
+            ok, text = predict(args.out, previous, args.move, args.move_symbol, measured)
+            checks.append((ok, text))
+    for ok, text in checks:
+        print(("PASS " if ok else "FAIL ") + text)
+    return 0 if all(ok for ok, _ in checks) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

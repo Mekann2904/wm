@@ -15,20 +15,24 @@ The gate fails on a directory pair that points up the order and is not in the
 baseline, on a baseline line whose pair no longer points up the order, and on a
 directory outside the order.
 
-The references come from the SIL of the module (swiftc -emit-sil, compiled here
-unless --sil or --text-only is given) plus the type names each file writes. A
+The references come from the SIL of the library targets of Package.swift
+(swiftc -emit-sil, one compile per target in dependency order, here unless --sil
+or --text-only is given) plus the type names each file writes. A
 SIL block belongs to the directory that declares its outermost type or function
 at column 0, and it uses every directory named by the mangled symbols, member
 references and type names inside it. A constant the compiler folds away is not
-in the SIL; the written name of its type is. With --xref the references are the
-rows of xref-symbol-edges.tsv instead.
+in the SIL; the written name of its type is. A mangled name is read as the module
+identifier and then the identifier of the column-0 declaration: a leading 0 takes
+letters that each index a word of the module name (SelfTest of OverflowSelfTests
+is 0B4Test), a leading 00 is a punycode identifier, and a relative reference
+inside another target's SIL abbreviates its module the same way ($s0A3Kit3BoxV
+is OverflowKit.Box). With --xref the references are the rows of
+xref-symbol-edges.tsv instead.
 
   --layers LOW,MID|PEER,HIGH  directory order from the bottom; directories joined by | share a rank
   --root DIR                  package root (default: the parent of tools/)
-  --module NAME               module to compile (default: OverflowKit)
   --sources DIR               directory holding the layer directories (default: Sources)
-  --exclude PATH              directory to leave out of the compile (default: Sources/CLI)
-  --sil FILE                  read this SIL file instead of compiling one
+  --sil FILE                  read this SIL file instead of compiling the targets
   --text-only                 written type names only, no SIL
   --xref DIR                  references from xref-symbol-edges.tsv written by tools/xref.py
   --baseline FILE             known violating pairs: from_dir, to_dir and a note per line
@@ -46,6 +50,7 @@ TYPE_KINDS = ("class", "struct", "enum", "protocol", "actor", "typealias")
 SYMBOL = re.compile(r"\$s[0-9A-Za-z_]+")
 BLOCK = re.compile(r"(?m)^(?=sil(?!_stage\b)[_a-z]* )")
 FILE_PRIVATE = re.compile(r"swift_[0-9A-Za-z]+$")
+TARGET = re.compile(r"\.(target|executableTarget|testTarget|macro|plugin)\s*\(")
 MEMBER = re.compile(r"#([A-Z][A-Za-z0-9_]*)\.[A-Za-z_!]")
 STRING = re.compile(r'"(?:\\.|[^"\\\n])*"')
 COMMENT = re.compile(r"//[^\n]*")
@@ -93,58 +98,151 @@ def declarations(root, sources):
     return owner, kinds, files
 
 
-def identifier(text, pos):
-    digits = re.match(r"\d+", text[pos:])
-    if not digits:
-        return None
-    start = pos + len(digits.group(0))
-    end = start + int(digits.group(0))
-    return (text[start:end], end) if len(text) >= end else None
+def natural(text, pos):
+    if pos >= len(text) or not "1" <= text[pos] <= "9":
+        return None, pos
+    end = pos
+    while end < len(text) and text[end].isdigit():
+        end += 1
+    return int(text[pos:end]), end
 
 
-def root_of(mangled, module):
-    head = identifier(mangled[2:], 0)
-    if not head or head[0] != module:
+def identifier(text, pos, table=()):
+    if pos >= len(text):
         return None
-    second = identifier(mangled[2:], head[1])
+    name = ""
+    if text[pos] == "0":
+        pos += 1
+        if pos < len(text) and text[pos] == "0":
+            pos += 1
+        else:
+            while pos < len(text) and text[pos].isalpha():
+                index = ord(text[pos].lower()) - 97
+                if index >= len(table):
+                    return None
+                name += table[index]
+                pos += 1
+            if not name:
+                return None
+    length, pos = natural(text, pos)
+    if length is None or len(text) < pos + length:
+        return None
+    return name + text[pos:pos + length], pos + length
+
+
+def words_of(name):
+    return [w for w in re.split(r"(?<=[a-z0-9])(?=[A-Z])", name) if w]
+
+
+def as_set(modules):
+    return {modules} if isinstance(modules, str) else set(modules)
+
+
+def root_of(mangled, module, known=None):
+    body = mangled[2:]
+    head = identifier(body, 0, words_of(module))
+    if not head or head[0] not in (as_set(known) if known else as_set(module)):
+        return None
+    second = identifier(body, head[1], words_of(head[0]))
     return FILE_PRIVATE.sub("", second[0]) if second else None
 
 
 def table_context(head, module):
     body = head.split(" ", 1)[1]
     tokens = [token for token in body.split() if token[0].isupper() or token[0] == "`"]
-    if " module " in body and body.rsplit(" module ", 1)[1].rstrip(" {") != module:
+    if " module " in body and body.rsplit(" module ", 1)[1].rstrip(" {") not in as_set(module):
         return None
     if not tokens:
         return None
     parts = tokens[0].rstrip(":{").split(".")
-    return parts[1] if parts[0] == module else parts[0]
+    if parts[0] in as_set(module):
+        parts = parts[1:]
+    return parts[0] if parts else None
 
 
-def compile_sil(root, module, sources, excludes, output):
+def listed(key, body):
+    found = re.search(r"\b%s:\s*\[([^\]]*)\]" % key, body)
+    return re.findall(r'"([^"]+)"', found.group(1)) if found else []
+
+
+def package_targets(root):
+    with open(os.path.join(root, "Package.swift"), encoding="utf-8") as handle:
+        text = handle.read()
+    targets = []
+    for match in TARGET.finditer(text):
+        depth, index = 1, match.end()
+        while depth and index < len(text):
+            depth += {"(": 1, ")": -1}.get(text[index], 0)
+            index += 1
+        body = text[match.end():index - 1]
+        name = re.search(r"\bname:\s*\"([^\"]+)\"", body)
+        path = re.search(r"\bpath:\s*\"([^\"]+)\"", body)
+        if not name or not path:
+            raise SystemExit("a target of Package.swift has no name or no path: %s" % " ".join(body.split())[:80])
+        targets.append({"name": name.group(1), "path": path.group(1), "kind": match.group(1),
+                        "exclude": listed("exclude", body), "dependencies": listed("dependencies", body)})
+    if not targets:
+        raise SystemExit("no target found in the Package.swift under %s" % root)
+    return targets
+
+
+def library_order(targets):
+    order, pending = [], [t for t in targets if t["kind"] == "target"]
+    names = {t["name"] for t in pending}
+    while pending:
+        done = [t["name"] for t in order]
+        ready = sorted((t for t in pending if all(d in done for d in t["dependencies"] if d in names)),
+                       key=lambda t: t["name"])
+        if not ready:
+            raise SystemExit("library targets depend on each other in a circle: %s" % ", ".join(sorted(t["name"] for t in pending)))
+        order += ready
+        pending = [t for t in pending if t not in ready]
+    return order
+
+
+def target_files(root, target):
+    base = os.path.join(root, target["path"])
     files = []
-    for directory, _, names in os.walk(os.path.join(root, sources)):
-        relative = os.path.relpath(directory, root)
-        if any(relative == exclude or relative.startswith(exclude + os.sep) for exclude in excludes):
+    for directory, _, names in os.walk(base):
+        relative = os.path.relpath(directory, base)
+        if any(relative == e or relative.startswith(e + os.sep) for e in target["exclude"]):
             continue
         files += [os.path.join(directory, name) for name in sorted(names) if name.endswith(".swift")]
-    command = ["swiftc", "-emit-sil", "-wmo", "-parse-as-library", "-module-name", module, "-swift-version", "5",
-               "-o", output] + sorted(files)
-    with open(output + ".log", "w", encoding="utf-8") as handle:
+    if not files:
+        raise SystemExit("target %s has no Swift file under %s" % (target["name"], target["path"]))
+    return sorted(files)
+
+
+def swiftc(command, log):
+    with open(log, "w", encoding="utf-8") as handle:
         code = subprocess.call(command, stdout=handle, stderr=subprocess.STDOUT)
-    if code != 0 or not os.path.exists(output):
-        raise SystemExit("swiftc exited %d, see %s.log" % (code, output))
-    with open(output, encoding="utf-8") as handle:
-        text = handle.read()
-    os.remove(output)
-    os.remove(output + ".log")
-    return text
+    if code != 0:
+        raise SystemExit("swiftc exited %d, see %s" % (code, log))
 
 
-def sil_edges(text, owner, kinds, module):
+def compile_sil(root, scratch):
+    order = library_order(package_targets(root))
+    texts = []
+    for index, target in enumerate(order):
+        files = target_files(root, target)
+        if index < len(order) - 1:
+            swiftc(["swiftc", "-enable-testing", "-parse-as-library", "-module-name", target["name"], "-swift-version", "5",
+                    "-I", scratch, "-emit-module", "-emit-module-path",
+                    os.path.join(scratch, target["name"] + ".swiftmodule")] + files,
+                   os.path.join(scratch, target["name"] + "-module.log"))
+        output = os.path.join(scratch, target["name"] + ".sil")
+        swiftc(["swiftc", "-enable-testing", "-emit-sil", "-wmo", "-parse-as-library", "-module-name", target["name"],
+                "-swift-version", "5", "-I", scratch, "-o", output] + files,
+               os.path.join(scratch, target["name"] + "-sil.log"))
+        with open(output, encoding="utf-8") as handle:
+            texts.append(handle.read())
+    return [(t["name"], text) for t, text in zip(order, texts)]
+
+
+def sil_edges(text, owner, kinds, module, known=None):
     roots = {}
     for mangled in set(SYMBOL.findall(text)):
-        root = root_of(mangled, module)
+        root = root_of(mangled, module, known)
         if root is not None:
             roots[mangled] = root
     edges, unattributed = Counter(), set()
@@ -245,7 +343,7 @@ def report(out, edges, rank, baseline, sources, note, directories):
     return passed
 
 
-def gate(out, root, layers, module, sources, excludes, sil, text_only, xref, baseline, compare):
+def gate(out, root, layers, sources, sil, text_only, xref, baseline, compare):
     rank = rank_of(layers)
     owner, kinds, files = declarations(root, sources)
     directories = sorted(set(files.values()))
@@ -256,19 +354,27 @@ def gate(out, root, layers, module, sources, excludes, sil, text_only, xref, bas
         described = "xref-symbol-edges.tsv"
     else:
         if not text_only:
+            modules = [t["name"] for t in library_order(package_targets(root))]
             if sil:
                 with open(sil, encoding="utf-8") as handle:
-                    text = handle.read()
+                    texts = [(library_order(package_targets(root))[0]["name"], handle.read())]
             else:
-                handle, output = tempfile.mkstemp(suffix=".sil", prefix="layer-gate-")
-                os.close(handle)
-                text = compile_sil(root, module, sources, excludes, output)
-            compiled, unattributed, resolved = sil_edges(text, owner, kinds, module)
-            if unattributed:
-                raise SystemExit("compiled names that are not declared at column 0: %s" % ", ".join(unattributed))
+                scratch = tempfile.mkdtemp(prefix="layer-gate-")
+                texts = compile_sil(root, scratch)
+                shutil.rmtree(scratch, ignore_errors=True)
+            compiled, unresolved, resolved = Counter(), [], 0
+            known = [name for name, _ in texts]
+            for name, text in texts:
+                part, unattributed, count = sil_edges(text, owner, kinds, name, known)
+                compiled += part
+                resolved += count
+                unresolved += ["%s of %s" % (u, name) for u in unattributed]
+            if unresolved:
+                raise SystemExit("compiled names that are not declared at column 0 (swift demangle explains them): %s" % ", ".join(
+                    sorted(set(unresolved))[:12]))
             edges += compiled
-            notes.append("SIL: %d module symbols resolved, %d blocks that use another directory\n" % (
-                resolved, sum(compiled.values())))
+            notes.append("SIL of %s: %d module symbols resolved, %d blocks that use another directory\n" % (
+                ", ".join(known), resolved, sum(compiled.values())))
         written = text_edges(files, owner, kinds)
         edges += written
         notes.append("written type names: %d mentions that use another directory\n" % sum(written.values()))
@@ -334,9 +440,41 @@ sil_vtable Server {
 """
 
 
+FIXTURE_PACKAGE = """// swift-tools-version:5.9
+import PackageDescription
+
+let package = Package(
+    name: "fixture",
+    targets: [
+        .target(
+            name: "Kit",
+            path: "Sources",
+            exclude: ["CLI", "Tests"],
+            swiftSettings: [.unsafeFlags(["-DPROBE=(1)"])]
+        ),
+        .target(name: "FixtureTests", dependencies: ["Kit"], path: "Sources/Tests"),
+        .executableTarget(
+            name: "tool",
+            dependencies: ["Kit", "FixtureTests"],
+            path: "Sources/CLI"
+        ),
+    ]
+)
+"""
+
+
 def self_test(scratch):
     root = os.path.join(scratch, "layer-gate-fixture")
     shutil.rmtree(root, ignore_errors=True)
+    os.makedirs(root, exist_ok=True)
+    with open(os.path.join(root, "Package.swift"), "w", encoding="utf-8") as handle:
+        handle.write(FIXTURE_PACKAGE)
+    os.makedirs(os.path.join(root, "Sources", "CLI"), exist_ok=True)
+    with open(os.path.join(root, "Sources", "CLI", "main.swift"), "w", encoding="utf-8") as handle:
+        handle.write("print(Low())\n")
+    os.makedirs(os.path.join(root, "Sources", "Tests"), exist_ok=True)
+    with open(os.path.join(root, "Sources", "Tests", "LowTests.swift"), "w", encoding="utf-8") as handle:
+        handle.write("import XCTest\n@testable import Kit\nfinal class LowTests: XCTestCase {}\n")
     for directory, name, body in [
             ("Low", "Low.swift", "struct Low {\n    static func g() -> Bool { Mid.f() }\n}\n"),
             ("Mid", "Mid.swift", "struct Mid {\n    static func f() -> Bool { Low() == Low() }\n}\n"),
@@ -349,18 +487,34 @@ def self_test(scratch):
             handle.write(body)
     owner, kinds, files = declarations(root, "Sources")
     dirs = sorted(set(files.values()))
-    check = [owner == {"Low": "Low", "Mid": "Mid", "Upward": "Mid", "Top": "Top", "Peer": "Peer", "Attributed": "Top"}
-             and kinds["Upward"] == "enum" and kinds["Attributed"] == "class" and len(files) == 6
-             and dirs == ["Low", "Mid", "Peer", "Top"]]
+    check = [owner == {"Low": "Low", "Mid": "Mid", "Upward": "Mid", "Top": "Top", "Peer": "Peer", "Attributed": "Top",
+                       "LowTests": "Tests"}
+             and kinds["Upward"] == "enum" and kinds["Attributed"] == "class" and len(files) == 8
+             and dirs == ["CLI", "Low", "Mid", "Peer", "Tests", "Top"]]
     check.append(root_of("$s3Kit3LowC1gyyF", "Kit") == "Low" and root_of("$s3Kit3MidC1fyyF", "Kit") == "Mid"
                  and root_of("$s3Kit3MidC12withDeadline33_5E42LLyxSd_xyYaYbKctYaKs8SendableRzlFZ", "Kit") == "Mid"
                  and root_of("$s3Kit3MidC1fSbSgcfU_", "Kit") == "Mid"
                  and root_of("$s3Kit3TopC7isEmpty33_ABCDEFGHIJKLMNOPQRSTUVWX123456yyF", "Kit") == "Top"
                  and root_of("$s2So3FooC3baryyF", "Kit") is None and root_of("$s3Kit", "Kit") is None
-                 and root_of("$s33_ABC3FooCyyF", "Kit") is None and root_of("$s3Kit3", "Kit") is None)
+                 and root_of("$s33_ABC3FooCyyF", "Kit") is None and root_of("$s3Kit3", "Kit") is None
+                 and root_of("$s11OverflowKit0A6EngineC4probeyyF", "OverflowKit") == "OverflowEngine"
+                 and root_of("$s14ProbeSelfTests0A4CaseV3runyyF", "ProbeSelfTests") == "ProbeCase"
+                 and root_of("$s14ProbeSelfTests0AB3LowV", "ProbeSelfTests") == "ProbeSelfLow"
+                 and root_of("$s14ProbeSelfTests0E4CaseV", "ProbeSelfTests") is None
+                 and root_of("$s14ProbeSelfTests05CaseV", "ProbeSelfTests") is None
+                 and root_of("$s0A3Kit3LowV", "ProbeSelfTests", ["ProbeSelfTests", "ProbeKit"]) == "Low"
+                 and root_of("$s0A3Kit3LowV", "ProbeSelfTests") is None)
     compiled, unattributed, resolved = sil_edges(FIXTURE_SIL, owner, kinds, "Kit")
     expected = Counter({("Low", "Mid"): 1, ("Top", "Mid"): 2, ("Mid", "Top"): 1, ("Mid", "Peer"): 1})
     check.append(unattributed == [] and resolved == 7 and compiled == expected)
+    relative = FIXTURE_SIL + ("sil hidden @$s14ProbeSelfTests0A4CaseV3runyyF : $@convention(method) (@guaranteed ProbeCase) -> () {\n"
+                              "bb0(%0 : @guaranteed ProbeCase):\n"
+                              "  %1 = class_function_ref @$s0A3Kit3LowV3goL_yyF : $@convention(method) (@guaranteed OverflowKit.Probe) -> ()\n"
+                              "  return\n}\n")
+    widened = dict(owner, **{"ProbeCase": "Tests"})
+    check.append(sil_edges(relative, widened, kinds, "ProbeSelfTests", ["ProbeSelfTests", "ProbeKit"])[0]
+                 == Counter({("Tests", "Low"): 1})
+                 and sil_edges(relative, widened, kinds, "ProbeSelfTests")[0] == Counter())
     check.append(sil_edges(FIXTURE_SIL, owner, dict.fromkeys(owner, "let"), "Kit")[0]
                  == Counter({("Low", "Mid"): 1, ("Top", "Mid"): 2, ("Mid", "Top"): 1})
                  and sil_edges(FIXTURE_SIL, owner, kinds, "Elsewhere") == (Counter(), ["Server"], 0)
@@ -371,15 +525,31 @@ def self_test(scratch):
                  and table_context("sil_witness_table Date: Equatable module Foundation", "Kit") is None
                  and root_of("$s3Kit0025WorkspaceSlideswift_jqFBgfMX", "Kit") == "WorkspaceSlide")
     written = text_edges(files, owner, kinds)
-    check.append(written == Counter({("Low", "Mid"): 1, ("Mid", "Low"): 2, ("Mid", "Top"): 1}))
-    rank = rank_of("Low,Mid|Peer,Top")
-    check.append(rank == {"Low": 0, "Mid": 1, "Peer": 1, "Top": 2})
+    check.append(written == Counter({("Low", "Mid"): 1, ("Mid", "Low"): 2, ("Mid", "Top"): 1, ("CLI", "Low"): 1}))
+    rank = rank_of("Low,Mid|Peer,Top|Tests|CLI")
+    check.append(rank == {"Low": 0, "Mid": 1, "Peer": 1, "Top": 2, "Tests": 2, "CLI": 2})
     try:
         rank_of("Low,Low|Top")
         duplicate = "accepted"
     except SystemExit:
         duplicate = "rejected"
     check.append(duplicate == "rejected")
+    targets = package_targets(root)
+    check.append([t["name"] for t in targets] == ["Kit", "FixtureTests", "tool"]
+                 and targets[0]["exclude"] == ["CLI", "Tests"] and targets[2]["dependencies"] == ["Kit", "FixtureTests"]
+                 and [t["name"] for t in library_order(targets)] == ["Kit", "FixtureTests"]
+                 and len(target_files(root, targets[0])) == 6 and len(target_files(root, targets[1])) == 1
+                 and os.path.basename(target_files(root, targets[1])[0]) == "LowTests.swift")
+    a = {"name": "A", "kind": "target", "dependencies": ["B"]}
+    b = {"name": "B", "kind": "target", "dependencies": ["tool"]}
+    c = {"name": "C", "kind": "target", "dependencies": ["A"]}
+    check.append(library_order([a, b, c]) == [b, a, c])
+    try:
+        library_order([a, {"name": "B", "kind": "target", "dependencies": ["A"]}])
+        circle = "accepted"
+    except SystemExit:
+        circle = "rejected"
+    check.append(circle == "rejected")
     edges = compiled + written
     up, new, stale, outside = evaluate(edges, rank, [("Mid", "Top", "step 1")], dirs)
     check.append(up == {("Low", "Mid"): 2, ("Mid", "Top"): 2} and new == [("Low", "Mid")] and stale == [] and outside == [])
@@ -388,7 +558,7 @@ def self_test(scratch):
     up, new, stale, outside = evaluate(edges, rank, [("Mid", "Top", "step 1"), ("Low", "Mid", "step 2"), ("Top", "Mid", "never")], dirs)
     check.append(new == [] and stale == [("Top", "Mid")])
     up, new, stale, outside = evaluate(edges, rank_of("Low,Top"), [], dirs)
-    check.append(up == {} and new == [] and outside == ["Mid", "Peer"])
+    check.append(up == {} and new == [] and outside == ["CLI", "Mid", "Peer", "Tests"])
     sink = Sink()
     passed = report(sink, edges, rank, [("Mid", "Top", "step 1")], "fixture", "", dirs)
     text = sink.joined()
@@ -411,22 +581,23 @@ def self_test(scratch):
     sil_path = os.path.join(scratch, "fixture.sil")
     with open(sil_path, "w", encoding="utf-8") as handle:
         handle.write(FIXTURE_SIL)
-    layers = "Low,Mid|Peer,Top"
+    layers = "Low,Mid|Peer,Top|Tests|CLI"
     sink = Sink()
-    code = gate(sink, root, layers, "Kit", "Sources", [], sil_path, False, None, rows, scratch)
+    code = gate(sink, root, layers, "Sources", sil_path, False, None, rows, scratch)
     text = sink.joined()
     check.append(code == 1 and "Low uses Mid: 2, NEW" in text
-                 and "xref comparison: 2 pairs here only [('Mid', 'Peer'), ('Mid', 'Top')], 0 pairs xref only []" in text)
+                 and "xref comparison: 3 pairs here only [('CLI', 'Low'), ('Mid', 'Peer'), ('Mid', 'Top')], "
+                 "0 pairs xref only []" in text)
     sink = Sink()
-    check.append(gate(sink, root, layers, "Kit", "Sources", [], None, True, None, rows, None) == 1
+    check.append(gate(sink, root, layers, "Sources", None, True, None, rows, None) == 1
                  and "Low uses Mid: 1, NEW" in sink.joined() and "SIL:" not in sink.joined())
     sink = Sink()
-    check.append(gate(sink, root, layers, "Kit", "Sources", [], None, False, scratch, [("Low", "Mid", "x")], None) == 0
+    check.append(gate(sink, root, layers, "Sources", None, False, scratch, [("Low", "Mid", "x")], None) == 0
                  and "Low uses Mid: 3, baseline, x" in sink.joined() and "layer gate: PASS" in sink.joined())
     with open(os.path.join(root, "Sources", "Loose.swift"), "w", encoding="utf-8") as handle:
         handle.write("enum Loose {}\n")
     try:
-        gate(Sink(), root, layers, "Kit", "Sources", [], None, True, None, [], None)
+        gate(Sink(), root, layers, "Sources", None, True, None, [], None)
         loose = "accepted"
     except SystemExit as error:
         loose = str(error)
@@ -436,14 +607,14 @@ def self_test(scratch):
     with open(os.path.join(root, "Sources", "Loose", "Loose.swift"), "w", encoding="utf-8") as handle:
         handle.write("enum Loose {}\n")
     sink = Sink()
-    code = gate(sink, root, layers, "Kit", "Sources", [], None, True, None, rows + [("Low", "Mid", "step 2")], None)
+    code = gate(sink, root, layers, "Sources", None, True, None, rows + [("Low", "Mid", "step 2")], None)
     check.append(code == 1 and "directory Loose is outside the layer order" in sink.joined()
                  and "pairs that point up the order: 2" in sink.joined() and "layer gate: FAIL" in sink.joined())
     if not all(check):
         raise SystemExit("SELF-TEST FAILED: %s" % check)
     return "SELF-TEST PASSED: %d checks; a SIL block belongs to the directory of its outermost declaration, " \
            "comments and other modules add nothing, a witness table and a member reference count, " \
-           "a written type name counts and a string does not, lateral directories are allowed, " \
+           "the library targets of Package.swift are read in dependency order, a written type name counts and a string does not, " \
            "a new pair rejects, a stale baseline line rejects, a directory outside the order rejects" % len(check)
 
 
@@ -454,19 +625,16 @@ def main():
     parser = argparse.ArgumentParser(usage=USAGE)
     parser.add_argument("--layers", default=LAYERS)
     parser.add_argument("--root", default=os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
-    parser.add_argument("--module", default="OverflowKit")
     parser.add_argument("--sources", default="Sources")
-    parser.add_argument("--exclude", action="append", default=[])
     parser.add_argument("--sil")
     parser.add_argument("--text-only", action="store_true")
     parser.add_argument("--xref")
     parser.add_argument("--baseline")
     parser.add_argument("--compare-xref", metavar="DIR")
     args = parser.parse_args()
-    excludes = args.exclude or [args.sources + "/CLI"]
     baseline = args.baseline or os.path.join(args.root, "tools", "layer-baseline.tsv")
     rows = load_baseline(baseline) if os.path.exists(baseline) else []
-    sys.exit(gate(sys.stdout, args.root, args.layers, args.module, args.sources, excludes, args.sil,
+    sys.exit(gate(sys.stdout, args.root, args.layers, args.sources, args.sil,
                   args.text_only, args.xref, rows, args.compare_xref))
 
 

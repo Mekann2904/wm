@@ -125,6 +125,45 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `PluginCapsOverlay/SelfTestCapsOverlay.swift` / `PluginWallpaper/SelfTestWallpaperPanel.swift` | pluginのself-test (caps overlayのpure規則とclaimの単一所有、壁紙pickerのframe・listing・scroll・hit test・apply script)。自由関数を`Feature.selfTests`に並べ、`InstalledPlugins`経由で走る |
 | `tests/RuntimeLatencyMonitor.swift` | CGWindowList frame cluster計測。Nix checkでpure cluster self-testを実行 |
 
+## plugin
+
+pluginは`Sources/`直下の`Plugin`で始まるdirectory 1つと、それが作るSwift module 1つ。daemonと同じbinaryにlinkされるが、`OverflowKit`には入らない (`Package.swift`は`Sources/Plugin*`を走査してtargetを作り、`OverflowKit`の`exclude`に足す。nix buildは`plugins`引数のmoduleだけをcompileしてlinkする)。`bar`は`Sources/Bar/`のcoreで、pluginではない (別processの`bar`コマンド)。
+
+入口は`Sources/Plugin<Name>/Plugin.swift`の`public final class Feature: OverflowPlugin` 1つだけ (`tools/plugin-list.py`がそう要求する)。状態は`Feature`が所有し、engineの操作は`PluginContext.host` (`PluginHost`。`Engine`が準拠する) 越しにだけ呼ぶ。`Engine`の型は受け取らない。
+
+daemonが呼ぶ順:
+
+- `init(context:)` — `DaemonDelegate.init`で生成する。`context`は`config`、`events`、`host`を持つ
+- `start()` — `applicationDidFinishLaunching`で、各pluginのcommandを登録してからlist順に1回ずつ
+- `prewarm()` — 起動0.1秒後
+- `stop()` — `stopServices`でlistの逆順
+- `reload(config:monitors:)` — `reload-config`のたび
+
+購読できるeventは`PluginEvents`の3つだけ (`panelChanged: Observers`、`freshKittyLaunch: Observers`、`backgroundChanged: ObserversOf<URL>`)。`add`はpublic、`send`はinternalなのでpluginはeventを発火できない。
+
+commandは`static let commands: [PluginCommandSpec]`に`Feature.make("usage", on: Feature.self) { feature, args in ... }`で宣言する。名前は`usage`の先頭語。daemonは起動時に`engine.add(command:)`で`PluginCommands`へ登録し、`perform`がcoreのswitchより先に引く。CLIのusageも同じ`commands`から作る。
+
+extension点 (`LayoutExtension`/`InputExtension`) は単一所有。`context.host.claim(layoutExtension:)`と`claim(inputExtension:)`が`Bool`を返し、2人目は拒否されてstderrにclaimantの型名が出る。`PluginCapsOverlay`は`CapsOverlayController`で両方を1回だけclaimする。
+
+self-testはpluginのdirectoryに置く自由関数 (`func name(_ test: inout SelfTest)`) で、`extension Feature: PluginSelfTests`の`static let selfTests: [SelfTestSuite]`に並べる。`--self-test`はcoreのsuiteの後にこれらを走らせる (`SelfTest.run(pluginSuites:)`)。pluginのdirectory内で`extension SelfTest`を書くと、そのblockは`SelfTests`に帰属し、pluginの型を使った時点で`SelfTests uses Plugin<Name>`としてlayer gateが落とす。
+
+pluginを足す順:
+
+1. `Sources/Plugin<Name>/`を作り、`Plugin.swift`に`Feature`を書く
+2. pluginのdirectoryを追加・削除したときは`swift package purge-cache`を実行する (SwiftPMはmanifestのdirectory走査をcacheする。nix buildは毎回評価するので不要)
+3. `python3 tools/plugin-list.py --emit-swift > Sources/CLI/InstalledPlugins.swift`で合成根を再生成してcommitする。toolはnixの既定listを選択として読むので、新名がまだlistにないときは`--plugins`で渡す
+4. `pkgs/mac-overflow-overview.nix`の既定の`plugins` listに名前を足す (手で保つ唯一のlist)
+5. `python3 tools/layer-gate.py` (`Plugins` rank。pluginは他のpluginを使ってはならない) と`python3 tools/plugin-list.py --check`
+6. `plugins = [ "Plugin<Name>" ]`と`plugins = []`の両方でbuildする
+
+build時の選択はderivationの`plugins`引数。既定は`[ "PluginCapsOverlay" "PluginKittyTint" "PluginWallpaper" ]`。空listはcoreだけ、単独・組み合わせは名前を並べる。
+
+```sh
+nix-build -E 'with import <nixpkgs> {}; callPackage ./pkgs/mac-overflow-overview.nix { plugins = [ "PluginWallpaper" ]; }'
+```
+
+pluginを外すとmoduleごとlinkされないので、そのcommandはusageにもdaemonのdispatchにも現れない。
+
 ## コマンド
 
 ```text

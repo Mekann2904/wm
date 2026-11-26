@@ -1430,6 +1430,14 @@ bezier移植・config parser・駐機geometry・workspace navigation・IPC parse
 testを含む。AXとScreenCaptureKitの実機挙動は手動確認。`--self-test`のtraceは
 一時ディレクトリへ書き、liveの`trace.log`と`trace.enabled`には触れない。
 
+`checkPhase`はその前に`tools/layer-gate.py`を走らせる。モジュールのSILと各ファイルが
+書いた型名からディレクトリ間の参照を読み、層順序 (`Model`, `Support`,
+`Spaces`/`Bar`/`Wallpaper`, `Windows`/`Persistence`/`Slide`, `Engine`, `UI`,
+`Daemon`/`SelfTests`/`CLI`) の上向き参照が`tools/layer-baseline.tsv`に載った対以外に
+ないことを確かめる。載った対が解消されたら行を消す (消さないと失敗する)。毎回、
+`Model/`に`Engine`を書き足したコピーをgateが拒むことも確かめる。
+`python3 tools/layer-gate.py --compare-xref DIR`は`tools/xref.py`の出力との差を並べる。
+
 `SelfTestLifecycle.swift`は実際のengine入口を通る10個の回帰testを追加する:
 native Space往復と画面間focus flip、切替前のpublication/pan/focus要求の無効化、
 不可視windowの誤retag・誤採用防止、駐機と複数画面の所属、新規・floating・panel・

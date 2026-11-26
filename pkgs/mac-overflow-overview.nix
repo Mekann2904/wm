@@ -54,6 +54,15 @@ stdenv.mkDerivation (finalAttrs: {
   doCheck = true;
   checkPhase = ''
     runHook preCheck
+    python3 tools/layer-gate.py
+    mkdir -p gate-probe
+    cp -R Sources gate-probe/Sources
+    printf 'enum GateProbe { static func uses(_ engine: Engine) -> Bool { true } }\n' > gate-probe/Sources/Model/GateProbe.swift
+    if python3 tools/layer-gate.py --root gate-probe --text-only --baseline tools/layer-baseline.tsv > gate-probe.log; then
+      echo "layer gate accepted a file in Model/ that names Engine"
+      exit 1
+    fi
+    grep -q "Model uses Engine: 1, NEW" gate-probe.log
     ./mac-overflow-overview --self-test
     swiftc -O tests/RuntimeLatencyMonitor.swift -framework CoreGraphics -o runtime-latency-monitor
     ./runtime-latency-monitor --self-test

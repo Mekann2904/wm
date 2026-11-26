@@ -23,7 +23,8 @@ Exit status is 0 when the SIL is identical. Otherwise the blocks that differ are
 written to DIFF.txt under --scratch and the exit status is 1.
 """
 
-TOP_LEVEL = re.compile(r"^sil[_a-z]* ")
+TOP_LEVEL = re.compile(r"^sil(?!_stage\b)[_a-z]* ")
+UUID = re.compile(r"[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12}")
 PACKAGE = """// swift-tools-version:5.9
 import PackageDescription
 
@@ -56,8 +57,17 @@ def compile_sil(package, module, sources, excludes, target, output):
     return output
 
 
+def canonical_uuids(text):
+    seen = {}
+
+    def replace(match):
+        return seen.setdefault(match.group(0), "UUID%d" % len(seen))
+
+    return UUID.sub(replace, text)
+
+
 def normalize(text, root, moves):
-    text = text.replace(root, "<ROOT>")
+    text = canonical_uuids(text.replace(root, "<ROOT>"))
     for old, new in moves.items():
         text = text.replace("<ROOT>/" + old, "<ROOT>/" + new)
     header, blocks, current = [], [], None
@@ -81,7 +91,8 @@ def normalize(text, root, moves):
         if cut < len(lines):
             sorted_blocks.append("\n".join(sorted(lines[cut:])))
         sorted_blocks.append("\n".join(lines[:cut]))
-    return "\n".join(header).strip(), sorted(sorted_blocks)
+    chunks = [chunk for chunk in "\n".join(header).split("\n\n") if chunk.strip()]
+    return "\n\n".join(sorted(chunks)), sorted(sorted_blocks)
 
 
 def prove(before, after, scratch, module, sources, excludes, target, moves):

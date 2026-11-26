@@ -42,7 +42,7 @@ xref-symbol-edges.tsv instead.
 Exit status is 0 when the gate passes and 1 when it rejects.
 """
 
-LAYERS = "Model,Support,Spaces|Bar|Wallpaper,Windows|Persistence|Slide,Engine,UI,Daemon|SelfTests,Plugins,CLI"
+LAYERS = "Model,Support,Spaces|Bar,Windows|Persistence|Slide,Engine,UI,Daemon|SelfTests,Plugins,CLI"
 PLUGIN_PREFIX = "Plugin"
 DECLARATION = re.compile(r"^(?:@[A-Za-z_][A-Za-z0-9_.]*(?:\((?:[^()\n]|\([^()\n]*\))*\))?\s+)*"
                          r"(?:(?:public|package|internal|final|private|fileprivate|indirect|open|required|nonisolated)\s+)*"
@@ -160,13 +160,18 @@ def as_set(modules):
     return {modules} if isinstance(modules, str) else set(modules)
 
 
-def root_of(mangled, module, known=None):
+def parse_root(mangled, module, known=None):
     body = mangled[2:]
     head = identifier(body, 0, words_of(module))
     if not head or head[0] not in (as_set(known) if known else as_set(module)):
         return None
     second = identifier(body, head[1], words_of(head[0]))
-    return FILE_PRIVATE.sub("", second[0]) if second else None
+    return (head[0], FILE_PRIVATE.sub("", second[0])) if second else None
+
+
+def root_of(mangled, module, known=None):
+    root = parse_root(mangled, module, known)
+    return root[1] if root else None
 
 
 def table_context(head, module):
@@ -270,9 +275,23 @@ def compile_sil(root, scratch, plugins=()):
 def sil_edges(text, owner, kinds, module, known=None):
     roots = {}
     for mangled in set(SYMBOL.findall(text)):
-        root = root_of(mangled, module, known)
+        root = parse_root(mangled, module, known)
         if root is not None:
             roots[mangled] = root
+    plugin_modules = {name for name in (known or [module]) if name.startswith(PLUGIN_PREFIX)}
+
+    def directory(root):
+        name, declaration = root
+        if name in plugin_modules:
+            return name
+        return owner.get(declaration)
+
+    def named_directory(name):
+        found = owner.get(name)
+        if module in plugin_modules and found in plugin_modules:
+            return module
+        return found
+
     edges, unattributed = Counter(), set()
     pattern = words([name for name, kind in kinds.items() if kind in TYPE_KINDS])
     for block in BLOCK.split(text)[1:]:
@@ -280,22 +299,25 @@ def sil_edges(text, owner, kinds, module, known=None):
         mangled = SYMBOL.search(head)
         context = roots.get(mangled.group(0)) if mangled else None
         if context is None and head.startswith(("sil_witness_table", "sil_vtable")):
-            context = table_context(head, module)
-        if context is not None and context not in owner:
-            context = next((roots[s] for s in SYMBOL.findall(block) if roots.get(s) in owner), context)
+            name = table_context(head, module)
+            context = (module, name) if name is not None else None
+        if context is not None and directory(context) is None:
+            context = next((roots[s] for s in SYMBOL.findall(block)
+                            if roots.get(s) and directory(roots[s]) is not None), context)
         if context is None:
             continue
-        if context not in owner:
-            unattributed.add(context)
+        here = directory(context)
+        if here is None:
+            unattributed.add(context[1])
             continue
         code = COMMENT.sub("", block)
-        used = {roots[s] for s in set(SYMBOL.findall(code)) if roots.get(s) in owner}
-        used |= {t for t in MEMBER.findall(code) if t in owner}
+        used = {(directory(roots[s]), roots[s][1]) for s in set(SYMBOL.findall(code)) if roots.get(s)}
+        used |= {(named_directory(t), t) for t in MEMBER.findall(code) if t in owner}
         if pattern:
-            used |= set(pattern.findall(code))
-        for name in used:
-            if owner[name] != owner[context]:
-                edges[(owner[context], owner[name])] += 1
+            used |= {(named_directory(t), t) for t in pattern.findall(code) if t in owner}
+        for target, _name in used:
+            if target is not None and target != here:
+                edges[(here, target)] += 1
     return edges, sorted(unattributed), len(roots)
 
 
@@ -549,6 +571,14 @@ def self_test(scratch):
     check.append(sil_edges(relative, widened, kinds, "ProbeSelfTests", ["ProbeSelfTests", "ProbeKit"])[0]
                  == Counter({("Tests", "Low"): 1})
                  and sil_edges(relative, widened, kinds, "ProbeSelfTests")[0] == Counter())
+    duplicate_owner = {"Feature": "PluginAlpha", "Panel": "PluginBeta",
+                       "PluginAlpha": "PluginAlpha", "PluginBeta": "PluginBeta"}
+    duplicate_sil = ("sil hidden @$s10PluginBeta7FeatureC5startyyF : $@convention(method) (@guaranteed Feature) -> () {\n"
+                     "bb0(%0 : @guaranteed Feature):\n"
+                     "  %1 = alloc_global @$s10PluginBeta5PanelC\n"
+                     "  return\n}\n")
+    check.append(sil_edges(duplicate_sil, duplicate_owner, {"Panel": "class"}, "PluginBeta",
+                           ["PluginAlpha", "PluginBeta"])[0] == Counter())
     check.append(sil_edges(FIXTURE_SIL, owner, dict.fromkeys(owner, "let"), "Kit")[0]
                  == Counter({("Low", "Mid"): 1, ("Top", "Mid"): 2, ("Mid", "Top"): 1})
                  and sil_edges(FIXTURE_SIL, owner, kinds, "Elsewhere") == (Counter(), ["Server"], 0)
@@ -668,7 +698,8 @@ def self_test(scratch):
            "comments and other modules add nothing, a witness table and a member reference count, " \
            "the library targets of Package.swift are read in dependency order, a written type name counts and a string does not, " \
            "a new pair rejects, a stale baseline line rejects, a directory outside the order rejects, " \
-           "a Plugin directory joins the Plugins rank and a plugin that uses a plugin rejects" % len(check)
+           "a Plugin directory joins the Plugins rank and a plugin that uses a plugin rejects, " \
+           "and a block of a plugin's own module stays in that plugin" % len(check)
 
 
 def main():

@@ -221,9 +221,11 @@ def parse_matrix(path):
             raise SystemExit("matrix columns %s and %s share their first 8 characters" % (matches[0], matches[1]))
         names[column] = matches[0] if matches else column
     rows = {}
+    known = set(names.values()) | set(names)
     for line in lines[first + 1:]:
         cells = line.split()
-        if cells and not line.startswith(" ") and cells[0][:8] in columns and len(cells) == len(columns) + 1:
+        if (cells and not line.startswith(" ") and cells[0] in known
+                and (cells[0][:8] in columns or len(cells) == len(columns) + 1)):
             values = ["0" if cell == "." else cell for cell in cells[1:]]
             rows[cells[0]] = {names[column]: value for column, value in zip(columns, values)}
     return rows
@@ -244,6 +246,12 @@ def compare_matrices(predicted, actual, expectations=()):
             raise SystemExit("--expect takes FROM TO=VALUE, not %r" % spec)
         wanted[(parts[0], parts[1])] = cell_value(value)
     compared, differences, explained, seen = 0, [], [], set()
+    only = {}
+    for label, side, other in (("prediction", expected, measured), ("measurement", measured, expected)):
+        names = sorted(set(side) - set(other))
+        if names:
+            only[label] = names
+            print("directories only in the %s, not compared: %s" % (label, ", ".join(names)))
     for row in sorted(set(measured) & set(expected)):
         for column, value in measured[row].items():
             if column not in expected[row]:
@@ -369,13 +377,22 @@ def self_test(scratch):
     compared, differences, explained = compare_matrices(long_a, long_b, ["PluginKittyTint Persistence=5"])
     check.append(compared == 4 and differences == [] and len(explained) == 1
                  and "PluginKittyTint uses Persistence: predicted 0, measured 5" in explained[0])
+    long_c = os.path.join(scratch, "long-c.txt")
+    with open(long_c, "w", encoding="utf-8") as handle:
+        handle.write("directory matrix after the moves\n")
+        handle.write("                  Persistence PluginKittyTint Windows\n")
+        handle.write("Persistence                  .              .       7\n")
+        handle.write("PluginKittyTint              .              2       .\n")
+    compared, differences, explained = compare_matrices(long_c, long_a)
+    check.append(compared == 4 and differences == [])
     if not all(check):
         raise SystemExit("SELF-TEST FAILED: %s" % check)
     return "SELF-TEST PASSED: a 3-directory cycle is reported, a file move that breaks it leaves none, " \
            "a symbol move leaves the cycle its old file still closes, a layer order lists the references it rejects, " \
            "and a nested symbol move relocates body, nested and same-file references, a same-named " \
            "member of another declaration only without a container; an expected cell must differ with the stated value; " \
-           "a directory whose name is longer than the 8 characters of its matrix column is compared under its full name"
+           "a directory whose name is longer than the 8 characters of its matrix column is compared under its full name " \
+           "in a rendered prediction and in a measured matrix, and a directory present on one side only is listed"
 
 
 def main():

@@ -20,7 +20,8 @@ symbol and for the places that use it, and writes symbol, file and directory
 edges plus the strongly connected components of both graphs. Each symbol also
 records where it is declared and which references sit inside which declaration,
 so a symbol move can be replayed afterwards; references inside the declaring
-file are kept in xref-local-edges.tsv.
+file are kept in xref-local-edges.tsv with the symbol they refer to. xref-symbol-edges.tsv has one row per
+declaring symbol, with the container it is declared in.
 
     python3 tools/xref.py --out DIR [--package DIR] [--self-test]"""
 
@@ -212,7 +213,7 @@ def collect(root, files, report):
                 for reference in references:
                     target = os.path.realpath(reference["uri"].replace("file://", "", 1))
                     if target == path:
-                        local.append((path, symbol["name"], reference["range"]["start"]["line"]))
+                        local.append((path, symbol["name"], parent, reference["range"]["start"]["line"]))
                         continue
                     uses[target] += 1
                     locations.append((target, reference["range"]["start"]["line"]))
@@ -322,12 +323,13 @@ def analyze(root, files, declarations, edges, headers, local, out):
     relative = lambda p: os.path.relpath(p, root)
     ranges = declaration_ranges(declarations, headers)
     local_rows = Counter()
-    for path, name, line in local:
+    for path, name, target, line in local:
         found = innermost(ranges[path], line)
         if found is not None:
-            local_rows[(path, found[2], found[3], name)] += 1
-    tsv(os.path.join(out, "xref-local-edges.tsv"), ["file", "from_symbol", "container", "to_symbol", "refs"],
-        sorted((relative(p), source, container, name, count) for (p, source, container, name), count in local_rows.items()))
+            local_rows[(path, found[2], found[3], name, target)] += 1
+    tsv(os.path.join(out, "xref-local-edges.tsv"), ["file", "from_symbol", "container", "to_symbol", "to_container", "refs"],
+        sorted((relative(p), source, container, name, target, count)
+               for (p, source, container, name, target), count in local_rows.items()))
     symbol_rows = [(relative(p), line, kind, name, sum(uses.values()), len(uses),
                     ",".join(sorted(relative(t) for t in uses))) for p, line, kind, name, uses, *_ in declarations]
     tsv(os.path.join(out, "xref-declarations.tsv"),
@@ -344,16 +346,16 @@ def analyze(root, files, declarations, edges, headers, local, out):
         ["file", "line", "kind", "symbol", "refs", "files", "used_in"], symbol_rows)
     file_edges, symbol_edges = Counter(), Counter()
     file_symbols = defaultdict(set)
-    for path, _line, kind, name, uses, *_ in declarations:
+    for path, _line, kind, name, uses, _locations, _start, _end, container in declarations:
         for target, count in uses.items():
             a, b = relative(target), relative(path)
             file_edges[(a, b)] += count
             file_symbols[(a, b)].add(name)
-            symbol_edges[(a, b, name, kind)] += count
+            symbol_edges[(a, b, name, kind, container)] += count
     tsv(os.path.join(out, "xref-file.tsv"), ["from_file", "to_file", "refs", "symbols"],
         sorted((a, b, n, len(file_symbols[(a, b)])) for (a, b), n in file_edges.items()))
-    tsv(os.path.join(out, "xref-symbol-edges.tsv"), ["from_file", "to_file", "symbol", "kind", "refs"],
-        sorted((a, b, name, kind, n) for (a, b, name, kind), n in symbol_edges.items()))
+    tsv(os.path.join(out, "xref-symbol-edges.tsv"), ["from_file", "to_file", "symbol", "kind", "refs", "container"],
+        sorted((a, b, name, kind, n, container) for (a, b, name, kind, container), n in symbol_edges.items()))
     dirs = sorted({directory_of(root, p) for p in files})
     dir_edges = Counter()
     dir_symbols = defaultdict(set)

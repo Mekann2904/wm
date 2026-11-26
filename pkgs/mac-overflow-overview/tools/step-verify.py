@@ -13,7 +13,8 @@ debug build of the working tree, N self-test runs whose failures must all be in
 the known flaky set (a known flaky check may fail in every one of the N runs),
 an xref report of the working tree, and a comparison of that report's directory
 matrix with the prediction made from the previous xref report. Without
---predict-from the prediction is made from an xref run on the --before tree.
+--predict-from the prediction is made from an xref run on the --before tree,
+archived with git archive when --no-sil leaves no tree from the SIL step.
 
     python3 tools/step-verify.py --out DIR [--before HEAD] [--runs 3] [--no-sil] \\
         [--sil-move OLD=NEW ...] [--predict-from PREV_XREF_DIR] [--move SPEC ...] [--move-symbol SPEC ...]
@@ -165,13 +166,16 @@ def main():
     if ok:
         ok, measured, text = xref(args.out, skip=args.xref_skip)
         checks.append((ok, text))
-    if ok and (args.predict_from or args.move or args.move_symbol):
+    if ok:
         previous = args.predict_from
         if not previous:
-            if args.no_sil:
-                ok, text = False, "prediction needs --predict-from or the SIL step (which archives --before)"
-            else:
-                ok, previous, text = xref(args.out, getattr(sil, "tree", None), "xref-before", args.xref_skip)
+            tree = getattr(sil, "tree", None)
+            try:
+                tree = tree or archive(args.before, os.path.join(args.out, "before"))
+            except Exception as error:
+                ok, text = False, "xref of --before could not run: %s" % error
+            if ok:
+                ok, previous, text = xref(args.out, tree, "xref-before", args.xref_skip)
                 checks.append((ok, text))
         if ok:
             ok, text = predict(args.out, previous, args.move, args.move_symbol, measured)

@@ -14,13 +14,17 @@ Runs `swiftc -emit-sil -wmo` over the sources of one module in each tree, writes
 SIL file per tree, and compares the two as sorted lists of top-level blocks.
 Normalization replaces the package root with <ROOT>, rewrites the source paths
 given by --move OLD=NEW in the baseline, gives the existential opening UUIDs of
-each compile canonical names, and sorts the declaration listing and the blocks.
+each compile canonical names, and sorts the declaration listing and the blocks;
+the gap before a comment is one space.
 The SIL is compiled without debug information, so it carries no source positions;
 a difference in a literal, a type or a call is still a difference. The file listing
-is compared apart, and so are import lines; a file that exists on one side only is reported, not a difference.
+is compared apart, and so are import lines; a file that exists on one side only is
+reported, not a difference.
+A trap message names its file (#fileID); --fileid OLD=NEW accepts that one literal for code moved
+into a new file when the block is otherwise identical.
 
     python3 tools/sil-proof.py --before DIR --after DIR --scratch DIR --module NAME \
-        [--sources DIR ...] [--exclude PATH ...] [--move OLD=NEW ...]
+        [--sources DIR ...] [--exclude PATH ...] [--move OLD=NEW ...] [--fileid OLD=NEW ...]
 
 Exit status is 0 when the SIL is identical. Otherwise the blocks that differ are
 written to DIFF.txt under --scratch and the exit status is 1.
@@ -28,6 +32,8 @@ written to DIFF.txt under --scratch and the exit status is 1.
 
 TOP_LEVEL = re.compile(r"^sil(?!_stage\b)[_a-z]* ")
 LISTING = re.compile(r"^//   '[^']+\.swift' => '<ROOT>/.+'$")
+COMMENT_GAP = re.compile(r" {2,}//")
+FILEID_LENGTH = re.compile(r'(string_literal utf8 "[^"]+"[^\n]*\n[^\n]*integer_literal \$Builtin\.Word, )\d+')
 UUID = re.compile(r"[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12}")
 PACKAGE = """// swift-tools-version:5.9
 import PackageDescription
@@ -76,6 +82,7 @@ def normalize(text, root, moves):
         text = text.replace("<ROOT>/" + old, "<ROOT>/" + new)
     header, blocks, current, listing = [], [], None, Counter()
     for line in text.split("\n"):
+        line = COMMENT_GAP.sub(" //", line)
         if LISTING.match(line):
             name = line.split("'")
             listing[(name[1], name[-2].rsplit("/", 1)[-1])] += 1
@@ -103,7 +110,16 @@ def normalize(text, root, moves):
     return lines, sorted(sorted_blocks), listing
 
 
-def prove(before, after, scratch, module, sources, excludes, target, moves):
+def retarget_fileid(block, old, new):
+    marker = 'string_literal utf8 "%s"' % old
+    if marker not in block:
+        return block
+    literal = 'string_literal utf8 "%s"' % new
+    retargeted = block.replace(marker, literal)
+    return FILEID_LENGTH.sub(lambda match: match.group(1) + str(len(new)), retargeted, count=1)
+
+
+def prove(before, after, scratch, module, sources, excludes, target, moves, fileids=()):
     outputs = []
     for name, tree in (("before", before), ("after", after)):
         outputs.append(compile_sil(os.path.realpath(tree), module, sources, excludes, target,
@@ -117,9 +133,18 @@ def prove(before, after, scratch, module, sources, excludes, target, moves):
     only_header_before = sorted(set(header_before) - set(header_after))
     only_header_after = sorted(set(header_after) - set(header_before))
     files_before, files_after = listed_before - listed_after, listed_after - listed_before
+    fileid_only = []
+    for old, new in fileids:
+        for block in sorted(only_before):
+            candidate = retarget_fileid(block, old, new)
+            if candidate != block and only_after[candidate]:
+                only_before[block] -= 1
+                only_after[candidate] -= 1
+                fileid_only.append("%s: %s -> %s" % (block.split("\n")[0].split("@")[1].split(" : ")[0], old, new))
+    only_before, only_after = +only_before, +only_after
     identical = not only_header_before and not only_header_after and not only_before and not only_after
     with open(os.path.join(scratch, "DIFF.txt"), "w", encoding="utf-8") as diff:
-        if not identical or files_before or files_after:
+        if not identical or files_before or files_after or fileid_only:
             diff.write("== header lines only before: %d, only after: %d\n" % (len(only_header_before), len(only_header_after)))
             for line in only_header_before:
                 diff.write("-- header before\n%s\n" % line)
@@ -129,6 +154,8 @@ def prove(before, after, scratch, module, sources, excludes, target, moves):
                 diff.write("-- file only before %s\n" % (name,))
             for name in sorted(files_after):
                 diff.write("++ file only after %s\n" % (name,))
+            for entry in fileid_only:
+                diff.write("~ file id literal only %s\n" % entry)
             for block in sorted(only_before):
                 diff.write("-- before\n%s\n" % block)
             for block in sorted(only_after):
@@ -140,6 +167,8 @@ def prove(before, after, scratch, module, sources, excludes, target, moves):
     if files_before or files_after:
         report.append("files only before %s, only after %s" % (
             sorted(name[0] for name in files_before), sorted(name[0] for name in files_after)))
+    if fileid_only:
+        report.append("blocks that differ only by the file id of a trap message: %d" % len(fileid_only))
     report.append("SIL %s" % ("IDENTICAL" if identical else "DIFFERENT"))
     return identical, report
 
@@ -152,8 +181,9 @@ def write_probe(root, variant, moved=False):
         handle.write("public enum Shape {\n    case square, circle\n    public var sides: Int {\n"
                      "        switch self {\n        case .square: return 4\n        case .circle: return 0\n        }\n    }\n"
                      "    fileprivate var secret: Int { 7 }\n}\n")
-    extra = "public func describe(_ shape: Shape) -> String {\n    return \"sides \\(shape.sides) limit \\(limit)\"\n}\n" \
-            "public let limit = %d\n" % variant
+    extra = "public func describe(_ shape: Shape) -> String {\n"
+    extra += "    if shape.sides > 3 { fatalError(\"unsupported shape\") }\n"
+    extra += "    return \"sides \\(shape.sides) limit \\(limit)\"\n}\npublic let limit = %d\n" % variant
     if moved == "split":
         target = os.path.join(root, "Sources", "Probe", "Other.swift")
     else:
@@ -179,21 +209,27 @@ def self_test():
         with open(os.path.join(scratch, "proof-moved", "DIFF.txt"), encoding="utf-8") as handle:
             if handle.read():
                 raise SystemExit("SELF-TEST FAILED: DIFF.txt is not empty for identical SIL")
-        same, report = prove(trees["before"], trees["changed"], os.path.join(scratch, "proof-changed"), "Probe",
-                             ["Sources/Probe"], [], "arm64-apple-macos12.0", {})
         split, split_report = prove(trees["before"], trees["split"], os.path.join(scratch, "proof-split"), "Probe",
                                     ["Sources/Probe"], [], "arm64-apple-macos12.0", {})
-        if not split or "only after ['Probe/Other.swift']" not in " ".join(split_report):
+        if split or "only after ['Probe/Other.swift']" not in " ".join(split_report):
+            raise SystemExit("SELF-TEST FAILED: a trap message kept the old file id: %s" % split_report)
+        split, split_report = prove(trees["before"], trees["split"], os.path.join(scratch, "proof-split-id"), "Probe",
+                                    ["Sources/Probe"], [], "arm64-apple-macos12.0", {},
+                                    [("Probe/Measure.swift", "Probe/Other.swift")])
+        if not split or "differ only by the file id of a trap message: 1" not in " ".join(split_report) \
+                or "only after ['Probe/Other.swift']" not in " ".join(split_report):
             raise SystemExit("SELF-TEST FAILED: a declaration moved into a new file changed the SIL: %s" % split_report)
-        if same:
-            raise SystemExit("SELF-TEST FAILED: a changed literal did not change the SIL: %s" % report)
+        strict, strict_report = prove(trees["before"], trees["changed"], os.path.join(scratch, "proof-changed"), "Probe",
+                                      ["Sources/Probe"], [], "arm64-apple-macos12.0", {})
+        if strict:
+            raise SystemExit("SELF-TEST FAILED: a changed literal did not change the SIL: %s" % strict_report)
         with open(os.path.join(scratch, "proof-changed", "DIFF.txt"), encoding="utf-8") as handle:
             diff = handle.read()
         if "++ after" not in diff or "integer_literal $Builtin.Int64, 9" not in diff:
-                raise SystemExit("SELF-TEST FAILED: DIFF.txt does not show the changed block")
+            raise SystemExit("SELF-TEST FAILED: DIFF.txt does not show the changed block")
         return "SELF-TEST PASSED: a file moved to another directory gives identical SIL, a declaration moved into " \
-               "a new file gives identical SIL with the new file listed, a changed literal gives DIFFERENT SIL " \
-               "with the changed block in DIFF.txt"
+               "a new file gives identical SIL with the new file listed and the file id of its trap message named " \
+               "only when declared, a changed literal gives DIFFERENT SIL with the changed block in DIFF.txt"
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
 
@@ -211,11 +247,15 @@ def main():
     parser.add_argument("--exclude", nargs="*", default=[], help="paths under the package that belong to other targets")
     parser.add_argument("--target", default="arm64-apple-macos14.0", help="target triple")
     parser.add_argument("--move", action="append", default=[], help="OLD=NEW source path, applied to the baseline")
+    parser.add_argument("--fileid", action="append", default=[], dest="fileids",
+                        help="OLD=NEW module file id (MODULE/File.swift) of code moved into a new file; a trap message "
+                             "that names the old file is accepted when the block is otherwise identical")
     args = parser.parse_args()
     os.makedirs(args.scratch, exist_ok=True)
     moves = dict(text.rsplit("=", 1) for text in args.move)
+    fileids = [tuple(text.rsplit("=", 1)) for text in args.fileids]
     identical, report = prove(args.before, args.after, args.scratch, args.module, args.sources, args.exclude,
-                              args.target, moves)
+                              args.target, moves, fileids)
     print("\n".join(report))
     print("sil-proof: %s, details in %s" % ("identical" if identical else "DIFFERENT", args.scratch), file=sys.stderr)
     sys.exit(0 if identical else 1)

@@ -18,8 +18,8 @@ matrix with the prediction made from the previous xref report. Without
     python3 tools/step-verify.py --out DIR [--before HEAD] [--runs 3] [--no-sil] \\
         [--sil-move OLD=NEW ...] [--predict-from PREV_XREF_DIR] [--move SPEC ...] [--move-symbol SPEC ...]
 
---sil-move and --move/--move-symbol take the same values as sil-proof.py and
-xref-whatif.py. The exit status is 0 only when every check is green.
+--sil-move and --sil-fileid take the same values as sil-proof.py (--move and
+--fileid), --move/--move-symbol the values of xref-whatif.py. The exit status is 0 only when every check is green.
 Exit status 2 means a check could not run; its error is in the log.
 
 MOO_KNOWN_FLAKY lists selftest-checks.tsv files (path separator between them)
@@ -51,7 +51,7 @@ def archive(revision, directory):
     return os.path.join(directory, "pkgs", "mac-overflow-overview")
 
 
-def sil(out, before, moves):
+def sil(out, before, moves, fileids):
     import importlib.util
     spec = importlib.util.spec_from_file_location("sil_proof", os.path.join(TOOLS, "sil-proof.py"))
     sil_proof = importlib.util.module_from_spec(spec)
@@ -60,7 +60,7 @@ def sil(out, before, moves):
     os.makedirs(scratch, exist_ok=True)
     tree = archive(before, os.path.join(scratch, "before"))
     identical, report = sil_proof.prove(tree, PACKAGE, scratch, "OverflowKit", ["Sources"], ["Sources/CLI"],
-                                        "arm64-apple-macos14.0", moves)
+                                        "arm64-apple-macos14.0", moves, fileids)
     sil.tree = tree
     return identical, "SIL: " + "; ".join(report)
 
@@ -132,6 +132,7 @@ def main():
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--no-sil", action="store_true")
     parser.add_argument("--sil-move", action="append", default=[])
+    parser.add_argument("--sil-fileid", action="append", default=[])
     parser.add_argument("--predict-from", help="xref directory of the previous step; default: an xref run on --before")
     parser.add_argument("--move", action="append", default=[])
     parser.add_argument("--move-symbol", action="append", default=[])
@@ -141,7 +142,8 @@ def main():
     checks = []
     if not args.no_sil:
         try:
-            ok, text = sil(args.out, args.before, dict(m.rsplit("=", 1) for m in args.sil_move))
+            ok, text = sil(args.out, args.before, dict(m.rsplit("=", 1) for m in args.sil_move),
+                           [tuple(m.rsplit("=", 1)) for m in args.sil_fileid])
         except Exception as error:
             ok, text = False, "SIL: could not run: %s" % error
         checks.append((ok, text))

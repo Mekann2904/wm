@@ -16,6 +16,7 @@ AX API + 画面外駐機による仮想workspace (SIP無効化なし) で実装�
 | `Model/OverviewModel.swift` | C++ `OverviewModel` の移植。workspace cardと遷移の幾何 |
 | `Model/Bezier.swift` | hyprutils `CBezierCurve` の移植。`default`制御点 (0.0,0.75),(0.15,1.0) |
 | `Model/BarStyle.swift` | status barの高さ・透過率・padding・フォント (`NSFont`)・文字色 (`NSColor`) の定数と関数 |
+| `Model/MonitorInfo.swift` | monitorのid (`MonitorId`)・UUID・workArea/frame (`Box`)・backingScaleと、`NSScreen`からの一覧 (`MonitorInfo.all()`)、displayの同一性 |
 | `Engine/LayoutPublication.swift` | C++ `LayoutPublicationCoordinator` の移植。animated layout publicationのgeneration管理 (commit 33b384a相当) |
 | `Support/Config.swift` | TOMLの厳密サブセットparser (`inner-gap`/`outer-gap`=Hyprland gaps、`[border]`=border_size/col.active_border/col.inactive_border) |
 | `Support/InteractionLatencyPolicy.swift` | 100ms budgetのcanonical分解 (input/animation/AX/probe/retry/検証ラダー/reassert/proxy期限) |

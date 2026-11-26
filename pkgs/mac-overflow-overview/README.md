@@ -15,6 +15,7 @@ AX API + 画面外駐機による仮想workspace (SIP無効化なし) で実装�
 | `Model/Model.swift` | C++ `Model` の正確なSwift移植。column構造、挿入規則、geometry、viewport |
 | `Model/OverviewModel.swift` | C++ `OverviewModel` の移植。workspace cardと遷移の幾何 |
 | `Model/Bezier.swift` | hyprutils `CBezierCurve` の移植。`default`制御点 (0.0,0.75),(0.15,1.0) |
+| `Model/BarStyle.swift` | status barの高さ・透過率・padding・フォント (`NSFont`)・文字色 (`NSColor`) の定数と関数 |
 | `Engine/LayoutPublication.swift` | C++ `LayoutPublicationCoordinator` の移植。animated layout publicationのgeneration管理 (commit 33b384a相当) |
 | `Support/Config.swift` | TOMLの厳密サブセットparser (`inner-gap`/`outer-gap`=Hyprland gaps、`[border]`=border_size/col.active_border/col.inactive_border) |
 | `Support/InteractionLatencyPolicy.swift` | 100ms budgetのcanonical分解 (input/animation/AX/probe/retry/検証ラダー/reassert/proxy期限) |
@@ -63,7 +64,7 @@ AX API + 画面外駐機による仮想workspace (SIP無効化なし) で実装�
 | `Engine/FocusArbiter.swift` | engine発focusのintent管理・activation echo guard・ bounded再assert |
 | `Engine/WindowChangeInterpreter.swift` | 外部move/resize分類 (drag/resize解釈)・`DeferredBatch` (入力バースト中の一括遅延) |
 | `Support/Ipc.swift` | unix domain socket JSON lines (server + client) |
-| `Bar/BarFormat.swift` | status barのPURE層: 書式・色・bar geometry・カレンダー/notch推定。glyph/codepoint含めhelperとの一致契約はSelfTestが固定 |
+| `Bar/BarFormat.swift` | status barのPURE層: 書式・bar geometry・カレンダー/notch推定。glyph/codepoint含めhelperとの一致契約はSelfTestが固定 |
 | `Bar/StatusBar.swift` | status bar (`bar`): 画面ごとのtop strip NSPanel、中央clock・agent monitor card描画、clickでカレンダー+DNS popup、popup内からcontrollerのcursor/game passthrough modeを明示切替、flock単一instance。内蔵パネル稼働中は内蔵のみ表示 (外部専用構成は全画面) |
 | `Bar/ControllerModeClient.swift` | status bar popupからcontroller companionへmode状態照会・切替を行うlocal socket client |
 | `Bar/AgentMonitor.swift` | bar用のローカルcoding agent monitor (lifecycle報告優先 + session file末尾検出fallback。cardはkindではなくsession単位) |

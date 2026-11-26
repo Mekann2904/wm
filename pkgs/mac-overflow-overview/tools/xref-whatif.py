@@ -27,6 +27,7 @@ Output: the directory matrix after the moves, the directory cycles that remain,
 the cross-directory edges inside each cycle, and the references the layer order rejects.
 
   --compare A B                  print the cells where two rendered matrices differ; a dot and 0 both mean no reference
+  --expect "FROM TO=VALUE"       a differing cell that the change explains; every differing cell must be expected and every expect must differ
 
 A prediction made before a move and the xref report made after it should compare equal.
 """
@@ -220,18 +221,43 @@ def parse_matrix(path):
     return rows
 
 
-def compare_matrices(predicted, actual):
+def cell_value(text):
+    text = text.strip()
+    return "0" if text in ("", ".", "0") else text
+
+
+def compare_matrices(predicted, actual, expectations=()):
     expected, measured = parse_matrix(predicted), parse_matrix(actual)
-    compared, differences = 0, []
+    wanted = {}
+    for spec in expectations:
+        cells, _, value = spec.partition("=")
+        parts = cells.split()
+        if len(parts) != 2 or not _:
+            raise SystemExit("--expect takes FROM TO=VALUE, not %r" % spec)
+        wanted[(parts[0], parts[1])] = cell_value(value)
+    compared, differences, explained, seen = 0, [], [], set()
     for row in sorted(set(measured) & set(expected)):
         for column, value in measured[row].items():
             full = [name for name in expected[row] if name[:8] == column]
             if not full:
                 continue
             compared += 1
-            if expected[row][full[0]] != value:
-                differences.append("%s uses %s: predicted %s, measured %s" % (row, column, expected[row][full[0]], value))
-    return compared, differences
+            before = expected[row][full[0]]
+            if before != value:
+                key = (row, full[0])
+                if key in wanted:
+                    seen.add(key)
+                    if wanted[key] == value:
+                        explained.append("%s uses %s: predicted %s, measured %s (expected)" % (row, full[0], before, value))
+                    else:
+                        differences.append("%s uses %s: predicted %s, measured %s, expected %s" % (
+                            row, full[0], before, value, wanted[key]))
+                else:
+                    differences.append("%s uses %s: predicted %s, measured %s" % (row, full[0], before, value))
+    for key, value in sorted(wanted.items()):
+        if key not in seen:
+            differences.append("expected %s uses %s=%s but the matrices agree" % (key[0], key[1], value))
+    return compared, differences, explained
 
 
 def self_test(scratch):
@@ -309,16 +335,29 @@ def self_test(scratch):
         handle.write(rendered)
     with open(os.path.join(scratch, "matrix-b.txt"), "w", encoding="utf-8") as handle:
         handle.write(rendered.replace("    2\n", "    9\n", 1))
-    compared, differences = compare_matrices(os.path.join(scratch, "matrix-a.txt"), os.path.join(scratch, "matrix-a.txt"))
-    check.append(compared == 4 and differences == [])
-    compared, differences = compare_matrices(os.path.join(scratch, "matrix-a.txt"), os.path.join(scratch, "matrix-b.txt"))
-    check.append(compared == 4 and differences == ["Low uses Top: predicted 2, measured 9"])
+    a, b = os.path.join(scratch, "matrix-a.txt"), os.path.join(scratch, "matrix-b.txt")
+    compared, differences, explained = compare_matrices(a, a)
+    check.append(compared == 4 and differences == [] and explained == [])
+    compared, differences, explained = compare_matrices(a, b)
+    check.append(compared == 4 and differences == ["Low uses Top: predicted 2, measured 9"] and explained == [])
+    compared, differences, explained = compare_matrices(a, b, ["Low Top=9"])
+    check.append(compared == 4 and differences == [] and len(explained) == 1 and "expected" in explained[0])
+    compared, differences, explained = compare_matrices(a, b, ["Low Top=2"])
+    check.append("expected 2" in differences[0])
+    compared, differences, explained = compare_matrices(a, b, ["Top Low=0"])
+    check.append(any("but the matrices agree" in difference for difference in differences))
+    try:
+        compare_matrices(a, b, ["Low=9"])
+        loose = "accepted"
+    except SystemExit:
+        loose = "rejected"
+    check.append(loose == "rejected")
     if not all(check):
         raise SystemExit("SELF-TEST FAILED: %s" % check)
     return "SELF-TEST PASSED: a 3-directory cycle is reported, a file move that breaks it leaves none, " \
            "a symbol move leaves the cycle its old file still closes, a layer order lists the references it rejects, " \
            "and a nested symbol move relocates body, nested and same-file references, a same-named " \
-           "member of another declaration only without a container"
+           "member of another declaration only without a container; an expected cell must differ with the stated value"
 
 
 def main():
@@ -333,14 +372,19 @@ def main():
     parser.add_argument("--layers", default="", help="comma separated directory order from the bottom")
     parser.add_argument("--out", help="write the report here instead of stdout")
     parser.add_argument("--compare", nargs=2, metavar=("PREDICTED", "MEASURED"), help="compare two rendered matrices")
+    parser.add_argument("--expect", action="append", default=[], metavar="FROM TO=VALUE",
+                        help="a differing cell that the change explains; every differing cell must be expected")
     args = parser.parse_args()
     if not args.compare and not args.xref:
         parser.error("--xref is required unless --compare is given")
     if args.compare:
-        compared, differences = compare_matrices(*args.compare)
+        compared, differences, explained = compare_matrices(*args.compare, args.expect)
         for difference in differences:
             print(difference)
-        print("matrix cells compared: %d, differing: %d" % (compared, len(differences)))
+        for cell in explained:
+            print(cell)
+        print("matrix cells compared: %d, differing: %d, explained: %d, unexplained: %d" % (
+            compared, len(differences) + len(explained), len(explained), len(differences)))
         sys.exit(1 if differences else 0)
     rows = load(os.path.join(args.xref, "xref-symbol-edges.tsv"))
     body = load_table(os.path.join(args.xref, "xref-body-edges.tsv"), ["from_file", "from_symbol", "container", "to_file", "to_symbol", "refs"])

@@ -19,6 +19,8 @@ archived with git archive when --no-sil leaves no tree from the SIL step.
     python3 tools/step-verify.py --out DIR [--before HEAD] [--runs 3] [--no-sil] \\
         [--sil-move OLD=NEW ...] [--predict-from PREV_XREF_DIR] [--move SPEC ...] [--move-symbol SPEC ...]
 
+--expect-cell is passed to xref-whatif.py as --expect: an interface change makes
+a cell differ from the move-only prediction, and every such cell must be stated.
 --xref-skip is passed to xref.py as --skip for the measured tree and for the
 --before tree alike, so the two matrices count the same files.
 --sil-move and --sil-fileid take the same values as sil-proof.py (--move and
@@ -114,7 +116,7 @@ def xref(out, package=None, name="xref", skip=()):
     return True, directory, "xref: " + "; ".join(summary)
 
 
-def predict(out, previous, moves, symbols, measured):
+def predict(out, previous, moves, symbols, measured, expects=()):
     target = os.path.join(out, "xref-whatif-prediction.txt")
     command = [sys.executable, os.path.join(TOOLS, "xref-whatif.py"), "--xref", previous, "--out", target]
     for move in moves:
@@ -124,8 +126,11 @@ def predict(out, previous, moves, symbols, measured):
     code, path = log(out, "xref-whatif", command)
     if code != 0:
         return False, "prediction failed, see %s" % path
-    code, path = log(out, "xref-whatif-compare", [sys.executable, os.path.join(TOOLS, "xref-whatif.py"), "--compare", target,
-                                                   os.path.join(measured, "xref-dir-matrix.txt")])
+    command = [sys.executable, os.path.join(TOOLS, "xref-whatif.py"), "--compare", target,
+               os.path.join(measured, "xref-dir-matrix.txt")]
+    for cell in expects:
+        command += ["--expect", cell]
+    code, path = log(out, "xref-whatif-compare", command)
     with open(path, encoding="utf-8") as handle:
         last = handle.read().strip().splitlines()[-1]
     return code == 0, "prediction vs measured: " + last
@@ -144,6 +149,8 @@ def main():
                         help="directory whose files xref.py keeps closed (see its --skip)")
     parser.add_argument("--move", action="append", default=[])
     parser.add_argument("--move-symbol", action="append", default=[])
+    parser.add_argument("--expect-cell", action="append", default=[], metavar="FROM TO=VALUE",
+                        help="a differing matrix cell that the interface change explains (see xref-whatif.py --expect)")
     args = parser.parse_args()
     os.makedirs(args.out, exist_ok=True)
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
@@ -178,7 +185,7 @@ def main():
                 ok, previous, text = xref(args.out, tree, "xref-before", args.xref_skip)
                 checks.append((ok, text))
         if ok:
-            ok, text = predict(args.out, previous, args.move, args.move_symbol, measured)
+            ok, text = predict(args.out, previous, args.move, args.move_symbol, measured, args.expect_cell)
             checks.append((ok, text))
     for ok, text in checks:
         print(("PASS " if ok else "FAIL ") + text)

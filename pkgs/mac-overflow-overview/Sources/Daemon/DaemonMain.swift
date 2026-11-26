@@ -2,7 +2,11 @@ import Cocoa
 
 public enum DaemonMain {
 
-    public static func run(configPath: String, lockPath: String) {
+    public static func run(
+        configPath: String,
+        lockPath: String,
+        plugins: [any OverflowPlugin.Type]
+    ) {
         redirectStderrToFile()
         startDaemonLogCapWatch()
 
@@ -27,7 +31,7 @@ public enum DaemonMain {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
 
-        let delegate = DaemonDelegate(config: config, configPath: configPath)
+        let delegate = DaemonDelegate(config: config, configPath: configPath, plugins: plugins)
         app.delegate = delegate
 
         var retainedSignalSources: [DispatchSourceSignal] = []
@@ -57,6 +61,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
     let capsOverlay: CapsOverlayController
     let tint: WallpaperTintController
     let server: Ipc.Server
+    let plugins: [any OverflowPlugin]
     let configPath: String
     let input = InputController()
     var liveTimer: Timer?
@@ -68,8 +73,14 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
 
     private let handlerBox = HandlerBox()
 
-    init(config: Config, configPath: String, monitors: [MonitorInfo] = MonitorInfo.all()) {
-        engine = Engine(config: config, monitors: monitors)
+    init(
+        config: Config,
+        configPath: String,
+        plugins pluginTypes: [any OverflowPlugin.Type] = [],
+        monitors: [MonitorInfo] = MonitorInfo.all()
+    ) {
+        let engine = Engine(config: config, monitors: monitors)
+        self.engine = engine
         overlay = OverviewCoordinator(engine: engine)
         activeBorder = ActiveBorderController(engine: engine)
         tint = WallpaperTintController(config: config)
@@ -78,6 +89,14 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         let box = handlerBox
         server = Ipc.Server { request, respond in
             box.handler?(request, respond) ?? respond(.failure("daemon not ready"))
+        }
+        let events = PluginEvents(
+            panelChanged: engine.panelChanged,
+            freshKittyLaunch: input.freshKittyLaunch,
+            backgroundChanged: engine.backgroundChanged
+        )
+        plugins = pluginTypes.map {
+            $0.init(context: PluginContext(config: config, events: events, host: engine))
         }
         super.init()
         handlerBox.handler = { [weak self] request, respond in
@@ -132,6 +151,15 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         }
         input.onCapsOverlayFocusRelease = { [weak capsOverlay] in
             capsOverlay?.releaseFocusHold()
+        }
+        for plugin in plugins {
+            for command in type(of: plugin).commands {
+                if !engine.add(command: command) {
+                    let line = "[mac-overflow-overview] plugin command \(command.name) is declared twice\n"
+                    FileHandle.standardError.write(Data(line.utf8))
+                }
+            }
+            plugin.start()
         }
 
         overlay.onOpennessChanged = { [weak self] open in
@@ -190,6 +218,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
             self?.engine.workspaceSlideProxy.prewarm(monitors: self?.engine.store.monitors ?? [])
             self?.wallpaperPanel.prewarm()
             self?.tint.evaluateDesktopIfChanged()
+            self?.plugins.forEach { $0.prewarm() }
         }
 
         FileHandle.standardError.write(
@@ -213,6 +242,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         server.stop()
         activeBorder.stop()
         sidePanelButton.stop()
+        for plugin in plugins.reversed() { plugin.stop() }
         wallpaperButton.stop()
         wallpaperPanel.stop()
         capsOverlay.stop()
@@ -265,6 +295,14 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
 
     func perform(_ request: Ipc.Request) -> Ipc.Response {
         let args = request.args
+        if let command = engine.commands.command(named: request.command) {
+            guard let plugin = plugins.first(where: {
+                type(of: $0).commands.contains { $0.name == command.name }
+            }) else {
+                return .failure("\(request.command): no plugin owns this command")
+            }
+            return command.run(plugin, args)
+        }
         switch request.command {
         case "status":
             return .success(engine.statusJSON())
@@ -515,6 +553,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
             engine.reloadConfig(config)
             input.updateConfig(config)
             capsOverlay.refresh(config: config)
+            for plugin in plugins { plugin.reload(config: config, monitors: engine.store.monitors) }
             refreshSidePanelButton()
             refreshWallpaperSurfaces()
             return .success()

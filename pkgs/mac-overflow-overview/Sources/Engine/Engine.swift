@@ -77,6 +77,11 @@ public final class Engine {
     var panelMaximized = false
     var pendingPanelAdoption: WindowId?
     var onPanelChanged: (() -> Void)?
+    let panelChanged = Observers()
+    let backgroundChanged = ObserversOf<URL>()
+    let commands = PluginCommands()
+    var layoutExtension: (any LayoutExtension)?
+    var inputExtension: (any InputExtension)?
 
     var assignments: [WindowId: (monitor: MonitorId, index: Int)] {
         var result: [WindowId: (monitor: MonitorId, index: Int)] = [:]

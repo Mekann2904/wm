@@ -33,6 +33,7 @@ public final class InputController {
     private var activationObserver: NSObjectProtocol?
     private weak var engine: Engine?
     private var keyHandler: ((Ipc.Request) -> Void)?
+    let freshKittyLaunch = Observers()
     var onFreshKittyLaunch: (() -> Void)?
     var capsOverlayHoldsFocus: (() -> Bool)?
     var onCapsOverlayFocusRelease: (() -> Void)?

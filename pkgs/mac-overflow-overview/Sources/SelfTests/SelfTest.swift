@@ -4,7 +4,7 @@ import Foundation
 public struct SelfTest {
     var failures = 0
 
-    mutating func check(
+    public mutating func check(
         _ expression: Bool,
         _ message: @autoclosure () -> String = "",
         line: Int = #line
@@ -17,11 +17,11 @@ public struct SelfTest {
         }
     }
 
-    func near(_ left: Double, _ right: Double) -> Bool {
+    public func near(_ left: Double, _ right: Double) -> Bool {
         abs(left - right) < 0.0001
     }
 
-    public static func run() -> Int {
+    public static func run(pluginSuites: [SelfTestSuite] = []) -> Int {
         let statePath = NSTemporaryDirectory() + "mac-overflow-self-test-\(UUID().uuidString).json"
         StatePersistence.testPathOverride = statePath
         SessionSight.blindOverride = false
@@ -373,6 +373,7 @@ public struct SelfTest {
         test.nativeSwitchPreservesQueuedNeighbourFocus()
         test.suspendedReconfigurationRetainsItsProjection()
         test.sharedSpaceBatchPreservesBothHibernatedProjections()
+        for suite in pluginSuites { suite(&test) }
         print(test.failures == 0 ? "model tests passed" : "\(test.failures) check(s) failed")
         return test.failures
     }

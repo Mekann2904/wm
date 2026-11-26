@@ -259,7 +259,10 @@ public enum Ipc {
         return try JSONDecoder().decode(Response.self, from: buffer[..<newline])
     }
 
-    public static func parseArguments(_ arguments: [String]) -> Request? {
+    public static func parseArguments(
+        _ arguments: [String],
+        pluginCommands: Set<String> = []
+    ) -> Request? {
         guard let command = arguments.first, !command.isEmpty else { return nil }
         let args = Array(arguments.dropFirst())
         switch command {
@@ -279,7 +282,7 @@ public enum Ipc {
         case "focus", "workspace", "move", "pan", "columns", "overview", "move-node-to-workspace":
             return Request(command: command, args: args)
         default:
-            return nil
+            return pluginCommands.contains(command) ? Request(command: command, args: args) : nil
         }
     }
 }

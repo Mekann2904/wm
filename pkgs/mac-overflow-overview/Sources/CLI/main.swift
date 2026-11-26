@@ -12,8 +12,11 @@ import Foundation
 private let configPath = NSHomeDirectory() + "/.config/mac-overflow-overview/config.toml"
 private let lockPath = NSHomeDirectory() + "/Library/Application Support/mac-overflow-overview/primary.lock"
 
+let pluginUsage = InstalledPlugins.types.flatMap { $0.commands.map(\.usage) }
+let pluginCommandNames = Set(pluginUsage.compactMap { $0.split(separator: " ").first.map(String.init) })
+
 if CommandLine.arguments.contains("--self-test") {
-    let failures = SelfTest.run()
+    let failures = SelfTest.run(pluginSuites: InstalledPlugins.selfTestSuites)
     exit(failures == 0 ? 0 : 1)
 }
 
@@ -24,7 +27,7 @@ if CommandLine.arguments.contains("--bench") {
 let arguments = Array(CommandLine.arguments.dropFirst())
 
 if arguments.first == "daemon" {
-    DaemonMain.run(configPath: configPath, lockPath: lockPath)
+    DaemonMain.run(configPath: configPath, lockPath: lockPath, plugins: InstalledPlugins.types)
     exit(0)
 }
 
@@ -40,7 +43,7 @@ guard arguments.first == nil || arguments.first?.hasPrefix("-") == false else {
     exit(2)
 }
 
-guard let request = Ipc.parseArguments(arguments) else {
+guard let request = Ipc.parseArguments(arguments, pluginCommands: pluginCommandNames) else {
     FileHandle.standardError.write(
         Data(
             """
@@ -64,6 +67,7 @@ guard let request = Ipc.parseArguments(arguments) else {
               measure-corners
               prepare-restart
               reload-config
+            \(pluginUsage.map { "  \($0)" }.joined(separator: "\n"))
 
             """.utf8
         )

@@ -90,7 +90,7 @@ enum WallpaperTint {
     }
 }
 
-final class WallpaperTintController {
+public final class WallpaperTintController {
     private let kittyCommand: String
     private let solidBackground: String
     private let solidForeground: String
@@ -111,7 +111,7 @@ final class WallpaperTintController {
 
     var onChange: ((Bool) -> Void)?
 
-    init(config: Config) {
+    public init(config: Config) {
         kittyCommand = config.kitty.command
         solidBackground = config.kitty.solidBackground
         solidForeground = config.kitty.solidForeground
@@ -122,7 +122,7 @@ final class WallpaperTintController {
         threshold = config.wallpaper.solidBlackThreshold
     }
 
-    func evaluate(url: URL?) {
+    public func evaluate(url: URL?) {
         generation += 1
         let generation = self.generation
         guard let url else {
@@ -139,7 +139,7 @@ final class WallpaperTintController {
         }
     }
 
-    func evaluateDesktopIfChanged() {
+    public func evaluateDesktopIfChanged() {
         let url = NSScreen.screens.first.flatMap { NSWorkspace.shared.desktopImageURL(for: $0) }
         guard let url else {
             if cachedPath != nil {
@@ -161,7 +161,7 @@ final class WallpaperTintController {
         pushKittyColors()
     }
 
-    func reassertAfterKittyLaunch() {
+    public func reassertAfterKittyLaunch() {
         guard solidBlack else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
             guard let self, self.solidBlack else { return }

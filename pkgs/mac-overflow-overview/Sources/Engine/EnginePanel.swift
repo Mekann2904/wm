@@ -242,7 +242,7 @@ extension Engine {
         } else {
             applyFrame(record.windowID, parkFrame(for: record, monitor: monitor, corner: .bottomRight))
         }
-        onPanelChanged?()
+        panelChanged.send()
         persistState()
         return true
     }
@@ -380,7 +380,7 @@ extension Engine {
             notePanelContentRecovery(slot: next)
             _ = ensurePanelWindow(explicit: false)
         }
-        onPanelChanged?()
+        panelChanged.send()
         persistState()
     }
 
@@ -407,7 +407,7 @@ extension Engine {
             panelContentSince = nil
             relayoutAll(animated: !animator.instant)
         }
-        onPanelChanged?()
+        panelChanged.send()
         persistState()
     }
 
@@ -447,7 +447,7 @@ extension Engine {
             activeBorder?.hideNow()
         }
         relayoutAll(animated: !animator.instant)
-        onPanelChanged?()
+        panelChanged.send()
         persistState()
     }
 
@@ -496,7 +496,7 @@ extension Engine {
             applyFrame(id, panelFrame(for: monitor))
         }
         relayoutAll(animated: false)
-        onPanelChanged?()
+        panelChanged.send()
         persistState()
     }
 
@@ -532,7 +532,7 @@ extension Engine {
         panelWidthsByDisplay[monitor.display] = width
         applyFrame(id, panelFrame(for: monitor))
         relayoutAll(animated: false)
-        onPanelChanged?()
+        panelChanged.send()
         persistState()
     }
 
@@ -596,7 +596,7 @@ extension Engine {
                 }
             }
         }
-        onPanelChanged?()
+        panelChanged.send()
     }
 
     func schedulePanelRefill(slot: Int) {
@@ -706,7 +706,7 @@ extension Engine {
         if state.open, state.windows[state.selected] != nil {
             relayoutAll(animated: false)
         }
-        onPanelChanged?()
+        panelChanged.send()
     }
 
     func reconcilePanelSlots() {

@@ -13,8 +13,8 @@ AX API + 画面外駐機による仮想workspace (SIP無効化なし) で実装�
 | ディレクトリ | 層 | ファイル数 |
 |---|---|---|
 | `Model/` | 1 | 6 |
-| `Support/` | 2 | 8 |
-| `Bar/` | 3 | 7 |
+| `Support/` | 2 | 9 |
+| `Bar/` | 3 | 6 |
 | `Spaces/` | 3 | 5 |
 | `Wallpaper/` | 3 | 2 |
 | `Persistence/` | 4 | 2 |
@@ -94,7 +94,6 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `UI/InputController.swift` | event tapの入力: caps lock状態 (`IOHIDSetModifierLockState`)、gesture/click、wheelのworkspace移動 |
 | `Wallpaper/WallpaperCache.swift` | desktop pictureの共用decode cache (slide proxyのcoverとoverview背景で同一fileを1枚だけ保持)。URL+mtime+単調boundキー、decodeはモニタ物理解像度上限のImageIO downsample (2026-08-28の節) |
 | `Wallpaper/WallpaperPanel.swift` | 左端の壁紙picker: daemon所有のoverlay NSPanel。`[wallpaper] directory`の画像list (thumbnailはImageIOでbackground decode)、clickで全desktopへ適用 (System Events経由のosascript)、現在の壁紙はactive gradient枠で強調、outside click・選択で閉じる |
-| `Bar/WallpaperTint.swift` | solid-black mode: 壁紙を≤24px thumbnailで全pixel判定し真っ黒のときだけbar fillを完全不透明黒に、kitty全socketへ`set-colors --all --configured`でruntime-colorable全key (background・tab bar) を黒へpush (戻しは`--reset`、titlebarはkitty.conf側の`macos_titlebar_color background`追記で追従)。bar=常時watch (clock tick)、daemon=picker適用・新規kitty起動eventで再assert。zen modeとは直交 — 壁紙·色には書き込まない |
 | `Engine/EnginePlacement.swift` | tiled/floating遷移・新規window挿入 (`insertWindow`/`applyInsertion`、pointer計画の共有入口) |
 | `Engine/EngineWindowTransfer.swift` / `Engine/EngineCreatedPlacement.swift` | 可視画面間の明示的な配置、ポインター画面への新規配置、title/slide待機中のdisplay選択保持。背景admissionとは分離 |
 | `Engine/FocusArbiter.swift` | engine発focusのintent管理・activation echo guard・ bounded再assert |
@@ -104,6 +103,7 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `Support/KittySockets.swift` | `/tmp`の`mykitty-*` socketを更新時刻の新しい順に返す (BarとUIの両方から使う) |
 | `Support/Trace.swift` | trace seam: `trace.enabled`と環境変数で有効化、8MB×3世代の回転、latencyのms整形 |
 | `Support/Observers.swift` | pluginが購読するeventの型 (`Observers`/`ObserversOf<Value>`)。`add`はpublic、`send`はinternalで、main threadだけで使う |
+| `Support/WallpaperTint.swift` | solid-black mode: 壁紙を≤24px thumbnailで全pixel判定し真っ黒のときだけbar fillを完全不透明黒に、kitty全socketへ`set-colors --all --configured`でruntime-colorable全key (background・tab bar) を黒へpush (戻しは`--reset`、titlebarはkitty.conf側の`macos_titlebar_color background`追記で追従)。bar=常時watch (clock tick)、daemon=picker適用・新規kitty起動eventで再assert。zen modeとは直交 — 壁紙·色には書き込まない |
 | `Bar/BarFormat.swift` | status barのPURE層: 書式・bar geometry・カレンダー/notch推定。glyph/codepoint含めhelperとの一致契約はSelfTestが固定 |
 | `Bar/StatusBar.swift` | status bar (`bar`): 画面ごとのtop strip NSPanel、中央clock・agent monitor card描画、clickでカレンダー+DNS popup、popup内からcontrollerのcursor/game passthrough modeを明示切替、flock単一instance。内蔵パネル稼働中は内蔵のみ表示 (外部専用構成は全画面) |
 | `Bar/ControllerModeClient.swift` | status bar popupからcontroller companionへmode状態照会・切替を行うlocal socket client |

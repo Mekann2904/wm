@@ -59,7 +59,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
     let wallpaperPanel = WallpaperPanelController()
     let wallpaperButton = SidePanelButtonController()
     let capsOverlay: CapsOverlayController
-    let tint: WallpaperTintController
     let server: Ipc.Server
     let plugins: [any OverflowPlugin]
     let configPath: String
@@ -83,7 +82,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         self.engine = engine
         overlay = OverviewCoordinator(engine: engine)
         activeBorder = ActiveBorderController(engine: engine)
-        tint = WallpaperTintController(config: config)
         capsOverlay = CapsOverlayController(engine: engine, config: config)
         self.configPath = configPath
         let box = handlerBox
@@ -189,9 +187,8 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
                 self?.engine.cyclePanel(delta)
             }
         )
-        engine.onPanelChanged = { [weak self] in
+        engine.panelChanged.add { [weak self] in
             self?.refreshSidePanelButton()
-            self?.tint.reassertAfterKittyLaunch()
         }
         refreshSidePanelButton()
 
@@ -206,10 +203,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
             wallpaperButton?.hitFrame
         }
         wallpaperPanel.onApplied = { [weak self] path in
-            self?.tint.evaluate(url: URL(fileURLWithPath: path))
-        }
-        input.onFreshKittyLaunch = { [weak self] in
-            self?.tint.reassertAfterKittyLaunch()
+            self?.engine.noteWallpaperApplied(URL(fileURLWithPath: path))
         }
         refreshWallpaperSurfaces()
 
@@ -217,7 +211,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
             self?.overlay.prewarm()
             self?.engine.workspaceSlideProxy.prewarm(monitors: self?.engine.store.monitors ?? [])
             self?.wallpaperPanel.prewarm()
-            self?.tint.evaluateDesktopIfChanged()
             self?.plugins.forEach { $0.prewarm() }
         }
 

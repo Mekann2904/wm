@@ -76,7 +76,6 @@ public final class Engine {
     var panelWidthsByDisplay: [DisplayIdentity: Double] = [:]
     var panelMaximized = false
     var pendingPanelAdoption: WindowId?
-    var onPanelChanged: (() -> Void)?
     let panelChanged = Observers()
     let backgroundChanged = ObserversOf<URL>()
     let commands = PluginCommands()
@@ -699,7 +698,7 @@ public final class Engine {
         } else if panel != nil {
             reconcilePanelSlots()
         }
-        onPanelChanged?()
+        panelChanged.send()
         overlay?.close(immediate: false)
         cancelProxySlide()
         activeBorder?.noteAppearanceChanged()

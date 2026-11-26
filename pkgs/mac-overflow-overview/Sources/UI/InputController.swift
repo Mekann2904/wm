@@ -34,7 +34,6 @@ public final class InputController {
     private weak var engine: Engine?
     private var keyHandler: ((Ipc.Request) -> Void)?
     let freshKittyLaunch = Observers()
-    var onFreshKittyLaunch: (() -> Void)?
     var capsOverlayHoldsFocus: (() -> Bool)?
     var onCapsOverlayFocusRelease: (() -> Void)?
     private var config = Config()
@@ -586,7 +585,7 @@ public final class InputController {
         do {
             try process.run()
             if process.arguments?.first == "--single-instance" {
-                onFreshKittyLaunch?()
+                freshKittyLaunch.send()
             }
         } catch {
             FileHandle.standardError.write(

@@ -23,7 +23,8 @@ matrix with the prediction made from the previous xref report. Without
 Exit status 2 means a check could not run; its error is in the log.
 
 MOO_KNOWN_FLAKY lists selftest-checks.tsv files (path separator between them)
-whose flaky rows are accepted; a failure anywhere else is red.
+whose flaky rows are accepted; a failure anywhere else is red. A row is matched
+by file and message, so a shift of the line numbers does not unlist a check.
 """
 
 TOOLS = os.path.dirname(os.path.realpath(__file__))
@@ -83,13 +84,13 @@ def selftest(out, binary, runs, known_flaky):
     with open(os.path.join(directory, "selftest-checks.tsv"), encoding="utf-8") as handle:
         for line in handle.read().splitlines()[1:]:
             cells = line.split("\t")
-            failed.add((cells[2], cells[0]))
+            failed.add((cells[2], cells[1]))
     known = set()
     for path in known_flaky:
         with open(path, encoding="utf-8") as handle:
             for line in handle.read().splitlines()[1:]:
                 cells = line.split("\t")
-                known.add((cells[2], cells[0]))
+                known.add((cells[2], cells[1]))
     outside = sorted(failed - known)
     return not outside, "self-test: %d runs, %d failing checks, %d outside the known flaky set" % (
         runs, len(failed), len(outside)) + ("" if not outside else " e.g. %s" % outside[:3])

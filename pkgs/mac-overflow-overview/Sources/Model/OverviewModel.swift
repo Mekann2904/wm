@@ -63,6 +63,8 @@ public enum OverviewModel {
         }
     }
 
+    public static let defaultSidebarFraction: Double = 0.3
+
     public static func sidebarLayout(
         panelWidth: Double,
         panelHeight: Double,

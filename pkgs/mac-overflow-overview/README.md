@@ -20,7 +20,7 @@ AX API + 画面外駐機による仮想workspace (SIP無効化なし) で実装�
 | `Persistence/` | 4 | 2 |
 | `Slide/` | 4 | 2 |
 | `Windows/` | 4 | 4 |
-| `Engine/` | 5 | 32 |
+| `Engine/` | 5 | 33 |
 | `UI/` | 6 | 6 |
 | `CLI/` | 7 | 1 |
 | `Daemon/` | 7 | 2 |
@@ -79,6 +79,7 @@ moduleは2つで、`Package.swift`とnix buildが同じ分け方をする。`Ove
 | `UI/CapsOverlay.swift` | caps overlay: Caps Lock toggle、中央配置、tile退避、workspace model外管理 |
 | `UI/CapsOverlayRules.swift` | caps overlayのpure規則: keyのtoggle/consume、capture要否、zen所有、key window選択のladder |
 | `Engine/EngineZen.swift` | zen mode: `Workspace.zen`フラグで対象windowを中央揃え領域 (panel予約なし) 中央·所定幅 (default 0.6) にpinし、他windowをcorner駐機に退けるpublication-only override。focus gate・pan退出・overview選択commitのzen swap・dockのz軸raise |
+| `Engine/UIOutlets.swift` | EngineがUIに求める操作のprotocol (`OverviewPresenting`/`ActiveBorderPresenting`)。実装は`UI/`が持ち、EngineはUIの型名を書かない |
 | `Engine/EngineReconcile.swift` | 2秒reconcile・盲目guard・採用・drift-heal・画面再構築 |
 | `Engine/EngineRecovery.swift` | 所有者のないtiled/floating recordの回収と、非active workspaceの駐機逸脱修復。既存layout・選択・所有者は保持 |
 | `Spaces/SessionSight.swift` | session可用性の真理 (`CGSSessionScreenIsLocked` / `kCGSSessionOnConsoleKey`): 画面ロック・FUS中はAX盲目と断定し、model破壊 (除去・heal・書込失敗demotion) を禁止 |

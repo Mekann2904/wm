@@ -137,7 +137,7 @@ extension SelfTest {
         }
         let layout = OverviewModel.sidebarLayout(
             panelWidth: a.frame.width, panelHeight: a.frame.height,
-            sidebarFraction: OverviewCoordinator.sidebarFraction,
+            sidebarFraction: OverviewModel.defaultSidebarFraction,
             presented: a.id, monitors: [a, b]
         )
         func drawnRect(_ id: WindowId, on monitor: MonitorInfo) -> Box? {

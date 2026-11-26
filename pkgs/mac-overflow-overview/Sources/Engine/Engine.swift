@@ -31,8 +31,8 @@ public final class Engine {
     public internal(set) var config: Config
     var animator: Animator!
     public let capture: CaptureManager
-    public var overlay: OverviewCoordinator?
-    var activeBorder: ActiveBorderController?
+    var overlay: (any OverviewPresenting)?
+    var activeBorder: (any ActiveBorderPresenting)?
 
     lazy var focusArbiter = FocusArbiter(engine: self)
     lazy var changes = WindowChangeInterpreter(engine: self)
@@ -695,7 +695,7 @@ public final class Engine {
             reconcilePanelSlots()
         }
         onPanelChanged?()
-        overlay?.close()
+        overlay?.close(immediate: false)
         cancelProxySlide()
         activeBorder?.noteAppearanceChanged()
         animator.finishAllNow()

@@ -436,7 +436,7 @@ extension Engine {
                 OverviewModel.sidebarLayout(
                     panelWidth: monitor.frame.width,
                     panelHeight: monitor.frame.height,
-                    sidebarFraction: OverviewCoordinator.sidebarFraction,
+                    sidebarFraction: OverviewModel.defaultSidebarFraction,
                     presented: id,
                     monitors: store.monitors
                 )

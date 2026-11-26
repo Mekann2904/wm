@@ -3,7 +3,7 @@ import CoreGraphics
 
 import Foundation
 
-public final class OverviewCoordinator {
+public final class OverviewCoordinator: OverviewPresenting {
     unowned let engine: Engine
     private var panels: [MonitorId: OverlayPanel] = [:]
     private var prewarmedMonitors: Set<MonitorId> = []
@@ -373,7 +373,6 @@ public final class OverviewCoordinator {
 
     private var plans: [MonitorId: MonitorPlan] = [:]
     private var sidebarLayout = OverviewModel.SidebarLayout(main: Box(), slices: [])
-    static let sidebarFraction: Double = 0.3
 
     func sidebarSlices(for monitorID: MonitorId) -> [OverviewModel.SidebarLayout.Slice] {
         monitorID == openMonitorID ? sidebarLayout.slices : []
@@ -387,7 +386,7 @@ public final class OverviewCoordinator {
                 OverviewModel.sidebarLayout(
                     panelWidth: monitor.frame.width,
                     panelHeight: monitor.frame.height,
-                    sidebarFraction: Self.sidebarFraction,
+                    sidebarFraction: OverviewModel.defaultSidebarFraction,
                     presented: id,
                     monitors: engine.store.monitors
                 )

@@ -342,7 +342,7 @@ extension Engine {
 
     func windowDestroyedNow(_ id: WindowId) {
         defer { commit(at: .event) }
-        if AXKernel.windowServerInfo(id) != nil {
+        if livenessProbe(id) != nil {
             return
         }
         lastExternalActivityAt = CFAbsoluteTimeGetCurrent()

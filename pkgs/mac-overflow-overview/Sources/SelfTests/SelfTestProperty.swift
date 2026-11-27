@@ -273,21 +273,22 @@ enum PropertyDriver {
     static func run<Op>(
         _ label: String,
         count: Int,
+        seeds seedList: [UInt64]? = nil,
         generate: (UInt64, Int) -> [Op],
         describe: (Op) -> String,
-        replay: ([Op]) -> (reason: String?, step: Int)
+        replay: (UInt64, [Op]) -> (reason: String?, step: Int)
     ) -> [String] {
         let requested = requestedSeed()
-        let seeds = requested.map { [$0] } ?? self.seeds
+        let seeds = requested.map { [$0] } ?? seedList ?? Self.seeds
         var failures: [String] = []
         for seed in seeds {
             let ops = generate(seed, count)
-            let outcome = replay(ops)
+            let outcome = replay(seed, ops)
             if let reason = outcome.reason {
                 let shrunk = shrink(ops, budget: 4 * ops.count) { candidate in
-                    replay(candidate).reason
+                    replay(seed, candidate).reason
                 }
-                let step = replay(shrunk.ops).step
+                let step = replay(seed, shrunk.ops).step
                 let failure = PropertyFailure(
                     label: label, seed: seed, step: step,
                     op: step >= 0 && shrunk.ops.indices.contains(step)
@@ -298,7 +299,7 @@ enum PropertyDriver {
                 failures.append(failure.text)
             } else if requested != nil {
                 let shrunk = shrink(ops, budget: 4 * ops.count) { candidate in
-                    replay(candidate).reason
+                    replay(seed, candidate).reason
                 }
                 print("property \(label): seed=\(seed) clean \(shrunk.ops.count) ops")
                 print("ops: " + shrunk.ops.map(describe).joined(separator: " "))
@@ -315,7 +316,7 @@ extension SelfTest {
             count: 150,
             generate: ModelRun.ops,
             describe: \.description,
-            replay: ModelRun.replay
+            replay: { _, ops in ModelRun.replay(ops) }
         )
         for failure in failures {
             check(false, "\n" + failure)

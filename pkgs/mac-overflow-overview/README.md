@@ -22,7 +22,7 @@ AX API + 画面外駐機による仮想workspace (SIP無効化なし) で実装�
 | `Engine/` | 5 | 35 |
 | `UI/` | 6 | 4 |
 | `Daemon/` | 7 | 2 |
-| `SelfTests/` | 7 | 38 |
+| `SelfTests/` | 7 | 39 |
 | `PluginCapsOverlay/` | 8 | 4 |
 | `PluginKittyTint/` | 8 | 1 |
 | `PluginWallpaper/` | 8 | 3 |
@@ -125,6 +125,7 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `SelfTests/SelfTestAudit.swift` | 不変条件ごとのwitnessとreachability、合法なtransientのpositive test |
 | `SelfTests/SelfTestGen.swift` | 決定的なsplitmix64乱数とseed付きop stream |
 | `SelfTests/SelfTestProperty.swift` | modelのproperty suite (20 seed × 150 op)、greedy shrinker、`MOO_PROPERTY_SEED` replay |
+| `SelfTests/SelfTestPropertyEngine.swift` | engineのproperty suite (`FixtureWorld`、6 seed × 60 op、pid帯とAX laneの返却) |
 | `SelfTests/SelfTestRobustness.swift` | robustness系suiteのdispatcher (unitごとに1行を足す) |
 | `SelfTests/SelfTestPanel.swift` / `SelfTests/SelfTestMaximize.swift` / `SelfTests/SelfTestZen.swift` / `SelfTests/SelfTestNativeFullscreen.swift` / `SelfTests/SelfTestBar.swift` / `SelfTests/SelfTestTint.swift` | panel dock、maximize/zen/native fullscreen、status bar、solid-black tint |
 | `SelfTests/SelfTestCapsLock.swift` / `SelfTests/SelfTestOverlaySeam.swift` | caps lockのkey決定 (core inputが`caps-overlay.enabled`を読む)、layout/input extension越しのengine gate (overlay frame・newcomer・retreat・zen・release) |

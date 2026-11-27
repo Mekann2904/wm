@@ -112,6 +112,12 @@ public final class Engine {
     var gaveUpWrites: Set<WindowId> = []
 
     var readNativeFullscreen: (AXUIElement) -> Bool? = { AXKernel.boolValue($0, kAXFullScreenAttribute as String) }
+    var livenessProbe: (WindowId) -> AXKernel.CGWindowSnapshot? = { id in
+        guard let info = AXKernel.windowServerInfo(id) else { return nil }
+        return AXKernel.CGWindowSnapshot(
+            id: id, pid: info.ownerPID, layer: info.layer, ownerName: info.ownerName,
+            bounds: info.bounds, onScreen: true)
+    }
     var nativeFullscreenProbes: Set<WindowId> = []
     var nativeFullscreenBlindPids: Set<pid_t> = []
 

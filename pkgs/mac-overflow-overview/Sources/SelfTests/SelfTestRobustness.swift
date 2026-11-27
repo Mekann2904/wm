@@ -7,5 +7,6 @@ extension SelfTest {
         auditTransients()
         auditCoverage()
         modelProperty()
+        engineProperty()
     }
 }

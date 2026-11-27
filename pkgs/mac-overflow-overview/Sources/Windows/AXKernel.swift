@@ -134,6 +134,9 @@ public enum AXKernel {
 
     private static let applicationLanesLock = NSLock()
     private static var applicationLanes: [pid_t: ApplicationLane] = [:]
+    #if DEBUG
+    static var liveLaneCount = 0
+    #endif
 
     static func lane(for pid: pid_t) -> ApplicationLane {
         applicationLanesLock.lock()
@@ -141,6 +144,9 @@ public enum AXKernel {
         if let existing = applicationLanes[pid] { return existing }
         let created = ApplicationLane(pid: pid)
         applicationLanes[pid] = created
+        #if DEBUG
+        liveLaneCount += 1
+        #endif
         return created
     }
 
@@ -152,7 +158,12 @@ public enum AXKernel {
 
         lane.closeAndWait()
         applicationLanesLock.lock()
-        if applicationLanes[pid] === lane { applicationLanes[pid] = nil }
+        if applicationLanes[pid] === lane {
+            applicationLanes[pid] = nil
+            #if DEBUG
+            liveLaneCount -= 1
+            #endif
+        }
         applicationLanesLock.unlock()
     }
 
@@ -449,6 +460,10 @@ public enum FocusController {
         NSRunningApplication(processIdentifier: $0) != nil
     }
 
+    static var apply: (WindowRecord, Bool) -> Void = { record, raise in
+        focus(record, raise: raise)
+    }
+
     static func focus(_ record: WindowRecord, raise: Bool) {
         let activateStart = CFAbsoluteTimeGetCurrent()
         var activated = false
@@ -483,7 +498,9 @@ public enum FocusController {
     static func focusAsync(
         _ record: WindowRecord,
         raise: Bool,
-        apply: @escaping (WindowRecord, Bool) -> Void = { focus($0, raise: $1) }
+        apply: @escaping (WindowRecord, Bool) -> Void = { record, raise in
+            FocusController.apply(record, raise)
+        }
     ) {
         focusLock.lock()
         focusGeneration &+= 1

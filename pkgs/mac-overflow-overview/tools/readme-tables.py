@@ -289,10 +289,12 @@ def self_test():
         readme = os.path.join(root, "README.md")
         with open(readme, "w", encoding="utf-8") as handle:
             handle.write(FIXTURE_README)
+        gate = tool("layer-gate")
+        cli = "| `CLI/` | %d | 1 |" % (gate.rank_of(gate.expand_layers(gate.LAYERS, []))["CLI"] + 1)
         checks = []
         checks.append(write(root, readme, os.path.join(root, "config")) == 0 and check(root, readme) == 0)
         text = open(readme, encoding="utf-8").read()
-        checks.append("| `Support/` | 2 | 1 |" in text and "| `CLI/` | 7 | 1 |" in text and "| `tests/` | - | 1 |" in text
+        checks.append("| `Support/` | 2 | 1 |" in text and cli in text and "| `tests/` | - | 1 |" in text
                       and "| `layout.inner-gap` | `innerGap` | 2 |" in text)
         files, missing, stale, repeated = structure(FIXTURE_README, root)
         checks.append(sorted(files) == ["CLI/main.swift", "Low/One.swift", "Low/Two.swift", "Low/TwoMore.swift",
@@ -301,7 +303,7 @@ def self_test():
                       and [path for path in structure(FIXTURE_README.replace("| `main.swift` | entry |\n", ""), root)[1]]
                       == ["CLI/main.swift"])
         fixture_counts = counts(files, root)
-        checks.append("| `Low/` | 1 | 3 |" in fixture_counts and "| `CLI/` | 7 | 1 |" in fixture_counts
+        checks.append("| `Low/` | 1 | 3 |" in fixture_counts and cli in fixture_counts
                       and "| `tests/` | - | 1 |" in fixture_counts)
         checks.append(key_cases(root)[0] == ["layout.inner-gap", "panel.bundle-identifier"])
         merged = usage_rows(os.path.join(root, "config"))

@@ -264,6 +264,12 @@ public enum Ipc {
         return try JSONDecoder().decode(Response.self, from: buffer[..<newline])
     }
 
+    static let coreCommandNames: Set<String> = [
+        "status", "reload-config", "prepare-restart", "measure-corners", "close",
+        "fullscreen", "panel", "zen", "focus", "workspace", "move", "pan", "columns", "overview",
+        "move-node-to-workspace",
+    ]
+
     public static func parseArguments(
         _ arguments: [String],
         pluginCommands: Set<String> = []

@@ -4,9 +4,28 @@
   swift,
   python3,
   apple-sdk_14,
-  plugins ? [ "CapsOverlay" "KittyTint" "Wallpaper" ],
+  plugins ? null,
+  pluginSources ? { },
+  extraFrameworks ? [ ],
 }:
 
+let
+  inherit (lib) attrNames concatStringsSep escapeShellArg escapeShellArgs filterAttrs isDerivation isPath mapAttrsToList;
+  identifier = name: builtins.match "[A-Za-z_][A-Za-z0-9_]*" name != null;
+  first = predicate: lib.head (lib.filter predicate (attrNames pluginSources));
+  external = attrNames pluginSources;
+  builtInPlugins = attrNames (filterAttrs (_: kind: kind == "directory") (builtins.readDir ./mac-overflow-overview/plugins));
+  selected = if plugins == null then builtInPlugins ++ external else plugins;
+  frameworks = concatStringsSep " " (map (name: "-framework ${escapeShellArg name}") extraFrameworks);
+in
+assert builtins.all identifier external
+  || throw "pluginSources name '${first (name: !identifier name)}' is not a Swift identifier";
+assert plugins == null || builtins.all (name: builtins.elem name plugins) external
+  || throw "pluginSources names ${first (name: !builtins.elem name plugins)}, which is not in plugins";
+assert builtins.all (name: !builtins.elem name builtInPlugins) external
+  || throw "plugin ${first (name: builtins.elem name builtInPlugins)} exists as both a built-in and an external source";
+assert builtins.all (source: isPath source || isDerivation source) (lib.attrValues pluginSources)
+  || throw "pluginSources.${first (name: !isPath pluginSources.${name} && !isDerivation pluginSources.${name})} is neither a path nor a derivation";
 stdenv.mkDerivation (finalAttrs: {
   pname = "mac-overflow-overview";
   version = "0.1.0";
@@ -31,7 +50,15 @@ stdenv.mkDerivation (finalAttrs: {
   buildPhase = ''
     runHook preBuild
 
-    plugins=( ${lib.escapeShellArgs plugins} )
+    install -d external
+    ${concatStringsSep "\n" (mapAttrsToList (name: source: "cp -R -L ${source} external/${name}") pluginSources)}
+    for name in ${escapeShellArgs external}; do
+      if [ -z "$(find "external/$name" -name '*.swift' | head -n 1)" ]; then
+        echo "plugin $name has no Swift file under external/$name"
+        exit 1
+      fi
+    done
+    plugins=( ${escapeShellArgs selected} )
     export OVERFLOW_PLUGINS="''${plugins[*]}"
     python3 tools/plugin-list.py --check
     python3 tools/plugin-list.py --emit-swift > Sources/CLI/InstalledPlugins.swift
@@ -48,14 +75,17 @@ stdenv.mkDerivation (finalAttrs: {
       -emit-object -o OverflowSelfTests.o \
       ''${selftests[@]}
     for name in ''${plugins[@]}; do
-      files=( $(find "plugins/$name" -name '*.swift' | sort) )
+      dir=plugins/$name
+      [ -d "$dir" ] || dir=external/$name
+      files=( $(find "$dir" -name '*.swift' | sort) )
       if [ ''${#files[@]} -eq 0 ]; then
-        echo "plugin $name has no Swift file under plugins/$name"
+        echo "plugin $name has no Swift file under $dir"
         exit 1
       fi
       swiftc -O -wmo -parse-as-library -module-name "$name" -I modules/api \
         -emit-module -emit-module-path "modules/plugins/$name.swiftmodule" \
         -emit-object -o "$name.o" \
+        ${frameworks} \
         ''${files[@]}
     done
     plugin_objects=( ''${plugins[@]/%/.o} )
@@ -66,6 +96,7 @@ stdenv.mkDerivation (finalAttrs: {
       -framework ScreenCaptureKit \
       -framework AudioToolbox \
       -framework IOKit \
+      ${frameworks} \
       -o mac-overflow-overview
     runHook postBuild
   '';

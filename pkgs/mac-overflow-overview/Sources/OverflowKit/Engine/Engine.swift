@@ -23,7 +23,7 @@ public final class Engine {
     var spaceChangeConfirmTimer: Timer?
     var pendingSpaceSnapshot: SpaceSight.Snapshot?
     var suspendedDisplays = SuspendedDisplays()
-    public let parker = Parker()
+    let parker = Parker()
     let wallpaperCache = WallpaperCache()
     let workspaceSlideProxy: WorkspaceSlideProxy
     var slidePrewarmSink: ([WorkspaceSlide.Entry]) -> Void = { WorkspaceSlideProxy.prewarmSnapshots($0) }

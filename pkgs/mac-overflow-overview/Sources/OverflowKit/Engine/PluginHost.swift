@@ -55,6 +55,18 @@ extension Engine: PluginHost {
         commands.add(command)
     }
 
+    public func parkFrame(
+        windowSize: (width: Double, height: Double),
+        monitor: MonitorInfo,
+        corner: ParkCorner? = nil
+    ) -> Box {
+        parker.parkedFrame(
+            windowSize: windowSize,
+            monitor: monitor,
+            corner: corner ?? ParkCorner.parkingCorner(for: monitor, monitors: store.monitors)
+        )
+    }
+
     public func noteWallpaperApplied(_ url: URL) {
         backgroundChanged.send(url)
     }

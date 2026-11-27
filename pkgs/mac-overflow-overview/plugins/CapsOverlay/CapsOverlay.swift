@@ -168,12 +168,10 @@ final class CapsOverlayController: LayoutExtension, InputExtension {
                 forceSize: false
             )
         } else if let element = windowElement, let frame = windowFrame {
-            let parked = Parker().parkedFrame(
-                windowSize: (frame.width, frame.height),
-                monitor: monitor,
-                corner: .bottomRight
+            _ = applyFrame(
+                host.parkFrame(windowSize: (frame.width, frame.height), monitor: monitor, corner: .bottomRight),
+                to: element
             )
-            _ = applyFrame(parked, to: element)
         }
     }
 

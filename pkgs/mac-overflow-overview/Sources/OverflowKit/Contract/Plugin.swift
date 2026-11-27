@@ -81,6 +81,7 @@ public protocol PluginHost: AnyObject {
     @discardableResult func add(command: PluginCommandSpec) -> Bool
     func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool)
     func parkFrame(for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner?) -> Box
+    func parkFrame(windowSize: (width: Double, height: Double), monitor: MonitorInfo, corner: ParkCorner?) -> Box
     func zenArea(for monitor: MonitorInfo) -> Box
     func isPanelWindow(_ id: WindowId) -> Bool
     func detachOwnedWindow(_ record: WindowRecord)

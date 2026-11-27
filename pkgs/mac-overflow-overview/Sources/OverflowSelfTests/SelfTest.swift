@@ -204,6 +204,7 @@ public struct SelfTest {
         test.capsOverlayRetreatTeardownRules()
         test.capsOverlayZenPrecedenceRules()
         test.inputExtensionClaimsAreSingleOwner()
+        test.parkFrameAgreesForARecordAndASize()
         test.followMousePopupGateDecisions()
         test.keyboardChordDecisions()
         test.eisuChordDecisions()

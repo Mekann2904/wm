@@ -393,4 +393,34 @@ extension SelfTest {
         check(input.claim(inputExtension: first), "the first input claimant owns the extension")
         check(!input.claim(inputExtension: second), "a second input claimant is refused")
     }
+
+    mutating func parkFrameAgreesForARecordAndASize() {
+        let monitor = MonitorInfo(
+            id: 1,
+            workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+            frame: Box(x: 0, y: 0, width: 1000, height: 800)
+        )
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        let element = AXUIElementCreateSystemWide()
+        let record = WindowRecord(
+            windowID: WindowId(7), pid: 111, element: element, appElement: element,
+            ownerName: "kitty", title: "", classification: .tiled,
+            frame: Box(x: 10, y: 20, width: 400, height: 300)
+        )
+        let host: any PluginHost = engine
+        let size = (width: record.frame.width, height: record.frame.height)
+        check(
+            host.parkFrame(windowSize: size, monitor: monitor, corner: .bottomRight)
+                == Box(x: 999, y: 799, width: 400, height: 300),
+            "the host parks a window of the given size at the right corner with a 1pt sliver"
+        )
+        let corners: [ParkCorner?] = [.bottomLeft, .bottomRight, nil]
+        for corner in corners {
+            check(
+                host.parkFrame(windowSize: size, monitor: monitor, corner: corner)
+                    == host.parkFrame(for: record, monitor: monitor, corner: corner),
+                "a record and a window size of the same dimensions park at the same frame (corner \(String(describing: corner)))"
+            )
+        }
+    }
 }

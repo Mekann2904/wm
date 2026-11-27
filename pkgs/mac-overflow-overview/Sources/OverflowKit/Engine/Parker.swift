@@ -1,5 +1,5 @@
 import Foundation
-public struct Parker {
+struct Parker {
     public init() {}
 
     public func parkedFrame(

@@ -119,8 +119,8 @@ extension SelfTest {
             "an unreadable title leaves the record's title unchanged"
         )
         check(
-            engine.titleReadsInFlight.isEmpty && engine.titleChangePending.isEmpty,
-            "an unreadable title leaves no title read in flight"
+            engine.titleReads.isEmpty,
+            "an unreadable title leaves no title read outstanding"
         )
         check(
             engine.pendingPanelDecision.contains(id),
@@ -183,8 +183,8 @@ extension SelfTest {
             "the trailing read lands the title the window now has"
         )
         check(
-            engine.titleReadsInFlight.isEmpty && engine.titleChangePending.isEmpty,
-            "the trailing read leaves neither a read in flight nor a change pending"
+            engine.titleReads.isEmpty,
+            "the trailing read leaves no title read outstanding"
         )
         check(
             engine.capture.wanted.isEmpty,

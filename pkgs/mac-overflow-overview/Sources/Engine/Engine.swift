@@ -65,8 +65,7 @@ public final class Engine {
     var panelLaunchPending = false
     var panelContentSince: CFAbsoluteTime?
     var pendingPanelDecision: Set<WindowId> = []
-    var titleReadsInFlight: Set<WindowId> = []
-    var titleChangePending: Set<WindowId> = []
+    var titleReads: [WindowId: TitleRead] = [:]
     var reconcile = ReconcileCoalescer()
     var panelLastLaunchAt: [Int: CFAbsoluteTime] = [:]
     var panelLaunch: (String, [String]) throws -> Void = Engine.openPanelProcess
@@ -672,8 +671,7 @@ public final class Engine {
     func forgetWindow(_ id: WindowId) {
         pendingPanelDecision.remove(id)
         deferred.adoptions.removeAll { $0 == id }
-        titleReadsInFlight.remove(id)
-        titleChangePending.remove(id)
+        titleReads.removeValue(forKey: id)
         nativeFullscreenProbes.remove(id)
         forgetWindowRecord(id)
         applier.forget(window: id)

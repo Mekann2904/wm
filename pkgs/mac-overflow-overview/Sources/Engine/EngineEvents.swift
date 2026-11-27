@@ -1,6 +1,11 @@
 import AppKit
 import Foundation
 
+enum TitleRead: Equatable {
+    case reading
+    case readingWithQueuedChange
+}
+
 extension Engine {
     func wireObserver() {
         observer.addHandler { [weak self] event in
@@ -98,24 +103,28 @@ extension Engine {
 
     private func refreshTitle(_ id: WindowId) {
         guard let record = catalog.records[id] else {
-            titleChangePending.remove(id)
+            titleReads[id] = nil
             return
         }
-        guard !titleReadsInFlight.contains(id) else {
-            titleChangePending.insert(id)
+        switch titleReads[id] {
+        case .reading:
+            titleReads[id] = .readingWithQueuedChange
             return
+        case .readingWithQueuedChange:
+            return
+        case nil:
+            titleReads[id] = .reading
         }
-        titleReadsInFlight.insert(id)
-        titleChangePending.remove(id)
         let element = record.element
         let read = readTitle
         AXKernel.lane(for: record.pid).async { [weak self] in
             let title = read(element, kAXTitleAttribute as String)
             DispatchQueue.main.async {
                 guard let self, self.catalog.records[id] === record else { return }
-                self.titleReadsInFlight.remove(id)
+                let queued = self.titleReads[id] == .readingWithQueuedChange
+                self.titleReads[id] = nil
                 self.applyTitle(title, to: id)
-                guard self.titleChangePending.remove(id) != nil else { return }
+                guard queued else { return }
                 self.refreshTitle(id)
             }
         }

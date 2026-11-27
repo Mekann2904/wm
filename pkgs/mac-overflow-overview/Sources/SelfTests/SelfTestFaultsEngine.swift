@@ -377,8 +377,7 @@ extension SelfTest {
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
         check(engine.catalog.records[id] === fresh, "H17: the recreated record keeps its identity")
         check(fresh.title == "new", "H17: a stale title read never writes the recreated record")
-        check(!engine.titleReadsInFlight.contains(id), "H17: forgetting a window retires its in-flight title read")
-        check(!engine.titleChangePending.contains(id), "H17: forgetting a window retires its queued title change")
+        check(engine.titleReads[id] == nil, "H17: forgetting a window retires its title read")
     }
 
     mutating func blindPidMemoDiesWithItsLastRecord() {

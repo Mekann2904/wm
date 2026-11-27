@@ -1,8 +1,14 @@
 #!/usr/bin/env python3
 import argparse
+import importlib.util
 import os
 import sys
 from collections import Counter, defaultdict
+
+TOOLS = os.path.dirname(os.path.realpath(__file__))
+_spec = importlib.util.spec_from_file_location("layout", os.path.join(TOOLS, "layout.py"))
+layout = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(layout)
 
 USAGE = """xref-whatif.py: replay moves and a layer order against xref-symbol-edges.tsv
 
@@ -34,8 +40,7 @@ A prediction made before a move and the xref report made after it should compare
 
 
 def directory_of(path):
-    parts = path.split(os.sep)
-    return parts[1] if len(parts) > 2 else parts[0]
+    return layout.label(layout.directory(None, path))
 
 
 def load(path):

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import queue
@@ -12,6 +13,11 @@ import tempfile
 import threading
 import time
 from collections import Counter, defaultdict
+
+TOOLS = os.path.dirname(os.path.realpath(__file__))
+_spec = importlib.util.spec_from_file_location("layout", os.path.join(TOOLS, "layout.py"))
+layout = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(layout)
 
 USAGE = """Type-resolved cross references from SourceKit-LSP.
 
@@ -248,9 +254,7 @@ def collect(root, files, report, skip=()):
 
 
 def directory_of(root, path):
-    relative = os.path.relpath(path, root)
-    parts = relative.split(os.sep)
-    return parts[0] + "/" + parts[1] if len(parts) > 2 else parts[0]
+    return layout.directory(root, path)
 
 
 def strongly_connected(nodes, edges):
@@ -393,7 +397,7 @@ def analyze(root, files, declarations, edges, headers, local, unqueried, out):
             dir_symbol_refs[(directory_of(root, target), directory_of(root, path), relative(path), _name)] += count
     tsv(os.path.join(out, "xref-dir-symbols.tsv"), ["from_dir", "to_dir", "declared_in", "symbol", "refs"],
         sorted((a, b, f, n, c) for (a, b, f, n), c in dir_symbol_refs.items()))
-    short = {d: d.split("/")[-1] for d in dirs}
+    short = {d: layout.label(d) for d in dirs}
     with open(os.path.join(out, "xref-dir-matrix.txt"), "w", encoding="utf-8") as handle:
         handle.write("rows use the symbols declared in the column directory (reference count)\n")
         width = max(len(short[d]) for d in dirs) + 2
@@ -603,7 +607,7 @@ def self_test():
 def main():
     parser = argparse.ArgumentParser(description=USAGE, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--package", default=os.getcwd(), help="package root that holds Package.swift")
-    parser.add_argument("--sources", nargs="*", default=["Sources", "Tests"], help="subdirectories to scan")
+    parser.add_argument("--sources", nargs="*", default=[layout.SOURCES, "Tests"], help="subdirectories to scan")
     parser.add_argument("--out", help="output directory for the TSV and text reports")
     parser.add_argument("--skip", nargs="*", default=[], metavar="DIR",
                         help="directories whose files stay closed; references written inside them still count")

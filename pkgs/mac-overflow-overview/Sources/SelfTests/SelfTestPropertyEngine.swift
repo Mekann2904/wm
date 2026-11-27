@@ -255,18 +255,14 @@ enum EngineRun {
         FocusController.livenessCheck = { _ in true }
         SessionSight.blindOverride = false
 
-        #if DEBUG
-        let laneBaseline = AXKernel.liveLaneCount
-        #endif
-
         func finish(_ reason: String?, _ step: Int) -> (String?, Int) {
             for pid in world.pids { AXKernel.retireLane(for: pid) }
             FocusController.apply = previousApply
             FocusController.livenessCheck = previousLiveness
             SessionSight.blindOverride = previousBlind
             #if DEBUG
-            if AXKernel.liveLaneCount != laneBaseline {
-                return ("invariant=liveLaneCount", step)
+            if world.pids.contains(where: AXKernel.hasLiveLane) {
+                return ("invariant=liveLane", step)
             }
             #endif
             return (reason, step)

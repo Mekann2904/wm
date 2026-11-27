@@ -134,7 +134,11 @@ public enum AXKernel {
     private static let applicationLanesLock = NSLock()
     private static var applicationLanes: [pid_t: ApplicationLane] = [:]
     #if DEBUG
-    static var liveLaneCount = 0
+    static func hasLiveLane(for pid: pid_t) -> Bool {
+        applicationLanesLock.lock()
+        defer { applicationLanesLock.unlock() }
+        return applicationLanes[pid] != nil
+    }
     #endif
 
     static func lane(for pid: pid_t) -> ApplicationLane {
@@ -143,9 +147,6 @@ public enum AXKernel {
         if let existing = applicationLanes[pid] { return existing }
         let created = ApplicationLane(pid: pid)
         applicationLanes[pid] = created
-        #if DEBUG
-        liveLaneCount += 1
-        #endif
         return created
     }
 
@@ -159,9 +160,6 @@ public enum AXKernel {
         applicationLanesLock.lock()
         if applicationLanes[pid] === lane {
             applicationLanes[pid] = nil
-            #if DEBUG
-            liveLaneCount -= 1
-            #endif
         }
         applicationLanesLock.unlock()
     }

@@ -12,7 +12,7 @@ import Foundation
 private let configPath = NSHomeDirectory() + "/.config/mac-overflow-overview/config.toml"
 private let lockPath = NSHomeDirectory() + "/Library/Application Support/mac-overflow-overview/primary.lock"
 
-let pluginUsage = InstalledPlugins.types.flatMap { $0.commands.map(\.usage) }
+let pluginUsage = InstalledPlugins.types.flatMap { $0.type.commands.map(\.usage) }
 let pluginCommandNames = Set(pluginUsage.compactMap { $0.split(separator: " ").first.map(String.init) })
 
 if CommandLine.arguments.contains("--self-test") {

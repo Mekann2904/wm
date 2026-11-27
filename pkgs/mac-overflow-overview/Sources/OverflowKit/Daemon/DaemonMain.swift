@@ -5,7 +5,7 @@ enum DaemonMain {
     static func run(
         configPath: String,
         lockPath: String,
-        plugins: [any OverflowPlugin.Type]
+        plugins: [(name: String, type: any OverflowPlugin.Type)]
     ) {
         redirectStderrToFile()
         startDaemonLogCapWatch()
@@ -57,7 +57,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
     let activeBorder: ActiveBorderController
     let sidePanelButton = SidePanelButtonController()
     let server: Ipc.Server
-    let plugins: [any OverflowPlugin]
+    let plugins: [(name: String, plugin: any OverflowPlugin)]
     let configPath: String
     let input = InputController()
     var liveTimer: Timer?
@@ -72,7 +72,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
     init(
         config: Config,
         configPath: String,
-        plugins pluginTypes: [any OverflowPlugin.Type] = [],
+        plugins installed: [(name: String, type: any OverflowPlugin.Type)] = [],
         monitors: [MonitorInfo] = MonitorInfo.all()
     ) {
         let engine = Engine(config: config, monitors: monitors)
@@ -90,8 +90,8 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
             freshKittyLaunch: input.freshKittyLaunch,
             backgroundChanged: engine.backgroundChanged
         )
-        plugins = pluginTypes.map {
-            $0.init(context: PluginContext(config: config, events: events, host: engine))
+        plugins = installed.map {
+            ($0.name, $0.type.init(context: PluginContext(config: config, events: events, host: engine)))
         }
         super.init()
         handlerBox.handler = { [weak self] request, respond in
@@ -131,14 +131,14 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
-        for plugin in plugins {
-            for command in type(of: plugin).commands {
+        for installed in plugins {
+            for command in type(of: installed.plugin).commands {
                 if !engine.add(command: command) {
                     let line = "[mac-overflow-overview] plugin command \(command.name) is declared twice\n"
                     FileHandle.standardError.write(Data(line.utf8))
                 }
             }
-            plugin.start()
+            installed.plugin.start()
         }
 
         overlay.onOpennessChanged = { [weak self] open in
@@ -176,7 +176,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
             self?.overlay.prewarm()
             self?.engine.workspaceSlideProxy.prewarm(monitors: self?.engine.store.monitors ?? [])
-            self?.plugins.forEach { $0.prewarm() }
+            self?.plugins.forEach { $0.plugin.prewarm() }
         }
 
         FileHandle.standardError.write(
@@ -200,7 +200,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         server.stop()
         activeBorder.stop()
         sidePanelButton.stop()
-        for plugin in plugins.reversed() { plugin.stop() }
+        for installed in plugins.reversed() { installed.plugin.stop() }
     }
 
     private func refreshSidePanelButton() {
@@ -242,11 +242,11 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         let args = request.args
         if let command = engine.commands.command(named: request.command) {
             guard let plugin = plugins.first(where: {
-                type(of: $0).commands.contains { $0.name == command.name }
+                type(of: $0.plugin).commands.contains { $0.name == command.name }
             }) else {
                 return .failure("\(request.command): no plugin owns this command")
             }
-            return command.run(plugin, args)
+            return command.run(plugin.plugin, args)
         }
         switch request.command {
         case "status":
@@ -473,7 +473,9 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
             }
             engine.reloadConfig(config)
             input.updateConfig(config)
-            for plugin in plugins { plugin.reload(config: config, monitors: engine.store.monitors) }
+            for installed in plugins {
+                installed.plugin.reload(config: config, monitors: engine.store.monitors)
+            }
             refreshSidePanelButton()
             return .success()
 

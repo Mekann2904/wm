@@ -2,7 +2,7 @@ public enum App {
     public static func runDaemon(
         configPath: String,
         lockPath: String,
-        plugins: [any OverflowPlugin.Type]
+        plugins: [(name: String, type: any OverflowPlugin.Type)]
     ) {
         DaemonMain.run(configPath: configPath, lockPath: lockPath, plugins: plugins)
     }

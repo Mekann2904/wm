@@ -88,7 +88,7 @@ def main() -> int:
         dst = work / item
         if src.is_dir():
             shutil.copytree(src, dst)
-        else:
+        elif src.exists():
             shutil.copy2(src, dst)
 
     def test() -> tuple[bool, str]:

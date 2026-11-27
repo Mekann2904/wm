@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 import argparse
+import contextlib
 import importlib.util
+import io
 import os
 import re
 import sys
@@ -14,9 +16,10 @@ _spec.loader.exec_module(layout)
 USAGE = """plugin-list.py: keep the plugin selection and its generated files in agreement
 
 The plugin names live in pkgs/mac-overflow-overview.nix as the default of the
-`plugins` argument. Sources/Plugin* holds one directory per plugin module, and
+`plugins` argument. plugins/ holds one directory per plugin module, and
 Package.swift turns every such directory into a target. Sources/CLI/InstalledPlugins.swift
-is generated from the selection and committed.
+is generated from the selection and committed. A plugin may not take the name
+of a core unit or a reserved module name.
 
   --plugins "A B"   select these plugins (space or comma separated) instead of the nix default
   --nix FILE        read the default `plugins ? [ ... ]` from this derivation
@@ -28,10 +31,13 @@ is generated from the selection and committed.
 ENTRY = re.compile(
     r"^public final class Feature\s*:\s*[A-Za-z0-9_, ]*OverflowPlugin[A-Za-z0-9_, ]*\{",
     re.MULTILINE)
-IMPORT = re.compile(r"^import\s+(%s[A-Za-z0-9_]*)\s*$" % layout.PLUGIN_PREFIX, re.MULTILINE)
+IMPORT = re.compile(r"^import\s+([A-Za-z_][A-Za-z0-9_]*)\s*$", re.MULTILINE)
+CORE_IMPORTS = ("OverflowKit", "OverflowSelfTests")
 NIX_LIST = re.compile(r"\bplugins\s*[?=]\s*\[([^\]]*)\]")
 TARGET = re.compile(r"\.(target|executableTarget|testTarget)\s*\(")
 TESTS = re.compile(r"extension\s+Feature\s*:\s*[A-Za-z0-9_, ]*PluginSelfTests")
+ENTRY_SOURCE = ("public final class Feature: OverflowPlugin {\n"
+                   "    public init(context: PluginContext) {}\n    public func start() {}\n}\n")
 
 
 def read(path):
@@ -52,8 +58,8 @@ def names_of(text):
 
 def validate(names, source):
     for name in names:
-        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", name) or not layout.is_plugin(name):
-            raise SystemExit("%s names `%s`, which is not a %s* module" % (source, name, layout.PLUGIN_PREFIX))
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", name):
+            raise SystemExit("%s names `%s`, which is not a Swift identifier" % (source, name))
     if len(set(names)) != len(names):
         raise SystemExit("%s names a plugin twice: %s" % (source, " ".join(names)))
 
@@ -71,14 +77,15 @@ def plugin_files(root, directory):
 
 
 def entry(root, directory):
-    path = os.path.join(root, layout.plugins(root)[directory], "Plugin.swift")
+    place = layout.plugins(root)[directory]
+    path = os.path.join(root, place, "Plugin.swift")
     if not os.path.exists(path):
-        raise SystemExit("Sources/%s has no Plugin.swift; a plugin needs one entry file" % directory)
+        raise SystemExit("%s has no Plugin.swift; a plugin needs one entry file" % place)
     found = ENTRY.findall(read(path))
     if len(found) != 1:
         raise SystemExit(
-            "Sources/%s/Plugin.swift must declare exactly one `public final class Feature: OverflowPlugin`"
-            % directory)
+            "%s/Plugin.swift must declare exactly one `public final class Feature: OverflowPlugin`"
+            % place)
 
 
 def has_self_tests(root, directory):
@@ -113,7 +120,7 @@ def committed(root):
     path = os.path.join(root, layout.CLI, "InstalledPlugins.swift")
     if not os.path.exists(path):
         return set()
-    return set(IMPORT.findall(read(path)))
+    return set(IMPORT.findall(read(path))) - set(CORE_IMPORTS)
 
 
 def target_bodies(root):
@@ -133,12 +140,9 @@ def target_bodies(root):
 
 def package_globs(root):
     text, bodies = target_bodies(root)
-    if 'hasPrefix("Plugin")' not in text:
-        raise SystemExit("Package.swift does not glob the `Plugin` directory prefix")
-    kit = bodies.get("OverflowKit")
+    if 'appendingPathComponent("plugins")' not in text:
+        raise SystemExit("Package.swift does not list the plugins/ directory")
     tool = bodies.get("mac-overflow-overview")
-    if not kit or not re.search(r"exclude:\s*\[[^\]]*\]\s*\+\s*plugins", kit):
-        raise SystemExit("Package.swift does not exclude the plugin glob from OverflowKit")
     if not tool or not re.search(r"dependencies:\s*\[[^\]]*\]\s*\+\s*plugins", tool):
         raise SystemExit("Package.swift does not make the executable depend on the plugin glob")
 
@@ -146,22 +150,28 @@ def package_globs(root):
 def check(root, names, mode, nix):
     problems = []
     directories = plugin_directories(root)
+    places = layout.plugins(root)
+    core = layout.units(root)[layout.KIND_CORE]
     for directory in directories:
         entry(root, directory)
+        if directory in core:
+            problems.append("%s is a core unit name" % directory)
+        if directory in layout.RESERVED:
+            problems.append("%s is a reserved name" % directory)
     missing = [name for name in names if name not in directories]
     for name in missing:
-        problems.append("the plugin list names %s but Sources/ has %s"
+        problems.append("the plugin list names %s but the plugin roots have %s"
                         % (name, ", ".join(directories) or "no plugin directory"))
     if mode == "declared":
         for directory in directories:
             if directory not in names:
-                problems.append("Sources/%s exists but the plugin list does not name it" % directory)
+                problems.append("%s exists but the plugin list does not name it" % places[directory])
     else:
         known = committed(root)
         for directory in directories:
             if directory not in names and directory not in known:
-                problems.append("Sources/%s is neither selected nor named by the committed "
-                                "Sources/CLI/InstalledPlugins.swift" % directory)
+                problems.append("%s is neither selected nor named by the committed "
+                                "Sources/CLI/InstalledPlugins.swift" % places[directory])
     package_globs(root)
     expected = composition(root, names) if not missing else ""
     path = os.path.join(root, layout.CLI, "InstalledPlugins.swift")
@@ -179,75 +189,119 @@ def check(root, names, mode, nix):
     return 0
 
 
+def write(path, text):
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(text)
+
+
 def write_fixture(base):
     root = os.path.join(base, "pkgs", "mac-overflow-overview")
-    for directory in ["PluginAlpha", "PluginBeta", "WallpaperPlugin", "CLI"]:
-        os.makedirs(os.path.join(root, "Sources", directory), exist_ok=True)
-    with open(os.path.join(root, "Sources", "PluginAlpha", "Plugin.swift"), "w", encoding="utf-8") as handle:
-        handle.write("import OverflowKit\n\npublic final class Feature: OverflowPlugin {\n"
-                     "    public init(context: PluginContext) {}\n    public func start() {}\n}\n")
-    with open(os.path.join(root, "Sources", "PluginAlpha", "SelfTest.swift"), "w", encoding="utf-8") as handle:
-        handle.write("extension Feature: PluginSelfTests {\n    public static var selfTests: [SelfTestSuite] { [] }\n}\n")
-    for directory in ["PluginBeta", "WallpaperPlugin"]:
-        with open(os.path.join(root, "Sources", directory, "Plugin.swift"), "w", encoding="utf-8") as handle:
-            handle.write("public final class Feature: OverflowPlugin {\n"
-                         "    public init(context: PluginContext) {}\n    public func start() {}\n}\n")
-    with open(os.path.join(root, "Package.swift"), "w", encoding="utf-8") as handle:
-        handle.write('// swift-tools-version:5.9\n'
-                     'import Foundation\nimport PackageDescription\n'
-                     'let plugins = directories.filter { $0.hasPrefix("Plugin") }.sorted()\n'
-                     'let package = Package(targets: [\n'
-                     '    .target(name: "OverflowKit", path: "Sources", exclude: ["CLI", "SelfTests"] + plugins),\n'
-                     '    .executableTarget(name: "mac-overflow-overview", dependencies: ["OverflowKit"] + plugins, path: "Sources/CLI"),\n'
-                     '])\n')
-    with open(os.path.join(base, "pkgs", "mac-overflow-overview.nix"), "w", encoding="utf-8") as handle:
-        handle.write('{ plugins ? [ "PluginAlpha" "PluginBeta" ] }:\n')
+    for directory in ["plugins/Alpha", "plugins/Beta", "Sources/OverflowKit/Core", layout.CLI]:
+        os.makedirs(os.path.join(root, directory), exist_ok=True)
+    write(os.path.join(root, layout.CORE, "Core", "One.swift"), "enum One {}\n")
+    write(os.path.join(root, "plugins", "Alpha", "Plugin.swift"),
+          "import OverflowKit\n\npublic final class Feature: OverflowPlugin {\n"
+          "    public init(context: PluginContext) {}\n    public func start() {}\n}\n")
+    write(os.path.join(root, "plugins", "Alpha", "SelfTest.swift"),
+          "extension Feature: PluginSelfTests {\n    public static var selfTests: [SelfTestSuite] { [] }\n}\n")
+    write(os.path.join(root, "plugins", "Beta", "Plugin.swift"), ENTRY_SOURCE)
+    write(os.path.join(root, "Package.swift"),
+          '// swift-tools-version:5.9\n'
+          'import Foundation\nimport PackageDescription\n'
+          'let plugins = ((try? FileManager.default.contentsOfDirectory(atPath: packageRoot.appendingPathComponent("plugins").path)) ?? [])\n'
+          '    .filter { FileManager.default.isDirectory(atPath: packageRoot.appendingPathComponent("plugins").appendingPathComponent($0).path) }\n'
+          '    .sorted()\n'
+          'let package = Package(targets: [\n'
+          '    .target(name: "OverflowKit", swiftSettings: [.unsafeFlags(["-enable-testing"])]),\n'
+          '    .executableTarget(name: "mac-overflow-overview", dependencies: ["OverflowKit"] + plugins, path: "Sources/CLI"),\n'
+          '])\n')
+    write(os.path.join(base, "pkgs", "mac-overflow-overview.nix"), '{ plugins ? [ "Alpha" "Beta" ] }:\n')
     return root
 
 
 def self_test():
     base = tempfile.mkdtemp(prefix="plugin-list-")
     root = write_fixture(base)
-    committed_path = os.path.join(root, "Sources", "CLI", "InstalledPlugins.swift")
-    with open(committed_path, "w", encoding="utf-8") as handle:
-        handle.write(composition(root, ["PluginAlpha", "PluginBeta"]))
+    committed_path = os.path.join(root, layout.CLI, "InstalledPlugins.swift")
+    write(committed_path, composition(root, ["Alpha", "Beta"]))
+    listed = ["Alpha", "Beta"]
     check_list = []
-    check_list.append(nix_names(os.path.join(base, "pkgs", "mac-overflow-overview.nix"))
-                      == ["PluginAlpha", "PluginBeta"])
-    check_list.append(check(root, ["PluginAlpha", "PluginBeta"], "declared", None) == 0)
-    check_list.append("PluginAlpha.Feature.selfTests" in composition(root, ["PluginAlpha", "PluginBeta"])
-                      and "PluginBeta.Feature.selfTests" not in composition(root, ["PluginAlpha", "PluginBeta"]))
+
+    def outcome(action):
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said):
+            try:
+                return action(), None, said.getvalue()
+            except SystemExit as error:
+                return None, str(error), said.getvalue()
+
+    def plugin(name, root_name="plugins"):
+        path = os.path.join(root, root_name, name)
+        os.makedirs(path)
+        write(os.path.join(path, "Plugin.swift"), ENTRY_SOURCE)
+        return path
+
+    def gone(path):
+        os.remove(os.path.join(path, "Plugin.swift"))
+        os.rmdir(path)
+
+    check_list.append(nix_names(os.path.join(base, "pkgs", "mac-overflow-overview.nix")) == listed)
+    check_list.append(check(root, listed, "declared", None) == 0)
+    check_list.append("Alpha.Feature.selfTests" in composition(root, listed)
+                      and "Beta.Feature.selfTests" not in composition(root, listed))
     check_list.append(composition(root, []) ==
                       "import OverflowKit\nimport OverflowSelfTests\n\nenum InstalledPlugins {\n"
                       "    static let types: [any OverflowPlugin.Type] = []\n"
                       "    static let selfTestSuites: [SelfTestSuite] = []\n}\n")
-    check_list.append(check(root, ["PluginAlpha", "PluginGamma"], "declared", None) == 1)
-    check_list.append(check(root, ["PluginAlpha"], "declared", None) == 1)
-    os.makedirs(os.path.join(root, "Sources", "PluginExtra"), exist_ok=True)
-    with open(os.path.join(root, "Sources", "PluginExtra", "Plugin.swift"), "w", encoding="utf-8") as handle:
-        handle.write("public final class Feature: OverflowPlugin {\n"
-                     "    public init(context: PluginContext) {}\n    public func start() {}\n}\n")
-    check_list.append(check(root, ["PluginAlpha", "PluginBeta"], "declared", None) == 1)
-    check_list.append(check(root, ["PluginAlpha", "PluginBeta"], "selection", None) == 1)
-    os.remove(os.path.join(root, "Sources", "PluginExtra", "Plugin.swift"))
-    os.rmdir(os.path.join(root, "Sources", "PluginExtra"))
+    check_list.append(check(root, ["Alpha", "Gamma"], "declared", None) == 1)
+    check_list.append(check(root, ["Alpha"], "declared", None) == 1)
+    extra = plugin("Extra")
+    check_list.append(check(root, listed, "declared", None) == 1)
+    check_list.append(check(root, listed, "selection", None) == 1)
+    gone(extra)
     with open(committed_path, "a", encoding="utf-8") as handle:
         handle.write("\n")
-    check_list.append(check(root, ["PluginAlpha", "PluginBeta"], "declared", None) == 1)
-    with open(committed_path, "w", encoding="utf-8") as handle:
-        handle.write(composition(root, ["PluginAlpha", "PluginBeta"]))
-    check_list.append(check(root, ["PluginAlpha"], "selection", None) == 0)
+    check_list.append(check(root, listed, "declared", None) == 1)
+    write(committed_path, composition(root, listed))
+    check_list.append(check(root, ["Alpha"], "selection", None) == 0)
     check_list.append(check(root, [], "selection", None) == 0)
-    os.makedirs(os.path.join(root, "Sources", "WallpaperPlugin"), exist_ok=True)
-    with open(os.path.join(root, "Sources", "WallpaperPlugin", "Plugin.swift"), "w", encoding="utf-8") as handle:
-        handle.write("public final class Feature: OverflowPlugin {\n"
-                     "    public init(context: PluginContext) {}\n    public func start() {}\n}\n")
-    check_list.append(check(root, ["PluginAlpha", "PluginBeta"], "declared", None) == 0)
+    write(os.path.join(root, "plugins", "Notes"), "not a directory\n")
+    check_list.append(check(root, listed, "declared", None) == 0)
+    namesake = plugin("Core")
+    write(committed_path, composition(root, listed + ["Core"]))
+    code, refusal, said = outcome(lambda: check(root, listed + ["Core"], "declared", None))
+    gone(namesake)
+    check_list.append(code == 1 and refusal is None and said == "Core is a core unit name\n")
+    reserved = plugin("OverflowKit")
+    write(committed_path, composition(root, listed + ["OverflowKit"]))
+    code, refusal, said = outcome(lambda: check(root, listed + ["OverflowKit"], "declared", None))
+    gone(reserved)
+    write(committed_path, composition(root, listed))
+    check_list.append(code == 1 and refusal is None and said == "OverflowKit is a reserved name\n")
+    twin = plugin("Beta", "external")
+    code, refusal, said = outcome(lambda: check(root, listed, "declared", None))
+    gone(twin)
+    os.rmdir(os.path.join(root, "external"))
+    check_list.append(code is None and refusal == "plugin Beta exists as both a built-in and an external source")
+    code, refusal, said = outcome(lambda: validate(["Alpha", "alpha-1"], "--plugins"))
+    check_list.append(code is None and refusal == "--plugins names `alpha-1`, which is not a Swift identifier")
+    code, refusal, said = outcome(lambda: validate(["Alpha", "Alpha"], "--plugins"))
+    check_list.append(code is None and refusal == "--plugins names a plugin twice: Alpha Alpha")
+    manifest = os.path.join(root, "Package.swift")
+    good = read(manifest)
+    write(manifest, good.replace('appendingPathComponent("plugins")', 'appendingPathComponent("Sources")'))
+    code, refusal, said = outcome(lambda: check(root, listed, "declared", None))
+    write(manifest, good.replace('dependencies: ["OverflowKit"] + plugins', 'dependencies: ["OverflowKit"]'))
+    code_tool, refusal_tool, said = outcome(lambda: check(root, listed, "declared", None))
+    check_list.append(code is None and refusal == "Package.swift does not list the plugins/ directory"
+                     and code_tool is None and refusal_tool == "Package.swift does not make the executable depend on the plugin glob")
     if not all(check_list):
         raise SystemExit("SELF-TEST FAILED: %s" % check_list)
     return "SELF-TEST PASSED: %d checks; the nix default list is read, a missing directory and an " \
-           "unlisted directory reject, a hand-edited generated file rejects, a directory that does " \
-           "not start with Plugin is ignored, and a selection may name a subset" % len(check_list)
+           "unlisted directory reject, a hand-edited generated file rejects, a file in the plugin root and a " \
+           "core unit are not plugins, a plugin named like a core unit or a reserved module name is refused, " \
+           "a name in two roots, a name that is not an identifier and a manifest without plugins/ are refused, " \
+           "and a selection may name a subset" % len(check_list)
 
 
 def main():

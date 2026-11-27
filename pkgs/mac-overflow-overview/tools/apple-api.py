@@ -211,17 +211,20 @@ def update(root):
 
 
 def production_sources(root):
-    base = os.path.join(root, layout.SOURCES)
     sources = {}
-    for directory, _, names in os.walk(base):
-        for name in names:
-            if not name.endswith(".swift"):
-                continue
-            path = os.path.join(directory, name)
-            relative = os.path.relpath(path, base)
-            if TEST_FILE.search("/" + relative):
-                continue
-            sources[relative] = read(path)
+    for base in layout.ROOTS:
+        for directory, _, names in os.walk(os.path.join(root, base)):
+            for name in names:
+                if not name.endswith(".swift"):
+                    continue
+                path = os.path.join(directory, name)
+                place = layout.unit(root, path)
+                if place is None:
+                    continue
+                relative = place[1] + "/" + os.path.relpath(path, os.path.join(root, layout.directory(root, path)))
+                if TEST_FILE.search("/" + relative):
+                    continue
+                sources[relative] = read(path)
     return sources
 
 
@@ -269,7 +272,7 @@ def check(root):
         if row["status"] == "handled":
             for path in evidence:
                 if path not in sources:
-                    findings.append("%s names %s, which is not a product file under Sources/" % (constant, path))
+                    findings.append("%s names %s, which is not a product file of a unit" % (constant, path))
             unlisted = sorted(set(files) - set(evidence))
             if unlisted:
                 findings.append("%s is used in %s but the evidence does not list %s"
@@ -406,7 +409,7 @@ def doc_block(data, dispositions, extensions, private):
         [sum(cell_counts[status] for cell_counts in table.values()) for status in STATUS]
         + [sum(sum(cell_counts.values()) for cell_counts in table.values())]))
     lines.append("")
-    lines.append("`tools/apple-api.py --check` がこの表と `Sources/` を突き合わせる。SDK の定数は `tools/apple-api-sdk.tsv`、")
+    lines.append("`tools/apple-api.py --check` がこの表と各 unit の製品 file を突き合わせる。SDK の定数は `tools/apple-api-sdk.tsv`、")
     lines.append("受け持ちは `tools/apple-api-dispositions.tsv`、SDK が宣言しない名前は `tools/apple-api-undeclared.tsv` にある。")
     lines.append("")
     for group, _, _, _ in GROUPS:
@@ -507,7 +510,8 @@ def scaffold(root):
 def fixture(base):
     root = os.path.join(base, "pkgs", "mac-overflow-overview")
     os.makedirs(os.path.join(root, "tools"))
-    os.makedirs(os.path.join(root, "Sources", "Core"))
+    os.makedirs(os.path.join(root, layout.CORE, "Core"))
+    os.makedirs(os.path.join(root, "plugins", "Alpha"))
     os.makedirs(os.path.join(root, "docs"))
     sdk = [
         {"group": "ax-notification", "constant": "kAXWindowCreatedNotification", "swift": "kAXWindowCreatedNotification",
@@ -522,7 +526,8 @@ def fixture(base):
     write(os.path.join(root, "tools", "apple-api-sdk.tsv"), tsv_text(SNAPSHOT, sdk))
     source = "import ApplicationServices\n\nlet names = [kAXWindowCreatedNotification as CFString]\n" \
              "if subrole == kAXStandardWindowSubrole { adopt() }\nNotificationCenter.default.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: nil) { _ in }\n"
-    write(os.path.join(root, "Sources", "Core", "Observer.swift"), source)
+    write(os.path.join(root, layout.CORE, "Core", "Observer.swift"), source)
+    write(os.path.join(root, "plugins", "Alpha", "Panel.swift"), "if subrole == kAXStandardWindowSubrole { tile() }\n")
     write(os.path.join(root, "README.md"), "# README\n\n## API\n\n%s\n%s\n" % (README_OPEN, README_CLOSE))
     return root, sdk
 
@@ -536,7 +541,7 @@ def good_dispositions():
     return [
         {"constant": "kAXWindowCreatedNotification", "status": "handled", "evidence": "Core/Observer.swift", "note": "created"},
         {"constant": "kAXWindowMiniaturizedNotification", "status": "covered", "evidence": "kAXWindowCreatedNotification", "note": "same"},
-        {"constant": "kAXStandardWindowSubrole", "status": "handled", "evidence": "Core/Observer.swift", "note": "tiled"},
+        {"constant": "kAXStandardWindowSubrole", "status": "handled", "evidence": "Core/Observer.swift Alpha/Panel.swift", "note": "tiled"},
         {"constant": "NSWorkspaceDidWakeNotification", "status": "handled", "evidence": "Core/Observer.swift", "note": "rescan"},
     ]
 
@@ -554,15 +559,20 @@ def self_test():
         checks.append((label, bool(found)))
 
     checks.append(("clean fixture passes", check(root) == []))
+    panel_path = os.path.join(root, "plugins", "Alpha", "Panel.swift")
+    panel_source = read(panel_path)
+    os.remove(panel_path)
+    expect_finding("a plugin file is a product file of its unit", "kAXStandardWindowSubrole names Alpha/Panel.swift, which is not a product file of a unit")
+    write(panel_path, panel_source)
     rows = good_dispositions()
     del rows[1]
     write_tables(root, rows)
     expect_finding("missing disposition", "no disposition for kAXWindowMiniaturizedNotification")
     write_tables(root, good_dispositions())
-    source_path = os.path.join(root, "Sources", "Core", "Observer.swift")
-    write(os.path.join(root, "Sources", "Core", "Other.swift"), "let again = kAXWindowCreatedNotification\n")
+    source_path = os.path.join(root, layout.CORE, "Core", "Observer.swift")
+    write(os.path.join(root, layout.CORE, "Core", "Other.swift"), "let again = kAXWindowCreatedNotification\n")
     checks.append(("use outside the evidence rejects", any("Other.swift" in line for line in check(root))))
-    os.remove(os.path.join(root, "Sources", "Core", "Other.swift"))
+    os.remove(os.path.join(root, layout.CORE, "Core", "Other.swift"))
     good_source = read(source_path)
     write(source_path, good_source.replace("kAXWindowCreatedNotification as CFString", "\"AXWindowCreated\" as CFString"))
     expect_finding("handled symbol absent", "kAXWindowCreatedNotification lists Core/Observer.swift, which do not use it")

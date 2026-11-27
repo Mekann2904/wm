@@ -53,11 +53,18 @@ def declared(package):
     return sites
 
 
+def tool(name):
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), os.path.join(TOOLS_DIR, name + ".py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def module(package):
-    with open(os.path.join(package, "Package.swift"), encoding="utf-8") as handle:
-        found = re.search(r'\.target\(\s*name:\s*"([^"]+)"[^)]*?path:\s*"%s(?:/[^"]*)?"' % re.escape(layout.SOURCES),
-                         handle.read(), re.S)
-    return found.group(1) if found else "?"
+    for target in tool("layer-gate").package_targets(package):
+        if target["path"] == layout.TESTS:
+            return target["name"]
+    return "?"
 
 
 def classify(logs, declared_sites):
@@ -111,10 +118,10 @@ def write_report(out, table, runs):
 def self_test():
     import tempfile
     package = os.path.join(tempfile.mkdtemp(), "package")
-    os.makedirs(os.path.join(package, "Sources", "SelfTests"))
+    os.makedirs(os.path.join(package, layout.TESTS))
     with open(os.path.join(package, "Package.swift"), "w") as handle:
-        handle.write('.target(name: "Kit", path: "Sources/SelfTests")\n')
-    with open(os.path.join(package, "Sources", "SelfTests", "A.swift"), "w") as handle:
+        handle.write('.target(name: "Kit", path: "%s")\n' % layout.TESTS)
+    with open(os.path.join(package, layout.TESTS, "A.swift"), "w") as handle:
         handle.write("check(a, \"one\")\ncheck(b, \"two\")\n check(c,\n  \"three\")\n")
     logs = []
     for index, content in enumerate(("Kit/A.swift\t1\tpass\tone\nKit/A.swift\t2\tpass\ttwo\n",

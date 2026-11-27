@@ -368,19 +368,25 @@ def self_test(scratch):
         loose = "rejected"
     check.append(loose == "rejected")
     long_a, long_b = os.path.join(scratch, "long-a.txt"), os.path.join(scratch, "long-b.txt")
+    labels = ["Persistence", "CapsLockPanel", "CapsLockOverlay"]
+    width = max(len(label) for label in labels) + 2
+
+    def line(label, cells):
+        return label.ljust(width) + "".join(str(cell).rjust(width) for cell in cells) + "\n"
+
     for path, uses in ((long_a, "."), (long_b, "5")):
         with open(path, "w", encoding="utf-8") as handle:
             handle.write("rows use the symbols declared in the column directory (reference count)\n")
-            handle.write("                          Persistence    PluginCapsLock PluginCapsOverlay\n")
-            handle.write("Persistence                         .                 .                 .\n")
-            handle.write("PluginCapsLock                      %s                 .                 .\n" % uses)
-            handle.write("PluginCapsOverlay                   2                 .                 .\n")
-    compared, differences, explained = compare_matrices(long_a, long_b, ["PluginCapsLock Persistence=5"])
+            handle.write(" " * width + "".join(label.rjust(width) for label in labels) + "\n")
+            handle.write(line("Persistence", [".", ".", "."]))
+            handle.write(line("CapsLockPanel", [uses, ".", "."]))
+            handle.write(line("CapsLockOverlay", ["2", ".", "."]))
+    compared, differences, explained = compare_matrices(long_a, long_b, ["CapsLockPanel Persistence=5"])
     check.append(compared == 9 and differences == [] and len(explained) == 1
-                 and "PluginCapsLock uses Persistence: predicted 0, measured 5" in explained[0])
+                 and "CapsLockPanel uses Persistence: predicted 0, measured 5" in explained[0])
     out = []
-    moved = apply_moves([("Sources/PluginCapsOverlay/Overlay.swift", "Sources/Persistence/Store.swift", "store", "func", 2, ""),
-                         ("Sources/PluginCapsLock/Lock.swift", "Sources/Persistence/Store.swift", "store", "func", 5, "")], [])
+    moved = apply_moves([("plugins/CapsLockOverlay/Overlay.swift", "plugins/Persistence/Store.swift", "store", "func", 2, ""),
+                         ("plugins/CapsLockPanel/Lock.swift", "plugins/Persistence/Store.swift", "store", "func", 5, "")], [])
     render(Sink(), moved, *analyze(moved, []), [])
     predicted = os.path.join(scratch, "long-c.txt")
     with open(predicted, "w", encoding="utf-8") as handle:

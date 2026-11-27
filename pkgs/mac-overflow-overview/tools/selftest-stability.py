@@ -47,12 +47,13 @@ def run_once(binary, timeout):
 
 def check_files(package):
     sources = {}
-    for directory, _, names in os.walk(os.path.join(package, layout.SOURCES)):
-        for name in names:
-            if name.endswith(".swift"):
-                path = os.path.join(directory, name)
-                with open(path, encoding="utf-8") as handle:
-                    sources[os.path.relpath(path, package)] = handle.read()
+    for base in layout.ROOTS:
+        for directory, _, names in os.walk(os.path.join(package, base)):
+            for name in names:
+                if name.endswith(".swift"):
+                    path = os.path.join(directory, name)
+                    with open(path, encoding="utf-8") as handle:
+                        sources[os.path.relpath(path, package)] = handle.read()
     return sources
 
 
@@ -116,13 +117,10 @@ def write_report(out, binary, runs, rows, sources, total):
 
 def count_checks(package):
     total = 0
-    for directory, _, names in os.walk(os.path.join(package, layout.SOURCES)):
-        if os.path.basename(directory) != layout.label(layout.TESTS):
-            continue
-        for name in names:
-            if name.endswith(".swift"):
-                with open(os.path.join(directory, name), encoding="utf-8") as handle:
-                    total += len(re.findall(r"\bcheck\(", handle.read()))
+    for name in sorted(os.listdir(os.path.join(package, layout.TESTS))):
+        if name.endswith(".swift"):
+            with open(os.path.join(package, layout.TESTS, name), encoding="utf-8") as handle:
+                total += len(re.findall(r"\bcheck\(", handle.read()))
     return total
 
 
@@ -136,7 +134,7 @@ echo "2 check(s) failed"
 exit 2
 """
 
-PROBE_PACKAGE = "Sources/SelfTests/SelfTestProbe.swift"
+PROBE_PACKAGE = layout.TESTS + "/SelfTestProbe.swift"
 
 
 def self_test():
@@ -146,7 +144,7 @@ def self_test():
             handle.write(FAKE)
         os.chmod(fake, 0o755)
         os.environ["FAKE_STATE"] = os.path.join(scratch, "state")
-        package = os.path.join(scratch, "package", "Sources", "SelfTests")
+        package = os.path.join(scratch, "package", layout.TESTS)
         os.makedirs(package)
         with open(os.path.join(scratch, "package", PROBE_PACKAGE), "w", encoding="utf-8") as handle:
             handle.write('func probe(_ test: inout SelfTest) {\n    test.check(false, "constant failure")\n'
@@ -167,7 +165,7 @@ def self_test():
             return 1
         expected_summary = ["runs: 4  exit codes: 2=4", "checks declared in the sources: 2", "failed in every run (intersection): 1",
                             "failed in at least one run (union): 2", "always-fail: 1  flaky: 1",
-                            "always-fail  4/4  Sources/SelfTests/SelfTestProbe.swift:10  constant failure",
+                            "always-fail  4/4  %s:10  constant failure" % PROBE_PACKAGE,
                             "flaky  2/4  ?:20  alternating failure"]
         if any(line not in summary for line in expected_summary):
             print("SELF-TEST FAILED: the summary does not count the declared, intersecting and unioned checks")

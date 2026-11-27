@@ -37,7 +37,6 @@ xref-symbol-edges.tsv instead.
 
   --layers LOW,MID|PEER,HIGH  directory order from the bottom; directories joined by | share a rank
   --root DIR                  package root (default: the parent of tools/)
-  --sources DIR               directory holding the layer directories (default: Sources)
   --sil FILE                  read this SIL file instead of compiling the targets
   --text-only                 written type names only, no SIL
   --xref DIR                  references from xref-symbol-edges.tsv written by tools/xref.py
@@ -48,7 +47,7 @@ xref-symbol-edges.tsv instead.
 Exit status is 0 when the gate passes and 1 when it rejects.
 """
 
-LAYERS = "Model,Support,Spaces|Bar,Windows|Persistence|Slide,Engine,UI,Daemon|SelfTests,Plugins,CLI"
+LAYERS = "Model,Support,Spaces|Bar,Windows|Persistence|Slide,Engine,UI,Daemon|OverflowSelfTests,Plugins,CLI"
 DECLARATION = re.compile(r"^(?:@[A-Za-z_][A-Za-z0-9_.]*(?:\((?:[^()\n]|\([^()\n]*\))*\))?\s+)*"
                          r"(?:(?:public|package|internal|final|private|fileprivate|indirect|open|required|nonisolated)\s+)*"
                          r"(class|struct|enum|protocol|actor|typealias|func|let|var)\s+(`[^`]+`|[A-Za-z_][A-Za-z0-9_]*)")
@@ -79,8 +78,8 @@ def rank_of(layers):
     return rank
 
 
-def plugin_directories(directories):
-    return sorted(directory for directory in directories if layout.is_plugin(directory))
+def plugin_directories(root, directories):
+    return sorted(set(layout.plugins(root)) & set(directories))
 
 
 def expand_layers(layers, plugins):
@@ -90,37 +89,38 @@ def expand_layers(layers, plugins):
     return ",".join(group for group in groups if group)
 
 
-def declarations(root, sources):
+def declarations(root):
     owner, kinds, files = {}, {}, {}
     duplicates = set()
-    base = os.path.join(root, sources)
-    for directory, subdirectories, names in os.walk(base):
-        subdirectories.sort()
-        for name in sorted(names):
-            if not name.endswith(".swift"):
-                continue
-            path = os.path.join(directory, name)
-            place = layout.unit(root, path)
-            if place is None:
-                raise SystemExit("%s is not directly inside a directory of %s" % (path, sources))
-            files[path] = place[1]
-            with open(path, encoding="utf-8") as handle:
-                for line in handle:
-                    match = DECLARATION.match(line)
-                    if match:
-                        kind, ident = match.group(1), match.group(2).strip("`")
-                        if ident in owner and owner[ident] != place[1]:
-                            if layout.is_plugin(owner[ident]) and layout.is_plugin(place[1]):
-                                duplicates.add(ident)
-                                continue
-                            raise SystemExit("%s is declared at column 0 in the directories %s and %s" % (
-                                ident, owner[ident], place[1]))
-                        owner.setdefault(ident, place[1])
-                        kinds.setdefault(ident, kind)
+    plugins = set(layout.plugins(root))
+    for base in layout.ROOTS:
+        for directory, subdirectories, names in os.walk(os.path.join(root, base)):
+            subdirectories.sort()
+            for name in sorted(names):
+                if not name.endswith(".swift"):
+                    continue
+                path = os.path.join(directory, name)
+                place = layout.unit(root, path)
+                if place is None:
+                    raise SystemExit("%s is an orphan: no core, tests, cli or plugin unit holds it" % os.path.relpath(path, root))
+                files[path] = place[1]
+                with open(path, encoding="utf-8") as handle:
+                    for line in handle:
+                        match = DECLARATION.match(line)
+                        if match:
+                            kind, ident = match.group(1), match.group(2).strip("`")
+                            if ident in owner and owner[ident] != place[1]:
+                                if owner[ident] in plugins and place[1] in plugins:
+                                    duplicates.add(ident)
+                                    continue
+                                raise SystemExit("%s is declared at column 0 in the directories %s and %s" % (
+                                    ident, owner[ident], place[1]))
+                            owner.setdefault(ident, place[1])
+                            kinds.setdefault(ident, kind)
     for ident in duplicates:
         kinds.pop(ident, None)
     for directory in sorted(set(files.values())):
-        if layout.is_plugin(directory):
+        if directory in plugins:
             owner.setdefault(directory, directory)
     return owner, kinds, files
 
@@ -209,16 +209,17 @@ def package_targets(root, plugins=()):
         body = text[match.end():index - 1]
         name = re.search(r"\bname:\s*\"([^\"]+)\"", body)
         path = re.search(r"\bpath:\s*\"([^\"]+)\"", body)
-        if not name or not path:
+        if not name:
             continue
-        targets.append({"name": name.group(1), "path": path.group(1), "kind": match.group(1),
+        targets.append({"name": name.group(1), "path": path.group(1) if path else os.path.join(layout.SOURCES, name.group(1)),
+                        "kind": match.group(1),
                         "exclude": listed("exclude", body), "dependencies": listed("dependencies", body)})
     if not targets:
         raise SystemExit("no target found in the Package.swift under %s" % root)
     directories = layout.plugins(root)
     plugins = tuple(plugins) or sorted(directories)
     for plugin in plugins:
-        targets.append({"name": plugin, "path": directories.get(plugin, os.path.join(layout.SOURCES, plugin)), "kind": "target",
+        targets.append({"name": plugin, "path": directories.get(plugin, os.path.join(layout.PLUGIN_ROOTS[0], plugin)), "kind": "target",
                         "exclude": [], "dependencies": ["OverflowKit", "OverflowSelfTests"]})
     for target in targets:
         if target["name"] == "OverflowKit":
@@ -279,13 +280,13 @@ def compile_sil(root, scratch, plugins=()):
     return [(t["name"], text) for t, text in zip(order, texts)]
 
 
-def sil_edges(text, owner, kinds, module, known=None):
+def sil_edges(text, owner, kinds, module, known=None, plugins=()):
     roots = {}
     for mangled in set(SYMBOL.findall(text)):
         root = parse_root(mangled, module, known)
         if root is not None:
             roots[mangled] = root
-    plugin_modules = {name for name in (known or [module]) if layout.is_plugin(name)}
+    plugin_modules = set(plugins)
 
     def directory(root):
         name, declaration = root
@@ -328,9 +329,9 @@ def sil_edges(text, owner, kinds, module, known=None):
     return edges, sorted(unattributed), len(roots)
 
 
-def text_edges(files, owner, kinds):
+def text_edges(files, owner, kinds, plugins=()):
     names = [name for name, kind in kinds.items() if kind in TYPE_KINDS]
-    names += [name for name in owner if layout.is_plugin(name) and owner[name] == name]
+    names += [name for name in owner if name in plugins and owner[name] == name]
     pattern = words(names)
     edges = Counter()
     for path, directory in sorted(files.items()):
@@ -422,10 +423,10 @@ def live_engines(root, files):
     return found
 
 
-def gate(out, root, layers, sources, sil, text_only, xref, baseline, compare):
-    owner, kinds, files = declarations(root, sources)
+def gate(out, root, layers, sil, text_only, xref, baseline, compare):
+    owner, kinds, files = declarations(root)
     directories = sorted(set(files.values()))
-    plugins = plugin_directories(directories)
+    plugins = plugin_directories(root, directories)
     rank = rank_of(expand_layers(layers, plugins))
     notes = []
     edges = Counter()
@@ -445,7 +446,7 @@ def gate(out, root, layers, sources, sil, text_only, xref, baseline, compare):
             compiled, unresolved, resolved = Counter(), [], 0
             known = [name for name, _ in texts]
             for name, text in texts:
-                part, unattributed, count = sil_edges(text, owner, kinds, name, known)
+                part, unattributed, count = sil_edges(text, owner, kinds, name, known, plugins)
                 compiled += part
                 resolved += count
                 unresolved += ["%s of %s" % (u, name) for u in unattributed]
@@ -455,7 +456,7 @@ def gate(out, root, layers, sources, sil, text_only, xref, baseline, compare):
             edges += compiled
             notes.append("SIL of %s: %d module symbols resolved, %d blocks that use another directory\n" % (
                 ", ".join(known), resolved, sum(compiled.values())))
-        written = text_edges(files, owner, kinds)
+        written = text_edges(files, owner, kinds, plugins)
         edges += written
         notes.append("written type names: %d mentions that use another directory\n" % sum(written.values()))
         described = "SIL and written type names" if not text_only else "written type names"
@@ -532,11 +533,10 @@ let package = Package(
     targets: [
         .target(
             name: "Kit",
-            path: "Sources",
-            exclude: ["CLI", "Tests"],
+            path: "Sources/OverflowKit",
             swiftSettings: [.unsafeFlags(["-DPROBE=(1)"])]
         ),
-        .target(name: "FixtureTests", dependencies: ["Kit"], path: "Sources/Tests"),
+        .target(name: "FixtureTests", dependencies: ["Kit"], path: "Sources/OverflowSelfTests"),
         .executableTarget(
             name: "tool",
             dependencies: ["Kit", "FixtureTests"],
@@ -556,8 +556,9 @@ def self_test(scratch):
     os.makedirs(os.path.join(root, "Sources", "CLI"), exist_ok=True)
     with open(os.path.join(root, "Sources", "CLI", "main.swift"), "w", encoding="utf-8") as handle:
         handle.write("print(Low())\n")
-    os.makedirs(os.path.join(root, "Sources", "Tests"), exist_ok=True)
-    with open(os.path.join(root, "Sources", "Tests", "LowTests.swift"), "w", encoding="utf-8") as handle:
+    core = layout.CORE
+    os.makedirs(os.path.join(root, layout.TESTS), exist_ok=True)
+    with open(os.path.join(root, layout.TESTS, "LowTests.swift"), "w", encoding="utf-8") as handle:
         handle.write("import XCTest\n@testable import Kit\nfinal class LowTests: XCTestCase {}\n")
     for directory, name, body in [
             ("Low", "Low.swift", "struct Low {\n    static func g() -> Bool { Mid.f() }\n}\n"),
@@ -566,15 +567,15 @@ def self_test(scratch):
             ("Top", "Top.swift", "struct Top: Equatable {\n    var isEmpty: Bool { true }\n}\n"),
             ("Peer", "Peer.swift", "struct Peer {\n}\n"),
             ("Top", "Attributed.swift", "@available(macOS 14.0, *)\n@MainActor public final class Attributed {\n    @ViewBuilder var body: Bool { true }\n}\n")]:
-        os.makedirs(os.path.join(root, "Sources", directory), exist_ok=True)
-        with open(os.path.join(root, "Sources", directory, name), "w", encoding="utf-8") as handle:
+        os.makedirs(os.path.join(root, core, directory), exist_ok=True)
+        with open(os.path.join(root, core, directory, name), "w", encoding="utf-8") as handle:
             handle.write(body)
-    owner, kinds, files = declarations(root, "Sources")
+    owner, kinds, files = declarations(root)
     dirs = sorted(set(files.values()))
     check = [owner == {"Low": "Low", "Mid": "Mid", "Upward": "Mid", "Top": "Top", "Peer": "Peer", "Attributed": "Top",
-                       "LowTests": "Tests"}
+                       "LowTests": "OverflowSelfTests"}
              and kinds["Upward"] == "enum" and kinds["Attributed"] == "class" and len(files) == 8
-             and dirs == ["CLI", "Low", "Mid", "Peer", "Tests", "Top"]]
+             and dirs == ["CLI", "Low", "Mid", "OverflowSelfTests", "Peer", "Top"]]
     check.append(root_of("$s3Kit3LowC1gyyF", "Kit") == "Low" and root_of("$s3Kit3MidC1fyyF", "Kit") == "Mid"
                  and root_of("$s3Kit3MidC12withDeadline33_5E42LLyxSd_xyYaYbKctYaKs8SendableRzlFZ", "Kit") == "Mid"
                  and root_of("$s3Kit3MidC1fSbSgcfU_", "Kit") == "Mid"
@@ -606,7 +607,8 @@ def self_test(scratch):
                      "  %1 = alloc_global @$s10PluginBeta5PanelC\n"
                      "  return\n}\n")
     check.append(sil_edges(duplicate_sil, duplicate_owner, {"Panel": "class"}, "PluginBeta",
-                           ["PluginAlpha", "PluginBeta"])[0] == Counter())
+                           ["PluginAlpha", "PluginBeta"], {"PluginAlpha", "PluginBeta"})[0] == Counter()
+)
     check.append(sil_edges(FIXTURE_SIL, owner, dict.fromkeys(owner, "let"), "Kit")[0]
                  == Counter({("Low", "Mid"): 1, ("Top", "Mid"): 2, ("Mid", "Top"): 1})
                  and sil_edges(FIXTURE_SIL, owner, kinds, "Elsewhere") == (Counter(), ["Server"], 0)
@@ -618,15 +620,19 @@ def self_test(scratch):
                  and root_of("$s3Kit0025WorkspaceSlideswift_jqFBgfMX", "Kit") == "WorkspaceSlide")
     written = text_edges(files, owner, kinds)
     check.append(written == Counter({("Low", "Mid"): 1, ("Mid", "Low"): 2, ("Mid", "Top"): 1, ("CLI", "Low"): 1}))
-    rank = rank_of("Low,Mid|Peer,Top|Tests|CLI")
-    check.append(rank == {"Low": 0, "Mid": 1, "Peer": 1, "Top": 2, "Tests": 2, "CLI": 2})
+    rank = rank_of("Low,Mid|Peer,Top|OverflowSelfTests|CLI")
+    check.append(rank == {"Low": 0, "Mid": 1, "Peer": 1, "Top": 2, "OverflowSelfTests": 2, "CLI": 2})
     plugin_layers = expand_layers("Low,Mid|Peer,Top|Tests,Plugins,CLI", ["PluginAlpha", "PluginBeta"])
     plugin_rank = rank_of(plugin_layers)
     check.append(plugin_layers == "Low,Mid|Peer,Top|Tests,PluginAlpha|PluginBeta,CLI"
                  and plugin_rank["PluginAlpha"] == 3 and plugin_rank["PluginBeta"] == 3
-                 and plugin_directories(["Low", "PluginAlpha", "Wallpaper", "PluginBeta"])
-                 == ["PluginAlpha", "PluginBeta"]
                  and expand_layers("Low,Plugins,CLI", []) == "Low,CLI")
+    os.makedirs(os.path.join(root, "plugins", "Alpha", "Deep"))
+    with open(os.path.join(root, "plugins", "Alpha", "Deep", "Plugin.swift"), "w", encoding="utf-8") as handle:
+        handle.write("public final class Feature {}\n")
+    check.append(plugin_directories(root, dirs + ["Alpha", "Loose"]) == ["Alpha"]
+                 and expand_layers("Low,Plugins,CLI", plugin_directories(root, ["Alpha"])) == "Low,Alpha,CLI")
+    shutil.rmtree(os.path.join(root, "plugins"))
     try:
         rank_of("Low,Low|Top")
         duplicate = "accepted"
@@ -635,10 +641,16 @@ def self_test(scratch):
     check.append(duplicate == "rejected")
     targets = package_targets(root)
     check.append([t["name"] for t in targets] == ["Kit", "FixtureTests", "tool"]
-                 and targets[0]["exclude"] == ["CLI", "Tests"] and targets[2]["dependencies"] == ["Kit", "FixtureTests"]
+                 and targets[0]["exclude"] == [] and targets[0]["path"] == layout.CORE
+                 and targets[2]["dependencies"] == ["Kit", "FixtureTests"]
                  and [t["name"] for t in library_order(targets)] == ["Kit", "FixtureTests"]
                  and len(target_files(root, targets[0])) == 6 and len(target_files(root, targets[1])) == 1
                  and os.path.basename(target_files(root, targets[1])[0]) == "LowTests.swift")
+    elsewhere = os.path.join(scratch, "default-path")
+    os.makedirs(os.path.join(elsewhere, "Sources", "Thing"), exist_ok=True)
+    with open(os.path.join(elsewhere, "Package.swift"), "w", encoding="utf-8") as handle:
+        handle.write('.target(name: "Thing")\n')
+    check.append([(t["name"], t["path"]) for t in package_targets(elsewhere)] == [("Thing", "Sources/Thing")])
     a = {"name": "A", "kind": "target", "dependencies": ["B"]}
     b = {"name": "B", "kind": "target", "dependencies": ["tool"]}
     c = {"name": "C", "kind": "target", "dependencies": ["A"]}
@@ -659,7 +671,7 @@ def self_test(scratch):
         edges, rank, [("Mid", "Top", "step 1"), ("Low", "Mid", "step 2"), ("Top", "Mid", "never")], dirs)
     check.append(new == [] and stale == [("Top", "Mid")])
     up, new, stale, outside, cross = evaluate(edges, rank_of("Low,Top"), [], dirs)
-    check.append(up == {} and new == [] and outside == ["CLI", "Mid", "Peer", "Tests"])
+    check.append(up == {} and new == [] and outside == ["CLI", "Mid", "OverflowSelfTests", "Peer"])
     plugin_edges = Counter({("PluginAlpha", "PluginBeta"): 2, ("Low", "PluginAlpha"): 1})
     up, new, stale, outside, cross = evaluate(plugin_edges, plugin_rank, [], ["Low", "PluginAlpha", "PluginBeta"],
                                               {"PluginAlpha", "PluginBeta"})
@@ -679,9 +691,9 @@ def self_test(scratch):
                  and "layer gate: PASS" in sink.joined())
     with open(os.path.join(scratch, "xref-symbol-edges.tsv"), "w", encoding="utf-8") as handle:
         handle.write("from_file\tto_file\tsymbol\tkind\trefs\tcontainer\n")
-        handle.write("Sources/Low/Low.swift\tSources/Mid/Mid.swift\tf\tfunc\t3\t\n")
-        handle.write("Sources/Mid/Mid.swift\tSources/Low/Low.swift\tLow\tstruct\t2\t\n")
-        handle.write("Sources/Top/Top.swift\tSources/Mid/Mid.swift\tMid\tstruct\t1\t\n")
+        handle.write("%s/Low/Low.swift\t%s/Mid/Mid.swift\tf\tfunc\t3\t\n" % (core, core))
+        handle.write("%s/Mid/Mid.swift\t%s/Low/Low.swift\tLow\tstruct\t2\t\n" % (core, core))
+        handle.write("%s/Top/Top.swift\t%s/Mid/Mid.swift\tMid\tstruct\t1\t\n" % (core, core))
     check.append(xref_edges(scratch) == Counter({("Low", "Mid"): 3, ("Mid", "Low"): 2, ("Top", "Mid"): 1}))
     baseline = os.path.join(scratch, "baseline.tsv")
     with open(baseline, "w", encoding="utf-8") as handle:
@@ -691,50 +703,56 @@ def self_test(scratch):
     sil_path = os.path.join(scratch, "fixture.sil")
     with open(sil_path, "w", encoding="utf-8") as handle:
         handle.write(FIXTURE_SIL)
-    layers = "Low,Mid|Peer,Top|Tests|CLI"
+    layers = "Low,Mid|Peer,Top|OverflowSelfTests|CLI"
     sink = Sink()
-    code = gate(sink, root, layers, "Sources", sil_path, False, None, rows, scratch)
+    code = gate(sink, root, layers, sil_path, False, None, rows, scratch)
     text = sink.joined()
     check.append(code == 1 and "Low uses Mid: 2, NEW" in text
                  and "xref comparison: 3 pairs here only [('CLI', 'Low'), ('Mid', 'Peer'), ('Mid', 'Top')], "
                  "0 pairs xref only []" in text)
     sink = Sink()
-    check.append(gate(sink, root, layers, "Sources", None, True, None, rows, None) == 1
+    check.append(gate(sink, root, layers, None, True, None, rows, None) == 1
                  and "Low uses Mid: 1, NEW" in sink.joined() and "SIL:" not in sink.joined())
     sink = Sink()
-    check.append(gate(sink, root, layers, "Sources", None, False, scratch, [("Low", "Mid", "x")], None) == 0
+    check.append(gate(sink, root, layers, None, False, scratch, [("Low", "Mid", "x")], None) == 0
                  and "Low uses Mid: 3, baseline, x" in sink.joined() and "layer gate: PASS" in sink.joined())
-    with open(os.path.join(root, "Sources", "Loose.swift"), "w", encoding="utf-8") as handle:
-        handle.write("enum Loose {}\n")
-    try:
-        gate(Sink(), root, layers, "Sources", None, True, None, [], None)
-        loose = "accepted"
-    except SystemExit as error:
-        loose = str(error)
-    check.append("not directly inside a directory" in loose)
-    os.remove(os.path.join(root, "Sources", "Loose.swift"))
-    os.makedirs(os.path.join(root, "Sources", "Loose"), exist_ok=True)
-    with open(os.path.join(root, "Sources", "Loose", "Loose.swift"), "w", encoding="utf-8") as handle:
+    for loose_path in (os.path.join(root, core, "Loose.swift"), os.path.join(root, "Sources", "Loose.swift"),
+                       os.path.join(root, "plugins", "Loose.swift")):
+        os.makedirs(os.path.dirname(loose_path), exist_ok=True)
+        with open(loose_path, "w", encoding="utf-8") as handle:
+            handle.write("enum Loose {}\n")
+        try:
+            gate(Sink(), root, layers, None, True, None, [], None)
+            loose = "accepted"
+        except SystemExit as error:
+            loose = str(error)
+        check.append("%s is an orphan" % os.path.relpath(loose_path, root) in loose)
+        os.remove(loose_path)
+        if not os.listdir(os.path.dirname(loose_path)):
+            os.rmdir(os.path.dirname(loose_path))
+    os.makedirs(os.path.join(root, core, "Loose"), exist_ok=True)
+    with open(os.path.join(root, core, "Loose", "Loose.swift"), "w", encoding="utf-8") as handle:
         handle.write("enum Loose {}\n")
     sink = Sink()
-    code = gate(sink, root, layers, "Sources", None, True, None, rows + [("Low", "Mid", "step 2")], None)
+    code = gate(sink, root, layers, None, True, None, rows + [("Low", "Mid", "step 2")], None)
     check.append(code == 1 and "directory Loose is outside the layer order" in sink.joined()
                  and "pairs that point up the order: 2" in sink.joined() and "layer gate: FAIL" in sink.joined())
-    hermetic = {"Sources/SelfTests/A.swift": "SelfTests", "Sources/SelfTests/B.swift": "SelfTests",
-                "Sources/SelfTests/SelfTestDisplayIsolation.swift": "SelfTests", "Sources/PluginAlpha/SelfTestA.swift": "PluginAlpha",
-                "Sources/Daemon/DaemonMain.swift": "Daemon"}
+    tests = layout.TESTS
+    hermetic = {tests + "/A.swift": "OverflowSelfTests", tests + "/B.swift": "OverflowSelfTests",
+                tests + "/SelfTestDisplayIsolation.swift": "OverflowSelfTests",
+                "plugins/Alpha/SelfTestA.swift": "Alpha", core + "/Daemon/DaemonMain.swift": "Daemon"}
     contents = {
-        "Sources/SelfTests/A.swift": "let engine = Engine(config: Config(), monitors: [])\n",
-        "Sources/SelfTests/B.swift": "let a = Self.isolatedEngine(config: Config())\nlet b = Engine(\n    config: Config(), windowList: { _ in [] }\n)\n",
-        "Sources/SelfTests/SelfTestDisplayIsolation.swift": "Engine(config: c, monitors: m, windowList: { _ in [] })\n",
-        "Sources/PluginAlpha/SelfTestA.swift": "let engine = Engine(config: Config(), monitors: [])\n",
-        "Sources/Daemon/DaemonMain.swift": "let engine = Engine(config: config)\n",
+        tests + "/A.swift": "let engine = Engine(config: Config(), monitors: [])\n",
+        tests + "/B.swift": "let a = Self.isolatedEngine(config: Config())\nlet b = Engine(\n    config: Config(), windowList: { _ in [] }\n)\n",
+        tests + "/SelfTestDisplayIsolation.swift": "Engine(config: c, monitors: m, windowList: { _ in [] })\n",
+        "plugins/Alpha/SelfTestA.swift": "let engine = Engine(config: Config(), monitors: [])\n",
+        core + "/Daemon/DaemonMain.swift": "let engine = Engine(config: config)\n",
     }
     for path, text in contents.items():
         os.makedirs(os.path.dirname(os.path.join(root, path)), exist_ok=True)
         with open(os.path.join(root, path), "w", encoding="utf-8") as handle:
             handle.write(text)
-    check.append(live_engines(root, hermetic) == ["Sources/PluginAlpha/SelfTestA.swift:1", "Sources/SelfTests/A.swift:1"])
+    check.append(live_engines(root, hermetic) == [tests + "/A.swift:1", "plugins/Alpha/SelfTestA.swift:1"])
     check.append(live_engines(root, {"./" + k: v for k, v in hermetic.items()}) == live_engines(root, hermetic))
     if not all(check):
         raise SystemExit("SELF-TEST FAILED: %s" % check)
@@ -742,7 +760,7 @@ def self_test(scratch):
            "comments and other modules add nothing, a witness table and a member reference count, " \
            "the library targets of Package.swift are read in dependency order, a written type name counts and a string does not, " \
            "a new pair rejects, a stale baseline line rejects, a directory outside the order rejects, " \
-           "a Plugin directory joins the Plugins rank and a plugin that uses a plugin rejects, " \
+           "a plugin directory joins the Plugins rank and a plugin that uses a plugin rejects, an orphan is refused, " \
            "and a block of a plugin's own module stays in that plugin, and a test that builds Engine without a window list is reported" % len(check)
 
 
@@ -753,7 +771,6 @@ def main():
     parser = argparse.ArgumentParser(usage=USAGE)
     parser.add_argument("--layers", default=LAYERS)
     parser.add_argument("--root", default=os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
-    parser.add_argument("--sources", default=layout.SOURCES)
     parser.add_argument("--sil")
     parser.add_argument("--text-only", action="store_true")
     parser.add_argument("--xref")
@@ -762,7 +779,7 @@ def main():
     args = parser.parse_args()
     baseline = args.baseline or os.path.join(args.root, "tools", "layer-baseline.tsv")
     rows = load_baseline(baseline) if os.path.exists(baseline) else []
-    sys.exit(gate(sys.stdout, args.root, args.layers, args.sources, args.sil,
+    sys.exit(gate(sys.stdout, args.root, args.layers, args.sil,
                   args.text_only, args.xref, rows, args.compare_xref))
 
 

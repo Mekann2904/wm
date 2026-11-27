@@ -275,7 +275,7 @@ def write(out, rows):
 
 
 SELF_TEST_SOURCES = {
-    "Sources/Core/A.swift": 'import AppKit\n'
+    layout.CORE + "/Core/A.swift": 'import AppKit\n'
                             + 'let n = Int("12")!\n'
                             + 'if !flag.isEmpty { print(flag as? String ?? "") }\n'
                             + 'let a = Int("13")\n'
@@ -293,26 +293,29 @@ SELF_TEST_SOURCES = {
                             + '    FileManager.default.createDirectory(atPath: "/tmp/x", withIntermediateDirectories: true)\n'
                             + '    try! JSONSerialization.data(withJSONObject: [:])\n'
                             + '}\n',
-    "Sources/SelfTests/T.swift": 'import XCTest\n'
-                                 + 'final class T: XCTestCase { func testN() { check(Int32("7") == 7, "parses") } }\n',
+    layout.TESTS + "/T.swift": 'import XCTest\n'
+                              + 'final class T: XCTestCase { func testN() { check(Int32("7") == 7, "parses") } }\n',
+    "plugins/Alpha/P.swift": 'let q = Int("9")!\n',
 }
-SELF_TEST_PACKAGE = "// swift-tools-version:5.9\nimport PackageDescription\n\nlet package = Package(\n    name: \"Probe\",\n    targets: [.target(name: \"Probe\", path: \"Sources\", exclude: [\"SelfTests\"]), .testTarget(name: \"ProbeTests\", dependencies: [\"Probe\"], path: \"Sources/SelfTests\")]\n)\n"
+SELF_TEST_PACKAGE = "// swift-tools-version:5.9\nimport PackageDescription\n\nlet package = Package(\n    name: \"Probe\",\n    targets: [.target(name: \"Probe\", path: \"Sources/OverflowKit\"), .testTarget(name: \"ProbeTests\", dependencies: [\"Probe\"], path: \"Sources/OverflowSelfTests\")]\n)\n"
 SELF_TEST_EXPECTED = (
-    ("product", "Sources/Core/A.swift", "parse-number", "forced"),
-    ("product", "Sources/Core/A.swift", "parse-number", "checked at site"),
-    ("product", "Sources/Core/A.swift", "parse-number", "checked at site"),
-    ("product", "Sources/Core/A.swift", "parse-number", "unwrapped within 5 lines"),
-    ("product", "Sources/Core/A.swift", "parse-number", "no check within 5 lines"),
-    ("product", "Sources/Core/A.swift", "parse-number", "passed on as optional"),
-    ("product", "Sources/Core/A.swift", "parse-number", "passed on as optional"),
-    ("product", "Sources/Core/A.swift", "process-launch", ""),
-    ("product", "Sources/Core/A.swift", "process-launch", ""),
-    ("product", "Sources/Core/A.swift", "subprocess-path", ""),
-    ("product", "Sources/Core/A.swift", "file-io", ""),
-    ("product", "Sources/Core/A.swift", "external-decode", ""),
-    ("product", "Sources/Core/A.swift", "force-try", "forced"),
-    ("product", "Sources/Core/A.swift", "force-unwrap", "forced"),
-    ("test", "Sources/SelfTests/T.swift", "parse-number", "test fixture"),
+    ("product", layout.CORE + "/Core/A.swift", "parse-number", "forced"),
+    ("product", layout.CORE + "/Core/A.swift", "parse-number", "checked at site"),
+    ("product", layout.CORE + "/Core/A.swift", "parse-number", "checked at site"),
+    ("product", layout.CORE + "/Core/A.swift", "parse-number", "unwrapped within 5 lines"),
+    ("product", layout.CORE + "/Core/A.swift", "parse-number", "no check within 5 lines"),
+    ("product", layout.CORE + "/Core/A.swift", "parse-number", "passed on as optional"),
+    ("product", layout.CORE + "/Core/A.swift", "parse-number", "passed on as optional"),
+    ("product", layout.CORE + "/Core/A.swift", "process-launch", ""),
+    ("product", layout.CORE + "/Core/A.swift", "process-launch", ""),
+    ("product", layout.CORE + "/Core/A.swift", "subprocess-path", ""),
+    ("product", layout.CORE + "/Core/A.swift", "file-io", ""),
+    ("product", layout.CORE + "/Core/A.swift", "external-decode", ""),
+    ("product", layout.CORE + "/Core/A.swift", "force-try", "forced"),
+    ("product", layout.CORE + "/Core/A.swift", "force-unwrap", "forced"),
+    ("product", "plugins/Alpha/P.swift", "parse-number", "forced"),
+    ("product", "plugins/Alpha/P.swift", "force-unwrap", "forced"),
+    ("test", layout.TESTS + "/T.swift", "parse-number", "test fixture"),
 )
 
 

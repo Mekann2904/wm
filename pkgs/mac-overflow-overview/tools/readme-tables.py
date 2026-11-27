@@ -11,13 +11,15 @@ import tempfile
 USAGE = """Keep the README file table and its generated blocks in step with the tree.
 
 The structure table of README.md names one or more files per row, as backticked
-paths relative to Sources/ (a bare name is a file of Sources/CLI/, and a row of
-tests/ names a file of tests/). --check fails when a file of Sources/ or tests/
-is missing from the table, when a listed file does not exist, when the counts
-block disagrees with the tree, or when the configuration table disagrees with
-the key cases of Sources/Support/Config.swift.
+paths that start with the name of the file's unit: Engine/Engine.swift for a
+core unit, OverflowSelfTests/SelfTest.swift for the tests unit and
+CapsOverlay/Plugin.swift for a plugin; a row of tests/ names a file of
+tests/. --check fails when a file of a
+unit or of tests/ is missing from the table, when a listed file does not
+exist, when the counts block disagrees with the tree, or when the configuration
+table disagrees with the key cases of Sources/OverflowKit/Support/Config.swift.
 
-Two blocks are generated. The counts block lists each directory with its rank
+Two blocks are generated. The counts block lists each unit with its rank
 in the layer order of tools/layer-gate.py and its number of files. The
 configuration table lists every key with the config fields its case writes and
 the number of product files that read those fields; --write fills it from
@@ -36,7 +38,6 @@ COUNT_OPEN, COUNT_CLOSE = "<!-- sources-counts -->", "<!-- /sources-counts -->"
 KEY_OPEN, KEY_CLOSE = "<!-- config-keys -->", "<!-- /config-keys -->"
 KEY_HEADER = "| キー | フィールド | 読む製品ファイル数 |"
 PATH = re.compile(r"`([^`]+\.swift)`")
-BARE = re.compile(r"^[A-Za-z0-9_]+\.swift$")
 
 
 def tool(name):
@@ -48,12 +49,16 @@ def tool(name):
 
 def source_files(root):
     files = {}
-    base = os.path.join(root, layout.SOURCES)
-    for directory, _, names in os.walk(base):
-        for name in names:
-            if name.endswith(".swift"):
+    for base in layout.ROOTS:
+        for directory, _, names in os.walk(os.path.join(root, base)):
+            for name in names:
+                if not name.endswith(".swift"):
+                    continue
                 path = os.path.join(directory, name)
-                files[os.path.relpath(path, base)] = "sources"
+                place = layout.unit(root, path)
+                if place is None:
+                    raise SystemExit("%s is an orphan: no core, tests, cli or plugin unit holds it" % os.path.relpath(path, root))
+                files[place[1] + "/" + os.path.relpath(path, os.path.join(root, layout.directory(root, path)))] = "sources"
     tests = os.path.join(root, "tests")
     if os.path.isdir(tests):
         for name in sorted(os.listdir(tests)):
@@ -63,14 +68,7 @@ def source_files(root):
 
 
 def unit_of(root, path):
-    place = layout.unit(root, os.path.join(root, layout.SOURCES, path))
-    return place[1] if place else path.split("/")[0]
-
-
-def resolve(path, files):
-    if BARE.match(path):
-        path = layout.label(layout.CLI) + "/" + path
-    return path if path in files else path
+    return path.split("/")[0]
 
 
 def structure(text, root):
@@ -84,7 +82,7 @@ def structure(text, root):
         row = lines[index]
         if not re.match(r"^\|\s*-+", row):
             for path in PATH.findall(row.split("|")[1]):
-                listed.append(resolve(path, files))
+                listed.append(path)
         index += 1
     missing = sorted(set(files) - set(listed))
     stale = sorted({path for path in listed if path not in files})
@@ -95,7 +93,7 @@ def structure(text, root):
 def counts(files, root):
     order = tool("layer-gate")
     names = sorted({unit_of(root, path) for path, kind in files.items() if kind == "sources"})
-    rank = order.rank_of(order.expand_layers(order.LAYERS, order.plugin_directories(names)))
+    rank = order.rank_of(order.expand_layers(order.LAYERS, order.plugin_directories(root, names)))
     lines = [COUNT_OPEN, "| ディレクトリ | 層 | ファイル数 |", "|---|---|---|"]
     directories = {}
     for path, kind in files.items():
@@ -112,7 +110,7 @@ def counts(files, root):
 
 def key_cases(root):
     usage = tool("config-usage")
-    with open(os.path.join(root, layout.SOURCES, "Support", "Config.swift"), encoding="utf-8") as handle:
+    with open(os.path.join(root, layout.CORE, "Support", "Config.swift"), encoding="utf-8") as handle:
         cases = usage.config_cases(handle.read())
     keys = []
     for names, fields, _body in cases:
@@ -243,7 +241,9 @@ FIXTURE_README = """# probe
 | `Low/One.swift` | one |
 | `Low/Two.swift` / `Low/TwoMore.swift` | two |
 | `Support/Config.swift` | config |
-| `main.swift` | entry |
+| `CLI/main.swift` | entry |
+| `OverflowSelfTests/ProbeTests.swift` | tests unit |
+| `Alpha/Plugin.swift` / `Alpha/Deep/Extra.swift` | plugin |
 | `tests/Probe.swift` | tests |
 
 <!-- sources-counts -->
@@ -269,17 +269,21 @@ public func parse(_ key: String) -> Bool {
 }
 """
 
+FIXTURE_CORE = "Sources/OverflowKit"
 FIXTURE_SOURCES = {
-    "Sources/Low/One.swift": "enum One {}\\n",
-    "Sources/Low/Two.swift": "enum Two {}\\n",
-    "Sources/Low/TwoMore.swift": "enum TwoMore {}\\n",
+    FIXTURE_CORE + "/Low/One.swift": "enum One {}\\n",
+    FIXTURE_CORE + "/Low/Two.swift": "enum Two {}\\n",
+    FIXTURE_CORE + "/Low/TwoMore.swift": "enum TwoMore {}\\n",
     "Sources/CLI/main.swift": "print(1)\\n",
-    "Sources/Support/Config.swift": FIXTURE_CONFIG,
+    FIXTURE_CORE + "/Support/Config.swift": FIXTURE_CONFIG,
+    "Sources/OverflowSelfTests/ProbeTests.swift": "enum ProbeTests {}\\n",
+    "plugins/Alpha/Plugin.swift": "enum Alpha {}\\n",
+    "plugins/Alpha/Deep/Extra.swift": "enum Extra {}\\n",
     "tests/Probe.swift": "enum Probe {}\\n",
 }
 
 FIXTURE_USAGE = """key\twildcard\tfield\tdeclared_in\tline\tproduct_files\tselftest_files\tused_by_product\tused_by_selftests
-layout.inner-gap\t\tinnerGap\tSources/Support/Config.swift\t6\t3\t0\tSources/Low/One.swift,Sources/Low/Two.swift\t
+layout.inner-gap\t\tinnerGap\tSources/OverflowKit/Support/Config.swift\t6\t3\t0\tSources/OverflowKit/Low/One.swift,Sources/OverflowKit/Low/Two.swift\t
 panel.bundle-identifier\t\t\t?\t0\t0\t0\t\t
 """
 
@@ -298,21 +302,25 @@ def self_test():
         with open(readme, "w", encoding="utf-8") as handle:
             handle.write(FIXTURE_README)
         gate = tool("layer-gate")
-        cli = "| `CLI/` | %d | 1 |" % (gate.rank_of(gate.expand_layers(gate.LAYERS, []))["CLI"] + 1)
+        ranks = gate.rank_of(gate.expand_layers(gate.LAYERS, ["Alpha"]))
+        cli = "| `CLI/` | %d | 1 |" % (ranks["CLI"] + 1)
+        tests_unit = "| `OverflowSelfTests/` | %d | 1 |" % (ranks["OverflowSelfTests"] + 1)
+        plugin = "| `Alpha/` | %d | 2 |" % (ranks["Alpha"] + 1)
         checks = []
         checks.append(write(root, readme, os.path.join(root, "config")) == 0 and check(root, readme) == 0)
         text = open(readme, encoding="utf-8").read()
-        checks.append("| `Support/` | 2 | 1 |" in text and cli in text and "| `tests/` | - | 1 |" in text
-                      and "| `layout.inner-gap` | `innerGap` | 2 |" in text)
+        checks.append("| `Support/` | 2 | 1 |" in text and cli in text and tests_unit in text and plugin in text
+                      and "| `tests/` | - | 1 |" in text and "| `layout.inner-gap` | `innerGap` | 2 |" in text)
         files, missing, stale, repeated = structure(FIXTURE_README, root)
-        checks.append(sorted(files) == ["CLI/main.swift", "Low/One.swift", "Low/Two.swift", "Low/TwoMore.swift",
+        checks.append(sorted(files) == ["Alpha/Deep/Extra.swift", "Alpha/Plugin.swift", "CLI/main.swift", "Low/One.swift",
+                                        "Low/Two.swift", "Low/TwoMore.swift", "OverflowSelfTests/ProbeTests.swift",
                                         "Support/Config.swift", "tests/Probe.swift"]
                       and missing == [] and stale == [] and repeated == []
-                      and [path for path in structure(FIXTURE_README.replace("| `main.swift` | entry |\n", ""), root)[1]]
+                      and [path for path in structure(FIXTURE_README.replace("| `CLI/main.swift` | entry |\n", ""), root)[1]]
                       == ["CLI/main.swift"])
         fixture_counts = counts(files, root)
-        checks.append("| `Low/` | 1 | 3 |" in fixture_counts and cli in fixture_counts
-                      and "| `tests/` | - | 1 |" in fixture_counts)
+        checks.append("| `Low/` | 1 | 3 |" in fixture_counts and cli in fixture_counts and tests_unit in fixture_counts
+                      and plugin in fixture_counts and "| `tests/` | - | 1 |" in fixture_counts)
         checks.append(key_cases(root)[0] == ["layout.inner-gap", "panel.bundle-identifier"])
         merged = usage_rows(os.path.join(root, "config"))
         checks.append(sorted(merged) == ["layout.inner-gap", "panel.bundle-identifier"]
@@ -325,12 +333,13 @@ def self_test():
                 handle.write(text.replace(*change))
             return check(root, readme) == 1
         checks.append(rewrite(("`Low/TwoMore.swift`", "`Low/Gone.swift`")))
+        checks.append(rewrite(("| `CLI/main.swift` | entry |", "| `main.swift` | entry |")))
         checks.append(rewrite(("| `layout.inner-gap` | `innerGap` | 2 |\n", "")))
         checks.append(rewrite(("| `layout.extra-key` | `extra` | 1 |\n", "")) == 0)
         checks.append(rewrite(("| `layout.inner-gap` | `innerGap` | 2 |",
                                "| `layout.inner-gap` | `innerGap` | 2 |\n| `layout.extra-key` | `extra` | 1 |")))
         checks.append(rewrite(("| `Low/` | 1 | 3 |", "| `Low/` | 1 | 4 |")))
-        with open(os.path.join(root, "Sources", "Low", "Three.swift"), "w", encoding="utf-8") as handle:
+        with open(os.path.join(root, FIXTURE_CORE, "Low", "Three.swift"), "w", encoding="utf-8") as handle:
             handle.write("enum Three {}\n")
         checks.append(rewrite(("| `Low/Two.swift` / `Low/TwoMore.swift` | two |",
                                "| `Low/Two.swift` / `Low/TwoMore.swift` / `Low/Three.swift` | two |")))
@@ -340,7 +349,8 @@ def self_test():
             print("SELF-TEST FAILED: %s" % checks)
             return 1
         print("SELF-TEST PASSED: %d checks; a file without a row fails, a stale row fails, a key without a row fails, "
-              "an out-of-date counts block fails, a bare name resolves to CLI/, --write regenerates both blocks" % len(checks))
+              "an out-of-date counts block fails, a bare file name is a stale row, a plugin file, the CLI and a file of "
+              "the tests unit are listed under the name of their unit, --write regenerates both blocks" % len(checks))
         return 0
 
 

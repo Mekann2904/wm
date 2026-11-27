@@ -10,10 +10,10 @@ import sys
 
 USAGE = """Which code reads which configuration key.
 
-Reads the key cases of Sources/Support/Config.swift, maps every TOML key to
+Reads the key cases of Sources/OverflowKit/Support/Config.swift, maps every TOML key to
 the config fields its case writes, and lists the files that use each field
 according to xref-symbols.tsv from tools/xref.py. A key whose fields no file
-outside Config.swift and SelfTests reads is reported as unread. Dynamic
+outside Config.swift and OverflowSelfTests reads is reported as unread. Dynamic
 sections such as [panel.app.N] are parsed outside the switch and not listed.
 
     python3 tools/config-usage.py --xref DIR --out DIR [--package DIR] [--self-test]"""
@@ -117,7 +117,7 @@ def write(out, table):
     unmapped = sorted({row[0] + row[1] for row in table if not row[2]})
     with open(os.path.join(out, "config-usage-summary.txt"), "w", encoding="utf-8") as handle:
         handle.write("keys: %d\n" % len(keys))
-        handle.write("keys whose fields no file outside Config.swift and SelfTests reads: %d\n" % len(unread))
+        handle.write("keys whose fields no file outside Config.swift and OverflowSelfTests reads: %d\n" % len(unread))
         for key in unread:
             handle.write("  %s\n" % key)
         handle.write("keys whose case writes no config field through a plain path: %d\n" % len(unmapped))
@@ -160,11 +160,11 @@ enum Parser {
 '''
 
 PROBE_XREF = """file\tline\tkind\tsymbol\trefs\tfiles\tused_in
-Sources/Support/Config.swift\t5\tstruct\tBorderConfig\t0\t0\t
-Sources/Support/Config.swift\t6\tproperty\tsize\t9\t2\tSources/UI/Draw.swift,Sources/SelfTests/SelfTestA.swift
-Sources/Support/Config.swift\t7\tproperty\tactiveGlowRadius\t3\t1\tSources/UI/Draw.swift
-Sources/Support/Config.swift\t12\tproperty\tenabled\t2\t1\tSources/SelfTests/SelfTestA.swift
-Sources/Support/Config.swift\t13\tproperty\twindow\t5\t1\tSources/Windows/W.swift
+Sources/OverflowKit/Support/Config.swift\t5\tstruct\tBorderConfig\t0\t0\t
+Sources/OverflowKit/Support/Config.swift\t6\tproperty\tsize\t9\t2\tSources/OverflowKit/UI/Draw.swift,Sources/OverflowSelfTests/SelfTestA.swift
+Sources/OverflowKit/Support/Config.swift\t7\tproperty\tactiveGlowRadius\t3\t1\tSources/OverflowKit/UI/Draw.swift
+Sources/OverflowKit/Support/Config.swift\t12\tproperty\tenabled\t2\t1\tSources/OverflowSelfTests/SelfTestA.swift
+Sources/OverflowKit/Support/Config.swift\t13\tproperty\twindow\t5\t1\tSources/OverflowKit/Windows/W.swift
 """
 
 
@@ -175,7 +175,7 @@ def self_test():
         with open(path, "w", encoding="utf-8") as handle:
             handle.write(PROBE_XREF)
         rows = symbol_rows(path)
-        table = report(config_cases(PROBE_CONFIG), PROBE_CONFIG, rows, "Sources/Support/Config.swift")
+        table = report(config_cases(PROBE_CONFIG), PROBE_CONFIG, rows, layout.CORE + "/Support/Config.swift")
         got = {(row[0] + row[1], row[2]): (row[5], row[6]) for row in table}
         expected = {("border.size", "border.size"): (1, 1), ("border.glow-radius", "border.activeGlowRadius"): (1, 0),
                     ("caps-overlay.enabled", "capsOverlay.enabled"): (0, 1), ("caps-overlay.app*", "legacyPanelKeysSeen"): (0, 0)}
@@ -186,7 +186,7 @@ def self_test():
         write(scratch, table)
         with open(os.path.join(scratch, "config-usage-summary.txt"), encoding="utf-8") as handle:
             summary = handle.read()
-        if "keys: 4" not in summary or "SelfTests reads: 2" not in summary or "  caps-overlay.app" not in summary or "  caps-overlay.enabled" not in summary:
+        if "keys: 4" not in summary or "OverflowSelfTests reads: 2" not in summary or "  caps-overlay.app" not in summary or "  caps-overlay.enabled" not in summary:
             print("SELF-TEST FAILED: the summary does not count 4 keys and 2 unread keys")
             return 1
         print("SELF-TEST PASSED: keys map to the fields their case writes, readers come from the xref table, "
@@ -205,7 +205,7 @@ def main():
         sys.exit(self_test())
     if not args.xref or not args.out:
         sys.exit(USAGE)
-    config_file = os.path.join(layout.SOURCES, "Support", "Config.swift")
+    config_file = os.path.join(layout.CORE, "Support", "Config.swift")
     with open(os.path.join(args.package, config_file), encoding="utf-8") as handle:
         text = handle.read()
     rows = symbol_rows(os.path.join(args.xref, "xref-symbols.tsv"))

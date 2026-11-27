@@ -203,6 +203,7 @@ public struct SelfTest {
         test.capsOverlayRetreatRules()
         test.capsOverlayRetreatTeardownRules()
         test.capsOverlayZenPrecedenceRules()
+        test.capsOverlayClaimsRefuseASecondOwner()
         test.inputExtensionClaimsAreSingleOwner()
         test.parkFrameAgreesForARecordAndASize()
         test.followMousePopupGateDecisions()

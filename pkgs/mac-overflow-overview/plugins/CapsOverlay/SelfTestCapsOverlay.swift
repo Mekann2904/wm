@@ -9,16 +9,7 @@ extension Feature: PluginSelfTests {
         { test in capsOverlayLiftReleaseRules(&test) },
         { test in capsOverlayZenOwnershipRule(&test) },
         { test in capsOverlayPrefersTheKeyWindow(&test) },
-        { test in capsOverlayClaimsRefuseASecondOwner(&test) },
     ]
-}
-
-private final class OverlayClaimant: LayoutExtension, InputExtension {
-    func expectsNewcomer(_ record: WindowRecord) -> Bool { false }
-    func interactionFrame() -> Box? { nil }
-    func overlayDismissed() {}
-    func holdsFocus() -> Bool { false }
-    func releaseFocusHold() {}
 }
 
 func capsOverlayLadderRules(_ test: inout SelfTest) {
@@ -161,14 +152,4 @@ func capsOverlayPrefersTheKeyWindow(_ test: inout SelfTest) {
         unread?.id == WindowId(13) && unread?.frame.width == 1200,
         "an unreadable key window keeps the largest fallback"
     )
-}
-
-func capsOverlayClaimsRefuseASecondOwner(_ test: inout SelfTest) {
-    let engine = Engine(
-        config: Config(), monitors: [], windowList: { _ in [] }, appIsRunning: { _ in false }
-    )
-    let first = OverlayClaimant()
-    let second = OverlayClaimant()
-    test.check(engine.claim(layoutExtension: first), "the first layout claimant owns the extension")
-    test.check(!engine.claim(layoutExtension: second), "a second layout claimant is refused")
 }

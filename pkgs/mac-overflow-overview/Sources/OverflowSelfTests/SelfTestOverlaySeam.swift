@@ -34,6 +34,14 @@ private final class NewcomerGateFixture: LayoutExtension {
     func overlayDismissed() {}
 }
 
+private final class OverlayClaimant: LayoutExtension, InputExtension {
+    func expectsNewcomer(_ record: WindowRecord) -> Bool { false }
+    func interactionFrame() -> Box? { nil }
+    func overlayDismissed() {}
+    func holdsFocus() -> Bool { false }
+    func releaseFocusHold() {}
+}
+
 final class FocusHoldFixture: InputExtension {
     var holds = false
 
@@ -392,6 +400,16 @@ extension SelfTest {
         let second = FocusHoldFixture()
         check(input.claim(inputExtension: first), "the first input claimant owns the extension")
         check(!input.claim(inputExtension: second), "a second input claimant is refused")
+    }
+
+    mutating func capsOverlayClaimsRefuseASecondOwner() {
+        let engine = Engine(
+            config: Config(), monitors: [], windowList: { _ in [] }, appIsRunning: { _ in false }
+        )
+        let first = OverlayClaimant()
+        let second = OverlayClaimant()
+        check(engine.claim(layoutExtension: first), "the first layout claimant owns the extension")
+        check(!engine.claim(layoutExtension: second), "a second layout claimant is refused")
     }
 
     mutating func parkFrameAgreesForARecordAndASize() {

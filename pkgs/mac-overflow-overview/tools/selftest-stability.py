@@ -12,13 +12,14 @@ import time
 
 USAGE = """Stability of one self-test binary over repeated runs.
 
-Runs the binary N times one after another, records the exit code, the wall
-time and the failed checks of every run, and classifies each check that
-failed in at least one run. A check that fails in every run is always-fail;
-one that fails in some runs is flaky. Checks that never fail are not
-reported by the binary, so they are counted only as a total.
+Runs the binary N times, N at most PARALLEL at a time, records the exit code,
+the wall time and the failed checks of every run, and classifies each check
+that failed in at least one run. A check that fails in every run is
+always-fail; one that fails in some runs is flaky. Checks that never fail are
+not reported by the binary, so they are counted only as a total. Concurrent
+runs load the machine, and a check that depends on timing fails there first.
 
-    python3 tools/selftest-stability.py --binary PATH --runs N --out DIR [--timeout SECONDS] [--self-test]"""
+    python3 tools/selftest-stability.py --binary PATH --runs N --out DIR [--parallel PARALLEL] [--timeout SECONDS] [--self-test]"""
 
 FAILED = re.compile(r"^check failed at line (\d+): (.*)$")
 TOOLS_DIR = os.path.dirname(os.path.realpath(__file__))
@@ -27,22 +28,37 @@ layout = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(layout)
 
 
+def run_batch(binary, timeout, count, parallel):
+    runs = []
+    for start in range(0, count, parallel):
+        processes = []
+        for _ in range(min(parallel, count - start)):
+            processes.append((time.time(), subprocess.Popen(
+                [binary, "--self-test"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)))
+        for began, process in processes:
+            try:
+                raw, _ = process.communicate(timeout=timeout)
+                code = process.returncode
+            except subprocess.TimeoutExpired:
+                process.kill()
+                raw, _ = process.communicate()
+                code = "timeout"
+            output = raw.decode("utf-8", "replace")
+            runs.append((code, time.time() - began, failed_checks(output), output))
+    return runs
+
+
 def run_once(binary, timeout):
-    started = time.time()
-    try:
-        finished = subprocess.run([binary, "--self-test"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                  timeout=timeout)
-        output = finished.stdout.decode("utf-8", "replace")
-        code = finished.returncode
-    except subprocess.TimeoutExpired as expired:
-        output = (expired.stdout or b"").decode("utf-8", "replace")
-        code = "timeout"
+    return run_batch(binary, timeout, 1, 1)[0]
+
+
+def failed_checks(output):
     checks = set()
     for line in output.splitlines():
         match = FAILED.match(line)
         if match:
             checks.add((int(match.group(1)), match.group(2)))
-    return code, time.time() - started, checks, output
+    return checks
 
 
 def check_files(package):
@@ -134,6 +150,12 @@ echo "2 check(s) failed"
 exit 2
 """
 
+FAKE_PARALLEL = """#!/bin/sh
+echo "check failed at line 30: parallel failure"
+echo "1 check(s) failed"
+exit 3
+"""
+
 PROBE_PACKAGE = layout.TESTS + "/SelfTestProbe.swift"
 
 
@@ -170,8 +192,19 @@ def self_test():
         if any(line not in summary for line in expected_summary):
             print("SELF-TEST FAILED: the summary does not count the declared, intersecting and unioned checks")
             return 1
+        parallel_fake = os.path.join(scratch, "parallel")
+        with open(parallel_fake, "w", encoding="utf-8") as handle:
+            handle.write(FAKE_PARALLEL)
+        os.chmod(parallel_fake, 0o755)
+        concurrent = run_batch(parallel_fake, 60, 6, 3)
+        rows = classify(concurrent)
+        if len(concurrent) != 6 or [row[2] for row in rows] != [6] or any(code != 3 for code, _, _, _ in concurrent):
+            print("SELF-TEST FAILED: six runs three at a time are six runs with the same failure: %s %s" % (
+                len(concurrent), rows))
+            return 1
+        print("probe parallel: %d runs in batches of 3, %s" % (len(concurrent), [(row[0], row[2]) for row in rows]))
         print("SELF-TEST PASSED: a failure in every run is always-fail, a failure in half of the runs is flaky, "
-              "the message is located in its file and the declared checks are counted")
+              "the message is located in its file, the declared checks are counted and concurrent runs are all recorded")
         return 0
 
 
@@ -181,22 +214,26 @@ def main():
     parser.add_argument("--runs", type=int, default=20)
     parser.add_argument("--out")
     parser.add_argument("--package", default=os.path.dirname(TOOLS_DIR))
+    parser.add_argument("--parallel", type=int, default=1)
     parser.add_argument("--timeout", type=int, default=600)
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
         sys.exit(self_test())
-    if not args.binary or not args.out:
+    if not args.binary or not args.out or args.parallel < 1:
         sys.exit(USAGE)
     runs = []
     os.makedirs(args.out, exist_ok=True)
-    for index in range(args.runs):
-        code, seconds, checks, output = run_once(args.binary, args.timeout)
-        runs.append((code, seconds, checks, output))
-        with open(os.path.join(args.out, "run-%02d.log" % (index + 1)), "w", encoding="utf-8") as handle:
-            handle.write(output)
-        print("run %d/%d: exit %s, %.1fs, %d failed checks" % (index + 1, args.runs, code, seconds, len(checks)),
-              file=sys.stderr, flush=True)
+    batches = [run_batch(args.binary, args.timeout, min(args.parallel, args.runs - start), args.parallel)
+               for start in range(0, args.runs, args.parallel)]
+    for batch in batches:
+        for code, seconds, checks, output in batch:
+            runs.append((code, seconds, checks, output))
+            index = len(runs)
+            with open(os.path.join(args.out, "run-%02d.log" % index), "w", encoding="utf-8") as handle:
+                handle.write(output)
+            print("run %d/%d: exit %s, %.1fs, %d failed checks" % (index, args.runs, code, seconds, len(checks)),
+                  file=sys.stderr, flush=True)
     rows = classify(runs)
     write_report(args.out, args.binary, runs, rows, check_files(args.package), count_checks(args.package))
     always = sum(1 for row in rows if row[3] == "always-fail")

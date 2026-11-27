@@ -1,0 +1,548 @@
+constant	status	evidence	note
+kAXAnnouncementRequestedNotification	excluded	assistive-tech	読み上げの要求。
+kAXApplicationActivatedNotification	handled	Windows/WindowObserver.swift	app の活性化。SDK が宣言する名前で、frontmost の変化と同じ道を通す。
+kAXApplicationDeactivatedNotification	handled	Windows/WindowObserver.swift	app の非活性化。activity として記録し scan を速くするだけ。focus の帰属は新しい frontmost の通知で決まる。
+kAXApplicationHiddenNotification	handled	Windows/WindowObserver.swift	app の hide。window が画面から離れるので即座に scan し直す。
+kAXApplicationShownNotification	handled	Windows/WindowObserver.swift	app の show。window が戻るので即座に scan し直す。
+kAXCreatedNotification	covered	kAXWindowCreatedNotification	要素の作成。WM は window の作成だけを app 要素で受ける。
+kAXDrawerCreatedNotification	handled	Windows/WindowObserver.swift	drawer の作成。window と同じ分類に通す。role が AXWindow の要素だけを window として扱う。
+kAXElementBusyChangedNotification	excluded	widget	window の中の部品 (row、cell、text) の通知。
+kAXFocusedUIElementChangedNotification	covered	kAXFocusedWindowChangedNotification	window の中の要素の focus。WM は window の focus だけを追う。
+kAXFocusedWindowChangedNotification	handled	Windows/WindowObserver.swift	作成済みの window の focus。engine は focused window として受理する。
+kAXHelpTagCreatedNotification	excluded	not-window	help tag は親 window に付く表面。
+kAXLayoutChangedNotification	covered	kAXMovedNotification	layout の変化は各 window の moved と resized で届く。
+kAXMainWindowChangedNotification	handled	Windows/WindowObserver.swift	main window の変化。Apple は値に新しい main window を載せる。focused と同じ道を通す。
+kAXMenuClosedNotification	excluded	not-window	menu は top-level の window ではない。
+kAXMenuItemSelectedNotification	excluded	not-window	menu は top-level の window ではない。
+kAXMenuOpenedNotification	excluded	not-window	menu は top-level の window ではない。
+kAXMovedNotification	handled	Windows/WindowObserver.swift	外部の移動。echo check を通ってから engine が解釈する。
+kAXResizedNotification	handled	Windows/WindowObserver.swift	外部のリサイズ。echo check を通ってから engine が解釈する。
+kAXRowCollapsedNotification	excluded	widget	window の中の部品 (row、cell、text) の通知。
+kAXRowCountChangedNotification	excluded	widget	window の中の部品 (row、cell、text) の通知。
+kAXRowExpandedNotification	excluded	widget	window の中の部品 (row、cell、text) の通知。
+kAXSelectedCellsChangedNotification	excluded	widget	window の中の部品 (row、cell、text) の通知。
+kAXSelectedChildrenChangedNotification	excluded	widget	window の中の部品 (row、cell、text) の通知。
+kAXSelectedChildrenMovedNotification	excluded	widget	window の中の部品 (row、cell、text) の通知。
+kAXSelectedColumnsChangedNotification	excluded	widget	window の中の部品 (row、cell、text) の通知。
+kAXSelectedRowsChangedNotification	excluded	widget	window の中の部品 (row、cell、text) の通知。
+kAXSelectedTextChangedNotification	excluded	widget	window の中の部品 (row、cell、text) の通知。
+kAXSheetCreatedNotification	handled	Windows/WindowObserver.swift	sheet の作成。window と同じ分類に通す。role が AXWindow の要素だけを window として扱う。
+kAXTitleChangedNotification	handled	Windows/WindowObserver.swift	title の変化。AXTitle を読み直して record と面を更新する。
+kAXUIElementDestroyedNotification	handled	Windows/WindowObserver.swift	閉じ確認の ladder の起点。
+kAXUnitsChangedNotification	excluded	widget	window の中の部品 (row、cell、text) の通知。
+kAXValueChangedNotification	covered	kAXMovedNotification	値の変化は属性ごとの通知 (moved、resized、title、miniaturized) で受ける。
+kAXWindowCreatedNotification	handled	Windows/WindowObserver.swift	window の作成。分類して draft を出す。
+kAXWindowDeminiaturizedNotification	handled	Windows/WindowObserver.swift	復元。window server の list を真実に即座に scan し直す。
+kAXWindowMiniaturizedNotification	handled	Windows/WindowObserver.swift	最小化。window server の list を真実に即座に scan し直す。
+kAXWindowMovedNotification	handled	Windows/WindowObserver.swift	moved の旧名。同じ道を通す。
+kAXWindowResizedNotification	handled	Windows/WindowObserver.swift	resized の旧名。同じ道を通す。
+kAXAnnouncementKey	excluded	assistive-tech	読み上げの要求の userInfo。
+kAXPriorityKey	excluded	assistive-tech	読み上げの要求の userInfo。
+kAXUIElementTitleKey	covered	kAXUIElementDestroyedNotification	通知の userInfo の key。WM は callback の element 引数を使う。
+kAXUIElementsKey	covered	kAXUIElementDestroyedNotification	通知の userInfo の key。WM は callback の element 引数を使う。
+NSWorkspaceActiveSpaceDidChangeNotification	handled	Spaces/SpaceSight.swift	Space の切替。
+NSWorkspaceDidActivateApplicationNotification	handled	UI/InputController.swift	frontmost の app。Dock が活性化したら Mission Control 等の overlay として扱う。
+NSWorkspaceDidChangeFileLabelsNotification	excluded	file-volume	file と volume の操作。
+NSWorkspaceDidDeactivateApplicationNotification	handled	Windows/WindowObserver.swift	非活性化。activity として記録する。
+NSWorkspaceDidHideApplicationNotification	handled	Windows/WindowObserver.swift	hide。app の window が画面から離れるので即座に scan し直す。
+NSWorkspaceDidLaunchApplicationNotification	handled	Windows/WindowObserver.swift	起動した app を observe する。
+NSWorkspaceDidMountNotification	excluded	file-volume	file と volume の操作。
+NSWorkspaceDidPerformFileOperationNotification	excluded	file-volume	file と volume の操作。
+NSWorkspaceDidRenameVolumeNotification	excluded	file-volume	file と volume の操作。
+NSWorkspaceDidTerminateApplicationNotification	handled	PluginCapsOverlay/CapsOverlay.swift Windows/WindowObserver.swift	終了した app を忘れる。
+NSWorkspaceDidUnhideApplicationNotification	handled	Windows/WindowObserver.swift	unhide。window が戻るので即座に scan し直す。
+NSWorkspaceDidUnmountNotification	excluded	file-volume	file と volume の操作。
+NSWorkspaceDidWakeNotification	handled	Windows/WindowObserver.swift	wake で scan を再開し、topology からやり直す。
+NSWorkspaceScreensDidSleepNotification	handled	Windows/WindowObserver.swift	display が消えている間は window list を scan しない。
+NSWorkspaceScreensDidWakeNotification	handled	Windows/WindowObserver.swift	display が付いたら scan を再開し、topology からやり直す。
+NSWorkspaceSessionDidBecomeActiveNotification	handled	Windows/WindowObserver.swift	session が戻ったら scan を再開し、topology からやり直す。
+NSWorkspaceSessionDidResignActiveNotification	handled	Windows/WindowObserver.swift	別の user が使っている間は scan しない。
+NSWorkspaceWillLaunchApplicationNotification	covered	NSWorkspaceDidLaunchApplicationNotification	起動前には window がない。起動済みの通知で受ける。
+NSWorkspaceWillPowerOffNotification	handled	Windows/WindowObserver.swift	電源が落ちる前に状態を保存する。
+NSWorkspaceWillSleepNotification	handled	Windows/WindowObserver.swift	sleep の前に状態を保存する。
+NSWorkspaceWillUnmountNotification	excluded	file-volume	file と volume の操作。
+NSApplicationDidBecomeActiveNotification	excluded	own-process	自プロセスの NSApplication の通知。WM は他アプリの窓を対象にし、自プロセスの起動と終了は CLI が担う。
+NSApplicationDidChangeOcclusionStateNotification	excluded	own-process	自プロセスの NSApplication の通知。WM は他アプリの窓を対象にし、自プロセスの起動と終了は CLI が担う。
+NSApplicationDidChangeScreenParametersNotification	handled	Bar/StatusBar.swift Engine/Engine.swift PluginWallpaper/WallpaperPanel.swift UI/SidePanelButton.swift	display の構成の変化。
+NSApplicationDidFinishLaunchingNotification	excluded	own-process	自プロセスの NSApplication の通知。WM は他アプリの窓を対象にし、自プロセスの起動と終了は CLI が担う。
+NSApplicationDidHideNotification	excluded	own-process	自プロセスの NSApplication の通知。WM は他アプリの窓を対象にし、自プロセスの起動と終了は CLI が担う。
+NSApplicationDidResignActiveNotification	excluded	own-process	自プロセスの NSApplication の通知。WM は他アプリの窓を対象にし、自プロセスの起動と終了は CLI が担う。
+NSApplicationDidUnhideNotification	excluded	own-process	自プロセスの NSApplication の通知。WM は他アプリの窓を対象にし、自プロセスの起動と終了は CLI が担う。
+NSApplicationDidUpdateNotification	excluded	own-process	自プロセスの NSApplication の通知。WM は他アプリの窓を対象にし、自プロセスの起動と終了は CLI が担う。
+NSApplicationProtectedDataDidBecomeAvailableNotification	excluded	own-process	自プロセスの NSApplication の通知。WM は他アプリの窓を対象にし、自プロセスの起動と終了は CLI が担う。
+NSApplicationProtectedDataWillBecomeUnavailableNotification	excluded	own-process	自プロセスの NSApplication の通知。WM は他アプリの窓を対象にし、自プロセスの起動と終了は CLI が担う。
+NSApplicationShouldBeginSuppressingHighDynamicRangeContentNotification	excluded	own-process	自プロセスの NSApplication の通知。WM は他アプリの窓を対象にし、自プロセスの起動と終了は CLI が担う。
+NSApplicationShouldEndSuppressingHighDynamicRangeContentNotification	excluded	own-process	自プロセスの NSApplication の通知。WM は他アプリの窓を対象にし、自プロセスの起動と終了は CLI が担う。
+NSApplicationWillBecomeActiveNotification	excluded	own-process	自プロセスの NSApplication の通知。WM は他アプリの窓を対象にし、自プロセスの起動と終了は CLI が担う。
+NSApplicationWillFinishLaunchingNotification	excluded	own-process	自プロセスの NSApplication の通知。WM は他アプリの窓を対象にし、自プロセスの起動と終了は CLI が担う。
+NSApplicationWillHideNotification	excluded	own-process	自プロセスの NSApplication の通知。WM は他アプリの窓を対象にし、自プロセスの起動と終了は CLI が担う。
+NSApplicationWillResignActiveNotification	excluded	own-process	自プロセスの NSApplication の通知。WM は他アプリの窓を対象にし、自プロセスの起動と終了は CLI が担う。
+NSApplicationWillTerminateNotification	excluded	own-process	自プロセスの NSApplication の通知。WM は他アプリの窓を対象にし、自プロセスの起動と終了は CLI が担う。
+NSApplicationWillUnhideNotification	excluded	own-process	自プロセスの NSApplication の通知。WM は他アプリの窓を対象にし、自プロセスの起動と終了は CLI が担う。
+NSApplicationWillUpdateNotification	excluded	own-process	自プロセスの NSApplication の通知。WM は他アプリの窓を対象にし、自プロセスの起動と終了は CLI が担う。
+NSScreenColorSpaceDidChangeNotification	excluded	system-drawn	display の color profile の変化。WM は素の AppKit の描画に任せる。
+kAXCancelAction	excluded	widget	window の中の部品の action。
+kAXConfirmAction	excluded	widget	window の中の部品の action。
+kAXDecrementAction	excluded	widget	window の中の部品の action。
+kAXIncrementAction	excluded	widget	window の中の部品の action。
+kAXPickAction	excluded	widget	window の中の部品の action。
+kAXPressAction	handled	Engine/EngineFocus.swift	close command が close button を press する。
+kAXRaiseAction	handled	Engine/EngineZen.swift PluginCapsOverlay/CapsOverlay.swift Windows/AXKernel.swift	focus command が window を raise する。
+kAXShowAlternateUIAction	excluded	widget	window の中の部品の action。
+kAXShowDefaultUIAction	excluded	widget	window の中の部品の action。
+kAXShowMenuAction	excluded	widget	window の中の部品の action。
+kAXAMPMFieldAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXAllowedValuesAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXAlternateUIVisibleAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXAttributedStringForRangeParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXBoundsForRangeParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXCancelButtonAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXCellForColumnAndRowParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXChildrenAttribute	handled	Windows/WindowCatalog.swift	作成時に ThemeWidget の mirror を判別するために子の pid を読む。
+kAXClearButtonAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXCloseButtonAttribute	handled	Engine/EngineFocus.swift	close command が press する button。
+kAXColumnCountAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXColumnHeaderUIElementsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXColumnIndexRangeAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXColumnTitleAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXColumnTitlesAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXColumnsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXContentsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXCriticalValueAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXDayFieldAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXDecrementButtonAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXDefaultButtonAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXDescription	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXDescriptionAttribute	excluded	assistive-tech	支援技術向けの説明文。
+kAXDisclosedByRowAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXDisclosedRowsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXDisclosingAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXDisclosureLevelAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXDocumentAttribute	excluded	content	window が開く文書。WM は app と subrole で扱い、中身で規則を決めない。
+kAXEditedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXElementBusyAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXEnabledAttribute	covered	kAXPressAction	close command は close button を press する。押せなければ press が失敗するだけで、WM は先に Enabled を読まない。
+kAXExpandedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXExtrasMenuBarAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXFilenameAttribute	excluded	content	window が開く file。WM は app と subrole で扱い、中身で規則を決めない。
+kAXFocusedApplicationAttribute	covered	kAXFocusedWindowChangedNotification	frontmost は通知の pid で受け、属性では読まない。
+kAXFocusedAttribute	covered	kAXFocusedWindowAttribute	どの window が focus しているかは app の AXFocusedWindow で読む。
+kAXFocusedUIElementAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXFocusedWindowAttribute	handled	PluginCapsOverlay/CapsOverlay.swift Windows/AXKernel.swift	frontmost の app の focused window を読む。
+kAXFrontmostAttribute	covered	kAXRaiseAction	app の活性化は NSRunningApplication.activate と AXRaise で行う。
+kAXFullScreenButtonAttribute	excluded	no-command	native fullscreen への切り替えを button からしない。状態は SDK 外の AXFullScreen 属性で読む。
+kAXGrowAreaAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXHandlesAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXHeaderAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXHelpAttribute	excluded	assistive-tech	支援技術向けのヘルプ。
+kAXHiddenAttribute	covered	kAXApplicationHiddenNotification	app の hide は通知で受け、状態は読まない。
+kAXHorizontalScrollBarAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXHorizontalUnitDescriptionAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXHorizontalUnitsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXHourFieldAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXIdentifierAttribute	excluded	content	app 固有の window の識別子。WM は app と subrole で扱い、中身で規則を決めない。
+kAXIncrementButtonAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXIncrementorAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXIndexAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXInsertionPointLineNumberAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXIsApplicationRunningAttribute	covered	NSWorkspaceDidLaunchApplicationNotification	起動と終了の通知で把握する。
+kAXIsEditableAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXLabelUIElementsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXLabelValueAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXLayoutPointForScreenPointParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXLayoutSizeForScreenSizeParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXLineForIndexParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXLinkedUIElementsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXMainAttribute	handled	PluginCapsOverlay/CapsOverlay.swift	caps overlay が target の window を main にする。
+kAXMainWindowAttribute	handled	PluginCapsOverlay/CapsOverlay.swift	caps overlay が app の main window を読む。
+kAXMarkerTypeAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXMarkerTypeDescriptionAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXMarkerUIElementsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXMatteContentUIElementAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXMatteHoleAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXMaxValueAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXMenuBarAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXMenuItemCmdCharAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXMenuItemCmdGlyphAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXMenuItemCmdModifiersAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXMenuItemCmdVirtualKeyAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXMenuItemMarkCharAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXMenuItemPrimaryUIElementAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXMinValueAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXMinimizeButtonAttribute	handled	Windows/AXKernel.swift	window が main window の操作を持つかの判別。
+kAXMinimizedAttribute	handled	Windows/AXKernel.swift	最小化の状態を読む。
+kAXMinuteFieldAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXModalAttribute	covered	kAXSubroleAttribute	modal は AXDialog の subrole で分類する。
+kAXMonthFieldAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXNextContentsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXNumberOfCharactersAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXOrderedByRowAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXOrientationAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXOverflowButtonAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXParentAttribute	covered	kAXWindowsAttribute	階層を辿らず、pid から app 要素を作って AXWindows を読む。
+kAXPlaceholderValueAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXPositionAttribute	handled	Engine/FrameApplier.swift PluginCapsOverlay/CapsOverlay.swift Windows/AXKernel.swift	frame の読み書き。
+kAXPreviousContentsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXProxyAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXRTFForRangeParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXRangeForIndexParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXRangeForLineParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXRangeForPositionParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXRoleAttribute	handled	PluginCapsOverlay/CapsOverlay.swift Windows/AXKernel.swift Windows/WindowCatalog.swift	window かどうかの判別。
+kAXRoleDescriptionAttribute	excluded	assistive-tech	支援技術向けの role の説明。
+kAXRowCountAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXRowHeaderUIElementsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXRowIndexRangeAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXRowsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXScreenPointForLayoutPointParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXScreenSizeForLayoutSizeParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXSearchButtonAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXSecondFieldAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXSelectedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXSelectedCellsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXSelectedChildrenAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXSelectedColumnsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXSelectedRowsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXSelectedTextAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXSelectedTextRangeAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXSelectedTextRangesAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXServesAsTitleForUIElementsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXSharedCharacterRangeAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXSharedFocusElementsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXSharedTextUIElementsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXShownMenuUIElementAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXSizeAttribute	handled	Engine/FrameApplier.swift PluginCapsOverlay/CapsOverlay.swift Windows/AXKernel.swift	frame の読み書き。
+kAXSortDirectionAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXSplittersAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXStringForRangeParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXStyleRangeForIndexParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXSubroleAttribute	handled	PluginCapsOverlay/CapsOverlay.swift Windows/WindowCatalog.swift	tiled、floating、unmanaged の分類。
+kAXTabsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXTextAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXTitleAttribute	handled	Engine/EngineEvents.swift Windows/WindowCatalog.swift	title を読む。
+kAXTitleUIElementAttribute	excluded	assistive-tech	支援技術向けの title の要素。
+kAXToolbarButtonAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXTopLevelUIElementAttribute	covered	kAXWindowsAttribute	階層を辿らず、pid から app 要素を作って AXWindows を読む。
+kAXURLAttribute	excluded	content	window が開く URL。WM は app と subrole で扱い、中身で規則を決めない。
+kAXUnitDescriptionAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXUnitsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXValueAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXValueDescriptionAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXValueIncrementAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXValueWrapsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXVerticalScrollBarAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXVerticalUnitDescriptionAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXVerticalUnitsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXVisibleCellsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXVisibleCharacterRangeAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXVisibleChildrenAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXVisibleColumnsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXVisibleRowsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXVisibleTextAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXWarningValueAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXWindowAttribute	covered	kAXWindowsAttribute	階層を辿らず、pid から app 要素を作って AXWindows を読む。値は role の AXWindow と同じ文字列。
+kAXWindowsAttribute	handled	Engine/EngineEvents.swift PluginCapsOverlay/CapsOverlay.swift Windows/WindowCatalog.swift	app の window 一覧。
+kAXYearFieldAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
+kAXZoomButtonAttribute	handled	Windows/AXKernel.swift	window が main window の操作を持つかの判別。
+kAXApplicationRole	covered	kAXWindowsAttribute	app 要素は pid から作る。
+kAXBrowserRole	excluded	widget	window の中の部品。
+kAXBusyIndicatorRole	excluded	widget	window の中の部品。
+kAXButtonRole	excluded	widget	window の中の部品。
+kAXCellRole	excluded	widget	window の中の部品。
+kAXCheckBoxRole	excluded	widget	window の中の部品。
+kAXColorWellRole	excluded	widget	window の中の部品。
+kAXColumnRole	excluded	widget	window の中の部品。
+kAXComboBoxRole	excluded	widget	window の中の部品。
+kAXDateFieldRole	excluded	widget	window の中の部品。
+kAXDisclosureTriangleRole	excluded	widget	window の中の部品。
+kAXDockItemRole	excluded	not-window	Dock の item。
+kAXDrawerRole	covered	kAXDrawerCreatedNotification	drawer は作成の通知で受け、分類は unmanaged になる。
+kAXGridRole	excluded	widget	window の中の部品。
+kAXGroupRole	excluded	widget	window の中の部品。
+kAXGrowAreaRole	excluded	widget	window の中の部品。
+kAXHandleRole	excluded	widget	window の中の部品。
+kAXHeadingRole	excluded	widget	window の中の部品。
+kAXHelpTagRole	excluded	not-window	親 window に付く表面。
+kAXImageRole	excluded	widget	window の中の部品。
+kAXIncrementorRole	excluded	widget	window の中の部品。
+kAXLayoutAreaRole	excluded	widget	window の中の部品。
+kAXLayoutItemRole	excluded	widget	window の中の部品。
+kAXLevelIndicatorRole	excluded	widget	window の中の部品。
+kAXListRole	excluded	widget	window の中の部品。
+kAXMatteRole	excluded	widget	window の中の部品。
+kAXMenuBarItemRole	excluded	not-window	top-level の window ではない。
+kAXMenuBarRole	excluded	not-window	top-level の window ではない。
+kAXMenuButtonRole	excluded	widget	window の中の部品。
+kAXMenuItemRole	excluded	not-window	top-level の window ではない。
+kAXMenuRole	excluded	not-window	top-level の window ではない。
+kAXOutlineRole	excluded	widget	window の中の部品。
+kAXPopUpButtonRole	excluded	widget	window の中の部品。
+kAXPopoverRole	excluded	not-window	親 window に付く子 window。AXWindows に現れない。
+kAXProgressIndicatorRole	excluded	widget	window の中の部品。
+kAXRadioButtonRole	excluded	widget	window の中の部品。
+kAXRadioGroupRole	excluded	widget	window の中の部品。
+kAXRelevanceIndicatorRole	excluded	widget	window の中の部品。
+kAXRowRole	excluded	widget	window の中の部品。
+kAXRulerMarkerRole	excluded	widget	window の中の部品。
+kAXRulerRole	excluded	widget	window の中の部品。
+kAXScrollAreaRole	excluded	widget	window の中の部品。
+kAXScrollBarRole	excluded	widget	window の中の部品。
+kAXSheetRole	handled	Windows/WindowCatalog.swift	subrole の分類で AXSheet が来た場合の保険。sheet は普通 role が AXSheet で subrole ではない。
+kAXSliderRole	excluded	widget	window の中の部品。
+kAXSplitGroupRole	excluded	widget	window の中の部品。
+kAXSplitterRole	excluded	widget	window の中の部品。
+kAXStaticTextRole	excluded	widget	window の中の部品。
+kAXSystemWideRole	covered	kAXFocusedApplicationChangedNotification	system-wide 要素は legacy の frontmost 通知の登録にだけ使う。
+kAXTabGroupRole	excluded	widget	window の中の部品。
+kAXTableRole	excluded	widget	window の中の部品。
+kAXTextAreaRole	excluded	widget	window の中の部品。
+kAXTextFieldRole	excluded	widget	window の中の部品。
+kAXTimeFieldRole	excluded	widget	window の中の部品。
+kAXToolbarRole	excluded	widget	window の中の部品。
+kAXUnknownRole	excluded	not-window	role が不明な要素。WM は role が AXWindow の要素だけを window として扱う。
+kAXValueIndicatorRole	excluded	widget	window の中の部品。
+kAXWindowRole	handled	PluginCapsOverlay/CapsOverlay.swift Windows/AXKernel.swift Windows/WindowCatalog.swift	role が AXWindow の要素だけを window として扱う。
+kAXApplicationDockItemSubrole	excluded	not-window	Dock の item。
+kAXCloseButtonSubrole	covered	kAXCloseButtonAttribute	値が同じ。WM は属性名として使う。
+kAXContentListSubrole	excluded	widget	window の中の部品、または window の button の subrole。
+kAXDecorativeSubrole	excluded	widget	window の中の部品、または window の button の subrole。
+kAXDecrementArrowSubrole	excluded	widget	window の中の部品、または window の button の subrole。
+kAXDecrementPageSubrole	excluded	widget	window の中の部品、または window の button の subrole。
+kAXDefinitionListSubrole	excluded	widget	window の中の部品、または window の button の subrole。
+kAXDescriptionListSubrole	excluded	widget	window の中の部品、または window の button の subrole。
+kAXDialogSubrole	handled	Windows/WindowCatalog.swift	main window の操作を持てば tiled、持たなければ floating に追う。
+kAXDockExtraDockItemSubrole	excluded	not-window	Dock の item。
+kAXDocumentDockItemSubrole	excluded	not-window	Dock の item。
+kAXFloatingWindowSubrole	handled	Windows/WindowCatalog.swift	main window の操作を持てば tiled、持たなければ floating に追う。
+kAXFolderDockItemSubrole	excluded	not-window	Dock の item。
+kAXFullScreenButtonSubrole	excluded	no-command	native fullscreen への切り替えを button からしない。
+kAXIncrementArrowSubrole	excluded	widget	window の中の部品、または window の button の subrole。
+kAXIncrementPageSubrole	excluded	widget	window の中の部品、または window の button の subrole。
+kAXMinimizeButtonSubrole	covered	kAXMinimizeButtonAttribute	値が同じ。WM は属性名として使う。
+kAXMinimizedWindowDockItemSubrole	excluded	not-window	Dock の item。
+kAXOutlineRowSubrole	excluded	widget	window の中の部品、または window の button の subrole。
+kAXProcessSwitcherListSubrole	excluded	not-window	Cmd+Tab の切替器。
+kAXRatingIndicatorSubrole	excluded	widget	window の中の部品、または window の button の subrole。
+kAXSearchFieldSubrole	excluded	widget	window の中の部品、または window の button の subrole。
+kAXSecureTextFieldSubrole	excluded	widget	window の中の部品、または window の button の subrole。
+kAXSeparatorDockItemSubrole	excluded	not-window	Dock の item。
+kAXSortButtonSubrole	excluded	widget	window の中の部品、または window の button の subrole。
+kAXStandardWindowSubrole	handled	PluginCapsOverlay/CapsOverlay.swift Windows/WindowCatalog.swift	tiled に分類する。
+kAXSwitchSubrole	excluded	widget	window の中の部品、または window の button の subrole。
+kAXSystemDialogSubrole	handled	Windows/WindowCatalog.swift	main window の操作を持てば tiled、持たなければ floating に追う。
+kAXSystemFloatingWindowSubrole	covered	kAXSubroleAttribute	subrole の switch の default で unmanaged になる。
+kAXTableRowSubrole	excluded	widget	window の中の部品、または window の button の subrole。
+kAXTimelineSubrole	excluded	widget	window の中の部品、または window の button の subrole。
+kAXToggleSubrole	excluded	widget	window の中の部品、または window の button の subrole。
+kAXToolbarButtonSubrole	excluded	widget	window の中の部品、または window の button の subrole。
+kAXTrashDockItemSubrole	excluded	not-window	Dock の item。
+kAXURLDockItemSubrole	excluded	not-window	Dock の item。
+kAXUnknownSubrole	covered	kAXSubroleAttribute	subrole が不明な window は switch の default で unmanaged になる。
+kAXZoomButtonSubrole	covered	kAXZoomButtonAttribute	値が同じ。WM は属性名として使う。
+kAXAscendingSortDirectionValue	excluded	widget	部品の向きと並び順の値。
+kAXDescendingSortDirectionValue	excluded	widget	部品の向きと並び順の値。
+kAXHorizontalOrientationValue	excluded	widget	部品の向きと並び順の値。
+kAXUnknownOrientationValue	excluded	widget	部品の向きと並び順の値。
+kAXUnknownSortDirectionValue	excluded	widget	部品の向きと並び順の値。
+kAXVerticalOrientationValue	excluded	widget	部品の向きと並び順の値。
+kAXTrustedCheckOptionPrompt	handled	Windows/AXKernel.swift	accessibility の許可を求める prompt。
+kAXErrorAPIDisabled	excluded	swift-name	Swift では AXError の case (AXError.success など) として同じ値を使う。C の定数名は code に現れない。
+kAXErrorActionUnsupported	excluded	swift-name	Swift では AXError の case (AXError.success など) として同じ値を使う。C の定数名は code に現れない。
+kAXErrorAttributeUnsupported	excluded	swift-name	Swift では AXError の case (AXError.success など) として同じ値を使う。C の定数名は code に現れない。
+kAXErrorCannotComplete	excluded	swift-name	Swift では AXError の case (AXError.success など) として同じ値を使う。C の定数名は code に現れない。
+kAXErrorFailure	excluded	swift-name	Swift では AXError の case (AXError.success など) として同じ値を使う。C の定数名は code に現れない。
+kAXErrorIllegalArgument	excluded	swift-name	Swift では AXError の case (AXError.success など) として同じ値を使う。C の定数名は code に現れない。
+kAXErrorInvalidUIElement	excluded	swift-name	Swift では AXError の case (AXError.success など) として同じ値を使う。C の定数名は code に現れない。
+kAXErrorInvalidUIElementObserver	excluded	swift-name	Swift では AXError の case (AXError.success など) として同じ値を使う。C の定数名は code に現れない。
+kAXErrorNoValue	excluded	swift-name	Swift では AXError の case (AXError.success など) として同じ値を使う。C の定数名は code に現れない。
+kAXErrorNotEnoughPrecision	excluded	swift-name	Swift では AXError の case (AXError.success など) として同じ値を使う。C の定数名は code に現れない。
+kAXErrorNotImplemented	excluded	swift-name	Swift では AXError の case (AXError.success など) として同じ値を使う。C の定数名は code に現れない。
+kAXErrorNotificationAlreadyRegistered	excluded	swift-name	Swift では AXError の case (AXError.success など) として同じ値を使う。C の定数名は code に現れない。
+kAXErrorNotificationNotRegistered	excluded	swift-name	Swift では AXError の case (AXError.success など) として同じ値を使う。C の定数名は code に現れない。
+kAXErrorNotificationUnsupported	excluded	swift-name	Swift では AXError の case (AXError.success など) として同じ値を使う。C の定数名は code に現れない。
+kAXErrorParameterizedAttributeUnsupported	excluded	swift-name	Swift では AXError の case (AXError.success など) として同じ値を使う。C の定数名は code に現れない。
+kAXErrorSuccess	excluded	swift-name	Swift では AXError の case (AXError.success など) として同じ値を使う。C の定数名は code に現れない。
+kAXAttachmentTextAttribute	excluded	assistive-tech	attributed text の accessibility。window の中の文字列のためのもの。
+kAXAutocorrectedTextAttribute	excluded	assistive-tech	attributed text の accessibility。window の中の文字列のためのもの。
+kAXBackgroundColorTextAttribute	excluded	assistive-tech	attributed text の accessibility。window の中の文字列のためのもの。
+kAXFontFamilyKey	excluded	assistive-tech	attributed text の accessibility。window の中の文字列のためのもの。
+kAXFontNameKey	excluded	assistive-tech	attributed text の accessibility。window の中の文字列のためのもの。
+kAXFontSizeKey	excluded	assistive-tech	attributed text の accessibility。window の中の文字列のためのもの。
+kAXFontTextAttribute	excluded	assistive-tech	attributed text の accessibility。window の中の文字列のためのもの。
+kAXForegoundColorTextAttribute	excluded	assistive-tech	attributed text の accessibility。window の中の文字列のためのもの。
+kAXForegroundColorTextAttribute	excluded	assistive-tech	attributed text の accessibility。window の中の文字列のためのもの。
+kAXLinkTextAttribute	excluded	assistive-tech	attributed text の accessibility。window の中の文字列のためのもの。
+kAXListItemIndexTextAttribute	excluded	assistive-tech	attributed text の accessibility。window の中の文字列のためのもの。
+kAXListItemLevelTextAttribute	excluded	assistive-tech	attributed text の accessibility。window の中の文字列のためのもの。
+kAXListItemPrefixTextAttribute	excluded	assistive-tech	attributed text の accessibility。window の中の文字列のためのもの。
+kAXMarkedMisspelledTextAttribute	excluded	assistive-tech	attributed text の accessibility。window の中の文字列のためのもの。
+kAXMisspelledTextAttribute	excluded	assistive-tech	attributed text の accessibility。window の中の文字列のためのもの。
+kAXNaturalLanguageTextAttribute	excluded	assistive-tech	attributed text の accessibility。window の中の文字列のためのもの。
+kAXReplacementStringTextAttribute	excluded	assistive-tech	attributed text の accessibility。window の中の文字列のためのもの。
+kAXShadowTextAttribute	excluded	assistive-tech	attributed text の accessibility。window の中の文字列のためのもの。
+kAXStrikethroughColorTextAttribute	excluded	assistive-tech	attributed text の accessibility。window の中の文字列のためのもの。
+kAXStrikethroughTextAttribute	excluded	assistive-tech	attributed text の accessibility。window の中の文字列のためのもの。
+kAXSuperscriptTextAttribute	excluded	assistive-tech	attributed text の accessibility。window の中の文字列のためのもの。
+kAXUnderlineColorTextAttribute	excluded	assistive-tech	attributed text の accessibility。window の中の文字列のためのもの。
+kAXUnderlineTextAttribute	excluded	assistive-tech	attributed text の accessibility。window の中の文字列のためのもの。
+kAXVisibleNameKey	excluded	assistive-tech	attributed text の accessibility。window の中の文字列のためのもの。
+kAXARIAAtomicAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXARIAColumnCountAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXARIAColumnIndexAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXARIACurrentAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXARIALiveAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXARIAPosInSetAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXARIARelevantAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXARIARowCountAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXARIARowIndexAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXARIASetSizeAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXAccessKeyAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXActiveElementAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXActiveElementChangedNotification	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXApplicationAlertDialogSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXApplicationAlertSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXApplicationDialogSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXApplicationGroupSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXApplicationLogSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXApplicationMarqueeSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXApplicationStatusSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXApplicationTimerSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXAttributedStringForTextMarkerRangeParameterizedAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXAudioSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXBoundsForTextMarkerRangeParameterizedAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXBrailleLabelAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXBrailleRoleDescriptionAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXCaretBrowsingEnabledAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXCodeStyleGroupSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXConvertRelativeFrameParameterizedAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXCurrentStateChangedNotification	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXDOMClassListAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXDOMIdentifierAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXDatetimeValueAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXDefinitionSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXDeleteStyleGroupSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXDescribedByAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXDetailsSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXDidSpellCheckStringAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXDocumentArticleSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXDocumentMathSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXDocumentNoteSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXDropEffectsAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXEditableAncestorAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXEmptyGroupSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXEndTextMarkerAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXErrorMessageElementsAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXExpandedChangedNotification	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXExpandedTextValueAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXFieldsetSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXFileUploadButtonSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXFocusableAncestorAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXGrabbedAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXHasDocumentRoleAncestorAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXHasPopupAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXHasWebApplicationAncestorAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXHighestEditableAncestorAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXHighlightStringAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXImageMapRole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXIndexForTextMarkerParameterizedAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXInlineTextAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXInsertStyleGroupSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXIntersectionWithSelectionRangeAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXInvalidAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXInvalidStatusChangedNotification	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXIsSuggestedDeletionStringAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXIsSuggestedInsertionStringAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXIsSuggestionStringAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXKeyShortcutsAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXLandmarkBannerSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXLandmarkComplementarySubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXLandmarkContentInfoSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXLandmarkMainSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXLandmarkNavigationSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXLandmarkRegionSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXLandmarkSearchSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXLayoutCompleteNotification	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXLeftLineTextMarkerRangeForTextMarkerParameterizedAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXLeftWordTextMarkerRangeForTextMarkerParameterizedAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXLengthForTextMarkerRangeParameterizedAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXLineForTextMarkerParameterizedAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXLineTextMarkerRangeForTextMarkerParameterizedAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXLinkUIElementsAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXLiveRegionChangedNotification	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXLiveRegionCreatedNotification	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXLoadCompleteNotification	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXLoadedAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXLoadingProgressAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXMathBaseAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXMathFenceOperatorSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXMathFencedCloseAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXMathFencedOpenAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXMathFencedSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXMathFractionDenominatorAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXMathFractionNumeratorAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXMathFractionSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXMathIdentifierSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXMathLineThicknessAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXMathMultiscriptSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXMathNumberSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXMathOperatorSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXMathOverAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXMathPostscriptsAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXMathPrescriptsAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXMathRootIndexAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXMathRootRadicandAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXMathRootSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXMathRowSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXMathSeparatorOperatorSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXMathSquareRootSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXMathSubscriptAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXMathSubscriptSuperscriptSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXMathSuperscriptAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXMathTableCellSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXMathTableRowSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXMathTableSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXMathTextSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXMathUnderAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXMathUnderOverSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXMeterSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXNextLineEndTextMarkerForTextMarkerParameterizedAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXNextParagraphEndTextMarkerForTextMarkerParameterizedAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXNextSentenceEndTextMarkerForTextMarkerParameterizedAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXNextTextMarkerForTextMarkerParameterizedAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXNextWordEndTextMarkerForTextMarkerParameterizedAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXOwnsAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXParagraphTextMarkerRangeForTextMarkerParameterizedAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXPopupValueAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXPreventKeyboardDOMEventDispatchAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXPreviousLineStartTextMarkerForTextMarkerParameterizedAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXPreviousParagraphStartTextMarkerForTextMarkerParameterizedAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXPreviousSentenceStartTextMarkerForTextMarkerParameterizedAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXPreviousTextMarkerForTextMarkerParameterizedAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXPreviousWordStartTextMarkerForTextMarkerParameterizedAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXRightLineTextMarkerRangeForTextMarkerParameterizedAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXRightWordTextMarkerRangeForTextMarkerParameterizedAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXRubyInlineSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXRubyTextSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXSelectedTextMarkerRangeAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXSentenceTextMarkerRangeForTextMarkerParameterizedAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXStartTextMarkerAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXStringForTextMarkerRangeParameterizedAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXStyleTextMarkerRangeForTextMarkerParameterizedAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXSubscriptStyleGroupSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXSummarySubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXSuperscriptStyleGroupSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXTabPanelSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXTermSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXTextInputMarkedTextMarkerRangeAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXTextMarkerForIndexParameterizedAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXTextMarkerForPositionParameterizedAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXTextMarkerIsValidParameterizedAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXTextMarkerRangeForLineParameterizedAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXTextMarkerRangeForUIElementParameterizedAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXTextMarkerRangeForUnorderedTextMarkersParameterizedAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXTimeGroupSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXUIElementForTextMarkerParameterizedAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXUserInterfaceTooltipSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXValueAutofillAvailableAttribute	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXVideoSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。
+kAXWebApplicationSubrole	excluded	assistive-tech	web content の accessibility。native の window には現れない。

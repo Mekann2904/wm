@@ -1,0 +1,548 @@
+group	constant	swift	value	abstract
+ax-notification	kAXAnnouncementRequestedNotification	kAXAnnouncementRequestedNotification	AXAnnouncementRequested	Notification to request an announcement to be spoken.
+ax-notification	kAXApplicationActivatedNotification	kAXApplicationActivatedNotification	AXApplicationActivated	Notification that an application was activated.
+ax-notification	kAXApplicationDeactivatedNotification	kAXApplicationDeactivatedNotification	AXApplicationDeactivated	Notification that an application was deactivated.
+ax-notification	kAXApplicationHiddenNotification	kAXApplicationHiddenNotification	AXApplicationHidden	Notification that an application has been hidden.
+ax-notification	kAXApplicationShownNotification	kAXApplicationShownNotification	AXApplicationShown	Notification that an application is no longer hidden.
+ax-notification	kAXCreatedNotification	kAXCreatedNotification	AXCreated	Notification that an element was created.
+ax-notification	kAXDrawerCreatedNotification	kAXDrawerCreatedNotification	AXDrawerCreated	Notification that a drawer was created.
+ax-notification	kAXElementBusyChangedNotification	kAXElementBusyChangedNotification	AXElementBusyChanged	Notification that an element's busy state has changed.
+ax-notification	kAXFocusedUIElementChangedNotification	kAXFocusedUIElementChangedNotification	AXFocusedUIElementChanged	Notification that the focused UI element has changed.
+ax-notification	kAXFocusedWindowChangedNotification	kAXFocusedWindowChangedNotification	AXFocusedWindowChanged	Notification that the focused window changed.
+ax-notification	kAXHelpTagCreatedNotification	kAXHelpTagCreatedNotification	AXHelpTagCreated	Notification that a help tag was created.
+ax-notification	kAXLayoutChangedNotification	kAXLayoutChangedNotification	AXLayoutChanged	Notification that the layout changed.
+ax-notification	kAXMainWindowChangedNotification	kAXMainWindowChangedNotification	AXMainWindowChanged	Notification of a change in the main window.
+ax-notification	kAXMenuClosedNotification	kAXMenuClosedNotification	AXMenuClosed	Notification that a menu has been closed.
+ax-notification	kAXMenuItemSelectedNotification	kAXMenuItemSelectedNotification	AXMenuItemSelected	Notification that a menu item has been seleted.
+ax-notification	kAXMenuOpenedNotification	kAXMenuOpenedNotification	AXMenuOpened	Notification that a menu has been opened.
+ax-notification	kAXMovedNotification	kAXMovedNotification	AXMoved	Notification that this element has moved.
+ax-notification	kAXResizedNotification	kAXResizedNotification	AXResized	Notification that this element has been resized.
+ax-notification	kAXRowCollapsedNotification	kAXRowCollapsedNotification	AXRowCollapsed	Notification that a row in an outline has been collapsed.
+ax-notification	kAXRowCountChangedNotification	kAXRowCountChangedNotification	AXRowCountChanged	Notification that the number of rows in this table has changed.
+ax-notification	kAXRowExpandedNotification	kAXRowExpandedNotification	AXRowExpanded	Notification that a row in an outline has been expanded.
+ax-notification	kAXSelectedCellsChangedNotification	kAXSelectedCellsChangedNotification	AXSelectedCellsChanged	Notification that the selected cells have changed.
+ax-notification	kAXSelectedChildrenChangedNotification	kAXSelectedChildrenChangedNotification	AXSelectedChildrenChanged	Notification that a different subset of this element's children were selected.
+ax-notification	kAXSelectedChildrenMovedNotification	kAXSelectedChildrenMovedNotification	AXSelectedChildrenMoved	Notification that the selected children have moved.
+ax-notification	kAXSelectedColumnsChangedNotification	kAXSelectedColumnsChangedNotification	AXSelectedColumnsChanged	Notification that the set of selected columns changed.
+ax-notification	kAXSelectedRowsChangedNotification	kAXSelectedRowsChangedNotification	AXSelectedRowsChanged	Notification that the set of selected rows changed.
+ax-notification	kAXSelectedTextChangedNotification	kAXSelectedTextChangedNotification	AXSelectedTextChanged	Notification that a different set of text was selected.
+ax-notification	kAXSheetCreatedNotification	kAXSheetCreatedNotification	AXSheetCreated	Notification that a sheet was created.
+ax-notification	kAXTitleChangedNotification	kAXTitleChangedNotification	AXTitleChanged	Notification that the title changed.
+ax-notification	kAXUIElementDestroyedNotification	kAXUIElementDestroyedNotification	AXUIElementDestroyed	The returned UIElement is no longer valid in the target application. You can still use the local reference with calls like CFEqual (for example, to remove it...
+ax-notification	kAXUnitsChangedNotification	kAXUnitsChangedNotification	AXUnitsChanged	Notification that the units have changed.
+ax-notification	kAXValueChangedNotification	kAXValueChangedNotification	AXValueChanged	This notification is sent when the value of the UIElement's <b>value</b> attribute has changed, not when the value of any other attribute has changed.
+ax-notification	kAXWindowCreatedNotification	kAXWindowCreatedNotification	AXWindowCreated	Notification that a window was created.
+ax-notification	kAXWindowDeminiaturizedNotification	kAXWindowDeminiaturizedNotification	AXWindowDeminiaturized	Notification that a window is no longer minimized.
+ax-notification	kAXWindowMiniaturizedNotification	kAXWindowMiniaturizedNotification	AXWindowMiniaturized	Notification that a window was minimized.
+ax-notification	kAXWindowMovedNotification	kAXWindowMovedNotification	AXWindowMoved	Notification that a window moved.
+ax-notification	kAXWindowResizedNotification	kAXWindowResizedNotification	AXWindowResized	Notification that a window was resized.
+ax-notification-key	kAXAnnouncementKey	kAXAnnouncementKey	AXAnnouncementKey	Notification info key used to specify an announcement to be spoken with a notification.
+ax-notification-key	kAXPriorityKey	kAXPriorityKey	AXPriorityKey	Notification info key used to specify a priority for the notification. See AXPriority.
+ax-notification-key	kAXUIElementTitleKey	kAXUIElementTitleKey	AXUIElementTitleKey	Notification info key used to specify the title of an element to be spoken with a notification.
+ax-notification-key	kAXUIElementsKey	kAXUIElementsKey	AXUIElementsKey	Notification info key used to specify an element.
+workspace-notification	NSWorkspaceActiveSpaceDidChangeNotification	NSWorkspace.activeSpaceDidChangeNotification	NSWorkspaceActiveSpaceDidChangeNotification	
+workspace-notification	NSWorkspaceDidActivateApplicationNotification	NSWorkspace.didActivateApplicationNotification	NSWorkspaceDidActivateApplicationNotification	
+workspace-notification	NSWorkspaceDidChangeFileLabelsNotification	NSWorkspace.didChangeFileLabelsNotification	NSWorkspaceDidChangeFileLabelsNotification	
+workspace-notification	NSWorkspaceDidDeactivateApplicationNotification	NSWorkspace.didDeactivateApplicationNotification	NSWorkspaceDidDeactivateApplicationNotification	
+workspace-notification	NSWorkspaceDidHideApplicationNotification	NSWorkspace.didHideApplicationNotification	NSWorkspaceDidHideApplicationNotification	
+workspace-notification	NSWorkspaceDidLaunchApplicationNotification	NSWorkspace.didLaunchApplicationNotification	NSWorkspaceDidLaunchApplicationNotification	
+workspace-notification	NSWorkspaceDidMountNotification	NSWorkspace.didMountNotification	NSWorkspaceDidMountNotification	
+workspace-notification	NSWorkspaceDidPerformFileOperationNotification	NSWorkspace.didPerformFileOperationNotification	NSWorkspaceDidPerformFileOperationNotification	
+workspace-notification	NSWorkspaceDidRenameVolumeNotification	NSWorkspace.didRenameVolumeNotification	NSWorkspaceDidRenameVolumeNotification	
+workspace-notification	NSWorkspaceDidTerminateApplicationNotification	NSWorkspace.didTerminateApplicationNotification	NSWorkspaceDidTerminateApplicationNotification	
+workspace-notification	NSWorkspaceDidUnhideApplicationNotification	NSWorkspace.didUnhideApplicationNotification	NSWorkspaceDidUnhideApplicationNotification	
+workspace-notification	NSWorkspaceDidUnmountNotification	NSWorkspace.didUnmountNotification	NSWorkspaceDidUnmountNotification	
+workspace-notification	NSWorkspaceDidWakeNotification	NSWorkspace.didWakeNotification	NSWorkspaceDidWakeNotification	
+workspace-notification	NSWorkspaceScreensDidSleepNotification	NSWorkspace.screensDidSleepNotification	NSWorkspaceScreensDidSleepNotification	
+workspace-notification	NSWorkspaceScreensDidWakeNotification	NSWorkspace.screensDidWakeNotification	NSWorkspaceScreensDidWakeNotification	
+workspace-notification	NSWorkspaceSessionDidBecomeActiveNotification	NSWorkspace.sessionDidBecomeActiveNotification	NSWorkspaceSessionDidBecomeActiveNotification	
+workspace-notification	NSWorkspaceSessionDidResignActiveNotification	NSWorkspace.sessionDidResignActiveNotification	NSWorkspaceSessionDidResignActiveNotification	
+workspace-notification	NSWorkspaceWillLaunchApplicationNotification	NSWorkspace.willLaunchApplicationNotification	NSWorkspaceWillLaunchApplicationNotification	
+workspace-notification	NSWorkspaceWillPowerOffNotification	NSWorkspace.willPowerOffNotification	NSWorkspaceWillPowerOffNotification	
+workspace-notification	NSWorkspaceWillSleepNotification	NSWorkspace.willSleepNotification	NSWorkspaceWillSleepNotification	
+workspace-notification	NSWorkspaceWillUnmountNotification	NSWorkspace.willUnmountNotification	NSWorkspaceWillUnmountNotification	
+application-notification	NSApplicationDidBecomeActiveNotification	NSApplication.didBecomeActiveNotification	NSApplicationDidBecomeActiveNotification	
+application-notification	NSApplicationDidChangeOcclusionStateNotification	NSApplication.didChangeOcclusionStateNotification	NSApplicationDidChangeOcclusionStateNotification	Upon receiving this notification, you can query the NSApplication for its occlusion state. Note that this only notifies about changes in the state of the occ...
+application-notification	NSApplicationDidChangeScreenParametersNotification	NSApplication.didChangeScreenParametersNotification	NSApplicationDidChangeScreenParametersNotification	
+application-notification	NSApplicationDidFinishLaunchingNotification	NSApplication.didFinishLaunchingNotification	NSApplicationDidFinishLaunchingNotification	
+application-notification	NSApplicationDidHideNotification	NSApplication.didHideNotification	NSApplicationDidHideNotification	
+application-notification	NSApplicationDidResignActiveNotification	NSApplication.didResignActiveNotification	NSApplicationDidResignActiveNotification	
+application-notification	NSApplicationDidUnhideNotification	NSApplication.didUnhideNotification	NSApplicationDidUnhideNotification	
+application-notification	NSApplicationDidUpdateNotification	NSApplication.didUpdateNotification	NSApplicationDidUpdateNotification	
+application-notification	NSApplicationProtectedDataDidBecomeAvailableNotification	NSApplication.protectedDataDidBecomeAvailableNotification	NSApplicationProtectedDataDidBecomeAvailableNotification	
+application-notification	NSApplicationProtectedDataWillBecomeUnavailableNotification	NSApplication.protectedDataWillBecomeUnavailableNotification	NSApplicationProtectedDataWillBecomeUnavailableNotification	
+application-notification	NSApplicationShouldBeginSuppressingHighDynamicRangeContentNotification	NSApplication.shouldBeginSuppressingHighDynamicRangeContentNotification	NSApplicationShouldBeginSuppressingHighDynamicRangeContentNotification	
+application-notification	NSApplicationShouldEndSuppressingHighDynamicRangeContentNotification	NSApplication.shouldEndSuppressingHighDynamicRangeContentNotification	NSApplicationShouldEndSuppressingHighDynamicRangeContentNotification	
+application-notification	NSApplicationWillBecomeActiveNotification	NSApplication.willBecomeActiveNotification	NSApplicationWillBecomeActiveNotification	
+application-notification	NSApplicationWillFinishLaunchingNotification	NSApplication.willFinishLaunchingNotification	NSApplicationWillFinishLaunchingNotification	
+application-notification	NSApplicationWillHideNotification	NSApplication.willHideNotification	NSApplicationWillHideNotification	
+application-notification	NSApplicationWillResignActiveNotification	NSApplication.willResignActiveNotification	NSApplicationWillResignActiveNotification	
+application-notification	NSApplicationWillTerminateNotification	NSApplication.willTerminateNotification	NSApplicationWillTerminateNotification	
+application-notification	NSApplicationWillUnhideNotification	NSApplication.willUnhideNotification	NSApplicationWillUnhideNotification	
+application-notification	NSApplicationWillUpdateNotification	NSApplication.willUpdateNotification	NSApplicationWillUpdateNotification	
+screen-notification	NSScreenColorSpaceDidChangeNotification	NSScreen.colorSpaceDidChangeNotification	NSScreenColorSpaceDidChangeNotification	
+ax-action	kAXCancelAction	kAXCancelAction	AXCancel	Simulate a Cancel action, such as hitting the Cancel button.
+ax-action	kAXConfirmAction	kAXConfirmAction	AXConfirm	Simulate pressing Return in the UIElement, such as a text field.
+ax-action	kAXDecrementAction	kAXDecrementAction	AXDecrement	Decrement the value of the UIElement.
+ax-action	kAXIncrementAction	kAXIncrementAction	AXIncrement	Increment the value of the UIElement.
+ax-action	kAXPickAction	kAXPickAction	AXPick	Select the UIElement, such as a menu item.
+ax-action	kAXPressAction	kAXPressAction	AXPress	Simulate clicking the UIElement, such as a button.
+ax-action	kAXRaiseAction	kAXRaiseAction	AXRaise	
+ax-action	kAXShowAlternateUIAction	kAXShowAlternateUIAction	AXShowAlternateUI	Show alternate or hidden UI.
+ax-action	kAXShowDefaultUIAction	kAXShowDefaultUIAction	AXShowDefaultUI	Show default UI.
+ax-action	kAXShowMenuAction	kAXShowMenuAction	AXShowMenu	
+ax-attribute	kAXAMPMFieldAttribute	kAXAMPMFieldAttribute	AXAMPMField	Convenience attribute that yields the AM/PM field of a time field element.
+ax-attribute	kAXAllowedValuesAttribute	kAXAllowedValuesAttribute	AXAllowedValues	An array of the allowed values for a slider or other widget that displays a large value range, but which can only be set to a small subset of values within t...
+ax-attribute	kAXAlternateUIVisibleAttribute	kAXAlternateUIVisibleAttribute	AXAlternateUIVisible	
+ax-attribute	kAXAttributedStringForRangeParameterizedAttribute	kAXAttributedStringForRangeParameterizedAttribute	AXAttributedStringForRange	
+ax-attribute	kAXBoundsForRangeParameterizedAttribute	kAXBoundsForRangeParameterizedAttribute	AXBoundsForRange	
+ax-attribute	kAXCancelButtonAttribute	kAXCancelButtonAttribute	AXCancelButton	A convenience attribute so assistive apps can quickly access a window's cancel button element, if any.
+ax-attribute	kAXCellForColumnAndRowParameterizedAttribute	kAXCellForColumnAndRowParameterizedAttribute	AXCellForColumnAndRow	
+ax-attribute	kAXChildrenAttribute	kAXChildrenAttribute	AXChildren	Indicates the sub elements of a given element in the visual element hierarchy. A tab group's kAXChildrenAttribute is an array of tab radio button elements. A...
+ax-attribute	kAXClearButtonAttribute	kAXClearButtonAttribute	AXClearButton	
+ax-attribute	kAXCloseButtonAttribute	kAXCloseButtonAttribute	AXCloseButton	A convenience attribute so assistive apps can quickly access a window's close button element.
+ax-attribute	kAXColumnCountAttribute	kAXColumnCountAttribute	AXColumnCount	
+ax-attribute	kAXColumnHeaderUIElementsAttribute	kAXColumnHeaderUIElementsAttribute	AXColumnHeaderUIElements	
+ax-attribute	kAXColumnIndexRangeAttribute	kAXColumnIndexRangeAttribute	AXColumnIndexRange	
+ax-attribute	kAXColumnTitleAttribute	kAXColumnTitleAttribute	AXColumnTitles	
+ax-attribute	kAXColumnTitlesAttribute	kAXColumnTitlesAttribute	AXColumnTitles	
+ax-attribute	kAXColumnsAttribute	kAXColumnsAttribute	AXColumns	
+ax-attribute	kAXContentsAttribute	kAXContentsAttribute	AXContents	A convenience attribute so assistive apps can find interesting child elements of a given element, while at the same time avoiding non-interesting child eleme...
+ax-attribute	kAXCriticalValueAttribute	kAXCriticalValueAttribute	AXCriticalValue	
+ax-attribute	kAXDayFieldAttribute	kAXDayFieldAttribute	AXDayField	Convenience attribute that yields the day field of a date field element.
+ax-attribute	kAXDecrementButtonAttribute	kAXDecrementButtonAttribute	AXDecrementButton	
+ax-attribute	kAXDefaultButtonAttribute	kAXDefaultButtonAttribute	AXDefaultButton	A convenience attribute so assistive apps can quickly access a window's default button element, if any.
+ax-attribute	kAXDescription	kAXDescription	AXDescription	
+ax-attribute	kAXDescriptionAttribute	kAXDescriptionAttribute	AXDescription	A localized, human-readable string that indicates an element's purpose in a way that is slightly more specific than the kAXRoleDescriptionAttribute, but whic...
+ax-attribute	kAXDisclosedByRowAttribute	kAXDisclosedByRowAttribute	AXDisclosedByRow	
+ax-attribute	kAXDisclosedRowsAttribute	kAXDisclosedRowsAttribute	AXDisclosedRows	
+ax-attribute	kAXDisclosingAttribute	kAXDisclosingAttribute	AXDisclosing	
+ax-attribute	kAXDisclosureLevelAttribute	kAXDisclosureLevelAttribute	AXDisclosureLevel	
+ax-attribute	kAXDocumentAttribute	kAXDocumentAttribute	AXDocument	
+ax-attribute	kAXEditedAttribute	kAXEditedAttribute	AXEdited	
+ax-attribute	kAXElementBusyAttribute	kAXElementBusyAttribute	AXElementBusy	Indicates that an element is busy. This status conveys that an element is in the process of updating or loading and that new information will be available wh...
+ax-attribute	kAXEnabledAttribute	kAXEnabledAttribute	AXEnabled	Indicates whether the element can be interacted with by the user. For example, a disabled push button's kAXEnabledAttribute will be false.
+ax-attribute	kAXExpandedAttribute	kAXExpandedAttribute	AXExpanded	
+ax-attribute	kAXExtrasMenuBarAttribute	kAXExtrasMenuBarAttribute	AXExtrasMenuBar	
+ax-attribute	kAXFilenameAttribute	kAXFilenameAttribute	AXFilename	
+ax-attribute	kAXFocusedApplicationAttribute	kAXFocusedApplicationAttribute	AXFocusedApplication	
+ax-attribute	kAXFocusedAttribute	kAXFocusedAttribute	AXFocused	Indicates whether the element is the current keyboard focus. It should be writable for any element that can accept keyboard focus, though you can only set th...
+ax-attribute	kAXFocusedUIElementAttribute	kAXFocusedUIElementAttribute	AXFocusedUIElement	
+ax-attribute	kAXFocusedWindowAttribute	kAXFocusedWindowAttribute	AXFocusedWindow	
+ax-attribute	kAXFrontmostAttribute	kAXFrontmostAttribute	AXFrontmost	
+ax-attribute	kAXFullScreenButtonAttribute	kAXFullScreenButtonAttribute	AXFullScreenButton	kAXFullScreenButtonAttribute
+ax-attribute	kAXGrowAreaAttribute	kAXGrowAreaAttribute	AXGrowArea	A convenience attribute so assistive apps can quickly access a window's grow area element.
+ax-attribute	kAXHandlesAttribute	kAXHandlesAttribute	AXHandles	
+ax-attribute	kAXHeaderAttribute	kAXHeaderAttribute	AXHeader	A convenience attribute whose value is an element that is a header for another element. For example, an outline element has a header attribute whose value is...
+ax-attribute	kAXHelpAttribute	kAXHelpAttribute	AXHelp	A localized, human-readable CFStringRef that offers help content for an element.
+ax-attribute	kAXHiddenAttribute	kAXHiddenAttribute	AXHidden	
+ax-attribute	kAXHorizontalScrollBarAttribute	kAXHorizontalScrollBarAttribute	AXHorizontalScrollBar	
+ax-attribute	kAXHorizontalUnitDescriptionAttribute	kAXHorizontalUnitDescriptionAttribute	AXHorizontalUnitDescription	
+ax-attribute	kAXHorizontalUnitsAttribute	kAXHorizontalUnitsAttribute	AXHorizontalUnits	
+ax-attribute	kAXHourFieldAttribute	kAXHourFieldAttribute	AXHourField	Convenience attribute that yields the hour field of a time field element.
+ax-attribute	kAXIdentifierAttribute	kAXIdentifierAttribute	AXIdentifier	
+ax-attribute	kAXIncrementButtonAttribute	kAXIncrementButtonAttribute	AXIncrementButton	
+ax-attribute	kAXIncrementorAttribute	kAXIncrementorAttribute	AXIncrementor	Convenience attribute that yields the incrementor of a time field or date field element.
+ax-attribute	kAXIndexAttribute	kAXIndexAttribute	AXIndex	
+ax-attribute	kAXInsertionPointLineNumberAttribute	kAXInsertionPointLineNumberAttribute	AXInsertionPointLineNumber	
+ax-attribute	kAXIsApplicationRunningAttribute	kAXIsApplicationRunningAttribute	AXIsApplicationRunning	
+ax-attribute	kAXIsEditableAttribute	kAXIsEditableAttribute	AXIsEditable	
+ax-attribute	kAXLabelUIElementsAttribute	kAXLabelUIElementsAttribute	AXLabelUIElements	
+ax-attribute	kAXLabelValueAttribute	kAXLabelValueAttribute	AXLabelValue	
+ax-attribute	kAXLayoutPointForScreenPointParameterizedAttribute	kAXLayoutPointForScreenPointParameterizedAttribute	AXLayoutPointForScreenPoint	
+ax-attribute	kAXLayoutSizeForScreenSizeParameterizedAttribute	kAXLayoutSizeForScreenSizeParameterizedAttribute	AXLayoutSizeForScreenSize	
+ax-attribute	kAXLineForIndexParameterizedAttribute	kAXLineForIndexParameterizedAttribute	AXLineForIndex	
+ax-attribute	kAXLinkedUIElementsAttribute	kAXLinkedUIElementsAttribute	AXLinkedUIElements	
+ax-attribute	kAXMainAttribute	kAXMainAttribute	AXMain	Whether a window is the main document window of an application. For an active app, the main window is the single active document window. For an inactive app,...
+ax-attribute	kAXMainWindowAttribute	kAXMainWindowAttribute	AXMainWindow	
+ax-attribute	kAXMarkerTypeAttribute	kAXMarkerTypeAttribute	AXMarkerType	
+ax-attribute	kAXMarkerTypeDescriptionAttribute	kAXMarkerTypeDescriptionAttribute	AXMarkerTypeDescription	
+ax-attribute	kAXMarkerUIElementsAttribute	kAXMarkerUIElementsAttribute	AXMarkerUIElements	
+ax-attribute	kAXMatteContentUIElementAttribute	kAXMatteContentUIElementAttribute	AXMatteContentUIElement	
+ax-attribute	kAXMatteHoleAttribute	kAXMatteHoleAttribute	AXMatteHole	
+ax-attribute	kAXMaxValueAttribute	kAXMaxValueAttribute	AXMaxValue	Only used in conjunction with kAXValueAttribute and kAXMinValueAttribute, this attribute represents the maximum value that an element can display. This is us...
+ax-attribute	kAXMenuBarAttribute	kAXMenuBarAttribute	AXMenuBar	
+ax-attribute	kAXMenuItemCmdCharAttribute	kAXMenuItemCmdCharAttribute	AXMenuItemCmdChar	
+ax-attribute	kAXMenuItemCmdGlyphAttribute	kAXMenuItemCmdGlyphAttribute	AXMenuItemCmdGlyph	
+ax-attribute	kAXMenuItemCmdModifiersAttribute	kAXMenuItemCmdModifiersAttribute	AXMenuItemCmdModifiers	
+ax-attribute	kAXMenuItemCmdVirtualKeyAttribute	kAXMenuItemCmdVirtualKeyAttribute	AXMenuItemCmdVirtualKey	
+ax-attribute	kAXMenuItemMarkCharAttribute	kAXMenuItemMarkCharAttribute	AXMenuItemMarkChar	
+ax-attribute	kAXMenuItemPrimaryUIElementAttribute	kAXMenuItemPrimaryUIElementAttribute	AXMenuItemPrimaryUIElement	
+ax-attribute	kAXMinValueAttribute	kAXMinValueAttribute	AXMinValue	Only used in conjunction with kAXValueAttribute and kAXMaxValueAttribute, this attribute represents the minimum value that an element can display. This is us...
+ax-attribute	kAXMinimizeButtonAttribute	kAXMinimizeButtonAttribute	AXMinimizeButton	A convenience attribute so assistive apps can quickly access a window's minimize button element.
+ax-attribute	kAXMinimizedAttribute	kAXMinimizedAttribute	AXMinimized	Whether a window is currently minimized to the dock.
+ax-attribute	kAXMinuteFieldAttribute	kAXMinuteFieldAttribute	AXMinuteField	Convenience attribute that yields the minute field of a time field element.
+ax-attribute	kAXModalAttribute	kAXModalAttribute	AXModal	Whether a window is modal.
+ax-attribute	kAXMonthFieldAttribute	kAXMonthFieldAttribute	AXMonthField	Convenience attribute that yields the month field of a date field element.
+ax-attribute	kAXNextContentsAttribute	kAXNextContentsAttribute	AXNextContents	
+ax-attribute	kAXNumberOfCharactersAttribute	kAXNumberOfCharactersAttribute	AXNumberOfCharacters	The total number of characters (not bytes) in an editable text element.
+ax-attribute	kAXOrderedByRowAttribute	kAXOrderedByRowAttribute	AXOrderedByRow	
+ax-attribute	kAXOrientationAttribute	kAXOrientationAttribute	AXOrientation	An indication of whether an element is drawn and/or interacted with in a vertical or horizontal manner. Elements such as scroll bars and sliders offer the kA...
+ax-attribute	kAXOverflowButtonAttribute	kAXOverflowButtonAttribute	AXOverflowButton	
+ax-attribute	kAXParentAttribute	kAXParentAttribute	AXParent	Indicates the element's container element in the visual element hierarchy. A push button's kAXParentElement might be a window element or a group. A sheet's k...
+ax-attribute	kAXPlaceholderValueAttribute	kAXPlaceholderValueAttribute	AXPlaceholderValue	kAXPlaceholderValueAttribute
+ax-attribute	kAXPositionAttribute	kAXPositionAttribute	AXPosition	The global screen position of the top-left corner of an element.
+ax-attribute	kAXPreviousContentsAttribute	kAXPreviousContentsAttribute	AXPreviousContents	
+ax-attribute	kAXProxyAttribute	kAXProxyAttribute	AXProxy	A convenience attribute so assistive apps can quickly access a window's document proxy element.
+ax-attribute	kAXRTFForRangeParameterizedAttribute	kAXRTFForRangeParameterizedAttribute	AXRTFForRange	
+ax-attribute	kAXRangeForIndexParameterizedAttribute	kAXRangeForIndexParameterizedAttribute	AXRangeForIndex	
+ax-attribute	kAXRangeForLineParameterizedAttribute	kAXRangeForLineParameterizedAttribute	AXRangeForLine	
+ax-attribute	kAXRangeForPositionParameterizedAttribute	kAXRangeForPositionParameterizedAttribute	AXRangeForPosition	
+ax-attribute	kAXRoleAttribute	kAXRoleAttribute	AXRole	Identifies the basic type of an element.
+ax-attribute	kAXRoleDescriptionAttribute	kAXRoleDescriptionAttribute	AXRoleDescription	Required for all elements. Even in the worst case scenario where an element cannot
+ax-attribute	kAXRowCountAttribute	kAXRowCountAttribute	AXRowCount	
+ax-attribute	kAXRowHeaderUIElementsAttribute	kAXRowHeaderUIElementsAttribute	AXRowHeaderUIElements	
+ax-attribute	kAXRowIndexRangeAttribute	kAXRowIndexRangeAttribute	AXRowIndexRange	
+ax-attribute	kAXRowsAttribute	kAXRowsAttribute	AXRows	
+ax-attribute	kAXScreenPointForLayoutPointParameterizedAttribute	kAXScreenPointForLayoutPointParameterizedAttribute	AXScreenPointForLayoutPoint	
+ax-attribute	kAXScreenSizeForLayoutSizeParameterizedAttribute	kAXScreenSizeForLayoutSizeParameterizedAttribute	AXScreenSizeForLayoutSize	
+ax-attribute	kAXSearchButtonAttribute	kAXSearchButtonAttribute	AXSearchButton	
+ax-attribute	kAXSecondFieldAttribute	kAXSecondFieldAttribute	AXSecondField	Convenience attribute that yields the seconds field of a time field element.
+ax-attribute	kAXSelectedAttribute	kAXSelectedAttribute	AXSelected	
+ax-attribute	kAXSelectedCellsAttribute	kAXSelectedCellsAttribute	AXSelectedCells	
+ax-attribute	kAXSelectedChildrenAttribute	kAXSelectedChildrenAttribute	AXSelectedChildren	Indicates the selected sub elements of a given element in the visual element hierarchy.
+ax-attribute	kAXSelectedColumnsAttribute	kAXSelectedColumnsAttribute	AXSelectedColumns	
+ax-attribute	kAXSelectedRowsAttribute	kAXSelectedRowsAttribute	AXSelectedRows	
+ax-attribute	kAXSelectedTextAttribute	kAXSelectedTextAttribute	AXSelectedText	The selected text of an editable text element.
+ax-attribute	kAXSelectedTextRangeAttribute	kAXSelectedTextRangeAttribute	AXSelectedTextRange	The range of characters (not bytes) that defines the current selection of an editable text element.
+ax-attribute	kAXSelectedTextRangesAttribute	kAXSelectedTextRangesAttribute	AXSelectedTextRanges	An array of noncontiguous ranges of characters (not bytes) that defines the current selections of an editable text element.
+ax-attribute	kAXServesAsTitleForUIElementsAttribute	kAXServesAsTitleForUIElementsAttribute	AXServesAsTitleForUIElements	
+ax-attribute	kAXSharedCharacterRangeAttribute	kAXSharedCharacterRangeAttribute	AXSharedCharacterRange	Optional?
+ax-attribute	kAXSharedFocusElementsAttribute	kAXSharedFocusElementsAttribute	AXSharedFocusElements	Returns an array of elements that also have keyboard focus when a given element has keyboard focus. A common usage of this attribute is to report that both a...
+ax-attribute	kAXSharedTextUIElementsAttribute	kAXSharedTextUIElementsAttribute	AXSharedTextUIElements	Optional?
+ax-attribute	kAXShownMenuUIElementAttribute	kAXShownMenuUIElementAttribute	AXShownMenuUIElement	
+ax-attribute	kAXSizeAttribute	kAXSizeAttribute	AXSize	The vertical and horizontal dimensions of the element.
+ax-attribute	kAXSortDirectionAttribute	kAXSortDirectionAttribute	AXSortDirection	
+ax-attribute	kAXSplittersAttribute	kAXSplittersAttribute	AXSplitters	
+ax-attribute	kAXStringForRangeParameterizedAttribute	kAXStringForRangeParameterizedAttribute	AXStringForRange	
+ax-attribute	kAXStyleRangeForIndexParameterizedAttribute	kAXStyleRangeForIndexParameterizedAttribute	AXStyleRangeForIndex	
+ax-attribute	kAXSubroleAttribute	kAXSubroleAttribute	AXSubrole	More specifically identifies the type of an element beyond the basic type provided
+ax-attribute	kAXTabsAttribute	kAXTabsAttribute	AXTabs	
+ax-attribute	kAXTextAttribute	kAXTextAttribute	AXText	
+ax-attribute	kAXTitleAttribute	kAXTitleAttribute	AXTitle	The localized, human-readable string that is displayed as part of the element's normal visual interface. For example, an OK button's kAXTitleElement is the s...
+ax-attribute	kAXTitleUIElementAttribute	kAXTitleUIElementAttribute	AXTitleUIElement	
+ax-attribute	kAXToolbarButtonAttribute	kAXToolbarButtonAttribute	AXToolbarButton	A convenience attribute so assistive apps can quickly access a window's toolbar button element.
+ax-attribute	kAXTopLevelUIElementAttribute	kAXTopLevelUIElementAttribute	AXTopLevelUIElement	This is very much like the kAXWindowAttribute, except that the value of this attribute can be an element with role kAXSheetRole or kAXDrawerRole. It is a sho...
+ax-attribute	kAXURLAttribute	kAXURLAttribute	AXURL	
+ax-attribute	kAXUnitDescriptionAttribute	kAXUnitDescriptionAttribute	AXUnitDescription	
+ax-attribute	kAXUnitsAttribute	kAXUnitsAttribute	AXUnits	
+ax-attribute	kAXValueAttribute	kAXValueAttribute	AXValue	A catch-all attribute that represents a user modifiable setting of an element. For example, the contents of an editable text field, the position of a scroll ...
+ax-attribute	kAXValueDescriptionAttribute	kAXValueDescriptionAttribute	AXValueDescription	Used to supplement kAXValueAttribute. This attribute returns a string description that best describes the current value stored in kAXValueAttribute. This is ...
+ax-attribute	kAXValueIncrementAttribute	kAXValueIncrementAttribute	AXValueIncrement	Only used in conjunction with kAXValueAttribute, this attribute represents the amount a value will change in one action on the given element. In particular, ...
+ax-attribute	kAXValueWrapsAttribute	kAXValueWrapsAttribute	AXValueWraps	
+ax-attribute	kAXVerticalScrollBarAttribute	kAXVerticalScrollBarAttribute	AXVerticalScrollBar	
+ax-attribute	kAXVerticalUnitDescriptionAttribute	kAXVerticalUnitDescriptionAttribute	AXVerticalUnitDescription	
+ax-attribute	kAXVerticalUnitsAttribute	kAXVerticalUnitsAttribute	AXVerticalUnits	
+ax-attribute	kAXVisibleCellsAttribute	kAXVisibleCellsAttribute	AXVisibleCells	
+ax-attribute	kAXVisibleCharacterRangeAttribute	kAXVisibleCharacterRangeAttribute	AXVisibleCharacterRange	The range of characters (not bytes) that are scrolled into view in the editable text element.
+ax-attribute	kAXVisibleChildrenAttribute	kAXVisibleChildrenAttribute	AXVisibleChildren	Indicates the visible sub elements of a given element in the visual element hierarchy.
+ax-attribute	kAXVisibleColumnsAttribute	kAXVisibleColumnsAttribute	AXVisibleColumns	Indicates the visible column sub-elements of a kAXBrowserRole element.
+ax-attribute	kAXVisibleRowsAttribute	kAXVisibleRowsAttribute	AXVisibleRows	
+ax-attribute	kAXVisibleTextAttribute	kAXVisibleTextAttribute	AXVisibleText	
+ax-attribute	kAXWarningValueAttribute	kAXWarningValueAttribute	AXWarningValue	
+ax-attribute	kAXWindowAttribute	kAXWindowAttribute	AXWindow	A short cut for traversing an element's parent hierarchy until an element of role kAXWindowRole is found. Note that the value for kAXWindowAttribute should n...
+ax-attribute	kAXWindowsAttribute	kAXWindowsAttribute	AXWindows	
+ax-attribute	kAXYearFieldAttribute	kAXYearFieldAttribute	AXYearField	Convenience attribute that yields the year field of a date field element.
+ax-attribute	kAXZoomButtonAttribute	kAXZoomButtonAttribute	AXZoomButton	A convenience attribute so assistive apps can quickly access a window's zoom button element.
+ax-role	kAXApplicationRole	kAXApplicationRole	AXApplication	
+ax-role	kAXBrowserRole	kAXBrowserRole	AXBrowser	An element that contains columns of hierarchical data. Examples include the column view in Finder windows and Open/Save dialogs. Carbon's Data Browser in col...
+ax-role	kAXBusyIndicatorRole	kAXBusyIndicatorRole	AXBusyIndicator	
+ax-role	kAXButtonRole	kAXButtonRole	AXButton	
+ax-role	kAXCellRole	kAXCellRole	AXCell	
+ax-role	kAXCheckBoxRole	kAXCheckBoxRole	AXCheckBox	
+ax-role	kAXColorWellRole	kAXColorWellRole	AXColorWell	
+ax-role	kAXColumnRole	kAXColumnRole	AXColumn	
+ax-role	kAXComboBoxRole	kAXComboBoxRole	AXComboBox	
+ax-role	kAXDateFieldRole	kAXDateFieldRole	AXDateField	
+ax-role	kAXDisclosureTriangleRole	kAXDisclosureTriangleRole	AXDisclosureTriangle	
+ax-role	kAXDockItemRole	kAXDockItemRole	AXDockItem	
+ax-role	kAXDrawerRole	kAXDrawerRole	AXDrawer	
+ax-role	kAXGridRole	kAXGridRole	AXGrid	
+ax-role	kAXGroupRole	kAXGroupRole	AXGroup	
+ax-role	kAXGrowAreaRole	kAXGrowAreaRole	AXGrowArea	
+ax-role	kAXHandleRole	kAXHandleRole	AXHandle	
+ax-role	kAXHeadingRole	kAXHeadingRole	AXHeading	
+ax-role	kAXHelpTagRole	kAXHelpTagRole	AXHelpTag	
+ax-role	kAXImageRole	kAXImageRole	AXImage	
+ax-role	kAXIncrementorRole	kAXIncrementorRole	AXIncrementor	
+ax-role	kAXLayoutAreaRole	kAXLayoutAreaRole	AXLayoutArea	
+ax-role	kAXLayoutItemRole	kAXLayoutItemRole	AXLayoutItem	
+ax-role	kAXLevelIndicatorRole	kAXLevelIndicatorRole	AXLevelIndicator	
+ax-role	kAXListRole	kAXListRole	AXList	
+ax-role	kAXMatteRole	kAXMatteRole	AXMatte	
+ax-role	kAXMenuBarItemRole	kAXMenuBarItemRole	AXMenuBarItem	
+ax-role	kAXMenuBarRole	kAXMenuBarRole	AXMenuBar	
+ax-role	kAXMenuButtonRole	kAXMenuButtonRole	AXMenuButton	
+ax-role	kAXMenuItemRole	kAXMenuItemRole	AXMenuItem	
+ax-role	kAXMenuRole	kAXMenuRole	AXMenu	
+ax-role	kAXOutlineRole	kAXOutlineRole	AXOutline	An element that contains row-based data. It may use disclosure triangles to manage the display of hierarchies within the data. It may arrange each row's data...
+ax-role	kAXPopUpButtonRole	kAXPopUpButtonRole	AXPopUpButton	
+ax-role	kAXPopoverRole	kAXPopoverRole	AXPopover	
+ax-role	kAXProgressIndicatorRole	kAXProgressIndicatorRole	AXProgressIndicator	
+ax-role	kAXRadioButtonRole	kAXRadioButtonRole	AXRadioButton	
+ax-role	kAXRadioGroupRole	kAXRadioGroupRole	AXRadioGroup	
+ax-role	kAXRelevanceIndicatorRole	kAXRelevanceIndicatorRole	AXRelevanceIndicator	
+ax-role	kAXRowRole	kAXRowRole	AXRow	
+ax-role	kAXRulerMarkerRole	kAXRulerMarkerRole	AXRulerMarker	
+ax-role	kAXRulerRole	kAXRulerRole	AXRuler	
+ax-role	kAXScrollAreaRole	kAXScrollAreaRole	AXScrollArea	
+ax-role	kAXScrollBarRole	kAXScrollBarRole	AXScrollBar	
+ax-role	kAXSheetRole	kAXSheetRole	AXSheet	
+ax-role	kAXSliderRole	kAXSliderRole	AXSlider	
+ax-role	kAXSplitGroupRole	kAXSplitGroupRole	AXSplitGroup	
+ax-role	kAXSplitterRole	kAXSplitterRole	AXSplitter	
+ax-role	kAXStaticTextRole	kAXStaticTextRole	AXStaticText	
+ax-role	kAXSystemWideRole	kAXSystemWideRole	AXSystemWide	
+ax-role	kAXTabGroupRole	kAXTabGroupRole	AXTabGroup	
+ax-role	kAXTableRole	kAXTableRole	AXTable	
+ax-role	kAXTextAreaRole	kAXTextAreaRole	AXTextArea	
+ax-role	kAXTextFieldRole	kAXTextFieldRole	AXTextField	
+ax-role	kAXTimeFieldRole	kAXTimeFieldRole	AXTimeField	
+ax-role	kAXToolbarRole	kAXToolbarRole	AXToolbar	
+ax-role	kAXUnknownRole	kAXUnknownRole	AXUnknown	
+ax-role	kAXValueIndicatorRole	kAXValueIndicatorRole	AXValueIndicator	
+ax-role	kAXWindowRole	kAXWindowRole	AXWindow	
+ax-subrole	kAXApplicationDockItemSubrole	kAXApplicationDockItemSubrole	AXApplicationDockItem	
+ax-subrole	kAXCloseButtonSubrole	kAXCloseButtonSubrole	AXCloseButton	
+ax-subrole	kAXContentListSubrole	kAXContentListSubrole	AXContentList	
+ax-subrole	kAXDecorativeSubrole	kAXDecorativeSubrole	AXDecorative	
+ax-subrole	kAXDecrementArrowSubrole	kAXDecrementArrowSubrole	AXDecrementArrow	
+ax-subrole	kAXDecrementPageSubrole	kAXDecrementPageSubrole	AXDecrementPage	
+ax-subrole	kAXDefinitionListSubrole	kAXDefinitionListSubrole	AXDefinitionList	
+ax-subrole	kAXDescriptionListSubrole	kAXDescriptionListSubrole	AXDescriptionList	
+ax-subrole	kAXDialogSubrole	kAXDialogSubrole	AXDialog	
+ax-subrole	kAXDockExtraDockItemSubrole	kAXDockExtraDockItemSubrole	AXDockExtraDockItem	
+ax-subrole	kAXDocumentDockItemSubrole	kAXDocumentDockItemSubrole	AXDocumentDockItem	
+ax-subrole	kAXFloatingWindowSubrole	kAXFloatingWindowSubrole	AXFloatingWindow	
+ax-subrole	kAXFolderDockItemSubrole	kAXFolderDockItemSubrole	AXFolderDockItem	
+ax-subrole	kAXFullScreenButtonSubrole	kAXFullScreenButtonSubrole	AXFullScreenButton	
+ax-subrole	kAXIncrementArrowSubrole	kAXIncrementArrowSubrole	AXIncrementArrow	
+ax-subrole	kAXIncrementPageSubrole	kAXIncrementPageSubrole	AXIncrementPage	
+ax-subrole	kAXMinimizeButtonSubrole	kAXMinimizeButtonSubrole	AXMinimizeButton	
+ax-subrole	kAXMinimizedWindowDockItemSubrole	kAXMinimizedWindowDockItemSubrole	AXMinimizedWindowDockItem	
+ax-subrole	kAXOutlineRowSubrole	kAXOutlineRowSubrole	AXOutlineRow	
+ax-subrole	kAXProcessSwitcherListSubrole	kAXProcessSwitcherListSubrole	AXProcessSwitcherList	
+ax-subrole	kAXRatingIndicatorSubrole	kAXRatingIndicatorSubrole	AXRatingIndicator	
+ax-subrole	kAXSearchFieldSubrole	kAXSearchFieldSubrole	AXSearchField	
+ax-subrole	kAXSecureTextFieldSubrole	kAXSecureTextFieldSubrole	AXSecureTextField	
+ax-subrole	kAXSeparatorDockItemSubrole	kAXSeparatorDockItemSubrole	AXSeparatorDockItem	
+ax-subrole	kAXSortButtonSubrole	kAXSortButtonSubrole	AXSortButton	
+ax-subrole	kAXStandardWindowSubrole	kAXStandardWindowSubrole	AXStandardWindow	
+ax-subrole	kAXSwitchSubrole	kAXSwitchSubrole	AXSwitch	
+ax-subrole	kAXSystemDialogSubrole	kAXSystemDialogSubrole	AXSystemDialog	
+ax-subrole	kAXSystemFloatingWindowSubrole	kAXSystemFloatingWindowSubrole	AXSystemFloatingWindow	
+ax-subrole	kAXTableRowSubrole	kAXTableRowSubrole	AXTableRow	
+ax-subrole	kAXTimelineSubrole	kAXTimelineSubrole	AXTimeline	
+ax-subrole	kAXToggleSubrole	kAXToggleSubrole	AXToggle	
+ax-subrole	kAXToolbarButtonSubrole	kAXToolbarButtonSubrole	AXToolbarButton	
+ax-subrole	kAXTrashDockItemSubrole	kAXTrashDockItemSubrole	AXTrashDockItem	
+ax-subrole	kAXURLDockItemSubrole	kAXURLDockItemSubrole	AXURLDockItem	
+ax-subrole	kAXUnknownSubrole	kAXUnknownSubrole	AXUnknown	
+ax-subrole	kAXZoomButtonSubrole	kAXZoomButtonSubrole	AXZoomButton	
+ax-value	kAXAscendingSortDirectionValue	kAXAscendingSortDirectionValue	AXAscendingSortDirection	
+ax-value	kAXDescendingSortDirectionValue	kAXDescendingSortDirectionValue	AXDescendingSortDirection	
+ax-value	kAXHorizontalOrientationValue	kAXHorizontalOrientationValue	AXHorizontalOrientation	
+ax-value	kAXUnknownOrientationValue	kAXUnknownOrientationValue	AXUnknownOrientation	
+ax-value	kAXUnknownSortDirectionValue	kAXUnknownSortDirectionValue	AXUnknownSortDirection	
+ax-value	kAXVerticalOrientationValue	kAXVerticalOrientationValue	AXVerticalOrientation	
+ax-option	kAXTrustedCheckOptionPrompt	kAXTrustedCheckOptionPrompt	kAXTrustedCheckOptionPrompt	
+ax-error	kAXErrorAPIDisabled	kAXErrorAPIDisabled	kAXErrorAPIDisabled	
+ax-error	kAXErrorActionUnsupported	kAXErrorActionUnsupported	kAXErrorActionUnsupported	
+ax-error	kAXErrorAttributeUnsupported	kAXErrorAttributeUnsupported	kAXErrorAttributeUnsupported	
+ax-error	kAXErrorCannotComplete	kAXErrorCannotComplete	kAXErrorCannotComplete	
+ax-error	kAXErrorFailure	kAXErrorFailure	kAXErrorFailure	
+ax-error	kAXErrorIllegalArgument	kAXErrorIllegalArgument	kAXErrorIllegalArgument	
+ax-error	kAXErrorInvalidUIElement	kAXErrorInvalidUIElement	kAXErrorInvalidUIElement	
+ax-error	kAXErrorInvalidUIElementObserver	kAXErrorInvalidUIElementObserver	kAXErrorInvalidUIElementObserver	
+ax-error	kAXErrorNoValue	kAXErrorNoValue	kAXErrorNoValue	
+ax-error	kAXErrorNotEnoughPrecision	kAXErrorNotEnoughPrecision	kAXErrorNotEnoughPrecision	
+ax-error	kAXErrorNotImplemented	kAXErrorNotImplemented	kAXErrorNotImplemented	
+ax-error	kAXErrorNotificationAlreadyRegistered	kAXErrorNotificationAlreadyRegistered	kAXErrorNotificationAlreadyRegistered	
+ax-error	kAXErrorNotificationNotRegistered	kAXErrorNotificationNotRegistered	kAXErrorNotificationNotRegistered	
+ax-error	kAXErrorNotificationUnsupported	kAXErrorNotificationUnsupported	kAXErrorNotificationUnsupported	
+ax-error	kAXErrorParameterizedAttributeUnsupported	kAXErrorParameterizedAttributeUnsupported	kAXErrorParameterizedAttributeUnsupported	
+ax-error	kAXErrorSuccess	kAXErrorSuccess	kAXErrorSuccess	
+ax-text	kAXAttachmentTextAttribute	kAXAttachmentTextAttribute	kAXAttachmentTextAttribute	An <code>AXUIElementRef</code> value for the accessibility object representing the text attachment.
+ax-text	kAXAutocorrectedTextAttribute	kAXAutocorrectedTextAttribute	kAXAutocorrectedTextAttribute	A <code>CFBooleanRef</code> value that indicates whether the text was autocorrected.
+ax-text	kAXBackgroundColorTextAttribute	kAXBackgroundColorTextAttribute	kAXBackgroundColorTextAttribute	A <code>CGColorRef</code> value that describes the background color.
+ax-text	kAXFontFamilyKey	kAXFontFamilyKey	kAXFontFamilyKey	Optional key of the {@link kAXFontTextAttribute} dictionary for the font family name in a <code>CFStringRef</code>.
+ax-text	kAXFontNameKey	kAXFontNameKey	kAXFontNameKey	Required key of the {@link kAXFontTextAttribute} dictionary for the font name in a <code>CFStringRef</code>.
+ax-text	kAXFontSizeKey	kAXFontSizeKey	kAXFontSizeKey	Required key of the {@link kAXFontTextAttribute} dictionary for the font size in a <code>CFNumberRef</code>.
+ax-text	kAXFontTextAttribute	kAXFontTextAttribute	kAXFontTextAttribute	A dictionary (a <code>CFDictionaryRef</code>) of two or more font keys.
+ax-text	kAXForegoundColorTextAttribute	kAXForegoundColorTextAttribute	kAXForegoundColorTextAttribute	
+ax-text	kAXForegroundColorTextAttribute	kAXForegroundColorTextAttribute	kAXForegroundColorTextAttribute	A <code>CGColorRef</code> value that describes the foreground color.
+ax-text	kAXLinkTextAttribute	kAXLinkTextAttribute	kAXLinkTextAttribute	An <code>AXUIElementRef</code> value used to access the object to which the specified range of text links.
+ax-text	kAXListItemIndexTextAttribute	kAXListItemIndexTextAttribute	kAXListItemIndexTextAttribute	A <code>CFNumberRef</code> value that indicates the line index. Each list item increments the index, even for unordered lists. The first item should have index 0.
+ax-text	kAXListItemLevelTextAttribute	kAXListItemLevelTextAttribute	kAXListItemLevelTextAttribute	A <code>CFNumberRef</code> value that indicates the indent level. Each sublist increments the level. The first item should have level 0.
+ax-text	kAXListItemPrefixTextAttribute	kAXListItemPrefixTextAttribute	kAXListItemPrefixTextAttribute	A <code>CFAttributedStringRef</code> value that indicates the prepended string of the list item. If the string is a common unicode character (e.g. a bullet •), return that unicode character. For lists with images before the text, return a reasonable label of the image.
+ax-text	kAXMarkedMisspelledTextAttribute	kAXMarkedMisspelledTextAttribute	kAXMarkedMisspelledTextAttribute	A <code>CFBooleanRef</code> value that indicates whether the text is visibly shown as misspelled
+ax-text	kAXMisspelledTextAttribute	kAXMisspelledTextAttribute	kAXMisspelledTextAttribute	A <code>CFBooleanRef</code> value that indicates whether the text is misspelled.
+ax-text	kAXNaturalLanguageTextAttribute	kAXNaturalLanguageTextAttribute	kAXNaturalLanguageTextAttribute	A <code>CFStringRef</code> value that indicates the language in which the text will be spoken aloud by the system.
+ax-text	kAXReplacementStringTextAttribute	kAXReplacementStringTextAttribute	kAXReplacementStringTextAttribute	A <code>CFStringRef</code> value that indicates the string that will replace the text.
+ax-text	kAXShadowTextAttribute	kAXShadowTextAttribute	kAXShadowTextAttribute	A <code>CFBooleanRef</code> value that indicates whether the text displays shadow.
+ax-text	kAXStrikethroughColorTextAttribute	kAXStrikethroughColorTextAttribute	kAXStrikethroughColorTextAttribute	A <code>CGColorRef</code> value that describes the color of the strikethrough.
+ax-text	kAXStrikethroughTextAttribute	kAXStrikethroughTextAttribute	kAXStrikethroughTextAttribute	A <code>CFBooleanRef</code> value that indicates whether the text displays strikethrough.
+ax-text	kAXSuperscriptTextAttribute	kAXSuperscriptTextAttribute	kAXSuperscriptTextAttribute	A <code>CFNumberRef</code> value that indicates whether the text is superscript (value > 0) or subscript (value < 0).
+ax-text	kAXUnderlineColorTextAttribute	kAXUnderlineColorTextAttribute	kAXUnderlineColorTextAttribute	A <code>CGColorRef</code> value that describes the color of the underlining.
+ax-text	kAXUnderlineTextAttribute	kAXUnderlineTextAttribute	kAXUnderlineTextAttribute	A <code>CFNumberRef</code> value that describes the underline style (see {@link //apple_ref/c/tdef/AXUnderlineStyle AXUnderlineStyle} for possible values).
+ax-text	kAXVisibleNameKey	kAXVisibleNameKey	kAXVisibleNameKey	Optional key of the {@link kAXFontTextAttribute} dictionary for the font display name in a <code>CFStringRef</code>.
+ax-web	kAXARIAAtomicAttribute	kAXARIAAtomicAttribute	AXARIAAtomic	
+ax-web	kAXARIAColumnCountAttribute	kAXARIAColumnCountAttribute	AXARIAColumnCount	
+ax-web	kAXARIAColumnIndexAttribute	kAXARIAColumnIndexAttribute	AXARIAColumnIndex	
+ax-web	kAXARIACurrentAttribute	kAXARIACurrentAttribute	AXARIACurrent	
+ax-web	kAXARIALiveAttribute	kAXARIALiveAttribute	AXARIALive	
+ax-web	kAXARIAPosInSetAttribute	kAXARIAPosInSetAttribute	AXARIAPosInSet	
+ax-web	kAXARIARelevantAttribute	kAXARIARelevantAttribute	AXARIARelevant	
+ax-web	kAXARIARowCountAttribute	kAXARIARowCountAttribute	AXARIARowCount	
+ax-web	kAXARIARowIndexAttribute	kAXARIARowIndexAttribute	AXARIARowIndex	
+ax-web	kAXARIASetSizeAttribute	kAXARIASetSizeAttribute	AXARIASetSize	
+ax-web	kAXAccessKeyAttribute	kAXAccessKeyAttribute	AXAccessKey	
+ax-web	kAXActiveElementAttribute	kAXActiveElementAttribute	AXActiveElement	
+ax-web	kAXActiveElementChangedNotification	kAXActiveElementChangedNotification	AXActiveElementChanged	
+ax-web	kAXApplicationAlertDialogSubrole	kAXApplicationAlertDialogSubrole	AXApplicationAlertDialog	
+ax-web	kAXApplicationAlertSubrole	kAXApplicationAlertSubrole	AXApplicationAlert	
+ax-web	kAXApplicationDialogSubrole	kAXApplicationDialogSubrole	AXApplicationDialog	
+ax-web	kAXApplicationGroupSubrole	kAXApplicationGroupSubrole	AXApplicationGroup	
+ax-web	kAXApplicationLogSubrole	kAXApplicationLogSubrole	AXApplicationLog	
+ax-web	kAXApplicationMarqueeSubrole	kAXApplicationMarqueeSubrole	AXApplicationMarquee	
+ax-web	kAXApplicationStatusSubrole	kAXApplicationStatusSubrole	AXApplicationStatus	
+ax-web	kAXApplicationTimerSubrole	kAXApplicationTimerSubrole	AXApplicationTimer	
+ax-web	kAXAttributedStringForTextMarkerRangeParameterizedAttribute	kAXAttributedStringForTextMarkerRangeParameterizedAttribute	AXAttributedStringForTextMarkerRange	The text in the range with style information applied as attributes.
+ax-web	kAXAudioSubrole	kAXAudioSubrole	AXAudio	
+ax-web	kAXBoundsForTextMarkerRangeParameterizedAttribute	kAXBoundsForTextMarkerRangeParameterizedAttribute	AXBoundsForTextMarkerRange	The screen-space bounding rectangle of the text in the range.
+ax-web	kAXBrailleLabelAttribute	kAXBrailleLabelAttribute	AXBrailleLabel	
+ax-web	kAXBrailleRoleDescriptionAttribute	kAXBrailleRoleDescriptionAttribute	AXBrailleRoleDescription	
+ax-web	kAXCaretBrowsingEnabledAttribute	kAXCaretBrowsingEnabledAttribute	AXCaretBrowsingEnabled	
+ax-web	kAXCodeStyleGroupSubrole	kAXCodeStyleGroupSubrole	AXCodeStyleGroup	
+ax-web	kAXConvertRelativeFrameParameterizedAttribute	kAXConvertRelativeFrameParameterizedAttribute	AXConvertRelativeFrame	
+ax-web	kAXCurrentStateChangedNotification	kAXCurrentStateChangedNotification	AXCurrentStateChanged	
+ax-web	kAXDOMClassListAttribute	kAXDOMClassListAttribute	AXDOMClassList	
+ax-web	kAXDOMIdentifierAttribute	kAXDOMIdentifierAttribute	AXDOMIdentifier	
+ax-web	kAXDatetimeValueAttribute	kAXDatetimeValueAttribute	AXDateTimeValue	
+ax-web	kAXDefinitionSubrole	kAXDefinitionSubrole	AXDefinition	
+ax-web	kAXDeleteStyleGroupSubrole	kAXDeleteStyleGroupSubrole	AXDeleteStyleGroup	
+ax-web	kAXDescribedByAttribute	kAXDescribedByAttribute	AXDescribedBy	
+ax-web	kAXDetailsSubrole	kAXDetailsSubrole	AXDetails	
+ax-web	kAXDidSpellCheckStringAttribute	kAXDidSpellCheckStringAttribute	AXDidSpellCheck	
+ax-web	kAXDocumentArticleSubrole	kAXDocumentArticleSubrole	AXDocumentArticle	
+ax-web	kAXDocumentMathSubrole	kAXDocumentMathSubrole	AXDocumentMath	
+ax-web	kAXDocumentNoteSubrole	kAXDocumentNoteSubrole	AXDocumentNote	
+ax-web	kAXDropEffectsAttribute	kAXDropEffectsAttribute	AXDropEffects	
+ax-web	kAXEditableAncestorAttribute	kAXEditableAncestorAttribute	AXEditableAncestor	
+ax-web	kAXEmptyGroupSubrole	kAXEmptyGroupSubrole	AXEmptyGroup	
+ax-web	kAXEndTextMarkerAttribute	kAXEndTextMarkerAttribute	AXEndTextMarker	The position immediately after the last character in the document.
+ax-web	kAXErrorMessageElementsAttribute	kAXErrorMessageElementsAttribute	AXErrorMessageElements	
+ax-web	kAXExpandedChangedNotification	kAXExpandedChangedNotification	AXExpandedChanged	
+ax-web	kAXExpandedTextValueAttribute	kAXExpandedTextValueAttribute	AXExpandedTextValue	
+ax-web	kAXFieldsetSubrole	kAXFieldsetSubrole	AXFieldset	
+ax-web	kAXFileUploadButtonSubrole	kAXFileUploadButtonSubrole	AXFileUploadButton	
+ax-web	kAXFocusableAncestorAttribute	kAXFocusableAncestorAttribute	AXFocusableAncestor	
+ax-web	kAXGrabbedAttribute	kAXGrabbedAttribute	AXGrabbed	
+ax-web	kAXHasDocumentRoleAncestorAttribute	kAXHasDocumentRoleAncestorAttribute	AXHasDocumentRoleAncestor	
+ax-web	kAXHasPopupAttribute	kAXHasPopupAttribute	AXHasPopup	
+ax-web	kAXHasWebApplicationAncestorAttribute	kAXHasWebApplicationAncestorAttribute	AXHasWebApplicationAncestor	
+ax-web	kAXHighestEditableAncestorAttribute	kAXHighestEditableAncestorAttribute	AXHighestEditableAncestor	
+ax-web	kAXHighlightStringAttribute	kAXHighlightStringAttribute	AXHighlight	
+ax-web	kAXImageMapRole	kAXImageMapRole	AXImageMap	
+ax-web	kAXIndexForTextMarkerParameterizedAttribute	kAXIndexForTextMarkerParameterizedAttribute	AXIndexForTextMarker	The 0-based character index of the given marker.
+ax-web	kAXInlineTextAttribute	kAXInlineTextAttribute	AXInlineText	
+ax-web	kAXInsertStyleGroupSubrole	kAXInsertStyleGroupSubrole	AXInsertStyleGroup	
+ax-web	kAXIntersectionWithSelectionRangeAttribute	kAXIntersectionWithSelectionRangeAttribute	AXIntersectionWithSelectionRange	
+ax-web	kAXInvalidAttribute	kAXInvalidAttribute	AXInvalid	
+ax-web	kAXInvalidStatusChangedNotification	kAXInvalidStatusChangedNotification	AXInvalidStatusChanged	
+ax-web	kAXIsSuggestedDeletionStringAttribute	kAXIsSuggestedDeletionStringAttribute	AXIsSuggestedDeletion	
+ax-web	kAXIsSuggestedInsertionStringAttribute	kAXIsSuggestedInsertionStringAttribute	AXIsSuggestedInsertion	
+ax-web	kAXIsSuggestionStringAttribute	kAXIsSuggestionStringAttribute	AXIsSuggestion	
+ax-web	kAXKeyShortcutsAttribute	kAXKeyShortcutsAttribute	AXKeyShortcutsValue	
+ax-web	kAXLandmarkBannerSubrole	kAXLandmarkBannerSubrole	AXLandmarkBanner	
+ax-web	kAXLandmarkComplementarySubrole	kAXLandmarkComplementarySubrole	AXLandmarkComplementary	
+ax-web	kAXLandmarkContentInfoSubrole	kAXLandmarkContentInfoSubrole	AXLandmarkContentInfo	
+ax-web	kAXLandmarkMainSubrole	kAXLandmarkMainSubrole	AXLandmarkMain	
+ax-web	kAXLandmarkNavigationSubrole	kAXLandmarkNavigationSubrole	AXLandmarkNavigation	
+ax-web	kAXLandmarkRegionSubrole	kAXLandmarkRegionSubrole	AXLandmarkRegion	
+ax-web	kAXLandmarkSearchSubrole	kAXLandmarkSearchSubrole	AXLandmarkSearch	
+ax-web	kAXLayoutCompleteNotification	kAXLayoutCompleteNotification	AXLayoutComplete	
+ax-web	kAXLeftLineTextMarkerRangeForTextMarkerParameterizedAttribute	kAXLeftLineTextMarkerRangeForTextMarkerParameterizedAttribute	AXLeftLineTextMarkerRangeForTextMarker	The range of the line at or immediately before the marker.
+ax-web	kAXLeftWordTextMarkerRangeForTextMarkerParameterizedAttribute	kAXLeftWordTextMarkerRangeForTextMarkerParameterizedAttribute	AXLeftWordTextMarkerRangeForTextMarker	The word the marker is on, looking left: the word containing the
+ax-web	kAXLengthForTextMarkerRangeParameterizedAttribute	kAXLengthForTextMarkerRangeParameterizedAttribute	AXLengthForTextMarkerRange	The number of characters covered by the range, in UTF-16 code units.
+ax-web	kAXLineForTextMarkerParameterizedAttribute	kAXLineForTextMarkerParameterizedAttribute	AXLineForTextMarker	The 0-based index of the line containing the marker.
+ax-web	kAXLineTextMarkerRangeForTextMarkerParameterizedAttribute	kAXLineTextMarkerRangeForTextMarkerParameterizedAttribute	AXLineTextMarkerRangeForTextMarker	The range of the line containing the marker.
+ax-web	kAXLinkUIElementsAttribute	kAXLinkUIElementsAttribute	AXLinkUIElements	
+ax-web	kAXLiveRegionChangedNotification	kAXLiveRegionChangedNotification	AXLiveRegionChanged	
+ax-web	kAXLiveRegionCreatedNotification	kAXLiveRegionCreatedNotification	AXLiveRegionCreated	
+ax-web	kAXLoadCompleteNotification	kAXLoadCompleteNotification	AXLoadComplete	
+ax-web	kAXLoadedAttribute	kAXLoadedAttribute	AXLoaded	
+ax-web	kAXLoadingProgressAttribute	kAXLoadingProgressAttribute	AXLoadingProgress	
+ax-web	kAXMathBaseAttribute	kAXMathBaseAttribute	AXMathBase	
+ax-web	kAXMathFenceOperatorSubrole	kAXMathFenceOperatorSubrole	AXMathFenceOperator	
+ax-web	kAXMathFencedCloseAttribute	kAXMathFencedCloseAttribute	AXMathFencedClose	
+ax-web	kAXMathFencedOpenAttribute	kAXMathFencedOpenAttribute	AXMathFencedOpen	
+ax-web	kAXMathFencedSubrole	kAXMathFencedSubrole	AXMathFenced	
+ax-web	kAXMathFractionDenominatorAttribute	kAXMathFractionDenominatorAttribute	AXMathFractionDenominator	
+ax-web	kAXMathFractionNumeratorAttribute	kAXMathFractionNumeratorAttribute	AXMathFractionNumerator	
+ax-web	kAXMathFractionSubrole	kAXMathFractionSubrole	AXMathFraction	
+ax-web	kAXMathIdentifierSubrole	kAXMathIdentifierSubrole	AXMathIdentifier	
+ax-web	kAXMathLineThicknessAttribute	kAXMathLineThicknessAttribute	AXMathLineThickness	
+ax-web	kAXMathMultiscriptSubrole	kAXMathMultiscriptSubrole	AXMathMultiscript	
+ax-web	kAXMathNumberSubrole	kAXMathNumberSubrole	AXMathNumber	
+ax-web	kAXMathOperatorSubrole	kAXMathOperatorSubrole	AXMathOperator	
+ax-web	kAXMathOverAttribute	kAXMathOverAttribute	AXMathOver	
+ax-web	kAXMathPostscriptsAttribute	kAXMathPostscriptsAttribute	AXMathPostscripts	
+ax-web	kAXMathPrescriptsAttribute	kAXMathPrescriptsAttribute	AXMathPrescripts	
+ax-web	kAXMathRootIndexAttribute	kAXMathRootIndexAttribute	AXMathRootIndex	
+ax-web	kAXMathRootRadicandAttribute	kAXMathRootRadicandAttribute	AXMathRootRadicand	
+ax-web	kAXMathRootSubrole	kAXMathRootSubrole	AXMathRoot	
+ax-web	kAXMathRowSubrole	kAXMathRowSubrole	AXMathRow	
+ax-web	kAXMathSeparatorOperatorSubrole	kAXMathSeparatorOperatorSubrole	AXMathSeparatorOperator	
+ax-web	kAXMathSquareRootSubrole	kAXMathSquareRootSubrole	AXMathSquareRoot	
+ax-web	kAXMathSubscriptAttribute	kAXMathSubscriptAttribute	AXMathSubscript	
+ax-web	kAXMathSubscriptSuperscriptSubrole	kAXMathSubscriptSuperscriptSubrole	AXMathSubscriptSuperscript	
+ax-web	kAXMathSuperscriptAttribute	kAXMathSuperscriptAttribute	AXMathSuperscript	
+ax-web	kAXMathTableCellSubrole	kAXMathTableCellSubrole	AXMathTableCell	
+ax-web	kAXMathTableRowSubrole	kAXMathTableRowSubrole	AXMathTableRow	
+ax-web	kAXMathTableSubrole	kAXMathTableSubrole	AXMathTable	
+ax-web	kAXMathTextSubrole	kAXMathTextSubrole	AXMathText	
+ax-web	kAXMathUnderAttribute	kAXMathUnderAttribute	AXMathUnder	
+ax-web	kAXMathUnderOverSubrole	kAXMathUnderOverSubrole	AXMathUnderOver	
+ax-web	kAXMeterSubrole	kAXMeterSubrole	AXMeter	
+ax-web	kAXNextLineEndTextMarkerForTextMarkerParameterizedAttribute	kAXNextLineEndTextMarkerForTextMarkerParameterizedAttribute	AXNextLineEndTextMarkerForTextMarker	The position at the end of the line containing or following the
+ax-web	kAXNextParagraphEndTextMarkerForTextMarkerParameterizedAttribute	kAXNextParagraphEndTextMarkerForTextMarkerParameterizedAttribute	AXNextParagraphEndTextMarkerForTextMarker	The position at the end of the paragraph containing or following the
+ax-web	kAXNextSentenceEndTextMarkerForTextMarkerParameterizedAttribute	kAXNextSentenceEndTextMarkerForTextMarkerParameterizedAttribute	AXNextSentenceEndTextMarkerForTextMarker	The position at the end of the sentence containing or following the
+ax-web	kAXNextTextMarkerForTextMarkerParameterizedAttribute	kAXNextTextMarkerForTextMarkerParameterizedAttribute	AXNextTextMarkerForTextMarker	The next character position. Returns NULL at the end of the document.
+ax-web	kAXNextWordEndTextMarkerForTextMarkerParameterizedAttribute	kAXNextWordEndTextMarkerForTextMarkerParameterizedAttribute	AXNextWordEndTextMarkerForTextMarker	The position at the end of the next word forward — the end of the
+ax-web	kAXOwnsAttribute	kAXOwnsAttribute	AXOwns	
+ax-web	kAXParagraphTextMarkerRangeForTextMarkerParameterizedAttribute	kAXParagraphTextMarkerRangeForTextMarkerParameterizedAttribute	AXParagraphTextMarkerRangeForTextMarker	The range of the paragraph containing the marker.
+ax-web	kAXPopupValueAttribute	kAXPopupValueAttribute	AXPopupValue	
+ax-web	kAXPreventKeyboardDOMEventDispatchAttribute	kAXPreventKeyboardDOMEventDispatchAttribute	AXPreventKeyboardDOMEventDispatch	
+ax-web	kAXPreviousLineStartTextMarkerForTextMarkerParameterizedAttribute	kAXPreviousLineStartTextMarkerForTextMarkerParameterizedAttribute	AXPreviousLineStartTextMarkerForTextMarker	The position at the start of the line containing or preceding the
+ax-web	kAXPreviousParagraphStartTextMarkerForTextMarkerParameterizedAttribute	kAXPreviousParagraphStartTextMarkerForTextMarkerParameterizedAttribute	AXPreviousParagraphStartTextMarkerForTextMarker	The position at the start of the paragraph containing or preceding
+ax-web	kAXPreviousSentenceStartTextMarkerForTextMarkerParameterizedAttribute	kAXPreviousSentenceStartTextMarkerForTextMarkerParameterizedAttribute	AXPreviousSentenceStartTextMarkerForTextMarker	The position at the start of the sentence containing or preceding the
+ax-web	kAXPreviousTextMarkerForTextMarkerParameterizedAttribute	kAXPreviousTextMarkerForTextMarkerParameterizedAttribute	AXPreviousTextMarkerForTextMarker	The previous character position. Returns NULL at the start of the
+ax-web	kAXPreviousWordStartTextMarkerForTextMarkerParameterizedAttribute	kAXPreviousWordStartTextMarkerForTextMarkerParameterizedAttribute	AXPreviousWordStartTextMarkerForTextMarker	The position at the start of the previous word backward — the start
+ax-web	kAXRightLineTextMarkerRangeForTextMarkerParameterizedAttribute	kAXRightLineTextMarkerRangeForTextMarkerParameterizedAttribute	AXRightLineTextMarkerRangeForTextMarker	The range of the line at or immediately after the marker.
+ax-web	kAXRightWordTextMarkerRangeForTextMarkerParameterizedAttribute	kAXRightWordTextMarkerRangeForTextMarkerParameterizedAttribute	AXRightWordTextMarkerRangeForTextMarker	The word the marker is on, looking right: the word containing the
+ax-web	kAXRubyInlineSubrole	kAXRubyInlineSubrole	AXRubyInline	
+ax-web	kAXRubyTextSubrole	kAXRubyTextSubrole	AXRubyText	
+ax-web	kAXSelectedTextMarkerRangeAttribute	kAXSelectedTextMarkerRangeAttribute	AXSelectedTextMarkerRange	The current selection, or a zero-length range at the caret if there is
+ax-web	kAXSentenceTextMarkerRangeForTextMarkerParameterizedAttribute	kAXSentenceTextMarkerRangeForTextMarkerParameterizedAttribute	AXSentenceTextMarkerRangeForTextMarker	The range of the sentence containing the marker.
+ax-web	kAXStartTextMarkerAttribute	kAXStartTextMarkerAttribute	AXStartTextMarker	The position immediately before the first character in the document.
+ax-web	kAXStringForTextMarkerRangeParameterizedAttribute	kAXStringForTextMarkerRangeParameterizedAttribute	AXStringForTextMarkerRange	The plain text contained in the range.
+ax-web	kAXStyleTextMarkerRangeForTextMarkerParameterizedAttribute	kAXStyleTextMarkerRangeForTextMarkerParameterizedAttribute	AXStyleTextMarkerRangeForTextMarker	The largest range surrounding the marker over which the visual
+ax-web	kAXSubscriptStyleGroupSubrole	kAXSubscriptStyleGroupSubrole	AXSubscriptStyleGroup	
+ax-web	kAXSummarySubrole	kAXSummarySubrole	AXSummary	
+ax-web	kAXSuperscriptStyleGroupSubrole	kAXSuperscriptStyleGroupSubrole	AXSuperscriptStyleGroup	
+ax-web	kAXTabPanelSubrole	kAXTabPanelSubrole	AXTabPanel	
+ax-web	kAXTermSubrole	kAXTermSubrole	AXTerm	
+ax-web	kAXTextInputMarkedTextMarkerRangeAttribute	kAXTextInputMarkedTextMarkerRangeAttribute	AXTextInputMarkedTextMarkerRange	The range covering text that's been provisionally inserted by an input
+ax-web	kAXTextMarkerForIndexParameterizedAttribute	kAXTextMarkerForIndexParameterizedAttribute	AXTextMarkerForIndex	The marker at the given character index.
+ax-web	kAXTextMarkerForPositionParameterizedAttribute	kAXTextMarkerForPositionParameterizedAttribute	AXTextMarkerForPosition	The marker at the visual position closest to the given screen-space
+ax-web	kAXTextMarkerIsValidParameterizedAttribute	kAXTextMarkerIsValidParameterizedAttribute	AXTextMarkerIsValid	Whether the marker still refers to a meaningful position in the
+ax-web	kAXTextMarkerRangeForLineParameterizedAttribute	kAXTextMarkerRangeForLineParameterizedAttribute	AXTextMarkerRangeForLine	The range of the line with the given 0-based index.
+ax-web	kAXTextMarkerRangeForUIElementParameterizedAttribute	kAXTextMarkerRangeForUIElementParameterizedAttribute	AXTextMarkerRangeForUIElement	The full range of text represented by an accessibility element.
+ax-web	kAXTextMarkerRangeForUnorderedTextMarkersParameterizedAttribute	kAXTextMarkerRangeForUnorderedTextMarkersParameterizedAttribute	AXTextMarkerRangeForUnorderedTextMarkers	A range whose start is the earlier of two markers in document order
+ax-web	kAXTimeGroupSubrole	kAXTimeGroupSubrole	AXTimeGroup	
+ax-web	kAXUIElementForTextMarkerParameterizedAttribute	kAXUIElementForTextMarkerParameterizedAttribute	AXUIElementForTextMarker	The most-specific accessibility element containing the given position.
+ax-web	kAXUserInterfaceTooltipSubrole	kAXUserInterfaceTooltipSubrole	AXUserInterfaceTooltip	
+ax-web	kAXValueAutofillAvailableAttribute	kAXValueAutofillAvailableAttribute	AXValueAutofillAvailable	
+ax-web	kAXVideoSubrole	kAXVideoSubrole	AXVideo	
+ax-web	kAXWebApplicationSubrole	kAXWebApplicationSubrole	AXWebApplication	

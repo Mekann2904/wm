@@ -22,7 +22,7 @@ AX API + 画面外駐機による仮想workspace (SIP無効化なし) で実装�
 | `Engine/` | 5 | 34 |
 | `UI/` | 6 | 4 |
 | `Daemon/` | 7 | 2 |
-| `SelfTests/` | 7 | 33 |
+| `SelfTests/` | 7 | 34 |
 | `PluginCapsOverlay/` | 8 | 4 |
 | `PluginKittyTint/` | 8 | 1 |
 | `PluginWallpaper/` | 8 | 3 |
@@ -117,6 +117,7 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `SelfTests/SelfTestDisplayHealth.swift` / `SelfTests/SelfTestDisplayIsolation.swift` / `SelfTests/SelfTestDisplayOverrides.swift` / `SelfTests/SelfTestDisplayRouting.swift` / `SelfTests/SelfTestDisplayTransfer.swift` | displayの分離・routing・override・transfer: 画面ごとのcontextを越えてfocus/publicationが干渉しないこと |
 | `SelfTests/SelfTestSpace.swift` / `SelfTests/SelfTestSpaceRouting.swift` / `SelfTests/SelfTestSpaceTopology.swift` / `SelfTests/SelfTestSuspension.swift` | display contextのassignment/focus、native switchのepoch、managed snapshotの往復、suspended displayの応答 |
 | `SelfTests/SelfTestLatency.swift` / `SelfTests/SelfTestBorder.swift` / `SelfTests/SelfTestDelivery.swift` / `SelfTests/SelfTestOpenReassert.swift` / `SelfTests/SelfTestRetry.swift` / `SelfTests/SelfTestRetrySize.swift` / `SelfTests/SelfTestTrace.swift` | 100ms budgetの検証ラダー (retry・border tick・delivery owed write)、openの0.6秒再適用、trace seam |
+| `SelfTests/SelfTestNotifications.swift` | Appleの通知の受け持ちの回帰 (window通知の名前→event、app通知の登録と再試行、titleの読み直しのcoalesce、sleepとsessionによるscanの停止と再開、roleが`AXWindow`でない作成要素の分類) |
 | `SelfTests/SelfTestPanel.swift` / `SelfTests/SelfTestMaximize.swift` / `SelfTests/SelfTestZen.swift` / `SelfTests/SelfTestNativeFullscreen.swift` / `SelfTests/SelfTestBar.swift` / `SelfTests/SelfTestTint.swift` | panel dock、maximize/zen/native fullscreen、status bar、solid-black tint |
 | `SelfTests/SelfTestCapsLock.swift` / `SelfTests/SelfTestOverlaySeam.swift` | caps lockのkey決定 (core inputが`caps-overlay.enabled`を読む)、layout/input extension越しのengine gate (overlay frame・newcomer・retreat・zen・release) |
 | `SelfTests/SelfTestPersistence.swift` / `SelfTests/SelfTestWallpaperCache.swift` | state.jsonのflushと版移行、共用wallpaper cache (bound計算・hit/再decode契約・実decode上限) |
@@ -124,6 +125,38 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `PluginCapsOverlay/Plugin.swift` / `PluginKittyTint/Plugin.swift` / `PluginWallpaper/Plugin.swift` | pluginの入口。`PluginCapsOverlay`は`CapsOverlayController`を所有し、layout/input extensionを1回だけclaimして`caps-overlay <toggle|status>` commandを宣言する。`PluginWallpaper`は壁紙picker (`WallpaperPanelController`) と左端stripを所有し、`wallpaper` commandを宣言する。`PluginKittyTint`は購読だけで`start()`は空 |
 | `PluginCapsOverlay/SelfTestCapsOverlay.swift` / `PluginWallpaper/SelfTestWallpaperPanel.swift` | pluginのself-test (caps overlayのpure規則とclaimの単一所有、壁紙pickerのframe・listing・scroll・hit test・apply script)。自由関数を`Feature.selfTests`に並べ、`InstalledPlugins`経由で走る |
 | `tests/RuntimeLatencyMonitor.swift` | CGWindowList frame cluster計測。Nix checkでpure cluster self-testを実行 |
+
+## Apple の API との対応
+
+Appleがwindow managerのために用意した定数の一つ一つに、WMの受け持ちを対応させる。
+`tools/apple-api.py --update`がSDKのheader (Accessibilityの通知・action・属性・role・subrole、
+`NSWorkspace`・`NSApplication`・`NSScreen`の通知) から定数を`tools/apple-api-sdk.tsv`に写す。
+`tools/apple-api-dispositions.tsv`が各定数に`handled` (製品fileが使う)、`covered` (同じ状態を
+別の定数で受ける)、`excluded` (規則と理由) のどれかを1つ与える。SDKが宣言しないのにsystemが
+出す名前と、SDKにないsubroleの文字列は`tools/apple-api-undeclared.tsv`に置く。
+一対一の表は[docs/apple-api.md](docs/apple-api.md)で、`--write-doc`が次のblockと表を書き直す。
+
+<!-- apple-api -->
+| group | 対応 | 同一の状態を別で受理 | 対象外 | 計 |
+|---|---|---|---|---|
+| Accessibility の通知 | 17 | 4 | 16 | 37 |
+| Accessibility の通知の userInfo key | 0 | 2 | 2 | 4 |
+| NSWorkspace の通知 | 14 | 1 | 6 | 21 |
+| NSApplication の通知 | 1 | 0 | 18 | 19 |
+| NSScreen の通知 | 0 | 0 | 1 | 1 |
+| Accessibility の action | 2 | 0 | 8 | 10 |
+| Accessibility の属性 | 14 | 10 | 129 | 153 |
+| Accessibility の role | 2 | 3 | 53 | 58 |
+| Accessibility の subrole | 4 | 5 | 28 | 37 |
+| Accessibility の属性値 (向きと並び順) | 0 | 0 | 6 | 6 |
+| Accessibility の関数の option | 1 | 0 | 0 | 1 |
+| Accessibility の error code | 0 | 0 | 16 | 16 |
+| Accessibility の attributed text | 0 | 0 | 24 | 24 |
+| Accessibility の web content | 0 | 0 | 160 | 160 |
+| 計 | 55 | 25 | 467 | 547 |
+
+一対一の表は [docs/apple-api.md](docs/apple-api.md)。`python3 tools/apple-api.py --check` が突き合わせる。
+<!-- /apple-api -->
 
 ## plugin
 
@@ -1586,6 +1619,12 @@ costを`--bench`のmedian (5回、2026-11-26) で比べた。Xcode 27.2のbuild�
 `tests/`の全ファイルを1回ずつ挙げ、ディレクトリごとの層とファイル数のblockが木と一致し、
 設定キーの表が`Config.swift`のキーと一致することを確かめる。表のblockは
 `--write --config DIR` (DIRは`tools/config-usage.py --out`の出力) で作り直す。
+
+`checkPhase`は次に`tools/apple-api.py --check`を走らせる。SDKの定数のどれにも受け持ちが1つあり、
+`handled`の証拠のfileがその定数を実際に使い、`covered`の先が`handled`で、製品fileがSDKの値を
+文字列で書き直さず、SDKにも`tools/apple-api-undeclared.tsv`にもない`AX`の名前を使わないことを確かめる。毎回、
+受け持ちの行を1つ消したコピーをgateが拒むことも確かめる。XcodeのSDKが変わったら
+`--update`が増えた定数と減った定数を出力し、増えた分には受け持ちを書く。
 
 ### pluginを足す
 

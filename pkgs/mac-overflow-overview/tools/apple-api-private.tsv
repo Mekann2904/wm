@@ -1,0 +1,12 @@
+symbol	purpose	public	evidence	note
+CGSMainConnectionID	SkyLight の connection id。Space を読む前の準備。	none	Spaces/SpaceSight.swift	CGSCopyManagedDisplaySpaces と同じ API 群の旧名。SLSMainConnectionID を先に探し、無ければこれに落ちる。どちらも SDK は宣言しない。
+CGSCopyManagedDisplaySpaces	display ごとの Space の一覧。	none	Spaces/SpaceSight.swift	SLSCopyManagedDisplaySpaces の旧名。SDK に Space の id を返す公開の関数はない。公開にあるのは切替の通知 NSWorkspace.activeSpaceDidChangeNotification だけ。
+CGSGetActiveSpace	active な Space の id。	none	Spaces/SpaceSight.swift	SLSGetActiveSpace の旧名。SDK に Space の id を返す公開の関数はない。
+CGSSessionScreenIsLocked	画面が lock されているかの key。	none	Spaces/SessionSight.swift	CGSessionCopyCurrentDictionary は公開の関数で、kCGSessionOnConsoleKey は公開の key。この key だけ SDK が宣言しない。読めなければ lock されていないものとして扱う。
+SLSCopyManagedDisplaySpaces	display ごとの Space の一覧。	none	Spaces/SpaceSight.swift	dlsym で SkyLight から引き、見付からなければ nil。Space の id を返す公開の API は SDK 27.2 にない。
+SLSGetActiveSpace	active な Space の id。	none	Spaces/SpaceSight.swift	dlsym で SkyLight から引き、見付からなければ nil。Space の id を返す公開の API は SDK 27.2 にない。
+SLSMainConnectionID	SkyLight の connection id。Space と corner radius を読む前の準備。	none	Spaces/SpaceSight.swift Windows/AXKernel.swift	dlsym で SkyLight から引き、見付からなければ nil。
+SLSWindowIteratorAdvance	corner radius の query の iterator を進める。	none	Windows/AXKernel.swift	5 つの symbol が揃って初めて query を組み、揃わなければ角落りの半径を測らない。他 app の window の corner radius を返す公開の API は SDK 27.2 にない。
+SLSWindowIteratorGetCornerRadii	window の corner radius を読む。	none	Windows/AXKernel.swift	他 app の window の corner radius を返す公開の API は SDK 27.2 にない。NSViewCornerRadii と NSWindow.isOnActiveSpace は自分の window にだけ効く。読めなければ設定の cornerRadius で描く。
+SLSWindowQueryResultCopyWindows	corner radius の query の結果から iterator を取り出す。	none	Windows/AXKernel.swift	他 app の window の corner radius を返す公開の API は SDK 27.2 にない。
+SLSWindowQueryWindows	window の一覧に corner radius の query を出す。	none	Windows/AXKernel.swift	他 app の window の corner radius を返す公開の API は SDK 27.2 にない。

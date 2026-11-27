@@ -85,6 +85,20 @@ stdenv.mkDerivation (finalAttrs: {
     runHook preCheck
     python3 tools/layer-gate.py
     python3 tools/readme-tables.py --check
+    python3 tools/apple-api.py --check
+    python3 tools/apple-api.py --self-test
+    mkdir -p api-probe
+    cp -R tools api-probe/tools
+    cp -R Sources api-probe/Sources
+    cp -R docs api-probe/docs
+    cp README.md api-probe/README.md
+    grep -v '^kAXWindowCreatedNotification' api-probe/tools/apple-api-dispositions.tsv > api-probe-dispositions.tsv
+    mv api-probe-dispositions.tsv api-probe/tools/apple-api-dispositions.tsv
+    if python3 tools/apple-api.py --root api-probe --check > api-probe.log 2>&1; then
+      echo "apple-api gate accepted a constant without a disposition"
+      exit 1
+    fi
+    grep -q "no disposition for kAXWindowCreatedNotification" api-probe.log
     mkdir -p gate-probe
     cp -R Sources gate-probe/Sources
     cp Package.swift gate-probe/Package.swift

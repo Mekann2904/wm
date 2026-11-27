@@ -117,6 +117,7 @@ extension Engine {
         workspaceIndex: Int,
         contentPoint: Point
     ) -> Bool {
+        defer { commit(at: .command) }
         validateTopologyBeforeMutation()
         guard let context = workspaceContext(monitorID: monitorID, index: workspaceIndex) else {
             return false
@@ -200,6 +201,7 @@ extension Engine {
     }
 
     public func commitOverviewSelection(_ id: WindowId) {
+        defer { commit(at: .command) }
         var browsingZen = false
         if let location = assignment(of: id) {
             browsingZen = zenWindow(
@@ -223,6 +225,7 @@ extension Engine {
     }
 
     public func setOverview(open: Bool, monitorID: MonitorId?) {
+        defer { commit(at: .command) }
         overviewOpenMonitorID = open ? (monitorID ?? store.monitors.first?.id) : nil
         if open {
             updateCaptureSlotSizes()

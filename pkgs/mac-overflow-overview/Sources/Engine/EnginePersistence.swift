@@ -235,6 +235,7 @@ extension Engine {
     }
 
     func persistState(sessionUnavailable: Bool = SessionSight.blind) {
+        _ = commit(.applied, at: .persistence)
         guard !sessionUnavailable, !catalog.lastScanFailed,
             suspendedDisplays.allSatisfy({ spaceOfDisplay[$0] != nil })
         else { return }
@@ -242,6 +243,7 @@ extension Engine {
     }
 
     func persistStateNow() {
+        _ = commit(.applied, at: .persistence)
         guard !SessionSight.blind, !catalog.lastScanFailed,
             suspendedDisplays.allSatisfy({ spaceOfDisplay[$0] != nil })
         else { return }
@@ -554,6 +556,7 @@ extension Engine {
 
     @discardableResult
     public func prepareHandover() -> Bool {
+        defer { commit(at: .command) }
         overlay?.close(immediate: true)
         guard !SessionSight.blind, !catalog.lastScanFailed,
             suspendedDisplays.allSatisfy({ spaceOfDisplay[$0] != nil })

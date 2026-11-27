@@ -46,6 +46,7 @@ extension Engine {
     }
 
     func acceptFocusObservation(_ id: WindowId, request: FocusRequest, reveal: Bool) {
+        defer { commit(at: .event) }
         guard focusRequestIsCurrent(request, on: focusScope(of: id)) else { return }
         acknowledgeFocusReport(id, acknowledgeWorkspace: true, reveal: reveal)
     }

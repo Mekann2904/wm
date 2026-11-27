@@ -148,7 +148,6 @@ extension SelfTest {
             frame: Box(x: monitor.frame.x + 100, y: 100, width: 400, height: 400)
         )
         engine.catalog.register(record)
-        engine.store.activeWorkspace(for: monitor.id)!.state.columns = [[id]]
         engine.pendingPanelDecision.insert(id)
         let reads = SelfTestCounter()
         let started = DispatchSemaphore(value: 0)

@@ -339,6 +339,7 @@ extension Engine {
 
     @discardableResult
     public func setPanel(_ action: PanelAction) -> Bool {
+        defer { commit(at: .command) }
         guard panelEnabled else { return false }
         panelLog("action=\(action) windows=\(panel?.windows.count ?? 0)")
         switch action {
@@ -356,6 +357,7 @@ extension Engine {
     }
 
     public func cyclePanel(_ delta: Int) {
+        defer { commit(at: .command) }
         guard panelEnabled, config.panel.apps.count > 1 else { return }
         let count = config.panel.apps.count
         let current = panel?.selected ?? 0
@@ -424,6 +426,7 @@ extension Engine {
     }
 
     public func setPanelMaximize(on: Bool) {
+        defer { commit(at: .command) }
         guard panelEnabled, let state = panel, state.open,
             state.windows[state.selected] != nil,
             panelMaximized != on
@@ -432,6 +435,7 @@ extension Engine {
     }
 
     public func togglePanelMaximize() {
+        defer { commit(at: .command) }
         guard panelEnabled, let state = panel, state.open,
             state.windows[state.selected] != nil
         else { return }

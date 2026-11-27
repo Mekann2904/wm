@@ -95,10 +95,10 @@ extension Engine {
     @discardableResult
     public func switchWorkspace(monitorID: MonitorId, toIndex: Int, forceInstant: Bool = false) -> MutationOutcome {
         validateTopologyBeforeMutation()
-        guard !suspendedDisplays.contains(monitorID) else { return .refusedSuspended(monitorID) }
+        guard !suspendedDisplays.contains(monitorID) else { return commit(.refusedSuspended(monitorID)) }
         guard let context = workspaceContext(monitorID: monitorID, index: toIndex),
             toIndex != store.activeWorkspaceIndex(for: monitorID)
-        else { return .unchanged }
+        else { return commit(.unchanged) }
         if store.activeWorkspace(for: monitorID)?.overlayRetreat == true {
             layoutExtension?.overlayDismissed()
             store.activeWorkspace(for: monitorID)?.overlayRetreat = false
@@ -111,7 +111,7 @@ extension Engine {
         noteInput(on: monitorID)
         let focusRequest = issueFocusRequest()
         guard let selection = store.selectWorkspace(id: context.workspace.id, for: monitorID) else {
-            return .unchanged
+            return commit(.unchanged)
         }
         let monitor = context.monitor
         let previousIndex = selection.previous
@@ -123,7 +123,7 @@ extension Engine {
             pruneEmptyInactiveWorkspaces(on: monitorID)
             overlay?.workspaceChanged(monitorID: monitorID)
             focusSwitchedWorkspaceAnchor(monitorID: monitorID)
-            return .applied
+            return commit(.applied)
         }
 
         animator.finishForeignAnimations(kind: .workspaceSlide, on: monitorID)
@@ -232,7 +232,7 @@ extension Engine {
                 proxySlideGenerations[monitorID] = generation
                 deferred.prunes.insert(monitorID)
                 notePublishedBoxes(incoming, for: monitor)
-                return .applied
+                return commit(.applied)
             }
             _ = publicationCoordinator.complete(generation, .cancelled)
         }
@@ -262,7 +262,7 @@ extension Engine {
         if forward {
             focusSwitchedWorkspaceAnchor(monitorID: monitorID)
         }
-        return .applied
+        return commit(.applied)
     }
 
     func focusSwitchedWorkspaceAnchor(monitorID: MonitorId) {
@@ -312,10 +312,10 @@ extension Engine {
     public func pan(monitorID: MonitorId, direction: Int, steps: Int = 1) -> MutationOutcome {
         validateTopologyBeforeMutation()
         let panStart = CFAbsoluteTimeGetCurrent()
-        guard !suspendedDisplays.contains(monitorID) else { return .refusedSuspended(monitorID) }
+        guard !suspendedDisplays.contains(monitorID) else { return commit(.refusedSuspended(monitorID)) }
         guard let monitor = store.monitor(with: monitorID),
             let workspace = store.activeWorkspace(for: monitorID)
-        else { return .unchanged }
+        else { return commit(.unchanged) }
         let panState = work(on: monitorID).pan
         if workspaceSlideProxy.isActive(on: monitorID) {
             workspaceSlideProxy.finishNow(on: monitorID)
@@ -326,13 +326,13 @@ extension Engine {
         if zenWindow(monitorID: monitorID, workspaceIndex: activeIndex) != nil {
             exitZen(monitorID: monitorID, workspaceIndex: activeIndex)
             relayout(monitor: monitor, animated: !animator.instant)
-            return .applied
+            return commit(.applied)
         }
         if store.activeWorkspace(for: monitorID)?.overlayRetreat == true {
             layoutExtension?.overlayDismissed()
             store.activeWorkspace(for: monitorID)?.overlayRetreat = false
             relayout(monitor: monitor, animated: !animator.instant)
-            return .applied
+            return commit(.applied)
         }
         let magnitude = max(1, steps)
 
@@ -360,7 +360,7 @@ extension Engine {
                     direction: direction,
                     wheelGap: panStart - panState.lastFlushAt
                 )
-                return crossed || moved ? .applied : .unchanged
+                return commit(crossed || moved ? .applied : .unchanged)
             }
             let selectedPage = Model.pageAtViewport(
                 workspace.state,
@@ -408,7 +408,7 @@ extension Engine {
             "pan model dir=\(direction) steps=\(magnitude) isolated=\(isolated) "
                 + "pending=\(panState.pending) elapsed=\(Trace.ms(panStart))"
         )
-        return .applied
+        return commit(.applied)
     }
 
     private func flushPanSettle(on monitorID: MonitorId, direction: Int = 0) {
@@ -484,6 +484,7 @@ extension Engine {
     }
 
     public func moveWindow(direction: FocusDirection) {
+        defer { commit(at: .command) }
         alignInputFocusToPointer()
         let moveStart = CFAbsoluteTimeGetCurrent()
         guard let focused = focusedWindowID, let location = assignments[focused],
@@ -520,8 +521,8 @@ extension Engine {
         guard let focused = focusedWindowID, let location = assignment(of: focused),
             let record = catalog.records[focused],
             let sourceContext = workspaceContext(monitorID: location.monitor, index: location.index)
-        else { return .unchanged }
-        if let refusal = publicationRefusal(record, to: location.monitor) { return commandOutcome(refusal) }
+        else { return commit(.unchanged) }
+        if let refusal = publicationRefusal(record, to: location.monitor) { return commit(commandOutcome(refusal)) }
         let sourceLocation = location
 
         guard let targetWorkspace = resolveWorkspace(
@@ -531,7 +532,7 @@ extension Engine {
         ), targetWorkspace !== sourceContext.workspace,
             let targetIndex = store.index(ofWorkspace: targetWorkspace.id, for: sourceLocation.monitor),
             let destination = workspaceContext(monitorID: sourceLocation.monitor, index: targetIndex)
-        else { return .unchanged }
+        else { return commit(.unchanged) }
         let wasMaximized = sourceContext.workspace.maximized == focused
         let floatingFrame = sourceContext.workspace.floating[focused]
         cancelWindowTransferWork(id: focused, from: sourceLocation.monitor)
@@ -561,7 +562,7 @@ extension Engine {
             )
         }
         pruneEmptyInactiveWorkspaces(on: sourceLocation.monitor)
-        return .applied
+        return commit(.applied)
     }
 
     public enum WorkspaceTarget {
@@ -583,15 +584,15 @@ extension Engine {
             id = inputMonitorID()
         }
 
-        guard !suspendedDisplays.contains(id) else { return .refusedSuspended(id) }
+        guard !suspendedDisplays.contains(id) else { return commit(.refusedSuspended(id)) }
         let currentIndex = store.activeWorkspaceIndex(for: id)
-        guard let currentContext = workspaceContext(monitorID: id, index: currentIndex) else { return .unchanged }
+        guard let currentContext = workspaceContext(monitorID: id, index: currentIndex) else { return commit(.unchanged) }
         guard let next = resolveWorkspace(
             target: target,
             monitorID: id,
             currentWorkspaceID: currentContext.workspace.id
-        ), let nextIndex = store.index(ofWorkspace: next.id, for: id) else { return .unchanged }
-        return switchWorkspace(monitorID: id, toIndex: nextIndex, forceInstant: forceInstant)
+        ), let nextIndex = store.index(ofWorkspace: next.id, for: id) else { return commit(.unchanged) }
+        return commit(switchWorkspace(monitorID: id, toIndex: nextIndex, forceInstant: forceInstant))
     }
 
     public enum ColumnTarget {
@@ -601,8 +602,8 @@ extension Engine {
     @discardableResult
     public func setColumns(_ target: ColumnTarget, monitorID: MonitorId? = nil) -> MutationOutcome {
         let id = monitorID ?? inputMonitorID()
-        guard !suspendedDisplays.contains(id) else { return .refusedSuspended(id) }
-        guard let monitor = store.monitor(with: id) else { return .unchanged }
+        guard !suspendedDisplays.contains(id) else { return commit(.refusedSuspended(id)) }
+        guard let monitor = store.monitor(with: id) else { return commit(.unchanged) }
         let current = visibleColumns(on: id)
         switch target {
         case .count(let count):
@@ -621,7 +622,7 @@ extension Engine {
             }
         }
         relayout(monitor: monitor, animated: !animator.instant)
-        return .applied
+        return commit(.applied)
     }
 
 }

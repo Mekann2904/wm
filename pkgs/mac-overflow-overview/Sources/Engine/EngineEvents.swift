@@ -63,6 +63,7 @@ extension Engine {
     }
 
     func handle(_ event: WindowEvent) {
+        defer { commit(at: .event) }
         lastExternalActivityAt = CFAbsoluteTimeGetCurrent()
         switch event {
         case .created(let id, let draft):
@@ -158,6 +159,7 @@ extension Engine {
     }
 
     func windowCreated(_ id: WindowId, draft: NewWindowDraft?) {
+        defer { commit(at: .event) }
         if let draft {
             if catalog.records[id] == nil {
                 catalog.register(
@@ -291,6 +293,7 @@ extension Engine {
     }
 
     func handleFrameMismatch(_ id: WindowId, target: Box, observed: Box) {
+        defer { commit(at: .event) }
         repairAttentionRequired = true
         guard lastApplied[id] == target else { return }
         guard let record = catalog.records[id] else {
@@ -338,6 +341,7 @@ extension Engine {
     }
 
     func windowDestroyedNow(_ id: WindowId) {
+        defer { commit(at: .event) }
         if AXKernel.windowServerInfo(id) != nil {
             return
         }

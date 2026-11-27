@@ -3,6 +3,7 @@ import Foundation
 
 extension Engine {
     func rebuildFromWindows() {
+        defer { commit(at: .event) }
         catalog.refresh()
         adoptPanelWindowsIfVacant()
         let rebuildLocations = placementSnapshot()
@@ -221,6 +222,7 @@ extension Engine {
     }
 
     func handle(_ event: SessionEvent) {
+        defer { commit(at: .event) }
         switch event {
         case .willSleep, .willPowerOff:
             persistState()
@@ -233,6 +235,7 @@ extension Engine {
     }
 
     func reconcileScanTick() {
+        defer { commit(at: .event) }
         let now = CFAbsoluteTimeGetCurrent()
         let quiet = Engine.scanTickIsQuiet(
             scanReportedChange: catalog.lastScanReportedChange,
@@ -302,6 +305,7 @@ extension Engine {
     }
 
     private func fullReconcileBody(topologyFresh: Bool = false) {
+        defer { commit(at: .event) }
         let sessionUnavailable = SessionSight.blind
         if spaceTracker != nil, !topologyFresh { observeSpaceTopology() }
         let rehostedDisplays = graftRelocatedDetachedContexts(

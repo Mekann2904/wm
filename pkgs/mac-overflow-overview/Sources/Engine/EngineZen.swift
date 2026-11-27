@@ -49,6 +49,7 @@ extension Engine {
 
     @discardableResult
     public func setZen(on: Bool) -> Bool {
+        defer { commit(at: .command) }
         guard let focused = focusedWindowID,
             let location = assignments[focused],
             let context = workspaceContext(monitorID: location.monitor, index: location.index)
@@ -119,6 +120,7 @@ extension Engine {
     }
 
     public func toggleZen() {
+        defer { commit(at: .command) }
         var monitorID: MonitorId?
         var workspaceIndex: Int?
         if let focused = focusedWindowID, let location = assignments[focused] {
@@ -171,6 +173,7 @@ extension Engine {
     }
 
     public func setZenMaximize(on: Bool) {
+        defer { commit(at: .command) }
         let monitorID = focusedMonitorID()
         let index = store.activeWorkspaceIndex(for: monitorID)
         guard zenWindow(monitorID: monitorID, workspaceIndex: index) != nil,
@@ -186,6 +189,7 @@ extension Engine {
     }
 
     public func toggleZenMaximize() {
+        defer { commit(at: .command) }
         let monitorID = focusedMonitorID()
         let index = store.activeWorkspaceIndex(for: monitorID)
         let maximized = workspaceContext(monitorID: monitorID, index: index)?
@@ -195,6 +199,7 @@ extension Engine {
 
     @discardableResult
     public func swapZenTarget(_ id: WindowId, startIfAbsent: Bool = false) -> Bool {
+        defer { commit(at: .command) }
         guard let location = assignments[id],
             let context = workspaceContext(monitorID: location.monitor, index: location.index),
             zenWindow(monitorID: location.monitor, workspaceIndex: location.index) != nil || startIfAbsent

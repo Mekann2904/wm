@@ -112,6 +112,7 @@ extension Engine {
     }
 
     func commitSpaceSnapshot(_ snapshot: SpaceSight.Snapshot) {
+        defer { commit(at: .event) }
         guard Set(snapshot.displays.keys) == Set(store.monitors.map(\.id)) else {
             handleUnknownSpaceTopology()
             return
@@ -146,6 +147,7 @@ extension Engine {
     }
 
     func commitSpaceChange(to newID: Int, on display: MonitorId? = nil) {
+        defer { commit(at: .event) }
         if display == nil, visibleSpaceIDs.contains(newID) {
             guard newID != activeSpaceID else { return }
             activeSpaceID = newID

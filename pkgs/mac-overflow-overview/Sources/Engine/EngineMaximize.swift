@@ -21,6 +21,7 @@ extension Engine {
     }
 
     public func toggleMaximize() {
+        defer { commit(at: .command) }
         alignInputFocusToPointer()
         if focusedWindowID.map({ isPanelWindow($0) }) == true {
             togglePanelMaximize()
@@ -41,6 +42,7 @@ extension Engine {
     }
 
     public func setMaximize(on: Bool) {
+        defer { commit(at: .command) }
         alignInputFocusToPointer()
         if focusedWindowID.map({ isPanelWindow($0) }) == true {
             if on != panelMaximized { togglePanelMaximize() }

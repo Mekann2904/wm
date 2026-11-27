@@ -232,6 +232,11 @@ public final class Engine {
     var displayWork: [MonitorId: DisplayWork] = [:]
     var blindnessStreak = 0
     var lastCrossWorkspaceAt: [MonitorId: CFAbsoluteTime] = [:]
+    #if DEBUG
+    var commitDepth = 0
+    var auditCount = 0
+    static var auditObserver: ((CommitPoint, AuditReport) -> Void)?
+    #endif
 
     let clock: () -> CFAbsoluteTime
     var readSpaceSnapshot: ([MonitorInfo]) -> SpaceSight.Snapshot?
@@ -265,6 +270,7 @@ public final class Engine {
         animator = makeAnimator()
         applier.onWriteResults = { [weak self] succeeded, failed in
             guard let self else { return }
+            defer { self.commit(at: .event) }
             for id in succeeded {
                 self.catalog.records[id]?.writeFailures = 0
                 self.gaveUpWrites.remove(id)
@@ -391,6 +397,7 @@ public final class Engine {
     }
 
     public func setOverlayRetreat(on: Bool, monitorID: MonitorId) {
+        defer { commit(at: .command) }
         if on {
             landCover(on: monitorID)
             guard let workspace = store.activeWorkspace(for: monitorID),
@@ -674,7 +681,8 @@ public final class Engine {
         pinnedPlacements[id] = nil
     }
 
-    @objc private func screensChanged() {
+    @objc func screensChanged() {
+        defer { commit(at: .event) }
         let monitors = MonitorInfo.all()
         guard !monitors.isEmpty else { return }
         let affected = updateDisplayContexts(to: monitors)
@@ -695,6 +703,7 @@ public final class Engine {
     }
 
     public func reloadConfig(_ newConfig: Config) {
+        defer { commit(at: .command) }
         let columnsChanged = newConfig.visibleColumns != config.visibleColumns
         config = newConfig
         if !panelEnabled {

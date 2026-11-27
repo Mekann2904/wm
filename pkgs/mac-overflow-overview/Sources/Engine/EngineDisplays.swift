@@ -2,6 +2,7 @@ import Foundation
 
 extension Engine {
     func updateDisplayContexts(to monitors: [MonitorInfo]) -> Set<MonitorId> {
+        defer { commit(at: .event) }
         let old = store.monitors
         guard !monitors.isEmpty,
             Set(monitors.map(\.id)).count == monitors.count,

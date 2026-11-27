@@ -144,6 +144,7 @@ extension Engine {
     }
 
     func settleAfterPublication(on monitorID: MonitorId) {
+        defer { commit(at: .event) }
         guard let monitor = store.monitor(with: monitorID) else { return }
         parkPending(on: monitorID)
         pruneEmptyInactiveWorkspaces(on: monitorID)

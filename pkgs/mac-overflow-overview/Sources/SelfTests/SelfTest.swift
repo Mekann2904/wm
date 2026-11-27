@@ -30,6 +30,11 @@ public struct SelfTest {
         defer { try? FileManager.default.removeItem(atPath: traceDirectory) }
         defer { try? FileManager.default.removeItem(atPath: statePath) }
         var test = SelfTest()
+        #if DEBUG
+        let auditLog = SelfTestAuditLog()
+        Engine.auditObserver = { point, report in auditLog.record(point, report) }
+        defer { Engine.auditObserver = nil }
+        #endif
         test.check(StateWriter().flushNow(StatePersistence.Snapshot()), "fixture state writer succeeds")
         test.check(StatePersistence.load(from: statePath) != nil, "default state writer uses the isolated self-test path")
         test.insertionAndRemoval()
@@ -383,6 +388,9 @@ public struct SelfTest {
         test.sharedSpaceBatchPreservesBothHibernatedProjections()
         test.robustness()
         for suite in pluginSuites { suite(&test) }
+        #if DEBUG
+        for failure in auditLog.failures() { test.check(false, failure) }
+        #endif
         print(test.failures == 0 ? "model tests passed" : "\(test.failures) check(s) failed")
         return test.failures
     }

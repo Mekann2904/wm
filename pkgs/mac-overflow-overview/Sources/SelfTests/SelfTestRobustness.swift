@@ -5,5 +5,6 @@ extension SelfTest {
     mutating func robustness() {
         auditVocabulary()
         auditTransients()
+        auditCoverage()
     }
 }

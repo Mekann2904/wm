@@ -1,4 +1,5 @@
 @testable import OverflowKit
+import AppKit
 import Foundation
 
 extension SelfTest {
@@ -246,5 +247,190 @@ extension SelfTest {
             panelWidth: nil,
             panelMaximized: false
         )
+    }
+}
+
+final class SelfTestAuditLog {
+    private let lock = NSLock()
+    private var entries: [Engine.CommitPoint: [String]] = [:]
+
+    func record(_ point: Engine.CommitPoint, _ report: AuditReport) {
+        let unknown = report.filter { SelfTestAuditKnown[$0.invariant] == nil }
+        guard !unknown.isEmpty else { return }
+        lock.lock()
+        entries[point, default: []].append(contentsOf: unknown.map(\.description))
+        lock.unlock()
+    }
+
+    func failures() -> [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return entries.keys.sorted { $0.rawValue < $1.rawValue }.map { point in
+            "unscheduled audit finding at \(point.rawValue): "
+                + (entries[point] ?? []).joined(separator: "; ")
+        }
+    }
+}
+
+let SelfTestAuditKnown: [Invariant: String] = [
+    .zenNotMember: "H14",
+    .duplicateWindowInState: "H10",
+    .displayedPageInvalid: "H12",
+]
+
+extension SelfTest {
+    mutating func auditCoverage() {
+        #if DEBUG
+        let monitor = Self.isolatedDisplay(943, x: 960_000)
+        let engine = Self.engineFixture(monitors: [monitor])
+        let first = Self.isolatedRecord(943_001, on: monitor, space: 0, pid: 994_001)
+        let second = Self.isolatedRecord(943_002, on: monitor, space: 0, pid: 994_002)
+        let member = Self.isolatedRecord(943_006, on: monitor, space: 0, pid: 994_006)
+        first.presumedMinimized = false
+        second.presumedMinimized = false
+        member.presumedMinimized = false
+        engine.catalog.register(first)
+        engine.catalog.register(second)
+        engine.catalog.register(member)
+        engine.focusedWindowID = first.windowID
+        if let workspace = engine.store.activeWorkspace(for: monitor.id) {
+            workspace.state.columns = [[first.windowID]]
+            workspace.state.focused = first.windowID
+        }
+        _ = engine.store.ensureWorkspace(id: 2, for: monitor.id)
+        engine.store.workspace(id: 2, for: monitor.id)?.state.columns = [[second.windowID]]
+
+        let draft = NewWindowDraft(
+            windowID: 943_003,
+            pid: 994_003,
+            element: AXUIElementCreateApplication(994_003),
+            appElement: AXUIElementCreateApplication(994_003),
+            ownerName: "Audit fixture",
+            title: "Draft",
+            classification: .tiled,
+            frame: Box(x: monitor.frame.x + 40, y: 40, width: 200, height: 200)
+        )
+
+        var entries: [(String, () -> Void)] = [
+            ("focus", { _ = engine.focus(direction: .right) }),
+            ("focusWindow", { _ = engine.focusWindow(second.windowID) }),
+            (
+                "focusWindowAt",
+                { _ = engine.focusWindow(at: Point(x: monitor.frame.x + 120, y: 120)) }
+            ),
+            ("closeFocusedWindow", { engine.closeFocusedWindow() }),
+            ("switchWorkspace", { _ = engine.switchWorkspace(monitorID: monitor.id, toIndex: 1) }),
+            (
+                "switchToWorkspace",
+                {
+                    _ = engine.switchToWorkspace(
+                        target: .id(engine.store.activeWorkspace(for: monitor.id)?.id ?? 1),
+                        monitorID: monitor.id
+                    )
+                }
+            ),
+            (
+                "pan",
+                {
+                    _ = engine.pan(monitorID: monitor.id, direction: 1)
+                }
+            ),
+            ("moveWindow", { engine.moveWindow(direction: .right) }),
+            ("moveNodeToWorkspace", { _ = engine.moveNodeToWorkspace(target: .id(2), follow: false) }),
+            ("setColumns", { _ = engine.setColumns(.count(3), monitorID: monitor.id) }),
+            ("toggleMaximize", { engine.toggleMaximize() }),
+            ("setMaximize", { engine.setMaximize(on: true) }),
+            ("toggleZen", { engine.toggleZen() }),
+            ("setZen", { _ = engine.setZen(on: true) }),
+            ("setZenMaximize", { engine.setZenMaximize(on: true) }),
+            ("toggleZenMaximize", { engine.toggleZenMaximize() }),
+            ("swapZenTarget", { _ = engine.swapZenTarget(second.windowID) }),
+            ("togglePanelMaximize", { engine.togglePanelMaximize() }),
+            ("setPanelMaximize", { engine.setPanelMaximize(on: true) }),
+            ("setPanel", { _ = engine.setPanel(.off) }),
+            ("cyclePanel", { engine.cyclePanel(1) }),
+            (
+                "overviewDrop",
+                {
+                    _ = engine.overviewDrop(
+                        id: second.windowID, intoMonitor: monitor.id, workspaceIndex: 0,
+                        contentPoint: Point(x: monitor.frame.x + 20, y: 20))
+                }
+            ),
+            ("commitOverviewSelection", { engine.commitOverviewSelection(second.windowID) }),
+            ("setOverview", { engine.setOverview(open: false, monitorID: monitor.id) }),
+            (
+                "setOverlayRetreat",
+                { engine.setOverlayRetreat(on: false, monitorID: monitor.id) }
+            ),
+            ("reloadConfig", { engine.reloadConfig(Config()) }),
+            ("prepareHandover", { _ = engine.prepareHandover() }),
+            ("handleWindowEvent", { engine.handle(.titleChanged(first.windowID)) }),
+            ("windowCreated", { engine.windowCreated(draft.windowID, draft: draft) }),
+            ("handleCreated", { engine.handle(.created(943_004, draft: nil)) }),
+            ("windowDestroyedNow", { engine.windowDestroyedNow(943_005) }),
+            ("handleSessionEvent", { engine.handle(.screensDidSleep) }),
+            ("reconcileScanTick", { engine.reconcileScanTick() }),
+            ("fullReconcileBody", { engine.fullReconcile() }),
+            (
+                "updateDisplayContexts",
+                { _ = engine.updateDisplayContexts(to: engine.store.monitors) }
+            ),
+            (
+                "commitSpaceSnapshot",
+                {
+                    engine.commitSpaceSnapshot(
+                        SpaceSight.Snapshot(
+                            displays: [monitor.id: .init(id: 9, isUserSpace: true)],
+                            focusedSpace: 9, separateSpaces: false))
+                }
+            ),
+            ("commitSpaceChange", { engine.commitSpaceChange(to: 10, on: monitor.id) }),
+            ("cancelContext", { engine.changes.cancelContext(on: monitor.id) }),
+            (
+                "onWriteResults",
+                { engine.applier.onWriteResults?([first.windowID], []) }
+            ),
+            (
+                "handleFrameMismatch",
+                {
+                    engine.handleFrameMismatch(
+                        first.windowID,
+                        target: Box(x: 0, y: 0, width: 100, height: 100),
+                        observed: Box(x: 4, y: 0, width: 100, height: 100))
+                }
+            ),
+            ("rebuildFromWindows", { engine.rebuildFromWindows() }),
+            ("settleAfterPublication", { engine.settleAfterPublication(on: monitor.id) }),
+            (
+                "acceptFocusObservation",
+                {
+                    if let workspace = engine.store.activeWorkspace(for: monitor.id) {
+                        workspace.state.columns = [[member.windowID]]
+                        workspace.state.focused = member.windowID
+                    }
+                    engine.focusedWindowID = member.windowID
+                    engine.acceptFocusObservation(
+                        member.windowID, request: engine.issueFocusRequest(), reveal: false)
+                }
+            ),
+            ("screensChanged", { engine.focusedWindowID = nil; engine.screensChanged() }),
+        ]
+
+        for (label, entry) in entries {
+            let before = engine.auditCount
+            entry()
+            check(
+                engine.auditCount > before,
+                "audit coverage: \(label) grows auditCount"
+            )
+            let unknown = engine.audit().filter { SelfTestAuditKnown[$0.invariant] == nil }
+            check(
+                unknown.isEmpty,
+                "audit coverage: \(label) leaves a valid model, got "
+                    + unknown.map(\.description).joined(separator: ", ")
+            )
+        }
+        #endif
     }
 }

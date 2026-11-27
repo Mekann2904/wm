@@ -236,6 +236,7 @@ final class WindowChangeInterpreter {
     }
 
     func cancelContext(on monitor: MonitorId, windowIDs: Set<WindowId> = []) {
+        defer { engine.commit(at: .event) }
         for id in self.windowIDs(on: monitor).union(windowIDs) {
             if let origin = dragOriginState[id], let state = origin.state {
                 origin.workspace?.state = state

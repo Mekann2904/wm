@@ -53,6 +53,7 @@ extension Engine {
 
     @discardableResult
     func focusWindow(at point: Point, surfaces: () -> [AXKernel.ScreenSurface]) -> WindowId? {
+        defer { commit(at: .command) }
         func bail(_ why: String) -> WindowId? {
             Trace.log("follow-mouse bail \(why) point=(\(Int(point.x)),\(Int(point.y)))")
             return nil
@@ -191,40 +192,42 @@ extension Engine {
         if store.monitors.contains(where: { monitor in
             store.workspaces(for: monitor.id).contains { $0.overlayRetreat }
         }) {
-            return .unchanged
+            return commit(.unchanged)
         }
         alignInputFocusToPointer()
         guard let focused = focusedWindowID,
             let location = assignments[focused],
             store.workspaces(for: location.monitor).indices.contains(location.index)
         else {
-            return focusFirstAvailable()
+            return commit(focusFirstAvailable())
         }
         if suspendedDisplays.contains(location.monitor) {
-            return .refusedSuspended(location.monitor)
+            return commit(.refusedSuspended(location.monitor))
         }
 
         if let maximized = maximizedWindow(monitorID: location.monitor, workspaceIndex: location.index) {
-            guard maximized != focused else { return .unchanged }
-            return focusWindow(maximized)
+            guard maximized != focused else { return commit(.unchanged) }
+            return commit(focusWindow(maximized))
         }
 
         if let zen = zenWindow(monitorID: location.monitor, workspaceIndex: location.index) {
-            guard zen != focused else { return .unchanged }
-            return focusWindow(zen)
+            guard zen != focused else { return commit(.unchanged) }
+            return commit(focusWindow(zen))
         }
 
         if let next = neighbor(of: focused, direction: direction, location: location) {
-            return focusWindow(next)
+            return commit(focusWindow(next))
         }
 
         if direction == .left || direction == .right {
-            return crossWorkspace(
-                monitorID: location.monitor,
-                direction: direction == .right ? 1 : -1
-            ) ? .applied : .unchanged
+            return commit(
+                crossWorkspace(
+                    monitorID: location.monitor,
+                    direction: direction == .right ? 1 : -1
+                ) ? .applied : .unchanged
+            )
         }
-        return .unchanged
+        return commit(.unchanged)
     }
 
     public func focusedMonitorID() -> MonitorId {
@@ -330,11 +333,11 @@ extension Engine {
             )
         }
         let outcome = requestFocus(id)
-        guard outcome.didApply, let target = focusedWindowID else { return outcome }
+        guard outcome.didApply, let target = focusedWindowID else { return commit(outcome) }
         if let location = assignment(of: target), location.index >= 0 {
             revealFocused(monitorID: location.monitor)
         }
-        return .applied
+        return commit(.applied)
     }
 
     private func focusFirstAvailable() -> MutationOutcome {
@@ -577,6 +580,7 @@ extension Engine {
     }
 
     public func closeFocusedWindow() {
+        defer { commit(at: .command) }
         guard let id = focusedWindowID, let record = catalog.records[id] else { return }
         focusArbiter.beginClose(id)
         AXKernel.lane(for: record.pid).async { [weak self] in

@@ -1,6 +1,37 @@
 import Foundation
 
 extension Engine {
+    enum CommitPoint: String {
+        case command
+        case event
+        case publication
+        case persistence
+    }
+
+    @discardableResult
+    func commit(
+        _ effect: MutationOutcome = .applied,
+        at point: CommitPoint = .command
+    ) -> MutationOutcome {
+        #if DEBUG
+        commitDepth += 1
+        defer { commitDepth -= 1 }
+        if commitDepth == 1 {
+            auditCount += 1
+            let report = audit()
+            if let observer = Engine.auditObserver {
+                observer(point, report)
+            } else {
+                assert(
+                    report.isEmpty,
+                    "invariant \(report.first?.description ?? "unknown") at \(point.rawValue)"
+                )
+            }
+        }
+        #endif
+        return effect
+    }
+
     func audit() -> AuditReport {
         var report: AuditReport = []
         var tiled = Set<WindowId>()
@@ -28,7 +59,8 @@ extension Engine {
         if let focused = focusedWindowID {
             let panelWindows = Set(panel?.windows.values.map { $0 } ?? [])
             if !tiled.contains(focused), !floating.contains(focused),
-                !panelWindows.contains(focused), pinnedPlacements[focused] == nil
+                !panelWindows.contains(focused), pinnedPlacements[focused] == nil,
+                catalog.records[focused] == nil
             {
                 report.append(AuditFinding(.focusedWindowNotMember, window: focused))
             }
@@ -41,8 +73,16 @@ extension Engine {
         where tiled.contains(window) || floating.contains(window) {
             report.append(AuditFinding(.panelOverlapsTiled, window: window))
         }
-        for window in archived.intersection(tiled.union(floating)) {
-            report.append(AuditFinding(.hibernatedAlsoLive, window: window))
+        for (key, context) in spaceContexts {
+            let live = Set(
+                store.workspaces(for: key.monitor).flatMap {
+                    $0.state.columns.flatMap { $0 } + Array($0.floating.keys)
+                })
+            for window in context.windowIDs.intersection(live) {
+                report.append(
+                    AuditFinding(
+                        .hibernatedAlsoLive, monitor: key.monitor, window: window))
+            }
         }
         for window in pendingPanelDecision
         where tiled.contains(window) || floating.contains(window) {

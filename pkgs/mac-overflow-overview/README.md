@@ -7,7 +7,7 @@ AX API + 画面外駐機による仮想workspace (SIP無効化なし) で実装�
 
 ## 構成
 
-`Sources/OverflowKit/`は機能ごとのfolderに分かれる (`Engine/`、`Model/`、`Windows/`、`Spaces/`、`UI/`、`Bar/`、`Slide/`、`Persistence/`、`Support/`、`Daemon/`、`Contract/`)。self-testは`Sources/OverflowSelfTests/`、CLIは`Sources/CLI/`に置く。pluginは`plugins/`の下のfolder (`CapsOverlay/`、`KittyTint/`、`Wallpaper/`) に分かれ、nixの`plugins`引数がbuild時に選ぶ。以下の表のpathは`<unit名>/<unit内の相対path>`である。
+`Sources/OverflowKit/`は機能ごとのfolderに分かれる (`Engine/`、`Model/`、`Windows/`、`Spaces/`、`UI/`、`Bar/`、`Slide/`、`Persistence/`、`Support/`、`Daemon/`、`Contract/`)。self-testは`Sources/OverflowSelfTests/`、CLIは`Sources/CLI/`に置く。pluginは`plugins/`の下のfolder (`CapsOverlay/`、`KittyTint/`、`Wallpaper/`) に分かれ、nixの`plugins`引数がbuild時に選ぶ (repositoryの外のpluginはnix buildが`external/<Name>/`へcopyする。以下の表はこのrepositoryのfileだけを挙げる)。以下の表のpathは`<unit名>/<unit内の相対path>`である。
 
 <!-- sources-counts -->
 | ディレクトリ | 層 | ファイル数 |
@@ -31,7 +31,7 @@ AX API + 画面外駐機による仮想workspace (SIP無効化なし) で実装�
 | `tests/` | - | 1 |
 <!-- /sources-counts -->
 
-moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1つ。`Package.swift`は`plugins/`を走査してpluginのtargetを作る。`OverflowKit`は`Sources/OverflowKit/`、`OverflowSelfTests`は`Sources/OverflowSelfTests/`で`@testable import OverflowKit`により内部に触れる。`CLI/`はexecutableで両方と選択されたpluginに依存する。nix buildは`plugins`引数のlistだけを`swiftc`でcompileして1本のbinaryにlinkする。`@testable`のために`OverflowKit`は`-enable-testing`でcompileする (`Package.swift`の`unsafeFlags`)。pluginはflagなしで、nix buildでは`modules/api` (`OverflowKit`と`OverflowSelfTests`のmodule) だけに対してcompileするので、kitのinternalな宣言はpluginから見えない。
+moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1つ。`Package.swift`は`plugins/`を走査してpluginのtargetを作る。`OverflowKit`は`Sources/OverflowKit/`、`OverflowSelfTests`は`Sources/OverflowSelfTests/`で`@testable import OverflowKit`により内部に触れる。`CLI/`はexecutableで両方と選択されたpluginに依存する。nix buildは選択されたplugin (`plugins/`のものと、`pluginSources`から`external/<Name>/`へcopyしたもの) だけを`swiftc`でcompileして1本のbinaryにlinkする。`@testable`のために`OverflowKit`は`-enable-testing`でcompileする (`Package.swift`の`unsafeFlags`)。pluginはflagなしで、nix buildでは`modules/api` (`OverflowKit`と`OverflowSelfTests`のmodule) だけに対してcompileするので、kitのinternalな宣言はpluginから見えない。
 
 | ファイル | 役割 |
 |---|---|
@@ -120,7 +120,7 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `Bar/BarDns.swift` | カレンダーpopup右列のDNS切り替え (networksetup get/set + dig実測latency、pure層はself-test固定) |
 | `Bar/EmbeddedBarAssets.swift` | `Assets/*.svg`を`embed-svg.py`でbase64化したicon定数 (nix buildのbuildPhaseが生成) |
 | `CLI/main.swift` | `--self-test` / `daemon` / `bar` / CLI。SIGTERM復帰、flock単一instance |
-| `CLI/InstalledPlugins.swift` | `tools/plugin-list.py --emit-swift`が生成する合成根。nixの`plugins` listの型とpluginのself-test suiteを持つ |
+| `CLI/InstalledPlugins.swift` | `tools/plugin-list.py --emit-swift`が生成する合成根。buildが選んだpluginの型とpluginのself-test suiteを持つ |
 | `Daemon/DaemonMain.swift` / `Daemon/Bench.swift` | `daemon` コマンドの合成根 (`DaemonMain` と `NSApplicationDelegate`) と開発用の `Bench` |
 | `Daemon/App.swift` | CLIが呼ぶ入口 (`App.runDaemon`/`App.runBar`/`App.runBench`)。`DaemonMain`・`BarMain`・`Bench`はinternalで、`App`を名指せるのはCLIだけ |
 | `OverflowSelfTests/SelfTest.swift` / `OverflowSelfTests/SelfTestModel.swift` / `OverflowSelfTests/SelfTestEngine.swift` | Hyprland版ctestの移植とmodel/engine core (column挿入・geometry・publication generation・float/workspace保持) |
@@ -179,11 +179,63 @@ Appleがwindow managerのために用意した定数の一つ一つに、WMの�
 
 ## plugin
 
-pluginは`plugins/`直下のdirectory 1つと、それが作るSwift module 1つ (directory名がmodule名)。daemonと同じbinaryにlinkされるが、`OverflowKit`には入らない (`Package.swift`は`plugins/`を走査してtargetを作る。nix buildは`plugins`引数のmoduleだけをcompileしてlinkする)。`bar`は`Sources/OverflowKit/Bar/`のcoreで、pluginではない (別processの`bar`コマンド)。
+pluginはdirectory 1つと、それが作るSwift module 1つ (directory名がmodule名)。置き場所は2つで、形も規則も同じ。このrepositoryのpluginは`plugins/<Name>/`に置く (`Package.swift`が`plugins/`を走査してSwiftPMのtargetを作る)。repositoryの外で書かれたpluginは、nix buildが`pluginSources.<Name>`のsourceをbuild treeの`external/<Name>/`へcopyする。`external/`はこのrepositoryには存在せず (`.gitignore`が無視する)、SwiftPMも`README.md`の構成の表も見ない。どちらのpluginもdaemonと同じbinaryにlinkされ、`OverflowKit`には入らない。`bar`は`Sources/OverflowKit/Bar/`のcoreで、pluginではない (別processの`bar`コマンド)。
 
-入口は`plugins/<Name>/Plugin.swift`の`public final class Feature: OverflowPlugin` 1つだけ (`tools/plugin-list.py`がそう要求する)。状態は`Feature`が所有し、engineの操作は`PluginContext.host` (`PluginHost`。`Engine`が準拠する) 越しにだけ呼ぶ。`Engine`の型は受け取れない (kitのinternalな宣言で、nix buildはpluginを`modules/api`だけに対してcompileするのでcompilerが拒む)。
+入口は`Plugin.swift`の`public final class Feature: OverflowPlugin` 1つだけ (`tools/plugin-list.py`がそう要求する)。状態は`Feature`が所有し、engineの操作は`PluginContext.host` (`PluginHost`。`Engine`が準拠する) 越しにだけ呼ぶ。最小のfileは次の1つで、`tests/fixture-plugin/`にself-test付きの例がある。
 
-daemonが呼ぶ順:
+```swift
+import OverflowKit
+
+public final class Feature: OverflowPlugin {
+    public init(context: PluginContext) {}
+
+    public static let commands: [PluginCommandSpec] = [
+        Feature.make("tabs <toggle>", on: Feature.self) { _, _ in .success() }
+    ]
+
+    public func start() {}
+}
+```
+
+### nixからbuildする
+
+pluginのfileは自分のrepositoryに置き、そのdirectoryを属性名込みで渡す。このrepositoryのtracked fileは1つも変えない。
+
+```nix
+moo = pkgs.callPackage ./pkgs/mac-overflow-overview.nix {
+  pluginSources.Tabs = ./wm-plugins/Tabs;
+  extraFrameworks = [ "CoreImage" ];
+};
+```
+
+- `pluginSources.<Name>`はpluginのSwift fileを置いたdirectory (または`$out`がそれであるderivation)。名前は属性名で、store pathの末尾ではない。Swiftのidentifier (`[A-Za-z_][A-Za-z0-9_]*`) でなければならず、coreのunit名 (`Model`、`Engine`など)、予約名 (`OverflowKit`、`OverflowSelfTests`、`mac-overflow-overview`)、このrepositoryの`plugins/`にあるdirectory名 (`CapsOverlay`、`KittyTint`、`Wallpaper`) は使えない。
+- `plugins`をunsetにすると、`plugins/`の全directory (sort順) に`pluginSources`の全属性名 (sort順) を足したものをlinkする。`plugins = [ "CapsOverlay" "Tabs" ]`はその並びの選択で、このとき`pluginSources`の名前はすべてlistに入っていなくてはならない。`plugins = []`はcoreだけでbuildできる。
+- `extraFrameworks`の各名前はpluginのcompile行とlink行に`-framework <name>`として乗る。`extraSwiftFlags`のような他のescape hatchはない (flagは`-I`を足して境界を動かせるから)。
+
+nixは評価の時点で、buildを始める前に次を拒む。
+
+```text
+pluginSources name '9Tabs' is not a Swift identifier
+pluginSources names Tabs, which is not in plugins
+plugin CapsOverlay exists as both a built-in and an external source
+pluginSources.Tabs is neither a path nor a derivation
+```
+
+build treeでは`tools/plugin-list.py --check`が選択の各名前を`plugins/<Name>`と`external/<Name>`の2つのrootで解決し、見つかったどちらにも同じ規則を課す。pluginを外すとmoduleごとlinkされないので、そのcommandはusageにもdaemonのdispatchにも現れない。
+
+### 拒まれるもの
+
+compilerが拒むもの。plugin moduleは`modules/api` (`OverflowKit`と`OverflowSelfTests`) だけに対してcompileされ、別のpluginのmoduleは`modules/plugins/`に置かれる。だから`Engine`をはじめkitのinternalな宣言は`import OverflowKit`の後にも存在せず (`cannot find type 'Engine' in scope`)、pluginが別のpluginをimportすることもできない (`no such module 'CapsOverlay'`)。`checkPhase`はこの2つと、`tests/fixture-plugin/`を`modules/api`だけに対してcompileすることを毎回確かめる。
+
+textでしか閉じられないものを`tools/plugin-list.py --check`が両方のrootの全Swift fileに課す。
+
+- `Plugin.swift`に`public final class Feature: OverflowPlugin`は1つだけ
+- `@testable`も`@_spi`も書かない (`OverflowKit`は`OverflowSelfTests`のために`-enable-testing`でcompileされるので、`@testable import OverflowKit`はinternalをすべて晒す)
+- `audience`が`cli`の宣言 (`App`とそのmember) を書かない。CLIのentry pointで、compilerはpluginからこれを見せてしまう
+
+pluginから見えるのは`tools/plugin-api.tsv`の`audience`が`plugin`の行だけ。この表は`OverflowKit`と`OverflowSelfTests`のpublicな宣言とpublicな型のmemberを1行ずつ並べたもの (`tools/plugin-api.py --write`) で、このrepositoryの2つのversion間でdiffすればそれがpluginへの移行costである。
+
+### daemonが呼ぶ順
 
 - `init(context:)` — `DaemonDelegate.init`で生成する。`context`は`config`、`events`、`host`を持つ
 - `start()` — `applicationDidFinishLaunching`で、各pluginのcommandを登録してからlist順に1回ずつ
@@ -197,24 +249,38 @@ commandは`static let commands: [PluginCommandSpec]`に`Feature.make("usage", on
 
 extension点 (`LayoutExtension`/`InputExtension`) は単一所有。`context.host.claim(layoutExtension:)`と`claim(inputExtension:)`が`Bool`を返し、2人目は拒否されてstderrにclaimantの型名が出る。`CapsOverlay`は`CapsOverlayController`で両方を1回だけclaimする。
 
+### self-test
+
 self-testはpluginのdirectoryに置く自由関数 (`func name(_ test: inout SelfTest)`) で、`extension Feature: PluginSelfTests`の`static let selfTests: [SelfTestSuite]`に並べる。`--self-test`はcoreのsuiteの後にこれらを走らせる (`SelfTest.run(pluginSuites:)`)。pluginのdirectory内で`extension SelfTest`を書くと、そのblockは`OverflowSelfTests`に帰属し、pluginの型を使った時点で`OverflowSelfTests uses <Name>`としてlayer gateが落とす。
 
-pluginを足す順:
+### 開発のloop
 
-1. `plugins/<Name>/`を作り、`Plugin.swift`に`Feature`を書く
-2. pluginのdirectoryを追加・削除したときは`swift package purge-cache`を実行する (SwiftPMはmanifestのdirectory走査をcacheする。nix buildは毎回評価するので不要)
-3. `python3 tools/plugin-list.py --emit-swift > Sources/CLI/InstalledPlugins.swift`で合成根を再生成してcommitする。toolはnixの既定listを選択として読むので、新名がまだlistにないときは`--plugins`で渡す
-4. `pkgs/mac-overflow-overview.nix`の既定の`plugins` listに名前を足す (手で保つ唯一のlist)
-5. `python3 tools/layer-gate.py` (`Plugins` rank。pluginは他のpluginを使ってはならない) と`python3 tools/plugin-list.py --check` (pluginのfileが`@testable`・`@_spi`・cliの`App`を書いていないことも確かめる)
-6. `plugins = [ "<Name>" ]`と`plugins = []`の両方でbuildする
-
-build時の選択はderivationの`plugins`引数。既定は`[ "CapsOverlay" "KittyTint" "Wallpaper" ]`。空listはcoreだけ、単独・組み合わせは名前を並べる。
+SwiftPMはpackage rootの上のdirectoryを見られないので、開発中は`plugins/<Name>`へsymlinkを張る。終わったらtracked fileを戻してsymlinkを外す。
 
 ```sh
-nix-build -E 'with import <nixpkgs> {}; callPackage ./pkgs/mac-overflow-overview.nix { plugins = [ "Wallpaper" ]; }'
+ln -s ~/cfg/wm-plugins/Tabs pkgs/mac-overflow-overview/plugins/Tabs
+python3 tools/plugin-list.py --emit-swift > Sources/CLI/InstalledPlugins.swift
+swift package purge-cache && swift build && .build/debug/mac-overflow-overview --self-test
+git checkout Sources/CLI/InstalledPlugins.swift && rm pkgs/mac-overflow-overview/plugins/Tabs
 ```
 
-pluginを外すとmoduleごとlinkされないので、そのcommandはusageにもdaemonのdispatchにも現れない。
+`plugin-list.py`は選択を渡さなければ`plugins/`の全directory (symlinkを含む) を選択として扱う。`Sources/CLI/InstalledPlugins.swift`はこのrepositoryのpluginについてcommitされた生成物で、nix buildは毎回それを`plugins/`の内容と突き合わせてから、選択で上書きしたものをbuildする (2つ目のlistではない)。だからloopの最後の行で両方を戻す。tracked fileかsymlinkのどちらかを残すと`python3 tools/plugin-list.py --check`が落ちる。
+
+Releaseはnixのcallだけで、どちらの経路でもこのrepositoryのtracked fileは編集しない。このrepositoryのcheckoutから自分のpluginだけをbuildして確かめるには次のようにする。
+
+```sh
+nix-build -E 'with import <nixpkgs> {}; callPackage ./pkgs/mac-overflow-overview.nix { pluginSources.Tabs = ./wm-plugins/Tabs; }'
+result/bin/mac-overflow-overview usage
+result/bin/mac-overflow-overview --self-test
+```
+
+### このrepositoryにpluginを足す順
+
+1. `plugins/<Name>/`を作り、`Plugin.swift`に`Feature`を書く
+2. `swift package purge-cache`を実行する (SwiftPMはmanifestのdirectory走査をcacheする。nix buildは毎回評価するので不要)
+3. `python3 tools/plugin-list.py --emit-swift > Sources/CLI/InstalledPlugins.swift`で合成根を再生成してcommitする (選択なしなので`plugins/`の全directoryが乗る)
+4. `python3 tools/layer-gate.py` (`Plugins` rank。pluginは他のpluginを使ってはならない) と`python3 tools/plugin-list.py --check`
+5. `plugins = []`と`plugins = [ "<Name>" ]`の両方でもbuildする
 
 ## コマンド
 
@@ -1627,7 +1693,7 @@ costを`--bench`のmedian (5回、2026-11-26) で比べた。Xcode 27.2のbuild�
 書いた型名からディレクトリ間の参照を読み、層順序 (`Model`, `Support`,
 `Spaces`/`Bar`, `Windows`/`Persistence`/`Slide`, `Contract`, `Engine`, `UI`,
 `Daemon`/`OverflowSelfTests`, `Plugins`, `CLI`) の上向き参照が`tools/layer-baseline.tsv`に載った対以外に
-ないことを確かめる。`Plugins`は`plugins/`の各ディレクトリが入る予約rankで、pluginが
+ないことを確かめる。`Plugins`は`plugins/`と`external/`の各ディレクトリが入る予約rankで、pluginが
 別のpluginを名指すと`plugin A uses plugin B`として落ちる。載った対が解消されたら行を消す
 (消さないと失敗する)。毎回、`Model/`に`Engine`を書き足したコピー、`Model/`に
 `CapsOverlay.Feature`を書き足したコピー、`Wallpaper/`に
@@ -1649,15 +1715,14 @@ costを`--bench`のmedian (5回、2026-11-26) で比べた。Xcode 27.2のbuild�
 `OverflowKit`と`OverflowSelfTests`のpublicな宣言とpublicな型のmemberを1行ずつ並べた表で、
 `--check`はtext走査で作り直した表と突き合わせる (`--write`で書き直す)。pluginが見えるのは
 この表のうち`audience`が`plugin`の行だけ。続いて`modules/api`だけに対して`Engine`、
-`DaemonMain`、plugin moduleを名指す3つのprobeを`swiftc -typecheck`し、3つとも拒まれることを確かめる。
+`DaemonMain`、plugin moduleを名指す3つのprobeを`swiftc -typecheck`し、3つとも拒まれることと、`tests/fixture-plugin/`が`modules/api`だけに対してcompileできることを確かめる。
 
 ### pluginを足す
 
 1. `plugins/<Name>/Plugin.swift`に`public final class Feature: OverflowPlugin`を置く。
-2. `pkgs/mac-overflow-overview.nix`の`plugins`の既定listに`"<Name>"`を1語足す。
-3. `python3 tools/plugin-list.py --emit-swift > Sources/CLI/InstalledPlugins.swift`で合成根を作り直す。
-4. `swift package purge-cache`を実行する。SwiftPMのmanifest cacheは`Package.swift`の内容でしか無効化されず、directoryの追加を見ない。
-5. `python3 tools/plugin-list.py --check`と`swift build`で確かめる。
+2. `swift package purge-cache`を実行する。SwiftPMのmanifest cacheは`Package.swift`の内容でしか無効化されず、directoryの追加を見ない。
+3. `python3 tools/plugin-list.py --emit-swift > Sources/CLI/InstalledPlugins.swift`で合成根を作り直す (選択なしなので`plugins/`の全directoryが乗る)。
+4. `python3 tools/plugin-list.py --check`と`swift build`で確かめる。nix buildは`plugins`をunsetにすれば`plugins/<Name>/`を自動で選ぶ。
 
 `python3 tools/concurrency-warnings.py --out DIR`は`-strict-concurrency=complete`で
 コンパイルし、診断を行ごとに`concurrency-warnings.tsv`、ファイルごとの数

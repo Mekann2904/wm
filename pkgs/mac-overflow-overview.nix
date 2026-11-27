@@ -161,6 +161,10 @@ Engine cannot find type 'Engine' in scope
 DaemonMain cannot find type 'DaemonMain' in scope
 CapsOverlay no such module 'CapsOverlay'
 PROBES
+    mkdir -p fixture-probe
+    swiftc -O -wmo -parse-as-library -module-name Fixture -I modules/api -emit-object -o fixture-probe/Fixture.o \
+      tests/fixture-plugin/*.swift
+    echo "fixture compiled as an external plugin against modules/api alone: 1"
     python3 tools/plugin-api.py --self-test
     python3 tools/plugin-api.py --check
     ./mac-overflow-overview --self-test

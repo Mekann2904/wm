@@ -919,11 +919,12 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     for name in ("check", "strip"):
         subparser = commands.add_parser(name)
-        subparser.add_argument("--root", default=default_root())
+        subparser.add_argument("--root")
         if name == "strip":
             subparser.add_argument("--worksheet", required=True)
             subparser.add_argument("--dry-run", action="store_true")
     arguments = parser.parse_args()
+    arguments.root = arguments.root or default_root()
     if arguments.command == "check":
         findings = findings_for(arguments.root)
         for line in findings[:200]:

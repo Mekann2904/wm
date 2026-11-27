@@ -331,14 +331,14 @@ def self_test():
         if not all(checks):
             print("SELF-TEST FAILED: %s" % checks)
             return 1
-        return ("SELF-TEST PASSED: %d checks; a file without a row fails, a stale row fails, a key without a row fails, "
-                "an out-of-date counts block fails, a bare name resolves to CLI/, --write regenerates both blocks" % len(checks))
+        print("SELF-TEST PASSED: %d checks; a file without a row fails, a stale row fails, a key without a row fails, "
+              "an out-of-date counts block fails, a bare name resolves to CLI/, --write regenerates both blocks" % len(checks))
+        return 0
 
 
 def main():
     if "--self-test" in sys.argv[1:]:
-        print(self_test())
-        return 0
+        return self_test()
     parser = argparse.ArgumentParser(usage=USAGE)
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--write", action="store_true")

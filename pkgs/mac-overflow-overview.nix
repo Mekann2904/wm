@@ -85,6 +85,7 @@ stdenv.mkDerivation (finalAttrs: {
     runHook preCheck
     python3 tools/layer-gate.py
     python3 tools/readme-tables.py --check
+    python3 tools/readme-tables.py --self-test
     python3 tools/apple-api.py --check
     python3 tools/apple-api.py --self-test
     mkdir -p api-probe

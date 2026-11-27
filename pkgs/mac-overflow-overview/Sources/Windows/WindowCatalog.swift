@@ -49,6 +49,15 @@ public final class WindowCatalog {
     private(set) var windowServerIDs: Set<WindowId>?
     private(set) var recycledIDs: Set<WindowId> = []
     private(set) var lastScanFailed = false
+    private(set) var verdictStreak = 0
+    private(set) var lastScanVerdict = PresencePolicy.Verdict(allowsRemoval: true, streak: 0)
+    private var lastScanObservedAt: CFAbsoluteTime?
+    var livenessProbe: (WindowId) -> AXKernel.CGWindowSnapshot? = { id in
+        guard let info = AXKernel.windowServerInfo(id) else { return nil }
+        return AXKernel.CGWindowSnapshot(
+            id: id, pid: info.ownerPID, layer: info.layer, ownerName: info.ownerName,
+            bounds: info.bounds, onScreen: true)
+    }
 
     public static let scanQueue = DispatchQueue(
         label: "mac-overflow-overview.catalog-scan", qos: .utility
@@ -336,16 +345,10 @@ public final class WindowCatalog {
         }
         var restoredAny = false
         var minimizedAny = false
-        for record in scan.discovered where records[record.windowID] == nil {
-            records[record.windowID] = record
-        }
         for (id, frame) in scan.frameUpdates {
             guard let record = records[id], scan.observedAt >= record.frameObservedAt else { continue }
             record.frame = frame
             record.frameObservedAt = scan.observedAt
-        }
-        for id in scan.seen {
-            catalogicallyKnown.insert(id)
         }
         for id in scan.seen where !scan.offScreen.contains(id) {
             guard let record = records[id], record.presumedMinimized else { continue }
@@ -365,11 +368,31 @@ public final class WindowCatalog {
             || restoredAny || minimizedAny
             || !recycledIDs.isEmpty
             || (scan.listed != nil && !missing.isEmpty && !SessionSight.blind)
-        if scan.listed != nil, !missing.isEmpty, !SessionSight.blind {
-            for id in missing where catalogicallyKnown.contains(id) {
-                records[id] = nil
-                catalogicallyKnown.remove(id)
-            }
+        guard scan.listed != nil else {
+            lastScanVerdict = PresencePolicy.Verdict(
+                allowsRemoval: false, streak: verdictStreak)
+            return
+        }
+        guard lastScanObservedAt != scan.observedAt else { return }
+        lastScanObservedAt = scan.observedAt
+        let verdict = PresencePolicy.verdict(
+            missing: missing.count,
+            total: scan.knownAtScanStart.count,
+            sessionUnavailable: SessionSight.blind,
+            streak: verdictStreak
+        )
+        verdictStreak = verdict.streak
+        lastScanVerdict = verdict
+        guard verdict.allowsRemoval else { return }
+        for record in scan.discovered
+        where scan.seen.contains(record.windowID) && records[record.windowID] == nil {
+            records[record.windowID] = record
+            catalogicallyKnown.insert(record.windowID)
+        }
+        for id in missing where catalogicallyKnown.contains(id) {
+            guard livenessProbe(id) == nil else { continue }
+            records[id] = nil
+            catalogicallyKnown.remove(id)
         }
     }
 

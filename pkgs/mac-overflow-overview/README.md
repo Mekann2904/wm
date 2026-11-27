@@ -12,7 +12,7 @@ AX API + 画面外駐機による仮想workspace (SIP無効化なし) で実装�
 <!-- sources-counts -->
 | ディレクトリ | 層 | ファイル数 |
 |---|---|---|
-| `Model/` | 1 | 7 |
+| `Model/` | 1 | 8 |
 | `Support/` | 2 | 10 |
 | `Bar/` | 3 | 6 |
 | `Spaces/` | 3 | 7 |
@@ -22,7 +22,7 @@ AX API + 画面外駐機による仮想workspace (SIP無効化なし) で実装�
 | `Engine/` | 5 | 35 |
 | `UI/` | 6 | 4 |
 | `Daemon/` | 7 | 2 |
-| `SelfTests/` | 7 | 39 |
+| `SelfTests/` | 7 | 40 |
 | `PluginCapsOverlay/` | 8 | 4 |
 | `PluginKittyTint/` | 8 | 1 |
 | `PluginWallpaper/` | 8 | 3 |
@@ -41,6 +41,7 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `Model/Bezier.swift` | hyprutils `CBezierCurve` の移植。`default`制御点 (0.0,0.75),(0.15,1.0) |
 | `Model/BarStyle.swift` | status barの高さ・透過率・padding・フォント (`NSFont`)・文字色 (`NSColor`) の定数と関数 |
 | `Model/MonitorInfo.swift` | monitorのid (`MonitorId`)・UUID・workArea/frame (`Box`)・backingScaleと、`NSScreen`からの一覧 (`MonitorInfo.all()`)、displayの同一性 |
+| `Model/Presence.swift` | presenceの判定器: listingのmass vanishを3回まで保留する`PresencePolicy.verdict` (catalogとrowが共有する唯一の規則) |
 | `Engine/LayoutPublication.swift` | C++ `LayoutPublicationCoordinator` の移植。animated layout publicationのgeneration管理 (commit 33b384a相当) |
 | `Support/Config.swift` | TOMLの厳密サブセットparser (`inner-gap`/`outer-gap`=Hyprland gaps、`[border]`=border_size/col.active_border/col.inactive_border) |
 | `Support/OverviewAppearance.swift` | overview描画のpure層: 表示可否の判定、backdropの不透明度、枠の幅と角丸、`#rrggbb`の色、枠の描画 (`CGContext`) |
@@ -127,6 +128,7 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `SelfTests/SelfTestProperty.swift` | modelのproperty suite (20 seed × 150 op)、greedy shrinker、`MOO_PROPERTY_SEED` replay |
 | `SelfTests/SelfTestPropertyEngine.swift` | engineのproperty suite (`FixtureWorld`、6 seed × 60 op、pid帯とAX laneの返却) |
 | `SelfTests/SelfTestRobustness.swift` | robustness系suiteのdispatcher (unitごとに1行を足す) |
+| `SelfTests/SelfTestFaultsCatalog.swift` | catalogのfault injection: 部分listing・live windowの欠落・mass vanishのladder・H20の猶予 (windowList seam経由) |
 | `SelfTests/SelfTestPanel.swift` / `SelfTests/SelfTestMaximize.swift` / `SelfTests/SelfTestZen.swift` / `SelfTests/SelfTestNativeFullscreen.swift` / `SelfTests/SelfTestBar.swift` / `SelfTests/SelfTestTint.swift` | panel dock、maximize/zen/native fullscreen、status bar、solid-black tint |
 | `SelfTests/SelfTestCapsLock.swift` / `SelfTests/SelfTestOverlaySeam.swift` | caps lockのkey決定 (core inputが`caps-overlay.enabled`を読む)、layout/input extension越しのengine gate (overlay frame・newcomer・retreat・zen・release) |
 | `SelfTests/SelfTestPersistence.swift` / `SelfTests/SelfTestWallpaperCache.swift` | state.jsonのflushと版移行、共用wallpaper cache (bound計算・hit/再decode契約・実decode上限) |

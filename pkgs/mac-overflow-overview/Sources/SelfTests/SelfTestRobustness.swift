@@ -8,5 +8,6 @@ extension SelfTest {
         auditCoverage()
         modelProperty()
         engineProperty()
+        catalogFaults()
     }
 }

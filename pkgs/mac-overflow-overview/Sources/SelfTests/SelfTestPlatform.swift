@@ -1262,52 +1262,52 @@ extension SelfTest {
 
     mutating func blindnessVerdictRules() {
         check(
-            Engine.blindnessVerdict(missing: 0, totalCount: 3, sessionUnavailable: false, streak: 2)
-                .removalsAllowed,
+            PresencePolicy.verdict(missing: 0, total: 3, sessionUnavailable: false, streak: 2)
+                .allowsRemoval,
             "no vanishing always allows removals"
         )
         check(
-            Engine.blindnessVerdict(missing: 0, totalCount: 3, sessionUnavailable: false, streak: 2)
-                .nextStreak == 0,
+            PresencePolicy.verdict(missing: 0, total: 3, sessionUnavailable: false, streak: 2)
+                .streak == 0,
             "a sighted pass resets the streak even after a locked dwell"
         )
         for streak in 0...20 {
-            let verdict = Engine.blindnessVerdict(
-                missing: 4, totalCount: 5, sessionUnavailable: true, streak: streak
+            let verdict = PresencePolicy.verdict(
+                missing: 4, total: 5, sessionUnavailable: true, streak: streak
             )
-            check(verdict.removalsAllowed == false, "locked sessions never trust mass vanishing (streak \(streak))")
-            check(verdict.nextStreak == streak, "locked dwell neither builds nor resets the streak")
+            check(verdict.allowsRemoval == false, "locked sessions never trust mass vanishing (streak \(streak))")
+            check(verdict.streak == streak, "locked dwell neither builds nor resets the streak")
         }
         for (missing, total) in [(1, 1), (1, 2)] {
-            let verdict = Engine.blindnessVerdict(
-                missing: missing, totalCount: total, sessionUnavailable: true, streak: 2
+            let verdict = PresencePolicy.verdict(
+                missing: missing, total: total, sessionUnavailable: true, streak: 2
             )
             check(
-                verdict.removalsAllowed == false,
+                verdict.allowsRemoval == false,
                 "locked sessions block single/partial vanishing too (\(missing) of \(total))"
             )
-            check(verdict.nextStreak == 2, "locked single/partial vanishing holds the streak")
+            check(verdict.streak == 2, "locked single/partial vanishing holds the streak")
         }
-        let ordinary = Engine.blindnessVerdict(
-            missing: 1, totalCount: 2, sessionUnavailable: false, streak: 2
+        let ordinary = PresencePolicy.verdict(
+            missing: 1, total: 2, sessionUnavailable: false, streak: 2
         )
-        check(ordinary.removalsAllowed, "unlocked partial vanishing is an ordinary close")
-        check(ordinary.nextStreak == 0, "an ordinary close resets the streak")
+        check(ordinary.allowsRemoval, "unlocked partial vanishing is an ordinary close")
+        check(ordinary.streak == 0, "an ordinary close resets the streak")
         check(
-            Engine.blindnessVerdict(missing: 3, totalCount: 3, sessionUnavailable: false, streak: 0)
-                .removalsAllowed == false,
+            PresencePolicy.verdict(missing: 3, total: 3, sessionUnavailable: false, streak: 0)
+                .allowsRemoval == false,
             "first unlocked blind pass is blocked"
         )
         check(
-            Engine.blindnessVerdict(missing: 3, totalCount: 3, sessionUnavailable: false, streak: 2)
-                .nextStreak == 3,
+            PresencePolicy.verdict(missing: 3, total: 3, sessionUnavailable: false, streak: 2)
+                .streak == 3,
             "unlocked blind passes build the streak"
         )
-        let trusted = Engine.blindnessVerdict(
-            missing: 3, totalCount: 3, sessionUnavailable: false, streak: 3
+        let trusted = PresencePolicy.verdict(
+            missing: 3, total: 3, sessionUnavailable: false, streak: 3
         )
-        check(trusted.removalsAllowed, "a genuinely unlocked mass close is eventually trusted")
-        check(trusted.nextStreak == 0, "trusting the evidence resets the streak")
+        check(trusted.allowsRemoval, "a genuinely unlocked mass close is eventually trusted")
+        check(trusted.streak == 0, "trusting the evidence resets the streak")
     }
 
     mutating func monitorWorkAreaBarReservation() {

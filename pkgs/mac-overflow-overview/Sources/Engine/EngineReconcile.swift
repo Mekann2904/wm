@@ -64,28 +64,13 @@ extension Engine {
         guard totalCount > 0 else { return true }
         let missing = locations.keys.filter { !known.contains($0) }.count
 
-        let verdict = Engine.blindnessVerdict(
+        let verdict = PresencePolicy.verdict(
             missing: missing,
-            totalCount: totalCount,
+            total: totalCount,
             sessionUnavailable: missing > 0 && SessionSight.blind,
-            streak: blindnessStreak
+            streak: catalog.lastScanVerdict.streak
         )
-        blindnessStreak = verdict.nextStreak
-        return verdict.removalsAllowed
-    }
-
-    static func blindnessVerdict(
-        missing: Int,
-        totalCount: Int,
-        sessionUnavailable: Bool,
-        streak: Int
-    ) -> (removalsAllowed: Bool, nextStreak: Int) {
-        if missing <= 0 { return (true, 0) }
-        if sessionUnavailable { return (false, streak) }
-        let massVanishing = missing > totalCount / 2 && totalCount >= 2
-        if !massVanishing { return (true, 0) }
-        let next = streak + 1
-        return next > 3 ? (true, 0) : (false, next)
+        return verdict.allowsRemoval
     }
 
     private func hasVisibleDrift(monitor: MonitorInfo, workspaceIndex: Int) -> Bool {
@@ -352,7 +337,7 @@ extension Engine {
             var gone = Set<WindowId>()
             for (id, location) in locations
             where !suspendedDisplays.contains(location.monitor)
-                && (!known.contains(id) || catalog.isRecycled(id)) {
+                && (catalog.isRecycled(id) || (!known.contains(id) && livenessProbe(id) == nil)) {
                 gone.insert(id)
                 touchedMonitors.insert(location.monitor)
             }

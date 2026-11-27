@@ -236,7 +236,6 @@ public final class Engine {
     }
     var deferred = DeferredIntake()
     var displayWork: [MonitorId: DisplayWork] = [:]
-    var blindnessStreak = 0
     var lastCrossWorkspaceAt: [MonitorId: CFAbsoluteTime] = [:]
     #if DEBUG
     var commitDepth = 0
@@ -295,6 +294,7 @@ public final class Engine {
         applier.onFrameMismatch = { [weak self] id, target, observed in
             self?.handleFrameMismatch(id, target: target, observed: observed)
         }
+        catalog.livenessProbe = { [weak self] id in self?.livenessProbe(id) ?? nil }
     }
 
     private func makeAnimator() -> Animator {

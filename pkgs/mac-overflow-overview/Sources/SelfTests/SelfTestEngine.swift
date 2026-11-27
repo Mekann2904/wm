@@ -1969,7 +1969,9 @@ extension SelfTest {
                 observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: []
             )
         }
-        engine.fullReconcile()
+        for _ in 0..<4 {
+            engine.fullReconcile()
+        }
         check(
             engine.assignments[gone] == nil && engine.floatingAssignments[gone] == nil,
             "scan removal: no tiled, floating or pinned membership survives"
@@ -2095,6 +2097,7 @@ extension SelfTest {
                     frames[record.windowID] = record.frame
                 } else {
                     discovered.append(record)
+                    seen.insert(record.windowID)
                 }
             }
             return .init(

@@ -16,8 +16,7 @@ let pluginTargets: [Target] = plugins.map { directory in
     .target(
         name: directory,
         dependencies: ["OverflowKit", "OverflowSelfTests"],
-        path: "plugins/\(directory)",
-        swiftSettings: [.unsafeFlags(["-enable-testing"])]
+        path: "plugins/\(directory)"
     )
 }
 

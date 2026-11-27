@@ -37,14 +37,14 @@ stdenv.mkDerivation (finalAttrs: {
     python3 tools/plugin-list.py --emit-swift > Sources/CLI/InstalledPlugins.swift
     kit=( $(find Sources/OverflowKit -name '*.swift' | sort) )
     selftests=( $(find Sources/OverflowSelfTests -name '*.swift' | sort) )
-    mkdir -p modules
+    mkdir -p modules/api modules/plugins
     swiftc -O -wmo -enable-testing -parse-as-library -module-name OverflowKit \
-      -emit-module -emit-module-path modules/OverflowKit.swiftmodule \
+      -emit-module -emit-module-path modules/api/OverflowKit.swiftmodule \
       -emit-object -o OverflowKit.o \
       ''${kit[@]}
     swiftc -O -wmo -enable-testing -parse-as-library -module-name OverflowSelfTests \
-      -I modules \
-      -emit-module -emit-module-path modules/OverflowSelfTests.swiftmodule \
+      -I modules/api \
+      -emit-module -emit-module-path modules/api/OverflowSelfTests.swiftmodule \
       -emit-object -o OverflowSelfTests.o \
       ''${selftests[@]}
     for name in ''${plugins[@]}; do
@@ -53,13 +53,13 @@ stdenv.mkDerivation (finalAttrs: {
         echo "plugin $name has no Swift file under plugins/$name"
         exit 1
       fi
-      swiftc -O -wmo -enable-testing -parse-as-library -module-name "$name" -I modules \
-        -emit-module -emit-module-path "modules/$name.swiftmodule" \
+      swiftc -O -wmo -parse-as-library -module-name "$name" -I modules/api \
+        -emit-module -emit-module-path "modules/plugins/$name.swiftmodule" \
         -emit-object -o "$name.o" \
         ''${files[@]}
     done
     plugin_objects=( ''${plugins[@]/%/.o} )
-    swiftc -O -module-name OverflowCLI -I modules \
+    swiftc -O -module-name OverflowCLI -I modules/api -I modules/plugins \
       Sources/CLI/main.swift Sources/CLI/InstalledPlugins.swift OverflowKit.o OverflowSelfTests.o ''${plugin_objects[@]} \
       -framework Cocoa \
       -framework CoreVideo \

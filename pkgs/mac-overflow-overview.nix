@@ -30,29 +30,6 @@ stdenv.mkDerivation (finalAttrs: {
   buildPhase = ''
     runHook preBuild
 
-    pi_svg="$(python3 embed-svg.py --recolor '#000=#fff' Assets/pi.svg | base64 | tr -d '\n')"
-    codex_svg="$(python3 embed-svg.py --recolor 'currentColor=#fff' Assets/codex.svg | base64 | tr -d '\n')"
-    cloudflare_svg="$(python3 embed-svg.py --recolor 'currentColor=#fff' Assets/cloudflare.svg | base64 | tr -d '\n')"
-    google_svg="$(python3 embed-svg.py --recolor 'currentColor=#fff' Assets/google.svg | base64 | tr -d '\n')"
-    cat > Sources/Bar/EmbeddedBarAssets.swift <<EOF
-    import AppKit
-    import Foundation
-
-    enum BarAssets {
-        private static func svg(_ encoded: String) -> NSImage? {
-            guard let data = Data(base64Encoded: encoded),
-                  let image = NSImage(data: data) else { return nil }
-            image.isTemplate = false
-            return image
-        }
-
-        static let piIcon = svg("$pi_svg")
-        static let codexIcon = svg("$codex_svg")
-        static let cloudflareIcon = svg("$cloudflare_svg")
-        static let googleIcon = svg("$google_svg")
-    }
-    EOF
-
     plugins=( ${lib.escapeShellArgs plugins} )
     export OVERFLOW_PLUGINS="''${plugins[*]}"
     python3 tools/plugin-list.py --check
@@ -95,6 +72,7 @@ stdenv.mkDerivation (finalAttrs: {
   doCheck = true;
   checkPhase = ''
     runHook preCheck
+    python3 embed-svg.py --check
     python3 tools/layer-gate.py
     python3 tools/readme-tables.py --check
     python3 tools/readme-tables.py --self-test

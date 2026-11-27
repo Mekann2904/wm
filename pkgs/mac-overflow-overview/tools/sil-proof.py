@@ -25,7 +25,15 @@ whose only differences are that file literal and line literals shifted by one co
 for the code moved into the new file and for the blocks that stay in the old file.
 
     python3 tools/sil-proof.py --before DIR --after DIR --scratch DIR --module NAME \
-        [--sources DIR ...] [--exclude PATH ...] [--move OLD=NEW ...] [--fileid OLD=NEW ...]
+        [--sources DIR ...] [--exclude PATH ...] [--move OLD=NEW ...] [--fileid OLD=NEW ...] \
+        [--before-modules DIR --after-modules DIR]
+
+--before-modules and --after-modules name, for each tree, a directory that holds the
+.swiftmodule files of the modules this one imports, built from that tree
+(swiftc -emit-module -enable-testing); each is passed as -I to the compile of its tree.
+A module that imports a sibling module of the package cannot be compiled without them.
+--module is one name for both trees: the sources of a module do not name it, so a
+renamed module is compiled under its new name on both sides.
 
 Exit status is 0 when the SIL is identical. Otherwise the blocks that differ are
 written to DIFF.txt under --scratch and the exit status is 1.
@@ -55,11 +63,11 @@ def source_files(package, sources, excludes):
     return sorted(files)
 
 
-def compile_sil(package, module, sources, excludes, target, output):
+def compile_sil(package, module, sources, excludes, target, output, modules=None):
     sdk = subprocess.check_output(["xcrun", "--show-sdk-path"], universal_newlines=True).strip()
     command = ["swiftc", "-emit-sil", "-wmo", "-parse-as-library", "-module-name", module, "-swift-version", "5",
                "-sdk", sdk, "-target", target, "-DSWIFT_PACKAGE", "-enable-experimental-feature", "DebugDescriptionMacro",
-               "-o", output] + source_files(package, sources, excludes)
+               "-o", output] + (["-I", modules] if modules else []) + source_files(package, sources, excludes)
     os.makedirs(os.path.dirname(output), exist_ok=True)
     log = output + ".log"
     with open(log, "w", encoding="utf-8") as handle:
@@ -141,11 +149,11 @@ def retarget_fileid(block, old, new):
     return FILEID_LENGTH.sub(lambda match: match.group(1) + str(len(new)), retargeted, count=1)
 
 
-def prove(before, after, scratch, module, sources, excludes, target, moves, fileids=()):
+def prove(before, after, scratch, module, sources, excludes, target, moves, fileids=(), modules=(None, None)):
     outputs = []
-    for name, tree in (("before", before), ("after", after)):
+    for name, tree, search in (("before", before, modules[0]), ("after", after, modules[1])):
         outputs.append(compile_sil(os.path.realpath(tree), module, sources, excludes, target,
-                                   os.path.join(scratch, name + ".sil")))
+                                   os.path.join(scratch, name + ".sil"), search))
     with open(outputs[0], encoding="utf-8") as handle:
         header_before, blocks_before, listed_before = normalize(handle.read(), os.path.realpath(before), moves)
     with open(outputs[1], encoding="utf-8") as handle:
@@ -217,14 +225,21 @@ def prove(before, after, scratch, module, sources, excludes, target, moves, file
     return identical, report
 
 
-def write_probe(root, variant, moved=False):
+def write_probe(root, variant, moved=False, base=False):
     os.makedirs(os.path.join(root, "Sources", "Probe"), exist_ok=True)
     with open(os.path.join(root, "Package.swift"), "w", encoding="utf-8") as handle:
         handle.write(PACKAGE)
+    if base:
+        os.makedirs(os.path.join(root, "Sources", "Base"), exist_ok=True)
+        with open(os.path.join(root, "Sources", "Base", "Base.swift"), "w", encoding="utf-8") as handle:
+            handle.write("public enum Base {\n    public static let limit = %d\n}\n" % variant)
     with open(os.path.join(root, "Sources", "Probe", "Shape.swift"), "w", encoding="utf-8") as handle:
         handle.write("public enum Shape {\n    case square, circle\n    public var sides: Int {\n"
                      "        switch self {\n        case .square: return 4\n        case .circle: return 0\n        }\n    }\n"
                      "    fileprivate var secret: Int { 7 }\n}\n")
+        if base:
+            with open(os.path.join(root, "Sources", "Probe", "Uses.swift"), "w", encoding="utf-8") as handle:
+                handle.write("import Base\n\npublic let budget = Base.limit\n")
     describe = ("public func describe(_ shape: Shape) -> String {\n"
                 "    if shape.sides > 3 { fatalError(\"unsupported shape\") }\n"
                 "    return \"sides \\(shape.sides) limit \\(limit)\"\n"
@@ -243,6 +258,20 @@ def write_probe(root, variant, moved=False):
         os.makedirs(os.path.dirname(target), exist_ok=True)
         with open(target, "w", encoding="utf-8") as handle:
             handle.write(text)
+
+
+def emit_module(tree, directory, module, target):
+    sdk = subprocess.check_output(["xcrun", "--show-sdk-path"], universal_newlines=True).strip()
+    os.makedirs(directory, exist_ok=True)
+    command = ["swiftc", "-emit-module", "-parse-as-library", "-module-name", module, "-swift-version", "5",
+               "-sdk", sdk, "-target", target, "-enable-testing", "-emit-module-path",
+               os.path.join(directory, module + ".swiftmodule")] + source_files(tree, ["Sources/" + module], [])
+    with open(os.path.join(directory, module + ".log"), "w", encoding="utf-8") as handle:
+        code = subprocess.call(command, stdout=handle, stderr=subprocess.STDOUT)
+    if code != 0:
+        raise SystemExit("SELF-TEST FAILED: swiftc exited %d building %s, see %s" % (
+            code, module, os.path.join(directory, module + ".log")))
+    return directory
 
 
 def self_test():
@@ -290,10 +319,30 @@ def self_test():
             diff = handle.read()
         if "++ after" not in diff or "integer_literal $Builtin.Int64, 9" not in diff:
             raise SystemExit("SELF-TEST FAILED: DIFF.txt does not show the changed block")
+        importing = {}
+        for name in ("import-a", "import-b"):
+            importing[name] = os.path.join(scratch, name)
+            write_probe(importing[name], 7, False, base=True)
+        try:
+            prove(importing["import-a"], importing["import-b"], os.path.join(scratch, "proof-import-bare"), "Probe",
+                  ["Sources/Probe"], [], "arm64-apple-macos12.0", {})
+            raise SystemExit("SELF-TEST FAILED: a module importing a sibling compiled without its swiftmodule")
+        except RuntimeError as error:
+            if "no such module 'Base'" not in open(os.path.join(scratch, "proof-import-bare", "before.sil.log"),
+                                                   encoding="utf-8").read():
+                raise
+        search = [emit_module(importing[name], os.path.join(scratch, name + "-modules"), "Base", "arm64-apple-macos12.0")
+                  for name in ("import-a", "import-b")]
+        same, report = prove(importing["import-a"], importing["import-b"], os.path.join(scratch, "proof-import"), "Probe",
+                             ["Sources/Probe"], [], "arm64-apple-macos12.0", {}, (), search)
+        sil = open(os.path.join(scratch, "proof-import", "after.sil"), encoding="utf-8").read()
+        if not same or "Base.limit" not in sil:
+            raise SystemExit("SELF-TEST FAILED: a module importing a sibling did not compile against the given modules: %s" % report)
         return "SELF-TEST PASSED: a file moved to another directory gives identical SIL, a declaration moved into " \
                "a new file gives identical SIL with the new file listed and the file id and line of its trap " \
                "message accepted only when declared, a changed literal gives DIFFERENT SIL with the changed block " \
-               "in DIFF.txt"
+               "in DIFF.txt, a module that imports a sibling module compiles against the swiftmodule given per tree " \
+               "and not without it"
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
 
@@ -310,6 +359,8 @@ def main():
     parser.add_argument("--sources", nargs="+", default=["Sources"], help="source directories of the module")
     parser.add_argument("--exclude", nargs="*", default=[], help="paths under the package that belong to other targets")
     parser.add_argument("--target", default="arm64-apple-macos14.0", help="target triple")
+    parser.add_argument("--before-modules", help="directory of the .swiftmodule files this module imports, built from --before")
+    parser.add_argument("--after-modules", help="directory of the .swiftmodule files this module imports, built from --after")
     parser.add_argument("--move", action="append", default=[], help="OLD=NEW source path, applied to the baseline")
     parser.add_argument("--fileid", action="append", default=[], dest="fileids",
                         help="OLD=NEW module file id (MODULE/File.swift) of code moved into a new file; a trap message "
@@ -319,7 +370,7 @@ def main():
     moves = dict(text.rsplit("=", 1) for text in args.move)
     fileids = [tuple(text.rsplit("=", 1)) for text in args.fileids]
     identical, report = prove(args.before, args.after, args.scratch, args.module, args.sources, args.exclude,
-                              args.target, moves, fileids)
+                              args.target, moves, fileids, (args.before_modules, args.after_modules))
     print("\n".join(report))
     print("sil-proof: %s, details in %s" % ("identical" if identical else "DIFFERENT", args.scratch), file=sys.stderr)
     sys.exit(0 if identical else 1)

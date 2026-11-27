@@ -1,10 +1,17 @@
 #!/usr/bin/env python3
 import argparse
+import importlib.util
+import os
 import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+TOOLS = os.path.dirname(os.path.realpath(__file__))
+_spec = importlib.util.spec_from_file_location("layout", os.path.join(TOOLS, "layout.py"))
+layout = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(layout)
 
 SWAPS = [
     ("<= ", "< "),
@@ -76,7 +83,7 @@ def main() -> int:
     if work.exists():
         shutil.rmtree(work)
     work.mkdir(parents=True)
-    for item in ["Sources", "Tests", "Package.swift"]:
+    for item in [*layout.ROOTS, "Tests", "Package.swift"]:
         src = root / item
         dst = work / item
         if src.is_dir():

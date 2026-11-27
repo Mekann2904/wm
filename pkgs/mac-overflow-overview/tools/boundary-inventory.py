@@ -14,6 +14,9 @@ TOOLS_DIR = os.path.dirname(os.path.realpath(__file__))
 _spec = importlib.util.spec_from_file_location("gate", os.path.join(TOOLS_DIR, "comment-gate.py"))
 gate = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(gate)
+_spec = importlib.util.spec_from_file_location("layout", os.path.join(TOOLS_DIR, "layout.py"))
+layout = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(layout)
 
 USAGE = """Inventory of system boundaries in the Swift sources.
 
@@ -52,7 +55,7 @@ TEST_CALL = re.compile(r"\bcheck\(")
 
 def sources(root):
     files = []
-    for base in ("Sources", "tests"):
+    for base in layout.ROOTS + ("tests",):
         base_path = os.path.join(root, base)
         if not os.path.isdir(base_path):
             continue
@@ -63,9 +66,9 @@ def sources(root):
 
 def scope_of(root, path):
     parts = os.path.relpath(path, root).split(os.sep)
-    if "SelfTests" in parts or parts[0] == "tests" or "Tests" in parts:
+    if layout.label(layout.TESTS) in parts or parts[0] == "tests" or "Tests" in parts:
         return "test"
-    if "CLI" in parts:
+    if layout.label(layout.CLI) in parts:
         return "cli"
     return "product"
 

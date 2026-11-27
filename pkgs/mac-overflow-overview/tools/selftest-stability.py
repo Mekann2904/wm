@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import os
 import re
 import subprocess
@@ -21,6 +22,9 @@ reported by the binary, so they are counted only as a total.
 
 FAILED = re.compile(r"^check failed at line (\d+): (.*)$")
 TOOLS_DIR = os.path.dirname(os.path.realpath(__file__))
+_spec = importlib.util.spec_from_file_location("layout", os.path.join(TOOLS_DIR, "layout.py"))
+layout = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(layout)
 
 
 def run_once(binary, timeout):
@@ -43,7 +47,7 @@ def run_once(binary, timeout):
 
 def check_files(package):
     sources = {}
-    for directory, _, names in os.walk(os.path.join(package, "Sources")):
+    for directory, _, names in os.walk(os.path.join(package, layout.SOURCES)):
         for name in names:
             if name.endswith(".swift"):
                 path = os.path.join(directory, name)
@@ -112,8 +116,8 @@ def write_report(out, binary, runs, rows, sources, total):
 
 def count_checks(package):
     total = 0
-    for directory, _, names in os.walk(os.path.join(package, "Sources")):
-        if os.path.basename(directory) != "SelfTests":
+    for directory, _, names in os.walk(os.path.join(package, layout.SOURCES)):
+        if os.path.basename(directory) != layout.label(layout.TESTS):
             continue
         for name in names:
             if name.endswith(".swift"):

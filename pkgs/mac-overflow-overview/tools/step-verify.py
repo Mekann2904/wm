@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import importlib.util
 import os
 import subprocess
 import sys
@@ -33,6 +34,9 @@ by file and message, so a shift of the line numbers does not unlist a check.
 """
 
 TOOLS = os.path.dirname(os.path.realpath(__file__))
+_spec = importlib.util.spec_from_file_location("layout", os.path.join(TOOLS, "layout.py"))
+layout = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(layout)
 PACKAGE = os.path.dirname(TOOLS)
 KNOWN_FLAKY = [p for p in os.environ.get("MOO_KNOWN_FLAKY", "").split(os.pathsep) if p]
 BUILD = os.path.join(os.environ.get("TMPDIR", "/tmp"), "moo-step-verify")
@@ -58,8 +62,7 @@ def archive(revision, directory):
 
 
 def kit_excludes():
-    names = sorted(name for name in os.listdir(os.path.join(PACKAGE, "Sources")) if name.startswith("Plugin"))
-    return ["Sources/CLI", "Sources/SelfTests"] + ["Sources/" + name for name in names]
+    return [layout.CLI, layout.TESTS] + [directory for _name, directory in sorted(layout.plugins(PACKAGE).items())]
 
 
 def sil(out, before, moves, fileids):
@@ -70,7 +73,7 @@ def sil(out, before, moves, fileids):
     scratch = os.path.join(out, "sil")
     os.makedirs(scratch, exist_ok=True)
     tree = archive(before, os.path.join(scratch, "before"))
-    identical, report = sil_proof.prove(tree, PACKAGE, scratch, "OverflowKit", ["Sources"], kit_excludes(),
+    identical, report = sil_proof.prove(tree, PACKAGE, scratch, "OverflowKit", [layout.SOURCES], kit_excludes(),
                                         "arm64-apple-macos14.0", moves, fileids)
     sil.tree = tree
     return identical, "SIL: " + "; ".join(report)

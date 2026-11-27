@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import importlib.util
 import os
 import re
 import sys
@@ -18,12 +19,15 @@ sections such as [panel.app.N] are parsed outside the switch and not listed.
     python3 tools/config-usage.py --xref DIR --out DIR [--package DIR] [--self-test]"""
 
 TOOLS_DIR = os.path.dirname(os.path.realpath(__file__))
+_spec = importlib.util.spec_from_file_location("layout", os.path.join(TOOLS_DIR, "layout.py"))
+layout = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(layout)
 CASE = re.compile(r"^\s*case ((?:\([^()]*\)\s*,?\s*)+):")
 PAIR = re.compile(r"\(\"([^\"]*)\",\s*(\"[^\"]+\"|_)\)")
 FIELD = re.compile(r"\bconfig\.([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)")
 DECL = re.compile(r"\b(?:struct|class|enum)\s+(\w+)")
 TYPED = re.compile(r"\b(?:var|let)\s+(\w+)\s*(?::\s*([\w.\[\]?]+)|=\s*([\w.]+)\()")
-TESTS = "Sources/SelfTests/"
+TESTS = layout.TESTS + "/"
 
 
 def config_cases(text):
@@ -201,7 +205,7 @@ def main():
         sys.exit(self_test())
     if not args.xref or not args.out:
         sys.exit(USAGE)
-    config_file = "Sources/Support/Config.swift"
+    config_file = os.path.join(layout.SOURCES, "Support", "Config.swift")
     with open(os.path.join(args.package, config_file), encoding="utf-8") as handle:
         text = handle.read()
     rows = symbol_rows(os.path.join(args.xref, "xref-symbols.tsv"))

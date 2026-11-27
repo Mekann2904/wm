@@ -36,6 +36,9 @@ PACKAGE = os.path.dirname(TOOLS_DIR)
 _spec = importlib.util.spec_from_file_location("sweep", os.path.join(TOOLS_DIR, "mutation-sweep.py"))
 sweep = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(sweep)
+_spec = importlib.util.spec_from_file_location("layout", os.path.join(TOOLS_DIR, "layout.py"))
+layout = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(layout)
 
 
 def build(work, timeout):
@@ -96,7 +99,7 @@ def copy_package(work, root):
     if os.path.isdir(work):
         shutil.rmtree(work)
     os.makedirs(work)
-    for name in ("Sources", "tests", "Package.swift"):
+    for name in (*layout.ROOTS, "tests", "Package.swift"):
         source = os.path.join(root, name)
         if os.path.isdir(source):
             shutil.copytree(source, os.path.join(work, name))

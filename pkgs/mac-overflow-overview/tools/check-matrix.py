@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import os
 import re
 import sys
@@ -17,6 +18,9 @@ appears in no log.
     python3 tools/check-matrix.py --logs a.log,b.log --out DIR [--package DIR] [--self-test]"""
 
 TOOLS_DIR = os.path.dirname(os.path.realpath(__file__))
+_spec = importlib.util.spec_from_file_location("layout", os.path.join(TOOLS_DIR, "layout.py"))
+layout = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(layout)
 DECLARED = re.compile(r"\bcheck\(")
 CLASSES = ("always-pass", "always-fail", "flaky", "never-executed")
 
@@ -38,7 +42,7 @@ def read_log(path):
 
 def declared(package):
     sites = set()
-    base = os.path.join(package, "Sources", "SelfTests")
+    base = os.path.join(package, layout.TESTS)
     for name in sorted(os.listdir(base)):
         if not name.endswith(".swift"):
             continue
@@ -51,7 +55,8 @@ def declared(package):
 
 def module(package):
     with open(os.path.join(package, "Package.swift"), encoding="utf-8") as handle:
-        found = re.search(r'\.target\(\s*name:\s*"([^"]+)"[^)]*?path:\s*"Sources(?:/[^"]*)?"', handle.read(), re.S)
+        found = re.search(r'\.target\(\s*name:\s*"([^"]+)"[^)]*?path:\s*"%s(?:/[^"]*)?"' % re.escape(layout.SOURCES),
+                         handle.read(), re.S)
     return found.group(1) if found else "?"
 
 

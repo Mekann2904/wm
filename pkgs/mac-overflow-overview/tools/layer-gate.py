@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import importlib.util
 import os
 import re
 import shutil
@@ -7,6 +8,11 @@ import subprocess
 import sys
 import tempfile
 from collections import Counter
+
+TOOLS = os.path.dirname(os.path.realpath(__file__))
+_spec = importlib.util.spec_from_file_location("layout", os.path.join(TOOLS, "layout.py"))
+layout = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(layout)
 
 USAGE = """layer-gate.py: reject references that point up the layer order
 
@@ -43,7 +49,6 @@ Exit status is 0 when the gate passes and 1 when it rejects.
 """
 
 LAYERS = "Model,Support,Spaces|Bar,Windows|Persistence|Slide,Engine,UI,Daemon|SelfTests,Plugins,CLI"
-PLUGIN_PREFIX = "Plugin"
 DECLARATION = re.compile(r"^(?:@[A-Za-z_][A-Za-z0-9_.]*(?:\((?:[^()\n]|\([^()\n]*\))*\))?\s+)*"
                          r"(?:(?:public|package|internal|final|private|fileprivate|indirect|open|required|nonisolated)\s+)*"
                          r"(class|struct|enum|protocol|actor|typealias|func|let|var)\s+(`[^`]+`|[A-Za-z_][A-Za-z0-9_]*)")
@@ -75,7 +80,7 @@ def rank_of(layers):
 
 
 def plugin_directories(directories):
-    return sorted(directory for directory in directories if directory.startswith(PLUGIN_PREFIX))
+    return sorted(directory for directory in directories if layout.is_plugin(directory))
 
 
 def expand_layers(layers, plugins):
@@ -95,27 +100,27 @@ def declarations(root, sources):
             if not name.endswith(".swift"):
                 continue
             path = os.path.join(directory, name)
-            parts = os.path.relpath(path, base).split(os.sep)
-            if len(parts) != 2:
+            place = layout.unit(root, path)
+            if place is None:
                 raise SystemExit("%s is not directly inside a directory of %s" % (path, sources))
-            files[path] = parts[0]
+            files[path] = place[1]
             with open(path, encoding="utf-8") as handle:
                 for line in handle:
                     match = DECLARATION.match(line)
                     if match:
                         kind, ident = match.group(1), match.group(2).strip("`")
-                        if ident in owner and owner[ident] != parts[0]:
-                            if owner[ident].startswith(PLUGIN_PREFIX) and parts[0].startswith(PLUGIN_PREFIX):
+                        if ident in owner and owner[ident] != place[1]:
+                            if layout.is_plugin(owner[ident]) and layout.is_plugin(place[1]):
                                 duplicates.add(ident)
                                 continue
                             raise SystemExit("%s is declared at column 0 in the directories %s and %s" % (
-                                ident, owner[ident], parts[0]))
-                        owner.setdefault(ident, parts[0])
+                                ident, owner[ident], place[1]))
+                        owner.setdefault(ident, place[1])
                         kinds.setdefault(ident, kind)
     for ident in duplicates:
         kinds.pop(ident, None)
     for directory in sorted(set(files.values())):
-        if directory.startswith(PLUGIN_PREFIX):
+        if layout.is_plugin(directory):
             owner.setdefault(directory, directory)
     return owner, kinds, files
 
@@ -193,7 +198,6 @@ def listed(key, body):
 
 
 def package_targets(root, plugins=()):
-    target_path_root = "Sources"
     with open(os.path.join(root, "Package.swift"), encoding="utf-8") as handle:
         text = handle.read()
     targets = []
@@ -211,10 +215,10 @@ def package_targets(root, plugins=()):
                         "exclude": listed("exclude", body), "dependencies": listed("dependencies", body)})
     if not targets:
         raise SystemExit("no target found in the Package.swift under %s" % root)
-    present = sorted(os.listdir(os.path.join(root, target_path_root)))
-    plugins = tuple(plugins) or plugin_directories(present)
+    directories = layout.plugins(root)
+    plugins = tuple(plugins) or sorted(directories)
     for plugin in plugins:
-        targets.append({"name": plugin, "path": "Sources/" + plugin, "kind": "target",
+        targets.append({"name": plugin, "path": directories.get(plugin, os.path.join(layout.SOURCES, plugin)), "kind": "target",
                         "exclude": [], "dependencies": ["OverflowKit", "OverflowSelfTests"]})
     for target in targets:
         if target["name"] == "OverflowKit":
@@ -281,7 +285,7 @@ def sil_edges(text, owner, kinds, module, known=None):
         root = parse_root(mangled, module, known)
         if root is not None:
             roots[mangled] = root
-    plugin_modules = {name for name in (known or [module]) if name.startswith(PLUGIN_PREFIX)}
+    plugin_modules = {name for name in (known or [module]) if layout.is_plugin(name)}
 
     def directory(root):
         name, declaration = root
@@ -326,7 +330,7 @@ def sil_edges(text, owner, kinds, module, known=None):
 
 def text_edges(files, owner, kinds):
     names = [name for name, kind in kinds.items() if kind in TYPE_KINDS]
-    names += [name for name in owner if name.startswith(PLUGIN_PREFIX) and owner[name] == name]
+    names += [name for name in owner if layout.is_plugin(name) and owner[name] == name]
     pattern = words(names)
     edges = Counter()
     for path, directory in sorted(files.items()):
@@ -348,9 +352,8 @@ def xref_edges(directory):
             raise SystemExit("unexpected header in %s: %s" % (path, header))
         for line in handle:
             cells = line.rstrip("\n").split("\t")
-            parts_a, parts_b = cells[0].split("/"), cells[1].split("/")
-            a = parts_a[1] if len(parts_a) > 2 else parts_a[0]
-            b = parts_b[1] if len(parts_b) > 2 else parts_b[0]
+            a = layout.label(layout.directory(None, cells[0]))
+            b = layout.label(layout.directory(None, cells[1]))
             if a != b:
                 edges[(a, b)] += int(cells[4])
     return edges
@@ -405,9 +408,10 @@ def live_engines(root, files):
     found = []
     for listed in sorted(files):
         path = listed[2:] if listed.startswith("./") else listed
-        path = path[path.find("Sources/"):] if "Sources/" in path else path
-        test = path.startswith("Sources/SelfTests/") or (
-            path.startswith("Sources/Plugin") and os.path.basename(path).startswith("SelfTest"))
+        path = os.path.relpath(path, os.path.abspath(root)) if os.path.isabs(path) else path
+        place = layout.unit(None, path)
+        test = place is not None and (place[0] == layout.KIND_TESTS or (
+            place[0] == layout.KIND_PLUGIN and os.path.basename(path).startswith("SelfTest")))
         if not test or path.endswith("SelfTestDisplayIsolation.swift"):
             continue
         with open(os.path.join(root, path), encoding="utf-8") as handle:
@@ -463,7 +467,7 @@ def gate(out, root, layers, sources, sil, text_only, xref, baseline, compare):
         notes.append("xref comparison: %d pairs here only %s, %d pairs xref only %s\n" % (
             len(only_here), only_here, len(only_xref), only_xref))
     passed = report(out, edges, rank, baseline, described, "".join(notes), directories, plugins)
-    live = live_engines(root, files)
+    live = live_engines(root, {os.path.relpath(path, root): unit for path, unit in files.items()})
     if live:
         out.write("test engines that reach the window server: %s\n" % ", ".join(live))
         out.write("layer gate: FAIL\n")
@@ -749,7 +753,7 @@ def main():
     parser = argparse.ArgumentParser(usage=USAGE)
     parser.add_argument("--layers", default=LAYERS)
     parser.add_argument("--root", default=os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
-    parser.add_argument("--sources", default="Sources")
+    parser.add_argument("--sources", default=layout.SOURCES)
     parser.add_argument("--sil")
     parser.add_argument("--text-only", action="store_true")
     parser.add_argument("--xref")

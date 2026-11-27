@@ -46,17 +46,23 @@ public final class Feature: OverflowPlugin {
     }
 
     public static let commands: [PluginCommandSpec] = [
-        Feature.make("wallpaper <toggle|on|off>", on: Feature.self) { feature, args in
-            let action = args.first ?? "toggle"
-            guard let parsed = WallpaperAction(rawValue: action) else {
-                return .failure("wallpaper: expected toggle|on|off, got `\(action)`")
-            }
-            guard feature.panel.setWallpaper(parsed) else {
-                return .failure("wallpaper: no [wallpaper] directory configured")
-            }
-            return .success()
+        Feature.make("wallpaper:toggle", on: Feature.self) { feature, _ in
+            feature.apply(.toggle)
+        },
+        Feature.make("wallpaper:on", on: Feature.self) { feature, _ in
+            feature.apply(.on)
+        },
+        Feature.make("wallpaper:off", on: Feature.self) { feature, _ in
+            feature.apply(.off)
         }
     ]
+
+    private func apply(_ action: WallpaperAction) -> Ipc.Response {
+        guard panel.setWallpaper(action) else {
+            return .failure("wallpaper: no [wallpaper] directory configured")
+        }
+        return .success()
+    }
 
     private func refresh() {
         panel.refresh(config: config, monitors: monitors)

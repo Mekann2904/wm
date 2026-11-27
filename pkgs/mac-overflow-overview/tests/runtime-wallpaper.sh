@@ -13,13 +13,13 @@ if (( locked )); then
   exit 2
 fi
 
-if ! "$cli" wallpaper on 2>/dev/null; then
+if ! "$cli" wallpaper:on 2>/dev/null; then
   echo "runtime wallpaper test requires a configured [wallpaper] directory (the directory key under [wallpaper])" >&2
   exit 2
 fi
 
 restore() {
-  "$cli" wallpaper off >/dev/null 2>&1 || true
+  "$cli" wallpaper:off >/dev/null 2>&1 || true
 }
 trap restore EXIT
 
@@ -51,9 +51,9 @@ if (( x > 30 )); then
 fi
 echo "picker window: x=$x y=$y ${width}x${height}"
 
-"$cli" wallpaper off >/dev/null
+"$cli" wallpaper:off >/dev/null
 if [[ "$(picker_geometry)" != absent ]]; then
-  echo "FAIL: picker still on screen after wallpaper off" >&2
+  echo "FAIL: picker still on screen after wallpaper:off" >&2
   exit 1
 fi
 echo "wallpaper runtime checks passed"

@@ -141,7 +141,7 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `OverflowSelfTests/SelfTestContract.swift` | `@testable`なしで`import OverflowKit`するself-test file。pluginと同じ視野で`Ipc.Request`のpublic initを確認する |
 | `OverflowSelfTests/SelfTestPersistence.swift` / `OverflowSelfTests/SelfTestWallpaperCache.swift` | state.jsonのflushと版移行、共用wallpaper cache (bound計算・hit/再decode契約・実decode上限) |
 | `OverflowSelfTests/SelfTestSuite.swift` | pluginのself-test suiteの型 (`SelfTestSuite`/`PluginSelfTests`)。`SelfTest.run(pluginSuites:)`はcoreのsuiteの後にpluginのsuiteを走らせる |
-| `CapsOverlay/Plugin.swift` / `KittyTint/Plugin.swift` / `Wallpaper/Plugin.swift` | pluginの入口。`CapsOverlay`は`CapsOverlayController`を所有し、layout/input extensionを1回だけclaimして`caps-overlay <toggle|status>` commandを宣言する。`Wallpaper`は壁紙picker (`WallpaperPanelController`) と左端stripを所有し、`wallpaper` commandを宣言する。`PluginKittyTint`は購読だけで`start()`は空 |
+| `CapsOverlay/Plugin.swift` / `KittyTint/Plugin.swift` / `Wallpaper/Plugin.swift` | pluginの入口。`CapsOverlay`は`CapsOverlayController`を所有し、layout/input extensionを1回だけclaimして`caps-overlay:toggle`と`caps-overlay:status`を宣言する。`Wallpaper`は壁紙picker (`WallpaperPanelController`) と左端stripを所有し、`wallpaper:toggle`、`wallpaper:on`、`wallpaper:off`を宣言する。`PluginKittyTint`は購読だけで`start()`は空 |
 | `CapsOverlay/SelfTestCapsOverlay.swift` / `Wallpaper/SelfTestWallpaperPanel.swift` | pluginのself-test (caps overlayのpure規則とclaimの単一所有、壁紙pickerのframe・listing・scroll・hit test・apply script)。自由関数を`Feature.selfTests`に並べ、`InstalledPlugins`経由で走る |
 | `tests/RuntimeLatencyMonitor.swift` | CGWindowList frame cluster計測。Nix checkでpure cluster self-testを実行 |
 
@@ -190,7 +190,7 @@ public final class Feature: OverflowPlugin {
     public init(context: PluginContext) {}
 
     public static let commands: [PluginCommandSpec] = [
-        Feature.make("tabs <toggle>", on: Feature.self) { _, _ in .success() }
+        Feature.make("tabs:toggle", on: Feature.self) { _, _ in .success() }
     ]
 
     public func start() {}
@@ -245,7 +245,7 @@ pluginから見えるのは`tools/plugin-api.tsv`の`audience`が`plugin`の行�
 
 購読できるeventは`PluginEvents`の3つだけ (`panelChanged: Observers`、`freshKittyLaunch: Observers`、`backgroundChanged: ObserversOf<URL>`)。`add`はpublic、`send`はinternalなのでpluginはeventを発火できない。
 
-commandは`static let commands: [PluginCommandSpec]`に`Feature.make("usage", on: Feature.self) { feature, args in ... }`で宣言する。名前は`usage`の先頭語。daemonは起動時に`engine.add(command:)`で`PluginCommands`へ登録し、`perform`がcoreのswitchより先に引く。CLIのusageも同じ`commands`から作る。
+commandは`static let commands: [PluginCommandSpec]`に`Feature.make("usage", on: Feature.self) { feature, args in ... }`で宣言する。名前は`usage`の先頭語で、`<plugin>:<verb>`である。`<plugin>`はpluginの公開名で、`tools/plugin-list.py`がmodule名から導く (`CapsOverlay`なら`caps-overlay`、`HTTPServer`なら`httpserver`)。`<verb>`は小文字・数字・`-`の空でない並び。coreのcommand名 (`status`など) に`:`はなく、pluginはそれを名前に使えない。daemonは起動時に`engine.add(command:)`で`PluginCommands`へ登録し、`perform`がcoreのswitchより先に引く。CLIのusageも同じ`commands`から作る。
 
 extension点 (`LayoutExtension`/`InputExtension`) は単一所有。`context.host.claim(layoutExtension:)`と`claim(inputExtension:)`が`Bool`を返し、2人目は拒否されてstderrにclaimantの型名が出る。`CapsOverlay`は`CapsOverlayController`で両方を1回だけclaimする。
 
@@ -298,12 +298,18 @@ mac-overflow-overview fullscreen [toggle|on|off]
 mac-overflow-overview overview <toggle|on|off>
 mac-overflow-overview close
 mac-overflow-overview panel <toggle|on|off|next|prev>
-mac-overflow-overview wallpaper <toggle|on|off>
 mac-overflow-overview zen <toggle|on|off|swap window-id>
 mac-overflow-overview measure-corners
 mac-overflow-overview prepare-restart
 mac-overflow-overview reload-config
+mac-overflow-overview caps-overlay:toggle
+mac-overflow-overview caps-overlay:status
+mac-overflow-overview wallpaper:toggle
+mac-overflow-overview wallpaper:on
+mac-overflow-overview wallpaper:off
 ```
+
+pluginのcommandは`<plugin>:<verb>`で、`<plugin>`はpluginの公開名 (module名から導いたkebab-case)。coreのcommand名に`:`は含まれない。
 
 socket: `~/Library/Application Support/mac-overflow-overview/ipc.sock`
 状態: `~/Library/Application Support/mac-overflow-overview/state.json` (daemonが自動保存・復元)
@@ -1001,7 +1007,7 @@ caps overlayとは独立に共存する。
 - 現在の壁紙は`NSWorkspace.desktopImageURL`とsymlink解決で突き合わせ、active gradient枠
   (overviewのfocused windowと同じring) で強調する
 - 開閉は (a) 画面左端のtoggle strip (右端のside panel stripと同じ透明strip。picker開中のstrip
-  clickはoutside-click扱いにせずtoggleへ回す)、(b) IPC `wallpaper <toggle|on|off>`。
+  clickはoutside-click扱いにせずtoggleへ回す)、(b) IPC `wallpaper:toggle`、`wallpaper:on`、`wallpaper:off`。
   開閉stateは持たず、daemon起動時は常に閉
 - 高さは内容に合わせて縮み (work areaのouter-gap内側、上端anchor)、溢れたらscroll。
   幅は固定 (`WallpaperPanelController.panelWidth`)。`wallpapers`が空ならpicker・stripとも無効。
@@ -1119,7 +1125,7 @@ launchする)。
   作用しない。app全体の管理は奪わない — 他のVivaldi windowは通常どおり
   tileされ、**右パネル (`panelApps`) も自由にdockできる** (独立)。
   windowの所属はshow/hide間で保持され、同じwindowを召喚し続ける。
-- IPC: `caps-overlay toggle|status`。`[caps-overlay]` sectionは
+- IPC: `caps-overlay:toggle`、`caps-overlay:status`。`[caps-overlay]` sectionは
   `reload-config`でlive反映 (bundle-identifierのtiling除外は新規window
   から、daemon再起動で完全)。
 

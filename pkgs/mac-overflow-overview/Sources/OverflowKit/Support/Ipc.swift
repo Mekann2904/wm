@@ -275,9 +275,7 @@ public enum Ipc {
             return Request(command: command, args: [])
         case "fullscreen":
             return Request(command: command, args: [args.first ?? "toggle"])
-        case "panel", "wallpaper":
-            return Request(command: command, args: [args.first ?? "toggle"])
-        case "caps-overlay":
+        case "panel":
             return Request(command: command, args: [args.first ?? "toggle"])
         case "zen":
             if args.first == "swap", args.count > 1 {

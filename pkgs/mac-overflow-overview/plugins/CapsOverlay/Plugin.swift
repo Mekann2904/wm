@@ -26,19 +26,21 @@ public final class Feature: OverflowPlugin {
     }
 
     public static let commands: [PluginCommandSpec] = [
-        Feature.make("caps-overlay <toggle|status>", on: Feature.self) { feature, args in
-            guard feature.config.capsOverlay.enabled else {
-                return .failure("caps-overlay: disabled in config")
-            }
-            switch args.first ?? "toggle" {
-            case "toggle":
-                feature.controller.toggle()
-                return .success(feature.controller.statusDescription)
-            case "status":
-                return .success(feature.controller.statusDescription)
-            default:
-                return .failure("caps-overlay: expected toggle or status")
-            }
+        Feature.make("caps-overlay:toggle", on: Feature.self) { feature, _ in
+            feature.answer(toggling: true)
+        },
+        Feature.make("caps-overlay:status", on: Feature.self) { feature, _ in
+            feature.answer(toggling: false)
         }
     ]
+
+    private func answer(toggling: Bool) -> Ipc.Response {
+        guard config.capsOverlay.enabled else {
+            return .failure("caps-overlay: disabled in config")
+        }
+        if toggling {
+            controller.toggle()
+        }
+        return .success(controller.statusDescription)
+    }
 }

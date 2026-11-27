@@ -329,7 +329,7 @@ final class InputController: InputExtensionClaiming {
             {
                 let alphaSet = event.flags.contains(.maskAlphaShift)
                 if alphaSet || !Self.capsLatchResetWorks {
-                    keyHandler?(Ipc.Request(command: "caps-overlay", args: ["toggle"]))
+                    keyHandler?(Ipc.Request(command: "caps-overlay:toggle"))
                 }
                 if caps.consume {
                     Self.resendCapsCorrection()

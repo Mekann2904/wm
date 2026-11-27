@@ -25,11 +25,14 @@ public struct SelfTest {
         let statePath = NSTemporaryDirectory() + "mac-overflow-self-test-\(UUID().uuidString).json"
         StatePersistence.testPathOverride = statePath
         SessionSight.blindOverride = false
+        SpaceSight.activeSpaceOverride = 1
+        defer { SpaceSight.activeSpaceOverride = nil }
         let traceDirectory = NSTemporaryDirectory() + "mac-overflow-self-test-\(UUID().uuidString)-trace"
         Trace.destinationOverride = Trace.Destination(directory: traceDirectory, isFixture: true)
         defer { try? FileManager.default.removeItem(atPath: traceDirectory) }
         defer { try? FileManager.default.removeItem(atPath: statePath) }
         var test = SelfTest()
+        test.check(SpaceSight.activeSpaceID() == 1, "the self-test reads a fixed active space, not the operator's")
         #if DEBUG
         let auditLog = SelfTestAuditLog()
         Engine.auditObserver = { point, report in auditLog.record(point, report) }

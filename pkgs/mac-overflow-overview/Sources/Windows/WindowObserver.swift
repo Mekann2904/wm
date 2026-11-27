@@ -14,6 +14,11 @@ public enum WindowEvent {
     case minimized(WindowId)
     case deminiaturized(WindowId)
     case titleChanged(WindowId)
+    case mainChanged(WindowId)
+    case appActivated(pid_t)
+    case appDeactivated(pid_t)
+    case appHidden(pid_t)
+    case appShown(pid_t)
 }
 
 public final class WindowObserver {
@@ -22,8 +27,7 @@ public final class WindowObserver {
     private var observers: [pid_t: AXObserver] = [:]
     private var observedWindowKinds: [WindowId: Set<String>] = [:]
     private var observedPidWindows: [pid_t: Set<WindowId>] = [:]
-    private var createdObserved: Set<pid_t> = []
-    private var focusedObserved: Set<pid_t> = []
+    private var appObservedKinds: [pid_t: Set<String>] = [:]
     private var registrationFailures: [pid_t: Int] = [:]
     private var registrationNextAttemptAt: [pid_t: CFAbsoluteTime] = [:]
     static func registrationRetryDelay(afterFailures failures: Int) -> CFTimeInterval {
@@ -201,6 +205,35 @@ public final class WindowObserver {
             guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
             self?.forgetApp(pid: app.processIdentifier)
         })
+        launchObservers.append(center.addObserver(
+            forName: NSWorkspace.didHideApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            guard let pid = WindowObserver.applicationPID(note) else { return }
+            self?.emit(.appHidden(pid))
+        })
+        launchObservers.append(center.addObserver(
+            forName: NSWorkspace.didUnhideApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            guard let pid = WindowObserver.applicationPID(note) else { return }
+            self?.emit(.appShown(pid))
+        })
+        launchObservers.append(center.addObserver(
+            forName: NSWorkspace.didDeactivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            guard let pid = WindowObserver.applicationPID(note) else { return }
+            self?.emit(.appDeactivated(pid))
+        })
+    }
+
+    static func applicationPID(_ note: Notification) -> pid_t? {
+        (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?
+            .processIdentifier
     }
 
     func rearmApp(pid: pid_t) {
@@ -208,36 +241,30 @@ public final class WindowObserver {
         guard CFAbsoluteTimeGetCurrent() >= registrationNextAttemptAt[pid] ?? 0 else { return }
         let appElement = AXUIElementCreateApplication(pid)
         AXKernel.applyMessagingTimeout(appElement)
-        createdObserved.remove(pid)
-        focusedObserved.remove(pid)
+        appObservedKinds[pid] = nil
         pendingAppPids.insert(pid)
         AXKernel.lane(for: pid).async { [weak self] in
-            AXObserverRemoveNotification(
-                observer, appElement, kAXWindowCreatedNotification as CFString
-            )
-            AXObserverRemoveNotification(
-                observer, appElement, kAXFocusedWindowChangedNotification as CFString
-            )
-            let created = AXObserverAddNotification(
-                observer, appElement, kAXWindowCreatedNotification as CFString, nil
-            )
-            let focused = AXObserverAddNotification(
-                observer, appElement, kAXFocusedWindowChangedNotification as CFString, nil
-            )
+            var succeeded: Set<String> = []
+            var failures = 0
+            for name in WindowObserver.appNotificationNames {
+                AXObserverRemoveNotification(observer, appElement, name as CFString)
+                if AXObserverAddNotification(observer, appElement, name as CFString, nil) == .success {
+                    succeeded.insert(name)
+                } else {
+                    failures += 1
+                }
+            }
             DispatchQueue.main.async {
                 guard let self, self.observers[pid] === observer else { return }
                 self.pendingAppPids.remove(pid)
-                self.commitRegistration(
-                    pid: pid, created: created, focused: focused, rearm: true
-                )
+                self.commitAppRegistration(pid: pid, succeeded: succeeded, failures: failures)
             }
         }
     }
 
     private func forgetApp(pid: pid_t) {
         pendingAppPids.remove(pid)
-        createdObserved.remove(pid)
-        focusedObserved.remove(pid)
+        appObservedKinds[pid] = nil
         registrationFailures[pid] = nil
         registrationNextAttemptAt[pid] = nil
         for id in observedPidWindows.removeValue(forKey: pid) ?? [] {
@@ -291,6 +318,45 @@ public final class WindowObserver {
         }
     }
 
+    static let appNotificationNames: [String] = [
+        kAXWindowCreatedNotification as String,
+        kAXFocusedWindowChangedNotification as String,
+        kAXMainWindowChangedNotification as String,
+        kAXApplicationActivatedNotification as String,
+        kAXApplicationDeactivatedNotification as String,
+        kAXApplicationHiddenNotification as String,
+        kAXApplicationShownNotification as String,
+        kAXSheetCreatedNotification as String,
+        kAXDrawerCreatedNotification as String,
+    ]
+
+    static func missingAppNotifications(registered: Set<String>) -> [String] {
+        appNotificationNames.filter { !registered.contains($0) }
+    }
+
+    static func appNotificationEvent(
+        notification: String,
+        windowID: () -> WindowId?,
+        pid: pid_t
+    ) -> WindowEvent? {
+        switch notification {
+        case kAXFocusedWindowChangedNotification:
+            return windowID().map { .focused($0) }
+        case kAXMainWindowChangedNotification:
+            return windowID().map { .mainChanged($0) }
+        case kAXApplicationActivatedNotification:
+            return .appActivated(pid)
+        case kAXApplicationDeactivatedNotification:
+            return .appDeactivated(pid)
+        case kAXApplicationHiddenNotification:
+            return .appHidden(pid)
+        case kAXApplicationShownNotification:
+            return .appShown(pid)
+        default:
+            return nil
+        }
+    }
+
     public func observeApp(pid: pid_t, appElement: AXUIElement, windowIDs: [WindowId], catalog: WindowCatalog) {
         ensureAppObserved(pid: pid, appElement: appElement)
         guard let observer = observers[pid] else { return }
@@ -332,31 +398,23 @@ public final class WindowObserver {
                 )
             }
         }
-        let needsCreated = !createdObserved.contains(pid)
-        let needsFocused = !focusedObserved.contains(pid)
+        let missing = Self.missingAppNotifications(registered: appObservedKinds[pid] ?? [])
         guard let observer = observers[pid],
             !pendingAppPids.contains(pid),
             CFAbsoluteTimeGetCurrent() >= (registrationNextAttemptAt[pid] ?? 0),
-            needsCreated || needsFocused
+            !missing.isEmpty
         else { return }
         pendingAppPids.insert(pid)
         AXKernel.lane(for: pid).async { [weak self] in
-            let created = needsCreated
-                ? AXObserverAddNotification(
-                    observer,
-                    appElement,
-                    kAXWindowCreatedNotification as CFString,
-                    nil
-                )
-                : .success
-            let focused = needsFocused
-                ? AXObserverAddNotification(
-                    observer,
-                    appElement,
-                    kAXFocusedWindowChangedNotification as CFString,
-                    nil
-                )
-                : .success
+            var succeeded: Set<String> = []
+            var failures = 0
+            for name in missing {
+                if AXObserverAddNotification(observer, appElement, name as CFString, nil) == .success {
+                    succeeded.insert(name)
+                } else {
+                    failures += 1
+                }
+            }
             DispatchQueue.main.async {
                 guard let self,
                     self.observers[pid] === observer
@@ -365,33 +423,27 @@ public final class WindowObserver {
                     return
                 }
                 self.pendingAppPids.remove(pid)
-                self.commitRegistration(pid: pid, created: created, focused: focused)
+                self.commitAppRegistration(pid: pid, succeeded: succeeded, failures: failures)
             }
         }
     }
 
-    private func commitRegistration(
-        pid: pid_t,
-        created: AXError,
-        focused: AXError,
-        rearm: Bool = false
-    ) {
-        if created == .success { createdObserved.insert(pid) }
-        else if rearm { createdObserved.remove(pid) }
-        if focused == .success { focusedObserved.insert(pid) }
-        else if rearm { focusedObserved.remove(pid) }
-        if created == .success && focused == .success {
+    private func commitAppRegistration(pid: pid_t, succeeded: Set<String>, failures: Int) {
+        if !succeeded.isEmpty {
+            appObservedKinds[pid, default: []].formUnion(succeeded)
+        }
+        if failures == 0 {
             registrationFailures[pid] = nil
             registrationNextAttemptAt[pid] = nil
             return
         }
-        let failures = (registrationFailures[pid] ?? 0) + 1
-        registrationFailures[pid] = failures
+        let failureCount = (registrationFailures[pid] ?? 0) + 1
+        registrationFailures[pid] = failureCount
         registrationNextAttemptAt[pid] = CFAbsoluteTimeGetCurrent()
-            + WindowObserver.registrationRetryDelay(afterFailures: failures)
+            + WindowObserver.registrationRetryDelay(afterFailures: failureCount)
         Trace.log(
-            "observer add failed pid=\(pid) created=\(created.rawValue) focused=\(focused.rawValue) "
-                + "retry=\(String(format: "%.1fs", WindowObserver.registrationRetryDelay(afterFailures: failures)))"
+            "observer add failed pid=\(pid) ok=\(succeeded.count) failed=\(failures) "
+                + "retry=\(String(format: "%.1fs", WindowObserver.registrationRetryDelay(afterFailures: failureCount)))"
         )
     }
 
@@ -402,12 +454,21 @@ public final class WindowObserver {
     }
 
     private func handleAppNotification(element: AXUIElement, notification: NSString) {
-        if notification.isEqual(to: kAXWindowCreatedNotification as String) {
+        let name = notification as String
+        if name == kAXWindowCreatedNotification || name == kAXSheetCreatedNotification
+            || name == kAXDrawerCreatedNotification
+        {
             emitCreated(from: element)
-        } else if notification.isEqual(to: kAXFocusedWindowChangedNotification as String) {
-            if let id = AXKernel.windowIDIfWindow(element) {
-                emit(.focused(id))
-            }
+            return
+        }
+        var pid: pid_t = 0
+        AXUIElementGetPid(element, &pid)
+        if let event = WindowObserver.appNotificationEvent(
+            notification: name,
+            windowID: { AXKernel.windowIDIfWindow(element) },
+            pid: pid
+        ) {
+            emit(event)
         }
     }
 

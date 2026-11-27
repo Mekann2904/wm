@@ -15,6 +15,11 @@ extension SelfTest {
         case .minimized(let id): return "minimized \(id)"
         case .deminiaturized(let id): return "deminiaturized \(id)"
         case .titleChanged(let id): return "titleChanged \(id)"
+        case .mainChanged(let id): return "mainChanged \(id)"
+        case .appActivated(let pid): return "appActivated \(pid)"
+        case .appDeactivated(let pid): return "appDeactivated \(pid)"
+        case .appHidden(let pid): return "appHidden \(pid)"
+        case .appShown(let pid): return "appShown \(pid)"
         }
     }
 
@@ -189,6 +194,87 @@ extension SelfTest {
         check(
             engine.pendingPanelDecision.contains(id),
             "a title change does not resolve the pending panel decision, which would adopt and write frames"
+        )
+    }
+
+    mutating func appNotificationMapping() {
+        let id = WindowId(902)
+        func event(_ name: String, window: WindowId? = nil, pid: pid_t = 7) -> String {
+            Self.windowEventLabel(
+                WindowObserver.appNotificationEvent(
+                    notification: name,
+                    windowID: { window },
+                    pid: pid
+                )
+            )
+        }
+        check(
+            Set(WindowObserver.appNotificationNames) == [
+                kAXWindowCreatedNotification as String,
+                kAXFocusedWindowChangedNotification as String,
+                kAXMainWindowChangedNotification as String,
+                kAXApplicationActivatedNotification as String,
+                kAXApplicationDeactivatedNotification as String,
+                kAXApplicationHiddenNotification as String,
+                kAXApplicationShownNotification as String,
+                kAXSheetCreatedNotification as String,
+                kAXDrawerCreatedNotification as String,
+            ],
+            "the observer subscribes to the nine application notifications Apple sends"
+        )
+        check(
+            event(kAXWindowCreatedNotification as String) == "none"
+                && event(kAXSheetCreatedNotification as String) == "none"
+                && event(kAXDrawerCreatedNotification as String) == "none",
+            "a created window, sheet or drawer is answered by the creation path, not by an emitted event"
+        )
+        check(
+            event(kAXFocusedWindowChangedNotification as String, window: id) == "focused 902",
+            "a focused window change names the focused window"
+        )
+        check(
+            event(kAXFocusedWindowChangedNotification as String) == "none",
+            "a focused window change without a window emits nothing"
+        )
+        check(
+            event(kAXMainWindowChangedNotification as String, window: id) == "mainChanged 902",
+            "a main window change names the new main window"
+        )
+        check(
+            event(kAXMainWindowChangedNotification as String) == "none",
+            "a main window change without a window emits nothing"
+        )
+        check(
+            event(kAXApplicationActivatedNotification as String, pid: 42) == "appActivated 42"
+                && event(kAXApplicationDeactivatedNotification as String, pid: 42) == "appDeactivated 42"
+                && event(kAXApplicationHiddenNotification as String, pid: 42) == "appHidden 42"
+                && event(kAXApplicationShownNotification as String, pid: 42) == "appShown 42",
+            "an application notification names the pid the element reports"
+        )
+        check(
+            event("AXSomethingElse", window: id) == "none",
+            "an application observer ignores the names it does not own"
+        )
+    }
+
+    mutating func appRegistrationTable() {
+        let all = Set(WindowObserver.appNotificationNames)
+        check(
+            WindowObserver.missingAppNotifications(registered: []) == WindowObserver.appNotificationNames,
+            "a pid with nothing registered attempts every application name in table order"
+        )
+        let partial: Set<String> = [
+            kAXWindowCreatedNotification as String,
+            kAXApplicationHiddenNotification as String,
+        ]
+        let missing = WindowObserver.missingAppNotifications(registered: partial)
+        check(
+            Set(missing) == all.subtracting(partial) && missing.count == 7,
+            "a pid that registered two names attempts only the seven still missing"
+        )
+        check(
+            WindowObserver.missingAppNotifications(registered: all).isEmpty,
+            "a pid that registered every name attempts none"
         )
     }
 }

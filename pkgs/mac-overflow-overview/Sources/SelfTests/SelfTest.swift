@@ -56,6 +56,8 @@ public struct SelfTest {
         test.windowNotificationMapping()
         test.titleChangeWithUnreadableElement()
         test.titleBurstCoalescesToOneReadPerLanding()
+        test.appNotificationMapping()
+        test.appRegistrationTable()
         test.captureThumbnailBudget()
         test.spaceSnapshotMemoRules()
         test.overviewSeedsSnapshotsAtOpen()

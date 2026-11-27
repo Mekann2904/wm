@@ -64,7 +64,7 @@ extension Engine {
         switch event {
         case .created(let id, let draft):
             windowCreated(id, draft: draft)
-        case .focused(let id):
+        case .focused(let id), .mainChanged(let id):
             guard catalog.records[id] != nil else { break }
             acknowledgeFocusReport(
                 id,
@@ -79,10 +79,12 @@ extension Engine {
             frameEvidenceVersion &+= 1
             activeBorder?.noteExternalFrameChange(id)
             changes.interpret(id: id, resized: true)
-        case .focusedAppChanged(let pid):
+        case .focusedAppChanged(let pid), .appActivated(let pid):
             focusedAppChanged(pid)
-        case .minimized, .deminiaturized:
+        case .minimized, .deminiaturized, .appHidden, .appShown:
             fullReconcileAsync()
+        case .appDeactivated:
+            break
         case .titleChanged(let id):
             refreshTitle(id)
         case .destroyed:

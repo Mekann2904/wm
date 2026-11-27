@@ -402,10 +402,12 @@ extension SelfTest {
                 "acceptFocusObservation",
                 {
                     engine.commitSpaceChange(to: 9, on: monitor.id)
-                    if let workspace = engine.store.activeWorkspace(for: monitor.id) {
+                    engine.removeWindow(id: member.windowID)
+                    if let workspace = engine.store.ensureWorkspace(id: 3, for: monitor.id) {
                         workspace.state.columns = [[member.windowID]]
                         workspace.state.focused = member.windowID
                     }
+                    _ = engine.store.selectWorkspace(id: 3, for: monitor.id)
                     engine.focusedWindowID = member.windowID
                     engine.acceptFocusObservation(
                         member.windowID, request: engine.issueFocusRequest(), reveal: false)

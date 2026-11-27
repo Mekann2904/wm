@@ -16,8 +16,8 @@ FOCUS_APPLY = re.compile(
     r"^focus apply id=(\d+) pid=(\d+) owner=(\S+)"
     r" activate=(([\d.]+)ms|skip) raise=(([\d.]+)ms|skip) write=([\d.]+)ms"
 )
-SCAN_WALK = re.compile(
-    r"^scan walk apps=(\d+) discovered=(\d+) axframes=(\d+) total=([\d.]+)ms"
+SCAN_DIFF = re.compile(
+    r"^scan diff listed=(\d+) added=(\d+) walked=(\d+) discovered=(\d+) total=([\d.]+)ms"
 )
 
 
@@ -74,7 +74,8 @@ def main():
     focus_write = []
     scan_totals = []
     scan_discovered = 0
-    scan_axframes = 0
+    scan_added = 0
+    scan_walked = 0
 
     current_ipc = None
     writes_since_ipc = 0
@@ -142,12 +143,13 @@ def main():
             focus_write.append(float(write_ms))
             continue
 
-        m = SCAN_WALK.match(msg)
+        m = SCAN_DIFF.match(msg)
         if m:
-            _apps, discovered, axframes, total = m.groups()
+            _listed, added, walked, discovered, total = m.groups()
             scan_totals.append(float(total))
             scan_discovered += int(discovered)
-            scan_axframes += int(axframes)
+            scan_added += int(added)
+            scan_walked += int(walked)
             continue
 
     if current_ipc is not None:
@@ -172,11 +174,12 @@ def main():
             "raise_ms": summarize(focus_raise),
             "write_ms": summarize(focus_write),
         },
-        "scan_walk": {
+        "scan_diff": {
             "n": len(scan_totals),
             "total_ms": summarize(scan_totals),
+            "added_total": scan_added,
+            "walked_total": scan_walked,
             "discovered_total": scan_discovered,
-            "axframes_total": scan_axframes,
         },
         "ipc_command_counts": ipc_commands,
         "write_ok_lines_per_ipc_command": summarize(per_ipc_writes),

@@ -189,6 +189,10 @@ public enum AXKernel {
         return getWindowIDFromElement(element)
     }
 
+    static func windowID(_ element: AXUIElement) -> WindowId? {
+        getWindowIDFromElement(element)
+    }
+
     static func applyMessagingTimeout(
         _ element: AXUIElement,
         seconds: Float = InteractionLatencyPolicy.axMessagingTimeoutSeconds

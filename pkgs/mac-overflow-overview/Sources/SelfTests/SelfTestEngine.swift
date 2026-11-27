@@ -1250,23 +1250,38 @@ extension SelfTest {
         )
     }
 
-    mutating func scanRescueRules() {
-        let known: Set<WindowId> = [1, 2, 3, 4]
-        check(
-            WindowCatalog.scanRescuedIds(listed: [1, 2], seen: [], known: known) == [1, 2],
-            "rescue: window-server-listed records survive a failed AX walk"
+    mutating func surfaceDeltaAddsUnknownAndEvictsMissing() {
+        let pid: pid_t = 42
+        func snap(_ id: WindowId) -> AXKernel.CGWindowSnapshot {
+            AXKernel.CGWindowSnapshot(id: id, pid: pid, layer: 0, ownerName: "x", bounds: nil, onScreen: true)
+        }
+        let remembered: [WindowId: RememberedSurface] = [
+            4: RememberedSurface(pid: pid, since: 0, reason: nil),
+            5: RememberedSurface(pid: pid, since: 0, reason: "role AXSheet"),
+            6: RememberedSurface(pid: pid + 1, since: 0, reason: "role AXSheet"),
+            9: RememberedSurface(pid: pid, since: 0, reason: "process"),
+        ]
+        let delta = WindowCatalog.surfaceDelta(
+            byPID: [pid: [1, 2, 4, 5, 6].map(snap)],
+            listed: [1, 2, 4, 5, 6],
+            known: [1],
+            remembered: remembered
         )
+        check(delta.added[pid]?.count == 3, "unknown, pending and reused ids are added")
         check(
-            WindowCatalog.scanRescuedIds(listed: [1, 2], seen: [1, 2], known: known).isEmpty,
-            "rescue: ids the AX walk saw need no rescue"
+            Set((delta.added[pid] ?? []).map(\.id)) == [2, 4, 6],
+            "a known id and an id remembered as unmanaged for the same pid are not added"
         )
+        check(delta.evicted == [9], "a remembered id that left the window list is evicted")
+    }
+
+    mutating func surfaceMemoryGivesUpAfterTheDeadline() {
+        let pending = RememberedSurface(pid: 1, since: 100, reason: nil)
+        check(!pending.giveUp(now: 100 + RememberedSurface.giveUpAfter - 0.01), "pending before the deadline")
+        check(pending.giveUp(now: 100 + RememberedSurface.giveUpAfter), "pending past the deadline gives up")
         check(
-            WindowCatalog.scanRescuedIds(listed: [9], seen: [], known: known).isEmpty,
-            "rescue: unknown ids are not adopted by rescue (classification needs AX)"
-        )
-        check(
-            WindowCatalog.scanRescuedIds(listed: [], seen: [], known: [3]).isEmpty,
-            "rescue: a window the server no longer lists is gone"
+            !RememberedSurface(pid: 1, since: 100, reason: "role AXSheet").giveUp(now: 1_000),
+            "a reason is final"
         )
     }
 

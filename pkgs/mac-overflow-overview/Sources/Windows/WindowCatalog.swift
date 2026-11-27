@@ -14,6 +14,23 @@ public struct NewWindowDraft {
     public let frame: Box
 }
 
+struct RememberedSurface {
+    var pid: pid_t
+    var since: CFAbsoluteTime
+    var reason: String?
+
+    static let giveUpAfter: CFTimeInterval = 5
+
+    func giveUp(now: CFAbsoluteTime) -> Bool {
+        reason == nil && now - since >= Self.giveUpAfter
+    }
+}
+
+struct SurfaceDelta {
+    var added: [pid_t: [AXKernel.CGWindowSnapshot]] = [:]
+    var evicted: [WindowId] = []
+}
+
 public final class WindowCatalog {
     public private(set) var records: [WindowId: WindowRecord] = [:]
     private let ownPID = getpid()
@@ -50,13 +67,17 @@ public final class WindowCatalog {
 
     public func refresh() {
         scanGeneration &+= 1
-        apply(
+        let knownAtScanStart = Set(records.keys)
+        let floatingWindows = floatingWindowIDs
+        let frameSnapshot = records.mapValues(\.frame)
+        let scan = WindowCatalog.scanQueue.sync {
             performScan(
-                knownAtScanStart: Set(records.keys),
-                floatingWindowIDs: floatingWindowIDs,
-                frameSnapshot: records.mapValues(\.frame)
+                knownAtScanStart: knownAtScanStart,
+                floatingWindowIDs: floatingWindows,
+                frameSnapshot: frameSnapshot
             )
-        )
+        }
+        apply(scan)
     }
 
     public func refreshAsync(completion: @escaping (Bool) -> Void) {
@@ -82,6 +103,26 @@ public final class WindowCatalog {
     }
 
     private var scanGeneration = 0
+
+    static func surfaceDelta(
+        byPID: [pid_t: [AXKernel.CGWindowSnapshot]],
+        listed: Set<WindowId>,
+        known: Set<WindowId>,
+        remembered: [WindowId: RememberedSurface]
+    ) -> SurfaceDelta {
+        var delta = SurfaceDelta()
+        for id in remembered.keys where !listed.contains(id) {
+            delta.evicted.append(id)
+        }
+        for (pid, entries) in byPID {
+            for entry in entries {
+                let blocked = remembered[entry.id].map { $0.pid == pid && $0.reason != nil } ?? false
+                if known.contains(entry.id) || blocked { continue }
+                delta.added[pid, default: []].append(entry)
+            }
+        }
+        return delta
+    }
 
     static func layoutSurfaceIntake(
         _ snapshots: [AXKernel.CGWindowSnapshot],
@@ -111,6 +152,20 @@ public final class WindowCatalog {
         return (byPID, layers, offScreen, ownerPIDs)
     }
 
+    private var surfaces: [WindowId: RememberedSurface] = [:]
+
+    private func remember(_ id: WindowId, pid: pid_t, now: CFAbsoluteTime, reason: String?) {
+        if let existing = surfaces[id], existing.pid == pid, existing.reason == nil {
+            surfaces[id] = RememberedSurface(
+                pid: pid,
+                since: existing.since,
+                reason: reason ?? (existing.giveUp(now: now) ? "no AX window" : nil)
+            )
+        } else {
+            surfaces[id] = RememberedSurface(pid: pid, since: now, reason: reason)
+        }
+    }
+
     static func knownFrameUpdates(
         _ entries: [AXKernel.CGWindowSnapshot],
         known: Set<WindowId>,
@@ -138,10 +193,6 @@ public final class WindowCatalog {
         var frameUpdates: [WindowId: Box] = [:]
         var discovered: [WindowRecord] = []
         var offScreen: Set<WindowId> = []
-        var listedWindowIDs = Set<WindowId>()
-        var listedOwnerPIDs: [WindowId: pid_t] = [:]
-        var pidCount = 0
-        var frameReadCount = 0
 
         guard let list = windowList(knownAtScanStart) else {
             return Scan(
@@ -155,18 +206,38 @@ public final class WindowCatalog {
             )
         }
 
-        var byPID: [pid_t: [AXKernel.CGWindowSnapshot]] = [:]
-        var layers: [WindowId: Int] = [:]
         let intake = WindowCatalog.layoutSurfaceIntake(list, ownPID: ownPID)
-        byPID = intake.byPID
-        layers = intake.layers
-        offScreen.formUnion(intake.offScreen)
-        listedOwnerPIDs = intake.ownerPIDs
+        offScreen = intake.offScreen
+        let listed = Set(intake.ownerPIDs.keys)
+        for (_, entries) in intake.byPID {
+            let known = WindowCatalog.knownFrameUpdates(
+                entries, known: knownAtScanStart, frameSnapshot: frameSnapshot
+            )
+            frameUpdates.merge(known.updates) { _, new in new }
+            seen.formUnion(known.seen)
+        }
 
-        for (pid, entries) in byPID {
-            if WindowCatalog.isUnmanagedProcess(pid: pid) { continue }
-            pidCount += 1
-            listedWindowIDs.formUnion(entries.map(\.id))
+        let delta = WindowCatalog.surfaceDelta(
+            byPID: intake.byPID,
+            listed: listed,
+            known: knownAtScanStart,
+            remembered: surfaces
+        )
+        for id in delta.evicted { surfaces[id] = nil }
+        var addedCount = 0
+        var walked = 0
+        for (pid, entries) in delta.added.sorted(by: { $0.key < $1.key }) {
+            let ids = Set(entries.map(\.id))
+            addedCount += ids.count
+            if WindowCatalog.isUnmanagedProcess(pid: pid) {
+                for id in ids { remember(id, pid: pid, now: observedAt, reason: "process") }
+                continue
+            }
+            walked += 1
+            var boundsFallback: [WindowId: Box] = [:]
+            for entry in entries {
+                if let bounds = entry.bounds { boundsFallback[entry.id] = bounds }
+            }
             let appElement = AXUIElementCreateApplication(pid)
             AXKernel.applyMessagingTimeout(appElement)
             var windowsRef: CFTypeRef?
@@ -180,56 +251,36 @@ public final class WindowCatalog {
             } else {
                 axWindows = []
             }
-
-            let boundsFallback: [WindowId: Box] = {
-                var result: [WindowId: Box] = [:]
-                for entry in entries {
-                    if let bounds = entry.bounds {
-                        result[entry.id] = bounds
-                    }
-                }
-                return result
-            }()
-
-            let known = WindowCatalog.knownFrameUpdates(
-                entries, known: knownAtScanStart, frameSnapshot: frameSnapshot
-            )
-            frameUpdates.merge(known.updates) { _, new in new }
-            seen.formUnion(known.seen)
-
+            let owner = entries.first?.ownerName
+                ?? AXKernel.stringValue(appElement, kAXTitleAttribute as String)
+                ?? "pid \(pid)"
+            var resolved = Set<WindowId>()
             for element in axWindows {
-                guard let id = AXKernel.windowIDIfWindow(element) else { continue }
-                if knownAtScanStart.contains(id) {
-                    if seen.contains(id) { continue }
-                    frameReadCount += 1
-                    if let frame = AXKernel.frame(of: element), frame != frameSnapshot[id] {
-                        frameUpdates[id] = frame
-                    }
-                    seen.insert(id)
+                guard let id = AXKernel.windowID(element), ids.contains(id) else { continue }
+                resolved.insert(id)
+                let role = AXKernel.stringValue(element, kAXRoleAttribute as String) ?? ""
+                let subrole = AXKernel.stringValue(element, kAXSubroleAttribute as String) ?? ""
+                let bounds = boundsFallback[id]
+                guard !WindowCatalog.isNonWindowRole(role) else {
+                    remember(id, pid: pid, now: observedAt, reason: "role \(role)")
                     continue
                 }
-                let subrole = AXKernel.stringValue(element, kAXSubroleAttribute as String) ?? ""
-                var classification = Self.classify(
+                guard WindowCatalog.creationReadiness(subrole: subrole, frame: bounds) else {
+                    remember(id, pid: pid, now: observedAt, reason: nil)
+                    continue
+                }
+                var classification = WindowCatalog.classify(
                     subrole: subrole,
-                    layer: layers[id] ?? 0,
-                    bounds: boundsFallback[id],
+                    layer: intake.layers[id] ?? 0,
+                    bounds: bounds,
                     element: element
                 )
+                guard classification != .unmanaged else {
+                    remember(id, pid: pid, now: observedAt, reason: "subrole \(subrole)")
+                    continue
+                }
                 if classification == .tiled, floatingWindowIDs.contains(id) {
                     classification = .floatingTracked
-                }
-
-                guard classification != .unmanaged else { continue }
-                let owner = entries.first?.ownerName
-                    ?? AXKernel.stringValue(appElement, kAXTitleAttribute as String)
-                    ?? "pid \(pid)"
-                let title = AXKernel.stringValue(element, kAXTitleAttribute as String) ?? ""
-                let frame: Box
-                if let bounds = boundsFallback[id] {
-                    frame = bounds
-                } else {
-                    frameReadCount += 1
-                    frame = AXKernel.frame(of: element) ?? Box()
                 }
                 AXKernel.applyMessagingTimeout(element)
                 let record = WindowRecord(
@@ -238,32 +289,23 @@ public final class WindowCatalog {
                     element: element,
                     appElement: appElement,
                     ownerName: owner,
-                    title: title,
+                    title: AXKernel.stringValue(element, kAXTitleAttribute as String) ?? "",
                     classification: classification,
-                    frame: frame,
+                    frame: bounds ?? Box(),
                     isNativeFullscreen: AXKernel.boolValue(element, kAXFullScreenAttribute as String) == true
                 )
                 discovered.append(record)
                 seen.insert(id)
+                surfaces[id] = nil
             }
-
-            let listed = Set(entries.map(\.id))
-            for id in WindowCatalog.scanRescuedIds(
-                listed: listed,
-                seen: seen,
-                known: knownAtScanStart
-            ) {
-                seen.insert(id)
-                if let bounds = boundsFallback[id] {
-                    frameUpdates[id] = frameUpdates[id] ?? bounds
-                }
+            for id in ids.subtracting(resolved) {
+                remember(id, pid: pid, now: observedAt, reason: nil)
             }
         }
 
-        let walkEnd = CFAbsoluteTimeGetCurrent()
         Trace.log(
-            "scan walk apps=\(pidCount) discovered=\(discovered.count)"
-                + " axframes=\(frameReadCount) total=\(Trace.ms(observedAt, walkEnd))"
+            "scan diff listed=\(listed.count) added=\(addedCount) walked=\(walked)"
+                + " discovered=\(discovered.count) total=\(Trace.ms(observedAt, CFAbsoluteTimeGetCurrent()))"
         )
         return Scan(
             knownAtScanStart: knownAtScanStart,
@@ -272,8 +314,8 @@ public final class WindowCatalog {
             discovered: discovered,
             observedAt: observedAt,
             offScreen: offScreen,
-            listed: listedWindowIDs,
-            ownerPIDs: listedOwnerPIDs
+            listed: listed,
+            ownerPIDs: intake.ownerPIDs
         )
     }
 
@@ -332,14 +374,6 @@ public final class WindowCatalog {
     }
 
     private var catalogicallyKnown: Set<WindowId> = Set()
-
-    static func scanRescuedIds(
-        listed: Set<WindowId>,
-        seen: Set<WindowId>,
-        known: Set<WindowId>
-    ) -> Set<WindowId> {
-        listed.intersection(known).subtracting(seen)
-    }
 
     public func register(_ record: WindowRecord) {
         guard records[record.windowID] == nil else { return }

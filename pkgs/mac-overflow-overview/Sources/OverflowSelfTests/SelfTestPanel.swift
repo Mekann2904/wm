@@ -770,12 +770,12 @@ extension SelfTest {
         )
         engine.togglePanelMaximize()
         let writeDeadline = Date().addingTimeInterval(2)
-        while Date() < writeDeadline, written().isEmpty {
+        while Date() < writeDeadline, written().isEmpty || engine.gaveUpWrites.contains(id) {
             RunLoop.main.run(until: Date().addingTimeInterval(0.005))
         }
         check(
-            written().contains(id),
-            "a maximize write in the spurious-destroy gap reaches the kernel"
+            written().contains(id) && !engine.gaveUpWrites.contains(id),
+            "a maximize write in the spurious-destroy gap reaches the kernel and reports its success"
         )
 
         engine.gaveUpWrites.insert(id)

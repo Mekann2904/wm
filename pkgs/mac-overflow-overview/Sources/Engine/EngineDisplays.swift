@@ -8,8 +8,9 @@ extension Engine {
             Set(monitors.map(\.id)).count == monitors.count,
             Set(monitors.map(\.displayIdentity)).count == monitors.count else { return [] }
         if let docked = panel?.windows.values {
-            panelLossExpectedIds.formUnion(docked)
-            panelLossMaybeAliveIds.subtract(docked)
+            for id in docked {
+                panelLoss[id] = .expected
+            }
         }
         let oldByIdentity = Dictionary(uniqueKeysWithValues: old.map { ($0.displayIdentity, $0) })
         let newByIdentity = Dictionary(uniqueKeysWithValues: monitors.map { ($0.displayIdentity, $0) })

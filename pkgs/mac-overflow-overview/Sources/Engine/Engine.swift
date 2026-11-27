@@ -71,8 +71,7 @@ public final class Engine {
     var panelLaunch: (String, [String]) throws -> Void = Engine.openPanelProcess
     var panelAppIsRunning: (String) -> Bool
     var panelCloseStreak: [Int: PanelCloseStreak] = [:]
-    var panelLossExpectedIds: Set<WindowId> = []
-    var panelLossMaybeAliveIds: Set<WindowId> = []
+    var panelLoss: [WindowId: PanelLoss] = [:]
     var panelRefillDelayOverride: CFTimeInterval?
     var panelRefillWork: DispatchWorkItem?
     var panelLaunchAttempts = 0

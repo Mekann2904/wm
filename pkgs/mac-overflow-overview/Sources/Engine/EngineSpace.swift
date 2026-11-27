@@ -290,8 +290,9 @@ extension Engine {
             let panelWasOpen = panel?.open == true
             panel = box?.panel
             if let restored = panel?.windows.values {
-                panelLossExpectedIds.subtract(restored)
-                panelLossMaybeAliveIds.subtract(restored)
+                for id in restored {
+                    panelLoss[id] = nil
+                }
             }
             resetPanelCloseBudgetOnRestore(wasOpen: panelWasOpen)
             panelMaximized = box?.panelMaximized ?? false

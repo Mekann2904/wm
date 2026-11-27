@@ -1282,8 +1282,12 @@ extension SelfTest {
         for loss in 1...3 {
             check(Self.dockBudgetWindow(expected, 500 + loss), "fixture docks the window for expected loss \(loss)")
             now += refill
-            expected.panelLossExpectedIds.insert(WindowId(500 + loss))
+            expected.panelLoss[WindowId(500 + loss)] = .expected
             expected.panelWindowDestroyed(WindowId(500 + loss))
+            check(
+                expected.panelLoss[WindowId(500 + loss)] == nil,
+                "expected loss \(loss) consumes the mark"
+            )
             check(
                 expected.panel?.open == true && expected.panelContentSince != nil,
                 "expected loss \(loss) keeps the dock open with recovery in flight"
@@ -1522,7 +1526,7 @@ extension SelfTest {
         let id = WindowId(900)
         check(Self.dockBudgetWindow(engine, 900), "the dock keeps the window the rebuild will mark")
         _ = engine.updateDisplayContexts(to: [monitor])
-        check(engine.panelLossExpectedIds.contains(id), "the rebuild marks the surviving window")
+        check(engine.panelLoss[id] != nil, "the rebuild marks the surviving window")
         engine.panel?.windows[0] = nil
         check(Self.dockBudgetWindow(engine, 900), "the surviving window's slot takes its record again")
         now += refill
@@ -1546,12 +1550,12 @@ extension SelfTest {
         let id = WindowId(910)
         check(Self.dockBudgetWindow(engine, 910), "the dock keeps the window the sweep will find alive")
         _ = engine.updateDisplayContexts(to: [monitor])
-        check(engine.panelLossExpectedIds.contains(id), "the rebuild marks the window before the sweep")
+        check(engine.panelLoss[id] != nil, "the rebuild marks the window before the sweep")
         let living: [WindowId: Box] = [id: Box(x: 660, y: 8, width: 332, height: 784)]
         engine.sweepDeadPanelWindows(alive: living)
-        check(engine.panelLossExpectedIds.contains(id), "the first living sighting keeps the mark")
+        check(engine.panelLoss[id] != nil, "the first living sighting keeps the mark")
         engine.sweepDeadPanelWindows(alive: living)
-        check(!engine.panelLossExpectedIds.contains(id), "the second living sighting drops the mark")
+        check(engine.panelLoss[id] == nil, "the second living sighting drops the mark")
         now += refill
         engine.panelWindowDestroyed(id)
         check(
@@ -1572,9 +1576,9 @@ extension SelfTest {
         let id = WindowId(930)
         check(Self.dockBudgetWindow(engine, 930), "the dock keeps the window the sweep will list once")
         _ = engine.updateDisplayContexts(to: [monitor])
-        check(engine.panelLossExpectedIds.contains(id), "the rebuild marks the window before the race")
+        check(engine.panelLoss[id] != nil, "the rebuild marks the window before the race")
         engine.sweepDeadPanelWindows(alive: [id: Box(x: 660, y: 8, width: 332, height: 784)])
-        check(engine.panelLossExpectedIds.contains(id), "one living sighting keeps the mark")
+        check(engine.panelLoss[id] != nil, "one living sighting keeps the mark")
         engine.sweepDeadPanelWindows(alive: [:])
         check(
             engine.panel?.open == true && (engine.panelCloseStreak[0]?.closes ?? 0) == 0,
@@ -1595,7 +1599,7 @@ extension SelfTest {
         let id = WindowId(940)
         check(Self.dockBudgetWindow(engine, 940), "the dock keeps the window the rebuild will mark")
         _ = engine.updateDisplayContexts(to: [monitor])
-        check(engine.panelLossExpectedIds.contains(id), "the rebuild marks the window before the restore")
+        check(engine.panelLoss[id] != nil, "the rebuild marks the window before the restore")
         engine.panel?.windows[0] = nil
         engine.catalog.register(Self.budgetWindow(940))
         let box = Engine.SpaceContextBox(
@@ -1680,8 +1684,8 @@ extension SelfTest {
         check(Self.dockBudgetWindow(engine, 801), "the second slot keeps a survivor across the trip")
         _ = engine.updateDisplayContexts(to: [monitor])
         check(
-            engine.panelLossExpectedIds.contains(WindowId(800))
-                && engine.panelLossExpectedIds.contains(WindowId(801)),
+            engine.panelLoss[WindowId(800)] != nil
+                && engine.panelLoss[WindowId(801)] != nil,
             "the rebuild marks both dock windows"
         )
         now += refill

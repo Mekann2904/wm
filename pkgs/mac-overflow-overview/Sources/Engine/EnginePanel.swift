@@ -1,6 +1,11 @@
 import AppKit
 import Foundation
 
+enum PanelLoss: Equatable {
+    case expected
+    case expectedSeenAlive
+}
+
 extension Engine {
     var panelEnabled: Bool {
         !config.panel.apps.isEmpty
@@ -214,8 +219,7 @@ extension Engine {
         if panel == nil { panel = PanelState() }
         stampAdmission(record, target: target)
         panel?.windows[slot] = record.windowID
-        panelLossExpectedIds.remove(record.windowID)
-        panelLossMaybeAliveIds.remove(record.windowID)
+        panelLoss[record.windowID] = nil
         let dockedAt = clock()
         var streak = panelCloseStreak[slot] ?? PanelCloseStreak(closes: 0, dockedAt: dockedAt)
         streak.dockedAt = dockedAt
@@ -550,28 +554,24 @@ extension Engine {
         let ids = Set(state.windows.values)
         let living = alive ?? readWindowServerFrames(ids)
         for id in ids {
-            if living[id] == nil {
-                panelLossMaybeAliveIds.remove(id)
+            switch (living[id], panelLoss[id]) {
+            case (nil, _):
                 panelWindowDestroyed(id)
-            } else if panelLossExpectedIds.contains(id) {
-                if panelLossMaybeAliveIds.contains(id) {
-                    panelLossExpectedIds.remove(id)
-                    panelLossMaybeAliveIds.remove(id)
-                } else {
-                    panelLossMaybeAliveIds.insert(id)
-                }
-            } else {
-                panelLossMaybeAliveIds.remove(id)
+            case (_?, .expected):
+                panelLoss[id] = .expectedSeenAlive
+            case (_?, .expectedSeenAlive):
+                panelLoss[id] = nil
+            case (_?, nil):
+                break
             }
         }
     }
 
     func panelWindowDestroyed(_ id: WindowId) {
+        let expectedLoss = panelLoss.removeValue(forKey: id) != nil
         guard let state = panel,
             let slot = state.windows.first(where: { $0.value == id })?.key
         else { return }
-        let expectedLoss = panelLossExpectedIds.remove(id) != nil
-        panelLossMaybeAliveIds.remove(id)
         panelLog("window destroyed slot=\(slot) id=\(id) open=\(state.open) expected=\(expectedLoss)")
         forgetWindowRecord(id)
         applier.forget(window: id)
@@ -655,8 +655,7 @@ extension Engine {
         panelLog("recovery gave up slot=\(state.selected) since=\(since)")
         panelContentSince = nil
         panelLaunchPending = false
-        panelLossExpectedIds.removeAll()
-        panelLossMaybeAliveIds.removeAll()
+        panelLoss.removeAll()
         setPanelOpen(false)
     }
 
@@ -699,8 +698,7 @@ extension Engine {
         panelContentSince = nil
         panelMaximized = false
         panelCloseStreak.removeAll()
-        panelLossExpectedIds.removeAll()
-        panelLossMaybeAliveIds.removeAll()
+        panelLoss.removeAll()
         if state.open, state.windows[state.selected] != nil {
             relayoutAll(animated: false)
         }

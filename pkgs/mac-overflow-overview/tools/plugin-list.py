@@ -19,7 +19,9 @@ The plugin names live in pkgs/mac-overflow-overview.nix as the default of the
 `plugins` argument. plugins/ holds one directory per plugin module, and
 Package.swift turns every such directory into a target. Sources/CLI/InstalledPlugins.swift
 is generated from the selection and committed. A plugin may not take the name
-of a core unit or a reserved module name.
+of a core unit or a reserved module name. Every Swift file under plugins/ and
+external/ carries no @testable and no @_spi, and names no declaration whose
+tools/plugin-api.tsv row has the audience cli (the declaration followed by a dot).
 
   --plugins "A B"   select these plugins (space or comma separated) instead of the nix default
   --nix FILE        read the default `plugins ? [ ... ]` from this derivation
@@ -38,6 +40,9 @@ TARGET = re.compile(r"\.(target|executableTarget|testTarget)\s*\(")
 TESTS = re.compile(r"extension\s+Feature\s*:\s*[A-Za-z0-9_, ]*PluginSelfTests")
 ENTRY_SOURCE = ("public final class Feature: OverflowPlugin {\n"
                    "    public init(context: PluginContext) {}\n    public func start() {}\n}\n")
+BANNED = re.compile(r"@\s*(?:testable|_spi)\b")
+RECORD = os.path.join("tools", "plugin-api.tsv")
+NO_TESTABLE = "a plugin file does not contain @testable or @_spi"
 
 
 def read(path):
@@ -86,6 +91,41 @@ def entry(root, directory):
         raise SystemExit(
             "%s/Plugin.swift must declare exactly one `public final class Feature: OverflowPlugin`"
             % place)
+
+
+def cli_declarations(root):
+    path = os.path.join(root, RECORD)
+    if not os.path.exists(path):
+        raise SystemExit("%s is missing; run `python3 tools/plugin-api.py --write`" % RECORD)
+    found = []
+    for line in read(path).splitlines()[1:]:
+        cells = line.split("\t")
+        declaration = cells[4].split(".")[0] if len(cells) == 6 else None
+        if cells[2] == "cli" and declaration not in found:
+            found.append(declaration)
+    return found
+
+
+def boundary_problems(root):
+    declarations = cli_declarations(root)
+    cli = re.compile(r"(?<![A-Za-z0-9_])%s\s*\." % "|".join(re.escape(name) for name in declarations)) if declarations else None
+    problems = []
+    for base in layout.PLUGIN_ROOTS:
+        for parent, directories, names in os.walk(os.path.join(root, base)):
+            directories.sort()
+            for name in sorted(names):
+                if not name.endswith(".swift"):
+                    continue
+                path = os.path.join(parent, name)
+                place = os.path.relpath(path, root)
+                for number, line in enumerate(read(path).split("\n"), 1):
+                    if BANNED.search(line):
+                        problems.append("%s:%d: %s" % (place, number, NO_TESTABLE))
+                    found = cli.search(line) if cli else None
+                    if found:
+                        problems.append("%s:%d: a plugin file does not name %s., a declaration of audience cli"
+                                        % (place, number, found.group(0)[:-1].strip()))
+    return problems
 
 
 def has_self_tests(root, directory):
@@ -173,6 +213,7 @@ def check(root, names, mode, nix):
                 problems.append("%s is neither selected nor named by the committed "
                                 "Sources/CLI/InstalledPlugins.swift" % places[directory])
     package_globs(root)
+    problems += boundary_problems(root)
     expected = composition(root, names) if not missing else ""
     path = os.path.join(root, layout.CLI, "InstalledPlugins.swift")
     actual = read(path) if os.path.exists(path) else ""
@@ -196,7 +237,7 @@ def write(path, text):
 
 def write_fixture(base):
     root = os.path.join(base, "pkgs", "mac-overflow-overview")
-    for directory in ["plugins/Alpha", "plugins/Beta", "Sources/OverflowKit/Core", layout.CLI]:
+    for directory in ["plugins/Alpha", "plugins/Beta", "Sources/OverflowKit/Core", layout.CLI, "tools"]:
         os.makedirs(os.path.join(root, directory), exist_ok=True)
     write(os.path.join(root, layout.CORE, "Core", "One.swift"), "enum One {}\n")
     write(os.path.join(root, "plugins", "Alpha", "Plugin.swift"),
@@ -204,7 +245,9 @@ def write_fixture(base):
           "    public init(context: PluginContext) {}\n    public func start() {}\n}\n")
     write(os.path.join(root, "plugins", "Alpha", "SelfTest.swift"),
           "extension Feature: PluginSelfTests {\n    public static var selfTests: [SelfTestSuite] { [] }\n}\n")
-    write(os.path.join(root, "plugins", "Beta", "Plugin.swift"), ENTRY_SOURCE)
+    write(os.path.join(root, "plugins", "Beta", "Plugin.swift"),
+          "import OverflowKit\n\n" + ENTRY_SOURCE + "\nextension Feature {\n"
+          "    static var corner: ParkCorner { ParkCorner.parkingCorner(for: AppDelegate.shared.monitor, monitors: []) }\n}\n")
     write(os.path.join(root, "Package.swift"),
           '// swift-tools-version:5.9\n'
           'import Foundation\nimport PackageDescription\n'
@@ -216,6 +259,11 @@ def write_fixture(base):
           '    .executableTarget(name: "mac-overflow-overview", dependencies: ["OverflowKit"] + plugins, path: "Sources/CLI"),\n'
           '])\n')
     write(os.path.join(base, "pkgs", "mac-overflow-overview.nix"), '{ plugins ? [ "Alpha" "Beta" ] }:\n')
+    write(os.path.join(root, RECORD),
+          "module\tunit\taudience\tkind\tname\tsignature\n"
+          "OverflowKit\tDaemon\tcli\ttype\tApp\tpublic enum App\n"
+          "OverflowKit\tDaemon\tcli\tfunc\tApp.runBench\tpublic static func runBench() -> Int32\n"
+          "OverflowKit\tContract\tplugin\ttype\tParkCorner\tpublic enum ParkCorner\n")
     return root
 
 
@@ -287,6 +335,29 @@ def self_test():
     check_list.append(code is None and refusal == "--plugins names `alpha-1`, which is not a Swift identifier")
     code, refusal, said = outcome(lambda: validate(["Alpha", "Alpha"], "--plugins"))
     check_list.append(code is None and refusal == "--plugins names a plugin twice: Alpha Alpha")
+    record = os.path.join(root, RECORD)
+    good_record = read(record)
+    os.remove(record)
+    code, refusal, said = outcome(lambda: check(root, listed, "declared", None))
+    write(record, good_record)
+    check_list.append(code is None and refusal == "tools/plugin-api.tsv is missing; run `python3 tools/plugin-api.py --write`")
+    entry_path = os.path.join(root, "plugins", "Alpha", "Plugin.swift")
+    good_entry = read(entry_path)
+    write(entry_path, good_entry.replace("import OverflowKit", "@testable import OverflowKit", 1))
+    code, refusal, said = outcome(lambda: check(root, listed, "declared", None))
+    write(entry_path, good_entry)
+    check_list.append(code == 1 and refusal is None and said == "plugins/Alpha/Plugin.swift:1: %s\n" % NO_TESTABLE)
+    write(entry_path, good_entry.replace("public func start() {}", "public func start() { _ = App.runBench() }"))
+    code, refusal, said = outcome(lambda: check(root, listed, "declared", None))
+    write(entry_path, good_entry)
+    check_list.append(code == 1 and refusal is None
+                      and said == "plugins/Alpha/Plugin.swift:5: a plugin file does not name App., a declaration of audience cli\n")
+    external = plugin("Gamma", "external")
+    write(os.path.join(external, "Plugin.swift"), "@_spi(Internal) import OverflowKit\n" + ENTRY_SOURCE)
+    code, refusal, said = outcome(lambda: boundary_problems(root))
+    gone(external)
+    os.rmdir(os.path.join(root, "external"))
+    check_list.append(code == ["external/Gamma/Plugin.swift:1: %s" % NO_TESTABLE] and refusal is None)
     manifest = os.path.join(root, "Package.swift")
     good = read(manifest)
     write(manifest, good.replace('appendingPathComponent("plugins")', 'appendingPathComponent("Sources")'))
@@ -301,7 +372,9 @@ def self_test():
            "unlisted directory reject, a hand-edited generated file rejects, a file in the plugin root and a " \
            "core unit are not plugins, a plugin named like a core unit or a reserved module name is refused, " \
            "a name in two roots, a name that is not an identifier and a manifest without plugins/ are refused, " \
-           "and a selection may name a subset" % len(check_list)
+           "and a selection may name a subset; a plugin file with @testable, @_spi or a cli-audience declaration "\
+           "is refused with its file, line and rule, a missing plugin-api.tsv is refused, and a word that merely "\
+           "contains App or a declaration of audience plugin passes" % len(check_list)
 
 
 def main():

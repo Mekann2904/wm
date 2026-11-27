@@ -1,9 +1,15 @@
 #!/usr/bin/env python3
 import argparse
+import importlib.util
 import os
 import re
 import sys
 import tempfile
+
+TOOLS = os.path.dirname(os.path.realpath(__file__))
+_spec = importlib.util.spec_from_file_location("layout", os.path.join(TOOLS, "layout.py"))
+layout = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(layout)
 
 USAGE = """plugin-list.py: keep the plugin selection and its generated files in agreement
 
@@ -19,11 +25,10 @@ is generated from the selection and committed.
   --self-test       check the tool on a fixture tree
 """
 
-PLUGIN_PREFIX = "Plugin"
 ENTRY = re.compile(
     r"^public final class Feature\s*:\s*[A-Za-z0-9_, ]*OverflowPlugin[A-Za-z0-9_, ]*\{",
     re.MULTILINE)
-IMPORT = re.compile(r"^import\s+(Plugin[A-Za-z0-9_]*)\s*$", re.MULTILINE)
+IMPORT = re.compile(r"^import\s+(%s[A-Za-z0-9_]*)\s*$" % layout.PLUGIN_PREFIX, re.MULTILINE)
 NIX_LIST = re.compile(r"\bplugins\s*[?=]\s*\[([^\]]*)\]")
 TARGET = re.compile(r"\.(target|executableTarget|testTarget)\s*\(")
 TESTS = re.compile(r"extension\s+Feature\s*:\s*[A-Za-z0-9_, ]*PluginSelfTests")
@@ -47,20 +52,18 @@ def names_of(text):
 
 def validate(names, source):
     for name in names:
-        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", name) or not name.startswith(PLUGIN_PREFIX):
-            raise SystemExit("%s names `%s`, which is not a %s* module" % (source, name, PLUGIN_PREFIX))
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", name) or not layout.is_plugin(name):
+            raise SystemExit("%s names `%s`, which is not a %s* module" % (source, name, layout.PLUGIN_PREFIX))
     if len(set(names)) != len(names):
         raise SystemExit("%s names a plugin twice: %s" % (source, " ".join(names)))
 
 
 def plugin_directories(root):
-    base = os.path.join(root, "Sources")
-    return sorted(name for name in os.listdir(base)
-                  if name.startswith(PLUGIN_PREFIX) and os.path.isdir(os.path.join(base, name)))
+    return sorted(layout.plugins(root))
 
 
 def plugin_files(root, directory):
-    base = os.path.join(root, "Sources", directory)
+    base = os.path.join(root, layout.plugins(root)[directory])
     for directory, _, names in os.walk(base):
         for name in sorted(names):
             if name.endswith(".swift"):
@@ -68,7 +71,7 @@ def plugin_files(root, directory):
 
 
 def entry(root, directory):
-    path = os.path.join(root, "Sources", directory, "Plugin.swift")
+    path = os.path.join(root, layout.plugins(root)[directory], "Plugin.swift")
     if not os.path.exists(path):
         raise SystemExit("Sources/%s has no Plugin.swift; a plugin needs one entry file" % directory)
     found = ENTRY.findall(read(path))
@@ -107,7 +110,7 @@ def composition(root, names):
 
 
 def committed(root):
-    path = os.path.join(root, "Sources", "CLI", "InstalledPlugins.swift")
+    path = os.path.join(root, layout.CLI, "InstalledPlugins.swift")
     if not os.path.exists(path):
         return set()
     return set(IMPORT.findall(read(path)))
@@ -161,7 +164,7 @@ def check(root, names, mode, nix):
                                 "Sources/CLI/InstalledPlugins.swift" % directory)
     package_globs(root)
     expected = composition(root, names) if not missing else ""
-    path = os.path.join(root, "Sources", "CLI", "InstalledPlugins.swift")
+    path = os.path.join(root, layout.CLI, "InstalledPlugins.swift")
     actual = read(path) if os.path.exists(path) else ""
     if not missing and (mode == "declared" or set(names) == committed(root)):
         if actual != expected:

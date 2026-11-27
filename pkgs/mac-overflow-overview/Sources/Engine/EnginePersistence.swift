@@ -437,7 +437,10 @@ extension Engine {
 
     @discardableResult
     func restore(from snapshot: StatePersistence.Snapshot) -> Bool {
-        guard StatePersistence.isValid(snapshot) else { return false }
+        if let reason = StatePersistence.rejection(of: snapshot) {
+            Trace.log("restore rejected: \(reason)")
+            return false
+        }
         for (identity, density) in snapshot.visibleColumnsByDisplay ?? [:] {
             visibleColumnsByDisplay[DisplayIdentity(value: identity)] = density
         }

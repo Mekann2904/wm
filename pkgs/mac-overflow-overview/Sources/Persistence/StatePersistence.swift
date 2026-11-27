@@ -170,32 +170,40 @@ public enum StatePersistence {
     }
 
     public static func isValid(_ snapshot: Snapshot) -> Bool {
-        guard snapshot.version == currentVersion else { return false }
+        rejection(of: snapshot) == nil
+    }
+
+    public static func rejection(of snapshot: Snapshot) -> String? {
+        guard snapshot.version == currentVersion else { return "version \(snapshot.version)" }
         var monitorIDs = Set<MonitorId>()
         var displayUUIDs = Set<String>()
         var windowIDs = Set<WindowId>()
 
         for monitor in snapshot.monitors {
-            guard monitorIDs.insert(monitor.monitorID).inserted else { return false }
+            guard monitorIDs.insert(monitor.monitorID).inserted else { return "monitor \(monitor.monitorID) twice" }
             if let uuid = monitor.displayUUID {
                 guard let normalized = UUID(uuidString: uuid)?.uuidString,
-                    displayUUIDs.insert(normalized).inserted else { return false }
+                    displayUUIDs.insert(normalized).inserted else { return "display \(uuid) twice" }
             }
         }
         for monitor in snapshot.inactiveMonitors ?? [] {
-            guard monitor.nativeSpaceID != nil, let session = monitor.windowServerSession, !session.isEmpty else { return false }
+            guard monitor.nativeSpaceID != nil, let session = monitor.windowServerSession, !session.isEmpty else {
+                return "inactive monitor \(monitor.monitorID) without a space or a session"
+            }
         }
         var owners = Set<String>()
         for monitor in snapshot.monitors + (snapshot.inactiveMonitors ?? []) {
-            if let uuid = monitor.displayUUID, UUID(uuidString: uuid) == nil { return false }
+            if let uuid = monitor.displayUUID, UUID(uuidString: uuid) == nil { return "display \(uuid) is not a UUID" }
             let identity = monitor.displayUUID.flatMap { UUID(uuidString: $0)?.uuidString } ?? "runtime:\(monitor.monitorID)"
-            guard owners.insert("\(identity):\(monitor.nativeSpaceID ?? 0)").inserted else { return false }
-            if let space = monitor.nativeSpaceID, space <= 0 { return false }
-            if monitor.windowServerSession?.isEmpty == true { return false }
+            guard owners.insert("\(identity):\(monitor.nativeSpaceID ?? 0)").inserted else {
+                return "monitor \(monitor.monitorID) shares a display and space with another"
+            }
+            if let space = monitor.nativeSpaceID, space <= 0 { return "monitor \(monitor.monitorID) has space \(space)" }
+            if monitor.windowServerSession?.isEmpty == true { return "monitor \(monitor.monitorID) has an empty session" }
             let workspaceIDs = Set(monitor.workspaces.map(\.id))
             guard workspaceIDs.count == monitor.workspaces.count,
                 workspaceIDs.contains(monitor.activeWorkspaceID)
-            else { return false }
+            else { return "monitor \(monitor.monitorID) has duplicate workspace ids or no active workspace" }
 
             for workspace in monitor.workspaces {
                 let shape = Model.layoutShape(workspace.state)
@@ -203,35 +211,45 @@ public enum StatePersistence {
                     shape.allSatisfy({
                         $0.invariant == .windowIdZero || $0.invariant == .groupIdZero
                     })
-                else { return false }
+                else { return "workspace \(workspace.id) has an empty column or a zero id" }
                 let columns = workspace.state.columns
                 let tiled = columns.flatMap { $0 }
-                for id in tiled where !windowIDs.insert(id).inserted { return false }
+                for id in tiled where !windowIDs.insert(id).inserted {
+                    return "window \(id) is tiled in two workspaces"
+                }
                 for placement in workspace.floating where !windowIDs.insert(placement.id).inserted {
-                    return false
+                    return "window \(placement.id) is placed in two workspaces"
                 }
                 if let focused = workspace.state.focused,
                     !tiled.contains(focused), !workspace.floating.contains(where: { $0.id == focused })
-                { return false }
+                { return "workspace \(workspace.id) focuses the absent window \(focused)" }
                 if let displayed = workspace.state.displayedPage, !tiled.contains(displayed.anchorWindow) {
-                    return false
+                    return "workspace \(workspace.id) displays a page anchored on the absent window \(displayed.anchorWindow)"
                 }
-                if let maximized = workspace.maximized, !tiled.contains(maximized) { return false }
-                if let zen = workspace.zen, !tiled.contains(zen) { return false }
+                if let maximized = workspace.maximized, !tiled.contains(maximized) {
+                    return "workspace \(workspace.id) maximizes the absent window \(maximized)"
+                }
+                if let zen = workspace.zen, !tiled.contains(zen) {
+                    return "workspace \(workspace.id) holds the absent window \(zen) in zen"
+                }
             }
             for placement in monitor.pinned where !windowIDs.insert(placement.id).inserted {
-                return false
+                return "window \(placement.id) is pinned and placed"
             }
             if let panelWidth = monitor.panelWidth,
                 !(160...min(4096, 100_000)).contains(panelWidth)
             {
-                return false
+                return "monitor \(monitor.monitorID) has panel width \(panelWidth)"
             }
         }
 
-        guard Set(snapshot.lastApplied.map(\.id)).count == snapshot.lastApplied.count else { return false }
-        if let focused = snapshot.focusedWindowID, !windowIDs.contains(focused) { return false }
-        return true
+        guard Set(snapshot.lastApplied.map(\.id)).count == snapshot.lastApplied.count else {
+            return "a window is applied twice"
+        }
+        if let focused = snapshot.focusedWindowID, !windowIDs.contains(focused) {
+            return "the focused window \(focused) is not placed"
+        }
+        return nil
     }
 
     public static func liveFiltered(_ snapshot: Snapshot, liveIds: Set<WindowId>) -> Snapshot {
@@ -290,7 +308,10 @@ public enum StatePersistence {
 
     @discardableResult
     public static func save(_ snapshot: Snapshot, to path: String = StatePersistence.path) -> Bool {
-        guard isValid(snapshot) else { return false }
+        if let reason = rejection(of: snapshot) {
+            Trace.log("persist rejected: \(reason)")
+            return false
+        }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         guard let data = try? encoder.encode(snapshot) else { return false }

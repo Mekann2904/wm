@@ -238,6 +238,25 @@ extension SelfTest {
         ]
         check(!StatePersistence.isValid(emptyColumn), "a workspace with an empty column is rejected")
         check(!StatePersistence.isValid(overhangingGroup), "a page group reaching past the last column is rejected")
+        let traceDirectory = NSTemporaryDirectory() + "mac-overflow-persist-rejected-\(UUID().uuidString)"
+        let previousDestination = Trace.destinationOverride
+        Trace.destinationOverride = Trace.Destination(directory: traceDirectory, isFixture: true)
+        defer {
+            Trace.destinationOverride = previousDestination
+            try? FileManager.default.removeItem(atPath: traceDirectory)
+        }
+        let workspaceID = good.monitors[0].workspaces[0].id
+        check(
+            StatePersistence.rejection(of: emptyColumn)
+                == "workspace \(workspaceID) has an empty column or a zero id",
+            "a rejected snapshot names the rule it broke"
+        )
+        _ = StatePersistence.save(emptyColumn, to: path)
+        let trace = (try? String(contentsOfFile: traceDirectory + "/trace.log", encoding: .utf8)) ?? ""
+        check(
+            trace.contains("persist rejected: workspace \(workspaceID) has an empty column"),
+            "a rejected save leaves the reason in the trace"
+        )
         check(
             !StatePersistence.save(emptyColumn, to: path)
                 && !StatePersistence.save(overhangingGroup, to: path),

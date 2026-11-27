@@ -1,8 +1,8 @@
 import ApplicationServices
 import Foundation
 
-public enum Bench {
-    public static func run() -> Int32 {
+enum Bench {
+    static func run() -> Int32 {
         let samples = 5
         let iterations = 100
         print("bench samples=\(samples) iterations=\(iterations)")

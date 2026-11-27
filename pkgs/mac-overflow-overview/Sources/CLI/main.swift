@@ -21,18 +21,18 @@ if CommandLine.arguments.contains("--self-test") {
 }
 
 if CommandLine.arguments.contains("--bench") {
-    exit(Bench.run())
+    exit(App.runBench())
 }
 
 let arguments = Array(CommandLine.arguments.dropFirst())
 
 if arguments.first == "daemon" {
-    DaemonMain.run(configPath: configPath, lockPath: lockPath, plugins: InstalledPlugins.types)
+    App.runDaemon(configPath: configPath, lockPath: lockPath, plugins: InstalledPlugins.types)
     exit(0)
 }
 
 if arguments.first == "bar" {
-    BarMain.run(configPath: configPath)
+    App.runBar(configPath: configPath)
     exit(0)
 }
 

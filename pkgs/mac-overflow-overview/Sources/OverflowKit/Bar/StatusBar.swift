@@ -1254,8 +1254,8 @@ final class CalendarPopupView: NSView {
     }
 }
 
-public enum BarMain {
-    public static func run(configPath: String) {
+enum BarMain {
+    static func run(configPath: String) {
         guard SingleInstance.becomePrimaryIfFree(
             lockPath: NSHomeDirectory() + "/Library/Application Support/mac-overflow-overview/bar.lock"
         ) else {

@@ -1,8 +1,8 @@
 import Cocoa
 
-public enum DaemonMain {
+enum DaemonMain {
 
-    public static func run(
+    static func run(
         configPath: String,
         lockPath: String,
         plugins: [any OverflowPlugin.Type]

@@ -182,7 +182,7 @@ public enum AXKernel {
 
     public static func windowIDIfWindow(_ element: AXUIElement) -> WindowId? {
         let role = stringValue(element, kAXRoleAttribute as String) ?? ""
-        guard role == "AXWindow" else { return nil }
+        guard role == kAXWindowRole as String else { return nil }
         return getWindowIDFromElement(element)
     }
 
@@ -246,7 +246,8 @@ public enum AXKernel {
     }
 
     static func hasMainWindowControls(_ element: AXUIElement) -> Bool {
-        hasAttribute(element, "AXMinimizeButton") && hasAttribute(element, "AXZoomButton")
+        hasAttribute(element, kAXMinimizeButtonAttribute as String)
+            && hasAttribute(element, kAXZoomButtonAttribute as String)
     }
 
     public struct CGWindowSnapshot {

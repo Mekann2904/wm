@@ -337,8 +337,8 @@ final class CapsOverlayController: LayoutExtension, InputExtension {
         var ownedFrame: Box?
         var candidates: [CapsOverlayRules.SummonCandidate] = []
         for element in windows {
-            guard AXKernel.stringValue(element, kAXRoleAttribute as String) == "AXWindow",
-                AXKernel.stringValue(element, kAXSubroleAttribute as String) == "AXStandardWindow",
+            guard AXKernel.stringValue(element, kAXRoleAttribute as String) == kAXWindowRole as String,
+                AXKernel.stringValue(element, kAXSubroleAttribute as String) == kAXStandardWindowSubrole as String,
                 let frame = AXKernel.frame(of: element),
                 let id = AXKernel.windowID(of: element),
                 !host.isPanelWindow(id)
@@ -487,8 +487,8 @@ final class CapsOverlayController: LayoutExtension, InputExtension {
         let appElement = AXUIElementCreateApplication(pid)
         var ids = Set<WindowId>()
         for element in AXKernel.elementArrayValue(appElement, kAXWindowsAttribute as String) {
-            guard AXKernel.stringValue(element, kAXRoleAttribute as String) == "AXWindow",
-                AXKernel.stringValue(element, kAXSubroleAttribute as String) == "AXStandardWindow",
+            guard AXKernel.stringValue(element, kAXRoleAttribute as String) == kAXWindowRole as String,
+                AXKernel.stringValue(element, kAXSubroleAttribute as String) == kAXStandardWindowSubrole as String,
                 let id = AXKernel.windowID(of: element)
             else { continue }
             ids.insert(id)

@@ -357,7 +357,7 @@ public final class WindowCatalog {
     }
 
     static func fastPathTiled(subrole: String, layer: Int) -> Bool {
-        subrole == "AXStandardWindow" && isLayoutSurface(layer: layer)
+        subrole == kAXStandardWindowSubrole && isLayoutSurface(layer: layer)
     }
 
     static func isLayoutSurface(layer: Int) -> Bool {
@@ -447,7 +447,7 @@ public final class WindowCatalog {
         bounds: Box?,
         childBundleIdentifiers: [String]
     ) -> Bool {
-        guard subrole == "AXDialog", let bounds else { return false }
+        guard subrole == kAXDialogSubrole, let bounds else { return false }
         let creationGeometry = abs(bounds.width - 66) <= 2
             && abs(bounds.height - 20) <= 2
         let settledServiceChild = bounds.width > 0 && bounds.width <= 100
@@ -472,9 +472,9 @@ public final class WindowCatalog {
             return .unmanaged
         }
         switch subrole {
-        case "AXStandardWindow":
+        case kAXStandardWindowSubrole:
             return .tiled
-        case "AXDialog", "AXSystemDialog", "AXFloatingWindow", "AXUtilityWindow":
+        case kAXDialogSubrole, kAXSystemDialogSubrole, kAXFloatingWindowSubrole, "AXUtilityWindow":
             if isThemeWidgetControlMirror(
                 subrole: subrole,
                 bounds: bounds,
@@ -482,7 +482,7 @@ public final class WindowCatalog {
             ) {
                 return .unmanaged
             }
-            if subrole == "AXDialog", bounds.width <= 100, bounds.height <= 50,
+            if subrole == kAXDialogSubrole, bounds.width <= 100, bounds.height <= 50,
                 isThemeWidgetControlMirror(
                     subrole: subrole,
                     bounds: bounds,
@@ -492,7 +492,7 @@ public final class WindowCatalog {
                 return .unmanaged
             }
             return AXKernel.hasMainWindowControls(element) ? .tiled : .floatingTracked
-        case "AXSheet":
+        case kAXSheetRole:
             return .floatingTracked
         default:
             return .unmanaged

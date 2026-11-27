@@ -245,7 +245,7 @@ pluginから見えるのは`tools/plugin-api.tsv`の`audience`が`plugin`の行�
 
 購読できるeventは`PluginEvents`の3つだけ (`panelChanged: Observers`、`freshKittyLaunch: Observers`、`backgroundChanged: ObserversOf<URL>`)。`add`はpublic、`send`はinternalなのでpluginはeventを発火できない。
 
-commandは`static let commands: [PluginCommandSpec]`に`Feature.make("usage", on: Feature.self) { feature, args in ... }`で宣言する。名前は`usage`の先頭語で、`<plugin>:<verb>`である。`<plugin>`はpluginの公開名で、`tools/plugin-list.py`がmodule名から導く (`CapsOverlay`なら`caps-overlay`、`HTTPServer`なら`httpserver`)。`<verb>`は小文字・数字・`-`の空でない並び。coreのcommand名 (`status`など) に`:`はなく、pluginはそれを名前に使えない。daemonは起動時に`engine.add(command:)`で`PluginCommands`へ登録し、`perform`がcoreのswitchより先に引く。CLIのusageも同じ`commands`から作る。
+commandは`static let commands: [PluginCommandSpec]`に`Feature.make("usage", on: Feature.self) { feature, args in ... }`で宣言する。名前は`usage`の先頭語で、`<plugin>:<verb>`である。`<plugin>`はpluginの公開名で、`tools/plugin-list.py`がmodule名から導く (`CapsOverlay`なら`caps-overlay`、`HTTPServer`なら`httpserver`)。`<verb>`は小文字・数字・`-`の空でない並び。coreのcommand名 (`status`など) に`:`はなく、pluginはそれを名前に使えない。daemonは起動時に`engine.add(command:owner:)`で`PluginCommands`へ登録する。規則を満たさない名前と同じ名前の2回目の登録はstderrに1行 (plugin名・usage・規則) を出して拒まれ、pluginはそのcommandなしで動く。`perform`は`engine.commands`をcoreのswitchより先に引く。CLIのusageも同じ`commands`から作る。
 
 extension点 (`LayoutExtension`/`InputExtension`) は単一所有。`context.host.claim(layoutExtension:)`と`claim(inputExtension:)`が`Bool`を返し、2人目は拒否されてstderrにclaimantの型名が出る。`CapsOverlay`は`CapsOverlayController`で両方を1回だけclaimする。
 

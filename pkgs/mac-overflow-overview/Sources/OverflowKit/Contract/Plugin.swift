@@ -78,7 +78,6 @@ public protocol PluginHost: AnyObject {
     func activeWorkspace(for monitor: MonitorId) -> Workspace?
     func claim(layoutExtension: any LayoutExtension) -> Bool
     func claim(inputExtension: any InputExtension) -> Bool
-    @discardableResult func add(command: PluginCommandSpec) -> Bool
     func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool)
     func parkFrame(for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner?) -> Box
     func parkFrame(windowSize: (width: Double, height: Double), monitor: MonitorInfo, corner: ParkCorner?) -> Box

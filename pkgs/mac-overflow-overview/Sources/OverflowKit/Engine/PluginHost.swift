@@ -4,18 +4,48 @@ protocol InputExtensionClaiming: AnyObject {
 }
 
 final class PluginCommands {
-    private var specs: [String: PluginCommandSpec] = [:]
+    let reserved = Set(Ipc.coreCommandNames)
+    private var entries: [String: (spec: PluginCommandSpec, owner: String)] = [:]
 
-    public init() {}
-
-    @discardableResult public func add(_ command: PluginCommandSpec) -> Bool {
-        guard specs[command.name] == nil else { return false }
-        specs[command.name] = command
-        return true
+    @discardableResult func add(_ command: PluginCommandSpec, owner: String) -> Bool {
+        guard let rule = refusal(of: command.name, owner: owner, taken: entries[command.name] != nil) else {
+            entries[command.name] = (command, owner)
+            return true
+        }
+        let line = "[mac-overflow-overview] plugin \(owner): command \"\(command.usage)\" refused: \(rule)\n"
+        FileHandle.standardError.write(Data(line.utf8))
+        return false
     }
 
-    public func command(named name: String) -> PluginCommandSpec? {
-        specs[name]
+    func command(named name: String) -> (spec: PluginCommandSpec, owner: String)? {
+        entries[name]
+    }
+
+    var names: Set<String> {
+        Set(entries.keys)
+    }
+
+    private func refusal(of name: String, owner: String, taken: Bool) -> String? {
+        if reserved.contains(name) {
+            return "\(name) is a core command name"
+        }
+        let parts = name.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+        guard parts.count == 2 else {
+            return "a command name is <plugin>:<verb>"
+        }
+        guard parts[0] == owner else {
+            return "a command name starts with the plugin's own name"
+        }
+        guard !parts[1].isEmpty else {
+            return "a command name has a verb after the colon"
+        }
+        guard parts[1].range(of: "^[a-z0-9-]+$", options: .regularExpression) != nil else {
+            return "a verb is lowercase letters, digits and hyphens"
+        }
+        guard !taken else {
+            return "the command name is declared twice"
+        }
+        return nil
     }
 }
 
@@ -51,8 +81,8 @@ extension Engine: PluginHost {
         input?.claim(inputExtension: entry) ?? false
     }
 
-    @discardableResult public func add(command: PluginCommandSpec) -> Bool {
-        commands.add(command)
+    @discardableResult func add(command: PluginCommandSpec, owner: String) -> Bool {
+        commands.add(command, owner: owner)
     }
 
     public func parkFrame(

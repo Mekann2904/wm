@@ -133,10 +133,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
 
         for installed in plugins {
             for command in type(of: installed.plugin).commands {
-                if !engine.add(command: command) {
-                    let line = "[mac-overflow-overview] plugin command \(command.name) is declared twice\n"
-                    FileHandle.standardError.write(Data(line.utf8))
-                }
+                engine.add(command: command, owner: installed.name)
             }
             installed.plugin.start()
         }
@@ -241,12 +238,10 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
     func perform(_ request: Ipc.Request) -> Ipc.Response {
         let args = request.args
         if let command = engine.commands.command(named: request.command) {
-            guard let plugin = plugins.first(where: {
-                type(of: $0.plugin).commands.contains { $0.name == command.name }
-            }) else {
+            guard let plugin = plugins.first(where: { $0.name == command.owner }) else {
                 return .failure("\(request.command): no plugin owns this command")
             }
-            return command.run(plugin.plugin, args)
+            return command.spec.run(plugin.plugin, args)
         }
         switch request.command {
         case "status":

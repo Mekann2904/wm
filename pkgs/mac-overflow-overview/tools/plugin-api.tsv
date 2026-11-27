@@ -34,7 +34,6 @@ OverflowKit	Contract	plugin	init	PluginEvents.init	public init(panelChanged: Obs
 OverflowKit	Contract	plugin	let	PluginEvents.panelChanged	public let panelChanged: Observers
 OverflowKit	Contract	plugin	type	PluginHost	public protocol PluginHost: AnyObject
 OverflowKit	Contract	plugin	func	PluginHost.activeWorkspace	func activeWorkspace(for monitor: MonitorId) -> Workspace?
-OverflowKit	Contract	plugin	func	PluginHost.add	@discardableResult func add(command: PluginCommandSpec) -> Bool
 OverflowKit	Contract	plugin	func	PluginHost.applyFrame	func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool)
 OverflowKit	Contract	plugin	func	PluginHost.claim	func claim(inputExtension: any InputExtension) -> Bool
 OverflowKit	Contract	plugin	func	PluginHost.claim	func claim(layoutExtension: any LayoutExtension) -> Bool

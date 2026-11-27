@@ -73,7 +73,10 @@ extension Engine {
             pending.displays == snapshot.displays, pending.separateSpaces == snapshot.separateSpaces { return }
         spaceChangeConfirmTimer?.invalidate()
         pendingSpaceSnapshot = snapshot
-        suspendDisplayWork(on: Set(spaces.filter { spaceOfDisplay[$0.key] != $0.value }.keys))
+        suspendDisplayWork(
+            on: Set(spaces.filter { spaceOfDisplay[$0.key] != $0.value }.keys),
+            because: .awaitingConfirmation
+        )
         spaceChangeConfirmTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: false) { [weak self] timer in
             timer.invalidate()
             guard let self, self.pendingSpaceSnapshot?.displays == snapshot.displays else { return }
@@ -90,9 +93,14 @@ extension Engine {
         RunLoop.main.add(spaceChangeConfirmTimer!, forMode: .common)
     }
 
-    private func suspendDisplayWork(on displays: Set<MonitorId>) {
-        let newlySuspended = displays.subtracting(suspendedDisplays)
-        suspendedDisplays.formUnion(displays)
+    private func suspendDisplayWork(
+        on displays: Set<MonitorId>,
+        because cause: SuspendedDisplays.Cause
+    ) {
+        let newlySuspended = displays.filter { !suspendedDisplays.contains($0) }
+        for id in displays {
+            suspendedDisplays.suspend(id, because: cause)
+        }
         for id in newlySuspended {
             closeContextWork(on: id, windowIDs: contextWindowIDs(on: id, space: spaceOfDisplay[id] ?? activeSpaceID ?? -1))
         }
@@ -100,11 +108,11 @@ extension Engine {
 
     private func handleUnknownSpaceTopology() {
         if store.monitors.count == 1, let monitor = store.monitors.first {
-            suspendedDisplays.remove(monitor.id)
+            suspendedDisplays.resume(monitor.id)
             if let space = SpaceSight.activeSpaceID() { commitSpaceChange(to: space, on: monitor.id) }
         } else {
             let previous = suspendedDisplays
-            suspendDisplayWork(on: Set(store.monitors.map(\.id)))
+            suspendDisplayWork(on: Set(store.monitors.map(\.id)), because: .unknownTopology)
             if previous != suspendedDisplays {
                 spaceLog("unknown topology; contexts retained, multi-display publication suspended")
             }
@@ -125,7 +133,11 @@ extension Engine {
         }
         spaceOfDisplay = snapshot.displays.mapValues(\.id)
         activeSpaceID = snapshot.focusedSpace
-        suspendedDisplays = Set(snapshot.displays.filter { !$0.value.isUserSpace }.keys)
+        var suspended: [MonitorId: SuspendedDisplays.Cause] = [:]
+        for (id, display) in snapshot.displays where !display.isUserSpace {
+            suspended[id] = .nonUserSpace
+        }
+        suspendedDisplays.replaceAll(suspended)
         for (monitor, _, _, ids) in changed { closeContextWork(on: monitor.id, windowIDs: ids) }
         for (monitor, old, new, _) in changed { installSpaceChange(on: monitor, from: old, to: new) }
         for monitor in store.monitors where !changed.contains(where: { $0.0.id == monitor.id }) {

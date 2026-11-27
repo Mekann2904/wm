@@ -76,10 +76,17 @@ extension Engine {
             oldByIdentity[next.displayIdentity].flatMap { oldSpaces[$0.id] }.map { (next.id, $0) }
         })
         if let marker = activeSpaceID, !visibleSpaceIDs.contains(marker) { activeSpaceID = nil }
-        suspendedDisplays = Set(monitors.filter { next in
-            if let previous = oldByIdentity[next.displayIdentity] { return oldSuspended.contains(previous.id) }
-            return monitors.count > 1 || activeSpaceID != nil
-        }.map(\.id))
+        var suspended: [MonitorId: SuspendedDisplays.Cause] = [:]
+        for next in monitors {
+            if let previous = oldByIdentity[next.displayIdentity] {
+                if let cause = oldSuspended.cause(of: previous.id) {
+                    suspended[next.id] = cause
+                }
+            } else if monitors.count > 1 || activeSpaceID != nil {
+                suspended[next.id] = .awaitingConfirmation
+            }
+        }
+        suspendedDisplays.replaceAll(suspended)
         pinnedPlacements = pinnedPlacements.filter { survivors.contains($0.value.monitor) }
         for monitor in monitors where affected.contains(monitor.id) {
             guard let space = spaceOfDisplay[monitor.id] else { continue }

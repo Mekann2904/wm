@@ -19,7 +19,7 @@ AX API + 画面外駐機による仮想workspace (SIP無効化なし) で実装�
 | `Persistence/` | 4 | 2 |
 | `Slide/` | 4 | 2 |
 | `Windows/` | 4 | 4 |
-| `Engine/` | 5 | 35 |
+| `Engine/` | 5 | 36 |
 | `UI/` | 6 | 4 |
 | `Daemon/` | 7 | 2 |
 | `SelfTests/` | 7 | 40 |
@@ -65,6 +65,7 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `Engine/Engine.swift` | model単一所有者のコア。宣言・起動/設定・レイアウト解決。以下のextensionは同じownerのImplementationであり、別model authorityではない |
 | `Engine/EngineAudit.swift` | engine全体の不変条件 (workspace群・focus/pinned/panel/archived/panel decisionのcross-collection) |
 | `Engine/EngineSpace.swift` | (display, native Space) ごとのworkspace群を退避・復元。focus markerから所有権を分離し、変更displayだけをinstall。可視性/destination gate・foreign prune |
+| `Engine/SuspendedDisplays.swift` | publication停止中のdisplay集合。停止理由 (確認待ち・非user Space・不明topology) を値として持ち、保存可否は不明topologyの有無で判定 |
 | `Engine/EngineContextWork.swift` | display context lifetime、遅延処理のgeneration、display-local pan burst state、queued AX/gesture/intent/publicationの選択的閉鎖 |
 | `Engine/EngineDisplays.swift` | display UUIDを照合した対象限定の再構成、休眠context保持、runtime ID/geometry変更 |
 | `Spaces/NativeSpaceTopology.swift` | managed display snapshotの読取専用SPIと完全なdisplay→Space projectionの検証。unknown/fullscreenはpublication停止 |

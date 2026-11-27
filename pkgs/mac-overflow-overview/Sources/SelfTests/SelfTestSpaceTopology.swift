@@ -101,6 +101,61 @@ extension SelfTest {
               "valid same-owner observation resumes the retained projection rather than rebuilding it")
     }
 
+    mutating func suspendedCauseRules() {
+        let a = Self.isolatedDisplay(911, x: 930_000)
+        let b = Self.isolatedDisplay(912, x: 931_000)
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a, b])
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [a.id: 7, b.id: 8]
+        var observed = SpaceSight.Snapshot(displays: [
+            a.id: .init(id: 7, isUserSpace: true),
+            b.id: .init(id: 9, isUserSpace: true),
+        ], focusedSpace: 7, separateSpaces: true)
+        engine.readSpaceSnapshot = { _ in observed }
+        engine.spaceDidChange(to: 7)
+        check(
+            engine.suspendedDisplays.cause(of: b.id) == .awaitingConfirmation,
+            "an unconfirmed observation suspends its display awaiting confirmation"
+        )
+        engine.spaceChangeConfirmTimer?.fire()
+        check(
+            engine.suspendedDisplays.isEmpty,
+            "a confirmed user space resumes every display"
+        )
+        observed = SpaceSight.Snapshot(displays: [
+            a.id: .init(id: 7, isUserSpace: true),
+            b.id: .init(id: 9, isUserSpace: false),
+        ], focusedSpace: 7, separateSpaces: true)
+        engine.spaceDidChange(to: 7)
+        check(
+            engine.suspendedDisplays.cause(of: b.id) == .nonUserSpace,
+            "a full-screen space suspends its display for the non-user space"
+        )
+        check(
+            !engine.suspendedDisplays.hasUnknownTopology,
+            "a known full-screen space is not an unknown topology"
+        )
+        let saves = SelfTestCounter()
+        engine.stateWriter = StateWriter { _ in
+            _ = saves.next()
+            return true
+        }
+        engine.persistStateNow()
+        check(saves.value == 1, "a known suspended cause still saves the state")
+        observed = SpaceSight.Snapshot(displays: [
+            a.id: .init(id: 7, isUserSpace: true),
+            b.id: .init(id: 9, isUserSpace: true),
+        ], focusedSpace: 7, separateSpaces: true)
+        engine.readSpaceSnapshot = { _ in nil }
+        engine.spaceDidChange(to: 7)
+        check(
+            engine.suspendedDisplays.cause(of: a.id) == .unknownTopology,
+            "an unreadable topology names the unknown topology for every display"
+        )
+        engine.persistStateNow()
+        check(saves.value == 1, "an unknown topology blocks the save")
+    }
+
     mutating func topologyConfirmationKeepsItsDeadlineAndRejectsFlaps() {
         let a = Self.isolatedDisplay(901, x: 100_000)
         let b = Self.isolatedDisplay(902, x: 101_000)

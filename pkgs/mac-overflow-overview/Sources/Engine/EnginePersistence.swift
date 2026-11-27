@@ -237,7 +237,7 @@ extension Engine {
     func persistState(sessionUnavailable: Bool = SessionSight.blind) {
         _ = commit(.applied, at: .persistence)
         guard !sessionUnavailable, !catalog.lastScanFailed,
-            suspendedDisplays.allSatisfy({ spaceOfDisplay[$0] != nil })
+            !suspendedDisplays.hasUnknownTopology
         else { return }
         stateWriter.enqueue(snapshotForPersistence())
     }
@@ -245,7 +245,7 @@ extension Engine {
     func persistStateNow() {
         _ = commit(.applied, at: .persistence)
         guard !SessionSight.blind, !catalog.lastScanFailed,
-            suspendedDisplays.allSatisfy({ spaceOfDisplay[$0] != nil })
+            !suspendedDisplays.hasUnknownTopology
         else { return }
         if !stateWriter.flushNow(snapshotForPersistence()) {
             FileHandle.standardError.write(
@@ -559,7 +559,7 @@ extension Engine {
         defer { commit(at: .command) }
         overlay?.close(immediate: true)
         guard !SessionSight.blind, !catalog.lastScanFailed,
-            suspendedDisplays.allSatisfy({ spaceOfDisplay[$0] != nil })
+            !suspendedDisplays.hasUnknownTopology
         else { return true }
         let saved = stateWriter.flushNow(snapshotForPersistence())
         if !saved {

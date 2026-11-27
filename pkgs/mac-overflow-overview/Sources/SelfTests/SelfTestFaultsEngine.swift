@@ -19,6 +19,7 @@ extension SelfTest {
         overviewDropTargetsByIDAfterAPrune()
         prunedWorkspaceRefreshesTheOverlayOnce()
         modelMembershipRules()
+        suspendedCauseRules()
         rawPageWriteIsNormalized()
         destroyedZenLeavesASaveableSnapshot()
         staleTitleReadDoesNotWriteTheNewRecord()

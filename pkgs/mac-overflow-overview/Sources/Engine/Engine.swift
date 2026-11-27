@@ -22,7 +22,7 @@ public final class Engine {
     var spaceTracker: SpaceTracker?
     var spaceChangeConfirmTimer: Timer?
     var pendingSpaceSnapshot: SpaceSight.Snapshot?
-    var suspendedDisplays: Set<MonitorId> = []
+    var suspendedDisplays = SuspendedDisplays()
     public let parker = Parker()
     let wallpaperCache = WallpaperCache()
     let workspaceSlideProxy: WorkspaceSlideProxy

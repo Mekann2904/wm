@@ -429,7 +429,7 @@ public enum AXKernel {
     private static func value(of element: AXUIElement, _ attribute: String, _ type: AXValueType) -> AXValue? {
         var raw: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, attribute as CFString, &raw) == .success,
-            let raw
+            let raw, CFGetTypeID(raw) == AXValueGetTypeID()
         else { return nil }
         return (raw as! AXValue)
     }

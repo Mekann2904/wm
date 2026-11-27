@@ -198,17 +198,14 @@ public enum StatePersistence {
             else { return false }
 
             for workspace in monitor.workspaces {
-                let columns = workspace.state.columns
-                guard columns.allSatisfy({ !$0.isEmpty }) else { return false }
+                let shape = Model.layoutShape(workspace.state)
                 guard
-                    workspace.state.pageGroups.allSatisfy({ group in
-                        guard group.firstColumn >= 0 else { return false }
-                        let end = group.firstColumn.addingReportingOverflow(group.columnShares.count)
-                        return !end.overflow && end.partialValue <= columns.count
+                    shape.allSatisfy({
+                        $0.invariant == .windowIdZero || $0.invariant == .groupIdZero
                     })
                 else { return false }
+                let columns = workspace.state.columns
                 let tiled = columns.flatMap { $0 }
-                guard Set(tiled).count == tiled.count else { return false }
                 for id in tiled where !windowIDs.insert(id).inserted { return false }
                 for placement in workspace.floating where !windowIDs.insert(placement.id).inserted {
                     return false

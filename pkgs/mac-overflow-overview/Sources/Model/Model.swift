@@ -141,7 +141,8 @@ public enum Model {
     }
 
     private static func groupMemberCount(_ state: WorkspaceState, _ group: PageGroup) -> Int {
-        let end = min(group.firstColumn + group.columnShares.count, state.columns.count)
+        guard groupRangeFits(group, state.columns.count) else { return 0 }
+        let end = group.firstColumn + group.columnShares.count
         guard group.firstColumn < end else { return 0 }
         return state.columns[group.firstColumn..<end].reduce(0) { $0 + $1.count }
     }
@@ -185,8 +186,7 @@ public enum Model {
         state.pageGroups = state.pageGroups.filter { group in
             !(policy.visibleColumns <= 0 || group.columnShares.isEmpty
                 || group.columnShares.count > policy.visibleColumns
-                || group.firstColumn < 0
-                || group.firstColumn + group.columnShares.count > snapshot.columns.count
+                || !groupRangeFits(group, snapshot.columns.count)
                 || groupMemberCount(snapshot, group) < 2)
         }
         for index in state.pageGroups.indices {
@@ -654,8 +654,7 @@ public enum Model {
             guard group.id != 0, ids.insert(group.id).inserted,
                 !group.columnShares.isEmpty,
                 group.columnShares.count <= policy.visibleColumns,
-                group.firstColumn >= 0,
-                group.firstColumn + group.columnShares.count <= state.columns.count,
+                groupRangeFits(group, state.columns.count),
                 sharesValid(group.columnShares),
                 group.rowShares.count == group.columnShares.count,
                 groupMemberCount(state, group) >= 2,

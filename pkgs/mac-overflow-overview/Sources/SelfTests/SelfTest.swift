@@ -381,6 +381,7 @@ public struct SelfTest {
         test.nativeSwitchPreservesQueuedNeighbourFocus()
         test.suspendedReconfigurationRetainsItsProjection()
         test.sharedSpaceBatchPreservesBothHibernatedProjections()
+        test.robustness()
         for suite in pluginSuites { suite(&test) }
         print(test.failures == 0 ? "model tests passed" : "\(test.failures) check(s) failed")
         return test.failures

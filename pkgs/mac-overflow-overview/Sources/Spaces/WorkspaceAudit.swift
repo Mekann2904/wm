@@ -1,0 +1,40 @@
+import Foundation
+
+extension Workspace {
+    public func audit(_ policy: LayoutPolicy = LayoutPolicy()) -> AuditReport {
+        var report = state.audit(policy).map { finding in
+            AuditFinding(
+                finding.invariant,
+                monitor: finding.monitor,
+                workspaceID: id,
+                window: finding.window,
+                column: finding.column,
+                first: finding.first,
+                second: finding.second
+            )
+        }
+        let tiled = Set(state.columns.flatMap { $0 })
+        let floating = Set(self.floating.keys)
+        let members = tiled.union(floating)
+        for window in self.floating.keys where tiled.contains(window) {
+            report.append(AuditFinding(.floatingOverlapsTiled, workspaceID: id, window: window))
+        }
+        if let focused = state.focused, !members.contains(focused) {
+            report.append(AuditFinding(.focusedNotMember, workspaceID: id, window: focused))
+        }
+        if let maximized, !tiled.contains(maximized) {
+            report.append(AuditFinding(.maximizedNotMember, workspaceID: id, window: maximized))
+        }
+        if !SessionSight.blind, let zen, !tiled.contains(zen) {
+            report.append(AuditFinding(.zenNotMember, workspaceID: id, window: zen))
+        }
+        if zenMaximized && zen == nil {
+            report.append(AuditFinding(.zenMaximizedWithoutZen, workspaceID: id))
+        }
+        for (window, box) in self.floating
+        where !box.width.isFinite || !box.height.isFinite || box.width < 0 || box.height < 0 {
+            report.append(AuditFinding(.floatingFrameInvalid, workspaceID: id, window: window))
+        }
+        return report
+    }
+}

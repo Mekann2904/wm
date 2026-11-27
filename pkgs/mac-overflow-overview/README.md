@@ -12,17 +12,17 @@ AX API + 画面外駐機による仮想workspace (SIP無効化なし) で実装�
 <!-- sources-counts -->
 | ディレクトリ | 層 | ファイル数 |
 |---|---|---|
-| `Model/` | 1 | 6 |
+| `Model/` | 1 | 7 |
 | `Support/` | 2 | 10 |
 | `Bar/` | 3 | 6 |
-| `Spaces/` | 3 | 5 |
+| `Spaces/` | 3 | 7 |
 | `Persistence/` | 4 | 2 |
 | `Slide/` | 4 | 2 |
 | `Windows/` | 4 | 4 |
-| `Engine/` | 5 | 34 |
+| `Engine/` | 5 | 35 |
 | `UI/` | 6 | 4 |
 | `Daemon/` | 7 | 2 |
-| `SelfTests/` | 7 | 34 |
+| `SelfTests/` | 7 | 36 |
 | `PluginCapsOverlay/` | 8 | 4 |
 | `PluginKittyTint/` | 8 | 1 |
 | `PluginWallpaper/` | 8 | 3 |
@@ -36,6 +36,7 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 |---|---|
 | `Model/Geometry.swift` | `Point`/`Box`基本型とcanonical述語 (`overlaps`/`clamped(into:)`/`visibleWithinWidth`/`insetBy`) |
 | `Model/Model.swift` | C++ `Model` の正確なSwift移植。column構造、挿入規則、geometry、viewport |
+| `Model/Audit.swift` | 不変条件の語彙 (`Invariant`/`AuditFinding`/`WorkspaceAddress`)、policy-freeな`layoutShape`と`groupRangeFits`、`WorkspaceState.audit` |
 | `Model/OverviewModel.swift` | C++ `OverviewModel` の移植。workspace cardと遷移の幾何 |
 | `Model/Bezier.swift` | hyprutils `CBezierCurve` の移植。`default`制御点 (0.0,0.75),(0.15,1.0) |
 | `Model/BarStyle.swift` | status barの高さ・透過率・padding・フォント (`NSFont`)・文字色 (`NSColor`) の定数と関数 |
@@ -49,6 +50,8 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `Engine/FrameApplier.swift` | per-PID latest-target ownership、request identityによるcontext取消 (queued write/retry/probe/遅延result)、独立retry timer、bounded frame publication、verified publication (着地probe・制約受容)、shutdown flush。書込順序は駐機windowはresize-first (不可視なうちにsize更新)、dock panel (右端anchored) は右方向移動時position-first (中間状態が常に右端に張り付く) |
 | `Windows/WindowObserver.swift` | AXObserver (作成/破棄/移動/リサイズ/focus)、echo除去、destroyのprobe-first検証 (単一window生存probe ladder)、`NSWorkspace`起動watch (新規appのcreated通知取りこぼし防止)、created通知elementの即時分類 (新規window採用のhot path)、app-level登録の通知種別毎commitと指数backoff |
 | `Spaces/WorkspaceStore.swift` | 可視monitor×workspaceのcanonical membership、display contextのsnapshot/install、欠番skipの前後移動、monitor再構成。point lookupとoperation-local assignment導出 |
+| `Spaces/WorkspaceAudit.swift` | workspaceのclass層の不変条件 (floating/focus/maximize/zen/floating frame) と`WorkspaceState.audit`のtagging |
+| `Spaces/WorkspaceStoreAudit.swift` | monitor×workspaceのshape・id一意性・active index・workspace windowの一意所有 |
 | `Persistence/StatePersistence.swift` | model全体のsnapshot (state.json) 保存・復元。rebuild・crash後のworkspace構造維持 |
 | `Persistence/StatePersistenceMigration.swift` | 旧snapshot (v1–v3のmonitor/workspace形) を現行`Snapshot`へdecodeする移行 |
 | `Engine/Parker.swift` | AeroSpace式corner駐機 (所属monitor単位、~1px覗き許容。駐機cornerは他ディスプレイのはみ出し帯と交差しない側を自動選択) と駐機monitor帰属判定 |
@@ -59,6 +62,7 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `UI/ActiveBorder.swift` | 通常tiling中のfocused window枠 (Hyprland `col.active_border`相当): click-through panelが実際のframeを追跡しactive gradientのringを重ねる。角丸解決 (per-app override > window server実測 > default) とglow haloもここ。side panel最大化中はringを隠す (最大化panelがtiling全体を覆うため) |
 | `Engine/CornerRadiusMeasure.swift` | `measure-corners`: 管理windowの角丸実測 (1回だけのSCScreenshotManager capture + alpha角の四半円フィット)。macOS 26+のserver実測値の検証と古いmacOSでの実測用 |
 | `Engine/Engine.swift` | model単一所有者のコア。宣言・起動/設定・レイアウト解決。以下のextensionは同じownerのImplementationであり、別model authorityではない |
+| `Engine/EngineAudit.swift` | engine全体の不変条件 (workspace群・focus/pinned/panel/archived/panel decisionのcross-collection) |
 | `Engine/EngineSpace.swift` | (display, native Space) ごとのworkspace群を退避・復元。focus markerから所有権を分離し、変更displayだけをinstall。可視性/destination gate・foreign prune |
 | `Engine/EngineContextWork.swift` | display context lifetime、遅延処理のgeneration、display-local pan burst state、queued AX/gesture/intent/publicationの選択的閉鎖 |
 | `Engine/EngineDisplays.swift` | display UUIDを照合した対象限定の再構成、休眠context保持、runtime ID/geometry変更 |
@@ -118,6 +122,8 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `SelfTests/SelfTestSpace.swift` / `SelfTests/SelfTestSpaceRouting.swift` / `SelfTests/SelfTestSpaceTopology.swift` / `SelfTests/SelfTestSuspension.swift` | display contextのassignment/focus、native switchのepoch、managed snapshotの往復、suspended displayの応答 |
 | `SelfTests/SelfTestLatency.swift` / `SelfTests/SelfTestBorder.swift` / `SelfTests/SelfTestDelivery.swift` / `SelfTests/SelfTestOpenReassert.swift` / `SelfTests/SelfTestRetry.swift` / `SelfTests/SelfTestRetrySize.swift` / `SelfTests/SelfTestTrace.swift` | 100ms budgetの検証ラダー (retry・border tick・delivery owed write)、openの0.6秒再適用、trace seam |
 | `SelfTests/SelfTestNotifications.swift` | Appleの通知の受け持ちの回帰 (window通知の名前→event、app通知の登録と再試行、titleの読み直しのcoalesce、sleepとsessionによるscanの停止と再開、roleが`AXWindow`でない作成要素の分類) |
+| `SelfTests/SelfTestAudit.swift` | 不変条件ごとのwitnessとreachability、合法なtransientのpositive test |
+| `SelfTests/SelfTestRobustness.swift` | robustness系suiteのdispatcher (unitごとに1行を足す) |
 | `SelfTests/SelfTestPanel.swift` / `SelfTests/SelfTestMaximize.swift` / `SelfTests/SelfTestZen.swift` / `SelfTests/SelfTestNativeFullscreen.swift` / `SelfTests/SelfTestBar.swift` / `SelfTests/SelfTestTint.swift` | panel dock、maximize/zen/native fullscreen、status bar、solid-black tint |
 | `SelfTests/SelfTestCapsLock.swift` / `SelfTests/SelfTestOverlaySeam.swift` | caps lockのkey決定 (core inputが`caps-overlay.enabled`を読む)、layout/input extension越しのengine gate (overlay frame・newcomer・retreat・zen・release) |
 | `SelfTests/SelfTestPersistence.swift` / `SelfTests/SelfTestWallpaperCache.swift` | state.jsonのflushと版移行、共用wallpaper cache (bound計算・hit/再decode契約・実decode上限) |

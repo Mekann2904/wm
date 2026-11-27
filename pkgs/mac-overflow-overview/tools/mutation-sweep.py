@@ -83,7 +83,7 @@ def main() -> int:
     if work.exists():
         shutil.rmtree(work)
     work.mkdir(parents=True)
-    for item in [*layout.ROOTS, "Tests", "Package.swift"]:
+    for item in [*layout.ROOTS, "tests", "Package.swift"]:
         src = root / item
         dst = work / item
         if src.is_dir():

@@ -607,7 +607,7 @@ def self_test():
 def main():
     parser = argparse.ArgumentParser(description=USAGE, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--package", default=os.getcwd(), help="package root that holds Package.swift")
-    parser.add_argument("--sources", nargs="*", default=[*layout.ROOTS, "Tests"], help="subdirectories to scan")
+    parser.add_argument("--sources", nargs="*", default=[*layout.ROOTS, "tests"], help="subdirectories to scan")
     parser.add_argument("--out", help="output directory for the TSV and text reports")
     parser.add_argument("--skip", nargs="*", default=[], metavar="DIR",
                         help="directories whose files stay closed; references written inside them still count")

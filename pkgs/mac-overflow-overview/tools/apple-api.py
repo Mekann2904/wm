@@ -17,6 +17,9 @@ handled constant that carries the same state. `excluded` names a rule.
 tools/apple-api-undeclared.tsv lists Apple-facing names the SDK does not declare.
 tools/apple-api-private.tsv lists the non-public functions the product resolves by name.
 docs/apple-api.md and the README block are generated from the four tables.
+The product files are this repository's: Sources/ and plugins/ (layout.REPO_ROOTS).
+external/, where the nix build copies the plugin sources the operator passed in,
+is not read, so the tables do not change with an external plugin in the tree.
 
   --update      refresh the snapshot from the SDK (needs xcrun); print what was added or removed
   --scaffold    print a dispositions skeleton with the current usage filled in as evidence
@@ -212,7 +215,7 @@ def update(root):
 
 def production_sources(root):
     sources = {}
-    for base in layout.ROOTS:
+    for base in layout.REPO_ROOTS:
         for directory, _, names in os.walk(os.path.join(root, base)):
             for name in names:
                 if not name.endswith(".swift"):
@@ -564,6 +567,9 @@ def self_test():
     os.remove(panel_path)
     expect_finding("a plugin file is a product file of its unit", "kAXStandardWindowSubrole names Alpha/Panel.swift, which is not a product file of a unit")
     write(panel_path, panel_source)
+    os.makedirs(os.path.join(root, "external", "Beta"))
+    write(os.path.join(root, "external", "Beta", "Panel.swift"), "if subrole == kAXStandardWindowSubrole { tile() }\n")
+    checks.append(("a file under external/ is not a product file of this repository", check(root) == []))
     rows = good_dispositions()
     del rows[1]
     write_tables(root, rows)
@@ -632,8 +638,9 @@ def self_test():
         raise SystemExit("SELF-TEST FAILED: %s" % failed)
     return "SELF-TEST PASSED: %d checks; a missing disposition, an unused handled symbol, an SDK value written " \
            "as a string, an unknown kAX token, an unlisted local definition, an unknown NS notification, a cover " \
-           "that is not handled, an unknown rule, an unknown status, a stale doc, a stale README block, an " \
-           "an undeclared name without a definition, a literal neither the SDK nor the undeclared table declares, an unlisted " \
+           "that is not handled, an unknown rule, an unknown status, a stale doc, a stale README block, " \
+           "an undeclared name without a definition, a file under external/ that changes nothing, " \
+           "a literal neither the SDK nor the undeclared table declares, an unlisted " \
            "private symbol and a private row whose evidence is wrong each reject" % len(checks)
 
 

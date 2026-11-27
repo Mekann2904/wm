@@ -14,9 +14,16 @@ plugin is a directory directly under plugins/ or external/, and every Swift
 file below it belongs to it at any depth. external/ may be absent. Any other
 Swift file is an orphan and belongs to no unit.
 
+Two root lists follow. REPO_ROOTS (Sources and plugins) holds the files of this
+repository: a tool whose result describes this repository walks it and never
+sees external/. ROOTS adds external/, which the nix build fills with the plugin
+sources the operator passed in: a tool whose result describes every plugin of a
+build walks it.
+
   unit(root, path)       (kind, name) or None for an orphan; kind is core, tests, cli or plugin
   units(root)            {kind: [name, ...]} with every kind present and the names sorted
   plugins(root)          {name: directory}, built-ins first and sorted; a name in two roots raises
+  repo_plugins(root)     {name: directory}, the plugins under this repository's plugin root alone
   plugin_name(module)    the public name of a plugin module
   label(name)            the leaf of a directory path, unmodified
   is_plugin(name, root)  whether a unit name is a plugin directory of the package
@@ -35,8 +42,11 @@ SOURCES = "Sources"
 CORE = os.path.join(SOURCES, "OverflowKit")
 TESTS = os.path.join(SOURCES, "OverflowSelfTests")
 CLI = os.path.join(SOURCES, "CLI")
-PLUGIN_ROOTS = ("plugins", "external")
-ROOTS = (SOURCES,) + PLUGIN_ROOTS
+BUILT_IN_ROOT = "plugins"
+EXTERNAL_ROOT = "external"
+PLUGIN_ROOTS = (BUILT_IN_ROOT, EXTERNAL_ROOT)
+REPO_ROOTS = (SOURCES, BUILT_IN_ROOT)
+ROOTS = REPO_ROOTS + (EXTERNAL_ROOT,)
 RESERVED = {"OverflowKit", "OverflowSelfTests", "mac-overflow-overview"}
 KIND_CORE, KIND_TESTS, KIND_CLI, KIND_PLUGIN = "core", "tests", "cli", "plugin"
 KINDS = (KIND_CORE, KIND_TESTS, KIND_CLI, KIND_PLUGIN)
@@ -111,9 +121,9 @@ def units(root):
     return {kind: sorted(names) for kind, names in found.items()}
 
 
-def plugins(root):
+def plugins(root, roots=PLUGIN_ROOTS):
     found = {}
-    for base in PLUGIN_ROOTS:
+    for base in roots:
         if not os.path.isdir(os.path.join(root, base)):
             continue
         for name in sorted(os.listdir(os.path.join(root, base))):
@@ -123,6 +133,10 @@ def plugins(root):
                 raise SystemExit("plugin %s exists as both a built-in and an external source" % name)
             found[name] = os.path.join(base, name)
     return found
+
+
+def repo_plugins(root):
+    return plugins(root, [base for base in REPO_ROOTS if base in PLUGIN_ROOTS])
 
 
 def self_test():
@@ -170,6 +184,8 @@ def self_test():
               lambda: unit(root, full("plugins/Alpha/Plugin.swift")), (KIND_PLUGIN, "Alpha"))
         check("a file below a plugin is a member of the plugin at any depth",
               lambda: unit(root, full("plugins/Alpha/Extra/Four.swift")), (KIND_PLUGIN, "Alpha"))
+        check("the roots of this repository are Sources and the built-in plugins, and every root adds external/",
+              lambda: (REPO_ROOTS, ROOTS), ((SOURCES, "plugins"), (SOURCES, "plugins", "external")))
         check("a Swift file directly under Sources is an orphan",
               lambda: [unit(None, name) for name in ("Sources/Stray.swift", "Sources/Engine/Engine.swift")], [None, None])
         check("a Swift file directly under Sources/OverflowKit is an orphan",
@@ -205,14 +221,22 @@ def self_test():
         check("a file in a plugin root is not a plugin", lambda: plugins(root), {"Alpha": "plugins/Alpha"})
         for name in ("external/Beta/Plugin.swift", "external/Gamma/Extra/Five.swift", "external/Delta/Notes.md"):
             write(name, "enum Probe {}\n")
+        check("an external plugin's entry file is a member of the plugin",
+              lambda: unit(root, full("external/Beta/Plugin.swift")), (KIND_PLUGIN, "Beta"))
+        check("a file below an external plugin is a member of the plugin at any depth",
+              lambda: unit(root, full("external/Gamma/Extra/Five.swift")), (KIND_PLUGIN, "Gamma"))
         check("plugins lists the built-in root first and sorts each root", lambda: list(plugins(root).items()),
               [("Alpha", "plugins/Alpha"), ("Beta", "external/Beta"), ("Delta", "external/Delta"), ("Gamma", "external/Gamma")])
+        check("repo_plugins lists this repository's plugins while external/ holds more beside them",
+              lambda: (repo_plugins(root), plugins(root, (EXTERNAL_ROOT,))),
+              ({"Alpha": "plugins/Alpha"}, {"Beta": "external/Beta", "Delta": "external/Delta", "Gamma": "external/Gamma"}))
         check("units lists the plugins of both roots, a directory without a Swift file among the units of none",
               lambda: (units(root)[KIND_PLUGIN], units(root)[KIND_CORE]),
               (["Alpha", "Beta", "Gamma"], ["Model"]))
         write("external/Alpha/Plugin.swift", "enum Twin {}\n")
         rejects("a plugin name in two roots is refused", lambda: plugins(root),
                 "plugin Alpha exists as both a built-in and an external source")
+        check("a name in two roots does not reach repo_plugins", lambda: repo_plugins(root), {"Alpha": "plugins/Alpha"})
         remove("external/Alpha/Plugin.swift")
         os.rmdir(os.path.join(root, "external", "Alpha"))
         write("external/Model/Plugin.swift", "enum Namesake {}\n")
@@ -252,8 +276,10 @@ def self_test():
         if failed:
             return 1
         print("SELF-TEST PASSED: %d checks; a core, tests, cli and plugin file is told apart, a plugin owns every Swift file below it, "
-              "a stray, a nested and a foreign file is an orphan, units and plugins answer for the fixture, a missing root adds nothing "
-              "and a name in two roots is refused, a plugin named like a core unit is left to plugin-list.py, "
+              "a stray, a nested and a foreign file is an orphan, the roots of this repository and every root are two lists, "
+              "units and plugins answer for the fixture, a missing root adds nothing "
+              "and a name in two roots is refused, an external plugin owns every Swift file below it and stays out of "
+              "repo_plugins, a plugin named like a core unit is left to plugin-list.py, "
               "label is the leaf, is_plugin answers from the two roots, plugin_name keeps the module name, "
               "and directory names the unit's directory or the first two components of a file outside every unit" % len(checks))
         return 0

@@ -5,6 +5,7 @@ import argparse
 import importlib.util
 import os
 import re
+import shutil
 import sys
 import tempfile
 
@@ -18,6 +19,10 @@ tests/. --check fails when a file of a
 unit or of tests/ is missing from the table, when a listed file does not
 exist, when the counts block disagrees with the tree, or when the configuration
 table disagrees with the key cases of Sources/OverflowKit/Support/Config.swift.
+The tree is this repository's: Sources/, plugins/ and the Swift files directly
+under tests/ (layout.REPO_ROOTS). external/, where the nix build copies the
+plugin sources the operator passed in, is not read, so the tables do not change
+with an external plugin in the tree.
 
 Two blocks are generated. The counts block lists each unit with its rank
 in the layer order of tools/layer-gate.py and its number of files. The
@@ -49,7 +54,7 @@ def tool(name):
 
 def source_files(root):
     files = {}
-    for base in layout.ROOTS:
+    for base in layout.REPO_ROOTS:
         for directory, _, names in os.walk(os.path.join(root, base)):
             for name in names:
                 if not name.endswith(".swift"):
@@ -322,6 +327,12 @@ def self_test():
         checks.append("| `Low/` | 1 | 3 |" in fixture_counts and cli in fixture_counts and tests_unit in fixture_counts
                       and plugin in fixture_counts and "| `tests/` | - | 1 |" in fixture_counts)
         checks.append(key_cases(root)[0] == ["layout.inner-gap", "panel.bundle-identifier"])
+        os.makedirs(os.path.join(root, "external", "Beta"))
+        with open(os.path.join(root, "external", "Beta", "Plugin.swift"), "w", encoding="utf-8") as handle:
+            handle.write("enum Beta {}\n")
+        checks.append(sorted(source_files(root)) == sorted(files) and "Beta" not in counts(source_files(root), root)
+                      and check(root, readme) == 0)
+        shutil.rmtree(os.path.join(root, "external"))
         merged = usage_rows(os.path.join(root, "config"))
         checks.append(sorted(merged) == ["layout.inner-gap", "panel.bundle-identifier"]
                       and merged["layout.inner-gap"]["fields"] == ["innerGap"]
@@ -350,7 +361,8 @@ def self_test():
             return 1
         print("SELF-TEST PASSED: %d checks; a file without a row fails, a stale row fails, a key without a row fails, "
               "an out-of-date counts block fails, a bare file name is a stale row, a plugin file, the CLI and a file of "
-              "the tests unit are listed under the name of their unit, --write regenerates both blocks" % len(checks))
+              "the tests unit are listed under the name of their unit, a plugin under external/ adds no file and no row, "
+              "--write regenerates both blocks" % len(checks))
         return 0
 
 

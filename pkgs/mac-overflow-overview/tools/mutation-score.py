@@ -25,6 +25,9 @@ one. --nulls K rebuilds and reruns the unmutated file K times through the
 same verdict to show how often the procedure kills nothing; read a score
 next to that null rate. Swap sites are the ones tools/mutation-sweep.py
 finds: one per line, the first operator of its list.
+The copy holds this repository's files, Sources/, plugins/ and tests/
+(layout.REPO_ROOTS): external/ holds plugin sources that only the nix build
+compiles, so it is left out.
 
     python3 tools/mutation-score.py --files a.swift,b.swift --out DIR [--sample N | --all] [--seed S]
                                     [--baseline-runs K] [--nulls K] [--known-flaky checks.tsv]
@@ -99,7 +102,7 @@ def copy_package(work, root):
     if os.path.isdir(work):
         shutil.rmtree(work)
     os.makedirs(work)
-    for name in (*layout.ROOTS, "tests", "Package.swift"):
+    for name in (*layout.REPO_ROOTS, "tests", "Package.swift"):
         source = os.path.join(root, name)
         if os.path.isdir(source):
             shutil.copytree(source, os.path.join(work, name))

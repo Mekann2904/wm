@@ -19,6 +19,10 @@ always-fail; one that fails in some runs is flaky. Checks that never fail are
 not reported by the binary, so they are counted only as a total. Concurrent
 runs load the machine, and a check that depends on timing fails there first.
 
+The sources are this repository's, Sources/ and plugins/ (layout.REPO_ROOTS).
+A check declared by a plugin under external/ or by a file under tests/ is
+located as "?" and is not among the checks declared in the sources.
+
     python3 tools/selftest-stability.py --binary PATH --runs N --out DIR [--parallel PARALLEL] [--timeout SECONDS] [--self-test]"""
 
 FAILED = re.compile(r"^check failed at line (\d+): (.*)$")
@@ -63,7 +67,7 @@ def failed_checks(output):
 
 def check_files(package):
     sources = {}
-    for base in layout.ROOTS:
+    for base in layout.REPO_ROOTS:
         for directory, _, names in os.walk(os.path.join(package, base)):
             for name in names:
                 if name.endswith(".swift"):

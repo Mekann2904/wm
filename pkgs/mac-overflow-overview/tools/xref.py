@@ -38,7 +38,11 @@ inside them are attributed to them.
 references written inside them still count through the index store, but their
 symbols get no query. SourceKit crashes on some files of another target that
 reach a lazy or internal member through @testable import (measured on Xcode 27.2
-with a crash report in SynthesizeAccessorRequest), so such a directory stays closed."""
+with a crash report in SynthesizeAccessorRequest), so such a directory stays closed.
+
+--sources defaults to this repository's roots, Sources/ and plugins/, and tests/.
+external/, where the nix build copies the plugin sources the operator passed in,
+is scanned only when it is named."""
 
 TYPE_KINDS = {5, 10, 11, 23}
 EXTENSION_KIND = 3
@@ -607,7 +611,7 @@ def self_test():
 def main():
     parser = argparse.ArgumentParser(description=USAGE, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--package", default=os.getcwd(), help="package root that holds Package.swift")
-    parser.add_argument("--sources", nargs="*", default=[*layout.ROOTS, "tests"], help="subdirectories to scan")
+    parser.add_argument("--sources", nargs="*", default=[*layout.REPO_ROOTS, "tests"], help="subdirectories to scan")
     parser.add_argument("--out", help="output directory for the TSV and text reports")
     parser.add_argument("--skip", nargs="*", default=[], metavar="DIR",
                         help="directories whose files stay closed; references written inside them still count")

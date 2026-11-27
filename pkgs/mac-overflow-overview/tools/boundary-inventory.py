@@ -24,6 +24,9 @@ Lists every call site where the program touches something outside its own
 typed code (Accessibility API, subprocesses, files, JSON, string-to-number
 parses, forced unwraps, queue hops, timers, shared state, environment) and,
 for parses, whether the result is checked at the site.
+The files are this repository's: Sources/, plugins/ and tests/. external/,
+where the nix build copies the plugin sources the operator passed in, is not
+read, so the inventory does not change with an external plugin in the tree.
 
     python3 tools/boundary-inventory.py --out DIR [--package DIR] [--self-test]
 """
@@ -55,7 +58,7 @@ TEST_CALL = re.compile(r"\bcheck\(")
 
 def sources(root):
     files = []
-    for base in layout.ROOTS + ("tests",):
+    for base in layout.REPO_ROOTS + ("tests",):
         base_path = os.path.join(root, base)
         if not os.path.isdir(base_path):
             continue
@@ -336,7 +339,16 @@ def self_test():
         if got != expected:
             print("SELF-TEST FAILED: unexpected %s missing %s" % (sorted((got - expected).elements()), sorted((expected - got).elements())))
             return 1
-        print("SELF-TEST PASSED: the string and comment literals add no site; forced, checked and fixture parses are told apart")
+        os.makedirs(os.path.join(root, "external", "Beta"))
+        with open(os.path.join(root, "external", "Beta", "P.swift"), "w", encoding="utf-8") as handle:
+            handle.write('let r = Int("9")!\n')
+        again = inventory(root, sources(root))
+        got = Counter((scope, path, name, how) for scope, path, _, name, how, _ in again)
+        if got != expected:
+            print("SELF-TEST FAILED: a plugin under external/ added sites %s" % sorted((got - expected).elements()))
+            return 1
+        print("SELF-TEST PASSED: the string and comment literals add no site; forced, checked and fixture parses are told apart; "
+              "a plugin under external/ adds no site")
     return 0
 
 

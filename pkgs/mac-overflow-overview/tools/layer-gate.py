@@ -21,6 +21,11 @@ The gate fails on a directory pair that points up the order and is not in the
 baseline, on a baseline line whose pair no longer points up the order, and on a
 directory outside the order.
 
+The gate reads this repository's files, Sources/ and plugins/. external/, where
+the nix build copies the plugin sources the operator passed in, is not read: an
+external plugin is refused by its compile and by tools/plugin-list.py, and a
+tree that holds one gives the same report.
+
 The references come from the SIL of the library targets of Package.swift
 (swiftc -emit-sil, one compile per target in dependency order, here unless --sil
 or --text-only is given) plus the type names each file writes. A
@@ -79,7 +84,7 @@ def rank_of(layers):
 
 
 def plugin_directories(root, directories):
-    return sorted(set(layout.plugins(root)) & set(directories))
+    return sorted(set(layout.repo_plugins(root)) & set(directories))
 
 
 def expand_layers(layers, plugins):
@@ -92,8 +97,8 @@ def expand_layers(layers, plugins):
 def declarations(root):
     owner, kinds, files = {}, {}, {}
     duplicates = set()
-    plugins = set(layout.plugins(root))
-    for base in layout.ROOTS:
+    plugins = set(layout.repo_plugins(root))
+    for base in layout.REPO_ROOTS:
         for directory, subdirectories, names in os.walk(os.path.join(root, base)):
             subdirectories.sort()
             for name in sorted(names):
@@ -216,10 +221,10 @@ def package_targets(root, plugins=()):
                         "exclude": listed("exclude", body), "dependencies": listed("dependencies", body)})
     if not targets:
         raise SystemExit("no target found in the Package.swift under %s" % root)
-    directories = layout.plugins(root)
+    directories = layout.repo_plugins(root)
     plugins = tuple(plugins) or sorted(directories)
     for plugin in plugins:
-        targets.append({"name": plugin, "path": directories.get(plugin, os.path.join(layout.PLUGIN_ROOTS[0], plugin)), "kind": "target",
+        targets.append({"name": plugin, "path": layout.plugins(root).get(plugin, os.path.join(layout.PLUGIN_ROOTS[0], plugin)), "kind": "target",
                         "exclude": [], "dependencies": ["OverflowKit", "OverflowSelfTests"]})
     for target in targets:
         if target["name"] == "OverflowKit":
@@ -642,6 +647,14 @@ def self_test(scratch):
         handle.write("public final class Feature {}\n")
     check.append(plugin_directories(root, dirs + ["Alpha", "Loose"]) == ["Alpha"]
                  and expand_layers("Low,Plugins,CLI", plugin_directories(root, ["Alpha"])) == "Low,Alpha,CLI")
+    os.makedirs(os.path.join(root, "external", "Beta"))
+    with open(os.path.join(root, "external", "Beta", "Plugin.swift"), "w", encoding="utf-8") as handle:
+        handle.write("public final class Probe { static func uses(_ top: Top) -> Bool { top.isEmpty } }\n")
+    check.append(layout.unit(root, os.path.join(root, "external", "Beta", "Plugin.swift")) == (layout.KIND_PLUGIN, "Beta"))
+    outside = declarations(root)
+    check.append(sorted(set(outside[2].values())) == sorted(dirs + ["Alpha"])
+                 and [t["name"] for t in package_targets(root)] == ["Kit", "FixtureTests", "tool", "Alpha"]
+                 and plugin_directories(root, dirs + ["Alpha", "Loose", "Beta"]) == ["Alpha"])
     shutil.rmtree(os.path.join(root, "plugins"))
     try:
         rank_of("Low,Low|Top")
@@ -772,7 +785,7 @@ def self_test(scratch):
            "a new pair rejects, a stale baseline line rejects, a directory outside the order rejects, " \
            "a plugin directory joins the Plugins rank and a plugin that uses a plugin rejects, the default order ranks " \
            "Contract above the data layers and below Engine, so Model uses Contract rejects and Engine uses Contract does not, " \
-           "an orphan is refused, " \
+           "an orphan is refused, a plugin under external/ is a plugin for layout.py and is not read by the gate, " \
            "and a block of a plugin's own module stays in that plugin, and a test that builds Engine without a window list is reported" % len(check)
 
 

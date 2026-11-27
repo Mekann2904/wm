@@ -6,5 +6,6 @@ extension SelfTest {
         auditVocabulary()
         auditTransients()
         auditCoverage()
+        modelProperty()
     }
 }

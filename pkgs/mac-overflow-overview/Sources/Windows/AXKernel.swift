@@ -181,7 +181,10 @@ public enum AXKernel {
     }
 
     public static func windowIDIfWindow(_ element: AXUIElement) -> WindowId? {
-        let role = stringValue(element, kAXRoleAttribute as String) ?? ""
+        windowIDIfWindow(role: stringValue(element, kAXRoleAttribute as String) ?? "", element)
+    }
+
+    static func windowIDIfWindow(role: String, _ element: AXUIElement) -> WindowId? {
         guard role == kAXWindowRole as String else { return nil }
         return getWindowIDFromElement(element)
     }

@@ -386,8 +386,14 @@ public final class WindowCatalog {
         return isWineExecutableName(executable.lastPathComponent)
     }
 
+    static func isNonWindowRole(_ role: String) -> Bool {
+        !role.isEmpty && role != kAXWindowRole as String
+    }
+
     static func classifyCreated(_ element: AXUIElement) -> CreatedWindowOutcome {
-        guard let id = AXKernel.windowIDIfWindow(element) else { return .warmup }
+        let role = AXKernel.stringValue(element, kAXRoleAttribute as String) ?? ""
+        if isNonWindowRole(role) { return .unmanaged }
+        guard let id = AXKernel.windowIDIfWindow(role: role, element) else { return .warmup }
         var pid: pid_t = 0
         guard AXUIElementGetPid(element, &pid) == .success, pid > 0, pid != getpid() else {
             return .warmup

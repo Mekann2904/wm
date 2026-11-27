@@ -381,3 +381,13 @@ final class SelfTestCounter {
         return calls
     }
 }
+
+extension SelfTest {
+    mutating func createdNonWindowIsUnmanaged() {
+        check(WindowCatalog.isNonWindowRole(kAXSheetRole as String), "a sheet role is not a window role")
+        check(WindowCatalog.isNonWindowRole(kAXDrawerRole as String), "a drawer role is not a window role")
+        check(WindowCatalog.isNonWindowRole(kAXUnknownRole as String), "an unknown role is not a window role")
+        check(!WindowCatalog.isNonWindowRole(kAXWindowRole as String), "the window role is a window role")
+        check(!WindowCatalog.isNonWindowRole(""), "a role that could not be read is not judged yet")
+    }
+}

@@ -256,7 +256,7 @@ enum EngineRun {
         SessionSight.blindOverride = false
 
         func finish(_ reason: String?, _ step: Int) -> (String?, Int) {
-            for pid in world.pids { AXKernel.retireLane(for: pid) }
+            EngineRun.releaseLanes(world.pids)
             FocusController.apply = previousApply
             FocusController.livenessCheck = previousLiveness
             SessionSight.blindOverride = previousBlind
@@ -296,6 +296,11 @@ enum EngineRun {
             }
         }
         return finish(nil, -1)
+    }
+
+    static func releaseLanes(_ pids: Set<pid_t>) {
+        AXKernel.queue.sync {}
+        for pid in pids { AXKernel.retireLane(for: pid) }
     }
 
     static func apply(_ op: EngineOp, _ world: FixtureWorld, _ engine: Engine) {
@@ -358,4 +363,40 @@ extension SelfTest {
             check(true, "the engine property suite found no invariant violation")
         }
     }
+
+    #if DEBUG
+    mutating func teardownRetiresTheLaneAFocusInFlightCreates() {
+        let previousApply = FocusController.apply
+        let previousLiveness = FocusController.livenessCheck
+        FocusController.cancelPendingFocus()
+        AXKernel.queue.sync {}
+        let entered = DispatchSemaphore(value: 0)
+        let resume = DispatchSemaphore(value: 0)
+        FocusController.apply = { _, _ in }
+        FocusController.livenessCheck = { _ in entered.signal(); resume.wait(); return true }
+        defer {
+            FocusController.apply = previousApply
+            FocusController.livenessCheck = previousLiveness
+            FocusController.cancelPendingFocus()
+            AXKernel.queue.sync {}
+        }
+        let pid: pid_t = 1_700_011
+        let record = Self.isolatedRecord(WindowId(1_700_111), on: Self.isolatedDisplay(1_700_012, x: 100_000),
+                                         space: 7, pid: pid)
+        let reached = DispatchSemaphore(value: 0)
+        let finished = DispatchSemaphore(value: 0)
+        FocusController.focusAsync(record, raise: false)
+        Thread.detachNewThread {
+            reached.signal()
+            EngineRun.releaseLanes([pid])
+            finished.signal()
+        }
+        check(reached.wait(timeout: .now() + 2) == .success && entered.wait(timeout: .now() + 2) == .success,
+              "fixture: the queued focus is inside its liveness probe while the teardown starts")
+        resume.signal()
+        check(finished.wait(timeout: .now() + 2) == .success, "fixture: the teardown returned")
+        AXKernel.queue.sync {}
+        check(!AXKernel.hasLiveLane(for: pid), "the lane a focus in flight creates is retired after the queue drains")
+    }
+    #endif
 }

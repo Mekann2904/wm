@@ -8,6 +8,9 @@ extension SelfTest {
         auditCoverage()
         modelProperty()
         engineProperty()
+        #if DEBUG
+        teardownRetiresTheLaneAFocusInFlightCreates()
+        #endif
         catalogFaults()
         faultsEngine()
     }

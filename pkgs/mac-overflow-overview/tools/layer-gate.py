@@ -47,7 +47,7 @@ xref-symbol-edges.tsv instead.
 Exit status is 0 when the gate passes and 1 when it rejects.
 """
 
-LAYERS = "Model,Support,Spaces|Bar,Windows|Persistence|Slide,Engine,UI,Daemon|OverflowSelfTests,Plugins,CLI"
+LAYERS = "Model,Support,Spaces|Bar,Windows|Persistence|Slide,Contract,Engine,UI,Daemon|OverflowSelfTests,Plugins,CLI"
 DECLARATION = re.compile(r"^(?:@[A-Za-z_][A-Za-z0-9_.]*(?:\((?:[^()\n]|\([^()\n]*\))*\))?\s+)*"
                          r"(?:(?:public|package|internal|final|private|fileprivate|indirect|open|required|nonisolated)\s+)*"
                          r"(class|struct|enum|protocol|actor|typealias|func|let|var)\s+(`[^`]+`|[A-Za-z_][A-Za-z0-9_]*)")
@@ -622,6 +622,16 @@ def self_test(scratch):
     check.append(written == Counter({("Low", "Mid"): 1, ("Mid", "Low"): 2, ("Mid", "Top"): 1, ("CLI", "Low"): 1}))
     rank = rank_of("Low,Mid|Peer,Top|OverflowSelfTests|CLI")
     check.append(rank == {"Low": 0, "Mid": 1, "Peer": 1, "Top": 2, "OverflowSelfTests": 2, "CLI": 2})
+    default = rank_of(expand_layers(LAYERS, []))
+    groups = LAYERS.split(",")
+    check.append(groups.index("Contract") == groups.index("Windows|Persistence|Slide") + 1
+                 and groups.index("Engine") == groups.index("Contract") + 1
+                 and default["Model"] < default["Contract"] < default["Engine"] < default["UI"]
+                 and expand_layers(LAYERS, ["PluginAlpha"]) == LAYERS.replace("Plugins", "PluginAlpha"))
+    contract_edges = Counter({("Model", "Contract"): 1, ("Contract", "Model"): 1, ("Engine", "Contract"): 1})
+    up, new, stale, outside, cross = evaluate(contract_edges, default, [], sorted(default))
+    check.append(up == {("Model", "Contract"): 1} and new == [("Model", "Contract")]
+                 and stale == [] and outside == [] and cross == [])
     plugin_layers = expand_layers("Low,Mid|Peer,Top|Tests,Plugins,CLI", ["PluginAlpha", "PluginBeta"])
     plugin_rank = rank_of(plugin_layers)
     check.append(plugin_layers == "Low,Mid|Peer,Top|Tests,PluginAlpha|PluginBeta,CLI"
@@ -760,7 +770,9 @@ def self_test(scratch):
            "comments and other modules add nothing, a witness table and a member reference count, " \
            "the library targets of Package.swift are read in dependency order, a written type name counts and a string does not, " \
            "a new pair rejects, a stale baseline line rejects, a directory outside the order rejects, " \
-           "a plugin directory joins the Plugins rank and a plugin that uses a plugin rejects, an orphan is refused, " \
+           "a plugin directory joins the Plugins rank and a plugin that uses a plugin rejects, the default order ranks " \
+           "Contract above the data layers and below Engine, so Model uses Contract rejects and Engine uses Contract does not, " \
+           "an orphan is refused, " \
            "and a block of a plugin's own module stays in that plugin, and a test that builds Engine without a window list is reported" % len(check)
 
 

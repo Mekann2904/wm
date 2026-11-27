@@ -175,9 +175,13 @@ extension Engine {
     }
 
     func pruneEmptyInactiveWorkspaces(on display: MonitorId? = nil) {
+        var pruned = false
         for monitor in store.monitors where display == nil || monitor.id == display {
+            let before = store.workspaces(for: monitor.id).count
             _ = store.pruneEmptyInactive(for: monitor.id)
+            if store.workspaces(for: monitor.id).count != before { pruned = true }
         }
+        if pruned { overlay?.refresh() }
     }
 
     static func raiseOrder(

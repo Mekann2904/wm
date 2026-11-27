@@ -1,11 +1,35 @@
 @testable import OverflowKit
 import Foundation
 
+final class SelfTestRefreshCounter: OverviewPresenting {
+    var isOpen = false
+    var refreshes = 0
+
+    func close(immediate _: Bool) {}
+    func refresh() { refreshes += 1 }
+    func contextWillChange(on _: MonitorId) {}
+    func workspaceChanged(monitorID _: MonitorId) {}
+}
+
 extension SelfTest {
     mutating func faultsEngine() {
         rollbackRestoresTheExactOriginWhenNothingElseMoved()
         dragRollbackKeepsAnotherWindowsMove()
         rollbackAfterACommittedMoveIsANoOp()
+        overviewDropTargetsByIDAfterAPrune()
+        prunedWorkspaceRefreshesTheOverlayOnce()
+    }
+
+    static func workspaceAddress(
+        _ engine: Engine,
+        _ monitor: MonitorId,
+        _ index: Int
+    ) -> WorkspaceAddress {
+        let list = engine.store.workspaces(for: monitor)
+        guard list.indices.contains(index) else {
+            return WorkspaceAddress(monitor: monitor, workspaceID: 0)
+        }
+        return WorkspaceAddress(monitor: monitor, workspaceID: list[index].id)
     }
 
     private func dragFixture(
@@ -28,7 +52,7 @@ extension SelfTest {
 
     private func lift(_ engine: Engine, _ id: WindowId, on monitor: MonitorInfo, workspace: Int) {
         engine.changes.beginDrag(id)
-        engine.dragPreview(id: id, monitorID: monitor.id, workspaceIndex: workspace)
+        engine.dragPreview(id: id, at: Self.workspaceAddress(engine, monitor.id, workspace))
     }
 
     mutating func rollbackRestoresTheExactOriginWhenNothingElseMoved() {
@@ -136,6 +160,104 @@ extension SelfTest {
         check(
             !second.state.columns.contains { $0.contains(946_801) },
             "H8: a committed move is never undone by the drag's origin"
+        )
+    }
+
+    mutating func overviewDropTargetsByIDAfterAPrune() {
+        let monitor = Self.isolatedDisplay(947, x: 973_000)
+        let engine = Self.engineFixture(monitors: [monitor])
+        engine.activeSpaceID = 3
+        engine.spaceOfDisplay = [monitor.id: 3]
+        let dragged = Self.isolatedRecord(947_801, on: monitor, space: 3, pid: 995_804)
+        let middle = Self.isolatedRecord(947_802, on: monitor, space: 3, pid: 995_805)
+        let holder = Self.isolatedRecord(947_803, on: monitor, space: 3, pid: 995_806)
+        for record in [dragged, middle, holder] {
+            record.presumedMinimized = false
+            engine.catalog.register(record)
+        }
+        let first = engine.store.workspaces(for: monitor.id)[0]
+        first.state = WorkspaceState(columns: [[dragged.windowID]], focused: dragged.windowID)
+        let second = engine.store.ensureWorkspace(id: 2, for: monitor.id)!
+        second.state = WorkspaceState(columns: [[middle.windowID]])
+        let third = engine.store.ensureWorkspace(id: 3, for: monitor.id)!
+        third.state = WorkspaceState(columns: [[holder.windowID]])
+        engine.focusedWindowID = dragged.windowID
+        guard let plan = engine.overviewWorkspaces(monitorID: monitor.id) else {
+            check(false, "H25 fixture: the monitor publishes an overview plan")
+            return
+        }
+        check(plan.workspaces.count == 3, "H25 fixture: three workspace cards")
+        let prunedCard = plan.workspaces[1]
+        let thirdCard = plan.workspaces[2]
+        engine.windowDestroyedNow(middle.windowID)
+        check(
+            engine.store.workspaces(for: monitor.id).count == 2,
+            "H25 fixture: emptying the middle workspace prunes it"
+        )
+        check(
+            !engine.overviewDrop(
+                id: dragged.windowID,
+                into: prunedCard.address,
+                contentPoint: Point(x: 200, y: 200)
+            ),
+            "H25: a drop onto the card of a pruned workspace moves nothing"
+        )
+        check(
+            engine.assignment(of: dragged.windowID)?.index
+                == engine.store.index(ofWorkspace: first.id, for: monitor.id),
+            "H25: the rejected drop leaves the window in its own workspace"
+        )
+        check(
+            engine.overviewDrop(
+                id: dragged.windowID,
+                into: thirdCard.address,
+                contentPoint: Point(x: 200, y: 200)
+            ),
+            "H25: a drop onto a surviving card is accepted"
+        )
+        let landed = engine.assignment(of: dragged.windowID).flatMap {
+            engine.workspaceContext(monitorID: $0.monitor, index: $0.index)?.workspace.id
+        }
+        check(
+            landed == thirdCard.workspaceID,
+            "H25: the drop lands in the workspace the card held, not the one that slid into its index"
+        )
+        check(
+            !engine.store.audit().contains { $0.invariant == .windowInTwoWorkspaces },
+            "H25: an overview drop never leaves a window in two workspaces"
+        )
+    }
+
+    mutating func prunedWorkspaceRefreshesTheOverlayOnce() {
+        let monitor = Self.isolatedDisplay(948, x: 974_000)
+        let engine = Self.engineFixture(monitors: [monitor])
+        engine.activeSpaceID = 3
+        engine.spaceOfDisplay = [monitor.id: 3]
+        let counter = SelfTestRefreshCounter()
+        engine.overlay = counter
+        let middle = Self.isolatedRecord(948_801, on: monitor, space: 3, pid: 995_807)
+        let keeper = Self.isolatedRecord(948_802, on: monitor, space: 3, pid: 995_808)
+        for record in [middle, keeper] {
+            record.presumedMinimized = false
+            engine.catalog.register(record)
+        }
+        let first = engine.store.workspaces(for: monitor.id)[0]
+        first.state = WorkspaceState(columns: [[keeper.windowID]], focused: keeper.windowID)
+        let second = engine.store.ensureWorkspace(id: 2, for: monitor.id)!
+        second.state = WorkspaceState(columns: [[middle.windowID]])
+        engine.windowDestroyedNow(middle.windowID)
+        check(
+            engine.store.workspace(id: 2, for: monitor.id) == nil,
+            "H25 fixture: the emptied inactive workspace is pruned"
+        )
+        check(
+            counter.refreshes == 1,
+            "H25: a prune refreshes the overview exactly once"
+        )
+        engine.windowDestroyedNow(keeper.windowID)
+        check(
+            counter.refreshes == 1,
+            "H25: a destroy that prunes nothing does not refresh the overview"
         )
     }
 }

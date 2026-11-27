@@ -579,7 +579,7 @@ public final class OverviewCoordinator: OverviewPresenting {
     func clickCard(at point: Point, monitorID: MonitorId) {
         guard let slot = resolveSlot(at: point, monitorID: monitorID),
             let plan = plans[slot.owner],
-            let card = plan.workspaces.first(where: { $0.workspaceIndex == slot.workspaceIndex })
+            let card = plan.workspaces.first(where: { $0.address == slot.address })
         else {
             close()
             return
@@ -819,8 +819,10 @@ public final class OverviewCoordinator: OverviewPresenting {
         guard let source = engine.assignment(of: id) else { return nil }
         guard let slot = resolveSlot(at: point, monitorID: monitorID) else { return nil }
         let ownerID = slot.owner
-        guard let owner = engine.store.monitor(with: ownerID) else { return nil }
-        let destinationIndex = slot.workspaceIndex
+        guard let owner = engine.store.monitor(with: ownerID),
+            let destination = plans[ownerID]?.workspaces.first(where: { $0.address == slot.address })
+        else { return nil }
+        let destinationIndex = destination.workspaceIndex
         let contentPoint = slot.contentPoint
         let tiled = record.isTiled
 
@@ -853,8 +855,7 @@ public final class OverviewCoordinator: OverviewPresenting {
 
         guard let plannedState = engine.planOverviewDrop(
             id: id,
-            intoMonitor: ownerID,
-            workspaceIndex: destinationIndex,
+            into: slot.address,
             contentPoint: contentPoint
         ) else { return nil }
         let geometry = engine.layoutGeometry(plannedState, monitor: owner)
@@ -905,7 +906,7 @@ public final class OverviewCoordinator: OverviewPresenting {
         var hoveredOwner: MonitorId?
         if let slot = resolveSlot(at: local, monitorID: monitorID),
             let plan = plans[slot.owner],
-            let workspace = plan.workspaces.first(where: { $0.workspaceIndex == slot.workspaceIndex })
+            let workspace = plan.workspaces.first(where: { $0.address == slot.address })
         {
             hoveredOwner = slot.owner
             hovered = windowInWorkspace(at: slot.contentPoint, workspace: workspace)
@@ -923,7 +924,7 @@ public final class OverviewCoordinator: OverviewPresenting {
     func resolveSlot(
         at point: Point,
         monitorID: MonitorId
-    ) -> (owner: MonitorId, workspaceIndex: Int, contentPoint: Point)? {
+    ) -> (owner: MonitorId, address: WorkspaceAddress, contentPoint: Point)? {
         if monitorID == openMonitorID {
             for slice in sidebarLayout.slices where slice.frame.contains(point) {
                 guard let local = OverviewModel.sidebarPointToLocal(point, slice: slice),
@@ -932,7 +933,7 @@ public final class OverviewCoordinator: OverviewPresenting {
                     plan.workspaces.indices.contains(hit.workspaceIndex)
                 else { return nil }
                 let workspace = plan.workspaces[hit.workspaceIndex]
-                return (slice.monitor.id, workspace.workspaceIndex, hit.contentPoint)
+                return (slice.monitor.id, workspace.address, hit.contentPoint)
             }
         }
         guard let hit = hitTest(monitorID: monitorID, point: point),
@@ -940,7 +941,7 @@ public final class OverviewCoordinator: OverviewPresenting {
             plan.workspaces.indices.contains(hit.workspaceIndex)
         else { return nil }
         let workspace = plan.workspaces[hit.workspaceIndex]
-        return (monitorID, workspace.workspaceIndex, hit.contentPoint)
+        return (monitorID, workspace.address, hit.contentPoint)
     }
 
     func hitTest(monitorID: MonitorId, point: Point) -> (workspaceIndex: Int, contentPoint: Point)? {
@@ -986,7 +987,7 @@ public final class OverviewCoordinator: OverviewPresenting {
     func window(at point: Point, monitorID: MonitorId) -> WindowId? {
         guard let slot = resolveSlot(at: point, monitorID: monitorID),
             let plan = plans[slot.owner],
-            let workspace = plan.workspaces.first(where: { $0.workspaceIndex == slot.workspaceIndex })
+            let workspace = plan.workspaces.first(where: { $0.address == slot.address })
         else { return nil }
         return windowInWorkspace(at: slot.contentPoint, workspace: workspace)
     }
@@ -995,12 +996,7 @@ public final class OverviewCoordinator: OverviewPresenting {
         Trace.log("overview drop begin id=\(id) point=(\(Int(point.x)),\(Int(point.y)))")
         clearPlacementPreview()
         guard let slot = resolveSlot(at: point, monitorID: monitorID) else { return }
-        engine.overviewDrop(
-            id: id,
-            intoMonitor: slot.owner,
-            workspaceIndex: slot.workspaceIndex,
-            contentPoint: slot.contentPoint
-        )
+        engine.overviewDrop(id: id, into: slot.address, contentPoint: slot.contentPoint)
         rebuildPlans()
         redrawAll()
         Trace.log("overview drop end id=\(id)")

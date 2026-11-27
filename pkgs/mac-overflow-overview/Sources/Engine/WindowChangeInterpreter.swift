@@ -183,14 +183,25 @@ final class WindowChangeInterpreter {
                     lastPreviewAt[id] = now
                     Trace.log("drag arm+preview id=\(id) frame=(\(record.frame.x),\(record.frame.y))")
                     if let origin = dragOriginState[id],
-                        let index = engine.store.index(ofWorkspace: origin.workspaceID, for: origin.monitor)
+                        let context = engine.workspaceContext(
+                            monitorID: origin.monitor,
+                            index: engine.store.index(
+                                ofWorkspace: origin.workspaceID, for: origin.monitor) ?? -1
+                        )
                     {
                         engine.dragPreview(
-                            id: id, monitorID: origin.monitor, workspaceIndex: index
+                            id: id,
+                            at: WorkspaceAddress(
+                                monitor: origin.monitor, workspaceID: context.workspace.id)
                         )
-                    } else if let location = engine.assignments[id] {
+                    } else if let location = engine.assignments[id],
+                        let context = engine.workspaceContext(
+                            monitorID: location.monitor, index: location.index)
+                    {
                         engine.dragPreview(
-                            id: id, monitorID: location.monitor, workspaceIndex: location.index
+                            id: id,
+                            at: WorkspaceAddress(
+                                monitor: location.monitor, workspaceID: context.workspace.id)
                         )
                     }
                 }

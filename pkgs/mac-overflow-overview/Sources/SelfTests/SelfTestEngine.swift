@@ -76,7 +76,7 @@ extension SelfTest {
         let area = engine.tilingArea(for: monitor)
         let drop = Point(x: area.width * 0.9, y: area.height * 0.9)
         check(
-            engine.overviewDrop(id: id, intoMonitor: monitor.id, workspaceIndex: 0, contentPoint: drop),
+            engine.overviewDrop(id: id, into: Self.workspaceAddress(engine, monitor.id, 0), contentPoint: drop),
             "fixture: the floating overview drop is accepted"
         )
 
@@ -2371,7 +2371,7 @@ extension SelfTest {
         engine.relayout(monitor: monitor, animated: false)
         let before = engine.lastApplied[WindowId(1)]!
         let neighbourBefore = engine.lastApplied[WindowId(2)]!
-        engine.dragPreview(id: 1, monitorID: monitor.id, workspaceIndex: 0)
+        engine.dragPreview(id: 1, at: Self.workspaceAddress(engine, monitor.id, 0))
         check(
             engine.lastApplied[WindowId(1)] == before,
             "drag preview: the dragged window is never frame-written mid-drag"
@@ -2381,7 +2381,7 @@ extension SelfTest {
             neighbourAfter != neighbourBefore,
             "drag preview: lifting the window publishes the fill for the remaining neighbour"
         )
-        engine.dragPreview(id: 1, monitorID: monitor.id, workspaceIndex: 0)
+        engine.dragPreview(id: 1, at: Self.workspaceAddress(engine, monitor.id, 0))
         check(
             engine.lastApplied[WindowId(1)] == before,
             "drag preview: repeated ticks still never write the dragged window"

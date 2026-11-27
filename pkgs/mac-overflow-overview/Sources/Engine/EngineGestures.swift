@@ -1,8 +1,10 @@
 import Foundation
 
 extension Engine {
-    func dragPreview(id: WindowId, monitorID: MonitorId, workspaceIndex: Int) {
+    func dragPreview(id: WindowId, at address: WorkspaceAddress) {
+        let monitorID = address.monitor
         guard let record = catalog.records[id], record.isTiled,
+            let workspaceIndex = store.index(ofWorkspace: address.workspaceID, for: monitorID),
             let context = workspaceContext(monitorID: monitorID, index: workspaceIndex)
         else { return }
         guard !slideInFlight(on: monitorID) else { return }

@@ -320,7 +320,7 @@ extension SelfTest {
             let before = source.state
             let beforeFloating = source.floating
             engine.focusedWindowID = record.windowID
-            check(!engine.overviewDrop(id: record.windowID, intoMonitor: b.id, workspaceIndex: 0,
+            check(!engine.overviewDrop(id: record.windowID, into: Self.workspaceAddress(engine, b.id, 0),
                                        contentPoint: Point(x: 100, y: 100)),
                   "overview rejects an unavailable destination before moving a window (floating=\(floating))")
             check(source.state == before && source.floating == beforeFloating
@@ -336,7 +336,7 @@ extension SelfTest {
                 engine.animator.animate(entries: [.init(id: record.windowID, element: record.element,
                     from: record.frame, to: record.frame, monitor: a.id)])
             }
-            check(engine.overviewDrop(id: record.windowID, intoMonitor: b.id, workspaceIndex: 0,
+            check(engine.overviewDrop(id: record.windowID, into: Self.workspaceAddress(engine, b.id, 0),
                                       contentPoint: Point(x: 100, y: 100)),
                   "overview permits a same-native-Space display move")
             check(engine.assignment(of: record.windowID)?.monitor == b.id

@@ -320,10 +320,13 @@ enum EngineRun {
         case let .moveToWorkspace(id, workspaceID):
             _ = engine.focusWindow(id)
             _ = engine.moveNodeToWorkspace(target: .id(workspaceID), follow: false)
-        case let .overviewDrop(id, workspaceID, point):
-            guard let monitor = world.monitors.first else { return }
+        case let .overviewDrop(id, index, point):
+            guard let monitor = world.monitors.first,
+                let workspace = engine.store.workspaces(for: monitor.id).dropFirst(index).first
+            else { return }
             _ = engine.overviewDrop(
-                id: id, intoMonitor: monitor.id, workspaceIndex: workspaceID,
+                id: id,
+                into: WorkspaceAddress(monitor: monitor.id, workspaceID: workspace.id),
                 contentPoint: point)
         case let .setColumns(monitor, count):
             _ = engine.setColumns(.count(count), monitorID: monitor)

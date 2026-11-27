@@ -353,7 +353,7 @@ extension SelfTest {
                 "overviewDrop",
                 {
                     _ = engine.overviewDrop(
-                        id: second.windowID, intoMonitor: monitor.id, workspaceIndex: 0,
+                        id: second.windowID, into: Self.workspaceAddress(engine, monitor.id, 0),
                         contentPoint: Point(x: monitor.frame.x + 20, y: 20))
                 }
             ),

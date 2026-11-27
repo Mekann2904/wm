@@ -2,7 +2,12 @@ import Foundation
 
 extension Engine {
     func userPlacementTarget(for record: WindowRecord, to monitor: MonitorInfo,
-                             workspaceIndex: Int? = nil, from sourceID: MonitorId? = nil) -> AdmissionTarget? {
+                             workspace address: WorkspaceAddress? = nil,
+                             from sourceID: MonitorId? = nil) -> AdmissionTarget? {
+        let workspaceIndex = address.flatMap {
+            store.index(ofWorkspace: $0.workspaceID, for: $0.monitor)
+        }
+        if address != nil, workspaceIndex == nil { return nil }
         guard !isPanelWindow(record.windowID), !catalog.floatingWindowIDs.contains(record.windowID),
             !hibernatedWindowIDs.contains(record.windowID), record.classification != .unmanaged else { return nil }
         let source = sourceID.flatMap { store.monitor(with: $0) } ?? spaceMonitor(for: record)

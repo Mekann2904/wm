@@ -3,12 +3,34 @@ import Foundation
 extension Engine {
     public struct OverviewWorkspace {
         public let workspaceIndex: Int
+        public let address: WorkspaceAddress
         public let workspaceID: Int
         public let active: Bool
         public let maximized: WindowId?
         public let tiledBoxes: [WindowId: Box]
         public let floatingBoxes: [WindowId: Box]
         public let contentWidth: Double
+
+        public init(
+            workspaceIndex: Int,
+            address: WorkspaceAddress? = nil,
+            workspaceID: Int,
+            active: Bool,
+            maximized: WindowId?,
+            tiledBoxes: [WindowId: Box],
+            floatingBoxes: [WindowId: Box],
+            contentWidth: Double
+        ) {
+            self.workspaceIndex = workspaceIndex
+            self.address = address
+                ?? WorkspaceAddress(monitor: 0, workspaceID: workspaceID)
+            self.workspaceID = workspaceID
+            self.active = active
+            self.maximized = maximized
+            self.tiledBoxes = tiledBoxes
+            self.floatingBoxes = floatingBoxes
+            self.contentWidth = contentWidth
+        }
     }
 
     public static let floatingDropAnchor = (x: 40.0, y: 20.0)
@@ -66,6 +88,7 @@ extension Engine {
             result.append(
                 OverviewWorkspace(
                     workspaceIndex: result.count,
+                    address: WorkspaceAddress(monitor: monitorID, workspaceID: workspace.id),
                     workspaceID: workspace.id,
                     active: storeIndex == active,
                     maximized: maximized,
@@ -80,17 +103,16 @@ extension Engine {
 
     public func planOverviewDrop(
         id: WindowId,
-        intoMonitor monitorID: MonitorId,
-        workspaceIndex: Int,
+        into address: WorkspaceAddress,
         contentPoint: Point
     ) -> WorkspaceState? {
-        guard let context = workspaceContext(monitorID: monitorID, index: workspaceIndex) else {
-            return nil
-        }
+        guard let index = store.index(ofWorkspace: address.workspaceID, for: address.monitor),
+            let context = workspaceContext(monitorID: address.monitor, index: index)
+        else { return nil }
         let monitor = context.monitor
         let workspace = context.workspace
         guard let record = catalog.records[id],
-            userPlacementTarget(for: record, to: monitor, workspaceIndex: workspaceIndex) != nil
+            userPlacementTarget(for: record, to: monitor, workspace: address) != nil
         else { return nil }
         let area = tilingArea(for: monitor)
         let geometry = layoutGeometry(workspace.state, monitor: monitor)
@@ -103,7 +125,7 @@ extension Engine {
         return Model.planMove(
             workspace.state,
             id,
-            overviewTargets(monitorID: monitorID, workspaceIndex: workspaceIndex),
+            overviewTargets(address),
             contentPoint,
             dropArea: dropArea,
             policy: modelPolicy(on: monitor.id)
@@ -113,19 +135,19 @@ extension Engine {
     @discardableResult
     public func overviewDrop(
         id: WindowId,
-        intoMonitor monitorID: MonitorId,
-        workspaceIndex: Int,
+        into address: WorkspaceAddress,
         contentPoint: Point
     ) -> Bool {
         defer { commit(at: .command) }
         validateTopologyBeforeMutation()
-        guard let context = workspaceContext(monitorID: monitorID, index: workspaceIndex) else {
-            return false
-        }
+        let monitorID = address.monitor
+        guard let workspaceIndex = store.index(ofWorkspace: address.workspaceID, for: monitorID),
+            let context = workspaceContext(monitorID: monitorID, index: workspaceIndex)
+        else { return false }
         let monitor = context.monitor
         let workspace = context.workspace
         guard let record = catalog.records[id],
-            let placement = userPlacementTarget(for: record, to: monitor, workspaceIndex: workspaceIndex)
+            let placement = userPlacementTarget(for: record, to: monitor, workspace: address)
         else { return false }
 
         if !record.isTiled {
@@ -158,8 +180,7 @@ extension Engine {
 
         guard let planned = planOverviewDrop(
             id: id,
-            intoMonitor: monitorID,
-            workspaceIndex: workspaceIndex,
+            into: address,
             contentPoint: contentPoint
         ) else { return false }
 
@@ -193,11 +214,11 @@ extension Engine {
         return true
     }
 
-    public func overviewTargets(monitorID: MonitorId, workspaceIndex: Int) -> [WindowId: Box] {
-        guard let snapshot = overviewWorkspaces(monitorID: monitorID),
-            snapshot.workspaces.indices.contains(workspaceIndex)
+    public func overviewTargets(_ address: WorkspaceAddress) -> [WindowId: Box] {
+        guard let snapshot = overviewWorkspaces(monitorID: address.monitor),
+            let card = snapshot.workspaces.first(where: { $0.address == address })
         else { return [:] }
-        return snapshot.workspaces[workspaceIndex].tiledBoxes
+        return card.tiledBoxes
     }
 
     public func commitOverviewSelection(_ id: WindowId) {

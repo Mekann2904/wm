@@ -263,12 +263,12 @@ extension SelfTest {
                     }
                     switch path {
                     case "overview":
-                        check(engine.overviewDrop(id: record.windowID, intoMonitor: b.id, workspaceIndex: 0,
+                        check(engine.overviewDrop(id: record.windowID, into: Self.workspaceAddress(engine, b.id, 0),
                                                   contentPoint: Point(x: 200, y: 200)),
                               "visible display accepts an explicit overview drop (floating=\(floating))")
                     case "native-drag":
                         engine.changes.beginDrag(record.windowID)
-                        if !floating { engine.dragPreview(id: record.windowID, monitorID: a.id, workspaceIndex: 0) }
+                        if !floating { engine.dragPreview(id: record.windowID, at: Self.workspaceAddress(engine, a.id, 0)) }
                         record.frame = Box(x: b.workArea.x + 100, y: b.workArea.y + 100, width: 400, height: 400)
                         engine.changes.interpretUserDrag(record.windowID)
                     default:
@@ -328,7 +328,7 @@ extension SelfTest {
             let before = engine.snapshotForPersistence()
             let focus = engine.focusedWindowID
             let space = record.spaceID
-            check(!engine.overviewDrop(id: record.windowID, intoMonitor: b.id, workspaceIndex: 0,
+            check(!engine.overviewDrop(id: record.windowID, into: Self.workspaceAddress(engine, b.id, 0),
                                        contentPoint: Point(x: 100, y: 100)), "user transfer still rejects \(reason)")
             let after = engine.snapshotForPersistence()
             check(before.monitors == after.monitors && before.inactiveMonitors == after.inactiveMonitors
@@ -346,7 +346,7 @@ extension SelfTest {
         _ = engine.updateDisplayContexts(to: [b])
         check(engine.store.workspaces(for: b.id).contains { $0.graftedFrom == a.displayIdentity },
               "disconnect rehosts the context as a graft on the survivor")
-        check(engine.overviewDrop(id: record.windowID, intoMonitor: b.id, workspaceIndex: 0,
+        check(engine.overviewDrop(id: record.windowID, into: Self.workspaceAddress(engine, b.id, 0),
                                   contentPoint: Point(x: 100, y: 100)),
               "a grafted window accepts deliberate placement into the survivor's own workspace")
         check(engine.assignment(of: record.windowID)?.monitor == b.id && record.spaceID == 8,

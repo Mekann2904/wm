@@ -391,3 +391,48 @@ extension SelfTest {
         check(!WindowCatalog.isNonWindowRole(""), "a role that could not be read is not judged yet")
     }
 }
+
+extension SelfTest {
+    mutating func minimizeBurstScansTwice() {
+        let monitor = Self.isolatedDisplay(902, x: 100_000)
+        let scans = SelfTestCounter()
+        let engine = Self.engineFixture(monitors: [monitor], windowList: { known in
+            _ = scans.next()
+            return Self.fixtureWindowList(known)
+        })
+        engine.handle(.minimized(WindowId(1)))
+        WindowCatalog.scanQueue.sync {}
+        Self.drainMainQueue()
+        check(scans.value == 1, "one minimize reads the window list once")
+        for id in 2 ... 9 {
+            engine.handle(.minimized(WindowId(id)))
+        }
+        WindowCatalog.scanQueue.sync {}
+        Self.drainMainQueue()
+        check(
+            scans.value == 3,
+            "eight minimize events during one scan add one follow-up scan, not eight"
+        )
+    }
+
+    mutating func discardedReconcileScanStillFollowsUp() {
+        let monitor = Self.isolatedDisplay(903, x: 100_000)
+        let scans = SelfTestCounter()
+        let engine = Self.engineFixture(monitors: [monitor], windowList: { known in
+            _ = scans.next()
+            return Self.fixtureWindowList(known)
+        })
+        engine.handle(.deminiaturized(WindowId(1)))
+        engine.catalog.refreshAsync { _ in }
+        WindowCatalog.scanQueue.sync {}
+        Self.drainMainQueue()
+        check(
+            scans.value == 3,
+            "a reconcile whose scan a newer scan discards scans again instead of stopping"
+        )
+        engine.handle(.deminiaturized(WindowId(2)))
+        WindowCatalog.scanQueue.sync {}
+        Self.drainMainQueue()
+        check(scans.value == 4, "the engine still reconciles after a discarded scan")
+    }
+}

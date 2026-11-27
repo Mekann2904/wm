@@ -67,6 +67,7 @@ public final class Engine {
     var pendingPanelDecision: Set<WindowId> = []
     var titleReadsInFlight: Set<WindowId> = []
     var titleChangePending: Set<WindowId> = []
+    var reconcile = ReconcileCoalescer()
     var panelLastLaunchAt: [Int: CFAbsoluteTime] = [:]
     var panelLaunch: (String, [String]) throws -> Void = Engine.openPanelProcess
     var panelAppIsRunning: (String) -> Bool

@@ -255,15 +255,19 @@ extension Engine {
     }
 
     func fullReconcileAsync(topologyFresh: Bool = false) {
-        catalog.refreshAsync { [weak self] in
+        guard reconcile.request(topologyFresh: topologyFresh) else { return }
+        catalog.refreshAsync { [weak self] applied in
             guard let self else { return }
-            guard !Engine.shouldDeferReconcile(
+            let outcome = self.reconcile.scanDidFinish(applied: applied)
+            if outcome.body, !Engine.shouldDeferReconcile(
                 lastInputActivityAt: self.lastInputActivityAt,
                 pendingFrameWrites: self.applier.hasPendingWork
                     || self.displayWork.values.contains { $0.pan.pending }
                     || self.changes.hasActiveDrags
-            ), !self.slideInFlight else { return }
-            self.fullReconcileBody(topologyFresh: topologyFresh)
+            ), !self.slideInFlight {
+                self.fullReconcileBody(topologyFresh: outcome.topologyFresh)
+            }
+            if outcome.again { self.fullReconcileAsync() }
         }
     }
 
@@ -490,5 +494,31 @@ extension Engine {
             }
         }
         capture.slotPixelSizes = sizes
+    }
+}
+
+struct ReconcileCoalescer {
+    private var scanning = false
+    private var followUp = false
+    private var topologyFresh = false
+
+    mutating func request(topologyFresh: Bool) -> Bool {
+        self.topologyFresh = self.topologyFresh || topologyFresh
+        guard !scanning else {
+            followUp = true
+            return false
+        }
+        scanning = true
+        return true
+    }
+
+    mutating func scanDidFinish(applied: Bool) -> (body: Bool, topologyFresh: Bool, again: Bool) {
+        scanning = false
+        let again = followUp || !applied
+        followUp = false
+        let body = !again
+        let fresh = topologyFresh
+        if body { topologyFresh = false }
+        return (body, fresh, again)
     }
 }

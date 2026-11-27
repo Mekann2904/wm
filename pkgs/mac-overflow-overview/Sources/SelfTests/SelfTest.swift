@@ -62,6 +62,8 @@ public struct SelfTest {
         test.sessionEventsSuspendAndResume()
         test.suspendedTickReadsNoWindowList()
         test.createdNonWindowIsUnmanaged()
+        test.minimizeBurstScansTwice()
+        test.discardedReconcileScanStillFollowsUp()
         test.captureThumbnailBudget()
         test.spaceSnapshotMemoRules()
         test.overviewSeedsSnapshotsAtOpen()

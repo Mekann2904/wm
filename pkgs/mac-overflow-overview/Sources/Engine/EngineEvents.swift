@@ -190,8 +190,8 @@ extension Engine {
             }
             return
         }
-        catalog.refreshAsync { [weak self] in
-            guard let self else { return }
+        catalog.refreshAsync { [weak self] applied in
+            guard applied, let self else { return }
             if let record = self.catalog.records[id] {
                 self.adoptCreatedWindow(record, titleKnown: true)
             } else {

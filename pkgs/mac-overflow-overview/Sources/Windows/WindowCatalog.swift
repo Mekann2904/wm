@@ -59,7 +59,7 @@ public final class WindowCatalog {
         )
     }
 
-    public func refreshAsync(completion: @escaping () -> Void) {
+    public func refreshAsync(completion: @escaping (Bool) -> Void) {
         scanGeneration &+= 1
         let generation = scanGeneration
         let knownAtScanStart = Set(records.keys)
@@ -74,9 +74,9 @@ public final class WindowCatalog {
                 frameSnapshot: frameSnapshot
             )
             DispatchQueue.main.async {
-                guard generation == self.scanGeneration else { return }
-                self.apply(scan)
-                completion()
+                let applied = generation == self.scanGeneration
+                if applied { self.apply(scan) }
+                completion(applied)
             }
         }
     }

@@ -107,6 +107,31 @@ stdenv.mkDerivation (finalAttrs: {
     grep -q "Model uses Engine: 1, NEW" gate-probe.log
     grep -q "Model uses CapsOverlay: 1, NEW" gate-probe.log
     grep -q "plugin Wallpaper uses plugin CapsOverlay: 1" gate-probe.log
+    target=$(swiftc -print-target-info | python3 -c 'import json, sys; print(json.load(sys.stdin)["target"]["triple"])')
+    sdk=$(xcrun --show-sdk-path)
+    mkdir -p boundary-probe
+    printf 'import OverflowKit\nfunc probe(_ engine: Engine) {}\n' > boundary-probe/EngineProbe.swift
+    printf 'import OverflowKit\nfunc probe(_ main: DaemonMain) {}\n' > boundary-probe/DaemonMainProbe.swift
+    printf 'import CapsOverlay\n' > boundary-probe/CapsOverlayProbe.swift
+    while read -r probe want; do
+      log="boundary-probe/$probe.log"
+      if swiftc -typecheck -parse-as-library -sdk "$sdk" -target "$target" -I modules/api "boundary-probe/$probe""Probe.swift" < /dev/null > "$log" 2>&1; then
+        echo "probe $probe compiled against modules/api alone"
+        exit 1
+      fi
+      if ! grep -qF "$want" "$log"; then
+        echo "probe $probe refused for another reason; its log lacks: $want"
+        cat "$log"
+        exit 1
+      fi
+      echo "probe $probe refused: 1"
+    done <<'PROBES'
+Engine cannot find type 'Engine' in scope
+DaemonMain cannot find type 'DaemonMain' in scope
+CapsOverlay no such module 'CapsOverlay'
+PROBES
+    python3 tools/plugin-api.py --self-test
+    python3 tools/plugin-api.py --check
     ./mac-overflow-overview --self-test
     swiftc -O tests/RuntimeLatencyMonitor.swift -framework CoreGraphics -o runtime-latency-monitor
     ./runtime-latency-monitor --self-test

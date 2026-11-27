@@ -47,7 +47,7 @@ final class DisplayTicker {
     }
 }
 
-public final class Animator {
+final class Animator {
     public struct Entry {
         public let id: WindowId
         public let element: AXUIElement

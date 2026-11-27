@@ -2,7 +2,7 @@ import AppKit
 import CoreGraphics
 import Foundation
 
-public final class Engine {
+final class Engine {
     public let catalog: WindowCatalog
     public let observer = WindowObserver()
     public let applier = FrameApplier()

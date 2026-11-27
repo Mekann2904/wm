@@ -3,7 +3,7 @@ import CoreGraphics
 import Foundation
 @preconcurrency import ScreenCaptureKit
 
-public struct CornerScanBitmap {
+struct CornerScanBitmap {
     public let width: Int
     public let height: Int
     public let bytesPerRow: Int
@@ -45,7 +45,7 @@ public struct CornerScanBitmap {
     }
 }
 
-public enum CornerMeasurement {
+enum CornerMeasurement {
     static let scanSize = 160
     static let minimumPoints = 8
     static let maximumFitError = 2.0

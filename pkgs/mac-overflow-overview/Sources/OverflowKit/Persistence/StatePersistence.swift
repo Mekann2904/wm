@@ -1,6 +1,6 @@
 import Foundation
 
-public enum StatePersistence {
+enum StatePersistence {
     public static let currentVersion = 10
 
     static var testPathOverride: String?

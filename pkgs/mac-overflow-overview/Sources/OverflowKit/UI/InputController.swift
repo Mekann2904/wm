@@ -9,7 +9,7 @@ private func ioHIDSetModifierLockState(
     _ handle: io_connect_t, _ selector: Int32, _ state: Bool
 ) -> kern_return_t
 
-public final class InputController: InputExtensionClaiming {
+final class InputController: InputExtensionClaiming {
     public enum ClickAction: Equatable {
         case workspace(next: Bool)
         case moveNode(next: Bool, follow: Bool)

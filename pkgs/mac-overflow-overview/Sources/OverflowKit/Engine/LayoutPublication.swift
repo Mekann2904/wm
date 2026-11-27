@@ -1,20 +1,20 @@
 import Foundation
 
-public typealias PublicationGeneration = UInt64
+typealias PublicationGeneration = UInt64
 
-public enum PublicationOutcome {
+enum PublicationOutcome {
     case committed
     case cancelled
     case rejected
 }
 
-public enum CompletionAction: Equatable {
+enum CompletionAction: Equatable {
     case ignore
     case commit
     case fallback
 }
 
-public final class LayoutGenerationSequence {
+final class LayoutGenerationSequence {
     private var nextGeneration: PublicationGeneration = 1
 
     public init() {}
@@ -26,7 +26,7 @@ public final class LayoutGenerationSequence {
     }
 }
 
-public final class LayoutPublicationCoordinator {
+final class LayoutPublicationCoordinator {
     private let sequence: LayoutGenerationSequence
     private var latestGeneration: [MonitorId: PublicationGeneration] = [:]
     private var pending: [PublicationGeneration: MonitorId] = [:]

@@ -3,7 +3,7 @@ import CoreGraphics
 
 import Foundation
 
-public final class OverviewCoordinator: OverviewPresenting {
+final class OverviewCoordinator: OverviewPresenting {
     unowned let engine: Engine
     private var panels: [MonitorId: OverlayPanel] = [:]
     private var prewarmedMonitors: Set<MonitorId> = []

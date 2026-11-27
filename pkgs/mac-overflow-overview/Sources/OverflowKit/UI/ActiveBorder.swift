@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-public final class ActiveBorderController: ActiveBorderPresenting {
+final class ActiveBorderController: ActiveBorderPresenting {
     unowned let engine: Engine
 
     private var panel: NSPanel?

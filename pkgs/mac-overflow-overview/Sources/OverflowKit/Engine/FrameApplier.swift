@@ -2,7 +2,7 @@ import AppKit
 import ApplicationServices
 import Foundation
 
-public final class FrameApplier {
+final class FrameApplier {
     struct ApplyOutcome {
         let applied: Bool
         let sizeWritten: Bool

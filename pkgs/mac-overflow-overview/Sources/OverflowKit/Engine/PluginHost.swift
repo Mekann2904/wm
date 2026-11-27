@@ -3,7 +3,7 @@ protocol InputExtensionClaiming: AnyObject {
     func claim(inputExtension: any InputExtension) -> Bool
 }
 
-public final class PluginCommands {
+final class PluginCommands {
     private var specs: [String: PluginCommandSpec] = [:]
 
     public init() {}

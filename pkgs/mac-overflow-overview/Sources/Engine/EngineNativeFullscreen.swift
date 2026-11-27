@@ -54,7 +54,7 @@ extension Engine {
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.nativeFullscreenProbes.remove(id)
-                guard self.catalog.records[id] != nil else { return }
+                guard self.catalog.records[id] === record else { return }
                 guard let value = answer else {
                     self.nativeFullscreenBlindPids.insert(pid)
                     return

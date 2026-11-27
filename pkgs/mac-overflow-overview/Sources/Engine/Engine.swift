@@ -276,15 +276,15 @@ public final class Engine {
         applier.onWriteResults = { [weak self] succeeded, failed in
             guard let self else { return }
             defer { self.commit(at: .event) }
-            for id in succeeded {
-                self.catalog.records[id]?.writeFailures = 0
-                self.gaveUpWrites.remove(id)
+            for record in succeeded where self.catalog.records[record.windowID] === record {
+                record.writeFailures = 0
+                self.gaveUpWrites.remove(record.windowID)
             }
-            self.gaveUpWrites.formUnion(failed)
+            let identified = failed.filter { self.catalog.records[$0.windowID] === $0 }
+            self.gaveUpWrites.formUnion(identified.map(\.windowID))
             guard failed.isEmpty || !SessionSight.blind else { return }
             if !failed.isEmpty { repairAttentionRequired = true }
-            for id in failed {
-                guard let record = self.catalog.records[id] else { continue }
+            for record in identified {
                 record.writeFailures += 1
                 if record.writeFailures >= Animator.FailurePolicy.consecutiveFailureLimit {
                     self.demoteUnlessMinimized(record)
@@ -644,15 +644,22 @@ public final class Engine {
     }
 
     func forgetWindowRecord(_ id: WindowId) {
+        let pid = catalog.records[id]?.pid
         catalog.forget(id)
         gaveUpWrites.remove(id)
         observer.forget(window: id)
         lastApplied[id] = nil
+        if let pid, !catalog.records.values.contains(where: { $0.pid == pid }) {
+            nativeFullscreenBlindPids.remove(pid)
+        }
     }
 
     func forgetWindow(_ id: WindowId) {
         pendingPanelDecision.remove(id)
         deferred.adoptions.removeAll { $0 == id }
+        titleReadsInFlight.remove(id)
+        titleChangePending.remove(id)
+        nativeFullscreenProbes.remove(id)
         forgetWindowRecord(id)
         applier.forget(window: id)
         changes.windowRemoved(id)
@@ -670,6 +677,10 @@ public final class Engine {
             }
             if workspace.maximized == id {
                 workspace.maximized = nil
+            }
+            if workspace.zen == id {
+                workspace.zen = nil
+                workspace.zenMaximized = false
             }
         }
         if let location = floatingAssignments[id], location.index >= 0,

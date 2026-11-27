@@ -27,6 +27,10 @@ extension Engine {
         if let maximized = workspace.maximized, stale.contains(maximized) {
             workspace.maximized = nil
         }
+        if let zen = workspace.zen, stale.contains(zen) {
+            workspace.zen = nil
+            workspace.zenMaximized = false
+        }
     }
 
     func applyFloating(for monitor: MonitorInfo, workspaceIndex: Int) {

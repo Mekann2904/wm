@@ -1386,7 +1386,7 @@ extension SelfTest {
                 Box(x: x, y: 100, width: 400, height: 300),
                 on: monitor.id
             )
-            engine.applier.onWriteResults?([], [record.windowID])
+            engine.applier.onWriteResults?([], [record])
         }
 
         func demoted(_ record: WindowRecord) -> Bool {
@@ -1424,7 +1424,7 @@ extension SelfTest {
 
         failedPublication(recovering, x: 300_610)
         failedPublication(recovering, x: 300_620)
-        engine.applier.onWriteResults?([recovering.windowID], [])
+        engine.applier.onWriteResults?([recovering], [])
         failedPublication(recovering, x: 300_630)
         failedPublication(recovering, x: 300_640)
         check(

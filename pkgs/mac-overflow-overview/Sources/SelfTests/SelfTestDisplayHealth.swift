@@ -351,7 +351,7 @@ extension SelfTest {
         engine.fullReconcile()
         check(engine.lastApplied[resident.windowID] == target,
               "a quiet scan with satisfied attention skips the drift pass")
-        engine.applier.onWriteResults?([], [resident.windowID])
+        engine.applier.onWriteResults?([], [resident])
         engine.fullReconcile()
         engine.applier.cancelPending(windowIDs: ids)
         check(engine.lastApplied[resident.windowID] == target,

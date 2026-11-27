@@ -148,7 +148,10 @@ public final class FrameApplier {
                     ).applied ?? false
                     if ok { owner?.recordLastWritten(id, item.frame, ticket: item.ticket) }
                     owner?.clearPending(id, ticket: item.ticket)
-                    owner?.report(ok ? .succeeded(id) : .failed(id), ticket: item.ticket)
+                    owner?.report(
+                        ok ? .succeeded(item.record) : .failed(item.record),
+                        ticket: item.ticket
+                    )
                 }
             }
         }
@@ -208,7 +211,7 @@ public final class FrameApplier {
                     }
                     guard isLatest(id, item) else { continue }
                     Trace.log("write ok id=\(id) pid=\(lane.pid) owner=\(item.record.ownerName) \(Trace.ms(writeStart))")
-                    complete(id, item: item, result: .succeeded(id))
+                    complete(id, item: item, result: .succeeded(item.record))
                 } else {
                     var retried = item
                     retried.sizeWritten = outcome.sizeWritten
@@ -287,7 +290,7 @@ public final class FrameApplier {
                     owner?.invalidate(id)
                 }
                 stateLock.unlock()
-                complete(id, item: item, result: .failed(id))
+                complete(id, item: item, result: .failed(item.record))
                 return
             }
 
@@ -430,8 +433,8 @@ public final class FrameApplier {
     }
 
     private enum WriteResult {
-        case succeeded(WindowId)
-        case failed(WindowId)
+        case succeeded(WindowRecord)
+        case failed(WindowRecord)
     }
 
     private let injectedApplyFrame: ApplyFrame?
@@ -461,7 +464,7 @@ public final class FrameApplier {
     private let echoLock = NSLock()
     private let echoDuration: Double = 0.35
 
-    var onWriteResults: (([WindowId], [WindowId]) -> Void)?
+    var onWriteResults: (([WindowRecord], [WindowRecord]) -> Void)?
 
     init(applyFrame: ApplyFrame? = nil) {
         injectedApplyFrame = applyFrame
@@ -657,8 +660,8 @@ public final class FrameApplier {
         DispatchQueue.main.async {
             guard ticket.isValid else { return }
             switch result {
-            case .succeeded(let id): onWriteResults([id], [])
-            case .failed(let id): onWriteResults([], [id])
+            case .succeeded(let record): onWriteResults([record], [])
+            case .failed(let record): onWriteResults([], [record])
             }
         }
     }

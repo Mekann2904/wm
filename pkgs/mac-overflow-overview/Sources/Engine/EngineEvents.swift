@@ -112,7 +112,7 @@ extension Engine {
         AXKernel.lane(for: record.pid).async { [weak self] in
             let title = read(element, kAXTitleAttribute as String)
             DispatchQueue.main.async {
-                guard let self else { return }
+                guard let self, self.catalog.records[id] === record else { return }
                 self.titleReadsInFlight.remove(id)
                 self.applyTitle(title, to: id)
                 guard self.titleChangePending.remove(id) != nil else { return }

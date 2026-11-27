@@ -18,6 +18,10 @@ extension SelfTest {
         rollbackAfterACommittedMoveIsANoOp()
         overviewDropTargetsByIDAfterAPrune()
         prunedWorkspaceRefreshesTheOverlayOnce()
+        destroyedZenLeavesASaveableSnapshot()
+        staleTitleReadDoesNotWriteTheNewRecord()
+        blindPidMemoDiesWithItsLastRecord()
+        lateWriteCompletionCannotDemoteANewRecord()
     }
 
     static func workspaceAddress(
@@ -258,6 +262,188 @@ extension SelfTest {
         check(
             counter.refreshes == 1,
             "H25: a destroy that prunes nothing does not refresh the overview"
+        )
+    }
+
+    mutating func destroyedZenLeavesASaveableSnapshot() {
+        let monitor = Self.isolatedDisplay(950, x: 976_000)
+        let engine = Self.engineFixture(monitors: [monitor])
+        engine.activeSpaceID = 3
+        engine.spaceOfDisplay = [monitor.id: 3]
+        let zen = Self.isolatedRecord(950_801, on: monitor, space: 3, pid: 995_811)
+        let spare = Self.isolatedRecord(950_802, on: monitor, space: 3, pid: 995_812)
+        for record in [zen, spare] {
+            record.presumedMinimized = false
+            engine.catalog.register(record)
+        }
+        let workspace = engine.store.activeWorkspace(for: monitor.id)!
+        workspace.state = WorkspaceState(columns: [[zen.windowID], [spare.windowID]])
+        workspace.zen = zen.windowID
+        workspace.zenMaximized = true
+        engine.forgetWindow(zen.windowID)
+        check(workspace.zen == nil, "H14: forgetting the zen window clears zen")
+        check(!workspace.zenMaximized, "H14: forgetting the zen window clears zenMaximized")
+        check(
+            !workspace.audit(LayoutPolicy()).contains { $0.invariant == .zenNotMember },
+            "H14: the forgotten zen window leaves no dangling zen rule"
+        )
+        check(
+            StatePersistence.isValid(engine.snapshotForPersistence()),
+            "H14: the snapshot stays saveable after the zen window is forgotten"
+        )
+        var listed: Set<WindowId> = []
+        let scanned = Self.isolatedEngine(
+            config: Config(),
+            monitors: [monitor],
+            windowList: { _ in
+                listed.map {
+                    AXKernel.CGWindowSnapshot(
+                        id: $0, pid: -1, layer: 0, ownerName: nil, bounds: nil, onScreen: true
+                    )
+                }
+            }
+        )
+        scanned.stateWriter = StateWriter { _ in true }
+        scanned.readPointerLocation = { nil }
+        scanned.activeSpaceID = 3
+        scanned.spaceOfDisplay = [monitor.id: 3]
+        let stale = Self.isolatedRecord(950_803, on: monitor, space: 3, pid: 995_811)
+        let survivor = Self.isolatedRecord(950_804, on: monitor, space: 3, pid: 995_811)
+        for record in [stale, survivor] {
+            record.presumedMinimized = false
+            scanned.catalog.register(record)
+        }
+        let scanWorkspace = scanned.store.activeWorkspace(for: monitor.id)!
+        scanWorkspace.state = WorkspaceState(columns: [[survivor.windowID]])
+        listed = [survivor.windowID]
+        scanned.catalog.refresh()
+        scanWorkspace.state = WorkspaceState(columns: [[stale.windowID], [survivor.windowID]])
+        scanWorkspace.zen = stale.windowID
+        scanWorkspace.zenMaximized = true
+        scanned.catalog.forget(stale.windowID)
+        scanned.healModel(
+            monitorID: monitor.id,
+            workspaceIndex: scanned.store.activeWorkspaceIndex(for: monitor.id)
+        )
+        check(
+            !scanWorkspace.state.columns.contains { $0.contains(stale.windowID) },
+            "H14 fixture: the heal drops the row of the record the listing no longer knows"
+        )
+        check(scanWorkspace.zen == nil, "H14: a stale zen dies with the row that held it")
+        check(!scanWorkspace.zenMaximized, "H14: a stale zenMaximized dies with the row that held it")
+        check(
+            StatePersistence.isValid(scanned.snapshotForPersistence()),
+            "H14: healing a stale zen leaves a saveable snapshot"
+        )
+    }
+
+    mutating func staleTitleReadDoesNotWriteTheNewRecord() {
+        let monitor = Self.isolatedDisplay(951, x: 977_000)
+        let engine = Self.engineFixture(monitors: [monitor])
+        engine.activeSpaceID = 3
+        engine.spaceOfDisplay = [monitor.id: 3]
+        let pid: pid_t = 995_813
+        let id: WindowId = 951_801
+        let stale = Self.isolatedRecord(id, on: monitor, space: 3, pid: pid)
+        stale.presumedMinimized = false
+        stale.title = "old"
+        engine.catalog.register(stale)
+        engine.store.activeWorkspace(for: monitor.id)!.state =
+            WorkspaceState(columns: [[id]], focused: id)
+        let entered = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        engine.readTitle = { _, _ in
+            entered.signal()
+            release.wait()
+            return "old"
+        }
+        defer {
+            release.signal()
+            AXKernel.lane(for: pid).sync {}
+            AXKernel.retireLane(for: pid)
+        }
+        engine.handle(.titleChanged(id))
+        check(entered.wait(timeout: .now() + 2) == .success, "H17 fixture: the title read owns the app lane")
+        engine.focusedWindowID = nil
+        engine.windowDestroyedNow(id)
+        let fresh = Self.isolatedRecord(id, on: monitor, space: 3, pid: pid)
+        fresh.presumedMinimized = false
+        fresh.title = "new"
+        engine.catalog.register(fresh)
+        release.signal()
+        AXKernel.lane(for: pid).sync {}
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        check(engine.catalog.records[id] === fresh, "H17: the recreated record keeps its identity")
+        check(fresh.title == "new", "H17: a stale title read never writes the recreated record")
+        check(!engine.titleReadsInFlight.contains(id), "H17: forgetting a window retires its in-flight title read")
+        check(!engine.titleChangePending.contains(id), "H17: forgetting a window retires its queued title change")
+    }
+
+    mutating func blindPidMemoDiesWithItsLastRecord() {
+        let monitor = Self.isolatedDisplay(952, x: 978_000)
+        let engine = Self.engineFixture(monitors: [monitor])
+        engine.activeSpaceID = 3
+        engine.spaceOfDisplay = [monitor.id: 3]
+        let pid: pid_t = 995_814
+        let dead = Self.isolatedRecord(952_801, on: monitor, space: 3, pid: pid)
+        dead.presumedMinimized = false
+        engine.catalog.register(dead)
+        engine.store.activeWorkspace(for: monitor.id)!.state =
+            WorkspaceState(columns: [[dead.windowID]])
+        engine.nativeFullscreenBlindPids.insert(pid)
+        engine.probeNativeFullscreen(id: dead.windowID)
+        check(
+            !engine.nativeFullscreenProbes.contains(dead.windowID),
+            "H18 fixture: the pid's blind memo blocks the probe"
+        )
+        engine.focusedWindowID = nil
+        engine.windowDestroyedNow(dead.windowID)
+        check(!engine.nativeFullscreenBlindPids.contains(pid), "H18: the blind memo dies with the pid's last record")
+        let fresh = Self.isolatedRecord(952_802, on: monitor, space: 3, pid: pid)
+        fresh.presumedMinimized = false
+        engine.catalog.register(fresh)
+        engine.probeNativeFullscreen(id: fresh.windowID)
+        check(
+            engine.nativeFullscreenProbes.contains(fresh.windowID),
+            "H18: a new window of the same pid is probed again"
+        )
+    }
+
+    mutating func lateWriteCompletionCannotDemoteANewRecord() {
+        let monitor = Self.isolatedDisplay(953, x: 979_000)
+        let engine = Self.engineFixture(monitors: [monitor])
+        engine.activeSpaceID = 3
+        engine.spaceOfDisplay = [monitor.id: 3]
+        let old = Self.isolatedRecord(953_801, on: monitor, space: 3, pid: 995_815)
+        old.presumedMinimized = false
+        engine.catalog.register(old)
+        engine.store.activeWorkspace(for: monitor.id)!.state =
+            WorkspaceState(columns: [[old.windowID]])
+        engine.focusedWindowID = nil
+        engine.forgetWindow(old.windowID)
+        let fresh = Self.isolatedRecord(953_801, on: monitor, space: 3, pid: 995_815)
+        fresh.presumedMinimized = false
+        engine.catalog.register(fresh)
+        engine.store.activeWorkspace(for: monitor.id)!.state =
+            WorkspaceState(columns: [[fresh.windowID]])
+        for _ in 0..<3 {
+            engine.applier.onWriteResults?([], [old])
+        }
+        check(
+            fresh.writeFailures == 0,
+            "H17: a late write completion cannot charge a recreated record"
+        )
+        check(
+            fresh.tilingMode == .tiled,
+            "H17: a late write completion cannot demote a recreated record"
+        )
+        check(
+            engine.assignments[fresh.windowID] != nil,
+            "H17: a late write completion cannot take the recreated record's row away"
+        )
+        check(
+            !engine.gaveUpWrites.contains(fresh.windowID),
+            "H17: a late failure never reports the recreated record as given up"
         )
     }
 }

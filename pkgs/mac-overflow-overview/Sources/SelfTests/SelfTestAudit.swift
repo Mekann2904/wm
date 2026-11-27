@@ -273,7 +273,6 @@ final class SelfTestAuditLog {
 }
 
 let SelfTestAuditKnown: [Invariant: String] = [
-    .zenNotMember: "H14",
     .duplicateWindowInState: "H10",
     .displayedPageInvalid: "H12",
 ]
@@ -389,7 +388,7 @@ extension SelfTest {
             ("cancelContext", { engine.changes.cancelContext(on: monitor.id) }),
             (
                 "onWriteResults",
-                { engine.applier.onWriteResults?([first.windowID], []) }
+                { engine.applier.onWriteResults?([first], []) }
             ),
             (
                 "handleFrameMismatch",

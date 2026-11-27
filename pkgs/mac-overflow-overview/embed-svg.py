@@ -11,7 +11,7 @@ import sys
 import tempfile
 
 NUMBER = re.compile(r"[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?")
-ASSET_FILE = os.path.join("Sources", "Bar", "EmbeddedBarAssets.swift")
+ASSET_FILE = os.path.join("Sources", "OverflowKit", "Bar", "EmbeddedBarAssets.swift")
 ICONS = (
     ("pi", "#000=#fff"),
     ("codex", "currentColor=#fff"),
@@ -164,7 +164,7 @@ def self_test():
     checks = []
     with tempfile.TemporaryDirectory() as scratch:
         os.makedirs(os.path.join(scratch, "Assets"))
-        os.makedirs(os.path.join(scratch, "Sources", "Bar"))
+        os.makedirs(os.path.dirname(os.path.join(scratch, ASSET_FILE)))
         fixtures = {
             "pi": '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="24" height="24">'
                   '<path fill="#000" d="M0 0 L16 0 16 16z"/></svg>\n',

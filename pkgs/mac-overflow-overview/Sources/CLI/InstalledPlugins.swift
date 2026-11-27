@@ -1,16 +1,16 @@
-import PluginCapsOverlay
-import PluginKittyTint
-import PluginWallpaper
+import CapsOverlay
+import KittyTint
+import Wallpaper
 import OverflowKit
 import OverflowSelfTests
 
 enum InstalledPlugins {
     static let types: [any OverflowPlugin.Type] = [
-        PluginCapsOverlay.Feature.self,
-        PluginKittyTint.Feature.self,
-        PluginWallpaper.Feature.self,
+        CapsOverlay.Feature.self,
+        KittyTint.Feature.self,
+        Wallpaper.Feature.self,
     ]
     static let selfTestSuites: [SelfTestSuite] =
-        PluginCapsOverlay.Feature.selfTests +
-        PluginWallpaper.Feature.selfTests
+        CapsOverlay.Feature.selfTests +
+        Wallpaper.Feature.selfTests
 }

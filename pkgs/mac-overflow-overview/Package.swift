@@ -2,15 +2,21 @@
 import Foundation
 import PackageDescription
 
-let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Sources")
-let directories = (try? FileManager.default.contentsOfDirectory(atPath: sources.path)) ?? []
-let plugins = directories.filter { $0.hasPrefix("Plugin") }.sorted()
+let pluginsRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("plugins")
+let directories = (try? FileManager.default.contentsOfDirectory(atPath: pluginsRoot.path)) ?? []
+let plugins = directories
+    .filter { name in
+        var directory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: pluginsRoot.appendingPathComponent(name).path, isDirectory: &directory)
+            && directory.boolValue
+    }
+    .sorted()
 
 let pluginTargets: [Target] = plugins.map { directory in
     .target(
         name: directory,
         dependencies: ["OverflowKit", "OverflowSelfTests"],
-        path: "Sources/\(directory)",
+        path: "plugins/\(directory)",
         swiftSettings: [.unsafeFlags(["-enable-testing"])]
     )
 }
@@ -21,11 +27,9 @@ let package = Package(
     targets: [
         .target(
             name: "OverflowKit",
-            path: "Sources",
-            exclude: ["CLI", "SelfTests"] + plugins,
             swiftSettings: [.unsafeFlags(["-enable-testing"])]
         ),
-        .target(name: "OverflowSelfTests", dependencies: ["OverflowKit"], path: "Sources/SelfTests"),
+        .target(name: "OverflowSelfTests", dependencies: ["OverflowKit"]),
         .executableTarget(
             name: "mac-overflow-overview",
             dependencies: ["OverflowKit", "OverflowSelfTests"] + plugins.map { .target(name: $0) },

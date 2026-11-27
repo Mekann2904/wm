@@ -4,7 +4,7 @@
   swift,
   python3,
   apple-sdk_14,
-  plugins ? [ "PluginCapsOverlay" "PluginKittyTint" "PluginWallpaper" ],
+  plugins ? [ "CapsOverlay" "KittyTint" "Wallpaper" ],
 }:
 
 stdenv.mkDerivation (finalAttrs: {
@@ -14,6 +14,7 @@ stdenv.mkDerivation (finalAttrs: {
     root = ./mac-overflow-overview;
     fileset = lib.fileset.unions (map (entry: ./mac-overflow-overview + "/${entry}") [
       "Sources"
+      "plugins"
       "tools"
       "tests"
       "docs"
@@ -34,8 +35,8 @@ stdenv.mkDerivation (finalAttrs: {
     export OVERFLOW_PLUGINS="''${plugins[*]}"
     python3 tools/plugin-list.py --check
     python3 tools/plugin-list.py --emit-swift > Sources/CLI/InstalledPlugins.swift
-    kit=( $(find Sources -name '*.swift' | grep -v '^Sources/CLI/' | grep -v '^Sources/SelfTests/' | grep -v '^Sources/Plugin' | sort) )
-    selftests=( $(find Sources/SelfTests -name '*.swift' | sort) )
+    kit=( $(find Sources/OverflowKit -name '*.swift' | sort) )
+    selftests=( $(find Sources/OverflowSelfTests -name '*.swift' | sort) )
     mkdir -p modules
     swiftc -O -wmo -enable-testing -parse-as-library -module-name OverflowKit \
       -emit-module -emit-module-path modules/OverflowKit.swiftmodule \
@@ -47,9 +48,9 @@ stdenv.mkDerivation (finalAttrs: {
       -emit-object -o OverflowSelfTests.o \
       ''${selftests[@]}
     for name in ''${plugins[@]}; do
-      files=( $(find "Sources/$name" -name '*.swift' | sort) )
+      files=( $(find "plugins/$name" -name '*.swift' | sort) )
       if [ ''${#files[@]} -eq 0 ]; then
-        echo "plugin $name has no Swift file under Sources/$name"
+        echo "plugin $name has no Swift file under plugins/$name"
         exit 1
       fi
       swiftc -O -wmo -enable-testing -parse-as-library -module-name "$name" -I modules \
@@ -82,6 +83,7 @@ stdenv.mkDerivation (finalAttrs: {
     mkdir -p api-probe
     cp -R tools api-probe/tools
     cp -R Sources api-probe/Sources
+    cp -R plugins api-probe/plugins
     cp -R docs api-probe/docs
     cp README.md api-probe/README.md
     grep -v '^kAXWindowCreatedNotification' api-probe/tools/apple-api-dispositions.tsv > api-probe-dispositions.tsv
@@ -93,17 +95,18 @@ stdenv.mkDerivation (finalAttrs: {
     grep -q "no disposition for kAXWindowCreatedNotification" api-probe.log
     mkdir -p gate-probe
     cp -R Sources gate-probe/Sources
+    cp -R plugins gate-probe/plugins
     cp Package.swift gate-probe/Package.swift
-    printf 'enum GateProbe { static func uses(_ engine: Engine) -> Bool { true } }\n' > gate-probe/Sources/Model/GateProbe.swift
-    printf 'enum PluginProbe { static func uses(_ feature: PluginCapsOverlay.Feature?) -> Bool { feature != nil } }\n' > gate-probe/Sources/Model/PluginProbe.swift
-    printf 'enum CrossProbe { static func uses(_ feature: PluginCapsOverlay.Feature?) -> Bool { feature != nil } }\n' > gate-probe/Sources/PluginWallpaper/CrossProbe.swift
+    printf 'enum GateProbe { static func uses(_ engine: Engine) -> Bool { true } }\n' > gate-probe/Sources/OverflowKit/Model/GateProbe.swift
+    printf 'enum PluginProbe { static func uses(_ feature: CapsOverlay.Feature?) -> Bool { feature != nil } }\n' > gate-probe/Sources/OverflowKit/Model/PluginProbe.swift
+    printf 'enum CrossProbe { static func uses(_ feature: CapsOverlay.Feature?) -> Bool { feature != nil } }\n' > gate-probe/plugins/Wallpaper/CrossProbe.swift
     if python3 tools/layer-gate.py --root gate-probe --text-only --baseline tools/layer-baseline.tsv > gate-probe.log; then
       echo "layer gate accepted a file in Model/ that names Engine, a file in Model/ that names a plugin, or a plugin that names a plugin"
       exit 1
     fi
     grep -q "Model uses Engine: 1, NEW" gate-probe.log
-    grep -q "Model uses PluginCapsOverlay: 1, NEW" gate-probe.log
-    grep -q "plugin PluginWallpaper uses plugin PluginCapsOverlay: 1" gate-probe.log
+    grep -q "Model uses CapsOverlay: 1, NEW" gate-probe.log
+    grep -q "plugin Wallpaper uses plugin CapsOverlay: 1" gate-probe.log
     ./mac-overflow-overview --self-test
     swiftc -O tests/RuntimeLatencyMonitor.swift -framework CoreGraphics -o runtime-latency-monitor
     ./runtime-latency-monitor --self-test

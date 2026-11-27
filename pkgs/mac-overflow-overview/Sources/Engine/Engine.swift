@@ -65,6 +65,8 @@ public final class Engine {
     var panelLaunchPending = false
     var panelContentSince: CFAbsoluteTime?
     var pendingPanelDecision: Set<WindowId> = []
+    var titleReadsInFlight: Set<WindowId> = []
+    var titleChangePending: Set<WindowId> = []
     var panelLastLaunchAt: [Int: CFAbsoluteTime] = [:]
     var panelLaunch: (String, [String]) throws -> Void = Engine.openPanelProcess
     var panelAppIsRunning: (String) -> Bool
@@ -742,6 +744,7 @@ public final class Engine {
     }
 
     var readPointerLocation: (() -> Point?)?
+    var readTitle: (AXUIElement, String) -> String? = AXKernel.stringValue
 
     func pointerLocation() -> Point? {
         if let readPointerLocation { return readPointerLocation() }

@@ -59,7 +59,7 @@ extension Engine {
         }
     }
 
-    private func handle(_ event: WindowEvent) {
+    func handle(_ event: WindowEvent) {
         lastExternalActivityAt = CFAbsoluteTimeGetCurrent()
         switch event {
         case .created(let id, let draft):
@@ -81,9 +81,44 @@ extension Engine {
             changes.interpret(id: id, resized: true)
         case .focusedAppChanged(let pid):
             focusedAppChanged(pid)
+        case .minimized, .deminiaturized:
+            fullReconcileAsync()
+        case .titleChanged(let id):
+            refreshTitle(id)
         case .destroyed:
             break
         }
+    }
+
+    private func refreshTitle(_ id: WindowId) {
+        guard let record = catalog.records[id] else {
+            titleChangePending.remove(id)
+            return
+        }
+        guard !titleReadsInFlight.contains(id) else {
+            titleChangePending.insert(id)
+            return
+        }
+        titleReadsInFlight.insert(id)
+        titleChangePending.remove(id)
+        let element = record.element
+        let read = readTitle
+        AXKernel.lane(for: record.pid).async { [weak self] in
+            let title = read(element, kAXTitleAttribute as String)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.titleReadsInFlight.remove(id)
+                self.applyTitle(title, to: id)
+                guard self.titleChangePending.remove(id) != nil else { return }
+                self.refreshTitle(id)
+            }
+        }
+    }
+
+    private func applyTitle(_ title: String?, to id: WindowId) {
+        guard let title, let live = catalog.records[id], live.title != title else { return }
+        live.title = title
+        Trace.log("title changed id=\(id) owner=\(live.ownerName)")
     }
 
     private func adoptWindowsOfLaunchedApp(

@@ -11,6 +11,9 @@ public enum WindowEvent {
     case moved(WindowId)
     case resized(WindowId)
     case focusedAppChanged(pid_t)
+    case minimized(WindowId)
+    case deminiaturized(WindowId)
+    case titleChanged(WindowId)
 }
 
 public final class WindowObserver {
@@ -256,11 +259,37 @@ public final class WindowObserver {
         CFRunLoopWakeUp(loop)
     }
 
-    private static let windowNotificationNames: [String] = [
+    static let windowNotificationNames: [String] = [
         kAXUIElementDestroyedNotification as String,
         kAXMovedNotification as String,
         kAXResizedNotification as String,
+        kAXWindowMiniaturizedNotification as String,
+        kAXWindowDeminiaturizedNotification as String,
+        kAXTitleChangedNotification as String,
+        kAXWindowMovedNotification as String,
+        kAXWindowResizedNotification as String,
     ]
+
+    static func windowNotificationEvent(
+        notification: String,
+        id: WindowId,
+        echo: (WindowId) -> Bool
+    ) -> WindowEvent? {
+        switch notification {
+        case kAXWindowMiniaturizedNotification:
+            return .minimized(id)
+        case kAXWindowDeminiaturizedNotification:
+            return .deminiaturized(id)
+        case kAXTitleChangedNotification:
+            return .titleChanged(id)
+        case kAXWindowMovedNotification, kAXMovedNotification:
+            return echo(id) ? nil : .moved(id)
+        case kAXWindowResizedNotification, kAXResizedNotification:
+            return echo(id) ? nil : .resized(id)
+        default:
+            return nil
+        }
+    }
 
     public func observeApp(pid: pid_t, appElement: AXUIElement, windowIDs: [WindowId], catalog: WindowCatalog) {
         ensureAppObserved(pid: pid, appElement: appElement)
@@ -413,10 +442,14 @@ public final class WindowObserver {
             var ownerPID: pid_t = -1
             AXUIElementGetPid(element, &ownerPID)
             scheduleDestroyCheck(id, ownerPID: ownerPID)
-        } else if notification.isEqual(to: kAXMovedNotification as String) {
-            if !(echoCheck?(id) ?? false) { emit(.moved(id)) }
-        } else if notification.isEqual(to: kAXResizedNotification as String) {
-            if !(echoCheck?(id) ?? false) { emit(.resized(id)) }
+            return
+        }
+        if let event = WindowObserver.windowNotificationEvent(
+            notification: notification as String,
+            id: id,
+            echo: { self.echoCheck?($0) ?? false }
+        ) {
+            emit(event)
         }
     }
 

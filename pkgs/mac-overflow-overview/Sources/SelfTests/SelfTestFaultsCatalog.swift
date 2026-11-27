@@ -4,7 +4,7 @@ import ApplicationServices
 import Foundation
 
 final class CatalogWorld {
-    let monitor: MonitorInfo
+    var monitors: [MonitorInfo]
     let basePID: Int
     let spaceID = 7
     var live: Set<WindowId>
@@ -12,11 +12,17 @@ final class CatalogWorld {
     var listing: Set<WindowId>?
     var onList: (() -> Void)?
 
-    init(monitor: MonitorInfo, live: Set<WindowId>, basePID: Int) {
-        self.monitor = monitor
+    var monitor: MonitorInfo { monitors[0] }
+
+    init(monitors: [MonitorInfo], live: Set<WindowId>, basePID: Int) {
+        self.monitors = monitors
         self.live = live
         self.basePID = basePID
         listing = live
+    }
+
+    convenience init(monitor: MonitorInfo, live: Set<WindowId>, basePID: Int) {
+        self.init(monitors: [monitor], live: live, basePID: basePID)
     }
 
     func pid(for id: WindowId) -> pid_t {
@@ -24,9 +30,18 @@ final class CatalogWorld {
     }
 
     func frame(for id: WindowId) -> Box {
-        Box(
+        let monitor = monitors[Int(id % UInt64(monitors.count))]
+        return Box(
             x: monitor.frame.x + 100 + Double(id % 3) * 20, y: 100,
             width: 400, height: 400)
+    }
+
+    func draft(_ id: WindowId) -> NewWindowDraft {
+        let element = AXUIElementCreateApplication(pid(for: id))
+        return NewWindowDraft(
+            windowID: id, pid: pid(for: id), element: element, appElement: element,
+            ownerName: "Catalog fixture", title: "title \(id)", classification: .tiled,
+            frame: frame(for: id))
     }
 
     func snapshot(for id: WindowId) -> AXKernel.CGWindowSnapshot? {
@@ -58,7 +73,10 @@ final class CatalogWorld {
 
     func spaceSnapshot() -> SpaceSight.Snapshot {
         SpaceSight.Snapshot(
-            displays: [monitor.id: SpaceSight.DisplaySpace(id: spaceID, isUserSpace: true)],
+            displays: Dictionary(
+                uniqueKeysWithValues: monitors.map {
+                    ($0.id, SpaceSight.DisplaySpace(id: spaceID, isUserSpace: true))
+                }),
             focusedSpace: spaceID, separateSpaces: false)
     }
 
@@ -73,7 +91,7 @@ extension SelfTest {
         var config = Config()
         config.animationDurationMs = 0
         let engine = Self.engineFixture(
-            monitors: [world.monitor], config: config,
+            monitors: world.monitors, config: config,
             windowList: { world.windowList(known: $0) })
         engine.readTitle = { _, _ in nil }
         engine.readNativeFullscreen = { _ in false }
@@ -82,6 +100,17 @@ extension SelfTest {
         engine.applier.onWrite = { _, _, _ in true }
         engine.applier.probeFrames = { world.frames($0) }
         return engine
+    }
+
+    static func catalogRows(_ engine: Engine, _ id: WindowId) -> Int {
+        var count = 0
+        for monitor in engine.store.monitors {
+            for workspace in engine.store.workspaces(for: monitor.id) {
+                count += workspace.state.columns.flatMap { $0 }.filter { $0 == id }.count
+                if workspace.floating[id] != nil { count += 1 }
+            }
+        }
+        return count
     }
 
     static func catalogRecord(
@@ -103,6 +132,8 @@ extension SelfTest {
         massVanishingHoldsForThreeScansThenForgets()
         deadRowDiesAfterTheScanThatListsNothing()
         discoveredRecordNeedsTheListingToConfirmIt()
+        destroyedThenCreatedForOneIdLeavesOneRow()
+        displayDetachedInsideAScanAdoptsNothing()
     }
 
     mutating func partialListingKeepsRecords() {
@@ -284,5 +315,139 @@ extension SelfTest {
             catalog.records[id] === record,
             "H2: a discovered record the same scan listed is stored"
         )
+    }
+
+    mutating func destroyedThenCreatedForOneIdLeavesOneRow() {
+        let priorApply = FocusController.apply
+        let priorLiveness = FocusController.livenessCheck
+        defer {
+            FocusController.apply = priorApply
+            FocusController.livenessCheck = priorLiveness
+            FocusController.cancelPendingFocus()
+            for pid in 0..<8 { AXKernel.retireLane(for: pid_t(1_605_000 + pid)) }
+        }
+        FocusController.apply = { _, _ in }
+        FocusController.livenessCheck = { _ in true }
+        let monitor = Self.isolatedDisplay(926, x: 925_000)
+        let id = WindowId(1_610_601)
+        let world = CatalogWorld(monitor: monitor, live: [id], basePID: 1_605_000)
+        let engine = Self.catalogEngine(world)
+
+        engine.handle(.created(id, draft: world.draft(id)))
+        check(
+            engine.catalog.records.count == 1,
+            "H24: the created event registers one record"
+        )
+        check(Self.catalogRows(engine, id) == 1, "H24: the created event places one row")
+
+        engine.handle(.destroyed(id))
+        engine.handle(.created(id, draft: world.draft(id)))
+        check(
+            engine.catalog.records.count == 1,
+            "H24: a destroyed event followed by a created event keeps one record"
+        )
+        check(
+            Self.catalogRows(engine, id) == 1,
+            "H24: a destroyed event followed by a created event keeps one row"
+        )
+
+        world.kill([id])
+        engine.windowDestroyedNow(id)
+        check(
+            engine.catalog.records[id] == nil,
+            "H24: the probe-dead destroy forgets the record"
+        )
+        check(engine.assignments[id] == nil, "H24: the probe-dead destroy drops the row")
+
+        world.live.insert(id)
+        world.dead.remove(id)
+        engine.handle(.created(id, draft: world.draft(id)))
+        check(
+            engine.catalog.records.count == 1,
+            "H24: the recreated id registers exactly one record"
+        )
+        check(
+            Self.catalogRows(engine, id) == 1,
+            "H24: the recreated id occupies exactly one row"
+        )
+        check(engine.store.audit().isEmpty, "H24: the recreated id owns one workspace")
+        check(engine.audit().isEmpty, "H24: the recreated id leaves a valid engine")
+    }
+
+    mutating func displayDetachedInsideAScanAdoptsNothing() {
+        let priorApply = FocusController.apply
+        let priorLiveness = FocusController.livenessCheck
+        defer {
+            FocusController.apply = priorApply
+            FocusController.livenessCheck = priorLiveness
+            FocusController.cancelPendingFocus()
+            for pid in 0..<8 { AXKernel.retireLane(for: pid_t(1_606_000 + pid)) }
+        }
+        FocusController.apply = { _, _ in }
+        FocusController.livenessCheck = { _ in true }
+        let a = Self.isolatedDisplay(927, x: 926_000)
+        let b = Self.isolatedDisplay(928, x: 927_000)
+        let id = WindowId(1_610_701)
+        let retired = WindowId(1_610_702)
+        let pinned = WindowId(1_610_703)
+        let world = CatalogWorld(
+            monitors: [a, b], live: [id, retired, pinned], basePID: 1_606_000)
+        let engine = Self.catalogEngine(world)
+        for window in [id, retired, pinned] {
+            engine.catalog.register(Self.catalogRecord(window, world, title: "title \(window)"))
+        }
+        let workspace = engine.store.activeWorkspace(for: a.id)!
+        workspace.state = WorkspaceState(columns: [[id]], focused: id)
+        engine.store.activeWorkspace(for: b.id)!.state = WorkspaceState(
+            columns: [[retired]], focused: retired)
+        engine.pinnedPlacements[pinned] = Engine.PinnedPlacement(
+            monitor: b.id, frame: world.frame(for: pinned))
+        engine.focusedWindowID = id
+
+        world.onList = { _ = engine.updateDisplayContexts(to: [a]) }
+        engine.catalog.refresh()
+
+        check(
+            engine.store.monitors.count == 1,
+            "H30 fence: a display detached inside the scan leaves one monitor"
+        )
+        check(
+            engine.assignments.allSatisfy { $0.value.monitor == a.id },
+            "H30 fence: no tiled entry references the detached monitor"
+        )
+        check(
+            engine.floatingAssignments.allSatisfy { $0.value.monitor == a.id },
+            "H30 fence: no floating entry references the detached monitor"
+        )
+        check(
+            engine.pinnedPlacements.allSatisfy { $0.value.monitor == a.id },
+            "H30 fence: no pinned entry references the detached monitor"
+        )
+        check(
+            engine.pinnedPlacements[pinned]?.monitor == a.id,
+            "H30 fence: the detached display's pin anchors to a monitor in the store"
+        )
+        check(
+            engine.spaceContexts.keys.allSatisfy { $0.monitor == a.id },
+            "H30 fence: no archived context references the detached monitor"
+        )
+        check(engine.store.audit().isEmpty, "H30 fence: the store stays valid")
+        check(engine.audit().isEmpty, "H30 fence: the engine stays valid")
+
+        engine.reconcileScanTick()
+        Self.drainMainQueue()
+        check(
+            engine.store.monitors.count == 1,
+            "H30 fence: the next scan tick keeps one monitor"
+        )
+        check(
+            engine.catalog.records[id] != nil && engine.assignments[id] != nil,
+            "H30 fence: the next scan tick keeps the window"
+        )
+        check(
+            engine.catalog.records[retired] != nil,
+            "H30 fence: the next scan tick keeps the window of the detached display"
+        )
+        check(engine.audit().isEmpty, "H30 fence: the next scan tick converges")
     }
 }

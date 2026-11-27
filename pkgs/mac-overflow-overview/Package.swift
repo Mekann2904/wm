@@ -34,7 +34,7 @@ let package = Package(
         .testTarget(
             name: "OverflowKitTests",
             dependencies: ["OverflowKit", "OverflowSelfTests"],
-            path: "Tests/OverflowKitTests"
+            path: "tests/OverflowKitTests"
         ),
     ] + pluginTargets
 )

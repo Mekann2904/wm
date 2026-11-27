@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import os
+import re
 import sys
 import tempfile
 
@@ -24,7 +25,8 @@ build walks it.
   units(root)            {kind: [name, ...]} with every kind present and the names sorted
   plugins(root)          {name: directory}, built-ins first and sorted; a name in two roots raises
   repo_plugins(root)     {name: directory}, the plugins under this repository's plugin root alone
-  plugin_name(module)    the public name of a plugin module
+  plugin_name(module)    the public name of a plugin module in kebab case: CapsOverlay is caps-overlay,
+                         HTTPServer is httpserver
   label(name)            the leaf of a directory path, unmodified
   is_plugin(name, root)  whether a unit name is a plugin directory of the package
   directory(root, path)  the directory of a file's unit; a file outside every unit is placed under the first two components of its path
@@ -70,7 +72,7 @@ def is_plugin(name, root):
 
 
 def plugin_name(module):
-    return module
+    return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "-", module).lower()
 
 
 def relative(root, path):
@@ -254,8 +256,10 @@ def self_test():
         check("the reserved names are the module names a plugin may not take",
               lambda: [name in RESERVED for name in ("OverflowKit", "OverflowSelfTests", "mac-overflow-overview", "CapsOverlay")],
               [True, True, True, False])
-        check("plugin_name keeps the module name",
-              lambda: [plugin_name(name) for name in ("CapsOverlay", "KittyTint")], ["CapsOverlay", "KittyTint"])
+        check("plugin_name puts a hyphen before an uppercase letter that follows a lowercase letter or a digit, "
+              "then lowercases everything",
+              lambda: [plugin_name(name) for name in ("CapsOverlay", "KittyTint", "Wallpaper", "Tabs2", "HTTPServer", "Tabs2X")],
+              ["caps-overlay", "kitty-tint", "wallpaper", "tabs2", "httpserver", "tabs2-x"])
         check("directory is the directory of the unit",
               lambda: [directory(root, full("Sources/OverflowKit/Model/One.swift")),
                        directory(None, "Sources/OverflowSelfTests/Three.swift"), directory(None, "Sources/CLI/main.swift"),
@@ -280,7 +284,7 @@ def self_test():
               "units and plugins answer for the fixture, a missing root adds nothing "
               "and a name in two roots is refused, an external plugin owns every Swift file below it and stays out of "
               "repo_plugins, a plugin named like a core unit is left to plugin-list.py, "
-              "label is the leaf, is_plugin answers from the two roots, plugin_name keeps the module name, "
+              "label is the leaf, is_plugin answers from the two roots, plugin_name derives the kebab-case name, "
               "and directory names the unit's directory or the first two components of a file outside every unit" % len(checks))
         return 0
 

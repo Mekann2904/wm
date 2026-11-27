@@ -10,7 +10,19 @@
 stdenv.mkDerivation (finalAttrs: {
   pname = "mac-overflow-overview";
   version = "0.1.0";
-  src = ./mac-overflow-overview;
+  src = lib.fileset.toSource {
+    root = ./mac-overflow-overview;
+    fileset = lib.fileset.unions (map (entry: ./mac-overflow-overview + "/${entry}") [
+      "Sources"
+      "tools"
+      "tests"
+      "docs"
+      "Assets"
+      "README.md"
+      "Package.swift"
+      "embed-svg.py"
+    ]);
+  };
 
   nativeBuildInputs = [ swift python3 ];
   buildInputs = [ apple-sdk_14 ];

@@ -29,7 +29,6 @@ public final class WindowRecord {
     public var presumedMinimized = false
     public var isNativeFullscreen = false
     public var spaceID: Int?
-    public var floatingFrame: Box?
     public var writeFailures: Int = 0
     public let createdAt: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()
     private var cachedBundleIdentifier: String?

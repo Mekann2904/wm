@@ -15,14 +15,31 @@ public struct NewWindowDraft {
 }
 
 struct RememberedSurface {
-    var pid: pid_t
-    var since: CFAbsoluteTime
-    var reason: String?
+    enum Cause: Equatable {
+        case awaitingAX
+        case unmanagedProcess
+        case nonWindowRole(String)
+        case unclassifiableSubrole(String)
+    }
+
+    let pid: pid_t
+    let cause: Cause
+    let since: CFAbsoluteTime
 
     static let giveUpAfter: CFTimeInterval = 5
 
-    func giveUp(now: CFAbsoluteTime) -> Bool {
-        reason == nil && now - since >= Self.giveUpAfter
+    func isBlocked(at now: CFAbsoluteTime) -> Bool {
+        cause != .awaitingAX || now - since >= Self.giveUpAfter
+    }
+
+    func renewed(at now: CFAbsoluteTime, for cause: Cause) -> RememberedSurface {
+        guard self.cause == .awaitingAX else {
+            return RememberedSurface(pid: pid, cause: cause, since: now)
+        }
+        if cause != .awaitingAX {
+            return RememberedSurface(pid: pid, cause: cause, since: since)
+        }
+        return self
     }
 }
 
@@ -117,7 +134,8 @@ public final class WindowCatalog {
         byPID: [pid_t: [AXKernel.CGWindowSnapshot]],
         listed: Set<WindowId>,
         known: Set<WindowId>,
-        remembered: [WindowId: RememberedSurface]
+        remembered: [WindowId: RememberedSurface],
+        now: CFAbsoluteTime
     ) -> SurfaceDelta {
         var delta = SurfaceDelta()
         for id in remembered.keys where !listed.contains(id) {
@@ -125,7 +143,7 @@ public final class WindowCatalog {
         }
         for (pid, entries) in byPID {
             for entry in entries {
-                let blocked = remembered[entry.id].map { $0.pid == pid && $0.reason != nil } ?? false
+                let blocked = remembered[entry.id].map { $0.pid == pid && $0.isBlocked(at: now) } ?? false
                 if known.contains(entry.id) || blocked { continue }
                 delta.added[pid, default: []].append(entry)
             }
@@ -163,16 +181,14 @@ public final class WindowCatalog {
 
     private var surfaces: [WindowId: RememberedSurface] = [:]
 
-    private func remember(_ id: WindowId, pid: pid_t, now: CFAbsoluteTime, reason: String?) {
-        if let existing = surfaces[id], existing.pid == pid, existing.reason == nil {
-            surfaces[id] = RememberedSurface(
-                pid: pid,
-                since: existing.since,
-                reason: reason ?? (existing.giveUp(now: now) ? "no AX window" : nil)
-            )
-        } else {
-            surfaces[id] = RememberedSurface(pid: pid, since: now, reason: reason)
+    private func remember(
+        _ id: WindowId, pid: pid_t, now: CFAbsoluteTime, cause: RememberedSurface.Cause
+    ) {
+        guard let existing = surfaces[id], existing.pid == pid else {
+            surfaces[id] = RememberedSurface(pid: pid, cause: cause, since: now)
+            return
         }
+        surfaces[id] = existing.renewed(at: now, for: cause)
     }
 
     static func knownFrameUpdates(
@@ -230,7 +246,8 @@ public final class WindowCatalog {
             byPID: intake.byPID,
             listed: listed,
             known: knownAtScanStart,
-            remembered: surfaces
+            remembered: surfaces,
+            now: observedAt
         )
         for id in delta.evicted { surfaces[id] = nil }
         var addedCount = 0
@@ -239,7 +256,9 @@ public final class WindowCatalog {
             let ids = Set(entries.map(\.id))
             addedCount += ids.count
             if WindowCatalog.isUnmanagedProcess(pid: pid) {
-                for id in ids { remember(id, pid: pid, now: observedAt, reason: "process") }
+                for id in ids {
+                    remember(id, pid: pid, now: observedAt, cause: .unmanagedProcess)
+                }
                 continue
             }
             walked += 1
@@ -271,11 +290,11 @@ public final class WindowCatalog {
                 let subrole = AXKernel.stringValue(element, kAXSubroleAttribute as String) ?? ""
                 let bounds = boundsFallback[id]
                 guard !WindowCatalog.isNonWindowRole(role) else {
-                    remember(id, pid: pid, now: observedAt, reason: "role \(role)")
+                    remember(id, pid: pid, now: observedAt, cause: .nonWindowRole(role))
                     continue
                 }
                 guard WindowCatalog.creationReadiness(subrole: subrole, frame: bounds) else {
-                    remember(id, pid: pid, now: observedAt, reason: nil)
+                    remember(id, pid: pid, now: observedAt, cause: .awaitingAX)
                     continue
                 }
                 var classification = WindowCatalog.classify(
@@ -285,7 +304,7 @@ public final class WindowCatalog {
                     element: element
                 )
                 guard classification != .unmanaged else {
-                    remember(id, pid: pid, now: observedAt, reason: "subrole \(subrole)")
+                    remember(id, pid: pid, now: observedAt, cause: .unclassifiableSubrole(subrole))
                     continue
                 }
                 if classification == .tiled, floatingWindowIDs.contains(id) {
@@ -308,7 +327,7 @@ public final class WindowCatalog {
                 surfaces[id] = nil
             }
             for id in ids.subtracting(resolved) {
-                remember(id, pid: pid, now: observedAt, reason: nil)
+                remember(id, pid: pid, now: observedAt, cause: .awaitingAX)
             }
         }
 
@@ -387,26 +406,20 @@ public final class WindowCatalog {
         for record in scan.discovered
         where scan.seen.contains(record.windowID) && records[record.windowID] == nil {
             records[record.windowID] = record
-            catalogicallyKnown.insert(record.windowID)
         }
-        for id in missing where catalogicallyKnown.contains(id) {
+        for id in missing {
             guard livenessProbe(id) == nil else { continue }
             records[id] = nil
-            catalogicallyKnown.remove(id)
         }
     }
-
-    private var catalogicallyKnown: Set<WindowId> = Set()
 
     public func register(_ record: WindowRecord) {
         guard records[record.windowID] == nil else { return }
         records[record.windowID] = record
-        catalogicallyKnown.insert(record.windowID)
     }
 
     public func forget(_ id: WindowId) {
         records[id] = nil
-        catalogicallyKnown.remove(id)
     }
 
     func isRecycled(_ id: WindowId) -> Bool {

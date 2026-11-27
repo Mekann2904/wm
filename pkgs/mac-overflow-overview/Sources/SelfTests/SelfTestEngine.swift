@@ -1256,16 +1256,17 @@ extension SelfTest {
             AXKernel.CGWindowSnapshot(id: id, pid: pid, layer: 0, ownerName: "x", bounds: nil, onScreen: true)
         }
         let remembered: [WindowId: RememberedSurface] = [
-            4: RememberedSurface(pid: pid, since: 0, reason: nil),
-            5: RememberedSurface(pid: pid, since: 0, reason: "role AXSheet"),
-            6: RememberedSurface(pid: pid + 1, since: 0, reason: "role AXSheet"),
-            9: RememberedSurface(pid: pid, since: 0, reason: "process"),
+            4: RememberedSurface(pid: pid, cause: .awaitingAX, since: 0),
+            5: RememberedSurface(pid: pid, cause: .nonWindowRole("AXSheet"), since: 0),
+            6: RememberedSurface(pid: pid + 1, cause: .nonWindowRole("AXSheet"), since: 0),
+            9: RememberedSurface(pid: pid, cause: .unmanagedProcess, since: 0),
         ]
         let delta = WindowCatalog.surfaceDelta(
             byPID: [pid: [1, 2, 4, 5, 6].map(snap)],
             listed: [1, 2, 4, 5, 6],
             known: [1],
-            remembered: remembered
+            remembered: remembered,
+            now: 1
         )
         check(delta.added[pid]?.count == 3, "unknown, pending and reused ids are added")
         check(
@@ -1276,12 +1277,34 @@ extension SelfTest {
     }
 
     mutating func surfaceMemoryGivesUpAfterTheDeadline() {
-        let pending = RememberedSurface(pid: 1, since: 100, reason: nil)
-        check(!pending.giveUp(now: 100 + RememberedSurface.giveUpAfter - 0.01), "pending before the deadline")
-        check(pending.giveUp(now: 100 + RememberedSurface.giveUpAfter), "pending past the deadline gives up")
+        let pending = RememberedSurface(pid: 1, cause: .awaitingAX, since: 100)
         check(
-            !RememberedSurface(pid: 1, since: 100, reason: "role AXSheet").giveUp(now: 1_000),
-            "a reason is final"
+            !pending.isBlocked(at: 100 + RememberedSurface.giveUpAfter - 0.01),
+            "pending before the deadline"
+        )
+        check(
+            pending.isBlocked(at: 100 + RememberedSurface.giveUpAfter),
+            "pending past the deadline gives up"
+        )
+        check(
+            RememberedSurface(pid: 1, cause: .nonWindowRole("AXSheet"), since: 100)
+                .isBlocked(at: 1_000),
+            "a refusal stays blocked without a deadline"
+        )
+        let renewed = pending.renewed(at: 101, for: .awaitingAX)
+        check(
+            renewed.since == 100 && renewed.cause == .awaitingAX,
+            "a pending surface renewed by another failure keeps its give-up clock"
+        )
+        let refused = pending.renewed(at: 101, for: .nonWindowRole("AXSheet"))
+        check(
+            refused.since == 100 && refused.cause == .nonWindowRole("AXSheet"),
+            "a refusal keeps the clock the pending surface started"
+        )
+        let retried = refused.renewed(at: 200, for: .awaitingAX)
+        check(
+            retried.since == 200 && retried.cause == .awaitingAX,
+            "a refused surface retried after the listing changes starts a new clock"
         )
     }
 

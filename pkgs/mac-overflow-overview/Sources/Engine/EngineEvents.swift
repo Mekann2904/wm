@@ -6,6 +6,9 @@ extension Engine {
         observer.addHandler { [weak self] event in
             self?.handle(event)
         }
+        observer.addSessionHandler { [weak self] event in
+            self?.handle(event)
+        }
         observer.echoCheck = { [weak self] id in
             self?.applier.consumeEcho(id) ?? false
         }

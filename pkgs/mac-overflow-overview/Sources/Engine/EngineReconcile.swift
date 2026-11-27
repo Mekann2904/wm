@@ -216,6 +216,22 @@ extension Engine {
         return now - notedAt < 3.0
     }
 
+    static func shouldScan(runsScan: Bool, sessionSuspended: Bool) -> Bool {
+        runsScan && !sessionSuspended
+    }
+
+    func handle(_ event: SessionEvent) {
+        switch event {
+        case .willSleep, .willPowerOff:
+            persistState()
+        case .didWake, .screensDidWake, .sessionDidBecomeActive:
+            sessionSuspended = false
+            fullReconcileAsync(topologyFresh: true)
+        case .screensDidSleep, .sessionDidResignActive:
+            sessionSuspended = true
+        }
+    }
+
     func reconcileScanTick() {
         let now = CFAbsoluteTimeGetCurrent()
         let quiet = Engine.scanTickIsQuiet(
@@ -229,7 +245,7 @@ extension Engine {
         )
         let step = Engine.scanLadderStep(current: reconcileQuietTicks, quietTick: quiet)
         reconcileQuietTicks = step.ticks
-        guard step.runsScan else {
+        guard Engine.shouldScan(runsScan: step.runsScan, sessionSuspended: sessionSuspended) else {
             panelRecoverySweep(now: now)
             applier.sweepExpired()
             persistState()

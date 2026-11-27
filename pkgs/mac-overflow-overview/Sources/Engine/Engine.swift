@@ -240,6 +240,7 @@ public final class Engine {
 
     var reconcileQuietTicks = 0
     var lastExternalActivityAt: CFAbsoluteTime?
+    var sessionSuspended = false
 
     public init(config: Config, monitors: [MonitorInfo] = MonitorInfo.all(),
                 clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent,

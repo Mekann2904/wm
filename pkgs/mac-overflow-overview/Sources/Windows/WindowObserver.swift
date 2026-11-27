@@ -21,8 +21,19 @@ public enum WindowEvent {
     case appShown(pid_t)
 }
 
+public enum SessionEvent {
+    case willSleep
+    case didWake
+    case screensDidSleep
+    case screensDidWake
+    case willPowerOff
+    case sessionDidBecomeActive
+    case sessionDidResignActive
+}
+
 public final class WindowObserver {
     private var handlers: [(WindowEvent) -> Void] = []
+    private var sessionHandlers: [(SessionEvent) -> Void] = []
     private let handlersLock = NSLock()
     private var observers: [pid_t: AXObserver] = [:]
     private var observedWindowKinds: [WindowId: Set<String>] = [:]
@@ -158,6 +169,23 @@ public final class WindowObserver {
         }
     }
 
+    public func addSessionHandler(_ handler: @escaping (SessionEvent) -> Void) {
+        handlersLock.lock()
+        sessionHandlers.append(handler)
+        handlersLock.unlock()
+    }
+
+    private func emit(_ event: SessionEvent) {
+        handlersLock.lock()
+        let currentHandlers = sessionHandlers
+        handlersLock.unlock()
+        DispatchQueue.main.async {
+            for handler in currentHandlers {
+                handler(event)
+            }
+        }
+    }
+
     public func start() {
         let systemWide = AXUIElementCreateSystemWide()
         var observer: AXObserver?
@@ -177,9 +205,33 @@ public final class WindowObserver {
             )
         }
         observeLaunches()
+        observeSession()
     }
 
     private var launchObservers: [NSObjectProtocol] = []
+    private var sessionObservers: [NSObjectProtocol] = []
+
+    private func observeSession() {
+        let center = NSWorkspace.shared.notificationCenter
+        let names: [(Notification.Name, SessionEvent)] = [
+            (NSWorkspace.willSleepNotification, .willSleep),
+            (NSWorkspace.didWakeNotification, .didWake),
+            (NSWorkspace.screensDidSleepNotification, .screensDidSleep),
+            (NSWorkspace.screensDidWakeNotification, .screensDidWake),
+            (NSWorkspace.willPowerOffNotification, .willPowerOff),
+            (NSWorkspace.sessionDidBecomeActiveNotification, .sessionDidBecomeActive),
+            (NSWorkspace.sessionDidResignActiveNotification, .sessionDidResignActive),
+        ]
+        for (name, event) in names {
+            sessionObservers.append(center.addObserver(
+                forName: name,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                self?.emit(event)
+            })
+        }
+    }
 
     private func observeLaunches() {
         let center = NSWorkspace.shared.notificationCenter

@@ -150,11 +150,11 @@ extension SelfTest {
         engine.catalog.register(record)
         engine.store.activeWorkspace(for: monitor.id)!.state.columns = [[id]]
         engine.pendingPanelDecision.insert(id)
-        let reads = SelfTestTitleReads()
+        let reads = SelfTestCounter()
         let started = DispatchSemaphore(value: 0)
         let release = DispatchSemaphore(value: 0)
         engine.readTitle = { _, attribute in
-            let landing = reads.landing()
+            let landing = reads.next()
             if landing == 1 {
                 started.signal()
                 release.wait()
@@ -277,9 +277,94 @@ extension SelfTest {
             "a pid that registered every name attempts none"
         )
     }
+    static func sessionEventLabel(_ event: SessionEvent) -> String {
+        switch event {
+        case .willSleep: return "willSleep"
+        case .didWake: return "didWake"
+        case .screensDidSleep: return "screensDidSleep"
+        case .screensDidWake: return "screensDidWake"
+        case .willPowerOff: return "willPowerOff"
+        case .sessionDidBecomeActive: return "sessionDidBecomeActive"
+        case .sessionDidResignActive: return "sessionDidResignActive"
+        }
+    }
+
+    mutating func sessionScanGate() {
+        check(
+            Engine.shouldScan(runsScan: true, sessionSuspended: false),
+            "a scan the ladder asked for runs while the session is live"
+        )
+        check(
+            !Engine.shouldScan(runsScan: false, sessionSuspended: false),
+            "a scan the ladder skipped stays skipped while the session is live"
+        )
+        check(
+            !Engine.shouldScan(runsScan: true, sessionSuspended: true)
+                && !Engine.shouldScan(runsScan: false, sessionSuspended: true),
+            "a suspended session runs no scan whatever the ladder asked for"
+        )
+    }
+
+    mutating func sessionEventsSuspendAndResume() {
+        let monitor = Self.isolatedDisplay(901, x: 100_000)
+        let engine = Self.engineFixture(monitors: [monitor])
+        for event in [SessionEvent.screensDidSleep, .sessionDidResignActive] {
+            engine.sessionSuspended = false
+            engine.handle(event)
+            check(
+                engine.sessionSuspended,
+                "\(Self.sessionEventLabel(event)) suspends the scans"
+            )
+        }
+        for event in [SessionEvent.didWake, .screensDidWake, .sessionDidBecomeActive] {
+            engine.sessionSuspended = true
+            engine.handle(event)
+            check(
+                !engine.sessionSuspended,
+                "\(Self.sessionEventLabel(event)) resumes the scans"
+            )
+        }
+        for event in [SessionEvent.willSleep, .willPowerOff] {
+            let sleeps = DispatchSemaphore(value: 0)
+            engine.sessionSuspended = true
+            engine.stateWriter = StateWriter { _ in
+                sleeps.signal()
+                return true
+            }
+            engine.handle(event)
+            check(
+                sleeps.wait(timeout: .now() + 2) == .success && engine.sessionSuspended,
+                "\(Self.sessionEventLabel(event)) persists the state and keeps the scans suspended"
+            )
+        }
+    }
+
+    mutating func suspendedTickReadsNoWindowList() {
+        let monitor = Self.isolatedDisplay(901, x: 100_000)
+        let scans = SelfTestCounter()
+        let engine = Self.engineFixture(monitors: [monitor], windowList: { known in
+            _ = scans.next()
+            return Self.fixtureWindowList(known)
+        })
+        engine.handle(.screensDidSleep)
+        engine.reconcileScanTick()
+        WindowCatalog.scanQueue.sync {}
+        Self.drainMainQueue()
+        check(
+            scans.value == 0,
+            "a suspended engine's scan tick reads no window list"
+        )
+        engine.handle(.screensDidWake)
+        WindowCatalog.scanQueue.sync {}
+        Self.drainMainQueue()
+        check(
+            scans.value == 1,
+            "a wake reconciles against a fresh window list"
+        )
+    }
 }
 
-final class SelfTestTitleReads {
+final class SelfTestCounter {
     private let lock = NSLock()
     private var calls = 0
 
@@ -289,7 +374,7 @@ final class SelfTestTitleReads {
         return calls
     }
 
-    func landing() -> Int {
+    func next() -> Int {
         lock.lock()
         defer { lock.unlock() }
         calls += 1

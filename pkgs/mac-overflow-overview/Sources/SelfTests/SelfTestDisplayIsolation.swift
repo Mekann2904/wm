@@ -20,24 +20,32 @@ extension SelfTest {
         return record
     }
 
+    static let fixtureWindowList: (Set<WindowId>) -> [AXKernel.CGWindowSnapshot]? = { known in
+        known.map {
+            AXKernel.CGWindowSnapshot(
+                id: $0, pid: -1, layer: 0, ownerName: nil, bounds: nil, onScreen: true
+            )
+        }
+    }
+
     static func isolatedEngine(config: Config, monitors: [MonitorInfo] = MonitorInfo.all(),
-                               clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent) -> Engine {
+                               clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent,
+                               windowList: @escaping (Set<WindowId>) -> [AXKernel.CGWindowSnapshot]?
+                                   = Self.fixtureWindowList) -> Engine {
         Engine(
             config: config, monitors: monitors, clock: clock,
-            windowList: { known in
-                known.map {
-                    AXKernel.CGWindowSnapshot(
-                        id: $0, pid: -1, layer: 0, ownerName: nil, bounds: nil, onScreen: true
-                    )
-                }
-            },
+            windowList: windowList,
             appIsRunning: { _ in false }
         )
     }
 
     static func engineFixture(monitors: [MonitorInfo], config: Config = Config(),
-                              clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent) -> Engine {
-        let engine = Self.isolatedEngine(config: config, monitors: monitors, clock: clock)
+                              clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent,
+                              windowList: @escaping (Set<WindowId>) -> [AXKernel.CGWindowSnapshot]?
+                                  = Self.fixtureWindowList) -> Engine {
+        let engine = Self.isolatedEngine(
+            config: config, monitors: monitors, clock: clock, windowList: windowList
+        )
         engine.stateWriter = StateWriter { _ in true }
         engine.readPointerLocation = { nil }
         return engine

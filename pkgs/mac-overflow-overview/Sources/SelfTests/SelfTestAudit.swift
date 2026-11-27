@@ -311,7 +311,7 @@ extension SelfTest {
             frame: Box(x: monitor.frame.x + 40, y: 40, width: 200, height: 200)
         )
 
-        var entries: [(String, () -> Void)] = [
+        let entries: [(String, () -> Void)] = [
             ("focus", { _ = engine.focus(direction: .right) }),
             ("focusWindow", { _ = engine.focusWindow(second.windowID) }),
             (

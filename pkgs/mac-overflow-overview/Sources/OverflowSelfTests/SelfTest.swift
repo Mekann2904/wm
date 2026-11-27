@@ -206,6 +206,7 @@ public struct SelfTest {
         test.capsOverlayClaimsRefuseASecondOwner()
         test.inputExtensionClaimsAreSingleOwner()
         test.parkFrameAgreesForARecordAndASize()
+        test.requestInitializesOutsideTheKit()
         test.followMousePopupGateDecisions()
         test.keyboardChordDecisions()
         test.eisuChordDecisions()

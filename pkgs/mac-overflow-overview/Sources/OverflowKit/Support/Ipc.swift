@@ -16,6 +16,11 @@ public enum Ipc {
     public struct Request: Codable, Equatable {
         public var command: String
         public var args: [String] = []
+
+        public init(command: String, args: [String] = []) {
+            self.command = command
+            self.args = args
+        }
     }
 
     public struct Response: Codable {

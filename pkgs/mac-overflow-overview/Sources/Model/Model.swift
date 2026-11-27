@@ -28,6 +28,18 @@ public struct Insertion: Equatable {
     }
 }
 
+public struct SlotAddress: Equatable {
+    public var column: Int
+    public var slot: Int
+    public var alone: Bool
+
+    public init(column: Int, slot: Int, alone: Bool) {
+        self.column = column
+        self.slot = slot
+        self.alone = alone
+    }
+}
+
 public struct Geometry {
     public var boxes: [WindowId: Box] = [:]
     public var contentWidth: Double = 0
@@ -456,6 +468,33 @@ public enum Model {
             return nil
         }
         insert(&planned, id, insertion, policy: policy)
+        return planned
+    }
+
+    public static func planRestore(
+        _ state: WorkspaceState,
+        _ id: WindowId,
+        _ origin: SlotAddress,
+        policy: LayoutPolicy = LayoutPolicy()
+    ) -> WorkspaceState {
+        var planned = state
+        while planned.columns.contains(where: { $0.contains(id) }) {
+            remove(&planned, id, policy: policy)
+        }
+        if origin.alone {
+            let column = min(max(origin.column, 0), planned.columns.count)
+            insert(&planned, id, Insertion(column: column), policy: policy)
+        } else if planned.columns.isEmpty {
+            insert(&planned, id, nil, policy: policy)
+        } else {
+            let column = min(max(origin.column, 0), planned.columns.count - 1)
+            insert(
+                &planned,
+                id,
+                Insertion(column: column, slot: max(origin.slot, 0), vertical: true),
+                policy: policy
+            )
+        }
         return planned
     }
 

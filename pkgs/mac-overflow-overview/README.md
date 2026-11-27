@@ -129,6 +129,7 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `SelfTests/SelfTestPropertyEngine.swift` | engineのproperty suite (`FixtureWorld`、6 seed × 60 op、pid帯とAX laneの返却) |
 | `SelfTests/SelfTestRobustness.swift` | robustness系suiteのdispatcher (unitごとに1行を足す) |
 | `SelfTests/SelfTestFaultsCatalog.swift` | catalogのfault injection: 部分listing・live windowの欠落・mass vanishのladder・H20の猶予 (windowList seam経由) |
+| `SelfTests/SelfTestFaultsEngine.swift` | engineのfault-injection test (drag rollbackが他のwindowの移動を巻き戻さないこと、origin の復元、commit済み移動の非復元) |
 | `SelfTests/SelfTestPanel.swift` / `SelfTests/SelfTestMaximize.swift` / `SelfTests/SelfTestZen.swift` / `SelfTests/SelfTestNativeFullscreen.swift` / `SelfTests/SelfTestBar.swift` / `SelfTests/SelfTestTint.swift` | panel dock、maximize/zen/native fullscreen、status bar、solid-black tint |
 | `SelfTests/SelfTestCapsLock.swift` / `SelfTests/SelfTestOverlaySeam.swift` | caps lockのkey決定 (core inputが`caps-overlay.enabled`を読む)、layout/input extension越しのengine gate (overlay frame・newcomer・retreat・zen・release) |
 | `SelfTests/SelfTestPersistence.swift` / `SelfTests/SelfTestWallpaperCache.swift` | state.jsonのflushと版移行、共用wallpaper cache (bound計算・hit/再decode契約・実decode上限) |

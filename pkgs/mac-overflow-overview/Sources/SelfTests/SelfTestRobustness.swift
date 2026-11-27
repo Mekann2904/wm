@@ -9,5 +9,6 @@ extension SelfTest {
         modelProperty()
         engineProperty()
         catalogFaults()
+        faultsEngine()
     }
 }

@@ -8,12 +8,10 @@ final class WindowChangeInterpreter {
     private var dragArmed: Set<WindowId> = []
     private struct DragOrigin {
         let monitor: MonitorId
-        let index: Int
-        let workspace: Workspace?
-        let state: WorkspaceState?
-        var dropSnapshot: (monitor: MonitorId, index: Int, state: WorkspaceState)? {
-            state.map { (monitor, index, $0) }
-        }
+        var workspaceID: Int
+        var slot: SlotAddress
+        var wasFloating: Bool
+        var floatingBox: Box?
     }
     private var dragOriginState: [WindowId: DragOrigin] = [:]
     private struct ResizeOrigin {
@@ -169,7 +167,7 @@ final class WindowChangeInterpreter {
             if resizing {
                 if dragArmed.remove(id) != nil {
                     Trace.log("drag→resize reclassify id=\(id) notified-moved=\(!resized)")
-                    restoreDragOrigin(id)
+                    rollbackDrag(id)
                 }
                 if !resizeArmed.contains(id) {
                     Trace.log("resize arm id=\(id) notified-resized=\(resized)")
@@ -184,9 +182,11 @@ final class WindowChangeInterpreter {
                 if lastPreviewAt[id].map({ now - $0 }) ?? 1 > 0.04 {
                     lastPreviewAt[id] = now
                     Trace.log("drag arm+preview id=\(id) frame=(\(record.frame.x),\(record.frame.y))")
-                    if let origin = dragOriginState[id] {
+                    if let origin = dragOriginState[id],
+                        let index = engine.store.index(ofWorkspace: origin.workspaceID, for: origin.monitor)
+                    {
                         engine.dragPreview(
-                            id: id, monitorID: origin.monitor, workspaceIndex: origin.index
+                            id: id, monitorID: origin.monitor, workspaceIndex: index
                         )
                     } else if let location = engine.assignments[id] {
                         engine.dragPreview(
@@ -225,9 +225,28 @@ final class WindowChangeInterpreter {
             ?? (engine.isPanelWindow(id) ? engine.panelMonitor()?.id : engine.catalog.records[id].flatMap { engine.observedWindowMonitor($0)?.id })
         guard let monitor else { return }
         dragArmed.insert(id)
-        let workspace = location.flatMap { engine.workspaceContext(monitorID: $0.monitor, index: $0.index)?.workspace }
-        dragOriginState[id] = DragOrigin(monitor: monitor, index: location?.index ?? -1,
-                                         workspace: workspace, state: workspace?.state)
+        var origin = DragOrigin(
+            monitor: monitor,
+            workspaceID: 0,
+            slot: SlotAddress(column: 0, slot: 0, alone: false),
+            wasFloating: false,
+            floatingBox: nil
+        )
+        if let location, location.index >= 0,
+            let context = engine.workspaceContext(monitorID: location.monitor, index: location.index)
+        {
+            origin.workspaceID = context.workspace.id
+            if let cell = engine.findWindow(id, in: context.workspace.state) {
+                origin.slot = SlotAddress(
+                    column: cell.column,
+                    slot: cell.slot,
+                    alone: context.workspace.state.columns[cell.column].count == 1
+                )
+            }
+            origin.floatingBox = context.workspace.floating[id]
+            origin.wasFloating = origin.floatingBox != nil
+        }
+        dragOriginState[id] = origin
     }
 
     func windowIDs(on monitor: MonitorId) -> Set<WindowId> {
@@ -238,9 +257,7 @@ final class WindowChangeInterpreter {
     func cancelContext(on monitor: MonitorId, windowIDs: Set<WindowId> = []) {
         defer { engine.commit(at: .event) }
         for id in self.windowIDs(on: monitor).union(windowIDs) {
-            if let origin = dragOriginState[id], let state = origin.state {
-                origin.workspace?.state = state
-            }
+            rollbackDrag(id)
             restoreResizeOrigin(id)
             windowRemoved(id)
         }
@@ -293,17 +310,34 @@ final class WindowChangeInterpreter {
         }
     }
 
-    private func restoreDragOrigin(_ id: WindowId) {
-        defer {
-            dragOriginState[id] = nil
-            lastPreviewAt[id] = nil
-            engine.dropIndicator.hide()
-        }
-        guard let origin = dragOriginState[id], let workspace = origin.workspace,
-            let state = origin.state, engine.store.contains(workspace, on: origin.monitor),
-            let monitor = engine.store.monitor(with: origin.monitor)
+    private func rollbackDrag(_ id: WindowId) {
+        guard let origin = dragOriginState[id] else { return }
+        dragOriginState[id] = nil
+        lastPreviewAt[id] = nil
+        engine.dropIndicator.hide()
+        guard let monitor = engine.store.monitor(with: origin.monitor),
+            let index = engine.store.index(ofWorkspace: origin.workspaceID, for: origin.monitor),
+            let context = engine.workspaceContext(monitorID: origin.monitor, index: index)
         else { return }
-        workspace.state = state
+        let workspace = context.workspace
+        if let location = engine.assignment(of: id),
+            let other = engine.workspaceContext(monitorID: location.monitor, index: location.index)?
+                .workspace,
+            other !== workspace
+        {
+            return
+        }
+        guard let record = engine.catalog.records[id] else { return }
+        if origin.wasFloating || !record.isTiled {
+            if let box = origin.floatingBox { workspace.floating[id] = box }
+        } else {
+            workspace.state = Model.planRestore(
+                workspace.state,
+                id,
+                origin.slot,
+                policy: engine.modelPolicy(on: origin.monitor)
+            )
+        }
         engine.relayout(monitor: monitor, animated: false)
     }
 
@@ -392,11 +426,15 @@ final class WindowChangeInterpreter {
             return
         }
 
-        let source = engine.assignment(of: id) ?? dragOriginState[id].map { ($0.monitor, $0.index) }
+        let origin = dragOriginState[id]
+        let source = engine.assignment(of: id) ?? origin.flatMap { origin in
+            engine.store.index(ofWorkspace: origin.workspaceID, for: origin.monitor)
+                .map { (origin.monitor, $0) }
+        }
         if let source, let point = engine.dropJudgingPoint(id: id),
             let monitor = engine.store.monitor(at: point), monitor.id != source.monitor {
             guard let target = engine.userPlacementTarget(for: record, to: monitor, from: source.monitor) else {
-                restoreDragOrigin(id)
+                rollbackDrag(id)
                 if let origin = engine.store.monitor(with: source.monitor) { engine.relayout(monitor: origin, animated: false) }
                 return
             }
@@ -436,12 +474,8 @@ final class WindowChangeInterpreter {
         if engine.parker.isParked(
             record.frame, monitors: engine.store.monitors
         ) {
-            if let origin = dragOriginState[id], let workspace = origin.workspace,
-                let state = origin.state, engine.store.contains(workspace, on: origin.monitor),
-                let monitor = engine.store.monitor(with: origin.monitor)
-            {
-                workspace.state = state
-                engine.relayout(monitor: monitor, animated: false)
+            if dragOriginState[id] != nil {
+                rollbackDrag(id)
             } else if let last = engine.lastApplied[id] {
                 engine.applyFrame(id, last)
             }
@@ -450,7 +484,13 @@ final class WindowChangeInterpreter {
 
         let dropLocation = WindowChangeInterpreter.dropLocation(
             assigned: engine.assignments[id],
-            origin: dragOriginState[id]?.dropSnapshot
+            origin: origin.flatMap { origin in
+                engine.store.index(ofWorkspace: origin.workspaceID, for: origin.monitor)
+                    .flatMap { index in
+                        engine.workspaceContext(monitorID: origin.monitor, index: index)
+                            .map { (monitor: origin.monitor, index: index, state: $0.workspace.state) }
+                    }
+            }
         )
 
         if let location = dropLocation,
@@ -487,12 +527,9 @@ final class WindowChangeInterpreter {
                     workspace.state.displayedPage = page
                 }
                 Trace.log("drop plan ok id=\(id) content=(\(planning.contentPoint(dropPoint).x),\(planning.contentPoint(dropPoint).y)) anchor=\(page.map { String($0.anchorWindow) } ?? "?") depth=\(page.map { String($0.columnCount) } ?? "?")")
-            } else if let origin = dragOriginState[id], let state = origin.state {
-                workspace.state = state
-                if engine.focusedWindowID == id {
-                    workspace.state.focused = nil
-                }
-                Trace.log("drop plan invalid id=\(id) → snapshot restore")
+            } else {
+                rollbackDrag(id)
+                Trace.log("drop plan invalid id=\(id) → origin restore")
             }
             engine.relayout(monitor: monitor, animated: false)
         }

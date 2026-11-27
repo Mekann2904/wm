@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import importlib.util
 import os
 import re
 import subprocess
@@ -27,6 +28,9 @@ docs/apple-api.md and the README block are generated from the four tables.
 """
 
 TOOLS = os.path.dirname(os.path.realpath(__file__))
+_spec = importlib.util.spec_from_file_location("layout", os.path.join(TOOLS, "layout.py"))
+layout = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(layout)
 AX = "System/Library/Frameworks/ApplicationServices.framework/Frameworks/HIServices.framework/Headers/"
 APPKIT = "System/Library/Frameworks/AppKit.framework/Headers/"
 GROUPS = [
@@ -95,7 +99,7 @@ NS_TOKEN = re.compile(r"\b(NSWorkspace|NSApplication|NSScreen)\.([A-Za-z0-9]+Not
 AX_LITERAL = re.compile(r'"(AX[A-Za-z0-9]+)"')
 PRIVATE_TOKEN = re.compile(r"\b(?:SLS|CGS)[A-Z][A-Za-z0-9]+\b")
 LOCAL_DEFINE = re.compile(r"^\s*(?:(?:public|internal|private|fileprivate|static)\s+)*(?:let|var)\s+((?:kAX[A-Za-z0-9]+)|(?:NS[A-Za-z0-9]+Notification))\b", re.MULTILINE)
-TEST_FILE = re.compile(r"/SelfTests/|/SelfTest[A-Za-z0-9]*\.swift$")
+TEST_FILE = re.compile("/%s/|/SelfTest[A-Za-z0-9]*\\.swift$" % layout.label(layout.TESTS))
 DOC_OPEN, DOC_CLOSE = "<!-- apple-api-table -->", "<!-- /apple-api-table -->"
 README_OPEN, README_CLOSE = "<!-- apple-api -->", "<!-- /apple-api -->"
 
@@ -207,7 +211,7 @@ def update(root):
 
 
 def production_sources(root):
-    base = os.path.join(root, "Sources")
+    base = os.path.join(root, layout.SOURCES)
     sources = {}
     for directory, _, names in os.walk(base):
         for name in names:

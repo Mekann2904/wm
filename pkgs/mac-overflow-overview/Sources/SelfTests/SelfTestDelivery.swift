@@ -284,7 +284,12 @@ extension SelfTest {
         let deadline = Date().addingTimeInterval(1)
         while Date() < deadline {
             RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+            writeLock.lock()
+            let firstWriteLanded = attempts >= 1
+            writeLock.unlock()
+            if firstWriteLanded, !engine.applier.hasPendingWork { break }
         }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
 
         writeLock.lock()
         let landed = attempts

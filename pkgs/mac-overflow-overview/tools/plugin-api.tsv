@@ -1,0 +1,468 @@
+module	unit	audience	kind	name	signature
+OverflowKit	Contract	plugin	type	InputExtension	public protocol InputExtension: AnyObject
+OverflowKit	Contract	plugin	func	InputExtension.holdsFocus	func holdsFocus() -> Bool
+OverflowKit	Contract	plugin	func	InputExtension.releaseFocusHold	func releaseFocusHold()
+OverflowKit	Contract	plugin	type	LayoutExtension	public protocol LayoutExtension: AnyObject
+OverflowKit	Contract	plugin	func	LayoutExtension.expectsNewcomer	func expectsNewcomer(_ record: WindowRecord) -> Bool
+OverflowKit	Contract	plugin	func	LayoutExtension.interactionFrame	func interactionFrame() -> Box?
+OverflowKit	Contract	plugin	func	LayoutExtension.overlayDismissed	func overlayDismissed()
+OverflowKit	Contract	plugin	extension	OverflowPlugin	public extension OverflowPlugin
+OverflowKit	Contract	plugin	type	OverflowPlugin	public protocol OverflowPlugin: AnyObject
+OverflowKit	Contract	plugin	var	OverflowPlugin.commands	static var commands: [PluginCommandSpec]
+OverflowKit	Contract	plugin	init	OverflowPlugin.init	init(context: PluginContext)
+OverflowKit	Contract	plugin	func	OverflowPlugin.make	static func make(_ usage: String, on _: Self.Type, _ run: @escaping (Self, [String]) -> Ipc.Response) -> PluginCommandSpec
+OverflowKit	Contract	plugin	func	OverflowPlugin.prewarm	func prewarm()
+OverflowKit	Contract	plugin	func	OverflowPlugin.reload	func reload(config: Config, monitors: [MonitorInfo])
+OverflowKit	Contract	plugin	func	OverflowPlugin.start	func start()
+OverflowKit	Contract	plugin	func	OverflowPlugin.stop	func stop()
+OverflowKit	Contract	plugin	type	ParkCorner	public enum ParkCorner
+OverflowKit	Contract	plugin	func	ParkCorner.parkingCorner	public static func parkingCorner(for monitor: MonitorInfo, monitors: [MonitorInfo]) -> ParkCorner
+OverflowKit	Contract	plugin	type	PluginCommandSpec	public struct PluginCommandSpec
+OverflowKit	Contract	plugin	init	PluginCommandSpec.init	public init(usage: String, run: @escaping (any OverflowPlugin, [String]) -> Ipc.Response)
+OverflowKit	Contract	plugin	var	PluginCommandSpec.name	public var name: String
+OverflowKit	Contract	plugin	let	PluginCommandSpec.run	public let run: (any OverflowPlugin, [String]) -> Ipc.Response
+OverflowKit	Contract	plugin	let	PluginCommandSpec.usage	public let usage: String
+OverflowKit	Contract	plugin	type	PluginContext	public struct PluginContext
+OverflowKit	Contract	plugin	let	PluginContext.config	public let config: Config
+OverflowKit	Contract	plugin	let	PluginContext.events	public let events: PluginEvents
+OverflowKit	Contract	plugin	let	PluginContext.host	public let host: any PluginHost
+OverflowKit	Contract	plugin	init	PluginContext.init	public init(config: Config, events: PluginEvents, host: any PluginHost)
+OverflowKit	Contract	plugin	type	PluginEvents	public struct PluginEvents
+OverflowKit	Contract	plugin	let	PluginEvents.backgroundChanged	public let backgroundChanged: ObserversOf<URL>
+OverflowKit	Contract	plugin	let	PluginEvents.freshKittyLaunch	public let freshKittyLaunch: Observers
+OverflowKit	Contract	plugin	init	PluginEvents.init	public init(panelChanged: Observers, freshKittyLaunch: Observers, backgroundChanged: ObserversOf<URL>)
+OverflowKit	Contract	plugin	let	PluginEvents.panelChanged	public let panelChanged: Observers
+OverflowKit	Contract	plugin	type	PluginHost	public protocol PluginHost: AnyObject
+OverflowKit	Contract	plugin	func	PluginHost.activeWorkspace	func activeWorkspace(for monitor: MonitorId) -> Workspace?
+OverflowKit	Contract	plugin	func	PluginHost.add	@discardableResult func add(command: PluginCommandSpec) -> Bool
+OverflowKit	Contract	plugin	func	PluginHost.applyFrame	func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool)
+OverflowKit	Contract	plugin	func	PluginHost.claim	func claim(inputExtension: any InputExtension) -> Bool
+OverflowKit	Contract	plugin	func	PluginHost.claim	func claim(layoutExtension: any LayoutExtension) -> Bool
+OverflowKit	Contract	plugin	func	PluginHost.detachOwnedWindow	func detachOwnedWindow(_ record: WindowRecord)
+OverflowKit	Contract	plugin	var	PluginHost.floatingWindowIDs	var floatingWindowIDs: Set<WindowId>
+OverflowKit	Contract	plugin	var	PluginHost.focusedWindowID	var focusedWindowID: WindowId?
+OverflowKit	Contract	plugin	func	PluginHost.isPanelWindow	func isPanelWindow(_ id: WindowId) -> Bool
+OverflowKit	Contract	plugin	var	PluginHost.monitors	var monitors: [MonitorInfo]
+OverflowKit	Contract	plugin	func	PluginHost.noteWallpaperApplied	func noteWallpaperApplied(_ url: URL)
+OverflowKit	Contract	plugin	func	PluginHost.parkFrame	func parkFrame(for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner?) -> Box
+OverflowKit	Contract	plugin	func	PluginHost.parkFrame	func parkFrame(windowSize: (width: Double, height: Double), monitor: MonitorInfo, corner: ParkCorner?) -> Box
+OverflowKit	Contract	plugin	var	PluginHost.records	var records: [WindowId: WindowRecord]
+OverflowKit	Contract	plugin	func	PluginHost.releaseOwnedWindow	func releaseOwnedWindow(_ id: WindowId)
+OverflowKit	Contract	plugin	func	PluginHost.setOverlayRetreat	func setOverlayRetreat(on: Bool, monitorID: MonitorId)
+OverflowKit	Contract	plugin	func	PluginHost.setZen	@discardableResult func setZen(on: Bool) -> Bool
+OverflowKit	Contract	plugin	func	PluginHost.workspaces	func workspaces(for monitor: MonitorId) -> [Workspace]
+OverflowKit	Contract	plugin	func	PluginHost.zenArea	func zenArea(for monitor: MonitorInfo) -> Box
+OverflowKit	Daemon	cli	type	App	public enum App
+OverflowKit	Daemon	cli	func	App.runBar	public static func runBar(configPath: String)
+OverflowKit	Daemon	cli	func	App.runBench	public static func runBench() -> Int32
+OverflowKit	Daemon	cli	func	App.runDaemon	public static func runDaemon(configPath: String, lockPath: String, plugins: [any OverflowPlugin.Type])
+OverflowKit	Model	plugin	type	AuditFinding	public struct AuditFinding: Equatable, CustomStringConvertible
+OverflowKit	Model	plugin	let	AuditFinding.column	public let column: Int?
+OverflowKit	Model	plugin	var	AuditFinding.description	public var description: String
+OverflowKit	Model	plugin	let	AuditFinding.first	public let first: WorkspaceAddress?
+OverflowKit	Model	plugin	init	AuditFinding.init	public init(_ invariant: Invariant, monitor: MonitorId? = nil, workspaceID: Int? = nil, window: WindowId? = nil, column: Int? = nil, first: WorkspaceAddress? = nil, second: WorkspaceAddress? = nil)
+OverflowKit	Model	plugin	let	AuditFinding.invariant	public let invariant: Invariant
+OverflowKit	Model	plugin	let	AuditFinding.monitor	public let monitor: MonitorId?
+OverflowKit	Model	plugin	let	AuditFinding.second	public let second: WorkspaceAddress?
+OverflowKit	Model	plugin	let	AuditFinding.window	public let window: WindowId?
+OverflowKit	Model	plugin	let	AuditFinding.workspaceID	public let workspaceID: Int?
+OverflowKit	Model	plugin	typealias	AuditReport	public typealias AuditReport = [AuditFinding]
+OverflowKit	Model	plugin	type	BezierCurve	public struct BezierCurve
+OverflowKit	Model	plugin	let	BezierCurve.bakedPoints	public static let bakedPoints = 255
+OverflowKit	Model	plugin	func	BezierCurve.default	public static func `default`() -> BezierCurve
+OverflowKit	Model	plugin	let	BezierCurve.defaultControlPoints	public static let defaultControlPoints = ((x: 0.0, y: 0.75), (x: 0.15, y: 1.0))
+OverflowKit	Model	plugin	init	BezierCurve.init	public init(p1x: Double, p1y: Double, p2x: Double, p2y: Double)
+OverflowKit	Model	plugin	func	BezierCurve.value	public func value(_ x: Double) -> Double
+OverflowKit	Model	plugin	type	Box	public struct Box: Equatable, Codable
+OverflowKit	Model	plugin	func	Box.clamped	public func clamped(into area: Box) -> Box
+OverflowKit	Model	plugin	func	Box.contains	public func contains(_ point: Point) -> Bool
+OverflowKit	Model	plugin	var	Box.height	public var height: Double = 0
+OverflowKit	Model	plugin	init	Box.init	public init(x: Double = 0, y: Double = 0, width: Double = 0, height: Double = 0)
+OverflowKit	Model	plugin	func	Box.insetBy	public func insetBy(_ amount: Double) -> Box
+OverflowKit	Model	plugin	func	Box.overlaps	public func overlaps(_ other: Box) -> Bool
+OverflowKit	Model	plugin	func	Box.visibleWithinWidth	public func visibleWithinWidth(of area: Box) -> Bool
+OverflowKit	Model	plugin	var	Box.width	public var width: Double = 0
+OverflowKit	Model	plugin	var	Box.x	public var x: Double = 0
+OverflowKit	Model	plugin	var	Box.y	public var y: Double = 0
+OverflowKit	Model	plugin	type	ContentInsets	public struct ContentInsets
+OverflowKit	Model	plugin	var	ContentInsets.bottom	public var bottom: Double = 0
+OverflowKit	Model	plugin	init	ContentInsets.init	public init(top: Double = 0, right: Double = 0, bottom: Double = 0, left: Double = 0)
+OverflowKit	Model	plugin	var	ContentInsets.left	public var left: Double = 0
+OverflowKit	Model	plugin	var	ContentInsets.right	public var right: Double = 0
+OverflowKit	Model	plugin	var	ContentInsets.top	public var top: Double = 0
+OverflowKit	Model	plugin	type	ContentTransform	public struct ContentTransform
+OverflowKit	Model	plugin	init	ContentTransform.init	public init(scale: Double = 0, left: Double = 0, top: Double = 0)
+OverflowKit	Model	plugin	var	ContentTransform.left	public var left: Double = 0
+OverflowKit	Model	plugin	var	ContentTransform.scale	public var scale: Double = 0
+OverflowKit	Model	plugin	var	ContentTransform.top	public var top: Double = 0
+OverflowKit	Model	plugin	type	DisplayedPage	public struct DisplayedPage: Equatable, Codable
+OverflowKit	Model	plugin	var	DisplayedPage.anchorWindow	public var anchorWindow: WindowId
+OverflowKit	Model	plugin	var	DisplayedPage.columnCount	public var columnCount: Int
+OverflowKit	Model	plugin	init	DisplayedPage.init	public init(anchorWindow: WindowId, columnCount: Int)
+OverflowKit	Model	plugin	type	Geometry	public struct Geometry
+OverflowKit	Model	plugin	var	Geometry.boxes	public var boxes: [WindowId: Box] = [:]
+OverflowKit	Model	plugin	var	Geometry.contentWidth	public var contentWidth: Double = 0
+OverflowKit	Model	plugin	init	Geometry.init	public init(boxes: [WindowId: Box] = [:], contentWidth: Double = 0)
+OverflowKit	Model	plugin	typealias	GroupId	public typealias GroupId = UInt64
+OverflowKit	Model	plugin	type	Insertion	public struct Insertion: Equatable
+OverflowKit	Model	plugin	var	Insertion.column	public var column: Int = 0
+OverflowKit	Model	plugin	var	Insertion.group	public var group: GroupId?
+OverflowKit	Model	plugin	init	Insertion.init	public init(column: Int = 0, slot: Int = 0, vertical: Bool = false, group: GroupId? = nil, referenceColumn: Int? = nil, referenceSlot: Int? = nil)
+OverflowKit	Model	plugin	var	Insertion.referenceColumn	public var referenceColumn: Int?
+OverflowKit	Model	plugin	var	Insertion.referenceSlot	public var referenceSlot: Int?
+OverflowKit	Model	plugin	var	Insertion.slot	public var slot: Int = 0
+OverflowKit	Model	plugin	var	Insertion.vertical	public var vertical: Bool = false
+OverflowKit	Model	plugin	type	Interpolation	public enum Interpolation
+OverflowKit	Model	plugin	func	Interpolation.box	public static func box(_ from: Box, _ to: Box, _ amount: Double) -> Box
+OverflowKit	Model	plugin	func	Interpolation.lerp	public static func lerp(_ from: Double, _ to: Double, _ amount: Double) -> Double
+OverflowKit	Model	plugin	type	Invariant	public enum Invariant: String, CaseIterable, Equatable
+OverflowKit	Model	plugin	type	LayoutPolicy	public struct LayoutPolicy: Equatable
+OverflowKit	Model	plugin	init	LayoutPolicy.init	public init(visibleColumns: Int = 2)
+OverflowKit	Model	plugin	var	LayoutPolicy.visibleColumns	public var visibleColumns: Int
+OverflowKit	Model	plugin	type	Model	public enum Model
+OverflowKit	Model	plugin	func	Model.alignBoxToPixels	public static func alignBoxToPixels(_ box: Box) -> Box
+OverflowKit	Model	plugin	func	Model.applyGroupColumnWidths	public static func applyGroupColumnWidths(_ state: WorkspaceState, policy: LayoutPolicy, widths: [Double], gapFraction: Double, preferredGroup: GroupId? = nil, ordinaryOnly: Bool = false) -> [Double]
+OverflowKit	Model	plugin	func	Model.clampViewport	public static func clampViewport(_ viewport: Double, _ contentWidth: Double, _ areaWidth: Double) -> Double
+OverflowKit	Model	plugin	func	Model.displayedPageValid	public static func displayedPageValid(_ state: WorkspaceState, policy: LayoutPolicy = LayoutPolicy()) -> Bool
+OverflowKit	Model	plugin	func	Model.geometry	public static func geometry(_ state: WorkspaceState, _ area: Box, _ columnWidth: Double, columnGap: Double = 0, rowGap: Double = 0) -> Geometry
+OverflowKit	Model	plugin	func	Model.geometry	public static func geometry(_ state: WorkspaceState, _ area: Box, columnWidths: [Double], rowHeights: [[Double]] = [], columnGap: Double = 0, rowGap: Double = 0) -> Geometry
+OverflowKit	Model	plugin	func	Model.groupAtColumn	public static func groupAtColumn(_ state: WorkspaceState, _ column: Int) -> GroupId?
+OverflowKit	Model	plugin	func	Model.groupRangeFits	public static func groupRangeFits(_ group: PageGroup, _ columnCount: Int) -> Bool
+OverflowKit	Model	plugin	func	Model.groupRowHeights	public static func groupRowHeights(_ state: WorkspaceState, policy: LayoutPolicy, gapFraction: Double) -> [[Double]]
+OverflowKit	Model	plugin	func	Model.groupVisiblePage	public static func groupVisiblePage(_ state: inout WorkspaceState, policy: LayoutPolicy, geometry: Geometry, viewport: Double, areaWidth: Double) -> GroupId?
+OverflowKit	Model	plugin	func	Model.groupsValid	public static func groupsValid(_ state: WorkspaceState, policy: LayoutPolicy = LayoutPolicy()) -> Bool
+OverflowKit	Model	plugin	func	Model.insert	public static func insert(_ state: inout WorkspaceState, _ id: WindowId, _ requestedInsertion: Insertion? = nil, policy: LayoutPolicy = LayoutPolicy())
+OverflowKit	Model	plugin	func	Model.intersectsViewport	public static func intersectsViewport(_ box: Box, _ viewport: Double, _ areaWidth: Double) -> Bool
+OverflowKit	Model	plugin	func	Model.layoutShape	public static func layoutShape(_ state: WorkspaceState) -> AuditReport
+OverflowKit	Model	plugin	func	Model.normalizeDisplayedPage	public static func normalizeDisplayedPage(_ state: inout WorkspaceState, policy: LayoutPolicy = LayoutPolicy())
+OverflowKit	Model	plugin	func	Model.pageAtViewport	public static func pageAtViewport(_ state: WorkspaceState, policy: LayoutPolicy, geometry: Geometry, viewport: Double, areaWidth: Double, direction: Int) -> DisplayedPage?
+OverflowKit	Model	plugin	func	Model.pageFirstColumn	public static func pageFirstColumn(_ focusedColumn: Int, _ columnCount: Int, visibleColumns: Int, direction: Int) -> Int
+OverflowKit	Model	plugin	func	Model.pageForColumn	public static func pageForColumn(_ state: WorkspaceState, policy: LayoutPolicy, column: Int, direction: Int) -> DisplayedPage?
+OverflowKit	Model	plugin	func	Model.panViewport	public static func panViewport(_ viewport: Double, _ maxViewport: Double, _ areaWidth: Double, _ direction: Int, _ columnWidth: Double, columnGap: Double = 0) -> Double?
+OverflowKit	Model	plugin	func	Model.planInsertion	public static func planInsertion(_ state: WorkspaceState, _ targets: [WindowId: Box], _ point: Point, dropArea: Box? = nil) -> Insertion?
+OverflowKit	Model	plugin	func	Model.planMove	public static func planMove(_ state: WorkspaceState, _ id: WindowId, _ targets: [WindowId: Box], _ point: Point, dropArea: Box? = nil, policy: LayoutPolicy = LayoutPolicy()) -> WorkspaceState?
+OverflowKit	Model	plugin	func	Model.planRemoval	public static func planRemoval(_ state: WorkspaceState, _ id: WindowId, policy: LayoutPolicy = LayoutPolicy()) -> WorkspaceState
+OverflowKit	Model	plugin	func	Model.planRestore	public static func planRestore(_ state: WorkspaceState, _ id: WindowId, _ origin: SlotAddress, policy: LayoutPolicy = LayoutPolicy()) -> WorkspaceState
+OverflowKit	Model	plugin	func	Model.profileForPage	public static func profileForPage(_ state: WorkspaceState, _ page: DisplayedPage) -> GroupId?
+OverflowKit	Model	plugin	func	Model.pruneGroups	public static func pruneGroups(_ state: inout WorkspaceState, policy: LayoutPolicy = LayoutPolicy())
+OverflowKit	Model	plugin	func	Model.reconcile	public static func reconcile(_ state: inout WorkspaceState, _ ids: [WindowId], _ planner: ((WorkspaceState, WindowId) -> Insertion?)? = nil, policy: LayoutPolicy = LayoutPolicy()) -> [WindowId]
+OverflowKit	Model	plugin	func	Model.reconstruct	public static func reconstruct(_ boxes: [WindowId: Box], _ workAreaX: Double) -> WorkspaceState
+OverflowKit	Model	plugin	func	Model.remove	public static func remove(_ state: inout WorkspaceState, _ id: WindowId, policy: LayoutPolicy = LayoutPolicy(), preserveDegenerate: Bool = false)
+OverflowKit	Model	plugin	func	Model.resizeGroupBoundary	@discardableResult public static func resizeGroupBoundary(_ state: inout WorkspaceState, group id: GroupId, horizontal: Bool, localColumn: Int, boundary: Int, deltaPixels: Double, area: Box, gap: Double, snap: Bool) -> Bool
+OverflowKit	Model	plugin	func	Model.snapSplitShare	public static func snapSplitShare(_ share: Double) -> Double
+OverflowKit	Model	plugin	typealias	MonitorId	public typealias MonitorId = CGDirectDisplayID
+OverflowKit	Model	plugin	type	MonitorInfo	public struct MonitorInfo
+OverflowKit	Model	plugin	func	MonitorInfo.all	public static func all() -> [MonitorInfo]
+OverflowKit	Model	plugin	let	MonitorInfo.backingScale	public let backingScale: Double
+OverflowKit	Model	plugin	func	MonitorInfo.barTopReservation	public static func barTopReservation(nativeTopInset: Double, barHeight: Double) -> Double
+OverflowKit	Model	plugin	let	MonitorInfo.frame	public let frame: Box
+OverflowKit	Model	plugin	let	MonitorInfo.id	public let id: MonitorId
+OverflowKit	Model	plugin	init	MonitorInfo.init	public init(id: MonitorId, workArea: Box, frame: Box, backingScale: Double = 1, uuid: String? = nil)
+OverflowKit	Model	plugin	func	MonitorInfo.showsBar	public static func showsBar(isBuiltIn: Bool, anyBuiltInPresent: Bool) -> Bool
+OverflowKit	Model	plugin	let	MonitorInfo.uuid	public let uuid: String?
+OverflowKit	Model	plugin	let	MonitorInfo.workArea	public let workArea: Box
+OverflowKit	Model	plugin	type	OverviewModel	public enum OverviewModel
+OverflowKit	Model	plugin	type	OverviewModel.SidebarLayout	public struct SidebarLayout
+OverflowKit	Model	plugin	type	OverviewModel.SidebarLayout.Slice	public struct Slice
+OverflowKit	Model	plugin	let	OverviewModel.SidebarLayout.Slice.frame	public let frame: Box
+OverflowKit	Model	plugin	init	OverviewModel.SidebarLayout.Slice.init	public init(monitor: MonitorInfo, frame: Box, mini: Box, scale: Double)
+OverflowKit	Model	plugin	let	OverviewModel.SidebarLayout.Slice.mini	public let mini: Box
+OverflowKit	Model	plugin	let	OverviewModel.SidebarLayout.Slice.monitor	public let monitor: MonitorInfo
+OverflowKit	Model	plugin	let	OverviewModel.SidebarLayout.Slice.scale	public let scale: Double
+OverflowKit	Model	plugin	init	OverviewModel.SidebarLayout.init	public init(main: Box, slices: [Slice])
+OverflowKit	Model	plugin	let	OverviewModel.SidebarLayout.main	public let main: Box
+OverflowKit	Model	plugin	let	OverviewModel.SidebarLayout.slices	public let slices: [Slice]
+OverflowKit	Model	plugin	func	OverviewModel.contentCard	public static func contentCard(_ workspaceCard: Box, _ workspaceHeight: Double, _ contentWidth: Double, _ insets: ContentInsets) -> Box
+OverflowKit	Model	plugin	let	OverviewModel.defaultSidebarFraction	public static let defaultSidebarFraction: Double = 0.3
+OverflowKit	Model	plugin	func	OverviewModel.fitContent	public static func fitContent(_ workspaceCard: Box, _ workspaceHeight: Double, _ contentWidth: Double) -> ContentTransform
+OverflowKit	Model	plugin	func	OverviewModel.mapContentBox	public static func mapContentBox(_ workspaceCard: Box, _ workspaceHeight: Double, _ contentWidth: Double, _ logicalBox: Box) -> Box
+OverflowKit	Model	plugin	func	OverviewModel.plan	public static func plan(_ outputWidth: Double, _ outputHeight: Double, _ workspaceCount: Int, _ activeWorkspace: Int, _ maximumScale: Double = 0.9) -> OverviewPlan
+OverflowKit	Model	plugin	func	OverviewModel.planContent	public static func planContent(_ outputWidth: Double, _ outputHeight: Double, _ contentBounds: [Box], _ centeredWorkspace: Int, _ maximumScale: Double = 0.9) -> OverviewPlan
+OverflowKit	Model	plugin	func	OverviewModel.sidebarLayout	public static func sidebarLayout(panelWidth: Double, panelHeight: Double, sidebarFraction: Double, presented: MonitorId, monitors: [MonitorInfo]) -> SidebarLayout
+OverflowKit	Model	plugin	func	OverviewModel.sidebarPointToLocal	public static func sidebarPointToLocal(_ point: Point, slice: SidebarLayout.Slice) -> Point?
+OverflowKit	Model	plugin	func	OverviewModel.sidebarRectFromLocal	public static func sidebarRectFromLocal(_ box: Box, slice: SidebarLayout.Slice) -> Box
+OverflowKit	Model	plugin	func	OverviewModel.transition	public static func transition(_ finalPlan: OverviewPlan, _ outputWidth: Double, _ outputHeight: Double, _ activeWorkspace: Int, _ progress: Double) -> OverviewPlan
+OverflowKit	Model	plugin	func	OverviewModel.unmapContentPoint	public static func unmapContentPoint(_ workspaceCard: Box, _ workspaceHeight: Double, _ contentWidth: Double, _ point: Point) -> Point?
+OverflowKit	Model	plugin	func	OverviewModel.visualContentBox	public static func visualContentBox(_ contentLogicalBox: Box, _ currentLogicalBox: Box, _ currentVisualBox: Box) -> Box
+OverflowKit	Model	plugin	type	OverviewPlan	public struct OverviewPlan
+OverflowKit	Model	plugin	init	OverviewPlan.init	public init(scale: Double = 0, scrollable: Bool = false, workspaceCards: [Box] = [])
+OverflowKit	Model	plugin	var	OverviewPlan.scale	public var scale: Double = 0
+OverflowKit	Model	plugin	var	OverviewPlan.scrollable	public var scrollable: Bool = false
+OverflowKit	Model	plugin	var	OverviewPlan.workspaceCards	public var workspaceCards: [Box] = []
+OverflowKit	Model	plugin	type	PageGroup	public struct PageGroup: Equatable, Codable
+OverflowKit	Model	plugin	var	PageGroup.columnShares	public var columnShares: [Double]
+OverflowKit	Model	plugin	var	PageGroup.firstColumn	public var firstColumn: Int
+OverflowKit	Model	plugin	var	PageGroup.id	public var id: GroupId
+OverflowKit	Model	plugin	init	PageGroup.init	public init(id: GroupId, firstColumn: Int, columnShares: [Double], rowShares: [[Double]])
+OverflowKit	Model	plugin	var	PageGroup.rowShares	public var rowShares: [[Double]]
+OverflowKit	Model	plugin	type	Point	public struct Point: Equatable
+OverflowKit	Model	plugin	init	Point.init	public init(x: Double = 0, y: Double = 0)
+OverflowKit	Model	plugin	var	Point.x	public var x: Double = 0
+OverflowKit	Model	plugin	var	Point.y	public var y: Double = 0
+OverflowKit	Model	plugin	type	PresencePolicy	public enum PresencePolicy
+OverflowKit	Model	plugin	type	PresencePolicy.Verdict	public struct Verdict: Equatable
+OverflowKit	Model	plugin	let	PresencePolicy.Verdict.allowsRemoval	public let allowsRemoval: Bool
+OverflowKit	Model	plugin	init	PresencePolicy.Verdict.init	public init(allowsRemoval: Bool, streak: Int)
+OverflowKit	Model	plugin	let	PresencePolicy.Verdict.streak	public let streak: Int
+OverflowKit	Model	plugin	func	PresencePolicy.verdict	public static func verdict(missing: Int, total: Int, sessionUnavailable: Bool, streak: Int) -> Verdict
+OverflowKit	Model	plugin	type	SlotAddress	public struct SlotAddress: Equatable
+OverflowKit	Model	plugin	var	SlotAddress.alone	public var alone: Bool
+OverflowKit	Model	plugin	var	SlotAddress.column	public var column: Int
+OverflowKit	Model	plugin	init	SlotAddress.init	public init(column: Int, slot: Int, alone: Bool)
+OverflowKit	Model	plugin	var	SlotAddress.slot	public var slot: Int
+OverflowKit	Model	plugin	typealias	WindowId	public typealias WindowId = UInt64
+OverflowKit	Model	plugin	type	WorkspaceAddress	public struct WorkspaceAddress: Equatable, Hashable, CustomStringConvertible
+OverflowKit	Model	plugin	var	WorkspaceAddress.description	public var description: String
+OverflowKit	Model	plugin	init	WorkspaceAddress.init	public init(monitor: MonitorId, workspaceID: Int)
+OverflowKit	Model	plugin	let	WorkspaceAddress.monitor	public let monitor: MonitorId
+OverflowKit	Model	plugin	let	WorkspaceAddress.workspaceID	public let workspaceID: Int
+OverflowKit	Model	plugin	type	WorkspaceState	public struct WorkspaceState: Equatable, Codable
+OverflowKit	Model	plugin	func	WorkspaceState.audit	public func audit(_ policy: LayoutPolicy = LayoutPolicy()) -> AuditReport
+OverflowKit	Model	plugin	var	WorkspaceState.columns	public var columns: [[WindowId]] = []
+OverflowKit	Model	plugin	var	WorkspaceState.displayedPage	public var displayedPage: DisplayedPage?
+OverflowKit	Model	plugin	var	WorkspaceState.focused	public var focused: WindowId?
+OverflowKit	Model	plugin	init	WorkspaceState.init	public init(columns: [[WindowId]] = [], viewport: Double = 0, focused: WindowId? = nil, displayedPage: DisplayedPage? = nil, pageGroups: [PageGroup] = [], nextGroupId: GroupId = 1)
+OverflowKit	Model	plugin	var	WorkspaceState.nextGroupId	public var nextGroupId: GroupId = 1
+OverflowKit	Model	plugin	var	WorkspaceState.pageGroups	public var pageGroups: [PageGroup] = []
+OverflowKit	Model	plugin	var	WorkspaceState.viewport	public var viewport: Double = 0
+OverflowKit	Spaces	plugin	type	Workspace	public final class Workspace
+OverflowKit	Spaces	plugin	func	Workspace.audit	public func audit(_ policy: LayoutPolicy = LayoutPolicy()) -> AuditReport
+OverflowKit	Spaces	plugin	var	Workspace.floating	public var floating: [WindowId: Box] = [:]
+OverflowKit	Spaces	plugin	var	Workspace.graftedFrom	public internal(set) var graftedFrom: String?
+OverflowKit	Spaces	plugin	var	Workspace.graftedOriginID	public internal(set) var graftedOriginID: Int?
+OverflowKit	Spaces	plugin	var	Workspace.id	public internal(set) var id: Int
+OverflowKit	Spaces	plugin	init	Workspace.init	public init(id: Int)
+OverflowKit	Spaces	plugin	var	Workspace.maximized	public var maximized: WindowId?
+OverflowKit	Spaces	plugin	var	Workspace.overlayRetreat	public var overlayRetreat = false
+OverflowKit	Spaces	plugin	var	Workspace.state	public var state = WorkspaceState()
+OverflowKit	Spaces	plugin	var	Workspace.wasActiveOnOrigin	public internal(set) var wasActiveOnOrigin = false
+OverflowKit	Spaces	plugin	var	Workspace.zen	public var zen: WindowId?
+OverflowKit	Spaces	plugin	var	Workspace.zenMaximized	public var zenMaximized = false
+OverflowKit	Spaces	plugin	type	WorkspaceStore	public final class WorkspaceStore
+OverflowKit	Spaces	plugin	func	WorkspaceStore.activeWorkspace	public func activeWorkspace(for monitor: MonitorId) -> Workspace?
+OverflowKit	Spaces	plugin	func	WorkspaceStore.activeWorkspaceIndex	public func activeWorkspaceIndex(for monitor: MonitorId) -> Int
+OverflowKit	Spaces	plugin	func	WorkspaceStore.adjacentWorkspace	public func adjacentWorkspace(for monitor: MonitorId, direction: Int) -> Int?
+OverflowKit	Spaces	plugin	func	WorkspaceStore.adjacentWorkspaceID	public func adjacentWorkspaceID(beyond id: Int, direction: Int, for monitor: MonitorId) -> Int?
+OverflowKit	Spaces	plugin	func	WorkspaceStore.audit	public func audit() -> AuditReport
+OverflowKit	Spaces	plugin	func	WorkspaceStore.ensureWorkspace	@discardableResult public func ensureWorkspace(id: Int, for monitor: MonitorId) -> Workspace?
+OverflowKit	Spaces	plugin	func	WorkspaceStore.index	public func index(ofWorkspace id: Int, for monitor: MonitorId) -> Int?
+OverflowKit	Spaces	plugin	init	WorkspaceStore.init	public init(monitors: [MonitorInfo])
+OverflowKit	Spaces	plugin	func	WorkspaceStore.install	@discardableResult public func install(workspaces entries: [(id: Int, state: WorkspaceState, floating: [WindowId: Box], maximized: WindowId?, zen: WindowId?, zenMaximized: Bool)], activeID: Int, for monitor: MonitorId) -> Bool
+OverflowKit	Spaces	plugin	func	WorkspaceStore.monitor	public func monitor(at point: Point, inFrame frames: Bool = false) -> MonitorInfo?
+OverflowKit	Spaces	plugin	func	WorkspaceStore.monitor	public func monitor(with id: MonitorId) -> MonitorInfo?
+OverflowKit	Spaces	plugin	var	WorkspaceStore.monitors	public private(set) var monitors: [MonitorInfo]
+OverflowKit	Spaces	plugin	func	WorkspaceStore.pruneEmptyInactive	public func pruneEmptyInactive(for monitor: MonitorId) -> [Int: Int]
+OverflowKit	Spaces	plugin	func	WorkspaceStore.resetToDefaults	public func resetToDefaults()
+OverflowKit	Spaces	plugin	func	WorkspaceStore.selectWorkspace	@discardableResult public func selectWorkspace(id: Int, for monitor: MonitorId) -> (previous: Int, next: Int)?
+OverflowKit	Spaces	plugin	func	WorkspaceStore.setActiveWorkspace	public func setActiveWorkspace(index: Int, for monitor: MonitorId)
+OverflowKit	Spaces	plugin	func	WorkspaceStore.workspace	public func workspace(id: Int, for monitor: MonitorId) -> Workspace?
+OverflowKit	Spaces	plugin	func	WorkspaceStore.workspaceIDs	public func workspaceIDs(for monitor: MonitorId) -> [Int]
+OverflowKit	Spaces	plugin	func	WorkspaceStore.workspaces	public func workspaces(for monitor: MonitorId) -> [Workspace]
+OverflowKit	Support	plugin	type	Config	public struct Config: Equatable
+OverflowKit	Support	plugin	type	Config.BarConfig	public struct BarConfig: Equatable
+OverflowKit	Support	plugin	init	Config.BarConfig.init	public init()
+OverflowKit	Support	plugin	var	Config.BarConfig.remoteAgentHosts	public var remoteAgentHosts: [String] = []
+OverflowKit	Support	plugin	type	Config.BorderConfig	public struct BorderConfig: Equatable
+OverflowKit	Support	plugin	var	Config.BorderConfig.activeAngle	public var activeAngle: Double = 45
+OverflowKit	Support	plugin	var	Config.BorderConfig.activeColor	public var activeColor = "#7aa2f7"
+OverflowKit	Support	plugin	var	Config.BorderConfig.activeColorSecondary	public var activeColorSecondary = "#bb9af7"
+OverflowKit	Support	plugin	var	Config.BorderConfig.activeGlowColor	public var activeGlowColor = ""
+OverflowKit	Support	plugin	var	Config.BorderConfig.activeGlowRadius	public var activeGlowRadius: Double = 10
+OverflowKit	Support	plugin	var	Config.BorderConfig.cornerRadius	public var cornerRadius: Double = 10
+OverflowKit	Support	plugin	var	Config.BorderConfig.cornerRadiusOverrides	public var cornerRadiusOverrides: [String: Double] = [:]
+OverflowKit	Support	plugin	var	Config.BorderConfig.inactiveColor	public var inactiveColor = "#292e42"
+OverflowKit	Support	plugin	init	Config.BorderConfig.init	public init()
+OverflowKit	Support	plugin	var	Config.BorderConfig.size	public var size: Double = 3
+OverflowKit	Support	plugin	type	Config.CapsOverlayConfig	public struct CapsOverlayConfig: Equatable
+OverflowKit	Support	plugin	var	Config.CapsOverlayConfig.bundleIdentifier	public var bundleIdentifier = "com.vivaldi.Vivaldi"
+OverflowKit	Support	plugin	var	Config.CapsOverlayConfig.enabled	public var enabled = true
+OverflowKit	Support	plugin	init	Config.CapsOverlayConfig.init	public init()
+OverflowKit	Support	plugin	var	Config.CapsOverlayConfig.launchArgument	public var launchArgument = "--new-window"
+OverflowKit	Support	plugin	type	Config.ConfigError	public enum ConfigError: Error, CustomStringConvertible
+OverflowKit	Support	plugin	var	Config.ConfigError.description	public var description: String
+OverflowKit	Support	plugin	type	Config.InputConfig	public struct InputConfig: Equatable
+OverflowKit	Support	plugin	var	Config.InputConfig.optionDoubleTap	public var optionDoubleTap = LaunchAction()
+OverflowKit	Support	plugin	var	Config.InputConfig.optionTripleTap	public var optionTripleTap = LaunchAction()
+OverflowKit	Support	plugin	type	Config.KittyConfig	public struct KittyConfig: Equatable
+OverflowKit	Support	plugin	var	Config.KittyConfig.command	public var command = ""
+OverflowKit	Support	plugin	init	Config.KittyConfig.init	public init()
+OverflowKit	Support	plugin	var	Config.KittyConfig.normalActiveTabBackground	public var normalActiveTabBackground = "#7aa2f7"
+OverflowKit	Support	plugin	var	Config.KittyConfig.normalActiveTabForeground	public var normalActiveTabForeground = "#16161e"
+OverflowKit	Support	plugin	var	Config.KittyConfig.normalBackground	public var normalBackground = "#141414"
+OverflowKit	Support	plugin	var	Config.KittyConfig.normalInactiveTabBackground	public var normalInactiveTabBackground = "#292e42"
+OverflowKit	Support	plugin	var	Config.KittyConfig.solidBackground	public var solidBackground = "#000000"
+OverflowKit	Support	plugin	var	Config.KittyConfig.solidForeground	public var solidForeground = "#c0caf5"
+OverflowKit	Support	plugin	type	Config.LaunchAction	public struct LaunchAction: Equatable
+OverflowKit	Support	plugin	var	Config.LaunchAction.argument	public var argument = ""
+OverflowKit	Support	plugin	var	Config.LaunchAction.bundleIdentifier	public var bundleIdentifier = ""
+OverflowKit	Support	plugin	type	Config.PanelAppConfig	public struct PanelAppConfig: Equatable
+OverflowKit	Support	plugin	var	Config.PanelAppConfig.bundleIdentifier	public var bundleIdentifier = ""
+OverflowKit	Support	plugin	init	Config.PanelAppConfig.init	public init(bundleIdentifier: String = "", ownerName: String = "", titleContains: String = "", launchArgument: String = "")
+OverflowKit	Support	plugin	var	Config.PanelAppConfig.launchArgument	public var launchArgument = ""
+OverflowKit	Support	plugin	var	Config.PanelAppConfig.ownerName	public var ownerName = ""
+OverflowKit	Support	plugin	var	Config.PanelAppConfig.titleContains	public var titleContains = ""
+OverflowKit	Support	plugin	type	Config.PanelConfig	public struct PanelConfig: Equatable
+OverflowKit	Support	plugin	var	Config.PanelConfig.apps	public var apps: [PanelAppConfig] = []
+OverflowKit	Support	plugin	init	Config.PanelConfig.init	public init()
+OverflowKit	Support	plugin	var	Config.PanelConfig.width	public var width: Double = 420
+OverflowKit	Support	plugin	var	Config.PanelConfig.widthFraction	public var widthFraction: Double = 0.25
+OverflowKit	Support	plugin	type	Config.WallpaperConfig	public struct WallpaperConfig: Equatable
+OverflowKit	Support	plugin	var	Config.WallpaperConfig.directory	public var directory = ""
+OverflowKit	Support	plugin	init	Config.WallpaperConfig.init	public init()
+OverflowKit	Support	plugin	var	Config.WallpaperConfig.solidBlackThreshold	public var solidBlackThreshold = 8
+OverflowKit	Support	plugin	type	Config.ZenConfig	public struct ZenConfig: Equatable
+OverflowKit	Support	plugin	init	Config.ZenConfig.init	public init()
+OverflowKit	Support	plugin	var	Config.ZenConfig.widthFraction	public var widthFraction: Double = 0.6
+OverflowKit	Support	plugin	var	Config.animationDurationMs	public var animationDurationMs: Double = 0
+OverflowKit	Support	plugin	var	Config.bar	public var bar = BarConfig()
+OverflowKit	Support	plugin	var	Config.bezier	public var bezier: BezierCurve
+OverflowKit	Support	plugin	var	Config.border	public var border = BorderConfig()
+OverflowKit	Support	plugin	var	Config.capsOverlay	public var capsOverlay = CapsOverlayConfig()
+OverflowKit	Support	plugin	var	Config.captureFrameIntervalMs	public var captureFrameIntervalMs: Double = 33
+OverflowKit	Support	plugin	var	Config.captureIdleFrameIntervalMs	public var captureIdleFrameIntervalMs: Double = 1000
+OverflowKit	Support	plugin	init	Config.init	public init()
+OverflowKit	Support	plugin	var	Config.innerGap	public var innerGap: Double = 8
+OverflowKit	Support	plugin	var	Config.input	public var input = InputConfig()
+OverflowKit	Support	plugin	var	Config.kitty	public var kitty = KittyConfig()
+OverflowKit	Support	plugin	func	Config.load	public static func load(path: String) throws -> Config
+OverflowKit	Support	plugin	func	Config.optionTapAction	public func optionTapAction(tapCount: Int) -> LaunchAction?
+OverflowKit	Support	plugin	var	Config.outerGap	public var outerGap: Double = 8
+OverflowKit	Support	plugin	var	Config.overviewMaximumScale	public var overviewMaximumScale: Double = 0.9
+OverflowKit	Support	plugin	var	Config.panel	public var panel = PanelConfig()
+OverflowKit	Support	plugin	func	Config.parse	public static func parse(_ text: String) throws -> Config
+OverflowKit	Support	plugin	func	Config.rgbaHex	public static func rgbaHex(_ string: String) -> (red: Double, green: Double, blue: Double, alpha: Double)?
+OverflowKit	Support	plugin	var	Config.visibleColumns	public var visibleColumns: Int = 2
+OverflowKit	Support	plugin	var	Config.wallpaper	public var wallpaper = WallpaperConfig()
+OverflowKit	Support	plugin	var	Config.zen	public var zen = ZenConfig()
+OverflowKit	Support	plugin	type	Ipc	public enum Ipc
+OverflowKit	Support	plugin	type	Ipc.Request	public struct Request: Codable, Equatable
+OverflowKit	Support	plugin	var	Ipc.Request.args	public var args: [String] = []
+OverflowKit	Support	plugin	var	Ipc.Request.command	public var command: String
+OverflowKit	Support	plugin	init	Ipc.Request.init	public init(command: String, args: [String] = [])
+OverflowKit	Support	plugin	type	Ipc.Response	public struct Response: Codable
+OverflowKit	Support	plugin	var	Ipc.Response.error	public var error: String?
+OverflowKit	Support	plugin	func	Ipc.Response.failure	public static func failure(_ message: String) -> Response
+OverflowKit	Support	plugin	var	Ipc.Response.ok	public var ok: Bool
+OverflowKit	Support	plugin	var	Ipc.Response.result	public var result: String?
+OverflowKit	Support	plugin	func	Ipc.Response.success	public static func success(_ result: String? = nil) -> Response
+OverflowKit	Support	plugin	type	Ipc.Server	public final class Server
+OverflowKit	Support	plugin	init	Ipc.Server.init	public init(handler: @escaping (Request, @escaping (Response) -> Void) -> Void)
+OverflowKit	Support	plugin	func	Ipc.Server.start	public func start() -> Bool
+OverflowKit	Support	plugin	func	Ipc.Server.stop	public func stop()
+OverflowKit	Support	plugin	func	Ipc.ensureDirectory	public static func ensureDirectory()
+OverflowKit	Support	plugin	func	Ipc.parseArguments	public static func parseArguments(_ arguments: [String], pluginCommands: Set<String> = []) -> Request?
+OverflowKit	Support	plugin	func	Ipc.send	public static func send(_ request: Request, timeout: Double = 2.0) throws -> Response
+OverflowKit	Support	plugin	var	Ipc.socketPath	public static var socketPath: String
+OverflowKit	Support	plugin	type	Observers	public final class Observers
+OverflowKit	Support	plugin	func	Observers.add	public func add(_ body: @escaping () -> Void)
+OverflowKit	Support	plugin	init	Observers.init	public init()
+OverflowKit	Support	plugin	type	ObserversOf	public final class ObserversOf<Value>
+OverflowKit	Support	plugin	func	ObserversOf.add	public func add(_ body: @escaping (Value) -> Void)
+OverflowKit	Support	plugin	init	ObserversOf.init	public init()
+OverflowKit	Support	plugin	type	OverviewAppearance	public enum OverviewAppearance
+OverflowKit	Support	plugin	func	OverviewAppearance.drawBorder	public static func drawBorder(_ border: Config.BorderConfig, active: Bool, radius: Double, scale: Double, in context: CGContext, rect: CGRect)
+OverflowKit	Support	plugin	type	WallpaperTintController	public final class WallpaperTintController
+OverflowKit	Support	plugin	func	WallpaperTintController.evaluate	public func evaluate(url: URL?)
+OverflowKit	Support	plugin	func	WallpaperTintController.evaluateDesktopIfChanged	public func evaluateDesktopIfChanged()
+OverflowKit	Support	plugin	init	WallpaperTintController.init	public init(config: Config)
+OverflowKit	Support	plugin	func	WallpaperTintController.reassertAfterKittyLaunch	public func reassertAfterKittyLaunch()
+OverflowKit	UI	plugin	type	SidePanelButtonController	public final class SidePanelButtonController
+OverflowKit	UI	plugin	var	SidePanelButtonController.hitFrame	public var hitFrame: NSRect?
+OverflowKit	UI	plugin	init	SidePanelButtonController.init	public init()
+OverflowKit	UI	plugin	func	SidePanelButtonController.refresh	public func refresh(visible: Bool, monitors: [MonitorInfo], innerGap: Double, outerGap: Double)
+OverflowKit	UI	plugin	func	SidePanelButtonController.start	public func start(onToggle: @escaping () -> Void, onScroll: ((Int) -> Void)? = nil, edge: SidePanelEdge = .right)
+OverflowKit	UI	plugin	func	SidePanelButtonController.stop	public func stop()
+OverflowKit	UI	plugin	type	SidePanelEdge	public enum SidePanelEdge
+OverflowKit	Windows	plugin	type	AXKernel	public enum AXKernel
+OverflowKit	Windows	plugin	type	AXKernel.CGWindowSnapshot	public struct CGWindowSnapshot
+OverflowKit	Windows	plugin	let	AXKernel.CGWindowSnapshot.bounds	public let bounds: Box?
+OverflowKit	Windows	plugin	let	AXKernel.CGWindowSnapshot.id	public let id: WindowId
+OverflowKit	Windows	plugin	let	AXKernel.CGWindowSnapshot.layer	public let layer: Int
+OverflowKit	Windows	plugin	let	AXKernel.CGWindowSnapshot.onScreen	public let onScreen: Bool
+OverflowKit	Windows	plugin	let	AXKernel.CGWindowSnapshot.ownerName	public let ownerName: String?
+OverflowKit	Windows	plugin	let	AXKernel.CGWindowSnapshot.pid	public let pid: pid_t
+OverflowKit	Windows	plugin	func	AXKernel.elementArrayValue	public static func elementArrayValue(_ element: AXUIElement, _ attribute: String) -> [AXUIElement]
+OverflowKit	Windows	plugin	func	AXKernel.elementValue	public static func elementValue(_ element: AXUIElement, _ attribute: String) -> AXUIElement?
+OverflowKit	Windows	plugin	func	AXKernel.frame	public static func frame(of element: AXUIElement) -> Box?
+OverflowKit	Windows	plugin	func	AXKernel.isTrusted	public static func isTrusted(prompt: Bool = false) -> Bool
+OverflowKit	Windows	plugin	func	AXKernel.parseWindowList	public static func parseWindowList(_ raw: CFArray) -> [CGWindowSnapshot]
+OverflowKit	Windows	plugin	let	AXKernel.queue	public static let queue = DispatchQueue(label: "mac-overflow-overview.ax-coordination")
+OverflowKit	Windows	plugin	func	AXKernel.stringValue	public static func stringValue(_ element: AXUIElement, _ attribute: String) -> String?
+OverflowKit	Windows	plugin	func	AXKernel.windowCornerRadius	public static func windowCornerRadius(_ id: WindowId) -> Double?
+OverflowKit	Windows	plugin	func	AXKernel.windowID	public static func windowID(of element: AXUIElement) -> WindowId?
+OverflowKit	Windows	plugin	func	AXKernel.windowIDIfWindow	public static func windowIDIfWindow(_ element: AXUIElement) -> WindowId?
+OverflowKit	Windows	plugin	func	AXKernel.windowList	public static func windowList() -> [CGWindowSnapshot]?
+OverflowKit	Windows	plugin	type	CaptureManager	public final class CaptureManager
+OverflowKit	Windows	plugin	type	CaptureManager.WindowCapture	public final class WindowCapture
+OverflowKit	Windows	plugin	func	CaptureManager.WindowCapture.image	public func image() -> CGImage?
+OverflowKit	Windows	plugin	var	CaptureManager.authorized	public static var authorized: Bool
+OverflowKit	Windows	plugin	func	CaptureManager.capture	public func capture(for id: WindowId) -> WindowCapture?
+OverflowKit	Windows	plugin	init	CaptureManager.init	public init(activeIntervalMs: Double, idleIntervalMs: Double)
+OverflowKit	Windows	plugin	var	CaptureManager.onFrameArrival	public var onFrameArrival: ((WindowId) -> Void)?
+OverflowKit	Windows	plugin	func	CaptureManager.refresh	public func refresh()
+OverflowKit	Windows	plugin	func	CaptureManager.requestAuthorization	public static func requestAuthorization() -> Bool
+OverflowKit	Windows	plugin	func	CaptureManager.setOverview	public func setOverview(open: Bool)
+OverflowKit	Windows	plugin	func	CaptureManager.updateIntervals	public func updateIntervals(activeMs: Double, idleMs: Double)
+OverflowKit	Windows	plugin	type	FocusController	public enum FocusController
+OverflowKit	Windows	plugin	func	FocusController.focusedWindow	public static func focusedWindow(of appElement: AXUIElement) -> WindowId?
+OverflowKit	Windows	plugin	type	NewWindowDraft	public struct NewWindowDraft
+OverflowKit	Windows	plugin	let	NewWindowDraft.appElement	public let appElement: AXUIElement
+OverflowKit	Windows	plugin	let	NewWindowDraft.classification	public let classification: WindowClass
+OverflowKit	Windows	plugin	let	NewWindowDraft.element	public let element: AXUIElement
+OverflowKit	Windows	plugin	let	NewWindowDraft.frame	public let frame: Box
+OverflowKit	Windows	plugin	let	NewWindowDraft.ownerName	public let ownerName: String
+OverflowKit	Windows	plugin	let	NewWindowDraft.pid	public let pid: pid_t
+OverflowKit	Windows	plugin	let	NewWindowDraft.title	public let title: String?
+OverflowKit	Windows	plugin	let	NewWindowDraft.windowID	public let windowID: WindowId
+OverflowKit	Windows	plugin	type	SessionEvent	public enum SessionEvent
+OverflowKit	Windows	plugin	type	TilingMode	public enum TilingMode: String, Codable
+OverflowKit	Windows	plugin	type	WindowCatalog	public final class WindowCatalog
+OverflowKit	Windows	plugin	type	WindowCatalog.Scan	public struct Scan
+OverflowKit	Windows	plugin	var	WindowCatalog.floatingWindowIDs	public var floatingWindowIDs: Set<WindowId> = []
+OverflowKit	Windows	plugin	func	WindowCatalog.forget	public func forget(_ id: WindowId)
+OverflowKit	Windows	plugin	init	WindowCatalog.init	public init(windowList: @escaping (Set<WindowId>) -> [AXKernel.CGWindowSnapshot]? = { _ in AXKernel.windowList() })
+OverflowKit	Windows	plugin	var	WindowCatalog.records	public private(set) var records: [WindowId: WindowRecord] = [:]
+OverflowKit	Windows	plugin	func	WindowCatalog.refresh	public func refresh()
+OverflowKit	Windows	plugin	func	WindowCatalog.refreshAsync	public func refreshAsync(completion: @escaping (Bool) -> Void)
+OverflowKit	Windows	plugin	func	WindowCatalog.register	public func register(_ record: WindowRecord)
+OverflowKit	Windows	plugin	let	WindowCatalog.scanQueue	public static let scanQueue = DispatchQueue(label: "mac-overflow-overview.catalog-scan", qos: .utility)
+OverflowKit	Windows	plugin	type	WindowClass	public enum WindowClass
+OverflowKit	Windows	plugin	type	WindowEvent	public enum WindowEvent
+OverflowKit	Windows	plugin	type	WindowObserver	public final class WindowObserver
+OverflowKit	Windows	plugin	func	WindowObserver.addHandler	public func addHandler(_ handler: @escaping (WindowEvent) -> Void)
+OverflowKit	Windows	plugin	func	WindowObserver.addSessionHandler	public func addSessionHandler(_ handler: @escaping (SessionEvent) -> Void)
+OverflowKit	Windows	plugin	var	WindowObserver.destroyCheck	public var destroyCheck: ((WindowId) -> Void)?
+OverflowKit	Windows	plugin	var	WindowObserver.echoCheck	public var echoCheck: ((WindowId) -> Bool)?
+OverflowKit	Windows	plugin	func	WindowObserver.forget	public func forget(window id: WindowId)
+OverflowKit	Windows	plugin	init	WindowObserver.init	public init()
+OverflowKit	Windows	plugin	func	WindowObserver.observeApp	public func observeApp(pid: pid_t, appElement: AXUIElement, windowIDs: [WindowId], catalog: WindowCatalog)
+OverflowKit	Windows	plugin	var	WindowObserver.onAppLaunched	public var onAppLaunched: ((pid_t) -> Void)?
+OverflowKit	Windows	plugin	var	WindowObserver.onAppTerminated	public var onAppTerminated: ((pid_t) -> Void)?
+OverflowKit	Windows	plugin	func	WindowObserver.start	public func start()
+OverflowKit	Windows	plugin	type	WindowRecord	public final class WindowRecord
+OverflowKit	Windows	plugin	let	WindowRecord.appElement	public let appElement: AXUIElement
+OverflowKit	Windows	plugin	let	WindowRecord.classification	public let classification: WindowClass
+OverflowKit	Windows	plugin	let	WindowRecord.createdAt	public let createdAt: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()
+OverflowKit	Windows	plugin	let	WindowRecord.element	public let element: AXUIElement
+OverflowKit	Windows	plugin	var	WindowRecord.frame	public var frame: Box
+OverflowKit	Windows	plugin	var	WindowRecord.frameObservedAt	public var frameObservedAt: CFAbsoluteTime
+OverflowKit	Windows	plugin	var	WindowRecord.isFloating	public var isFloating: Bool
+OverflowKit	Windows	plugin	var	WindowRecord.isNativeFullscreen	public var isNativeFullscreen = false
+OverflowKit	Windows	plugin	var	WindowRecord.isTiled	public var isTiled: Bool
+OverflowKit	Windows	plugin	var	WindowRecord.offScreen	public var offScreen = false
+OverflowKit	Windows	plugin	var	WindowRecord.ownerName	public var ownerName: String
+OverflowKit	Windows	plugin	let	WindowRecord.pid	public let pid: pid_t
+OverflowKit	Windows	plugin	func	WindowRecord.resolvedBundleIdentifier	public func resolvedBundleIdentifier() -> String?
+OverflowKit	Windows	plugin	func	WindowRecord.serverCornerRadius	public func serverCornerRadius() -> Double?
+OverflowKit	Windows	plugin	var	WindowRecord.spaceID	public var spaceID: Int?
+OverflowKit	Windows	plugin	var	WindowRecord.tilingMode	public var tilingMode: TilingMode = .tiled
+OverflowKit	Windows	plugin	var	WindowRecord.title	public var title: String
+OverflowKit	Windows	plugin	let	WindowRecord.windowID	public let windowID: WindowId
+OverflowKit	Windows	plugin	var	WindowRecord.writeFailures	public var writeFailures: Int = 0
+OverflowSelfTests	OverflowSelfTests	plugin	type	PluginSelfTests	public protocol PluginSelfTests
+OverflowSelfTests	OverflowSelfTests	plugin	var	PluginSelfTests.selfTests	static var selfTests: [SelfTestSuite]
+OverflowSelfTests	OverflowSelfTests	plugin	type	SelfTest	public struct SelfTest
+OverflowSelfTests	OverflowSelfTests	plugin	func	SelfTest.check	public mutating func check(_ expression: Bool, _ message: @autoclosure () -> String = "", line: Int = #line)
+OverflowSelfTests	OverflowSelfTests	plugin	func	SelfTest.near	public func near(_ left: Double, _ right: Double) -> Bool
+OverflowSelfTests	OverflowSelfTests	plugin	func	SelfTest.run	public static func run(pluginSuites: [SelfTestSuite] = []) -> Int
+OverflowSelfTests	OverflowSelfTests	plugin	typealias	SelfTestSuite	public typealias SelfTestSuite = (inout SelfTest) -> Void

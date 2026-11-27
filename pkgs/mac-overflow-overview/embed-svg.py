@@ -1,10 +1,36 @@
 #!/usr/bin/env python3
 
 import argparse
+import base64
+import contextlib
+import io
+import itertools
+import os
 import re
 import sys
+import tempfile
 
 NUMBER = re.compile(r"[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?")
+ASSET_FILE = os.path.join("Sources", "Bar", "EmbeddedBarAssets.swift")
+ICONS = (
+    ("pi", "#000=#fff"),
+    ("codex", "currentColor=#fff"),
+    ("cloudflare", "currentColor=#fff"),
+    ("google", "currentColor=#fff"),
+)
+HEADER = (
+    "import AppKit",
+    "import Foundation",
+    "",
+    "enum BarAssets {",
+    "    private static func svg(_ encoded: String) -> NSImage? {",
+    "        guard let data = Data(base64Encoded: encoded),",
+    "              let image = NSImage(data: data) else { return nil }",
+    "        image.isTemplate = false",
+    "        return image",
+    "    }",
+    "",
+)
 
 
 class Scanner:
@@ -68,20 +94,9 @@ def normalize_path(path):
     return "".join(out)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("svg", help="source SVG path")
-    parser.add_argument(
-        "--recolor",
-        action="append",
-        default=[],
-        metavar="FROM=TO",
-        help="plain string replacement, repeatable",
-    )
-    args = parser.parse_args()
-
-    src = open(args.svg, encoding="utf-8").read()
-    for pair in args.recolor:
+def render(path, recolors):
+    src = open(path, encoding="utf-8").read()
+    for pair in recolors:
         frm, _, to = pair.partition("=")
         pattern = re.compile(re.escape(frm) + r"(?![0-9A-Fa-f])")
         src = pattern.sub(to, src)
@@ -98,8 +113,147 @@ def main():
 
     src = re.sub(r"<svg\b[^>]*>", fix_viewbox, src, count=1)
     src = re.sub(r'd="([^"]*)"', lambda m: 'd="%s"' % normalize_path(m.group(1)), src)
-    sys.stdout.write(src)
+    return src
+
+
+def embedded(path, recolors):
+    return base64.b64encode(render(path, recolors).encode("utf-8")).decode("ascii")
+
+
+def swift_file(package_dir, icons):
+    lines = list(HEADER)
+    for name, recolor in icons:
+        lines.append("    static let %sIcon = svg(\"%s\")"
+                     % (name, embedded(os.path.join(package_dir, "Assets", name + ".svg"), [recolor])))
+    lines.append("}")
+    return "\n".join(lines) + "\n"
+
+
+def shown(line):
+    if line is None:
+        return "<no line>"
+    return "%s (%d characters)" % (line[:90].decode("utf-8", "replace"), len(line))
+
+
+def check(package_dir, icons=ICONS):
+    with tempfile.TemporaryDirectory() as scratch:
+        rendered = os.path.join(scratch, "EmbeddedBarAssets.swift")
+        with open(rendered, "w", encoding="utf-8", newline="") as handle:
+            handle.write(swift_file(package_dir, icons))
+        with open(rendered, "rb") as handle:
+            fresh = handle.read()
+    try:
+        with open(os.path.join(package_dir, ASSET_FILE), "rb") as handle:
+            committed = handle.read()
+    except FileNotFoundError:
+        print("%s: missing; write it with embed-svg.py --emit" % ASSET_FILE)
+        return 1
+    if committed == fresh:
+        print("embedded assets: PASS (%d icons)" % len(icons))
+        return 0
+    for number, (expected, actual) in enumerate(itertools.zip_longest(committed.split(b"\n"), fresh.split(b"\n")), 1):
+        if expected != actual:
+            print("%s:%d: differs from a fresh render" % (ASSET_FILE, number))
+            print("   committed: %s" % shown(expected))
+            print("   fresh:     %s" % shown(actual))
+            return 1
+    return 1
+
+
+def self_test():
+    checks = []
+    with tempfile.TemporaryDirectory() as scratch:
+        os.makedirs(os.path.join(scratch, "Assets"))
+        os.makedirs(os.path.join(scratch, "Sources", "Bar"))
+        fixtures = {
+            "pi": '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="24" height="24">'
+                  '<path fill="#000" d="M0 0 L16 0 16 16z"/></svg>\n',
+            "codex": '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="10" height="10">'
+                     '<path fill="currentColor" d="m1 2a3 3 0 101 1"/></svg>\n',
+        }
+        for name, text in fixtures.items():
+            with open(os.path.join(scratch, "Assets", name + ".svg"), "w", encoding="utf-8") as handle:
+                handle.write(text)
+        icons = (("pi", "#000=#fff"), ("codex", "currentColor=#fff"))
+        fresh = swift_file(scratch, icons)
+        lines = fresh.split("\n")
+        checks.append(len(lines) == 15 and lines[-1] == "" and lines[:len(HEADER)] == list(HEADER)
+                      and lines[11].startswith('    static let piIcon = svg("')
+                      and lines[12].startswith('    static let codexIcon = svg("') and lines[13] == "}")
+
+        def decoded(line):
+            return base64.b64decode(line.split('svg("', 1)[1][:-2]).decode("utf-8")
+
+        pi = decoded(lines[11])
+        codex = decoded(lines[12])
+        checks.append('fill="#fff"' in pi and 'width="16" height="16"' in pi and 'd="M0 0 L16 0 16 16z"' in pi)
+        checks.append('fill="#fff"' in codex and 'width="20" height="20"' in codex and 'd="m1 2a 3 3 0 1 0 1 1 "' in codex)
+
+        def checked(text):
+            if text is not None:
+                with open(os.path.join(scratch, ASSET_FILE), "w", encoding="utf-8", newline="") as handle:
+                    handle.write(text)
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                code = check(scratch, icons)
+            return code, output.getvalue()
+
+        code, output = checked(None)
+        checks.append(code == 1 and output == "%s: missing; write it with embed-svg.py --emit\n" % ASSET_FILE)
+        code, output = checked(fresh)
+        checks.append(code == 0 and output == "embedded assets: PASS (2 icons)\n")
+        start = lines[11].index('svg("') + 5
+        stale = lines[11][:start] + ("Q" if lines[11][start] != "Q" else "R") + lines[11][start + 1:]
+        code, output = checked(fresh.replace(lines[11], stale))
+        report = output.split("\n")
+        shown_committed = shown_fresh = ""
+        if len(report) == 4 and report[1].startswith("   committed: ") and report[2].startswith("   fresh:     "):
+            shown_committed = report[1][len("   committed: "):]
+            shown_fresh = report[2][len("   fresh:     "):]
+        checks.append(code == 1 and report[0] == "%s:12: differs from a fresh render" % ASSET_FILE
+                      and shown_committed[:start + 1] == stale[:start + 1]
+                      and shown_fresh[:start + 1] == lines[11][:start + 1]
+                      and "(%d characters)" % len(stale.encode("utf-8")) in shown_committed
+                      and "(%d characters)" % len(lines[11].encode("utf-8")) in shown_fresh)
+        code, output = checked(fresh + "\n")
+        checks.append(code == 1 and output.startswith("%s:16: differs from a fresh render\n" % ASSET_FILE))
+    if all(checks):
+        print("SELF-TEST PASSED: %d checks; a fixture pair of SVGs is recolored, resized to its view box and path-normalized, "
+              "a matching file passes, a missing file, a hand-edited icon and an extra line each fail on their first differing line"
+              % len(checks))
+        return 0
+    print("SELF-TEST FAILED: %s" % checks)
+    return 1
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Embed the bar's icons as base64 in a Swift file, or check the committed one.")
+    parser.add_argument("svg", nargs="?", help="source SVG path, printed with the recolors applied")
+    parser.add_argument(
+        "--recolor",
+        action="append",
+        default=[],
+        metavar="FROM=TO",
+        help="plain string replacement, repeatable",
+    )
+    parser.add_argument("--emit", action="store_true", help="print %s rendered from the icons under Assets/" % ASSET_FILE)
+    parser.add_argument("--check", action="store_true", help="compare %s with a fresh render" % ASSET_FILE)
+    parser.add_argument("--self-test", action="store_true", help="exercise the recolors and the comparison on a fixture pair of SVGs")
+    arguments = parser.parse_args()
+    package_dir = os.path.dirname(os.path.realpath(__file__))
+    modes = [bool(arguments.svg), arguments.emit, arguments.check, arguments.self_test]
+    if sum(modes) != 1 or (arguments.recolor and not arguments.svg):
+        parser.error("give exactly one of: SVG [--recolor FROM=TO], --emit, --check, --self-test")
+    if arguments.svg:
+        sys.stdout.write(render(arguments.svg, arguments.recolor))
+        return 0
+    if arguments.emit:
+        sys.stdout.write(swift_file(package_dir, ICONS))
+        return 0
+    if arguments.check:
+        return check(package_dir)
+    return self_test()
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

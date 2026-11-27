@@ -28,6 +28,9 @@ the nix sandbox where xref cannot.
     python3 tools/readme-tables.py [--check | --write --config DIR | --list KEY] [--package DIR] [--self-test]"""
 
 TOOLS = os.path.dirname(os.path.realpath(__file__))
+_spec = importlib.util.spec_from_file_location("layout", os.path.join(TOOLS, "layout.py"))
+layout = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(layout)
 TABLE_HEADER = "| ファイル | 役割 |"
 COUNT_OPEN, COUNT_CLOSE = "<!-- sources-counts -->", "<!-- /sources-counts -->"
 KEY_OPEN, KEY_CLOSE = "<!-- config-keys -->", "<!-- /config-keys -->"
@@ -45,7 +48,7 @@ def tool(name):
 
 def source_files(root):
     files = {}
-    base = os.path.join(root, "Sources")
+    base = os.path.join(root, layout.SOURCES)
     for directory, _, names in os.walk(base):
         for name in names:
             if name.endswith(".swift"):
@@ -59,9 +62,14 @@ def source_files(root):
     return files
 
 
+def unit_of(root, path):
+    place = layout.unit(root, os.path.join(root, layout.SOURCES, path))
+    return place[1] if place else path.split("/")[0]
+
+
 def resolve(path, files):
     if BARE.match(path):
-        path = "CLI/" + path
+        path = layout.label(layout.CLI) + "/" + path
     return path if path in files else path
 
 
@@ -86,13 +94,13 @@ def structure(text, root):
 
 def counts(files, root):
     order = tool("layer-gate")
-    names = sorted({path.split("/")[0] for path, kind in files.items() if kind == "sources"})
+    names = sorted({unit_of(root, path) for path, kind in files.items() if kind == "sources"})
     rank = order.rank_of(order.expand_layers(order.LAYERS, order.plugin_directories(names)))
     lines = [COUNT_OPEN, "| ディレクトリ | 層 | ファイル数 |", "|---|---|---|"]
     directories = {}
     for path, kind in files.items():
         if kind == "sources":
-            name = path.split("/")[0]
+            name = unit_of(root, path)
             directories[name] = directories.get(name, 0) + 1
     for name in sorted(directories, key=lambda n: (rank.get(n, 99), n)):
         lines.append("| `%s/` | %d | %d |" % (name, rank.get(name, 0) + 1, directories[name]))
@@ -104,7 +112,7 @@ def counts(files, root):
 
 def key_cases(root):
     usage = tool("config-usage")
-    with open(os.path.join(root, "Sources", "Support", "Config.swift"), encoding="utf-8") as handle:
+    with open(os.path.join(root, layout.SOURCES, "Support", "Config.swift"), encoding="utf-8") as handle:
         cases = usage.config_cases(handle.read())
     keys = []
     for names, fields, _body in cases:

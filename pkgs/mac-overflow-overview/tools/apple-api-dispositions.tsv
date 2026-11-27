@@ -49,7 +49,7 @@ NSWorkspaceDidLaunchApplicationNotification	handled	Windows/WindowObserver.swift
 NSWorkspaceDidMountNotification	excluded	file-volume	file と volume の操作。
 NSWorkspaceDidPerformFileOperationNotification	excluded	file-volume	file と volume の操作。
 NSWorkspaceDidRenameVolumeNotification	excluded	file-volume	file と volume の操作。
-NSWorkspaceDidTerminateApplicationNotification	handled	PluginCapsOverlay/CapsOverlay.swift Windows/WindowObserver.swift	終了した app を忘れる。
+NSWorkspaceDidTerminateApplicationNotification	handled	CapsOverlay/CapsOverlay.swift Windows/WindowObserver.swift	終了した app を忘れる。
 NSWorkspaceDidUnhideApplicationNotification	handled	Windows/WindowObserver.swift	unhide。window が戻るので即座に scan し直す。
 NSWorkspaceDidUnmountNotification	excluded	file-volume	file と volume の操作。
 NSWorkspaceDidWakeNotification	handled	Windows/WindowObserver.swift	wake で scan を再開し、topology からやり直す。
@@ -63,7 +63,7 @@ NSWorkspaceWillSleepNotification	handled	Windows/WindowObserver.swift	sleep の�
 NSWorkspaceWillUnmountNotification	excluded	file-volume	file と volume の操作。
 NSApplicationDidBecomeActiveNotification	excluded	own-process	自プロセスの NSApplication の通知。WM は他アプリの窓を対象にし、自プロセスの起動と終了は CLI が担う。
 NSApplicationDidChangeOcclusionStateNotification	excluded	own-process	自プロセスの NSApplication の通知。WM は他アプリの窓を対象にし、自プロセスの起動と終了は CLI が担う。
-NSApplicationDidChangeScreenParametersNotification	handled	Bar/StatusBar.swift Engine/Engine.swift PluginWallpaper/WallpaperPanel.swift UI/SidePanelButton.swift	display の構成の変化。
+NSApplicationDidChangeScreenParametersNotification	handled	Bar/StatusBar.swift Engine/Engine.swift Wallpaper/WallpaperPanel.swift UI/SidePanelButton.swift	display の構成の変化。
 NSApplicationDidFinishLaunchingNotification	excluded	own-process	自プロセスの NSApplication の通知。WM は他アプリの窓を対象にし、自プロセスの起動と終了は CLI が担う。
 NSApplicationDidHideNotification	excluded	own-process	自プロセスの NSApplication の通知。WM は他アプリの窓を対象にし、自プロセスの起動と終了は CLI が担う。
 NSApplicationDidResignActiveNotification	excluded	own-process	自プロセスの NSApplication の通知。WM は他アプリの窓を対象にし、自プロセスの起動と終了は CLI が担う。
@@ -87,7 +87,7 @@ kAXDecrementAction	excluded	widget	window の中の部品の action。
 kAXIncrementAction	excluded	widget	window の中の部品の action。
 kAXPickAction	excluded	widget	window の中の部品の action。
 kAXPressAction	handled	Engine/EngineFocus.swift	close command が close button を press する。
-kAXRaiseAction	handled	Engine/EngineZen.swift PluginCapsOverlay/CapsOverlay.swift Windows/AXKernel.swift	focus command が window を raise する。
+kAXRaiseAction	handled	Engine/EngineZen.swift CapsOverlay/CapsOverlay.swift Windows/AXKernel.swift	focus command が window を raise する。
 kAXShowAlternateUIAction	excluded	widget	window の中の部品の action。
 kAXShowDefaultUIAction	excluded	widget	window の中の部品の action。
 kAXShowMenuAction	excluded	widget	window の中の部品の action。
@@ -128,7 +128,7 @@ kAXFilenameAttribute	excluded	content	window が開く file。WM は app と sub
 kAXFocusedApplicationAttribute	covered	kAXFocusedWindowChangedNotification	frontmost は通知の pid で受け、属性では読まない。
 kAXFocusedAttribute	covered	kAXFocusedWindowAttribute	どの window が focus しているかは app の AXFocusedWindow で読む。
 kAXFocusedUIElementAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
-kAXFocusedWindowAttribute	handled	PluginCapsOverlay/CapsOverlay.swift Windows/AXKernel.swift	frontmost の app の focused window を読む。
+kAXFocusedWindowAttribute	handled	CapsOverlay/CapsOverlay.swift Windows/AXKernel.swift	frontmost の app の focused window を読む。
 kAXFrontmostAttribute	covered	kAXRaiseAction	app の活性化は NSRunningApplication.activate と AXRaise で行う。
 kAXFullScreenButtonAttribute	excluded	no-command	native fullscreen への切り替えを button からしない。状態は SDK 外の AXFullScreen 属性で読む。
 kAXGrowAreaAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
@@ -153,8 +153,8 @@ kAXLayoutPointForScreenPointParameterizedAttribute	excluded	widget	window の中
 kAXLayoutSizeForScreenSizeParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXLineForIndexParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXLinkedUIElementsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
-kAXMainAttribute	handled	PluginCapsOverlay/CapsOverlay.swift	caps overlay が target の window を main にする。
-kAXMainWindowAttribute	handled	PluginCapsOverlay/CapsOverlay.swift	caps overlay が app の main window を読む。
+kAXMainAttribute	handled	CapsOverlay/CapsOverlay.swift	caps overlay が target の window を main にする。
+kAXMainWindowAttribute	handled	CapsOverlay/CapsOverlay.swift	caps overlay が app の main window を読む。
 kAXMarkerTypeAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXMarkerTypeDescriptionAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXMarkerUIElementsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
@@ -181,14 +181,14 @@ kAXOrientationAttribute	excluded	widget	window の中の部品の属性。WM は
 kAXOverflowButtonAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXParentAttribute	covered	kAXWindowsAttribute	階層を辿らず、pid から app 要素を作って AXWindows を読む。
 kAXPlaceholderValueAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
-kAXPositionAttribute	handled	Engine/FrameApplier.swift PluginCapsOverlay/CapsOverlay.swift Windows/AXKernel.swift	frame の読み書き。
+kAXPositionAttribute	handled	Engine/FrameApplier.swift CapsOverlay/CapsOverlay.swift Windows/AXKernel.swift	frame の読み書き。
 kAXPreviousContentsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXProxyAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXRTFForRangeParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXRangeForIndexParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXRangeForLineParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXRangeForPositionParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
-kAXRoleAttribute	handled	PluginCapsOverlay/CapsOverlay.swift Windows/AXKernel.swift Windows/WindowCatalog.swift	window かどうかの判別。
+kAXRoleAttribute	handled	CapsOverlay/CapsOverlay.swift Windows/AXKernel.swift Windows/WindowCatalog.swift	window かどうかの判別。
 kAXRoleDescriptionAttribute	excluded	assistive-tech	支援技術向けの role の説明。
 kAXRowCountAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXRowHeaderUIElementsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
@@ -211,12 +211,12 @@ kAXSharedCharacterRangeAttribute	excluded	widget	window の中の部品の属性
 kAXSharedFocusElementsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXSharedTextUIElementsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXShownMenuUIElementAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
-kAXSizeAttribute	handled	Engine/FrameApplier.swift PluginCapsOverlay/CapsOverlay.swift Windows/AXKernel.swift	frame の読み書き。
+kAXSizeAttribute	handled	Engine/FrameApplier.swift CapsOverlay/CapsOverlay.swift Windows/AXKernel.swift	frame の読み書き。
 kAXSortDirectionAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXSplittersAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXStringForRangeParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXStyleRangeForIndexParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
-kAXSubroleAttribute	handled	PluginCapsOverlay/CapsOverlay.swift Windows/WindowCatalog.swift	tiled、floating、unmanaged の分類。
+kAXSubroleAttribute	handled	CapsOverlay/CapsOverlay.swift Windows/WindowCatalog.swift	tiled、floating、unmanaged の分類。
 kAXTabsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXTextAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXTitleAttribute	handled	Engine/EngineEvents.swift Windows/WindowCatalog.swift	title を読む。
@@ -241,7 +241,7 @@ kAXVisibleRowsAttribute	excluded	widget	window の中の部品の属性。WM は
 kAXVisibleTextAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXWarningValueAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXWindowAttribute	covered	kAXWindowsAttribute	階層を辿らず、pid から app 要素を作って AXWindows を読む。値は role の AXWindow と同じ文字列。
-kAXWindowsAttribute	handled	Engine/EngineEvents.swift PluginCapsOverlay/CapsOverlay.swift Windows/WindowCatalog.swift	app の window 一覧。
+kAXWindowsAttribute	handled	Engine/EngineEvents.swift CapsOverlay/CapsOverlay.swift Windows/WindowCatalog.swift	app の window 一覧。
 kAXYearFieldAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXZoomButtonAttribute	handled	Windows/AXKernel.swift	window が main window の操作を持つかの判別。
 kAXApplicationRole	covered	kAXWindowsAttribute	app 要素は pid から作る。
@@ -301,7 +301,7 @@ kAXTimeFieldRole	excluded	widget	window の中の部品。
 kAXToolbarRole	excluded	widget	window の中の部品。
 kAXUnknownRole	excluded	not-window	role が不明な要素。WM は role が AXWindow の要素だけを window として扱う。
 kAXValueIndicatorRole	excluded	widget	window の中の部品。
-kAXWindowRole	handled	PluginCapsOverlay/CapsOverlay.swift Windows/AXKernel.swift Windows/WindowCatalog.swift	role が AXWindow の要素だけを window として扱う。
+kAXWindowRole	handled	CapsOverlay/CapsOverlay.swift Windows/AXKernel.swift Windows/WindowCatalog.swift	role が AXWindow の要素だけを window として扱う。
 kAXApplicationDockItemSubrole	excluded	not-window	Dock の item。
 kAXCloseButtonSubrole	covered	kAXCloseButtonAttribute	値が同じ。WM は属性名として使う。
 kAXContentListSubrole	excluded	widget	window の中の部品、または window の button の subrole。
@@ -327,7 +327,7 @@ kAXSearchFieldSubrole	excluded	widget	window の中の部品、または window 
 kAXSecureTextFieldSubrole	excluded	widget	window の中の部品、または window の button の subrole。
 kAXSeparatorDockItemSubrole	excluded	not-window	Dock の item。
 kAXSortButtonSubrole	excluded	widget	window の中の部品、または window の button の subrole。
-kAXStandardWindowSubrole	handled	PluginCapsOverlay/CapsOverlay.swift Windows/WindowCatalog.swift	tiled に分類する。
+kAXStandardWindowSubrole	handled	CapsOverlay/CapsOverlay.swift Windows/WindowCatalog.swift	tiled に分類する。
 kAXSwitchSubrole	excluded	widget	window の中の部品、または window の button の subrole。
 kAXSystemDialogSubrole	handled	Windows/WindowCatalog.swift	main window の操作を持てば tiled、持たなければ floating に追う。
 kAXSystemFloatingWindowSubrole	covered	kAXSubroleAttribute	subrole の switch の default で unmanaged になる。

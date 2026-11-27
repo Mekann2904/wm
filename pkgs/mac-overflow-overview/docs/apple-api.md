@@ -39,7 +39,7 @@ Apple が window manager のために用意した定数の一つ一つに、WM �
 | Accessibility の web content | 0 | 0 | 160 | 160 |
 | 計 | 55 | 25 | 467 | 547 |
 
-`tools/apple-api.py --check` がこの表と `Sources/` を突き合わせる。SDK の定数は `tools/apple-api-sdk.tsv`、
+`tools/apple-api.py --check` がこの表と各 unit の製品 file を突き合わせる。SDK の定数は `tools/apple-api-sdk.tsv`、
 受け持ちは `tools/apple-api-dispositions.tsv`、SDK が宣言しない名前は `tools/apple-api-undeclared.tsv` にある。
 
 ### Accessibility の通知 (37)
@@ -106,7 +106,7 @@ Apple が window manager のために用意した定数の一つ一つに、WM �
 | ``NSWorkspace.didMountNotification`` | - | 対象外 | `file-volume` file と volume の操作。 |
 | ``NSWorkspace.didPerformFileOperationNotification`` | - | 対象外 | `file-volume` file と volume の操作。 |
 | ``NSWorkspace.didRenameVolumeNotification`` | - | 対象外 | `file-volume` file と volume の操作。 |
-| ``NSWorkspace.didTerminateApplicationNotification`` | - | 対応 | `PluginCapsOverlay/CapsOverlay.swift` `Windows/WindowObserver.swift` 終了した app を忘れる。 |
+| ``NSWorkspace.didTerminateApplicationNotification`` | - | 対応 | `CapsOverlay/CapsOverlay.swift` `Windows/WindowObserver.swift` 終了した app を忘れる。 |
 | ``NSWorkspace.didUnhideApplicationNotification`` | - | 対応 | `Windows/WindowObserver.swift` unhide。window が戻るので即座に scan し直す。 |
 | ``NSWorkspace.didUnmountNotification`` | - | 対象外 | `file-volume` file と volume の操作。 |
 | ``NSWorkspace.didWakeNotification`` | - | 対応 | `Windows/WindowObserver.swift` wake で scan を再開し、topology からやり直す。 |
@@ -125,7 +125,7 @@ Apple が window manager のために用意した定数の一つ一つに、WM �
 |---|---|---|---|
 | ``NSApplication.didBecomeActiveNotification`` | - | 対象外 | `own-process` 自プロセスの NSApplication の通知。WM は他アプリの窓を対象にし、自プロセスの起動と終了は CLI が担う。 |
 | ``NSApplication.didChangeOcclusionStateNotification`` | Upon receiving this notification, you can query the NSApplication for its occlusion state. Note that this only notifies about changes in the state of the occ... | 対象外 | `own-process` 自プロセスの NSApplication の通知。WM は他アプリの窓を対象にし、自プロセスの起動と終了は CLI が担う。 |
-| ``NSApplication.didChangeScreenParametersNotification`` | - | 対応 | `Bar/StatusBar.swift` `Engine/Engine.swift` `PluginWallpaper/WallpaperPanel.swift` `UI/SidePanelButton.swift` display の構成の変化。 |
+| ``NSApplication.didChangeScreenParametersNotification`` | - | 対応 | `Bar/StatusBar.swift` `Engine/Engine.swift` `Wallpaper/WallpaperPanel.swift` `UI/SidePanelButton.swift` display の構成の変化。 |
 | ``NSApplication.didFinishLaunchingNotification`` | - | 対象外 | `own-process` 自プロセスの NSApplication の通知。WM は他アプリの窓を対象にし、自プロセスの起動と終了は CLI が担う。 |
 | ``NSApplication.didHideNotification`` | - | 対象外 | `own-process` 自プロセスの NSApplication の通知。WM は他アプリの窓を対象にし、自プロセスの起動と終了は CLI が担う。 |
 | ``NSApplication.didResignActiveNotification`` | - | 対象外 | `own-process` 自プロセスの NSApplication の通知。WM は他アプリの窓を対象にし、自プロセスの起動と終了は CLI が担う。 |
@@ -159,7 +159,7 @@ Apple が window manager のために用意した定数の一つ一つに、WM �
 | ``kAXIncrementAction`` | Increment the value of the UIElement. | 対象外 | `widget` window の中の部品の action。 |
 | ``kAXPickAction`` | Select the UIElement, such as a menu item. | 対象外 | `widget` window の中の部品の action。 |
 | ``kAXPressAction`` | Simulate clicking the UIElement, such as a button. | 対応 | `Engine/EngineFocus.swift` close command が close button を press する。 |
-| ``kAXRaiseAction`` | - | 対応 | `Engine/EngineZen.swift` `PluginCapsOverlay/CapsOverlay.swift` `Windows/AXKernel.swift` focus command が window を raise する。 |
+| ``kAXRaiseAction`` | - | 対応 | `Engine/EngineZen.swift` `CapsOverlay/CapsOverlay.swift` `Windows/AXKernel.swift` focus command が window を raise する。 |
 | ``kAXShowAlternateUIAction`` | Show alternate or hidden UI. | 対象外 | `widget` window の中の部品の action。 |
 | ``kAXShowDefaultUIAction`` | Show default UI. | 対象外 | `widget` window の中の部品の action。 |
 | ``kAXShowMenuAction`` | - | 対象外 | `widget` window の中の部品の action。 |
@@ -205,7 +205,7 @@ Apple が window manager のために用意した定数の一つ一つに、WM �
 | ``kAXFocusedApplicationAttribute`` | - | 同一の状態を別で受理 | `kAXFocusedWindowChangedNotification` frontmost は通知の pid で受け、属性では読まない。 |
 | ``kAXFocusedAttribute`` | Indicates whether the element is the current keyboard focus. It should be writable for any element that can accept keyboard focus, though you can only set th... | 同一の状態を別で受理 | `kAXFocusedWindowAttribute` どの window が focus しているかは app の AXFocusedWindow で読む。 |
 | ``kAXFocusedUIElementAttribute`` | - | 対象外 | `widget` window の中の部品の属性。WM は window 要素の属性だけを読む。 |
-| ``kAXFocusedWindowAttribute`` | - | 対応 | `PluginCapsOverlay/CapsOverlay.swift` `Windows/AXKernel.swift` frontmost の app の focused window を読む。 |
+| ``kAXFocusedWindowAttribute`` | - | 対応 | `CapsOverlay/CapsOverlay.swift` `Windows/AXKernel.swift` frontmost の app の focused window を読む。 |
 | ``kAXFrontmostAttribute`` | - | 同一の状態を別で受理 | `kAXRaiseAction` app の活性化は NSRunningApplication.activate と AXRaise で行う。 |
 | ``kAXFullScreenButtonAttribute`` | kAXFullScreenButtonAttribute | 対象外 | `no-command` native fullscreen への切り替えを button からしない。状態は SDK 外の AXFullScreen 属性で読む。 |
 | ``kAXGrowAreaAttribute`` | A convenience attribute so assistive apps can quickly access a window's grow area element. | 対象外 | `widget` window の中の部品の属性。WM は window 要素の属性だけを読む。 |
@@ -230,8 +230,8 @@ Apple が window manager のために用意した定数の一つ一つに、WM �
 | ``kAXLayoutSizeForScreenSizeParameterizedAttribute`` | - | 対象外 | `widget` window の中の部品の属性。WM は window 要素の属性だけを読む。 |
 | ``kAXLineForIndexParameterizedAttribute`` | - | 対象外 | `widget` window の中の部品の属性。WM は window 要素の属性だけを読む。 |
 | ``kAXLinkedUIElementsAttribute`` | - | 対象外 | `widget` window の中の部品の属性。WM は window 要素の属性だけを読む。 |
-| ``kAXMainAttribute`` | Whether a window is the main document window of an application. For an active app, the main window is the single active document window. For an inactive app,... | 対応 | `PluginCapsOverlay/CapsOverlay.swift` caps overlay が target の window を main にする。 |
-| ``kAXMainWindowAttribute`` | - | 対応 | `PluginCapsOverlay/CapsOverlay.swift` caps overlay が app の main window を読む。 |
+| ``kAXMainAttribute`` | Whether a window is the main document window of an application. For an active app, the main window is the single active document window. For an inactive app,... | 対応 | `CapsOverlay/CapsOverlay.swift` caps overlay が target の window を main にする。 |
+| ``kAXMainWindowAttribute`` | - | 対応 | `CapsOverlay/CapsOverlay.swift` caps overlay が app の main window を読む。 |
 | ``kAXMarkerTypeAttribute`` | - | 対象外 | `widget` window の中の部品の属性。WM は window 要素の属性だけを読む。 |
 | ``kAXMarkerTypeDescriptionAttribute`` | - | 対象外 | `widget` window の中の部品の属性。WM は window 要素の属性だけを読む。 |
 | ``kAXMarkerUIElementsAttribute`` | - | 対象外 | `widget` window の中の部品の属性。WM は window 要素の属性だけを読む。 |
@@ -258,14 +258,14 @@ Apple が window manager のために用意した定数の一つ一つに、WM �
 | ``kAXOverflowButtonAttribute`` | - | 対象外 | `widget` window の中の部品の属性。WM は window 要素の属性だけを読む。 |
 | ``kAXParentAttribute`` | Indicates the element's container element in the visual element hierarchy. A push button's kAXParentElement might be a window element or a group. A sheet's k... | 同一の状態を別で受理 | `kAXWindowsAttribute` 階層を辿らず、pid から app 要素を作って AXWindows を読む。 |
 | ``kAXPlaceholderValueAttribute`` | kAXPlaceholderValueAttribute | 対象外 | `widget` window の中の部品の属性。WM は window 要素の属性だけを読む。 |
-| ``kAXPositionAttribute`` | The global screen position of the top-left corner of an element. | 対応 | `Engine/FrameApplier.swift` `PluginCapsOverlay/CapsOverlay.swift` `Windows/AXKernel.swift` frame の読み書き。 |
+| ``kAXPositionAttribute`` | The global screen position of the top-left corner of an element. | 対応 | `Engine/FrameApplier.swift` `CapsOverlay/CapsOverlay.swift` `Windows/AXKernel.swift` frame の読み書き。 |
 | ``kAXPreviousContentsAttribute`` | - | 対象外 | `widget` window の中の部品の属性。WM は window 要素の属性だけを読む。 |
 | ``kAXProxyAttribute`` | A convenience attribute so assistive apps can quickly access a window's document proxy element. | 対象外 | `widget` window の中の部品の属性。WM は window 要素の属性だけを読む。 |
 | ``kAXRTFForRangeParameterizedAttribute`` | - | 対象外 | `widget` window の中の部品の属性。WM は window 要素の属性だけを読む。 |
 | ``kAXRangeForIndexParameterizedAttribute`` | - | 対象外 | `widget` window の中の部品の属性。WM は window 要素の属性だけを読む。 |
 | ``kAXRangeForLineParameterizedAttribute`` | - | 対象外 | `widget` window の中の部品の属性。WM は window 要素の属性だけを読む。 |
 | ``kAXRangeForPositionParameterizedAttribute`` | - | 対象外 | `widget` window の中の部品の属性。WM は window 要素の属性だけを読む。 |
-| ``kAXRoleAttribute`` | Identifies the basic type of an element. | 対応 | `PluginCapsOverlay/CapsOverlay.swift` `Windows/AXKernel.swift` `Windows/WindowCatalog.swift` window かどうかの判別。 |
+| ``kAXRoleAttribute`` | Identifies the basic type of an element. | 対応 | `CapsOverlay/CapsOverlay.swift` `Windows/AXKernel.swift` `Windows/WindowCatalog.swift` window かどうかの判別。 |
 | ``kAXRoleDescriptionAttribute`` | Required for all elements. Even in the worst case scenario where an element cannot | 対象外 | `assistive-tech` 支援技術向けの role の説明。 |
 | ``kAXRowCountAttribute`` | - | 対象外 | `widget` window の中の部品の属性。WM は window 要素の属性だけを読む。 |
 | ``kAXRowHeaderUIElementsAttribute`` | - | 対象外 | `widget` window の中の部品の属性。WM は window 要素の属性だけを読む。 |
@@ -288,12 +288,12 @@ Apple が window manager のために用意した定数の一つ一つに、WM �
 | ``kAXSharedFocusElementsAttribute`` | Returns an array of elements that also have keyboard focus when a given element has keyboard focus. A common usage of this attribute is to report that both a... | 対象外 | `widget` window の中の部品の属性。WM は window 要素の属性だけを読む。 |
 | ``kAXSharedTextUIElementsAttribute`` | Optional? | 対象外 | `widget` window の中の部品の属性。WM は window 要素の属性だけを読む。 |
 | ``kAXShownMenuUIElementAttribute`` | - | 対象外 | `widget` window の中の部品の属性。WM は window 要素の属性だけを読む。 |
-| ``kAXSizeAttribute`` | The vertical and horizontal dimensions of the element. | 対応 | `Engine/FrameApplier.swift` `PluginCapsOverlay/CapsOverlay.swift` `Windows/AXKernel.swift` frame の読み書き。 |
+| ``kAXSizeAttribute`` | The vertical and horizontal dimensions of the element. | 対応 | `Engine/FrameApplier.swift` `CapsOverlay/CapsOverlay.swift` `Windows/AXKernel.swift` frame の読み書き。 |
 | ``kAXSortDirectionAttribute`` | - | 対象外 | `widget` window の中の部品の属性。WM は window 要素の属性だけを読む。 |
 | ``kAXSplittersAttribute`` | - | 対象外 | `widget` window の中の部品の属性。WM は window 要素の属性だけを読む。 |
 | ``kAXStringForRangeParameterizedAttribute`` | - | 対象外 | `widget` window の中の部品の属性。WM は window 要素の属性だけを読む。 |
 | ``kAXStyleRangeForIndexParameterizedAttribute`` | - | 対象外 | `widget` window の中の部品の属性。WM は window 要素の属性だけを読む。 |
-| ``kAXSubroleAttribute`` | More specifically identifies the type of an element beyond the basic type provided | 対応 | `PluginCapsOverlay/CapsOverlay.swift` `Windows/WindowCatalog.swift` tiled、floating、unmanaged の分類。 |
+| ``kAXSubroleAttribute`` | More specifically identifies the type of an element beyond the basic type provided | 対応 | `CapsOverlay/CapsOverlay.swift` `Windows/WindowCatalog.swift` tiled、floating、unmanaged の分類。 |
 | ``kAXTabsAttribute`` | - | 対象外 | `widget` window の中の部品の属性。WM は window 要素の属性だけを読む。 |
 | ``kAXTextAttribute`` | - | 対象外 | `widget` window の中の部品の属性。WM は window 要素の属性だけを読む。 |
 | ``kAXTitleAttribute`` | The localized, human-readable string that is displayed as part of the element's normal visual interface. For example, an OK button's kAXTitleElement is the s... | 対応 | `Engine/EngineEvents.swift` `Windows/WindowCatalog.swift` title を読む。 |
@@ -318,7 +318,7 @@ Apple が window manager のために用意した定数の一つ一つに、WM �
 | ``kAXVisibleTextAttribute`` | - | 対象外 | `widget` window の中の部品の属性。WM は window 要素の属性だけを読む。 |
 | ``kAXWarningValueAttribute`` | - | 対象外 | `widget` window の中の部品の属性。WM は window 要素の属性だけを読む。 |
 | ``kAXWindowAttribute`` | A short cut for traversing an element's parent hierarchy until an element of role kAXWindowRole is found. Note that the value for kAXWindowAttribute should n... | 同一の状態を別で受理 | `kAXWindowsAttribute` 階層を辿らず、pid から app 要素を作って AXWindows を読む。値は role の AXWindow と同じ文字列。 |
-| ``kAXWindowsAttribute`` | - | 対応 | `Engine/EngineEvents.swift` `PluginCapsOverlay/CapsOverlay.swift` `Windows/WindowCatalog.swift` app の window 一覧。 |
+| ``kAXWindowsAttribute`` | - | 対応 | `Engine/EngineEvents.swift` `CapsOverlay/CapsOverlay.swift` `Windows/WindowCatalog.swift` app の window 一覧。 |
 | ``kAXYearFieldAttribute`` | Convenience attribute that yields the year field of a date field element. | 対象外 | `widget` window の中の部品の属性。WM は window 要素の属性だけを読む。 |
 | ``kAXZoomButtonAttribute`` | A convenience attribute so assistive apps can quickly access a window's zoom button element. | 対応 | `Windows/AXKernel.swift` window が main window の操作を持つかの判別。 |
 
@@ -383,7 +383,7 @@ Apple が window manager のために用意した定数の一つ一つに、WM �
 | ``kAXToolbarRole`` | - | 対象外 | `widget` window の中の部品。 |
 | ``kAXUnknownRole`` | - | 対象外 | `not-window` role が不明な要素。WM は role が AXWindow の要素だけを window として扱う。 |
 | ``kAXValueIndicatorRole`` | - | 対象外 | `widget` window の中の部品。 |
-| ``kAXWindowRole`` | - | 対応 | `PluginCapsOverlay/CapsOverlay.swift` `Windows/AXKernel.swift` `Windows/WindowCatalog.swift` role が AXWindow の要素だけを window として扱う。 |
+| ``kAXWindowRole`` | - | 対応 | `CapsOverlay/CapsOverlay.swift` `Windows/AXKernel.swift` `Windows/WindowCatalog.swift` role が AXWindow の要素だけを window として扱う。 |
 
 ### Accessibility の subrole (37)
 
@@ -414,7 +414,7 @@ Apple が window manager のために用意した定数の一つ一つに、WM �
 | ``kAXSecureTextFieldSubrole`` | - | 対象外 | `widget` window の中の部品、または window の button の subrole。 |
 | ``kAXSeparatorDockItemSubrole`` | - | 対象外 | `not-window` Dock の item。 |
 | ``kAXSortButtonSubrole`` | - | 対象外 | `widget` window の中の部品、または window の button の subrole。 |
-| ``kAXStandardWindowSubrole`` | - | 対応 | `PluginCapsOverlay/CapsOverlay.swift` `Windows/WindowCatalog.swift` tiled に分類する。 |
+| ``kAXStandardWindowSubrole`` | - | 対応 | `CapsOverlay/CapsOverlay.swift` `Windows/WindowCatalog.swift` tiled に分類する。 |
 | ``kAXSwitchSubrole`` | - | 対象外 | `widget` window の中の部品、または window の button の subrole。 |
 | ``kAXSystemDialogSubrole`` | - | 対応 | `Windows/WindowCatalog.swift` main window の操作を持てば tiled、持たなければ floating に追う。 |
 | ``kAXSystemFloatingWindowSubrole`` | - | 同一の状態を別で受理 | `kAXSubroleAttribute` subrole の switch の default で unmanaged になる。 |

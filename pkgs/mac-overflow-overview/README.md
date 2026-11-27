@@ -7,7 +7,7 @@ AX API + 画面外駐機による仮想workspace (SIP無効化なし) で実装�
 
 ## 構成
 
-`Sources/`は機能ごとのfolderに分かれる (`Engine/`、`Model/`、`Windows/`、`Spaces/`、`UI/`、`Bar/`、`Slide/`、`Persistence/`、`Support/`、`Daemon/`、`SelfTests/`)。pluginは`Plugin`で始まるfolder (`PluginCapsOverlay/`、`PluginKittyTint/`、`PluginWallpaper/`) に分かれ、nixの`plugins`引数がbuild時に選ぶ。以下の表のpathは`Sources/`基準の相対pathである。
+`Sources/OverflowKit/`は機能ごとのfolderに分かれる (`Engine/`、`Model/`、`Windows/`、`Spaces/`、`UI/`、`Bar/`、`Slide/`、`Persistence/`、`Support/`、`Daemon/`)。self-testは`Sources/OverflowSelfTests/`、CLIは`Sources/CLI/`に置く。pluginは`plugins/`の下のfolder (`CapsOverlay/`、`KittyTint/`、`Wallpaper/`) に分かれ、nixの`plugins`引数がbuild時に選ぶ。以下の表のpathは`<unit名>/<unit内の相対path>`である。
 
 <!-- sources-counts -->
 | ディレクトリ | 層 | ファイル数 |
@@ -22,15 +22,15 @@ AX API + 画面外駐機による仮想workspace (SIP無効化なし) で実装�
 | `Engine/` | 5 | 36 |
 | `UI/` | 6 | 4 |
 | `Daemon/` | 7 | 2 |
-| `SelfTests/` | 7 | 41 |
-| `PluginCapsOverlay/` | 8 | 4 |
-| `PluginKittyTint/` | 8 | 1 |
-| `PluginWallpaper/` | 8 | 3 |
+| `OverflowSelfTests/` | 7 | 41 |
+| `CapsOverlay/` | 8 | 4 |
+| `KittyTint/` | 8 | 1 |
+| `Wallpaper/` | 8 | 3 |
 | `CLI/` | 9 | 2 |
 | `tests/` | - | 1 |
 <!-- /sources-counts -->
 
-moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1つ。`Package.swift`は`Sources/Plugin*`を走査してpluginのtargetを作り、`OverflowKit`から除外する。`OverflowKit`は`SelfTests/`と`CLI/`とpluginを除く`Sources/`、`OverflowSelfTests`は`SelfTests/`で`@testable import OverflowKit`により内部に触れる。`CLI/`はexecutableで両方と選択されたpluginに依存する。nix buildは`plugins`引数のlistだけを`swiftc`でcompileして1本のbinaryにlinkする。`@testable`のために`OverflowKit`とplugin targetは`-enable-testing`でcompileする (`Package.swift`の`unsafeFlags`)。
+moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1つ。`Package.swift`は`plugins/`を走査してpluginのtargetを作る。`OverflowKit`は`Sources/OverflowKit/`、`OverflowSelfTests`は`Sources/OverflowSelfTests/`で`@testable import OverflowKit`により内部に触れる。`CLI/`はexecutableで両方と選択されたpluginに依存する。nix buildは`plugins`引数のlistだけを`swiftc`でcompileして1本のbinaryにlinkする。`@testable`のために`OverflowKit`とplugin targetは`-enable-testing`でcompileする (`Package.swift`の`unsafeFlags`)。
 
 | ファイル | 役割 |
 |---|---|
@@ -84,8 +84,8 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `Engine/EngineNavigation.swift` | workspace切替・pan・window移動・column密度 |
 | `Engine/EngineMaximize.swift` | maximize (Hyprland `fullscreen` mode 1 core相当): `Workspace.maximized`フラグ、tiling area pin、focus lock、move no-op |
 | `Engine/EngineNativeFullscreen.swift` | native fullscreenの検出 (`fullscreenShaped`・flag不一致)・probe・復帰。frameとmonitorから判定するpure層とengine操作 |
-| `PluginCapsOverlay/CapsOverlay.swift` | caps overlay: Caps Lock toggle、中央配置、tile退避、workspace model外管理。`LayoutExtension`と`InputExtension`を単一所有し、engineの操作は`PluginHost`越しにだけ呼ぶ |
-| `PluginCapsOverlay/CapsOverlayRules.swift` | caps overlayのpure規則: capture要否、zen所有、key window選択のladder |
+| `CapsOverlay/CapsOverlay.swift` | caps overlay: Caps Lock toggle、中央配置、tile退避、workspace model外管理。`LayoutExtension`と`InputExtension`を単一所有し、engineの操作は`PluginHost`越しにだけ呼ぶ |
+| `CapsOverlay/CapsOverlayRules.swift` | caps overlayのpure規則: capture要否、zen所有、key window選択のladder |
 | `Engine/EngineZen.swift` | zen mode: `Workspace.zen`フラグで対象windowを中央揃え領域 (panel予約なし) 中央·所定幅 (default 0.6) にpinし、他windowをcorner駐機に退けるpublication-only override。focus gate・pan退出・overview選択commitのzen swap・dockのz軸raise |
 | `Engine/UIOutlets.swift` | EngineがUIに求める操作のprotocol (`OverviewPresenting`/`ActiveBorderPresenting`)。実装は`UI/`が持ち、EngineはUIの型名を書かない |
 | `Engine/Plugin.swift` | pluginのprotocol (`OverflowPlugin`/`PluginCommandSpec`/`PluginContext`/`PluginEvents`/`PluginHost`)、`Engine`が準拠するhostと単一所有の`LayoutExtension`/`InputExtension`、commandの登録 (`PluginCommands`) |
@@ -98,7 +98,7 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `UI/SidePanelButton.swift` | 画面端常駐のtoggle strip (borderless panel、clickで開閉)。右端=side panel dock、左端=壁紙picker |
 | `UI/InputController.swift` | event tapの入力: caps lock状態 (`IOHIDSetModifierLockState`)、gesture/click、wheelのworkspace移動 |
 | `Support/WallpaperCache.swift` | desktop pictureの共用decode cache (slide proxyのcoverとoverview背景で同一fileを1枚だけ保持)。URL+mtime+単調boundキー、decodeはモニタ物理解像度上限のImageIO downsample (2026-08-28の節) |
-| `PluginWallpaper/WallpaperPanel.swift` | 左端の壁紙picker: daemon所有のoverlay NSPanel。`[wallpaper] directory`の画像list (thumbnailはImageIOでbackground decode)、clickで全desktopへ適用 (System Events経由のosascript)、現在の壁紙はactive gradient枠で強調、outside click・選択で閉じる |
+| `Wallpaper/WallpaperPanel.swift` | 左端の壁紙picker: daemon所有のoverlay NSPanel。`[wallpaper] directory`の画像list (thumbnailはImageIOでbackground decode)、clickで全desktopへ適用 (System Events経由のosascript)、現在の壁紙はactive gradient枠で強調、outside click・選択で閉じる |
 | `Engine/EnginePlacement.swift` | tiled/floating遷移・新規window挿入 (`insertWindow`/`applyInsertion`、pointer計画の共有入口) |
 | `Engine/EngineWindowTransfer.swift` / `Engine/EngineCreatedPlacement.swift` | 可視画面間の明示的な配置、ポインター画面への新規配置、title/slide待機中のdisplay選択保持。背景admissionとは分離 |
 | `Engine/FocusArbiter.swift` | engine発focusのintent管理・activation echo guard・ bounded再assert |
@@ -118,25 +118,25 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `CLI/main.swift` | `--self-test` / `daemon` / `bar` / CLI。SIGTERM復帰、flock単一instance |
 | `CLI/InstalledPlugins.swift` | `tools/plugin-list.py --emit-swift`が生成する合成根。nixの`plugins` listの型とpluginのself-test suiteを持つ |
 | `Daemon/DaemonMain.swift` / `Daemon/Bench.swift` | `daemon` コマンドの合成根 (`DaemonMain` と `NSApplicationDelegate`) と開発用の `Bench` |
-| `SelfTests/SelfTest.swift` / `SelfTests/SelfTestModel.swift` / `SelfTests/SelfTestEngine.swift` | Hyprland版ctestの移植とmodel/engine core (column挿入・geometry・publication generation・float/workspace保持) |
-| `SelfTests/SelfTestLifecycle.swift` / `SelfTests/SelfTestRestart.swift` / `SelfTests/SelfTestPlatform.swift` | engine入口のlifecycle回帰 (native Space往復・focus flip・gate)、再起動/Cmd+Q/close、platform分類 (wine loader除外・box unmap・画像) |
-| `SelfTests/SelfTestDisplayHealth.swift` / `SelfTests/SelfTestDisplayIsolation.swift` / `SelfTests/SelfTestDisplayOverrides.swift` / `SelfTests/SelfTestDisplayRouting.swift` / `SelfTests/SelfTestDisplayTransfer.swift` | displayの分離・routing・override・transfer: 画面ごとのcontextを越えてfocus/publicationが干渉しないこと |
-| `SelfTests/SelfTestSpace.swift` / `SelfTests/SelfTestSpaceRouting.swift` / `SelfTests/SelfTestSpaceTopology.swift` / `SelfTests/SelfTestSuspension.swift` | display contextのassignment/focus、native switchのepoch、managed snapshotの往復、suspended displayの応答 |
-| `SelfTests/SelfTestLatency.swift` / `SelfTests/SelfTestBorder.swift` / `SelfTests/SelfTestDelivery.swift` / `SelfTests/SelfTestOpenReassert.swift` / `SelfTests/SelfTestRetry.swift` / `SelfTests/SelfTestRetrySize.swift` / `SelfTests/SelfTestTrace.swift` | 100ms budgetの検証ラダー (retry・border tick・delivery owed write)、openの0.6秒再適用、trace seam |
-| `SelfTests/SelfTestNotifications.swift` | Appleの通知の受け持ちの回帰 (window通知の名前→event、app通知の登録と再試行、titleの読み直しのcoalesce、sleepとsessionによるscanの停止と再開、roleが`AXWindow`でない作成要素の分類) |
-| `SelfTests/SelfTestAudit.swift` | 不変条件ごとのwitnessとreachability、合法なtransientのpositive test |
-| `SelfTests/SelfTestGen.swift` | 決定的なsplitmix64乱数とseed付きop stream |
-| `SelfTests/SelfTestProperty.swift` | modelのproperty suite (20 seed × 150 op)、greedy shrinker、`MOO_PROPERTY_SEED` replay |
-| `SelfTests/SelfTestPropertyEngine.swift` | engineのproperty suite (`FixtureWorld`、6 seed × 60 op、pid帯とAX laneの返却) |
-| `SelfTests/SelfTestRobustness.swift` | robustness系suiteのdispatcher (unitごとに1行を足す) |
-| `SelfTests/SelfTestFaultsCatalog.swift` | catalogのfault injection: 部分listing・live windowの欠落・mass vanishのladder・H20の猶予 (windowList seam経由) |
-| `SelfTests/SelfTestFaultsEngine.swift` | engineのfault-injection test (drag rollbackが他のwindowの移動を巻き戻さないこと、origin の復元、commit済み移動の非復元) |
-| `SelfTests/SelfTestPanel.swift` / `SelfTests/SelfTestMaximize.swift` / `SelfTests/SelfTestZen.swift` / `SelfTests/SelfTestNativeFullscreen.swift` / `SelfTests/SelfTestBar.swift` / `SelfTests/SelfTestTint.swift` | panel dock、maximize/zen/native fullscreen、status bar、solid-black tint |
-| `SelfTests/SelfTestCapsLock.swift` / `SelfTests/SelfTestOverlaySeam.swift` | caps lockのkey決定 (core inputが`caps-overlay.enabled`を読む)、layout/input extension越しのengine gate (overlay frame・newcomer・retreat・zen・release) |
-| `SelfTests/SelfTestPersistence.swift` / `SelfTests/SelfTestWallpaperCache.swift` | state.jsonのflushと版移行、共用wallpaper cache (bound計算・hit/再decode契約・実decode上限) |
-| `SelfTests/SelfTestSuite.swift` | pluginのself-test suiteの型 (`SelfTestSuite`/`PluginSelfTests`)。`SelfTest.run(pluginSuites:)`はcoreのsuiteの後にpluginのsuiteを走らせる |
-| `PluginCapsOverlay/Plugin.swift` / `PluginKittyTint/Plugin.swift` / `PluginWallpaper/Plugin.swift` | pluginの入口。`PluginCapsOverlay`は`CapsOverlayController`を所有し、layout/input extensionを1回だけclaimして`caps-overlay <toggle|status>` commandを宣言する。`PluginWallpaper`は壁紙picker (`WallpaperPanelController`) と左端stripを所有し、`wallpaper` commandを宣言する。`PluginKittyTint`は購読だけで`start()`は空 |
-| `PluginCapsOverlay/SelfTestCapsOverlay.swift` / `PluginWallpaper/SelfTestWallpaperPanel.swift` | pluginのself-test (caps overlayのpure規則とclaimの単一所有、壁紙pickerのframe・listing・scroll・hit test・apply script)。自由関数を`Feature.selfTests`に並べ、`InstalledPlugins`経由で走る |
+| `OverflowSelfTests/SelfTest.swift` / `OverflowSelfTests/SelfTestModel.swift` / `OverflowSelfTests/SelfTestEngine.swift` | Hyprland版ctestの移植とmodel/engine core (column挿入・geometry・publication generation・float/workspace保持) |
+| `OverflowSelfTests/SelfTestLifecycle.swift` / `OverflowSelfTests/SelfTestRestart.swift` / `OverflowSelfTests/SelfTestPlatform.swift` | engine入口のlifecycle回帰 (native Space往復・focus flip・gate)、再起動/Cmd+Q/close、platform分類 (wine loader除外・box unmap・画像) |
+| `OverflowSelfTests/SelfTestDisplayHealth.swift` / `OverflowSelfTests/SelfTestDisplayIsolation.swift` / `OverflowSelfTests/SelfTestDisplayOverrides.swift` / `OverflowSelfTests/SelfTestDisplayRouting.swift` / `OverflowSelfTests/SelfTestDisplayTransfer.swift` | displayの分離・routing・override・transfer: 画面ごとのcontextを越えてfocus/publicationが干渉しないこと |
+| `OverflowSelfTests/SelfTestSpace.swift` / `OverflowSelfTests/SelfTestSpaceRouting.swift` / `OverflowSelfTests/SelfTestSpaceTopology.swift` / `OverflowSelfTests/SelfTestSuspension.swift` | display contextのassignment/focus、native switchのepoch、managed snapshotの往復、suspended displayの応答 |
+| `OverflowSelfTests/SelfTestLatency.swift` / `OverflowSelfTests/SelfTestBorder.swift` / `OverflowSelfTests/SelfTestDelivery.swift` / `OverflowSelfTests/SelfTestOpenReassert.swift` / `OverflowSelfTests/SelfTestRetry.swift` / `OverflowSelfTests/SelfTestRetrySize.swift` / `OverflowSelfTests/SelfTestTrace.swift` | 100ms budgetの検証ラダー (retry・border tick・delivery owed write)、openの0.6秒再適用、trace seam |
+| `OverflowSelfTests/SelfTestNotifications.swift` | Appleの通知の受け持ちの回帰 (window通知の名前→event、app通知の登録と再試行、titleの読み直しのcoalesce、sleepとsessionによるscanの停止と再開、roleが`AXWindow`でない作成要素の分類) |
+| `OverflowSelfTests/SelfTestAudit.swift` | 不変条件ごとのwitnessとreachability、合法なtransientのpositive test |
+| `OverflowSelfTests/SelfTestGen.swift` | 決定的なsplitmix64乱数とseed付きop stream |
+| `OverflowSelfTests/SelfTestProperty.swift` | modelのproperty suite (20 seed × 150 op)、greedy shrinker、`MOO_PROPERTY_SEED` replay |
+| `OverflowSelfTests/SelfTestPropertyEngine.swift` | engineのproperty suite (`FixtureWorld`、6 seed × 60 op、pid帯とAX laneの返却) |
+| `OverflowSelfTests/SelfTestRobustness.swift` | robustness系suiteのdispatcher (unitごとに1行を足す) |
+| `OverflowSelfTests/SelfTestFaultsCatalog.swift` | catalogのfault injection: 部分listing・live windowの欠落・mass vanishのladder・H20の猶予 (windowList seam経由) |
+| `OverflowSelfTests/SelfTestFaultsEngine.swift` | engineのfault-injection test (drag rollbackが他のwindowの移動を巻き戻さないこと、origin の復元、commit済み移動の非復元) |
+| `OverflowSelfTests/SelfTestPanel.swift` / `OverflowSelfTests/SelfTestMaximize.swift` / `OverflowSelfTests/SelfTestZen.swift` / `OverflowSelfTests/SelfTestNativeFullscreen.swift` / `OverflowSelfTests/SelfTestBar.swift` / `OverflowSelfTests/SelfTestTint.swift` | panel dock、maximize/zen/native fullscreen、status bar、solid-black tint |
+| `OverflowSelfTests/SelfTestCapsLock.swift` / `OverflowSelfTests/SelfTestOverlaySeam.swift` | caps lockのkey決定 (core inputが`caps-overlay.enabled`を読む)、layout/input extension越しのengine gate (overlay frame・newcomer・retreat・zen・release) |
+| `OverflowSelfTests/SelfTestPersistence.swift` / `OverflowSelfTests/SelfTestWallpaperCache.swift` | state.jsonのflushと版移行、共用wallpaper cache (bound計算・hit/再decode契約・実decode上限) |
+| `OverflowSelfTests/SelfTestSuite.swift` | pluginのself-test suiteの型 (`SelfTestSuite`/`PluginSelfTests`)。`SelfTest.run(pluginSuites:)`はcoreのsuiteの後にpluginのsuiteを走らせる |
+| `CapsOverlay/Plugin.swift` / `KittyTint/Plugin.swift` / `Wallpaper/Plugin.swift` | pluginの入口。`CapsOverlay`は`CapsOverlayController`を所有し、layout/input extensionを1回だけclaimして`caps-overlay <toggle|status>` commandを宣言する。`Wallpaper`は壁紙picker (`WallpaperPanelController`) と左端stripを所有し、`wallpaper` commandを宣言する。`PluginKittyTint`は購読だけで`start()`は空 |
+| `CapsOverlay/SelfTestCapsOverlay.swift` / `Wallpaper/SelfTestWallpaperPanel.swift` | pluginのself-test (caps overlayのpure規則とclaimの単一所有、壁紙pickerのframe・listing・scroll・hit test・apply script)。自由関数を`Feature.selfTests`に並べ、`InstalledPlugins`経由で走る |
 | `tests/RuntimeLatencyMonitor.swift` | CGWindowList frame cluster計測。Nix checkでpure cluster self-testを実行 |
 
 ## Apple の API との対応
@@ -173,9 +173,9 @@ Appleがwindow managerのために用意した定数の一つ一つに、WMの�
 
 ## plugin
 
-pluginは`Sources/`直下の`Plugin`で始まるdirectory 1つと、それが作るSwift module 1つ。daemonと同じbinaryにlinkされるが、`OverflowKit`には入らない (`Package.swift`は`Sources/Plugin*`を走査してtargetを作り、`OverflowKit`の`exclude`に足す。nix buildは`plugins`引数のmoduleだけをcompileしてlinkする)。`bar`は`Sources/Bar/`のcoreで、pluginではない (別processの`bar`コマンド)。
+pluginは`plugins/`直下のdirectory 1つと、それが作るSwift module 1つ (directory名がmodule名)。daemonと同じbinaryにlinkされるが、`OverflowKit`には入らない (`Package.swift`は`plugins/`を走査してtargetを作る。nix buildは`plugins`引数のmoduleだけをcompileしてlinkする)。`bar`は`Sources/OverflowKit/Bar/`のcoreで、pluginではない (別processの`bar`コマンド)。
 
-入口は`Sources/Plugin<Name>/Plugin.swift`の`public final class Feature: OverflowPlugin` 1つだけ (`tools/plugin-list.py`がそう要求する)。状態は`Feature`が所有し、engineの操作は`PluginContext.host` (`PluginHost`。`Engine`が準拠する) 越しにだけ呼ぶ。`Engine`の型は受け取らない。
+入口は`plugins/<Name>/Plugin.swift`の`public final class Feature: OverflowPlugin` 1つだけ (`tools/plugin-list.py`がそう要求する)。状態は`Feature`が所有し、engineの操作は`PluginContext.host` (`PluginHost`。`Engine`が準拠する) 越しにだけ呼ぶ。`Engine`の型は受け取らない。
 
 daemonが呼ぶ順:
 
@@ -189,23 +189,23 @@ daemonが呼ぶ順:
 
 commandは`static let commands: [PluginCommandSpec]`に`Feature.make("usage", on: Feature.self) { feature, args in ... }`で宣言する。名前は`usage`の先頭語。daemonは起動時に`engine.add(command:)`で`PluginCommands`へ登録し、`perform`がcoreのswitchより先に引く。CLIのusageも同じ`commands`から作る。
 
-extension点 (`LayoutExtension`/`InputExtension`) は単一所有。`context.host.claim(layoutExtension:)`と`claim(inputExtension:)`が`Bool`を返し、2人目は拒否されてstderrにclaimantの型名が出る。`PluginCapsOverlay`は`CapsOverlayController`で両方を1回だけclaimする。
+extension点 (`LayoutExtension`/`InputExtension`) は単一所有。`context.host.claim(layoutExtension:)`と`claim(inputExtension:)`が`Bool`を返し、2人目は拒否されてstderrにclaimantの型名が出る。`CapsOverlay`は`CapsOverlayController`で両方を1回だけclaimする。
 
-self-testはpluginのdirectoryに置く自由関数 (`func name(_ test: inout SelfTest)`) で、`extension Feature: PluginSelfTests`の`static let selfTests: [SelfTestSuite]`に並べる。`--self-test`はcoreのsuiteの後にこれらを走らせる (`SelfTest.run(pluginSuites:)`)。pluginのdirectory内で`extension SelfTest`を書くと、そのblockは`SelfTests`に帰属し、pluginの型を使った時点で`SelfTests uses Plugin<Name>`としてlayer gateが落とす。
+self-testはpluginのdirectoryに置く自由関数 (`func name(_ test: inout SelfTest)`) で、`extension Feature: PluginSelfTests`の`static let selfTests: [SelfTestSuite]`に並べる。`--self-test`はcoreのsuiteの後にこれらを走らせる (`SelfTest.run(pluginSuites:)`)。pluginのdirectory内で`extension SelfTest`を書くと、そのblockは`OverflowSelfTests`に帰属し、pluginの型を使った時点で`OverflowSelfTests uses <Name>`としてlayer gateが落とす。
 
 pluginを足す順:
 
-1. `Sources/Plugin<Name>/`を作り、`Plugin.swift`に`Feature`を書く
+1. `plugins/<Name>/`を作り、`Plugin.swift`に`Feature`を書く
 2. pluginのdirectoryを追加・削除したときは`swift package purge-cache`を実行する (SwiftPMはmanifestのdirectory走査をcacheする。nix buildは毎回評価するので不要)
 3. `python3 tools/plugin-list.py --emit-swift > Sources/CLI/InstalledPlugins.swift`で合成根を再生成してcommitする。toolはnixの既定listを選択として読むので、新名がまだlistにないときは`--plugins`で渡す
 4. `pkgs/mac-overflow-overview.nix`の既定の`plugins` listに名前を足す (手で保つ唯一のlist)
 5. `python3 tools/layer-gate.py` (`Plugins` rank。pluginは他のpluginを使ってはならない) と`python3 tools/plugin-list.py --check`
-6. `plugins = [ "Plugin<Name>" ]`と`plugins = []`の両方でbuildする
+6. `plugins = [ "<Name>" ]`と`plugins = []`の両方でbuildする
 
-build時の選択はderivationの`plugins`引数。既定は`[ "PluginCapsOverlay" "PluginKittyTint" "PluginWallpaper" ]`。空listはcoreだけ、単独・組み合わせは名前を並べる。
+build時の選択はderivationの`plugins`引数。既定は`[ "CapsOverlay" "KittyTint" "Wallpaper" ]`。空listはcoreだけ、単独・組み合わせは名前を並べる。
 
 ```sh
-nix-build -E 'with import <nixpkgs> {}; callPackage ./pkgs/mac-overflow-overview.nix { plugins = [ "PluginWallpaper" ]; }'
+nix-build -E 'with import <nixpkgs> {}; callPackage ./pkgs/mac-overflow-overview.nix { plugins = [ "Wallpaper" ]; }'
 ```
 
 pluginを外すとmoduleごとlinkされないので、そのcommandはusageにもdaemonのdispatchにも現れない。
@@ -391,7 +391,7 @@ plugin操作のchordを同一にする。OptionはHyprlandのAltに対応する�
 
 入力はdaemon自身の単一CGEvent tapが所有する:
 
-- **マウス chord (横pan・workspace click移動)** — `Sources/UI/InputController.swift`が
+- **マウス chord (横pan・workspace click移動)** — `Sources/OverflowKit/UI/InputController.swift`が
   直接処理する。macOSの方針で修飾keyはOptionを使う
   (keyboardのSuper=Command対応とは別枠。旧AeroSpace設定もAlt+wheelだった)。
   Option+wheelは20ms windowでstep数を累積してengine.panを直接呼ぶ (step数は完全保存、
@@ -755,7 +755,7 @@ macOS版ではengineがcore相当も持つ (`EngineMaximize.swift`)。挙動はH
   daemon再起動を跨いで維持)、`status`の各workspaceに`maximized`として出る
 - native fullscreen (緑ボタン / mode 0) は従来どおり管理外 (下の制約)
   最後に重ね描きする。
-  通常tiling中もfocused windowには`Sources/UI/ActiveBorder.swift`がactive gradientの枠を
+  通常tiling中もfocused windowには`Sources/OverflowKit/UI/ActiveBorder.swift`がactive gradientの枠を
   付ける (Hyprland `col.active_border`相当): DropIndicatorと同じ作りのclick-through
   panel 1枚をwindowの実際のframeへ重ね、幅は`border_size`そのまま (`size = 0`で
   Hyprland同様無効)。frameはwindow-serverの単一window query (~1ms、AX IPCなし)
@@ -1612,7 +1612,7 @@ bezier移植・config parser・駐機geometry・workspace navigation・IPC parse
 testを含む。AXとScreenCaptureKitの実機挙動は手動確認。`--self-test`のtraceは
 一時ディレクトリへ書き、liveの`trace.log`と`trace.enabled`には触れない。
 
-`--self-test`と`--bench`は`SelfTests/` (`OverflowSelfTests`) に入る。`-enable-testing`の
+`--self-test`と`--bench`は`Sources/OverflowSelfTests/` (`OverflowSelfTests`) に入る。`-enable-testing`の
 costを`--bench`のmedian (5回、2026-11-26) で比べた。Xcode 27.2のbuildでは、flagなしの
 単一moduleに対してflagありは0.97–1.02倍、3 module分けは0.97–1.03倍だった。nix (swift 5.10.1)
 のbuildでは、分ける前に対して0.92–1.00倍だった。いずれもrun間の揺らぎの中にある。
@@ -1620,16 +1620,16 @@ costを`--bench`のmedian (5回、2026-11-26) で比べた。Xcode 27.2のbuild�
 `checkPhase`はその前に`tools/layer-gate.py`を走らせる。moduleごとのSILと各ファイルが
 書いた型名からディレクトリ間の参照を読み、層順序 (`Model`, `Support`,
 `Spaces`/`Bar`, `Windows`/`Persistence`/`Slide`, `Engine`, `UI`,
-`Daemon`/`SelfTests`, `Plugins`, `CLI`) の上向き参照が`tools/layer-baseline.tsv`に載った対以外に
-ないことを確かめる。`Plugins`は`Plugin`で始まるディレクトリが入る予約rankで、pluginが
+`Daemon`/`OverflowSelfTests`, `Plugins`, `CLI`) の上向き参照が`tools/layer-baseline.tsv`に載った対以外に
+ないことを確かめる。`Plugins`は`plugins/`の各ディレクトリが入る予約rankで、pluginが
 別のpluginを名指すと`plugin A uses plugin B`として落ちる。載った対が解消されたら行を消す
 (消さないと失敗する)。毎回、`Model/`に`Engine`を書き足したコピー、`Model/`に
-`PluginCapsOverlay.Feature`を書き足したコピー、`PluginWallpaper/`に
-`PluginCapsOverlay.Feature`を書き足したコピーをgateが拒むことも確かめる。
+`CapsOverlay.Feature`を書き足したコピー、`Wallpaper/`に
+`CapsOverlay.Feature`を書き足したコピーをgateが拒むことも確かめる。
 `python3 tools/layer-gate.py --compare-xref DIR`は`tools/xref.py`の出力との差を並べる。
 
 `checkPhase`は次に`tools/readme-tables.py --check`を走らせる。構成の表が`Sources/`と
-`tests/`の全ファイルを1回ずつ挙げ、ディレクトリごとの層とファイル数のblockが木と一致し、
+`plugins/`と`tests/`の全ファイルを1回ずつ挙げ、ディレクトリごとの層とファイル数のblockが木と一致し、
 設定キーの表が`Config.swift`のキーと一致することを確かめる。表のblockは
 `--write --config DIR` (DIRは`tools/config-usage.py --out`の出力) で作り直す。
 
@@ -1641,8 +1641,8 @@ costを`--bench`のmedian (5回、2026-11-26) で比べた。Xcode 27.2のbuild�
 
 ### pluginを足す
 
-1. `Sources/Plugin<Name>/Plugin.swift`に`public final class Feature: OverflowPlugin`を置く。
-2. `pkgs/mac-overflow-overview.nix`の`plugins`の既定listに`"Plugin<Name>"`を1語足す。
+1. `plugins/<Name>/Plugin.swift`に`public final class Feature: OverflowPlugin`を置く。
+2. `pkgs/mac-overflow-overview.nix`の`plugins`の既定listに`"<Name>"`を1語足す。
 3. `python3 tools/plugin-list.py --emit-swift > Sources/CLI/InstalledPlugins.swift`で合成根を作り直す。
 4. `swift package purge-cache`を実行する。SwiftPMのmanifest cacheは`Package.swift`の内容でしか無効化されず、directoryの追加を見ない。
 5. `python3 tools/plugin-list.py --check`と`swift build`で確かめる。

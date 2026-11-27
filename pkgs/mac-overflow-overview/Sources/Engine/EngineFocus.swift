@@ -453,8 +453,10 @@ extension Engine {
         workspace: Workspace,
         monitor: MonitorInfo
     ) -> Double? {
-        workspace.state.displayedPage = page
-        guard let page else { return nil }
+        if let index = store.index(ofWorkspace: workspace.id, for: monitor.id) {
+            setDisplayedPage(page, on: monitor.id, index: index)
+        }
+        guard let page = workspace.state.displayedPage else { return nil }
         let geometry = layoutGeometry(workspace.state, monitor: monitor)
         return geometry.boxes[page.anchorWindow]?.x
     }

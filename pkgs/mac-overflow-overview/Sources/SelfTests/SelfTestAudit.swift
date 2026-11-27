@@ -272,10 +272,7 @@ final class SelfTestAuditLog {
     }
 }
 
-let SelfTestAuditKnown: [Invariant: String] = [
-    .duplicateWindowInState: "H10",
-    .displayedPageInvalid: "H12",
-]
+let SelfTestAuditKnown: [Invariant: String] = [:]
 
 extension SelfTest {
     mutating func auditCoverage() {

@@ -18,6 +18,8 @@ extension SelfTest {
         rollbackAfterACommittedMoveIsANoOp()
         overviewDropTargetsByIDAfterAPrune()
         prunedWorkspaceRefreshesTheOverlayOnce()
+        modelMembershipRules()
+        rawPageWriteIsNormalized()
         destroyedZenLeavesASaveableSnapshot()
         staleTitleReadDoesNotWriteTheNewRecord()
         blindPidMemoDiesWithItsLastRecord()
@@ -444,6 +446,50 @@ extension SelfTest {
         check(
             !engine.gaveUpWrites.contains(fresh.windowID),
             "H17: a late failure never reports the recreated record as given up"
+        )
+    }
+
+    mutating func rawPageWriteIsNormalized() {
+        let monitor = Self.isolatedDisplay(954, x: 980_000)
+        let engine = Self.engineFixture(monitors: [monitor])
+        engine.activeSpaceID = 3
+        engine.spaceOfDisplay = [monitor.id: 3]
+        let ids: [WindowId] = [954_801, 954_802, 954_803]
+        for id in ids {
+            let record = Self.isolatedRecord(id, on: monitor, space: 3, pid: 995_816)
+            record.presumedMinimized = false
+            engine.catalog.register(record)
+        }
+        let index = engine.store.activeWorkspaceIndex(for: monitor.id)
+        let workspace = engine.store.activeWorkspace(for: monitor.id)!
+        workspace.state = WorkspaceState(columns: ids.map { [$0] })
+        engine.focusedWindowID = ids[0]
+        let policy = engine.modelPolicy(on: monitor.id)
+        let raw = DisplayedPage(anchorWindow: ids[2], columnCount: policy.visibleColumns)
+        workspace.state.displayedPage = raw
+        check(
+            !Model.displayedPageValid(workspace.state, policy: policy),
+            "H12 fixture: the raw page runs past the last column"
+        )
+        _ = engine.selectPage(raw, workspace: workspace, monitor: monitor)
+        check(
+            workspace.state.displayedPage == nil,
+            "H12: a page write the policy cannot show is normalized away"
+        )
+        workspace.state.displayedPage = DisplayedPage(anchorWindow: ids[0], columnCount: 2)
+        _ = engine.selectPage(workspace.state.displayedPage, workspace: workspace, monitor: monitor)
+        check(
+            workspace.state.displayedPage == DisplayedPage(anchorWindow: ids[0], columnCount: 2),
+            "H12: the normalizer keeps a page the policy can show"
+        )
+        engine.setDisplayedPage(raw, on: monitor.id, index: index)
+        check(
+            workspace.state.displayedPage == nil,
+            "H12: the single page write point normalizes every caller"
+        )
+        check(
+            workspace.state.audit(policy).isEmpty,
+            "H12: a normalized page leaves no audit finding"
         )
     }
 }

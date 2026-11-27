@@ -145,9 +145,16 @@ public final class Engine {
         modelPolicy(for: monitor.flatMap { store.monitor(with: $0)?.display })
     }
 
+    func setDisplayedPage(_ page: DisplayedPage?, on monitor: MonitorId, index: Int) {
+        guard let context = workspaceContext(monitorID: monitor, index: index) else { return }
+        context.workspace.state.displayedPage = page
+        Model.normalizeDisplayedPage(&context.workspace.state, policy: modelPolicy(on: monitor))
+    }
+
     func pruneGroupsKeepingThePage(
         _ workspace: Workspace,
         monitor: MonitorInfo,
+        index: Int,
         policy: LayoutPolicy
     ) {
         let hadPage = workspace.state.displayedPage != nil
@@ -156,22 +163,30 @@ public final class Engine {
             page.columnCount < min(workspace.state.columns.count, policy.visibleColumns),
             let column = workspace.state.columns.firstIndex(where: { $0.contains(page.anchorWindow) })
         {
-            workspace.state.displayedPage = Model.pageForColumn(
-                workspace.state,
-                policy: policy,
-                column: column,
-                direction: 0
+            setDisplayedPage(
+                Model.pageForColumn(
+                    workspace.state,
+                    policy: policy,
+                    column: column,
+                    direction: 0
+                ),
+                on: monitor.id,
+                index: index
             )
             return
         }
         guard hadPage, workspace.state.displayedPage == nil else { return }
-        workspace.state.displayedPage = Model.pageAtViewport(
-            workspace.state,
-            policy: policy,
-            geometry: layoutGeometry(workspace.state, monitor: monitor),
-            viewport: workspace.state.viewport,
-            areaWidth: tilingArea(for: monitor).width,
-            direction: 0
+        setDisplayedPage(
+            Model.pageAtViewport(
+                workspace.state,
+                policy: policy,
+                geometry: layoutGeometry(workspace.state, monitor: monitor),
+                viewport: workspace.state.viewport,
+                areaWidth: tilingArea(for: monitor).width,
+                direction: 0
+            ),
+            on: monitor.id,
+            index: index
         )
     }
 
@@ -746,6 +761,7 @@ public final class Engine {
                 pruneGroupsKeepingThePage(
                     workspace,
                     monitor: monitor,
+                    index: index,
                     policy: modelPolicy(on: monitor.id)
                 )
                 if columnsChanged, visibleColumnsByDisplay[monitor.display] == nil,

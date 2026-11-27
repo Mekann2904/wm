@@ -120,9 +120,10 @@ extension Engine {
                 ) || splitApplied
             }
             if splitApplied, let anchor = workspace.state.columns[group.firstColumn].first {
-                workspace.state.displayedPage = DisplayedPage(
-                    anchorWindow: anchor,
-                    columnCount: group.columnShares.count
+                setDisplayedPage(
+                    DisplayedPage(anchorWindow: anchor, columnCount: group.columnShares.count),
+                    on: location.monitor,
+                    index: location.index
                 )
             }
         }

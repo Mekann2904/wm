@@ -535,7 +535,7 @@ final class WindowChangeInterpreter {
                     )
                 }
                 if let page {
-                    workspace.state.displayedPage = page
+                    engine.setDisplayedPage(page, on: location.monitor, index: location.index)
                 }
                 Trace.log("drop plan ok id=\(id) content=(\(planning.contentPoint(dropPoint).x),\(planning.contentPoint(dropPoint).y)) anchor=\(page.map { String($0.anchorWindow) } ?? "?") depth=\(page.map { String($0.columnCount) } ?? "?")")
             } else {

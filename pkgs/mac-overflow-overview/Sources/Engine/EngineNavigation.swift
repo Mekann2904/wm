@@ -370,7 +370,7 @@ extension Engine {
                 areaWidth: tilingWidth,
                 direction: direction
             )
-            workspace.state.displayedPage = selectedPage
+            setDisplayedPage(selectedPage, on: monitorID, index: activeIndex)
             let targetGeometry = layoutGeometry(workspace.state, monitor: monitor)
             let selectedViewport = selectedPage.flatMap { targetGeometry.boxes[$0.anchorWindow]?.x }
                 ?? anchorForViewport(targetGeometry, next, tilingWidth)
@@ -616,7 +616,7 @@ extension Engine {
         let policy = modelPolicy(on: id)
         let active = store.activeWorkspaceIndex(for: id)
         for (index, workspace) in store.workspaces(for: id).enumerated() {
-            pruneGroupsKeepingThePage(workspace, monitor: monitor, policy: policy)
+            pruneGroupsKeepingThePage(workspace, monitor: monitor, index: index, policy: policy)
             if index == active, workspace.state.focused != nil {
                 workspace.state.focused = nil
             }

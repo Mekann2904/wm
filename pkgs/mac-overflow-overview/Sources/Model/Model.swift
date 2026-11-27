@@ -291,6 +291,7 @@ public enum Model {
         _ requestedInsertion: Insertion? = nil,
         policy: LayoutPolicy = LayoutPolicy()
     ) {
+        guard !state.columns.contains(where: { $0.contains(id) }) else { return }
         guard var insertion = requestedInsertion,
             insertion.column >= 0, insertion.slot >= 0,
             insertion.column <= state.columns.count
@@ -378,6 +379,17 @@ public enum Model {
         _ id: WindowId,
         policy: LayoutPolicy = LayoutPolicy(),
         preserveDegenerate: Bool = false
+    ) {
+        while state.columns.contains(where: { $0.contains(id) }) {
+            removeFirstOccurrence(&state, id, policy: policy, preserveDegenerate: preserveDegenerate)
+        }
+    }
+
+    private static func removeFirstOccurrence(
+        _ state: inout WorkspaceState,
+        _ id: WindowId,
+        policy: LayoutPolicy,
+        preserveDegenerate: Bool
     ) {
         guard let columnIndex = state.columns.firstIndex(where: { $0.contains(id) }),
             let slotIndex = state.columns[columnIndex].firstIndex(of: id)

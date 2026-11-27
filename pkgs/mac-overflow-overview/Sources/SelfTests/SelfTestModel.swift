@@ -65,6 +65,39 @@ extension SelfTest {
         check(state.columns == [[2]], "remove 3 leaves [2]")
     }
 
+    mutating func modelMembershipRules() {
+        var state = WorkspaceState()
+        Model.insert(&state, 1)
+        Model.insert(&state, 2)
+        Model.insert(&state, 1)
+        check(
+            state.columns.flatMap { $0 }.filter { $0 == 1 }.count == 1,
+            "H10: inserting a window that is already tiled keeps one copy"
+        )
+        let before = state
+        Model.insert(&state, 1)
+        check(state == before, "H10: a duplicate insert leaves the model unchanged")
+        var stacked = WorkspaceState(columns: [[1, 2]])
+        Model.insert(&stacked, 1, Insertion(column: 0, slot: 1, vertical: true))
+        check(
+            stacked.columns == [[1, 2]],
+            "H10: a duplicate stacked insert leaves the column unchanged"
+        )
+
+        var duplicated = WorkspaceState(columns: [[1], [1, 2]])
+        Model.remove(&duplicated, 1)
+        check(
+            !duplicated.columns.contains { $0.contains(1) },
+            "H10: removing a window removes every copy of it"
+        )
+        check(duplicated.columns == [[2]], "H10: removing every copy drops the emptied columns")
+        _ = Model.reconcile(&duplicated, [1, 2])
+        check(
+            duplicated.columns.flatMap { $0 }.filter { $0 == 1 }.count == 1,
+            "H10: reconcile after a full removal keeps one copy"
+        )
+    }
+
     mutating func groupBoundaryMembership() {
         let policy = LayoutPolicy(visibleColumns: 2)
         var state = WorkspaceState(columns: [[1], [2], [3]])

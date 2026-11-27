@@ -397,9 +397,10 @@ def analyze(root, files, declarations, edges, headers, local, unqueried, out):
     with open(os.path.join(out, "xref-dir-matrix.txt"), "w", encoding="utf-8") as handle:
         handle.write("rows use the symbols declared in the column directory (reference count)\n")
         width = max(len(short[d]) for d in dirs) + 2
-        handle.write(" " * width + "".join(short[d][:8].rjust(9) for d in dirs) + "\n")
+        column = max(width - 1, 9)
+        handle.write(" " * width + "".join(short[d].rjust(column) for d in dirs) + "\n")
         for a in dirs:
-            cells = "".join((str(dir_edges[(a, b)]) if dir_edges[(a, b)] else ".").rjust(9) for b in dirs)
+            cells = "".join((str(dir_edges[(a, b)]) if dir_edges[(a, b)] else ".").rjust(column) for b in dirs)
             handle.write(short[a].ljust(width) + cells + "\n")
     file_pairs = set(file_edges)
     dir_pairs = set(dir_edges)
@@ -540,15 +541,20 @@ def self_test():
         root = os.path.realpath(temporary)
         write_probe(root, SELF_TEST_SOURCES)
         files = swift_files(root, ["Sources", "Tests"])
-        declarations, edges, failures, _headers, _local, _unqueried, _ = collect(
-            root, files, tempfile.mkdtemp(prefix="xref-probe-out-"))
+        out = tempfile.mkdtemp(prefix="xref-probe-out-")
+        declarations, edges, failures, headers, local, unqueried, _ = collect(root, files, out)
         got = {(os.path.relpath(a, root), os.path.relpath(b, root)) for a, b, _ in edges}
         print("probe edges: %s" % sorted(got))
         print("probe failures: %s" % failures)
-        if got != PROBE_EDGES or failures:
-            print("SELF-TEST FAILED: expected exactly %s" % sorted(PROBE_EDGES))
+        analyze(root, files, declarations, edges, headers, local, unqueried, out)
+        with open(os.path.join(out, "xref-dir-matrix.txt"), encoding="utf-8") as handle:
+            header = handle.read().split("\n")[1]
+        if got != PROBE_EDGES or failures or header != "            " + "        CLI       Core     Middle ProbeTests":
+            print("SELF-TEST FAILED: expected exactly %s and the label ProbeTests in full in the matrix header, got %s %r" % (
+                sorted(PROBE_EDGES), sorted(got), header))
             return 1
-        print("probe 1 passed: %d edges exactly as declared; the ignored file adds no edge; the extension header adds no edge to Middle" % len(got))
+        print("probe 1 passed: %d edges exactly as declared; the ignored file adds no edge; the extension header adds no edge to Middle; "
+              "the matrix header prints ProbeTests in full" % len(got))
         declarations, edges, failures, _headers, _local, _unqueried, _ = collect(
             root, files, tempfile.mkdtemp(prefix="xref-probe-out-"), ["Sources/Middle"])
         got = {(os.path.relpath(a, root), os.path.relpath(b, root)) for a, b, _ in edges}
@@ -560,6 +566,24 @@ def self_test():
             return 1
         print("probe 3 passed: with Sources/Middle closed the references written inside it still count, "
               "the references to its symbols and its declarations are gone")
+        matrix_root = os.path.join(temporary, "matrix")
+        store = os.path.join(matrix_root, "Sources", "Persistence", "Store.swift")
+        overlay = os.path.join(matrix_root, "Sources", "PluginCapsOverlay", "Overlay.swift")
+        lock = os.path.join(matrix_root, "Sources", "PluginCapsLock", "Lock.swift")
+        out = tempfile.mkdtemp(prefix="xref-probe-out-")
+        analyze(matrix_root, [store, overlay, lock],
+                [(store, 1, "struct", "Store", {overlay: 2, lock: 3}, [(overlay, 0), (lock, 0)], 0, 2, "")],
+                [(overlay, store, 2), (lock, store, 3)], [], [], [], out)
+        with open(os.path.join(out, "xref-dir-matrix.txt"), encoding="utf-8") as handle:
+            matrix = handle.read().split("\n")
+        rows = {line.split()[0]: line.split()[1:] for line in matrix[2:] if line}
+        if (matrix[1] != " " * 19 + "       Persistence    PluginCapsLock PluginCapsOverlay"
+                or rows != {"Persistence": [".", ".", "."], "PluginCapsLock": ["3", ".", "."],
+                            "PluginCapsOverlay": ["2", ".", "."]}):
+            print("SELF-TEST FAILED: expected every label in full and a column one wider than the longest label, got %r %s" % (
+                matrix[1], rows))
+            return 1
+        print("probe 4 passed: Persistence and two labels sharing their first 8 characters each print in full, in a column of their own")
     broken = dict(SELF_TEST_SOURCES)
     broken["Sources/Middle/Middle.swift"] = broken["Sources/Middle/Middle.swift"].replace("leaf.doubled()", "leaf.missing()")
     with tempfile.TemporaryDirectory(prefix="xref-probe-") as temporary:

@@ -214,20 +214,15 @@ def parse_matrix(path):
         first += 1
     columns = lines[first].split()
     labels = [line.split()[0] for line in lines[first + 1:] if line and not line.startswith(" ")]
-    names = {}
     for column in columns:
-        matches = [label for label in labels if label[:8] == column]
-        if len(matches) > 1:
-            raise SystemExit("matrix columns %s and %s share their first 8 characters" % (matches[0], matches[1]))
-        names[column] = matches[0] if matches else column
+        if labels.count(column) > 1:
+            raise SystemExit("two matrix rows are labelled %s" % column)
     rows = {}
-    known = set(names.values()) | set(names)
     for line in lines[first + 1:]:
         cells = line.split()
-        if (cells and not line.startswith(" ") and cells[0] in known
-                and (cells[0][:8] in columns or len(cells) == len(columns) + 1)):
+        if cells and not line.startswith(" ") and cells[0] in columns:
             values = ["0" if cell == "." else cell for cell in cells[1:]]
-            rows[cells[0]] = {names[column]: value for column, value in zip(columns, values)}
+            rows[cells[0]] = dict(zip(columns, values))
     return rows
 
 
@@ -370,29 +365,43 @@ def self_test(scratch):
     long_a, long_b = os.path.join(scratch, "long-a.txt"), os.path.join(scratch, "long-b.txt")
     for path, uses in ((long_a, "."), (long_b, "5")):
         with open(path, "w", encoding="utf-8") as handle:
-            handle.write("rows use the symbols declared in the column directory\n")
-            handle.write("         Persiste PluginKi\n")
-            handle.write("Persistence        .         .\n")
-            handle.write("PluginKittyTint        %s         2\n" % uses)
-    compared, differences, explained = compare_matrices(long_a, long_b, ["PluginKittyTint Persistence=5"])
-    check.append(compared == 4 and differences == [] and len(explained) == 1
-                 and "PluginKittyTint uses Persistence: predicted 0, measured 5" in explained[0])
-    long_c = os.path.join(scratch, "long-c.txt")
-    with open(long_c, "w", encoding="utf-8") as handle:
+            handle.write("rows use the symbols declared in the column directory (reference count)\n")
+            handle.write("                          Persistence    PluginCapsLock PluginCapsOverlay\n")
+            handle.write("Persistence                         .                 .                 .\n")
+            handle.write("PluginCapsLock                      %s                 .                 .\n" % uses)
+            handle.write("PluginCapsOverlay                   2                 .                 .\n")
+    compared, differences, explained = compare_matrices(long_a, long_b, ["PluginCapsLock Persistence=5"])
+    check.append(compared == 9 and differences == [] and len(explained) == 1
+                 and "PluginCapsLock uses Persistence: predicted 0, measured 5" in explained[0])
+    out = []
+    moved = apply_moves([("Sources/PluginCapsOverlay/Overlay.swift", "Sources/Persistence/Store.swift", "store", "func", 2, ""),
+                         ("Sources/PluginCapsLock/Lock.swift", "Sources/Persistence/Store.swift", "store", "func", 5, "")], [])
+    render(Sink(), moved, *analyze(moved, []), [])
+    predicted = os.path.join(scratch, "long-c.txt")
+    with open(predicted, "w", encoding="utf-8") as handle:
+        handle.write("".join(out))
+    compared, differences, explained = compare_matrices(predicted, long_b)
+    check.append(compared == 9 and differences == [])
+    twin = os.path.join(scratch, "twin.txt")
+    with open(twin, "w", encoding="utf-8") as handle:
         handle.write("directory matrix after the moves\n")
-        handle.write("                  Persistence PluginKittyTint Windows\n")
-        handle.write("Persistence                  .              .       7\n")
-        handle.write("PluginKittyTint              .              2       .\n")
-    compared, differences, explained = compare_matrices(long_c, long_a)
-    check.append(compared == 4 and differences == [])
+        handle.write("      Caps\n")
+        handle.write("Caps   .\nCaps   1\n")
+    try:
+        parse_matrix(twin)
+        twins = "accepted"
+    except SystemExit:
+        twins = "rejected"
+    check.append(twins == "rejected")
     if not all(check):
         raise SystemExit("SELF-TEST FAILED: %s" % check)
     return "SELF-TEST PASSED: a 3-directory cycle is reported, a file move that breaks it leaves none, " \
            "a symbol move leaves the cycle its old file still closes, a layer order lists the references it rejects, " \
            "and a nested symbol move relocates body, nested and same-file references, a same-named " \
            "member of another declaration only without a container; an expected cell must differ with the stated value; " \
-           "a directory whose name is longer than the 8 characters of its matrix column is compared under its full name " \
-           "in a rendered prediction and in a measured matrix, and a directory present on one side only is listed"
+           "a directory whose label is longer than 8 characters and two directories sharing their first 8 characters are each compared " \
+           "under its full name, in a rendered prediction and in a measured matrix, two rows with one label are rejected, " \
+           "and a directory present on one side only is listed"
 
 
 def main():

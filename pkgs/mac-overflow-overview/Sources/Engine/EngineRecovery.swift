@@ -49,7 +49,7 @@ extension Engine {
                     clock() - record.createdAt >= DragGate.minimumAge * 2,
                     !frameOnSuspendedDisplay(record.frame),
                     !applier.classifyOwnWriteInFlight(id, observed: record.frame) else { continue }
-                if record.presumedMinimized {
+                if record.offScreen {
                     occlusionSuspects.append((record, index))
                     continue
                 }
@@ -73,14 +73,14 @@ extension Engine {
                 DispatchQueue.main.async {
                     guard let self, self.isCurrent(epoch),
                         let live = self.catalog.records[id],
-                        live.presumedMinimized,
+                        live.offScreen,
                         !minimized,
                         self.store.activeWorkspaceIndex(for: monitor.id) != workspaceIndex,
                         self.store.workspaces(for: monitor.id).indices.contains(workspaceIndex),
                         (self.store.workspaces(for: monitor.id)[workspaceIndex].floating[id] != nil
                             || self.store.workspaces(for: monitor.id)[workspaceIndex]
                                 .state.columns.contains { $0.contains(id) }) else { return }
-                    live.presumedMinimized = false
+                    live.offScreen = false
                     Trace.log("occlusion flag cleared id=\(id) owner=\(live.ownerName)")
                     self.applier.invalidate(id)
                     self.applyFrame(id, self.parkFrame(for: live, monitor: monitor), on: monitor.id)

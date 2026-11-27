@@ -50,7 +50,7 @@ extension SelfTest {
         engine.spaceOfDisplay = [monitor.id: 3]
         for id in [dragged, other] {
             let record = Self.isolatedRecord(id, on: monitor, space: 3, pid: pid)
-            record.presumedMinimized = false
+            record.offScreen = false
             engine.catalog.register(record)
         }
         _ = engine.store.ensureWorkspace(id: 4, for: monitor.id)
@@ -179,7 +179,7 @@ extension SelfTest {
         let middle = Self.isolatedRecord(947_802, on: monitor, space: 3, pid: 995_805)
         let holder = Self.isolatedRecord(947_803, on: monitor, space: 3, pid: 995_806)
         for record in [dragged, middle, holder] {
-            record.presumedMinimized = false
+            record.offScreen = false
             engine.catalog.register(record)
         }
         let first = engine.store.workspaces(for: monitor.id)[0]
@@ -245,7 +245,7 @@ extension SelfTest {
         let middle = Self.isolatedRecord(948_801, on: monitor, space: 3, pid: 995_807)
         let keeper = Self.isolatedRecord(948_802, on: monitor, space: 3, pid: 995_808)
         for record in [middle, keeper] {
-            record.presumedMinimized = false
+            record.offScreen = false
             engine.catalog.register(record)
         }
         let first = engine.store.workspaces(for: monitor.id)[0]
@@ -276,7 +276,7 @@ extension SelfTest {
         let zen = Self.isolatedRecord(950_801, on: monitor, space: 3, pid: 995_811)
         let spare = Self.isolatedRecord(950_802, on: monitor, space: 3, pid: 995_812)
         for record in [zen, spare] {
-            record.presumedMinimized = false
+            record.offScreen = false
             engine.catalog.register(record)
         }
         let workspace = engine.store.activeWorkspace(for: monitor.id)!
@@ -313,7 +313,7 @@ extension SelfTest {
         let stale = Self.isolatedRecord(950_803, on: monitor, space: 3, pid: 995_811)
         let survivor = Self.isolatedRecord(950_804, on: monitor, space: 3, pid: 995_811)
         for record in [stale, survivor] {
-            record.presumedMinimized = false
+            record.offScreen = false
             scanned.catalog.register(record)
         }
         let scanWorkspace = scanned.store.activeWorkspace(for: monitor.id)!
@@ -348,7 +348,7 @@ extension SelfTest {
         let pid: pid_t = 995_813
         let id: WindowId = 951_801
         let stale = Self.isolatedRecord(id, on: monitor, space: 3, pid: pid)
-        stale.presumedMinimized = false
+        stale.offScreen = false
         stale.title = "old"
         engine.catalog.register(stale)
         engine.store.activeWorkspace(for: monitor.id)!.state =
@@ -370,7 +370,7 @@ extension SelfTest {
         engine.focusedWindowID = nil
         engine.windowDestroyedNow(id)
         let fresh = Self.isolatedRecord(id, on: monitor, space: 3, pid: pid)
-        fresh.presumedMinimized = false
+        fresh.offScreen = false
         fresh.title = "new"
         engine.catalog.register(fresh)
         release.signal()
@@ -388,7 +388,7 @@ extension SelfTest {
         engine.spaceOfDisplay = [monitor.id: 3]
         let pid: pid_t = 995_814
         let dead = Self.isolatedRecord(952_801, on: monitor, space: 3, pid: pid)
-        dead.presumedMinimized = false
+        dead.offScreen = false
         engine.catalog.register(dead)
         engine.store.activeWorkspace(for: monitor.id)!.state =
             WorkspaceState(columns: [[dead.windowID]])
@@ -402,7 +402,7 @@ extension SelfTest {
         engine.windowDestroyedNow(dead.windowID)
         check(!engine.nativeFullscreenBlindPids.contains(pid), "H18: the blind memo dies with the pid's last record")
         let fresh = Self.isolatedRecord(952_802, on: monitor, space: 3, pid: pid)
-        fresh.presumedMinimized = false
+        fresh.offScreen = false
         engine.catalog.register(fresh)
         engine.probeNativeFullscreen(id: fresh.windowID)
         check(
@@ -417,14 +417,14 @@ extension SelfTest {
         engine.activeSpaceID = 3
         engine.spaceOfDisplay = [monitor.id: 3]
         let old = Self.isolatedRecord(953_801, on: monitor, space: 3, pid: 995_815)
-        old.presumedMinimized = false
+        old.offScreen = false
         engine.catalog.register(old)
         engine.store.activeWorkspace(for: monitor.id)!.state =
             WorkspaceState(columns: [[old.windowID]])
         engine.focusedWindowID = nil
         engine.forgetWindow(old.windowID)
         let fresh = Self.isolatedRecord(953_801, on: monitor, space: 3, pid: 995_815)
-        fresh.presumedMinimized = false
+        fresh.offScreen = false
         engine.catalog.register(fresh)
         engine.store.activeWorkspace(for: monitor.id)!.state =
             WorkspaceState(columns: [[fresh.windowID]])
@@ -457,7 +457,7 @@ extension SelfTest {
         let ids: [WindowId] = [954_801, 954_802, 954_803]
         for id in ids {
             let record = Self.isolatedRecord(id, on: monitor, space: 3, pid: 995_816)
-            record.presumedMinimized = false
+            record.offScreen = false
             engine.catalog.register(record)
         }
         let index = engine.store.activeWorkspaceIndex(for: monitor.id)

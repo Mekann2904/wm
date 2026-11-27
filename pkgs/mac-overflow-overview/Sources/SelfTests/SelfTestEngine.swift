@@ -66,7 +66,7 @@ extension SelfTest {
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
         let record = Self.isolatedRecord(997_611, on: monitor, space: 7)
-        record.presumedMinimized = false
+        record.offScreen = false
         record.tilingMode = .userFloating
         engine.catalog.register(record)
         let id = record.windowID
@@ -596,7 +596,7 @@ extension SelfTest {
                     frame: Box(x: 100, y: 100, width: 400, height: 400)
                 )
                 record.spaceID = 7
-                record.presumedMinimized = false
+                record.offScreen = false
                 engine.catalog.register(record)
             }
             let workspace = engine.store.activeWorkspace(for: monitor.id)!
@@ -1320,7 +1320,7 @@ extension SelfTest {
             classification: .tiled,
             frame: Box(x: 8, y: 64, width: 800, height: 600)
         )
-        record.presumedMinimized = true
+        record.offScreen = true
         let monitor = MonitorInfo(
             id: 1,
             workArea: Box(x: 0, y: 0, width: 1000, height: 800),
@@ -1337,7 +1337,7 @@ extension SelfTest {
             engine.lastApplied[WindowId(1)] == nil,
             "minimized: frame writes are skipped while presumed minimized"
         )
-        record.presumedMinimized = false
+        record.offScreen = false
         engine.applyFrame(WindowId(1), Box(x: 8, y: 64, width: 800, height: 600))
         check(
             engine.lastApplied[WindowId(1)] != nil,
@@ -1686,7 +1686,7 @@ extension SelfTest {
 
         let focusMonitor = Self.isolatedDisplay(951, x: 400_000)
         let firstWindow = Self.isolatedRecord(973, on: focusMonitor, space: 5)
-        firstWindow.presumedMinimized = false
+        firstWindow.offScreen = false
         let focusEngine = Self.engineFixture(monitors: [focusMonitor])
         focusEngine.activeSpaceID = 5
         focusEngine.spaceOfDisplay = [focusMonitor.id: 5]
@@ -2681,7 +2681,7 @@ extension SelfTest {
                                   ownerName: "memo", title: "", classification: .tiled,
                                   frame: Box(x: 20, y: 60, width: 200, height: 160))
         record.spaceID = 1
-        record.presumedMinimized = true
+        record.offScreen = true
         engine.catalog.register(record)
         engine.store.activeWorkspace(for: a.id)!.state.columns = [[55]]
         engine.focusedWindowID = 55

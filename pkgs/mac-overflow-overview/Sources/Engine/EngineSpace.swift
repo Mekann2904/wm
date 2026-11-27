@@ -515,7 +515,7 @@ extension Engine {
     }
 
     func frameWriteSuppressed(_ record: WindowRecord, to monitor: MonitorId? = nil) -> Bool {
-        record.presumedMinimized || record.isNativeFullscreen || !canPublish(record, to: monitor)
+        record.offScreen || record.isNativeFullscreen || !canPublish(record, to: monitor)
     }
 
     func observedWindowMonitor(_ record: WindowRecord) -> MonitorInfo? {

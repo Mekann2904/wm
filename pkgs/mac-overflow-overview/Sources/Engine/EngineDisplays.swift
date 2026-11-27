@@ -131,7 +131,7 @@ extension Engine {
         let corner = ParkCorner.parkingCorner(for: monitor, monitors: store.monitors)
         for id in ids {
             guard let record = catalog.records[id],
-                !record.presumedMinimized,
+                !record.offScreen,
                 !record.isNativeFullscreen,
                 !isPanelWindow(id)
             else { continue }

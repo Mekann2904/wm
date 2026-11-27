@@ -266,7 +266,7 @@ extension Engine {
         guard !spaceOfDisplay.isEmpty, !sessionUnavailable else { return }
         var healed = 0
         for (_, record) in catalog.records {
-            guard !record.presumedMinimized, !hibernatedWindowIDs.contains(record.windowID),
+            guard !record.offScreen, !hibernatedWindowIDs.contains(record.windowID),
                 !parker.isParked(record.frame, monitors: store.monitors),
                 !isOverlayRetreatActive(for: record.windowID)
             else { continue }
@@ -302,7 +302,7 @@ extension Engine {
         for record in catalog.records.values {
             if Engine.fullscreenFlagDisagrees(
                 flagged: record.isNativeFullscreen,
-                composited: !record.presumedMinimized,
+                composited: !record.offScreen,
                 frame: record.frame,
                 monitors: store.monitors
             ) {

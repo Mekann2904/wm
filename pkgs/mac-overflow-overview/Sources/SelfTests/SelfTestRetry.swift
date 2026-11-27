@@ -15,7 +15,7 @@ extension SelfTest {
         var appOwned = monitor.workArea
         for (column, id) in ids.enumerated() {
             let record = Self.isolatedRecord(id, on: monitor, space: 7, pid: pid)
-            record.presumedMinimized = false
+            record.offScreen = false
             record.frame = Box(
                 x: monitor.frame.x + 100 + Double(column) * 60,
                 y: 100,

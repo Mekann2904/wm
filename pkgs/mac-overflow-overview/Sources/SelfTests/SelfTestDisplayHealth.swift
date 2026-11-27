@@ -19,7 +19,7 @@ extension SelfTest {
             let old = Self.isolatedRecord(997_802, on: b, space: 8)
             let current = Self.isolatedRecord(997_803, on: b, space: 8)
             for record in [local, old, current] {
-                record.presumedMinimized = false
+                record.offScreen = false
                 engine.catalog.register(record)
             }
             let localWorkspace = engine.store.activeWorkspace(for: a.id)!
@@ -33,7 +33,7 @@ extension SelfTest {
             engine.switchWorkspace(monitorID: b.id, toIndex: 1, forceInstant: true)
             if withCreation {
                 let created = Self.isolatedRecord(997_804, on: b, space: 8)
-                created.presumedMinimized = false
+                created.offScreen = false
                 engine.catalog.register(created)
                 engine.readPointerLocation = { Point(x: b.frame.x + 200, y: 200) }
                 engine.focusArbiter.noteUserInteraction()
@@ -323,7 +323,7 @@ extension SelfTest {
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
         let resident = Self.isolatedRecord(997_861, on: monitor, space: 7)
-        resident.presumedMinimized = false
+        resident.offScreen = false
         let ids: Set<WindowId> = [resident.windowID]
         var updates: [WindowId: Box] = [resident.windowID: resident.frame]
         engine.catalog.register(resident)
@@ -442,7 +442,7 @@ extension SelfTest {
         let first = Self.isolatedRecord(997_871, on: monitor, space: 7)
         let second = Self.isolatedRecord(997_872, on: monitor, space: 7)
         for record in [first, second] {
-            record.presumedMinimized = false
+            record.offScreen = false
             engine.catalog.register(record)
         }
         let workspace = engine.store.activeWorkspace(for: monitor.id)!
@@ -503,7 +503,7 @@ extension SelfTest {
         engine.spaceOfDisplay = [a.id: 7, b.id: 8]
         engine.stateWriter = StateWriter { _ in true }
         let tiled = Self.isolatedRecord(997_841, on: b, space: 8)
-        tiled.presumedMinimized = false
+        tiled.offScreen = false
         engine.catalog.register(tiled)
         let ids: Set<WindowId> = [tiled.windowID]
         engine.catalog.readScan = { known, _ in
@@ -558,7 +558,7 @@ check(engine.lastApplied[tiled.windowID] == nil,
         let moved = Self.isolatedRecord(997_842, on: monitor, space: 7)
         let stayed = Self.isolatedRecord(997_843, on: monitor, space: 7)
         for record in [displayed, moved, stayed] {
-            record.presumedMinimized = false
+            record.offScreen = false
             engine.catalog.register(record)
         }
         engine.store.selectWorkspace(id: 2, for: monitor.id)

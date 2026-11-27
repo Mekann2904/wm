@@ -301,7 +301,7 @@ extension Engine {
                 ?? maximizedWindow(monitorID: location.monitor, workspaceIndex: location.index)
         } ?? id
         guard let record = catalog.records[target],
-            !((activeSpaceID != nil || !spaceOfDisplay.isEmpty) && record.spaceID == nil && record.presumedMinimized)
+            !((activeSpaceID != nil || !spaceOfDisplay.isEmpty) && record.spaceID == nil && record.offScreen)
         else { return .unchanged }
         if let refusal = publicationRefusal(record) { return commandOutcome(refusal) }
         let location = assignment(of: target)

@@ -233,7 +233,7 @@ private func makeOpenReassertFixture(
     let workspace = engine.store.workspaces(for: monitor.id)[0]
     for id in ids {
         let record = SelfTest.isolatedRecord(id, on: monitor, space: 7, pid: pid)
-        record.presumedMinimized = false
+        record.offScreen = false
         engine.catalog.register(record)
         Model.insert(&workspace.state, id, nil, policy: policy)
     }

@@ -389,10 +389,10 @@ extension SelfTest {
             engine.workspaceSlideProxy.cancel()
         }
         let dock = Self.isolatedRecord(52, on: monitor, space: 5)
-        dock.presumedMinimized = false
+        dock.offScreen = false
         engine.catalog.register(dock)
         let target = Self.isolatedRecord(51, on: monitor, space: 5)
-        target.presumedMinimized = false
+        target.offScreen = false
         engine.catalog.register(target)
         Model.insert(
             &engine.store.workspaces(for: monitor.id)[0].state,

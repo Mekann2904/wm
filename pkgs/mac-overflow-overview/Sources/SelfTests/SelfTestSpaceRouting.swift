@@ -11,7 +11,7 @@ extension SelfTest {
             frame: Box(x: monitor.frame.x + 100, y: monitor.frame.y + 100, width: 400, height: 400)
         )
         record.spaceID = space
-        record.presumedMinimized = true
+        record.offScreen = true
         return record
     }
 
@@ -71,7 +71,7 @@ extension SelfTest {
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         let record = Self.routingRecord(992_111, monitor: monitor, space: 7)
-        record.presumedMinimized = false
+        record.offScreen = false
         engine.catalog.register(record)
         engine.store.activeWorkspace(for: monitor.id)!.state.columns = [[record.windowID]]
         let lane = AXKernel.lane(for: record.pid)
@@ -139,7 +139,7 @@ extension SelfTest {
         check(!engine.panelReservesWidth(on: primary), "rejected panel claim creates no invisible reservation")
         check(record.spaceID == 8, "panel rejection never retags the window to pretend AX moved it between Spaces")
         record.spaceID = nil
-        record.presumedMinimized = false
+        record.offScreen = false
         engine.spaceOfDisplay = [primary.id: 7]
         check(!engine.adoptPanel(record) && record.spaceID == nil, "unlearned secondary Space cannot authorize a primary dock or forge the primary tag")
         let target = engine.admissionTarget(for: record)

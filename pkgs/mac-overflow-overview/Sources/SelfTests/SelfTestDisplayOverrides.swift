@@ -115,7 +115,7 @@ extension SelfTest {
         let b = overrideDisplay(902, uuid: uuidB, x: 1000)
         let engine = overridesEngine(a, b)
         let window = Self.isolatedRecord(996_101, on: a, space: 7)
-        window.presumedMinimized = false
+        window.offScreen = false
         engine.catalog.register(window)
         engine.store.activeWorkspace(for: a.id)!.state =
             WorkspaceState(columns: [[window.windowID]], focused: window.windowID)
@@ -180,11 +180,11 @@ extension SelfTest {
         let moved = WindowId(996_205)
         for id in kept {
             let record = Self.isolatedRecord(id, on: a, space: 7)
-            record.presumedMinimized = false
+            record.offScreen = false
             engine.catalog.register(record)
         }
         let movedRecord = Self.isolatedRecord(moved, on: a, space: 9)
-        movedRecord.presumedMinimized = false
+        movedRecord.offScreen = false
         engine.catalog.register(movedRecord)
 
         let workspace = engine.store.activeWorkspace(for: a.id)!

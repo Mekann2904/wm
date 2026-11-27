@@ -370,14 +370,14 @@ public final class WindowCatalog {
             record.frameObservedAt = scan.observedAt
         }
         for id in scan.seen where !scan.offScreen.contains(id) {
-            guard let record = records[id], record.presumedMinimized else { continue }
-            record.presumedMinimized = false
+            guard let record = records[id], record.offScreen else { continue }
+            record.offScreen = false
             restoredAny = true
             Trace.log("window restored id=\(id) owner=\(record.ownerName)")
         }
         for id in scan.offScreen {
-            guard let record = records[id], !record.presumedMinimized else { continue }
-            record.presumedMinimized = true
+            guard let record = records[id], !record.offScreen else { continue }
+            record.offScreen = true
             minimizedAny = true
             Trace.log("window minimized id=\(id) owner=\(record.ownerName)")
         }

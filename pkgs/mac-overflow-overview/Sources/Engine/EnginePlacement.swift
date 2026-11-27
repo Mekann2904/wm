@@ -53,7 +53,7 @@ extension Engine {
                 else { return }
                 if minimized {
                     live.writeFailures = 0
-                    live.presumedMinimized = true
+                    live.offScreen = true
                     Trace.log("demotion skipped (minimized) id=\(id)")
                 } else {
                     self.demoteToFloating(live)

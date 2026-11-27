@@ -56,7 +56,7 @@ public enum Bench {
                                       ownerName: "Bench fixture", title: "", classification: classification,
                                       frame: frame)
             record.spaceID = space
-            record.presumedMinimized = true
+            record.offScreen = true
             engine.catalog.register(record)
             return record
         }

@@ -45,7 +45,7 @@ extension SelfTest {
         let ids: [WindowId] = [994_101, 994_102, 994_103]
         let records = ids.map { id -> WindowRecord in
             let record = Self.isolatedRecord(id, on: monitor, space: 7, pid: pid)
-            record.presumedMinimized = false
+            record.offScreen = false
             engine.catalog.register(record)
             return record
         }
@@ -248,7 +248,7 @@ extension SelfTest {
         let pid: pid_t = 996_000
         let id: WindowId = 996_001
         let record = Self.isolatedRecord(id, on: monitor, space: 7, pid: pid)
-        record.presumedMinimized = false
+        record.offScreen = false
         engine.catalog.register(record)
         engine.store.activeWorkspace(for: monitor.id)!.state = WorkspaceState(
             columns: [[id]], focused: id
@@ -311,9 +311,9 @@ extension SelfTest {
         let id: WindowId = 996_201
         let other: WindowId = 996_202
         let record = Self.isolatedRecord(id, on: monitor, space: 7, pid: pid)
-        record.presumedMinimized = false
+        record.offScreen = false
         let second = Self.isolatedRecord(other, on: monitor, space: 7, pid: pid)
-        second.presumedMinimized = false
+        second.offScreen = false
         engine.catalog.register(record)
         engine.catalog.register(second)
         engine.store.activeWorkspace(for: monitor.id)!.state = WorkspaceState(
@@ -387,7 +387,7 @@ extension SelfTest {
         let pid: pid_t = 997_200
         let id: WindowId = 997_201
         let record = Self.isolatedRecord(id, on: monitor, space: 7, pid: pid)
-        record.presumedMinimized = false
+        record.offScreen = false
         engine.catalog.register(record)
 
         let landed = Box(x: 116_100, y: 100, width: 600, height: 460)
@@ -497,7 +497,7 @@ extension SelfTest {
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
         let record = Self.isolatedRecord(994_201, on: monitor, space: 7, pid: 994_200)
-        record.presumedMinimized = false
+        record.offScreen = false
         engine.catalog.register(record)
         engine.store.activeWorkspace(for: monitor.id)!.state = WorkspaceState(columns: [[record.windowID]])
 
@@ -525,7 +525,7 @@ extension SelfTest {
         let ids: [WindowId] = [995_001, 995_002]
         for id in ids {
             let record = Self.isolatedRecord(id, on: monitor, space: 7, pid: pid)
-            record.presumedMinimized = false
+            record.offScreen = false
             engine.catalog.register(record)
         }
         engine.store.activeWorkspace(for: monitor.id)!.state = WorkspaceState(
@@ -580,7 +580,7 @@ extension SelfTest {
         engine.stateWriter = StateWriter { _ in true }
         let id: WindowId = 999_101
         let record = Self.isolatedRecord(id, on: monitor, space: 7, pid: 999_100)
-        record.presumedMinimized = false
+        record.offScreen = false
         engine.catalog.register(record)
         engine.panel = Engine.PanelState(windows: [0: id], selected: 0, open: true)
 
@@ -614,7 +614,7 @@ extension SelfTest {
         let pid: pid_t = 999_200
         let id: WindowId = 999_201
         let record = Self.isolatedRecord(id, on: monitor, space: 7, pid: pid)
-        record.presumedMinimized = false
+        record.offScreen = false
         engine.catalog.register(record)
         engine.panel = Engine.PanelState(windows: [0: id], selected: 0, open: true)
 
@@ -630,7 +630,7 @@ extension SelfTest {
 
         engine.forgetWindowRecord(id)
         let rebuilt = Self.isolatedRecord(id, on: monitor, space: 7, pid: pid)
-        rebuilt.presumedMinimized = false
+        rebuilt.offScreen = false
         engine.catalog.register(rebuilt)
         check(
             engine.panel?.windows[0] == id && deliveryProbe(engine)?.gaveUp == [],

@@ -122,7 +122,7 @@ extension SelfTest {
             ownerName: "Catalog fixture", title: title, classification: .tiled,
             frame: world.frame(for: id))
         record.spaceID = world.spaceID
-        record.presumedMinimized = false
+        record.offScreen = false
         return record
     }
 

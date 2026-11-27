@@ -141,7 +141,7 @@ extension SelfTest {
         engine.spaceOfDisplay = [internalDisplay.id: 3, external.id: 1027]
         let window = Self.isolatedRecord(997_201, on: external, space: 1027)
         window.frame = Box(x: 3000, y: -900, width: 1908, height: 2087)
-        window.presumedMinimized = false
+        window.offScreen = false
         engine.catalog.register(window)
         _ = engine.store.selectWorkspace(id: 2, for: external.id)
         let workspace = engine.store.activeWorkspace(for: external.id)!
@@ -175,7 +175,7 @@ extension SelfTest {
         for (monitor, base) in bases {
             for offset in 0..<3 {
                 let record = Self.isolatedRecord(base + WindowId(offset), on: monitor, space: 7)
-                record.presumedMinimized = false
+                record.offScreen = false
                 engine.catalog.register(record)
             }
             let ids = (0..<3).map { base + WindowId($0) }
@@ -235,7 +235,7 @@ extension SelfTest {
         let ids = (0..<6).map { 997_511 + WindowId($0) }
         for id in ids {
             let record = Self.isolatedRecord(id, on: external, space: 7)
-            record.presumedMinimized = false
+            record.offScreen = false
             engine.catalog.register(record)
         }
         let workspace = engine.store.activeWorkspace(for: external.id)!
@@ -288,7 +288,7 @@ extension SelfTest {
         let ids = (0..<6).map { 997_811 + WindowId($0) }
         for id in ids {
             let record = Self.isolatedRecord(id, on: external, space: 7)
-            record.presumedMinimized = false
+            record.offScreen = false
             engine.catalog.register(record)
         }
         let workspace = engine.store.activeWorkspace(for: external.id)!
@@ -356,7 +356,7 @@ extension SelfTest {
                 WorkspaceState(columns: [[elsewhere.windowID]], focused: elsewhere.windowID)
             for id in ids {
                 let record = Self.isolatedRecord(id, on: external, space: 7)
-                record.presumedMinimized = false
+                record.offScreen = false
                 engine.catalog.register(record)
             }
             let workspace = engine.store.activeWorkspace(for: external.id)!
@@ -453,7 +453,7 @@ extension SelfTest {
             WorkspaceState(columns: [[elsewhere.windowID]], focused: elsewhere.windowID)
         for id in ids {
             let record = Self.isolatedRecord(id, on: external, space: 7)
-            record.presumedMinimized = false
+            record.offScreen = false
             engine.catalog.register(record)
         }
         let workspace = engine.store.activeWorkspace(for: external.id)!
@@ -546,7 +546,7 @@ extension SelfTest {
             WorkspaceState(columns: [[elsewhere.windowID]], focused: elsewhere.windowID)
         for id in ids {
             let record = Self.isolatedRecord(id, on: external, space: 7)
-            record.presumedMinimized = false
+            record.offScreen = false
             engine.catalog.register(record)
         }
         let workspace = engine.store.activeWorkspace(for: external.id)!
@@ -611,7 +611,7 @@ extension SelfTest {
             WorkspaceState(columns: [[elsewhere.windowID]], focused: elsewhere.windowID)
         for id in ids {
             let record = Self.isolatedRecord(id, on: external, space: 7)
-            record.presumedMinimized = false
+            record.offScreen = false
             engine.catalog.register(record)
         }
         let workspace = engine.store.activeWorkspace(for: external.id)!
@@ -696,7 +696,7 @@ extension SelfTest {
         let ids = (0..<6).map { 997_611 + WindowId($0) }
         for id in ids {
             let record = Self.isolatedRecord(id, on: external, space: 7)
-            record.presumedMinimized = false
+            record.offScreen = false
             engine.catalog.register(record)
         }
         let workspace = engine.store.activeWorkspace(for: external.id)!
@@ -753,7 +753,7 @@ extension SelfTest {
         let ids = (0..<6).map { 998_401 + WindowId($0) }
         for id in ids {
             let record = Self.isolatedRecord(id, on: external, space: 7)
-            record.presumedMinimized = false
+            record.offScreen = false
             engine.catalog.register(record)
         }
         let workspace = engine.store.activeWorkspace(for: external.id)!
@@ -827,12 +827,12 @@ extension SelfTest {
         engine.readPointerLocation = { Point(x: monitor.frame.x + 100, y: 100) }
         engine.stateWriter = StateWriter { _ in true }
         let home = Self.isolatedRecord(997_701, on: monitor, space: 7)
-        home.presumedMinimized = false
+        home.offScreen = false
         engine.catalog.register(home)
         let parked: [WindowId] = (0..<6).map { 997_711 + WindowId($0) }
         for id in parked {
             let record = Self.isolatedRecord(id, on: monitor, space: 7)
-            record.presumedMinimized = false
+            record.offScreen = false
             engine.catalog.register(record)
         }
         let homeWorkspace = engine.store.activeWorkspace(for: monitor.id)!

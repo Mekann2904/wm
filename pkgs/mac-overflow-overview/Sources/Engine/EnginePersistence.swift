@@ -387,7 +387,7 @@ extension Engine {
             })
             let relocated = windowIDs.contains { id in
                 guard let record = catalog.records[id], record.classification != .unmanaged,
-                    !record.presumedMinimized,
+                    !record.offScreen,
                     !parker.isParked(record.frame, monitors: store.monitors)
                 else { return false }
                 return observedWindowMonitor(record)?.id == survivor.id

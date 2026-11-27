@@ -158,7 +158,7 @@ extension SelfTest {
         _ id: WindowId, on monitor: MonitorInfo, pid: pid_t, engine: Engine
     ) -> WindowRecord {
         let record = Self.isolatedRecord(id, on: monitor, space: 7, pid: pid)
-        record.presumedMinimized = false
+        record.offScreen = false
         record.frame = Box(x: monitor.frame.x + 100, y: 100, width: 400, height: 300)
         engine.catalog.register(record)
         engine.activeSpaceID = 7

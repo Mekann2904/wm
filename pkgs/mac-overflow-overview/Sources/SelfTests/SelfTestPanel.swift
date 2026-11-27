@@ -650,7 +650,7 @@ extension SelfTest {
         let pid: pid_t = 111
         let id: WindowId = 999_731
         let record = Self.isolatedRecord(id, on: monitor, space: 7, pid: pid)
-        record.presumedMinimized = false
+        record.offScreen = false
         engine.catalog.register(record)
         engine.panel = Engine.PanelState(windows: [0: id], selected: 0, open: true)
         defer {
@@ -684,7 +684,7 @@ extension SelfTest {
         let pid: pid_t = 999_800
         let id: WindowId = 999_801
         let record = Self.isolatedRecord(id, on: monitor, space: 7, pid: pid)
-        record.presumedMinimized = false
+        record.offScreen = false
         engine.catalog.register(record)
         engine.panel = Engine.PanelState(windows: [0: id], selected: 0, open: true)
         engine.readWindowServerFrames = { ids in
@@ -716,7 +716,7 @@ extension SelfTest {
         let pid: pid_t = 999_600
         let id: WindowId = 999_601
         let record = Self.isolatedRecord(id, on: monitor, space: 7, pid: pid)
-        record.presumedMinimized = false
+        record.offScreen = false
         engine.catalog.register(record)
         engine.panel = Engine.PanelState(windows: [0: id], selected: 0, open: true)
 
@@ -836,7 +836,7 @@ extension SelfTest {
         let pid: pid_t = 999_700
         let id: WindowId = 999_701
         let record = Self.isolatedRecord(id, on: monitor, space: 7, pid: pid)
-        record.presumedMinimized = false
+        record.offScreen = false
         engine.catalog.register(record)
         engine.panel = Engine.PanelState(windows: [0: id], selected: 0, open: true)
         engine.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
@@ -2302,7 +2302,7 @@ extension SelfTest {
         engine.spaceOfDisplay = [monitor.id: 5]
         let record = Self.isolatedRecord(52, on: monitor, space: 5)
         record.title = "overflow-panel"
-        record.presumedMinimized = false
+        record.offScreen = false
         engine.catalog.register(record)
         engine.panel = Engine.PanelState(windows: [0: 52], selected: 0, open: false)
         engine.snapPanelBackToDock()

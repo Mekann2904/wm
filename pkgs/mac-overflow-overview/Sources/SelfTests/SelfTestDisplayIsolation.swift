@@ -16,7 +16,7 @@ extension SelfTest {
                                   ownerName: "Display fixture", title: "", classification: classification,
                                   frame: Box(x: monitor.frame.x + 100, y: 100, width: 400, height: 400))
         record.spaceID = space
-        record.presumedMinimized = true
+        record.offScreen = true
         return record
     }
 
@@ -447,7 +447,7 @@ extension SelfTest {
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
         let moved = Self.isolatedRecord(993_180, on: monitor, space: 7)
-        moved.presumedMinimized = false
+        moved.offScreen = false
         engine.catalog.register(moved)
         let source = engine.store.ensureWorkspace(id: 2, for: monitor.id)!
         engine.store.ensureWorkspace(id: 3, for: monitor.id)

@@ -21,7 +21,7 @@ extension Engine {
             !suspendedDisplays.contains(monitor.id),
             let sourceSpace = spaceOfDisplay[source.id], let targetSpace = spaceOfDisplay[monitor.id],
             (record.spaceID ?? sourceSpace) == sourceSpace,
-            record.spaceID != nil || !record.presumedMinimized,
+            record.spaceID != nil || !record.offScreen,
             let context = workspaceContext(monitorID: monitor.id,
                 index: workspaceIndex ?? store.activeWorkspaceIndex(for: monitor.id)) else { return nil }
         return AdmissionTarget(monitor: monitor, workspaceIndex: workspaceIndex ?? store.activeWorkspaceIndex(for: monitor.id),

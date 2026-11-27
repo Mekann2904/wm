@@ -75,7 +75,7 @@ extension SelfTest {
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [a.id: 7, b.id: 8]
         let record = Self.isolatedRecord(993_610, on: a, space: 7)
-        record.presumedMinimized = false
+        record.offScreen = false
         engine.catalog.register(record)
         let source = engine.store.activeWorkspace(for: a.id)!
         let neighbour = engine.store.activeWorkspace(for: b.id)!
@@ -94,7 +94,7 @@ extension SelfTest {
               "unknown multi-display topology cannot authorize frame or focus writes")
         let known = SpaceSight.Snapshot(displays: [a.id: .init(id: 7, isUserSpace: true),
             b.id: .init(id: 8, isUserSpace: true)], focusedSpace: 7, separateSpaces: true)
-        record.presumedMinimized = true
+        record.offScreen = true
         engine.readSpaceSnapshot = { _ in known }
         engine.spaceDidChange(to: 7)
         check(engine.suspendedDisplays.isEmpty && engine.store.activeWorkspace(for: a.id) === source,

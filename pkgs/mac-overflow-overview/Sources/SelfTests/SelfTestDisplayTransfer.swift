@@ -33,7 +33,7 @@ extension SelfTest {
         engine.spaceOfDisplay = [a.id: 7]
         engine.stateWriter = StateWriter { _ in true }
         let resident = Self.isolatedRecord(996_201, on: a, space: 7)
-        resident.presumedMinimized = false
+        resident.offScreen = false
         engine.catalog.register(resident)
         var liveIDs: Set<WindowId> = [resident.windowID]
         engine.catalog.readScan = { known, _ in
@@ -61,7 +61,7 @@ extension SelfTest {
               "the newcomer binds its Space and lifts its suspension at confirmation")
 
         let newcomer = Self.isolatedRecord(996_202, on: c, space: 9)
-        newcomer.presumedMinimized = false
+        newcomer.offScreen = false
         engine.catalog.register(newcomer)
         liveIDs.insert(newcomer.windowID)
         engine.focusedWindowID = nil
@@ -88,7 +88,7 @@ extension SelfTest {
         engine.spaceOfDisplay = [a.id: 7]
         engine.stateWriter = StateWriter { _ in true }
         let resident = Self.isolatedRecord(996_203, on: a, space: 7)
-        resident.presumedMinimized = false
+        resident.offScreen = false
         engine.catalog.register(resident)
         let ids: Set<WindowId> = [resident.windowID]
         engine.catalog.readScan = { known, _ in
@@ -127,7 +127,7 @@ extension SelfTest {
         engine.spaceOfDisplay = [a.id: 7]
         engine.stateWriter = StateWriter { _ in true }
         let resident = Self.isolatedRecord(996_204, on: a, space: 999)
-        resident.presumedMinimized = false
+        resident.offScreen = false
         engine.catalog.register(resident)
         let ids: Set<WindowId> = [resident.windowID]
         engine.catalog.readScan = { known, _ in
@@ -160,7 +160,7 @@ extension SelfTest {
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
         let stranded = Self.isolatedRecord(996_208, on: monitor, space: 7)
-        stranded.presumedMinimized = false
+        stranded.offScreen = false
         engine.catalog.register(stranded)
         _ = engine.store.ensureWorkspace(id: 1, for: monitor.id)
         _ = engine.store.ensureWorkspace(id: 2, for: monitor.id)
@@ -186,7 +186,7 @@ extension SelfTest {
         engine.stateWriter = StateWriter { _ in true }
         engine.readPointerLocation = { Point(x: monitor.frame.x + 200, y: 200) }
         let resident = Self.isolatedRecord(996_221, on: monitor, space: 7)
-        resident.presumedMinimized = false
+        resident.offScreen = false
         engine.catalog.register(resident)
         engine.store.activeWorkspace(for: monitor.id)!.state =
             WorkspaceState(columns: [[resident.windowID]], focused: resident.windowID)
@@ -195,7 +195,7 @@ extension SelfTest {
         check(engine.slideInFlight(on: monitor.id),
               "fixture: the animated publication is in flight, so a created window defers")
         let newcomer = Self.isolatedRecord(996_222, on: monitor, space: 7)
-        newcomer.presumedMinimized = false
+        newcomer.offScreen = false
         engine.catalog.register(newcomer)
         engine.adoptCreatedWindow(newcomer)
         check(engine.deferred.adoptions == [newcomer.windowID],
@@ -219,7 +219,7 @@ extension SelfTest {
         pruned.spaceOfDisplay = [monitor.id: 7]
         pruned.stateWriter = StateWriter { _ in true }
         let kept = Self.isolatedRecord(996_231, on: monitor, space: 7)
-        kept.presumedMinimized = false
+        kept.offScreen = false
         pruned.catalog.register(kept)
         _ = pruned.store.ensureWorkspace(id: 1, for: monitor.id)
         _ = pruned.store.ensureWorkspace(id: 2, for: monitor.id)
@@ -252,7 +252,7 @@ extension SelfTest {
                     engine.stateWriter = StateWriter { _ in true }
                     let record = Self.isolatedRecord(996_101, on: a, space: sourceSpace)
                     if floating { record.tilingMode = .userFloating }
-                    if path == "untagged-created" { record.spaceID = nil; record.presumedMinimized = false }
+                    if path == "untagged-created" { record.spaceID = nil; record.offScreen = false }
                     engine.catalog.register(record)
                     let originalFrame = record.frame
                     let source = engine.store.activeWorkspace(for: a.id)!
@@ -288,7 +288,7 @@ extension SelfTest {
                     check(frame.map { b.workArea.contains(Point(x: $0.x + $0.width / 2, y: $0.y + $0.height / 2)) } == true,
                           "\(path) publishes a visible destination frame, including negative-y display origins")
                     record.frame = originalFrame
-                    record.presumedMinimized = false
+                    record.offScreen = false
                     engine.restampDisplaySpaces()
                     check(record.spaceID == targetSpace, "a stale source frame cannot undo the committed display transfer")
                     engine.catalog.readScan = { known, _ in
@@ -339,7 +339,7 @@ extension SelfTest {
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [a.id: 7, b.id: 8]
         let record = Self.isolatedRecord(996_112, on: a, space: 7)
-        record.presumedMinimized = false
+        record.offScreen = false
         engine.catalog.register(record)
         engine.store.activeWorkspace(for: a.id)!.state = WorkspaceState(columns: [[record.windowID]], focused: record.windowID)
         engine.focusedWindowID = record.windowID

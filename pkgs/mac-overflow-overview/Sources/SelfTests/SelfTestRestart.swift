@@ -76,7 +76,7 @@ extension SelfTest {
         let floating = Self.isolatedRecord(995_862, on: b, space: 8)
         floating.tilingMode = .userFloating
         for record in [tiled, floating] {
-            record.presumedMinimized = false
+            record.offScreen = false
             engine.catalog.register(record)
         }
         let fixtureRecords = [tiled, floating]
@@ -162,7 +162,7 @@ extension SelfTest {
         let active = Self.isolatedRecord(995_871, on: b, space: 8)
         let retiring = Self.isolatedRecord(995_872, on: b, space: 8)
         for record in [active, retiring] {
-            record.presumedMinimized = false
+            record.offScreen = false
             engine.catalog.register(record)
         }
         var liveIDs: Set<WindowId> = [active.windowID, retiring.windowID]
@@ -218,7 +218,7 @@ extension SelfTest {
         engine.stateWriter = StateWriter { _ in true }
         let pinned = Self.isolatedRecord(995_881, on: b, space: 8)
         pinned.tilingMode = .userFloating
-        pinned.presumedMinimized = false
+        pinned.offScreen = false
         engine.catalog.register(pinned)
         let ids: Set<WindowId> = [pinned.windowID]
         engine.catalog.readScan = { known, _ in
@@ -267,7 +267,7 @@ extension SelfTest {
         let active = Self.isolatedRecord(995_871, on: b, space: 8)
         let background = Self.isolatedRecord(995_872, on: b, space: 8)
         for record in [active, background] {
-            record.presumedMinimized = false
+            record.offScreen = false
             engine.catalog.register(record)
         }
         let fixtureRecords = [active, background]
@@ -445,14 +445,14 @@ extension SelfTest {
         let session = "detached-display-restart-fixture"
         let windowID: WindowId = 995_830
         let record = Self.isolatedRecord(windowID, on: survivor, space: 8)
-        record.presumedMinimized = false
+        record.offScreen = false
         let hiddenSpaceWindowID: WindowId = 995_834
         let parkedDetachedWindowID: WindowId = 995_835
         let parkedRecord = Self.isolatedRecord(parkedDetachedWindowID, on: survivor, space: 9)
         parkedRecord.frame = Parker().parkedFrame(
             windowSize: (width: 400, height: 300), monitor: survivor
         )
-        parkedRecord.presumedMinimized = false
+        parkedRecord.offScreen = false
         let snapshot = StatePersistence.Snapshot(
             monitors: [StatePersistence.MonitorSnapshot(
                 monitorID: survivor.id,
@@ -541,7 +541,7 @@ extension SelfTest {
         )
         let session = "archived-graft-reclaim-fixture"
         let window = Self.isolatedRecord(995_836, on: retired, space: 8)
-        window.presumedMinimized = false
+        window.offScreen = false
         let live: Set<WindowId> = [window.windowID]
         func scan(_ known: Set<WindowId>) -> WindowCatalog.Scan {
             .init(knownAtScanStart: known, seen: live, frameUpdates: [:], discovered: [window],
@@ -615,7 +615,7 @@ extension SelfTest {
         )
         let session = "restart-reclaim-overrides-fixture"
         let window = Self.isolatedRecord(995_860, on: retired, space: 8)
-        window.presumedMinimized = false
+        window.offScreen = false
         let live: Set<WindowId> = [window.windowID]
         func scan(_ known: Set<WindowId>) -> WindowCatalog.Scan {
             .init(knownAtScanStart: known, seen: live, frameUpdates: [:], discovered: [window],
@@ -697,7 +697,7 @@ extension SelfTest {
         )
         let session = "dormant-reclaim-fixture"
         let window = Self.isolatedRecord(995_847, on: retired, space: 8)
-        window.presumedMinimized = false
+        window.offScreen = false
         let live: Set<WindowId> = [window.windowID]
         func scan(_ known: Set<WindowId>) -> WindowCatalog.Scan {
             .init(knownAtScanStart: known, seen: live, frameUpdates: [:], discovered: [window],

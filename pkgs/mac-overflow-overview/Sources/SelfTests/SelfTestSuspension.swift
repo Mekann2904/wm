@@ -12,7 +12,7 @@ extension SelfTest {
         engine.stateWriter = StateWriter { _ in true }
         engine.readPointerLocation = { Point(x: a.frame.x + 500, y: 400) }
         let record = Self.isolatedRecord(972, on: a, space: 5)
-        record.presumedMinimized = false
+        record.offScreen = false
         engine.catalog.register(record)
         engine.store.activeWorkspace(for: a.id)!.state =
             WorkspaceState(columns: [[record.windowID]], focused: record.windowID)

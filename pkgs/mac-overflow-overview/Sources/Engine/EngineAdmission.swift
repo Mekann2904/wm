@@ -13,7 +13,7 @@ extension Engine {
                          workspaceIndex: Int? = nil, locations: WindowLocations? = nil) -> AdmissionTarget? {
         guard !hibernatedWindowIDs.contains(record.windowID),
             record.classification != .unmanaged, belongsToActiveSpace(record),
-            !((activeSpaceID != nil || !spaceOfDisplay.isEmpty) && record.spaceID == nil && record.presumedMinimized)
+            !((activeSpaceID != nil || !spaceOfDisplay.isEmpty) && record.spaceID == nil && record.offScreen)
         else { return nil }
         let source = spaceMonitor(for: record, locations: locations)
         guard let monitor = requested ?? source

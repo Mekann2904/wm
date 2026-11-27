@@ -41,7 +41,7 @@ extension SelfTest {
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         let first = Self.lifecycleRecord(991_001, frame: Box(x: 0, y: 0, width: 400, height: 600), space: 7)
-        first.presumedMinimized = true
+        first.offScreen = true
         engine.catalog.register(first)
         let originalStore = engine.store
         originalStore.selectWorkspace(id: 9, for: monitor.id)
@@ -70,7 +70,7 @@ extension SelfTest {
 
         let secondStore = engine.store
         let second = Self.lifecycleRecord(991_002, frame: Box(x: 0, y: 0, width: 400, height: 600), space: 8)
-        second.presumedMinimized = true
+        second.offScreen = true
         engine.catalog.register(second)
         let secondWorkspace = secondStore.activeWorkspace(for: monitor.id)!
         secondWorkspace.state = WorkspaceState(columns: [[second.windowID]], focused: second.windowID)
@@ -151,7 +151,7 @@ extension SelfTest {
         let local = Self.lifecycleRecord(991_061, frame: frame, space: 7)
         let foreign = Self.lifecycleRecord(991_062, frame: frame, space: 8)
         for record in [local, foreign] {
-            record.presumedMinimized = true
+            record.offScreen = true
             engine.catalog.register(record)
         }
         let workspace = engine.store.activeWorkspace(for: monitor.id)!
@@ -189,7 +189,7 @@ extension SelfTest {
         engine.spaceOfDisplay = [monitor.id: 7]
         let frame = Box(x: 100, y: 100, width: 400, height: 400)
         let invisible = Self.lifecycleRecord(991_011, frame: frame, space: 8)
-        invisible.presumedMinimized = true
+        invisible.offScreen = true
         let visible = Self.lifecycleRecord(991_012, frame: frame, space: 8)
         engine.catalog.register(invisible)
         engine.catalog.register(visible)
@@ -285,7 +285,7 @@ extension SelfTest {
 
         for (offset, classification) in [WindowClass.tiled, .floatingTracked].enumerated() {
             let unseen = Self.lifecycleRecord(WindowId(991_035 + offset), frame: frame, classification: classification)
-            unseen.presumedMinimized = true
+            unseen.offScreen = true
             engine.catalog.register(unseen)
             engine.adoptCreatedWindow(unseen)
             check(unseen.spaceID == nil && engine.assignment(of: unseen.windowID) == nil, "untagged off-screen intake waits until its native Space becomes observable")
@@ -796,7 +796,7 @@ extension SelfTest {
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         let foreign = Self.lifecycleRecord(991_071, frame: Box(x: 100, y: 100, width: 400, height: 400), space: 8)
-        foreign.presumedMinimized = true
+        foreign.offScreen = true
         engine.catalog.register(foreign)
         engine.deferred.adoptions = [foreign.windowID]
         let generation = engine.publicationCoordinator.begin(on: monitor.id)

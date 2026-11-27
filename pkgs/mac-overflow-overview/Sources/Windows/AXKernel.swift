@@ -26,7 +26,7 @@ public final class WindowRecord {
     public var tilingMode: TilingMode = .tiled
     public var frame: Box
     public var frameObservedAt: CFAbsoluteTime
-    public var presumedMinimized = false
+    public var offScreen = false
     public var isNativeFullscreen = false
     public var spaceID: Int?
     public var writeFailures: Int = 0

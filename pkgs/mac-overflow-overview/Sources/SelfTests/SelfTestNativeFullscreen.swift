@@ -482,8 +482,8 @@ extension SelfTest {
         engine.readNativeFullscreen = { _ in true }
         let plain = Self.fullscreenRecord(996_031, pid: 996_030, frame: Box(x: b.frame.x + 100, y: 100, width: 300, height: 200), space: 8)
         let flagged = Self.fullscreenRecord(996_032, pid: 996_030, frame: Box(x: b.frame.x, y: 0, width: 1000, height: 800), space: 8)
-        plain.presumedMinimized = false
-        flagged.presumedMinimized = false
+        plain.offScreen = false
+        flagged.offScreen = false
         flagged.isNativeFullscreen = true
         for record in [plain, flagged] { engine.catalog.register(record) }
         let ids: Set<WindowId> = [plain.windowID, flagged.windowID]

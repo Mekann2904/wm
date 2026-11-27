@@ -282,9 +282,9 @@ extension SelfTest {
         let first = Self.isolatedRecord(943_001, on: monitor, space: 0, pid: 994_001)
         let second = Self.isolatedRecord(943_002, on: monitor, space: 0, pid: 994_002)
         let member = Self.isolatedRecord(943_006, on: monitor, space: 0, pid: 994_006)
-        first.presumedMinimized = false
-        second.presumedMinimized = false
-        member.presumedMinimized = false
+        first.offScreen = false
+        second.offScreen = false
+        member.offScreen = false
         engine.catalog.register(first)
         engine.catalog.register(second)
         engine.catalog.register(member)

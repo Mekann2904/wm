@@ -56,6 +56,16 @@ def run_once(binary, timeout):
     return run_batch(binary, timeout, 1, 1)[0]
 
 
+def crashed_runs(runs):
+    return [run for run in runs if run[0] != 0 and not run[2]]
+
+
+def verdict(out, runs, rows):
+    always = sum(1 for row in rows if row[3] == "always-fail")
+    return "selftest-stability: %d runs, %d always-fail, %d flaky, %d crashed -> %s" % (
+        len(runs), always, len(rows) - always, len(crashed_runs(runs)), os.path.realpath(out))
+
+
 def failed_checks(output):
     checks = set()
     for line in output.splitlines():
@@ -84,11 +94,14 @@ def locate(sources, message):
 
 
 def classify(runs):
+    crashed = crashed_runs(runs)
     counts = {}
-    for code, _, checks, _ in runs:
-        for check in checks:
+    for run in runs:
+        if run in crashed:
+            continue
+        for check in run[2]:
             counts[check] = counts.get(check, 0) + 1
-    total = len(runs)
+    total = len(runs) - len(crashed)
     rows = []
     for (line, message), failed in sorted(counts.items()):
         rows.append((line, message, failed, "always-fail" if failed == total else "flaky"))
@@ -129,6 +142,7 @@ def write_report(out, binary, runs, rows, sources, total):
         handle.write("checks declared in the sources: %d\n" % total)
         handle.write("failed in every run (intersection): %d\n" % len(intersection))
         handle.write("failed in at least one run (union): %d\n" % len(union))
+        handle.write("crashed (nonzero exit without a failed check): %d\n" % len(crashed_runs(runs)))
         handle.write("always-fail: %d  flaky: %d\n" % (len(always), len(flaky)))
         for label, group in (("always-fail", always), ("flaky", flaky)):
             for line, message, failed, _kind in group:
@@ -189,12 +203,21 @@ def self_test():
         if got != expected:
             print("SELF-TEST FAILED: expected %s" % expected)
             return 1
+        if crashed_runs(runs) or "crashed (nonzero exit without a failed check): 0" not in summary \
+                or verdict(out, runs, rows) != "selftest-stability: 4 runs, 1 always-fail, 1 flaky, 0 crashed -> %s" % os.path.realpath(out):
+            print("SELF-TEST FAILED: a run with a failed check is not a crash")
+            return 1
         expected_summary = ["runs: 4  exit codes: 2=4", "checks declared in the sources: 2", "failed in every run (intersection): 1",
                             "failed in at least one run (union): 2", "always-fail: 1  flaky: 1",
                             "always-fail  4/4  %s:10  constant failure" % PROBE_PACKAGE,
                             "flaky  2/4  ?:20  alternating failure"]
         if any(line not in summary for line in expected_summary):
             print("SELF-TEST FAILED: the summary does not count the declared, intersecting and unioned checks")
+            return 1
+        crashed = runs + [(-11, 1.0, set(), "")]
+        if verdict(out, crashed, classify(crashed)) != "selftest-stability: 5 runs, 1 always-fail, 1 flaky, 1 crashed -> %s" \
+                % os.path.realpath(out):
+            print("SELF-TEST FAILED: a signal exit without a failed check is one crashed run")
             return 1
         parallel_fake = os.path.join(scratch, "parallel")
         with open(parallel_fake, "w", encoding="utf-8") as handle:
@@ -240,9 +263,7 @@ def main():
                   file=sys.stderr, flush=True)
     rows = classify(runs)
     write_report(args.out, args.binary, runs, rows, check_files(args.package), count_checks(args.package))
-    always = sum(1 for row in rows if row[3] == "always-fail")
-    print("selftest-stability: %d runs, %d always-fail, %d flaky -> %s" % (
-        len(runs), always, len(rows) - always, os.path.realpath(args.out)))
+    print(verdict(args.out, runs, rows))
 
 
 if __name__ == "__main__":

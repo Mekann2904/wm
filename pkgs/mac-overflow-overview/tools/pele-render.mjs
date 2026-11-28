@@ -12,10 +12,11 @@ const source = input === "-" ? readFileSync(0, "utf8") : readFileSync(input, "ut
 
 try {
   const { svg } = render(source, { fontFamily: "Helvetica, Arial, sans-serif", fontSize: 14, maxWidth: 1200 });
+  const painted = svg.replace(/^<svg\b[^>]*>/, (open) => `${open}<rect width="100%" height="100%" fill="#ffffff"/>`);
   if (!output || output === "-") {
-    process.stdout.write(svg);
+    process.stdout.write(painted);
   } else {
-    writeFileSync(output, svg);
+    writeFileSync(output, painted);
   }
 } catch (error) {
   const where = error && typeof error.line === "number" && error.line > 0 ? ` at line ${error.line}, column ${error.column}` : "";

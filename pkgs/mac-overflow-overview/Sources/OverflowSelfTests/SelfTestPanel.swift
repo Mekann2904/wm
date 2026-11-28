@@ -2325,7 +2325,7 @@ extension SelfTest {
                 separateSpaces: true
             )
         }
-        engine.spaceDidChange(to: 5)
+        engine.sessionSpaceDidChange()
         check(
             !engine.suspendedDisplays.contains(monitor.id),
             "the confirmed topology lifts the suspension"

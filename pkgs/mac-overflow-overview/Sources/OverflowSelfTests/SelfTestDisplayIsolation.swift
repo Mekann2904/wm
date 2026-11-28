@@ -38,6 +38,7 @@ extension SelfTest {
             appIsRunning: { _ in false }
         )
         engine.readPointerLocation = { nil }
+        engine.desktopImage.read = { DesktopImageSample(url: nil, modifiedAt: nil) }
         return engine
     }
 
@@ -101,7 +102,7 @@ extension SelfTest {
         engine.focusedWindowID = tiled.windowID
         engine.readSpaceSnapshot = { _ in .init(displays: [a.id: .init(id: 9, isUserSpace: true),
             b.id: .init(id: 8, isUserSpace: true)], focusedSpace: 7, separateSpaces: true) }
-        engine.spaceDidChange(to: 7)
+        engine.sessionSpaceDidChange()
         let moved = MonitorInfo(id: 903, workArea: Box(x: 100_050, width: 950, height: 800),
                                frame: Box(x: 100_050, width: 950, height: 800), uuid: uuid)
         _ = engine.updateDisplayContexts(to: [moved, b])
@@ -234,7 +235,7 @@ extension SelfTest {
         engine.readSpaceSnapshot = { _ in SpaceSight.Snapshot(displays: [
             a.id: .init(id: 7, isUserSpace: true), b.id: .init(id: 10, isUserSpace: true)
         ], focusedSpace: 7, separateSpaces: true) }
-        engine.spaceDidChange(to: 7)
+        engine.sessionSpaceDidChange()
         engine.spaceChangeConfirmTimer?.fire()
         check(engine.spaceOfDisplay == [a.id: 7, b.id: 10],
               "notification observes B switch even when the focused marker stays at A/7")

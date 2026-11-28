@@ -43,11 +43,14 @@ extension Engine {
         } else {
             handleUnknownSpaceTopology()
         }
-        spaceTracker = SpaceTracker { [weak self] in self?.observeSpaceTopology() }
+        spaceTracker = SpaceTracker { [weak self] in self?.sessionSpaceDidChange() }
         spaceLog("sight active=\(activeSpaceID.map(String.init) ?? "nil") suspended=\(suspendedDisplays.sorted())")
     }
 
-    func spaceDidChange(to _: Int) { observeSpaceTopology() }
+    func sessionSpaceDidChange() {
+        desktopImage.refresh()
+        observeSpaceTopology()
+    }
 
     func validateTopologyBeforeMutation() {
         if spaceTracker != nil { observeSpaceTopology() }

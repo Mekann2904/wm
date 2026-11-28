@@ -119,7 +119,7 @@ extension Engine: PluginHost {
         )
     }
 
-    public func noteWallpaperApplied(_ url: URL) {
-        backgroundChanged.send(url)
+    public func refreshDesktopImage() {
+        desktopImage.refresh()
     }
 }

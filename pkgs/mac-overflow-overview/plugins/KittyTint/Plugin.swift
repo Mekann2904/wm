@@ -12,7 +12,7 @@ public final class Feature: OverflowPlugin {
         context.events.freshKittyLaunch.add { [weak self] in
             self?.tint.reassertAfterKittyLaunch()
         }
-        context.events.backgroundChanged.add { [weak self] url in
+        context.events.desktopImageChanged.add { [weak self] url in
             self?.tint.evaluate(url: url)
             self?.tint.reassertAfterKittyLaunch()
         }

@@ -79,7 +79,7 @@ final class Engine {
     var panelMaximized = false
     var pendingPanelAdoption: WindowId?
     let panelChanged = Observers()
-    let backgroundChanged = ObserversOf<URL>()
+    let desktopImage = DesktopImage()
     let commands = PluginCommands()
     let chords = PluginChords()
     var pluginBeingServed: String?
@@ -349,6 +349,7 @@ final class Engine {
 
         wireObserver()
         startSpaceTracking()
+        desktopImage.refresh()
         restoreOrRebuild()
 
         reconcileTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
@@ -744,6 +745,7 @@ final class Engine {
             reconcilePanelSlots()
         }
         panelChanged.send()
+        desktopImage.refresh()
         overlay?.close(immediate: false)
         cancelProxySlide()
         activeBorder?.noteAppearanceChanged()

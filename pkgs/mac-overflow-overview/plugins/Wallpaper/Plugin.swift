@@ -17,7 +17,7 @@ public final class Feature: OverflowPlugin {
         }
         let host = context.host
         panel.onApplied = { path in
-            host.noteWallpaperApplied(URL(fileURLWithPath: path))
+            host.refreshDesktopImage()
         }
     }
 

@@ -92,7 +92,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         let events = PluginEvents(
             panelChanged: engine.panelChanged,
             freshKittyLaunch: input.freshKittyLaunch,
-            backgroundChanged: engine.backgroundChanged
+            desktopImageChanged: engine.desktopImage.changed
         )
         self.events = events
         for installed in installed {

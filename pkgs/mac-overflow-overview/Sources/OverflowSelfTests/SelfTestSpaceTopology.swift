@@ -82,7 +82,7 @@ extension SelfTest {
         source.state = WorkspaceState(columns: [[record.windowID]])
         let before = source.state
         engine.readSpaceSnapshot = { _ in nil }
-        engine.spaceDidChange(to: 7)
+        engine.sessionSpaceDidChange()
         engine.pruneForeignWindows()
         engine.switchToWorkspace(target: .id(3), monitorID: a.id)
         engine.pan(monitorID: a.id, direction: 1)
@@ -96,7 +96,7 @@ extension SelfTest {
             b.id: .init(id: 8, isUserSpace: true)], focusedSpace: 7, separateSpaces: true)
         record.offScreen = true
         engine.readSpaceSnapshot = { _ in known }
-        engine.spaceDidChange(to: 7)
+        engine.sessionSpaceDidChange()
         check(engine.suspendedDisplays.isEmpty && engine.store.activeWorkspace(for: a.id) === source,
               "valid same-owner observation resumes the retained projection rather than rebuilding it")
     }
@@ -112,7 +112,7 @@ extension SelfTest {
             b.id: .init(id: 9, isUserSpace: true),
         ], focusedSpace: 7, separateSpaces: true)
         engine.readSpaceSnapshot = { _ in observed }
-        engine.spaceDidChange(to: 7)
+        engine.sessionSpaceDidChange()
         check(
             engine.suspendedDisplays.cause(of: b.id) == .awaitingConfirmation,
             "an unconfirmed observation suspends its display awaiting confirmation"
@@ -126,7 +126,7 @@ extension SelfTest {
             a.id: .init(id: 7, isUserSpace: true),
             b.id: .init(id: 9, isUserSpace: false),
         ], focusedSpace: 7, separateSpaces: true)
-        engine.spaceDidChange(to: 7)
+        engine.sessionSpaceDidChange()
         check(
             engine.suspendedDisplays.cause(of: b.id) == .nonUserSpace,
             "a full-screen space suspends its display for the non-user space"
@@ -147,7 +147,7 @@ extension SelfTest {
             b.id: .init(id: 9, isUserSpace: true),
         ], focusedSpace: 7, separateSpaces: true)
         engine.readSpaceSnapshot = { _ in nil }
-        engine.spaceDidChange(to: 7)
+        engine.sessionSpaceDidChange()
         check(
             engine.suspendedDisplays.cause(of: a.id) == .unknownTopology,
             "an unreadable topology names the unknown topology for every display"
@@ -166,18 +166,18 @@ extension SelfTest {
         engine.readSpaceSnapshot = { _ in SpaceSight.Snapshot(displays: [
             a.id: .init(id: 7, isUserSpace: true), b.id: .init(id: observed, isUserSpace: true)
         ], focusedSpace: 7, separateSpaces: true) }
-        engine.spaceDidChange(to: 7)
+        engine.sessionSpaceDidChange()
         let first = engine.spaceChangeConfirmTimer
-        engine.spaceDidChange(to: 7)
+        engine.sessionSpaceDidChange()
         first?.fire()
         check(engine.spaceOfDisplay[b.id] == 9, "repeated identical observations do not postpone the pending switch")
         observed = 10
-        engine.spaceDidChange(to: 7)
+        engine.sessionSpaceDidChange()
         observed = 11
         engine.spaceChangeConfirmTimer?.fire()
         check(engine.spaceOfDisplay[b.id] == 9 && engine.suspendedDisplays.contains(b.id),
               "nonmatching confirmation cannot install or write through a flapping topology")
-        engine.spaceDidChange(to: 7)
+        engine.sessionSpaceDidChange()
         engine.spaceChangeConfirmTimer?.fire()
         check(engine.spaceOfDisplay[b.id] == 11 && !engine.suspendedDisplays.contains(b.id),
               "the later stable full observation installs the actual owner")

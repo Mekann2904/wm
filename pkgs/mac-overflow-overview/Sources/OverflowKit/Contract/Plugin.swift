@@ -44,16 +44,16 @@ public struct PluginCommandSpec {
 public struct PluginEvents {
     public let panelChanged: Observers
     public let freshKittyLaunch: Observers
-    public let backgroundChanged: ObserversOf<URL>
+    public let desktopImageChanged: ObserversOf<URL>
 
     public init(
         panelChanged: Observers,
         freshKittyLaunch: Observers,
-        backgroundChanged: ObserversOf<URL>
+        desktopImageChanged: ObserversOf<URL>
     ) {
         self.panelChanged = panelChanged
         self.freshKittyLaunch = freshKittyLaunch
-        self.backgroundChanged = backgroundChanged
+        self.desktopImageChanged = desktopImageChanged
     }
 }
 
@@ -90,6 +90,6 @@ public protocol PluginHost: AnyObject {
     func releaseOwnedWindow(_ id: WindowId)
     @discardableResult func setZen(on: Bool) -> Bool
     func setOverlayRetreat(on: Bool, monitorID: MonitorId)
-    func noteWallpaperApplied(_ url: URL)
+    func refreshDesktopImage()
 }
 

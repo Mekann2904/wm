@@ -49,7 +49,7 @@ extension SelfTest {
             primary.id: .init(id: primarySpace, isUserSpace: true),
             secondary.id: .init(id: 8, isUserSpace: true)
         ], focusedSpace: 8, separateSpaces: true) }
-        engine.spaceDidChange(to: 8)
+        engine.sessionSpaceDidChange()
         engine.spaceChangeConfirmTimer?.fire()
         check(!engine.isCurrent(primaryEpoch) && engine.isCurrent(secondaryEpoch), "a native switch expires only its display's epoch")
         check(engine.store.activeWorkspace(for: secondary.id) === unchanged, "native switch preserves the unchanged display's exact workspace")
@@ -57,7 +57,7 @@ extension SelfTest {
         check(engine.focusedWindowID == second.windowID, "switching one display preserves acknowledged focus owned by another")
         unchanged.state.viewport = 123
         primarySpace = 7
-        engine.spaceDidChange(to: 8)
+        engine.sessionSpaceDidChange()
         engine.spaceChangeConfirmTimer?.fire()
         check(engine.store.activeWorkspace(for: primary.id) === original, "focus flip does not change the owning key used for native Space restoration")
         check(engine.store.activeWorkspace(for: primary.id)?.zen == first.windowID, "native return restores original zen target")

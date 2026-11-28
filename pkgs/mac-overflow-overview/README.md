@@ -355,7 +355,7 @@ socket: `~/Library/Application Support/mac-overflow-overview/ipc.sock`
 
 ### nixの`settings`引数
 
-設定はderivationの引数である。`pkgs/mac-overflow-overview.nix`が入口で、`plugins`、`pluginSources`、`extraFrameworks`の横に`settings ? null`を取る。Swiftのbuildは`pkgs/mac-overflow-overview-build.nix`にあり、入口はそれを`callPackage`で呼ぶ。`settings`が`null`なら、そのbuildの出力がそのまま返る。`settings`を渡すと、返る出力はbuildの`bin/`以外の各top-level entryへのlink、`bin/` (binary以外の各fileへのlinkと`bin/mac-overflow-overview`。buildのbinaryを`--config <そのfileのstore path>`付きでexecする`makeWrapper`のwrapper)、`share/mac-overflow-overview/config.toml` (`pkgs/mac-overflow-overview-config.nix`の`toConfigText`が`settings`から書く) である。設定を変えるとそのwrapperと`config.toml`だけがbuildし直り、Swiftのbuildは同じstore pathを再利用する。
+設定はderivationの引数である。`pkgs/mac-overflow-overview.nix`が入口で、`plugins`、`pluginSources`、`extraFrameworks`の横に`settings ? null`を取る。Swiftのbuildは`pkgs/mac-overflow-overview-build.nix`にあり、入口はそれを`callPackage`で呼ぶ。`settings`が`null`なら、そのbuildの出力がそのまま返る。`settings`を渡すと、返る出力はbuildの`bin/`以外の各top-level entryへのlink、`bin/` (binary以外の各fileへのlinkと`bin/mac-overflow-overview`。buildのbinaryを`--config <そのfileのstore path>`付きでexecする`makeWrapper`のwrapper)、`share/mac-overflow-overview/config.toml` (`pkgs/mac-overflow-overview-config.nix`の`toConfigText`が`settings`を生成されたschema `pkgs/mac-overflow-overview-settings.nix`に対して評価してから書く) である。設定を変えるとそのwrapperと`config.toml`だけがbuildし直り、Swiftのbuildは同じstore pathを再利用する。
 
 ```nix
 moo = pkgs.callPackage ./pkgs/mac-overflow-overview.nix {
@@ -371,19 +371,19 @@ moo = pkgs.callPackage ./pkgs/mac-overflow-overview.nix {
 };
 ```
 
-`settings`は次の3つの部分からなる。他のtop-levelの属性は評価の時点で`settings.<name> is not one of core, binds, plugin`として落ちる。
+`settings`は次の3つの部分からなる。他のtop-levelの属性は評価の時点に`The option `<name>' does not exist`として落ちる。
 
 - `core` — このrepositoryのkey。sectionは`core.<section>.<key>`で、root sectionのkeyは`core`の直下に置く (`core.visible-columns`)。dotを含むsectionは引用符で書く (`core."border.corner-radius-overrides".<name>`)。`[panel.app.<n>]`は`core.panel.apps`で、属性集合のlistを並び順に`[panel.app.1]`、`[panel.app.2]`へ書き、そのkeyをsectionの下に置く。
 - `binds` — chord textからcommand textへの属性集合。`[binds]`へ`"chord" = "command"`の行として書く。
-- `plugin` — plugin名から、そのpluginのkeyの属性集合。`[plugin.<name>]`へ書く。
+- `plugin` — plugin名から、そのpluginのkeyの属性集合。`[plugin.<name>]`へ書く。このrepositoryのpluginのkeyはschemaが検証する。それ以外の名前 (repositoryの外のplugin) のsectionは属性集合であればそのままrenderし、そのpluginをinstallしていなければdaemonが起動時に`section [plugin.<name>] belongs to no installed plugin`として報じる。
 
 値は`Config.parse`が受理する形で書く。booleanは`true`/`false`、整数と小数はnixが出力する文字列 (このnixでは小数は小数点以下6桁)、文字列とpathは`"`で囲んで`\`と`"`をescape、listはquoted stringの並び (`["a", "b"]`)。TOMLのbare keyに書けないkey名とchord (`cmd+shift+h`、`com.apple.Safari`) は引用符で囲む。sectionとkeyはnixが属性を列挙する順に書かれ、rendererはsortしない (root sectionが先、次に`core`、`binds`、`plugin`の順)。`panel.apps`の要素だけはlistの並び順のまま。
 
-`toConfigText`は3つの部分と形だけを検証する。`core`の直下はsection (属性集合) かroot key (数) 、sectionの下は値か`panel.apps` (属性集合のlist)、`binds`の値は文字列、`plugin.<name>`は属性集合でなければならず、そうでない属性は`settings.core.panel.apps is an attribute set; panel.apps is a list of attribute sets`のようにpath付きで評価に落ちる。key名ごとの検証はまだないので、`core.layout = 3`のような誤りは`layout = 3`としてrenderされ、daemonが起動時に`unknown key`のissueとして報いてそのkeyはdefaultのままになる。
+`toConfigText`は`settings`をrenderの前に、生成されたmodule `pkgs/mac-overflow-overview-settings.nix`に対して評価する。moduleは`tools/nix-settings.py --write`が`Config.swift`のキー表と`plugins/`の`PluginSettings` accessor呼び出しから作る。読み方は上の設定キーの表と同じ (`tools/config-usage.py`) なので、keyごとに1つのoptionが立ち、その型とdefaultが乗る。`core`はsubmoduleで、root sectionのkeyとsectionがそのままoption、`layout`、`kitty`、`panel`のようなsectionはそれぞれsubmodule、`core.panel.apps`は`[panel.app.<n>]`のkeyを持つsubmoduleのlist、`border.corner-radius-overrides`のような任意のkeyを取るsectionは`attrsOf`である。`binds`は`attrsOf str`。`plugin`はsubmoduleで、このrepositoryのplugin名 (`caps-overlay`、`kitty-tint`、`wallpaper`。`tools/layout.py`がmodule名から導く) はそのpluginのkeyのsubmodule、設定を読まないpluginは空のsubmodule、それ以外の名前は`attrsOf anything`である。型はキー表のparse関数から決まる。整数keyは`types.ints.<範囲>`、小数keyは`types.number` (整数も受理する。`Config.doubleValue`が`6`を読むから)、文字列keyは`str`またはpath、文字列のlistは`listOf str`。範囲は`validate`の`atLeast`、`inside`、`!(a...b).contains`の3つの形から読み、読めたものだけが型に乗る (`visible-columns`は`ints.between 2 4`、`kitty.solid-black-threshold`は`ints.between 0 255`、`panel.width`は`numbers.between 160 4096`、`layout.inner-gap`は`numbers.nonnegative`)。各optionはdefaultを持ち、`(import ./pkgs/mac-overflow-overview-settings.nix { inherit lib; }).config`が全部のdefaultを返す。`toConfigText`は評価で得た`config`ではなく`settings`をrenderするので、fileにはoperatorが書いたkeyだけが乗り、残りはdaemonのdefaultのままである。評価は書かれた全optionの値をforceするので、buildの前に落ちる。未知のkey (`core.visible-column = 3`) は`The option `core.visible-column' does not exist`、型の違う値 (`core.visible-columns = "x"`) は`A definition for option `core.visible-columns' is not of type `integer between 2 and 4 (both inclusive)'`、範囲外の値も同じ形で、いずれもkeyのpath付きである。`core.layout = 3`のようなsectionへの誤った値も`A definition for option `core.layout' is not of type `submodule'`として落ちる。renderer自身の検証はその後の番兵で、`attrsOf anything`に任された外部のpluginのsectionの値の形だけを担う (`settings.plugin.tabs is an integer; the settings of a plugin are an attribute set of keys`)。
 
 wrapperは`--config`を毎回のcommand lineの先頭に置く。`daemon`と`bar`は渡されたpathを読み (`reload-config`も同じpathを読み直す)、`--self-test`とone-shot command (`status`など) は受け取って無視する。変更した設定は次のdaemonの起動から効く。動き続けるdaemonは起動した時のstore generationのpathを読み続けるので、切り替えは再起動である。`~/.config/mac-overflow-overview/config.toml`は開発用と、`--config`なしで手でbinaryを動かすときだけのpathである。
 
-`python3 tools/config-render-check.py`は`tests/nix-config-fixture.nix`を`nix-instantiate --eval --strict --json`でrenderし、`SelfTestConfigRender.swift`のliteral (self-testが`Config.parse`で読み、値を1つずつ確かめる) と突き合わせる。違えばdiffを出してexit 1、`--write`がliteralを書き直す。derivationの中に`nix-instantiate`はないので、これはlocal gateであり`checkPhase`には入らない。
+`python3 tools/config-render-check.py`は`tests/nix-config-fixture.nix`の`settings`を`nix-instantiate --eval --strict --json`でrenderし、`SelfTestConfigRender.swift`のliteral (self-testが`Config.parse`で読み、値を1つずつ確かめる) と突き合わせる。違えばdiffを出してexit 1、`--write`がliteralを書き直す。その後でfixtureの`refused` (未知のkey 1つと型の違う値 1つ) をそれぞれ評価し、2つともkeyのpathを含む評価errorで落ちたときだけexit 0になる。これがschemaの証明である。derivationの中に`nix-instantiate`はないので、これはlocal gateであり`checkPhase`には入らない。
 
 ### 設定キー
 
@@ -1885,6 +1885,8 @@ costを`--bench`のmedian (5回、2026-11-26) で比べた。Xcode 27.2のbuild�
 `plugins/`と`tests/`の全ファイルを1回ずつ挙げ、ディレクトリごとの層とファイル数のblockが木と一致し、
 設定キーの表が`Config.swift`のキーと`plugins/`の`PluginSettings` accessor呼び出しのkeyと一致することを確かめる。表のblockは
 `--write --config DIR` (DIRは`tools/config-usage.py --out`の出力) で作り直す。
+
+`checkPhase`はその横で`tools/nix-settings.py --check`を走らせる。`pkgs/mac-overflow-overview-settings.nix`は`tools/nix-settings.py --write`が作る生成物で、`Config.swift`にkeyを足すとき、pluginが`PluginSettings`で読むkeyを足すとき、defaultや範囲を変えるときに生成し直す。build treeの`Config.swift`と`plugins/`から作り直したmoduleがcommitされたfileと違えばbuildが落ちる (`nixの`settings`引数`)。生成にnixは要らないが、moduleを評価する証明 (`tools/config-render-check.py`) には`nix-instantiate`が要るので、そちらはlocal gateである。
 
 `checkPhase`は次に`tools/apple-api.py --check`を走らせる。SDKの定数のどれにも受け持ちが1つあり、
 `handled`の証拠のfileがその定数を実際に使い、`covered`の先が`handled`で、製品fileがSDKの値を

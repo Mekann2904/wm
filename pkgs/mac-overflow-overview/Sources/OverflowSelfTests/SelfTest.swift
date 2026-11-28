@@ -119,6 +119,7 @@ public struct SelfTest {
         test.boxGeometryPredicates()
         test.configBoundsRejectOutOfRangeValues()
         test.configStoresPluginSectionsUnjudged()
+        test.configFlag()
         test.floatingWorkspaceFocusSnapshotRoundTrip()
         test.inactiveContextSnapshotRules()
         test.stateWriterReportsFlushFailure()

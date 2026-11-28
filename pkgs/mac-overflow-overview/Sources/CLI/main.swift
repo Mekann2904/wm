@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 
 #if canImport(OverflowKit)
-import OverflowKit
+@testable import OverflowKit
 import OverflowSelfTests
 #endif
 
@@ -11,35 +11,39 @@ import Foundation
 
 private let configPath = NSHomeDirectory() + "/.config/mac-overflow-overview/config.toml"
 private let lockPath = NSHomeDirectory() + "/Library/Application Support/mac-overflow-overview/primary.lock"
+private let usage = "usage: mac-overflow-overview [--config PATH] [--self-test] [daemon | bar | <command> ...]\n"
 
 let pluginUsage = InstalledPlugins.types.flatMap { $0.type.commands.map(\.usage) }
 let pluginCommandNames = Set(pluginUsage.compactMap { $0.split(separator: " ").first.map(String.init) })
 
-if CommandLine.arguments.contains("--self-test") {
+let invocation = Invocation.parse(Array(CommandLine.arguments.dropFirst()), defaultConfigPath: configPath)
+guard let invocation = invocation else {
+    FileHandle.standardError.write(Data(usage.utf8))
+    exit(2)
+}
+let arguments = invocation.arguments
+
+if arguments.contains("--self-test") {
     let failures = SelfTest.run(pluginSuites: InstalledPlugins.selfTestSuites)
     exit(failures == 0 ? 0 : 1)
 }
 
-if CommandLine.arguments.contains("--bench") {
+if arguments.contains("--bench") {
     exit(App.runBench())
 }
 
-let arguments = Array(CommandLine.arguments.dropFirst())
-
 if arguments.first == "daemon" {
-    App.runDaemon(configPath: configPath, lockPath: lockPath, plugins: InstalledPlugins.types)
+    App.runDaemon(configPath: invocation.configPath, lockPath: lockPath, plugins: InstalledPlugins.types)
     exit(0)
 }
 
 if arguments.first == "bar" {
-    App.runBar(configPath: configPath)
+    App.runBar(configPath: invocation.configPath)
     exit(0)
 }
 
 guard arguments.first == nil || arguments.first?.hasPrefix("-") == false else {
-    FileHandle.standardError.write(
-        Data("usage: mac-overflow-overview [--self-test] [daemon | bar | <command> ...]\n".utf8)
-    )
+    FileHandle.standardError.write(Data(usage.utf8))
     exit(2)
 }
 
@@ -47,6 +51,7 @@ guard let request = Ipc.parseArguments(arguments, pluginCommands: pluginCommandN
     FileHandle.standardError.write(
         Data(
             """
+            \(usage)
             unknown command: \(arguments.joined(separator: " "))
 
             commands:

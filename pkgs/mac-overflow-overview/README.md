@@ -22,8 +22,8 @@ AX API + 画面外駐機による仮想workspace (SIP無効化なし) で実装�
 | `Contract/` | 5 | 4 |
 | `Engine/` | 6 | 38 |
 | `UI/` | 7 | 5 |
-| `Daemon/` | 8 | 3 |
-| `OverflowSelfTests/` | 8 | 49 |
+| `Daemon/` | 8 | 4 |
+| `OverflowSelfTests/` | 8 | 50 |
 | `CapsOverlay/` | 9 | 5 |
 | `KittyTint/` | 9 | 1 |
 | `Wallpaper/` | 9 | 4 |
@@ -131,6 +131,7 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `CLI/InstalledPlugins.swift` | `tools/plugin-list.py --emit-swift`が生成する合成根。buildが選んだpluginの公開名と型、pluginのself-test suiteを持つ |
 | `Daemon/DaemonMain.swift` / `Daemon/Bench.swift` | `daemon` コマンドの合成根 (`DaemonMain` と `NSApplicationDelegate`) と開発用の `Bench` |
 | `Daemon/App.swift` | CLIが呼ぶ入口 (`App.runDaemon`/`App.runBar`/`App.runBench`)。`DaemonMain`・`BarMain`・`Bench`はinternalで、`App`を名指せるのはCLIだけ |
+| `Daemon/Invocation.swift` | 起動引数のparse (`Invocation.parse`)。先頭の2引数から`--config PATH`を取って残りをそのまま返し、`--config`は先頭でのみ読む (`PATH`がなければ拒む) |
 | `OverflowSelfTests/SelfTest.swift` / `OverflowSelfTests/SelfTestModel.swift` / `OverflowSelfTests/SelfTestEngine.swift` | Hyprland版ctestの移植とmodel/engine core (column挿入・geometry・publication generation・float/workspace保持) |
 | `OverflowSelfTests/SelfTestLifecycle.swift` / `OverflowSelfTests/SelfTestRestart.swift` / `OverflowSelfTests/SelfTestPlatform.swift` | engine入口のlifecycle回帰 (native Space往復・focus flip・gate)、再起動/Cmd+Q/close、platform分類 (wine loader除外・box unmap・画像) |
 | `OverflowSelfTests/SelfTestDisplayHealth.swift` / `OverflowSelfTests/SelfTestDisplayIsolation.swift` / `OverflowSelfTests/SelfTestDisplayOverrides.swift` / `OverflowSelfTests/SelfTestDisplayRouting.swift` / `OverflowSelfTests/SelfTestDisplayTransfer.swift` | displayの分離・routing・override・transfer: 画面ごとのcontextを越えてfocus/publicationが干渉しないこと |
@@ -152,6 +153,7 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `OverflowSelfTests/SelfTestPluginChords.swift` | pluginのchord registry (登録・owner・disabled・修飾子の完全一致・既定のchordと重複の拒否とその行) と、`Engine.serving`の間だけ`add(chord:)`が受かること |
 | `OverflowSelfTests/SelfTestFloatingClaims.swift` | floating windowの主張のgate: 2人のownerが1つのwindowを主張して両方が記録されること、片方の解放でもう片方が残ること、最後のownerの解放、主張していないownerの解放が何も変えないこと、`releaseOwnedWindow`で全ownerの主張が落ちること、ownerなしの主張の拒否とその1行、同じengineへの2つのhandleが各自の名前で主張し自分の名前でだけ解放すること、主張がhandleより長生きすること、scanと採用がunionを読むこと |
 | `OverflowSelfTests/SelfTestConfigIssues.swift` / `OverflowSelfTests/SelfTestSettings.swift` | 寛容なparseのgate (悪い値・範囲・captureのcross pair・未知keyのhint・parseできない行・誤った名前のsection・legacy `[panel]` key・claimされないsection・fixture config) と`PluginSettings` cursor (fallback・malformed value・未読key・`fail`)、statusの`configIssues` |
+| `OverflowSelfTests/SelfTestConfigRender.swift` | `--config PATH`のparseのgate (先頭で読む、default path、`PATH`なしの拒否、先頭以外は通常の引数) |
 | `OverflowSelfTests/SelfTestContract.swift` | `@testable`なしで`import OverflowKit`するself-test file。pluginと同じ視野で`Ipc.Request`のpublic initを確認する |
 | `OverflowSelfTests/SelfTestPersistence.swift` / `OverflowSelfTests/SelfTestWallpaperCache.swift` | state.jsonのflushと版移行、共用wallpaper cache (bound計算・hit/再decode契約・実decode上限) |
 | `OverflowSelfTests/SelfTestSuite.swift` | pluginのself-test suiteの型 (`SelfTestSuite`/`PluginSelfTests`)。`SelfTest.run(pluginSuites:)`はcoreのsuiteの後にpluginのsuiteを走らせる |

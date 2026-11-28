@@ -30,8 +30,9 @@ is not available inside the derivation, so this is a local gate and checkPhase
 does not run it. --self-test renders a two-line fixture in a temporary
 directory, writes its literal into a file that holds the marker lines, fails
 when a hand-edited literal is not reported, and holds the refusal check
-against one refused entry, one entry that names another path and one entry
-that is not refused at all.
+against one refused entry, one entry that names another path, one entry
+that is not refused at all and one entry whose path is only a prefix of the
+refused path.
 
     python3 tools/config-render-check.py [--write] [--package DIR] [--self-test]"""
 
@@ -44,6 +45,7 @@ TWO_LINES = '{ binds."cmd+q" = "none"; }'
 UNKNOWN_KEY = '{ name = "an unknown key"; path = "core.visible-column"; settings = { core.visible-column = 3; }; }'
 OTHER_PATH = '{ name = "an entry refused under another path"; path = "core.nothin"; settings = { core.visible-columns = "x"; }; }'
 NOT_REFUSED = '{ name = "an entry that is not refused"; path = "core.visible-columns"; settings = { core.visible-columns = 3; }; }'
+PATH_PREFIX = '{ name = "an entry whose path is a prefix of the refused path"; path = "core.visible-column"; settings = { core.visible-columns = "x"; }; }'
 
 
 NOISY = re.compile(r"^(fetching |warning: Nix search path entry)")
@@ -153,7 +155,7 @@ def self_test():
         fixture = os.path.join(scratch, "fixture.nix")
         probe = os.path.join(scratch, "Probe.swift")
         with open(fixture, "w", encoding="utf-8") as handle:
-            handle.write("{ settings = %s; refused = [ %s %s %s ]; }" % (TWO_LINES, UNKNOWN_KEY, OTHER_PATH, NOT_REFUSED))
+            handle.write("{ settings = %s; refused = [ %s %s %s %s ]; }" % (TWO_LINES, UNKNOWN_KEY, OTHER_PATH, NOT_REFUSED, PATH_PREFIX))
         with open(probe, "w", encoding="utf-8") as handle:
             handle.write(PROBE % "placeholder")
         codes, outputs, written = [], [], ""
@@ -210,6 +212,7 @@ def self_test():
         return 1
     if ("FAIL (an entry refused under another path: the message names no `core.nothin': " not in broken
             or "FAIL (an entry that is not refused (`core.visible-columns`) is accepted at evaluation)" not in broken
+            or "FAIL (an entry whose path is a prefix of the refused path: the message names no `core.visible-column': " not in broken
             or "is refused at evaluation: The option `core.visible-column' does not exist" not in broken):
         print(broken)
         print("SELF-TEST FAILED: an entry refused under another path or not refused at all is not reported")
@@ -220,7 +223,7 @@ def self_test():
         return 1
     print("SELF-TEST PASSED: a two-line fixture is rendered, a placeholder literal fails with its diff, "
           "--write replaces the literal, the written literal passes, a hand-edited literal fails, "
-          "a refused entry naming its path passes, an entry refused under another path and an entry not refused fail, "
+          "a refused entry naming its path passes, an entry refused under another path, an entry not refused and an entry whose path is only a prefix fail, "
           "and the last error block of a trace is one message")
     return 0
 

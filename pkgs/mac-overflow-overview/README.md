@@ -13,7 +13,7 @@ AX API + 画面外駐機による仮想workspace (SIP無効化なし) で実装�
 | ディレクトリ | 層 | ファイル数 |
 |---|---|---|
 | `Model/` | 1 | 8 |
-| `Support/` | 2 | 10 |
+| `Support/` | 2 | 12 |
 | `Bar/` | 3 | 6 |
 | `Spaces/` | 3 | 7 |
 | `Persistence/` | 4 | 2 |
@@ -23,10 +23,10 @@ AX API + 画面外駐機による仮想workspace (SIP無効化なし) で実装�
 | `Engine/` | 6 | 36 |
 | `UI/` | 7 | 4 |
 | `Daemon/` | 8 | 3 |
-| `OverflowSelfTests/` | 8 | 43 |
+| `OverflowSelfTests/` | 8 | 45 |
 | `CapsOverlay/` | 9 | 4 |
 | `KittyTint/` | 9 | 1 |
-| `Wallpaper/` | 9 | 3 |
+| `Wallpaper/` | 9 | 4 |
 | `CLI/` | 10 | 2 |
 | `tests/` | - | 1 |
 <!-- /sources-counts -->
@@ -44,7 +44,8 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `Model/MonitorInfo.swift` | monitorのid (`MonitorId`)・UUID・workArea/frame (`Box`)・backingScaleと、`NSScreen`からの一覧 (`MonitorInfo.all()`)、displayの同一性 |
 | `Model/Presence.swift` | presenceの判定器: listingのmass vanishを3回まで保留する`PresencePolicy.verdict` (catalogとrowが共有する唯一の規則) |
 | `Engine/LayoutPublication.swift` | C++ `LayoutPublicationCoordinator` の移植。animated layout publicationのgeneration管理 (commit 33b384a相当) |
-| `Support/Config.swift` | TOMLの厳密サブセットparser (`inner-gap`/`outer-gap`=Hyprland gaps、`[border]`=border_size/col.active_border/col.inactive_border) |
+| `Support/Config.swift` | 寛容なTOML parser: coreのkey table (`key("section", "key", \Config.field, parse)` の1行1key) と検証。`inner-gap`/`outer-gap`=Hyprland gaps、`[border]`=border_size/col.active_border/col.inactive_border。悪い行はそのkeyだけをdefaultに戻してissueにする |
+| `Support/SettingsDocument.swift` / `Support/PluginSettings.swift` | parse結果の`ConfigIssue`/`ConfigLoad`/`ConfigIssueReport` (行とsection付きのissue、誰もclaimしないsectionの報告、status用の20行要約) と、pluginが自分の`plugin.<name>` sectionを読むcursor (`PluginSettings`: bool/int/double/string/stringArray、未読key、plugin自身の`fail`) |
 | `Support/OverviewAppearance.swift` | overview描画のpure層: 表示可否の判定、backdropの不透明度、枠の幅と角丸、`#rrggbb`の色、枠の描画 (`CGContext`) |
 | `Support/InteractionLatencyPolicy.swift` | 100ms budgetのcanonical分解 (input/animation/AX/probe/retry/検証ラダー/reassert/proxy期限) |
 | `Windows/AXKernel.swift` | window列挙・識別(`_AXUIElementGetWindow`とSkyLight角丸queryがprivate)・採用分類 (`classifyCreated`単一分類器)、per-PID AX lane、focus |
@@ -102,7 +103,8 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `UI/SidePanelButton.swift` | 画面端常駐のtoggle strip (borderless panel、clickで開閉)。右端=side panel dock、左端=壁紙picker |
 | `UI/InputController.swift` | event tapの入力: caps lock状態 (`IOHIDSetModifierLockState`)、gesture/click、wheelのworkspace移動 |
 | `Support/WallpaperCache.swift` | desktop pictureの共用decode cache (slide proxyのcoverとoverview背景で同一fileを1枚だけ保持)。URL+mtime+単調boundキー、decodeはモニタ物理解像度上限のImageIO downsample (2026-08-28の節) |
-| `Wallpaper/WallpaperPanel.swift` | 左端の壁紙picker: daemon所有のoverlay NSPanel。`[wallpaper] directory`の画像list (thumbnailはImageIOでbackground decode)、clickで全desktopへ適用 (System Events経由のosascript)、現在の壁紙はactive gradient枠で強調、outside click・選択で閉じる |
+| `Wallpaper/WallpaperPanel.swift` | 左端の壁紙picker: daemon所有のoverlay NSPanel。`[plugin.wallpaper] directory`の画像list (thumbnailはImageIOでbackground decode)、clickで全desktopへ適用 (System Events経由のosascript)、現在の壁紙はactive gradient枠で強調、outside click・選択で閉じる |
+| `Wallpaper/WallpaperSettings.swift` | wallpaper pluginの設定: `directory`を`PluginSettings` cursorから読む。絶対pathでも`~` pathでもなければpluginのdefault (無効) に戻してissueを記録 |
 | `Engine/EnginePlacement.swift` | tiled/floating遷移・新規window挿入 (`insertWindow`/`applyInsertion`、pointer計画の共有入口) |
 | `Engine/EngineWindowTransfer.swift` / `Engine/EngineCreatedPlacement.swift` | 可視画面間の明示的な配置、ポインター画面への新規配置、title/slide待機中のdisplay選択保持。背景admissionとは分離 |
 | `Engine/FocusArbiter.swift` | engine発focusのintent管理・activation echo guard・ bounded再assert |
@@ -137,8 +139,9 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `OverflowSelfTests/SelfTestFaultsCatalog.swift` | catalogのfault injection: 部分listing・live windowの欠落・mass vanishのladder・H20の猶予 (windowList seam経由) |
 | `OverflowSelfTests/SelfTestFaultsEngine.swift` | engineのfault-injection test (drag rollbackが他のwindowの移動を巻き戻さないこと、origin の復元、commit済み移動の非復元) |
 | `OverflowSelfTests/SelfTestPanel.swift` / `OverflowSelfTests/SelfTestMaximize.swift` / `OverflowSelfTests/SelfTestZen.swift` / `OverflowSelfTests/SelfTestNativeFullscreen.swift` / `OverflowSelfTests/SelfTestBar.swift` / `OverflowSelfTests/SelfTestTint.swift` | panel dock、maximize/zen/native fullscreen、status bar、solid-black tint |
-| `OverflowSelfTests/SelfTestCapsLock.swift` / `OverflowSelfTests/SelfTestOverlaySeam.swift` | caps lockのkey決定 (core inputが`caps-overlay.enabled`を読む)、layout/input extension越しのengine gate (overlay frame・newcomer・retreat・zen・release)、claimの単一所有、`parkFrame(windowSize:)`が同じ寸法のrecordと同じframeを返すこと |
+| `OverflowSelfTests/SelfTestCapsLock.swift` / `OverflowSelfTests/SelfTestOverlaySeam.swift` | caps lockのkey決定 (core inputが`[plugin.caps-overlay] enabled`を読む)、layout/input extension越しのengine gate (overlay frame・newcomer・retreat・zen・release)、claimの単一所有、`parkFrame(windowSize:)`が同じ寸法のrecordと同じframeを返すこと |
 | `OverflowSelfTests/SelfTestPluginCommands.swift` | pluginのcommand名前空間の規則 (`<plugin>:<verb>`、core名・他pluginのprefix・空や大文字のverbの拒否、同じ名前の再登録の拒否) と`Ipc.coreCommandNames`の両方向の固定 |
+| `OverflowSelfTests/SelfTestConfigIssues.swift` / `OverflowSelfTests/SelfTestSettings.swift` | 寛容なparseのgate (悪い値・範囲・captureのcross pair・未知keyのhint・parseできない行・誤った名前のsection・legacy `[panel]` key・claimされないsection・fixture config) と`PluginSettings` cursor (fallback・malformed value・未読key・`fail`)、statusの`configIssues` |
 | `OverflowSelfTests/SelfTestContract.swift` | `@testable`なしで`import OverflowKit`するself-test file。pluginと同じ視野で`Ipc.Request`のpublic initを確認する |
 | `OverflowSelfTests/SelfTestPersistence.swift` / `OverflowSelfTests/SelfTestWallpaperCache.swift` | state.jsonのflushと版移行、共用wallpaper cache (bound計算・hit/再decode契約・実decode上限) |
 | `OverflowSelfTests/SelfTestSuite.swift` | pluginのself-test suiteの型 (`SelfTestSuite`/`PluginSelfTests`)。`SelfTest.run(pluginSuites:)`はcoreのsuiteの後にpluginのsuiteを走らせる |
@@ -324,7 +327,13 @@ socket: `~/Library/Application Support/mac-overflow-overview/ipc.sock`
 
 ### 設定キー
 
-キーと、そのキーが書くフィールドを製品コードのどのファイルが読むか。`*`はsection全体を受理するcase、`(なし)`は旧キーを弾くためだけに並ぶcase。読むファイル名は`python3 tools/readme-tables.py --list KEY --config DIR`で出る。
+キーと、そのキーが書くフィールドを製品コードのどのファイルが読むか。`*`はsection全体を受理するentry、`(なし)`は代入先のfieldを持たないentry。`plugin.<name>`の行はそのpluginが`PluginSettings` cursorで読むkeyで、fieldはplugin内の設定型のproperty。読むファイル名は`python3 tools/readme-tables.py --list KEY --config DIR`で出る。
+
+sectionは、root (最初のheaderの前) と、coreの`[layout]` `[animation]` `[overview]` `[capture]` `[input]` `[border]` `[border.corner-radius-overrides]` `[panel]` `[panel.app.<name>]` `[kitty]` `[zen]` `[bar]` `[plugin.caps-overlay]`、それに`[binds]`とpluginの`[plugin.<name>]`。
+
+parseは寛容である。悪い行 (parseできない行、coreのsectionの未知のkey、型に合わない値、誤った名前のsection、範囲外の値) はそのkeyだけをdefaultに戻し、`line N, [section]: ...`のissueを1つ出し、残りは適用される。他のsectionにだけ知られたkeyは`the key belongs to [kitty]`と案内する。daemonは起動時と`reload-config`時に各issueを一度だけstderr (`daemon.log`) とtraceに書き、`status`の`configIssues`に載せる。
+
+pluginの設定は`[plugin.<名前>]`に置く。名前はpluginの公開名 (commandのprefixと同じ)。pluginは自分のsectionをcursor越しに読み、読まなかったkeyは`key foo was not read`として報告される。installされていないpluginのsection (`[plugin.<名前>.<group>]`を含む) は`section [...] belongs to no installed plugin`として一度だけ報告される。
 
 <!-- config-keys -->
 | キー | フィールド | 読む製品ファイル数 |
@@ -340,9 +349,6 @@ socket: `~/Library/Application Support/mac-overflow-overview/ipc.sock`
 | `border.glow-radius` | `border.activeGlowRadius` | 1 |
 | `border.inactive-color` | `border.inactiveColor` | 1 |
 | `border.size` | `border.size` | 2 |
-| `caps-overlay.bundle-identifier` | `capsOverlay.bundleIdentifier` | 1 |
-| `caps-overlay.enabled` | `capsOverlay.enabled` | 2 |
-| `caps-overlay.launch-argument` | `capsOverlay.launchArgument` | 1 |
 | `capture.frame-interval-ms` | `captureFrameIntervalMs` | 1 |
 | `capture.idle-frame-interval-ms` | `captureIdleFrameIntervalMs` | 1 |
 | `input.option-double-tap-argument` | `input.optionDoubleTap.argument` | 1 |
@@ -355,17 +361,17 @@ socket: `~/Library/Application Support/mac-overflow-overview/ipc.sock`
 | `kitty.normal-background` | `kitty.normalBackground` | 2 |
 | `kitty.normal-inactive-tab-background` | `kitty.normalInactiveTabBackground` | 1 |
 | `kitty.solid-background` | `kitty.solidBackground` | 1 |
+| `kitty.solid-black-threshold` | `kitty.solidBlackThreshold` | 1 |
 | `kitty.solid-foreground` | `kitty.solidForeground` | 1 |
 | `layout.inner-gap` | `innerGap` | 7 |
 | `layout.outer-gap` | `outerGap` | 7 |
 | `overview.maximum-scale` | `overviewMaximumScale` | 2 |
-| `panel.bundle-identifier` | `panel.apps.isEmpty` | 1 |
-| `panel.launch-argument` | `panel.apps.isEmpty` | 1 |
-| `panel.owner-name` | `panel.apps.isEmpty` | 1 |
 | `panel.width` | `panel.width` | 2 |
 | `panel.width-fraction` | `panel.widthFraction` | 1 |
-| `wallpaper.directory` | `wallpaper.directory` | 1 |
-| `wallpaper.solid-black-threshold` | `wallpaper.solidBlackThreshold` | 1 |
+| `plugin.caps-overlay.bundle-identifier` | `capsOverlay.bundleIdentifier` | 1 |
+| `plugin.caps-overlay.enabled` | `capsOverlay.enabled` | 2 |
+| `plugin.caps-overlay.launch-argument` | `capsOverlay.launchArgument` | 1 |
+| `plugin.wallpaper.directory` | `WallpaperSettings.directory` | 1 |
 | `zen.width-fraction` | `zen.widthFraction` | 1 |
 | `visible-columns` | `visibleColumns` | 2 |
 <!-- /config-keys -->
@@ -997,7 +1003,7 @@ caps overlayとは独立に共存する。
 とは対照的に**tiling areaの予約を取らない** — 開いている間だけtilingの上に浮くtransientなoverlay
 (floating level)で、選択・outside click・toggleで閉じる。
 
-- 一覧は`[wallpaper] directory` の画像fileを拡張子filter (png/jpg/jpeg/tiff/heic/webp/gif等) して名前順に並べる。
+- 一覧は`[plugin.wallpaper] directory` の画像fileを拡張子filter (png/jpg/jpeg/tiff/heic/webp/gif等) して名前順に並べる。
   file名を`00-`/`01-`のようにzero-padすれば、その並びがそのまま表示順になる
 - thumbnailはImageIO (`CGImageSourceCreateThumbnailAtIndex`) で最大512pxに縮小decodeし、
   background queueで順次差し込む (URL+mtime cache付き。元画像は4MB級もあるため全decodeしない)。
@@ -1060,7 +1066,7 @@ caps overlayとは独立に共存する。
 ### caps overlay
 
 **Caps Lockでbrowserを画面中央に呼び出し、他のwindowを退避させる**overlay。対象は
-`[caps-overlay]` `bundle-identifier` (default: Vivaldi。未起動ならappを
+`[plugin.caps-overlay]` `bundle-identifier` (default: Vivaldi。未起動ならappを
 launchする)。
 
 - **caps lockと通常windowの分離**: caps lockは**専用window**だけを
@@ -1128,7 +1134,7 @@ launchする)。
   作用しない。app全体の管理は奪わない — 他のVivaldi windowは通常どおり
   tileされ、**右パネル (`panelApps`) も自由にdockできる** (独立)。
   windowの所属はshow/hide間で保持され、同じwindowを召喚し続ける。
-- IPC: `caps-overlay:toggle`、`caps-overlay:status`。`[caps-overlay]` sectionは
+- IPC: `caps-overlay:toggle`、`caps-overlay:status`。`[plugin.caps-overlay]` sectionは
   `reload-config`でlive反映 (bundle-identifierのtiling除外は新規window
   から、daemon再起動で完全)。
 

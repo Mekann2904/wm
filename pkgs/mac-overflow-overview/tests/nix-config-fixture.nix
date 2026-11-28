@@ -1,37 +1,43 @@
 {
-  core = {
-    visible-columns = 3;
-    layout = {
-      inner-gap = 6;
-      outer-gap = 12;
+  settings = {
+    core = {
+      visible-columns = 3;
+      layout = {
+        inner-gap = 6;
+        outer-gap = 12;
+      };
+      kitty = {
+        command = "/Applications/kitty.app/Contents/MacOS/kitty";
+        solid-black-threshold = 16;
+      };
+      "border.corner-radius-overrides" = {
+        "com.apple.Safari" = 12;
+      };
+      bar.remote-agent-hosts = [ "buildbox" "user@desktop" ];
+      panel = {
+        width = 420;
+        apps = [
+          { bundle-identifier = "com.vivaldi.Vivaldi"; launch-argument = "--app=panel"; }
+          { owner-name = "Slack Helper"; title-contains = "huddle"; }
+        ];
+      };
+      zen.width-fraction = 0.55;
     };
-    kitty = {
-      command = "/Applications/kitty.app/Contents/MacOS/kitty";
-      solid-black-threshold = 16;
+    binds = {
+      "cmd+shift+h" = "move left";
+      "cmd+q" = "none";
     };
-    "border.corner-radius-overrides" = {
-      "com.apple.Safari" = 12;
+    plugin = {
+      wallpaper.directory = "~/Pictures/Wall Papers";
+      "caps-overlay" = {
+        enabled = true;
+        bundle-identifier = "com.vivaldi.Vivaldi";
+        launch-argument = "--app=panel";
+      };
     };
-    bar.remote-agent-hosts = [ "buildbox" "user@desktop" ];
-    panel = {
-      width = 420;
-      apps = [
-        { bundle-identifier = "com.vivaldi.Vivaldi"; launch-argument = "--app=panel"; }
-        { owner-name = "Slack Helper"; title-contains = "huddle"; }
-      ];
-    };
-    zen.width-fraction = 0.55;
   };
-  binds = {
-    "cmd+shift+h" = "move left";
-    "cmd+q" = "none";
-  };
-  plugin = {
-    wallpaper.directory = "~/Pictures/Wall Papers";
-    "caps-overlay" = {
-      enabled = true;
-      bundle-identifier = "com.vivaldi.Vivaldi";
-      launch-argument = "--app=panel";
-    };
-  };
+  refused = [
+    { name = "an unknown key"; path = "core.visible-column"; settings = { core.visible-column = 3; }; }
+    { name = "a wrong type"; path = "core.visible-columns"; settings = { core.visible-columns = "x"; }; }
+  ];
 }

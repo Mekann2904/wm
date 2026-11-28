@@ -145,6 +145,7 @@ stdenv.mkDerivation (finalAttrs: {
     printf 'import OverflowKit\nfunc probe(_ main: DaemonMain) {}\n' > boundary-probe/DaemonMainProbe.swift
     printf 'import CapsOverlay\n' > boundary-probe/CapsOverlayProbe.swift
     printf 'import Foundation\nimport OverflowKit\nfunc probe(_ events: PluginEvents) { events.desktopImageChanged.send(URL(fileURLWithPath: "/")) }\n' > boundary-probe/SendProbe.swift
+    printf 'import OverflowKit\nfunc probe(_ style: BarStyle) {}\n' > boundary-probe/BarStyleProbe.swift
     while read -r probe want; do
       log="boundary-probe/$probe.log"
       if swiftc -typecheck -parse-as-library -sdk "$sdk" -target "$target" -I modules/api "boundary-probe/$probe""Probe.swift" < /dev/null > "$log" 2>&1; then
@@ -162,6 +163,7 @@ Engine cannot find type 'Engine' in scope
 DaemonMain cannot find type 'DaemonMain' in scope
 CapsOverlay no such module 'CapsOverlay'
 Send 'send' is inaccessible
+BarStyle cannot find type 'BarStyle' in scope
 PROBES
     mkdir -p fixture-probe
     swiftc -O -wmo -parse-as-library -module-name Fixture -I modules/api -emit-object -o fixture-probe/Fixture.o \

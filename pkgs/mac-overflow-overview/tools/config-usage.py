@@ -10,11 +10,14 @@ import sys
 
 USAGE = """Which code reads which configuration key.
 
-Reads the key cases of Sources/OverflowKit/Support/Config.swift, maps every TOML key to
-the config fields its case writes, and lists the files that use each field
-according to xref-symbols.tsv from tools/xref.py. A key whose fields no file
-outside Config.swift and OverflowSelfTests reads is reported as unread. Dynamic
-sections such as [panel.app.N] are parsed outside the switch and not listed.
+Reads the key table of Sources/OverflowKit/Support/Config.swift, one
+key("section", "key", \\Config.field, parse) entry per key and one
+KeySpec("section", nil) entry for a section that takes any key, maps every TOML
+key to the config fields its entry writes, and lists the files that use each
+field according to xref-symbols.tsv from tools/xref.py. A key whose fields no
+file outside Config.swift and OverflowSelfTests reads is reported as unread.
+Dynamic sections such as [panel.app.N] are parsed outside the table and not
+listed.
 
     python3 tools/config-usage.py --xref DIR --out DIR [--package DIR] [--self-test]"""
 
@@ -22,8 +25,10 @@ TOOLS_DIR = os.path.dirname(os.path.realpath(__file__))
 _spec = importlib.util.spec_from_file_location("layout", os.path.join(TOOLS_DIR, "layout.py"))
 layout = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(layout)
-CASE = re.compile(r"^\s*case ((?:\([^()]*\)\s*,?\s*)+):")
-PAIR = re.compile(r"\(\"([^\"]*)\",\s*(\"[^\"]+\"|_)\)")
+ENTRY = re.compile(
+    r'^\s*key\("([^"]*)", "([^"]+)", \\Config\.([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*), (\w+)\),?\s*$')
+ANY_KEY = re.compile(r'^\s*KeySpec\("([^"]+)", nil\)')
+CLOSED = re.compile(r"^\s*\},?")
 FIELD = re.compile(r"\bconfig\.([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)")
 DECL = re.compile(r"\b(?:struct|class|enum)\s+(\w+)")
 TYPED = re.compile(r"\b(?:var|let)\s+(\w+)\s*(?::\s*([\w.\[\]?]+)|=\s*([\w.]+)\()")
@@ -35,24 +40,26 @@ def config_cases(text):
     cases = []
     index = 0
     while index < len(lines):
-        match = CASE.match(lines[index])
-        if not match:
+        entry = ENTRY.match(lines[index])
+        opened = ANY_KEY.match(lines[index])
+        if entry:
+            cases.append(([(entry.group(1), entry.group(2))], [entry.group(3)], entry.group(0)))
             index += 1
-            continue
-        keys = [(section, None if wildcard == "_" else wildcard.strip('"'))
-                for section, wildcard in PAIR.findall(match.group(1))]
-        index += 1
-        body = []
-        while index < len(lines) and not CASE.match(lines[index]) and not re.match(r"^\s*(default|case)\b", lines[index]) \
-                and not re.match(r"^\s{12}\}", lines[index]):
-            body.append(lines[index])
+        elif opened:
+            body = []
             index += 1
-        fields = []
-        for path in FIELD.findall("\n".join(body)):
-            path = path.split("[")[0].rstrip(".")
-            if path not in fields:
-                fields.append(path)
-        cases.append((keys, fields, "\n".join(body)))
+            while index < len(lines) and not CLOSED.match(lines[index]):
+                body.append(lines[index])
+                index += 1
+            fields = []
+            for path in FIELD.findall("\n".join(body)):
+                path = path.split("[")[0].rstrip(".")
+                if path not in fields:
+                    fields.append(path)
+            cases.append(([(opened.group(1), None)], fields, "\n".join(body)))
+            index += 1
+        else:
+            index += 1
     return cases
 
 
@@ -125,7 +132,7 @@ def write(out, table):
             handle.write("  %s\n" % key)
 
 
-PROBE_CONFIG = '''public struct Config {
+PROBE_CONFIG = r'''public struct Config {
     public var border = BorderConfig()
     public var capsOverlay: CapsOverlayConfig
     public var legacyPanelKeysSeen = false
@@ -142,20 +149,17 @@ public struct CapsOverlayConfig {
 }
 
 enum Parser {
-    static func apply(_ value: String, into config: inout Config, _ section: String, _ key: String) {
-        switch (section, key) {
-            case ("border", "size"):
-                config.border.size = Double(value) ?? 1
-            case ("border", "glow-radius"):
-                applied = assignDouble(value, into: &config.border.activeGlowRadius, section, key)
-            case ("caps-overlay", "enabled"):
-                config.capsOverlay.enabled = value == "true"
-            case ("caps-overlay.app", _):
-                config.legacyPanelKeysSeen = true
-            default:
-                break
-        }
-    }
+    private typealias Field<Value> = WritableKeyPath<Config, Value>
+
+    static let schema: [KeySpec] = [
+        key("border", "size", \Config.border.size, doubleValue),
+        key("border", "glow-radius", \Config.border.activeGlowRadius, doubleValue),
+        key("caps-overlay", "enabled", \Config.capsOverlay.enabled, boolValue),
+        KeySpec("caps-overlay.app", nil) { key, value, config in
+            config.legacyPanelKeysSeen = true
+            return true
+        },
+    ]
 }
 '''
 

@@ -533,10 +533,9 @@ extension SelfTest {
         [bar]
         remote-agent-hosts = ["buildbox", "user@desktop"]
         """
-        guard let config = try? Config.parse(text) else {
-            check(false, "valid config parses")
-            return
-        }
+        let load = Config.parse(text)
+        check(load.issues.isEmpty, "a valid config parses with no issue: \(load.issues.map(\.description).joined(separator: "; "))")
+        let config = load.config
         check(config.visibleColumns == 3, "visible-columns parsed")
         check(near(config.innerGap, 5), "inner-gap parsed")
         check(near(config.outerGap, 12), "outer-gap parsed")
@@ -570,50 +569,51 @@ extension SelfTest {
         check(near(config.panel.widthFraction, 0.25), "panel width fraction parsed")
         check(near(config.panel.width, 420), "panel width parsed")
         check(config.wallpaper.directory == "/nix/store/wallpapers", "wallpaper directory parsed")
+        check(config.capsOverlay == Config.CapsOverlayConfig(), "the caps overlay keys are every default when the section is absent")
         check(config.bar.remoteAgentHosts == ["buildbox", "user@desktop"], "bar remote-agent-hosts parsed as a string array")
 
-        check((try? Config.parse("[bar]\nremote-agent-hosts = []")) != nil, "empty remote-agent-hosts accepted")
-        check((try? Config.parse("[bar]\nremote-agent-hosts = [buildbox]")) == nil, "unquoted host entries rejected")
-        check((try? Config.parse("[bar]\nremote-agent-hosts = [\"a b\"]")) == nil, "hosts containing whitespace rejected")
-        check((try? Config.parse("[bar]\nremote-agent-hosts = \"buildbox\"")) == nil, "a bare string is not a host list")
-        check((try? Config.parse("[bar]\nremote-poll = 5")) == nil, "unknown bar key rejected")
+        check(configIssues("[bar]\nremote-agent-hosts = []").isEmpty, "empty remote-agent-hosts accepted")
+        check(!configIssues("[bar]\nremote-agent-hosts = [buildbox]").isEmpty, "unquoted host entries rejected")
+        check(!configIssues("[bar]\nremote-agent-hosts = [\"a b\"]").isEmpty, "hosts containing whitespace rejected")
+        check(!configIssues("[bar]\nremote-agent-hosts = \"buildbox\"").isEmpty, "a bare string is not a host list")
+        check(!configIssues("[bar]\nremote-poll = 5").isEmpty, "unknown bar key rejected")
 
-        check((try? Config.parse("visible-columns = 5")) == nil, "out-of-range columns rejected")
-        check((try? Config.parse("[layout]\ninner-gap = -1")) == nil, "negative inner gap rejected")
-        check((try? Config.parse("[layout]\nouter-gap = -1")) == nil, "negative outer gap rejected")
-        check((try? Config.parse("[border]\nsize = -1")) == nil, "negative border size rejected")
-        check((try? Config.parse("[border]\ncorner-radius = -1")) == nil, "negative corner radius rejected")
-        check((try? Config.parse("[border.corner-radius-overrides]\n\"kitty\" = -1")) == nil, "negative corner override rejected")
-        check((try? Config.parse("[border]\nactive-color = \"nope\"")) == nil, "malformed border color rejected")
-        check((try? Config.parse("[border]\nglow-color = \"#7aa2f7\"")) != nil, "a configured glow color is accepted")
-        check((try? Config.parse("[border]\nglow-color = \"\"")) != nil, "an empty glow color (halo off) is accepted")
-        check((try? Config.parse("[border]\nglow-color = \"nope\"")) == nil, "malformed glow color rejected")
-        check((try? Config.parse("[border]\nglow-radius = -1")) == nil, "negative glow radius rejected")
-        check((try? Config.parse("[animation]\nduration-ms = -1")) == nil, "negative duration rejected")
-        check((try? Config.parse("[animation]\nduration-ms = 101")) == nil, "duration above the Hyprland glide cap rejected")
-        check((try? Config.parse("[animation]\nduration-ms = 100")) != nil, "100 ms Hyprland-parity glide accepted")
-        check((try? Config.parse("unknown-key = 1")) == nil, "unknown root key rejected")
-        check((try? Config.parse("[capture]\nwhat = 1")) == nil, "unknown section key rejected")
-        check((try? Config.parse("[overview]\nworkspace-gap = 4")) == nil, "removed workspace-gap knob is rejected loudly")
-        check((try? Config.parse("[panel]\nwidth-fraction = 0.9")) == nil, "oversized panel width fraction rejected")
-        check((try? Config.parse("[panel]\nwidth = 100")) == nil, "too-narrow panel width rejected")
-        check((try? Config.parse("[panel]\nbutton-width = 6")) == nil, "removed button-width knob is rejected loudly (width is derived from inner-gap)")
+        check(!configIssues("visible-columns = 5").isEmpty, "out-of-range columns rejected")
+        check(!configIssues("[layout]\ninner-gap = -1").isEmpty, "negative inner gap rejected")
+        check(!configIssues("[layout]\nouter-gap = -1").isEmpty, "negative outer gap rejected")
+        check(!configIssues("[border]\nsize = -1").isEmpty, "negative border size rejected")
+        check(!configIssues("[border]\ncorner-radius = -1").isEmpty, "negative corner radius rejected")
+        check(!configIssues("[border.corner-radius-overrides]\n\"kitty\" = -1").isEmpty, "negative corner override rejected")
+        check(!configIssues("[border]\nactive-color = \"nope\"").isEmpty, "malformed border color rejected")
+        check(configIssues("[border]\nglow-color = \"#7aa2f7\"").isEmpty, "a configured glow color is accepted")
+        check(configIssues("[border]\nglow-color = \"\"").isEmpty, "an empty glow color (halo off) is accepted")
+        check(!configIssues("[border]\nglow-color = \"nope\"").isEmpty, "malformed glow color rejected")
+        check(!configIssues("[border]\nglow-radius = -1").isEmpty, "negative glow radius rejected")
+        check(!configIssues("[animation]\nduration-ms = -1").isEmpty, "negative duration rejected")
+        check(!configIssues("[animation]\nduration-ms = 101").isEmpty, "duration above the Hyprland glide cap rejected")
+        check(configIssues("[animation]\nduration-ms = 100").isEmpty, "100 ms Hyprland-parity glide accepted")
+        check(!configIssues("unknown-key = 1").isEmpty, "unknown root key rejected")
+        check(!configIssues("[capture]\nwhat = 1").isEmpty, "unknown section key rejected")
+        check(!configIssues("[overview]\nworkspace-gap = 4").isEmpty, "removed workspace-gap knob is rejected loudly")
+        check(!configIssues("[panel]\nwidth-fraction = 0.9").isEmpty, "oversized panel width fraction rejected")
+        check(!configIssues("[panel]\nwidth = 100").isEmpty, "too-narrow panel width rejected")
+        check(!configIssues("[panel]\nbutton-width = 6").isEmpty, "removed button-width knob is rejected loudly (width is derived from inner-gap)")
         check(
-            (try? Config.parse("[panel]\nbundle-identifier = \"x\"")) != nil,
-            "legacy single-app panel keys still parse into slot 0"
+            !configIssues("[panel]\nbundle-identifier = \"x\"").isEmpty,
+            "a legacy single-app panel key is refused"
         )
         check(
-            (try? Config.parse("[panel]\nbundle-identifier = \"x\"\n\n[panel.app.extra]\nbundle-identifier = \"y\"")) == nil,
-            "mixing legacy panel keys with explicit app sections is rejected"
+            !configIssues("[panel]\nbundle-identifier = \"x\"\n\n[panel.app.extra]\nbundle-identifier = \"y\"").isEmpty,
+            "a legacy panel key beside an explicit app section is refused"
         )
         check(
-            (try? Config.parse("[panel.app.broken]\ntitle-contains = \"z\"")) == nil,
-            "a panel slot without an app matcher is rejected"
+            !configIssues("[panel.app.broken]\ntitle-contains = \"z\"").isEmpty,
+            "a panel slot without an app matcher is refused"
         )
-        check((try? Config.parse("[wallpaper]\ndirectory = \"pictures\"")) == nil, "relative wallpaper directory rejected")
-        check((try? Config.parse("[wallpaper]\nfolder = \"/x\"")) == nil, "unknown wallpaper key rejected")
-        check((try? Config.parse("[wallpaper]\ndirectory = \"~/Pictures/walls\"")) != nil, "tilde wallpaper directory accepted")
-        check((try? Config.parse("visible-columns = two")) == nil, "non-numeric value rejected")
+        check(!configIssues("[wallpaper]\ndirectory = \"pictures\"").isEmpty, "relative wallpaper directory rejected")
+        check(!configIssues("[wallpaper]\nfolder = \"/x\"").isEmpty, "unknown wallpaper key rejected")
+        check(configIssues("[wallpaper]\ndirectory = \"~/Pictures/walls\"").isEmpty, "tilde wallpaper directory accepted")
+        check(!configIssues("visible-columns = two").isEmpty, "non-numeric value reported")
 
         let defaults = Config()
         check(defaults.visibleColumns == 2, "default density is 2")
@@ -645,10 +645,7 @@ extension SelfTest {
         [bar]
         remote-agent-hosts = [ "build,alias", "buildbox" ]
         """
-        guard let config = try? Config.parse(text) else {
-            check(false, "a remote-agent-hosts element containing a comma parses")
-            return
-        }
+        let config = Config.parse(text).config
         check(
             config.bar.remoteAgentHosts == ["build,alias", "buildbox"],
             "a comma inside a JSON-quoted host stays inside that host"
@@ -658,13 +655,13 @@ extension SelfTest {
             "settings beside a comma-bearing host keep the values the document gives them"
         )
         check(
-            (try? Config.parse("visible-columns = 3"))?.bar.remoteAgentHosts.isEmpty == true,
+            Config.parse("visible-columns = 3").config.bar.remoteAgentHosts.isEmpty,
             "a document without remote-agent-hosts keeps the empty default"
         )
     }
 
     mutating func configParsesCapsOverlayAndBounds() {
-        let caps = try? Config.parse(
+        let caps = Config.parse(
             """
             [caps-overlay]
             enabled = false
@@ -672,27 +669,28 @@ extension SelfTest {
             launch-argument = \"--app=panel\"
             """
         )
+        check(caps.issues.isEmpty, "the caps overlay section parses with no issue")
         check(
-            caps?.capsOverlay.enabled == false
-                && caps?.capsOverlay.bundleIdentifier == "com.vivaldi.Vivaldi"
-                && caps?.capsOverlay.launchArgument == "--app=panel",
+            caps.config.capsOverlay.enabled == false
+                && caps.config.capsOverlay.bundleIdentifier == "com.vivaldi.Vivaldi"
+                && caps.config.capsOverlay.launchArgument == "--app=panel",
             "[caps-overlay] round-trips all three keys"
         )
         check(
-            (try? Config.parse("[caps-overlay]\nenabled = yes")) == nil,
-            "the boolean vocabulary is true/false only — 'yes' fails the whole file"
+            !configIssues("[caps-overlay]\nenabled = yes").isEmpty,
+            "the boolean vocabulary is true/false only — 'yes' is reported and keeps the default"
         )
         check(
-            (try? Config.parse("[zen]\nwidth-fraction = 0")) == nil
-                && (try? Config.parse("[zen]\nwidth-fraction = 1.5")) == nil,
+            !configIssues("[zen]\nwidth-fraction = 0").isEmpty
+                && !configIssues("[zen]\nwidth-fraction = 1.5").isEmpty,
             "zen width-fraction is (0, 1]"
         )
         check(
-            (try? Config.parse("[capture]\nframe-interval-ms = 4")) == nil,
+            !configIssues("[capture]\nframe-interval-ms = 4").isEmpty,
             "capture frame-interval-ms has an 8 ms floor"
         )
         check(
-            (try? Config.parse("[capture]\nframe-interval-ms = 20\nidle-frame-interval-ms = 10")) == nil,
+            !configIssues("[capture]\nframe-interval-ms = 20\nidle-frame-interval-ms = 10").isEmpty,
             "idle-frame-interval-ms below frame-interval-ms is rejected"
         )
     }
@@ -709,7 +707,7 @@ extension SelfTest {
         for (section, key) in fields {
             for value in ["nan", "inf", "-inf", "1e999"] {
                 check(
-                    (try? Config.parse("[\(section)]\n\(key) = \(value)")) == nil,
+                    !configIssues("[\(section)]\n\(key) = \(value)").isEmpty,
                     "config rejects non-finite \(section).\(key) = \(value)"
                 )
             }

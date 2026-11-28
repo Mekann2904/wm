@@ -145,7 +145,7 @@ extension SelfTest {
             "solid-black mode paints the strip fully opaque"
         )
 
-        let config = try? Config.parse(
+        let load = Config.parse(
             """
             [wallpaper]
             directory = "/nix/store/wallpapers"
@@ -161,43 +161,33 @@ extension SelfTest {
             normal-inactive-tab-background = "#292e42"
             """
         )
+        let config = load.config
+        check(load.issues.isEmpty, "the wallpaper and kitty sections parse with no issue")
         check(
-            config?.wallpaper.solidBlackThreshold == 4
-                && config?.kitty.command == "/opt/homebrew/bin/kitty"
-                && config?.kitty.solidBackground == "#000000"
-                && config?.kitty.solidForeground == "#c0caf5"
-                && config?.kitty.normalBackground == "#141414"
-                && config?.kitty.normalActiveTabBackground == "#7aa2f7"
-                && config?.kitty.normalActiveTabForeground == "#16161e"
-                && config?.kitty.normalInactiveTabBackground == "#292e42",
+            config.wallpaper.solidBlackThreshold == 4
+                && config.kitty.command == "/opt/homebrew/bin/kitty"
+                && config.kitty.solidBackground == "#000000"
+                && config.kitty.solidForeground == "#c0caf5"
+                && config.kitty.normalBackground == "#141414"
+                && config.kitty.normalActiveTabBackground == "#7aa2f7"
+                && config.kitty.normalActiveTabForeground == "#16161e"
+                && config.kitty.normalInactiveTabBackground == "#292e42",
             "config parses the solid-black threshold and kitty colors"
         )
-        do {
-            _ = try Config.parse("solid-black-threshold = 4")
-            check(false, "solid-black-threshold outside [wallpaper] is rejected")
-        } catch {
-            check(true, "solid-black-threshold outside [wallpaper] is rejected")
-        }
-        do {
-            _ = try Config.parse("[kitty]\nunknown-key = \"x\"")
-            check(false, "unknown [kitty] keys are rejected")
-        } catch {
-            check(true, "unknown [kitty] keys are rejected")
-        }
-        do {
-            _ = try Config.parse("[wallpaper]\nsolid-black-threshold = 256")
-            check(false, "solid-black-threshold out of range is rejected")
-        } catch {
-            check(true, "solid-black-threshold out of range is rejected")
-        }
-        do {
-            _ = try Config.parse("[kitty]\ncommand = \"/bin/kitty\"\nsolid-background = \"000000zz\"")
-            check(false, "kitty colors must be hex when a command is set")
-        } catch {
-            check(true, "kitty colors must be hex when a command is set")
-        }
+        check(configIssues("solid-black-threshold = 4").count == 1, "solid-black-threshold at the root is reported")
+        check(configIssues("[kitty]\nunknown-key = \"x\"").count == 1, "unknown [kitty] keys are reported")
+        let over = Config.parse("[wallpaper]\nsolid-black-threshold = 256")
         check(
-            (try? Config.parse("[kitty]\nsolid-background = \"#000000\"")) != nil,
+            over.issues.count == 1 && over.config.wallpaper.solidBlackThreshold == 8,
+            "solid-black-threshold out of range is reported and keeps its default"
+        )
+        let unhexed = Config.parse("[kitty]\ncommand = \"/bin/kitty\"\nsolid-background = \"000000zz\"")
+        check(
+            unhexed.issues.count == 1 && unhexed.config.kitty.solidBackground == "#000000",
+            "a non-hex kitty color is reported and keeps its default when a command is set"
+        )
+        check(
+            configIssues("[kitty]\nsolid-background = \"#000000\"").isEmpty,
             "kitty colors are not validated when no command is set"
         )
     }

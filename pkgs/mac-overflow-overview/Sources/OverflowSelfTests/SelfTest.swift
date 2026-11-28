@@ -98,6 +98,7 @@ public struct SelfTest {
         test.configParsing()
         test.configParsesCommaBearingRemoteAgentHost()
         test.configRejectsNonFiniteNumbers()
+        test.settingsOwnership()
         test.parkerGeometry()
         test.workspaceStoreNavigation()
         test.ipcParsing()

@@ -111,209 +111,246 @@ public struct Config: Equatable {
 
     public init() {}
 
-    public static func load(path: String) throws -> Config {
-        let data = try String(contentsOfFile: path, encoding: .utf8)
-        return try parse(data)
+    public static func load(path: String) throws -> ConfigLoad {
+        guard FileManager.default.fileExists(atPath: path) else { return ConfigLoad() }
+        return parse(try String(contentsOfFile: path, encoding: .utf8))
     }
 
-    public enum ConfigError: Error, CustomStringConvertible {
-        case invalidLine(Int, String)
-        case invalidSection(Int, String)
-        case unknownKey(String, String)
-        case invalidValue(String, String, String)
-
-        public var description: String {
-            switch self {
-            case let .invalidLine(line, text):
-                return "config line \(line): cannot parse `\(text)`"
-            case let .invalidSection(line, text):
-                return "config line \(line): invalid section `\(text)`"
-            case let .unknownKey(section, key):
-                return "config: unknown key `\(key)` in [\(section)]"
-            case let .invalidValue(section, key, text):
-                return "config: invalid value `\(text)` for `\(key)` in [\(section)]"
-            }
-        }
-    }
-
-    public static func parse(_ text: String) throws -> Config {
+    public static func parse(_ text: String) -> ConfigLoad {
         var config = Config()
+        var sections: [String: [String: String]] = [:]
+        var lines: [String: [String: Int]] = [:]
+        var issues: [ConfigIssue] = []
+        var slots: [String] = []
         var section = ""
-        var panelAppIndex: Int?
-        var panelAppSectionsSeen = false
-        var legacyPanelKeysSeen = false
+        var skipping = false
 
-        for (lineNumber, rawLine) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+        for (index, rawLine) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+            let number = index + 1
             let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
             if line.isEmpty || line.hasPrefix("#") { continue }
 
             if line.hasPrefix("[") {
-                guard line.hasSuffix("]"), line.count > 2 else {
-                    throw ConfigError.invalidSection(lineNumber + 1, line)
-                }
-                let name = String(line.dropFirst().dropLast()).trimmingCharacters(in: .whitespaces)
-                if name.hasPrefix("panel.app.") {
-                    let appName = String(name.dropFirst("panel.app.".count))
-                    guard !appName.isEmpty, !appName.contains("."), !legacyPanelKeysSeen else {
-                        throw ConfigError.invalidSection(lineNumber + 1, name)
-                    }
+                switch header(line) {
+                case let .malformed(name, reason):
+                    issues.append(ConfigIssue(line: number, section: name, message: reason))
+                    skipping = true
+                case let .panelApp(name):
                     config.panel.apps.append(PanelAppConfig())
-                    panelAppIndex = config.panel.apps.count - 1
-                    panelAppSectionsSeen = true
+                    slots.append(name)
                     section = name
-                    continue
+                    skipping = false
+                    lines[name, default: [:]][""] = number
+                case let .core(name):
+                    section = name
+                    skipping = false
+                    lines[name, default: [:]][""] = number
+                case let .stored(name):
+                    section = name
+                    skipping = false
+                    sections[name] = sections[name] ?? [:]
+                    lines[name, default: [:]][""] = number
                 }
-                guard Self.knownSections.contains(name) else {
-                    throw ConfigError.invalidSection(lineNumber + 1, name)
-                }
-                panelAppIndex = nil
-                section = name
                 continue
             }
 
-            guard let separator = line.firstIndex(of: "=") else {
-                throw ConfigError.invalidLine(lineNumber + 1, line)
+            guard !skipping else { continue }
+            guard let separator = line.firstIndex(of: "="),
+                !line[..<separator].trimmingCharacters(in: .whitespaces).isEmpty
+            else {
+                issues.append(ConfigIssue(
+                    line: number,
+                    section: issueSection(section),
+                    message: "cannot parse `\(line)` as `key = value`"
+                ))
+                continue
             }
             let key = String(line[..<separator]).trimmingCharacters(in: .whitespaces)
             let rawValue = String(line[line.index(after: separator)...]).trimmingCharacters(in: .whitespaces)
-            let value = Self.stripComment(rawValue)
+            let value = stripComment(rawValue)
 
             if section.hasPrefix("panel.app.") {
-                guard let index = panelAppIndex,
-                    config.panel.apps.indices.contains(index)
-                else {
-                    throw ConfigError.unknownKey(section, key)
+                guard let field = panelAppKeys[key] else {
+                    issues.append(unknownKey(section, key, number))
+                    continue
                 }
-                let appApplied: Bool
-                switch key {
-                case "bundle-identifier":
-                    appApplied = assignString(value, into: &config.panel.apps[index].bundleIdentifier)
-                case "owner-name":
-                    appApplied = assignString(value, into: &config.panel.apps[index].ownerName)
-                case "title-contains":
-                    appApplied = assignString(value, into: &config.panel.apps[index].titleContains)
-                case "launch-argument":
-                    appApplied = assignString(value, into: &config.panel.apps[index].launchArgument)
-                default:
-                    throw ConfigError.unknownKey(section, key)
+                guard let parsed = stringValue(value) else {
+                    issues.append(invalidValue(section, key, value, number))
+                    continue
                 }
-                if !appApplied {
-                    throw ConfigError.invalidValue(section, key, value)
-                }
+                config.panel.apps[config.panel.apps.count - 1][keyPath: field] = parsed
+                lines[section, default: [:]][key] = number
                 continue
             }
-
-            let applied: Bool
-            switch (section, key) {
-            case ("", "visible-columns"):
-                applied = assignInt(value, into: &config.visibleColumns, section, key)
-            case ("layout", "inner-gap"):
-                applied = assignDouble(value, into: &config.innerGap, section, key)
-            case ("layout", "outer-gap"):
-                applied = assignDouble(value, into: &config.outerGap, section, key)
-            case ("border", "size"):
-                applied = assignDouble(value, into: &config.border.size, section, key)
-            case ("border", "active-color"):
-                applied = assignString(value, into: &config.border.activeColor)
-            case ("border", "active-color-secondary"):
-                applied = assignString(value, into: &config.border.activeColorSecondary)
-            case ("border", "active-angle"):
-                applied = assignDouble(value, into: &config.border.activeAngle, section, key)
-            case ("border", "inactive-color"):
-                applied = assignString(value, into: &config.border.inactiveColor)
-            case ("border", "corner-radius"):
-                applied = assignDouble(value, into: &config.border.cornerRadius, section, key)
-            case ("border", "glow-color"):
-                applied = assignString(value, into: &config.border.activeGlowColor)
-            case ("border", "glow-radius"):
-                applied = assignDouble(value, into: &config.border.activeGlowRadius, section, key)
-            case ("border.corner-radius-overrides", _):
-                var name = key
-                for quote in ["\"", "'"] where name.hasPrefix(quote) && name.hasSuffix(quote) && name.count > 1 {
-                    name = String(name.dropFirst().dropLast())
-                }
-                guard !name.isEmpty, let parsed = Double(value), parsed.isFinite else {
-                    throw ConfigError.invalidValue(section, key, value)
-                }
-                config.border.cornerRadiusOverrides[name] = parsed
-                applied = true
-            case ("animation", "duration-ms"):
-                applied = assignDouble(value, into: &config.animationDurationMs, section, key)
-            case ("overview", "maximum-scale"):
-                applied = assignDouble(value, into: &config.overviewMaximumScale, section, key)
-            case ("capture", "frame-interval-ms"):
-                applied = assignDouble(value, into: &config.captureFrameIntervalMs, section, key)
-            case ("capture", "idle-frame-interval-ms"):
-                applied = assignDouble(value, into: &config.captureIdleFrameIntervalMs, section, key)
-            case ("input", "option-double-tap-bundle-identifier"):
-                applied = assignString(value, into: &config.input.optionDoubleTap.bundleIdentifier)
-            case ("input", "option-double-tap-argument"):
-                applied = assignString(value, into: &config.input.optionDoubleTap.argument)
-            case ("input", "option-triple-tap-bundle-identifier"):
-                applied = assignString(value, into: &config.input.optionTripleTap.bundleIdentifier)
-            case ("input", "option-triple-tap-argument"):
-                applied = assignString(value, into: &config.input.optionTripleTap.argument)
-            case ("caps-overlay", "enabled"):
-                applied = assignBool(value, into: &config.capsOverlay.enabled)
-            case ("caps-overlay", "bundle-identifier"):
-                applied = assignString(value, into: &config.capsOverlay.bundleIdentifier)
-            case ("caps-overlay", "launch-argument"):
-                applied = assignString(value, into: &config.capsOverlay.launchArgument)
-            case ("panel", "bundle-identifier"), ("panel", "owner-name"), ("panel", "launch-argument"):
-                guard !panelAppSectionsSeen, config.panel.apps.count <= 1 else {
-                    throw ConfigError.unknownKey(section, key)
-                }
-                legacyPanelKeysSeen = true
-                if config.panel.apps.isEmpty {
-                    config.panel.apps.append(PanelAppConfig())
-                }
-                switch key {
-                case "bundle-identifier":
-                    applied = assignString(value, into: &config.panel.apps[0].bundleIdentifier)
-                case "owner-name":
-                    applied = assignString(value, into: &config.panel.apps[0].ownerName)
-                default:
-                    applied = assignString(value, into: &config.panel.apps[0].launchArgument)
-                }
-            case ("panel", "width-fraction"):
-                applied = assignDouble(value, into: &config.panel.widthFraction, section, key)
-            case ("panel", "width"):
-                applied = assignDouble(value, into: &config.panel.width, section, key)
-            case ("wallpaper", "directory"):
-                applied = assignString(value, into: &config.wallpaper.directory)
-            case ("wallpaper", "solid-black-threshold"):
-                applied = assignInt(value, into: &config.wallpaper.solidBlackThreshold, section, key)
-            case ("kitty", "command"):
-                applied = assignString(value, into: &config.kitty.command)
-            case ("kitty", "solid-background"):
-                applied = assignString(value, into: &config.kitty.solidBackground)
-            case ("kitty", "solid-foreground"):
-                applied = assignString(value, into: &config.kitty.solidForeground)
-            case ("kitty", "normal-background"):
-                applied = assignString(value, into: &config.kitty.normalBackground)
-            case ("kitty", "normal-active-tab-background"):
-                applied = assignString(value, into: &config.kitty.normalActiveTabBackground)
-            case ("kitty", "normal-active-tab-foreground"):
-                applied = assignString(value, into: &config.kitty.normalActiveTabForeground)
-            case ("kitty", "normal-inactive-tab-background"):
-                applied = assignString(value, into: &config.kitty.normalInactiveTabBackground)
-            case ("zen", "width-fraction"):
-                applied = assignDouble(value, into: &config.zen.widthFraction, section, key)
-            case ("bar", "remote-agent-hosts"):
-                applied = assignStringArray(value, into: &config.bar.remoteAgentHosts)
-            default:
-                throw ConfigError.unknownKey(section, key)
+            if !coreSections.contains(section) {
+                sections[section, default: [:]][key] = value
+                lines[section, default: [:]][key] = number
+                continue
             }
-            if !applied {
-                throw ConfigError.invalidValue(section, key, value)
+            guard let spec = schema.first(where: { $0.section == section && ($0.key == key || $0.key == nil) }) else {
+                issues.append(unknownKey(section, key, number))
+                continue
+            }
+            if spec.set(key, value, &config) {
+                lines[section, default: [:]][key] = number
+            } else {
+                issues.append(invalidValue(section, key, value, number))
             }
         }
 
-        try config.validate()
-        return config
+        issues += config.validate(lines, slots)
+        return ConfigLoad(config: config, sections: sections, lines: lines, issues: issues)
     }
 
-    private static let knownSections: Set<String> = ["", "layout", "animation", "overview", "capture", "input", "border", "border.corner-radius-overrides", "panel", "wallpaper", "kitty", "zen", "bar", "caps-overlay"]
+    private typealias Field<Value> = WritableKeyPath<Config, Value>
+
+    private struct KeySpec {
+        let section: String
+        let key: String?
+        let set: (_ key: String, _ value: String, _ config: inout Config) -> Bool
+
+        init(
+            _ section: String,
+            _ key: String?,
+            _ set: @escaping (_ key: String, _ value: String, _ config: inout Config) -> Bool
+        ) {
+            self.section = section
+            self.key = key
+            self.set = set
+        }
+    }
+
+    private static func key<Value>(
+        _ section: String,
+        _ key: String,
+        _ path: WritableKeyPath<Config, Value>,
+        _ parse: @escaping (String) -> Value?
+    ) -> KeySpec {
+        KeySpec(section, key) { _, value, config in
+            guard let parsed = parse(value) else { return false }
+            config[keyPath: path] = parsed
+            return true
+        }
+    }
+
+    private static let schema: [KeySpec] = [
+        key("", "visible-columns", \Config.visibleColumns, intValue),
+        key("layout", "inner-gap", \Config.innerGap, doubleValue),
+        key("layout", "outer-gap", \Config.outerGap, doubleValue),
+        key("border", "size", \Config.border.size, doubleValue),
+        key("border", "active-color", \Config.border.activeColor, stringValue),
+        key("border", "active-color-secondary", \Config.border.activeColorSecondary, stringValue),
+        key("border", "active-angle", \Config.border.activeAngle, doubleValue),
+        key("border", "inactive-color", \Config.border.inactiveColor, stringValue),
+        key("border", "corner-radius", \Config.border.cornerRadius, doubleValue),
+        key("border", "glow-color", \Config.border.activeGlowColor, stringValue),
+        key("border", "glow-radius", \Config.border.activeGlowRadius, doubleValue),
+        KeySpec("border.corner-radius-overrides", nil) { key, value, config in
+            guard let name = unquoted(key), let parsed = doubleValue(value) else { return false }
+            config.border.cornerRadiusOverrides[name] = parsed
+            return true
+        },
+        key("animation", "duration-ms", \Config.animationDurationMs, doubleValue),
+        key("overview", "maximum-scale", \Config.overviewMaximumScale, doubleValue),
+        key("capture", "frame-interval-ms", \Config.captureFrameIntervalMs, doubleValue),
+        key("capture", "idle-frame-interval-ms", \Config.captureIdleFrameIntervalMs, doubleValue),
+        key("input", "option-double-tap-bundle-identifier", \Config.input.optionDoubleTap.bundleIdentifier, stringValue),
+        key("input", "option-double-tap-argument", \Config.input.optionDoubleTap.argument, stringValue),
+        key("input", "option-triple-tap-bundle-identifier", \Config.input.optionTripleTap.bundleIdentifier, stringValue),
+        key("input", "option-triple-tap-argument", \Config.input.optionTripleTap.argument, stringValue),
+        key("caps-overlay", "enabled", \Config.capsOverlay.enabled, boolValue),
+        key("caps-overlay", "bundle-identifier", \Config.capsOverlay.bundleIdentifier, stringValue),
+        key("caps-overlay", "launch-argument", \Config.capsOverlay.launchArgument, stringValue),
+        key("panel", "width-fraction", \Config.panel.widthFraction, doubleValue),
+        key("panel", "width", \Config.panel.width, doubleValue),
+        key("wallpaper", "directory", \Config.wallpaper.directory, stringValue),
+        key("wallpaper", "solid-black-threshold", \Config.wallpaper.solidBlackThreshold, intValue),
+        key("kitty", "command", \Config.kitty.command, stringValue),
+        key("kitty", "solid-background", \Config.kitty.solidBackground, stringValue),
+        key("kitty", "solid-foreground", \Config.kitty.solidForeground, stringValue),
+        key("kitty", "normal-background", \Config.kitty.normalBackground, stringValue),
+        key("kitty", "normal-active-tab-background", \Config.kitty.normalActiveTabBackground, stringValue),
+        key("kitty", "normal-active-tab-foreground", \Config.kitty.normalActiveTabForeground, stringValue),
+        key("kitty", "normal-inactive-tab-background", \Config.kitty.normalInactiveTabBackground, stringValue),
+        key("zen", "width-fraction", \Config.zen.widthFraction, doubleValue),
+        key("bar", "remote-agent-hosts", \Config.bar.remoteAgentHosts, stringArrayValue),
+    ]
+
+    static let coreSections: Set<String> = Set(schema.map(\.section))
+
+    private static let panelAppKeys: [String: WritableKeyPath<PanelAppConfig, String>] = [
+        "bundle-identifier": \PanelAppConfig.bundleIdentifier,
+        "owner-name": \PanelAppConfig.ownerName,
+        "title-contains": \PanelAppConfig.titleContains,
+        "launch-argument": \PanelAppConfig.launchArgument,
+    ]
+
+    private enum Header {
+        case core(String)
+        case panelApp(String)
+        case stored(String)
+        case malformed(String, String)
+    }
+
+    private static func header(_ line: String) -> Header {
+        guard line.hasSuffix("]"), line.count > 2 else {
+            return .malformed("root", "cannot parse `\(line)` as a section header")
+        }
+        let name = String(line.dropFirst().dropLast()).trimmingCharacters(in: .whitespaces)
+        if name.hasPrefix("panel.app.") {
+            let app = String(name.dropFirst("panel.app.".count))
+            if app.isEmpty || app.contains(".") {
+                return .malformed(
+                    name,
+                    "wrongly named section [\(name)]: a panel app section is [panel.app.<name>] "
+                    + "with a name that has no dot"
+                )
+            }
+            return .panelApp(name)
+        }
+        if name.split(separator: ".", omittingEmptySubsequences: false).contains("") {
+            return .malformed(name, "wrongly named section [\(name)]: a section name has no empty part")
+        }
+        return coreSections.contains(name) ? .core(name) : .stored(name)
+    }
+
+    private static func issueSection(_ section: String) -> String {
+        section.isEmpty ? "root" : section
+    }
+
+    private static func invalidValue(_ section: String, _ key: String, _ value: String, _ line: Int) -> ConfigIssue {
+        ConfigIssue(
+            line: line,
+            section: issueSection(section),
+            message: "invalid value `\(value)` for `\(key)`; the line is skipped"
+        )
+    }
+
+    private static func unknownKey(_ section: String, _ key: String, _ line: Int) -> ConfigIssue {
+        if section == "panel", panelAppKeys[key] != nil {
+            return ConfigIssue(
+                line: line,
+                section: section,
+                message: "[panel] takes only app subsections: [panel.app.<name>]"
+            )
+        }
+        var owners = schema.filter { $0.key == key }.map(\.section)
+        if panelAppKeys[key] != nil { owners.append("panel.app.<name>") }
+        owners.removeAll { $0 == section }
+        if owners.count == 1, let owner = owners.first {
+            let place = owner.isEmpty ? "the root section" : "[\(owner)]"
+            return ConfigIssue(
+                line: line,
+                section: issueSection(section),
+                message: "unknown key `\(key)` in [\(issueSection(section))]; the key belongs to \(place)"
+            )
+        }
+        return ConfigIssue(
+            line: line,
+            section: issueSection(section),
+            message: "unknown key `\(key)` in [\(issueSection(section))]"
+        )
+    }
 
     private static func stripComment(_ value: String) -> String {
         if value.hasPrefix("\"") { return value }
@@ -324,38 +361,42 @@ public struct Config: Equatable {
         return value
     }
 
-    private static func assignInt(_ value: String, into target: inout Int, _ section: String, _ key: String) -> Bool {
-        guard let parsed = Int(value) else { return false }
-        target = parsed
-        return true
+    private static func unquoted(_ key: String) -> String? {
+        for quote in ["\"", "'"] where key.hasPrefix(quote) && key.hasSuffix(quote) && key.count > 1 {
+            return String(key.dropFirst().dropLast())
+        }
+        return key.isEmpty ? nil : key
     }
 
-    private static func assignDouble(_ value: String, into target: inout Double, _ section: String, _ key: String) -> Bool {
-        guard let parsed = Double(value), parsed.isFinite else { return false }
-        target = parsed
-        return true
+    static func boolValue(_ text: String) -> Bool? {
+        switch text {
+        case "true": return true
+        case "false": return false
+        default: return nil
+        }
     }
 
-    private static func assignString(_ value: String, into target: inout String) -> Bool {
-        guard let data = value.data(using: .utf8),
+    static func intValue(_ text: String) -> Int? {
+        Int(text)
+    }
+
+    static func doubleValue(_ text: String) -> Double? {
+        guard let parsed = Double(text), parsed.isFinite else { return nil }
+        return parsed
+    }
+
+    static func stringValue(_ text: String) -> String? {
+        guard let data = text.data(using: .utf8),
             let parsed = try? JSONDecoder().decode(String.self, from: data)
-        else { return false }
-        target = parsed
-        return true
+        else { return nil }
+        return parsed
     }
 
-    private static func assignBool(_ value: String, into target: inout Bool) -> Bool {
-        if value == "true" { target = true; return true }
-        if value == "false" { target = false; return true }
-        return false
-    }
-
-    private static func assignStringArray(_ value: String, into target: inout [String]) -> Bool {
-        guard let data = value.data(using: .utf8),
+    static func stringArrayValue(_ text: String) -> [String]? {
+        guard let data = text.data(using: .utf8),
             let parsed = try? JSONDecoder().decode([String].self, from: data)
-        else { return false }
-        target = parsed
-        return true
+        else { return nil }
+        return parsed
     }
 
     public func optionTapAction(tapCount: Int) -> LaunchAction? {
@@ -368,101 +409,159 @@ public struct Config: Equatable {
         return action.bundleIdentifier.isEmpty ? nil : action
     }
 
-    private func validate() throws {
-        if capsOverlay.bundleIdentifier.isEmpty {
-            throw ConfigError.invalidValue(
-                "caps-overlay", "bundle-identifier", capsOverlay.bundleIdentifier
-            )
+    private mutating func reset<Value>(_ path: WritableKeyPath<Config, Value>) {
+        self[keyPath: path] = Config()[keyPath: path]
+    }
+
+    private static func show(_ value: Double) -> String {
+        value == value.rounded() && abs(value) < 1e15 ? String(Int(value)) : String(value)
+    }
+
+    private mutating func validate(_ lines: [String: [String: Int]], _ slots: [String]) -> [ConfigIssue] {
+        var issues: [ConfigIssue] = []
+        func line(_ section: String, _ key: String) -> Int? {
+            lines[section == "root" ? "" : section]?[key]
         }
-        for host in bar.remoteAgentHosts {
-            guard !host.isEmpty, host.contains(where: { $0.isWhitespace }) == false else {
-                throw ConfigError.invalidValue("bar", "remote-agent-hosts", host)
-            }
+        func fail(_ section: String, _ key: String, _ detail: String) {
+            issues.append(ConfigIssue(line: line(section, key) ?? 0, section: section, message: "`\(key)` \(detail)"))
+        }
+        func atLeast(_ section: String, _ key: String, _ value: Double, _ minimum: Double, _ path: Field<Double>) {
+            guard value < minimum else { return }
+            fail(section, key, "= \(Self.show(value)) is below \(Self.show(minimum)); the key keeps its default")
+            reset(path)
+        }
+        func inside(
+            _ section: String, _ key: String, _ value: Double, _ bounds: ClosedRange<Double>, _ path: Field<Double>
+        ) {
+            guard !bounds.contains(value) else { return }
+            let span = "\(Self.show(bounds.lowerBound))...\(Self.show(bounds.upperBound))"
+            fail(section, key, "= \(Self.show(value)) is outside \(span); the key keeps its default")
+            reset(path)
+        }
+        func color(_ section: String, _ key: String, _ hex: String, _ path: Field<String>) {
+            guard Self.rgbaHex(hex) == nil else { return }
+            fail(section, key, "= `\(hex)` is not a #rrggbb or #rrggbbaa color; the key keeps its default")
+            reset(path)
+        }
+
+        if let host = bar.remoteAgentHosts.first(where: { $0.isEmpty || $0.contains(where: \.isWhitespace) }) {
+            fail(
+                "bar", "remote-agent-hosts",
+                "holds `\(host)`, which is empty or has whitespace; the key keeps its default"
+            )
+            bar.remoteAgentHosts = []
         }
         if !(2...4).contains(visibleColumns) {
-            throw ConfigError.invalidValue("root", "visible-columns", String(visibleColumns))
+            fail("root", "visible-columns", "= \(visibleColumns) is outside 2...4; the key keeps its default")
+            reset(\.visibleColumns)
         }
-        if innerGap < 0 {
-            throw ConfigError.invalidValue("layout", "inner-gap", String(innerGap))
+        atLeast("layout", "inner-gap", innerGap, 0, \.innerGap)
+        atLeast("layout", "outer-gap", outerGap, 0, \.outerGap)
+        atLeast("border", "size", border.size, 0, \.border.size)
+        atLeast("border", "corner-radius", border.cornerRadius, 0, \.border.cornerRadius)
+        atLeast("border", "glow-radius", border.activeGlowRadius, 0, \.border.activeGlowRadius)
+        if !border.activeGlowColor.isEmpty {
+            color("border", "glow-color", border.activeGlowColor, \.border.activeGlowColor)
         }
-        if outerGap < 0 {
-            throw ConfigError.invalidValue("layout", "outer-gap", String(outerGap))
+        let overrides = lines["border.corner-radius-overrides"] ?? [:]
+        for (name, radius) in border.cornerRadiusOverrides.sorted(by: { $0.key < $1.key })
+        where name.isEmpty || radius < 0 {
+            let detail = name.isEmpty ? "has an empty name" : "= \(Self.show(radius)) is below 0"
+            issues.append(ConfigIssue(
+                line: overrides.first { Self.unquoted($0.key) == name }?.value ?? 0,
+                section: "border.corner-radius-overrides",
+                message: "`\(name)` \(detail); the override is dropped"
+            ))
+            border.cornerRadiusOverrides[name] = nil
         }
-        if border.size < 0 {
-            throw ConfigError.invalidValue("border", "size", String(border.size))
-        }
-        if border.cornerRadius < 0 {
-            throw ConfigError.invalidValue("border", "corner-radius", String(border.cornerRadius))
-        }
-        if border.activeGlowRadius < 0 {
-            throw ConfigError.invalidValue("border", "glow-radius", String(border.activeGlowRadius))
-        }
-        if !border.activeGlowColor.isEmpty, Self.rgbaHex(border.activeGlowColor) == nil {
-            throw ConfigError.invalidValue("border", "glow-color", border.activeGlowColor)
-        }
-        for (name, radius) in border.cornerRadiusOverrides {
-            guard name.isEmpty == false, radius >= 0 else {
-                throw ConfigError.invalidValue("border.corner-radius-overrides", name, String(radius))
-            }
-        }
-        for (key, hex) in [
-            ("active-color", border.activeColor),
-            ("active-color-secondary", border.activeColorSecondary),
-            ("inactive-color", border.inactiveColor),
-        ] where Self.rgbaHex(hex) == nil {
-            throw ConfigError.invalidValue("border", key, hex)
-        }
-        if animationDurationMs < 0
-            || animationDurationMs > InteractionLatencyPolicy.maximumAnimationDurationMs
-        {
-            throw ConfigError.invalidValue("animation", "duration-ms", String(animationDurationMs))
+        color("border", "active-color", border.activeColor, \.border.activeColor)
+        color("border", "active-color-secondary", border.activeColorSecondary, \.border.activeColorSecondary)
+        color("border", "inactive-color", border.inactiveColor, \.border.inactiveColor)
+        let longest = Self.show(InteractionLatencyPolicy.maximumAnimationDurationMs)
+        if animationDurationMs < 0 || animationDurationMs > InteractionLatencyPolicy.maximumAnimationDurationMs {
+            let value = Self.show(animationDurationMs)
+            fail("animation", "duration-ms", "= \(value) is outside 0...\(longest); the key keeps its default")
+            reset(\.animationDurationMs)
         }
         if !(0 < overviewMaximumScale && overviewMaximumScale <= 1) {
-            throw ConfigError.invalidValue("overview", "maximum-scale", String(overviewMaximumScale))
+            let value = Self.show(overviewMaximumScale)
+            fail("overview", "maximum-scale", "= \(value) is outside (0, 1]; the key keeps its default")
+            reset(\.overviewMaximumScale)
         }
-        if captureFrameIntervalMs < 8 || captureIdleFrameIntervalMs < captureFrameIntervalMs {
-            throw ConfigError.invalidValue("capture", "frame-interval-ms", "\(captureFrameIntervalMs)/\(captureIdleFrameIntervalMs)")
+        atLeast("capture", "frame-interval-ms", captureFrameIntervalMs, 8, \.captureFrameIntervalMs)
+        if captureIdleFrameIntervalMs < captureFrameIntervalMs {
+            let idle = Self.show(captureIdleFrameIntervalMs)
+            let active = Self.show(captureFrameIntervalMs)
+            issues.append(ConfigIssue(
+                line: line("capture", "idle-frame-interval-ms") ?? line("capture", "frame-interval-ms") ?? 0,
+                section: "capture",
+                message: "idle-frame-interval-ms = \(idle) is below frame-interval-ms = \(active); "
+                    + "both keys keep their defaults"
+            ))
+            reset(\.captureFrameIntervalMs)
+            reset(\.captureIdleFrameIntervalMs)
         }
-        if panel.widthFraction != 0
-            && !(panel.widthFraction > 0 && panel.widthFraction <= 0.6)
-        {
-            throw ConfigError.invalidValue("panel", "width-fraction", String(panel.widthFraction))
+        if panel.widthFraction != 0, !(panel.widthFraction > 0 && panel.widthFraction <= 0.6) {
+            let value = Self.show(panel.widthFraction)
+            fail("panel", "width-fraction", "= \(value) is neither 0 nor inside (0, 0.6]; the key keeps its default")
+            reset(\.panel.widthFraction)
         }
-        if panel.width < 160 || panel.width > 4096 {
-            throw ConfigError.invalidValue("panel", "width", String(panel.width))
+        inside("panel", "width", panel.width, 160...4096, \.panel.width)
+        let matchless = panel.apps.indices.filter {
+            panel.apps[$0].bundleIdentifier.isEmpty && panel.apps[$0].ownerName.isEmpty
         }
-        for (index, app) in panel.apps.enumerated() {
-            if app.bundleIdentifier.isEmpty && app.ownerName.isEmpty {
-                throw ConfigError.invalidValue("panel.app.", "bundle-identifier/owner-name", "slot \(index) has no app matcher")
-            }
+        for index in matchless {
+            let name = slots[index]
+            issues.append(ConfigIssue(
+                line: lines[name]?[""] ?? 0,
+                section: name,
+                message: "the section has no app matcher (bundle-identifier or owner-name); the slot is dropped"
+            ))
+        }
+        for index in matchless.reversed() {
+            panel.apps.remove(at: index)
+        }
+        if capsOverlay.bundleIdentifier.isEmpty {
+            fail("caps-overlay", "bundle-identifier", "is empty; the key keeps its default")
+            reset(\.capsOverlay.bundleIdentifier)
         }
         if !wallpaper.directory.isEmpty,
             !(wallpaper.directory.hasPrefix("/") || wallpaper.directory.hasPrefix("~"))
         {
-            throw ConfigError.invalidValue("wallpaper", "directory", wallpaper.directory)
+            fail(
+                "wallpaper", "directory",
+                "= `\(wallpaper.directory)` is not an absolute path or a ~ path; the key keeps its default"
+            )
+            reset(\.wallpaper.directory)
         }
         if !(0...255).contains(wallpaper.solidBlackThreshold) {
-            throw ConfigError.invalidValue(
-                "wallpaper",
-                "solid-black-threshold",
-                String(wallpaper.solidBlackThreshold)
-            )
+            let value = String(wallpaper.solidBlackThreshold)
+            fail("wallpaper", "solid-black-threshold", "= \(value) is outside 0...255; the key keeps its default")
+            reset(\.wallpaper.solidBlackThreshold)
         }
         if !(0 < zen.widthFraction && zen.widthFraction <= 1) {
-            throw ConfigError.invalidValue("zen", "width-fraction", String(zen.widthFraction))
+            let value = Self.show(zen.widthFraction)
+            fail("zen", "width-fraction", "= \(value) is outside (0, 1]; the key keeps its default")
+            reset(\.zen.widthFraction)
         }
         if !kitty.command.isEmpty {
-            for (key, hex) in [
-                ("solid-background", kitty.solidBackground),
-                ("solid-foreground", kitty.solidForeground),
-                ("normal-background", kitty.normalBackground),
-                ("normal-active-tab-background", kitty.normalActiveTabBackground),
-                ("normal-active-tab-foreground", kitty.normalActiveTabForeground),
-                ("normal-inactive-tab-background", kitty.normalInactiveTabBackground),
-            ] where Self.rgbaHex(hex) == nil {
-                throw ConfigError.invalidValue("kitty", key, hex)
-            }
+            color("kitty", "solid-background", kitty.solidBackground, \.kitty.solidBackground)
+            color("kitty", "solid-foreground", kitty.solidForeground, \.kitty.solidForeground)
+            color("kitty", "normal-background", kitty.normalBackground, \.kitty.normalBackground)
+            color(
+                "kitty", "normal-active-tab-background",
+                kitty.normalActiveTabBackground, \.kitty.normalActiveTabBackground
+            )
+            color(
+                "kitty", "normal-active-tab-foreground",
+                kitty.normalActiveTabForeground, \.kitty.normalActiveTabForeground
+            )
+            color(
+                "kitty", "normal-inactive-tab-background",
+                kitty.normalInactiveTabBackground, \.kitty.normalInactiveTabBackground
+            )
         }
+        return issues
     }
 
     public var bezier: BezierCurve {

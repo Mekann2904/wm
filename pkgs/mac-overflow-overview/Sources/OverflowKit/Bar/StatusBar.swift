@@ -1265,16 +1265,17 @@ enum BarMain {
             exit(0)
         }
 
-        var config = Config()
+        var load = ConfigLoad()
         do {
-            config = try Config.load(path: configPath)
+            load = try Config.load(path: configPath)
         } catch {
-            if FileManager.default.fileExists(atPath: configPath) {
-                FileHandle.standardError.write(
-                    Data("[mac-overflow-overview] bar config error: \(error); using defaults\n".utf8)
-                )
-            }
+            let issue = ConfigIssue(line: 0, section: "root", message: "cannot read the config file: \(error); using defaults")
+            load = ConfigLoad(issues: [issue])
         }
+        for issue in load.issues {
+            FileHandle.standardError.write(Data("[mac-overflow-overview] bar config: \(issue)\n".utf8))
+        }
+        let config = load.config
 
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)

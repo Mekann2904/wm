@@ -17,16 +17,17 @@ enum DaemonMain {
             exit(0)
         }
 
-        var config = Config()
+        var load = ConfigLoad()
         do {
-            config = try Config.load(path: configPath)
+            load = try Config.load(path: configPath)
         } catch {
-            if FileManager.default.fileExists(atPath: configPath) {
-                FileHandle.standardError.write(
-                    Data("[mac-overflow-overview] config error: \(error); using defaults\n".utf8)
-                )
-            }
+            let issue = ConfigIssue(line: 0, section: "root", message: "cannot read the config file: \(error); using defaults")
+            load = ConfigLoad(issues: [issue])
         }
+        for issue in load.issues {
+            FileHandle.standardError.write(Data("[mac-overflow-overview] config: \(issue)\n".utf8))
+        }
+        let config = load.config
 
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
@@ -460,16 +461,19 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
                 : .failure("prepare-restart: could not persist state")
 
         case "reload-config":
-            var config = Config()
+            let load: ConfigLoad
             do {
-                config = try Config.load(path: configPath)
+                load = try Config.load(path: configPath)
             } catch {
                 return .failure("reload-config: \(error)")
             }
-            engine.reloadConfig(config)
-            input.updateConfig(config)
+            for issue in load.issues {
+                FileHandle.standardError.write(Data("[mac-overflow-overview] config: \(issue)\n".utf8))
+            }
+            engine.reloadConfig(load.config)
+            input.updateConfig(load.config)
             for installed in plugins {
-                installed.plugin.reload(config: config, monitors: engine.store.monitors)
+                installed.plugin.reload(config: load.config, monitors: engine.store.monitors)
             }
             refreshSidePanelButton()
             return .success()

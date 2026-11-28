@@ -10,6 +10,7 @@ extension Feature: PluginSelfTests {
         { test in attentionCardActionRules(&test) },
         { test in codexIconRule(&test) },
         { test in agentMonitorSettingsRules(&test) },
+        { test in piIntegrationFormatRules(&test) },
         { test in agentMonitorFeatureRules(&test) },
     ]
 }
@@ -672,6 +673,119 @@ private func agentMonitorSettingsRules(_ test: inout SelfTest) {
     test.check(
         AgentMonitorSettings(PluginSettings.fixture([:], plugin: "agent-monitor")).remoteHosts.isEmpty,
         "a document without remote-agent-hosts keeps the empty default"
+    )
+}
+
+private func piTypeBody(_ name: String, in source: String) -> String {
+    guard
+        let start = source.range(of: "export type \(name) = "),
+        let end = source.range(of: ";", range: start.upperBound..<source.endIndex)
+    else { return "" }
+    return String(source[start.upperBound..<end.lowerBound])
+}
+
+private func piQuotedStrings(_ text: String) -> [String] {
+    text.split(separator: "\"", omittingEmptySubsequences: false).enumerated().compactMap { index, part in
+        index % 2 == 1 ? String(part) : nil
+    }
+}
+
+private func piConstant(_ name: String, in source: String) -> String {
+    guard
+        let start = source.range(of: "const \(name) = "),
+        let end = source.range(of: ";\n", range: start.upperBound..<source.endIndex)
+    else { return "" }
+    return String(source[start.upperBound..<end.lowerBound])
+}
+
+private func piTemplateStrings(_ text: String) -> [String] {
+    text.split(separator: "`", omittingEmptySubsequences: false).enumerated().compactMap { index, part in
+        index % 2 == 1 ? String(part) : nil
+    }
+}
+
+private func piWriteRecordKeys(in source: String) -> [String] {
+    guard
+        let function = source.range(of: "function writeRecord("),
+        let object = source.range(of: "JSON.stringify({", range: function.upperBound..<source.endIndex),
+        let end = source.range(of: "})", range: object.upperBound..<source.endIndex)
+    else { return [] }
+    return source[object.upperBound..<end.lowerBound].split(separator: "\n").compactMap { line in
+        var text = line.trimmingCharacters(in: .whitespaces)
+        if text.hasSuffix(",") { text.removeLast() }
+        guard !text.isEmpty else { return nil }
+        return (text.split(separator: ":").first.map(String.init) ?? text)
+            .trimmingCharacters(in: .whitespaces)
+    }
+}
+
+private func piIntegrationFormatRules(_ test: inout SelfTest) {
+    let raw = CommandLine.arguments.first ?? ""
+    let executable = raw.hasPrefix("/")
+        ? raw
+        : FileManager.default.currentDirectoryPath + "/" + raw
+    let checkout = FileManager.default.currentDirectoryPath
+    let candidates = [
+        URL(fileURLWithPath: executable).deletingLastPathComponent()
+            .appendingPathComponent("../share/mac-overflow-overview/AgentMonitor/integrations/pi-agent-state.ts")
+            .standardizedFileURL.path,
+        checkout + "/plugins/AgentMonitor/integrations/pi-agent-state.ts",
+        checkout + "/external/AgentMonitor/integrations/pi-agent-state.ts",
+    ]
+    let found = candidates.first { FileManager.default.fileExists(atPath: $0) }
+    test.check(
+        found != nil,
+        "the pi integration is at one of \(candidates.joined(separator: ", "))"
+    )
+    let source = found.flatMap { try? String(contentsOfFile: $0, encoding: .utf8) } ?? ""
+    let reported = piQuotedStrings(piTypeBody("ReportedState", in: source))
+    let swiftStates = [CodingAgentState.working, .idle, .needsInfo, .readyForHuman].map { state in
+        CodingAgentSession(
+            kind: .pi,
+            state: state,
+            label: "",
+            cwd: nil,
+            pid: 0,
+            source: .report,
+            host: nil
+        ).stateText
+    }
+    test.check(
+        reported.count == swiftStates.count && reported.sorted() == swiftStates.sorted(),
+        "the ReportedState literals are the stateText of working, idle, needsInfo and readyForHuman: \(reported)"
+    )
+    let keys = piWriteRecordKeys(in: source)
+    let sample: [String: Any] = [
+        "agent": "pi",
+        "state": "ready-for-human",
+        "cwd": "/Users/me/github/wm",
+        "updatedAt": 1788528122266,
+    ]
+    let parsed = (try? JSONSerialization.data(withJSONObject: sample)).flatMap {
+        CodingAgentDetection.parseStatusRecord(pid: 7, json: $0)
+    }
+    test.check(
+        keys.sorted() == ["agent", "cwd", "state", "updatedAt"]
+            && parsed == CodingAgentStatusRecord(
+                pid: 7,
+                kind: .pi,
+                state: .readyForHuman,
+                cwd: "/Users/me/github/wm",
+                updatedAt: 1788528122266
+            ),
+        "writeRecord writes the keys parseStatusRecord reads: \(keys)"
+    )
+    let stateDirLiteral = piQuotedStrings(piConstant("STATE_DIR", in: source)).first ?? ""
+    let record = piConstant("RECORD", in: source)
+    let recorded = (piTemplateStrings(record).first ?? "")
+        .replacingOccurrences(of: "${process.pid}", with: "4242")
+    test.check(
+        record.contains("STATE_DIR")
+            && stateDirLiteral == ".local/state/mac-overflow-overview/agents"
+            && CodingAgentMonitor.recordsDir().path.hasSuffix("/" + stateDirLiteral)
+            && recorded == "4242.json"
+            && Int32(URL(fileURLWithPath: recorded).deletingPathExtension().lastPathComponent) == 4242,
+        "the integration writes <pid>.json under the records directory the monitor reads: \(stateDirLiteral) \(recorded)"
     )
 }
 

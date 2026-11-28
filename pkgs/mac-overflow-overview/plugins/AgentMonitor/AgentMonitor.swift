@@ -668,7 +668,7 @@ final class CodingAgentMonitor {
         }
     }
 
-    private static func recordsDir() -> URL {
+    static func recordsDir() -> URL {
         URL(fileURLWithPath: NSHomeDirectory())
             .appendingPathComponent(".local/state/mac-overflow-overview/agents")
     }

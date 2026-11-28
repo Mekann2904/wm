@@ -29,7 +29,7 @@ extension Engine {
         removeWindow(id: record.windowID)
         record.tilingMode = .userFloating
         FileHandle.standardError.write(
-            Data("[mac-overflow-overview] caps overlay: window \(record.windowID) (\(record.ownerName)) left the workspace model\n".utf8)
+            Data("[mac-overflow-overview] a plugin claimed window \(record.windowID) (\(record.ownerName)); the window left the workspace model\n".utf8)
         )
         if let monitorID, let monitor = store.monitor(with: monitorID) {
             relayout(monitor: monitor, animated: false)

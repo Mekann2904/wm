@@ -14,9 +14,11 @@ NUMBER = re.compile(r"[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?")
 TARGETS = (
     (os.path.join("plugins", "AgentMonitor", "Assets"),
      os.path.join("plugins", "AgentMonitor", "EmbeddedBarAssets.swift"),
+     "AgentAssets",
      (("pi", "#000=#fff"), ("codex", "currentColor=#fff"))),
     ("Assets",
      os.path.join("Sources", "OverflowKit", "Bar", "EmbeddedBarAssets.swift"),
+     "BarAssets",
      (("cloudflare", "currentColor=#fff"), ("google", "currentColor=#fff"))),
 )
 HEADER = (
@@ -121,8 +123,12 @@ def embedded(path, recolors):
     return base64.b64encode(render(path, recolors).encode("utf-8")).decode("ascii")
 
 
-def swift_file(package_dir, asset_dir, icons):
-    lines = list(HEADER)
+def header(enum_name):
+    return [("enum %s {" % enum_name) if line == "enum BarAssets {" else line for line in HEADER]
+
+
+def swift_file(package_dir, asset_dir, enum_name, icons):
+    lines = header(enum_name)
     for name, recolor in icons:
         lines.append("    static let %sIcon = svg(\"%s\")"
                      % (name, embedded(os.path.join(package_dir, asset_dir, name + ".svg"), [recolor])))
@@ -137,8 +143,8 @@ def shown(line):
 
 
 def check_one(package_dir, target):
-    asset_dir, path, icons = target
-    fresh = swift_file(package_dir, asset_dir, icons).encode("utf-8")
+    asset_dir, path, enum_name, icons = target
+    fresh = swift_file(package_dir, asset_dir, enum_name, icons).encode("utf-8")
     try:
         with open(os.path.join(package_dir, path), "rb") as handle:
             committed = handle.read()
@@ -162,9 +168,9 @@ def check(package_dir, targets=TARGETS):
 
 
 def write(package_dir, targets=TARGETS):
-    for asset_dir, path, icons in targets:
+    for asset_dir, path, enum_name, icons in targets:
         with open(os.path.join(package_dir, path), "w", encoding="utf-8", newline="") as handle:
-            handle.write(swift_file(package_dir, asset_dir, icons))
+            handle.write(swift_file(package_dir, asset_dir, enum_name, icons))
         print("wrote %s" % path)
     return 0
 
@@ -191,13 +197,13 @@ def self_test():
             for name, text in files.items():
                 with open(os.path.join(scratch, asset_dir, name + ".svg"), "w", encoding="utf-8") as handle:
                     handle.write(text)
-        for _asset_dir, path, _icons in TARGETS:
+        for _asset_dir, path, _enum_name, _icons in TARGETS:
             os.makedirs(os.path.dirname(os.path.join(scratch, path)), exist_ok=True)
         target = TARGETS[0]
-        asset_dir, path, icons = target
-        fresh = swift_file(scratch, asset_dir, icons)
+        asset_dir, path, enum_name, icons = target
+        fresh = swift_file(scratch, asset_dir, enum_name, icons)
         lines = fresh.split("\n")
-        checks.append(len(lines) == 15 and lines[-1] == "" and lines[:len(HEADER)] == list(HEADER)
+        checks.append(len(lines) == 15 and lines[-1] == "" and lines[:len(HEADER)] == ["enum AgentAssets {" if line == "enum BarAssets {" else line for line in HEADER]
                       and lines[11].startswith('    static let piIcon = svg("')
                       and lines[12].startswith('    static let codexIcon = svg("') and lines[13] == "}")
 
@@ -208,7 +214,7 @@ def self_test():
         codex = decoded(lines[12])
         checks.append('fill="#fff"' in pi and 'width="16" height="16"' in pi and 'd="M0 0 L16 0 16 16z"' in pi)
         checks.append('fill="#fff"' in codex and 'width="20" height="20"' in codex and 'd="m1 2a 3 3 0 1 0 1 1 "' in codex)
-        dns_lines = swift_file(scratch, TARGETS[1][0], TARGETS[1][2]).split("\n")
+        dns_lines = swift_file(scratch, TARGETS[1][0], TARGETS[1][2], TARGETS[1][3]).split("\n")
         checks.append(dns_lines[11].startswith('    static let cloudflareIcon = svg("')
                       and dns_lines[12].startswith('    static let googleIcon = svg("'))
 

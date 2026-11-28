@@ -1695,7 +1695,7 @@ result/bin/mac-overflow-overview --self-test
 ```
 
 `checkPhase`が`--self-test`を実行する。Hyprland版ctestの互換性testに加え、
-bezier移植・config parser・駐機geometry・workspace navigation・IPC parserの
+bezier移植・config parser (寛容なparseのissueとplugin設定のcursorを含む)・駐機geometry・workspace navigation・IPC parserの
 testを含む。AXとScreenCaptureKitの実機挙動は手動確認。`--self-test`のtraceは
 一時ディレクトリへ書き、liveの`trace.log`と`trace.enabled`には触れない。
 
@@ -1717,7 +1717,7 @@ costを`--bench`のmedian (5回、2026-11-26) で比べた。Xcode 27.2のbuild�
 
 `checkPhase`は次に`tools/readme-tables.py --check`を走らせる。構成の表が`Sources/`と
 `plugins/`と`tests/`の全ファイルを1回ずつ挙げ、ディレクトリごとの層とファイル数のblockが木と一致し、
-設定キーの表が`Config.swift`のキーと一致することを確かめる。表のblockは
+設定キーの表が`Config.swift`のキーと`plugins/`の`PluginSettings` accessor呼び出しのkeyと一致することを確かめる。表のblockは
 `--write --config DIR` (DIRは`tools/config-usage.py --out`の出力) で作り直す。
 
 `checkPhase`は次に`tools/apple-api.py --check`を走らせる。SDKの定数のどれにも受け持ちが1つあり、

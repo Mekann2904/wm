@@ -273,229 +273,54 @@ rebuildのたびに、stableなbrokerはdaemonを新しいbuildへ切り替え�
 
 ## 表示までの遅延
 
-2026-08-22、open経路の掃除。
+overviewを開いてから内容が出揃うまでの遅延のうち、構成を変えずに削れる分を削った (2026-08-22) 。動作と見た目は不変である。
 
-「overviewを開いてから内容が出揃うまでのもたつき」の内、構成を変えずに削れる分を削った
-(動作・見た目は不変)。
-
-- **desktop背景のdecodeをopenごとにやらない**: panelはcloseのたびに破棄され、
-  旧実装は再openの最初の`draw`内で`NSImage(contentsOf:)`の同期disk読み込み+decodeを
-  毎回やり直して最初の可視frameをブロックしていた。coordinatorがURL+mtime keyで
-  decode結果を共有cacheし、open時にpanelを表示する前にprefetchする
-  (wallpaper差し替えは次回openで反映という旧semanticsは維持)
-- **capture列挙・frame変換をuserInitiated優先度で**: 旧実装はutility QoSのserial queueの
-  中で`Task`を起ち上げていたため`SCShareableContent`列挙が優先度`.utility`を継承し、
-  負荷下でthumbnailが出るまでが遅れた。列挙は1本だけ走らせ、走査中に到着したrefresh
-  要求は1回の追いかけpassに統合する (overview open中のlayout publicationごとに
-  列挙が積み重なるのを防ぐ)。`wanted` setはmain上でsnapshotしてからtaskへ渡す
-  (backgroundからのlive property読みをやめてdata raceを除去)
-- **frame到着を50ms tickまで待たない**: SCStreamのsample callbackがframeを格納した
-  時点でmainへ再描画を促す (`onFrameArrival` → `noteCaptureFrame`)。旧実装は
-  liveTimerの次の50ms tickを待つため、最初のthumbnail pop-inと動画のような動きが
-  最大50ms遅れていた。needsDisplayはAppKitがcoalesceする
-- **duration-0設定でもtransitionを1frame待たない**: `animate(to:)`はduration 0なら
-  同期的にsettleする。旧実装はdisplay linkの最初のtickまで`progress = 0`
-  (workspaceが画面サイズでstackした状態) のframeを1枚描いてから最終layoutへ飛ぶため、
-  即時切替構成でも開閉時に一瞬flashが見えていた。`Animator`のduration-0即時適用と同じ規律
-- **openはcapture起動から**: `open()`はpanel組み立ての前に`setOverview(open: true)`で
-  SCShareableContent列挙・stream起動 (非同期) をkickし、panel組み立て・wallpaper prefetchと
-  並走させる。あわせてclose中に`startCapture`が完了したraceで孤立したstreamが
-  screen recording indicatorを掲げ続ける問題を、start完了時にcapture所有を再検査して止めることで修正した
-- **macOS 26 title-bar control mirrorをwindowとして採用しない**: overview capture開始時、
-  AppKitは各通常windowの左上に66×20ptの`AXDialog`を作り、そのchildをparent appから
-  `com.apple.appkit.xpc.ThemeWidgetControlViewService`へ差し替える。このwindowはtitle-barの
-  traffic-light controlを描くremote mirrorだが、`AXMinimizeButton`/`AXZoomButton`を持つため
-  「dialog subroleでもmain controlsがあれば通常window」というTerminal互換heuristicに誤って
-  合致し、元windowを132×40pxへ縮小した小さな四角がoverviewへ1つずつ追加されていた。
-  `WindowCatalog.isThemeWidgetControlMirror`が作成時の厳密な66×20pt signature (±2pt)と、
-  settle後のThemeWidget service childの両方を認識して`.unmanaged`にする。80×30等の一般的な
-  小型dialogや通常サイズのdialogは除外しない。実機capture loopで4window×3回連続不出現を確認
+- desktop背景のdecodeをopenごとにやらない。`WallpaperCache` (`Sources/OverflowKit/Support/WallpaperCache.swift:27`) がURLとmtimeをkeyにしたcacheでdecodeの結果を共有し、open時にpanelを表示する前にprefetchする (`engine.wallpaperCache`、`Sources/OverflowKit/UI/Overlay.swift:497`) 。wallpaperの差し替えは次回のopenで反映する。
+- captureの列挙とframeの変換は`userInitiated`優先度で行う。`SCShareableContent`の列挙は1本だけ走らせ、走査中に到着したrefreshの要求は1回の追いかけpassにまとめる。
+- frameの到着を50ms tickまで待たない。SCStreamのsample callbackがframeを格納した時点で`noteCaptureFrame` (`Sources/OverflowKit/UI/Overlay.swift:443`) がmainへ再描画を促す。`needsDisplay`はAppKitがcoalesceする。
+- durationが0ならtransitionは1frameも待たない。`animate(to:)`はduration 0のとき同期的にsettleする。`Animator`のduration 0の即時適用と同じ規律である。
+- `open()`はpanelの組み立ての前にcaptureの列挙とstreamの起動をkickし、panelの組み立てとwallpaperのprefetchと並走させる。close中に`startCapture`が完了したraceで孤立したstreamがscreen recordingのindicatorを掲げ続ける問題は、start完了時にcaptureの所有を再検査して止めることで直した。
+- macOS 26のtitle bar controlのmirrorはwindowとして採用しない。overviewのcaptureの開始時、AppKitは各windowの左上に66×20ptの`AXDialog`を作り、そのchildを`com.apple.appkit.xpc.ThemeWidgetControlViewService`へ差し替える。`AXMinimizeButton`と`AXZoomButton`を持つので、Terminal互換のheuristic (dialog subroleでもmain controlがあれば通常window) に誤って合致し、元のwindowを132×40pxへ縮小した四角がoverviewへ追加されていた。`WindowCatalog.isThemeWidgetControlMirror` (`Sources/OverflowKit/Windows/WindowCatalog.swift:540`) が作成時の66×20ptのsignature (±2pt) と、settle後のThemeWidget serviceのchildの両方を認識して`.unmanaged`にする。
 
 ## panelの再利用とprewarm
 
-2026-08-24、表示までの遅延その2。
+2026-08-24。openが体感で100msを超えて遅い問題を、traceの計測で分解した。XPCの列挙は25から30ms、panelの組み立ては8ms、drawは2から8msで、全部速い。列挙の結果をmainへ適用する`DispatchQueue.main.async`が、最初のdrawの後に80から160ms滞留していた。原因は、closeのたびにpanelを破棄し、openのたびに新規の`NSPanel`を作る構成である。全面積のbuffered panelを初めてcompositeさせるWindowServerのsurfaceのsetupが、最初のdrawの直後にmainを塞ぐ。
 
-2026-08-22の掃除の後もopenが体感100ms超で遅い問題の計測と修正。trace計測
-(marker file有効化 + open経路の各段階のtimestamp) で分解すると、XPC列挙自体は
-~25-30ms・panel組み立て~8ms・draw 2-8msと全部速いのに、**列挙結果をmainへ適用する
-`DispatchQueue.main.async`が最初のdrawの後に80-160ms滞留**していた。原因は
-「closeのたびにpanelを破棄し、openのたびに新規NSPanelを作る」構成: 全面積の
-buffered panelを初めてcompositeさせるWindowServer側のsurface setupが最初のdrawの
-直後にmainを塞ぎ、その背後の列挙適用・stream開始・描画をまとめて止めていた。
+- panelをcloseで破棄しない。`finishTransition` (`Sources/OverflowKit/UI/Overlay.swift:353`) は`orderOut`だけを行い、panelとviewはdaemonの寿命まで保持する。次回のopenは`setFrame`の確認と`makeKey`だけを払う (実測で、列挙の適用は193msから27msへ) 。代償として、monitor 1枚あたり全面積のbacking (Retinaの1710×1110で約30MB) が常駐する。offscreenのpanelのbackingはWindowServerが圧迫時に回収でき、その場合の再検証は40ms程度で収まる。close時には`resetTransientState` (`:1035`) でdragの状態を消す。
+- 起動時のprewarm。`prewarm()` (`:84`) は、daemonの開始0.1秒後にpanelをalpha 0と`ignoresMouseEvents`で1frameだけpresentしてからorderOutする。同じrunloop turnのorderFrontとorderOutではframeがpresentされず、setupの費用がuserの最初のopenに先送りされるため、`displayIfNeeded`と50msの待ちで確実にcompositeさせる。prewarmはwallpaperのdecode cacheのwarm-upも兼ねる。
+- active workspace優先のstream開始。SCStreamの`startCapture`はScreenCaptureKitの内部で約18ms間隔に直列化され、window数が多いと最後のthumbnailが数百ms遅れる。`capture.startOrder` (`Sources/OverflowKit/Windows/Capture.swift:67`) に各monitorのactive workspaceのwindowの順を渡し、その順でstreamを作る。
 
-- **panelをcloseで破棄しない (再利用)**: `finishTransition`は`orderOut`だけ行い、
-  panelとviewはdaemon寿命まで保持する。次回openは`setFrame`確認と`makeKey`だけを
-  払い、新規panel作成時のfirst compositeが消える (実測: 列挙適用193ms→27ms)。
-  代償としてmonitor 1枚あたり全面積のbacking (~30MB@Retina 1710×1110) が常駐するが、
-  offscreen panelのbackingはWindowServerが圧迫時に回収でき、その場合は再検証
-  ~40msで収まる (100秒間放置後のopenでも67ms)。古い「panelはclose毎に破棄」という
-  仕様は設計意図ではなく挙動の記述だったため廃止。互いのdrag状態のリークを防ぐため
-  close時に`resetTransientState` (drag対象・gesture原点のクリア) を行う
-- **起動時prewarm**: daemon開始0.1秒後にpanelをalpha 0・`ignoresMouseEvents`で
-  1frameだけ実際にpresentしてからorderOutする (`prewarm()`)。同一runloop turn内の
-  orderFront→orderOutではframeがpresentされずsetup費用がuserの最初のopenに
-  先送りされるため、`displayIfNeeded` + 50ms待ちで確実にcompositeさせる。
-  これでdaemon起動後最初のopenの列挙適用も123-135ms→59msに収まる。prewarmは
-  wallpaper decode cacheのwarm-upも兼ねる
-- **active workspace優先のstream開始**: SCStreamの`startCapture`はScreenCaptureKit内部で
-  ~18ms間隔に直列化され、window数が多いと最後のthumbnailが数百ms遅れる。
-  `refreshCaptureWanted`が「各monitorのactive workspaceのwindow順」を
-  `capture.startOrder`へ渡し、stream作成をその順で行う。見ているcard (focused workspace)
-  から埋まり、体感の「出揃い」が早くなる
-
-結果 (4 window・実測): panel可視 ~15-20ms、capture列挙適用 27ms (初回59ms)・
-最初のthumbnail ~60-90ms・最後のthumbnail ~120-155ms。panel (背景・枠・placeholder) は
-100ms予算内で出る。SCStream起動の直列化自体はOS内部のため、それ以上は
-常時stream保持 (=privacy indicator常時点灯) しかなく、設計上不採用。
+結果 (4 windowの実測) 。panelは15から20msで可視になり、captureの列挙の適用は27ms (初回は59ms) 、最初のthumbnailは60から90ms、最後のthumbnailは120から155msである。panel (背景、枠、placeholder) は100msの予算内で出る。`startCapture`の直列化はOSの内部なので、それ以上は常時streamを保持する (privacy indicatorの常時点灯) しかなく、採用しない。
 
 ## main threadからのAX呼び出しの退避
 
-perf実装: frame適用はmain直接(async hop廃止)、未変化frameのIPC skip、
-animation完了後のfullReconcile廃止(2s timerへ分離)、panの画面外window snap、
-SCShareableContent列挙の差分gate、新規windowのtargeted走査。
-さらに (2026-08-20、Hyprland版との解離修正):
+frameの適用、未変化frameのIPCのskip、animation完了後のfullReconcileの廃止 (2秒のtimerへ分離) 、panの画面外windowのsnap、`SCShareableContent`列挙の差分gate、新規windowのtargeted走査に続いて、main threadからのAX呼び出しを退けた (2026-08-20から) 。
 
-- **AXObserverのapp登録は成否を検査し、失敗・未配達は再登録する**: 旧実装は
-  `AXObserverAddNotification`の戻り値を無視してpidをregistered扱いにしていた。
-  起動直後のappへの登録は`kAXErrorCannotComplete`で失敗することがあり、また**既に登録済みの
-  通知への重複addも同じ`-25209`を返す** (実測)。旧の`rearmApp`は無条件に登録済み扱いを外して
-  re-addしていたため、生きている登録への重複addが永遠に失敗し2秒ごとのretry stormを起こした
-  (実測: 同一traceに131回連続失敗、一方で元の登録は正常に配送し続けていた)。登録は両addの
-  成功時だけpidをcommittedにし、`rearmApp`はremove→addの順でre-addを「初回登録」として
-  意味のある成否にする。失敗なら次の`observeKnownApps` (2秒reconcileごと) が再試行する。新規app起動時は
-  20ms間隔・最大38回のtargeted probeを**PIDごとに1件ずつ逐次実行**し、対象appの
-  window列挙はread-only scan queue、observer rearmは4回だけに分離する。旧方式の
-  15 timer fan-outと毎回のremove→addがframe queueを埋めることはない。分類は通知経路と
-  同じ`classifyCreated`を使い、未登録期間に作られたwindowを採用する。probeの採用も
-  `windowCreated`→`adoptCreatedWindow`の
-  同一入口で行うため、通知経路と保証が一致する (実測: 新規app初回window 1.5〜2秒→
-  150〜200ms、実行中appの新規windowは通知経路で15〜30ms)
-- **2秒reconcileのAX走査はmain threadで実行しない (split-phase scan)**: 全app走査の
-  読み取りphase (`catalog.refreshAsync`) は専用のscan queueで実行し、適用phaseだけを
-  mainへ戻す。走査は同期IPCでbusyなapp 1つで10〜100msかかるため、main上では
-  走査中に到着した入力がevent tapごと止まった (tick開始時の延期guardでは防げない)。
-  animation中・入力バースト中は適用phaseも次tickへ延期する (display linkのframe落ち・
-  周期stutter防止)
-- **supersedeされたanimationは旧targetへsnapしない (carried window)**: 新animationが
-  同じwindowを運ぶ場合、現positionから補間を続ける。旧targetへ一気にjumpしてから
-  戻る動きが連続scrollのちらつきの主因
-- **横glideと縦workspace slideは同時に再生しない (kind排他)**: animationに
-  `Animator.Kind` (glide / workspaceSlide) を持たせ、異なるkindのsupersedeは
-  旧animationをtargetへsnapしてから新axisだけを動かす。pan中のworkspace切替
-  (端のcrossを含む) やslide中のpanが両axisを同時補間してwindowが斜めに動くのを
-  防ぐ。同kindのsupersedeは従来どおり補間中frameからcarryする (連続scrollの
-  滑らかさは維持)。engine側は`from` frame (lastApplied) を計算する前に
-  `finishForeignAnimations`で先行snapする — 計算後だと他axisの補間中frameから
-  再anchorして結局斜めになる
-- **commit完了のsettleは新しいanimation実行中なら延期する**: publication間の競合で
-  進行中slideの下に最終frame書込み・駐機・raiseが割り込むのを防ぐ
-  (最後のpublicationが必ずsettleする)
+- AXObserverのappへの登録は成否を検査する。起動直後のappへの登録は`kAXErrorCannotComplete`で失敗し、登録済みの通知への重複のaddも同じ`-25209`を返す (実測) 。登録は両方のaddが成功したときだけpidをcommittedにする。`WindowObserver.rearmApp` (`Sources/OverflowKit/Windows/WindowObserver.swift:291`) はremoveからaddの順でre-addを初回登録として意味のある成否にする。失敗なら次の`observeKnownApps` (`Sources/OverflowKit/Engine/EngineReconcile.swift:406`) が再試行する。新規appの起動時は`launchProbeInterval` (20ms) × `launchProbeLimit` (38回) のtargeted probeをPIDごとに1件ずつ逐次に実行する (`Sources/OverflowKit/Support/InteractionLatencyPolicy.swift:24-25`) 。分類は通知経路と同じ`classifyCreated`を使い、採用も`adoptCreatedWindow`の同じ入口を通る (実測で、新規appの最初のwindowは1.5から2秒を150から200msへ) 。
+- 2秒周期のreconcileのAX走査はmain threadで実行しない。読み取りのphase (`WindowCatalog.refreshAsync`、`Sources/OverflowKit/Windows/WindowCatalog.swift:128`) は専用のscan queueで実行し、適用のphaseだけをmainへ戻す。走査は同期IPCなので、busyなapp 1つで10から100msかかる。main上で実行すると、走査中に到着した入力がevent tapごと止まる。`Engine.shouldDeferReconcile` (`Sources/OverflowKit/Engine/Engine.swift:329`) は、panとworkspace切替から0.5秒以内、またはapplierに未書き込みのframeが残る間、適用を次のtickへ延期する。
+- supersedeされたanimationは旧targetへsnapしない。新しいanimationが同じwindowを運ぶなら、現在のpositionから補間を続ける。animationは`Animator.Kind` (`Sources/OverflowKit/Engine/Animator.swift:68`: glideとworkspaceSlide) を持ち、異なるkindのsupersedeは旧animationをtargetへsnapしてから新axisだけを動かす (`finishForeignAnimations`、`:215`) 。同kindのsupersedeは補間中のframeからcarryする。
+- commit完了のsettleは、新しいanimationの実行中なら延期する。最後のpublicationが必ずsettleする。
+- focusの書き込みはmain threadから退避する。`FocusController.focusAsync` (`Sources/OverflowKit/Windows/AXKernel.swift:495`) は`activate`とAX focused windowの設定を対象appのper-PID AX laneへhopさせ、連続した要求はlatest-winsで1回にまとめる。相手appへの同期IPCはbusyなappだと数十msかかり、mainのrunloopを塞ぐと同じrunloopで動くCGEvent tapのcallbackが遅れ、tapがtimeoutで一時的に無効になる。intentの記録とmodelの更新はmainで同期に行う。
+- 失敗した書き込みは二段のretryで追い込む。`interactionRetryDelay` (20ms) のinteraction laneの後、`recoveryRetryDelay` (100ms) のrecovery laneで再試行する (`InteractionLatencyPolicy.swift:19-22`) 。permanentな失敗 (demotionの対象) はbackoffのlaneまで尽きたときだけ報告する。一時的にbusyなappをfloatingへ降格させないためである。
+- panのfocusの渡しは実際の変化のときだけ行う。`Engine.panFocusHandoffNeeded` (`Sources/OverflowKit/Engine/EngineFocus.swift:565`) がpure関数で判定する。scrollのburst中に、既にfocusされている同じwindowへ20msごとに`activate`と書き込みを再実行すると、対象appのmain threadが忙しくなり、frameの書き込みが約1秒遅れる。
+- AX呼び出しには`axMessagingTimeoutSeconds` (20ms) とper-PID laneを設定する。`AXUIElementSetMessagingTimeout` (`Sources/OverflowKit/Windows/AXKernel.swift:208`) をdaemonが扱う全要素に適用する。既定の6秒のtimeoutとprocess全体の単一のserial queueでは、busyなapp 1つが他のappのframeまで止めていた。frameのpublicationは同一PID内の全positionとsizeのcallで`framePublicationBudgetSeconds` (25ms) を分配し、`axCallTimeoutFloorSeconds` (8ms) を下限にする (実測で、kittyの健全な書き込みは5から8msであった) 。
+- 検証付きのpublication (2026-08-25) 。AXの書き込みの`success`は、appがframeを適用したことを保証しない。各PID laneは検証できる最終targetごとに、書き込みの`frameVerificationDelay` (50ms) 後にbatchedのWindowServer probe (1回の全window走査、約1ms、AX IPCなし) を走らせ、targetと実測が違えばengineへ報告する。engineは`frameVerificationRewrites` (2回) まで同じtargetを書き直し、それでも不一致ならappのframeを受容して同じtargetの書き込みをskipする (`FrameApplier.isConstrained`) 。駐機 (park) のtargetはWindowServerの設計でclampされるので検証対象外である。外部の移動は`externalReassertDelay` (150ms) のdebounceで1回だけtargetを再主張する (`Engine.reassertExternalDrift`、`Sources/OverflowKit/Engine/EngineEvents.swift:337`) 。
+- AXObserverの通知の受信は専用のthreadで行う (`WindowObserver.axRunLoop`、`Sources/OverflowKit/Windows/WindowObserver.swift:121`) 。通知は分類の前に同期のAX IPC (要素のroleの読み取り) を要する。mainのrunloopで動くと、自daemonの書き込みが生成する通知のたびにmainがappへの往復で塞がる。専用のthreadで分類し、分類済みのeventだけをmainへdispatchする。echoの表 (`FrameApplier.pending`) はlockで守る。
+- `focusedAppChanged`の読み取りはmainから退避する。自分のfocusの書き込みがappをactivateするたびに通知が来る。`AXFocusedWindow`の同期読み取りは対象appのAX laneへhopし (focusの書き込みと直列化され、書き込み後の状態が見える) 、結果だけをmainへ返す。
+- 外部の移動の分類はwindow-serverの単一windowのboundsのquery (約1ms、AX IPCなし) で行う。destroyの再確認も中身が1msの生存probeなので、入力のburst中でも即時に処理する。
+- state.jsonの書き込みはutilityのqueueへ移す。publicationごとの永続化がmain上のdisk I/Oになっていた。latest-winsで連続操作は1回の書き込みにまとまり、終了の経路 (handover、SIGTERM) は同期的に書いてpendingを清算する。
 
-さらに高速wheel入力の応答性 (2026-08-20、第2弾。「速くスクロールすると反映が遅れる・
-画面が一瞬固まる・入力を拾わなくなる」の修正):
-
-- **focus書き込みはmain threadから退避する** (`FocusController.focusAsync`):
-  `activate` + AX focused-window設定は相手appへの同期IPCで、busyなappだと数十ms
-  (kittyはactivation echoが~1.5秒後に来る程度に遅い)。これがpanのたびにmain
-  runloopを塞ぎ、同じrunloopで動くCGEvent tapのcallbackを遅延させていた —
-  wheel eventが滞り、tapはtimeoutで一時無効化され「入力を受け付けなくなる」。
-  書き込みを対象appのper-PID AX laneへhopさせ、連続要求は
-  latest-winsで1回に統合する。intent記録やmodel更新は従来どおりmain上で同期
-- **drainの失敗書き込みは二段リトライで追い込む (遅延ジャンプ修正)**: 忙しいapp
-  (高速scrollの描画中) はAX書き込みを一時拒否する。旧実装は0.1秒×3回で
-  **ターゲットを放棄**し、窓は中間位置に放置された — 入力停止後のreconcile
-  drift-heal (~1秒後) がようやく正しい位置へ動かす「途中で止まって、1秒後に
-  ジャンプ」の原因。失敗した書き込みは20msのinteraction lane後も100msの
-  recovery laneで再試行し、appが落ち着いた瞬間に最終frameを書く。
-  permanent失敗 (demotion対象) はbackoff laneまで尽きた時だけ報告する —
-  一時的に忙しいappをfloating降格させない
-- **panのfocus渡しは「実際の変化」のときだけ行う**: `pan()`のpointer直下window判定が
-  focused checkをバイパスしており、scroll burst中は**既にfocusされている同じwindowへ
-  20msごと (最大50回/秒) の `activate` + AX focused-window書き込み**を再実行してい
-  た。ターゲットappのmain threadがactivation/キーウィンドウ処理の洪水で忙しくなり、
-  frame書き込みの処理が~1秒遅れる — 「途中で止まって、1秒後に移動する」の主因
-  (`Engine.panFocusHandoffNeeded` がpure関数で判定)
-- **AX呼び出しに20ms messaging timeoutとper-PID laneを設定**:
-  `AXUIElementSetMessagingTimeout`をdaemonが扱う全要素に適用する。defaultの6秒timeoutと
-  process全体の単一serial queueでは、忙しいapp 1つが他appのframeまで止めていた。
-  現在は同一app内だけを直列化し、異なるappのpublicationは並列に進む。busy appは20msで
-  failしてretry laneへ移るため、他appの100ms budgetを消費しない。per-call共有には
-  8msの下限 (`axCallTimeoutFloorSeconds`) を設ける — 実測でkittyの健全な書き込みは
-  5〜8msであり、25ms÷6窓≈4msのtimeoutはfalse busy判定で+20ms retryを発注し、
-  「レイアウト確定のもたつき」の正体だった
-- **Verified publication (着地検証付き出版)** (2026-08-25): AX書き込みの`success`は
-  appがframeを適用したことを保証しない (最小sizeクランプ、自己復元)。各PID laneは
-  検証可能な最終targetごとに書き込み後50msでbatched WindowServer probe (1回の
-  全窓走査、~1ms、AX IPCなし) を走らせ、target≠実測ならengineへ報告する。engineは
-  2回まで同一targetを書き直し、それでも不一致なら**appのframeを受容**して同一targetの
-  書き込みをskipする (`FrameApplier.isConstrained`)。以前は唯一の検証が2秒reconcileで、
-  ドロップ後〜0.8秒の未着地や、システム設定窓の196回連続drift heal (2秒毎の永久
-  ジャンプ) が起きていた。駐機 (park) targetはWindowServerの設計上クランプされるため
-  検証対象外。外部移動 (ボタン解放・非drag) は150ms debounceで1回だけtargetを再主張
-  (`Engine.reassertExternalDrift`) し、以降は同一の受容ラダーが終結させる
-- **reconcileは入力直後と書き込み滞留中は延期する**: 2秒reconcileの全app AX走査
-  (`catalog.refreshAsync`) は同期IPCで、即時切替 (duration 0) 構成では
-  animation延期guardが一度も発火しない。読み取りphaseはscan queue上で実行して
-  mainを止めないが、適用後のrelayout等は入力中に実行すると固まりとして視認する。
-  pan/workspace切替から0.5秒以内、またはapplierに未書き込みframeが残る間は次tickへ
-  延期する (純粋関数 `Engine.shouldDeferReconcile` が判定、適用phase再チェック)
-
-さらに高頻度操作 (毎秒複数回) の固まり (2026-08-20、第3弾。残っていた同期AX IPCを
-main threadから全排除):
-
-- **AXObserverの通知記信を専用threadへ移す** (`WindowObserver.axRunLoop`): 通知は
-  runloop source経由で届き、分類前に同期AX IPCが必要 (要素のrole読み取り)。これが
-  main runloopで動いていたため、自daemonの書き込みが生成する通知のたびにmainが
-  appへの往復で塞がっていた (1操作ごとに複数通知)。専用threadで分類し、分類済み
-  eventだけをmainへdispatchする。engine状態は引き続きmain confined。echo表
-  (`FrameApplier.pending`) はobserver threadからの参照が生じたためlock保護
-- **focusedAppChangedの読み取りはmainから退避**: 自分のfocus書き込みがappを
-  activateするたびにfocusedAppChanged通知が来て、旧実装は通知ごとに
-  `AXFocusedWindow`の同期読み取りをmainで実行していた — 実質「1操作 = main上の
-  app往復1回以上」が固まりの主因。読み取りは対象appのAX laneへhop (focus書き込みと直列化
-  され、書き込み後の状態が見える)、結果だけmainへ
-- **外部移動の分類はwindow-server queryで行い、destroy確認は延期しない**: 移動分類は
-  window-serverの単一window bounds query (~1ms、AX IPCなし) でframeを更新する
-  (旧実装はAXへの同期往復2回で、忙しいappだと最大0.5秒main runloop＝event tapを止めた)。
-  destroy再確認も中身が1msの生存probeになったため入力バースト中でも即時に処理する
-  (旧実装は全window走査をmainで伴うため0.5〜1.5秒延期していたが、scroll直後のwindow
-  closeのreflowが予算超過する残骸だった)
-- **state.jsonの書き込みをutility queueへ**: publicationごとの永続化がmain上の
-  ディスクI/Oになっていた。latest-wins統合で連続操作は1回の書き込みに潰れ、
-  終了経路 (handover・SIGTERM) は同期的に書いてpendingを清算 (古いsnapshotが
-  新しい後に書かれることを構造的に防ぐ)
+経緯。2026-08-20に3段に分けて実施した (observer登録、split-phase scan、focus書き込みの退避、通知受信の専用thread) 。2026-08-25に検証付きのpublicationを足した。実測値は当時のtraceによる。
 
 ## 100ms応答・単一publication契約
 
-- 入力受付から最終tiling frameの観測までを100ms以下とする。animated切替は最初の
-  補間frame (AX publication + slack) を予算内に着地させ、以降のdurationはglide
-  (運動) として扱う — Hyprland pluginの`windowsMove`/`slidevert`と同じ100ms
-  (`speed=1`) を上限とする (`duration-ms = 0`が即時切替の既定)。
-- panのpublication regimeは構成で分かれる (`Engine.panPublishesEveryFlush`)。
-  **animated構成はflush (20ms batch) ごとにglideをretargetする** — Hyprlandが
-  `scroll_event_delay = 0`でノッチごとにsupersedeするのと同じ。retargetはframe書込みを
-  増やさない (tickerが書込みを所有、supersedeされたentryは補間中frameから再anchor)
-  ため書込みstreamは1回の連続glideと等しい。保留するとfront-loaded bezier
-  (時間40%で距離92%) と~60msのpublish cadenceが噛み合って「滑る→止まる」の
-  デッドタイムが出る。**instant構成 (既定) はburst単位で最大1回の書込みsweep**
-  (leading/trailing/progress 45ms) を維持する — 100ms監査の経済性。
-  workspace端のcrossは切替と同じ縦slide。
-- 新規appのtargeted probeはPIDごとに1件だけ逐次実行し、起動後20–760msを20ms間隔で
-  走査する。read-only scanはframe laneと分離し、warm-up再probe間隔も50ms以下とする。
-- closeはWindowServer消滅を56ms以内のdense probeで確定し、全app AX走査をcritical pathへ
-  入れない。
-- AX messaging timeoutは通常20ms、frame publicationは同一PID内の全position/size callで
-  25msを分配する (下限8ms)。busyな1 appが他appを止めず、多window appも初回publication budgetを
-  超えない。retry timer/count/latest targetはPID laneが所有し、windowごとの期限を混ぜない。
-- `FrameApplier`はwindowごとの最新targetへcoalesceし、supersede済みframeと未変化frameを
-  書かない。pan時はslot間でsizeを保存してappの不要なcontent redrawを起こさず、
-  publication generationにより古いsettleが新しいlayoutへ割り込むちらつきを防ぐ。
-  書き込みは検証付き (上記Verified publication): 不一致probeはengine経由で書き直し、
-  予算を使い切ればappのframeを受容して同一targetをskipする。animatorのtickに全体の
-  drain gateは置かない — 同一PIDの整列はlaneの直列性が保証し、遅いappは最新frameへ
-  coalesceしてeasing曲線上で追いつく (以前の全局gateは遅いapp 1つが全窓のglideを止めた)。
-  workspace slide proxyのcaptureは150msのhard deadlineを持ち、超過時は即時実publicationへ
-  fallbackする (実測1.4秒の切替を根絶)
+- 入力の受付から最終のtiling frameの観測までを100ms以下とする (`InteractionLatencyPolicy.endToEndSeconds`、`Sources/OverflowKit/Support/InteractionLatencyPolicy.swift:4`) 。animatedな切替は最初の補間frame (AX publicationと`schedulerSlackSeconds`の10ms) を予算内に着地させ、以降のdurationはglide (運動) として扱う。Hyprland pluginの`windowsMove`と`slidevert`の100ms (`speed = 1`) を上限とし、`maximumAnimationDurationMs`も100である (`:17`) 。`duration-ms = 0`が即時切替の既定である。
+- panのpublicationは構成で分かれる。animatedな構成は`inputBatchInterval` (20ms、`:7`) のbatchごとにglideをretargetする。retargetはframeの書き込みを増やさない (tickerが書き込みを所有し、supersedeされたentryは補間中のframeから再anchorする) 。instantな構成 (既定) はburst単位で最大1回の書き込みのsweepを維持する (`panTrailingDelay`と`panProgressInterval`、`:13-16`) 。workspaceの端のcrossは切替と同じ縦slideである。
+- 新規appのtargeted probeはPIDごとに1件ずつ逐次に実行し、起動後20ms間隔で38回走査する。read-onlyのscanはframeのlaneと分離し、warm-upの再probeの間隔も50ms以下にする。
+- closeはWindowServerでの消滅を単一windowの生存probeで確定し、全appのAX走査をcritical pathに入れない。
+- AXのmessaging timeoutは通常20msで、frameのpublicationは同一PID内の全callで25msを分配する (下限8ms) 。busyな1つのappが他のappを止めず、多数のwindowを持つappも最初のpublicationの予算を超えない。retryのtimer、回数、最新のtargetはPID laneが所有し、windowごとの期限を混ぜない。
+- `FrameApplier`はwindowごとの最新のtargetへcoalesceし、supersede済みのframeと未変化のframeを書かない。pan時はslot間でsizeを保存してappの不要なcontentのredrawを起こさず、publicationのgenerationで古いsettleが新しいlayoutへ割り込むちらつきを防ぐ。書き込みは検証付きである。animatorのtickに全体のdrain gateは置かない。同一PIDの整列はlaneの直列性が保証し、遅いappは最新のframeへcoalesceしてeasing曲線の上で追いつく。全体のgateは、遅いapp 1つが全windowのglideを止めていた。
+- workspace slide proxyのcaptureは`proxyCaptureDeadlineSeconds` (150ms、`:31`) のhard deadlineを持ち、超過時は即時の実publicationへfallbackする (`Sources/OverflowKit/Slide/WorkspaceSlide.swift:52-82`) 。実測1.4秒の切替を根絶した。
 
 ## メモリ内訳と壁紙decodeの統合
 

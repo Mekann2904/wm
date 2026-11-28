@@ -1,6 +1,8 @@
 # mac-overflow-overviewの設計記録
 
-このfileは`mac-overflow-overview`の設計記録である。READMEは引くための事実を置き、このfileは実測で見つけた問題とその修正、各機能の動作の理由を置く。節はtopic順に並ぶ。元の見出しに日付があった節は、日付を節の最初の行に置く。
+このfileは`mac-overflow-overview`の設計の理由を置く。READMEは引くための事実を置く。各節は、現在のcodeの動作 (`path:line`は`pkgs/mac-overflow-overview/`からの相対path) 、維持すべき規則、経緯の順に書く。実測の数値は当時のtraceによる。
+
+## 節の一覧
 
 - layoutとpublication
   - [適用frameの整列とpanの一致](#適用frameの整列とpanの一致)
@@ -11,12 +13,18 @@
   - [サイドパネル](#サイドパネル)
   - [zen mode](#zen-mode)
   - [caps overlay](#caps-overlay)
+- plugin
+  - [plugin を unit にする](#plugin-を-unit-にする)
+  - [plugin の名前と command と chord](#plugin-の名前と-command-と-chord)
+  - [設定の寛容な読み込み](#設定の寛容な読み込み)
+  - [keymap の表](#keymap-の表)
+  - [floating window の所有と desktop image の sampling](#floating-window-の所有と-desktop-image-の-sampling)
 - overviewとdrag
   - [overview描画とdrag配置予覧](#overview描画とdrag配置予覧)
   - [overviewのcard列とworkspace生成](#overviewのcard列とworkspace生成)
-- windowの作成・破棄・ちらつき
-  - [windowを開いた/閉じた瞬間のちらつき (5つの修正)](#windowを開いた閉じた瞬間のちらつき-5つの修正)
-  - [Cmd+Wで別workspaceのwindowが閉じられる](#cmdwで別workspaceのwindowが閉じられる)
+- windowの作成、破棄、dragの解釈
+  - [windowの作成、破棄、dragの解釈](#windowの作成破棄dragの解釈)
+  - [kittyのfocused-window書き込みの黙殺](#kittyのfocused-window書き込みの黙殺)
 - workspace切替
   - [animation中のイベント経路のgate](#animation中のイベント経路のgate)
   - [workspace切替の追従性と詰まり](#workspace切替の追従性と詰まり)
@@ -43,6 +51,7 @@
   - [壁紙picker](#壁紙picker)
   - [solid-black mode](#solid-black-mode)
 - buildとtest
+  - [self-test の隔離](#self-test-の隔離)
   - [`OverflowKit`の`-enable-testing`のcost](#overflowkitの-enable-testingのcost)
   - [回帰testの内容](#回帰testの内容)
   - [runtime-place-latency.shの計測](#runtime-place-latencyshの計測)
@@ -150,6 +159,54 @@ Caps Lockでbrowserを画面の中央に呼び出し、他のwindowを退避さ�
 - commandは`caps-overlay:toggle`と`caps-overlay:status`。`[plugin.caps-overlay]`は`reload-config`で反映する。pluginをinstallしていなければ、Caps Lockは素のCaps Lockとして素通りし、`caps-overlay:toggle`は`disabled in config`を返す。
 
 経緯。初版はScreenCaptureKitのmirrorで中央に映していたが、2026-11に退避方式へ変えた。2026-11の波でcoreからpluginへ移り、Caps Lockはchordとして登録されるようになった。
+
+## plugin を unit にする
+
+pluginは`plugins/<Name>/`の1つのdirectoryで、`Package.swift`が`plugins/`を走査してpluginごとに1つのtargetを作る。coreは`Sources/OverflowKit/<Unit>/`で、`tools/layout.py`が唯一のunitの規則を持つ。operatorのmodelはHyprlandと同じである。coreはuserが触らず、機能はpluginで足し、操作はconfigとIPCで行う。
+
+- 境界は`Contract/`である。pluginが見る語彙 (`PluginContext`、`PluginHost`、`PluginChordSpec`、`Chord`、`BarItem`はPhase 5) は`Sources/OverflowKit/Contract/`に置き、`Engine`などcoreのunitのpublicな宣言はinternalにした。`tools/plugin-api.tsv` (513行) がpluginへの公開面を記録し、`tools/plugin-api.py --check`が突き合わせる。repoの2つのversionのこのfileのdiffが、pluginの作者にとっての移行costである。
+- nix buildはpluginを`modules/api` (`OverflowKit`と`OverflowSelfTests`のmodule) だけに対してcompileする (`pkgs/mac-overflow-overview-build.nix`) 。kitのinternalな宣言はpluginから見えない。buildは4つのprobe (`Engine`、`DaemonMain`、`CapsOverlay`、`Send`) で境界を確かめる。probeは拒まれてはじめてbuildが通る。
+- 外部pluginはderivationの引数で渡す。`pkgs/mac-overflow-overview.nix`は`plugins ? null` (unsetなら`plugins/`の全directoryをlinkする) 、`pluginSources ? { }` (module名をkeyにしたdirectoryまたはderivation。buildが`external/<Name>/`へcopyする) 、`extraFrameworks ? [ ]`、`settings ? null`を取る。評価の時点で、buildを始める前に、Swift identifierでない名前、`plugins`に無い名前、built-inとの重複、pathでもderivationでもない値を拒む。`tests/fixture-plugin/`が毎buildで外部pluginとしてcompileされる (`fixture:ping`) 。
+- 合成根は`tools/plugin-list.py --emit-swift`が生成する`Sources/CLI/InstalledPlugins.swift`で、`--check`がcommitされたものと突き合わせる。`plugin-list.py`は`Feature`のconformance (U5以降は`OverflowPlugin`、Phase 5で`BarPlugin`を追加) を読み、どちらにも適合しない`Feature`を拒む。
+- 設定はderivationの引数にもできる。`settings`を渡すと、入口はbuildの出力に`share/mac-overflow-overview/config.toml`と`--config <store path>`付きのwrapperを足す (`pkgs/mac-overflow-overview-config.nix`の`toConfigText`) 。設定を変えるとwrapperと`config.toml`だけがbuildし直り、Swiftのbuildは同じstore pathを再利用する。`pkgs/mac-overflow-overview-settings.nix`は`tools/nix-settings.py`が`Config.swift`のkey表とpluginのcursorの呼び出しから生成するmoduleで、未知のkeyと型違いは評価のerrorになる。`--check`が`checkPhase`で走る。描くのはoperatorが書いたkeyだけである。既定値はdaemonが持つ。
+
+経緯。2026-11にU0からU11の11 unitで実施した。構造の分離 (U0からU3) 、外部plugin (U4) 、名前とcommand (U5) 、設定 (U6) 、keymap (U7) 、所有者 (U8、U9) 、nix (U10、U11) の順だった。
+
+## plugin の名前と command と chord
+
+- 公開名はmodule名から導くkebab-caseである (`tools/layout.py`の`plugin_name`。`CapsOverlay`は`caps-overlay`、`HTTPServer`は`httpserver`) 。
+- commandは`<名>:<verb>`である。built-inは`caps-overlay:toggle`、`caps-overlay:status`、`wallpaper:toggle`、`wallpaper:on`、`wallpaper:off`。`PluginCommands.add(_:owner:)`は、coreの名前、接頭辞の無い名、動詞の無い名、他のpluginの接頭辞、大文字やunderscoreを含む動詞、重複を拒み、stderrにownerとusageと規則を1行で出す。`Ipc.coreCommandNames`がcoreの15のcommand名を持つ。
+- chordは構築中に登録する。`PluginHost.add(chord:)` (`Sources/OverflowKit/Engine/PluginHost.swift:93`) は`Engine.PluginChords.add(_:owner:)` (`Sources/OverflowKit/Engine/PluginChords.swift:15`) へ流れ、既定のchordとの重複、英数key (`kVK_JIS_Eisu`) 、同じchordの2人目のownerを拒む。caps overlayはkey code 57 (Caps Lock) を登録する。
+- daemonの順序は`Daemon/DaemonMain.swift`が持つ。commandの登録は構築の前 (`:98-101`) 、構築 (`:103-108`) 、`start` (`:164`) 、`prewarm` (`:202`) 、`stop`は逆順 (`:226`) 、dispatchはdaemonの持つinstanceに対して (`:266-270`) 。
+
+経緯。U5 (2026-11) で`caps-overlay:toggle`の形になり、U7でchordの登録が構築中に変わった。それ以前は`PluginHost.add(command:)`がprotocolにあり、Caps Lockはcoreの特別扱いだった。
+
+## 設定の寛容な読み込み
+
+`Config.load(path:)` (`Sources/OverflowKit/Support/Config.swift:98`) は`ConfigLoad` (`Sources/OverflowKit/Support/SettingsDocument.swift:19`) を返し、throwするのはfileが読めないときだけである。
+
+- 悪い行は1つの`ConfigIssue` (`:3`) になり、そのkeyだけが既定値へ戻り、残りは適用される。issueは行とsectionを持ち、`ConfigIssueReport` (`:53`) が`status`の`configIssues` (`count`と最初の20行) に整形する。1つのsectionだけが知っているkeyを別のsectionに書いたときは、hintを出す。
+- `[plugin.<名>]`はそのpluginのcursorが読む。`ConfigLoad.settings(for:)` (`:86`) が`PluginSettings` (`Sources/OverflowKit/Support/PluginSettings.swift`) を返し、`bool` (`:27`) 、`string` (`:48`) 、`stringArray` (`:55`) で読む。読まなかったkeyは未読として報告され、plugin自身の`fail` (`:81`) もissueになる。誰も主張しないsectionは`unclaimedSections(plugins:)` (`:75`) が1回だけ報告する。built-inの`[tabs]`は、`tabs` pluginをinstallしていても、空なら主張されない。
+- 旧`[panel]`のkeyは拒む。`wallpaper.solid-black-threshold`は`kitty.solid-black-threshold`に変わった。
+- `--config PATH`はすべてのsubcommandの先頭でのみ読む (`Daemon/Invocation.swift`の`parse(_:defaultConfigPath:)`) 。`reload-config`は悪い行を含むfileも適用する。
+
+経緯。U6 (2026-11) で`Config.load`がthrowする設計から`ConfigLoad`に変わり、U10とU11でnixの`settings`が評価の時点で検証されるようになった。
+
+## keymap の表
+
+- 既定のchordは`KeyBindings.default` (`Sources/OverflowKit/Engine/KeyBindings.swift:50`) の表で、67 chordである。keyの名前は`KeyNames`が`kVK_`の定数から作る (83名) 。旧`keyRequest`の連鎖と等しいことを、key code 0から127と16通りの修飾子で消す前に証明した。
+- chordの型は`Contract/Chord.swift`の`ChordModifiers` (`:3`) と`Chord` (`:24`) である。修飾子はCommand、Option、Control、Shiftの4つで、`opt`がOptionの語、`fn`は修飾子ではない。
+- `[binds]`の行は`KeyBindings.resolve` (`:151`) が解釈する。lookupは1つの規則で、userの`[binds]`、pluginのchord、既定の順に引き (`UI/KeyMap.swift`) 、`none`はlookupを終える。
+- READMEの既定のbind表は`tools/readme-tables.py`が生成し、`--check`が突き合わせる。
+
+経緯。U7 (2026-11) 。それまではkey codeごとの`keyRequest`の連鎖だった。
+
+## floating window の所有と desktop image の sampling
+
+- floating windowの主張は所有者ごとに記録する。`WindowCatalog`は`[WindowId: Set<String>]` (owner名) を持ち、`floatingWindowIDs`はそのunionである (setterはない) 。pluginは`PluginHostHandle` (`Engine/PluginHost.swift`) の`claimFloatingWindow` (`:121`) と`releaseFloatingWindow` (`:125`) で主張し、`isFloatingWindow` (`:129`) で読む。owner名はhandleの構築時に決まる。空のownerの主張はfalseを返し、stderrに1行出す。主張はpluginの`stop`と`start`を越えて生き、windowがmodelから出ても残る。本当の解放の経路は、windowのdestroyと、plugin自身のreleaseの2つである。`Engine`は`PluginHost`に適合しない。
+- desktop imageはcoreがsamplingする。`DesktopImage` (`Sources/OverflowKit/Support/DesktopImage.swift`) が最初の画面の`desktopImageURL`とmtimeを読み、`shouldEmit` (`:26`) が変化を判定して`desktopImageChanged`を出す。pluginは`PluginHost.refreshDesktopImage()` (`Sources/OverflowKit/Engine/PluginHost.swift:149`) で再samplingを頼めるだけである。再samplingは`Engine.start`、`reload-config`、`Engine.sessionSpaceDidChange()`で行う。wakeのhandlerは存在しないので足していない。
+
+経緯。U8とU9 (2026-11) 。それ以前はwallpaper pluginが壁紙の変化を自分で通知し、`Engine`が`PluginHost`に適合して主張を1つの集合で持っていた。
 
 ## overview描画とdrag配置予覧
 
@@ -412,14 +469,14 @@ same binaryの`mac-overflow-overview bar` processがstatus barを描く
      ごとに1枚、末尾エントリから判定 (livenessを付けられないためworking表示は
      mtime鮮度3分、card存続は同10分で抑える)。
   起動プロセス発見・recordの生存確認・crash残留record掃除は常に`ps -axo
-  pid=,command=`の2s周期走査 / DNS状態 = `networksetup -getdnsservers` (popupを開くたびに読み取り)
+  pid=,command=`の15s周期走査 / DNS状態 = `networksetup -getdnsservers` (popupを開くたびに読み取り)
 - **remote agent session (常時ssh stream)**: `[bar] remote-agent-hosts`
   (config.toml、`services.mac-bar.remoteAgentHosts`が生成) に列挙したSSH先でも
   同じ拡張 (`homeConfigurations.remote`が配置 — piは`~/.pi/agent/extensions/`を
   自動読込するためdevShell由来のpiでも有効) がrecordを書く。barはhostごとに
   常時ssh接続を張り、remote側の1s変化検出loop (liveness判定はremote側の
   `kill -0`、globは使わない) が`---`終端frameでstreamするrecordを着信即座に
-  card反映する (~1s — localの2s scanと同等)。接続断はexponential backoffで
+  card反映する (~1s。localの15s scanと同等)。接続断はexponential backoffで
   再接続、最終frameは90s保持して点滅防止。
 - 出力一致契約 (書式・glyph codepoint・色alpha) はself-test
   (`SelfTestBar.swift`) が値そのままで固定する。
@@ -450,6 +507,16 @@ same binaryの`mac-overflow-overview bar` processがstatus barを描く
 
 経緯。2026-11に、`[wallpaper] solid-black-threshold`は`[kitty] solid-black-threshold`になり、壁紙の検出はcoreの`DesktopImage`に一本化された。
 
+## self-test の隔離
+
+self-testのengineはsessionを観測しない。`SelfTest.isolatedEngine` (`Sources/OverflowSelfTests/SelfTestDisplayIsolation.swift`) は、window listをfixtureで`readPointerLocation = { nil }`、`engine.desktopImage.read`をnilを返すclosureに差し替える。実pointerを読むengineは、`pan`のsettleがfocusをpointerの下のwindowへ渡すため、操作中のsessionに依存して落ちる (RB-16、2026-11) 。空間通知の仮説は退けた (20msごとに15の名前を投稿しても失敗は0) 。pointerが必要な検査は自分でpointerを注入する。
+
+fixtureはengineにsnapshotを渡し、liveの参照を渡さない。`SelfTestFaultsCatalog.swift`の`FixtureWorld`は状態を`NSLock`の後ろの`FixtureState`に持ち、scanは1つのcopyを読む (`fixtureScansReadASnapshot`) 。stdlibの特殊化されていない`Set`と`Dictionary`のin-placeのmutationは、mutation中にtag付きのwordをpropertyへ置く。同期しないreaderがCocoaの経路を取ると`objc_msgSend`がfaultする (SIGSEGV、SIGABRT) 。lockを外した版は20回中20回crashし、lockの後は72回で0回だった (RB-18、2026-11) 。
+
+`tools/selftest-stability.py`は`crashed`を出す。crashは`check failed`の行を残さないので、それ以前は見えなかった。
+
+開いているものが2つある。RB-19は`WorkspaceSlideProxy.isActive(on:)`のproductionのraceである ([workspace切替の追従性と詰まり](#workspace切替の追従性と詰まり)) 。RB-17は`SelfTestPanel.swift:671`の2.5秒のbudgetで、高負荷のとき1回落ちた。原因は未特定である。
+
 ## `OverflowKit`の`-enable-testing`のcost
 
 `--self-test`と`--bench`は`Sources/OverflowSelfTests/` (`OverflowSelfTests`) に入る。`-enable-testing`のcostを`--bench`のmedian (5回) で比べた (2026-11-26) 。Xcode 27.2のbuildでは、flagなしの単一moduleに対してflagありは0.97から1.02倍、3 moduleに分けた場合は0.97から1.03倍だった。nix (swift 5.10.1) のbuildでは、分ける前に対して0.92から1.00倍だった。いずれもrun間の揺らぎの中にある。
@@ -472,4 +539,3 @@ same binaryの`mac-overflow-overview bar` processがstatus barを描く
 - 新規windowの採用はpointerのmonitorに従うので、runはpointerを計測対象のmonitorのworkAreaの中央へ動かし、終了時に元へ戻す。複数monitorを接続しているときは`--monitor DISPLAY_ID`で対象を選ぶ。`workspace`と`columns`はすべて`--monitor`付きで送る。fixtureのworkspaceはそのmonitorの最大workspace ID + 1で、column数はそのmonitorの`visibleColumns`を読む。
 - 各計測の後に`status`の`delivery`をpollし、`settling == false`、`outstanding`が空、`gaveUp`が空になるまで最大3秒待つ。fixtureのwindowが`unplaced`に現れた計測と、`gaveUp`にfixtureのidが現れた計測は失敗にする。`delivery`のkeyが欠けたstatusは、そのschema以前のdaemonとしてその場で失敗させる。
 - 1回のrunは1 monitorを測り、最終行にmonitor idを出す。kittyとkitten (remote control) が必要である。
-

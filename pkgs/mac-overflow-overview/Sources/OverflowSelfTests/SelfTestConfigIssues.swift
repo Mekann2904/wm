@@ -52,14 +52,24 @@ extension SelfTest {
     }
 
     mutating func configIssuesAreReportedPerLine() {
-        let badInt = Config.parse("visible-columns = x")
+        let badInt = Config.parse("visible-columns = x\n[layout]\ninner-gap = 5\nouter-gap = wide")
         check(
             badInt.config.visibleColumns == 2
-                && badInt.issues == [ConfigIssue(
-                    line: 1, section: "root",
-                    message: "invalid value `x` for `visible-columns`; the line is skipped"
-                )],
-            "a bad int keeps 2 and reports its line"
+                && badInt.issues == [
+                    ConfigIssue(
+                        line: 1, section: "root",
+                        message: "invalid value `x` for `visible-columns`; the line is skipped"
+                    ),
+                    ConfigIssue(
+                        line: 4, section: "layout",
+                        message: "invalid value `wide` for `outer-gap`; the line is skipped"
+                    ),
+                ],
+            "a bad int keeps 2 and reports its line, and a second bad int is reported too"
+        )
+        check(
+            near(badInt.config.innerGap, 5) && near(badInt.config.outerGap, Config().outerGap),
+            "the line after a bad int still applies"
         )
 
         let badRange = Config.parse("visible-columns = 0")

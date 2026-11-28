@@ -381,6 +381,8 @@ socket: `~/Library/Application Support/mac-overflow-overview/ipc.sock`
 
 コマンドの後に`status`をpollし、`delivery.settling == false`かつ`delivery.outstanding == []`かつ`delivery.gaveUp == []`になった時点で、そのコマンドが要求したframeは画面に着地したと判定する。`gaveUp`が空でない場合、そのidのwindowには着地しておらず、pollを続けても変わらない。`delivery.unplaced`はその時点でengineが置いていないwindowを示す。pollにはdeadlineを置く。retryとprobeの定数から導いた3秒を使う。
 
+`status`は直近のconfig読込み (起動時と`reload-config`) のissueを`configIssues`として持つ。`count`がissueの総数、`lines`が最初の20行で、各lineは`line N, [section]: message`の形 (file順)。
+
 ## Status bar (`bar`コマンド)
 
 same binaryの`mac-overflow-overview bar` processがstatus barを描く

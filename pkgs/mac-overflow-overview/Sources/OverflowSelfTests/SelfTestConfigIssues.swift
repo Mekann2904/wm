@@ -47,6 +47,7 @@ extension SelfTest {
         configIssuesAreReportedPerLine()
         unclaimedSectionsAreReportedOnce()
         fixtureConfigIsReportedLineByLine()
+        statusCarriesTheConfigIssues()
         pluginSettingsAreReadThroughTheCursor()
     }
 
@@ -115,6 +116,26 @@ extension SelfTest {
             legacy.issues.map(\.message) == ["[panel] takes only app subsections: [panel.app.<name>]"]
                 && legacy.config.panel.apps.map(\.bundleIdentifier) == ["y"],
             "a legacy [panel] app key is refused and the app subsection beside it is still accepted"
+        )
+    }
+
+    mutating func statusCarriesTheConfigIssues() {
+        let issues = (1...25).reversed().map { ConfigIssue(line: $0, section: "root", message: "issue \($0)") }
+        let report = ConfigIssueReport(issues)
+        check(
+            report.count == 25 && report.lines == (1...20).map { "line \($0), [root]: issue \($0)" },
+            "the status report counts every issue and carries the first 20 in file order"
+        )
+        let engine = Self.isolatedEngine(config: Config(), monitors: [])
+        let json = engine.statusJSON(configIssues: report)
+        let decoded = json.data(using: .utf8).flatMap { try? JSONDecoder().decode(Engine.Status.self, from: $0) }
+        check(
+            decoded?.configIssues == report && json.contains("\"configIssues\""),
+            "status carries the report under configIssues"
+        )
+        check(
+            !engine.statusJSON().contains("configIssues"),
+            "a status without a report omits the key"
         )
     }
 

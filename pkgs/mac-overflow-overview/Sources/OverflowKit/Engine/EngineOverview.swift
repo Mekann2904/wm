@@ -346,6 +346,7 @@ extension Engine {
         public var focusedWindow: WindowId?
         public var delivery: DeliveryStatus?
         public var panel: PanelStatus?
+        public var configIssues: ConfigIssueReport?
         public var monitors: [MonitorStatus]
     }
 
@@ -391,7 +392,7 @@ extension Engine {
         )
     }
 
-    public func statusJSON() -> String {
+    public func statusJSON(configIssues: ConfigIssueReport? = nil) -> String {
         var monitors: [Status.MonitorStatus] = []
         for monitor in store.monitors {
             let active = store.activeWorkspaceIndex(for: monitor.id)
@@ -442,6 +443,7 @@ extension Engine {
                     maximized: panelMaximized
                 )
                 : nil,
+            configIssues: configIssues,
             monitors: monitors
         )
 

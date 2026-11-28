@@ -263,7 +263,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         }
         switch request.command {
         case "status":
-            return .success(engine.statusJSON())
+            return .success(engine.statusJSON(configIssues: configIssues))
 
         case "focus":
             guard let first = args.first else { return .failure("focus requires a direction or window id") }

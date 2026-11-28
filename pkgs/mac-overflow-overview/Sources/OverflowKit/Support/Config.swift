@@ -258,9 +258,9 @@ public struct Config: Equatable {
         key("input", "option-double-tap-argument", \Config.input.optionDoubleTap.argument, stringValue),
         key("input", "option-triple-tap-bundle-identifier", \Config.input.optionTripleTap.bundleIdentifier, stringValue),
         key("input", "option-triple-tap-argument", \Config.input.optionTripleTap.argument, stringValue),
-        key("caps-overlay", "enabled", \Config.capsOverlay.enabled, boolValue),
-        key("caps-overlay", "bundle-identifier", \Config.capsOverlay.bundleIdentifier, stringValue),
-        key("caps-overlay", "launch-argument", \Config.capsOverlay.launchArgument, stringValue),
+        key("plugin.caps-overlay", "enabled", \Config.capsOverlay.enabled, boolValue),
+        key("plugin.caps-overlay", "bundle-identifier", \Config.capsOverlay.bundleIdentifier, stringValue),
+        key("plugin.caps-overlay", "launch-argument", \Config.capsOverlay.launchArgument, stringValue),
         key("panel", "width-fraction", \Config.panel.widthFraction, doubleValue),
         key("panel", "width", \Config.panel.width, doubleValue),
         key("wallpaper", "directory", \Config.wallpaper.directory, stringValue),
@@ -522,7 +522,7 @@ public struct Config: Equatable {
             panel.apps.remove(at: index)
         }
         if capsOverlay.bundleIdentifier.isEmpty {
-            fail("caps-overlay", "bundle-identifier", "is empty; the key keeps its default")
+            fail("plugin.caps-overlay", "bundle-identifier", "is empty; the key keeps its default")
             reset(\.capsOverlay.bundleIdentifier)
         }
         if !wallpaper.directory.isEmpty,

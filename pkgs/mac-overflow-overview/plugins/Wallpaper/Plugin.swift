@@ -39,9 +39,9 @@ public final class Feature: OverflowPlugin {
         panel.prewarm()
     }
 
-    public func reload(config: Config, monitors: [MonitorInfo]) {
-        self.config = config
-        self.monitors = monitors
+    public func reload(context: PluginContext) {
+        config = context.config
+        monitors = context.host.monitors
         refresh()
     }
 

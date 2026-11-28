@@ -570,6 +570,13 @@ extension SelfTest {
         check(near(config.panel.width, 420), "panel width parsed")
         check(config.wallpaper.directory == "/nix/store/wallpapers", "wallpaper directory parsed")
         check(config.capsOverlay == Config.CapsOverlayConfig(), "the caps overlay keys are every default when the section is absent")
+        let oldSpelling = Config.parse("[caps-overlay]\nenabled = false")
+        check(
+            oldSpelling.config.capsOverlay.enabled
+                && oldSpelling.sections["caps-overlay"] == ["enabled": "false"]
+                && oldSpelling.issues.isEmpty,
+            "the old [caps-overlay] spelling is a stored section: core does not read it and the caps keys keep their defaults"
+        )
         check(config.bar.remoteAgentHosts == ["buildbox", "user@desktop"], "bar remote-agent-hosts parsed as a string array")
 
         check(configIssues("[bar]\nremote-agent-hosts = []").isEmpty, "empty remote-agent-hosts accepted")
@@ -663,7 +670,7 @@ extension SelfTest {
     mutating func configParsesCapsOverlayAndBounds() {
         let caps = Config.parse(
             """
-            [caps-overlay]
+            [plugin.caps-overlay]
             enabled = false
             bundle-identifier = \"com.vivaldi.Vivaldi\"
             launch-argument = \"--app=panel\"
@@ -674,10 +681,10 @@ extension SelfTest {
             caps.config.capsOverlay.enabled == false
                 && caps.config.capsOverlay.bundleIdentifier == "com.vivaldi.Vivaldi"
                 && caps.config.capsOverlay.launchArgument == "--app=panel",
-            "[caps-overlay] round-trips all three keys"
+            "[plugin.caps-overlay] round-trips all three keys"
         )
         check(
-            !configIssues("[caps-overlay]\nenabled = yes").isEmpty,
+            !configIssues("[plugin.caps-overlay]\nenabled = yes").isEmpty,
             "the boolean vocabulary is true/false only — 'yes' is reported and keeps the default"
         )
         check(

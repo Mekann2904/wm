@@ -5,7 +5,7 @@ extension SelfTest {
     mutating func suspendedCommandsAnswerFailure() {
         let a = Self.isolatedDisplay(931, x: 400_000)
         let b = Self.isolatedDisplay(932, x: 401_000)
-        let delegate = DaemonDelegate(config: Config(), configPath: "", monitors: [a, b])
+        let delegate = DaemonDelegate(load: ConfigLoad(), configPath: "", monitors: [a, b])
         let engine = delegate.engine
         engine.activeSpaceID = 5
         engine.spaceOfDisplay = [a.id: 5, b.id: 5]

@@ -2,7 +2,7 @@ import Foundation
 import OverflowKit
 
 public final class Feature: OverflowPlugin {
-    private let tint: WallpaperTintController
+    private var tint: WallpaperTintController
 
     public init(context: PluginContext) {
         tint = WallpaperTintController(config: context.config)
@@ -21,6 +21,11 @@ public final class Feature: OverflowPlugin {
     public func start() {}
 
     public func prewarm() {
+        tint.evaluateDesktopIfChanged()
+    }
+
+    public func reload(context: PluginContext) {
+        tint = WallpaperTintController(config: context.config)
         tint.evaluateDesktopIfChanged()
     }
 }

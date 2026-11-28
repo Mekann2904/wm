@@ -46,3 +46,13 @@ public struct ConfigIssueReport: Codable, Equatable {
         lines = issues.prefix(Self.lineLimit).map(\.description)
     }
 }
+
+extension ConfigLoad {
+    func settings(for plugin: String) -> PluginSettings {
+        let name = "plugin.\(plugin)"
+        let lines = lines[name] ?? [:]
+        let settings = PluginSettings(name: name, section: sections[name] ?? [:])
+        settings.line = { lines[$0] ?? 0 }
+        return settings
+    }
+}

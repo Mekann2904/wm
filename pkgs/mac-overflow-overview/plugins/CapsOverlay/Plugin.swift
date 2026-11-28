@@ -20,9 +20,9 @@ public final class Feature: OverflowPlugin {
         controller.stop()
     }
 
-    public func reload(config: Config, monitors: [MonitorInfo]) {
-        self.config = config
-        controller.refresh(config: config)
+    public func reload(context: PluginContext) {
+        config = context.config
+        controller.refresh(config: context.config)
     }
 
     public static let commands: [PluginCommandSpec] = [

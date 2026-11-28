@@ -8,6 +8,7 @@ extension SelfTest {
 
     mutating func settingsOwnership() {
         configIssuesAreReportedPerLine()
+        pluginSettingsAreReadThroughTheCursor()
     }
 
     mutating func configIssuesAreReportedPerLine() {

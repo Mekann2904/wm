@@ -27,12 +27,11 @@ enum DaemonMain {
         for issue in load.issues {
             FileHandle.standardError.write(Data("[mac-overflow-overview] config: \(issue)\n".utf8))
         }
-        let config = load.config
 
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
 
-        let delegate = DaemonDelegate(config: config, configPath: configPath, plugins: plugins)
+        let delegate = DaemonDelegate(load: load, configPath: configPath, plugins: plugins)
         app.delegate = delegate
 
         var retainedSignalSources: [DispatchSourceSignal] = []
@@ -58,7 +57,8 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
     let activeBorder: ActiveBorderController
     let sidePanelButton = SidePanelButtonController()
     let server: Ipc.Server
-    let plugins: [(name: String, plugin: any OverflowPlugin)]
+    var plugins: [(name: String, plugin: any OverflowPlugin, settings: PluginSettings)]
+    let events: PluginEvents
     let configPath: String
     let input = InputController()
     var liveTimer: Timer?
@@ -71,11 +71,12 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
     private let handlerBox = HandlerBox()
 
     init(
-        config: Config,
+        load: ConfigLoad,
         configPath: String,
         plugins installed: [(name: String, type: any OverflowPlugin.Type)] = [],
         monitors: [MonitorInfo] = MonitorInfo.all()
     ) {
+        let config = load.config
         let engine = Engine(config: config, monitors: monitors)
         self.engine = engine
         engine.input = input
@@ -91,8 +92,12 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
             freshKittyLaunch: input.freshKittyLaunch,
             backgroundChanged: engine.backgroundChanged
         )
-        plugins = installed.map {
-            ($0.name, $0.type.init(context: PluginContext(config: config, events: events, host: engine)))
+        self.events = events
+        plugins = installed.map { installed in
+            let context = PluginContext(
+                config: config, events: events, host: engine, settings: load.settings(for: installed.name)
+            )
+            return (installed.name, installed.type.init(context: context), context.settings)
         }
         super.init()
         handlerBox.handler = { [weak self] request, respond in
@@ -472,8 +477,14 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
             }
             engine.reloadConfig(load.config)
             input.updateConfig(load.config)
-            for installed in plugins {
-                installed.plugin.reload(config: load.config, monitors: engine.store.monitors)
+            for index in plugins.indices {
+                let settings = load.settings(for: plugins[index].name)
+                plugins[index].plugin.reload(
+                    context: PluginContext(
+                        config: load.config, events: events, host: engine, settings: settings
+                    )
+                )
+                plugins[index].settings = settings
             }
             refreshSidePanelButton()
             return .success()

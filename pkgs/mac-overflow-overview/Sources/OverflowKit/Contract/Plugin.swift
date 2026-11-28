@@ -6,7 +6,7 @@ public protocol OverflowPlugin: AnyObject {
     func start()
     func stop()
     func prewarm()
-    func reload(config: Config, monitors: [MonitorInfo])
+    func reload(context: PluginContext)
 }
 
 public extension OverflowPlugin {
@@ -27,7 +27,7 @@ public extension OverflowPlugin {
 
     func stop() {}
     func prewarm() {}
-    func reload(config: Config, monitors: [MonitorInfo]) {}
+    func reload(context: PluginContext) {}
 }
 
 public struct PluginCommandSpec {
@@ -61,11 +61,13 @@ public struct PluginContext {
     public let config: Config
     public let events: PluginEvents
     public let host: any PluginHost
+    public let settings: PluginSettings
 
-    public init(config: Config, events: PluginEvents, host: any PluginHost) {
+    public init(config: Config, events: PluginEvents, host: any PluginHost, settings: PluginSettings) {
         self.config = config
         self.events = events
         self.host = host
+        self.settings = settings
     }
 }
 

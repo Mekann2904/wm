@@ -12,7 +12,7 @@ OverflowKit	Contract	plugin	var	OverflowPlugin.commands	static var commands: [Pl
 OverflowKit	Contract	plugin	init	OverflowPlugin.init	init(context: PluginContext)
 OverflowKit	Contract	plugin	func	OverflowPlugin.make	static func make(_ usage: String, on _: Self.Type, _ run: @escaping (Self, [String]) -> Ipc.Response) -> PluginCommandSpec
 OverflowKit	Contract	plugin	func	OverflowPlugin.prewarm	func prewarm()
-OverflowKit	Contract	plugin	func	OverflowPlugin.reload	func reload(config: Config, monitors: [MonitorInfo])
+OverflowKit	Contract	plugin	func	OverflowPlugin.reload	func reload(context: PluginContext)
 OverflowKit	Contract	plugin	func	OverflowPlugin.start	func start()
 OverflowKit	Contract	plugin	func	OverflowPlugin.stop	func stop()
 OverflowKit	Contract	plugin	type	ParkCorner	public enum ParkCorner
@@ -26,7 +26,8 @@ OverflowKit	Contract	plugin	type	PluginContext	public struct PluginContext
 OverflowKit	Contract	plugin	let	PluginContext.config	public let config: Config
 OverflowKit	Contract	plugin	let	PluginContext.events	public let events: PluginEvents
 OverflowKit	Contract	plugin	let	PluginContext.host	public let host: any PluginHost
-OverflowKit	Contract	plugin	init	PluginContext.init	public init(config: Config, events: PluginEvents, host: any PluginHost)
+OverflowKit	Contract	plugin	init	PluginContext.init	public init(config: Config, events: PluginEvents, host: any PluginHost, settings: PluginSettings)
+OverflowKit	Contract	plugin	let	PluginContext.settings	public let settings: PluginSettings
 OverflowKit	Contract	plugin	type	PluginEvents	public struct PluginEvents
 OverflowKit	Contract	plugin	let	PluginEvents.backgroundChanged	public let backgroundChanged: ObserversOf<URL>
 OverflowKit	Contract	plugin	let	PluginEvents.freshKittyLaunch	public let freshKittyLaunch: Observers
@@ -277,8 +278,6 @@ OverflowKit	Support	plugin	var	Config.CapsOverlayConfig.bundleIdentifier	public 
 OverflowKit	Support	plugin	var	Config.CapsOverlayConfig.enabled	public var enabled = true
 OverflowKit	Support	plugin	init	Config.CapsOverlayConfig.init	public init()
 OverflowKit	Support	plugin	var	Config.CapsOverlayConfig.launchArgument	public var launchArgument = "--new-window"
-OverflowKit	Support	plugin	type	Config.ConfigError	public enum ConfigError: Error, CustomStringConvertible
-OverflowKit	Support	plugin	var	Config.ConfigError.description	public var description: String
 OverflowKit	Support	plugin	type	Config.InputConfig	public struct InputConfig: Equatable
 OverflowKit	Support	plugin	var	Config.InputConfig.optionDoubleTap	public var optionDoubleTap = LaunchAction()
 OverflowKit	Support	plugin	var	Config.InputConfig.optionTripleTap	public var optionTripleTap = LaunchAction()
@@ -290,6 +289,7 @@ OverflowKit	Support	plugin	var	Config.KittyConfig.normalActiveTabForeground	publ
 OverflowKit	Support	plugin	var	Config.KittyConfig.normalBackground	public var normalBackground = "#141414"
 OverflowKit	Support	plugin	var	Config.KittyConfig.normalInactiveTabBackground	public var normalInactiveTabBackground = "#292e42"
 OverflowKit	Support	plugin	var	Config.KittyConfig.solidBackground	public var solidBackground = "#000000"
+OverflowKit	Support	plugin	var	Config.KittyConfig.solidBlackThreshold	public var solidBlackThreshold = 8
 OverflowKit	Support	plugin	var	Config.KittyConfig.solidForeground	public var solidForeground = "#c0caf5"
 OverflowKit	Support	plugin	type	Config.LaunchAction	public struct LaunchAction: Equatable
 OverflowKit	Support	plugin	var	Config.LaunchAction.argument	public var argument = ""
@@ -308,7 +308,6 @@ OverflowKit	Support	plugin	var	Config.PanelConfig.widthFraction	public var width
 OverflowKit	Support	plugin	type	Config.WallpaperConfig	public struct WallpaperConfig: Equatable
 OverflowKit	Support	plugin	var	Config.WallpaperConfig.directory	public var directory = ""
 OverflowKit	Support	plugin	init	Config.WallpaperConfig.init	public init()
-OverflowKit	Support	plugin	var	Config.WallpaperConfig.solidBlackThreshold	public var solidBlackThreshold = 8
 OverflowKit	Support	plugin	type	Config.ZenConfig	public struct ZenConfig: Equatable
 OverflowKit	Support	plugin	init	Config.ZenConfig.init	public init()
 OverflowKit	Support	plugin	var	Config.ZenConfig.widthFraction	public var widthFraction: Double = 0.6
@@ -323,16 +322,31 @@ OverflowKit	Support	plugin	init	Config.init	public init()
 OverflowKit	Support	plugin	var	Config.innerGap	public var innerGap: Double = 8
 OverflowKit	Support	plugin	var	Config.input	public var input = InputConfig()
 OverflowKit	Support	plugin	var	Config.kitty	public var kitty = KittyConfig()
-OverflowKit	Support	plugin	func	Config.load	public static func load(path: String) throws -> Config
+OverflowKit	Support	plugin	func	Config.load	public static func load(path: String) throws -> ConfigLoad
 OverflowKit	Support	plugin	func	Config.optionTapAction	public func optionTapAction(tapCount: Int) -> LaunchAction?
 OverflowKit	Support	plugin	var	Config.outerGap	public var outerGap: Double = 8
 OverflowKit	Support	plugin	var	Config.overviewMaximumScale	public var overviewMaximumScale: Double = 0.9
 OverflowKit	Support	plugin	var	Config.panel	public var panel = PanelConfig()
-OverflowKit	Support	plugin	func	Config.parse	public static func parse(_ text: String) throws -> Config
+OverflowKit	Support	plugin	func	Config.parse	public static func parse(_ text: String) -> ConfigLoad
 OverflowKit	Support	plugin	func	Config.rgbaHex	public static func rgbaHex(_ string: String) -> (red: Double, green: Double, blue: Double, alpha: Double)?
 OverflowKit	Support	plugin	var	Config.visibleColumns	public var visibleColumns: Int = 2
 OverflowKit	Support	plugin	var	Config.wallpaper	public var wallpaper = WallpaperConfig()
 OverflowKit	Support	plugin	var	Config.zen	public var zen = ZenConfig()
+OverflowKit	Support	plugin	type	ConfigIssue	public struct ConfigIssue: Equatable, CustomStringConvertible
+OverflowKit	Support	plugin	var	ConfigIssue.description	public var description: String
+OverflowKit	Support	plugin	init	ConfigIssue.init	public init(line: Int, section: String, message: String)
+OverflowKit	Support	plugin	let	ConfigIssue.line	public let line: Int
+OverflowKit	Support	plugin	let	ConfigIssue.message	public let message: String
+OverflowKit	Support	plugin	let	ConfigIssue.section	public let section: String
+OverflowKit	Support	plugin	type	ConfigIssueReport	public struct ConfigIssueReport: Codable, Equatable
+OverflowKit	Support	plugin	let	ConfigIssueReport.count	public let count: Int
+OverflowKit	Support	plugin	init	ConfigIssueReport.init	public init(_ issues: [ConfigIssue])
+OverflowKit	Support	plugin	let	ConfigIssueReport.lineLimit	public static let lineLimit = 20
+OverflowKit	Support	plugin	let	ConfigIssueReport.lines	public let lines: [String]
+OverflowKit	Support	plugin	type	ConfigLoad	public struct ConfigLoad
+OverflowKit	Support	plugin	let	ConfigLoad.config	public let config: Config
+OverflowKit	Support	plugin	let	ConfigLoad.issues	public let issues: [ConfigIssue]
+OverflowKit	Support	plugin	let	ConfigLoad.sections	public let sections: [String: [String: String]]
 OverflowKit	Support	plugin	type	Ipc	public enum Ipc
 OverflowKit	Support	plugin	type	Ipc.Request	public struct Request: Codable, Equatable
 OverflowKit	Support	plugin	var	Ipc.Request.args	public var args: [String] = []
@@ -360,6 +374,19 @@ OverflowKit	Support	plugin	func	ObserversOf.add	public func add(_ body: @escapin
 OverflowKit	Support	plugin	init	ObserversOf.init	public init()
 OverflowKit	Support	plugin	type	OverviewAppearance	public enum OverviewAppearance
 OverflowKit	Support	plugin	func	OverviewAppearance.drawBorder	public static func drawBorder(_ border: Config.BorderConfig, active: Bool, radius: Double, scale: Double, in context: CGContext, rect: CGRect)
+OverflowKit	Support	plugin	type	PluginSettings	public final class PluginSettings
+OverflowKit	Support	plugin	func	PluginSettings.bool	public func bool(_ key: String, default fallback: Bool) -> Bool
+OverflowKit	Support	plugin	func	PluginSettings.double	public func double(_ key: String, default fallback: Double) -> Double
+OverflowKit	Support	plugin	func	PluginSettings.fail	public func fail(_ key: String, _ message: String)
+OverflowKit	Support	plugin	func	PluginSettings.fixture	public static func fixture(_ section: [String: String], plugin: String = "tabs") -> PluginSettings
+OverflowKit	Support	plugin	func	PluginSettings.int	public func int(_ key: String, default fallback: Int) -> Int
+OverflowKit	Support	plugin	var	PluginSettings.issues	public private(set) var issues: [ConfigIssue] = []
+OverflowKit	Support	plugin	var	PluginSettings.line	public var line: (_ key: String) -> Int =
+OverflowKit	Support	plugin	let	PluginSettings.name	public let name: String
+OverflowKit	Support	plugin	var	PluginSettings.read	public var read: Set<String>
+OverflowKit	Support	plugin	func	PluginSettings.string	public func string(_ key: String, default fallback: String) -> String
+OverflowKit	Support	plugin	func	PluginSettings.stringArray	public func stringArray(_ key: String, default fallback: [String]) -> [String]
+OverflowKit	Support	plugin	var	PluginSettings.unread	public var unread: Set<String>
 OverflowKit	Support	plugin	type	WallpaperTintController	public final class WallpaperTintController
 OverflowKit	Support	plugin	func	WallpaperTintController.evaluate	public func evaluate(url: URL?)
 OverflowKit	Support	plugin	func	WallpaperTintController.evaluateDesktopIfChanged	public func evaluateDesktopIfChanged()

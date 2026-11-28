@@ -3007,7 +3007,7 @@ extension SelfTest {
     mutating func panelFullscreenCommandIsIdempotent() {
         var config = Config()
         config.panel.apps = [Config.PanelAppConfig(ownerName: "self-test")]
-        let delegate = DaemonDelegate(config: config, configPath: "")
+        let delegate = DaemonDelegate(load: ConfigLoad(config: config), configPath: "")
         delegate.engine.panel = Engine.PanelState(windows: [0: WindowId(10)], selected: 0, open: true)
         delegate.engine.focusedWindowID = WindowId(10)
         for (action, expected) in [("off", false), ("on", true), ("on", true), ("off", false), ("off", false)] {

@@ -9,11 +9,11 @@ extension Feature: PluginSelfTests {
         { test in capsOverlayLiftReleaseRules(&test) },
         { test in capsOverlayZenOwnershipRule(&test) },
         { test in capsOverlayPrefersTheKeyWindow(&test) },
-        { test in capsOverlaySettingsComeThroughTheCursor(&test) },
+        { test in capsSettingsComeThroughTheCursor(&test) },
     ]
 }
 
-func capsOverlaySettingsComeThroughTheCursor(_ test: inout SelfTest) {
+func capsSettingsComeThroughTheCursor(_ test: inout SelfTest) {
     let absent = CapsOverlaySettings(PluginSettings.fixture([:], plugin: "caps-overlay"))
     test.check(
         absent.enabled && absent.bundleIdentifier == "com.vivaldi.Vivaldi" && absent.launchArgument == "--new-window",

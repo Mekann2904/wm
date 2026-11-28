@@ -661,4 +661,4 @@ Appleがwindow managerのために用意した定数の一つ一つに、WMの�
 
 ## 設計
 
-Appleのwindow serverとそのAPIに対するこのWMの位置づけ、入力からframeまでの流れ、windowの採用と破棄、workspaceの切替、focusのintent (それぞれTLA+ modelのstate chart付き)、pluginの一生、nix build、注意点は[設計](docs/design.md) (英語) にある。図は`docs/diagrams/*.svg`で、Mermaidのsource (`*.mmd`) をObsidianが使うpele (`tools/pele.nix`) で描いたもの。`python3 tools/diagrams.py --check`がSVGとsourceの一致を確かめる。
+Appleのwindow serverとそのAPIに対するこのWMの位置づけ、同じchannelをAeroSpace、yabai、riftがどう使っているかとの対比、入力からframeまでの流れ、windowの採用と破棄、workspaceの切替、focusのintent (それぞれTLA+ modelのstate chart付き)、pluginの一生、nix build、注意点は[設計](docs/design.md) (英語) にある。図は`docs/diagrams/*.svg`で、Mermaidのsource (`*.mmd`) をObsidianが使うpele (`tools/pele.nix`) で描いたもの。`python3 tools/diagrams.py --check`がSVGとsourceの一致を確かめる。

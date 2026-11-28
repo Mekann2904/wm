@@ -1,0 +1,28 @@
+flowchart TB
+    subgraph mac["macOS: Apple's window server, the apps, their privacy"]
+        WS["WindowServer<br>the real frames, the Spaces, the menu bar"]
+        APP["Apps<br>their windows and their AX tree"]
+        LAUNCH["launchd<br>a per-user service"]
+        TCC["Privacy (TCC)<br>Accessibility for rift"]
+    end
+    subgraph api["Apple's APIs: the channels rift is a client of"]
+        AX["Accessibility<br>AXUIElement read and write"]
+        SKY["SkyLight private functions, linked directly<br>Spaces, window queries, window-server notifications"]
+        DL["CADisplayLink<br>the display refresh"]
+        KEYS["Hotkeys<br>the rift keymap"]
+    end
+    subgraph proj["rift (Rust)"]
+        DMN["Daemon<br>traditional, bsp, master-stack, stack, scrolling<br>virtual workspaces, tiling switched on per Space"]
+        ANIM["Animator<br>one AX write per tick"]
+        CLI["rift-cli<br>Mach IPC"]
+    end
+    APP -->|"sets its own frame"| WS
+    APP -->|"AX tree"| AX
+    TCC -.->|"gates"| AX
+    LAUNCH -->|"starts"| DMN
+    SKY -->|"window list, Spaces, notifications"| DMN
+    DMN --> ANIM
+    DL -->|"ticks"| ANIM
+    ANIM -->|"intermediate frames"| AX
+    KEYS -->|"commands, Alt + Z toggles the Space"| DMN
+    CLI -->|"queries and commands"| DMN

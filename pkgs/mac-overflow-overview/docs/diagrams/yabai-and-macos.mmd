@@ -1,0 +1,29 @@
+flowchart TB
+    subgraph mac["macOS: Apple's window server, the apps, their privacy"]
+        WS["WindowServer<br>the real frames, the Spaces, the menu bar"]
+        APP["Apps<br>their windows and their AX tree"]
+        DOCK["Dock.app<br>host of the scripting addition"]
+        TCC["Privacy (TCC)<br>Accessibility for yabai and skhd"]
+    end
+    subgraph api["Apple's APIs: the channels yabai is a client of"]
+        AX["Accessibility<br>AXUIElement, AXObserver"]
+        SKY["SkyLight private functions<br>Spaces, opacity, shadow, layer, sticky, scratchpad"]
+        SKHD["skhd<br>a separate hotkey daemon with its own event tap"]
+    end
+    subgraph proj["yabai (C)"]
+        DMN["Daemon<br>bsp, stack, float<br>a macOS Space is a workspace"]
+        CLI["yabai -m<br>a unix socket"]
+        SA["yabai.osax<br>the scripting addition<br>SIP partly disabled"]
+    end
+    APP -->|"sets its own frame"| WS
+    APP -->|"AX tree"| AX
+    TCC -.->|"gates"| AX
+    TCC -.->|"gates"| SKHD
+    DOCK -.->|"loads"| SA
+    AX -->|"window and app notifications"| DMN
+    DMN -->|"position, size, focus"| AX
+    DMN -->|"the addition's socket"| SA
+    SA -->|"elevated calls"| SKY
+    SKY --> WS
+    SKHD -->|"runs yabai -m"| CLI
+    CLI --> DMN

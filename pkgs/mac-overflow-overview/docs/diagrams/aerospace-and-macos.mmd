@@ -1,0 +1,26 @@
+flowchart TB
+    subgraph mac["macOS: Apple's window server, the apps, their privacy"]
+        WS["WindowServer<br>the real frames, the Spaces, the menu bar"]
+        APP["Apps<br>their windows and their AX tree"]
+        TCC["Privacy (TCC)<br>Accessibility for AeroSpace.app"]
+    end
+    subgraph api["Apple's APIs: the channels AeroSpace is a client of"]
+        AX["Accessibility<br>AXUIElement, AXObserver<br>_AXUIElementGetWindow (private)"]
+        KEYS["Global hotkeys<br>binding modes"]
+    end
+    subgraph proj["AeroSpace (Swift)"]
+        SRV["Server<br>a tree of tiles and accordion containers<br>workspaces parked off-screen"]
+        CLI["aerospace CLI"]
+        HOOK["exec hooks"]
+    end
+    OUT["SketchyBar, JankyBorders<br>separate projects"]
+    APP -->|"sets its own frame"| WS
+    APP -->|"AX tree"| AX
+    TCC -.->|"gates"| AX
+    TCC -.->|"gates"| KEYS
+    AX -->|"window notifications"| SRV
+    SRV -->|"position and size, park off-screen"| AX
+    KEYS -->|"commands of the active mode"| SRV
+    CLI -->|"socket"| SRV
+    SRV -->|"workspace and window events"| HOOK
+    HOOK -.-> OUT

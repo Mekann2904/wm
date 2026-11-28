@@ -31,10 +31,11 @@ file: layout.plugin_name derives it from the module name (CapsOverlay is
 caps-overlay, HTTPServer is httpserver). It is lowercase letters, digits and
 hyphens, is not a core unit name or a reserved name in lowercase, and no two
 plugins derive the same one. A plugin module is a Swift identifier, and no
-module is under both roots. Every Swift
-file under plugins/ and external/ carries no @testable and no @_spi, and names
-no declaration whose tools/plugin-api.tsv row has the audience cli (the
-declaration followed by a dot).
+module is under both roots. Every Feature.make("usage", ...) of a plugin's
+Swift files declares a usage whose first word starts with the plugin's name and
+a colon. Every Swift file under plugins/ and external/ carries no @testable and
+no @_spi, and names no declaration whose tools/plugin-api.tsv row has the
+audience cli (the declaration followed by a dot).
 
   --plugins "A B"   select these plugins (space or comma separated) instead of OVERFLOW_PLUGINS
   --emit-swift      print Sources/CLI/InstalledPlugins.swift for the selection
@@ -54,6 +55,8 @@ BANNED = re.compile(r"@\s*(?:testable|_spi)\b")
 RECORD = os.path.join("tools", "plugin-api.tsv")
 NO_TESTABLE = "a plugin file does not contain @testable or @_spi"
 PUBLIC_NAME = re.compile(r"[a-z][a-z0-9-]*")
+MAKE_CALL = re.compile(r"\bFeature\.make\(")
+USAGE_LITERAL = re.compile(r'\s*"((?:[^"\\]|\\.)*)"\s*,')
 PLUGIN_TYPE = "[(name: String, type: any OverflowPlugin.Type)]"
 ROOT = "Sources/CLI/InstalledPlugins.swift"
 DISAGREES = ROOT + " disagrees with the plugin list %s; run `python3 tools/plugin-list.py --emit-swift > " + ROOT + "`"
@@ -160,6 +163,23 @@ def name_problems(places, core):
     return problems
 
 
+def usage_problems(root):
+    problems = []
+    for module in sorted(layout.plugins(root)):
+        name = layout.plugin_name(module)
+        for path in sorted(plugin_files(root, module)):
+            text = read(path)
+            for call in MAKE_CALL.finditer(text):
+                prefix = "%s:%d: " % (os.path.relpath(path, root), text.count("\n", 0, call.start()) + 1)
+                literal = USAGE_LITERAL.match(text, call.end())
+                if not literal:
+                    problems.append(prefix + "a command usage is not a string literal, so its plugin name cannot be checked")
+                elif not literal.group(1).split(" ")[0].startswith(name + ":"):
+                    problems.append('%scommand usage "%s" does not start with the plugin name %s:'
+                                    % (prefix, literal.group(1), name))
+    return problems
+
+
 def has_self_tests(root, directory):
     return any(TESTS.search(read(path)) for path in plugin_files(root, directory))
 
@@ -230,6 +250,7 @@ def check(root, names, mode):
                 name, " nor ".join(os.path.join(base, name) for base in layout.PLUGIN_ROOTS)))
     package_globs(root)
     problems += boundary_problems(root)
+    problems += usage_problems(root)
     if problems:
         for problem in problems:
             print(problem, file=sys.stderr)
@@ -412,6 +433,28 @@ def self_test():
     write(entry_path, ENTRY_SOURCE)
     gone(external)
     check_list.append(plugin_directories(root) == listed and not os.path.exists(os.path.join(root, "external")))
+    commands = ENTRY_SOURCE + "\nextension Feature {\n    static let commands: [PluginCommandSpec] = [\n%s]\n}\n"
+    line = commands.count("\n", 0, commands.index("%s")) + 1
+    beta = os.path.join(root, "plugins", "Beta", "Plugin.swift")
+    good_beta = read(beta)
+    write(beta, commands % '        Feature.make("beta:ping <n>", on: Feature.self) { _, _ in .success() }\n')
+    accepted = check(root, listed, "declared")
+    write(beta, commands % '        Feature.make("ping", on: Feature.self) { _, _ in .success() }\n')
+    code, refusal, said = outcome(lambda: check(root, listed, "declared"))
+    write(beta, good_beta)
+    check_list.append(accepted == 0 and code == 1 and refusal is None
+                      and said == 'plugins/Beta/Plugin.swift:%d: command usage "ping" does not start with the plugin name beta:\n' % line)
+    usages = plugin("Delta", "external")
+    entry_path = os.path.join(usages, "Plugin.swift")
+    write(entry_path, commands % '        Feature.make("delta", on: Feature.self) { _, _ in .success() }\n')
+    code, refusal, said = outcome(lambda: check(root, ["Delta"], "selection"))
+    write(entry_path, commands % "        Feature.make(usage, on: Feature.self) { _, _ in .success() }\n")
+    code_literal, refusal_literal, said_literal = outcome(lambda: check(root, ["Delta"], "selection"))
+    gone(usages)
+    check_list.append(code == 1 and code_literal == 1 and refusal is None and refusal_literal is None and said == (
+        'external/Delta/Plugin.swift:%d: command usage "delta" does not start with the plugin name delta:\n' % line)
+        and said_literal == "external/Delta/Plugin.swift:%d: a command usage is not a string literal, "
+        "so its plugin name cannot be checked\n" % line)
     code, refusal, said = outcome(lambda: validate(["Alpha", "alpha-1"], "--plugins"))
     check_list.append(code is None and refusal == "--plugins names `alpha-1`, which is not a Swift identifier")
     code, refusal, said = outcome(lambda: validate(["Alpha", "Alpha"], "--plugins"))
@@ -453,7 +496,9 @@ def self_test():
            "declaration is refused with its file, line and rule, a missing plugin-api.tsv is refused, and a word that " \
            "merely contains App or a declaration of audience plugin passes; a module derives its kebab-case name, " \
            "which stands beside the type in the emitted file, and two modules that derive one name, a name that is a " \
-           "core unit name or a reserved name in lowercase and a name with another character are refused" % len(check_list)
+           "core unit name or a reserved name in lowercase and a name with another character are refused; a command " \
+           "usage is read from both roots, and one that does not start with the plugin name and a colon, or is not a " \
+           "string literal, is refused with its file and line" % len(check_list)
 
 
 def main():

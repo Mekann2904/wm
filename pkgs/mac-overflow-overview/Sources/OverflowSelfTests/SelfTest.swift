@@ -207,6 +207,7 @@ public struct SelfTest {
         test.inputExtensionClaimsAreSingleOwner()
         test.parkFrameAgreesForARecordAndASize()
         test.requestInitializesOutsideTheKit()
+        test.pluginCommandNamespace()
         test.followMousePopupGateDecisions()
         test.keyboardChordDecisions()
         test.eisuChordDecisions()

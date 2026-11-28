@@ -125,6 +125,7 @@ extension SelfTest {
                 && parsed("shift + cmd + h") == Chord(modifiers: [.command, .shift], keyCode: 4)
                 && parsed("ctrl+opt+delete") == Chord(modifiers: [.alternate, .control], keyCode: 51)
                 && parsed("caps-lock") == Chord(modifiers: [], keyCode: 57)
+                && parsed("code:57") == Chord(modifiers: [], keyCode: 57)
                 && parsed("cmd+code:102") == Chord(modifiers: .command, keyCode: 102)
                 && parsed("opt+shift+cmd+ctrl+space")
                     == Chord(modifiers: [.command, .alternate, .control, .shift], keyCode: 49),
@@ -262,6 +263,15 @@ extension SelfTest {
         check(
             KeyMap(user: silenced, plugins: plugins).request(keyCode: 57, modifiers: []) == nil,
             "a user binding of none silences a plugin's chord too"
+        )
+        let rebound = KeyBindings.resolve(
+            Config.parse("[binds]\ncaps-lock = \"focus left\"").binds, pluginCommands: []
+        ).table
+        check(
+            KeyMap(user: rebound, plugins: plugins).request(keyCode: 57, modifiers: [])
+                == Ipc.Request(command: "focus", args: ["left"])
+                && KeyBindings.default[Chord(modifiers: [], keyCode: 57)] == nil,
+            "for one chord with a user binding and a plugin's chord the user binding answers, and the default table holds nothing for it"
         )
     }
 }

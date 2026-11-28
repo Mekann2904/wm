@@ -390,6 +390,7 @@ public struct SelfTest {
         test.suspendedCommandsAnswerFailure()
         test.commandOutcomeMatchesWhatItWrote()
         test.topologyConfirmationKeepsItsDeadlineAndRejectsFlaps()
+        test.selfTestEngineIgnoresTheSessionPointer()
         test.nativeSwitchPreservesQueuedNeighbourFocus()
         test.suspendedReconfigurationRetainsItsProjection()
         test.sharedSpaceBatchPreservesBothHibernatedProjections()

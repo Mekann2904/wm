@@ -32,11 +32,18 @@ extension SelfTest {
                                clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent,
                                windowList: @escaping (Set<WindowId>) -> [AXKernel.CGWindowSnapshot]?
                                    = Self.fixtureWindowList) -> Engine {
-        Engine(
+        let engine = Engine(
             config: config, monitors: monitors, clock: clock,
             windowList: windowList,
             appIsRunning: { _ in false }
         )
+        engine.readPointerLocation = { nil }
+        return engine
+    }
+
+    mutating func selfTestEngineIgnoresTheSessionPointer() {
+        let engine = Self.isolatedEngine(config: Config())
+        check(engine.pointerLocation() == nil, "a self-test engine does not read the session's pointer")
     }
 
     static func engineFixture(monitors: [MonitorInfo], config: Config = Config(),
@@ -47,7 +54,6 @@ extension SelfTest {
             config: config, monitors: monitors, clock: clock, windowList: windowList
         )
         engine.stateWriter = StateWriter { _ in true }
-        engine.readPointerLocation = { nil }
         return engine
     }
 

@@ -49,95 +49,44 @@
 
 ## 適用frameの整列とpanの一致
 
-2026-08-20、同日修正。
+`Engine.alignBoxPreservingSize` (`Sources/OverflowKit/Engine/Engine.swift:483`) は、frameの位置とsizeを別々に丸める。Hyprland pluginの`Model.alignBoxToPixels` (`Sources/OverflowKit/Model/Model.swift:917`) は左右の端を独立に丸める。端を独立に丸めると、gapありの等分幅 (497.5pxなど) がslot依存の整数幅になる。slot 0は498、slot 1は497である。panのたびにwindowが1px resizeされ、terminalが全内容を再描画する。2026-08-20の実測では、1710pxの画面で853と852が反転した。sizeを丸めればwindow frameはslotによらず一定で、moveだけのpanでは再描画が走らない。右端のcolumnは最大で (column数 - 1) pxだけworkAreaを超える。
 
-Hyprland pluginは`Model::alignBoxToPixels`(左右端の独立丸め)で全boxを丸める。
-macOS版は丸め方自体を「位置とsizeの独立丸め」(`Engine.alignBoxPreservingSize`)
-に変えた。端を独立に丸めるとgapありの等分幅 (497.5pxなど) がslot依存の整数幅
-(slot 0で498、slot 1で497) になり、panのたびにwindowが1px resizeされてterminalが
-全コンテンツを再描画する — 横scroll中のちらつきの実測原因 (1710px画面で853/852反転)。
-sizeを丸めればwindow frameはslotによらず一定で、moveだけのpanでは再描画が走らない。
-右端columnは最大(column数-1)pxだけworkAreaを超える。panのpage選択はpluginと同じ
-`pageAtViewport` anchor snapに加え、pageが選べない稀な場合 (手動split profileで
-交差column数が表示数を下回る) は最初に交差するcolumnへflushさせて左端がcolumn途中で
-切れないようにする。batch (`pan ±N`) は離散N回と同じmodel計算を1 publicationで適用する。
+panのpage選択は`Model.pageAtViewport` (`Sources/OverflowKit/Model/Model.swift:859`) のanchor snapと同じである。pageを選べない場合は (手動splitで、交差するcolumn数が表示数を下回る場合) 、最初に交差するcolumnへflushさせ、左端がcolumnの途中で切れないようにする。`pan +N`と`pan -N`は`Engine.pan(monitorID:direction:steps:)` (`Sources/OverflowKit/Engine/EngineNavigation.swift:312`) の`steps`引数で、1回のmutationとして適用される。
+
+経緯。2026-08-20に、端の独立丸めから位置とsizeの独立丸めへ変えた。同日に、pageの選択と`steps`の適用をpluginと同じにそろえた。
 
 ## layout publication (描画管理)
 
-Hyprland plugin 33b384a の`LayoutPublicationCoordinator`を移植した規律
-(Hyprland版のcompositor transaction経路はmacOSにAX一括適用APIがないため非移植。
-generation規律のみを持ち込む):
+`LayoutPublicationCoordinator` (`Sources/OverflowKit/Engine/LayoutPublication.swift:29`) は、Hyprland plugin 33b384aの同名のclassからgeneration規律だけを移植したものです。compositorのtransaction経路は移植していない。macOSにはAXへの一括適用APIがないからです。
 
-- animated relayout/workspace切替/panは、開始時に`LayoutGenerationSequence`から
-generationを受け取り、`Animator`のanimationに携帯させる
-- animationの完了 (自然完了=committed、supersede/即時snap=cancelled) は
-`LayoutPublicationCoordinator.complete`で判定する:
-  - **commit**: そのpublicationのtargetsが適用状態 → settle pass (park + relayout + raise)
-  - **fallback**: 最新のpublicationが中断された (reload-config等の即時snap) → 全体settle
-  - **ignore**: supersede済みの旧publication完了 → 何もしない
-- 従来はsupersedeされたanimationの完了も無条件にpark + relayoutAll + raisePassを
-実行し、連続操作中に進行中のslideに対して目標frame書込み・駐機・z-order操作が
-割り込むglitchがあった。ignore gateで解消される
-- duration-0設定でもpublicationは必ず一度だけcompleteする (Animatorが即時committed
-完了をscheduleする)。beginしたgenerationは必ずcompleteと1:1になることが規約
+- animated relayout、workspace切替、panは、開始時に`LayoutGenerationSequence` (`Sources/OverflowKit/Engine/LayoutPublication.swift:17`) からgenerationを受け取り、`Animator`のanimationに携帯させる。
+- animationの完了は`LayoutGenerationSequence.complete` (`Sources/OverflowKit/Engine/LayoutPublication.swift:45`) が判定する。自然完了は`.committed`、supersedeと即時snapは`.cancelled` (`:6-7`) である。
+- 判定は3つある。`.commit` (`:13`) はそのpublicationのtargetが適用された状態なので、settle pass (park、relayout、raise) を走らせる。`.fallback` (`:14`) は最新のpublicationが中断された場合 (reload-configなどの即時snap) なので、全体をsettleする。`.ignore` (`:12`) はsupersede済みの旧publicationの完了なので、何もしない。
+- durationが0でも、publicationは必ず1回だけcompleteする。`Animator`が即時のcommitted完了をscheduleする。beginしたgenerationとcompleteは1対1になる。
+
+経緯。以前は、supersedeされたanimationの完了にも無条件でpark、relayoutAll、raisePassを実行していた。連続操作中に、進行中のslideへ目標frameの書き込み、駐機、z-order操作が割り込むglitchがあった。`.ignore`の判定で解消した。
 
 ## ウィンドウの余白と枠 (Hyprland gaps/border parity)
 
-- **余白**: Hyprlandは`Space::recheckWorkArea`で`general:gaps_out`分だけtiling work
-  areaを内側へ縮め、pluginのalgorithm全体 (geometry・viewport clamp・page可視判定)
-  がその縮めたboxに対して動く。同じ規則を`Engine.tilingArea(for:)`で移植する:
-  `[layout] inner-gap` (= `gaps_in`、window間) と`[layout] outer-gap`
-  (= `gaps_out`、work area縁) で、実際のwindow配置もoverview cardも同一のgeometryに
-  なる (overviewにはgapがスケールされて現れる)。`layoutGeometry`のboxはpluginの
-  `geometryFor(state, Box{0,0,w,h})`と同じcontent-relative座標に揃え、screen座標への
-  変換 (frame書込み・drop indicator・再構築) だけがtiling area原点を加算する。
-  corner駐機 (Parker) とdrag判定は従来どおり生のwork areaを使う。
-- **枠**: macOSは他processのwindowの内容をcompositeできないが、枠はringであって
-  内容ではない — 座標はdaemonが把握している。overviewでは各previewにpluginと同じ
-  位置に描く。`[border]` (`size`/`active-color`/`active-color-secondary`/`active-angle`/
-  `inactive-color`/`corner-radius`/`glow-color`/`glow-radius`) はHyprlandの
-  `border_size`/`col.active_border`/`col.inactive_border`に対応する (default: 3px — Hyprlandの
-  2pxより1px太い。他appのwindow上に重ねるringはcompositor内の同幅borderより細く
-  見えるため。active 45°の`#7aa2f7`→`#bb9af7` gradient、inactive `#292e42`)。
-  `glow-color`/`glow-radius`はJankyBordersの`glow(0x…)` color
-  style相当の追加 (Hyprlandにはない): focused windowの実ringまわりに
-  blur `glow-radius` (default 10pt) のhaloを溢わせる。空文字 (default) で無効。
-  overview previewは常にflatのまま。overviewではfocused windowだけがactive gradient、他はinactive色、
-  選択枠はpluginの`renderSelection`と同じactive色・`max(2, round(size*scale))`幅で描く。
+余白。Hyprlandは`Space::recheckWorkArea`で`general:gaps_out`分だけtilingのwork areaを内側へ縮め、pluginのalgorithm全体がそのboxに対して動く。macOS版は`Engine.tilingArea(for:)` (`Sources/OverflowKit/Engine/Engine.swift:410`) が同じ規則を持つ。keyは`[layout] inner-gap` (window間、Hyprlandの`gaps_in`) と`[layout] outer-gap` (work areaの縁、`gaps_out`) の2つで、`Sources/OverflowKit/Support/Config.swift:226-227`が定義し、`:446-447`が0以上を検証する。windowの配置もoverviewのcardも同じgeometryになる。`Engine.layoutGeometry` (`Sources/OverflowKit/Engine/Engine.swift:451`) のboxはpluginの`geometryFor(state, Box{0,0,w,h})`と同じcontent-relativeの座標で、screen座標への変換 (frameの書き込み、drop indicator、再構築) だけがtiling areaの原点を加算する。corner駐機 (`Sources/OverflowKit/Engine/Parker.swift`) とdrag判定は、生のworkAreaを使う。
+
+枠。macOSは他のprocessのwindowの内容をcompositeできない。枠はringであって内容ではないので、座標はdaemonが把握している。overviewは各previewにpluginと同じ位置に枠を描く。`[border]`のkeyは`Sources/OverflowKit/Support/Config.swift:228-235`の8つである。`size`、`active-color`、`active-color-secondary`、`active-angle`、`inactive-color`、`corner-radius`はHyprlandの`border_size`、`col.active_border`、`col.inactive_border`に対応する。既定値は`Sources/OverflowKit/Support/Config.swift:16-23`にある。`size`は3pxで、Hyprlandの2pxより1px太い。他のappのwindowに重ねるringは、compositor内の同じ幅のborderより細く見えるからである。activeは45°で`#7aa2f7`から`#bb9af7`へのgradient、inactiveは`#292e42`である。`glow-color`と`glow-radius`はHyprlandにない追加で、focused windowのringのまわりにblurのhaloを溢れさせる。`glow-color`が空文字 (既定) なら無効である。
+
+overviewのpreviewは常にflatである。focused windowだけがactiveのgradientで、他はinactive色である。選択枠はpluginの`renderSelection`と同じactive色で、幅は`max(2, round(size * scale))` (`Sources/OverflowKit/Support/OverviewAppearance.swift:21`) である。
 
 ## corner駐機の座標
 
-macOSのWindowServerはwindowを完全に画面外へ移動しようとすると大きな可視sliver
-(実測: 左右40px、下28px)を強制する。AeroSpaceと同じく、完全な画面外座標ではなく
-bottom cornerと意図的に1ptだけ交差する座標を使い、次の3段で対処する:
+macOSのWindowServerは、windowを完全に画面外へ動かそうとすると大きな可視のsliverを強制する。2026-08の実測では、左右は40px、下は28pxであった。AeroSpaceと同じく、bottomのcornerと1ptだけ交差する座標に置く。`Sources/OverflowKit/Engine/Parker.swift:10-22`が座標を出す。左下は`(left - width + 1, bottom - 1)`、右下は`(right - 1, bottom - 1)`である。cornerは`ParkCorner` (`Sources/OverflowKit/Contract/Parking.swift:1-3`) が選ぶ。完全に外へ押し出して、40×28ptのclampを誘発してはならない。
 
-1. off-viewport columnと駐機windowはAeroSpaceの`hideInCorner`と同じ座標へ置く。
-   左下=`(left-width+1, bottom-1)`、右下=`(right-1, bottom-1)`とし、1×1ptだけ
-   screenと交差させる。完全に外へ押し出して40×28pt clampを誘発してはならない。
-   横panはHyprlandの`windowsMove`と同じ横glideでanimationする
-   (`Engine.panSlidePlan`): 進入columnは進行方向のside edgeに1ptだけ交差する
-   positionへstageしてから横に滑り込み (この1px stripが「画面外から入ってくる
-   column」のcompositor相当)、退場columnは反対side edgeの1px stripまで滑り、
-   publication完了のsettleがcorner駐機frameを書く。corner→stripもstrip→cornerも
-   両端1pt sliver間の移動のため視認できない。cornerを直接endpointにすると下角から
-   斜めに出入りするためこの2段構成とする。workspace端のcrossはworkspace切替と同じ
-   縦slide (`workspacesIn/Out` 相当) でpublishする。3列/2列表示などでfocused tiled windowが新page外へ出た場合は、corner-hidden windowを
-   macOS key windowのまま残さず、新pageのanchorへAX focusを移す。両pageに残るwindowの
-   focusは維持する
-2. viewportはcolumn幅の倍数へsnap(盲目化復帰のreconstructはclamp座標から
-   40pxずれたviewportを出すため。ずれると左端に隙間ができ前columnの覗きが出る)
-3. focused windowは必ずreveal — macOSは新規windowを最前面に置き、AXに下げるAPIは
-   ない。revealはpublication時の`selectFocusedPage`に一元化し、`.focused` eventの
-   acknowledgeでは即時revealしない (echo抜けでviewportが引き戻されるため)。focus追従
-   +2秒reconcileでのfrontmost healにより、最前面windowは常に画面内
+- 横panはHyprlandの`windowsMove`と同じ横glideでanimationする。`Engine.panSlidePlan` (`Sources/OverflowKit/Engine/EngineSlide.swift:57`) は、進入するcolumnを進行方向のside edgeに1ptだけ交差する位置へ置いてから横へ滑らせる。退場するcolumnは反対側のside edgeの1px stripまで滑る。publication完了のsettleがcorner駐機のframeを書く。cornerもstripも1ptのsliverなので、両者の間の移動は視認できない。cornerを直接endpointにすると、下の角から斜めに出入りする。
+- workspaceの端を越えるcrossは、workspace切替と同じ縦slideでpublishする。
+- 3列や2列の表示で、focusedのtiled windowが新しいpageの外へ出たときは、cornerに隠れたwindowをmacOSのkey windowのまま残さず、新しいpageのanchorへfocusを移す。`Engine.panFocusHandoffNeeded` (`Sources/OverflowKit/Engine/EngineFocus.swift:565`) が判定する。両方のpageに残るwindowのfocusは維持する。
+- viewportはcolumn幅の倍数へsnapする。clampされた座標から復帰するときにviewportが40pxずれると、左端に隙間ができて、前のcolumnが覗く。
+- focused windowは必ずrevealする。macOSは新規windowを最前面に置き、AXに下げるAPIはない。revealはpublication時の`Engine.selectFocusedPage` (`Sources/OverflowKit/Engine/EngineFocus.swift:464`) に集める。`.focused` eventのacknowledgeでは即時revealしない。echo抜けでviewportが引き戻されるからである。
 
-`AXRaise`は使用しない。同一appの複数windowへ連続実行すると、model上のfocused IDが
-変わらなくてもWindowServer内部でkey windowが瞬間的に切り替わり、入力途中のkey eventが
-別windowへ送られる。AeroSpace式corner hidingで40×28pt sliverを回避したため、旧raise
-passと2秒周期のz-order自己修復は不要になった。
+`AXRaise`は条件付きで使う。`FocusArbiter.raiseEligible(assignedIndex:activeIndex:)` (`Sources/OverflowKit/Engine/FocusArbiter.swift:126-129`) は、windowがactive workspaceに割り当てられているときだけraiseを許す。同じappの複数のwindowへ無条件に`AXRaise`を実行すると、model上のfocused IDが変わらなくてもWindowServerのkey windowが瞬時に切り替わり、入力途中のkey eventが別のwindowへ送られる。zen modeは、panelをzen windowの上へraiseする (`Sources/OverflowKit/Engine/EngineZen.swift:34-47`)。`AXMinimized`は読み取りだけに使う (`Sources/OverflowKit/Windows/AXKernel.swift:247`)。`AXMinimized`による隠蔽は往復250〜275msのanimationが付き、100msの切替を損なうので採用しなかった (2026-08の実測)。focusの追従と2秒周期のreconcile (`Sources/OverflowKit/Engine/Engine.swift:355`) で、最前面のwindowは常に画面内に残る。
 
-現役workspaceが空のときだけ隅角が露出する。`AXMinimized`による完全隠蔽は
-往復250〜275msのanimationが付き100ms切替を損なうため不採用(実測)。
+経緯。2026-08-20にcorner駐機を導入し、旧raise passとz-orderの自己修復をやめた。その後に、raiseは`FocusArbiter`の条件付きに変わり、zen modeがpanelのraiseを追加した。
 
 ## maximize (Hyprland `fullscreen` mode 1 parity)
 

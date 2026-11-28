@@ -326,15 +326,11 @@ public struct Config: Equatable {
                 message: "[panel] takes only app subsections: [panel.app.<name>]"
             )
         }
-        var owners = schema.filter { $0.key == key }.map(\.section)
-        if panelAppKeys[key] != nil { owners.append("panel.app.<name>") }
-        owners.removeAll { $0 == section }
-        if owners.count == 1, let owner = owners.first {
-            let place = owner.isEmpty ? "the root section" : "[\(owner)]"
+        if let owner = soleOwner(of: key, outside: section) {
             return ConfigIssue(
                 line: line,
                 section: issueSection(section),
-                message: "unknown key `\(key)` in [\(issueSection(section))]; the key belongs to \(place)"
+                message: "unknown key `\(key)` in [\(issueSection(section))]; the key belongs to \(owner)"
             )
         }
         return ConfigIssue(
@@ -342,6 +338,14 @@ public struct Config: Equatable {
             section: issueSection(section),
             message: "unknown key `\(key)` in [\(issueSection(section))]"
         )
+    }
+
+    static func soleOwner(of key: String, outside section: String) -> String? {
+        var owners = schema.filter { $0.key == key }.map(\.section)
+        if panelAppKeys[key] != nil { owners.append("panel.app.<name>") }
+        owners.removeAll { $0 == section }
+        guard owners.count == 1, let owner = owners.first else { return nil }
+        return owner.isEmpty ? "the root section" : "[\(owner)]"
     }
 
     private static func stripComment(_ value: String) -> String {

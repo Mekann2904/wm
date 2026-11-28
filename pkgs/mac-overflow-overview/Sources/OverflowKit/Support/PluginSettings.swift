@@ -59,6 +59,25 @@ public final class PluginSettings {
         return value
     }
 
+    public var report: [ConfigIssue] {
+        var seen: Set<ConfigIssue> = []
+        let byLine = unread.sorted { left, right in
+            let a = line(left)
+            let b = line(right)
+            return a == b ? left < right : a < b
+        }
+        return (issues + byLine.map { key in
+            ConfigIssue(line: line(key), section: name, message: Self.unreadMessage(key, in: name))
+        }).filter { seen.insert($0).inserted }
+    }
+
+    private static func unreadMessage(_ key: String, in section: String) -> String {
+        guard let owner = Config.soleOwner(of: key, outside: section) else {
+            return "key `\(key)` was not read"
+        }
+        return "key `\(key)` was not read; the key belongs to \(owner)"
+    }
+
     public func fail(_ key: String, _ message: String) {
         issues.append(ConfigIssue(line: line(key), section: name, message: message))
     }

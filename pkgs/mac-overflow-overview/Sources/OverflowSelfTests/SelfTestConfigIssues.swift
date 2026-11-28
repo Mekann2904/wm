@@ -2,12 +2,51 @@
 import Foundation
 
 extension SelfTest {
+    static let fixtureConfig = """
+    visible-columns = 3
+
+    [animation]
+    duration-ms = slow
+
+    [layout]
+    duration-ms = 100
+
+    [capture]
+    frame-interval-ms = 40
+    idle-frame-interval-ms = 20
+
+    [zen]
+    width-fraction = 0
+
+    [bar]
+    width-fraction = 2
+
+    [panel]
+    nonsense
+    bundle-identifier = "x"
+
+    [panel.app.x]
+    bundle-identifier = "y"
+
+    [tabs]
+    width = 3
+
+    [plugin.caps-overlay]
+    enabled = false
+    colour = "red"
+
+    [plugin.wallpaper]
+    directory = "~/Pictures"
+    """
+
     func configIssues(_ text: String) -> [ConfigIssue] {
         Config.parse(text).issues
     }
 
     mutating func settingsOwnership() {
         configIssuesAreReportedPerLine()
+        unclaimedSectionsAreReportedOnce()
+        fixtureConfigIsReportedLineByLine()
         pluginSettingsAreReadThroughTheCursor()
     }
 
@@ -69,6 +108,83 @@ extension SelfTest {
         check(
             missing?.config == Config() && missing?.sections.isEmpty == true && missing?.issues.isEmpty == true,
             "a missing file is every default, no section and no issue"
+        )
+
+        let legacy = Config.parse("[panel]\nbundle-identifier = \"x\"\n\n[panel.app.extra]\nbundle-identifier = \"y\"")
+        check(
+            legacy.issues.map(\.message) == ["[panel] takes only app subsections: [panel.app.<name>]"]
+                && legacy.config.panel.apps.map(\.bundleIdentifier) == ["y"],
+            "a legacy [panel] app key is refused and the app subsection beside it is still accepted"
+        )
+    }
+
+    mutating func unclaimedSectionsAreReportedOnce() {
+        let installed = ["caps-overlay", "kitty-tint", "wallpaper"]
+        let load = Config.parse("[tabs]\nwidth = 3\nside = \"left\"\n\n[plugin.wallpaper]\ndirectory = \"/x\"")
+        let claimed = load.unclaimedSections(plugins: installed)
+        check(
+            claimed.map(\.description) == ["line 1, [tabs]: section [tabs] belongs to no installed plugin"],
+            "a section no core section and no installed plugin claims is reported once, with its header line"
+        )
+        check(
+            Config.parse("[plugin.tabs]\nwidth = 3").unclaimedSections(plugins: ["tabs"]).isEmpty
+                && Config.parse("[binds]\ncmd+q = none").unclaimedSections(plugins: []).isEmpty
+                && Config.parse("[panel.app.x]\nbundle-identifier = \"x\"").unclaimedSections(plugins: []).isEmpty,
+            "an installed plugin claims its section, and [binds] and [panel.app.<name>] are claimed without a plugin"
+        )
+        let grouped = Config.parse("[plugin.tabs.width]\nvalue = 1")
+        check(
+            grouped.unclaimedSections(plugins: ["tabs"]).map(\.message)
+                == ["section [plugin.tabs.width] belongs to no installed plugin"],
+            "[plugin.<name>.<group>] is a section that belongs to no installed plugin"
+        )
+        let cursor = load.settings(for: "wallpaper")
+        _ = cursor.string("directory", default: "")
+        check(
+            cursor.report.isEmpty,
+            "a plugin that reads every key of its section reports nothing"
+        )
+        let typo = Config.parse("[plugin.wallpaper]\ndirectory = \"/x\"\nsolid-black-threshold = 4\ncolour = \"red\"")
+        let unread = typo.settings(for: "wallpaper")
+        _ = unread.string("directory", default: "")
+        check(
+            unread.report.map(\.description) == [
+                "line 3, [plugin.wallpaper]: key `solid-black-threshold` was not read; the key belongs to [kitty]",
+                "line 4, [plugin.wallpaper]: key `colour` was not read",
+            ],
+            "keys of a plugin section that the plugin never reads are reported with their lines, and a key one core section owns names it"
+        )
+    }
+
+    mutating func fixtureConfigIsReportedLineByLine() {
+        let load = Config.parse(SelfTest.fixtureConfig)
+        let issues = ConfigIssueReport.ordered(
+            load.issues + load.unclaimedSections(plugins: ["caps-overlay", "kitty-tint", "wallpaper"])
+        )
+        check(
+            issues.map(\.description) == [
+                "line 4, [animation]: invalid value `slow` for `duration-ms`; the line is skipped",
+                "line 7, [layout]: unknown key `duration-ms` in [layout]; the key belongs to [animation]",
+                "line 11, [capture]: idle-frame-interval-ms = 20 is below frame-interval-ms = 40; both keys keep their defaults",
+                "line 14, [zen]: `width-fraction` = 0 is outside (0, 1]; the key keeps its default",
+                "line 17, [bar]: unknown key `width-fraction` in [bar]",
+                "line 20, [panel]: cannot parse `nonsense` as `key = value`",
+                "line 21, [panel]: [panel] takes only app subsections: [panel.app.<name>]",
+                "line 26, [tabs]: section [tabs] belongs to no installed plugin",
+                "line 31, [plugin.caps-overlay]: unknown key `colour` in [plugin.caps-overlay]",
+            ],
+            "the fixture config yields exactly its expected issues, in file order"
+        )
+        check(
+            load.config.visibleColumns == 3
+                && load.config.animationDurationMs == Config().animationDurationMs
+                && load.config.zen.widthFraction == Config().zen.widthFraction
+                && load.config.captureFrameIntervalMs == Config().captureFrameIntervalMs
+                && load.config.captureIdleFrameIntervalMs == Config().captureIdleFrameIntervalMs
+                && load.config.panel.apps.map(\.bundleIdentifier) == ["y"]
+                && !load.config.capsOverlay.enabled
+                && load.sections["plugin.wallpaper"] == ["directory": "\"~/Pictures\""],
+            "every other line of the fixture applies: the good key, the app subsection, the caps key the plugin reads, the wallpaper directory"
         )
     }
 }

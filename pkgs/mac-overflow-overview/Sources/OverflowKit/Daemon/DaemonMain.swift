@@ -24,9 +24,6 @@ enum DaemonMain {
             let issue = ConfigIssue(line: 0, section: "root", message: "cannot read the config file: \(error); using defaults")
             load = ConfigLoad(issues: [issue])
         }
-        for issue in load.issues {
-            FileHandle.standardError.write(Data("[mac-overflow-overview] config: \(issue)\n".utf8))
-        }
 
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
@@ -59,6 +56,11 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
     let server: Ipc.Server
     var plugins: [(name: String, plugin: any OverflowPlugin, settings: PluginSettings)]
     let events: PluginEvents
+    var configIssues = ConfigIssueReport()
+
+    private var settingsReports: [ConfigIssue] {
+        plugins.flatMap { $0.settings.report }
+    }
     let configPath: String
     let input = InputController()
     var liveTimer: Timer?
@@ -103,10 +105,20 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         handlerBox.handler = { [weak self] request, respond in
             self?.handle(request, respond: respond) ?? respond(.failure("daemon gone"))
         }
+        noteConfigIssues(load.issues + load.unclaimedSections(plugins: installed.map(\.name)) + settingsReports)
         engine.overlay = overlay
         engine.activeBorder = activeBorder
         engine.capture.onFrameArrival = { [weak overlay] id in
             overlay?.noteCaptureFrame(id: id)
+        }
+    }
+
+    func noteConfigIssues(_ issues: [ConfigIssue]) {
+        let ordered = ConfigIssueReport.ordered(issues)
+        configIssues = ConfigIssueReport(ordered)
+        for issue in ordered {
+            Trace.log("config: \(issue)")
+            FileHandle.standardError.write(Data("[mac-overflow-overview] config: \(issue)\n".utf8))
         }
     }
 
@@ -472,9 +484,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
             } catch {
                 return .failure("reload-config: \(error)")
             }
-            for issue in load.issues {
-                FileHandle.standardError.write(Data("[mac-overflow-overview] config: \(issue)\n".utf8))
-            }
             engine.reloadConfig(load.config)
             input.updateConfig(load.config)
             for index in plugins.indices {
@@ -486,6 +495,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
                 )
                 plugins[index].settings = settings
             }
+            noteConfigIssues(load.issues + load.unclaimedSections(plugins: plugins.map(\.name)) + settingsReports)
             refreshSidePanelButton()
             return .success()
 

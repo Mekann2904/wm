@@ -328,7 +328,7 @@ OverflowKit	Support	plugin	func	Config.parse	public static func parse(_ text: St
 OverflowKit	Support	plugin	func	Config.rgbaHex	public static func rgbaHex(_ string: String) -> (red: Double, green: Double, blue: Double, alpha: Double)?
 OverflowKit	Support	plugin	var	Config.visibleColumns	public var visibleColumns: Int = 2
 OverflowKit	Support	plugin	var	Config.zen	public var zen = ZenConfig()
-OverflowKit	Support	plugin	type	ConfigIssue	public struct ConfigIssue: Equatable, CustomStringConvertible
+OverflowKit	Support	plugin	type	ConfigIssue	public struct ConfigIssue: Hashable, CustomStringConvertible
 OverflowKit	Support	plugin	var	ConfigIssue.description	public var description: String
 OverflowKit	Support	plugin	init	ConfigIssue.init	public init(line: Int, section: String, message: String)
 OverflowKit	Support	plugin	let	ConfigIssue.line	public let line: Int
@@ -336,13 +336,15 @@ OverflowKit	Support	plugin	let	ConfigIssue.message	public let message: String
 OverflowKit	Support	plugin	let	ConfigIssue.section	public let section: String
 OverflowKit	Support	plugin	type	ConfigIssueReport	public struct ConfigIssueReport: Codable, Equatable
 OverflowKit	Support	plugin	let	ConfigIssueReport.count	public let count: Int
-OverflowKit	Support	plugin	init	ConfigIssueReport.init	public init(_ issues: [ConfigIssue])
+OverflowKit	Support	plugin	init	ConfigIssueReport.init	public init(_ issues: [ConfigIssue] = [])
 OverflowKit	Support	plugin	let	ConfigIssueReport.lineLimit	public static let lineLimit = 20
 OverflowKit	Support	plugin	let	ConfigIssueReport.lines	public let lines: [String]
+OverflowKit	Support	plugin	func	ConfigIssueReport.ordered	public static func ordered(_ issues: [ConfigIssue]) -> [ConfigIssue]
 OverflowKit	Support	plugin	type	ConfigLoad	public struct ConfigLoad
 OverflowKit	Support	plugin	let	ConfigLoad.config	public let config: Config
 OverflowKit	Support	plugin	let	ConfigLoad.issues	public let issues: [ConfigIssue]
 OverflowKit	Support	plugin	let	ConfigLoad.sections	public let sections: [String: [String: String]]
+OverflowKit	Support	plugin	func	ConfigLoad.unclaimedSections	public func unclaimedSections(plugins: [String]) -> [ConfigIssue]
 OverflowKit	Support	plugin	type	Ipc	public enum Ipc
 OverflowKit	Support	plugin	type	Ipc.Request	public struct Request: Codable, Equatable
 OverflowKit	Support	plugin	var	Ipc.Request.args	public var args: [String] = []
@@ -380,6 +382,7 @@ OverflowKit	Support	plugin	var	PluginSettings.issues	public private(set) var iss
 OverflowKit	Support	plugin	var	PluginSettings.line	public var line: (_ key: String) -> Int =
 OverflowKit	Support	plugin	let	PluginSettings.name	public let name: String
 OverflowKit	Support	plugin	var	PluginSettings.read	public var read: Set<String>
+OverflowKit	Support	plugin	var	PluginSettings.report	public var report: [ConfigIssue]
 OverflowKit	Support	plugin	func	PluginSettings.string	public func string(_ key: String, default fallback: String) -> String
 OverflowKit	Support	plugin	func	PluginSettings.stringArray	public func stringArray(_ key: String, default fallback: [String]) -> [String]
 OverflowKit	Support	plugin	var	PluginSettings.unread	public var unread: Set<String>

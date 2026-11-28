@@ -1,6 +1,6 @@
 import Foundation
 
-public struct ConfigIssue: Equatable, CustomStringConvertible {
+public struct ConfigIssue: Hashable, CustomStringConvertible {
     public let line: Int
     public let section: String
     public let message: String
@@ -41,13 +41,33 @@ public struct ConfigIssueReport: Codable, Equatable {
     public let count: Int
     public let lines: [String]
 
-    public init(_ issues: [ConfigIssue]) {
-        count = issues.count
-        lines = issues.prefix(Self.lineLimit).map(\.description)
+    public init(_ issues: [ConfigIssue] = []) {
+        let ordered = Self.ordered(issues)
+        count = ordered.count
+        lines = ordered.prefix(Self.lineLimit).map(\.description)
+    }
+
+    public static func ordered(_ issues: [ConfigIssue]) -> [ConfigIssue] {
+        issues.enumerated().sorted { left, right in
+            let a = left.element.line
+            let b = right.element.line
+            return a == b ? left.offset < right.offset : a < b
+        }.map(\.element)
     }
 }
 
 extension ConfigLoad {
+    public func unclaimedSections(plugins: [String]) -> [ConfigIssue] {
+        let claimed = Config.coreSections.union(["binds"]).union(plugins.map { "plugin.\($0)" })
+        return sections.keys.filter { !claimed.contains($0) }.sorted { left, right in
+            let a = lines[left]?[""] ?? 0
+            let b = lines[right]?[""] ?? 0
+            return a == b ? left < right : a < b
+        }.map {
+            ConfigIssue(line: lines[$0]?[""] ?? 0, section: $0, message: "section [\($0)] belongs to no installed plugin")
+        }
+    }
+
     func settings(for plugin: String) -> PluginSettings {
         let name = "plugin.\(plugin)"
         let lines = lines[name] ?? [:]

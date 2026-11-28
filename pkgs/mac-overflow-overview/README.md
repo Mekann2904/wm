@@ -33,6 +33,8 @@ pluginのfileは自分のrepositoryに置き、そのdirectoryを属性名込み
 - `extraFrameworks`の各名前はpluginのcompile行とlink行に`-framework <name>`として乗る。`extraSwiftFlags`のような他のescape hatchはない (flagは`-I`を足して境界を動かせるから)。
 - `settings`が`null`なら、そのbuildの出力がそのまま返る。`settings`を渡すと、返る出力はbuildの`bin/`以外の各top-level entryへのlink、`bin/` (binary以外の各fileへのlinkと`bin/mac-overflow-overview`。buildのbinaryを`--config <そのfileのstore path>`付きでexecする`makeWrapper`のwrapper)、`share/mac-overflow-overview/config.toml` (`pkgs/mac-overflow-overview-config.nix`の`toConfigText`が`settings`を生成されたschema `pkgs/mac-overflow-overview-settings.nix`に対して評価してから書く) である。設定を変えるとそのwrapperと`config.toml`だけがbuildし直り、Swiftのbuildは同じstore pathを再利用する。`settings`の中身は[「nixの`settings`引数」](#nixのsettings引数)に書く。
 
+- pluginが`integrations/`を持つと、buildの`installPhase`がそれを`share/mac-overflow-overview/<Name>/integrations/`へ入れる (`AgentMonitor`なら`share/mac-overflow-overview/AgentMonitor/integrations/pi-agent-state.ts`)。repositoryの外のpluginも`external/<Name>/integrations/`から同じpathへ入る。`settings`を渡すwrapperはbuildの`share/`をlinkせず`$out/share/`へmergeするので、そのfileは`config.toml`と並ぶ。operatorのnix設定はそのstore pathを`"${mac-overflow-overview}/share/mac-overflow-overview/AgentMonitor/integrations/pi-agent-state.ts"`として参照し、pi拡張として`~/.pi/agent/extensions/`へ置く (このrepositoryに配置はない。現在の配置先は`~/.pi/agent/extensions/mac-bar-agent-state.ts`)。
+
 nixは評価の時点で、buildを始める前に次を拒む。
 
 ```text
@@ -297,7 +299,7 @@ same binaryの`mac-overflow-overview bar` processがstatus barを描く (daemon�
 - **表示**: 背景は無色透明で、各displayの上端にstripを置く。高さは実測のnative menu bar (WindowServer layer 24 = 57pt) に一致させる。native menu barを持たないdisplay (BetterDisplayの仮想screen等) は`visibleFrame`の上端insetが0のままbarだけ被さるため、`MonitorInfo.barTopReservation`がwork area上端に不足分を予約する (24ptのscaled menu barなら33pt。insetがbar高以上なら予約なし)。中央clusterはclockで、書式`%Y/%m/%d %H:%M:%S`、全display中央、秒粒度で毎秒再描画する。card列 (Pi/Codexの稼働状況、`AgentMonitor/AgentMonitor.swift`) はsession単位で、piはlive pidごと、codexはfresh rolloutごとに1枚ずつ、各cardは自身のWORKING/IDLEと識別label (session cwdのbasename) を持つ。card列はメニュー項目が描かれない中央予約帯 (notch画面はnotch左端、それ以外は中央clock slot) の手前に右揃えで置く。bar processはdaemonに依存しない。window levelはmainMenu (24) で、menu類 (popUpMenu=101) よりは下。
 - **click**: clockをclickするとカレンダーpopup (月送り‹ ›、「今日」、日曜始まりグリッド、本日丸付き。2列で、左がcalendar、右がDNS切り替えcard列) をtoggleする。hoverでは開かない。popupはpopup外をclickするまで開いたまま (outside click dismiss)。DNS cardは`networksetup -setdnsservers`でCloudflare/Google/DHCPを切り替え、set後にgetで読み戻した実際の状態を表示する。card右端の実測latencyはpopupを開くたびに`dig`で測る (min of 2、cache付き。詳細は`BarDns.swift`)。
 - **data源**: clockは秒境界timer。agent monitorはlifecycle報告とsession file検出の多層構成で、cardはsession単位 (`AgentMonitor/AgentMonitor.swift`)。
-  1. lifecycle報告: `~/.pi/agent/extensions/`へ置くpi拡張 (`agent-integrations/pi-agent-state.ts`) がlifecycle eventごとに`~/.local/state/mac-overflow-overview/agents/<pid>.json`へworking/idleとcwdを報告する。報告がある間はbarはそれだけを信じる。pi cardはlive pidごとに1枚。
+  1. lifecycle報告: `~/.pi/agent/extensions/`へ置くpi拡張 (`AgentMonitor` pluginの`integrations/pi-agent-state.ts`。installされたbinaryでは`share/mac-overflow-overview/AgentMonitor/integrations/pi-agent-state.ts`、checkoutでは`plugins/AgentMonitor/integrations/pi-agent-state.ts`) がlifecycle eventごとに`~/.local/state/mac-overflow-overview/agents/<pid>.json`へworking/idleとcwdを報告する。報告がある間はbarはそれだけを信じる。pi cardはlive pidごとに1枚。
   2. session file末尾検出: 拡張install前に起動したpi (reportのないpid) はlibprocでcwdを取り、そのcwdの最新session fileの末尾から判定する。turn開始eventを外部hookに露出しないcodex (`notify`は`agent-turn-complete`のみ) はfresh rolloutごとに1枚で、末尾エントリから判定する (working表示はmtime鮮度3分、card存続は同10分)。
 
   起動プロセス発見・recordの生存確認・crash残留record掃除は`ps -axo pid=,command=`の15s周期走査である。DNS状態は`networksetup -getdnsservers`で読む。
@@ -567,7 +569,7 @@ nix-build -E 'with import <nixpkgs> {}; callPackage ./pkgs/mac-overflow-overview
 result/bin/mac-overflow-overview --self-test
 ```
 
-`checkPhase`が`--self-test`を実行する。Hyprland版ctestの互換性testに加え、bezier移植・config parser (寛容なparseのissueとplugin設定のcursor、nixの`settings`からrenderした設定文、`--config PATH`のparseを含む)・駐機geometry・workspace navigation・IPC parserのtestを含む。AXとScreenCaptureKitの実機挙動は手動確認。`--self-test`のtraceは一時ディレクトリへ書き、liveの`trace.log`と`trace.enabled`には触れない。
+`checkPhase`が`--self-test`を実行する。Hyprland版ctestの互換性testに加え、bezier移植・config parser (寛容なparseのissueとplugin設定のcursor、nixの`settings`からrenderした設定文、`--config PATH`のparseを含む)・駐機geometry・workspace navigation・IPC parserのtestを含む。AXとScreenCaptureKitの実機挙動は手動確認。`--self-test`のtraceは一時ディレクトリへ書き、liveの`trace.log`と`trace.enabled`には触れない。installされたbinaryの`--self-test`は、そのbinaryの`../share/mac-overflow-overview/AgentMonitor/integrations/pi-agent-state.ts` (installされたcopy) を読み、checkoutでは`plugins/AgentMonitor/integrations/pi-agent-state.ts`を読んでpi拡張の報告形式を確かめる。
 
 `--self-test`と`--bench`は`Sources/OverflowSelfTests/` (`OverflowSelfTests`) に入る。
 

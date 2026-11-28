@@ -297,9 +297,6 @@ OverflowKit	Spaces	plugin	func	WorkspaceStore.workspace	public func workspace(id
 OverflowKit	Spaces	plugin	func	WorkspaceStore.workspaceIDs	public func workspaceIDs(for monitor: MonitorId) -> [Int]
 OverflowKit	Spaces	plugin	func	WorkspaceStore.workspaces	public func workspaces(for monitor: MonitorId) -> [Workspace]
 OverflowKit	Support	plugin	type	Config	public struct Config: Equatable
-OverflowKit	Support	plugin	type	Config.BarConfig	public struct BarConfig: Equatable
-OverflowKit	Support	plugin	init	Config.BarConfig.init	public init()
-OverflowKit	Support	plugin	var	Config.BarConfig.remoteAgentHosts	public var remoteAgentHosts: [String] = []
 OverflowKit	Support	plugin	type	Config.BorderConfig	public struct BorderConfig: Equatable
 OverflowKit	Support	plugin	var	Config.BorderConfig.activeAngle	public var activeAngle: Double = 45
 OverflowKit	Support	plugin	var	Config.BorderConfig.activeColor	public var activeColor = "#7aa2f7"
@@ -342,7 +339,6 @@ OverflowKit	Support	plugin	type	Config.ZenConfig	public struct ZenConfig: Equata
 OverflowKit	Support	plugin	init	Config.ZenConfig.init	public init()
 OverflowKit	Support	plugin	var	Config.ZenConfig.widthFraction	public var widthFraction: Double = 0.6
 OverflowKit	Support	plugin	var	Config.animationDurationMs	public var animationDurationMs: Double = 0
-OverflowKit	Support	plugin	var	Config.bar	public var bar = BarConfig()
 OverflowKit	Support	plugin	var	Config.bezier	public var bezier: BezierCurve
 OverflowKit	Support	plugin	var	Config.border	public var border = BorderConfig()
 OverflowKit	Support	plugin	var	Config.captureFrameIntervalMs	public var captureFrameIntervalMs: Double = 33

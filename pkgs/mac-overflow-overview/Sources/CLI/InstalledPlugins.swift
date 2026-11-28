@@ -1,3 +1,4 @@
+import AgentMonitor
 import CapsOverlay
 import KittyTint
 import Wallpaper
@@ -6,11 +7,13 @@ import OverflowSelfTests
 
 enum InstalledPlugins {
     static let plugins: [(name: String, daemon: (any OverflowPlugin.Type)?, bar: (any BarPlugin.Type)?)] = [
+        (name: "agent-monitor", daemon: nil, bar: AgentMonitor.Feature.self),
         (name: "caps-overlay", daemon: CapsOverlay.Feature.self, bar: nil),
         (name: "kitty-tint", daemon: KittyTint.Feature.self, bar: nil),
         (name: "wallpaper", daemon: Wallpaper.Feature.self, bar: nil),
     ]
     static let selfTestSuites: [SelfTestSuite] =
+        AgentMonitor.Feature.selfTests +
         CapsOverlay.Feature.selfTests +
         Wallpaper.Feature.selfTests
 }

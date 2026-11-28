@@ -530,8 +530,8 @@ extension SelfTest {
         [plugin.wallpaper]
         directory = "/nix/store/wallpapers"
 
-        [bar]
-        remote-agent-hosts = ["buildbox", "user@desktop"]
+        [plugin.agent-monitor]
+        remote-hosts = ["buildbox", "user@desktop"]
         """
         let load = Config.parse(text)
         check(load.issues.isEmpty, "a valid config parses with no issue: \(load.issues.map(\.description).joined(separator: "; "))")
@@ -572,13 +572,6 @@ extension SelfTest {
             load.sections["plugin.wallpaper"] == ["directory": "\"/nix/store/wallpapers\""],
             "the plugin.wallpaper section is stored for the plugin, quotes included"
         )
-        check(config.bar.remoteAgentHosts == ["buildbox", "user@desktop"], "bar remote-agent-hosts parsed as a string array")
-
-        check(configIssues("[bar]\nremote-agent-hosts = []").isEmpty, "empty remote-agent-hosts accepted")
-        check(!configIssues("[bar]\nremote-agent-hosts = [buildbox]").isEmpty, "unquoted host entries rejected")
-        check(!configIssues("[bar]\nremote-agent-hosts = [\"a b\"]").isEmpty, "hosts containing whitespace rejected")
-        check(!configIssues("[bar]\nremote-agent-hosts = \"buildbox\"").isEmpty, "a bare string is not a host list")
-        check(!configIssues("[bar]\nremote-poll = 5").isEmpty, "unknown bar key rejected")
 
         check(!configIssues("visible-columns = 5").isEmpty, "out-of-range columns rejected")
         check(!configIssues("[layout]\ninner-gap = -1").isEmpty, "negative inner gap rejected")
@@ -640,21 +633,13 @@ extension SelfTest {
         width-fraction = 0.25
         width = 420
 
-        [bar]
-        remote-agent-hosts = [ "build,alias", "buildbox" ]
+        [plugin.agent-monitor]
+        remote-hosts = [ "build,alias", "buildbox" ]
         """
         let config = Config.parse(text).config
         check(
-            config.bar.remoteAgentHosts == ["build,alias", "buildbox"],
-            "a comma inside a JSON-quoted host stays inside that host"
-        )
-        check(
             config.visibleColumns == 3 && near(config.panel.widthFraction, 0.25) && near(config.panel.width, 420),
             "settings beside a comma-bearing host keep the values the document gives them"
-        )
-        check(
-            Config.parse("visible-columns = 3").config.bar.remoteAgentHosts.isEmpty,
-            "a document without remote-agent-hosts keeps the empty default"
         )
     }
 

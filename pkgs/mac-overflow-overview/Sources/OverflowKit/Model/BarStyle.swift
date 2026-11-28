@@ -22,21 +22,6 @@ enum BarStyle {
             ?? .systemFont(ofSize: statusFontSize, weight: .semibold)
     }
 
-    static func agentTitleFont() -> NSFont {
-        NSFont(name: fontFamily, size: 11)
-            ?? .systemFont(ofSize: 11, weight: .semibold)
-    }
-
-    static func agentDetailFont() -> NSFont {
-        NSFont(name: fontFamily, size: 8)
-            ?? .systemFont(ofSize: 8, weight: .medium)
-    }
-
-    static func agentStatusFont() -> NSFont {
-        NSFont(name: fontFamily, size: 7)
-            ?? .systemFont(ofSize: 7, weight: .bold)
-    }
-
     static func textColor(alpha: Double) -> NSColor {
         NSColor.white.withAlphaComponent(CGFloat(alpha))
     }

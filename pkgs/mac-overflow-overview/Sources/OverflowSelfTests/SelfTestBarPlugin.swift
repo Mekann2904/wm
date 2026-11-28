@@ -138,15 +138,15 @@ extension SelfTest {
         )
         let items = controller.makeItems(for: .leading)
         check(
-            items.map(\.extent) == [0, 0, 40, 30] && items.first is AgentCardsItem,
-            "a plugin with no item for a slot adds nothing, and the plugins' items follow the bar's own in plugin order"
+            items.map(\.extent) == [0, 40, 30],
+            "a plugin with no item for a slot adds nothing, and the plugins' items follow each other in plugin order"
         )
         let view = BarPanelView(frame: NSRect(x: 0, y: 0, width: 1600, height: 57))
         view.setLeadingItems(items)
         check(
-            !items[1].isPlaced && items[1].frame == .zero
-                && items[2].isPlaced && items[2].frame == NSRect(x: 714, y: 0, width: 40, height: 57)
-                && items[3].isPlaced && items[3].frame == NSRect(x: 762, y: 0, width: 30, height: 57),
+            !items[0].isPlaced && items[0].frame == .zero
+                && items[1].isPlaced && items[1].frame == NSRect(x: 714, y: 0, width: 40, height: 57)
+                && items[2].isPlaced && items[2].frame == NSRect(x: 762, y: 0, width: 30, height: 57),
             "a zero-extent item gets no frame, and the placed plugins pack right to left in plugin order"
         )
     }

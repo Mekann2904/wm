@@ -82,13 +82,6 @@ public struct Config: Equatable {
 
     public var border = BorderConfig()
     public var panel = PanelConfig()
-    public struct BarConfig: Equatable {
-        public var remoteAgentHosts: [String] = []
-
-        public init() {}
-    }
-
-    public var bar = BarConfig()
 
     public var kitty = KittyConfig()
     public var zen = ZenConfig()
@@ -257,7 +250,6 @@ public struct Config: Equatable {
         key("kitty", "normal-inactive-tab-background", \Config.kitty.normalInactiveTabBackground, stringValue),
         key("kitty", "solid-black-threshold", \Config.kitty.solidBlackThreshold, intValue),
         key("zen", "width-fraction", \Config.zen.widthFraction, doubleValue),
-        key("bar", "remote-agent-hosts", \Config.bar.remoteAgentHosts, stringArrayValue),
     ]
 
     static let coreSections: Set<String> = Set(schema.map(\.section))
@@ -432,13 +424,6 @@ public struct Config: Equatable {
             reset(path)
         }
 
-        if let host = bar.remoteAgentHosts.first(where: { $0.isEmpty || $0.contains(where: \.isWhitespace) }) {
-            fail(
-                "bar", "remote-agent-hosts",
-                "holds `\(host)`, which is empty or has whitespace; the key keeps its default"
-            )
-            bar.remoteAgentHosts = []
-        }
         if !(2...4).contains(visibleColumns) {
             fail("root", "visible-columns", "= \(visibleColumns) is outside 2...4; the key keeps its default")
             reset(\.visibleColumns)

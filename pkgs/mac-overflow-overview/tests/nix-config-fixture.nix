@@ -13,7 +13,6 @@
       "border.corner-radius-overrides" = {
         "com.apple.Safari" = 12;
       };
-      bar.remote-agent-hosts = [ "buildbox" "user@desktop" ];
       panel = {
         width = 420;
         apps = [
@@ -28,6 +27,7 @@
       "cmd+q" = "none";
     };
     plugin = {
+      "agent-monitor".remote-hosts = [ "buildbox" "user@desktop" ];
       wallpaper.directory = "~/Pictures/Wall Papers";
       "caps-overlay" = {
         enabled = true;

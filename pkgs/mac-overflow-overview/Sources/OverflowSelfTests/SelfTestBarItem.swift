@@ -2,7 +2,7 @@
 import AppKit
 import Foundation
 
-private final class FixtureItem: NSView, BarItem {
+final class FixtureItem: NSView, BarItem {
     var onExtentChanged: (() -> Void)?
     var presses: [(button: BarPress, point: NSPoint)] = []
     var shownCount = 0
@@ -78,6 +78,19 @@ extension SelfTest {
         let popupFrame = NSRect(x: 0, y: -450, width: 600, height: 500)
         BarController.forwardPresses(leftEdge: true, rightEdge: true, at: NSPoint(x: 90, y: 30), panels: panels, popupFrame: popupFrame)
         check(first.presses.count == 2, "a press inside the popup frame never reaches a leading item")
+
+        let gapLeft = FixtureItem(100)
+        let gapRight = FixtureItem(50)
+        let gapped = [[
+            BarItemPlacement(item: gapLeft, frame: NSRect(x: 0, y: 0, width: 100, height: 57)),
+            BarItemPlacement(item: gapRight, frame: NSRect(x: 200, y: 0, width: 50, height: 57)),
+        ]]
+        BarController.forwardPresses(leftEdge: true, rightEdge: true, at: NSPoint(x: 150, y: 20), panels: gapped, popupFrame: nil)
+        BarController.forwardPresses(leftEdge: true, rightEdge: true, at: NSPoint(x: 210, y: 20), panels: [], popupFrame: nil)
+        check(
+            gapLeft.presses.isEmpty && gapRight.presses.isEmpty,
+            "the gap between items and an empty frame list never hit"
+        )
 
         let width = CalendarPopupPanel.size(forScreenWidth: 1512, notchWidth: 347, columns: 2).width
         func makePopup(contentTopInset: CGFloat, onCloseRequested: @escaping () -> Void = {}) -> CalendarPopupView {

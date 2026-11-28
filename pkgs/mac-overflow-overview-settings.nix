@@ -115,14 +115,6 @@ lib.modules.evalModules {
                 };
                 default = { };
               };
-              bar = mkOption {
-                type = types.submodule {
-                  options = {
-                    remote-agent-hosts = mkOption { type = types.listOf types.str; default = [ ]; };
-                  };
-                };
-                default = { };
-              };
             };
           };
           default = { };
@@ -132,6 +124,14 @@ lib.modules.evalModules {
           type = types.submodule {
             freeformType = types.attrsOf types.anything;
             options = {
+              agent-monitor = mkOption {
+                type = types.submodule {
+                  options = {
+                    remote-hosts = mkOption { type = types.listOf types.str; default = [ ]; };
+                  };
+                };
+                default = { };
+              };
               caps-overlay = mkOption {
                 type = types.submodule {
                   options = {

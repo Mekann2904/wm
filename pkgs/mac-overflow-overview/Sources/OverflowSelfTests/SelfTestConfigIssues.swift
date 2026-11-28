@@ -18,7 +18,7 @@ extension SelfTest {
     [zen]
     width-fraction = 0
 
-    [bar]
+    [kitty]
     width-fraction = 2
 
     [panel]
@@ -96,9 +96,9 @@ extension SelfTest {
             "an unknown key names the one section that knows it"
         )
 
-        let unhinted = configIssues("[bar]\nwidth-fraction = 2")
+        let unhinted = configIssues("[kitty]\nwidth-fraction = 2")
         check(
-            unhinted.map(\.message) == ["unknown key `width-fraction` in [bar]"],
+            unhinted.map(\.message) == ["unknown key `width-fraction` in [kitty]"],
             "an unknown key two sections know carries no hint"
         )
 
@@ -198,7 +198,7 @@ extension SelfTest {
                 "line 7, [layout]: unknown key `duration-ms` in [layout]; the key belongs to [animation]",
                 "line 11, [capture]: idle-frame-interval-ms = 20 is below frame-interval-ms = 40; both keys keep their defaults",
                 "line 14, [zen]: `width-fraction` = 0 is outside (0, 1]; the key keeps its default",
-                "line 17, [bar]: unknown key `width-fraction` in [bar]",
+                "line 17, [kitty]: unknown key `width-fraction` in [kitty]",
                 "line 20, [panel]: cannot parse `nonsense` as `key = value`",
                 "line 21, [panel]: [panel] takes only app subsections: [panel.app.<name>]",
                 "line 26, [tabs]: section [tabs] belongs to no installed plugin",

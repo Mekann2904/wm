@@ -1,4 +1,5 @@
 import AppKit
+import OverflowKit
 
 final class AgentCardsItem: NSView, BarItem {
     static let cardWidth: CGFloat = 178
@@ -48,8 +49,8 @@ final class AgentCardsItem: NSView, BarItem {
         let pillInnerPad: CGFloat = 4
         let pillHeight: CGFloat = 14
 
-        let titleFont = BarStyle.agentTitleFont()
-        let detailFont = BarStyle.agentDetailFont()
+        let titleFont = AgentStyle.titleFont()
+        let detailFont = AgentStyle.detailFont()
         let titleTopInset = verticalPad + titleFont.ascender
         let detailBottomInset = verticalPad - detailFont.descender
         let pillCenterInset = detailBottomInset + (detailFont.ascender + detailFont.descender) / 2
@@ -69,7 +70,7 @@ final class AgentCardsItem: NSView, BarItem {
                 width: iconWidth,
                 height: iconHeight
             )
-            let embeddedIcon = session.kind == .pi ? BarAssets.piIcon : BarAssets.codexIcon
+            let embeddedIcon = session.kind == .pi ? AgentAssets.piIcon : AgentAssets.codexIcon
             if let icon = embeddedIcon {
                 NSColor.white.set()
                 icon.draw(in: iconFrame)
@@ -104,7 +105,7 @@ final class AgentCardsItem: NSView, BarItem {
 
             let status = CodingAgentDetection.statusPillText(for: session.state)
             let statusAttributes: [NSAttributedString.Key: Any] = [
-                .font: BarStyle.agentStatusFont(),
+                .font: AgentStyle.statusFont(),
                 .foregroundColor: NSColor.white.withAlphaComponent(1),
             ]
             let statusSize = (status as NSString).size(withAttributes: statusAttributes)

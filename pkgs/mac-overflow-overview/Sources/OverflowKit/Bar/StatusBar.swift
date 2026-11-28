@@ -26,10 +26,6 @@ final class BarController {
     private var clockLabel: String?
     private var clockTimer: Timer?
 
-    private let agentMonitor: CodingAgentMonitor
-    private var agentSessions: [CodingAgentSession] = []
-    private var dismissedTriagePids: Set<Int32> = []
-
     private let dnsSwitcher = DnsSwitchController()
 
     private let dnsLatency = DnsLatencyController()
@@ -53,7 +49,6 @@ final class BarController {
 
     init(config: Config = Config(), barPlugins: [(name: String, plugin: any BarPlugin)] = []) {
         self.barPlugins = barPlugins
-        agentMonitor = CodingAgentMonitor(remoteHosts: config.bar.remoteAgentHosts)
         tint = WallpaperTintController(config: config)
         tint?.onChange = { [weak self] solid in
             self?.setWallpaperSolidBlack(solid)
@@ -61,10 +56,6 @@ final class BarController {
     }
 
     func start() {
-        agentMonitor.onChange = { [weak self] sessions in
-            self?.publishAgentSessions(sessions)
-        }
-        agentMonitor.start()
         rebuildPanels()
         startPlugins()
 
@@ -90,7 +81,6 @@ final class BarController {
         screenObserver = nil
         clockTimer?.invalidate()
         clockTimer = nil
-        agentMonitor.stop()
         clockWatchTimer?.invalidate()
         clockWatchTimer = nil
         removeClickDismissMonitors()
@@ -176,16 +166,7 @@ final class BarController {
         let own: [any BarItem]
         switch slot {
         case .leading:
-            let cards = AgentCardsItem()
-            cards.sessions = agentSessions
-            cards.onPress = { [weak self] sessionIndex, button in
-                guard let self else { return }
-                switch button {
-                case .left: self.fireAgentCardClickAction(sessionIndex: sessionIndex)
-                case .right: self.fireAgentCardDismissAction(sessionIndex: sessionIndex)
-                }
-            }
-            own = [cards]
+            own = []
         case .heading:
             own = [DnsHeadingItem()]
         case .section:
@@ -201,10 +182,6 @@ final class BarController {
             own = [dns, controller]
         }
         return own + barPlugins.compactMap { $0.plugin.makeItem(for: slot) }
-    }
-
-    private var agentCardItems: [AgentCardsItem] {
-        panels.flatMap { $0.view.leadingItems }.compactMap { $0 as? AgentCardsItem }
     }
 
     private static func makeBarPanel(initialFrame: NSRect) -> NSPanel {
@@ -227,19 +204,6 @@ final class BarController {
         for (_, view) in panels {
             if view.clockLabel != clockLabel { view.clockLabel = clockLabel }
         }
-        for item in agentCardItems where item.sessions != agentSessions {
-            item.sessions = agentSessions
-        }
-    }
-
-    private func publishAgentSessions(_ sessions: [CodingAgentSession]) {
-        for session in sessions where session.state != .needsTriage {
-            dismissedTriagePids.remove(session.pid)
-        }
-        agentSessions = sessions.filter {
-            !($0.state == .needsTriage && dismissedTriagePids.contains($0.pid))
-        }
-        refreshViews()
     }
 
     private func refreshClockNow() {
@@ -354,32 +318,6 @@ final class BarController {
                 return BarItemPlacement(item: item, frame: item.frame.offsetBy(dx: origin.x, dy: origin.y))
             }
         }
-    }
-
-    private func fireAgentCardClickAction(sessionIndex: Int) {
-        guard agentSessions.indices.contains(sessionIndex) else { return }
-        switch CodingAgentDetection.cardClickAction(for: agentSessions[sessionIndex]) {
-        case .openWorkdir(let cwd):
-            KittyJump.launchWorkdir(cwd: cwd)
-        case .focusLocalWindow(let pid):
-            KittyJump.focusWindow(pid: pid)
-        case .launchRemoteShell(let host):
-            KittyJump.launchRemoteShell(host: host)
-        case .dismissTriage:
-            break
-        case nil:
-            break
-        }
-    }
-
-    private func fireAgentCardDismissAction(sessionIndex: Int) {
-        guard agentSessions.indices.contains(sessionIndex) else { return }
-        guard case .dismissTriage(let pid)? = CodingAgentDetection.cardDismissAction(for: agentSessions[sessionIndex])
-        else { return }
-        dismissedTriagePids.insert(pid)
-        agentSessions = agentSessions.filter { !($0.state == .needsTriage && $0.pid == pid) }
-        refreshViews()
-        agentMonitor.dismissTriage(pid: pid)
     }
 
     private func storeClockFrame(_ localFrame: NSRect?, of view: BarPanelView?, slotIndex: Int) {

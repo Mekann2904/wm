@@ -6,9 +6,6 @@ enum ConfigRenderFixture {
     static let rendered = #"""
 visible-columns = 3
 
-[bar]
-remote-agent-hosts = ["buildbox", "user@desktop"]
-
 [border.corner-radius-overrides]
 "com.apple.Safari" = 12
 
@@ -38,6 +35,9 @@ width-fraction = 0.550000
 "cmd+q" = "none"
 "cmd+shift+h" = "move left"
 
+[plugin.agent-monitor]
+remote-hosts = ["buildbox", "user@desktop"]
+
 [plugin.caps-overlay]
 bundle-identifier = "com.vivaldi.Vivaldi"
 enabled = true
@@ -65,7 +65,7 @@ extension SelfTest {
         )
         check(config.border.cornerRadiusOverrides == ["com.apple.Safari": 12], "a dotted section renders its quoted key")
         check(
-            config.bar.remoteAgentHosts == ["buildbox", "user@desktop"],
+            load.settings(for: "agent-monitor").stringArray("remote-hosts", default: []) == ["buildbox", "user@desktop"],
             "a list is written as the quoted string array the key table parses"
         )
         check(

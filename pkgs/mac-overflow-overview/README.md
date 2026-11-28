@@ -322,7 +322,7 @@ same binaryの`mac-overflow-overview bar` processがstatus barを描く (daemon�
 | `Engine/` | 7 | 38 |
 | `UI/` | 8 | 5 |
 | `Daemon/` | 9 | 4 |
-| `OverflowSelfTests/` | 9 | 50 |
+| `OverflowSelfTests/` | 9 | 51 |
 | `CapsOverlay/` | 10 | 5 |
 | `KittyTint/` | 10 | 1 |
 | `Wallpaper/` | 10 | 4 |
@@ -449,7 +449,7 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `OverflowSelfTests/SelfTestRobustness.swift` | robustness系suiteのdispatcher (unitごとに1行を足す) |
 | `OverflowSelfTests/SelfTestFaultsCatalog.swift` | catalogのfault injection: 部分listing・live windowの欠落・mass vanishのladder・H20の猶予 (windowList seam経由) |
 | `OverflowSelfTests/SelfTestFaultsEngine.swift` | engineのfault-injection test (drag rollbackが他のwindowの移動を巻き戻さないこと、origin の復元、commit済み移動の非復元) |
-| `OverflowSelfTests/SelfTestPanel.swift` / `OverflowSelfTests/SelfTestMaximize.swift` / `OverflowSelfTests/SelfTestZen.swift` / `OverflowSelfTests/SelfTestNativeFullscreen.swift` / `OverflowSelfTests/SelfTestBar.swift` / `OverflowSelfTests/SelfTestTint.swift` | panel dock、maximize/zen/native fullscreen、status bar、solid-black tint |
+| `OverflowSelfTests/SelfTestPanel.swift` / `OverflowSelfTests/SelfTestMaximize.swift` / `OverflowSelfTests/SelfTestZen.swift` / `OverflowSelfTests/SelfTestNativeFullscreen.swift` / `OverflowSelfTests/SelfTestBar.swift` / `OverflowSelfTests/SelfTestBarItem.swift` / `OverflowSelfTests/SelfTestTint.swift` | panel dock、maximize/zen/native fullscreen、status bar、barの3 slot (`BarItem`) のlayoutとpress配送、solid-black tint |
 | `OverflowSelfTests/SelfTestCapsLock.swift` / `OverflowSelfTests/SelfTestOverlaySeam.swift` | Caps Lock chordの有無による消費判定と補正flag、layout/input extension越しのengine gate (overlay frame・newcomer・retreat・zen・release)、claimの単一所有、`parkFrame(windowSize:)`が同じ寸法のrecordと同じframeを返すこと |
 | `OverflowSelfTests/SelfTestDesktopImage.swift` | desktop imageの所有者のgate (`shouldEmit`の初回・同値・更新日刻・URL・nil、`refresh`がsampleを保持する、observerが受け取るURL、pluginのeventが`DesktopImage.changed`と同じもの、`reload-config`と`refreshDesktopImage()`とSpace切替が再samplingする) |
 | `OverflowSelfTests/SelfTestPluginCommands.swift` | pluginのcommand名前空間の規則 (`<plugin>:<verb>`、core名・他pluginのprefix・空や大文字のverbの拒否、同じ名前の再登録の拒否) と`Ipc.coreCommandNames`の両方向の固定 |

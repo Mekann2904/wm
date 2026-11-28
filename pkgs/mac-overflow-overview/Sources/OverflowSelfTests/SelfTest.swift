@@ -324,6 +324,7 @@ public struct SelfTest {
         test.panelFocusIsNotStolen()
         test.panelSnapshotSurvivesPanelFocus()
         test.barDisplayRules()
+        test.barItemRules()
         test.spaceSightMembershipRules()
         test.spaceContextRoundTrip()
         test.workspaceGhostLandingPrune()

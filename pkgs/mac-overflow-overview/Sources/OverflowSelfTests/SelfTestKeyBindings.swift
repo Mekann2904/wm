@@ -20,14 +20,14 @@ enum DefaultChordFixture {
         ("cmd+shift+right", [.maskCommand, .maskShift], 124, Ipc.Request(command: "move", args: ["right"])),
         ("cmd+shift+up", [.maskCommand, .maskShift], 126, Ipc.Request(command: "move", args: ["up"])),
         ("cmd+shift+down", [.maskCommand, .maskShift], 125, Ipc.Request(command: "move", args: ["down"])),
-        ("alt+left", .maskAlternate, 123, Ipc.Request(command: "workspace", args: ["prev"])),
-        ("alt+right", .maskAlternate, 124, Ipc.Request(command: "workspace", args: ["next"])),
-        ("alt+shift+left", [.maskAlternate, .maskShift], 123, Ipc.Request(command: "move-node-to-workspace", args: ["prev", "--follow"])),
-        ("alt+shift+right", [.maskAlternate, .maskShift], 124, Ipc.Request(command: "move-node-to-workspace", args: ["next", "--follow"])),
+        ("opt+left", .maskAlternate, 123, Ipc.Request(command: "workspace", args: ["prev"])),
+        ("opt+right", .maskAlternate, 124, Ipc.Request(command: "workspace", args: ["next"])),
+        ("opt+shift+left", [.maskAlternate, .maskShift], 123, Ipc.Request(command: "move-node-to-workspace", args: ["prev", "--follow"])),
+        ("opt+shift+right", [.maskAlternate, .maskShift], 124, Ipc.Request(command: "move-node-to-workspace", args: ["next", "--follow"])),
         ("cmd+tab", .maskCommand, 48, Ipc.Request(command: "overview", args: ["toggle"])),
         ("cmd+q", .maskCommand, 12, Ipc.Request(command: "close")),
-        ("alt+f", .maskAlternate, 3, Ipc.Request(command: "fullscreen", args: ["toggle"])),
-        ("alt+z", .maskAlternate, 6, Ipc.Request(command: "zen", args: ["toggle"])),
+        ("opt+f", .maskAlternate, 3, Ipc.Request(command: "fullscreen", args: ["toggle"])),
+        ("opt+z", .maskAlternate, 6, Ipc.Request(command: "zen", args: ["toggle"])),
         ("cmd+1", .maskCommand, 18, Ipc.Request(command: "workspace", args: ["1"])),
         ("cmd+2", .maskCommand, 19, Ipc.Request(command: "workspace", args: ["2"])),
         ("cmd+3", .maskCommand, 20, Ipc.Request(command: "workspace", args: ["3"])),
@@ -38,16 +38,16 @@ enum DefaultChordFixture {
         ("cmd+8", .maskCommand, 28, Ipc.Request(command: "workspace", args: ["8"])),
         ("cmd+9", .maskCommand, 25, Ipc.Request(command: "workspace", args: ["9"])),
         ("cmd+0", .maskCommand, 29, Ipc.Request(command: "workspace", args: ["10"])),
-        ("alt+1", .maskAlternate, 18, Ipc.Request(command: "workspace", args: ["1"])),
-        ("alt+2", .maskAlternate, 19, Ipc.Request(command: "workspace", args: ["2"])),
-        ("alt+3", .maskAlternate, 20, Ipc.Request(command: "workspace", args: ["3"])),
-        ("alt+4", .maskAlternate, 21, Ipc.Request(command: "workspace", args: ["4"])),
-        ("alt+5", .maskAlternate, 23, Ipc.Request(command: "workspace", args: ["5"])),
-        ("alt+6", .maskAlternate, 22, Ipc.Request(command: "workspace", args: ["6"])),
-        ("alt+7", .maskAlternate, 26, Ipc.Request(command: "workspace", args: ["7"])),
-        ("alt+8", .maskAlternate, 28, Ipc.Request(command: "workspace", args: ["8"])),
-        ("alt+9", .maskAlternate, 25, Ipc.Request(command: "workspace", args: ["9"])),
-        ("alt+0", .maskAlternate, 29, Ipc.Request(command: "workspace", args: ["10"])),
+        ("opt+1", .maskAlternate, 18, Ipc.Request(command: "workspace", args: ["1"])),
+        ("opt+2", .maskAlternate, 19, Ipc.Request(command: "workspace", args: ["2"])),
+        ("opt+3", .maskAlternate, 20, Ipc.Request(command: "workspace", args: ["3"])),
+        ("opt+4", .maskAlternate, 21, Ipc.Request(command: "workspace", args: ["4"])),
+        ("opt+5", .maskAlternate, 23, Ipc.Request(command: "workspace", args: ["5"])),
+        ("opt+6", .maskAlternate, 22, Ipc.Request(command: "workspace", args: ["6"])),
+        ("opt+7", .maskAlternate, 26, Ipc.Request(command: "workspace", args: ["7"])),
+        ("opt+8", .maskAlternate, 28, Ipc.Request(command: "workspace", args: ["8"])),
+        ("opt+9", .maskAlternate, 25, Ipc.Request(command: "workspace", args: ["9"])),
+        ("opt+0", .maskAlternate, 29, Ipc.Request(command: "workspace", args: ["10"])),
         ("cmd+ctrl+1", [.maskCommand, .maskControl], 18, Ipc.Request(command: "move-node-to-workspace", args: ["1"])),
         ("cmd+ctrl+2", [.maskCommand, .maskControl], 19, Ipc.Request(command: "move-node-to-workspace", args: ["2"])),
         ("cmd+ctrl+3", [.maskCommand, .maskControl], 20, Ipc.Request(command: "move-node-to-workspace", args: ["3"])),
@@ -58,19 +58,19 @@ enum DefaultChordFixture {
         ("cmd+ctrl+8", [.maskCommand, .maskControl], 28, Ipc.Request(command: "move-node-to-workspace", args: ["8"])),
         ("cmd+ctrl+9", [.maskCommand, .maskControl], 25, Ipc.Request(command: "move-node-to-workspace", args: ["9"])),
         ("cmd+ctrl+0", [.maskCommand, .maskControl], 29, Ipc.Request(command: "move-node-to-workspace", args: ["10"])),
-        ("ctrl+alt+1", [.maskControl, .maskAlternate], 18, Ipc.Request(command: "move-node-to-workspace", args: ["1"])),
-        ("ctrl+alt+2", [.maskControl, .maskAlternate], 19, Ipc.Request(command: "move-node-to-workspace", args: ["2"])),
-        ("ctrl+alt+3", [.maskControl, .maskAlternate], 20, Ipc.Request(command: "move-node-to-workspace", args: ["3"])),
-        ("ctrl+alt+4", [.maskControl, .maskAlternate], 21, Ipc.Request(command: "move-node-to-workspace", args: ["4"])),
-        ("ctrl+alt+5", [.maskControl, .maskAlternate], 23, Ipc.Request(command: "move-node-to-workspace", args: ["5"])),
-        ("ctrl+alt+6", [.maskControl, .maskAlternate], 22, Ipc.Request(command: "move-node-to-workspace", args: ["6"])),
-        ("ctrl+alt+7", [.maskControl, .maskAlternate], 26, Ipc.Request(command: "move-node-to-workspace", args: ["7"])),
-        ("ctrl+alt+8", [.maskControl, .maskAlternate], 28, Ipc.Request(command: "move-node-to-workspace", args: ["8"])),
-        ("ctrl+alt+9", [.maskControl, .maskAlternate], 25, Ipc.Request(command: "move-node-to-workspace", args: ["9"])),
-        ("ctrl+alt+0", [.maskControl, .maskAlternate], 29, Ipc.Request(command: "move-node-to-workspace", args: ["10"])),
-        ("cmd+alt+2", [.maskCommand, .maskAlternate], 19, Ipc.Request(command: "columns", args: ["2"])),
-        ("cmd+alt+3", [.maskCommand, .maskAlternate], 20, Ipc.Request(command: "columns", args: ["3"])),
-        ("cmd+alt+4", [.maskCommand, .maskAlternate], 21, Ipc.Request(command: "columns", args: ["4"])),
+        ("ctrl+opt+1", [.maskControl, .maskAlternate], 18, Ipc.Request(command: "move-node-to-workspace", args: ["1"])),
+        ("ctrl+opt+2", [.maskControl, .maskAlternate], 19, Ipc.Request(command: "move-node-to-workspace", args: ["2"])),
+        ("ctrl+opt+3", [.maskControl, .maskAlternate], 20, Ipc.Request(command: "move-node-to-workspace", args: ["3"])),
+        ("ctrl+opt+4", [.maskControl, .maskAlternate], 21, Ipc.Request(command: "move-node-to-workspace", args: ["4"])),
+        ("ctrl+opt+5", [.maskControl, .maskAlternate], 23, Ipc.Request(command: "move-node-to-workspace", args: ["5"])),
+        ("ctrl+opt+6", [.maskControl, .maskAlternate], 22, Ipc.Request(command: "move-node-to-workspace", args: ["6"])),
+        ("ctrl+opt+7", [.maskControl, .maskAlternate], 26, Ipc.Request(command: "move-node-to-workspace", args: ["7"])),
+        ("ctrl+opt+8", [.maskControl, .maskAlternate], 28, Ipc.Request(command: "move-node-to-workspace", args: ["8"])),
+        ("ctrl+opt+9", [.maskControl, .maskAlternate], 25, Ipc.Request(command: "move-node-to-workspace", args: ["9"])),
+        ("ctrl+opt+0", [.maskControl, .maskAlternate], 29, Ipc.Request(command: "move-node-to-workspace", args: ["10"])),
+        ("cmd+opt+2", [.maskCommand, .maskAlternate], 19, Ipc.Request(command: "columns", args: ["2"])),
+        ("cmd+opt+3", [.maskCommand, .maskAlternate], 20, Ipc.Request(command: "columns", args: ["3"])),
+        ("cmd+opt+4", [.maskCommand, .maskAlternate], 21, Ipc.Request(command: "columns", args: ["4"])),
     ]
 
     static func chord(_ row: (chord: String, flags: CGEventFlags, keyCode: UInt16, request: Ipc.Request)) -> Chord {
@@ -94,7 +94,7 @@ extension SelfTest {
             ChordModifiers(flags: [.maskCommand, .maskSecondaryFn, .maskAlphaShift, .maskNumericPad]) == .command
                 && ChordModifiers(flags: [.maskAlternate, .maskControl, .maskShift]) == [.alternate, .control, .shift]
                 && ChordModifiers(flags: []) == [],
-            "a chord takes the four modifiers cmd, alt, ctrl and shift from event flags and no other bit"
+            "a chord takes the four modifiers cmd, opt, ctrl and shift from event flags and no other bit"
         )
     }
 
@@ -123,23 +123,23 @@ extension SelfTest {
         check(
             parsed("cmd+h") == Chord(modifiers: .command, keyCode: 4)
                 && parsed("shift + cmd + h") == Chord(modifiers: [.command, .shift], keyCode: 4)
-                && parsed("ctrl+alt+delete") == Chord(modifiers: [.alternate, .control], keyCode: 51)
+                && parsed("ctrl+opt+delete") == Chord(modifiers: [.alternate, .control], keyCode: 51)
                 && parsed("caps-lock") == Chord(modifiers: [], keyCode: 57)
                 && parsed("cmd+code:102") == Chord(modifiers: .command, keyCode: 102)
-                && parsed("alt+shift+cmd+ctrl+space")
+                && parsed("opt+shift+cmd+ctrl+space")
                     == Chord(modifiers: [.command, .alternate, .control, .shift], keyCode: 49),
-            "a chord text is cmd, alt, ctrl and shift in any order, joined by + to one key name, with or without spaces"
+            "a chord text is cmd, opt, ctrl and shift in any order, joined by + to one key name, with or without spaces"
         )
         check(
-            ["", "cmd", "+h", "cmd++h", "cmd+cmd+h", "hyper+h", "fn+h", "cmd+H", "cmd+F1", "cmd+code:", "cmd+code:x"]
+            ["", "cmd", "+h", "cmd++h", "cmd+cmd+h", "hyper+h", "fn+h", "alt+h", "option+h", "cmd+H", "cmd+F1", "cmd+code:", "cmd+code:x"]
                 .allSatisfy { parsed($0) == nil },
             "a text with no key, an unknown modifier, a repeated modifier or an unknown key name is no chord"
         )
         check(
             KeyBindings.text(Chord(modifiers: [.shift, .command], keyCode: 4)) == "cmd+shift+h"
                 && KeyBindings.text(Chord(modifiers: [], keyCode: 57)) == "caps-lock"
-                && KeyBindings.text(Chord(modifiers: .alternate, keyCode: 102)) == "alt+code:102",
-            "a chord prints its modifiers in the order cmd, ctrl, alt, shift, then its key"
+                && KeyBindings.text(Chord(modifiers: .alternate, keyCode: 102)) == "opt+code:102",
+            "a chord prints its modifiers in the order cmd, ctrl, opt, shift, then its key"
         )
     }
 
@@ -215,7 +215,7 @@ extension SelfTest {
         )
         check(
             resolved.issues.map(\.description) == [
-                "line 6, [binds]: `hyper+x` cannot be parsed as a chord (cmd, ctrl, alt and shift joined by + to one key name); the line is skipped",
+                "line 6, [binds]: `hyper+x` cannot be parsed as a chord (cmd, ctrl, opt and shift joined by + to one key name); the line is skipped",
                 "line 7, [binds]: `focuss left` is an unknown command; the line is skipped",
                 "line 8, [binds]: `kitty-tint:toggle` is an unknown command; the line is skipped",
                 "line 10, [binds]: `cmd+h` is bound twice (first at line 9); the last line wins",

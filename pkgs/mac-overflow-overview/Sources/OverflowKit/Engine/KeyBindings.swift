@@ -118,7 +118,7 @@ chord(kVK_ANSI_H, [.command]): request("focus", ["left"]),
     ]
 
     private static let modifiers: [(name: String, set: ChordModifiers)] = [
-        ("cmd", .command), ("ctrl", .control), ("alt", .alternate), ("shift", .shift),
+        ("cmd", .command), ("ctrl", .control), ("opt", .alternate), ("shift", .shift),
     ]
 
     private static func chord(_ keyCode: Int, _ modifiers: ChordModifiers) -> Chord {
@@ -158,7 +158,7 @@ chord(kVK_ANSI_H, [.command]): request("focus", ["left"]),
                 resolved.issues.append(ConfigIssue(line: bind.line, section: "binds", message: message))
             }
             guard let chord = parseChord(chordText) else {
-                drop("`\(chordText)` cannot be parsed as a chord (cmd, ctrl, alt and shift joined by + to one key name); "
+                drop("`\(chordText)` cannot be parsed as a chord (cmd, ctrl, opt and shift joined by + to one key name); "
                     + "the line is skipped")
                 continue
             }

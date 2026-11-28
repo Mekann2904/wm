@@ -354,7 +354,7 @@ parseは寛容である。悪い行 (parseできない行、coreのsectionの未
 
 `[plugin.<name>]`はcoreはstoreするだけで判定しない。読むのはそのpluginだけで、型が合わない値とplugin独自の規則に反する値はそのkeyだけがpluginのdefaultに戻り、pluginが一度も読まないkeyは`key `x` was not read`として同じく`configIssues`に載る。`[plugin.caps-overlay]`の`enabled`、`bundle-identifier`、`launch-argument`を読むのは`CapsOverlaySettings`である。
 
-`[binds]`は`chord = command`の行を並べる。chordは`cmd`、`ctrl`、`alt`、`shift`を`+`で
+`[binds]`は`chord = command`の行を並べる。chordは`cmd`、`ctrl`、`opt`、`shift`を`+`で
 つないでから1つのkey名へ (修飾子なしでもよい。key名は上の既定の表の下に挙げる)。
 commandはcoreのcommand名かinstall済みpluginの`<plugin>:<verb>`とその引数で、値は
 quotedでもbareでもよい。`none`はそのchordの割り当てを消す。`[binds]`がなければ既定が
@@ -537,57 +537,57 @@ key chordの既定はdataである。`Sources/OverflowKit/Engine/KeyBindings.swi
 | `cmd+shift+right` | `move right` |
 | `cmd+shift+up` | `move up` |
 | `cmd+shift+down` | `move down` |
-| `alt+left` | `workspace prev` |
-| `alt+right` | `workspace next` |
-| `alt+shift+left` | `move-node-to-workspace prev --follow` |
-| `alt+shift+right` | `move-node-to-workspace next --follow` |
+| `opt+left` | `workspace prev` |
+| `opt+right` | `workspace next` |
+| `opt+shift+left` | `move-node-to-workspace prev --follow` |
+| `opt+shift+right` | `move-node-to-workspace next --follow` |
 | `cmd+tab` | `overview toggle` |
 | `cmd+q` | `close` |
-| `alt+f` | `fullscreen toggle` |
-| `alt+z` | `zen toggle` |
+| `opt+f` | `fullscreen toggle` |
+| `opt+z` | `zen toggle` |
 | `cmd+1` | `workspace 1` |
-| `alt+1` | `workspace 1` |
+| `opt+1` | `workspace 1` |
 | `cmd+2` | `workspace 2` |
-| `alt+2` | `workspace 2` |
+| `opt+2` | `workspace 2` |
 | `cmd+3` | `workspace 3` |
-| `alt+3` | `workspace 3` |
+| `opt+3` | `workspace 3` |
 | `cmd+4` | `workspace 4` |
-| `alt+4` | `workspace 4` |
+| `opt+4` | `workspace 4` |
 | `cmd+5` | `workspace 5` |
-| `alt+5` | `workspace 5` |
+| `opt+5` | `workspace 5` |
 | `cmd+6` | `workspace 6` |
-| `alt+6` | `workspace 6` |
+| `opt+6` | `workspace 6` |
 | `cmd+7` | `workspace 7` |
-| `alt+7` | `workspace 7` |
+| `opt+7` | `workspace 7` |
 | `cmd+8` | `workspace 8` |
-| `alt+8` | `workspace 8` |
+| `opt+8` | `workspace 8` |
 | `cmd+9` | `workspace 9` |
-| `alt+9` | `workspace 9` |
+| `opt+9` | `workspace 9` |
 | `cmd+0` | `workspace 10` |
-| `alt+0` | `workspace 10` |
+| `opt+0` | `workspace 10` |
 | `cmd+ctrl+1` | `move-node-to-workspace 1` |
-| `ctrl+alt+1` | `move-node-to-workspace 1` |
+| `ctrl+opt+1` | `move-node-to-workspace 1` |
 | `cmd+ctrl+2` | `move-node-to-workspace 2` |
-| `ctrl+alt+2` | `move-node-to-workspace 2` |
+| `ctrl+opt+2` | `move-node-to-workspace 2` |
 | `cmd+ctrl+3` | `move-node-to-workspace 3` |
-| `ctrl+alt+3` | `move-node-to-workspace 3` |
+| `ctrl+opt+3` | `move-node-to-workspace 3` |
 | `cmd+ctrl+4` | `move-node-to-workspace 4` |
-| `ctrl+alt+4` | `move-node-to-workspace 4` |
+| `ctrl+opt+4` | `move-node-to-workspace 4` |
 | `cmd+ctrl+5` | `move-node-to-workspace 5` |
-| `ctrl+alt+5` | `move-node-to-workspace 5` |
+| `ctrl+opt+5` | `move-node-to-workspace 5` |
 | `cmd+ctrl+6` | `move-node-to-workspace 6` |
-| `ctrl+alt+6` | `move-node-to-workspace 6` |
+| `ctrl+opt+6` | `move-node-to-workspace 6` |
 | `cmd+ctrl+7` | `move-node-to-workspace 7` |
-| `ctrl+alt+7` | `move-node-to-workspace 7` |
+| `ctrl+opt+7` | `move-node-to-workspace 7` |
 | `cmd+ctrl+8` | `move-node-to-workspace 8` |
-| `ctrl+alt+8` | `move-node-to-workspace 8` |
+| `ctrl+opt+8` | `move-node-to-workspace 8` |
 | `cmd+ctrl+9` | `move-node-to-workspace 9` |
-| `ctrl+alt+9` | `move-node-to-workspace 9` |
+| `ctrl+opt+9` | `move-node-to-workspace 9` |
 | `cmd+ctrl+0` | `move-node-to-workspace 10` |
-| `ctrl+alt+0` | `move-node-to-workspace 10` |
-| `cmd+alt+2` | `columns 2` |
-| `cmd+alt+3` | `columns 3` |
-| `cmd+alt+4` | `columns 4` |
+| `ctrl+opt+0` | `move-node-to-workspace 10` |
+| `cmd+opt+2` | `columns 2` |
+| `cmd+opt+3` | `columns 3` |
+| `cmd+opt+4` | `columns 4` |
 
 キー名: `a`, `b`, `c`, `d`, `e`, `f`, `g`, `h`, `i`, `j`, `k`, `l`, `m`, `n`, `o`, `p`, `q`, `r`, `s`, `t`, `u`, `v`, `w`, `x`, `y`, `z`, `0`, `1`, `2`, `3`, `4`, `5`, `6`, `7`, `8`, `9`, `space`, `tab`, `return`, `delete`, `escape`, `help`, `home`, `end`, `page-up`, `page-down`, `forward-delete`, `left`, `right`, `up`, `down`, `f1`, `f2`, `f3`, `f4`, `f5`, `f6`, `f7`, `f8`, `f9`, `f10`, `f11`, `f12`, `f13`, `f14`, `f15`, `f16`, `f17`, `f18`, `f19`, `f20`, `grave`, `minus`, `equal`, `left-bracket`, `right-bracket`, `backslash`, `semicolon`, `quote`, `comma`, `period`, `slash`, `caps-lock`、それ以外のkey codeは`code:<n>`。
 <!-- /default-bindings -->

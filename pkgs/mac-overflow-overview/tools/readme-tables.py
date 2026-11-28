@@ -59,9 +59,9 @@ KEY_NAME = re.compile(r'"([a-z0-9-]+)": (kVK_\w+)')
 DEFAULT_ENTRY = re.compile(r'chord\((kVK_\w+), \[([^\]]*)\]\): request\("([\w-]+)"(?:, \[([^\]]*)\])?\),')
 FIXTURE_ROW = re.compile(
     r'\s*\("([^"]+)", (\.mask\w+|\[[^\]]*\]), (\d+), Ipc\.Request\(command: "([\w-]+)"(?:, args: \[([^\]]*)\])?\)\),\s*')
-MODIFIER_ORDER = ["cmd", "ctrl", "alt", "shift"]
-SWIFT_MODIFIERS = {"command": "cmd", "control": "ctrl", "alternate": "alt", "shift": "shift"}
-EVENT_FLAGS = {"maskCommand": "cmd", "maskControl": "ctrl", "maskAlternate": "alt", "maskShift": "shift"}
+MODIFIER_ORDER = ["cmd", "ctrl", "opt", "shift"]
+SWIFT_MODIFIERS = {"command": "cmd", "control": "ctrl", "alternate": "opt", "shift": "shift"}
+EVENT_FLAGS = {"maskCommand": "cmd", "maskControl": "ctrl", "maskAlternate": "opt", "maskShift": "shift"}
 PATH = re.compile(r"`([^`]+\.swift)`")
 
 
@@ -187,7 +187,7 @@ def literal_lines(text, opener, path):
 def modifier_names(modifiers, path):
     names = [SWIFT_MODIFIERS.get(name.strip().lstrip("."), name.strip()) for name in modifiers.split(",") if name.strip()]
     if len(names) != len(set(names)) or any(name not in MODIFIER_ORDER for name in names):
-        raise SystemExit("%s: a chord names a modifier outside cmd, ctrl, alt and shift: [%s]" % (path, modifiers))
+        raise SystemExit("%s: a chord names a modifier outside cmd, ctrl, opt and shift: [%s]" % (path, modifiers))
     return names
 
 
@@ -567,7 +567,7 @@ def self_test():
         checks.append(rebind('chord(kVK_ANSI_H, [.command]): request("focus", ["left"]),',
                              'chord(kVK_ANSI_H, [.command]): bound("focus"),'))
         checks.append(rebind('"close"', '"zen"', "Sources/OverflowSelfTests/SelfTestKeyBindings.swift"))
-        checks.append(rebind('"cmd+h", .maskCommand', '"cmd+alt+h", .maskCommand', "Sources/OverflowSelfTests/SelfTestKeyBindings.swift"))
+        checks.append(rebind('"cmd+h", .maskCommand', '"cmd+opt+h", .maskCommand', "Sources/OverflowSelfTests/SelfTestKeyBindings.swift"))
         checks.append(write(root, readme, os.path.join(root, "config")) == 0 and check(root, readme) == 0)
         checks.append(rewrite(("| `plugin.alpha.width` | `AlphaSettings.width` | 1 |\n", "")))
         with open(os.path.join(root, FIXTURE_CORE, "Low", "Three.swift"), "w", encoding="utf-8") as handle:

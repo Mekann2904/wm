@@ -493,7 +493,7 @@ public struct Config {
 FIXTURE_PLUGIN = '''import OverflowKit
 
 struct AlphaSettings {
-    static let fallback = "alpha"
+    static let fallback = "a ${x} \\"q\\"\"
 
     var width: Double = 320
     var name = fallback
@@ -570,7 +570,7 @@ lib.modules.evalModules {
                 type = types.submodule {
                   options = {
                     width = mkOption { type = types.number; default = 320.0; };
-                    name = mkOption { type = string; default = "alpha"; };
+                    name = mkOption { type = string; default = "a \\${x} \\"q\\""; };
                   };
                 };
                 default = { };
@@ -651,9 +651,15 @@ def self_test():
     if "Config.swift: layout.inner-gap: the default `gap` is not a double literal" not in refused:
         print("SELF-TEST FAILED: a default this tool cannot read was not refused naming the key: %r" % refused)
         return 1
+    store = "/nix/store/00000000000000000000000000000000-mac-overflow-overview-settings.nix"
+    names = (shown(package, schema), shown(package, store))
+    if names[1] != store or names[0] != os.path.relpath(schema, TOOLS):
+        print("SELF-TEST FAILED: a schema file inside the tree is not shown relative to tools/ and a store path is not shown as itself: %r" % (names,))
+        return 1
     print("SELF-TEST PASSED: a fixture tree with a root key, a section, a dotted section, a list, panel app slots, one plugin reader call "
           "and a plugin without settings generates the expected module; a missing file fails, --write writes it, --check passes, "
-          "a second --write leaves it, a hand-edited row fails with its diff and an unreadable default is refused")
+          "a second --write leaves it, a hand-edited row fails with its diff, an unreadable default is refused, "
+          "and the file is named relative to tools/ inside the tree and as itself from the store")
     return 0
 
 

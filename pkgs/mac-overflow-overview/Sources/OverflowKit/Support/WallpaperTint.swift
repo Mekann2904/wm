@@ -119,7 +119,7 @@ public final class WallpaperTintController {
         normalActiveTabBackground = config.kitty.normalActiveTabBackground
         normalActiveTabForeground = config.kitty.normalActiveTabForeground
         normalInactiveTabBackground = config.kitty.normalInactiveTabBackground
-        threshold = config.wallpaper.solidBlackThreshold
+        threshold = config.kitty.solidBlackThreshold
     }
 
     public func evaluate(url: URL?) {

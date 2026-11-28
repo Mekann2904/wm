@@ -54,7 +54,6 @@ public struct Config: Equatable {
 
     public struct WallpaperConfig: Equatable {
         public var directory = ""
-        public var solidBlackThreshold = 8
 
         public init() {}
     }
@@ -73,6 +72,7 @@ public struct Config: Equatable {
         public var normalActiveTabBackground = "#7aa2f7"
         public var normalActiveTabForeground = "#16161e"
         public var normalInactiveTabBackground = "#292e42"
+        public var solidBlackThreshold = 8
 
         public init() {}
     }
@@ -264,7 +264,6 @@ public struct Config: Equatable {
         key("panel", "width-fraction", \Config.panel.widthFraction, doubleValue),
         key("panel", "width", \Config.panel.width, doubleValue),
         key("wallpaper", "directory", \Config.wallpaper.directory, stringValue),
-        key("wallpaper", "solid-black-threshold", \Config.wallpaper.solidBlackThreshold, intValue),
         key("kitty", "command", \Config.kitty.command, stringValue),
         key("kitty", "solid-background", \Config.kitty.solidBackground, stringValue),
         key("kitty", "solid-foreground", \Config.kitty.solidForeground, stringValue),
@@ -272,6 +271,7 @@ public struct Config: Equatable {
         key("kitty", "normal-active-tab-background", \Config.kitty.normalActiveTabBackground, stringValue),
         key("kitty", "normal-active-tab-foreground", \Config.kitty.normalActiveTabForeground, stringValue),
         key("kitty", "normal-inactive-tab-background", \Config.kitty.normalInactiveTabBackground, stringValue),
+        key("kitty", "solid-black-threshold", \Config.kitty.solidBlackThreshold, intValue),
         key("zen", "width-fraction", \Config.zen.widthFraction, doubleValue),
         key("bar", "remote-agent-hosts", \Config.bar.remoteAgentHosts, stringArrayValue),
     ]
@@ -534,15 +534,15 @@ public struct Config: Equatable {
             )
             reset(\.wallpaper.directory)
         }
-        if !(0...255).contains(wallpaper.solidBlackThreshold) {
-            let value = String(wallpaper.solidBlackThreshold)
-            fail("wallpaper", "solid-black-threshold", "= \(value) is outside 0...255; the key keeps its default")
-            reset(\.wallpaper.solidBlackThreshold)
-        }
         if !(0 < zen.widthFraction && zen.widthFraction <= 1) {
             let value = Self.show(zen.widthFraction)
             fail("zen", "width-fraction", "= \(value) is outside (0, 1]; the key keeps its default")
             reset(\.zen.widthFraction)
+        }
+        if !(0...255).contains(kitty.solidBlackThreshold) {
+            let value = String(kitty.solidBlackThreshold)
+            fail("kitty", "solid-black-threshold", "= \(value) is outside 0...255; the key keeps its default")
+            reset(\.kitty.solidBlackThreshold)
         }
         if !kitty.command.isEmpty {
             color("kitty", "solid-background", kitty.solidBackground, \.kitty.solidBackground)

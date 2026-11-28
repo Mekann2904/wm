@@ -147,10 +147,6 @@ extension SelfTest {
 
         let load = Config.parse(
             """
-            [wallpaper]
-            directory = "/nix/store/wallpapers"
-            solid-black-threshold = 4
-
             [kitty]
             command = "/opt/homebrew/bin/kitty"
             solid-background = "#000000"
@@ -159,12 +155,13 @@ extension SelfTest {
             normal-active-tab-background = "#7aa2f7"
             normal-active-tab-foreground = "#16161e"
             normal-inactive-tab-background = "#292e42"
+            solid-black-threshold = 4
             """
         )
         let config = load.config
-        check(load.issues.isEmpty, "the wallpaper and kitty sections parse with no issue")
+        check(load.issues.isEmpty, "the kitty section parses with no issue")
         check(
-            config.wallpaper.solidBlackThreshold == 4
+            config.kitty.solidBlackThreshold == 4
                 && config.kitty.command == "/opt/homebrew/bin/kitty"
                 && config.kitty.solidBackground == "#000000"
                 && config.kitty.solidForeground == "#c0caf5"
@@ -174,11 +171,15 @@ extension SelfTest {
                 && config.kitty.normalInactiveTabBackground == "#292e42",
             "config parses the solid-black threshold and kitty colors"
         )
-        check(configIssues("solid-black-threshold = 4").count == 1, "solid-black-threshold at the root is reported")
-        check(configIssues("[kitty]\nunknown-key = \"x\"").count == 1, "unknown [kitty] keys are reported")
-        let over = Config.parse("[wallpaper]\nsolid-black-threshold = 256")
         check(
-            over.issues.count == 1 && over.config.wallpaper.solidBlackThreshold == 8,
+            configIssues("solid-black-threshold = 4").map(\.message)
+                == ["unknown key `solid-black-threshold` in [root]; the key belongs to [kitty]"],
+            "solid-black-threshold at the root is reported with the section that owns it"
+        )
+        check(configIssues("[kitty]\nunknown-key = \"x\"").count == 1, "unknown [kitty] keys are reported")
+        let over = Config.parse("[kitty]\nsolid-black-threshold = 256")
+        check(
+            over.issues.count == 1 && over.config.kitty.solidBlackThreshold == 8,
             "solid-black-threshold out of range is reported and keeps its default"
         )
         let unhexed = Config.parse("[kitty]\ncommand = \"/bin/kitty\"\nsolid-background = \"000000zz\"")

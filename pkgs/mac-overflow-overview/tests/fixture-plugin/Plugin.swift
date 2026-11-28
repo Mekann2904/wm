@@ -13,3 +13,13 @@ public final class Feature: OverflowPlugin {
 
     public func stop() {}
 }
+
+extension Feature: BarPlugin {
+    public convenience init(context: BarContext) {
+        self.init()
+    }
+
+    public func makeItem(for slot: BarSlot) -> (any BarItem)? {
+        nil
+    }
+}

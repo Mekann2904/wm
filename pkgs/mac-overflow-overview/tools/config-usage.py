@@ -17,7 +17,11 @@ key to the config fields its entry writes, and lists the files that use each
 field according to xref-symbols.tsv from tools/xref.py. A key whose fields no
 file outside Config.swift and OverflowSelfTests reads is reported as unread.
 Dynamic sections such as [panel.app.N] are parsed outside the table and not
-listed.
+listed. Then every PluginSettings accessor call under plugins/ (settings.bool,
+int, double, string, stringArray) is a row under plugin.<name>, with the name
+tools/layout.py derives from the module; the field is the property the call is
+assigned to inside the plugin's type, and a call nothing assigns to is a row
+without a field. A plugin's SelfTest*.swift file counts as a test file.
 
     python3 tools/config-usage.py --xref DIR --out DIR [--package DIR] [--self-test]"""
 
@@ -25,6 +29,8 @@ TOOLS_DIR = os.path.dirname(os.path.realpath(__file__))
 _spec = importlib.util.spec_from_file_location("layout", os.path.join(TOOLS_DIR, "layout.py"))
 layout = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(layout)
+ACCESSOR = re.compile(r'\bsettings\.(?:bool|int|double|string|stringArray)\(\s*"([^"]+)"')
+ASSIGNED = re.compile(r'(\w+)\s*=\s*[^=]*?settings\.\w+\(\s*"([^"]+)"')
 ENTRY = re.compile(
     r'^\s*key\("([^"]*)", "([^"]+)", \\Config\.([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*), (\w+)\),?\s*$')
 ANY_KEY = re.compile(r'^\s*KeySpec\("([^"]+)", nil\)')
@@ -63,6 +69,39 @@ def config_cases(text):
     return cases
 
 
+def plugin_cases(package):
+    cases = []
+    for module, place in sorted(layout.repo_plugins(package).items()):
+        for directory, _, names in os.walk(os.path.join(package, place)):
+            for name in sorted(names):
+                if not name.endswith(".swift"):
+                    continue
+                path = os.path.join(directory, name)
+                with open(path, encoding="utf-8") as handle:
+                    text = handle.read()
+                cases += plugin_case(text, os.path.relpath(path, package), module)
+    return cases
+
+
+def plugin_case(text, relative, module):
+    types, _owners = type_names(text)
+    declared = sorted((line, label) for label, line in types.items())
+    cases = []
+    for index, line in enumerate(text.split("\n"), 1):
+        owners = [label for until, label in declared if until <= index]
+        owner = owners[-1] if owners else ""
+        for call in ACCESSOR.finditer(line):
+            assigned = ASSIGNED.search(line[:call.end()])
+            named = assigned and assigned.group(2) == call.group(1) and assigned.group(1) != "_"
+            field = ".".join(part for part in (owner, assigned.group(1)) if part) if named else ""
+            cases.append(([(section_name(module), call.group(1))], [field] if field else [], text, relative))
+    return cases
+
+
+def section_name(module):
+    return "plugin." + layout.plugin_name(module)
+
+
 def type_names(text):
     types = {}
     for match in DECL.finditer(text):
@@ -96,20 +135,39 @@ def readers(path_field, types, owners, rows, config_file):
     return candidates[0][0], candidates[0][1], used
 
 
+def is_test(path):
+    return TESTS in path or os.path.basename(path).startswith("SelfTest")
+
+
+def key_rows(name, wildcard, fields, types, owners, rows, config_file):
+    table = []
+    for path_field in fields:
+        declared_in, line, used = readers(path_field, types, owners, rows, config_file)
+        product = sorted({f for f in used if not is_test(f) and f != config_file})
+        tests = sorted({f for f in used if is_test(f)})
+        table.append((name, wildcard, path_field, declared_in or "?", line or 0,
+                      len(product), len(tests), ",".join(product), ",".join(tests)))
+    if not fields:
+        table.append((name, wildcard, "", "?", 0, 0, 0, "", ""))
+    return table
+
+
 def report(cases, text, rows, config_file):
     types, owners = type_names(text)
     table = []
     for keys, fields, _body in cases:
         for section, key in keys:
             name = ".".join(part for part in (section, "" if key is None else key) if part)
-            for path_field in fields:
-                declared_in, line, used = readers(path_field, types, owners, rows, config_file)
-                product = sorted({f for f in used if TESTS not in f and f != config_file})
-                tests = sorted({f for f in used if TESTS in f})
-                table.append((name, "*" if key is None else "", path_field, declared_in or "?", line or 0,
-                              len(product), len(tests), ",".join(product), ",".join(tests)))
-            if not fields:
-                table.append((name, "*" if key is None else "", "", "?", 0, 0, 0, "", ""))
+            table += key_rows(name, "*" if key is None else "", fields, types, owners, rows, config_file)
+    return table
+
+
+def plugin_report(cases, rows):
+    table = []
+    for keys, fields, text, config_file in cases:
+        types, owners = type_names(text)
+        for section, key in keys:
+            table += key_rows(section + "." + key, "", fields, types, owners, rows, config_file)
     return table
 
 
@@ -163,7 +221,20 @@ enum Parser {
 }
 '''
 
+PROBE_PLUGIN = r'''import OverflowKit
+
+struct WallpaperSettings {
+    var directory = ""
+
+    init(_ settings: PluginSettings) {
+        directory = settings.string("directory", default: "")
+        _ = settings.string("never-assigned", default: "")
+    }
+}
+'''
+
 PROBE_XREF = """file\tline\tkind\tsymbol\trefs\tfiles\tused_in
+plugins/Wallpaper/WallpaperSettings.swift\t4\tproperty\tdirectory\t3\t2\tplugins/Wallpaper/Plugin.swift,plugins/Wallpaper/SelfTestWallpaperPanel.swift
 Sources/OverflowKit/Support/Config.swift\t5\tstruct\tBorderConfig\t0\t0\t
 Sources/OverflowKit/Support/Config.swift\t6\tproperty\tsize\t9\t2\tSources/OverflowKit/UI/Draw.swift,Sources/OverflowSelfTests/SelfTestA.swift
 Sources/OverflowKit/Support/Config.swift\t7\tproperty\tactiveGlowRadius\t3\t1\tSources/OverflowKit/UI/Draw.swift
@@ -187,6 +258,14 @@ def self_test():
         if got != expected:
             print("SELF-TEST FAILED: expected %s" % sorted(expected.items()))
             return 1
+        plugin = plugin_report(plugin_case(PROBE_PLUGIN, "plugins/Wallpaper/WallpaperSettings.swift", "Wallpaper"), rows)
+        got = {(row[0], row[2]): (row[5], row[6], row[3]) for row in plugin}
+        expected = {("plugin.wallpaper.directory", "WallpaperSettings.directory"): (1, 1, "plugins/Wallpaper/WallpaperSettings.swift"),
+                    ("plugin.wallpaper.never-assigned", ""): (0, 0, "?")}
+        print("plugin rows: %s" % sorted(got.items()))
+        if got != expected:
+            print("SELF-TEST FAILED: expected %s" % sorted(expected.items()))
+            return 1
         write(scratch, table)
         with open(os.path.join(scratch, "config-usage-summary.txt"), encoding="utf-8") as handle:
             summary = handle.read()
@@ -194,7 +273,8 @@ def self_test():
             print("SELF-TEST FAILED: the summary does not count 4 keys and 2 unread keys")
             return 1
         print("SELF-TEST PASSED: keys map to the fields their case writes, readers come from the xref table, "
-              "a field without a reader outside Config.swift is reported unread")
+              "a field without a reader outside Config.swift is reported unread, "
+              "a plugin's accessor call is a row under plugin.<name> with the field it is assigned to")
         return 0
 
 
@@ -213,7 +293,7 @@ def main():
     with open(os.path.join(args.package, config_file), encoding="utf-8") as handle:
         text = handle.read()
     rows = symbol_rows(os.path.join(args.xref, "xref-symbols.tsv"))
-    table = report(config_cases(text), text, rows, config_file)
+    table = report(config_cases(text), text, rows, config_file) + plugin_report(plugin_cases(args.package), rows)
     write(args.out, table)
     print("config-usage: %d key-field rows -> %s" % (len(table), os.path.realpath(args.out)))
 

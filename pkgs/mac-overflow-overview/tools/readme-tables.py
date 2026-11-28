@@ -18,7 +18,8 @@ CapsOverlay/Plugin.swift for a plugin; a row of tests/ names a file of
 tests/. --check fails when a file of a
 unit or of tests/ is missing from the table, when a listed file does not
 exist, when the counts block disagrees with the tree, or when the configuration
-table disagrees with the key cases of Sources/OverflowKit/Support/Config.swift.
+table disagrees with the keys of Sources/OverflowKit/Support/Config.swift and
+of the PluginSettings accessor calls under plugins/.
 The tree is this repository's: Sources/, plugins/ and the Swift files directly
 under tests/ (layout.REPO_ROOTS). external/, where the nix build copies the
 plugin sources the operator passed in, is not read, so the tables do not change
@@ -26,11 +27,12 @@ with an external plugin in the tree.
 
 Two blocks are generated. The counts block lists each unit with its rank
 in the layer order of tools/layer-gate.py and its number of files. The
-configuration table lists every key with the config fields its case writes and
-the number of product files that read those fields; --write fills it from
-tools/config-usage.py output (--config DIR) and --list KEY prints the files of
-one key. --check compares only the key names with Config.swift, so it runs in
-the nix sandbox where xref cannot.
+configuration table lists every key with the fields its key table entry
+writes, or the plugin settings property a plugin's accessor call is assigned
+to, and the number of product files that read those fields; --write fills it
+from tools/config-usage.py output (--config DIR) and --list KEY prints the
+files of one key. --check compares only the key names with Config.swift and
+the accessor calls, so it runs in the nix sandbox where xref cannot.
 
     python3 tools/readme-tables.py [--check | --write --config DIR | --list KEY] [--package DIR] [--self-test]"""
 
@@ -116,9 +118,9 @@ def counts(files, root):
 def key_cases(root):
     usage = tool("config-usage")
     with open(os.path.join(root, layout.CORE, "Support", "Config.swift"), encoding="utf-8") as handle:
-        cases = usage.config_cases(handle.read())
+        cases = usage.config_cases(handle.read()) + usage.plugin_cases(root)
     keys = []
-    for names, fields, _body in cases:
+    for names, fields, *_rest in cases:
         for section, key in names:
             name = ".".join(part for part in (section, "" if key is None else key) if part)
             keys.append(name + ("*" if key is None else ""))
@@ -258,22 +260,29 @@ FIXTURE_README = """# probe
 <!-- /config-keys -->
 """
 
-FIXTURE_CONFIG = """public struct Config {
+FIXTURE_CONFIG = r"""public struct Config {
     public var innerGap = 0
+    public var panelBundleIdentifier = ""
 }
 
-public func parse(_ key: String) -> Bool {
-    switch key {
-    case ("layout", "inner-gap"):
-        Config().innerGap
-    case ("panel", "bundle-identifier"):
-        true
-    default:
-        false
-    }
+enum Parser {
+    static let schema: [KeySpec] = [
+        key("layout", "inner-gap", \Config.innerGap, doubleValue),
+        key("panel", "bundle-identifier", \Config.panelBundleIdentifier, stringValue),
+    ]
 }
 """
 
+FIXTURE_PLUGIN = """import OverflowKit
+
+struct AlphaSettings {
+    var width = 0
+
+    init(_ settings: PluginSettings) {
+        width = settings.double("width", default: 320)
+    }
+}
+"""
 FIXTURE_CORE = "Sources/OverflowKit"
 FIXTURE_SOURCES = {
     FIXTURE_CORE + "/Low/One.swift": "enum One {}\\n",
@@ -282,7 +291,7 @@ FIXTURE_SOURCES = {
     "Sources/CLI/main.swift": "print(1)\\n",
     FIXTURE_CORE + "/Support/Config.swift": FIXTURE_CONFIG,
     "Sources/OverflowSelfTests/ProbeTests.swift": "enum ProbeTests {}\\n",
-    "plugins/Alpha/Plugin.swift": "enum Alpha {}\\n",
+    "plugins/Alpha/Plugin.swift": FIXTURE_PLUGIN,
     "plugins/Alpha/Deep/Extra.swift": "enum Extra {}\\n",
     "tests/Probe.swift": "enum Probe {}\\n",
 }
@@ -290,6 +299,7 @@ FIXTURE_SOURCES = {
 FIXTURE_USAGE = """key\twildcard\tfield\tdeclared_in\tline\tproduct_files\tselftest_files\tused_by_product\tused_by_selftests
 layout.inner-gap\t\tinnerGap\tSources/OverflowKit/Support/Config.swift\t6\t3\t0\tSources/OverflowKit/Low/One.swift,Sources/OverflowKit/Low/Two.swift\t
 panel.bundle-identifier\t\t\t?\t0\t0\t0\t\t
+plugin.alpha.width\t\tAlphaSettings.width\tplugins/Alpha/Plugin.swift\t4\t1\t0\tplugins/Alpha/Deep/Extra.swift\t
 """
 
 
@@ -326,7 +336,7 @@ def self_test():
         fixture_counts = counts(files, root)
         checks.append("| `Low/` | 1 | 3 |" in fixture_counts and cli in fixture_counts and tests_unit in fixture_counts
                       and plugin in fixture_counts and "| `tests/` | - | 1 |" in fixture_counts)
-        checks.append(key_cases(root)[0] == ["layout.inner-gap", "panel.bundle-identifier"])
+        checks.append(key_cases(root)[0] == ["layout.inner-gap", "panel.bundle-identifier", "plugin.alpha.width"])
         os.makedirs(os.path.join(root, "external", "Beta"))
         with open(os.path.join(root, "external", "Beta", "Plugin.swift"), "w", encoding="utf-8") as handle:
             handle.write("enum Beta {}\n")
@@ -334,11 +344,14 @@ def self_test():
                       and check(root, readme) == 0)
         shutil.rmtree(os.path.join(root, "external"))
         merged = usage_rows(os.path.join(root, "config"))
-        checks.append(sorted(merged) == ["layout.inner-gap", "panel.bundle-identifier"]
+        checks.append(sorted(merged) == ["layout.inner-gap", "panel.bundle-identifier", "plugin.alpha.width"]
                       and merged["layout.inner-gap"]["fields"] == ["innerGap"]
-                      and len(merged["layout.inner-gap"]["files"]) == 2 and merged["panel.bundle-identifier"]["files"] == set())
+                      and len(merged["layout.inner-gap"]["files"]) == 2 and merged["panel.bundle-identifier"]["files"] == set()
+                      and merged["plugin.alpha.width"]["fields"] == ["AlphaSettings.width"]
+                      and merged["plugin.alpha.width"]["files"] == {"plugins/Alpha/Deep/Extra.swift"})
         block = key_block(merged)
-        checks.append("| `layout.inner-gap` | `innerGap` | 2 |" in block and "| `panel.bundle-identifier` | (なし) | 0 |" in block)
+        checks.append("| `layout.inner-gap` | `innerGap` | 2 |" in block and "| `panel.bundle-identifier` | (なし) | 0 |" in block
+                      and "| `plugin.alpha.width` | `AlphaSettings.width` | 1 |" in block)
         def rewrite(change):
             with open(readme, "w", encoding="utf-8") as handle:
                 handle.write(text.replace(*change))
@@ -350,6 +363,7 @@ def self_test():
         checks.append(rewrite(("| `layout.inner-gap` | `innerGap` | 2 |",
                                "| `layout.inner-gap` | `innerGap` | 2 |\n| `layout.extra-key` | `extra` | 1 |")))
         checks.append(rewrite(("| `Low/` | 1 | 3 |", "| `Low/` | 1 | 4 |")))
+        checks.append(rewrite(("| `plugin.alpha.width` | `AlphaSettings.width` | 1 |\n", "")))
         with open(os.path.join(root, FIXTURE_CORE, "Low", "Three.swift"), "w", encoding="utf-8") as handle:
             handle.write("enum Three {}\n")
         checks.append(rewrite(("| `Low/Two.swift` / `Low/TwoMore.swift` | two |",
@@ -362,6 +376,7 @@ def self_test():
         print("SELF-TEST PASSED: %d checks; a file without a row fails, a stale row fails, a key without a row fails, "
               "an out-of-date counts block fails, a bare file name is a stale row, a plugin file, the CLI and a file of "
               "the tests unit are listed under the name of their unit, a plugin under external/ adds no file and no row, "
+              "a plugin's accessor call is a key of the table with the property it is assigned to as its field, "
               "--write regenerates both blocks" % len(checks))
         return 0
 

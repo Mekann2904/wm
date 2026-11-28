@@ -120,6 +120,7 @@ public struct SelfTest {
         test.configBoundsRejectOutOfRangeValues()
         test.configStoresPluginSectionsUnjudged()
         test.configFlag()
+        test.configRender()
         test.floatingWorkspaceFocusSnapshotRoundTrip()
         test.inactiveContextSnapshotRules()
         test.stateWriterReportsFlushFailure()

@@ -317,12 +317,12 @@ same binaryの`mac-overflow-overview bar` processがstatus barを描く (daemon�
 | `Persistence/` | 4 | 2 |
 | `Slide/` | 4 | 2 |
 | `Windows/` | 4 | 4 |
-| `Contract/` | 5 | 5 |
+| `Contract/` | 5 | 6 |
 | `Bar/` | 6 | 10 |
 | `Engine/` | 7 | 38 |
 | `UI/` | 8 | 5 |
 | `Daemon/` | 9 | 4 |
-| `OverflowSelfTests/` | 9 | 51 |
+| `OverflowSelfTests/` | 9 | 52 |
 | `CapsOverlay/` | 10 | 5 |
 | `KittyTint/` | 10 | 1 |
 | `Wallpaper/` | 10 | 4 |
@@ -395,6 +395,7 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `Contract/Parking.swift` | 駐機corner (`ParkCorner`) と、他ディスプレイのはみ出し帯と交差しない側の自動選択 |
 | `Contract/Chord.swift` | chord (`Chord`: 修飾子集合とkey code) と`ChordModifiers` (`command`、`alternate`、`control`、`shift`。event flagsからの変換はこの4つのmaskだけを取る)。`PluginChordSpec`はpluginが登録するchord (key code、修飾子、request、`isEnabled`) |
 | `Contract/BarItem.swift` | barの3つのslot (`BarSlot`: leading、heading、section) に置くitemのprotocol (`BarItem`: 幅または高さの`extent`とその変更通知、pressの受け取り、表示・非表示の通知) とpressの種類 (`BarPress`)。public surfaceは`tools/plugin-api.tsv`に記録される |
+| `Contract/BarPlugin.swift` | barのpluginのprotocol (`BarPlugin`: `init(context:)`、`start`、`stop`、slotごとにitemを返す`makeItem(for:)`) とそのcontext (`BarContext`: `settings`だけ)。public surfaceは`tools/plugin-api.tsv`に記録される |
 | `Engine/PluginHost.swift` | `PluginHostHandle` (pluginごとに1つ。`PluginHost`の操作を`Engine`へ転送し、floating windowの主張と解放だけはそのpluginの名前で出す) と`Engine`側の実装。pluginのengine操作はここを通る。commandの登録は`PluginCommands` (`<plugin>:<verb>`の規則と同じ名前の再登録を拒む)、chordの登録は`PluginChords`で、`serving(_:_:)`で囲んだpluginの構築の間だけそのpluginのものになる |
 | `Engine/PluginChords.swift` | pluginのchord registry (`PluginChords`)。既定のchordと、先に登録したpluginのあるchordは拒む (stderrに1行、ownerとcommandを並べる)。lookupは登録したchordと修飾子の完全一致で、`isEnabled`がfalseのchordは何も返さない |
 | `Engine/KeyBindings.swift` | keymapのdata: key名 (`KeyNames`)、既定のchord表 (`KeyBindings.default`)、chord textのparseと表示、`[binds]`の解決 (`resolve`: userのtableと、落とした行のissue) |
@@ -422,7 +423,7 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `Support/DesktopImage.swift` | desktop imageの唯一の所有者。最初のscreenのdesktop image URLと更新日刻をsamplingし (`read`は差し替え可能)、`shouldEmit`の純粋な規則で変わったときだけ`changed`を発火する |
 | `Support/WallpaperTint.swift` | solid-black mode: 壁紙を≤24px thumbnailで全pixel判定し真っ黒のときだけbar fillを完全不透明黒に、kitty全socketへ`set-colors --all --configured`でruntime-colorable全key (background・tab bar) を黒へpush (戻しは`--reset`、titlebarはkitty.conf側の`macos_titlebar_color background`追記で追従)。bar=常時watch (clock tick)、daemon=picker適用・新規kitty起動eventで再assert。zen modeとは直交 — 壁紙·色には書き込まない |
 | `Bar/BarFormat.swift` | status barのPURE層: 書式・bar geometry・カレンダー/notch推定・3 slotのlayout規則。glyph/codepoint含めhelperとの一致契約はSelfTestが固定 |
-| `Bar/StatusBar.swift` | status bar (`bar`): 画面ごとのtop strip NSPanel、中央clock、3つのslot (`BarSlot`) のlayoutとpress配送、clickでカレンダー+DNS popup、popup内からcontrollerのcursor/game passthrough modeを明示切替、flock単一instance。内蔵パネル稼働中は内蔵のみ表示 (外部専用構成は全画面) |
+| `Bar/StatusBar.swift` | status bar (`bar`): 画面ごとのtop strip NSPanel、中央clock、3つのslot (`BarSlot`) のlayoutとpress配送、clickでカレンダー+DNS popup、popup内からcontrollerのcursor/game passthrough modeを明示切替、flock単一instance。bar halfを持つpluginを構築し、そのitemを内蔵分の後ろに並べ、plugin順に`start`・逆順に`stop`する。内蔵パネル稼働中は内蔵のみ表示 (外部専用構成は全画面) |
 | `Bar/ControllerModeClient.swift` | status bar popupからcontroller companionへmode状態照会・切替を行うlocal socket client |
 | `Bar/ControllerCardItem.swift` | popupの`.section` slotに置くcontroller mode card (`BarItem`)。modeを保持して描き、`extent`は58、pressはtoggleとして報告する |
 | `Bar/AgentMonitor.swift` | bar用のローカルcoding agent monitor (lifecycle報告優先 + session file末尾検出fallback。cardはkindではなくsession単位) |
@@ -432,9 +433,9 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `Bar/DnsSectionItem.swift` | popupの`.section` slotに置くDNS provider card 3枚 (`BarItem`)。選択とlatencyを保持して描き、`extent`は164、pressはproviderとして報告する |
 | `Bar/EmbeddedBarAssets.swift` | `Assets/*.svg`を`embed-svg.py`でbase64化したicon定数 (nix buildのbuildPhaseが生成) |
 | `CLI/main.swift` | `--config PATH`を先頭で受け取ってから`--self-test` / `daemon` / `bar` / CLIへ振る。SIGTERM復帰、flock単一instance。`Invocation`はinternalなので`@testable import OverflowKit`で触れる |
-| `CLI/InstalledPlugins.swift` | `tools/plugin-list.py --emit-swift`が生成する合成根。buildが選んだpluginの公開名と型、pluginのself-test suiteを持つ |
+| `CLI/InstalledPlugins.swift` | `tools/plugin-list.py --emit-swift`が生成する合成根。buildが選んだpluginの公開名と、daemon half (`OverflowPlugin`) とbar half (`BarPlugin`) の型、pluginのself-test suiteを持つ |
 | `Daemon/DaemonMain.swift` / `Daemon/Bench.swift` | `daemon` コマンドの合成根 (`DaemonMain` と `NSApplicationDelegate`) と開発用の `Bench` |
-| `Daemon/App.swift` | CLIが呼ぶ入口 (`App.runDaemon`/`App.runBar`/`App.runBench`)。`DaemonMain`・`BarMain`・`Bench`はinternalで、`App`を名指せるのはCLIだけ |
+| `Daemon/App.swift` | CLIが呼ぶ入口 (`App.runDaemon`/`App.runBar`/`App.runBench`)。`runDaemon`と`runBar`はどちらも合成根のlistをそのまま受け取る。`DaemonMain`・`BarMain`・`Bench`はinternalで、`App`を名指せるのはCLIだけ |
 | `Daemon/Invocation.swift` | 起動引数のparse (`Invocation.parse`)。先頭の2引数から`--config PATH`を取って残りをそのまま返し、`--config`は先頭でのみ読む (`PATH`がなければ拒む) |
 | `OverflowSelfTests/SelfTest.swift` / `OverflowSelfTests/SelfTestModel.swift` / `OverflowSelfTests/SelfTestEngine.swift` | Hyprland版ctestの移植とmodel/engine core (column挿入・geometry・publication generation・float/workspace保持) |
 | `OverflowSelfTests/SelfTestLifecycle.swift` / `OverflowSelfTests/SelfTestRestart.swift` / `OverflowSelfTests/SelfTestPlatform.swift` | engine入口のlifecycle回帰 (native Space往復・focus flip・gate)、再起動/Cmd+Q/close、platform分類 (wine loader除外・box unmap・画像) |
@@ -450,6 +451,7 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `OverflowSelfTests/SelfTestFaultsCatalog.swift` | catalogのfault injection: 部分listing・live windowの欠落・mass vanishのladder・H20の猶予 (windowList seam経由) |
 | `OverflowSelfTests/SelfTestFaultsEngine.swift` | engineのfault-injection test (drag rollbackが他のwindowの移動を巻き戻さないこと、origin の復元、commit済み移動の非復元) |
 | `OverflowSelfTests/SelfTestPanel.swift` / `OverflowSelfTests/SelfTestMaximize.swift` / `OverflowSelfTests/SelfTestZen.swift` / `OverflowSelfTests/SelfTestNativeFullscreen.swift` / `OverflowSelfTests/SelfTestBar.swift` / `OverflowSelfTests/SelfTestBarItem.swift` / `OverflowSelfTests/SelfTestTint.swift` | panel dock、maximize/zen/native fullscreen、status bar、barの3 slot (`BarItem`) のlayoutとpress配送、solid-black tint |
+| `OverflowSelfTests/SelfTestBarPlugin.swift` | bar pluginの契約 (plugin順の`start`と逆順の`stop`、slotごとのitemの並びとzero extent、barのconfig report、daemonのhalf分割) |
 | `OverflowSelfTests/SelfTestCapsLock.swift` / `OverflowSelfTests/SelfTestOverlaySeam.swift` | Caps Lock chordの有無による消費判定と補正flag、layout/input extension越しのengine gate (overlay frame・newcomer・retreat・zen・release)、claimの単一所有、`parkFrame(windowSize:)`が同じ寸法のrecordと同じframeを返すこと |
 | `OverflowSelfTests/SelfTestDesktopImage.swift` | desktop imageの所有者のgate (`shouldEmit`の初回・同値・更新日刻・URL・nil、`refresh`がsampleを保持する、observerが受け取るURL、pluginのeventが`DesktopImage.changed`と同じもの、`reload-config`と`refreshDesktopImage()`とSpace切替が再samplingする) |
 | `OverflowSelfTests/SelfTestPluginCommands.swift` | pluginのcommand名前空間の規則 (`<plugin>:<verb>`、core名・他pluginのprefix・空や大文字のverbの拒否、同じ名前の再登録の拒否) と`Ipc.coreCommandNames`の両方向の固定 |
@@ -469,7 +471,7 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 
 pluginはdirectory 1つと、それが作るSwift module 1つ (directory名がmodule名)。置き場所は2つで、形も規則も同じ。このrepositoryのpluginは`plugins/<Name>/`に置く (`Package.swift`が`plugins/`を走査してSwiftPMのtargetを作る)。repositoryの外で書かれたpluginは、nix buildが`pluginSources.<Name>`のsourceをbuild treeの`external/<Name>/`へcopyする。`external/`はこのrepositoryには存在せず (`.gitignore`が無視する)、SwiftPMも`README.md`の構成の表も見ない。どちらのpluginもdaemonと同じbinaryにlinkされ、`OverflowKit`には入らない。`bar`は`Sources/OverflowKit/Bar/`のcoreで、pluginではない (別processの`bar`コマンド)。
 
-入口は`Plugin.swift`の`public final class Feature: OverflowPlugin` 1つだけ (`tools/plugin-list.py`がそう要求する)。状態は`Feature`が所有し、engineの操作は`PluginContext.host` (`PluginHost`) 越しにだけ呼ぶ。daemonがpluginごとに1つのhandleを作り、`init(context:)`にも`reload(context:)`にも同じものを渡す。最小のfileは次の1つで、`tests/fixture-plugin/`にself-test付きの例がある。
+入口は`Plugin.swift`の`public final class Feature` 1つだけで、`OverflowPlugin` (daemon half)、`BarPlugin` (bar half)、またはその両方にconformする (`tools/plugin-list.py`がそう要求する)。状態は`Feature`が所有し、engineの操作は`PluginContext.host` (`PluginHost`) 越しにだけ呼ぶ。daemonがpluginごとに1つのhandleを作り、`init(context:)`にも`reload(context:)`にも同じものを渡す。最小のfileは次の1つで、`tests/fixture-plugin/`にself-test付きの例がある。
 
 ```swift
 import OverflowKit
@@ -491,7 +493,7 @@ compilerが拒むもの。plugin moduleは`modules/api` (`OverflowKit`と`Overfl
 
 textでしか閉じられないものを`tools/plugin-list.py --check`が両方のrootの全Swift fileに課す。
 
-- `Plugin.swift`に`public final class Feature: OverflowPlugin`は1つだけ
+- `Plugin.swift`に`public final class Feature`は1つだけで、`OverflowPlugin`、`BarPlugin`、またはその両方にconformする。どちらにもconformしない`Feature`はfileとlineを添えて拒まれる
 - `@testable`も`@_spi`も書かない (`OverflowKit`は`OverflowSelfTests`のために`-enable-testing`でcompileされるので、`@testable import OverflowKit`はinternalをすべて晒す)
 - `audience`が`cli`の宣言 (`App`とそのmember) を書かない。CLIのentry pointで、compilerはpluginからこれを見せてしまう
 
@@ -526,6 +528,19 @@ _ = context.host.add(
 extension点 (`LayoutExtension`/`InputExtension`) は単一所有。`context.host.claim(layoutExtension:)`と`claim(inputExtension:)`が`Bool`を返し、2人目は拒否されてstderrにclaimantの型名が出る。`CapsOverlay`は`CapsOverlayController`で両方を1回だけclaimする。
 
 floating windowはownerごとの主張である。`context.host.claimFloatingWindow(_:)`がそのpluginの名前でwindowをfloatingとして主張し、`releaseFloatingWindow(_:)`が自分の主張を外し、`isFloatingWindow(_:)`が全ownerのunionを答える。主張は`Bool`を返し、別のownerが既にfloatingとしたwindowも主張できて両方が残る。`CapsOverlay`は`init`で自分の他の主張を外してからpersisted windowを、掴んだときはそのwindowを自分の名前で主張し、持ち替えるときと手放すときに前のwindowを外す。主張はpluginの`stop()`では外れず`start()`の後も残るので (overlay windowはpluginの再起動を越えてfloatingのまま)、外れるのはpluginが`releaseFloatingWindow(_:)`で自分の主張を外すときか、`releaseOwnedWindow(_:)`でそのwindowの全ownerの主張が落ちるときだけである。ownerなしの主張 (handleを経由するpluginからは出ない) だけがfalseを返してstderrに1行を出す。
+
+### barに表示するplugin
+
+`Feature`が`BarPlugin`にもconformすると、`bar` processもそのpluginを構築する。contextは`BarContext`で、`settings`だけを持つ (engine・`host`・`events`はdaemonのもので、barは持たない)。
+
+- `init(context:)` — `BarMain.run`が`Config.load`の後に合成根の順で構築する。`context.settings`は`[plugin.<name>]`のcursorである
+- `makeItem(for:)` — slotごとに1回。`.leading`はdisplayごとに1つ、`.heading`と`.section`はpopupを開くたびに1つずつ
+- `start()` — panelを作った後、plugin順に1回ずつ
+- `stop()` — 逆向き
+
+itemは`NSView`で、`extent` (`.leading`と`.heading`は幅、`.section`は高さ)、`onExtentChanged`、`press(_:at:)`、`shown()`、`hidden()`を持つ。`extent == 0`のitemにはframeもpressも与えられないので、何も出さないpluginは0を返せばよい。`extent`が変わったら`onExtentChanged?()`を呼ぶと、そのsurfaceがlayoutし直される。displayの再構築 (画面の追加・削除) とpopupの開き直しでは`makeItem(for:)`をもう一度呼び、置かれていたitemには`hidden()`を呼んで手放す。`press(_:at:)`のpointはitem自身の座標で、stripは左右のclickを、popupは左clickだけを届ける。pluginのitemは、barが今も`Bar/`に持つ内蔵のitemの後ろに、plugin順で並ぶ。
+
+commandはdaemonのinstanceで走るので、`BarPlugin`だけのpluginはcommandを持てない。`plugins = []`のbuildではbarにpluginのitemが1つも乗らない。`Bar/`のagent card・DNS・controller modeはまだ`Bar/`の内蔵itemで、pluginではない。
 
 ### self-test
 

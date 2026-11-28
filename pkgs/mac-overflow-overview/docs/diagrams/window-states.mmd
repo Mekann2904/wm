@@ -1,0 +1,60 @@
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Before a place
+    lg1: Placed
+    lg2: Destroy notification
+    lg3: Vanished
+  }
+  class lg0 blue
+  class lg1 teal
+  class lg2 yellow
+  class lg3 orange
+  s0: No window
+  s1: A window classified as other, never placed
+  s2: A window is open, not placed yet
+  s3: The window is placed
+  s4: The window vanished with the others, not scanned yet
+  s5: The window vanished alone, not scanned yet
+  s6: A destroy notification is in
+  s7: The window is gone with the others, kept (pass 1)
+  s8: The window is gone with the others, kept (pass 2)
+  s9: The window is gone with the others, kept (pass 3)
+  [*] --> s0
+  s0 --> s1: the app opens a window or the Space comes back, its windows return to the list
+  s0 --> s2: the app opens a window or the Space comes back, its windows return to the list
+  s1 --> s0: another Space comes to the front, its windows leave the list or the app closes the window or the window server loses the window alone or the app closes the window while the screen is locked, no notification arrives
+  s2 --> s0: another Space comes to the front, its windows leave the list or the app closes the window or the window server loses the window alone or the app closes the window while the screen is locked, no notification arrives
+  s2 --> s3: the window manager hears the window was created and places it or the two-second scan places it
+  s3 --> s4: another Space comes to the front, its windows leave the list
+  s3 --> s5: the window server loses the window alone or the app closes the window while the screen is locked, no notification arrives
+  s3 --> s6: the app closes the window or the app rebuilds its windows, a destroy notification arrives
+  s4 --> s3: the Space comes back, its windows return to the list
+  s4 --> s7: the two-second scan keeps it (pass 1)
+  s5 --> s0: the two-second scan forgets it
+  s5 --> s4: another Space comes to the front, its windows leave the list
+  s6 --> s0: the notification is handled, the window is forgotten or the app closes the window
+  s6 --> s3: the probe finds the window alive, it stays
+  s4 --> s5: the Space comes back, its windows return to the list
+  s7 --> s3: the Space comes back, its windows return to the list
+  s7 --> s8: the two-second scan keeps it (pass 2)
+  s4 --> s8: the two-second scan keeps it (pass 2)
+  s8 --> s3: the Space comes back, its windows return to the list
+  s8 --> s9: the two-second scan keeps it (pass 3)
+  s7 --> s5: the Space comes back, its windows return to the list
+  s4 --> s9: the two-second scan keeps it (pass 3)
+  s9 --> s0: the two-second scan forgets it
+  s9 --> s3: the Space comes back, its windows return to the list
+  s8 --> s5: the Space comes back, its windows return to the list
+  s4 --> s0: the two-second scan forgets it
+  s9 --> s5: the Space comes back, its windows return to the list
+  s6 --> s2: the notification is handled, the window is forgotten
+  class s0 blue
+  class s1 blue
+  class s2 blue
+  class s3 teal
+  class s4 orange
+  class s5 orange
+  class s6 yellow
+  class s7 orange
+  class s8 orange
+  class s9 orange

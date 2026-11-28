@@ -1,0 +1,44 @@
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Locked while asking
+    lg1: Settled
+    lg2: Your pick
+    lg3: Close
+    lg4: Asking
+  }
+  class lg0 tan
+  class lg1 teal
+  class lg2 blue
+  class lg3 pink
+  class lg4 orange
+  s0: The window manager is not asking: focus is where the last report put it
+  s1: You clicked: the window manager waits for your pick
+  s2: The window manager asks for a window
+  s3: A window is closing or gone: the window manager keeps the focus on a sibling
+  s4: The window manager asks for a window, screen locked
+  [*] --> s0
+  s0 --> s1: you click a window or press Command-Tab
+  s0 --> s2: you ask for a window with a command or the pointer moves onto a window of the active workspace or you switch workspaces: the window manager asks for the anchor
+  s0 --> s3: you close the focused window or the focused window is gone: the window manager asks for a sibling
+  s1 --> s0: you interact without picking a window: the window manager lets go or a second passes: your pick is no longer recent or the window you picked reports focus: the window manager follows your pick or macOS brings another Space to the front: the window manager lets go
+  s1 --> s2: you ask for a window with a command or the pointer moves onto a window of the active workspace or you switch workspaces: the window manager asks for the anchor
+  s1 --> s3: you close the focused window or the focused window is gone: the window manager asks for a sibling
+  s2 --> s0: you interact without picking a window: the window manager lets go or macOS brings another Space to the front: the window manager lets go or three seconds pass: the intent expires
+  s2 --> s1: you click a window or press Command-Tab
+  s2 --> s3: the focused window is gone: the window manager asks for a sibling or you close the focused window
+  s2 --> s4: you lock the screen
+  s0 --> s4: you ask for a window with a command or the pointer moves onto a window of the active workspace or you switch workspaces: the window manager asks for the anchor
+  s3 --> s0: you interact without picking a window: the window manager lets go or the close fails: the window manager drops the close context or macOS brings another Space to the front: the window manager lets go
+  s3 --> s1: you click a window or press Command-Tab
+  s3 --> s2: you ask for a window with a command or you switch workspaces: the window manager asks for the anchor or the close fails: the window manager drops the close context
+  s1 --> s4: you ask for a window with a command or the pointer moves onto a window of the active workspace or you switch workspaces: the window manager asks for the anchor
+  s4 --> s2: you unlock
+  s4 --> s0: you interact without picking a window: the window manager lets go or macOS brings another Space to the front: the window manager lets go or three seconds pass with the screen locked: the intent expires
+  s4 --> s1: you click a window or press Command-Tab
+  s4 --> s3: the focused window is gone: the window manager asks for a sibling
+  s3 --> s4: you ask for a window with a command or you switch workspaces: the window manager asks for the anchor or the close fails: the window manager drops the close context
+  class s0 teal
+  class s1 blue
+  class s2 orange
+  class s3 pink
+  class s4 tan

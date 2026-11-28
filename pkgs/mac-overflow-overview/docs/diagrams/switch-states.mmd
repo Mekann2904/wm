@@ -1,0 +1,29 @@
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: still
+    lg1: capture
+    lg2: cover
+    lg3: animate
+  }
+  class lg0 blue
+  class lg1 yellow
+  class lg2 orange
+  class lg3 teal
+  s0: Showing the workspace you selected
+  s1: Switching, taking snapshots
+  s2: Sliding, no cover
+  s3: Switching, snapshots slide under the cover
+  [*] --> s0
+  s0 --> s1: you select another workspace
+  s1 --> s0: you select another workspace with no animation or a snapshot is too late
+  s1 --> s2: you pan while it moves
+  s1 --> s3: the snapshots arrive in time
+  s2 --> s0: you select another workspace with no animation or the animation ends
+  s2 --> s1: you select another workspace while it moves
+  s3 --> s0: you select another workspace with no animation or the cover finishes sliding
+  s3 --> s1: you select another workspace while it moves
+  s3 --> s2: you pan while it moves
+  class s0 blue
+  class s1 yellow
+  class s2 teal
+  class s3 orange

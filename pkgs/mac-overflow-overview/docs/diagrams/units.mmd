@@ -1,17 +1,17 @@
 flowchart TB
-    CLI["CLI<br/>rank 10, 2 files"]
-    CapsOverlay["CapsOverlay<br/>rank 9, 5 files"]
-    KittyTint["KittyTint<br/>rank 9, 1 file"]
-    Wallpaper["Wallpaper<br/>rank 9, 4 files"]
-    Daemon["Daemon<br/>rank 8, 4 files"]
-    OverflowSelfTests["OverflowSelfTests<br/>rank 8, 50 files"]
-    UI["UI<br/>rank 7, 5 files"]
-    Engine["Engine<br/>rank 6, 38 files"]
-    Contract["Contract<br/>rank 5, 4 files"]
+    CLI["CLI<br/>rank 11, 2 files"]
+    CapsOverlay["CapsOverlay<br/>rank 10, 5 files"]
+    KittyTint["KittyTint<br/>rank 10, 1 file"]
+    Wallpaper["Wallpaper<br/>rank 10, 4 files"]
+    Daemon["Daemon<br/>rank 9, 4 files"]
+    OverflowSelfTests["OverflowSelfTests<br/>rank 9, 51 files"]
+    UI["UI<br/>rank 8, 5 files"]
+    Engine["Engine<br/>rank 7, 38 files"]
+    Bar["Bar<br/>rank 6, 10 files"]
+    Contract["Contract<br/>rank 5, 5 files"]
     Persistence["Persistence<br/>rank 4, 2 files"]
     Slide["Slide<br/>rank 4, 2 files"]
     Windows["Windows<br/>rank 4, 4 files"]
-    Bar["Bar<br/>rank 3, 6 files"]
     Spaces["Spaces<br/>rank 3, 7 files"]
     Support["Support<br/>rank 2, 13 files"]
     Model["Model<br/>rank 1, 8 files"]
@@ -37,22 +37,22 @@ flowchart TB
     Wallpaper --> Model
     Daemon --> UI
     Daemon --> Engine
+    Daemon --> Bar
     Daemon --> Contract
     Daemon --> Persistence
     Daemon --> Slide
     Daemon --> Windows
-    Daemon --> Bar
     Daemon --> Spaces
     Daemon --> Support
     Daemon --> Model
     OverflowSelfTests --> Daemon
     OverflowSelfTests --> UI
     OverflowSelfTests --> Engine
+    OverflowSelfTests --> Bar
     OverflowSelfTests --> Contract
     OverflowSelfTests --> Persistence
     OverflowSelfTests --> Slide
     OverflowSelfTests --> Windows
-    OverflowSelfTests --> Bar
     OverflowSelfTests --> Spaces
     OverflowSelfTests --> Support
     OverflowSelfTests --> Model
@@ -70,6 +70,9 @@ flowchart TB
     Engine --> Spaces
     Engine --> Support
     Engine --> Model
+    Bar --> Contract
+    Bar --> Support
+    Bar --> Model
     Contract --> Windows
     Contract --> Spaces
     Contract --> Support
@@ -82,7 +85,5 @@ flowchart TB
     Windows --> Spaces
     Windows --> Support
     Windows --> Model
-    Bar --> Support
-    Bar --> Model
     Spaces --> Model
     Support --> Model

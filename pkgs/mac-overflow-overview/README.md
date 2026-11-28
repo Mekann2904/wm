@@ -21,7 +21,7 @@ AX API + 画面外駐機による仮想workspace (SIP無効化なし) で実装�
 | `Windows/` | 4 | 4 |
 | `Contract/` | 5 | 4 |
 | `Engine/` | 6 | 38 |
-| `UI/` | 7 | 4 |
+| `UI/` | 7 | 5 |
 | `Daemon/` | 8 | 3 |
 | `OverflowSelfTests/` | 8 | 47 |
 | `CapsOverlay/` | 9 | 4 |
@@ -104,7 +104,8 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `Engine/EngineOverview.swift` | overview橋渡し (drop plan共有)・status JSON |
 | `Engine/EnginePanel.swift` | サイドパネルdock: 採用・開閉・予約 (`tilingArea`から幅を差引き)・rubber-band snap-back・workspace slide cover領域 (`slideCoverRegion` — slide proxyがdockを覆わない) |
 | `UI/SidePanelButton.swift` | 画面端常駐のtoggle strip (borderless panel、clickで開閉)。右端=side panel dock、左端=壁紙picker |
-| `UI/InputController.swift` | event tapの入力: caps lock状態 (`IOHIDSetModifierLockState`)、gesture/click、wheelのworkspace移動 |
+| `UI/InputController.swift` | event tapの入力: Caps Lockの消費と補正再送 (`IOHIDSetModifierLockState`)、英数長押しのhome-row chord、gesture/click、wheelのworkspace移動。key chordは`KeyMap`に聞く |
+| `UI/KeyMap.swift` | key chordのlookup。userの`[binds]`、pluginのchord、既定の順で1回で引く (`KeyMap`) |
 | `Support/WallpaperCache.swift` | desktop pictureの共用decode cache (slide proxyのcoverとoverview背景で同一fileを1枚だけ保持)。URL+mtime+単調boundキー、decodeはモニタ物理解像度上限のImageIO downsample (2026-08-28の節) |
 | `Wallpaper/WallpaperPanel.swift` | 左端の壁紙picker: daemon所有のoverlay NSPanel。`[plugin.wallpaper] directory`の画像list (thumbnailはImageIOでbackground decode)、clickで全desktopへ適用 (System Events経由のosascript)、現在の壁紙はactive gradient枠で強調、outside click・選択で閉じる |
 | `Wallpaper/WallpaperSettings.swift` | wallpaper pluginの設定: `directory`を`PluginSettings` cursorから読む。絶対pathでも`~` pathでもなければpluginのdefault (無効) に戻してissueを記録 |
@@ -142,15 +143,15 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `OverflowSelfTests/SelfTestFaultsCatalog.swift` | catalogのfault injection: 部分listing・live windowの欠落・mass vanishのladder・H20の猶予 (windowList seam経由) |
 | `OverflowSelfTests/SelfTestFaultsEngine.swift` | engineのfault-injection test (drag rollbackが他のwindowの移動を巻き戻さないこと、origin の復元、commit済み移動の非復元) |
 | `OverflowSelfTests/SelfTestPanel.swift` / `OverflowSelfTests/SelfTestMaximize.swift` / `OverflowSelfTests/SelfTestZen.swift` / `OverflowSelfTests/SelfTestNativeFullscreen.swift` / `OverflowSelfTests/SelfTestBar.swift` / `OverflowSelfTests/SelfTestTint.swift` | panel dock、maximize/zen/native fullscreen、status bar、solid-black tint |
-| `OverflowSelfTests/SelfTestCapsLock.swift` / `OverflowSelfTests/SelfTestOverlaySeam.swift` | caps lockのkey決定 (core inputが`[plugin.caps-overlay] enabled`を読む)、layout/input extension越しのengine gate (overlay frame・newcomer・retreat・zen・release)、claimの単一所有、`parkFrame(windowSize:)`が同じ寸法のrecordと同じframeを返すこと |
+| `OverflowSelfTests/SelfTestCapsLock.swift` / `OverflowSelfTests/SelfTestOverlaySeam.swift` | Caps Lock chordの有無による消費判定と補正flag、layout/input extension越しのengine gate (overlay frame・newcomer・retreat・zen・release)、claimの単一所有、`parkFrame(windowSize:)`が同じ寸法のrecordと同じframeを返すこと |
 | `OverflowSelfTests/SelfTestPluginCommands.swift` | pluginのcommand名前空間の規則 (`<plugin>:<verb>`、core名・他pluginのprefix・空や大文字のverbの拒否、同じ名前の再登録の拒否) と`Ipc.coreCommandNames`の両方向の固定 |
-| `OverflowSelfTests/SelfTestKeyBindings.swift` | keymapのdata: 既定のchord表が、旧来の分岐表 (`keyRequest`) から写した67行のfixtureと等しいこと (key code 0...127 × 修飾子16通り)、key名、chord text、`[binds]`の行の保持と解決 (quoted/bare、`none`、installしていないcommand、二重登録) |
+| `OverflowSelfTests/SelfTestKeyBindings.swift` | keymapのdata: 既定のchord表が67行のfixture (`DefaultChordFixture`。READMEの既定の表はここから照合する) と等しいこと、key名、chord text、`[binds]`の行の保持と解決 (quoted/bare、`none`、installしていないcommand、二重登録)、`KeyMap`のlookup順 |
 | `OverflowSelfTests/SelfTestPluginChords.swift` | pluginのchord registry (登録・owner・disabled・修飾子の完全一致・既定のchordと重複の拒否とその行) と、`Engine.serving`の間だけ`add(chord:)`が受かること |
 | `OverflowSelfTests/SelfTestConfigIssues.swift` / `OverflowSelfTests/SelfTestSettings.swift` | 寛容なparseのgate (悪い値・範囲・captureのcross pair・未知keyのhint・parseできない行・誤った名前のsection・legacy `[panel]` key・claimされないsection・fixture config) と`PluginSettings` cursor (fallback・malformed value・未読key・`fail`)、statusの`configIssues` |
 | `OverflowSelfTests/SelfTestContract.swift` | `@testable`なしで`import OverflowKit`するself-test file。pluginと同じ視野で`Ipc.Request`のpublic initを確認する |
 | `OverflowSelfTests/SelfTestPersistence.swift` / `OverflowSelfTests/SelfTestWallpaperCache.swift` | state.jsonのflushと版移行、共用wallpaper cache (bound計算・hit/再decode契約・実decode上限) |
 | `OverflowSelfTests/SelfTestSuite.swift` | pluginのself-test suiteの型 (`SelfTestSuite`/`PluginSelfTests`)。`SelfTest.run(pluginSuites:)`はcoreのsuiteの後にpluginのsuiteを走らせる |
-| `CapsOverlay/Plugin.swift` / `KittyTint/Plugin.swift` / `Wallpaper/Plugin.swift` | pluginの入口。`CapsOverlay`は`CapsOverlayController`を所有し、layout/input extensionを1回だけclaimして`caps-overlay:toggle`と`caps-overlay:status`を宣言する。`Wallpaper`は壁紙picker (`WallpaperPanelController`) と左端stripを所有し、`wallpaper:toggle`、`wallpaper:on`、`wallpaper:off`を宣言する。`PluginKittyTint`は購読だけで`start()`は空 |
+| `CapsOverlay/Plugin.swift` / `KittyTint/Plugin.swift` / `Wallpaper/Plugin.swift` | pluginの入口。`CapsOverlay`は`CapsOverlayController`を所有し、layout/input extensionを1回だけclaimし、Caps Lock (key code 57) のchordを登録して`caps-overlay:toggle`と`caps-overlay:status`を宣言する。`Wallpaper`は壁紙picker (`WallpaperPanelController`) と左端stripを所有し、`wallpaper:toggle`、`wallpaper:on`、`wallpaper:off`を宣言する。`PluginKittyTint`は購読だけで`start()`は空 |
 | `CapsOverlay/SelfTestCapsOverlay.swift` / `Wallpaper/SelfTestWallpaperPanel.swift` | pluginのself-test (caps overlayのpure規則とclaimの単一所有、壁紙pickerのframe・listing・scroll・hit test・apply script)。自由関数を`Feature.selfTests`に並べ、`InstalledPlugins`経由で走る |
 | `tests/RuntimeLatencyMonitor.swift` | CGWindowList frame cluster計測。Nix checkでpure cluster self-testを実行 |
 
@@ -246,15 +247,27 @@ pluginから見えるのは`tools/plugin-api.tsv`の`audience`が`plugin`の行�
 
 ### daemonが呼ぶ順
 
-- `init(context:)` — `DaemonDelegate.init`で生成する。`context`は`config`、`events`、`host`を持つ
-- `start()` — `applicationDidFinishLaunching`で、各pluginのcommandを登録してからlist順に1回ずつ
+- `init(context:)` — `DaemonDelegate.init`で生成する。`context`は`config`、`events`、`host`を持つ。pluginはここでchordを登録する
+- `start()` — `applicationDidFinishLaunching`でlist順に1回ずつ
 - `prewarm()` — 起動0.1秒後
 - `stop()` — `stopServices`でlistの逆順
 - `reload(config:monitors:)` — `reload-config`のたび
 
 購読できるeventは`PluginEvents`の3つだけ (`panelChanged: Observers`、`freshKittyLaunch: Observers`、`backgroundChanged: ObserversOf<URL>`)。`add`はpublic、`send`はinternalなのでpluginはeventを発火できない。
 
-commandは`static let commands: [PluginCommandSpec]`に`Feature.make("usage", on: Feature.self) { feature, args in ... }`で宣言する。名前は`usage`の先頭語で、`<plugin>:<verb>`である。`<plugin>`はpluginの公開名で、`tools/plugin-list.py`がmodule名から導く (`CapsOverlay`なら`caps-overlay`、`HTTPServer`なら`httpserver`)。`<verb>`は小文字・数字・`-`の空でない並び。coreのcommand名 (`status`など) に`:`はなく、pluginはそれを名前に使えない。daemonは起動時に`engine.add(command:owner:)`で`PluginCommands`へ登録する。規則を満たさない名前と同じ名前の2回目の登録はstderrに1行 (plugin名・usage・規則) を出して拒まれ、pluginはそのcommandなしで動く。`perform`は`engine.commands`をcoreのswitchより先に引く。CLIのusageも同じ`commands`から作る。
+commandは`static let commands: [PluginCommandSpec]`に`Feature.make("usage", on: Feature.self) { feature, args in ... }`で宣言する。名前は`usage`の先頭語で、`<plugin>:<verb>`である。`<plugin>`はpluginの公開名で、`tools/plugin-list.py`がmodule名から導く (`CapsOverlay`なら`caps-overlay`、`HTTPServer`なら`httpserver`)。`<verb>`は小文字・数字・`-`の空でない並び。coreのcommand名 (`status`など) に`:`はなく、pluginはそれを名前に使えない。daemonは`DaemonDelegate.init`で`init(context:)`を`engine.serving(<plugin>)`のもとで呼び、その直後に`engine.add(command:owner:)`で`PluginCommands`へ登録する。規則を満たさない名前と同じ名前の2回目の登録はstderrに1行 (plugin名・usage・規則) を出して拒まれ、pluginはそのcommandなしで動く。`perform`は`engine.commands`をcoreのswitchより先に引く。CLIのusageも同じ`commands`から作る。
+
+chordも同じである。`init(context:)`の中で`context.host.add(chord: PluginChordSpec(keyCode:modifiers:request:isEnabled:))`を呼ぶ。`keyCode`はCarbonの`kVK_…`の値、`modifiers`は`ChordModifiers` (`command`、`alternate`、`control`、`shift`。eventのflagsとの完全一致)、`request`はそのchordが発火するcommand、`isEnabled`はlookupのたびに呼ばれる。 既定のchord (`KeyBindings.default`) と、先に登録したpluginのあるchordは拒まれてstderrに1行 (両者のownerとcommand) を出し、pluginはそのchordなしで動く。構築の間以外の`add(chord:)`も拒まれる。lookupはuserの`[binds]`、pluginのchord、既定の順で、`[binds]`のcommand名にはinstall済みpluginのcommand名が使える。
+
+```swift
+_ = context.host.add(
+    chord: PluginChordSpec(
+        keyCode: UInt16(kVK_CapsLock), modifiers: [],
+        request: Ipc.Request(command: "caps-overlay:toggle"),
+        isEnabled: { [weak self] in self?.enabled ?? false }
+    )
+)
+```
 
 extension点 (`LayoutExtension`/`InputExtension`) は単一所有。`context.host.claim(layoutExtension:)`と`claim(inputExtension:)`が`Bool`を返し、2人目は拒否されてstderrにclaimantの型名が出る。`CapsOverlay`は`CapsOverlayController`で両方を1回だけclaimする。
 
@@ -337,6 +350,23 @@ socket: `~/Library/Application Support/mac-overflow-overview/ipc.sock`
 sectionは、root (最初のheaderの前) と、coreの`[layout]` `[animation]` `[overview]` `[capture]` `[input]` `[border]` `[border.corner-radius-overrides]` `[panel]` `[panel.app.<name>]` `[kitty]` `[zen]` `[bar]` `[plugin.caps-overlay]`、それに`[binds]`とpluginの`[plugin.<name>]`。
 
 parseは寛容である。悪い行 (parseできない行、coreのsectionの未知のkey、型に合わない値、誤った名前のsection、範囲外の値) はそのkeyだけをdefaultに戻し、`line N, [section]: ...`のissueを1つ出し、残りは適用される。他のsectionにだけ知られたkeyは`the key belongs to [kitty]`と案内する。daemonは起動時と`reload-config`時に各issueを一度だけstderr (`daemon.log`) とtraceに書き、`status`の`configIssues`に載せる。
+
+`[binds]`は`chord = command`の行を並べる。chordは`cmd`、`ctrl`、`alt`、`shift`を`+`で
+つないでから1つのkey名へ (修飾子なしでもよい。key名は上の既定の表の下に挙げる)。
+commandはcoreのcommand名かinstall済みpluginの`<plugin>:<verb>`とその引数で、値は
+quotedでもbareでもよい。`none`はそのchordの割り当てを消す。`[binds]`がなければ既定が
+すべて残る。lookupはuserのbinding、pluginのchord、既定の順で、userが`none`を書いた
+chordは何も起こらない。parseできないchord、installしていないcommand、同じchordの
+2行目 (後の行が勝つ) は`line N, [binds]: ...`のissueになる。前の2つはその行が捨てられ、
+そのchordには既定が適用される。
+
+```toml
+[binds]
+"cmd+shift+h" = "move left"
+cmd+q = none
+caps-lock = "caps-overlay:toggle"
+code:76 = "zen toggle"
+```
 
 pluginの設定は`[plugin.<名前>]`に置く。名前はpluginの公開名 (commandのprefixと同じ)。pluginは自分のsectionをcursor越しに読み、読まなかったkeyは`key foo was not read`として報告される。installされていないpluginのsection (`[plugin.<名前>.<group>]`を含む) は`section [...] belongs to no installed plugin`として一度だけ報告される。
 
@@ -479,7 +509,87 @@ plugin操作のchordを同一にする。OptionはHyprlandのAltに対応する�
 | 横pan | Option+wheel / Option+2本指scroll (axis 2優先) |
 | workspace click移動 | Option+左/右click (Shiftでwindow移動+follow) |
 | overview内card移動 | overview表示中のwheel / 2本指scroll (上下) |
-| caps overlay | Caps Lockでtoggle。表示=中央配置+全tile退避+activate、非表示=退避解除+corner parking (通常windowはそのまま・退避/復帰は即時切替)。OS caps機能は完全停止 (大文字入力なし・LED不点灯) |
+| caps overlay | Caps Lockでtoggle。表示=中央配置+全tile退避+activate、非表示=退避解除+corner parking (通常windowはそのまま・退避/復帰は即時切替)。OS caps機能は完全停止 (大文字入力なし・LED不点灯)。Caps Lockは`caps-overlay` pluginが登録するchordで、pluginをinstallしていなければCaps Lockは素通りする |
+
+key chordの既定はdataである。`Sources/OverflowKit/Engine/KeyBindings.swift`の`KeyBindings.default`が
+1行に1つのchordを持つ。次の表はそこから生成する (`python3 tools/readme-tables.py --write`。
+`--check`が表を`KeyBindings.default`と、self-testがそのtableと等しいと確かめた67行のfixtureと照合する)。
+
+<!-- default-bindings -->
+| chord | command |
+|---|---|
+| `cmd+h` | `focus left` |
+| `cmd+l` | `focus right` |
+| `cmd+k` | `focus up` |
+| `cmd+j` | `focus down` |
+| `cmd+left` | `focus left` |
+| `cmd+right` | `focus right` |
+| `cmd+up` | `focus up` |
+| `cmd+down` | `focus down` |
+| `cmd+shift+h` | `move left` |
+| `cmd+shift+l` | `move right` |
+| `cmd+shift+k` | `move up` |
+| `cmd+shift+j` | `move down` |
+| `cmd+shift+left` | `move left` |
+| `cmd+shift+right` | `move right` |
+| `cmd+shift+up` | `move up` |
+| `cmd+shift+down` | `move down` |
+| `alt+left` | `workspace prev` |
+| `alt+right` | `workspace next` |
+| `alt+shift+left` | `move-node-to-workspace prev --follow` |
+| `alt+shift+right` | `move-node-to-workspace next --follow` |
+| `cmd+tab` | `overview toggle` |
+| `cmd+q` | `close` |
+| `alt+f` | `fullscreen toggle` |
+| `alt+z` | `zen toggle` |
+| `cmd+1` | `workspace 1` |
+| `alt+1` | `workspace 1` |
+| `cmd+2` | `workspace 2` |
+| `alt+2` | `workspace 2` |
+| `cmd+3` | `workspace 3` |
+| `alt+3` | `workspace 3` |
+| `cmd+4` | `workspace 4` |
+| `alt+4` | `workspace 4` |
+| `cmd+5` | `workspace 5` |
+| `alt+5` | `workspace 5` |
+| `cmd+6` | `workspace 6` |
+| `alt+6` | `workspace 6` |
+| `cmd+7` | `workspace 7` |
+| `alt+7` | `workspace 7` |
+| `cmd+8` | `workspace 8` |
+| `alt+8` | `workspace 8` |
+| `cmd+9` | `workspace 9` |
+| `alt+9` | `workspace 9` |
+| `cmd+0` | `workspace 10` |
+| `alt+0` | `workspace 10` |
+| `cmd+ctrl+1` | `move-node-to-workspace 1` |
+| `ctrl+alt+1` | `move-node-to-workspace 1` |
+| `cmd+ctrl+2` | `move-node-to-workspace 2` |
+| `ctrl+alt+2` | `move-node-to-workspace 2` |
+| `cmd+ctrl+3` | `move-node-to-workspace 3` |
+| `ctrl+alt+3` | `move-node-to-workspace 3` |
+| `cmd+ctrl+4` | `move-node-to-workspace 4` |
+| `ctrl+alt+4` | `move-node-to-workspace 4` |
+| `cmd+ctrl+5` | `move-node-to-workspace 5` |
+| `ctrl+alt+5` | `move-node-to-workspace 5` |
+| `cmd+ctrl+6` | `move-node-to-workspace 6` |
+| `ctrl+alt+6` | `move-node-to-workspace 6` |
+| `cmd+ctrl+7` | `move-node-to-workspace 7` |
+| `ctrl+alt+7` | `move-node-to-workspace 7` |
+| `cmd+ctrl+8` | `move-node-to-workspace 8` |
+| `ctrl+alt+8` | `move-node-to-workspace 8` |
+| `cmd+ctrl+9` | `move-node-to-workspace 9` |
+| `ctrl+alt+9` | `move-node-to-workspace 9` |
+| `cmd+ctrl+0` | `move-node-to-workspace 10` |
+| `ctrl+alt+0` | `move-node-to-workspace 10` |
+| `cmd+alt+2` | `columns 2` |
+| `cmd+alt+3` | `columns 3` |
+| `cmd+alt+4` | `columns 4` |
+
+キー名: `a`, `b`, `c`, `d`, `e`, `f`, `g`, `h`, `i`, `j`, `k`, `l`, `m`, `n`, `o`, `p`, `q`, `r`, `s`, `t`, `u`, `v`, `w`, `x`, `y`, `z`, `0`, `1`, `2`, `3`, `4`, `5`, `6`, `7`, `8`, `9`, `space`, `tab`, `return`, `delete`, `escape`, `help`, `home`, `end`, `page-up`, `page-down`, `forward-delete`, `left`, `right`, `up`, `down`, `f1`, `f2`, `f3`, `f4`, `f5`, `f6`, `f7`, `f8`, `f9`, `f10`, `f11`, `f12`, `f13`, `f14`, `f15`, `f16`, `f17`, `f18`, `f19`, `f20`, `grave`, `minus`, `equal`, `left-bracket`, `right-bracket`, `backslash`, `semicolon`, `quote`, `comma`, `period`, `slash`, `caps-lock`、それ以外のkey codeは`code:<n>`。
+<!-- /default-bindings -->
+
+`[binds]` sectionでどのchordでも差し替えられる (「設定キー」参照)。
 
 入力はdaemon自身の単一CGEvent tapが所有する:
 
@@ -525,7 +635,11 @@ plugin操作のchordを同一にする。OptionはHyprlandのAltに対応する�
   chord key押下) はIMEの英字入力切替が発生しない。素早いタップ (0.3秒以内・chord未使用) の
   ときだけtag付き合成eventを再送して従来どおり英字入力へ切替する。
   chord表以外のkey・修飾key併用は素通りし、autorepeatのkeyDownごとに発火するため
-  押しっぱなしで連続操作できる。
+  押しっぱなしで連続操作できる。chord表のlookupは1つの規則で、userの`[binds]`、
+  pluginのchord、既定の順に引く (`UI/KeyMap.swift`)。修飾子は4つ (Command、Option、
+  Control、Shift) のmaskとの完全一致で、FnとCaps Lock状態は無視する。Caps Lock
+  (key code 57) は`.flagsChanged`で同じlookupを通り、pluginのchordがあればその
+  requestを発火してeventを握り潰し、なければ素通りする。
 
 wheelは配送された1 eventを1 column stepとして間引かない (`scroll_event_delay = 0`相当)。
 横方向の入力はwheelのaxis2 (2本指の水平swipe、Shift+scroll)からも受け付け、axis1と同じ

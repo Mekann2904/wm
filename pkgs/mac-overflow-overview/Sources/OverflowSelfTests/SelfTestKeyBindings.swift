@@ -84,9 +84,9 @@ extension SelfTest {
         keyNamesAreDistinct()
         chordTextsParseAndPrint()
         defaultBindingsMatchTheFixture()
-        defaultTableAnswersAsTheFormerChain()
         configKeepsBindsInFileOrder()
         bindsResolveAgainstTheInstalledCommands()
+        keyMapLooksUpUserThenPluginThenDefault()
     }
 
     mutating func modifierFlagsAreTheFourMasks() {
@@ -156,28 +156,6 @@ extension SelfTest {
                 "the default table binds \(row.chord) to \(command)"
             )
         }
-    }
-
-    mutating func defaultTableAnswersAsTheFormerChain() {
-        let masks: [CGEventFlags] = [.maskCommand, .maskAlternate, .maskControl, .maskShift]
-        var agreed = true
-        for code: UInt16 in 0...127 {
-            for bits in 0..<16 {
-                var flags: CGEventFlags = []
-                for bit in 0..<4 where bits & (1 << bit) != 0 {
-                    flags.insert(masks[bit])
-                }
-                agreed = agreed && InputController.keyRequest(flags: flags, keyCode: code)
-                    == KeyBindings.default[Chord(modifiers: ChordModifiers(flags: flags), keyCode: code)]
-            }
-        }
-        check(agreed, "the table and keyRequest answer alike for every key code 0...127 under all 16 modifier combinations")
-        check(
-            DefaultChordFixture.rows.allSatisfy {
-                InputController.keyRequest(flags: $0.flags, keyCode: $0.keyCode) == $0.request
-            },
-            "every fixture row is what keyRequest answers for its flags and key code"
-        )
     }
 
     mutating func configKeepsBindsInFileOrder() {
@@ -250,5 +228,37 @@ extension SelfTest {
         )
         let empty = KeyBindings.resolve(Config.parse("visible-columns = 3").binds, plugins: PluginChords())
         check(empty.table.isEmpty && empty.issues.isEmpty, "no [binds] lines resolve to no user bindings and no issue")
+    }
+
+    mutating func keyMapLooksUpUserThenPluginThenDefault() {
+        let plugins = PluginChords()
+        var enabled = true
+        let toggle = Ipc.Request(command: "caps-overlay:toggle")
+        plugins.add(
+            PluginChordSpec(keyCode: 57, modifiers: [], request: toggle, isEnabled: { enabled }), owner: "caps-overlay"
+        )
+        let binds = KeyBindings.resolve(
+            Config.parse("[binds]\ncmd+h = \"move left\"\ncmd+q = none").binds, plugins: plugins
+        ).table
+        let map = KeyMap(user: binds, plugins: plugins)
+        check(
+            map.request(keyCode: 4, modifiers: .command) == Ipc.Request(command: "move", args: ["left"])
+                && map.request(keyCode: 12, modifiers: .command) == nil,
+            "a user binding answers before the default, and a user binding of none ends the lookup with no request"
+        )
+        check(
+            map.request(keyCode: 37, modifiers: .command) == Ipc.Request(command: "focus", args: ["right"])
+                && map.request(keyCode: 9, modifiers: .command) == nil,
+            "a chord nobody bound answers from the default table, and a chord nobody bound or tabled answers nothing"
+        )
+        check(map.request(keyCode: 57, modifiers: []) == toggle, "a plugin's chord answers where the default table has nothing")
+        enabled = false
+        check(map.request(keyCode: 57, modifiers: []) == nil, "a plugin's chord whose plugin is disabled answers nothing")
+        enabled = true
+        let silenced = KeyBindings.resolve(Config.parse("[binds]\ncaps-lock = none").binds, plugins: plugins).table
+        check(
+            KeyMap(user: silenced, plugins: plugins).request(keyCode: 57, modifiers: []) == nil,
+            "a user binding of none silences a plugin's chord too"
+        )
     }
 }

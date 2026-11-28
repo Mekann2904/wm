@@ -36,6 +36,7 @@ final class InputController: InputExtensionClaiming {
     let freshKittyLaunch = Observers()
     var inputExtension: (any InputExtension)?
     private var config = Config()
+    var keyMap = KeyMap(plugins: PluginChords())
 
     public init() {}
 
@@ -49,34 +50,7 @@ final class InputController: InputExtensionClaiming {
         return true
     }
 
-    public static func keyRequest(flags: CGEventFlags, keyCode: UInt16) -> Ipc.Request? {
-        let relevant: CGEventFlags = [.maskCommand, .maskAlternate, .maskControl, .maskShift]
-        let modifiers = flags.intersection(relevant)
-        func request(_ command: String, _ args: [String] = []) -> Ipc.Request {
-            Ipc.Request(command: command, args: args)
-        }
-
-        let direction: [UInt16: String] = [4: "left", 37: "right", 40: "up", 38: "down", 123: "left", 124: "right", 126: "up", 125: "down"]
-        if modifiers == .maskCommand, let direction = direction[keyCode] { return request("focus", [direction]) }
-        if modifiers == [.maskCommand, .maskShift], let direction = direction[keyCode] { return request("move", [direction]) }
-        if modifiers == .maskAlternate, keyCode == 123 { return request("workspace", ["prev"]) }
-        if modifiers == .maskAlternate, keyCode == 124 { return request("workspace", ["next"]) }
-        if modifiers == [.maskAlternate, .maskShift], keyCode == 123 { return request("move-node-to-workspace", ["prev", "--follow"]) }
-        if modifiers == [.maskAlternate, .maskShift], keyCode == 124 { return request("move-node-to-workspace", ["next", "--follow"]) }
-        if modifiers == .maskCommand, keyCode == 48 { return request("overview", ["toggle"]) }
-        if modifiers == .maskCommand, keyCode == 12 { return request("close") }
-        if modifiers == .maskAlternate, keyCode == 3 { return request("fullscreen", ["toggle"]) }
-        if modifiers == .maskAlternate, keyCode == 6 { return request("zen", ["toggle"]) }
-        let workspaces: [UInt16: String] = [18: "1", 19: "2", 20: "3", 21: "4", 23: "5", 22: "6", 26: "7", 28: "8", 25: "9", 29: "10"]
-        if let workspace = workspaces[keyCode] {
-            if modifiers == .maskCommand || modifiers == .maskAlternate { return request("workspace", [workspace]) }
-            if modifiers == [.maskCommand, .maskControl] || modifiers == [.maskAlternate, .maskControl] { return request("move-node-to-workspace", [workspace]) }
-            if modifiers == [.maskCommand, .maskAlternate], ["2", "3", "4"].contains(workspace) { return request("columns", [workspace]) }
-        }
-        return nil
-    }
-
-    static let eisuKeyCode: UInt16 = 102
+    static let eisuKeyCode = KeyNames.eisuKeyCode
     static let eisuResendTag: Int64 = 0xEA150001
     public static let eisuTapWindow: Double = 0.3
     static let eisuMoveKeys: [UInt16: String] = [12: "left", 13: "up", 14: "down", 15: "right"]
@@ -123,15 +97,15 @@ final class InputController: InputExtensionClaiming {
         up?.post(tap: .cgSessionEventTap)
     }
 
-    static let capsLockKeyCode: UInt16 = 57
+    static let capsLockKeyCode = UInt16(kVK_CapsLock)
     static let capsResendTag: Int64 = 0x6370_7332
 
     public static func capsCorrectionFlags(_ flags: CGEventFlags) -> CGEventFlags {
         flags.subtracting(.maskAlphaShift)
     }
 
-    public static func capsLockDecision(enabled: Bool) -> (toggle: Bool, consume: Bool) {
-        enabled ? (true, true) : (false, false)
+    public static func capsLockDecision(chord: Ipc.Request?) -> (toggle: Bool, consume: Bool) {
+        chord != nil ? (true, true) : (false, false)
     }
 
     public static func wheelDecision(
@@ -323,19 +297,17 @@ final class InputController: InputExtensionClaiming {
                 handleOptionTap(event: event)
                 return Unmanaged.passRetained(event)
             }
-            let caps = Self.capsLockDecision(enabled: config.capsOverlay.enabled)
-            if caps.toggle,
-                UInt16(event.getIntegerValueField(.keyboardEventKeycode)) == Self.capsLockKeyCode
-            {
-                let alphaSet = event.flags.contains(.maskAlphaShift)
-                if alphaSet || !Self.capsLatchResetWorks {
-                    keyHandler?(Ipc.Request(command: "caps-overlay:toggle"))
-                }
+            if UInt16(event.getIntegerValueField(.keyboardEventKeycode)) == Self.capsLockKeyCode {
+                let chord = keyMap.request(keyCode: Self.capsLockKeyCode, modifiers: ChordModifiers(flags: event.flags))
+                let caps = Self.capsLockDecision(chord: chord)
                 if caps.consume {
                     Self.resendCapsCorrection()
                     Self.scheduleCapsLatchReset()
-                    return nil
                 }
+                if caps.toggle, event.flags.contains(.maskAlphaShift) || !Self.capsLatchResetWorks, let chord {
+                    keyHandler?(chord)
+                }
+                if caps.consume { return nil }
             }
             handleOptionTap(event: event)
             return Unmanaged.passRetained(event)
@@ -389,10 +361,9 @@ final class InputController: InputExtensionClaiming {
             }
             if eisu.consume { return nil }
             if optionPressed { optionChordUsed = true }
-            guard let request = Self.keyRequest(
-                flags: event.flags,
-                keyCode: keyCode
-            ) else { return Unmanaged.passRetained(event) }
+            guard let request = keyMap.request(keyCode: keyCode, modifiers: ChordModifiers(flags: event.flags)) else {
+                return Unmanaged.passRetained(event)
+            }
             FileHandle.standardError.write(
                 Data("[mac-overflow-overview] key chord: \(request.command) \(request.args.joined(separator: " "))\n".utf8)
             )

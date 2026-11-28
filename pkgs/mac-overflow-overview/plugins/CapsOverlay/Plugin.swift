@@ -1,3 +1,4 @@
+import Carbon.HIToolbox
 import Foundation
 import OverflowKit
 
@@ -10,6 +11,14 @@ public final class Feature: OverflowPlugin {
         controller = CapsOverlayController(host: context.host, config: context.config)
         _ = context.host.claim(layoutExtension: controller)
         _ = context.host.claim(inputExtension: controller)
+        _ = context.host.add(
+            chord: PluginChordSpec(
+                keyCode: UInt16(kVK_CapsLock),
+                modifiers: [],
+                request: Ipc.Request(command: "caps-overlay:toggle"),
+                isEnabled: { [weak self] in self?.config.capsOverlay.enabled ?? false }
+            )
+        )
     }
 
     public func start() {

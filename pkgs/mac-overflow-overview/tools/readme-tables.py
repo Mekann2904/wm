@@ -17,24 +17,31 @@ core unit, OverflowSelfTests/SelfTest.swift for the tests unit and
 CapsOverlay/Plugin.swift for a plugin; a row of tests/ names a file of
 tests/. --check fails when a file of a
 unit or of tests/ is missing from the table, when a listed file does not
-exist, when the counts block disagrees with the tree, or when the configuration
+exist, when the counts block disagrees with the tree, when the configuration
 table disagrees with the keys of Sources/OverflowKit/Support/Config.swift and
-of the PluginSettings accessor calls under plugins/.
+of the PluginSettings accessor calls under plugins/, or when the default
+bindings table disagrees with KeyBindings.default.
 The tree is this repository's: Sources/, plugins/ and the Swift files directly
 under tests/ (layout.REPO_ROOTS). external/, where the nix build copies the
 plugin sources the operator passed in, is not read, so the tables do not change
 with an external plugin in the tree.
 
-Two blocks are generated. The counts block lists each unit with its rank
+Three blocks are generated. The counts block lists each unit with its rank
 in the layer order of tools/layer-gate.py and its number of files. The
 configuration table lists every key with the fields its key table entry
 writes, or the plugin settings property a plugin's accessor call is assigned
-to, and the number of product files that read those fields; --write fills it
-from tools/config-usage.py output (--config DIR) and --list KEY prints the
-files of one key. --check compares only the key names with Config.swift and
-the accessor calls, so it runs in the nix sandbox where xref cannot.
+to, and the number of product files that read those fields; --write --config
+DIR fills it from tools/config-usage.py output (--write alone leaves it) and
+--list KEY prints the files of one key. --check compares only the key names with Config.swift and
+the accessor calls, so it runs in the nix sandbox where xref cannot. The
+default bindings table lists every chord of KeyBindings.default as its text
+and its command with the arguments, then the key names of KeyNames; --write
+fills it from Sources/OverflowKit/Engine/KeyBindings.swift, and --check also
+holds it against the rows of DefaultChordFixture in SelfTestKeyBindings.swift,
+the fixture the self-test proved equal to the table, so a key code of the
+fixture is checked by the self-test and a chord text by this tool.
 
-    python3 tools/readme-tables.py [--check | --write --config DIR | --list KEY] [--package DIR] [--self-test]"""
+    python3 tools/readme-tables.py [--check | --write [--config DIR] | --list KEY --config DIR] [--package DIR] [--self-test]"""
 
 TOOLS = os.path.dirname(os.path.realpath(__file__))
 _spec = importlib.util.spec_from_file_location("layout", os.path.join(TOOLS, "layout.py"))
@@ -44,6 +51,17 @@ TABLE_HEADER = "| ファイル | 役割 |"
 COUNT_OPEN, COUNT_CLOSE = "<!-- sources-counts -->", "<!-- /sources-counts -->"
 KEY_OPEN, KEY_CLOSE = "<!-- config-keys -->", "<!-- /config-keys -->"
 KEY_HEADER = "| キー | フィールド | 読む製品ファイル数 |"
+BIND_OPEN, BIND_CLOSE = "<!-- default-bindings -->", "<!-- /default-bindings -->"
+BIND_HEADER = "| chord | command |"
+BINDINGS = layout.CORE + "/Engine/KeyBindings.swift"
+BINDING_FIXTURE = layout.TESTS + "/SelfTestKeyBindings.swift"
+KEY_NAME = re.compile(r'"([a-z0-9-]+)": (kVK_\w+)')
+DEFAULT_ENTRY = re.compile(r'chord\((kVK_\w+), \[([^\]]*)\]\): request\("([\w-]+)"(?:, \[([^\]]*)\])?\),')
+FIXTURE_ROW = re.compile(
+    r'\s*\("([^"]+)", (\.mask\w+|\[[^\]]*\]), (\d+), Ipc\.Request\(command: "([\w-]+)"(?:, args: \[([^\]]*)\])?\)\),\s*')
+MODIFIER_ORDER = ["cmd", "ctrl", "alt", "shift"]
+SWIFT_MODIFIERS = {"command": "cmd", "control": "ctrl", "alternate": "alt", "shift": "shift"}
+EVENT_FLAGS = {"maskCommand": "cmd", "maskControl": "ctrl", "maskAlternate": "alt", "maskShift": "shift"}
 PATH = re.compile(r"`([^`]+\.swift)`")
 
 
@@ -154,6 +172,112 @@ def key_block(merged):
     return "\n".join(lines)
 
 
+def literal_lines(text, opener, path):
+    lines = text.split("\n")
+    if not any(opener in line for line in lines):
+        raise SystemExit("%s has no %s" % (path, opener))
+    body = []
+    for line in lines[next(index for index, line in enumerate(lines) if opener in line) + 1:]:
+        if line.strip() == "]":
+            return body
+        body.append(line)
+    raise SystemExit("%s: the literal at %s does not close" % (path, opener))
+
+
+def modifier_names(modifiers, path):
+    names = [SWIFT_MODIFIERS.get(name.strip().lstrip("."), name.strip()) for name in modifiers.split(",") if name.strip()]
+    if len(names) != len(set(names)) or any(name not in MODIFIER_ORDER for name in names):
+        raise SystemExit("%s: a chord names a modifier outside cmd, ctrl, alt and shift: [%s]" % (path, modifiers))
+    return names
+
+
+def chord_text(key, names):
+    return "+".join([name for name in MODIFIER_ORDER if name in names] + [key])
+
+
+def command_text(command, args):
+    return " ".join([command] + [arg.strip().strip('"') for arg in (args or "").split(",") if arg.strip()])
+
+
+def default_bindings(text, path):
+    key_names = KEY_NAME.findall(text)
+    named = {}
+    for name, constant in key_names:
+        if constant in named:
+            raise SystemExit("%s names %s as %s and as %s" % (path, constant, named[constant], name))
+        named[constant] = name
+    rows = []
+    for line in literal_lines(text, "static let `default`: [Chord: Ipc.Request] = [", path):
+        found = DEFAULT_ENTRY.findall(line)
+        if len(found) != line.count("request("):
+            raise SystemExit("%s: KeyBindings.default has an entry this tool cannot read: %s" % (path, line.strip()))
+        for constant, modifiers, command, args in found:
+            if constant not in named:
+                raise SystemExit("%s: KeyBindings.default binds %s, which KeyNames gives no name" % (path, constant))
+            rows.append((chord_text(named[constant], modifier_names(modifiers, path)), command_text(command, args)))
+    chords = [chord for chord, _ in rows]
+    if not rows:
+        raise SystemExit("%s: KeyBindings.default is empty" % path)
+    if len(set(chords)) != len(chords):
+        raise SystemExit("%s: KeyBindings.default binds a chord twice: %s" % (
+            path, sorted({chord for chord in chords if chords.count(chord) > 1})))
+    return rows, [name for name, _ in key_names]
+
+
+def fixture_bindings(text, path):
+    rows = []
+    for line in literal_lines(text, "static let rows: [(chord: String", path):
+        found = FIXTURE_ROW.match(line)
+        if not found:
+            raise SystemExit("%s: the default chord fixture has a row this tool cannot read: %s" % (path, line.strip()))
+        chord, flags, code, command, args = found.groups()
+        names = [EVENT_FLAGS[flag.strip().lstrip(".")] for flag in flags.strip("[]").split(",") if flag.strip()]
+        key = chord.rsplit("+", 1)[-1]
+        if chord != chord_text(key, names):
+            raise SystemExit("%s: the fixture row %s does not spell the modifiers its flags carry" % (path, chord))
+        if key.startswith("code:") and key != "code:" + code:
+            raise SystemExit("%s: the fixture row %s does not carry its own key code" % (path, chord))
+        rows.append((chord, command_text(command, args)))
+    if not rows:
+        raise SystemExit("%s: the default chord fixture is empty" % path)
+    return rows
+
+
+def binding_rows(root):
+    paths = (os.path.join(root, BINDINGS), os.path.join(root, BINDING_FIXTURE))
+    with open(paths[0], encoding="utf-8") as handle:
+        table, key_names = default_bindings(handle.read(), BINDINGS)
+    with open(paths[1], encoding="utf-8") as handle:
+        fixture = fixture_bindings(handle.read(), BINDING_FIXTURE)
+    if sorted(table) != sorted(fixture):
+        raise SystemExit("KeyBindings.default and DefaultChordFixture disagree: only in the table %s, only in the fixture %s" % (
+            sorted(set(table) - set(fixture)), sorted(set(fixture) - set(table))))
+    return table, key_names
+
+
+def bindings_block(rows, key_names):
+    lines = [BIND_OPEN, BIND_HEADER, "|---|---|"]
+    lines += ["| `%s` | `%s` |" % row for row in rows]
+    lines.append("")
+    lines.append("キー名: " + ", ".join("`%s`" % name for name in key_names) + "、それ以外のkey codeは`code:<n>`。")
+    lines.append(BIND_CLOSE)
+    return "\n".join(lines)
+
+
+def binding_table(text):
+    start = text.index(BIND_OPEN)
+    end = text.index(BIND_CLOSE, start)
+    rows = []
+    for line in text[start:end].split("\n"):
+        cells = line.split("|")
+        if len(cells) > 3:
+            chord = re.fullmatch(r"\s*`([^`]+)`\s*", cells[1])
+            command = re.fullmatch(r"\s*`([^`]+)`\s*", cells[2])
+            if chord and command:
+                rows.append((chord.group(1), command.group(1)))
+    return rows
+
+
 def block_files(text, open_marker, close_marker):
     start = text.index(open_marker)
     end = text.index(close_marker, start)
@@ -204,10 +328,20 @@ def check(root, readme):
         if documented != known:
             problems.append("configuration table and Config.swift disagree: only in README %s, only in Config.swift %s" % (
                 sorted(set(documented) - set(known)), sorted(set(known) - set(documented))))
+    if BIND_OPEN not in text or BIND_CLOSE not in text:
+        problems.append("README.md has no %s block" % BIND_OPEN)
+    else:
+        rows, key_names = binding_rows(root)
+        if binding_table(text) != rows:
+            problems.append("default bindings table and KeyBindings.default disagree: only in README %s, only in KeyBindings.default %s" % (
+                sorted(set(binding_table(text)) - set(rows)), sorted(set(rows) - set(binding_table(text)))))
+        if text[text.index(BIND_OPEN):text.index(BIND_CLOSE)].rstrip().split("\n")[-1] != bindings_block(rows, key_names).split("\n")[-2]:
+            problems.append("the key names line of the default bindings block differs from KeyNames; run --write")
     print("structure table: %d files of the tree, %d missing, %d stale, %d twice" % (
         len(files), len(missing), len(stale), len(repeated)))
     print("counts block: %s" % ("matches the tree" if not any("counts block" in p for p in problems) else "out of date"))
     print("configuration table: %d keys" % (len(table_keys(text)) if KEY_OPEN in text else 0))
+    print("default bindings table: %d chords" % (len(binding_table(text)) if BIND_OPEN in text else 0))
     if problems:
         for problem in problems:
             print("FAIL " + problem)
@@ -216,17 +350,27 @@ def check(root, readme):
     return 0
 
 
-def write(root, readme, config):
+def readme_keys(readme):
+    with open(readme, encoding="utf-8") as handle:
+        text = handle.read()
+    return text[text.index(KEY_OPEN):text.index(KEY_CLOSE)]
+
+
+def write(root, readme, config=None):
     with open(readme, encoding="utf-8") as handle:
         text = handle.read()
     files = source_files(root)
     text = replace_block(text, COUNT_OPEN, COUNT_CLOSE, counts(files, root))
-    text = replace_block(text, KEY_OPEN, KEY_CLOSE, key_block(usage_rows(config)))
+    keys = 0
+    if config:
+        keys = len(usage_rows(config))
+        text = replace_block(text, KEY_OPEN, KEY_CLOSE, key_block(usage_rows(config)))
+    text = replace_block(text, BIND_OPEN, BIND_CLOSE, bindings_block(*binding_rows(root)))
     with open(readme, "w", encoding="utf-8") as handle:
         handle.write(text)
-    print("wrote the counts block (%d directories) and the configuration table (%d keys)" % (
+    print("wrote the counts block (%d directories), the configuration table (%d keys) and the default bindings table (%d chords)" % (
         len({path.split("/")[0] for path, kind in files.items() if kind == "sources"}),
-        len(usage_rows(config))))
+        keys, len(binding_rows(root)[0])))
     return 0
 
 
@@ -248,6 +392,8 @@ FIXTURE_README = """# probe
 | `Low/One.swift` | one |
 | `Low/Two.swift` / `Low/TwoMore.swift` | two |
 | `Support/Config.swift` | config |
+| `Engine/KeyBindings.swift` | key bindings |
+| `OverflowSelfTests/SelfTestKeyBindings.swift` | key binding fixture |
 | `CLI/main.swift` | entry |
 | `OverflowSelfTests/ProbeTests.swift` | tests unit |
 | `Alpha/Plugin.swift` / `Alpha/Deep/Extra.swift` | plugin |
@@ -258,6 +404,9 @@ FIXTURE_README = """# probe
 
 <!-- config-keys -->
 <!-- /config-keys -->
+
+<!-- default-bindings -->
+<!-- /default-bindings -->
 """
 
 FIXTURE_CONFIG = r"""public struct Config {
@@ -273,6 +422,28 @@ enum Parser {
 }
 """
 
+FIXTURE_BINDINGS = """import Carbon.HIToolbox
+
+enum KeyNames {
+    private static let codes: [String: Int] = [
+        "a": kVK_ANSI_A, "h": kVK_ANSI_H, "caps-lock": kVK_CapsLock,
+    ]
+}
+
+enum KeyBindings {
+    static let `default`: [Chord: Ipc.Request] = [
+        chord(kVK_ANSI_H, [.command]): request("focus", ["left"]),
+        chord(kVK_ANSI_A, [.command, .shift]): request("close"),
+    ]
+}
+"""
+FIXTURE_BINDING_ROWS = """enum DefaultChordFixture {
+    static let rows: [(chord: String, flags: CGEventFlags, keyCode: UInt16, request: Ipc.Request)] = [
+        ("cmd+h", .maskCommand, 4, Ipc.Request(command: "focus", args: ["left"])),
+        ("cmd+shift+a", [.maskCommand, .maskShift], 0, Ipc.Request(command: "close")),
+    ]
+}
+"""
 FIXTURE_PLUGIN = """import OverflowKit
 
 struct AlphaSettings {
@@ -290,7 +461,9 @@ FIXTURE_SOURCES = {
     FIXTURE_CORE + "/Low/TwoMore.swift": "enum TwoMore {}\\n",
     "Sources/CLI/main.swift": "print(1)\\n",
     FIXTURE_CORE + "/Support/Config.swift": FIXTURE_CONFIG,
+    FIXTURE_CORE + "/Engine/KeyBindings.swift": FIXTURE_BINDINGS,
     "Sources/OverflowSelfTests/ProbeTests.swift": "enum ProbeTests {}\\n",
+    "Sources/OverflowSelfTests/SelfTestKeyBindings.swift": FIXTURE_BINDING_ROWS,
     "plugins/Alpha/Plugin.swift": FIXTURE_PLUGIN,
     "plugins/Alpha/Deep/Extra.swift": "enum Extra {}\\n",
     "tests/Probe.swift": "enum Probe {}\\n",
@@ -319,17 +492,23 @@ def self_test():
         gate = tool("layer-gate")
         ranks = gate.rank_of(gate.expand_layers(gate.LAYERS, ["Alpha"]))
         cli = "| `CLI/` | %d | 1 |" % (ranks["CLI"] + 1)
-        tests_unit = "| `OverflowSelfTests/` | %d | 1 |" % (ranks["OverflowSelfTests"] + 1)
+        tests_unit = "| `OverflowSelfTests/` | %d | 2 |" % (ranks["OverflowSelfTests"] + 1)
         plugin = "| `Alpha/` | %d | 2 |" % (ranks["Alpha"] + 1)
         checks = []
         checks.append(write(root, readme, os.path.join(root, "config")) == 0 and check(root, readme) == 0)
         text = open(readme, encoding="utf-8").read()
+        checks.append("| `cmd+h` | `focus left` |\n| `cmd+shift+a` | `close` |\n\nキー名: `a`, `h`, `caps-lock`、それ以外のkey codeは`code:<n>`。" in text)
+        checks.append(binding_rows(root) == ([("cmd+h", "focus left"), ("cmd+shift+a", "close")], ["a", "h", "caps-lock"]))
+        keys_block = text[text.index(KEY_OPEN):text.index(KEY_CLOSE)]
+        os.rename(os.path.join(root, "config", "config-usage.tsv"), os.path.join(root, "config", "moved.tsv"))
+        checks.append(write(root, readme) == 0 and check(root, readme) == 0 and readme_keys(readme) == keys_block)
+        os.rename(os.path.join(root, "config", "moved.tsv"), os.path.join(root, "config", "config-usage.tsv"))
         checks.append("| `Support/` | 2 | 1 |" in text and cli in text and tests_unit in text and plugin in text
                       and "| `tests/` | - | 1 |" in text and "| `layout.inner-gap` | `innerGap` | 2 |" in text)
         files, missing, stale, repeated = structure(FIXTURE_README, root)
-        checks.append(sorted(files) == ["Alpha/Deep/Extra.swift", "Alpha/Plugin.swift", "CLI/main.swift", "Low/One.swift",
-                                        "Low/Two.swift", "Low/TwoMore.swift", "OverflowSelfTests/ProbeTests.swift",
-                                        "Support/Config.swift", "tests/Probe.swift"]
+        checks.append(sorted(files) == ["Alpha/Deep/Extra.swift", "Alpha/Plugin.swift", "CLI/main.swift", "Engine/KeyBindings.swift",
+                                        "Low/One.swift", "Low/Two.swift", "Low/TwoMore.swift", "OverflowSelfTests/ProbeTests.swift",
+                                        "OverflowSelfTests/SelfTestKeyBindings.swift", "Support/Config.swift", "tests/Probe.swift"]
                       and missing == [] and stale == [] and repeated == []
                       and [path for path in structure(FIXTURE_README.replace("| `CLI/main.swift` | entry |\n", ""), root)[1]]
                       == ["CLI/main.swift"])
@@ -363,6 +542,33 @@ def self_test():
         checks.append(rewrite(("| `layout.inner-gap` | `innerGap` | 2 |",
                                "| `layout.inner-gap` | `innerGap` | 2 |\n| `layout.extra-key` | `extra` | 1 |")))
         checks.append(rewrite(("| `Low/` | 1 | 3 |", "| `Low/` | 1 | 4 |")))
+        checks.append(rewrite(("| `cmd+h` | `focus left` |", "| `cmd+h` | `focus right` |")))
+        checks.append(rewrite(("| `cmd+shift+a` | `close` |\n", "")))
+        checks.append(rewrite(("キー名: `a`, `h`, `caps-lock`", "キー名: `a`, `h`")))
+        def rebind(before, after, name=FIXTURE_CORE + "/Engine/KeyBindings.swift"):
+            path = os.path.join(root, name)
+            with open(path, encoding="utf-8") as handle:
+                original = handle.read()
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(original.replace(before, after))
+            try:
+                return check(root, readme)
+            except SystemExit as refused:
+                print("refused: %s" % refused)
+                return 1
+            finally:
+                with open(path, "w", encoding="utf-8") as handle:
+                    handle.write(original)
+        checks.append(rebind('request("focus", ["left"])', 'request("zen")'))
+        checks.append(rebind('chord(kVK_ANSI_H, [.command]): request("focus", ["left"]),',
+                             'chord(kVK_ANSI_H, [.command]): request("focus", ["left"]), chord(kVK_ANSI_H, [.command]): request("close"),'))
+        checks.append(rebind('chord(kVK_ANSI_H, [.command]): request("focus", ["left"]),',
+                             'chord(kVK_JIS_Eisu, [.command]): request("focus", ["left"]),'))
+        checks.append(rebind('chord(kVK_ANSI_H, [.command]): request("focus", ["left"]),',
+                             'chord(kVK_ANSI_H, [.command]): bound("focus"),'))
+        checks.append(rebind('"close"', '"zen"', "Sources/OverflowSelfTests/SelfTestKeyBindings.swift"))
+        checks.append(rebind('"cmd+h", .maskCommand', '"cmd+alt+h", .maskCommand', "Sources/OverflowSelfTests/SelfTestKeyBindings.swift"))
+        checks.append(write(root, readme, os.path.join(root, "config")) == 0 and check(root, readme) == 0)
         checks.append(rewrite(("| `plugin.alpha.width` | `AlphaSettings.width` | 1 |\n", "")))
         with open(os.path.join(root, FIXTURE_CORE, "Low", "Three.swift"), "w", encoding="utf-8") as handle:
             handle.write("enum Three {}\n")
@@ -377,7 +583,9 @@ def self_test():
               "an out-of-date counts block fails, a bare file name is a stale row, a plugin file, the CLI and a file of "
               "the tests unit are listed under the name of their unit, a plugin under external/ adds no file and no row, "
               "a plugin's accessor call is a key of the table with the property it is assigned to as its field, "
-              "--write regenerates both blocks" % len(checks))
+              "the default bindings table is written from KeyBindings.default and fails on an edited chord, a dropped "
+              "row and an edited key name line, a table the fixture disagrees with, a chord bound twice, a constant "
+              "KeyNames does not name and an entry this tool cannot read, --write regenerates the three blocks" % len(checks))
         return 0
 
 
@@ -394,8 +602,6 @@ def main():
     args = parser.parse_args()
     readme = args.readme or os.path.join(args.package, "README.md")
     if args.write:
-        if not args.config:
-            parser.error("--write needs --config DIR")
         return write(args.package, readme, args.config)
     if args.list:
         if not args.config:

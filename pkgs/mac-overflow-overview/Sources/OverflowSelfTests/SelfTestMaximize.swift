@@ -257,12 +257,12 @@ extension SelfTest {
             "fullscreen command parses an action argument"
         )
         check(
-            InputController.keyRequest(flags: .maskAlternate, keyCode: 3)
+            KeyMap(plugins: PluginChords()).request(keyCode: 3, modifiers: .alternate)
                 == Ipc.Request(command: "fullscreen", args: ["toggle"]),
             "Option+F maps to the maximize toggle"
         )
         check(
-            InputController.keyRequest(flags: [.maskCommand, .maskAlternate], keyCode: 3) == nil,
+            KeyMap(plugins: PluginChords()).request(keyCode: 3, modifiers: [.command, .alternate]) == nil,
             "Command+Option+F stays with the application"
         )
     }

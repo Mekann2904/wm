@@ -3,10 +3,10 @@ import Foundation
 
 extension SelfTest {
     mutating func capsLockKeyPolicy() {
-        let enabled = InputController.capsLockDecision(enabled: true)
-        check(enabled.toggle && enabled.consume, "enabled caps lock toggles and consumes")
-        let disabled = InputController.capsLockDecision(enabled: false)
-        check(!disabled.toggle && !disabled.consume, "disabled caps lock is native")
+        let bound = InputController.capsLockDecision(chord: Ipc.Request(command: "caps-overlay:toggle"))
+        check(bound.toggle && bound.consume, "Caps Lock that a plugin's chord claims toggles and consumes")
+        let unclaimed = InputController.capsLockDecision(chord: nil)
+        check(!unclaimed.toggle && !unclaimed.consume, "Caps Lock that no plugin's chord claims is native")
         check(
             InputController.capsCorrectionFlags(.maskAlphaShift).isEmpty,
             "correction clears a lone alpha-shift"

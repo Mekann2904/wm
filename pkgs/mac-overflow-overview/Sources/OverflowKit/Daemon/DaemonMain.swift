@@ -99,13 +99,24 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
             let context = PluginContext(
                 config: config, events: events, host: engine, settings: load.settings(for: installed.name)
             )
-            return (installed.name, installed.type.init(context: context), context.settings)
+            let plugin = engine.serving(installed.name) { () -> any OverflowPlugin in
+                let plugin = installed.type.init(context: context)
+                for command in installed.type.commands {
+                    engine.add(command: command, owner: installed.name)
+                }
+                return plugin
+            }
+            return (installed.name, plugin, context.settings)
         }
         super.init()
         handlerBox.handler = { [weak self] request, respond in
             self?.handle(request, respond: respond) ?? respond(.failure("daemon gone"))
         }
-        noteConfigIssues(load.issues + load.unclaimedSections(plugins: installed.map(\.name)) + settingsReports)
+        let binds = KeyBindings.resolve(load.binds, plugins: engine.chords)
+        input.keyMap = KeyMap(user: binds.table, plugins: engine.chords)
+        noteConfigIssues(
+            load.issues + load.unclaimedSections(plugins: installed.map(\.name)) + settingsReports + binds.issues
+        )
         engine.overlay = overlay
         engine.activeBorder = activeBorder
         engine.capture.onFrameArrival = { [weak overlay] id in
@@ -150,9 +161,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         }
 
         for installed in plugins {
-            for command in type(of: installed.plugin).commands {
-                engine.add(command: command, owner: installed.name)
-            }
             installed.plugin.start()
         }
 
@@ -486,6 +494,8 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
             }
             engine.reloadConfig(load.config)
             input.updateConfig(load.config)
+            let binds = KeyBindings.resolve(load.binds, plugins: engine.chords)
+            input.keyMap = KeyMap(user: binds.table, plugins: engine.chords)
             for index in plugins.indices {
                 let settings = load.settings(for: plugins[index].name)
                 plugins[index].plugin.reload(
@@ -495,7 +505,9 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
                 )
                 plugins[index].settings = settings
             }
-            noteConfigIssues(load.issues + load.unclaimedSections(plugins: plugins.map(\.name)) + settingsReports)
+            noteConfigIssues(
+                load.issues + load.unclaimedSections(plugins: plugins.map(\.name)) + settingsReports + binds.issues
+            )
             refreshSidePanelButton()
             return .success()
 

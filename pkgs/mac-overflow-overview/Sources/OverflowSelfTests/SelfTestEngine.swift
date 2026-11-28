@@ -711,34 +711,36 @@ extension SelfTest {
     }
 
     mutating func keyboardChordDecisions() {
-        let cmd = CGEventFlags.maskCommand
-        let alt = CGEventFlags.maskAlternate
+        let map = KeyMap(plugins: PluginChords())
+        func request(_ flags: CGEventFlags, _ keyCode: UInt16) -> Ipc.Request? {
+            map.request(keyCode: keyCode, modifiers: ChordModifiers(flags: flags))
+        }
         check(
-            InputController.keyRequest(flags: cmd, keyCode: 4) == Ipc.Request(command: "focus", args: ["left"]),
+            request(.maskCommand, 4) == Ipc.Request(command: "focus", args: ["left"]),
             "key: Command+H focuses left"
         )
         check(
-            InputController.keyRequest(flags: cmd, keyCode: 12) == Ipc.Request(command: "close", args: []),
+            request(.maskCommand, 12) == Ipc.Request(command: "close", args: []),
             "key: Command+Q closes the focused window instead of quitting the app"
         )
         check(
-            InputController.keyRequest(flags: [.maskCommand, .maskShift], keyCode: 12) == nil,
+            request([.maskCommand, .maskShift], 12) == nil,
             "key: Command+Shift+Q (logout) passes through"
         )
         check(
-            InputController.keyRequest(flags: [], keyCode: 12) == nil,
+            request([], 12) == nil,
             "key: plain Q passes through"
         )
         check(
-            InputController.keyRequest(flags: [.maskCommand, .maskShift], keyCode: 37) == Ipc.Request(command: "move", args: ["right"]),
+            request([.maskCommand, .maskShift], 37) == Ipc.Request(command: "move", args: ["right"]),
             "key: Command+Shift+L moves right"
         )
         check(
-            InputController.keyRequest(flags: alt, keyCode: 124) == Ipc.Request(command: "workspace", args: ["next"]),
+            request(.maskAlternate, 124) == Ipc.Request(command: "workspace", args: ["next"]),
             "key: Option+right moves to next workspace"
         )
         check(
-            InputController.keyRequest(flags: [.maskCommand, .maskAlternate], keyCode: 19) == Ipc.Request(command: "columns", args: ["2"]),
+            request([.maskCommand, .maskAlternate], 19) == Ipc.Request(command: "columns", args: ["2"]),
             "key: Command+Option+2 changes column count"
         )
         check(
@@ -761,9 +763,9 @@ extension SelfTest {
             InputController.launchWorkingDirectory(homeDirectory: "/Users/test").path == "/Users/test",
             "Option app launch fallback uses HOME instead of launchd cwd=/"
         )
-        check(InputController.keyRequest(flags: cmd, keyCode: 9) == nil, "key: Command+V passes through")
+        check(request(.maskCommand, 9) == nil, "key: Command+V passes through")
         check(
-            InputController.keyRequest(flags: [.maskCommand, .maskShift], keyCode: 9) == nil,
+            request([.maskCommand, .maskShift], 9) == nil,
             "key: Command+Shift+V passes through (float is unused on macOS)"
         )
     }

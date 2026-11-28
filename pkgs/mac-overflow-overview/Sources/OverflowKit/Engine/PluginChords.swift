@@ -12,7 +12,7 @@ final class PluginChords {
         entries[chord]
     }
 
-    func add(_ spec: PluginChordSpec, owner: String) -> Bool {
+    @discardableResult func add(_ spec: PluginChordSpec, owner: String) -> Bool {
         let chord = Chord(modifiers: spec.modifiers, keyCode: spec.keyCode)
         let text = KeyBindings.text(chord)
         if let bound = KeyBindings.default[chord] {

@@ -8,26 +8,28 @@ import re
 import subprocess
 import sys
 
-USAGE = """Keep the SVG diagrams of a Markdown file equal to what Pele renders from their sources.
+USAGE = """Keep the SVG diagrams of Markdown files equal to what Pele renders from their sources.
 
 Pele (github.com/obsidianmd/pele) is the renderer Obsidian uses for Mermaid.
-A diagram is a Mermaid source file DIR/<name>.mmd and the image the Markdown
-file shows, DIR/<name>.svg, which the Markdown file references as an image
+A diagram is a Mermaid source file DIR/<name>.mmd and the image a Markdown
+file shows, DIR/<name>.svg, which a Markdown file references as an image
 link. --write renders every DIR/*.mmd with pele-render into DIR/<name>.svg.
 --check renders every source again and exits 1 when a source does not render,
-when a committed SVG differs from the rendered one, when the Markdown file
-references an SVG that is not committed, or when DIR holds an SVG without a
-source or without a reference in the Markdown file. Rendering is
+when a committed SVG differs from the rendered one, when the Markdown files
+reference an SVG that is not committed, or when DIR holds an SVG without a
+source or without a reference in any of the Markdown files. The files are
+every docs/*.md, or the ones --file names. Rendering is
 deterministic, so the comparison is byte for byte. The renderer is
 tools/pele-render.mjs run by the derivation tools/pele.nix; --pele PATH names
 a built pele-render, and without it this tool builds the derivation with
 nix-build and calls the result.
 
-    python3 tools/diagrams.py (--check | --write) [--file docs/design.md] [--dir docs/diagrams]
+    python3 tools/diagrams.py (--check | --write) [--file docs/<name>.md] [--dir docs/diagrams]
                                [--pele PATH] [--package DIR] [--self-test]
 
---self-test proves the write, the check, a stale SVG, a missing SVG, an
-orphan SVG, a broken source and the exit codes with a fake renderer.
+--self-test proves the write, the check, a diagram shown by a second file,
+a stale SVG, a missing SVG, an orphan SVG, a broken source and the exit codes
+with a fake renderer.
 """
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
@@ -79,12 +81,14 @@ def write(renderer: str, diagrams: str) -> tuple[int, str]:
     return 0, "diagrams: wrote %d SVG" % written
 
 
-def check(renderer: str, markdown: str, diagrams: str) -> tuple[int, str]:
+def check(renderer: str, markdown: list[str], diagrams: str) -> tuple[int, str]:
     failures = []
     files = sources(diagrams)
     if not files:
         return 1, "diagrams: no source in %s" % diagrams
-    shown = referenced(markdown)
+    shown: set[str] = set()
+    for text in markdown:
+        shown |= referenced(text)
     svgs = {os.path.basename(path) for path in glob.glob(os.path.join(diagrams, "*.svg"))}
     rendered = 0
     for source in files:
@@ -105,7 +109,7 @@ def check(renderer: str, markdown: str, diagrams: str) -> tuple[int, str]:
         if committed != result:
             failures.append("%s.svg: differs from what Pele renders, run --write" % name)
         if name + ".svg" not in shown:
-            failures.append("%s.svg: no image link in the Markdown file" % name)
+            failures.append("%s.svg: no image link in the Markdown files" % name)
     for svg in sorted(svgs):
         if not os.path.exists(os.path.join(diagrams, svg[:-4] + ".mmd")):
             failures.append("%s: no source" % svg)
@@ -146,49 +150,53 @@ def self_test() -> int:
         with open(markdown, "w", encoding="utf-8") as handle:
             handle.write("# D\n\n![one](diagrams/one.svg)\n\n![two](diagrams/two.svg)\n")
 
-        checks.append(check(fake, open(markdown, encoding="utf-8").read(), diagrams)
+        both = [open(markdown, encoding="utf-8").read()]
+        checks.append(check(fake, both, diagrams)
                       == (1, "diagrams: FAILED\none.svg: missing, run --write\ntwo.svg: missing, run --write"))
         checks.append(write(fake, diagrams) == (0, "diagrams: wrote 2 SVG"))
-        checks.append(check(fake, open(markdown, encoding="utf-8").read(), diagrams) == (0, "diagrams: PASS (2 rendered, 2 shown)"))
+        checks.append(check(fake, both, diagrams) == (0, "diagrams: PASS (2 rendered, 2 shown)"))
+        checks.append(check(fake, ["![one](diagrams/one.svg)\n", "![two](diagrams/two.svg)\n"], diagrams)
+                      == (0, "diagrams: PASS (2 rendered, 2 shown)"))
+        checks.append(check(fake, ["![one](diagrams/one.svg)\n", ""], diagrams)
+                      == (1, "diagrams: FAILED\ntwo.svg: no image link in the Markdown files"))
         checks.append(open(os.path.join(diagrams, "one.svg"), encoding="utf-8").read()
                       == '<svg xmlns="http://www.w3.org/2000/svg"><title>flowchart LR</title></svg>')
-        checks.append(write(fake, diagrams)[0] == 0 and check(fake, open(markdown, encoding="utf-8").read(), diagrams)[0] == 0)
+        checks.append(write(fake, diagrams)[0] == 0 and check(fake, both, diagrams)[0] == 0)
 
         with open(os.path.join(diagrams, "one.svg"), "a", encoding="utf-8") as handle:
             handle.write(" ")
-        checks.append(check(fake, open(markdown, encoding="utf-8").read(), diagrams)
+        checks.append(check(fake, both, diagrams)
                       == (1, "diagrams: FAILED\none.svg: differs from what Pele renders, run --write"))
-        checks.append(write(fake, diagrams)[0] == 0 and check(fake, open(markdown, encoding="utf-8").read(), diagrams)[0] == 0)
+        checks.append(write(fake, diagrams)[0] == 0 and check(fake, both, diagrams)[0] == 0)
 
-        checks.append(check(fake, "![one](diagrams/one.svg)\n", diagrams)
-                      == (1, "diagrams: FAILED\ntwo.svg: no image link in the Markdown file"))
-        checks.append(check(fake, "![one](diagrams/one.svg)\n![gone](diagrams/gone.svg)\n", diagrams)
-                      == (1, "diagrams: FAILED\ntwo.svg: no image link in the Markdown file\ngone.svg: linked but not committed"))
+        checks.append(check(fake, ["![one](diagrams/one.svg)\n"], diagrams)
+                      == (1, "diagrams: FAILED\ntwo.svg: no image link in the Markdown files"))
+        checks.append(check(fake, ["![one](diagrams/one.svg)\n", "![gone](diagrams/gone.svg)\n"], diagrams)
+                      == (1, "diagrams: FAILED\ntwo.svg: no image link in the Markdown files\ngone.svg: linked but not committed"))
         checks.append(referenced("![a](diagrams/x.svg) ![b](diagrams/y.svg \"title\")") == {"x.svg"})
 
         with open(os.path.join(diagrams, "orphan.svg"), "w", encoding="utf-8") as handle:
             handle.write("<svg/>")
-        checks.append(check(fake, open(markdown, encoding="utf-8").read(), diagrams)
-                      == (1, "diagrams: FAILED\norphan.svg: no source"))
+        checks.append(check(fake, both, diagrams) == (1, "diagrams: FAILED\norphan.svg: no source"))
         os.remove(os.path.join(diagrams, "orphan.svg"))
 
         with open(os.path.join(diagrams, "broken.mmd"), "w", encoding="utf-8") as handle:
             handle.write("broken\n")
         checks.append(write(fake, diagrams) == (1, "diagrams: FAILED\nbroken.mmd: syntax: Parse error on line 2"))
-        checks.append(check(fake, open(markdown, encoding="utf-8").read(), diagrams)
+        checks.append(check(fake, both, diagrams)
                       == (1, "diagrams: FAILED\nbroken.mmd: syntax: Parse error on line 2"))
         os.remove(os.path.join(diagrams, "broken.mmd"))
 
         empty = os.path.join(tmp, "empty")
         os.makedirs(empty)
-        checks.append(check(fake, "", empty) == (1, "diagrams: no source in %s" % empty))
+        checks.append(check(fake, [""], empty) == (1, "diagrams: no source in %s" % empty))
     if not all(checks):
         print("SELF-TEST FAILED: %s" % checks)
         return 1
-    print("SELF-TEST PASSED: %d checks; --write renders every source to its SVG, --check passes when the Markdown file "
-          "shows every committed SVG and each equals what Pele renders, a missing SVG fails, a stale SVG fails, an SVG "
-          "without an image link fails, a link without an SVG fails, an SVG without a source fails, a source Pele "
-          "rejects fails naming the source, no source fails" % len(checks))
+    print("SELF-TEST PASSED: %d checks; --write renders every source to its SVG, --check passes when the Markdown files "
+          "show every committed SVG and each equals what Pele renders, a diagram shown by a second file alone passes, "
+          "a missing SVG fails, a stale SVG fails, an SVG without an image link fails, a link without an SVG fails, an "
+          "SVG without a source fails, a source Pele rejects fails naming the source, no source fails" % len(checks))
     return 0
 
 
@@ -198,7 +206,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(usage=USAGE)
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--write", action="store_true")
-    parser.add_argument("--file", default=None)
+    parser.add_argument("--file", action="append", default=None)
     parser.add_argument("--dir", default=None)
     parser.add_argument("--pele", default=None)
     parser.add_argument("--package", default=os.path.dirname(TOOLS))
@@ -211,9 +219,11 @@ def main() -> int:
     if args.write:
         code, message = write(renderer, diagrams)
     else:
-        path = args.file or os.path.join(package, "docs", "design.md")
-        with open(path, encoding="utf-8") as handle:
-            markdown = handle.read()
+        paths = args.file or sorted(glob.glob(os.path.join(package, "docs", "*.md")))
+        markdown = []
+        for path in paths:
+            with open(path, encoding="utf-8") as handle:
+                markdown.append(handle.read())
         code, message = check(renderer, markdown, diagrams)
     print(message)
     return code

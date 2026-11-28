@@ -1,4 +1,7 @@
 module	unit	audience	kind	name	signature
+OverflowKit	Contract	plugin	type	BarContext	public struct BarContext
+OverflowKit	Contract	plugin	init	BarContext.init	public init(settings: PluginSettings)
+OverflowKit	Contract	plugin	let	BarContext.settings	public let settings: PluginSettings
 OverflowKit	Contract	plugin	extension	BarItem	public extension BarItem
 OverflowKit	Contract	plugin	type	BarItem	public protocol BarItem: NSView
 OverflowKit	Contract	plugin	var	BarItem.extent	var extent: CGFloat
@@ -6,6 +9,11 @@ OverflowKit	Contract	plugin	func	BarItem.hidden	func hidden()
 OverflowKit	Contract	plugin	var	BarItem.onExtentChanged	var onExtentChanged: (() -> Void)?
 OverflowKit	Contract	plugin	func	BarItem.press	func press(_ button: BarPress, at point: NSPoint)
 OverflowKit	Contract	plugin	func	BarItem.shown	func shown()
+OverflowKit	Contract	plugin	type	BarPlugin	public protocol BarPlugin: AnyObject
+OverflowKit	Contract	plugin	init	BarPlugin.init	init(context: BarContext)
+OverflowKit	Contract	plugin	func	BarPlugin.makeItem	func makeItem(for slot: BarSlot) -> (any BarItem)?
+OverflowKit	Contract	plugin	func	BarPlugin.start	func start()
+OverflowKit	Contract	plugin	func	BarPlugin.stop	func stop()
 OverflowKit	Contract	plugin	type	BarPress	public enum BarPress: Sendable
 OverflowKit	Contract	plugin	type	BarSlot	public enum BarSlot: Sendable
 OverflowKit	Contract	plugin	type	Chord	public struct Chord: Hashable

@@ -44,20 +44,26 @@ audience cli (the declaration followed by a dot).
 """
 
 ENTRY = re.compile(
-    r"^public final class Feature\s*:\s*[A-Za-z0-9_, ]*OverflowPlugin[A-Za-z0-9_, ]*\{",
+    r"^public final class Feature\s*:\s*([A-Za-z0-9_, ]+?)\s*\{",
     re.MULTILINE)
 IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 TARGET = re.compile(r"\.(target|executableTarget|testTarget)\s*\(")
 TESTS = re.compile(r"extension\s+Feature\s*:\s*[A-Za-z0-9_, ]*PluginSelfTests")
+DAEMON_PROTOCOL = "OverflowPlugin"
+BAR_PROTOCOL = "BarPlugin"
 ENTRY_SOURCE = ("public final class Feature: OverflowPlugin {\n"
                    "    public init(context: PluginContext) {}\n    public func start() {}\n}\n")
+BAR_ENTRY_SOURCE = ("public final class Feature: BarPlugin {\n"
+                    "    public init(context: BarContext) {}\n"
+                    "    public func start() {}\n    public func stop() {}\n"
+                    "    public func makeItem(for slot: BarSlot) -> (any BarItem)? { nil }\n}\n")
 BANNED = re.compile(r"@\s*(?:testable|_spi)\b")
 RECORD = os.path.join("tools", "plugin-api.tsv")
 NO_TESTABLE = "a plugin file does not contain @testable or @_spi"
 PUBLIC_NAME = re.compile(r"[a-z][a-z0-9-]*")
 MAKE_CALL = re.compile(r"\bFeature\.make\(")
 USAGE_LITERAL = re.compile(r'\s*"((?:[^"\\]|\\.)*)"\s*,')
-PLUGIN_TYPE = "[(name: String, type: any OverflowPlugin.Type)]"
+PLUGIN_TYPE = "[(name: String, daemon: (any OverflowPlugin.Type)?, bar: (any BarPlugin.Type)?)]"
 ROOT = "Sources/CLI/InstalledPlugins.swift"
 DISAGREES = ROOT + " disagrees with the plugin list %s; run `python3 tools/plugin-list.py --emit-swift > " + ROOT + "`"
 
@@ -97,11 +103,18 @@ def entry(root, directory):
     if not os.path.exists(path):
         raise SystemExit("%s has no Plugin.swift; a plugin needs one entry file" % place)
     text = read(path)
-    lines = [text.count("\n", 0, found.start()) + 1 for found in ENTRY.finditer(text)]
+    found = list(ENTRY.finditer(text))
+    lines = [text.count("\n", 0, match.start()) + 1 for match in found]
     if len(lines) != 1:
         raise SystemExit("%s/Plugin.swift declares `public final class Feature: OverflowPlugin` %s; "
                          "a plugin needs exactly one entry"
                          % (place, "at " + ", ".join("line %d" % number for number in lines) if lines else "nowhere"))
+    protocols = names_of(found[0].group(1))
+    if DAEMON_PROTOCOL not in protocols and BAR_PROTOCOL not in protocols:
+        raise SystemExit("%s/Plugin.swift:%d: `public final class Feature` conforms to neither %s nor %s; "
+                         "a plugin needs at least one protocol"
+                         % (place, lines[0], DAEMON_PROTOCOL, BAR_PROTOCOL))
+    return DAEMON_PROTOCOL in protocols, BAR_PROTOCOL in protocols
 
 
 def cli_declarations(root):
@@ -185,20 +198,23 @@ def has_self_tests(root, directory):
 
 
 def composition(root, names):
-    types, suites = [], []
+    entries, suites = [], []
     for name in names:
-        entry(root, name)
-        types.append('        (name: "%s", type: %s.Feature.self)' % (layout.plugin_name(name), name))
+        daemon, bar = entry(root, name)
+        entries.append('        (name: "%s", daemon: %s, bar: %s)' % (
+            layout.plugin_name(name),
+            "%s.Feature.self" % name if daemon else "nil",
+            "%s.Feature.self" % name if bar else "nil"))
         if has_self_tests(root, name):
             suites.append("%s.Feature.selfTests" % name)
     lines = ["import %s" % name for name in names]
     lines += ["import OverflowKit", "import OverflowSelfTests", "", "enum InstalledPlugins {"]
-    if types:
-        lines.append("    static let types: %s = [" % PLUGIN_TYPE)
-        lines += [line + "," for line in types]
+    if entries:
+        lines.append("    static let plugins: %s = [" % PLUGIN_TYPE)
+        lines += [line + "," for line in entries]
         lines.append("    ]")
     else:
-        lines.append("    static let types: %s = []" % PLUGIN_TYPE)
+        lines.append("    static let plugins: %s = []" % PLUGIN_TYPE)
     if suites:
         lines.append("    static let selfTestSuites: [SelfTestSuite] =")
         lines.append("        " + " +\n        ".join(suites))
@@ -332,7 +348,8 @@ def self_test():
                       and "Beta.Feature.selfTests" not in composition(root, listed))
     check_list.append(composition(root, []) ==
                       "import OverflowKit\nimport OverflowSelfTests\n\nenum InstalledPlugins {\n"
-                      "    static let types: [(name: String, type: any OverflowPlugin.Type)] = []\n"
+                      "    static let plugins: [(name: String, daemon: (any OverflowPlugin.Type)?, "
+                      "bar: (any BarPlugin.Type)?)] = []\n"
                       "    static let selfTestSuites: [SelfTestSuite] = []\n}\n")
     code, refusal, said = outcome(lambda: check(root, ["Alpha", "Gamma"], "selection"))
     check_list.append(code == 1 and refusal is None
@@ -401,17 +418,43 @@ def self_test():
                       == ["caps-overlay", "kitty-tint", "wallpaper", "tabs2", "httpserver"]
                       and named.startswith("import Alpha\nimport Beta\nimport HTTPServer\nimport OverflowKit\n"
                                            "import OverflowSelfTests\n\nenum InstalledPlugins {\n"
-                                           "    static let types: [(name: String, type: any OverflowPlugin.Type)] = [\n"
-                                           '        (name: "alpha", type: Alpha.Feature.self),\n'
-                                           '        (name: "beta", type: Beta.Feature.self),\n'
-                                           '        (name: "httpserver", type: HTTPServer.Feature.self),\n    ]\n'))
+                                           "    static let plugins: [(name: String, daemon: (any OverflowPlugin.Type)?, "
+                                           "bar: (any BarPlugin.Type)?)] = [\n"
+                                           '        (name: "alpha", daemon: Alpha.Feature.self, bar: nil),\n'
+                                           '        (name: "beta", daemon: Beta.Feature.self, bar: nil),\n'
+                                           '        (name: "httpserver", daemon: HTTPServer.Feature.self, bar: nil),\n    ]\n'))
+    solo = plugin("Solo")
+    write(os.path.join(solo, "Plugin.swift"), BAR_ENTRY_SOURCE)
+    solo_entry = entry(root, "Solo")
+    solo_emitted = composition(root, ["Solo"])
+    gone(solo)
+    check_list.append(solo_entry == (False, True)
+                      and '        (name: "solo", daemon: nil, bar: Solo.Feature.self),\n' in solo_emitted
+                      and "daemon: (any OverflowPlugin.Type)?" in solo_emitted)
+    twin = plugin("Twin")
+    twin_entry = os.path.join(twin, "Plugin.swift")
+    halves = []
+    for order in ("BarPlugin, OverflowPlugin", "OverflowPlugin, BarPlugin"):
+        write(twin_entry, ENTRY_SOURCE.replace("Feature: OverflowPlugin", "Feature: " + order))
+        halves.append(entry(root, "Twin"))
+    twin_emitted = composition(root, ["Twin"])
+    gone(twin)
+    check_list.append(halves == [(True, True), (True, True)]
+                      and '        (name: "twin", daemon: Twin.Feature.self, bar: Twin.Feature.self),\n' in twin_emitted)
+    nothing = plugin("Nothing")
+    write(os.path.join(nothing, "Plugin.swift"), ENTRY_SOURCE.replace("Feature: OverflowPlugin", "Feature: NSObject"))
+    code, refusal, said = outcome(lambda: check(root, listed, "declared"))
+    gone(nothing)
+    check_list.append(code is None and refusal ==
+                      "plugins/Nothing/Plugin.swift:1: `public final class Feature` conforms to neither OverflowPlugin "
+                      "nor BarPlugin; a plugin needs at least one protocol")
     external = plugin("Gamma", "external")
     write(os.path.join(external, "SelfTest.swift"),
           "extension Feature: PluginSelfTests {\n    public static var selfTests: [SelfTestSuite] { [] }\n}\n")
     emitted = composition(root, ["Beta", "Gamma"])
     check_list.append(plugin_directories(root) == ["Alpha", "Beta", "Gamma"]
                       and emitted.startswith("import Beta\nimport Gamma\nimport OverflowKit\nimport OverflowSelfTests\n\n")
-                      and '        (name: "gamma", type: Gamma.Feature.self),\n' in emitted
+                      and '        (name: "gamma", daemon: Gamma.Feature.self, bar: nil),\n' in emitted
                       and "Beta.Feature.selfTests" not in emitted and emitted.endswith("        Gamma.Feature.selfTests\n}\n"))
     check_list.append(check(root, ["Beta", "Gamma"], "selection") == 0 and check(root, listed, "declared") == 0)
     write(committed_path, emitted)
@@ -494,7 +537,10 @@ def self_test():
            "a name in two roots and a manifest without plugins/ are refused; a plugin under external/ is listed, emitted " \
            "and checked with one entry and no @testable or @_spi; a plugin file with @testable, @_spi or a cli-audience " \
            "declaration is refused with its file, line and rule, a missing plugin-api.tsv is refused, and a word that " \
-           "merely contains App or a declaration of audience plugin passes; a module derives its kebab-case name, " \
+           "merely contains App or a declaration of audience plugin passes; an entry that conforms only to BarPlugin is " \
+           "emitted with daemon: nil and its bar half, one that conforms to both protocols in either order keeps both " \
+           "halves, and one that conforms to neither is refused with its file, line and rule; a module derives its " \
+           "kebab-case name, " \
            "which stands beside the type in the emitted file, and two modules that derive one name, a name that is a " \
            "core unit name or a reserved name in lowercase and a name with another character are refused; a command " \
            "usage is read from both roots, and one that does not start with the plugin name and a colon, or is not a " \

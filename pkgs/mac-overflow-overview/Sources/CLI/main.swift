@@ -13,7 +13,7 @@ private let configPath = NSHomeDirectory() + "/.config/mac-overflow-overview/con
 private let lockPath = NSHomeDirectory() + "/Library/Application Support/mac-overflow-overview/primary.lock"
 private let usage = "usage: mac-overflow-overview [--config PATH] [--self-test] [daemon | bar | <command> ...]\n"
 
-let pluginUsage = InstalledPlugins.types.flatMap { $0.type.commands.map(\.usage) }
+let pluginUsage = InstalledPlugins.plugins.flatMap { entry in (entry.daemon?.commands ?? []).map(\.usage) }
 let pluginCommandNames = Set(pluginUsage.compactMap { $0.split(separator: " ").first.map(String.init) })
 
 let invocation = Invocation.parse(Array(CommandLine.arguments.dropFirst()), defaultConfigPath: configPath)
@@ -33,12 +33,12 @@ if arguments.contains("--bench") {
 }
 
 if arguments.first == "daemon" {
-    App.runDaemon(configPath: invocation.configPath, lockPath: lockPath, plugins: InstalledPlugins.types)
+    App.runDaemon(configPath: invocation.configPath, lockPath: lockPath, plugins: InstalledPlugins.plugins)
     exit(0)
 }
 
 if arguments.first == "bar" {
-    App.runBar(configPath: invocation.configPath)
+    App.runBar(configPath: invocation.configPath, plugins: InstalledPlugins.plugins)
     exit(0)
 }
 

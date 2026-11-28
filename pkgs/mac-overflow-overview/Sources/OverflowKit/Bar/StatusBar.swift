@@ -49,8 +49,10 @@ final class BarController {
     private var wasPressed = false
     private var wasRightPressed = false
     private var suppressOpenUntilRelease = false
+    private let barPlugins: [(name: String, plugin: any BarPlugin)]
 
-    init(config: Config = Config()) {
+    init(config: Config = Config(), barPlugins: [(name: String, plugin: any BarPlugin)] = []) {
+        self.barPlugins = barPlugins
         agentMonitor = CodingAgentMonitor(remoteHosts: config.bar.remoteAgentHosts)
         tint = WallpaperTintController(config: config)
         tint?.onChange = { [weak self] solid in
@@ -64,6 +66,7 @@ final class BarController {
         }
         agentMonitor.start()
         rebuildPanels()
+        startPlugins()
 
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification,
@@ -80,6 +83,7 @@ final class BarController {
     }
 
     func stop() {
+        stopPlugins()
         if let observer = screenObserver {
             NotificationCenter.default.removeObserver(observer)
         }
@@ -92,6 +96,18 @@ final class BarController {
         removeClickDismissMonitors()
         closeCalendarPopup()
         releasePanels()
+    }
+
+    func startPlugins() {
+        for entry in barPlugins {
+            entry.plugin.start()
+        }
+    }
+
+    func stopPlugins() {
+        for entry in barPlugins.reversed() {
+            entry.plugin.stop()
+        }
     }
 
     private func rebuildPanels() {
@@ -156,7 +172,8 @@ final class BarController {
         }
     }
 
-    private func makeItems(for slot: BarSlot) -> [any BarItem] {
+    func makeItems(for slot: BarSlot) -> [any BarItem] {
+        let own: [any BarItem]
         switch slot {
         case .leading:
             let cards = AgentCardsItem()
@@ -168,9 +185,9 @@ final class BarController {
                 case .right: self.fireAgentCardDismissAction(sessionIndex: sessionIndex)
                 }
             }
-            return [cards]
+            own = [cards]
         case .heading:
-            return [DnsHeadingItem()]
+            own = [DnsHeadingItem()]
         case .section:
             let dns = DnsSectionItem()
             dns.selection = dnsSwitcher.selection
@@ -181,8 +198,9 @@ final class BarController {
             controller.onToggle = { [weak self] in self?.toggleControllerModeFromPopup() }
             dnsSection = dns
             controllerCard = controller
-            return [dns, controller]
+            own = [dns, controller]
         }
+        return own + barPlugins.compactMap { $0.plugin.makeItem(for: slot) }
     }
 
     private var agentCardItems: [AgentCardsItem] {
@@ -1138,7 +1156,18 @@ final class CalendarPopupView: NSView {
 }
 
 enum BarMain {
-    static func run(configPath: String) {
+    static func configIssues(
+        load: ConfigLoad,
+        plugins: [(name: String, daemon: (any OverflowPlugin.Type)?, bar: (any BarPlugin.Type)?)],
+        settings: [PluginSettings]
+    ) -> [ConfigIssue] {
+        load.issues + load.unclaimedSections(plugins: plugins.map(\.name)) + settings.flatMap(\.report)
+    }
+
+    static func run(
+        configPath: String,
+        plugins: [(name: String, daemon: (any OverflowPlugin.Type)?, bar: (any BarPlugin.Type)?)]
+    ) {
         guard SingleInstance.becomePrimaryIfFree(
             lockPath: NSHomeDirectory() + "/Library/Application Support/mac-overflow-overview/bar.lock"
         ) else {
@@ -1155,14 +1184,23 @@ enum BarMain {
             let issue = ConfigIssue(line: 0, section: "root", message: "cannot read the config file: \(error); using defaults")
             load = ConfigLoad(issues: [issue])
         }
-        for issue in load.issues {
+        let barPlugins = plugins.compactMap { entry -> (name: String, plugin: any BarPlugin, settings: PluginSettings)? in
+            guard let type = entry.bar else { return nil }
+            let settings = load.settings(for: entry.name)
+            return (entry.name, type.init(context: BarContext(settings: settings)), settings)
+        }
+        let issues = ConfigIssueReport.ordered(
+            configIssues(load: load, plugins: plugins, settings: barPlugins.map(\.settings))
+        )
+        for issue in issues {
             FileHandle.standardError.write(Data("[mac-overflow-overview] bar config: \(issue)\n".utf8))
         }
         let config = load.config
+        let pairs = barPlugins.map { (name: $0.name, plugin: $0.plugin) }
 
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
-        withExtendedLifetime(BarAppDelegate(config: config)) { delegate in
+        withExtendedLifetime(BarAppDelegate(config: config, barPlugins: pairs)) { delegate in
             app.delegate = delegate
             Self.installTerminationCleanup { [weak delegate] in
                 delegate?.shutdown()
@@ -1188,8 +1226,8 @@ enum BarMain {
 final class BarAppDelegate: NSObject, NSApplicationDelegate {
     private let controller: BarController
 
-    init(config: Config) {
-        controller = BarController(config: config)
+    init(config: Config, barPlugins: [(name: String, plugin: any BarPlugin)]) {
+        controller = BarController(config: config, barPlugins: barPlugins)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

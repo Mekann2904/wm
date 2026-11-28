@@ -5,7 +5,7 @@ enum DaemonMain {
     static func run(
         configPath: String,
         lockPath: String,
-        plugins: [(name: String, type: any OverflowPlugin.Type)]
+        plugins: [(name: String, daemon: (any OverflowPlugin.Type)?, bar: (any BarPlugin.Type)?)]
     ) {
         redirectStderrToFile()
         startDaemonLogCapWatch()
@@ -46,6 +46,18 @@ enum DaemonMain {
         app.run()
         withExtendedLifetime(retainedSignalSources) {}
     }
+
+    static func halves(
+        _ plugins: [(name: String, daemon: (any OverflowPlugin.Type)?, bar: (any BarPlugin.Type)?)]
+    ) -> (daemon: [(name: String, type: any OverflowPlugin.Type)], names: [String]) {
+        (
+            plugins.compactMap { entry -> (name: String, type: any OverflowPlugin.Type)? in
+                guard let type = entry.daemon else { return nil }
+                return (name: entry.name, type: type)
+            },
+            plugins.map(\.name)
+        )
+    }
 }
 
 final class DaemonDelegate: NSObject, NSApplicationDelegate {
@@ -62,6 +74,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         plugins.flatMap { $0.settings.report }
     }
     let configPath: String
+    let pluginNames: [String]
     let input = InputController()
     var liveTimer: Timer?
     var handoverRequested = false
@@ -75,7 +88,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
     init(
         load: ConfigLoad,
         configPath: String,
-        plugins installed: [(name: String, type: any OverflowPlugin.Type)] = [],
+        plugins installed: [(name: String, daemon: (any OverflowPlugin.Type)?, bar: (any BarPlugin.Type)?)] = [],
         monitors: [MonitorInfo] = MonitorInfo.all()
     ) {
         let config = load.config
@@ -95,18 +108,20 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
             desktopImageChanged: engine.desktopImage.changed
         )
         self.events = events
-        for installed in installed {
-            for command in installed.type.commands {
-                engine.add(command: command, owner: installed.name)
+        let halves = DaemonMain.halves(installed)
+        pluginNames = halves.names
+        for entry in halves.daemon {
+            for command in entry.type.commands {
+                engine.add(command: command, owner: entry.name)
             }
         }
-        plugins = installed.map { installed in
-            let host = PluginHostHandle(engine: engine, owner: installed.name)
+        plugins = halves.daemon.map { entry in
+            let host = PluginHostHandle(engine: engine, owner: entry.name)
             let context = PluginContext(
-                config: config, events: events, host: host, settings: load.settings(for: installed.name)
+                config: config, events: events, host: host, settings: load.settings(for: entry.name)
             )
-            let plugin = engine.serving(installed.name) { installed.type.init(context: context) }
-            return (installed.name, plugin, context.settings, host)
+            let plugin = engine.serving(entry.name) { entry.type.init(context: context) }
+            return (entry.name, plugin, context.settings, host)
         }
         super.init()
         handlerBox.handler = { [weak self] request, respond in
@@ -115,7 +130,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         let binds = KeyBindings.resolve(load.binds, pluginCommands: engine.commands.names)
         input.keyMap = KeyMap(user: binds.table, plugins: engine.chords)
         noteConfigIssues(
-            load.issues + load.unclaimedSections(plugins: installed.map(\.name)) + settingsReports + binds.issues
+            load.issues + load.unclaimedSections(plugins: halves.names) + settingsReports + binds.issues
         )
         engine.overlay = overlay
         engine.activeBorder = activeBorder
@@ -506,7 +521,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
                 plugins[index].settings = settings
             }
             noteConfigIssues(
-                load.issues + load.unclaimedSections(plugins: plugins.map(\.name)) + settingsReports + binds.issues
+                load.issues + load.unclaimedSections(plugins: pluginNames) + settingsReports + binds.issues
             )
             refreshSidePanelButton()
             return .success()

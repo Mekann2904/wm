@@ -91,9 +91,9 @@ OverflowKit	Contract	plugin	func	PluginHost.setZen	@discardableResult func setZe
 OverflowKit	Contract	plugin	func	PluginHost.workspaces	func workspaces(for monitor: MonitorId) -> [Workspace]
 OverflowKit	Contract	plugin	func	PluginHost.zenArea	func zenArea(for monitor: MonitorInfo) -> Box
 OverflowKit	Daemon	cli	type	App	public enum App
-OverflowKit	Daemon	cli	func	App.runBar	public static func runBar(configPath: String)
+OverflowKit	Daemon	cli	func	App.runBar	public static func runBar(configPath: String, plugins: [(name: String, daemon: (any OverflowPlugin.Type)?, bar: (any BarPlugin.Type)?)])
 OverflowKit	Daemon	cli	func	App.runBench	public static func runBench() -> Int32
-OverflowKit	Daemon	cli	func	App.runDaemon	public static func runDaemon(configPath: String, lockPath: String, plugins: [(name: String, type: any OverflowPlugin.Type)])
+OverflowKit	Daemon	cli	func	App.runDaemon	public static func runDaemon(configPath: String, lockPath: String, plugins: [(name: String, daemon: (any OverflowPlugin.Type)?, bar: (any BarPlugin.Type)?)])
 OverflowKit	Model	plugin	type	AuditFinding	public struct AuditFinding: Equatable, CustomStringConvertible
 OverflowKit	Model	plugin	let	AuditFinding.column	public let column: Int?
 OverflowKit	Model	plugin	var	AuditFinding.description	public var description: String

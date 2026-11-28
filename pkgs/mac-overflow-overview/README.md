@@ -23,7 +23,7 @@ AX API + 画面外駐機による仮想workspace (SIP無効化なし) で実装�
 | `Engine/` | 6 | 38 |
 | `UI/` | 7 | 5 |
 | `Daemon/` | 8 | 3 |
-| `OverflowSelfTests/` | 8 | 48 |
+| `OverflowSelfTests/` | 8 | 49 |
 | `CapsOverlay/` | 9 | 5 |
 | `KittyTint/` | 9 | 1 |
 | `Wallpaper/` | 9 | 4 |
@@ -49,7 +49,7 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `Support/OverviewAppearance.swift` | overview描画のpure層: 表示可否の判定、backdropの不透明度、枠の幅と角丸、`#rrggbb`の色、枠の描画 (`CGContext`) |
 | `Support/InteractionLatencyPolicy.swift` | 100ms budgetのcanonical分解 (input/animation/AX/probe/retry/検証ラダー/reassert/proxy期限) |
 | `Windows/AXKernel.swift` | window列挙・識別(`_AXUIElementGetWindow`とSkyLight角丸queryがprivate)・採用分類 (`classifyCreated`単一分類器)、per-PID AX lane、focus |
-| `Windows/WindowCatalog.swift` | window scanの台帳: 既知frameの差分・layout surface intake・floating集合・scan generation |
+| `Windows/WindowCatalog.swift` | window scanの台帳: 既知frameの差分・layout surface intake・floatingの主張 (ownerごとに記録し、`floatingWindowIDs`はそのunion) ・scan generation |
 | `Engine/FrameApplier.swift` | per-PID latest-target ownership、request identityによるcontext取消 (queued write/retry/probe/遅延result)、独立retry timer、bounded frame publication、verified publication (着地probe・制約受容)、shutdown flush。書込順序は駐機windowはresize-first (不可視なうちにsize更新)、dock panel (右端anchored) は右方向移動時position-first (中間状態が常に右端に張り付く) |
 | `Windows/WindowObserver.swift` | AXObserver (作成/破棄/移動/リサイズ/focus)、echo除去、destroyのprobe-first検証 (単一window生存probe ladder)、`NSWorkspace`起動watch (新規appのcreated通知取りこぼし防止)、created通知elementの即時分類 (新規window採用のhot path)、app-level登録の通知種別毎commitと指数backoff |
 | `Spaces/WorkspaceStore.swift` | 可視monitor×workspaceのcanonical membership、display contextのsnapshot/install、欠番skipの前後移動、monitor再構成。point lookupとoperation-local assignment導出 |
@@ -95,7 +95,7 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `Contract/Extension.swift` | 単一所有のextension点 (`LayoutExtension`/`InputExtension`) |
 | `Contract/Parking.swift` | 駐機corner (`ParkCorner`) と、他ディスプレイのはみ出し帯と交差しない側の自動選択 |
 | `Contract/Chord.swift` | chord (`Chord`: 修飾子集合とkey code) と`ChordModifiers` (`command`、`alternate`、`control`、`shift`。event flagsからの変換はこの4つのmaskだけを取る)。`PluginChordSpec`はpluginが登録するchord (key code、修飾子、request、`isEnabled`) |
-| `Engine/PluginHost.swift` | `Engine`の`PluginHost`準拠。pluginのengine操作はここを通る。commandの登録は`PluginCommands` (`<plugin>:<verb>`の規則と同じ名前の再登録を拒む)、chordの登録は`PluginChords`で、`serving(_:_:)`で囲んだpluginの構築の間だけそのpluginのものになる |
+| `Engine/PluginHost.swift` | `PluginHostHandle` (pluginごとに1つ。`PluginHost`の操作を`Engine`へ転送し、floating windowの主張と解放だけはそのpluginの名前で出す) と`Engine`側の実装。pluginのengine操作はここを通る。commandの登録は`PluginCommands` (`<plugin>:<verb>`の規則と同じ名前の再登録を拒む)、chordの登録は`PluginChords`で、`serving(_:_:)`で囲んだpluginの構築の間だけそのpluginのものになる |
 | `Engine/PluginChords.swift` | pluginのchord registry (`PluginChords`)。既定のchordと、先に登録したpluginのあるchordは拒む (stderrに1行、ownerとcommandを並べる)。lookupは登録したchordと修飾子の完全一致で、`isEnabled`がfalseのchordは何も返さない |
 | `Engine/KeyBindings.swift` | keymapのdata: key名 (`KeyNames`)、既定のchord表 (`KeyBindings.default`)、chord textのparseと表示、`[binds]`の解決 (`resolve`: userのtableと、落とした行のissue) |
 | `Engine/EngineReconcile.swift` | 2秒reconcile・盲目guard・採用・drift-heal・画面再構築 |
@@ -150,6 +150,7 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `OverflowSelfTests/SelfTestPluginCommands.swift` | pluginのcommand名前空間の規則 (`<plugin>:<verb>`、core名・他pluginのprefix・空や大文字のverbの拒否、同じ名前の再登録の拒否) と`Ipc.coreCommandNames`の両方向の固定 |
 | `OverflowSelfTests/SelfTestKeyBindings.swift` | keymapのdata: 既定のchord表が67行のfixture (`DefaultChordFixture`。READMEの既定の表はここから照合する) と等しいこと、key名、chord text、`[binds]`の行の保持と解決 (quoted/bare、`none`、installしていないcommand、二重登録)、`KeyMap`のlookup順 |
 | `OverflowSelfTests/SelfTestPluginChords.swift` | pluginのchord registry (登録・owner・disabled・修飾子の完全一致・既定のchordと重複の拒否とその行) と、`Engine.serving`の間だけ`add(chord:)`が受かること |
+| `OverflowSelfTests/SelfTestFloatingClaims.swift` | floating windowの主張のgate: 2人のownerが1つのwindowを主張して両方が記録されること、片方の解放でもう片方が残ること、最後のownerの解放、主張していないownerの解放が何も変えないこと、`releaseOwnedWindow`で全ownerの主張が落ちること、ownerなしの主張の拒否とその1行、同じengineへの2つのhandleが各自の名前で主張し自分の名前でだけ解放すること、主張がhandleより長生きすること、scanと採用がunionを読むこと |
 | `OverflowSelfTests/SelfTestConfigIssues.swift` / `OverflowSelfTests/SelfTestSettings.swift` | 寛容なparseのgate (悪い値・範囲・captureのcross pair・未知keyのhint・parseできない行・誤った名前のsection・legacy `[panel]` key・claimされないsection・fixture config) と`PluginSettings` cursor (fallback・malformed value・未読key・`fail`)、statusの`configIssues` |
 | `OverflowSelfTests/SelfTestContract.swift` | `@testable`なしで`import OverflowKit`するself-test file。pluginと同じ視野で`Ipc.Request`のpublic initを確認する |
 | `OverflowSelfTests/SelfTestPersistence.swift` / `OverflowSelfTests/SelfTestWallpaperCache.swift` | state.jsonのflushと版移行、共用wallpaper cache (bound計算・hit/再decode契約・実decode上限) |
@@ -194,7 +195,7 @@ Appleがwindow managerのために用意した定数の一つ一つに、WMの�
 
 pluginはdirectory 1つと、それが作るSwift module 1つ (directory名がmodule名)。置き場所は2つで、形も規則も同じ。このrepositoryのpluginは`plugins/<Name>/`に置く (`Package.swift`が`plugins/`を走査してSwiftPMのtargetを作る)。repositoryの外で書かれたpluginは、nix buildが`pluginSources.<Name>`のsourceをbuild treeの`external/<Name>/`へcopyする。`external/`はこのrepositoryには存在せず (`.gitignore`が無視する)、SwiftPMも`README.md`の構成の表も見ない。どちらのpluginもdaemonと同じbinaryにlinkされ、`OverflowKit`には入らない。`bar`は`Sources/OverflowKit/Bar/`のcoreで、pluginではない (別processの`bar`コマンド)。
 
-入口は`Plugin.swift`の`public final class Feature: OverflowPlugin` 1つだけ (`tools/plugin-list.py`がそう要求する)。状態は`Feature`が所有し、engineの操作は`PluginContext.host` (`PluginHost`。`Engine`が準拠する) 越しにだけ呼ぶ。最小のfileは次の1つで、`tests/fixture-plugin/`にself-test付きの例がある。
+入口は`Plugin.swift`の`public final class Feature: OverflowPlugin` 1つだけ (`tools/plugin-list.py`がそう要求する)。状態は`Feature`が所有し、engineの操作は`PluginContext.host` (`PluginHost`) 越しにだけ呼ぶ。daemonがpluginごとに1つのhandleを作り、`init(context:)`にも`reload(context:)`にも同じものを渡す。最小のfileは次の1つで、`tests/fixture-plugin/`にself-test付きの例がある。
 
 ```swift
 import OverflowKit
@@ -273,6 +274,8 @@ _ = context.host.add(
 ```
 
 extension点 (`LayoutExtension`/`InputExtension`) は単一所有。`context.host.claim(layoutExtension:)`と`claim(inputExtension:)`が`Bool`を返し、2人目は拒否されてstderrにclaimantの型名が出る。`CapsOverlay`は`CapsOverlayController`で両方を1回だけclaimする。
+
+floating windowはownerごとの主張である。`context.host.claimFloatingWindow(_:)`がそのpluginの名前でwindowをfloatingとして主張し、`releaseFloatingWindow(_:)`が自分の主張を外し、`isFloatingWindow(_:)`が全ownerのunionを答える。主張は`Bool`を返し、別のownerが既にfloatingとしたwindowも主張できて両方が残る。`CapsOverlay`は`init`で自分の他の主張を外してからpersisted windowを、掴んだときはそのwindowを自分の名前で主張し、持ち替えるときと手放すときに前のwindowを外す。主張はpluginの`stop()`では外れず`start()`の後も残るので (overlay windowはpluginの再起動を越えてfloatingのまま)、外れるのはpluginが`releaseFloatingWindow(_:)`で自分の主張を外すときか、`releaseOwnedWindow(_:)`でそのwindowの全ownerの主張が落ちるときだけである。ownerなしの主張 (handleを経由するpluginからは出ない) だけがfalseを返してstderrに1行を出す。
 
 ### self-test
 
@@ -1091,7 +1094,7 @@ caps overlayとは独立に共存する。
 - 採用規則: `[panel.app.N]`の各slotに一致するappの**未所属**standard windowを1件ずつdock。ただし背景採用
   (reconcile掃引・created通知) が採用できるのはdock contentのみ — 駐機中、dock frame実在、`title-contains` marker一致、
   panel自身のlaunch待ちのいずれか。明示的な`panel on`は未所属windowを何でも採用できる。
-  caps overlayが`floatingWindowIDs`で所有するwindowは全採用経路から除外され、`panel on`でもdockしない。
+  caps overlayが`claimFloatingWindow`でfloatingとして主張するwindowは全採用経路から除外され、`panel on`でもdockしない。
   `panel next`/`prev`でvacant slotへ切り替えたときも背景採用の規則だけを適用し、dock contentがなければそのslotの専用windowを起動する
   (2026-11-25改訂)。
   `title-contains` filter

@@ -1,41 +1,41 @@
-# mac-overflow-overview の設計
+# Design of mac-overflow-overview
 
-この文書は`mac-overflow-overview`の設計を説明する。現在のcodeがどう動いているか、その理由、そして触るときの注意を置く。引くための事実 (command、設定key、既定のbind) は[README](../README.md)にある。`path:line`は`pkgs/mac-overflow-overview/`からの相対pathである。
+This document explains how `mac-overflow-overview` is designed: what the current code does, why it does it that way, and what to watch for when you change it. Facts you look up (commands, configuration keys, default binds) are in the [README](../README.md). A `path:line` is relative to `pkgs/mac-overflow-overview/`.
 
-## 概要
+## Overview
 
-`mac-overflow-overview`はmacOSのwindow managerである。Hyprlandのoverflow-columns pluginと同じlayout model (横に並ぶcolumn、画面外へ駐機するworkspace、pan) を、Accessibility API (AX) と画面外への駐機で実現する。SIPは無効化しない。compositorは持てないので、他のappのwindowをAXで動かし、自分のpanelで見た目を補う。
+`mac-overflow-overview` is a window manager for macOS. It reproduces the layout model of the Hyprland `overflow-columns` plugin (columns laid out sideways, workspaces parked off-screen, pan) with the Accessibility API (AX) and off-screen parking. It does not disable SIP and it cannot own a compositor, so it moves the windows of other apps through AX and fills in the visuals with its own panels.
 
-daemonがmodel (monitor、workspace、windowの所属) を1つ持ち、それが唯一の真理である。windowの実際の位置はdaemonの書き込みとappの自己主張の競合なので、書き込みの後に検証し、reconcileでmodelへ戻す。機能のうちcore (windowの配置) でないものはpluginとして`plugins/`に置き、nix buildが選ぶ。
+The daemon owns one model (monitors, workspaces, window membership) and that model is the only source of truth. The real position of a window is the result of a race between what the daemon writes and what the app asserts, so every write is verified and reconcile brings the model and the screen back together. Features that are not core window placement live in `plugins/` as plugins and the nix build selects them.
 
-## 主要な概念
+## Key concepts
 
-- **`WindowId`**。`CGWindowID`である。WindowServerがwindowの生存期間中に一意に振る。daemonの再起動を跨いで不変なので、state.jsonのkeyでもある。
-- **`WindowRecord`と`WindowCatalog`** (`Sources/OverflowKit/Windows/WindowCatalog.swift:51`) 。window serverから見たwindowの台帳。既知のframe、採用の分類、scanのgenerationを持つ。floatingの主張は`[WindowId: Set<String>]`でownerごとに記録し、`floatingWindowIDs`はそのunionである。
-- **`Box`** (`Sources/OverflowKit/Model/Geometry.swift`) 。整数のscreen座標の矩形。layoutの計算は`Double`で、書き込みの直前に丸める。
-- **`WorkspaceState`** (`Sources/OverflowKit/Model/Model.swift:86`) と**`LayoutPolicy`** (`:53`) 。1つのworkspaceのcolumn構造、viewport、focused、floating、maximized、zenと、表示するcolumn数などのpolicy。layoutの純粋計算はすべて`Model.swift`の静的関数 (`planMove`、`planInsertion`、`reconcile`、`pageAtViewport`) である。
-- **`WorkspaceStore`** (`Sources/OverflowKit/Spaces/WorkspaceStore.swift:22`) 。monitorごとのworkspaceの一覧と、activeの選択。monitor×workspaceがmembershipのcanonicalな単位である。
-- **`MonitorInfo`と`DisplayIdentity`** (`Sources/OverflowKit/Model/MonitorInfo.swift:7`) 。`NSScreen`から読んだmonitorのid、UUID、workArea。`DisplayIdentity`は保存のkeyで、UUIDが無いdisplayではruntime idから作る。
-- **publicationとgeneration** (`Sources/OverflowKit/Engine/LayoutPublication.swift`) 。1回のlayout変更から、frameの書き込み、検証、settleまでを1つのpublicationとして数える。`LayoutGenerationSequence` (`:17`) がmonitorごとのgenerationを発行し、`LayoutPublicationCoordinator` (`:29`) が完了を`commit`、`fallback`、`ignore`に判定する (`:45-54`) 。
-- **`Animator`と`FrameApplier`** (`Sources/OverflowKit/Engine/Animator.swift:50`、`Sources/OverflowKit/Engine/FrameApplier.swift:5`) 。`Animator`は補間のtickを持ち、`Kind` (glide、workspaceSlide) ごとに排他する。`FrameApplier`はwindowごとの最新targetへcoalesceし、per-PIDのAX laneで書き込み、検証する。
-- **AX lane** (`Sources/OverflowKit/Windows/AXKernel.swift`) 。pidごとの直列queue。同じappへのAX呼び出しはここで直列化され、他のappとは並列に進む。呼び出しには`AXUIElementSetMessagingTimeout` (`:208`) の20msが掛かる。
-- **slide proxy** (`Sources/OverflowKit/Slide/WorkspaceSlideProxy.swift:3`) 。workspace切替の見た目を、real windowを動かす前にsnapshotのpanelで滑らせる。captureには150msのhard deadlineがあり、超過すれば即時の実publicationへ落ちる。
-- **sessionの盲目** (`Sources/OverflowKit/Spaces/SessionSight.swift:4`) 。画面のlockとfast user switchingの間、AXはwindowを見えなくする。`SessionSight.blind`の間は、消失をcloseとみなさず、modelを壊さず、state.jsonを書かない。
-- **plugin** (`Sources/OverflowKit/Contract/Plugin.swift`) 。`OverflowPlugin`は`init(context:)`、`start`、`stop`、`prewarm`、`reload(context:)`を持つ。`PluginContext`は`host` (`PluginHostHandle`、`Sources/OverflowKit/Engine/PluginHost.swift`) と`settings` (`PluginSettings`、`Sources/OverflowKit/Support/PluginSettings.swift`) を渡す。`host`はchordの登録、floatingの主張、`refreshDesktopImage()`を提供する。`settings`は`[plugin.<名>]`のcursorで、未読のkeyを報告する。
-- **`ConfigLoad`** (`Sources/OverflowKit/Support/SettingsDocument.swift:19`) 。`Config.load(path:)` (`Sources/OverflowKit/Support/Config.swift:98`) の結果。config、issueの一覧、sectionごとの行を持つ。throwするのはfileが読めないときだけである。
-- **chordと`KeyMap`** (`Sources/OverflowKit/Contract/Chord.swift`、`Sources/OverflowKit/UI/KeyMap.swift`) 。chordはkeyと4つの修飾子 (Command、Option、Control、Shift) の組。lookupはuserの`[binds]`、pluginのchord、`KeyBindings.default` (`Sources/OverflowKit/Engine/KeyBindings.swift:50`) の順に1つの規則で引く。
+- **`WindowId`**. A `CGWindowID`. The WindowServer assigns it for the lifetime of the window. It survives a daemon restart, so it is also the key in `state.json`.
+- **`WindowRecord` and `WindowCatalog`** (`Sources/OverflowKit/Windows/WindowCatalog.swift:51`). The ledger of windows as the window server reports them. It holds the last known frame, the adoption class, and the scan generation. Floating claims are stored per owner in a `[WindowId: Set<String>]` and `floatingWindowIDs` is the union.
+- **`Box`** (`Sources/OverflowKit/Model/Geometry.swift:13`). An integer rectangle in screen coordinates. Layout math runs on `Double` and rounds at the last moment before a write.
+- **`WorkspaceState`** (`Sources/OverflowKit/Model/Model.swift:86`) and **`LayoutPolicy`** (`:53`). The column structure of one workspace, its viewport, focus, floating, maximized and zen state, and the policy such as the number of visible columns. All pure layout math is in static functions of `Model.swift` (`planMove`, `planInsertion`, `reconcile`, `pageAtViewport`).
+- **`WorkspaceStore`** (`Sources/OverflowKit/Spaces/WorkspaceStore.swift:22`). The workspaces of each monitor and the active one. Monitor × workspace is the canonical unit of membership.
+- **`MonitorInfo` and `DisplayIdentity`** (`Sources/OverflowKit/Model/MonitorInfo.swift:7`). The id, UUID and work area read from `NSScreen`. `DisplayIdentity` is the persistence key; a display without a UUID gets one derived from its runtime id.
+- **Publication and generation** (`Sources/OverflowKit/Engine/LayoutPublication.swift`). One layout change, from the frame writes through verification to settle, is one publication. `LayoutGenerationSequence` (`:17`) issues a generation per monitor and `LayoutPublicationCoordinator` (`:29`) judges the outcome as `commit`, `fallback` or `ignore` (`:45`).
+- **`Animator` and `FrameApplier`** (`Sources/OverflowKit/Engine/Animator.swift:50`, `Sources/OverflowKit/Engine/FrameApplier.swift:5`). `Animator` drives the interpolation ticks and excludes animations per `Kind` (glide, workspaceSlide). `FrameApplier` coalesces to the latest target per window, writes through the AX lane, and verifies.
+- **AX lane** (`Sources/OverflowKit/Windows/AXKernel.swift`). A serial queue per pid. AX calls to one app are serialized there and run in parallel across apps. Each call carries the 20 ms `AXUIElementSetMessagingTimeout` (`:208`).
+- **Slide proxy** (`Sources/OverflowKit/Slide/WorkspaceSlideProxy.swift:3`). Makes a workspace switch look smooth with a panel of snapshots before the real windows move. Capture has a 150 ms hard deadline; past it, the switch falls back to an immediate real publication.
+- **Blind session** (`Sources/OverflowKit/Spaces/SessionSight.swift:4`). Between a screen lock and fast user switching, AX stops seeing windows. While `SessionSight.blind` holds, a disappearance is not a close, the model is not healed, and `state.json` is not written.
+- **Plugin** (`Sources/OverflowKit/Contract/Plugin.swift`). `OverflowPlugin` has `init(context:)`, `start`, `stop`, `prewarm` and `reload(context:)`. `PluginContext` carries `host` (`PluginHostHandle`, `Sources/OverflowKit/Engine/PluginHost.swift`) and `settings` (`PluginSettings`, `Sources/OverflowKit/Support/PluginSettings.swift`). `host` registers chords, claims floating windows and refreshes the desktop image. `settings` is the cursor over `[plugin.<name>]` and reports unread keys.
+- **`ConfigLoad`** (`Sources/OverflowKit/Support/SettingsDocument.swift:19`). The result of `Config.load(path:)` (`Sources/OverflowKit/Support/Config.swift:98`): the config, the list of issues and the lines of each section. It throws only when the file cannot be read.
+- **Chord and `KeyMap`** (`Sources/OverflowKit/Contract/Chord.swift`, `Sources/OverflowKit/UI/KeyMap.swift`). A chord is a key with any of four modifiers (Command, Option, Control, Shift). One rule looks chords up in order: the user's `[binds]`, plugin chords, then `KeyBindings.default` (`Sources/OverflowKit/Engine/KeyBindings.swift:50`).
 
-## 動き
+## How it works
 
-### 起動
+### Startup
 
-`Sources/CLI/main.swift`が`InstalledPlugins.plugins` (`Sources/CLI/InstalledPlugins.swift`、`tools/plugin-list.py --emit-swift`の生成物) を`App.runDaemon`に渡す (`:36`) 。`Daemon/Invocation.swift`は`--config PATH`を先頭でのみ読む。
+`Sources/CLI/main.swift` passes `InstalledPlugins.plugins` (`Sources/CLI/InstalledPlugins.swift`, generated by `tools/plugin-list.py --emit-swift`) to `App.runDaemon` (`:36`). `Daemon/Invocation.swift` reads `--config PATH` only at the front of the command line.
 
-daemon (`Sources/OverflowKit/Daemon/DaemonMain.swift`) は、`Config.load`を読み、pluginの`static var commands`を構築の前に登録し (`:98-101`) 、pluginを`PluginContext`で構築する (`:103-108`) 。`Engine.start` (`Sources/OverflowKit/Engine/Engine.swift:338`) がreconcileのtimer (2秒、`:355`) を立て、pluginの`start` (`Daemon/DaemonMain.swift:164`) と`prewarm` (`:202`) を呼ぶ。終了は逆順で、`prepare-restart` (`:249`) がstateの保存とwindowの復帰を先にさせる。
+The daemon (`Sources/OverflowKit/Daemon/DaemonMain.swift`) loads the config, registers the `static var commands` of each plugin before construction (`:98-101`) and constructs the plugins with a `PluginContext` (`:103-108`). `Engine.start` (`Sources/OverflowKit/Engine/Engine.swift:338`) arms the reconcile timer (2 s, `:355`); then the daemon calls each plugin's `start` (`Daemon/DaemonMain.swift:164`) and `prewarm` (`:202`). Shutdown runs the reverse order, and `prepare-restart` (`:249`) first saves state and restores windows.
 
-barは別processである (`App.runBar`、`Sources/CLI/main.swift:41`) 。panel、clock、calendar popup、tintを持ち、pluginは今は構築しない (Phase 5で`BarPlugin`が加わる) 。
+The bar is a separate process (`App.runBar`, `Sources/CLI/main.swift:41`). It holds the panels, the clock, the calendar popup and the tint. It constructs no plugins yet; Phase 5 adds `BarPlugin`.
 
-### 入力からframeまで
+### From input to frame
 
 ```mermaid
 sequenceDiagram
@@ -46,122 +46,160 @@ sequenceDiagram
     participant Appl as FrameApplier
     participant Lane as AX lane (per PID)
     participant App
-    Tap->>Engine: chord / Option+wheel / Option+click
-    Engine->>Model: planMove / planInsertion / pan
-    Model-->>Engine: 新しい WorkspaceState
-    Engine->>Engine: resolveTargetBoxes (publication の target)
-    Engine->>Anim: animate (generation を持たせる)
-    Anim->>Appl: 補間 frame
-    Appl->>Lane: position / size
+    Tap->>Engine: chord, Option+wheel, Option+click
+    Engine->>Model: planMove, planInsertion, pan
+    Model-->>Engine: new WorkspaceState
+    Engine->>Engine: resolveTargetBoxes (publication targets)
+    Engine->>Anim: animate (carries the generation)
+    Anim->>Appl: interpolated frame
+    Appl->>Lane: position and size
     Lane->>App: AXUIElementSetAttributeValue
-    Appl->>Appl: 50ms 後に WindowServer probe
-    Appl-->>Engine: 着地 / 不一致 (isConstrained)
+    Appl->>Appl: probe the WindowServer after 50 ms
+    Appl-->>Engine: landed or mismatch (isConstrained)
     Engine->>Engine: settle (park, relayout, raise)
 ```
 
-- 入力はdaemon自身の単一のCGEvent tapが所有する (`Sources/OverflowKit/UI/InputController.swift`) 。mouseのchordの修飾子はOptionである。keyのchordは`KeyMap`で解決し、IPCと同じdispatcherへ流れる。英数keyの長押しはhome rowのchordで、速いtapのときだけ合成eventを再送してIMEの切替を保つ。
-- 構造の変更はすべて`Model`の純粋関数が新しいstateを作り、`Engine`はそれを採用する。`Engine.resolveTargetBoxes` (`Sources/OverflowKit/Engine/Engine.swift:497`) が各windowのscreen上のtargetを出す。このとき、maximize、zen、caps overlayの退避、駐機はboxの差し替えとして上書きする。column modelは無傷である。
-- frameは`Engine.alignBoxPreservingSize` (`:483`) で位置とsizeを別々に丸める。端を独立に丸めると、panのたびにwindowが1px resizeされ、terminalが再描画する。
-- 書き込みは`FrameApplier`がwindowごとの最新targetへcoalesceする。未変化のframeとsupersede済みのframeは書かない。書き込みの`success`はappがframeを適用したことを保証しないので、50ms後にWindowServerをprobeし、不一致なら2回まで書き直し、それでも違えばappのframeを受容する (`FrameApplier.isConstrained`) 。
-- publicationの完了は`Animator`のanimationの完了で、`LayoutPublicationCoordinator.complete`が`commit` (そのtargetでsettle) 、`fallback` (全体をsettle) 、`ignore` (何もしない) を返す。supersedeされた古いpublicationの完了が、進行中のslideへ割り込まない。
-- 予算は`InteractionLatencyPolicy` (`Sources/OverflowKit/Support/InteractionLatencyPolicy.swift`) が持つ。入力から最初の補間frameまで100ms (`endToEndSeconds`) 、animationの最長も100ms、AX呼び出しのtimeoutは20msで同一PID内のpublicationでは25msを分配する (下限8ms) 。`duration-ms = 0`が既定で、そのときは即時に適用する。
+- Input is owned by one CGEvent tap of the daemon itself (`Sources/OverflowKit/UI/InputController.swift`). The mouse chord modifier is Option. Key chords resolve through `KeyMap` and flow into the same dispatcher as IPC. A held alphanumeric key is a home-row chord; a fast tap re-sends a synthesized event only so that the input method switch survives.
+- Every structural change goes through a pure function of `Model` that returns a new state, which `Engine` adopts. `Engine.resolveTargetBoxes` (`Sources/OverflowKit/Engine/Engine.swift:497`) produces each window's on-screen target. Maximize, zen, the caps overlay retreat and parking are applied there as box substitutions; the column model stays intact.
+- `Engine.alignBoxPreservingSize` (`:483`) rounds position and size separately. Rounding each edge on its own resizes a window by 1 px on every pan and a terminal reflows.
+- `FrameApplier` coalesces to the latest target per window. Unchanged frames and superseded frames are not written. A write's `success` does not prove that the app applied the frame, so 50 ms later the window server is probed; a mismatch is written again up to twice, then the app's frame is accepted (`FrameApplier.isConstrained`).
+- A publication completes when its animation completes. `LayoutPublicationCoordinator.complete` returns `commit` (settle on that target), `fallback` (settle everything) or `ignore`. The completion of a superseded publication never interrupts a slide in flight.
+- `InteractionLatencyPolicy` (`Sources/OverflowKit/Support/InteractionLatencyPolicy.swift`) holds the budgets: 100 ms from input to the first interpolated frame (`endToEndSeconds`), 100 ms as the longest animation, a 20 ms AX call timeout with 25 ms shared inside one publication for one pid (floor 8 ms). `duration-ms = 0` is the default and applies the frame at once.
 
-### windowの作成と破棄
+### Window creation and destruction
 
 ```mermaid
 flowchart LR
     A[AXObserver created] --> B[classifyCreated]
-    L[launch watch / reconcile] --> B
-    B -->|標準 window| C[adoptCreatedWindow]
-    B -->|未応答| W[warm-up ladder] --> B
-    C --> D[relayoutSnapSplit<br/>新規 window は即時]
-    D --> E[0.6秒後に再 assert]
-    X[AXObserver destroyed] --> P[生存 probe ladder]
-    P -->|消えた| F[catalog.forget と reflow]
-    P -->|生きている| G[morph として破棄]
+    L[launch watch and reconcile] --> B
+    B -->|standard window| C[adoptCreatedWindow]
+    B -->|no answer| W[warm-up ladder]
+    W --> B
+    C --> D[relayoutSnapSplit]
+    D --> E[re-assert after 0.6 s]
+    X[AXObserver destroyed] --> P[liveness probe ladder]
+    P -->|gone| F[catalog.forget and reflow]
+    P -->|alive| G[discard as a morph]
 ```
 
-- 採用の経路は3つある。created通知、app起動時のtargeted probe、reconcileでの単独採用。どれも`WindowCatalog.classifyCreated` (`Sources/OverflowKit/Windows/WindowCatalog.swift:482`) で分類し、`Engine.adoptCreatedWindow` (`Sources/OverflowKit/Engine/EngineEvents.swift:214`) から入る。標準のsubroleならAXの読み取りは2回で、frameとowner名はwindow serverのqueryから取る (`NewWindowDraft`、`:6`) 。
-- 新規window自身はanimationに入れず、目標frameを即時にpublishする (`Engine.relayoutSnapSplit`、`Sources/OverflowKit/Engine/Engine.swift:649`) 。隣接windowのreflowだけが動く。0.6秒後にもう一度targetを書く (`EngineEvents.swift:273`) 。appの出現animationが自分のframeを上書きするのに勝つためである。
-- 破棄はprobe-firstである。AXのdestroy通知はwindow serverがwindowを落とすより早く届く。単一windowの生存probeを専用のqueueで回し、最後まで生きていればdestroyとrecreateのmorphとして通知を破棄する。確認後は`WindowCatalog.forget` (`:440`) で1件だけ消す。Chromium系のappはAXの書き込みでAX treeを組み替えるので、destroy通知が飛んでもwindowは生きている。dockのwindowはfull window listで再検証する。
-- 新規windowの移動は`DragGate.minimumAge` (0.65秒、`Sources/OverflowKit/Engine/Engine.swift:787-789`) の間はdragと解釈しない。枠のresizeは通知の種別ではなく観測したsizeで分類する (`WindowChangeInterpreter.isResizeObservation`、`Sources/OverflowKit/Engine/WindowChangeInterpreter.swift:105`) 。dragは同時に1つのwindowだけarmする (`mayArmDrag`、`:91`) 。
+- Adoption has three entries: the created notification, the targeted probe at app launch, and lone adoption during reconcile. All of them classify with `WindowCatalog.classifyCreated` (`Sources/OverflowKit/Windows/WindowCatalog.swift:482`) and enter through `Engine.adoptCreatedWindow` (`Sources/OverflowKit/Engine/EngineEvents.swift:214`). A standard subrole costs two AX reads; the frame and the owner name come from the window server query (`NewWindowDraft`, `:6`).
+- A new window itself does not animate. Its target frame is published at once (`Engine.relayoutSnapSplit`, `Sources/OverflowKit/Engine/Engine.swift:649`) and only the neighbors reflow. The target is written again 0.6 s later (`EngineEvents.swift:273`) to beat the app's own appearance animation.
+- Destruction is probe-first. An AX destroy notification arrives before the window server drops the window. A liveness probe for the single window runs on a dedicated queue; if the window is still alive the notification is discarded as a destroy-and-recreate morph. Once confirmed, `WindowCatalog.forget` (`:440`) removes that one record. Chromium apps rebuild their AX tree on an AX write, so the window is alive after a destroy notification. A dock window is re-verified against the full window list.
+- The movement of a new window is not read as a drag during `DragGate.minimumAge` (0.65 s, `Sources/OverflowKit/Engine/Engine.swift:787`). A border resize is classified by the observed size, not by the notification kind (`WindowChangeInterpreter.isResizeObservation`, `Sources/OverflowKit/Engine/WindowChangeInterpreter.swift:105`). Only one window is armed as a drag at a time (`mayArmDrag`, `:91`).
 
-### workspace切替とpan
+### Workspace switches and pan
 
-- 切替は`WorkspaceSlideProxy`がsnapshot panelで見た目を先に動かし、real windowのpublicationはcoverの下で進む。proxyの実行中に次の切替が来たら`finishNow()` (`Sources/OverflowKit/Slide/WorkspaceSlide.swift:248`) で即着地してから実行する。`Engine.slideInFlight` (`Sources/OverflowKit/Engine/EngineSlide.swift:4`) はAXのanimationとproxyを1つの真理にまとめ、reconcile、launchのprobe、dragの解釈、follow-mouseのgateがすべてこれを見る。
-- 空のworkspaceは、自分がいる間だけ実在する。切替の着地でpruneし、次の切替先はindexではなくworkspace IDで選ぶ。
-- panは`Engine.pan(monitorID:direction:steps:)` (`Sources/OverflowKit/Engine/EngineNavigation.swift:312`) が1回のmutationとして適用する。横panのglideは`Engine.panSlidePlan` (`Sources/OverflowKit/Engine/EngineSlide.swift:57`) が、進入するcolumnをside edgeの1ptのstripにstageしてから滑らせ、退場するcolumnは反対側のstripまで滑らせる。publication完了のsettleがcorner駐機のframeを書く。workspaceの端は切替と同じ縦slideである。
-- 駐機は`Parker.parkedFrame` (`Sources/OverflowKit/Engine/Parker.swift:5`) が出す。WindowServerは完全に画面外のwindowに40×28ptの可視のsliverを強制するので、bottomのcornerと1ptだけ交差させる。cornerは`ParkCorner` (`Sources/OverflowKit/Contract/Parking.swift`) が選ぶ。駐機zoneの縦の許容は`parkZoneBottomTolerance` (30pt、`:50`) である。
-- focusの意図は`FocusArbiter` (`Sources/OverflowKit/Engine/FocusArbiter.swift`) が持つ。daemonのfocusの書き込みがappをactivateすると、まず旧key windowのfocus eventが届く (echo) 。intentの存続中 (`intentWindow`の3秒、`:4`) の「同じappの別window」の報告はechoとして無視し、intentの書き込みを上限2回まで再実行する。`AXRaise`はactive workspaceのwindowだけに許す (`raiseEligible`、`:126-129`) 。kittyは`kAXFocusedWindowAttribute`への書き込みをerrorなしに黙殺するので、`AXKernel.focus(_:raise:)` (`Sources/OverflowKit/Windows/AXKernel.swift:464`) は書き込みの前に1回だけraiseする。
+- A switch moves the snapshot panel first through `WorkspaceSlideProxy` while the real publication proceeds under the cover. If the next switch arrives while the proxy runs, `finishNow()` (`Sources/OverflowKit/Slide/WorkspaceSlide.swift:248`) lands the current one before it starts. `Engine.slideInFlight` (`Sources/OverflowKit/Engine/EngineSlide.swift:4`) unifies AX animations and the proxy under one truth; reconcile, the launch probe, drag interpretation and the follow-mouse gate all look at it.
+- An empty workspace exists only while you are on it. It is pruned when a switch lands, and the next switch target is chosen by workspace id, not by index.
+- `Engine.pan(monitorID:direction:steps:)` (`Sources/OverflowKit/Engine/EngineNavigation.swift:312`) applies a pan as one mutation. `Engine.panSlidePlan` (`Sources/OverflowKit/Engine/EngineSlide.swift:57`) stages the entering column on a 1 pt strip at the side edge and slides it in, while the leaving column slides to the strip on the opposite side. The publication's settle writes the parked frames. The end of a workspace is a vertical slide, the same as a switch.
+- `Parker.parkedFrame` (`Sources/OverflowKit/Engine/Parker.swift:5`) produces a parked frame. The WindowServer forces a visible 40 × 28 pt sliver on a window that is fully off-screen, so the frame intersects the bottom corner by 1 pt. `ParkCorner` (`Sources/OverflowKit/Contract/Parking.swift`) picks the corner. The vertical tolerance of the parked zone is `parkZoneBottomTolerance` (30 pt, `Parker.swift:50`).
+- `FocusArbiter` (`Sources/OverflowKit/Engine/FocusArbiter.swift`) holds the focus intent. When the daemon writes focus and the app activates, the focus event of the old key window arrives first (the echo). While an intent lives (`intentWindow`, 3 s, `:4`), a report of another window of the same app is ignored as an echo and the intent is written again up to twice. `AXRaise` is allowed only for windows of the active workspace (`raiseEligible`, `:126`). kitty silently ignores a write to `kAXFocusedWindowAttribute`, so `AXKernel.focus(_:raise:)` (`Sources/OverflowKit/Windows/AXKernel.swift:464`) raises once before the write.
 
-### overview
+### Overview
 
-- 開閉は`Engine.setOverview(open:monitorID:)` (`Sources/OverflowKit/Engine/EngineOverview.swift:248`) である。cardの列は実在するworkspaceだけを描く (`overviewWorkspaces`、`:53`。`OverviewModel.planContent`、`Sources/OverflowKit/Model/OverviewModel.swift:170`) 。空のworkspaceはcardにならない。
-- captureはnativeの解像度で受け取り、縮小は自分で`.high`で行う (`Sources/OverflowKit/Windows/Capture.swift:64`、`:67`) 。ScreenCaptureKitに縮小を頼むと、hintを無視して中間の解像度でdecodeする。captureの開始順はactive workspaceのwindowからである。
-- dragの配置予覧は`planOverviewDrop` (`:104`) がmodelの純粋計算で出し、dropは`overviewDrop` (`:136`) が1回のmutationとして適用する。dropの判定点は、pointerがcardの外にあればcardの中心、中にあればpointer位置である (`EngineGestures.dropJudgingPoint`、`Sources/OverflowKit/Engine/EngineGestures.swift:159`) 。keyboardの選択は`commitOverviewSelection` (`:224`) がfocusとtilingareaのpanをそろえる。
-- panelはcloseでも破棄しない。`OverviewCoordinator.prewarm()` (`Sources/OverflowKit/UI/Overlay.swift:84`) が起動時に各monitorのpanelを不可視で1回openし、初回の表示のcostを起動時に払う。
-- side panelのdock windowはworkspace modelの外にある。`EnginePanel.panelReservedWidth` (`Sources/OverflowKit/Engine/EnginePanel.swift:18`) がmonitorの`[panel] width-fraction`と`width`からreservedを計算し、`tilingArea` (`Sources/OverflowKit/Engine/Engine.swift:410`) が引く。採用はtype一致、標準subrole、 他のmonitorのworkspaceに所属しない、`floatingWindowIDs`に無い、の条件である。
+- Open and close go through `Engine.setOverview(open:monitorID:)` (`Sources/OverflowKit/Engine/EngineOverview.swift:248`). The card column draws only workspaces that exist (`overviewWorkspaces`, `:53`; `OverviewModel.planContent`, `Sources/OverflowKit/Model/OverviewModel.swift:170`). An empty workspace gets no card.
+- Capture takes the native resolution and downsamples on its own with `.high` (`Sources/OverflowKit/Windows/Capture.swift:64`, `:67`). ScreenCaptureKit ignores a hint and decodes at an intermediate resolution. Capture starts with the windows of the active workspace.
+- A drag preview comes from `planOverviewDrop` (`:104`), a pure function of the model, and the drop is applied by `overviewDrop` (`:136`) as one mutation. The drop point is the card's center when the pointer is outside the card and the pointer position when it is inside (`EngineGestures.dropJudgingPoint`, `Sources/OverflowKit/Engine/EngineGestures.swift:159`). `commitOverviewSelection` (`:224`) makes the keyboard selection agree with focus and with the pan of the tiling area.
+- The panel is not destroyed on close. `OverviewCoordinator.prewarm()` (`Sources/OverflowKit/UI/Overlay.swift:84`) opens each monitor's panel once, invisible, at startup, so the first display cost is paid at startup.
+- The dock windows of the side panel are outside the workspace model. `EnginePanel.panelReservedWidth` (`Sources/OverflowKit/Engine/EnginePanel.swift:18`) computes the reserved width from the monitor's `[panel] width-fraction` and `width`, and `tilingArea` (`Sources/OverflowKit/Engine/Engine.swift:410`) subtracts it. Adoption requires a type match, a standard subrole, no membership in another monitor's workspace, and no entry in `floatingWindowIDs`.
 
-### reconcile
+### Reconcile
 
-2秒ごとに (`Sources/OverflowKit/Engine/Engine.swift:355`) 走る。読み取りのphase (`WindowCatalog.refreshAsync`、`Sources/OverflowKit/Windows/WindowCatalog.swift:128`) はscan queueで、適用のphaseだけがmainに戻る。`Engine.shouldDeferReconcile` (`:329`) は、入力の直後と未書き込みのframeが残る間は適用を次のtickへ延ばす。
+Reconcile runs every 2 s (`Sources/OverflowKit/Engine/Engine.swift:355`). The read phase (`WindowCatalog.refreshAsync`, `Sources/OverflowKit/Windows/WindowCatalog.swift:128`) runs on the scan queue; only the apply phase returns to main. `Engine.shouldDeferReconcile` (`:329`) defers the apply to the next tick right after input and while unwritten frames remain.
 
-- `healModel` (`Sources/OverflowKit/Engine/EnginePublication.swift:5`) は、所有者のないtiledとfloatingのwindowを回収し、非activeのworkspaceやpage外のwindowが画面へ逃げたら駐機へ戻す。workspaceの選択とfloatingの保存frameは保持する。
-- `observeKnownApps` (`Sources/OverflowKit/Engine/EngineReconcile.swift:406`) はAXObserverの登録を検査する。登録は両方のaddが成功したときだけcommittedで、`rearmApp` (`Sources/OverflowKit/Windows/WindowObserver.swift:291`) はremoveからaddの順で初回登録として意味のある成否にする。
-- `adoptFrontmostFocus` (`:143`) は、明示的な選択だけを外部のfocusとして採用する。focusの報告だけでは選択とみなさない。
+- `healModel` (`Sources/OverflowKit/Engine/EnginePublication.swift:5`) recovers tiled and floating windows without an owner and returns windows that escaped to the screen from an inactive workspace or from outside the page to their parked frame. The workspace selection and the stored floating frame are kept.
+- `observeKnownApps` (`Sources/OverflowKit/Engine/EngineReconcile.swift:406`) inspects the AXObserver registrations. A registration is committed only when both adds succeed, and `rearmApp` (`Sources/OverflowKit/Windows/WindowObserver.swift:291`) removes before it adds so the first registration has a meaningful result.
+- `adoptFrontmostFocus` (`:143`) adopts only an explicit selection as an external focus. A focus report alone is not a selection.
 
-### 画面とsessionの変化
+### Displays and the session
 
-- 画面listの再構築 (`rebuildFromWindows`、`Sources/OverflowKit/Engine/EngineReconcile.swift:5`) で、空のlistは過渡状態として無視する。退場したcontextの空でないworkspaceは生存する画面へ接木する (`Sources/OverflowKit/Engine/EngineDisplays.swift:24-34`、`graftedFrom`) 。
-- 盲目中は、windowの消失をいくつpassが経てもcloseとみなさない (`PresencePolicy.verdict`、`Sources/OverflowKit/Model/Presence.swift:14`) 。`healModel`はcatalogにないidをstripしない。`snapshotForPersistence` (`Sources/OverflowKit/Engine/EnginePersistence.swift:94`) は書き込みをskipする。restoreは`Engine.restorePlan` (`:270`) が決め、盲目中はsnapshotをfilterなしでinstallする。
-- 持続化はmodel全体をstate.jsonへ書く (`StatePersistence`、`Sources/OverflowKit/Persistence/StatePersistence.swift`) 。schemaは`currentVersion` (10、`:4`) で、旧形式は`StatePersistenceMigration`が現在の`Snapshot`へdecodeする。
+- A rebuild of the display list (`rebuildFromWindows`, `Sources/OverflowKit/Engine/EngineReconcile.swift:5`) ignores an empty list as a transient state. Non-empty workspaces of a departed context are grafted onto a surviving display (`Sources/OverflowKit/Engine/EngineDisplays.swift:24`, `graftedFrom`).
+- While blind, a window disappearance is not a close however many passes go by (`PresencePolicy.verdict`, `Sources/OverflowKit/Model/Presence.swift:14`). `healModel` does not strip an id the catalog lacks. `snapshotForPersistence` (`Sources/OverflowKit/Engine/EnginePersistence.swift:94`) skips the write. `Engine.restorePlan` (`:270`) decides a restore, and a restore while blind installs the snapshot unfiltered.
+- Persistence writes the whole model to `state.json` (`StatePersistence`, `Sources/OverflowKit/Persistence/StatePersistence.swift`). The schema is `currentVersion` (10, `:4`); `StatePersistenceMigration` decodes older shapes into the current `Snapshot`.
 
-### plugin の一生
+### Plugin lifecycle
 
-- 構築はdaemonだけが行う。commandは構築の前に登録し、chordは構築中に`host.add(chord:)` (`Sources/OverflowKit/Engine/PluginHost.swift:93`) で登録する。`Engine.PluginChords.add(_:owner:)` (`Sources/OverflowKit/Engine/PluginChords.swift:15`) は、既定のchordとの重複、英数key、同じchordの2人目のownerを拒む。
-- 設定は`PluginSettings`のcursorで読む。悪い行は1つの`ConfigIssue`になり、そのkeyだけが既定値へ戻る。読まなかったkeyは未読として報告され、誰も主張しないsectionは`ConfigLoad.unclaimedSections(plugins:)` (`Sources/OverflowKit/Support/SettingsDocument.swift:75`) が1回だけ報告する。`reload-config`は`reload(context:)`で新しいcursorを渡す。
-- floating windowの主張は`PluginHostHandle`の`claimFloatingWindow` (`Sources/OverflowKit/Engine/PluginHost.swift:121`) と`releaseFloatingWindow` (`:125`) で行う。owner名はhandleの構築時に決まる。主張はpluginの`stop`と`start`を越えて生きる。caps overlayが主張したwindowは、side panelの採用から除外される。
-- desktop imageはcoreの`DesktopImage` (`Sources/OverflowKit/Support/DesktopImage.swift`) がsamplingし、`desktopImageChanged`を出す。pluginは`refreshDesktopImage()` (`:149`) で再samplingを頼める。
+```mermaid
+sequenceDiagram
+    participant Daemon
+    participant Plugin
+    participant Host as PluginHostHandle
+    participant Engine
+    Daemon->>Plugin: static var commands (before construction)
+    Daemon->>Plugin: init(context:)
+    Plugin->>Host: add(chord:)
+    Host->>Engine: PluginChords.add (refuses a default chord, Eisu, a second owner)
+    Daemon->>Engine: start (reconcile timer)
+    Daemon->>Plugin: start
+    Daemon->>Plugin: prewarm
+    participant IPC
+    IPC->>Daemon: name:verb
+    Daemon->>Plugin: the instance the daemon holds
+    IPC->>Daemon: reload-config
+    Daemon->>Plugin: reload(context:) (new settings cursor)
+    Daemon->>Plugin: stop (reverse order)
+```
 
-### nix build から binary まで
+- Only the daemon constructs plugins. Commands are registered before construction and chords during construction with `host.add(chord:)` (`Sources/OverflowKit/Engine/PluginHost.swift:93`). `Engine.PluginChords.add(_:owner:)` (`Sources/OverflowKit/Engine/PluginChords.swift:15`) refuses a default chord, an alphanumeric key and a second owner of the same chord.
+- Settings are read through the `PluginSettings` cursor. A bad line becomes one `ConfigIssue` and only that key falls back to its default. Keys nobody reads are reported as unread, and a section nobody claims is reported once by `ConfigLoad.unclaimedSections(plugins:)` (`Sources/OverflowKit/Support/SettingsDocument.swift:75`). `reload-config` passes a new cursor with `reload(context:)`.
+- A floating claim goes through `claimFloatingWindow` (`Sources/OverflowKit/Engine/PluginHost.swift:121`) and `releaseFloatingWindow` (`:125`) of `PluginHostHandle`. The owner name is fixed when the handle is built. A claim survives the plugin's `stop` and `start`. A window the caps overlay claimed is excluded from side panel adoption.
+- The desktop image is sampled by the core's `DesktopImage` (`Sources/OverflowKit/Support/DesktopImage.swift`), which emits `desktopImageChanged`. A plugin only asks for a resample with `refreshDesktopImage()` (`:149`).
 
-`pkgs/mac-overflow-overview.nix`が入口で、`pkgs/mac-overflow-overview-build.nix`がSwiftのderivationである。
+### From the nix build to the binary
 
-- `src`はfilesetで、`Sources`、`plugins`、`tools`、`tests`、`Assets`、`README.md`、`Package.swift`、`embed-svg.py`だけをstoreへcopyする。buildは評価の時点のworking treeをcopyするので、nix buildはcleanなtreeで回す。
-- 外部pluginは`pluginSources.<Name>`で渡し、buildが`external/<Name>/`へcopyする。pluginは`modules/api` (`OverflowKit`と`OverflowSelfTests`) だけに対してcompileされ、1本のbinaryにlinkする。`OverflowKit`は`-enable-testing`でcompileし、pluginはflagなしである。kitのinternalな宣言はpluginから見えない。
-- `checkPhase`は`--self-test`、toolの`--self-test`と`--check` (`plugin-list.py`、`plugin-api.py`、`layer-gate.py`、`readme-tables.py`、`apple-api.py`、`nix-settings.py`) 、api-probe (coreのinternalをpluginから觸く4つのprobeが拒まれること) 、`tests/fixture-plugin`のcompileを走らせる。
-- `settings`を渡すと、入口はbuildの出力に`share/mac-overflow-overview/config.toml`と`--config`付きのwrapperを足す (`pkgs/mac-overflow-overview-config.nix`) 。`settings`は生成されたschema (`pkgs/mac-overflow-overview-settings.nix`、`tools/nix-settings.py`が`Config.swift`のkey表から作る) に対して評価され、未知のkeyと型違いは評価のerrorになる。Swiftのbuildは再利用される。
+```mermaid
+flowchart TB
+    S[fileset src] --> K[OverflowKit with enable-testing]
+    S --> P[plugins and external plugins against modules/api]
+    K --> L[one binary with the CLI]
+    P --> L
+    L --> PR[api probes: Engine, DaemonMain, CapsOverlay, Send are rejected]
+    L --> ST[self-test and tool checks]
+    PR --> OUT[result bin]
+    ST --> OUT
+    CFG[settings] --> W[wrapper with --config and config.toml]
+    W --> OUT2[result bin with wrapper]
+    SET[nix-settings schema] -. evaluates .-> CFG
+```
 
-## どこにあるか
+`pkgs/mac-overflow-overview.nix` is the entry and `pkgs/mac-overflow-overview-build.nix` is the Swift derivation.
 
-layerの順序は`tools/layer-gate.py`の`LAYERS` (`:55`) が唯一の定義で、下のunitは上のunitをimportできない。
+- `src` is a fileset that copies only `Sources`, `plugins`, `tools`, `tests`, `Assets`, `README.md`, `Package.swift` and `embed-svg.py` into the store. The build copies the working tree at evaluation time, so run a nix build on a clean tree.
+- An external plugin is passed as `pluginSources.<Name>` and the build copies it to `external/<Name>/`. Plugins compile against `modules/api` (`OverflowKit` and `OverflowSelfTests`) only and link into the one binary. `OverflowKit` is compiled with `-enable-testing` and plugins without it. The internal declarations of the kit are invisible to plugins.
+- `checkPhase` runs `--self-test`, the tool `--self-test` and `--check` (`plugin-list.py`, `plugin-api.py`, `layer-gate.py`, `readme-tables.py`, `apple-api.py`, `nix-settings.py`), the api probes (four probes that touch the core's internals from a plugin must be rejected) and the compile of `tests/fixture-plugin`.
+- With `settings`, the entry adds `share/mac-overflow-overview/config.toml` and a wrapper with `--config` to the build output (`pkgs/mac-overflow-overview-config.nix`). `settings` is evaluated against the generated schema (`pkgs/mac-overflow-overview-settings.nix`, produced by `tools/nix-settings.py` from the key table of `Config.swift`); an unknown key or a type mismatch is an evaluation error. The Swift build is reused.
 
-- `Model/`。`Box`、`WorkspaceState`、`LayoutPolicy`、`OverviewModel`、`Presence`、`MonitorInfo`、`BarStyle`。純粋計算。
-- `Support/`。`Config`、`SettingsDocument`、`PluginSettings`、`InteractionLatencyPolicy`、`DesktopImage`、`WallpaperCache`、`WallpaperTint`、`Ipc`、`SingleInstance`。
-- `Spaces/`。`WorkspaceStore`、`SpaceSight`、`SessionSight`。
-- `Windows/`。`WindowCatalog`、`WindowObserver`、`WindowChangeInterpreter`、`AXKernel`、`Capture`。
-- `Persistence/`。`StatePersistence`とmigration。
-- `Slide/`。`WorkspaceSlideProxy`と`WorkspaceSlide`。
-- `Contract/`。pluginとbarに見せる語彙。`Plugin`、`Chord`、`Parking`。
-- `Bar/`。bar process。panel、clock、calendar popup、tint。Phase 5でagent monitor、DNS、controller modeがpluginへ移る。
-- `Engine/`。`Engine`とその分割 (`EngineFocus`、`EngineNavigation`、`EnginePanel`、`EngineZen`、`EngineMaximize`、`EnginePublication`、`EngineReconcile`、`EnginePersistence`、`EngineEvents`、`EngineSlide`、`EngineGestures`、`EngineDisplays`) 、`Animator`、`FrameApplier`、`LayoutPublication`、`Parker`、`FocusArbiter`、`PluginHost`、`PluginChords`、`KeyBindings`。
-- `UI/`。`InputController`、`KeyMap`、`Overlay` (overview) 、`ActiveBorder`、`SidePanelButton`。
-- `Daemon/`。`DaemonMain`、`App`、`Invocation`。
-- `Sources/OverflowSelfTests/`。`--self-test`のsuite。
-- `plugins/<Name>/`。`CapsOverlay`、`KittyTint`、`Wallpaper`。各pluginは`Plugin.swift`の`Feature`、設定、self-testを持つ。
-- `Sources/CLI/`。`main.swift` (合成根) と`InstalledPlugins.swift` (生成物) 。
-- `tools/`。gateと生成器。`layout.py`、`layer-gate.py`、`plugin-list.py`、`plugin-api.py`、`readme-tables.py`、`config-usage.py`、`nix-settings.py`、`apple-api.py`、`comment-gate.py`、`selftest-stability.py`、`mutation-score.py`、`xref.py`。
+## Where things live
 
-## 注意点
+The layer order is defined once by `LAYERS` in `tools/layer-gate.py` (`:55`). A lower unit cannot import a higher one.
 
-- `AXRaise`を同じappの複数windowへ無条件に実行すると、model上のfocused IDが変わらなくてもWindowServerのkey windowが瞬時に切り替わり、入力途中のkey eventが別のwindowへ送られる。raiseは`FocusArbiter.raiseEligible`を通す。
-- Caps Lockはpluginのchordである。coreのtap (`Sources/OverflowKit/UI/InputController.swift:107`、`:425`、`:456`) がkeyを消費した後にalpha-shiftを除いた補正のflagsChangedを再送し、HIDのlatchをresetする。握り潰すだけだと以降のkeyDownにcapsのflagsが載る。
-- `FrameApplier.pending` (echoの表) はobserverのthreadから読まれるのでlockで守る。self-testのfixtureもengineにsnapshotを渡す (`FixtureWorld`、`Sources/OverflowSelfTests/SelfTestFaultsCatalog.swift`) 。stdlibの特殊化されていない`Set`と`Dictionary`のmutation中の読み取りはcrashする。
-- self-testのengineはsessionを観測しない。`SelfTest.isolatedEngine` (`Sources/OverflowSelfTests/SelfTestDisplayIsolation.swift`) はpointerとdesktop imageをnilで注入する。実pointerを読むengineは、`pan`のsettleがfocusをpointerの下のwindowへ渡すので、操作中のsessionに依存して落ちる。
-- SCStreamの`startCapture`はScreenCaptureKitの内部で約18ms間隔に直列化される。window数が多いと最後のthumbnailが遅れるので、`capture.startOrder` (`Sources/OverflowKit/Windows/Capture.swift:67`) でactive workspaceのwindowから始める。
-- macOS 26はcaptureの開始時に各windowの左上へ66×20ptの`AXDialog` (title bar controlのmirror) を作る。`WindowCatalog.isThemeWidgetControlMirror` (`:540`) が`.unmanaged`にする。これを怠るとoverviewに小さな四角が増える。
-- 駐機windowの実際のframeのtopは`bottom - 28`に着地する (WindowServerの縦clamp) 。駐機zoneの判定は`Parker.parkZoneBottomTolerance` (30pt) を使う。
-- `catalog.records`のframeは2秒周期のscanでしか更新されない。駐機のsize源は`Engine.lastAppliedFrame` (`Sources/OverflowKit/Engine/EngineSlide.swift:22`) である。
-- `comment-gate.py`はderivationの中では走れない (nixpkgsのswiftにSwiftParserが無い) 。push 前のlocalのgateである。
-- `tools/xref.py`は`--skip Sources/OverflowSelfTests`無しではSourceKitが落ちる。
-- 開いているもの。RB-19は`WorkspaceSlideProxy.slides` (`Sources/OverflowKit/Slide/WorkspaceSlideProxy.swift:6`) がmainで書き込まれ、`isActive(on:)` (`:18`) がAX laneのthreadから読むraceである。6並走のself-testでcrashする (`Sources/OverflowSelfTests/SelfTestLifecycle.swift:491`) 。RB-17は`SelfTestPanel.swift:671`の2.5秒のbudgetで、高負荷のとき1回落ちた。原因は未特定である。
+- `Model/`: `Box`, `WorkspaceState`, `LayoutPolicy`, `OverviewModel`, `Presence`, `MonitorInfo`, `BarStyle`. Pure math.
+- `Support/`: `Config`, `SettingsDocument`, `PluginSettings`, `InteractionLatencyPolicy`, `DesktopImage`, `WallpaperCache`, `WallpaperTint`, `Ipc`, `SingleInstance`.
+- `Spaces/`: `WorkspaceStore`, `SpaceSight`, `SessionSight`.
+- `Windows/`: `WindowCatalog`, `WindowObserver`, `WindowChangeInterpreter`, `AXKernel`, `Capture`.
+- `Persistence/`: `StatePersistence` and its migration.
+- `Slide/`: `WorkspaceSlideProxy` and `WorkspaceSlide`.
+- `Contract/`: the vocabulary shown to plugins and to the bar: `Plugin`, `Chord`, `Parking`.
+- `Bar/`: the bar process with its panels, clock, calendar popup and tint. Phase 5 moves the agent monitor, DNS and controller mode to plugins.
+- `Engine/`: `Engine` and its extensions (`EngineFocus`, `EngineNavigation`, `EnginePanel`, `EngineZen`, `EngineMaximize`, `EnginePublication`, `EngineReconcile`, `EnginePersistence`, `EngineEvents`, `EngineSlide`, `EngineGestures`, `EngineDisplays`), `Animator`, `FrameApplier`, `LayoutPublication`, `Parker`, `FocusArbiter`, `PluginHost`, `PluginChords`, `KeyBindings`.
+- `UI/`: `InputController`, `KeyMap`, `Overlay` (the overview), `ActiveBorder`, `SidePanelButton`.
+- `Daemon/`: `DaemonMain`, `App`, `Invocation`.
+- `Sources/OverflowSelfTests/`: the suites of `--self-test`.
+- `plugins/<Name>/`: `CapsOverlay`, `KittyTint`, `Wallpaper`. Each plugin has a `Plugin.swift` with its `Feature`, its settings and its self-test.
+- `Sources/CLI/`: `main.swift` (the composition root) and `InstalledPlugins.swift` (generated).
+- `tools/`: gates and generators. `layout.py`, `layer-gate.py`, `plugin-list.py`, `plugin-api.py`, `readme-tables.py`, `config-usage.py`, `nix-settings.py`, `apple-api.py`, `comment-gate.py`, `diagrams.py`, `selftest-stability.py`, `mutation-score.py`, `xref.py`.
+
+## Gotchas
+
+- An unconditional `AXRaise` on several windows of one app switches the WindowServer key window at once even when the focused id in the model did not change, and a key event in flight goes to another window. Route every raise through `FocusArbiter.raiseEligible`.
+- Caps Lock is a plugin chord. The core tap (`Sources/OverflowKit/UI/InputController.swift:107`, `:425`, `:456`) consumes the key, then re-sends a corrected flagsChanged without alpha-shift to reset the HID latch. Swallowing the key alone leaves the caps flag on every later keyDown.
+- `FrameApplier.pending` (the echo table) is read from the observer thread, so a lock guards it. Self-test fixtures also hand the engine snapshots (`FixtureWorld`, `Sources/OverflowSelfTests/SelfTestFaultsCatalog.swift`). Reading an unspecialized stdlib `Set` or `Dictionary` during a mutation crashes.
+- A self-test engine does not observe the session. `SelfTest.isolatedEngine` (`Sources/OverflowSelfTests/SelfTestDisplayIsolation.swift`) injects nil for the pointer and the desktop image. An engine that reads the real pointer fails depending on the session being used, because the settle of `pan` hands focus to the window under the pointer.
+- `SCStream.startCapture` is serialized inside ScreenCaptureKit at about 18 ms intervals. With many windows the last thumbnails arrive late, so `capture.startOrder` (`Sources/OverflowKit/Windows/Capture.swift:67`) starts with the windows of the active workspace.
+- macOS 26 creates a 66 × 20 pt `AXDialog` at the top-left of each window when capture starts (a mirror of the title bar control). `WindowCatalog.isThemeWidgetControlMirror` (`:540`) classifies it `.unmanaged`. Without that the overview gains small squares.
+- The real frame of a parked window lands at `bottom - 28` for its top (the WindowServer's vertical clamp). The parked zone test uses `Parker.parkZoneBottomTolerance` (30 pt).
+- `catalog.records` frames are updated only by the 2 s scan. The size source of a parked window is `Engine.lastAppliedFrame` (`Sources/OverflowKit/Engine/EngineSlide.swift:22`).
+- `comment-gate.py` cannot run inside the derivation (the nixpkgs swift has no SwiftParser). It is a local gate before a push.
+- `tools/xref.py` crashes SourceKit without `--skip Sources/OverflowSelfTests`.
+- The Mermaid blocks of this file are checked with Pele, the renderer Obsidian uses, by `python3 tools/diagrams.py --check`. The derivation is `tools/pele.nix`.
+- Open items. RB-19 is a race in `WorkspaceSlideProxy.slides` (`Sources/OverflowKit/Slide/WorkspaceSlideProxy.swift:6`), written on main and read from an AX lane thread by `isActive(on:)` (`:18`). It crashes in the 6-way parallel self-test (`Sources/OverflowSelfTests/SelfTestLifecycle.swift:491`). RB-17 is the 2.5 s budget at `SelfTestPanel.swift:671`, which failed once under load. The cause is not known.

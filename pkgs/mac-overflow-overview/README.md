@@ -5,7 +5,7 @@ AX API + 画面外駐機による仮想workspace (SIP無効化なし) で実装�
 
 - 複数ディスプレイ設計（fixture検証済み、実機受入とsafe parkingは未完了）
 
-このREADMEは事実を引くための文書である。手順は「nix で使う」と「このrepositoryにpluginを足す」の2節だけである。設計の説明は[設計](docs/design.md)にある。
+このREADMEは事実を引くための文書である。手順は「nix で使う」と「このrepositoryにpluginを足す」の2節だけである。設計の説明 (英語) は[設計](docs/design.md)にある。
 
 ## nix で使う
 
@@ -639,4 +639,4 @@ Appleがwindow managerのために用意した定数の一つ一つに、WMの�
 
 ## 設計
 
-全体の構造、入力からframeまでの流れ、windowの採用と破棄、pluginの一生、nix build、注意点は[設計](docs/design.md)にある。
+全体の構造、入力からframeまでの流れ、windowの採用と破棄、pluginの一生、nix build、注意点は[設計](docs/design.md) (英語) にある。図はMermaidで、Obsidianが使うpele (`tools/pele.nix`) が描けることを`python3 tools/diagrams.py --check`が確かめる。

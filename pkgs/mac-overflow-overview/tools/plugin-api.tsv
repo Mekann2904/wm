@@ -47,9 +47,9 @@ OverflowKit	Contract	plugin	let	PluginContext.host	public let host: any PluginHo
 OverflowKit	Contract	plugin	init	PluginContext.init	public init(config: Config, events: PluginEvents, host: any PluginHost, settings: PluginSettings)
 OverflowKit	Contract	plugin	let	PluginContext.settings	public let settings: PluginSettings
 OverflowKit	Contract	plugin	type	PluginEvents	public struct PluginEvents
-OverflowKit	Contract	plugin	let	PluginEvents.backgroundChanged	public let backgroundChanged: ObserversOf<URL>
+OverflowKit	Contract	plugin	let	PluginEvents.desktopImageChanged	public let desktopImageChanged: ObserversOf<URL>
 OverflowKit	Contract	plugin	let	PluginEvents.freshKittyLaunch	public let freshKittyLaunch: Observers
-OverflowKit	Contract	plugin	init	PluginEvents.init	public init(panelChanged: Observers, freshKittyLaunch: Observers, backgroundChanged: ObserversOf<URL>)
+OverflowKit	Contract	plugin	init	PluginEvents.init	public init(panelChanged: Observers, freshKittyLaunch: Observers, desktopImageChanged: ObserversOf<URL>)
 OverflowKit	Contract	plugin	let	PluginEvents.panelChanged	public let panelChanged: Observers
 OverflowKit	Contract	plugin	type	PluginHost	public protocol PluginHost: AnyObject
 OverflowKit	Contract	plugin	func	PluginHost.activeWorkspace	func activeWorkspace(for monitor: MonitorId) -> Workspace?
@@ -62,10 +62,10 @@ OverflowKit	Contract	plugin	var	PluginHost.floatingWindowIDs	var floatingWindowI
 OverflowKit	Contract	plugin	var	PluginHost.focusedWindowID	var focusedWindowID: WindowId?
 OverflowKit	Contract	plugin	func	PluginHost.isPanelWindow	func isPanelWindow(_ id: WindowId) -> Bool
 OverflowKit	Contract	plugin	var	PluginHost.monitors	var monitors: [MonitorInfo]
-OverflowKit	Contract	plugin	func	PluginHost.noteWallpaperApplied	func noteWallpaperApplied(_ url: URL)
 OverflowKit	Contract	plugin	func	PluginHost.parkFrame	func parkFrame(for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner?) -> Box
 OverflowKit	Contract	plugin	func	PluginHost.parkFrame	func parkFrame(windowSize: (width: Double, height: Double), monitor: MonitorInfo, corner: ParkCorner?) -> Box
 OverflowKit	Contract	plugin	var	PluginHost.records	var records: [WindowId: WindowRecord]
+OverflowKit	Contract	plugin	func	PluginHost.refreshDesktopImage	func refreshDesktopImage()
 OverflowKit	Contract	plugin	func	PluginHost.releaseOwnedWindow	func releaseOwnedWindow(_ id: WindowId)
 OverflowKit	Contract	plugin	func	PluginHost.setOverlayRetreat	func setOverlayRetreat(on: Bool, monitorID: MonitorId)
 OverflowKit	Contract	plugin	func	PluginHost.setZen	@discardableResult func setZen(on: Bool) -> Bool

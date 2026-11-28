@@ -13,7 +13,7 @@ AX API + 画面外駐機による仮想workspace (SIP無効化なし) で実装�
 | ディレクトリ | 層 | ファイル数 |
 |---|---|---|
 | `Model/` | 1 | 8 |
-| `Support/` | 2 | 12 |
+| `Support/` | 2 | 13 |
 | `Bar/` | 3 | 6 |
 | `Spaces/` | 3 | 7 |
 | `Persistence/` | 4 | 2 |
@@ -23,7 +23,7 @@ AX API + 画面外駐機による仮想workspace (SIP無効化なし) で実装�
 | `Engine/` | 6 | 38 |
 | `UI/` | 7 | 5 |
 | `Daemon/` | 8 | 3 |
-| `OverflowSelfTests/` | 8 | 47 |
+| `OverflowSelfTests/` | 8 | 48 |
 | `CapsOverlay/` | 9 | 5 |
 | `KittyTint/` | 9 | 1 |
 | `Wallpaper/` | 9 | 4 |
@@ -119,6 +119,7 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `Support/KittySockets.swift` | `/tmp`の`mykitty-*` socketを更新時刻の新しい順に返す (BarとUIの両方から使う) |
 | `Support/Trace.swift` | trace seam: `trace.enabled`と環境変数で有効化、8MB×3世代の回転、latencyのms整形 |
 | `Support/Observers.swift` | pluginが購読するeventの型 (`Observers`/`ObserversOf<Value>`)。`add`はpublic、`send`はinternalで、main threadだけで使う |
+| `Support/DesktopImage.swift` | desktop imageの唯一の所有者。最初のscreenのdesktop image URLと更新日刻をsamplingし (`read`は差し替え可能)、`shouldEmit`の純粋な規則で変わったときだけ`changed`を発火する |
 | `Support/WallpaperTint.swift` | solid-black mode: 壁紙を≤24px thumbnailで全pixel判定し真っ黒のときだけbar fillを完全不透明黒に、kitty全socketへ`set-colors --all --configured`でruntime-colorable全key (background・tab bar) を黒へpush (戻しは`--reset`、titlebarはkitty.conf側の`macos_titlebar_color background`追記で追従)。bar=常時watch (clock tick)、daemon=picker適用・新規kitty起動eventで再assert。zen modeとは直交 — 壁紙·色には書き込まない |
 | `Bar/BarFormat.swift` | status barのPURE層: 書式・bar geometry・カレンダー/notch推定。glyph/codepoint含めhelperとの一致契約はSelfTestが固定 |
 | `Bar/StatusBar.swift` | status bar (`bar`): 画面ごとのtop strip NSPanel、中央clock・agent monitor card描画、clickでカレンダー+DNS popup、popup内からcontrollerのcursor/game passthrough modeを明示切替、flock単一instance。内蔵パネル稼働中は内蔵のみ表示 (外部専用構成は全画面) |
@@ -145,6 +146,7 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `OverflowSelfTests/SelfTestFaultsEngine.swift` | engineのfault-injection test (drag rollbackが他のwindowの移動を巻き戻さないこと、origin の復元、commit済み移動の非復元) |
 | `OverflowSelfTests/SelfTestPanel.swift` / `OverflowSelfTests/SelfTestMaximize.swift` / `OverflowSelfTests/SelfTestZen.swift` / `OverflowSelfTests/SelfTestNativeFullscreen.swift` / `OverflowSelfTests/SelfTestBar.swift` / `OverflowSelfTests/SelfTestTint.swift` | panel dock、maximize/zen/native fullscreen、status bar、solid-black tint |
 | `OverflowSelfTests/SelfTestCapsLock.swift` / `OverflowSelfTests/SelfTestOverlaySeam.swift` | Caps Lock chordの有無による消費判定と補正flag、layout/input extension越しのengine gate (overlay frame・newcomer・retreat・zen・release)、claimの単一所有、`parkFrame(windowSize:)`が同じ寸法のrecordと同じframeを返すこと |
+| `OverflowSelfTests/SelfTestDesktopImage.swift` | desktop imageの所有者のgate (`shouldEmit`の初回・同値・更新日刻・URL・nil、`refresh`がsampleを保持する、observerが受け取るURL、pluginのeventが`DesktopImage.changed`と同じもの、`reload-config`と`refreshDesktopImage()`とSpace切替が再samplingする) |
 | `OverflowSelfTests/SelfTestPluginCommands.swift` | pluginのcommand名前空間の規則 (`<plugin>:<verb>`、core名・他pluginのprefix・空や大文字のverbの拒否、同じ名前の再登録の拒否) と`Ipc.coreCommandNames`の両方向の固定 |
 | `OverflowSelfTests/SelfTestKeyBindings.swift` | keymapのdata: 既定のchord表が67行のfixture (`DefaultChordFixture`。READMEの既定の表はここから照合する) と等しいこと、key名、chord text、`[binds]`の行の保持と解決 (quoted/bare、`none`、installしていないcommand、二重登録)、`KeyMap`のlookup順 |
 | `OverflowSelfTests/SelfTestPluginChords.swift` | pluginのchord registry (登録・owner・disabled・修飾子の完全一致・既定のchordと重複の拒否とその行) と、`Engine.serving`の間だけ`add(chord:)`が受かること |
@@ -252,9 +254,9 @@ pluginから見えるのは`tools/plugin-api.tsv`の`audience`が`plugin`の行�
 - `start()` — `applicationDidFinishLaunching`でlist順に1回ずつ
 - `prewarm()` — 起動0.1秒後
 - `stop()` — `stopServices`でlistの逆順
-- `reload(config:monitors:)` — `reload-config`のたび
+- `reload(context:)` — `reload-config`のたび
 
-購読できるeventは`PluginEvents`の3つだけ (`panelChanged: Observers`、`freshKittyLaunch: Observers`、`backgroundChanged: ObserversOf<URL>`)。`add`はpublic、`send`はinternalなのでpluginはeventを発火できない。
+購読できるeventは`PluginEvents`の3つだけ (`panelChanged: Observers`、`freshKittyLaunch: Observers`、`desktopImageChanged: ObserversOf<URL>`)。`add`はpublic、`send`はinternalなのでpluginはeventを発火できない (nix buildがprobeで確かめる)。desktop imageの所有者はcoreの`DesktopImage`で、最初のscreenの`NSWorkspace.shared.desktopImageURL(for:)`とfileの更新日刻を`Engine.start`、`reload-config`、Space切替のたびにsamplingし、URLがnilでなく、初回かURLか更新日刻が変わったときだけ`desktopImageChanged`を発火する。timerはない。pluginは`host.refreshDesktopImage()`で再samplingを頼めるだけ (`Wallpaper`がosascriptの成功後に呼ぶ)。pickerの外で変わった壁紙も気づく。
 
 commandは`static let commands: [PluginCommandSpec]`に`Feature.make("usage", on: Feature.self) { feature, args in ... }`で宣言する。名前は`usage`の先頭語で、`<plugin>:<verb>`である。`<plugin>`はpluginの公開名で、`tools/plugin-list.py`がmodule名から導く (`CapsOverlay`なら`caps-overlay`、`HTTPServer`なら`httpserver`)。`<verb>`は小文字・数字・`-`の空でない並び。coreのcommand名 (`status`など) に`:`はなく、pluginはそれを名前に使えない。daemonは`DaemonDelegate.init`で、まずinstall済みの各pluginの`commands`を`engine.add(command:owner:)`で`PluginCommands`へ登録し、それからどのpluginの`init(context:)`も`engine.serving(<plugin>)`のもとで呼ぶ。規則を満たさない名前と同じ名前の2回目の登録はstderrに1行 (plugin名・usage・規則) を出して拒まれ、pluginはそのcommandなしで動く。`perform`は`engine.commands`をcoreのswitchより先に引く。CLIのusageも同じ`commands`から作る。
 

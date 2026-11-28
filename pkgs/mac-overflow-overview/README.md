@@ -639,4 +639,4 @@ Appleがwindow managerのために用意した定数の一つ一つに、WMの�
 
 ## 設計
 
-全体の構造、入力からframeまでの流れ、windowの採用と破棄、pluginの一生、nix build、注意点は[設計](docs/design.md) (英語) にある。図はMermaidで、Obsidianが使うpele (`tools/pele.nix`) が描けることを`python3 tools/diagrams.py --check`が確かめる。
+全体の構造、入力からframeまでの流れ、windowの採用と破棄、pluginの一生、nix build、注意点は[設計](docs/design.md) (英語) にある。図は`docs/diagrams/*.svg`で、Mermaidのsource (`*.mmd`) をObsidianが使うpele (`tools/pele.nix`) で描いたもの。`python3 tools/diagrams.py --check`がSVGとsourceの一致を確かめる。

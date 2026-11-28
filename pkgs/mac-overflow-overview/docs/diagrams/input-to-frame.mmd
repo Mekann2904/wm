@@ -1,0 +1,19 @@
+sequenceDiagram
+    participant Tap as InputController (CGEvent tap)
+    participant Engine
+    participant Model
+    participant Anim as Animator
+    participant Appl as FrameApplier
+    participant Lane as AX lane (per PID)
+    participant App
+    Tap->>Engine: chord, Option+wheel, Option+click
+    Engine->>Model: planMove, planInsertion, pan
+    Model-->>Engine: new WorkspaceState
+    Engine->>Engine: resolveTargetBoxes (publication targets)
+    Engine->>Anim: animate (carries the generation)
+    Anim->>Appl: interpolated frame
+    Appl->>Lane: position and size
+    Lane->>App: AXUIElementSetAttributeValue
+    Appl->>Appl: probe the WindowServer after 50 ms
+    Appl-->>Engine: landed or mismatch (isConstrained)
+    Engine->>Engine: settle (park, relayout, raise)

@@ -1,0 +1,11 @@
+flowchart LR
+    A[AXObserver created] --> B[classifyCreated]
+    L[launch watch and reconcile] --> B
+    B -->|standard window| C[adoptCreatedWindow]
+    B -->|no answer| W[warm-up ladder]
+    W --> B
+    C --> D[relayoutSnapSplit]
+    D --> E[re-assert after 0.6 s]
+    X[AXObserver destroyed] --> P[liveness probe ladder]
+    P -->|gone| F[catalog.forget and reflow]
+    P -->|alive| G[discard as a morph]

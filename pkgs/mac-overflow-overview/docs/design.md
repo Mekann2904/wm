@@ -37,27 +37,7 @@ The bar is a separate process (`App.runBar`, `Sources/CLI/main.swift:41`). It ho
 
 ### From input to frame
 
-```mermaid
-sequenceDiagram
-    participant Tap as InputController (CGEvent tap)
-    participant Engine
-    participant Model
-    participant Anim as Animator
-    participant Appl as FrameApplier
-    participant Lane as AX lane (per PID)
-    participant App
-    Tap->>Engine: chord, Option+wheel, Option+click
-    Engine->>Model: planMove, planInsertion, pan
-    Model-->>Engine: new WorkspaceState
-    Engine->>Engine: resolveTargetBoxes (publication targets)
-    Engine->>Anim: animate (carries the generation)
-    Anim->>Appl: interpolated frame
-    Appl->>Lane: position and size
-    Lane->>App: AXUIElementSetAttributeValue
-    Appl->>Appl: probe the WindowServer after 50 ms
-    Appl-->>Engine: landed or mismatch (isConstrained)
-    Engine->>Engine: settle (park, relayout, raise)
-```
+![From input to frame](diagrams/input-to-frame.svg)
 
 - Input is owned by one CGEvent tap of the daemon itself (`Sources/OverflowKit/UI/InputController.swift`). The mouse chord modifier is Option. Key chords resolve through `KeyMap` and flow into the same dispatcher as IPC. A held alphanumeric key is a home-row chord; a fast tap re-sends a synthesized event only so that the input method switch survives.
 - Every structural change goes through a pure function of `Model` that returns a new state, which `Engine` adopts. `Engine.resolveTargetBoxes` (`Sources/OverflowKit/Engine/Engine.swift:497`) produces each window's on-screen target. Maximize, zen, the caps overlay retreat and parking are applied there as box substitutions; the column model stays intact.
@@ -68,19 +48,7 @@ sequenceDiagram
 
 ### Window creation and destruction
 
-```mermaid
-flowchart LR
-    A[AXObserver created] --> B[classifyCreated]
-    L[launch watch and reconcile] --> B
-    B -->|standard window| C[adoptCreatedWindow]
-    B -->|no answer| W[warm-up ladder]
-    W --> B
-    C --> D[relayoutSnapSplit]
-    D --> E[re-assert after 0.6 s]
-    X[AXObserver destroyed] --> P[liveness probe ladder]
-    P -->|gone| F[catalog.forget and reflow]
-    P -->|alive| G[discard as a morph]
-```
+![Window creation and destruction](diagrams/window-lifecycle.svg)
 
 - Adoption has three entries: the created notification, the targeted probe at app launch, and lone adoption during reconcile. All of them classify with `WindowCatalog.classifyCreated` (`Sources/OverflowKit/Windows/WindowCatalog.swift:482`) and enter through `Engine.adoptCreatedWindow` (`Sources/OverflowKit/Engine/EngineEvents.swift:214`). A standard subrole costs two AX reads; the frame and the owner name come from the window server query (`NewWindowDraft`, `:6`).
 - A new window itself does not animate. Its target frame is published at once (`Engine.relayoutSnapSplit`, `Sources/OverflowKit/Engine/Engine.swift:649`) and only the neighbors reflow. The target is written again 0.6 s later (`EngineEvents.swift:273`) to beat the app's own appearance animation.
@@ -119,26 +87,7 @@ Reconcile runs every 2 s (`Sources/OverflowKit/Engine/Engine.swift:355`). The re
 
 ### Plugin lifecycle
 
-```mermaid
-sequenceDiagram
-    participant Daemon
-    participant Plugin
-    participant Host as PluginHostHandle
-    participant Engine
-    Daemon->>Plugin: static var commands (before construction)
-    Daemon->>Plugin: init(context:)
-    Plugin->>Host: add(chord:)
-    Host->>Engine: PluginChords.add (refuses a default chord, Eisu, a second owner)
-    Daemon->>Engine: start (reconcile timer)
-    Daemon->>Plugin: start
-    Daemon->>Plugin: prewarm
-    participant IPC
-    IPC->>Daemon: name:verb
-    Daemon->>Plugin: the instance the daemon holds
-    IPC->>Daemon: reload-config
-    Daemon->>Plugin: reload(context:) (new settings cursor)
-    Daemon->>Plugin: stop (reverse order)
-```
+![Plugin lifecycle](diagrams/plugin-lifecycle.svg)
 
 - Only the daemon constructs plugins. Commands are registered before construction and chords during construction with `host.add(chord:)` (`Sources/OverflowKit/Engine/PluginHost.swift:93`). `Engine.PluginChords.add(_:owner:)` (`Sources/OverflowKit/Engine/PluginChords.swift:15`) refuses a default chord, an alphanumeric key and a second owner of the same chord.
 - Settings are read through the `PluginSettings` cursor. A bad line becomes one `ConfigIssue` and only that key falls back to its default. Keys nobody reads are reported as unread, and a section nobody claims is reported once by `ConfigLoad.unclaimedSections(plugins:)` (`Sources/OverflowKit/Support/SettingsDocument.swift:75`). `reload-config` passes a new cursor with `reload(context:)`.
@@ -147,20 +96,7 @@ sequenceDiagram
 
 ### From the nix build to the binary
 
-```mermaid
-flowchart TB
-    S[fileset src] --> K[OverflowKit with enable-testing]
-    S --> P[plugins and external plugins against modules/api]
-    K --> L[one binary with the CLI]
-    P --> L
-    L --> PR[api probes: Engine, DaemonMain, CapsOverlay, Send are rejected]
-    L --> ST[self-test and tool checks]
-    PR --> OUT[result bin]
-    ST --> OUT
-    CFG[settings] --> W[wrapper with --config and config.toml]
-    W --> OUT2[result bin with wrapper]
-    SET[nix-settings schema] -. evaluates .-> CFG
-```
+![From the nix build to the binary](diagrams/nix-build.svg)
 
 `pkgs/mac-overflow-overview.nix` is the entry and `pkgs/mac-overflow-overview-build.nix` is the Swift derivation.
 
@@ -201,5 +137,5 @@ The layer order is defined once by `LAYERS` in `tools/layer-gate.py` (`:55`). A 
 - `catalog.records` frames are updated only by the 2 s scan. The size source of a parked window is `Engine.lastAppliedFrame` (`Sources/OverflowKit/Engine/EngineSlide.swift:22`).
 - `comment-gate.py` cannot run inside the derivation (the nixpkgs swift has no SwiftParser). It is a local gate before a push.
 - `tools/xref.py` crashes SourceKit without `--skip Sources/OverflowSelfTests`.
-- The Mermaid blocks of this file are checked with Pele, the renderer Obsidian uses, by `python3 tools/diagrams.py --check`. The derivation is `tools/pele.nix`.
+- The diagrams are the SVG files of `docs/diagrams/`, rendered from the Mermaid sources next to them by Pele, the renderer Obsidian uses (`tools/pele.nix`). `python3 tools/diagrams.py --write` renders and `--check` fails when a committed SVG differs from its source or is not shown here.
 - Open items. RB-19 is a race in `WorkspaceSlideProxy.slides` (`Sources/OverflowKit/Slide/WorkspaceSlideProxy.swift:6`), written on main and read from an AX lane thread by `isActive(on:)` (`:18`). It crashes in the 6-way parallel self-test (`Sources/OverflowSelfTests/SelfTestLifecycle.swift:491`). RB-17 is the 2.5 s budget at `SelfTestPanel.swift:671`, which failed once under load. The cause is not known.

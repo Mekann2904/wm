@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant Daemon
+    participant Plugin
+    participant Host as PluginHostHandle
+    participant Engine
+    Daemon->>Plugin: static var commands (before construction)
+    Daemon->>Plugin: init(context:)
+    Plugin->>Host: add(chord:)
+    Host->>Engine: PluginChords.add (refuses a default chord, Eisu, a second owner)
+    Daemon->>Engine: start (reconcile timer)
+    Daemon->>Plugin: start
+    Daemon->>Plugin: prewarm
+    participant IPC
+    IPC->>Daemon: name:verb
+    Daemon->>Plugin: the instance the daemon holds
+    IPC->>Daemon: reload-config
+    Daemon->>Plugin: reload(context:) (new settings cursor)
+    Daemon->>Plugin: stop (reverse order)

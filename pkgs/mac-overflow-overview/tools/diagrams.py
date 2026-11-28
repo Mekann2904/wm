@@ -2,53 +2,37 @@
 from __future__ import annotations
 
 import argparse
+import glob
 import os
 import re
 import subprocess
 import sys
 
-USAGE = """Render the Mermaid blocks of a Markdown file with Pele and fail on one that does not render.
+USAGE = """Keep the SVG diagrams of a Markdown file equal to what Pele renders from their sources.
 
-Pele (github.com/obsidianmd/pele) is the renderer Obsidian uses for Mermaid
-blocks. A block that Pele rejects is a diagram a reader of the repository in
-Obsidian does not see. --check renders every ```mermaid block of the file with
-pele-render and exits 1 naming the heading of the first block that fails.
---write DIR also writes each block as DIR/<heading>-<n>.svg. The renderer is
+Pele (github.com/obsidianmd/pele) is the renderer Obsidian uses for Mermaid.
+A diagram is a Mermaid source file DIR/<name>.mmd and the image the Markdown
+file shows, DIR/<name>.svg, which the Markdown file references as an image
+link. --write renders every DIR/*.mmd with pele-render into DIR/<name>.svg.
+--check renders every source again and exits 1 when a source does not render,
+when a committed SVG differs from the rendered one, when the Markdown file
+references an SVG that is not committed, or when DIR holds an SVG without a
+source or without a reference in the Markdown file. Rendering is
+deterministic, so the comparison is byte for byte. The renderer is
 tools/pele-render.mjs run by the derivation tools/pele.nix; --pele PATH names
 a built pele-render, and without it this tool builds the derivation with
-nix-build and calls the result. Diagram names are the slug of the nearest
-heading above the block and the 1-based index of the block under it.
+nix-build and calls the result.
 
-    python3 tools/diagrams.py [--check | --write DIR] [--file docs/design.md] [--pele PATH] [--package DIR] [--self-test]
+    python3 tools/diagrams.py (--check | --write) [--file docs/design.md] [--dir docs/diagrams]
+                               [--pele PATH] [--package DIR] [--self-test]
 
---self-test proves the extraction, the naming, a rendered block, a rejected
-block and the exit code without the derivation by using a fake renderer.
+--self-test proves the write, the check, a stale SVG, a missing SVG, an
+orphan SVG, a broken source and the exit codes with a fake renderer.
 """
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
-FENCE = re.compile(r"(?ms)^```mermaid[ \t]*\n(.*?)^```[ \t]*$")
-HEADING = re.compile(r"(?m)^(#{1,6})[ \t]+(.+?)[ \t]*$")
 NIX_BUILD = ["nix-build", "--no-out-link", "-E", "with import <nixpkgs> {}; callPackage ./tools/pele.nix {}"]
-
-
-def slug(heading: str) -> str:
-    text = re.sub(r"`([^`]*)`", r"\1", heading).lower()
-    text = re.sub(r"[^\w\s-]", "", text, flags=re.UNICODE)
-    return text.strip().replace(" ", "-")
-
-
-def extract(markdown: str) -> list[tuple[str, str]]:
-    names: list[tuple[str, str]] = []
-    heading = "top"
-    counts: dict[str, int] = {}
-    position = 0
-    for match in FENCE.finditer(markdown):
-        for head in HEADING.finditer(markdown, position, match.start()):
-            heading = slug(head.group(2))
-        position = match.end()
-        counts[heading] = counts.get(heading, 0) + 1
-        names.append(("%s-%d" % (heading, counts[heading]), match.group(1)))
-    return names
+IMAGE = re.compile(r"!\[[^\]]*\]\(([^)\s]+)\)")
 
 
 def resolve_renderer(path: str | None, package: str) -> str:
@@ -66,62 +50,80 @@ def render(renderer: str, source: str) -> tuple[int, str]:
     return done.returncode, done.stdout if done.returncode == 0 else done.stderr.strip()
 
 
-def run(markdown: str, renderer: str, out_dir: str | None) -> tuple[int, str]:
-    blocks = extract(markdown)
-    if not blocks:
-        return 1, "diagrams: no Mermaid block found"
+def sources(diagrams: str) -> list[str]:
+    return sorted(glob.glob(os.path.join(diagrams, "*.mmd")))
+
+
+def referenced(markdown: str) -> set[str]:
+    names = set()
+    for match in IMAGE.finditer(markdown):
+        names.add(os.path.basename(match.group(1)))
+    return names
+
+
+def write(renderer: str, diagrams: str) -> tuple[int, str]:
     failures = []
-    for name, source in blocks:
-        code, result = render(renderer, source)
+    written = 0
+    for source in sources(diagrams):
+        with open(source, encoding="utf-8") as handle:
+            text = handle.read()
+        code, result = render(renderer, text)
         if code != 0:
-            failures.append("%s: %s" % (name, result))
+            failures.append("%s: %s" % (os.path.basename(source), result))
             continue
-        if out_dir:
-            os.makedirs(out_dir, exist_ok=True)
-            with open(os.path.join(out_dir, name + ".svg"), "w", encoding="utf-8") as handle:
-                handle.write(result)
+        with open(source[:-4] + ".svg", "w", encoding="utf-8") as handle:
+            handle.write(result)
+        written += 1
     if failures:
         return 1, "diagrams: FAILED\n" + "\n".join(failures)
-    return 0, "diagrams: PASS (%d rendered)" % len(blocks)
+    return 0, "diagrams: wrote %d SVG" % written
+
+
+def check(renderer: str, markdown: str, diagrams: str) -> tuple[int, str]:
+    failures = []
+    files = sources(diagrams)
+    if not files:
+        return 1, "diagrams: no source in %s" % diagrams
+    shown = referenced(markdown)
+    svgs = {os.path.basename(path) for path in glob.glob(os.path.join(diagrams, "*.svg"))}
+    rendered = 0
+    for source in files:
+        name = os.path.basename(source)[:-4]
+        with open(source, encoding="utf-8") as handle:
+            text = handle.read()
+        code, result = render(renderer, text)
+        if code != 0:
+            failures.append("%s.mmd: %s" % (name, result))
+            continue
+        rendered += 1
+        target = os.path.join(diagrams, name + ".svg")
+        if not os.path.exists(target):
+            failures.append("%s.svg: missing, run --write" % name)
+            continue
+        with open(target, encoding="utf-8") as handle:
+            committed = handle.read()
+        if committed != result:
+            failures.append("%s.svg: differs from what Pele renders, run --write" % name)
+        if name + ".svg" not in shown:
+            failures.append("%s.svg: no image link in the Markdown file" % name)
+    for svg in sorted(svgs):
+        if not os.path.exists(os.path.join(diagrams, svg[:-4] + ".mmd")):
+            failures.append("%s: no source" % svg)
+    for name in sorted(shown):
+        if name.endswith(".svg") and name not in svgs and not os.path.exists(os.path.join(diagrams, name[:-4] + ".mmd")):
+            failures.append("%s: linked but not committed" % name)
+    if failures:
+        return 1, "diagrams: FAILED\n" + "\n".join(failures)
+    return 0, "diagrams: PASS (%d rendered, %d shown)" % (rendered, len(shown))
 
 
 FAKE = r"""import sys
 source = sys.stdin.read()
 if "A --> B" in source:
-    sys.stdout.write("<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>")
+    sys.stdout.write('<svg xmlns="http://www.w3.org/2000/svg"><title>' + source.splitlines()[0] + "</title></svg>")
     sys.exit(0)
 sys.stderr.write("syntax: Parse error on line 2")
 sys.exit(1)
-"""
-
-SAMPLE = """# Title
-
-## How it works
-
-Text.
-
-```mermaid
-flowchart LR
-  A --> B
-```
-
-More text.
-
-```mermaid
-sequenceDiagram
-  A->>B: Hi
-```
-
-### Deeper `code` heading
-
-```mermaid
-flowchart LR
-  A --> B
-```
-
-```python
-not a diagram
-```
 """
 
 
@@ -129,39 +131,64 @@ def self_test() -> int:
     import tempfile
 
     checks = []
-    blocks = extract(SAMPLE)
-    checks.append([name for name, _ in blocks] == ["how-it-works-1", "how-it-works-2", "deeper-code-heading-1"])
-    checks.append(blocks[0][1] == "flowchart LR\n  A --> B\n")
-    checks.append(extract("no block here") == [])
-    checks.append(slug("Input to frame (the `Engine`)") == "input-to-frame-the-engine")
-    checks.append(slug("先頭の日本語") == "先頭の日本語")
-    checks.append(extract("## A\n```mermaid\nx\n```\n## B\n```mermaid\ny\n```\n## A\n```mermaid\nz\n```\n")
-                  and [name for name, _ in extract("## A\n```mermaid\nx\n```\n## B\n```mermaid\ny\n```\n## A\n```mermaid\nz\n```\n")]
-                  == ["a-1", "b-1", "a-2"])
     with tempfile.TemporaryDirectory() as tmp:
         fake = os.path.join(tmp, "pele-render")
         with open(fake, "w", encoding="utf-8") as handle:
             handle.write("#!%s\n%s" % (sys.executable, FAKE))
         os.chmod(fake, 0o755)
-        checks.append(render(fake, "flowchart LR\n  A --> B\n") == (0, '<svg xmlns="http://www.w3.org/2000/svg"></svg>'))
-        checks.append(render(fake, "broken") == (1, "syntax: Parse error on line 2"))
-        checks.append(run("```mermaid\nflowchart LR\n  A --> B\n```\n", fake, None)[0] == 0)
-        checks.append(run("```mermaid\nbroken\n```\n", fake, None)[0] == 1)
-        checks.append(run("## Flow\n```mermaid\nbroken\n```\n", fake, None) == (1, "diagrams: FAILED\nflow-1: syntax: Parse error on line 2"))
-        out = os.path.join(tmp, "svg")
-        checks.append(run(SAMPLE, fake, out)[0] == 1
-                      and os.path.exists(os.path.join(out, "how-it-works-1.svg"))
-                      and not os.path.exists(os.path.join(out, "how-it-works-2.svg")))
-        good = SAMPLE.replace("  A->>B: Hi", "  A --> B").replace("sequenceDiagram", "flowchart LR")
-        checks.append(run(good, fake, out)[0] == 0
-                      and sorted(os.listdir(out)) == ["deeper-code-heading-1.svg", "how-it-works-1.svg", "how-it-works-2.svg"])
-        checks.append(run("# nothing\n", fake, None) == (1, "diagrams: no Mermaid block found"))
+        diagrams = os.path.join(tmp, "diagrams")
+        os.makedirs(diagrams)
+        markdown = os.path.join(tmp, "design.md")
+        with open(os.path.join(diagrams, "one.mmd"), "w", encoding="utf-8") as handle:
+            handle.write("flowchart LR\n  A --> B\n")
+        with open(os.path.join(diagrams, "two.mmd"), "w", encoding="utf-8") as handle:
+            handle.write("flowchart LR\n  A --> B\n")
+        with open(markdown, "w", encoding="utf-8") as handle:
+            handle.write("# D\n\n![one](diagrams/one.svg)\n\n![two](diagrams/two.svg)\n")
+
+        checks.append(check(fake, open(markdown, encoding="utf-8").read(), diagrams)
+                      == (1, "diagrams: FAILED\none.svg: missing, run --write\ntwo.svg: missing, run --write"))
+        checks.append(write(fake, diagrams) == (0, "diagrams: wrote 2 SVG"))
+        checks.append(check(fake, open(markdown, encoding="utf-8").read(), diagrams) == (0, "diagrams: PASS (2 rendered, 2 shown)"))
+        checks.append(open(os.path.join(diagrams, "one.svg"), encoding="utf-8").read()
+                      == '<svg xmlns="http://www.w3.org/2000/svg"><title>flowchart LR</title></svg>')
+        checks.append(write(fake, diagrams)[0] == 0 and check(fake, open(markdown, encoding="utf-8").read(), diagrams)[0] == 0)
+
+        with open(os.path.join(diagrams, "one.svg"), "a", encoding="utf-8") as handle:
+            handle.write(" ")
+        checks.append(check(fake, open(markdown, encoding="utf-8").read(), diagrams)
+                      == (1, "diagrams: FAILED\none.svg: differs from what Pele renders, run --write"))
+        checks.append(write(fake, diagrams)[0] == 0 and check(fake, open(markdown, encoding="utf-8").read(), diagrams)[0] == 0)
+
+        checks.append(check(fake, "![one](diagrams/one.svg)\n", diagrams)
+                      == (1, "diagrams: FAILED\ntwo.svg: no image link in the Markdown file"))
+        checks.append(check(fake, "![one](diagrams/one.svg)\n![gone](diagrams/gone.svg)\n", diagrams)
+                      == (1, "diagrams: FAILED\ntwo.svg: no image link in the Markdown file\ngone.svg: linked but not committed"))
+        checks.append(referenced("![a](diagrams/x.svg) ![b](diagrams/y.svg \"title\")") == {"x.svg"})
+
+        with open(os.path.join(diagrams, "orphan.svg"), "w", encoding="utf-8") as handle:
+            handle.write("<svg/>")
+        checks.append(check(fake, open(markdown, encoding="utf-8").read(), diagrams)
+                      == (1, "diagrams: FAILED\norphan.svg: no source"))
+        os.remove(os.path.join(diagrams, "orphan.svg"))
+
+        with open(os.path.join(diagrams, "broken.mmd"), "w", encoding="utf-8") as handle:
+            handle.write("broken\n")
+        checks.append(write(fake, diagrams) == (1, "diagrams: FAILED\nbroken.mmd: syntax: Parse error on line 2"))
+        checks.append(check(fake, open(markdown, encoding="utf-8").read(), diagrams)
+                      == (1, "diagrams: FAILED\nbroken.mmd: syntax: Parse error on line 2"))
+        os.remove(os.path.join(diagrams, "broken.mmd"))
+
+        empty = os.path.join(tmp, "empty")
+        os.makedirs(empty)
+        checks.append(check(fake, "", empty) == (1, "diagrams: no source in %s" % empty))
     if not all(checks):
         print("SELF-TEST FAILED: %s" % checks)
         return 1
-    print("SELF-TEST PASSED: %d checks; a block is named by its heading and index, a block under a later heading of "
-          "the same name counts on, a non-Mermaid fence is not a block, a block Pele renders passes, a block Pele "
-          "rejects fails naming the block, no block fails, --write writes one SVG per rendered block" % len(checks))
+    print("SELF-TEST PASSED: %d checks; --write renders every source to its SVG, --check passes when the Markdown file "
+          "shows every committed SVG and each equals what Pele renders, a missing SVG fails, a stale SVG fails, an SVG "
+          "without an image link fails, a link without an SVG fails, an SVG without a source fails, a source Pele "
+          "rejects fails naming the source, no source fails" % len(checks))
     return 0
 
 
@@ -170,17 +197,24 @@ def main() -> int:
         return self_test()
     parser = argparse.ArgumentParser(usage=USAGE)
     parser.add_argument("--check", action="store_true")
-    parser.add_argument("--write", metavar="DIR")
+    parser.add_argument("--write", action="store_true")
     parser.add_argument("--file", default=None)
+    parser.add_argument("--dir", default=None)
     parser.add_argument("--pele", default=None)
     parser.add_argument("--package", default=os.path.dirname(TOOLS))
     args = parser.parse_args()
-    if not args.check and not args.write:
-        parser.error("pass --check or --write DIR")
-    path = args.file or os.path.join(args.package, "docs", "design.md")
-    with open(path, encoding="utf-8") as handle:
-        markdown = handle.read()
-    code, message = run(markdown, resolve_renderer(args.pele, args.package), args.write)
+    if args.check == args.write:
+        parser.error("pass exactly one of --check or --write")
+    package = args.package
+    diagrams = args.dir or os.path.join(package, "docs", "diagrams")
+    renderer = resolve_renderer(args.pele, package)
+    if args.write:
+        code, message = write(renderer, diagrams)
+    else:
+        path = args.file or os.path.join(package, "docs", "design.md")
+        with open(path, encoding="utf-8") as handle:
+            markdown = handle.read()
+        code, message = check(renderer, markdown, diagrams)
     print(message)
     return code
 

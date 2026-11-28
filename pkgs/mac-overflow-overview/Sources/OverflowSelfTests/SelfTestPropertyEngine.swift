@@ -50,8 +50,7 @@ enum EngineOp: Equatable, CustomStringConvertible {
     }
 }
 
-final class FixtureWorld {
-    let seed: UInt64
+struct FixtureState {
     var monitors: [MonitorInfo]
     var live: Set<WindowId> = []
     var offScreen: Set<WindowId> = []
@@ -59,14 +58,33 @@ final class FixtureWorld {
     var listing: ListingShape = .full
     var nextID: WindowId
     var pids: Set<pid_t> = []
+}
+
+final class FixtureWorld {
+    let seed: UInt64
     let basePID: Int
     let spaceID = 7
+    private let lock = NSLock()
+    private var current: FixtureState
 
     init(seed: UInt64) {
         self.seed = seed
         basePID = 1_500_000 + Int(seed) * 4096
-        nextID = WindowId(basePID + 100)
-        monitors = [Self.display(seed, 0), Self.display(seed, 1)]
+        current = FixtureState(
+            monitors: [Self.display(seed, 0), Self.display(seed, 1)],
+            nextID: WindowId(basePID + 100))
+    }
+
+    func state() -> FixtureState {
+        lock.lock()
+        defer { lock.unlock() }
+        return current
+    }
+
+    func update<R>(_ body: (inout FixtureState) -> R) -> R {
+        lock.lock()
+        defer { lock.unlock() }
+        return body(&current)
     }
 
     static func display(_ seed: UInt64, _ index: Int) -> MonitorInfo {
@@ -81,9 +99,10 @@ final class FixtureWorld {
     }
 
     func allocate() -> WindowId {
-        let id = nextID
-        nextID += 1
-        return id
+        update { state in
+            defer { state.nextID += 1 }
+            return state.nextID
+        }
     }
 
     func pid(for id: WindowId) -> pid_t {
@@ -91,10 +110,12 @@ final class FixtureWorld {
     }
 
     func draft(_ id: WindowId) -> NewWindowDraft {
-        let monitor = monitors.first ?? Self.display(seed, 0)
         let pid = pid(for: id)
         let element = AXUIElementCreateApplication(pid)
-        pids.insert(pid)
+        let monitor = update { state -> MonitorInfo in
+            state.pids.insert(pid)
+            return state.monitors.first ?? Self.display(seed, 0)
+        }
         return NewWindowDraft(
             windowID: id,
             pid: pid,
@@ -110,43 +131,56 @@ final class FixtureWorld {
     }
 
     func snapshot(for id: WindowId) -> AXKernel.CGWindowSnapshot? {
-        guard live.contains(id), !dead.contains(id), !monitors.isEmpty else { return nil }
-        let monitor = monitors[Int(id % UInt64(monitors.count))]
+        Self.snapshot(state(), id: id, pid: pid(for: id))
+    }
+
+    private static func snapshot(
+        _ state: FixtureState, id: WindowId, pid: pid_t
+    ) -> AXKernel.CGWindowSnapshot? {
+        guard state.live.contains(id), !state.dead.contains(id), !state.monitors.isEmpty
+        else { return nil }
+        let monitor = state.monitors[Int(id % UInt64(state.monitors.count))]
         let hidden: Int
-        if case let .partial(ids) = listing, ids.contains(id) {
+        if case let .partial(ids) = state.listing, ids.contains(id) {
             hidden = 1
         } else {
             hidden = 0
         }
         return AXKernel.CGWindowSnapshot(
             id: id,
-            pid: pid(for: id),
+            pid: pid,
             layer: hidden,
             ownerName: "Property fixture",
             bounds: Box(
                 x: monitor.workArea.x + 40 + Double(id % 5) * 10, y: 80,
                 width: 300, height: 300),
-            onScreen: !offScreen.contains(id)
+            onScreen: !state.offScreen.contains(id)
         )
     }
 
     func windowList(known: Set<WindowId>) -> [AXKernel.CGWindowSnapshot]? {
-        if case .blind = listing { return nil }
-        return known.union(live).sorted().compactMap { snapshot(for: $0) }
+        let state = self.state()
+        if case .blind = state.listing { return nil }
+        return known.union(state.live).sorted().compactMap {
+            Self.snapshot(state, id: $0, pid: pid(for: $0))
+        }
     }
 
     func frames(_ ids: Set<WindowId>) -> [WindowId: Box] {
+        let state = self.state()
         var result: [WindowId: Box] = [:]
         for id in ids {
-            if let frame = snapshot(for: id)?.bounds { result[id] = frame }
+            let pid = pid(for: id)
+            if let frame = Self.snapshot(state, id: id, pid: pid)?.bounds { result[id] = frame }
         }
         return result
     }
 
     func spaceSnapshot() -> SpaceSight.Snapshot {
-        SpaceSight.Snapshot(
+        let state = self.state()
+        return SpaceSight.Snapshot(
             displays: Dictionary(
-                uniqueKeysWithValues: monitors.map {
+                uniqueKeysWithValues: state.monitors.map {
                     ($0.id, SpaceSight.DisplaySpace(id: spaceID, isUserSpace: true))
                 }),
             focusedSpace: spaceID,
@@ -154,7 +188,7 @@ final class FixtureWorld {
     }
 
     func detach(_ monitor: MonitorId) {
-        monitors.removeAll { $0.id == monitor }
+        update { $0.monitors.removeAll { $0.id == monitor } }
     }
 }
 
@@ -240,7 +274,7 @@ enum EngineRun {
         var config = Config()
         config.animationDurationMs = 0
         let engine = Engine(
-            config: config, monitors: world.monitors, clock: { 1_000 },
+            config: config, monitors: world.state().monitors, clock: { 1_000 },
             windowList: { world.windowList(known: $0) },
             appIsRunning: { _ in false })
         engine.stateWriter = StateWriter { _ in true }
@@ -248,7 +282,7 @@ enum EngineRun {
         engine.readTitle = { _, _ in nil }
         engine.readNativeFullscreen = { _ in false }
         engine.readSpaceSnapshot = { _ in world.spaceSnapshot() }
-        engine.livenessProbe = { world.dead.contains($0) ? nil : world.snapshot(for: $0) }
+        engine.livenessProbe = { world.snapshot(for: $0) }
         engine.applier.onWrite = { _, _, _ in true }
         engine.applier.probeFrames = { world.frames($0) }
         FocusController.apply = { _, _ in }
@@ -256,12 +290,13 @@ enum EngineRun {
         SessionSight.blindOverride = false
 
         func finish(_ reason: String?, _ step: Int) -> (String?, Int) {
-            EngineRun.releaseLanes(world.pids)
+            let pids = world.state().pids
+            EngineRun.releaseLanes(pids)
             FocusController.apply = previousApply
             FocusController.livenessCheck = previousLiveness
             SessionSight.blindOverride = previousBlind
             #if DEBUG
-            if world.pids.contains(where: AXKernel.hasLiveLane) {
+            if pids.contains(where: AXKernel.hasLiveLane) {
                 return ("invariant=liveLane", step)
             }
             #endif
@@ -270,10 +305,10 @@ enum EngineRun {
 
         for _ in 0..<3 {
             let id = world.allocate()
-            world.live.insert(id)
+            world.update { $0.live.insert(id) }
             engine.windowCreated(id, draft: world.draft(id))
         }
-        if let monitor = world.monitors.first,
+        if let monitor = world.state().monitors.first,
             let second = engine.store.ensureWorkspace(id: 2, for: monitor.id),
             let active = engine.store.activeWorkspace(for: monitor.id),
             let id = active.state.columns.last?.last
@@ -306,11 +341,13 @@ enum EngineRun {
     static func apply(_ op: EngineOp, _ world: FixtureWorld, _ engine: Engine) {
         switch op {
         case let .created(id):
-            world.live.insert(id)
+            world.update { $0.live.insert(id) }
             engine.windowCreated(id, draft: world.draft(id))
         case let .destroyed(id):
-            world.live.remove(id)
-            world.dead.insert(id)
+            world.update { state in
+                state.live.remove(id)
+                state.dead.insert(id)
+            }
             engine.windowDestroyedNow(id)
         case let .focus(id):
             _ = engine.focusWindow(id)
@@ -322,7 +359,7 @@ enum EngineRun {
             _ = engine.focusWindow(id)
             _ = engine.moveNodeToWorkspace(target: .id(workspaceID), follow: false)
         case let .overviewDrop(id, index, point):
-            guard let monitor = world.monitors.first,
+            guard let monitor = world.state().monitors.first,
                 let workspace = engine.store.workspaces(for: monitor.id).dropFirst(index).first
             else { return }
             _ = engine.overviewDrop(
@@ -332,15 +369,17 @@ enum EngineRun {
         case let .setColumns(monitor, count):
             _ = engine.setColumns(.count(count), monitorID: monitor)
         case let .scanTick(shape):
-            world.listing = shape
+            world.update { $0.listing = shape }
             engine.fullReconcile()
-            world.listing = .full
+            world.update { $0.listing = .full }
         case let .displayDetach(monitor):
-            guard world.monitors.count > 1 else { return }
+            guard world.state().monitors.count > 1 else { return }
             world.detach(monitor)
-            _ = engine.updateDisplayContexts(to: world.monitors)
+            _ = engine.updateDisplayContexts(to: world.state().monitors)
         case let .minimize(id, on):
-            if on { world.offScreen.insert(id) } else { world.offScreen.remove(id) }
+            world.update { state in
+                if on { state.offScreen.insert(id) } else { state.offScreen.remove(id) }
+            }
             engine.handle(on ? .minimized(id) : .deminiaturized(id))
         }
     }
@@ -362,6 +401,70 @@ extension SelfTest {
         if failures.isEmpty {
             check(true, "the engine property suite found no invariant violation")
         }
+    }
+
+    mutating func fixtureScansReadASnapshot() {
+        let world = FixtureWorld(seed: 1)
+        for _ in 0..<3 {
+            let id = world.allocate()
+            world.update { $0.live.insert(id) }
+        }
+        let known = world.state().live
+        let ready = DispatchSemaphore(value: 0)
+        let done = DispatchSemaphore(value: 0)
+        let stop = SelfTestCounter()
+        let reads = SelfTestCounter()
+        let seen = SelfTestCounter()
+        let broken = SelfTestCounter()
+        let readers = (0..<4).map { _ in
+            Thread {
+                var announced = false
+                while stop.value == 0 {
+                    guard let windows = world.windowList(known: known) else { continue }
+                    _ = world.frames(known)
+                    _ = world.spaceSnapshot()
+                    if let probe = known.first { _ = world.snapshot(for: probe) }
+                    if zip(windows, windows.dropFirst()).allSatisfy({ $0.id < $1.id }) {
+                        reads.next()
+                    } else {
+                        broken.next()
+                    }
+                    if windows.contains(where: { !known.contains($0.id) }) { seen.next() }
+                    if !announced {
+                        announced = true
+                        ready.signal()
+                    }
+                }
+                done.signal()
+            }
+        }
+        for thread in readers { thread.start() }
+        for _ in readers { ready.wait(timeout: .now() + 5) }
+        let deadline = Date().addingTimeInterval(2)
+        var rounds = 0
+        repeat {
+            let id = world.allocate()
+            _ = world.draft(id)
+            world.update { $0.live.insert(id) }
+            world.update { $0.offScreen.insert(id) }
+            world.update { $0.listing = .partial([id]) }
+            world.update { $0.listing = .blind }
+            world.update { $0.listing = .full }
+            world.update { state in
+                state.live.remove(id)
+                state.dead.insert(id)
+            }
+            world.update { state in
+                state.dead.remove(id)
+                state.offScreen.remove(id)
+            }
+            rounds += 1
+        } while rounds < 24 || (seen.value == 0 && Date() < deadline)
+        stop.next()
+        for _ in readers { done.wait(timeout: .now() + 5) }
+        check(reads.value > 0 && broken.value == 0,
+              "fixture: every scan and probe reads one snapshot while the world changes")
+        check(seen.value > 0, "fixture: readers were scanning while the writer changed the world")
     }
 
     #if DEBUG

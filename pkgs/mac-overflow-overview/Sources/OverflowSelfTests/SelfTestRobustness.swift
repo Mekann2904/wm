@@ -8,6 +8,7 @@ extension SelfTest {
         auditCoverage()
         modelProperty()
         engineProperty()
+        fixtureScansReadASnapshot()
         #if DEBUG
         teardownRetiresTheLaneAFocusInFlightCreates()
         #endif

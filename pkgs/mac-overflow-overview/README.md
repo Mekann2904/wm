@@ -111,9 +111,9 @@ daemonは次のfileを使う。
 
 キーと、そのキーが書くフィールドを製品コードのどのファイルが読むか。`*`はsection全体を受理するentry、`(なし)`は代入先のfieldを持たないentry。`plugin.<name>`の行はそのpluginが`PluginSettings` cursorで読むkeyで、fieldはplugin内の設定型のproperty。読むファイル名は`python3 tools/readme-tables.py --list KEY --config DIR`で出る。
 
-sectionは、root (最初のheaderの前) と、coreの`[layout]` `[animation]` `[overview]` `[capture]` `[input]` `[border]` `[border.corner-radius-overrides]` `[panel]` `[panel.app.<name>]` `[kitty]` `[zen]` `[bar]`、それに`[binds]`とpluginの`[plugin.<name>]`。
+sectionは、root (最初のheaderの前) と、coreの`[layout]` `[animation]` `[overview]` `[capture]` `[input]` `[border]` `[border.corner-radius-overrides]` `[panel]` `[panel.app.<name>]` `[kitty]` `[zen]`、それに`[binds]`とpluginの`[plugin.<name>]`。
 
-parseは寛容である。悪い行 (parseできない行、coreのsectionの未知のkey、型に合わない値、誤った名前のsection、範囲外の値) はそのkeyだけをdefaultに戻し、`line N, [section]: ...`のissueを1つ出し、残りは適用される。他のsectionにだけ知られたkeyは`the key belongs to [kitty]`と案内する。daemonは起動時と`reload-config`時に各issueを一度だけstderr (`daemon.log`) とtraceに書き、`status`の`configIssues`に載せる。
+parseは寛容である。悪い行 (parseできない行、coreのsectionの未知のkey、型に合わない値、誤った名前のsection、範囲外の値) はそのkeyだけをdefaultに戻し、`line N, [section]: ...`のissueを1つ出し、残りは適用される。他のsectionにだけ知られたkeyは`the key belongs to [kitty]`と案内する。`[bar]`はどのpluginのsectionでもないため、残っていると`section [bar] belongs to no installed plugin`をdaemonとbarの両方が出す。daemonは起動時と`reload-config`時に各issueを一度だけstderr (`daemon.log`) とtraceに書き、`status`の`configIssues`に載せる。
 
 `[plugin.<name>]`はcoreはstoreするだけで判定しない。読むのはそのpluginだけで、型が合わない値とplugin独自の規則に反する値はそのkeyだけがpluginのdefaultに戻り、pluginが一度も読まないkeyは`key `x` was not read`として同じく`configIssues`に載る。`[plugin.caps-overlay]`の`enabled`、`bundle-identifier`、`launch-argument`を読むのは`CapsOverlaySettings`である。
 
@@ -133,7 +133,6 @@ pluginの設定は`[plugin.<名前>]`に置く。名前はpluginの公開名 (co
 | キー | フィールド | 読む製品ファイル数 |
 |---|---|---|
 | `animation.duration-ms` | `animationDurationMs` | 5 |
-| `bar.remote-agent-hosts` | `bar.remoteAgentHosts` | 1 |
 | `border.active-angle` | `border.activeAngle` | 1 |
 | `border.active-color` | `border.activeColor` | 2 |
 | `border.active-color-secondary` | `border.activeColorSecondary` | 1 |
@@ -162,6 +161,7 @@ pluginの設定は`[plugin.<名前>]`に置く。名前はpluginの公開名 (co
 | `overview.maximum-scale` | `overviewMaximumScale` | 2 |
 | `panel.width` | `panel.width` | 2 |
 | `panel.width-fraction` | `panel.widthFraction` | 1 |
+| `plugin.agent-monitor.remote-hosts` | `AgentMonitorSettings.remoteHosts` | 1 |
 | `plugin.caps-overlay.bundle-identifier` | `CapsOverlaySettings.bundleIdentifier` | 1 |
 | `plugin.caps-overlay.enabled` | `CapsOverlaySettings.enabled` | 1 |
 | `plugin.caps-overlay.launch-argument` | `CapsOverlaySettings.launchArgument` | 1 |
@@ -294,19 +294,19 @@ key chordの既定はdataである。`Sources/OverflowKit/Engine/KeyBindings.swi
 
 same binaryの`mac-overflow-overview bar` processがstatus barを描く (daemonと別processなのでcrash影響がlayoutと分離する)。
 
-- **表示**: 背景は無色透明で、各displayの上端にstripを置く。高さは実測のnative menu bar (WindowServer layer 24 = 57pt) に一致させる。native menu barを持たないdisplay (BetterDisplayの仮想screen等) は`visibleFrame`の上端insetが0のままbarだけ被さるため、`MonitorInfo.barTopReservation`がwork area上端に不足分を予約する (24ptのscaled menu barなら33pt。insetがbar高以上なら予約なし)。中央clusterはclockで、書式`%Y/%m/%d %H:%M:%S`、全display中央、秒粒度で毎秒再描画する。card列 (Pi/Codexの稼働状況、`AgentMonitor.swift`) はsession単位で、piはlive pidごと、codexはfresh rolloutごとに1枚ずつ、各cardは自身のWORKING/IDLEと識別label (session cwdのbasename) を持つ。card列はメニュー項目が描かれない中央予約帯 (notch画面はnotch左端、それ以外は中央clock slot) の手前に右揃えで置く。bar processはdaemonに依存しない。window levelはmainMenu (24) で、menu類 (popUpMenu=101) よりは下。
+- **表示**: 背景は無色透明で、各displayの上端にstripを置く。高さは実測のnative menu bar (WindowServer layer 24 = 57pt) に一致させる。native menu barを持たないdisplay (BetterDisplayの仮想screen等) は`visibleFrame`の上端insetが0のままbarだけ被さるため、`MonitorInfo.barTopReservation`がwork area上端に不足分を予約する (24ptのscaled menu barなら33pt。insetがbar高以上なら予約なし)。中央clusterはclockで、書式`%Y/%m/%d %H:%M:%S`、全display中央、秒粒度で毎秒再描画する。card列 (Pi/Codexの稼働状況、`AgentMonitor/AgentMonitor.swift`) はsession単位で、piはlive pidごと、codexはfresh rolloutごとに1枚ずつ、各cardは自身のWORKING/IDLEと識別label (session cwdのbasename) を持つ。card列はメニュー項目が描かれない中央予約帯 (notch画面はnotch左端、それ以外は中央clock slot) の手前に右揃えで置く。bar processはdaemonに依存しない。window levelはmainMenu (24) で、menu類 (popUpMenu=101) よりは下。
 - **click**: clockをclickするとカレンダーpopup (月送り‹ ›、「今日」、日曜始まりグリッド、本日丸付き。2列で、左がcalendar、右がDNS切り替えcard列) をtoggleする。hoverでは開かない。popupはpopup外をclickするまで開いたまま (outside click dismiss)。DNS cardは`networksetup -setdnsservers`でCloudflare/Google/DHCPを切り替え、set後にgetで読み戻した実際の状態を表示する。card右端の実測latencyはpopupを開くたびに`dig`で測る (min of 2、cache付き。詳細は`BarDns.swift`)。
-- **data源**: clockは秒境界timer。agent monitorはlifecycle報告とsession file検出の多層構成で、cardはsession単位 (`AgentMonitor.swift`)。
+- **data源**: clockは秒境界timer。agent monitorはlifecycle報告とsession file検出の多層構成で、cardはsession単位 (`AgentMonitor/AgentMonitor.swift`)。
   1. lifecycle報告: `~/.pi/agent/extensions/`へ置くpi拡張 (`agent-integrations/pi-agent-state.ts`) がlifecycle eventごとに`~/.local/state/mac-overflow-overview/agents/<pid>.json`へworking/idleとcwdを報告する。報告がある間はbarはそれだけを信じる。pi cardはlive pidごとに1枚。
   2. session file末尾検出: 拡張install前に起動したpi (reportのないpid) はlibprocでcwdを取り、そのcwdの最新session fileの末尾から判定する。turn開始eventを外部hookに露出しないcodex (`notify`は`agent-turn-complete`のみ) はfresh rolloutごとに1枚で、末尾エントリから判定する (working表示はmtime鮮度3分、card存続は同10分)。
 
-  起動プロセス発見・recordの生存確認・crash残留record掃除は`ps -axo pid=,command=`の2s周期走査である。DNS状態は`networksetup -getdnsservers`で読む。
-- **remote agent session**: `[bar] remote-agent-hosts` (config.toml。`services.mac-bar.remoteAgentHosts`が生成する) に列挙したSSH先でも、同じ拡張 (`homeConfigurations.remote`が配置) がrecordを書く。barはhostごとに常時ssh接続を張り、remote側の1s変化検出loop (liveness判定はremote側の`kill -0`、globは使わない) が`---`終端frameでstreamするrecordを着信即座にcardへ反映する (~1s。localの2s scanと同等)。接続断はexponential backoffで再接続し、最終frameは90s保持する。
+  起動プロセス発見・recordの生存確認・crash残留record掃除は`ps -axo pid=,command=`の15s周期走査である。DNS状態は`networksetup -getdnsservers`で読む。
+- **remote agent session**: `[plugin.agent-monitor] remote-hosts` (config.toml。nixのplugin設定が生成する) に列挙したSSH先でも、同じ拡張 (`homeConfigurations.remote`が配置) がrecordを書く。barはhostごとに常時ssh接続を張り、remote側の1s変化検出loop (liveness判定はremote側の`kill -0`、globは使わない) が`---`終端frameでstreamするrecordを着信即座にcardへ反映する (~1s。localの15s scanと同等)。接続断はexponential backoffで再接続し、最終frameは90s保持する。`[bar]` sectionはどのpluginにも属さないため、残っていると`section [bar] belongs to no installed plugin`を出す。
 - 出力一致契約 (書式・glyph codepoint・色alpha) はself-test (`SelfTestBar.swift`) が値そのままで固定する。
 
 ## 構成
 
-`Sources/OverflowKit/`は機能ごとのfolderに分かれる (`Engine/`、`Model/`、`Windows/`、`Spaces/`、`UI/`、`Bar/`、`Slide/`、`Persistence/`、`Support/`、`Daemon/`、`Contract/`)。self-testは`Sources/OverflowSelfTests/`、CLIは`Sources/CLI/`に置く。pluginは`plugins/`の下のfolder (`CapsOverlay/`、`KittyTint/`、`Wallpaper/`) に分かれ、nixの`plugins`引数がbuild時に選ぶ (repositoryの外のpluginはnix buildが`external/<Name>/`へcopyする。以下の表はこのrepositoryのfileだけを挙げる)。以下の表のpathは`<unit名>/<unit内の相対path>`である。
+`Sources/OverflowKit/`は機能ごとのfolderに分かれる (`Engine/`、`Model/`、`Windows/`、`Spaces/`、`UI/`、`Bar/`、`Slide/`、`Persistence/`、`Support/`、`Daemon/`、`Contract/`)。self-testは`Sources/OverflowSelfTests/`、CLIは`Sources/CLI/`に置く。pluginは`plugins/`の下のfolder (`AgentMonitor/`、`CapsOverlay/`、`KittyTint/`、`Wallpaper/`) に分かれ、nixの`plugins`引数がbuild時に選ぶ (repositoryの外のpluginはnix buildが`external/<Name>/`へcopyする。以下の表はこのrepositoryのfileだけを挙げる)。以下の表のpathは`<unit名>/<unit内の相対path>`である。
 
 <!-- sources-counts -->
 | ディレクトリ | 層 | ファイル数 |
@@ -318,11 +318,12 @@ same binaryの`mac-overflow-overview bar` processがstatus barを描く (daemon�
 | `Slide/` | 4 | 2 |
 | `Windows/` | 4 | 4 |
 | `Contract/` | 5 | 6 |
-| `Bar/` | 6 | 10 |
+| `Bar/` | 6 | 8 |
 | `Engine/` | 7 | 38 |
 | `UI/` | 8 | 5 |
 | `Daemon/` | 9 | 4 |
 | `OverflowSelfTests/` | 9 | 52 |
+| `AgentMonitor/` | 10 | 7 |
 | `CapsOverlay/` | 10 | 5 |
 | `KittyTint/` | 10 | 1 |
 | `Wallpaper/` | 10 | 4 |
@@ -385,6 +386,11 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `Engine/EngineNavigation.swift` | workspace切替・pan・window移動・column密度 |
 | `Engine/EngineMaximize.swift` | maximize (Hyprland `fullscreen` mode 1 core相当): `Workspace.maximized`フラグ、tiling area pin、focus lock、move no-op |
 | `Engine/EngineNativeFullscreen.swift` | native fullscreenの検出 (`fullscreenShaped`・flag不一致)・probe・復帰。frameとmonitorから判定するpure層とengine操作 |
+| `AgentMonitor/AgentMonitor.swift` | ローカルcoding agent monitor (lifecycle報告優先 + session file末尾検出fallback。cardはkindではなくsession単位) と`KittyJump` |
+| `AgentMonitor/AgentCardsItem.swift` | barの`.leading` slotに置くagent card列 (`BarItem`)。visibleなsessionごとに178×46のcardを描き、`extent`はcard数、pressはcardのsession indexとして報告する |
+| `AgentMonitor/AgentStyle.swift` | agent cardのfont (Hack Nerd Fontのtitle/detail/status) |
+| `AgentMonitor/AgentMonitorSettings.swift` | plugin設定: `remote-hosts`を`PluginSettings` cursorから読む。空または空白を含むhostはdefaultに戻してissueを記録する |
+| `AgentMonitor/EmbeddedBarAssets.swift` | `plugins/AgentMonitor/Assets/*.svg` (pi/codex) を`embed-svg.py`でbase64化したicon定数 |
 | `CapsOverlay/CapsOverlay.swift` | caps overlay: Caps Lock toggle、中央配置、tile退避、workspace model外管理。`LayoutExtension`と`InputExtension`を単一所有し、engineの操作は`PluginHost`越しにだけ呼ぶ |
 | `CapsOverlay/CapsOverlayRules.swift` | caps overlayのpure規則: capture要否、zen所有、key window選択のladder |
 | `CapsOverlay/CapsOverlaySettings.swift` | caps overlay pluginの設定: `enabled`、`bundle-identifier`、`launch-argument`を`PluginSettings` cursorから読む (`CapsOverlaySettings`)。空のbundle identifierはdefaultに戻してissueを記録する |
@@ -426,12 +432,10 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `Bar/StatusBar.swift` | status bar (`bar`): 画面ごとのtop strip NSPanel、中央clock、3つのslot (`BarSlot`) のlayoutとpress配送、clickでカレンダー+DNS popup、popup内からcontrollerのcursor/game passthrough modeを明示切替、flock単一instance。bar halfを持つpluginを構築し、そのitemを内蔵分の後ろに並べ、plugin順に`start`・逆順に`stop`する。内蔵パネル稼働中は内蔵のみ表示 (外部専用構成は全画面) |
 | `Bar/ControllerModeClient.swift` | status bar popupからcontroller companionへmode状態照会・切替を行うlocal socket client |
 | `Bar/ControllerCardItem.swift` | popupの`.section` slotに置くcontroller mode card (`BarItem`)。modeを保持して描き、`extent`は58、pressはtoggleとして報告する |
-| `Bar/AgentMonitor.swift` | bar用のローカルcoding agent monitor (lifecycle報告優先 + session file末尾検出fallback。cardはkindではなくsession単位) |
-| `Bar/AgentCardsItem.swift` | barの`.leading` slotに置くagent card列 (`BarItem`)。visibleなsessionごとに178×46のcardを描き、`extent`はcard数、pressはcardのsession indexとして報告する |
 | `Bar/BarDns.swift` | カレンダーpopup右列のDNS切り替え (networksetup get/set + dig実測latency、pure層はself-test固定) |
 | `Bar/DnsHeadingItem.swift` | popupのtitle stripに置く`DNS`見出し (`BarItem`)。network iconと`DNS`を描き、`extent`はその描画幅 |
 | `Bar/DnsSectionItem.swift` | popupの`.section` slotに置くDNS provider card 3枚 (`BarItem`)。選択とlatencyを保持して描き、`extent`は164、pressはproviderとして報告する |
-| `Bar/EmbeddedBarAssets.swift` | `Assets/*.svg`を`embed-svg.py`でbase64化したicon定数 (nix buildのbuildPhaseが生成) |
+| `Bar/EmbeddedBarAssets.swift` | `Assets/*.svg`のうちDNS provider (Cloudflare/Google) を`embed-svg.py`でbase64化したicon定数 (nix buildのbuildPhaseが生成) |
 | `CLI/main.swift` | `--config PATH`を先頭で受け取ってから`--self-test` / `daemon` / `bar` / CLIへ振る。SIGTERM復帰、flock単一instance。`Invocation`はinternalなので`@testable import OverflowKit`で触れる |
 | `CLI/InstalledPlugins.swift` | `tools/plugin-list.py --emit-swift`が生成する合成根。buildが選んだpluginの公開名と、daemon half (`OverflowPlugin`) とbar half (`BarPlugin`) の型、pluginのself-test suiteを持つ |
 | `Daemon/DaemonMain.swift` / `Daemon/Bench.swift` | `daemon` コマンドの合成根 (`DaemonMain` と `NSApplicationDelegate`) と開発用の `Bench` |
@@ -463,8 +467,8 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `OverflowSelfTests/SelfTestContract.swift` | `@testable`なしで`import OverflowKit`するself-test file。pluginと同じ視野で`Ipc.Request`のpublic initを確認する |
 | `OverflowSelfTests/SelfTestPersistence.swift` / `OverflowSelfTests/SelfTestWallpaperCache.swift` | state.jsonのflushと版移行、共用wallpaper cache (bound計算・hit/再decode契約・実decode上限) |
 | `OverflowSelfTests/SelfTestSuite.swift` | pluginのself-test suiteの型 (`SelfTestSuite`/`PluginSelfTests`)。`SelfTest.run(pluginSuites:)`はcoreのsuiteの後にpluginのsuiteを走らせる |
-| `CapsOverlay/Plugin.swift` / `KittyTint/Plugin.swift` / `Wallpaper/Plugin.swift` | pluginの入口。`CapsOverlay`は`CapsOverlayController`を所有し、layout/input extensionを1回だけclaimし、Caps Lock (key code 57) のchordを登録して`caps-overlay:toggle`と`caps-overlay:status`を宣言する。`Wallpaper`は壁紙picker (`WallpaperPanelController`) と左端stripを所有し、`wallpaper:toggle`、`wallpaper:on`、`wallpaper:off`を宣言する。`PluginKittyTint`は購読だけで`start()`は空 |
-| `CapsOverlay/SelfTestCapsOverlay.swift` / `Wallpaper/SelfTestWallpaperPanel.swift` | pluginのself-test (caps overlayのpure規則、claimの単一所有、設定をcursorから読む規則、壁紙pickerのframe・listing・scroll・hit test・apply script)。自由関数を`Feature.selfTests`に並べ、`InstalledPlugins`経由で走る |
+| `AgentMonitor/Plugin.swift` / `CapsOverlay/Plugin.swift` / `KittyTint/Plugin.swift` / `Wallpaper/Plugin.swift` | pluginの入口。`AgentMonitor`はbar-only (`BarPlugin`) で`CodingAgentMonitor`とcard列を所有する。`CapsOverlay`は`CapsOverlayController`を所有し、layout/input extensionを1回だけclaimし、Caps Lock (key code 57) のchordを登録して`caps-overlay:toggle`と`caps-overlay:status`を宣言する。`Wallpaper`は壁紙picker (`WallpaperPanelController`) と左端stripを所有し、`wallpaper:toggle`、`wallpaper:on`、`wallpaper:off`を宣言する。`PluginKittyTint`は購読だけで`start()`は空 |
+| `AgentMonitor/SelfTestAgentMonitor.swift` / `CapsOverlay/SelfTestCapsOverlay.swift` / `Wallpaper/SelfTestWallpaperPanel.swift` | pluginのself-test (agent cardのclick/dismissと設定、caps overlayのpure規則、claimの単一所有、設定をcursorから読む規則、壁紙pickerのframe・listing・scroll・hit test・apply script)。自由関数を`Feature.selfTests`に並べ、`InstalledPlugins`経由で走る |
 | `tests/RuntimeLatencyMonitor.swift` | CGWindowList frame cluster計測。Nix checkでpure cluster self-testを実行 |
 
 ## plugin
@@ -540,7 +544,7 @@ floating windowはownerごとの主張である。`context.host.claimFloatingWin
 
 itemは`NSView`で、`extent` (`.leading`と`.heading`は幅、`.section`は高さ)、`onExtentChanged`、`press(_:at:)`、`shown()`、`hidden()`を持つ。`extent == 0`のitemにはframeもpressも与えられないので、何も出さないpluginは0を返せばよい。`extent`が変わったら`onExtentChanged?()`を呼ぶと、そのsurfaceがlayoutし直される。displayの再構築 (画面の追加・削除) とpopupの開き直しでは`makeItem(for:)`をもう一度呼び、置かれていたitemには`hidden()`を呼んで手放す。`press(_:at:)`のpointはitem自身の座標で、stripは左右のclickを、popupは左clickだけを届ける。pluginのitemは、barが今も`Bar/`に持つ内蔵のitemの後ろに、plugin順で並ぶ。
 
-commandはdaemonのinstanceで走るので、`BarPlugin`だけのpluginはcommandを持てない。`plugins = []`のbuildではbarにpluginのitemが1つも乗らない。`Bar/`のagent card・DNS・controller modeはまだ`Bar/`の内蔵itemで、pluginではない。
+commandはdaemonのinstanceで走るので、`BarPlugin`だけのpluginはcommandを持てない。`plugins = []`のbuildではbarにpluginのitemが1つも乗らない。`Bar/`のDNS・controller modeはまだ`Bar/`の内蔵itemで、agent cardは`AgentMonitor` pluginに移った。
 
 ### self-test
 

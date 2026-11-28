@@ -292,7 +292,7 @@ extension SelfTest {
         }
         let overlayOwned = Self.lifecycleRecord(991_037, frame: frame, classification: .floatingTracked)
         engine.catalog.register(overlayOwned)
-        engine.catalog.floatingWindowIDs.insert(overlayOwned.windowID)
+        engine.catalog.claimFloating(overlayOwned.windowID, owner: "overlay")
         engine.anchorFloatingWindow(overlayOwned)
         check(engine.assignment(of: overlayOwned.windowID) == nil, "caps overlay ownership stays outside floating workspace membership")
     }
@@ -836,7 +836,7 @@ extension SelfTest {
         workspace.state = WorkspaceState(columns: [[991_081]], focused: 991_081)
         let overlay = Self.lifecycleRecord(991_082, frame: Box(x: 100, y: 100, width: 400, height: 400), classification: .floatingTracked)
         engine.catalog.register(overlay)
-        engine.catalog.floatingWindowIDs.insert(overlay.windowID)
+        engine.catalog.claimFloating(overlay.windowID, owner: "overlay")
         engine.acknowledgeFocusReport(overlay.windowID, acknowledgeWorkspace: true, reveal: false)
         check(engine.focusedWindowID == overlay.windowID, "fixture acknowledges caps overlay focus outside the workspace model")
         var snapshot = engine.snapshotForPersistence()

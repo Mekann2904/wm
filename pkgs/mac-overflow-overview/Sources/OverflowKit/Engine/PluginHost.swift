@@ -74,11 +74,6 @@ final class PluginHostHandle: PluginHost {
         engine.catalog.records
     }
 
-    var floatingWindowIDs: Set<WindowId> {
-        get { engine.floatingWindowIDs }
-        set { engine.floatingWindowIDs = newValue }
-    }
-
     func workspaces(for monitor: MonitorId) -> [Workspace] {
         engine.store.workspaces(for: monitor)
     }
@@ -123,6 +118,18 @@ final class PluginHostHandle: PluginHost {
         engine.isPanelWindow(id)
     }
 
+    @discardableResult func claimFloatingWindow(_ id: WindowId) -> Bool {
+        engine.claimFloatingWindow(id, owner: owner)
+    }
+
+    func releaseFloatingWindow(_ id: WindowId) {
+        engine.releaseFloatingWindow(id, owner: owner)
+    }
+
+    func isFloatingWindow(_ id: WindowId) -> Bool {
+        engine.isFloatingWindow(id)
+    }
+
     func detachOwnedWindow(_ record: WindowRecord) {
         engine.detachOwnedWindow(record)
     }
@@ -148,11 +155,6 @@ extension Engine {
     public var monitors: [MonitorInfo] { store.monitors }
 
     public var records: [WindowId: WindowRecord] { catalog.records }
-
-    public var floatingWindowIDs: Set<WindowId> {
-        get { catalog.floatingWindowIDs }
-        set { catalog.floatingWindowIDs = newValue }
-    }
 
     public func workspaces(for monitor: MonitorId) -> [Workspace] {
         store.workspaces(for: monitor)
@@ -196,6 +198,23 @@ extension Engine {
             return false
         }
         return chords.add(chord, owner: owner)
+    }
+
+    @discardableResult func claimFloatingWindow(_ id: WindowId, owner: String) -> Bool {
+        guard !owner.isEmpty else {
+            refusePluginRegistration("floating window \(id) refused: a claim is made under a plugin's name")
+            return false
+        }
+        catalog.claimFloating(id, owner: owner)
+        return true
+    }
+
+    func releaseFloatingWindow(_ id: WindowId, owner: String) {
+        catalog.releaseFloating(id, owner: owner)
+    }
+
+    func isFloatingWindow(_ id: WindowId) -> Bool {
+        catalog.floatingWindowIDs.contains(id)
     }
 
     public func parkFrame(

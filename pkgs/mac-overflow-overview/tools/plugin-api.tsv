@@ -57,15 +57,17 @@ OverflowKit	Contract	plugin	func	PluginHost.add	@discardableResult func add(chor
 OverflowKit	Contract	plugin	func	PluginHost.applyFrame	func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool)
 OverflowKit	Contract	plugin	func	PluginHost.claim	func claim(inputExtension: any InputExtension) -> Bool
 OverflowKit	Contract	plugin	func	PluginHost.claim	func claim(layoutExtension: any LayoutExtension) -> Bool
+OverflowKit	Contract	plugin	func	PluginHost.claimFloatingWindow	@discardableResult func claimFloatingWindow(_ id: WindowId) -> Bool
 OverflowKit	Contract	plugin	func	PluginHost.detachOwnedWindow	func detachOwnedWindow(_ record: WindowRecord)
-OverflowKit	Contract	plugin	var	PluginHost.floatingWindowIDs	var floatingWindowIDs: Set<WindowId>
 OverflowKit	Contract	plugin	var	PluginHost.focusedWindowID	var focusedWindowID: WindowId?
+OverflowKit	Contract	plugin	func	PluginHost.isFloatingWindow	func isFloatingWindow(_ id: WindowId) -> Bool
 OverflowKit	Contract	plugin	func	PluginHost.isPanelWindow	func isPanelWindow(_ id: WindowId) -> Bool
 OverflowKit	Contract	plugin	var	PluginHost.monitors	var monitors: [MonitorInfo]
 OverflowKit	Contract	plugin	func	PluginHost.parkFrame	func parkFrame(for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner?) -> Box
 OverflowKit	Contract	plugin	func	PluginHost.parkFrame	func parkFrame(windowSize: (width: Double, height: Double), monitor: MonitorInfo, corner: ParkCorner?) -> Box
 OverflowKit	Contract	plugin	var	PluginHost.records	var records: [WindowId: WindowRecord]
 OverflowKit	Contract	plugin	func	PluginHost.refreshDesktopImage	func refreshDesktopImage()
+OverflowKit	Contract	plugin	func	PluginHost.releaseFloatingWindow	func releaseFloatingWindow(_ id: WindowId)
 OverflowKit	Contract	plugin	func	PluginHost.releaseOwnedWindow	func releaseOwnedWindow(_ id: WindowId)
 OverflowKit	Contract	plugin	func	PluginHost.setOverlayRetreat	func setOverlayRetreat(on: Bool, monitorID: MonitorId)
 OverflowKit	Contract	plugin	func	PluginHost.setZen	@discardableResult func setZen(on: Bool) -> Bool
@@ -462,7 +464,7 @@ OverflowKit	Windows	plugin	type	SessionEvent	public enum SessionEvent
 OverflowKit	Windows	plugin	type	TilingMode	public enum TilingMode: String, Codable
 OverflowKit	Windows	plugin	type	WindowCatalog	public final class WindowCatalog
 OverflowKit	Windows	plugin	type	WindowCatalog.Scan	public struct Scan
-OverflowKit	Windows	plugin	var	WindowCatalog.floatingWindowIDs	public var floatingWindowIDs: Set<WindowId> = []
+OverflowKit	Windows	plugin	var	WindowCatalog.floatingWindowIDs	public var floatingWindowIDs: Set<WindowId>
 OverflowKit	Windows	plugin	func	WindowCatalog.forget	public func forget(_ id: WindowId)
 OverflowKit	Windows	plugin	init	WindowCatalog.init	public init(windowList: @escaping (Set<WindowId>) -> [AXKernel.CGWindowSnapshot]? = { _ in AXKernel.windowList() })
 OverflowKit	Windows	plugin	var	WindowCatalog.records	public private(set) var records: [WindowId: WindowRecord] = [:]

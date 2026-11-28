@@ -75,7 +75,6 @@ public protocol PluginHost: AnyObject {
     var monitors: [MonitorInfo] { get }
     var focusedWindowID: WindowId? { get }
     var records: [WindowId: WindowRecord] { get }
-    var floatingWindowIDs: Set<WindowId> { get set }
     func workspaces(for monitor: MonitorId) -> [Workspace]
     func activeWorkspace(for monitor: MonitorId) -> Workspace?
     func claim(layoutExtension: any LayoutExtension) -> Bool
@@ -86,6 +85,9 @@ public protocol PluginHost: AnyObject {
     func parkFrame(windowSize: (width: Double, height: Double), monitor: MonitorInfo, corner: ParkCorner?) -> Box
     func zenArea(for monitor: MonitorInfo) -> Box
     func isPanelWindow(_ id: WindowId) -> Bool
+    @discardableResult func claimFloatingWindow(_ id: WindowId) -> Bool
+    func releaseFloatingWindow(_ id: WindowId)
+    func isFloatingWindow(_ id: WindowId) -> Bool
     func detachOwnedWindow(_ record: WindowRecord)
     func releaseOwnedWindow(_ id: WindowId)
     @discardableResult func setZen(on: Bool) -> Bool

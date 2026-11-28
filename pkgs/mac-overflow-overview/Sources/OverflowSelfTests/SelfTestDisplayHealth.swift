@@ -621,7 +621,7 @@ check(engine.lastApplied[tiled.windowID] == nil,
         let tracked = Self.isolatedRecord(997_814, on: b, space: 8, classification: .floatingTracked)
         let excluded = Self.isolatedRecord(997_815, on: b, space: 8, classification: .unmanaged)
         let overlay = Self.isolatedRecord(997_816, on: b, space: 8, classification: .floatingTracked)
-        engine.catalog.floatingWindowIDs.insert(overlay.windowID)
+        engine.catalog.claimFloating(overlay.windowID, owner: "overlay")
         let foreign = Self.isolatedRecord(997_817, on: b, space: 9)
         let records = [tiled, userFloat, failedFloat, tracked, excluded, overlay, foreign]
         let ids = Set(records.map(\.windowID))

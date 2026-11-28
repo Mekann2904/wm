@@ -71,7 +71,7 @@ enum Bench {
                     if columns.isEmpty || columns[columns.count - 1].count >= 3 { columns.append([]) }
                     columns[columns.count - 1].append(rec.windowID)
                 } else {
-                    engine.catalog.floatingWindowIDs.insert(rec.windowID)
+                    engine.catalog.claimFloating(rec.windowID, owner: "bench")
                     floating[rec.windowID] = rec.frame
                 }
                 next += 1

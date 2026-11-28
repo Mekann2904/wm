@@ -52,7 +52,7 @@ public final class WindowCatalog {
     public private(set) var records: [WindowId: WindowRecord] = [:]
     private let ownPID = getpid()
 
-    public var floatingWindowIDs: Set<WindowId> = []
+    private(set) var floatingOwners: [WindowId: Set<String>] = [:]
 
     private let windowList: (Set<WindowId>) -> [AXKernel.CGWindowSnapshot]?
 
@@ -60,6 +60,25 @@ public final class WindowCatalog {
         AXKernel.windowList()
     }) {
         self.windowList = windowList
+    }
+
+    public var floatingWindowIDs: Set<WindowId> {
+        Set(floatingOwners.keys)
+    }
+
+    func claimFloating(_ id: WindowId, owner: String) {
+        floatingOwners[id, default: []].insert(owner)
+    }
+
+    func releaseFloating(_ id: WindowId, owner: String) {
+        floatingOwners[id]?.remove(owner)
+        if floatingOwners[id]?.isEmpty == true {
+            floatingOwners[id] = nil
+        }
+    }
+
+    func releaseFloating(_ id: WindowId) {
+        floatingOwners[id] = nil
     }
 
     var readScan: ((Set<WindowId>, Set<WindowId>) -> Scan)?

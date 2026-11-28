@@ -2027,7 +2027,7 @@ extension SelfTest {
         )
         let overlayOwned = window(WindowId(11), owner: "Vivaldi", frame: Box(x: 340, y: 300, width: 320, height: 200))
         recovery.catalog.register(overlayOwned)
-        recovery.catalog.floatingWindowIDs.insert(overlayOwned.windowID)
+        recovery.catalog.claimFloating(overlayOwned.windowID, owner: "overlay")
         check(
             overlayOwned.isTiled,
             "fixture: the pinned claim still reads tiling-tiled until the overlay floats it"

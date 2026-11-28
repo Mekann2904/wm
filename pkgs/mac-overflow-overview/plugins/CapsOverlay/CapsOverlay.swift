@@ -42,7 +42,7 @@ final class CapsOverlayController: LayoutExtension, InputExtension {
         if let persisted = loadPersistedOwnership() {
             if Self.persistedOwnerPlausible(persisted, bundleIdentifier: settings.bundleIdentifier) {
                 ownedWindowID = persisted
-                host.floatingWindowIDs = [persisted]
+                floatAlone(persisted)
                 OverlayLog.write("restored ownership id=\(persisted)")
             } else {
                 releasePersistedOwnership()
@@ -292,11 +292,14 @@ final class CapsOverlayController: LayoutExtension, InputExtension {
 
     private func claimWindow() {
         guard let id = windowID else { return }
+        if let previous = ownedWindowID, previous != id {
+            host.releaseFloatingWindow(previous)
+        }
         ownedWindowID = id
         ownedMissCount = 0
         summoning = false
         summonExclusions = []
-        host.floatingWindowIDs = [id]
+        host.claimFloatingWindow(id)
         persistOwnership()
         if let record = host.records[id], record.isTiled {
             host.detachOwnedWindow(record)
@@ -307,7 +310,14 @@ final class CapsOverlayController: LayoutExtension, InputExtension {
         let released = ownedWindowID
         ownedWindowID = nil
         releasePersistedOwnership()
-        if let released { host.releaseOwnedWindow(released) }
+        if let released { host.releaseFloatingWindow(released) }
+    }
+
+    private func floatAlone(_ id: WindowId) {
+        for other in host.records.keys where other != id {
+            host.releaseFloatingWindow(other)
+        }
+        host.claimFloatingWindow(id)
     }
 
     private func adoptPersistedDedicatedWindow(pid: pid_t) {

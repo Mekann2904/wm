@@ -60,7 +60,7 @@ extension SelfTest {
         let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         let element = AXUIElementCreateSystemWide()
         let releasedID = WindowId(41)
-        engine.catalog.floatingWindowIDs.insert(releasedID)
+        engine.catalog.claimFloating(releasedID, owner: "overlay")
         let recycled = WindowRecord(
             windowID: releasedID, pid: 222, element: element, appElement: element,
             ownerName: "kitty", title: "", classification: .tiled,

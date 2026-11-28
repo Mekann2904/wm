@@ -8,6 +8,10 @@ This document explains how `mac-overflow-overview` is designed: what the current
 
 The daemon owns one model (monitors, workspaces, window membership) and that model is the only source of truth. The real position of a window is the result of a race between what the daemon writes and what the app asserts, so every write is verified and reconcile brings the model and the screen back together. Features that are not core window placement live in `plugins/` as plugins and the nix build selects them.
 
+Apple owns the windows and the pixels; this repository owns a model and reaches the windows as a client of six APIs:
+
+![The window manager and Apple's window server](diagrams/window-manager-and-macos.svg)
+
 ## Key concepts
 
 - **`WindowId`**. A `CGWindowID`. The WindowServer assigns it for the lifetime of the window. It survives a daemon restart, so it is also the key in `state.json`.
@@ -26,6 +30,19 @@ The daemon owns one model (monitors, workspaces, window membership) and that mod
 - **Chord and `KeyMap`** (`Sources/OverflowKit/Contract/Chord.swift`, `Sources/OverflowKit/UI/KeyMap.swift`). A chord is a key with any of four modifiers (Command, Option, Control, Shift). One rule looks chords up in order: the user's `[binds]`, plugin chords, then `KeyBindings.default` (`Sources/OverflowKit/Engine/KeyBindings.swift:50`).
 
 ## How it works
+
+### The channels to Apple's window server
+
+Apple owns the windows. The WindowServer holds the real frames, the Spaces and the menu bar, and every app sets the frame of its own windows. This window manager owns a model (`Engine`, `Sources/OverflowKit/Engine/Engine.swift`) and reaches the windows through the channels of the diagram. Every Accessibility constant the daemon handles has a row in `tools/apple-api-dispositions.tsv`.
+
+- Accessibility, read and write (`Sources/OverflowKit/Windows/AXKernel.swift`). The daemon reads role, subrole, position, size, title and the focused window of each app's tree, and writes position and size with `AXUIElementSetAttributeValue` on a serial lane per pid with a 20 ms timeout (`:208`). It presses a window's close button (`kAXPressAction`, `Sources/OverflowKit/Engine/EngineFocus.swift:599`) and raises once before a focus write, because kitty ignores the focus write (`:476`). `AXIsProcessTrustedWithOptions` (`:216`) asks for the permission once.
+- Accessibility notifications (`Sources/OverflowKit/Windows/WindowObserver.swift:192`). One `AXObserver` per app delivers the seventeen handled notifications, from window created and destroyed to app hidden and shown. A destroy notification arrives before the WindowServer drops the window, so a destroy is probed before it is believed (see "Window creation and destruction").
+- The window list (`CGWindowListCopyWindowInfo`, `Sources/OverflowKit/Windows/AXKernel.swift:312`). Ids, frames and owner names as the WindowServer sees them: the 2 s scan (`WindowCatalog.refreshAsync`, `Sources/OverflowKit/Windows/WindowCatalog.swift:128`), the probe 50 ms after a write (`FrameApplier`), the liveness probe of a destroy, and the bar's panels (`Sources/OverflowKit/Bar/StatusBar.swift:400`).
+- Input (`CGEvent.tapCreate`, `Sources/OverflowKit/UI/InputController.swift:179`). One event tap of the daemon sees keys, the wheel and drags; Option is the mouse chord modifier. The `Ipc` socket of the CLI is the second entry.
+- Pixels (`SCStream`, `Sources/OverflowKit/Windows/Capture.swift:477`). ScreenCaptureKit supplies the snapshots of the slide cover and the thumbnails of the overview; the stream exists only while the overview is open. The desktop picture for the wallpaper tint comes through `DesktopImage` (`Sources/OverflowKit/Support/DesktopImage.swift`).
+- The WM's own windows (`NSPanel`). The slide cover (`Sources/OverflowKit/Slide/WorkspaceSlide.swift:412`), the overview (`OverlayPanel`, `Sources/OverflowKit/UI/Overlay.swift:1006`), the active border (`Sources/OverflowKit/UI/ActiveBorder.swift:399`), the side panel button (`Sources/OverflowKit/UI/SidePanelButton.swift:111`) and the bar (`Sources/OverflowKit/Bar/StatusBar.swift:193`) are windows like any other, composited by the WindowServer at levels the daemon picks (`mainMenu` for the bar, `:5`). The menu-bar band gives the bar no pointer events, so the bar polls the pointer at 20 Hz (`:256`).
+- Notifications of the system (`NSWorkspace`, `NSScreen`). Space changed, app launched and terminated, screen parameters changed, session active and resigned, sleep and wake tell the daemon that the world under the model moved (`Sources/OverflowKit/UI/InputController.swift:213`, `Sources/OverflowKit/Windows/WindowObserver.swift:243`). A lock is not announced as a window event; `SessionSight` (`Sources/OverflowKit/Spaces/SessionSight.swift:9`) reads `CGSSessionScreenIsLocked` on its own.
+- Permissions are macOS user state (TCC), granted by hand to a stable identity. `pkgs/mac-overflow-accessibility-host.nix` builds the broker app `mac-overflow-overview-host.app`; launchd starts it and it starts the daemon as its child, so the Accessibility grant survives every Nix rebuild of the daemon. Screen Recording is requested by the first `overview on` and Automation by the first wallpaper change (README, "有効化する").
 
 ### Startup
 

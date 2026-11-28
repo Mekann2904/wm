@@ -1,0 +1,49 @@
+flowchart TB
+    subgraph mac["macOS: Apple's window server, the apps, the session"]
+        WS["WindowServer<br>the real frames, the Spaces, the menu bar"]
+        APP["Apps<br>their windows and their AX tree"]
+        SESS["Session<br>screen lock, fast user switching"]
+        TCC["Privacy (TCC)<br>Accessibility, Screen Recording, Automation"]
+    end
+    subgraph api["Apple's APIs: the channels the WM is a client of"]
+        AX["Accessibility<br>AXUIElement, AXObserver"]
+        WL["CGWindowList<br>ids, frames, owners"]
+        TAP["CGEvent tap"]
+        SCK["ScreenCaptureKit"]
+        PANEL["NSPanel<br>the WM's own windows"]
+        NOTE["NSWorkspace, NSScreen<br>notifications"]
+    end
+    subgraph wm["mac-overflow-overview: the daemon, the bar, the CLI"]
+        IN["InputController"]
+        CLI["CLI<br>status, focus, workspace"]
+        ENG["Engine<br>the model"]
+        CAT["WindowCatalog<br>the ledger"]
+        OBS["WindowObserver"]
+        FA["FrameApplier<br>the AX lane per pid"]
+        FOCUS["FocusController"]
+        OWN["Own windows<br>slide cover, overview, border, bar"]
+        BROKER["Broker app<br>holds the Accessibility grant"]
+    end
+    APP -->|"sets its own frame"| WS
+    APP -->|"AX tree"| AX
+    SESS -->|"locked, switched away"| NOTE
+    TCC -.->|"gates"| AX
+    TCC -.->|"gates"| SCK
+    BROKER -->|"starts the daemon"| ENG
+    WS -->|"lists"| WL
+    WS -->|"pixels"| SCK
+    WL -->|"2 s scan and probes"| CAT
+    AX -->|"created, moved, destroyed, focused"| OBS
+    AX -->|"position and size"| FA
+    AX -->|"focus, raise once"| FOCUS
+    TAP -->|"chords, Option wheel and drag"| IN
+    SCK -->|"snapshots"| OWN
+    PANEL -->|"ordered front"| OWN
+    NOTE -->|"Space, apps, screens"| ENG
+    NOTE --> OBS
+    CLI -->|"Ipc request"| ENG
+    IN --> ENG
+    ENG --> CAT
+    ENG --> FA
+    ENG --> FOCUS
+    OBS --> CAT

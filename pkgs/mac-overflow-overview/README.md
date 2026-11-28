@@ -5,7 +5,7 @@ AX API + 画面外駐機による仮想workspace (SIP無効化なし) で実装�
 
 - 複数ディスプレイ設計（fixture検証済み、実機受入とsafe parkingは未完了）
 
-このREADMEは事実を引くための文書である。手順は「nix で使う」と「このrepositoryにpluginを足す」の2節だけである。設計の経緯と理由は[設計記録](docs/design-notes.md)にある。
+このREADMEは事実を引くための文書である。手順は「nix で使う」と「このrepositoryにpluginを足す」の2節だけである。設計の説明は[設計](docs/design.md)にある。
 
 ## nix で使う
 
@@ -360,7 +360,7 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `Engine/Animator.swift` | CADisplayLink bezier補間 (duration 0なら即時適用)、書込み失敗でfloating降格。animationはpublication generationを携帯する |
 | `Slide/WorkspaceSlideProxy.swift` | workspace切替のsnapshot proxyアニメーション (単一CA layer treeで全windowを同時移動)。panel再利用・prewarm・並列capture・連続切替の即時着地 (`finishNow`)。coverは`Engine.slideCoverRegion` (開いているside panel dockの外側で終わる) |
 | `Windows/Capture.swift` | overview表示中だけwindowごとのSCStream (`desktopIndependentWindow`)を所有し、閉じたら全stream停止 |
-| `UI/Overlay.swift` | monitorごとのNSPanel overview、選択・drag・keyboard・drag配置予覧 (card列は実在workspaceのみ)、Hyprlandと同じwindow枠 (active gradient/inactive、スケール追従)。panelはclose後も破棄せず再利用し、起動時に不可視prewarm — 新規panelのfirst compositeはmainを80-160ms塞ぐため ([設計記録の「panelの再利用とprewarm」](docs/design-notes.md#panelの再利用とprewarm)参照) |
+| `UI/Overlay.swift` | monitorごとのNSPanel overview、選択・drag・keyboard・drag配置予覧 (card列は実在workspaceのみ)、Hyprlandと同じwindow枠 (active gradient/inactive、スケール追従)。panelはclose後も破棄せず再利用し、起動時に不可視prewarm — 新規panelのfirst compositeはmainを80-160ms塞ぐため ([設計の「遅延」](docs/design.md#動き)参照) |
 | `UI/ActiveBorder.swift` | 通常tiling中のfocused window枠 (Hyprland `col.active_border`相当): click-through panelが実際のframeを追跡しactive gradientのringを重ねる。角丸解決 (per-app override > window server実測 > default) とglow haloもここ。side panel最大化中はringを隠す (最大化panelがtiling全体を覆うため) |
 | `Engine/CornerRadiusMeasure.swift` | `measure-corners`: 管理windowの角丸実測 (1回だけのSCScreenshotManager capture + alpha角の四半円フィット)。macOS 26+のserver実測値の検証と古いmacOSでの実測用 |
 | `Engine/Engine.swift` | model単一所有者のコア。宣言・起動/設定・レイアウト解決。以下のextensionは同じownerのImplementationであり、別model authorityではない |
@@ -406,7 +406,7 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `UI/SidePanelButton.swift` | 画面端常駐のtoggle strip (borderless panel、clickで開閉)。右端=side panel dock、左端=壁紙picker |
 | `UI/InputController.swift` | event tapの入力: Caps Lockの消費と補正再送 (`IOHIDSetModifierLockState`)、英数長押しのhome-row chord、gesture/click、wheelのworkspace移動。key chordは`KeyMap`に聞く |
 | `UI/KeyMap.swift` | key chordのlookup。userの`[binds]`、pluginのchord、既定の順で1回で引く (`KeyMap`) |
-| `Support/WallpaperCache.swift` | desktop pictureの共用decode cache (slide proxyのcoverとoverview背景で同一fileを1枚だけ保持)。URL+mtime+単調boundキー、decodeはモニタ物理解像度上限のImageIO downsample ([設計記録の「メモリ内訳と壁紙decodeの統合」](docs/design-notes.md#メモリ内訳と壁紙decodeの統合)) |
+| `Support/WallpaperCache.swift` | desktop pictureの共用decode cache (slide proxyのcoverとoverview背景で同一fileを1枚だけ保持)。URL+mtime+単調boundキー、decodeはモニタ物理解像度上限のImageIO downsample ([設計の「メモリ」](docs/design.md#動き)参照) |
 | `Wallpaper/WallpaperPanel.swift` | 左端の壁紙picker: daemon所有のoverlay NSPanel。`[plugin.wallpaper] directory`の画像list (thumbnailはImageIOでbackground decode)、clickで全desktopへ適用 (System Events経由のosascript)、現在の壁紙はactive gradient枠で強調、outside click・選択で閉じる |
 | `Wallpaper/WallpaperSettings.swift` | wallpaper pluginの設定: `directory`を`PluginSettings` cursorから読む。絶対pathでも`~` pathでもなければpluginのdefault (無効) に戻してissueを記録 |
 | `Engine/EnginePlacement.swift` | tiled/floating遷移・新規window挿入 (`insertWindow`/`applyInsertion`、pointer計画の共有入口) |
@@ -637,6 +637,6 @@ Appleがwindow managerのために用意した定数の一つ一つに、WMの�
 - native fullscreen appは本物のSpaceを作るため管理外
 - native Space (仮想デスクトップ) とは次の方式で併用する: (display, native Space) ごとに独立したworkspace群を持ち、変更displayだけを差し替える (SIP無効化不要のCGS読み取り専用SPI)。focus flipは所有権を変えない。windowを別displayの異なるSpaceへAX移動したことにしてpanel採用する機能はない。Mission Controlの未観測移動は所属刻印を解決できず、元contextに残る既知の制約。永続化は同じWindowServer lifetime内の可視・休眠contextを対象とする。切断中の実windowのOSによる移動や、別WindowServer lifetimeへの完全復元は保証しない
 
-## 設計記録
+## 設計
 
-日付付きの変更記録と、maximize、zen mode、サイドパネル、壁紙picker、solid-black mode、caps overlayの動作の理由は、[設計記録](docs/design-notes.md)にtopic順で置く。
+全体の構造、入力からframeまでの流れ、windowの採用と破棄、pluginの一生、nix build、注意点は[設計](docs/design.md)にある。

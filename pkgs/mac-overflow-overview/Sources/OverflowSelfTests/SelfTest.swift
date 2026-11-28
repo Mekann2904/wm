@@ -211,6 +211,7 @@ public struct SelfTest {
         test.pluginCommandNamespace()
         test.followMousePopupGateDecisions()
         test.keyboardChordDecisions()
+        test.keyBindings()
         test.eisuChordDecisions()
         test.activationEchoRules()
         test.warmupLadderRules()

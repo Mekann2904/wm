@@ -112,6 +112,7 @@ public struct Config: Equatable {
     public static func parse(_ text: String) -> ConfigLoad {
         var config = Config()
         var sections: [String: [String: String]] = [:]
+        var binds: [ConfigLoad.BindLine] = []
         var lines: [String: [String: Int]] = [:]
         var issues: [ConfigIssue] = []
         var slots: [String] = []
@@ -178,6 +179,9 @@ public struct Config: Equatable {
             if !coreSections.contains(section) {
                 sections[section, default: [:]][key] = value
                 lines[section, default: [:]][key] = number
+                if section == "binds" {
+                    binds.append(ConfigLoad.BindLine(line: number, chord: key, command: value))
+                }
                 continue
             }
             guard let spec = schema.first(where: { $0.section == section && ($0.key == key || $0.key == nil) }) else {
@@ -192,7 +196,7 @@ public struct Config: Equatable {
         }
 
         issues += config.validate(lines, slots)
-        return ConfigLoad(config: config, sections: sections, lines: lines, issues: issues)
+        return ConfigLoad(config: config, sections: sections, binds: binds, lines: lines, issues: issues)
     }
 
     private typealias Field<Value> = WritableKeyPath<Config, Value>

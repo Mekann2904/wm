@@ -17,19 +17,34 @@ public struct ConfigIssue: Hashable, CustomStringConvertible {
 }
 
 public struct ConfigLoad {
+    public struct BindLine: Hashable {
+        public let line: Int
+        public let chord: String
+        public let command: String
+
+        public init(line: Int, chord: String, command: String) {
+            self.line = line
+            self.chord = chord
+            self.command = command
+        }
+    }
+
     public let config: Config
     public let sections: [String: [String: String]]
+    public let binds: [BindLine]
     public let issues: [ConfigIssue]
     let lines: [String: [String: Int]]
 
     init(
         config: Config = Config(),
         sections: [String: [String: String]] = [:],
+        binds: [BindLine] = [],
         lines: [String: [String: Int]] = [:],
         issues: [ConfigIssue] = []
     ) {
         self.config = config
         self.sections = sections
+        self.binds = binds
         self.lines = lines
         self.issues = issues
     }

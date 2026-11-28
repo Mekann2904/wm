@@ -1,4 +1,16 @@
 module	unit	audience	kind	name	signature
+OverflowKit	Contract	plugin	type	Chord	public struct Chord: Hashable
+OverflowKit	Contract	plugin	init	Chord.init	public init(modifiers: ChordModifiers, keyCode: UInt16)
+OverflowKit	Contract	plugin	let	Chord.keyCode	public let keyCode: UInt16
+OverflowKit	Contract	plugin	let	Chord.modifiers	public let modifiers: ChordModifiers
+OverflowKit	Contract	plugin	type	ChordModifiers	public struct ChordModifiers: OptionSet, Hashable
+OverflowKit	Contract	plugin	let	ChordModifiers.alternate	public static let alternate = ChordModifiers(rawValue: 2)
+OverflowKit	Contract	plugin	let	ChordModifiers.command	public static let command = ChordModifiers(rawValue: 8)
+OverflowKit	Contract	plugin	let	ChordModifiers.control	public static let control = ChordModifiers(rawValue: 4)
+OverflowKit	Contract	plugin	init	ChordModifiers.init	public init(flags: CGEventFlags)
+OverflowKit	Contract	plugin	init	ChordModifiers.init	public init(rawValue: Int)
+OverflowKit	Contract	plugin	let	ChordModifiers.rawValue	public let rawValue: Int
+OverflowKit	Contract	plugin	let	ChordModifiers.shift	public static let shift = ChordModifiers(rawValue: 1)
 OverflowKit	Contract	plugin	type	InputExtension	public protocol InputExtension: AnyObject
 OverflowKit	Contract	plugin	func	InputExtension.holdsFocus	func holdsFocus() -> Bool
 OverflowKit	Contract	plugin	func	InputExtension.releaseFocusHold	func releaseFocusHold()
@@ -341,6 +353,12 @@ OverflowKit	Support	plugin	let	ConfigIssueReport.lineLimit	public static let lin
 OverflowKit	Support	plugin	let	ConfigIssueReport.lines	public let lines: [String]
 OverflowKit	Support	plugin	func	ConfigIssueReport.ordered	public static func ordered(_ issues: [ConfigIssue]) -> [ConfigIssue]
 OverflowKit	Support	plugin	type	ConfigLoad	public struct ConfigLoad
+OverflowKit	Support	plugin	type	ConfigLoad.BindLine	public struct BindLine: Hashable
+OverflowKit	Support	plugin	let	ConfigLoad.BindLine.chord	public let chord: String
+OverflowKit	Support	plugin	let	ConfigLoad.BindLine.command	public let command: String
+OverflowKit	Support	plugin	init	ConfigLoad.BindLine.init	public init(line: Int, chord: String, command: String)
+OverflowKit	Support	plugin	let	ConfigLoad.BindLine.line	public let line: Int
+OverflowKit	Support	plugin	let	ConfigLoad.binds	public let binds: [BindLine]
 OverflowKit	Support	plugin	let	ConfigLoad.config	public let config: Config
 OverflowKit	Support	plugin	let	ConfigLoad.issues	public let issues: [ConfigIssue]
 OverflowKit	Support	plugin	let	ConfigLoad.sections	public let sections: [String: [String: String]]

@@ -600,6 +600,8 @@ result/bin/mac-overflow-overview --self-test
 `checkPhase`は次に`tools/apple-api.py --check`を走らせる。SDKの定数のどれにも受け持ちが1つあり、`handled`の証拠のfileがその定数を実際に使い、`covered`の先が`handled`で、製品fileがSDKの値を文字列で書き直さず、SDKにも`tools/apple-api-undeclared.tsv`にもない`AX`の名前を使わないことを確かめる。毎回、受け持ちの行を1つ消したコピーをgateが拒むことも確かめる。XcodeのSDKが変わったら`--update`が増えた定数と減った定数を出力し、増えた分には受け持ちを書く。
 
 `checkPhase`は次に`tools/plugin-api.py --check`を走らせる。`tools/plugin-api.tsv`は`OverflowKit`と`OverflowSelfTests`のpublicな宣言とpublicな型のmemberを1行ずつ並べた表で、`--check`はtext走査で作り直した表と突き合わせる (`--write`で書き直す)。pluginが見えるのはこの表のうち`audience`が`plugin`の行だけ。続いて`modules/api`だけに対して`Engine`、`DaemonMain`、plugin moduleを名指す3つのprobeを`swiftc -typecheck`し、3つとも拒まれることと、`tests/fixture-plugin/`が`modules/api`だけに対してcompileできることを確かめる。
+`tools/layer-graph.py --write`は`docs/diagrams/units.mmd` (unitと層の図) を`tools/layer-gate.py`が読むのと同じ参照 (library targetのSILと各fileが書いた型名) から作り、`--check`はcommitされたものと突き合わせる (SILのcompileが要る)。`tools/diagrams.py --write`は`docs/diagrams/*.mmd`をpeleでSVGに描き、`--check`は各SVGがsourceと一致し、`docs/design.md`が全SVGを表示することを確かめる。peleは`tools/pele.nix`でbuildする (`nix-build -E 'with import <nixpkgs> {}; callPackage ./tools/pele.nix {}'`)。
+
 
 ## Apple の API との対応
 

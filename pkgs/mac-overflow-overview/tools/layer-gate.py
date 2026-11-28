@@ -428,6 +428,38 @@ def live_engines(root, files):
     return found
 
 
+def references(root, sil, text_only, plugins, owner, kinds, files):
+    notes = []
+    edges = Counter()
+    if not text_only:
+        modules = [t["name"] for t in library_order(package_targets(root, plugins))]
+        if sil:
+            with open(sil, encoding="utf-8") as handle:
+                texts = [(library_order(package_targets(root, plugins))[0]["name"], handle.read())]
+        else:
+            scratch = tempfile.mkdtemp(prefix="layer-gate-")
+            texts = compile_sil(root, scratch, plugins)
+            shutil.rmtree(scratch, ignore_errors=True)
+        compiled, unresolved, resolved = Counter(), [], 0
+        known = [name for name, _ in texts]
+        for name, text in texts:
+            part, unattributed, count = sil_edges(text, owner, kinds, name, known, plugins)
+            compiled += part
+            resolved += count
+            unresolved += ["%s of %s" % (u, name) for u in unattributed]
+        if unresolved:
+            raise SystemExit("compiled names that are not declared at column 0 (swift demangle explains them): %s" % ", ".join(
+                sorted(set(unresolved))[:12]))
+        edges += compiled
+        notes.append("SIL of %s: %d module symbols resolved, %d blocks that use another directory\n" % (
+            ", ".join(known), resolved, sum(compiled.values())))
+    written = text_edges(files, owner, kinds, plugins)
+    edges += written
+    notes.append("written type names: %d mentions that use another directory\n" % sum(written.values()))
+    described = "SIL and written type names" if not text_only else "written type names"
+    return edges, notes, described
+
+
 def gate(out, root, layers, sil, text_only, xref, baseline, compare):
     owner, kinds, files = declarations(root)
     directories = sorted(set(files.values()))
@@ -439,32 +471,7 @@ def gate(out, root, layers, sil, text_only, xref, baseline, compare):
         edges = xref_edges(xref)
         described = "xref-symbol-edges.tsv"
     else:
-        if not text_only:
-            modules = [t["name"] for t in library_order(package_targets(root, plugins))]
-            if sil:
-                with open(sil, encoding="utf-8") as handle:
-                    texts = [(library_order(package_targets(root, plugins))[0]["name"], handle.read())]
-            else:
-                scratch = tempfile.mkdtemp(prefix="layer-gate-")
-                texts = compile_sil(root, scratch, plugins)
-                shutil.rmtree(scratch, ignore_errors=True)
-            compiled, unresolved, resolved = Counter(), [], 0
-            known = [name for name, _ in texts]
-            for name, text in texts:
-                part, unattributed, count = sil_edges(text, owner, kinds, name, known, plugins)
-                compiled += part
-                resolved += count
-                unresolved += ["%s of %s" % (u, name) for u in unattributed]
-            if unresolved:
-                raise SystemExit("compiled names that are not declared at column 0 (swift demangle explains them): %s" % ", ".join(
-                    sorted(set(unresolved))[:12]))
-            edges += compiled
-            notes.append("SIL of %s: %d module symbols resolved, %d blocks that use another directory\n" % (
-                ", ".join(known), resolved, sum(compiled.values())))
-        written = text_edges(files, owner, kinds, plugins)
-        edges += written
-        notes.append("written type names: %d mentions that use another directory\n" % sum(written.values()))
-        described = "SIL and written type names" if not text_only else "written type names"
+        edges, notes, described = references(root, sil, text_only, plugins, owner, kinds, files)
     if compare:
         other = Counter({pair: n for pair, n in xref_edges(compare).items()
                          if pair[0] in directories and pair[1] in directories})

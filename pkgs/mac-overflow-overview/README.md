@@ -318,7 +318,7 @@ same binaryの`mac-overflow-overview bar` processがstatus barを描く (daemon�
 | `Slide/` | 4 | 2 |
 | `Windows/` | 4 | 4 |
 | `Contract/` | 5 | 5 |
-| `Bar/` | 6 | 6 |
+| `Bar/` | 6 | 10 |
 | `Engine/` | 7 | 38 |
 | `UI/` | 8 | 5 |
 | `Daemon/` | 9 | 4 |
@@ -421,11 +421,15 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `Support/Observers.swift` | pluginが購読するeventの型 (`Observers`/`ObserversOf<Value>`)。`add`はpublic、`send`はinternalで、main threadだけで使う |
 | `Support/DesktopImage.swift` | desktop imageの唯一の所有者。最初のscreenのdesktop image URLと更新日刻をsamplingし (`read`は差し替え可能)、`shouldEmit`の純粋な規則で変わったときだけ`changed`を発火する |
 | `Support/WallpaperTint.swift` | solid-black mode: 壁紙を≤24px thumbnailで全pixel判定し真っ黒のときだけbar fillを完全不透明黒に、kitty全socketへ`set-colors --all --configured`でruntime-colorable全key (background・tab bar) を黒へpush (戻しは`--reset`、titlebarはkitty.conf側の`macos_titlebar_color background`追記で追従)。bar=常時watch (clock tick)、daemon=picker適用・新規kitty起動eventで再assert。zen modeとは直交 — 壁紙·色には書き込まない |
-| `Bar/BarFormat.swift` | status barのPURE層: 書式・bar geometry・カレンダー/notch推定。glyph/codepoint含めhelperとの一致契約はSelfTestが固定 |
-| `Bar/StatusBar.swift` | status bar (`bar`): 画面ごとのtop strip NSPanel、中央clock・agent monitor card描画、clickでカレンダー+DNS popup、popup内からcontrollerのcursor/game passthrough modeを明示切替、flock単一instance。内蔵パネル稼働中は内蔵のみ表示 (外部専用構成は全画面) |
+| `Bar/BarFormat.swift` | status barのPURE層: 書式・bar geometry・カレンダー/notch推定・3 slotのlayout規則。glyph/codepoint含めhelperとの一致契約はSelfTestが固定 |
+| `Bar/StatusBar.swift` | status bar (`bar`): 画面ごとのtop strip NSPanel、中央clock、3つのslot (`BarSlot`) のlayout、clickでカレンダー+DNS popup、popup内からcontrollerのcursor/game passthrough modeを明示切替、flock単一instance。内蔵パネル稼働中は内蔵のみ表示 (外部専用構成は全画面) |
 | `Bar/ControllerModeClient.swift` | status bar popupからcontroller companionへmode状態照会・切替を行うlocal socket client |
+| `Bar/ControllerCardItem.swift` | popupの`.section` slotに置くcontroller mode card (`BarItem`)。modeを保持して描き、`extent`は58、pressはtoggleとして報告する |
 | `Bar/AgentMonitor.swift` | bar用のローカルcoding agent monitor (lifecycle報告優先 + session file末尾検出fallback。cardはkindではなくsession単位) |
+| `Bar/AgentCardsItem.swift` | barの`.leading` slotに置くagent card列 (`BarItem`)。visibleなsessionごとに178×46のcardを描き、`extent`はcard数、pressはcardのsession indexとして報告する |
 | `Bar/BarDns.swift` | カレンダーpopup右列のDNS切り替え (networksetup get/set + dig実測latency、pure層はself-test固定) |
+| `Bar/DnsHeadingItem.swift` | popupのtitle stripに置く`DNS`見出し (`BarItem`)。network iconと`DNS`を描き、`extent`はその描画幅 |
+| `Bar/DnsSectionItem.swift` | popupの`.section` slotに置くDNS provider card 3枚 (`BarItem`)。選択とlatencyを保持して描き、`extent`は164、pressはproviderとして報告する |
 | `Bar/EmbeddedBarAssets.swift` | `Assets/*.svg`を`embed-svg.py`でbase64化したicon定数 (nix buildのbuildPhaseが生成) |
 | `CLI/main.swift` | `--config PATH`を先頭で受け取ってから`--self-test` / `daemon` / `bar` / CLIへ振る。SIGTERM復帰、flock単一instance。`Invocation`はinternalなので`@testable import OverflowKit`で触れる |
 | `CLI/InstalledPlugins.swift` | `tools/plugin-list.py --emit-swift`が生成する合成根。buildが選んだpluginの公開名と型、pluginのself-test suiteを持つ |

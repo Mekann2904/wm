@@ -746,18 +746,19 @@ extension SelfTest {
         check(CalendarPopupBadgeShape.bottomRadius == 22, "bottom-only rounding radius stays put")
 
         check(
-            BarGeometry.calendarBadgeWidth(screenWidth: 2560, notchWidth: 347) == 1041,
+            BarGeometry.calendarBadgeWidth(screenWidth: 2560, notchWidth: 347, columns: 2) == 1041,
             "badge width = two columns of notch * 1.5"
         )
         check(
-            BarGeometry.calendarBadgeWidth(screenWidth: 1000, notchWidth: 900) == 1000,
+            BarGeometry.calendarBadgeWidth(screenWidth: 1000, notchWidth: 900, columns: 2) == 1000,
             "an absurd notch estimate is capped by the screen width"
         )
         for (screenWidth, notchWidth) in [(1512.0, 520.0), (1024.0, 520.0), (1024.0, 150.0), (2560.0, 520.0)] {
             let screen = NSRect(x: 0, y: 0, width: screenWidth, height: 1000)
             let width = CalendarPopupPanel.size(
                 forScreenWidth: screen.width,
-                notchWidth: CGFloat(notchWidth)
+                notchWidth: CGFloat(notchWidth),
+                columns: 2
             ).width
             let left = BarGeometry.barFrame(screenFrame: screen).midX - width / 2
             check(
@@ -777,7 +778,7 @@ extension SelfTest {
         )
         check(near(estimated, 182), "the notch is the empty run between the flanking band clusters")
         check(
-            near(CalendarPopupPanel.size(forScreenWidth: 1512, notchWidth: CGFloat(estimated)).width, 546),
+            near(CalendarPopupPanel.size(forScreenWidth: 1512, notchWidth: CGFloat(estimated), columns: 2).width, 546),
             "the calendar popup is sized from the measured notch"
         )
         check(
@@ -883,11 +884,11 @@ extension SelfTest {
             "the two-column popup keeps the historical 500pt height — DNS is added beside, not below"
         )
         check(
-            near(CalendarPopupPanel.size(forScreenWidth: 1512, notchWidth: 347).width, 1041),
+            near(CalendarPopupPanel.size(forScreenWidth: 1512, notchWidth: 347, columns: 2).width, 1041),
             "popup width holds the calendar + DNS columns at notch * 1.5 each"
         )
         check(
-            near(CalendarPopupView.calendarColumnWidth(totalWidth: 614), 307),
+            near(BarGeometry.calendarColumnWidth(totalWidth: 614, columns: 2), 307),
             "the calendar column keeps its single-column width inside the doubled popup"
         )
         check(

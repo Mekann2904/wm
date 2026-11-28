@@ -26,8 +26,72 @@ extension BarGeometry {
         return max(205.0 * screenWidth / 1512.0, 150)
     }
 
-    static func calendarBadgeWidth(screenWidth: Double, notchWidth: Double) -> Double {
-        min(notchWidth * 1.5 * 2, screenWidth)
+    static func calendarBadgeWidth(screenWidth: Double, notchWidth: Double, columns: Int) -> Double {
+        min(notchWidth * 1.5 * Double(columns), screenWidth)
+    }
+
+    static func calendarColumnWidth(totalWidth: CGFloat, columns: Int) -> CGFloat {
+        (totalWidth / CGFloat(columns)).rounded(.down)
+    }
+
+    static func leadingFrames(
+        extents: [CGFloat],
+        clockMinX: CGFloat?,
+        notchLeftEdge: Double?,
+        bounds: NSRect
+    ) -> [NSRect?] {
+        let gap: CGFloat = 8
+        let right = min(clockMinX ?? bounds.midX, notchLeftEdge.map { CGFloat($0) } ?? .infinity) - gap
+        let shown = extents.filter { $0 > 0 }
+        let width = shown.reduce(0, +) + CGFloat(max(shown.count - 1, 0)) * gap
+        var x = max(right - width, gap)
+        return extents.map { extent in
+            guard extent > 0 else { return nil }
+            defer { x += extent + gap }
+            return NSRect(x: x, y: 0, width: extent, height: bounds.height)
+        }
+    }
+
+    static func headingFrames(
+        extents: [CGFloat],
+        leftColumnWidth: CGFloat,
+        titleBottom: CGFloat,
+        sideColumn: Bool
+    ) -> [NSRect?] {
+        guard sideColumn else { return extents.map { _ in nil } }
+        let gap: CGFloat = 24
+        var x = leftColumnWidth + 20
+        return extents.map { extent in
+            guard extent > 0 else { return nil }
+            defer { x += extent + gap }
+            return NSRect(x: x, y: titleBottom, width: extent, height: CalendarPopupView.titleHeight)
+        }
+    }
+
+    private static func sectionTops(extents: [CGFloat], titleBottom: CGFloat) -> [CGFloat?] {
+        let gap: CGFloat = 14
+        let bottomLimit: CGFloat = 16
+        var top = titleBottom - gap
+        return extents.map { extent in
+            guard extent > 0, top - extent >= bottomLimit else { return nil }
+            defer { top = top - extent - gap }
+            return top
+        }
+    }
+
+    static func sectionFrames(
+        extents: [CGFloat],
+        leftColumnWidth: CGFloat,
+        titleBottom: CGFloat
+    ) -> [NSRect?] {
+        let tops = sectionTops(extents: extents, titleBottom: titleBottom)
+        return zip(extents, tops).map { extent, top in
+            top.map { NSRect(x: leftColumnWidth, y: $0 - extent, width: leftColumnWidth, height: extent) }
+        }
+    }
+
+    static func popupColumns(extents: [CGFloat], titleBottom: CGFloat) -> Int {
+        sectionTops(extents: extents, titleBottom: titleBottom).contains { $0 != nil } ? 2 : 1
     }
 
     static func isNotchedScreen(topInset: Double, deepestScreenTopInset: Double) -> Bool {

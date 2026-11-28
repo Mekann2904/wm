@@ -30,6 +30,8 @@ final class BarController {
     private var controllerModeState: ControllerModeViewState = .checking
     private var controllerModePollTimer: Timer?
     private var controllerModeRequestInFlight = false
+    private var dnsSection: DnsSectionItem?
+    private var controllerCard: ControllerCardItem?
 
     private var calendarPopup: CalendarPopupPanel?
     private var displayedMonth = BarCalendarSpec(year: 1970, month: 1)
@@ -81,16 +83,22 @@ final class BarController {
         clockWatchTimer = nil
         removeClickDismissMonitors()
         closeCalendarPopup()
-        panels.forEach { $0.panel.orderOut(nil) }
-        panels.removeAll()
+        releasePanels()
     }
 
     private func rebuildPanels() {
         closeCalendarPopup()
-        panels.forEach { $0.panel.orderOut(nil) }
-        panels.removeAll()
+        releasePanels()
         buildPanels()
         refreshViews()
+    }
+
+    private func releasePanels() {
+        panels.forEach {
+            $0.view.removeLeadingItems()
+            $0.panel.orderOut(nil)
+        }
+        panels.removeAll()
     }
 
     private func buildPanels() {
@@ -122,6 +130,7 @@ final class BarController {
             view.notchLeftEdge = screen.auxiliaryTopLeftArea
                 .map { Double($0.maxX - screen.frame.minX) }
             wirePanelView(view, slotIndex: index)
+            view.setLeadingItems(makeItems(for: .leading))
             panel.contentView = view
             panel.setFrame(barFrame, display: false)
             panel.orderFrontRegardless()
@@ -140,6 +149,30 @@ final class BarController {
         view.onAgentFramesChanged = { [weak self, weak view] frames in
             self?.storeAgentFrames(frames, of: view, slotIndex: index)
         }
+    }
+
+    private func makeItems(for slot: BarSlot) -> [any BarItem] {
+        switch slot {
+        case .leading:
+            let cards = AgentCardsItem()
+            cards.sessions = agentSessions
+            return [cards]
+        case .heading:
+            return [DnsHeadingItem()]
+        case .section:
+            let dns = DnsSectionItem()
+            dns.selection = dnsSwitcher.selection
+            dns.latency = dnsLatency.milliseconds
+            let controller = ControllerCardItem()
+            controller.mode = controllerModeState
+            dnsSection = dns
+            controllerCard = controller
+            return [dns, controller]
+        }
+    }
+
+    private var agentCardItems: [AgentCardsItem] {
+        panels.flatMap { $0.view.leadingItems }.compactMap { $0 as? AgentCardsItem }
     }
 
     private static func makeBarPanel(initialFrame: NSRect) -> NSPanel {
@@ -161,7 +194,9 @@ final class BarController {
     private func refreshViews() {
         for (_, view) in panels {
             if view.clockLabel != clockLabel { view.clockLabel = clockLabel }
-            if view.agentSessions != agentSessions { view.agentSessions = agentSessions }
+        }
+        for item in agentCardItems where item.sessions != agentSessions {
+            item.sessions = agentSessions
         }
     }
 
@@ -374,9 +409,17 @@ final class BarController {
     private func showCalendarPopup(below barFrame: NSRect, screen: NSScreen) {
         closeCalendarPopupKeepWatch()
         let notchWidth = Self.currentNotchWidth(screen: screen)
+        controllerModeState = .checking
+        let headingItems = makeItems(for: .heading)
+        let sectionItems = makeItems(for: .section)
+        let columns = BarGeometry.popupColumns(
+            extents: sectionItems.map(\.extent),
+            titleBottom: CalendarPopupPanel.titleBottom
+        )
         let size = CalendarPopupPanel.size(
             forScreenWidth: screen.frame.width,
-            notchWidth: notchWidth
+            notchWidth: notchWidth,
+            columns: columns
         )
         let notchDepth = Double(screen.safeAreaInsets.top)
         let overlapBand = max(0, notchDepth)
@@ -390,16 +433,13 @@ final class BarController {
             width: size.width,
             height: totalHeight
         )
-        controllerModeState = .checking
         let popup = CalendarPopupPanel(
             frame: frame,
             month: displayedMonth,
             timeZone: .current,
             contentTopInset: CGFloat(adjustedBand),
             overlayClockText: clockLabel,
-            dnsSelection: dnsSwitcher.selection,
-            dnsLatency: dnsLatency.milliseconds,
-            controllerMode: controllerModeState,
+            columns: columns,
             onNavigate: { [weak self] delta in
                 guard let self else { return }
                 self.displayedMonth = BarCalendar.offset(self.displayedMonth, byMonths: delta, timeZone: .current)
@@ -422,23 +462,21 @@ final class BarController {
             },
             onCloseRequested: { [weak self] in self?.closeCalendarPopup() }
         )
+        popup.view.setBarItems(heading: headingItems, section: sectionItems)
         popup.orderFrontRegardless()
         calendarPopup = popup
         startControllerModePolling()
         dnsSwitcher.read { [weak self] selection in
-            guard let self, let popup = self.calendarPopup else { return }
-            popup.updateDnsSelection(selection)
+            self?.dnsSection?.selection = selection
         }
         dnsLatency.measure { [weak self] results in
-            guard let self, let popup = self.calendarPopup else { return }
-            popup.updateDnsLatency(results)
+            self?.dnsSection?.latency = results
         }
     }
 
     private func applyDnsProvider(_ provider: DnsProvider) {
         dnsSwitcher.apply(provider) { [weak self] selection in
-            guard let self, let popup = self.calendarPopup else { return }
-            popup.updateDnsSelection(selection)
+            self?.dnsSection?.selection = selection
         }
     }
 
@@ -446,13 +484,13 @@ final class BarController {
         guard calendarPopup != nil, !controllerModeRequestInFlight else { return }
         controllerModeRequestInFlight = true
         if toggle {
-            calendarPopup?.updateControllerMode(.checking)
+            controllerCard?.mode = .checking
         }
         let completion: (ControllerModeViewState) -> Void = { [weak self] state in
             guard let self else { return }
             self.controllerModeRequestInFlight = false
             self.controllerModeState = state
-            self.calendarPopup?.updateControllerMode(state)
+            self.controllerCard?.mode = state
         }
         if toggle {
             controllerModeClient.toggle(completion: completion)
@@ -478,8 +516,11 @@ final class BarController {
     private func closeCalendarPopupKeepWatch() {
         controllerModePollTimer?.invalidate()
         controllerModePollTimer = nil
+        calendarPopup?.view.removeBarItems()
         calendarPopup?.orderOut(nil)
         calendarPopup = nil
+        dnsSection = nil
+        controllerCard = nil
     }
 
     private func closeCalendarPopup() {
@@ -520,14 +561,13 @@ struct AgentCardFrame: Equatable {
 }
 
 final class BarPanelView: NSView {
-    var agentSessions: [CodingAgentSession] = [] {
-        didSet { needsDisplay = true }
-    }
+    private(set) var leadingItems: [any BarItem] = []
 
     var clockLabel: String? {
         didSet {
             let previous = clockHitFrame
             performLayout()
+            clockView.label = clockLabel
             setNeedsDisplay(BarGeometry.clockDirtyRect(
                 previous: previous,
                 current: clockHitFrame,
@@ -537,11 +577,17 @@ final class BarPanelView: NSView {
     }
 
     var notchDepth: Double = 0 {
-        didSet { performLayout(); needsDisplay = true }
+        didSet {
+            clockView.notchDepth = notchDepth
+            needsDisplay = true
+        }
     }
 
     var notchLeftEdge: Double? {
-        didSet { needsDisplay = true }
+        didSet {
+            performLayout()
+            needsDisplay = true
+        }
     }
 
     var onClockClicked: ((NSPoint) -> Void)?
@@ -549,12 +595,43 @@ final class BarPanelView: NSView {
     var onAgentFramesChanged: (([AgentCardFrame]) -> Void)?
     private var lastReportedAgentFrames: [AgentCardFrame] = []
 
+    private let clockView = BarClockView()
     private var clockHitFrame: NSRect?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        addSubview(clockView)
+    }
+
+    required init?(coder: NSCoder) { fatalError("unsupported") }
 
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         performLayout()
         needsDisplay = true
+    }
+
+    func setLeadingItems(_ items: [any BarItem]) {
+        removeLeadingItems()
+        leadingItems = items
+        for item in items {
+            item.onExtentChanged = { [weak self] in self?.layoutLeadingItems() }
+        }
+        layoutLeadingItems()
+    }
+
+    func removeLeadingItems() {
+        for item in leadingItems {
+            item.onExtentChanged = nil
+            unplace(item)
+        }
+        leadingItems = []
+    }
+
+    private func unplace(_ item: any BarItem) {
+        guard item.superview != nil else { return }
+        item.hidden()
+        item.removeFromSuperview()
     }
 
     private func performLayout() {
@@ -571,7 +648,43 @@ final class BarPanelView: NSView {
         } else {
             clockHitFrame = nil
         }
+        clockView.frame = clockHitFrame ?? .zero
+        clockView.isHidden = clockLabel == nil
+        layoutLeadingItems()
         onClockFrameChanged?(clockHitFrame)
+    }
+
+    private func layoutLeadingItems() {
+        let frames = BarGeometry.leadingFrames(
+            extents: leadingItems.map(\.extent),
+            clockMinX: clockHitFrame?.minX,
+            notchLeftEdge: notchLeftEdge,
+            bounds: bounds
+        )
+        for (item, frame) in zip(leadingItems, frames) {
+            if let frame {
+                item.frame = frame
+                if item.superview == nil {
+                    addSubview(item, positioned: .below, relativeTo: clockView)
+                    item.shown()
+                }
+            } else {
+                unplace(item)
+            }
+        }
+        reportAgentFrames()
+    }
+
+    private func reportAgentFrames() {
+        let frames = leadingItems.compactMap { $0 as? AgentCardsItem }.filter { $0.superview != nil }.flatMap { item in
+            item.cardFrames.map {
+                AgentCardFrame(sessionIndex: $0.sessionIndex, frame: $0.frame.offsetBy(dx: item.frame.minX, dy: item.frame.minY))
+            }
+        }
+        if frames != lastReportedAgentFrames {
+            lastReportedAgentFrames = frames
+            onAgentFramesChanged?(frames)
+        }
     }
 
     var wallpaperSolidBlack = false {
@@ -590,116 +703,29 @@ final class BarPanelView: NSView {
             ).cgColor
         )
         context.fill(bounds)
-
-        drawAgents()
-        drawClock()
     }
 
-    private func drawAgents() {
-        let outerGap: CGFloat = 8
-        let edgeInset: CGFloat = 9
-        let iconWidth: CGFloat = 24
-        let iconHeight: CGFloat = 22
-        let textGap: CGFloat = 7
-        let verticalPad: CGFloat = 8
-        let pillInnerPad: CGFloat = 4
-        let pillHeight: CGFloat = 14
-        let cardWidth: CGFloat = 178
-        let cardHeight: CGFloat = 46
-
-        let titleFont = BarStyle.agentTitleFont()
-        let detailFont = BarStyle.agentDetailFont()
-        let titleTopInset = verticalPad + titleFont.ascender
-        let detailBottomInset = verticalPad - detailFont.descender
-        let pillCenterInset = detailBottomInset + (detailFont.ascender + detailFont.descender) / 2
-
-        let centerReservationLeft = clockHitFrame?.minX ?? bounds.midX
-        let columnRight = min(centerReservationLeft, notchLeftEdge ?? .infinity) - outerGap
-        let visible = agentSessions.enumerated().filter { CodingAgentDetection.isCardVisible($0.element) }
-        var hitFrames: [AgentCardFrame] = []
-        let columnWidth = CGFloat(visible.count) * cardWidth
-            + CGFloat(max(visible.count - 1, 0)) * outerGap
-        var x = max(columnRight - columnWidth, outerGap)
-        let y = (bounds.height - cardHeight) / 2
-
-        for (sessionIndex, session) in visible {
-            let frame = NSRect(x: x, y: y, width: cardWidth, height: cardHeight)
-            hitFrames.append(AgentCardFrame(sessionIndex: sessionIndex, frame: frame))
-            let textX = frame.minX + edgeInset + iconWidth + textGap
-            let card = NSBezierPath(roundedRect: frame, xRadius: 2, yRadius: 2)
-            NSColor.white.withAlphaComponent(0.88).setStroke()
-            card.lineWidth = 1
-            card.stroke()
-
-            let iconFrame = NSRect(
-                x: frame.minX + edgeInset,
-                y: frame.midY - iconHeight / 2,
-                width: iconWidth,
-                height: iconHeight
-            )
-            let embeddedIcon = session.kind == .pi ? BarAssets.piIcon : BarAssets.codexIcon
-            if let icon = embeddedIcon {
-                NSColor.white.set()
-                icon.draw(in: iconFrame)
-            } else {
-                let symbolConfig = NSImage.SymbolConfiguration(pointSize: 19, weight: .semibold)
-                    .applying(NSImage.SymbolConfiguration(paletteColors: [.white, .white]))
-                if let icon = NSImage(systemSymbolName: "sparkles", accessibilityDescription: session.kind.rawValue)?
-                    .withSymbolConfiguration(symbolConfig) {
-                    icon.draw(in: iconFrame)
-                }
-            }
-
-            let title = session.kind == .pi ? "Pi Agent" : "Codex Agent"
-            let titleAttributes: [NSAttributedString.Key: Any] = [
-                .font: titleFont,
-                .foregroundColor: NSColor.white,
-            ]
-            (title as NSString).draw(
-                at: NSPoint(x: textX, y: frame.maxY - titleTopInset),
-                withAttributes: titleAttributes
-            )
-
-            let detail = session.label
-            let detailAttributes: [NSAttributedString.Key: Any] = [
-                .font: detailFont,
-                .foregroundColor: NSColor.white.withAlphaComponent(0.72),
-            ]
-            (detail as NSString).draw(
-                at: NSPoint(x: textX, y: frame.minY + detailBottomInset),
-                withAttributes: detailAttributes
-            )
-
-            let status = CodingAgentDetection.statusPillText(for: session.state)
-            let statusAttributes: [NSAttributedString.Key: Any] = [
-                .font: BarStyle.agentStatusFont(),
-                .foregroundColor: NSColor.white.withAlphaComponent(1),
-            ]
-            let statusSize = (status as NSString).size(withAttributes: statusAttributes)
-            let statusFrame = NSRect(
-                x: frame.maxX - edgeInset - statusSize.width - pillInnerPad * 2,
-                y: frame.minY + pillCenterInset - pillHeight / 2,
-                width: statusSize.width + pillInnerPad * 2,
-                height: pillHeight
-            )
-            let statusPill = NSBezierPath(roundedRect: statusFrame, xRadius: pillHeight / 2, yRadius: pillHeight / 2)
-            NSColor.white.withAlphaComponent(0.18).setFill()
-            statusPill.fill()
-            (status as NSString).draw(
-                at: NSPoint(x: statusFrame.midX - statusSize.width / 2, y: statusFrame.midY - statusSize.height / 2),
-                withAttributes: statusAttributes
-            )
-
-            x = frame.maxX + outerGap
-        }
-        if hitFrames != lastReportedAgentFrames {
-            lastReportedAgentFrames = hitFrames
-            onAgentFramesChanged?(hitFrames)
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        if let frame = clockHitFrame, frame.contains(point) {
+            onClockClicked?(point)
         }
     }
 
-    private func drawClock() {
-        guard let label = clockLabel else { return }
+    override var acceptsFirstResponder: Bool { false }
+}
+
+final class BarClockView: NSView {
+    var label: String? {
+        didSet { needsDisplay = true }
+    }
+
+    var notchDepth: Double = 0 {
+        didSet { needsDisplay = true }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let label else { return }
         let attributes: [NSAttributedString.Key: Any] = [
             .font: BarStyle.statusFont(),
             .foregroundColor: BarStyle.textColor(alpha: BarStyle.textAlpha),
@@ -719,26 +745,20 @@ final class BarPanelView: NSView {
             withAttributes: attributes
         )
     }
-
-    override func mouseDown(with event: NSEvent) {
-        let point = convert(event.locationInWindow, from: nil)
-        if let frame = clockHitFrame, frame.contains(point) {
-            onClockClicked?(point)
-        }
-    }
-
-    override var acceptsFirstResponder: Bool { false }
 }
 
 final class CalendarPopupPanel: NSPanel {
-    static func size(forScreenWidth screenWidth: CGFloat, notchWidth: CGFloat) -> CGSize {
+    static func size(forScreenWidth screenWidth: CGFloat, notchWidth: CGFloat, columns: Int) -> CGSize {
         CGSize(
-            width: BarGeometry.calendarBadgeWidth(screenWidth: screenWidth, notchWidth: notchWidth),
+            width: BarGeometry.calendarBadgeWidth(screenWidth: screenWidth, notchWidth: notchWidth, columns: columns),
             height: defaultHeight
         )
     }
 
     static let defaultHeight: CGFloat = 500
+    static var titleBottom: CGFloat { defaultHeight - CalendarPopupView.titleHeight }
+
+    let view: CalendarPopupView
 
     init(
         frame: NSRect,
@@ -746,15 +766,26 @@ final class CalendarPopupPanel: NSPanel {
         timeZone: TimeZone,
         contentTopInset: CGFloat,
         overlayClockText: String?,
-        dnsSelection: DnsSelection,
-        dnsLatency: [DnsProvider: Int?],
-        controllerMode: ControllerModeViewState,
+        columns: Int,
         onNavigate: @escaping (Int) -> Void,
         onTodayRequested: @escaping () -> Void,
         onDnsSelected: @escaping (DnsProvider) -> Void,
         onControllerModeToggle: @escaping () -> Void,
         onCloseRequested: @escaping () -> Void
     ) {
+        view = CalendarPopupView(
+            frame: NSRect(origin: .zero, size: frame.size),
+            month: month,
+            timeZone: timeZone,
+            contentTopInset: contentTopInset,
+            overlayClockText: overlayClockText,
+            columns: columns,
+            onNavigate: onNavigate,
+            onTodayRequested: onTodayRequested,
+            onDnsSelected: onDnsSelected,
+            onControllerModeToggle: onControllerModeToggle,
+            onCloseRequested: onCloseRequested
+        )
         super.init(
             contentRect: frame,
             styleMask: [.borderless, .nonactivatingPanel],
@@ -767,41 +798,15 @@ final class CalendarPopupPanel: NSPanel {
         hasShadow = false
         hidesOnDeactivate = false
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        contentView = CalendarPopupView(
-            frame: NSRect(origin: .zero, size: frame.size),
-            month: month,
-            timeZone: timeZone,
-            contentTopInset: contentTopInset,
-            overlayClockText: overlayClockText,
-            dnsSelection: dnsSelection,
-            dnsLatency: dnsLatency,
-            controllerMode: controllerMode,
-            onNavigate: onNavigate,
-            onTodayRequested: onTodayRequested,
-            onDnsSelected: onDnsSelected,
-            onControllerModeToggle: onControllerModeToggle,
-            onCloseRequested: onCloseRequested
-        )
+        contentView = view
     }
 
     func redraw(with month: BarCalendarSpec) {
-        (contentView as? CalendarPopupView)?.updateMonth(month)
+        view.updateMonth(month)
     }
 
     func updateOverlayClock(_ text: String?) {
-        (contentView as? CalendarPopupView)?.updateOverlayClock(text)
-    }
-
-    func updateDnsSelection(_ selection: DnsSelection) {
-        (contentView as? CalendarPopupView)?.updateDnsSelection(selection)
-    }
-
-    func updateDnsLatency(_ results: [DnsProvider: Int?]) {
-        (contentView as? CalendarPopupView)?.updateDnsLatency(results)
-    }
-
-    func updateControllerMode(_ state: ControllerModeViewState) {
-        (contentView as? CalendarPopupView)?.updateControllerMode(state)
+        view.updateOverlayClock(text)
     }
 }
 
@@ -812,11 +817,9 @@ final class CalendarPopupView: NSView {
     static let weekdayHeight: CGFloat = 30
     static let rowHeight: CGFloat = 42
 
-    static func calendarColumnWidth(totalWidth: CGFloat) -> CGFloat {
-        (totalWidth / 2).rounded(.down)
-    }
     static var cornerRadius: CGFloat { CalendarPopupBadgeShape.bottomRadius }
     private let contentTopInset: CGFloat
+    private let columnCount: Int
     private var overlayClockText: String?
 
     private var month: BarCalendarSpec
@@ -828,11 +831,6 @@ final class CalendarPopupView: NSView {
     private let onControllerModeToggle: () -> Void
     private let onCloseRequested: () -> Void
 
-    private var dnsSelection: DnsSelection
-    private var controllerMode: ControllerModeViewState
-
-    private var dnsLatencyMilliseconds: [DnsProvider: Int?]
-
     enum HitZone: Equatable {
         case prevMonth, nextMonth, todayButton, day(Int)
         case dns(DnsProvider)
@@ -840,15 +838,16 @@ final class CalendarPopupView: NSView {
     }
     private var hitZones: [(HitZone, NSRect)] = []
 
+    private var headingItems: [any BarItem] = []
+    private var sectionItems: [any BarItem] = []
+
     init(
         frame: NSRect,
         month: BarCalendarSpec,
         timeZone: TimeZone,
         contentTopInset: CGFloat,
         overlayClockText: String?,
-        dnsSelection: DnsSelection,
-        dnsLatency: [DnsProvider: Int?],
-        controllerMode: ControllerModeViewState,
+        columns: Int,
         onNavigate: @escaping (Int) -> Void,
         onTodayRequested: @escaping () -> Void,
         onDnsSelected: @escaping (DnsProvider) -> Void,
@@ -859,9 +858,7 @@ final class CalendarPopupView: NSView {
         self.timeZone = timeZone
         self.contentTopInset = max(0, contentTopInset)
         self.overlayClockText = overlayClockText
-        self.dnsSelection = dnsSelection
-        self.dnsLatencyMilliseconds = dnsLatency
-        self.controllerMode = controllerMode
+        self.columnCount = columns
         self.onNavigate = onNavigate
         self.onTodayRequested = onTodayRequested
         self.onDnsSelected = onDnsSelected
@@ -887,22 +884,54 @@ final class CalendarPopupView: NSView {
         needsDisplay = true
     }
 
-    func updateDnsSelection(_ selection: DnsSelection) {
-        guard selection != dnsSelection else { return }
-        dnsSelection = selection
-        needsDisplay = true
+    func setBarItems(heading: [any BarItem], section: [any BarItem]) {
+        removeBarItems()
+        headingItems = heading
+        sectionItems = section
+        for item in barItems {
+            item.onExtentChanged = { [weak self] in self?.layoutBarItems() }
+        }
+        layoutBarItems()
     }
 
-    func updateDnsLatency(_ results: [DnsProvider: Int?]) {
-        guard results != dnsLatencyMilliseconds else { return }
-        dnsLatencyMilliseconds = results
-        needsDisplay = true
+    func removeBarItems() {
+        for item in barItems {
+            item.onExtentChanged = nil
+            if item.superview != nil {
+                item.hidden()
+                item.removeFromSuperview()
+            }
+        }
+        headingItems = []
+        sectionItems = []
     }
 
-    func updateControllerMode(_ state: ControllerModeViewState) {
-        guard state != controllerMode else { return }
-        controllerMode = state
-        needsDisplay = true
+    private var barItems: [any BarItem] { headingItems + sectionItems }
+
+    private func layoutBarItems() {
+        let titleBottom = contentTopY - Self.titleHeight
+        let frames = BarGeometry.headingFrames(
+            extents: headingItems.map(\.extent),
+            leftColumnWidth: leftColumnWidth,
+            titleBottom: titleBottom,
+            sideColumn: columnCount > 1
+        ) + BarGeometry.sectionFrames(
+            extents: sectionItems.map(\.extent),
+            leftColumnWidth: leftColumnWidth,
+            titleBottom: titleBottom
+        )
+        for (item, frame) in zip(barItems, frames) {
+            if let frame {
+                item.frame = frame
+                if item.superview == nil {
+                    addSubview(item)
+                    item.shown()
+                }
+            } else if item.superview != nil {
+                item.hidden()
+                item.removeFromSuperview()
+            }
+        }
     }
 
     private func computeGrid() {
@@ -920,7 +949,9 @@ final class CalendarPopupView: NSView {
 
     private var columns: CGFloat { 7 }
 
-    private var leftColumnWidth: CGFloat { Self.calendarColumnWidth(totalWidth: bounds.width) }
+    private var leftColumnWidth: CGFloat {
+        BarGeometry.calendarColumnWidth(totalWidth: bounds.width, columns: columnCount)
+    }
 
     private func cellFrame(row: Int, column: Int) -> NSRect {
         let usableWidth = leftColumnWidth - Self.paddingH * 2
@@ -1100,109 +1131,21 @@ final class CalendarPopupView: NSView {
             }
         }
 
-        let dnsTitleAttributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 17, weight: .semibold),
-            .foregroundColor: NSColor.white,
-        ]
-        if let icon = NSImage(systemSymbolName: "network", accessibilityDescription: nil)?
-            .withSymbolConfiguration(symbolConfig) {
-            icon.draw(in: NSRect(x: leftColumnWidth + 20, y: titleBottom + 11, width: 22, height: 22))
-        }
-        ("DNS" as NSString).draw(
-            at: NSPoint(x: leftColumnWidth + 50, y: titleBottom + 12),
-            withAttributes: dnsTitleAttributes
-        )
-
-        let dimmed = dnsSelection == .pending
-        let cardWidth = leftColumnWidth - 32
-        let cardHeight: CGFloat = 48
-        let cardGap: CGFloat = 10
         let cardTop = titleBottom - 14
         for (index, provider) in DnsProvider.allCases.enumerated() {
-            let frame = NSRect(
-                x: leftColumnWidth + 16,
-                y: cardTop - cardHeight - CGFloat(index) * (cardHeight + cardGap),
-                width: cardWidth,
-                height: cardHeight
-            )
-            let active = dnsSelection == .provider(provider)
-            let card = NSBezierPath(roundedRect: frame, xRadius: 8, yRadius: 8)
-            NSColor.white.withAlphaComponent((active ? 0.12 : 0.06) * (dimmed ? 0.5 : 1)).setFill()
-            card.fill()
-            NSColor.white.withAlphaComponent((active ? 0.85 : 0.30) * (dimmed ? 0.5 : 1)).setStroke()
-            card.lineWidth = 1
-            card.stroke()
-            let cardTitleAttributes: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
-                .foregroundColor: NSColor.white.withAlphaComponent((active ? 1 : 0.85) * (dimmed ? 0.5 : 1)),
-            ]
-            let iconFrame = NSRect(x: frame.minX + 14, y: frame.midY - 9, width: 18, height: 18)
-            switch provider {
-            case .cloudflare:
-                BarAssets.cloudflareIcon?.draw(in: iconFrame)
-            case .google:
-                BarAssets.googleIcon?.draw(in: iconFrame)
-            case .dhcp:
-                let routerConfig = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium)
-                    .applying(NSImage.SymbolConfiguration(hierarchicalColor: .white))
-                NSImage(systemSymbolName: "wifi.router", accessibilityDescription: nil)?
-                    .withSymbolConfiguration(routerConfig)?
-                    .draw(in: iconFrame)
-            }
-            (provider.rawValue as NSString).draw(
-                at: NSPoint(x: frame.minX + 40, y: frame.midY - 8),
-                withAttributes: cardTitleAttributes
-            )
-            let latencyText: String
-            if let sample = dnsLatencyMilliseconds[provider] {
-                latencyText = sample.map { "\($0) ms" } ?? "—"
-            } else {
-                latencyText = "…"
-            }
-            let latencyAttributes: [NSAttributedString.Key: Any] = [
-                .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
-                .foregroundColor: NSColor.white.withAlphaComponent(0.7 * (dimmed ? 0.5 : 1)),
-            ]
-            let latencySize = (latencyText as NSString).size(withAttributes: latencyAttributes)
-            (latencyText as NSString).draw(
-                at: NSPoint(
-                    x: frame.maxX - 16 - latencySize.width,
-                    y: frame.midY - latencySize.height / 2
-                ),
-                withAttributes: latencyAttributes
-            )
-            zones.append((.dns(provider), frame))
+            zones.append((
+                .dns(provider),
+                NSRect(x: leftColumnWidth + 16, y: cardTop - 48 - CGFloat(index) * 58, width: leftColumnWidth - 32, height: 48)
+            ))
         }
-
-        let controllerFrame = Self.controllerModeCardFrame(
-            leftColumnWidth: leftColumnWidth,
-            cardTop: cardTop,
-            providerCount: DnsProvider.allCases.count
-        )
-        let controllerCard = NSBezierPath(roundedRect: controllerFrame, xRadius: 8, yRadius: 8)
-        let modeIsSteam = controllerMode == .steam
-        NSColor.white.withAlphaComponent(modeIsSteam ? 0.12 : 0.06).setFill()
-        controllerCard.fill()
-        NSColor.white.withAlphaComponent(controllerMode == .unavailable ? 0.2 : 0.5).setStroke()
-        controllerCard.lineWidth = 1
-        controllerCard.stroke()
-        let controllerTitleAttributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
-            .foregroundColor: NSColor.white.withAlphaComponent(controllerMode == .unavailable ? 0.58 : 0.95),
-        ]
-        let controllerDetailAttributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 10, weight: .medium),
-            .foregroundColor: NSColor.white.withAlphaComponent(0.58),
-        ]
-        (controllerMode.title as NSString).draw(
-            at: NSPoint(x: controllerFrame.minX + 14, y: controllerFrame.maxY - 25),
-            withAttributes: controllerTitleAttributes
-        )
-        (controllerMode.detail as NSString).draw(
-            at: NSPoint(x: controllerFrame.minX + 14, y: controllerFrame.minY + 11),
-            withAttributes: controllerDetailAttributes
-        )
-        zones.append((.controllerMode, controllerFrame))
+        zones.append((
+            .controllerMode,
+            Self.controllerModeCardFrame(
+                leftColumnWidth: leftColumnWidth,
+                cardTop: cardTop,
+                providerCount: DnsProvider.allCases.count
+            )
+        ))
         hitZones = zones
     }
 

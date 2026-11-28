@@ -1,6 +1,7 @@
 { lib }:
 let
   inherit (lib) concatLists concatStringsSep imap0 mapAttrsToList;
+  schema = import ./mac-overflow-overview-settings.nix { inherit lib; };
   inherit (lib.strings) escape;
   parts = [ "core" "binds" "plugin" ];
   quote = text: "\"" + escape [ "\\" "\"" ] text + "\"";
@@ -100,17 +101,11 @@ let
 in
 {
   toConfigText = settings:
-    let
-      names = builtins.attrNames settings;
-      unknown = builtins.filter (name: !builtins.elem name parts) names;
-      blocks = concatLists (map (
-        name:
-        if builtins.elem name names then
-          if settings.${name} == null then throw "settings.${name} is null; leave the part out instead" else render.${name} settings.${name}
-        else [ ]
-      ) parts);
-    in
-    if !builtins.isAttrs settings then throw "settings is ${typeName settings}; it is an attribute set of core, binds and plugin"
-    else if unknown != [ ] then throw "settings.${builtins.head unknown} is not one of core, binds, plugin"
-    else concatStringsSep "\n" blocks;
+    if !builtins.isAttrs settings then
+      throw "settings is ${typeName settings}; it is an attribute set of core, binds and plugin"
+    else
+      let evaluated = schema.extendModules { modules = [ { config = settings; } ]; }; in
+      builtins.deepSeq evaluated.config (concatStringsSep "\n" (concatLists (map (
+        name: if settings ? ${name} then render.${name} settings.${name} else [ ]
+      ) parts)));
 }

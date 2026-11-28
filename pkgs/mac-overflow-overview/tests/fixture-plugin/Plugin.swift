@@ -1,6 +1,6 @@
 import OverflowKit
 
-public final class Feature: OverflowPlugin {
+public final class Feature: OverflowPlugin, BarPlugin {
     public init(context: PluginContext) {}
 
     init() {}
@@ -14,7 +14,7 @@ public final class Feature: OverflowPlugin {
     public func stop() {}
 }
 
-extension Feature: BarPlugin {
+extension Feature {
     public convenience init(context: BarContext) {
         self.init()
     }

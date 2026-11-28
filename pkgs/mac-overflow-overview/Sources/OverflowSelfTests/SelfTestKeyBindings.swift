@@ -128,7 +128,7 @@ extension SelfTest {
                 && parsed("cmd+code:102") == Chord(modifiers: .command, keyCode: 102)
                 && parsed("alt+shift+cmd+ctrl+space")
                     == Chord(modifiers: [.command, .alternate, .control, .shift], keyCode: 49),
-            "a chord text is cmd, ctrl, alt and shift in any order, joined by + to one key name, with or without spaces"
+            "a chord text is cmd, alt, ctrl and shift in any order, joined by + to one key name, with or without spaces"
         )
         check(
             ["", "cmd", "+h", "cmd++h", "cmd+cmd+h", "hyper+h", "fn+h", "cmd+H", "cmd+F1", "cmd+code:", "cmd+code:x"]
@@ -187,46 +187,49 @@ extension SelfTest {
     }
 
     mutating func bindsResolveAgainstTheInstalledCommands() {
-        let plugins = PluginChords()
-        plugins.add(
-            PluginChordSpec(keyCode: 57, modifiers: [], request: Ipc.Request(command: "caps-overlay:toggle"), isEnabled: { true }),
-            owner: "caps-overlay"
-        )
         let load = Config.parse(
             """
             [binds]
             "cmd+shift+h" = "move left"
             cmd+q = none
             caps-lock = "caps-overlay:toggle"
+            cmd+w = "wallpaper:toggle"
             hyper+x = focus left
-            cmd+x = focuss left
-            cmd+x = "wallpaper:toggle"
+            cmd+l = focuss left
+            cmd+x = "kitty-tint:toggle"
             cmd+h = fullscreen
             cmd+h = close
             cmd+y = none extra
             """
         )
-        let resolved = KeyBindings.resolve(load.binds, plugins: plugins)
+        let resolved = KeyBindings.resolve(load.binds, pluginCommands: ["caps-overlay:toggle", "wallpaper:toggle"])
         check(
             resolved.table == [
                 Chord(modifiers: [.command, .shift], keyCode: 4): Ipc.Request(command: "move", args: ["left"]),
                 Chord(modifiers: .command, keyCode: 12): nil,
                 Chord(modifiers: [], keyCode: 57): Ipc.Request(command: "caps-overlay:toggle"),
+                Chord(modifiers: .command, keyCode: 13): Ipc.Request(command: "wallpaper:toggle"),
                 Chord(modifiers: .command, keyCode: 4): Ipc.Request(command: "close"),
             ],
-            "a binding is quoted or bare, none unbinds the chord, a registered plugin command parses, and the last of two lines wins"
+            "a binding is quoted or bare, none unbinds the chord, an installed plugin's command binds with or without a chord of its own, and the last of two lines wins"
         )
         check(
             resolved.issues.map(\.description) == [
-                "line 5, [binds]: `hyper+x` does not name a chord: cmd, ctrl, alt and shift joined by + to one key; the line is skipped",
-                "line 6, [binds]: `cmd+x` names no installed command: `focuss left`; the line is skipped",
-                "line 7, [binds]: `cmd+x` names no installed command: `wallpaper:toggle`; the line is skipped",
-                "line 9, [binds]: `cmd+h` is bound twice in [binds]; the last line wins",
-                "line 10, [binds]: `cmd+y` names no installed command: `none extra`; the line is skipped",
+                "line 6, [binds]: `hyper+x` does not name a chord: cmd, ctrl, alt and shift joined by + to one key; the line is skipped",
+                "line 7, [binds]: `cmd+l` names no installed command: `focuss left`; the line is skipped",
+                "line 8, [binds]: `cmd+x` names no installed command: `kitty-tint:toggle`; the line is skipped",
+                "line 10, [binds]: `cmd+h` is bound twice in [binds]; the last line wins",
+                "line 11, [binds]: `cmd+y` names no installed command: `none extra`; the line is skipped",
             ],
-            "a chord that does not parse, a command nobody installed and a chord bound twice are each one issue at its line, and a dropped line leaves the default"
+            "a chord that does not parse, a command nobody installed and a chord bound twice are each one issue at its line"
         )
-        let empty = KeyBindings.resolve(Config.parse("visible-columns = 3").binds, plugins: PluginChords())
+        let map = KeyMap(user: resolved.table, plugins: PluginChords())
+        check(
+            map.request(keyCode: 37, modifiers: .command) == Ipc.Request(command: "focus", args: ["right"])
+                && map.request(keyCode: 13, modifiers: .command) == Ipc.Request(command: "wallpaper:toggle"),
+            "a dropped line leaves the default for its chord, and a bound plugin command answers from the user table"
+        )
+        let empty = KeyBindings.resolve(Config.parse("visible-columns = 3").binds, pluginCommands: [])
         check(empty.table.isEmpty && empty.issues.isEmpty, "no [binds] lines resolve to no user bindings and no issue")
     }
 
@@ -238,7 +241,7 @@ extension SelfTest {
             PluginChordSpec(keyCode: 57, modifiers: [], request: toggle, isEnabled: { enabled }), owner: "caps-overlay"
         )
         let binds = KeyBindings.resolve(
-            Config.parse("[binds]\ncmd+h = \"move left\"\ncmd+q = none").binds, plugins: plugins
+            Config.parse("[binds]\ncmd+h = \"move left\"\ncmd+q = none").binds, pluginCommands: []
         ).table
         let map = KeyMap(user: binds, plugins: plugins)
         check(
@@ -255,7 +258,7 @@ extension SelfTest {
         enabled = false
         check(map.request(keyCode: 57, modifiers: []) == nil, "a plugin's chord whose plugin is disabled answers nothing")
         enabled = true
-        let silenced = KeyBindings.resolve(Config.parse("[binds]\ncaps-lock = none").binds, plugins: plugins).table
+        let silenced = KeyBindings.resolve(Config.parse("[binds]\ncaps-lock = none").binds, pluginCommands: []).table
         check(
             KeyMap(user: silenced, plugins: plugins).request(keyCode: 57, modifiers: []) == nil,
             "a user binding of none silences a plugin's chord too"

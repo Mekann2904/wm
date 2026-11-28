@@ -148,7 +148,7 @@ chord(kVK_ANSI_H, [.command]): request("focus", ["left"]),
         return Chord(modifiers: modifiers, keyCode: keyCode)
     }
 
-    static func resolve(_ binds: [ConfigLoad.BindLine], plugins: PluginChords) -> Resolved {
+    static func resolve(_ binds: [ConfigLoad.BindLine], pluginCommands: Set<String>) -> Resolved {
         var resolved = Resolved()
         for bind in binds {
             let chordText = Config.unquoted(bind.chord) ?? bind.chord
@@ -165,7 +165,7 @@ chord(kVK_ANSI_H, [.command]): request("focus", ["left"]),
                 request = nil
             } else {
                 guard let parsed = Ipc.parseArguments(
-                    command.split(separator: " ").map(String.init), pluginCommands: plugins.commandNames
+                    command.split(separator: " ").map(String.init), pluginCommands: pluginCommands
                 ) else {
                     drop("names no installed command: `\(command)`; the line is skipped")
                     continue

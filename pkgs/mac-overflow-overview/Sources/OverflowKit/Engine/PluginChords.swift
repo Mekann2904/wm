@@ -8,10 +8,6 @@ final class PluginChords {
 
     private var entries: [Chord: Entry] = [:]
 
-    var commandNames: Set<String> {
-        Set(entries.values.map(\.spec.request.command))
-    }
-
     func entry(for chord: Chord) -> Entry? {
         entries[chord]
     }

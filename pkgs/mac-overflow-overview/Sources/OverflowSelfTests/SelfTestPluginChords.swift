@@ -15,8 +15,8 @@ extension SelfTest {
         var accepted = true
         let lines = capturedStderr { accepted = registry.add(caps, owner: "caps-overlay") }
         check(
-            accepted && lines.isEmpty && registry.commandNames == ["caps-overlay:toggle"],
-            "a plugin registers a chord under its name without a line, and the chord's command is a name [binds] may call"
+            accepted && lines.isEmpty,
+            "a plugin registers a chord under its name without a line"
         )
         check(
             registry.request(keyCode: 57, modifiers: []) == caps.request

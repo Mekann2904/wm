@@ -95,24 +95,23 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
             backgroundChanged: engine.backgroundChanged
         )
         self.events = events
+        for installed in installed {
+            for command in installed.type.commands {
+                engine.add(command: command, owner: installed.name)
+            }
+        }
         plugins = installed.map { installed in
             let context = PluginContext(
                 config: config, events: events, host: engine, settings: load.settings(for: installed.name)
             )
-            let plugin = engine.serving(installed.name) { () -> any OverflowPlugin in
-                let plugin = installed.type.init(context: context)
-                for command in installed.type.commands {
-                    engine.add(command: command, owner: installed.name)
-                }
-                return plugin
-            }
+            let plugin = engine.serving(installed.name) { installed.type.init(context: context) }
             return (installed.name, plugin, context.settings)
         }
         super.init()
         handlerBox.handler = { [weak self] request, respond in
             self?.handle(request, respond: respond) ?? respond(.failure("daemon gone"))
         }
-        let binds = KeyBindings.resolve(load.binds, plugins: engine.chords)
+        let binds = KeyBindings.resolve(load.binds, pluginCommands: engine.commands.names)
         input.keyMap = KeyMap(user: binds.table, plugins: engine.chords)
         noteConfigIssues(
             load.issues + load.unclaimedSections(plugins: installed.map(\.name)) + settingsReports + binds.issues
@@ -494,7 +493,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
             }
             engine.reloadConfig(load.config)
             input.updateConfig(load.config)
-            let binds = KeyBindings.resolve(load.binds, plugins: engine.chords)
+            let binds = KeyBindings.resolve(load.binds, pluginCommands: engine.commands.names)
             input.keyMap = KeyMap(user: binds.table, plugins: engine.chords)
             for index in plugins.indices {
                 let settings = load.settings(for: plugins[index].name)

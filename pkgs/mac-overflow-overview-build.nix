@@ -180,6 +180,15 @@ PROBES
   installPhase = ''
     runHook preInstall
     install -Dm555 mac-overflow-overview $out/bin/mac-overflow-overview
+    plugins=( ${escapeShellArgs selected} )
+    for name in ''${plugins[@]}; do
+      dir=plugins/$name
+      [ -d "$dir" ] || dir=external/$name
+      if [ -d "$dir/integrations" ]; then
+        mkdir -p "$out/share/mac-overflow-overview/$name"
+        cp -R "$dir/integrations" "$out/share/mac-overflow-overview/$name/integrations"
+      fi
+    done
     runHook postInstall
   '';
 

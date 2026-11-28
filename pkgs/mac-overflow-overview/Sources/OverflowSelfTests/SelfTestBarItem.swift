@@ -8,7 +8,7 @@ private final class FixtureItem: NSView, BarItem {
     var shownCount = 0
     var hiddenCount = 0
 
-    private let size: CGFloat
+    var size: CGFloat
 
     init(_ size: CGFloat) {
         self.size = size
@@ -131,6 +131,14 @@ extension SelfTest {
         notchedPopup.mouseDown(with: leftPress(at: NSPoint(x: 600, y: 520)))
         check(closes == 1 && cards.presses.count == 1, "a press in the popup's top inset closes it without reaching an item")
 
+        cards.size = 100
+        cards.onExtentChanged?()
+        check(
+            cards.frame == NSRect(x: 520, y: 342, width: 520, height: 100)
+                && controller.frame == NSRect(x: 520, y: 270, width: 520, height: 58),
+            "a popup item that announces a new extent is laid out again, and so is the section below it"
+        )
+
         let headings = BarGeometry.headingFrames(extents: [68, 40], leftColumnWidth: 520, titleBottom: 456, sideColumn: true)
         check(
             headings == [NSRect(x: 540, y: 456, width: 68, height: 44), NSRect(x: 632, y: 456, width: 40, height: 44)]
@@ -178,11 +186,15 @@ extension SelfTest {
             view.setLeadingItems([placed, empty])
             let placedRight = placed.shownCount == 1 && placed.frame == NSRect(x: 692, y: 0, width: 100, height: 57)
                 && empty.shownCount == 0 && !empty.isPlaced
+            placed.size = 50
+            placed.onExtentChanged?()
+            let relaid = placed.frame == NSRect(x: 742, y: 0, width: 50, height: 57)
             view.removeLeadingItems()
             check(
                 placedRight && placed.hiddenCount == 1 && !placed.isPlaced && empty.hiddenCount == 0,
                 "a strip shows its leading item 8 pt left of its centre and hides it on removal; a zero-extent item is never shown or hidden"
             )
+            check(relaid, "a strip item that announces a new extent is laid out again, still 8 pt left of the centre")
         }
         check(shownItem == nil && emptyItem == nil, "a rebuilt strip releases the items it stopped showing")
     }

@@ -90,287 +90,66 @@ macOSのWindowServerは、windowを完全に画面外へ動かそうとすると
 
 ## maximize (Hyprland `fullscreen` mode 1 parity)
 
-`fullscreen`コマンド (Option+F / `mac-overflow-overview fullscreen [toggle|on|off]`) は
-Hyprlandの`hl.dsp.window.fullscreen({ mode = 1 })` (maximize) を再現する。
-Hyprlandではmaximizeはcompositor coreの担当でpluginはlayoutを提供するだけのため、
-macOS版ではengineがcore相当も持つ (`EngineMaximize.swift`)。挙動はHyprland 0.55.4
-実装に合わせる:
+`fullscreen`コマンド (Option+F、`mac-overflow-overview fullscreen [toggle|on|off]`) は、Hyprlandの`hl.dsp.window.fullscreen({ mode = 1 })` (maximize) を再現する。Hyprlandではmaximizeはcompositor coreの担当で、pluginはlayoutを提供するだけである。macOS版ではengineがcoreの分も持つ (`Sources/OverflowKit/Engine/EngineMaximize.swift`)。
 
-- **frame**: 最大化windowのscreen boxは常にtiling area (core `CAlgorithm::recalculate`
-  の`FSMODE_MAXIMIZED`分岐が`Space::workArea()`へpinし続けるのと同じbox)。
-  `resolveTargetBoxes`がそのwindowのboxだけを差し替えるため、model上のcolumn slotは
-  保持され、pan・column密度変更・隣windowの移動は裏で普通にreflowし続ける
-- **workspaceに1個**: 別windowをmaximizeすると既存は自動でunmaximize
-  (core `setWindowFullscreenState`)。unmaximize時はslotのcolumn boxを再publishして
-  元に戻す (pluginの`RECALCULATE_REASON_TOGGLE_FULLSCREEN` cache破棄と同じ役割)
-- **focus lock**: 最大化中は方向focus・follow-mouse・pan後のfocus handoffが裏の
-  windowへ届かない (coreのwindow-from-point fullscreen優先とdirection検索skip)。
-  ただしmacOSはappが自分でfocusを奪えるため、AXからの外部focus報告は
-  あえて受け入れる (奪い合いになるため。次のfocusコマンドでmaximizeへ戻る)
-- **移動no-op**: 最大化window自体の`move`は無視 (core `moveWindowOrGroup`の
-  `isFullscreen`早期return)。title-bar dragも持ち上げ無し・dropでtiling areaへ
-  snap-back (compositorのno-op相当のmacOS表現)。workspace移動
-  (`move-node-to-workspace`・overview drag) するとmaximizeは移動先workspaceへ付いていく
-- **overview**: 最大化windowはreal box (見えているpage領域) をslotとは別に描き、
-  他previewの上に重ねる (plugin `windowPreviewBox` + `fullscreenTargets`を最後に描く
-  のと同じ)。hit-testも最前面優先
-- **永続化**: `Workspace.maximized`はstate.jsonへ保存・復元し (v5 snapshotと互換、
-  daemon再起動を跨いで維持)、`status`の各workspaceに`maximized`として出る
-- native fullscreen (緑ボタン / mode 0) は従来どおり管理外 ([READMEの「制約」](../README.md#制約))
-  通常tiling中もfocused windowには`Sources/OverflowKit/UI/ActiveBorder.swift`がactive gradientの枠を
-  付ける (Hyprland `col.active_border`相当): DropIndicatorと同じ作りのclick-through
-  panel 1枚をwindowの実際のframeへ重ね、幅は`border_size`そのまま (`size = 0`で
-  Hyprland同様無効)。frameはwindow-serverの単一window query (~1ms、AX IPCなし)
-  で追跡する — daemonの書いたframeではなく実frameを見るため、AX書込が遅れる
-  busyなappでもwindowと枠は離れない。移動中 (自前animation・armed drag・frame変化
-  の0.5秒後まで・mouse chord入力直後) はdisplay link rate、安定後は約10Hzの低速
-  pollへ落ちて常時負荷を避ける。overview開中・駐機corner (1pt sliver)・管理外
-  windowへのfocus切替中は枠を消す。inactive色の枠は全実windowには描かない
-  (全window追跡はpanelとqueryがwindow数分必要になるため。overviewがactive/inactive
-  の全体像を持つ)。
-- **角丸**: macOSのwindowはapp自身が角を丸めており (標準的なAppKit windowは
-  Big Sur〜Sequoiaで約10pt、macOS 26 Tahoeはwindow styleごとに変わる — toolbar付きは
-  大きく、titlebarのみは小さい)、公開APIで他processのwindow shapeは読めない。
-  macOS 26+ではSkyLight private symbol `SLSWindowIteratorGetCornerRadii`
-  (JankyBordersがTahoe対応で採用した手法) でwindow serverから各windowの実半径を
-  読む (`AXKernel.windowCornerRadius`、dlopen/dlsym解決 — `_AXUIElementGetWindow`
-  と同じ規律の2つ目にして最後のprivate API。Tahoe実機ではVivaldi 20pt/
-  kitty 0ptのような真値が返る)。解決順はbundle identifier override >
-  owner名override > server実測値 > `[border] corner-radius` (default 10pt)。
-  serverが答を持たない古いmacOSではdefaultと
-  `[border.corner-radius-overrides]` (keyはbundle
-  identifier、fallbackでwindow-serverのowner名) の運用に戻る。実際の半径は
-  `mac-overflow-overview measure-corners` で検証できる: 管理下の全windowを1回だけ
-  SCScreenshotManagerでcaptureし (1px/point)、alpha maskの角を四半円モデルで
-  フィットしてappごとの実半径を報告する。server回答の検証、古いmacOSでの実測、
-  どうしても合わないappのpin出しに使う。実行中だけScreen Recording privacy
-  indicatorが点く (明示的コマンドであり通常tiling中のcaptureは一切行わない)。
-  ringの外側はその半径、内側は幅ぶん引いた半径、overview previewの枠も同じく
-  丸まる (previewのcapture画像自体がappの角丸を含む。半径はpreview scaleに追従し、
-  `0`でHyprland同様の直角になる)。
+- frame。最大化したwindowのscreen上のboxは常にtiling areaである。`Engine.resolveTargetBoxes` (`Sources/OverflowKit/Engine/Engine.swift:497`) はそのwindowのboxだけを差し替える。model上のcolumn slotは保持されるので、pan、column数の変更、隣のwindowの移動は裏でreflowし続ける。
+- workspaceに1個。別のwindowをmaximizeすると、既存のmaximizeは自動で解除される。解除時はslotのcolumn boxを再publishして元に戻す。状態は`WorkspaceState.maximized` (`Sources/OverflowKit/Spaces/WorkspaceStore.swift:9`) で、state.jsonに保存して復元する (`:177`)。`status`の各workspaceに`maximized`として出る。
+- focus lock。最大化中は、方向focus、follow-mouse、pan後のfocus handoffは裏のwindowへ届かない (`Sources/OverflowKit/Engine/EngineFocus.swift:82`)。macOSはappが自分でfocusを奪えるので、AXからの外部のfocus報告は受け入れる。奪い合いになるからである。次のfocusコマンドでmaximizeへ戻る。
+- 移動はno-op。最大化したwindow自身の`move`は無視する。title barのdragも持ち上げず、dropでtiling areaへsnap-backする。workspaceの移動 (`move-node-to-workspace`、overviewのdrag) では、maximizeは移動先のworkspaceへ付いていく。
+- overview。最大化したwindowは、見えているpageの領域をslotとは別に描き、他のpreviewの上に重ねる (`Sources/OverflowKit/UI/Overlay.swift:975`) 。hit-testも最前面を優先する。
+- native fullscreen (緑のbutton、mode 0) は管理外である ([READMEの「制約」](../README.md#制約))。
+
+通常のtiling中も、focused windowには`Sources/OverflowKit/UI/ActiveBorder.swift`がactive gradientの枠を付ける (Hyprlandの`col.active_border`相当)。`DropIndicator`と同じ作りのclick-throughのpanel 1枚をwindowの実際のframeへ重ねる。幅は`border.size`そのまで、`0`なら無効である。frameはwindow serverへの単一windowのqueryで追跡する。daemonが書いたframeではなく実際のframeを見るので、AXの書き込みが遅れるbusyなappでも、windowと枠は離れない。frameが変わってから`changeHold` (0.5秒、`:26`) の間はdisplay linkのrateで追跡し、その後は低速のpollへ落ちる。overviewを開いている間、駐機corner (1ptのsliver) にいる間、管理外のwindowへfocusが移っている間は、枠を消す。inactive色の枠はreal windowには描かない。全windowの追跡はwindow数分のpanelとqueryが要るからである。overviewがactiveとinactiveの全体像を持つ。
+
+角丸。macOSのwindowはapp自身が角を丸めている (標準のAppKit windowは約10pt。macOS 26はwindow styleごとに変わる) 。公開APIでは他のprocessのwindow shapeを読めない。macOS 26以降では、SkyLightのprivate symbol `SLSWindowIteratorGetCornerRadii` (`Sources/OverflowKit/Windows/AXKernel.swift:361`) でwindow serverから各windowの実際の半径を読む (`AXKernel.windowCornerRadius`、`:372`) 。これは`_AXUIElementGetWindow`と同じ規律のprivate APIである。解決順は、bundle identifierのoverride、owner名のoverride、serverの実測値、`[border] corner-radius` (既定10pt) である。serverが答えを持たない古いmacOSでは、既定値と`[border.corner-radius-overrides]` (`Sources/OverflowKit/Support/Config.swift:236`) に戻る。`mac-overflow-overview measure-corners` (`Sources/CLI/main.swift:70`) は、管理下の全windowを一度だけcaptureして、appごとの実際の半径を報告する (`Sources/OverflowKit/Engine/CornerRadiusMeasure.swift`) 。実行中だけScreen Recordingのindicatorが点く。ringの外側はその半径、内側は幅ぶん引いた半径である。overviewのpreviewの枠も同じく丸まる。
+
+経緯。maximizeはHyprland 0.55.4の実装に合わせて導入した。active borderはその後に追加し、角丸のserver読み取りはmacOS 26対応で追加した。
 
 ## サイドパネル
 
-通常画面の右端に、workspace切替の影響を受けないdock領域を置く。内容は複数slot (`[panel.app.N]`)
-で、既定はkitty terminal (`--single-instance --title overflow-panel` で専用windowを起動、
-`overflow-panel` title marker付き。2026-11-16にVivaldi slotから差し替え)。
-caps overlayとは独立に共存する。
+通常画面の右端に、workspace切替の影響を受けないdock領域を置く。内容は複数のslot (`[panel.app.<name>]`、`Sources/OverflowKit/Support/Config.swift:265`) で、既定はkitty terminalの専用windowである。caps overlayとは独立して共存する。
 
-- 画面右端の縦stripをclickすると開閉 (IPCは`panel <toggle|on|off|next|prev>`)。**視覚上あらゆる状態で透明** —
-  idle・hover・開状態のどれでも装飾を描かず、状態はdock window自体の有無が表示する。
-  ただしWindowServerは完全透明 (alpha=0) pixelへclickを配らないため、hit zone全体に
-  1%黒fillを敷いて押せる状態を維持する (実用上視認不可能)。hit zone幅はinner-gap+
-  外側gap (gap内には何もtilingされないためwindowを覆わない)、縦幅はwork areaの実質全長
-  (上下12ptの余白のみ)。pill右端は画面右端に一致するため (右側Dockなし構成)、
-  pointerを行き過ぎさせられないedge targetになる
-- **strip上でscrollすると内容slotを切替える** (下回し=次、上回し=前、wrap)。選択slotのwindowだけがdockに表示され、
-  他のdock済みwindowは右下corner駐機に入る。切替はframe swapのみで予約幅は不変のためtilingは動かない。
-  IPCでも`panel next`/`panel prev`で切替できる
-- 開いている間、primary monitorのtiling areaが「panel幅 + inner-gap」だけ狭まる。幅は
-  `panel-width-fraction` (既定0.25 = 画面幅の1/4、0なら絶対値`panel-width`) がwork areaから計算する。
-  `panel-width`はframeではなく上限値で、読み出しは保存幅と同じ`Engine.clampedPanelWidth`
-  (160pt以上・work areaの6割・上限4096pt) を通る。work areaの6割を超える設定値は6割になる
-  (1920ptのwork areaでは4096ptが1152pt)。
-  2列表示は列を維持したまま狭く追従する (列が減るわけではない)
-- **幅はdragで変更でき、記憶される**: dockの境界は双方向splitter。docked windowの左枠をdragするか、
-  最右columnの右枠 (＝dockの左枠とinner-gap 1つ分だけ離れた境界) をタイリング側からdragすると幅が変わる
-  (clamp: 160pt〜work areaの6割)。
-  drag中は毎tick (40ms throttle) 予約幅が追従し、tilingは手の下でreal timeに動く — dock側からdragすれば
-  panel windowが手に追従し (`previewPanelUserResize`)、タイリング側からdragすればdock windowが境界へ再接着して
-  追従する (`previewPanelBoundaryResize`。手が持っているのはtiled windowのためdockのframeはengineが動かす)。
-  解放時にdockは右端へ再接着しtiling予約が追従、幅は`state.json` (schema v6) の`MonitorSnapshot.panelWidth`へ
-  ディスプレイごとに永続化され、toggle・daemon再起動・rebuildを跨いで維持される。display UUIDを持つディスプレイは
-  解像度変更や再接続 (runtime idの振り直し) も跨ぐ。UUIDを返さないディスプレイの`runtime:` keyはidが変わると一致せず、
-  保存幅は引き継がれない。restoreが復元しなかったディスプレイ (不在・suspended・WindowServer sessionやnative Spaceの
-  不一致) の幅も、schema v10のoptional table (`panelWidthsByDisplay`、`DisplayIdentity` key) からrestore時にseedされるため、
-  休眠contextがinstallされなくてもdockの幅へ戻る。休眠contextがinstallされるときは、そのcontextの記録の幅が使われる。
-  休眠自体も同じWindowServer sessionと記録済みのnative Spaceを要し、どちらかが欠けるとそのsnapshotごと落ちるが、
-  幅と密度はtableに残る。密度も幅も休眠contextで既定へ巻き戻らない。設定値は初期既定に降格。位置dragと高さ変更はrubber-bandで戻る
-- **最大化** (Hyprland maximize parity): 表示中slotのwindowは`fullscreen` (Option+F / IPC `fullscreen toggle`) で
-  tiling area全体へ最大化できる。最大化中はdock予約が消えてtiling columnは全幅へ再layoutされ、外枠dragで解除。
-  slot切替・panel閉・window破棄で最大化は自動クリア
-- panel windowはworkspace modelの外に置くため、workspace切替・pan・overview dropは
-  構造的にpanelへ触れない。閉じている間は他の非active workspace windowと同じ
-  右下corner駐機 (1pt sliver) に入る
-- 開閉stateはstate.jsonに持たない。daemon再起動時は採用windowのframeから復元する
-  (駐機zoneにあれば閉、dock frameにあれば開 — 2026-08-28改訂。旧「on-screenなら何でも開」は、dock window死亡後に開いた
-  同app新規windowを吸い込んでいた)。
-- **表示windowが死んでもdockは閉じない** (2026-11-12改訂)。意図的なclose (`⌘W`) や
-  app側のupdate relaunchで表示中slotのwindowが死亡した場合、dockは開いたまま予約を保持し、専用windowの
-  再launchで内容を回復する。app生存中なら短時間で、appご消えた場合はsession復元windowの再採用 (dock frame
-  実在による背景採用) を待ってから再launchする。ただしdockに着いてから30秒未満しか生きなかったwindowのcloseが
-  3回連続したslotは、再launchを止めて同じ断念state (閉・予約解放・回復なし) に入る (2026-11-25改訂)。
-  30秒以上生きたwindowのclose、appのquitやupdate relaunch、`panel on`、slot切替はこの予算を
-  初期化する。display再構成で消えたwindowはcloseに数えない。refill timerはarm時のdock displayを記録し、発火時に解決し直すため、
-  表示再構成や、dockが属するnative Spaceへ戻る切替でmonitor contextが変わっても、同じdisplayのdockなら回復は
-  give-upで終わらない。dockのdisplayが別displayへ移った、または消えた再構成だけがtimerを落とす (2026-11-25改訂)。UUIDの無いdisplayはid再発行で`DisplayIdentity`が変わるため、このidentity checkでgive-upする。dockのSpaceを離れている間にrefill timerが発火してもstampは残り、deadline内に戻れば再armしたfireがdockを回復する。deadlineを過ぎて戻った場合は`panelRecoverySweep`がdockを閉じる。規定時間内にwindowが現れなければdockは自ら閉じ、toggleは
-  即座に応答する — 「開いているのに空」の状態を残さない。再launchを予定できないslot (bundle-idの無い
-  owner-name専用slot、launch失敗) は満了を待たずに同じ断念経路を即座に実行し、待機中のlaunch (throttle内) は
-  満了まで保持する。
-- 閉じたwindowを再launchし続けないclose budget。dockに着いてから30秒未満しか生きなかったwindowのcloseが
-  3回連続すると、dockは再launchせず閉じて予約を解放する。30秒以上生きたwindowのclose、appのquit/update relaunch、
-  明示的な`panel on` (開いているdockへの再要求を含む)、`panel next`/scrollのslot切替は回数を初期化する。engineの
-  再構成ではdock windowのidを損失予定として記録し、そのdestroyは数えず回数も初期化しない。生存が確認できたidは、
-  slotがrecordを取り直したとき、Space restoreがwindowを戻したとき、reconcile sweepが2回続けて生存を見たときに
-  損失予定setから外す。1回だけ生存が見えたidはclose animation中の死亡かもしれないのでmarkを残す。
-  macOSはCGWindowIDを再利用するためidはwindow同一性ではない。閉じたdockを開く経路は`panel on`、
-  dock frameでの採用再open、Space restoreで、いずれも回数を初期化するので、その次のclose 1回で再launchに戻る。
-  `panel on`は1回launchし、dock frameでの採用再openとSpace restoreは保存済みのwindowを戻す。slot切替は回数を初期化するが、
-  閉じたdockは開かない。回数と損失予定id setはmemoryのみで、daemon再起動で消える。
-- 採用規則: `[panel.app.N]`の各slotに一致するappの**未所属**standard windowを1件ずつdock。ただし背景採用
-  (reconcile掃引・created通知) が採用できるのはdock contentのみ — 駐機中、dock frame実在、`title-contains` marker一致、
-  panel自身のlaunch待ちのいずれか。明示的な`panel on`は未所属windowを何でも採用できる。
-  caps overlayが`claimFloatingWindow`でfloatingとして主張するwindowは全採用経路から除外され、`panel on`でもdockしない。
-  `panel next`/`prev`でvacant slotへ切り替えたときも背景採用の規則だけを適用し、dock contentがなければそのslotの専用windowを起動する
-  (2026-11-25改訂)。
-  `title-contains` filter
-  (既定では未使用) を持つslotは、titleにその文字列を含むwindowだけを採用する — 起動引数`--title`と対に
-  なるmarkerで、通常tilingされるappから専用windowだけを識別する。workspace columnに所属済みのwindowは引き抜かない
-  (dockは専用windowを持つ)。dock済みの間に開いた同appのwindowは通常どおりtilingされる。`panel on`/slot選択時に
-  未所属windowがないときはappを起動して専用の新規window (`launch-argument`) を作らせ、それをdockする
-- docked windowのdestroy誤検出対策: observerのdestroy ladderと単一window queryで「消えた」となっても、full window list
-  で再検証し、その時点でidがまだ載っていればspuriousとしてrecordとslotをそのまま残す。それでも消えていれば250ms後に
-  再検証し、なお消えていなければじめてdockを解体する。spuriousの間もdock windowは管理されたままで、次の2秒scanの
-  再登録を待たずにmaximizeとrubber-bandの書込みが届く (2026-11-25)。Chromium系appはAX書込みでAX treeを
-  組み替えるためdestroy通知が飛ぶがwindowは生存しており、初版はここでdock解体/再dockを繰り返して予約幅がflipして
-  全windowのtilingが乱れていた (実測: daemon.logに同一window idのdestroyed/dock循環)
-- panel windowの位置dragと高さ変更resizeはrelease後にdock frameへrubber-bandで戻る
-  (幅変更は上記のとおりdrag中から予約に反映され、解放時に確定・永続化 — タイリング側からの境界dragも同様)。
-  panelにfocusがある間の`focus`/`move`/`fullscreen`はno-op (またはfirst-available focus)。
-  follow-mouseはpanel上でfocusを変えない (`panelContains` gate — panel領域のpointerで下のwindowを狙わず、
-  clickでmacOSが自然にactivateする)。そのためpanel click後もfocusが奪われず、Option+F (最大化) がpanelに届く
-- 横scrollのpan glide (animation有効時) もpanelを乱さない: staging/退出stripはmonitor端
-  (完全に画面外) を使う (`panEdgeFrame`の`screen`引数 — tiling area右端はdock左端という内部境界で、
-  そこに静止させるとcolumn本体がdock帯の上に乗る)。さらにdockが開いている間、右側affinityの入退出columnは
-  sweepせず直接snapする (`panSlidePlan`の`dockOnRight` — 入場columnは自slotへ着地、退場columnはcorner駐機へ移動。
-  macOSにはlayer-shellがなく、dock帯の横切りの裏側へ隠す手段がない。AXRaiseはChromium系が無視するため信頼できない。
-  columnがdock境界で出現/消滅するのは「dockの裏から出てきた」見え方で、Hyprlandのlayer panelが無料で隠してくれるのと同じ)。
-  実ウィンドウがdock帯を横切ることは構造的に起きない
-- 既知の制限: animation有効時 (`animation.duration-ms > 0`) のworkspace slide中のみ、
-  slide proxyの不透明coverが数十ms panelを覆う (duration 0既定では起きない)。複数monitorでは
-  panelはprimary monitor固定
+- 開閉。画面右端の縦strip (`Sources/OverflowKit/UI/SidePanelButton.swift`) のclick、またはIPC `panel <toggle|on|off|next|prev>` で開閉する。stripはどの状態でも装飾を描かず、状態はdock windowの有無でわかる。WindowServerは完全に透明なpixelへclickを配らないので、hit zoneには視認できないfillを敷く。hit zoneの幅はinner-gapと外側のgapで、gapの中には何もtilingされない。pillの右端は画面の右端に一致する。
+- slotの切替。strip上のscroll (下回しが次、上回しが前、wrap) とIPC `panel next`、`panel prev`で切替える。選択したslotのwindowだけがdockに表示され、他のdock済みのwindowは右下のcorner駐機に入る。切替はframeのswapだけで、予約幅は変わらないのでtilingは動かない。
+- 予約幅。開いている間、primary monitorのtiling areaが「panel幅 + inner-gap」だけ狭まる (`Engine.panelReservedWidth(for:)`、`Sources/OverflowKit/Engine/EnginePanel.swift:18`) 。幅は`[panel] width-fraction` (既定0.25。0なら`[panel] width`の絶対値、既定420) から計算する (`Sources/OverflowKit/Support/Config.swift:249-250`) 。`[panel] width`は上限で、読み出しは`Engine.clampedPanelWidth` (`Sources/OverflowKit/Engine/EnginePanel.swift:456`) を通る。範囲は160pt以上、work areaの6割まで、上限4096ptである (`Sources/OverflowKit/Support/Config.swift:494-497`) 。2列の表示は列を維持したまま狭く追従する。
+- 幅のdragと永続化。dockの境界は双方向のsplitterである。docked windowの左枠をdragすると`previewPanelUserResize` (`:505`) 、最右columnの右枠をdragすると`previewPanelBoundaryResize` (`:468`) が予約幅を変える。解放時にdockは右端へ再接着し、幅は`state.json`の`MonitorSnapshot.panelWidth`へdisplayごとに保存される。restoreが復元しなかったdisplayの幅は、`panelWidthsByDisplay` (`Sources/OverflowKit/Persistence/StatePersistence.swift:20`) からseedされる。位置のdragと高さの変更はrubber-bandで戻る (`snapPanelBackToDock`、`Sources/OverflowKit/Engine/EnginePanel.swift:541`) 。
+- 最大化。表示中のslotのwindowは`fullscreen`でtiling area全体へ最大化できる (`togglePanelMaximize`、`:441`) 。最大化中はdockの予約が消え、外枠のdragで解除する。slotの切替、panelのclose、windowの破棄で最大化は自動で消える。
+- workspace modelの外。panel windowはworkspace modelの外に置く。workspace切替、pan、overviewのdropは構造的にpanelへ触れない。閉じている間は、他の非active workspaceのwindowと同じ右下のcorner駐機に入る。開閉の状態はstate.jsonに持たない。daemonの再起動時は、採用したwindowのframeから復元する。駐機zoneにあれば閉、dockのframeにあれば開である。
+- 採用。`[panel.app.<name>]`の各slotに一致するappの未所属のstandard windowを1件ずつdockする。背景での採用 (`canBackgroundAdoptPanel`、`:191`) はdockの内容だけを対象にする。駐機中、dockのframeに実在、`title-contains`のmarkerとの一致、panel自身のlaunch待ちのいずれかである。明示的な`panel on`は未所属のwindowを何でも採用できる (`canAdoptPanel`、`:154`) 。caps overlayがfloatingとして主張したwindowは、全採用経路から除外する。未所属のwindowがないときはappを起動して`launch-argument`で専用windowを作らせる。`title-contains`を持つslotは、titleにその文字列を含むwindowだけを採用する。workspaceのcolumnに所属済みのwindowは引き抜かない。
+- 表示windowの死亡。表示中のslotのwindowが死んでもdockは閉じない。dockは予約を保持し、専用windowの再launchで内容を回復する (`schedulePanelRefill`、`:600`) 。ただし、dockに着いてから短時間しか生きなかったwindowのcloseが続くと、再launchをやめて閉じる (`panelCloseBudgetSpent`、`Engine.panelCloseSettle`と`Engine.panelCloseBudget`) 。30秒以上生きたwindowのclose、appのquit、updateによるrelaunch、`panel on`、slotの切替は、回数を初期化する (`resetPanelCloseBudget`) 。回数はmemoryの中だけにあって、daemonの再起動で消える。refill timerはarm時のdockのdisplayを記録し、発火時に解決し直す (`rearmPanelRefillWhileAway`、`:623`) 。dockのdisplayが別のdisplayへ移ったか消えた再構成だけがtimerを落とす。
+- destroyの誤検出。observerのdestroy ladderと単一windowのqueryで「消えた」となっても、full window listで再検証する。idがまだ載っていればspuriousとしてrecordとslotを保つ (`Sources/OverflowKit/Windows/WindowObserver.swift:591`) 。それでも消えていれば`panelDestroyGrace` (0.25秒、`Sources/OverflowKit/Engine/EnginePanel.swift:724`) 後に再検証し、なお消えていればdockを解体する。Chromium系のappはAXの書き込みでAX treeを組み替えるので、destroy通知が飛ぶがwindowは生存している。初版はここでdockの解体と再dockを繰り返し、予約幅がflipして全windowのtilingが乱れた (2026-11の実測) 。
+- focus。panelにfocusがある間の`focus`、`move`、`fullscreen`はno-opである。follow-mouseはpanelの上でfocusを変えない (`Engine.panelContains`、`Sources/OverflowKit/Engine/EngineFocus.swift:396`) 。panelをclickしてもfocusが奪われず、Option+Fがpanelに届く。
+- pan。横panのglideもpanelを乱さない。stagingと退出のstripはmonitorの端 (完全に画面外) を使う (`Engine.panEdgeFrame`、`Sources/OverflowKit/Engine/EngineSlide.swift:42`) 。dockが開いている間、右側にaffinityを持つ入退出のcolumnはsweepせずにsnapする (`Engine.panSlidePlan`の`dockOnRight`、`:57`) 。macOSにはlayer-shellがなく、dock帯の横切りの裏側へ隠す手段がない。columnはdockの境界で出現し、消滅する。
+- 既知の制限。`animation.duration-ms`が0のときに限り、workspace slide中にslide proxyの不透明なcoverが数十ms panelを覆う。複数monitorでは、panelはprimary monitorに固定する。
+
+経緯。2026-08-28に、再起動時の開閉の復元をframeから判定する規則に変えた。2026-11-12に、表示windowの死亡でもdockを閉じない規則を足した。2026-11-16に既定のslotをVivaldiからkittyに変えた。2026-11-25にcloseの予算、refill timerのdisplayの解決、destroyの誤検出の対処を入れた。
 
 ## zen mode
 
-**作業対象を中央に置く**layout状態。workspaceごとの`zen`フラグで、対象windowを
-中央揃え領域 (work area − outer gap、**panel予約なし**) の水平中央·幅
-`[zen] width-fraction` (default 0.6)·全高にpinし、他のwindowをcorner駐機に退ける。
-壁紙·bar·kitty色 (solid-black mode) には一切書き込まない — 直交する2軸として
-独立管理される。
+作業対象を中央に置くlayout状態である。workspaceごとの`zen`フラグで、対象のwindowを中央揃えの領域 (work areaからouter gapを引いたもの。panelの予約なし。`Engine.zenArea(for:)`、`Sources/OverflowKit/Engine/EngineZen.swift:30`) の水平中央、幅`[zen] width-fraction` (既定0.6、`Sources/OverflowKit/Support/Config.swift:259`) 、全高にpinし (`zenTargetBox`、`:20`) 、他のwindowをcorner駐機へ退ける。壁紙、bar、kittyの色 (solid-black mode) には書き込まない。
 
-- **publication-only override**: `resolveTargetBoxes`のscreen box差し替え
-  のみでcolumn modelは無傷 (maximizeと同じ仕組み)。退出はflagを消して
-  relayoutするだけ — 通常publicationが元のcolumn boxを再計算し、windowは
-  cornerから元のslotへglideする。復帰に失敗する経路がない
-- **入口**: Option+Z、IPC `zen <toggle|on|off>` (`zen on`はfocused windowが
-  対象。tiled windowのみ)。**zen中のmaximize chord (Option+F) はzen独自の
-  最大化に流れる** — 中央対象がzen領域全幅に成長 (`zenMaximized`)、もう一度
-  で設定幅に戻る。compositor全体の`maximized`はzen中は立たず、zen退出で
-  通常layoutに戻る (過去のmaximizeは残らない)
-- **side panel**: zen突入時に開いていれば一度閉じる。以後は既存のclick
-  toggleのまま (右端stripのclickでのみ開く)。**中央揃えはdock予約を無視**
-  するので対象boxはdock開閉で一切動かず、代わりにzen中のdockはz軸で
-  **上に重なる**: 開いた直後と2秒reconcile tickごとに`kAXRaiseAction`
-  (activationなし) でpanelを最前面に再assertする (`raisePanelAboveZen`)
-- **選択導線 (overview hot zone)**: overviewのhover zoneは全状態で画面下中央
-  (monitor下端8pt·中央600pt幅) — 従来のbottom-right cornerから移設
-  (`overviewZoneTransition`、one-shot rearmは同じ規則)。Mission Control等の
-  Dock process overlayが開いている間はzoneは無反応 (frontmostが
-  `com.apple.dock`の間は抑制 — 下端のclickはoverlayの選択に属する)。overviewで選んだ
-  windowがそのまま中央対象になる — browse元workspaceがzenの間、選択commitは
-  `swapZenTarget(startIfAbsent: true)`に流れる (同一workspaceならswap、
-  別workspaceなら選択先でzen開始)。zenでないbrowseは従来通り
-- **外部選択の解釈 (Mission Control等)**: focus報告だけでは選択とみなさない。
-  対象windowのclick、同appのmenu/popup、Dock/Mission Control、Cmd+Tab等で明示選択が確認された場合のみ、
-  非active workspaceへ切替し、選択windowをfocusする。zen workspace上での選択は中央対象になる
-  (`interpretExternalSelection`)。他appの遅延報告はこの許可に乗れず、hoverやlaunchが古い許可を失効させる。
-- **focus gate**: follow-mouse無効·方向focusは対象にlock·engine発focusは
-  対象へredirect (maximizeと同じ3 gate)。加えて対象のpage revealをskip。
-  **active border (focused ring) も対象には描かない** (`shouldTrack`の
-  `zenTarget` gateとquery着地時の再検証) — 中央表示自身が視覚的focusであり、
-  ringは情報を持たない。zen退出でringは復帰する
-- **pan退出**: zen中の最初のOption+wheel panはzenを切り、そのpublication
-  でlayoutを復元して停止する (手動pan = 「columnsを取り戻す」意図)
-- **永続化**: `WorkspaceSnapshot.zen` (state.json schema v7)。v6 fileは
-  `zen = nil`で移行。stale idはhealed readで除去
+- publication-onlyのoverride。`Engine.resolveTargetBoxes`のscreen boxの差し替えだけで、column modelは無傷である (maximizeと同じ仕組み) 。退出はflagを消してrelayoutするだけである。通常のpublicationが元のcolumn boxを再計算し、windowはcornerから元のslotへglideする。
+- 入口はOption+ZとIPC `zen <toggle|on|off>`。`zen on`の対象はfocused window (tiled windowのみ) 。zen中のOption+Fはzen独自の最大化である。中央の対象がzen領域の全幅へ成長し (`WorkspaceState.zenMaximized`、`Sources/OverflowKit/Spaces/WorkspaceStore.swift:11`) 、もう一度で設定幅へ戻る。
+- side panel。zenへの突入時に開いていれば一度閉じる。中央揃えはdockの予約を無視するので、対象のboxはdockの開閉で動かない。zen中に開いたdockは、z軸で上に重なる。`raisePanelAboveZen` (`Sources/OverflowKit/Engine/EngineZen.swift:34`) が、開いた直後と2秒周期のreconcileでpanelをraiseする。
+- 選択の導線。overviewのhover zoneは全状態で画面の下中央である (`InputController.overviewZoneTransition`、`Sources/OverflowKit/UI/InputController.swift:142`。幅600pt) 。frontmostがDockの間はzoneは無反応である。overviewで選んだwindowは、browse元のworkspaceがzenの間、`swapZenTarget(startIfAbsent: true)` (`Sources/OverflowKit/Engine/EngineZen.swift:201`) に流れる。同じworkspaceならswapで、別のworkspaceなら選択先でzenを開始する。
+- 外部の選択。focusの報告だけでは選択とみなさない。対象windowのclick、同じappのmenu、Dock、Mission Control、Cmd+Tabによる明示的な選択だけが、非activeのworkspaceへの切替と選択windowのfocusを引き起こす (`interpretExternalSelection`、`:81`) 。
+- focus gate。follow-mouseは無効、方向focusは対象にlock、engineが発するfocusは対象へredirectする (maximizeと同じ3つのgate) 。対象のpageのrevealはskipする。active borderのringも対象には描かない (`ActiveBorder.shouldTrack`の`zenTarget`、`Sources/OverflowKit/UI/ActiveBorder.swift:74-89`) 。中央表示自身が視覚的なfocusだからである。
+- panでの退出。zen中の最初のOption+wheelのpanはzenを切り、そのpublicationでlayoutを復元する。
+- 永続化。`WorkspaceSnapshot.zen`としてstate.jsonに保存する。古いfileは`zen = nil`で移行する。
 
 ## caps overlay
 
-**Caps Lockでbrowserを画面中央に呼び出し、他のwindowを退避させる**overlay。対象は
-`[plugin.caps-overlay]` `bundle-identifier` (default: Vivaldi。未起動ならappを
-launchする)。
+Caps Lockでbrowserを画面の中央に呼び出し、他のwindowを退避させるoverlayである。pluginは`plugins/CapsOverlay/`で、設定は`[plugin.caps-overlay]`の`enabled`、`bundle-identifier` (既定はVivaldi) 、`launch-argument` (既定は`--new-window`) である (`plugins/CapsOverlay/CapsOverlaySettings.swift:11-17`) 。
 
-- **caps lockと通常windowの分離**: caps lockは**専用window**だけを
-  所有する。所有windowがない場合、既存windowは決して奪わず
-  `launch-argument` (default `--new-window`) で専用windowを新規に開き、
-  その新規windowを所有する (`open -n -b` route — サイドパネルdockと
-  同じ。panel初版のwindow窃取失敗の再発防止)。所有windowが閉じられ
-  たらhiddenに落ち着き、次のsummonが新しい専用windowを開く。通常の
-  Vivaldi windowはtileされ続け、caps lockの対象にならない。
+- 専用window。caps lockは専用windowだけを所有する (`ownedWindowID`、`plugins/CapsOverlay/CapsOverlay.swift:17`) 。所有するwindowがなければ、既存のwindowは奪わず、`launch-argument`で専用windowを新規に開く。所有するwindowが閉じられたらhiddenに落ち着き、次のsummonが新しい専用windowを開く。通常のwindowはtileされ続ける。所有するidは`persistOwnership` (`:303`) でfileに保存し、起動時に`loadPersistedOwnership` (`:42`) が読む。
+- toggle。表示は、appをunhideし、専用windowを中央揃えの領域全体 (zenのmaximizeと同じ定義) へ配置してactivateし、同じmonitorの全tile windowを下端へ沈める (`ActiveBorder.overlayRetreated`、`Sources/OverflowKit/UI/ActiveBorder.swift:83-93`) 。退避はpublication-onlyのoverrideで、sizeは完全に保存され、column modelは変わらない。非表示は、専用windowを右下のcorner駐機で隠す。app全体のhideは通常のwindowを道連れにし、minimizeはDockの表示とrestoreの競合の原因になるので採用しない。
+- Caps Lockの消費。Caps Lockはcoreのkeyboard tap (`Sources/OverflowKit/UI/InputController.swift`) が消費する。pluginはkey code `kVK_CapsLock`のchordを登録する (`plugins/CapsOverlay/Plugin.swift:16`) 。修飾のlatchはHID層で確定するので、握り潰すだけでは以降のkeyDownにcapsのflagsが載る。tapはkeyを消費した直後にalpha-shiftを除いた補正のflagsChangedを再送し (`resendCapsCorrection`、`:425`) 、HIDのlatchをresetする (`resetCapsLockLatch`、`:456`) 。keyboardのLEDは点灯せず、大文字の入力も発生しない。`enabled = false`ならnativeのCaps Lockに戻る。
+- 最前列。shownの間、同monitorのactive workspaceに退避のflagが立ち、全tile windowがそれぞれのxのまま下端へ沈む。退避中はfollow-mouse、方向focus、active borderのringも待機する。最初の手動panで退避は解除する (zenと同じ) 。zenの保持中はzenがscreenを所有するので、overlayはhiddenに落ちる。画面録画は使わない。初版のScreenCaptureKitのmirrorは、streamの再起動のlatencyで沈み込みが一瞬見え、録画のindicatorが消えないので撤回した。退避のpublishは、monitorのslide coverを先に着地させてから行う。overlay自身の中央のframeだけはcoverの下で書く。
+- focus hold。summonの直後は、userがclickするまでsummonがkeyboard focusを所有し、follow-mouseは待機する。そうでなければsummonのliftとfollow-mouseがactivationのping-pongを起こし、pointerの下のwindowが前面に跳ね出る。clickでholdは解除する。
+- tilingからの除外。overlayは専用windowを1つだけ管理し、そのwindowはworkspace modelの外に置く。summonのflight中 (launchからclaimまで) は、そのbundleの新規windowをtiling modelへ入れない。insertとextractの往復で全tileのlayoutがちらつくからである。app全体の管理は奪わない。他のwindowは通常どおりtileされ、side panelも自由にdockできる。
+- commandは`caps-overlay:toggle`と`caps-overlay:status`。`[plugin.caps-overlay]`は`reload-config`で反映する。pluginをinstallしていなければ、Caps Lockは素のCaps Lockとして素通りし、`caps-overlay:toggle`は`disabled in config`を返す。
 
-- **toggle**: 表示=appをunhideし、所有する専用window (未所有なら
-  `launch-argument`で新規launchされたwindow。既存windowは候補外、
-  side panel dock中も候補外) をfocus画面のcentering area**全体** (work area − outer gap — ZENの
-  maximizeと同じ「全面」定義。fraction設定は廃止) に配置して
-  activateすると同時に、**同monitorの全tile windowを下端に沈める退避**
-  をさせる (各windowはxを保ったまま下端直下へ — サイズ完全保存、
-  column model不変) (app内のkey windowにする
-  `kAXFocusedWindow`書き込み)。非表示=専用windowを**corner parking**
-  で隠す (右パネルと同じframe管理 — `applyFrame` publish、Parkerの
-  右下隅parking。app全体のhideは通常windowを道連れにし、minimizeは
-  Dock表示・restore raceの原因になるため不採用)。capture・配置は
-  settle pathに一本化され、AXのsettle遅れがあってもtickが回復する。
-- **Caps Lockはconsume + 補正再送**: 修飾latchはHID層 (tapより上流) で
-  確定するため、握り潰すだけでは以降のkeyDownにcaps flagsが載る。
-  tapはkeyをconsumeした直後、**alpha-shiftを除去したtag付き補正
-  flagsChangedを再送**してsessionの修飾stateを常にcaps OFFに戻す —
-  大文字入力は発生しない。加えて**HID latch自体を毎押下後にreset**
-  する (IOHIDSystem parameter connection) — keyboard LEDは一切点灯
-  せず、OSとしてのCaps Lock機能は完全停止。Caps Lockはこのoverlayの
-  専用key。押すたびにtoggle。`enable = false`でnativeに戻る
-  (latch resetも停止)。
-- **常に最前列 = 重なりをなくす (退避)**: shownの間、同monitorの
-  ACTIVE workspaceに`overlayRetreat` flagが立ち、**全tile windowが
-  それぞれのxのまま下端に沈む** — ZENと同じpublication-
-  only override (サイズ完全保存・column model不変)。退避中は
-  follow-mouse・方向focus・active border ringも待機 (zen-target parity)。覆うwindowが存在しない
-  ため、どのwindowをactivateしても専用windowは覆えない。**最初の手動
-  panで退避解除** (zen parity — 専用windowは表示維持、次のsummonで
-  再arm)。zen保持中はzenがscreenを所有するためoverlayはhiddenに落ちる。
-  **画面録画は不使用** (初版のScreenCaptureKit mirror方式は撤回 —
-  stream再起動latencyで沈み込みが一瞬見え、録画indicatorが消えない
-  ため。mirror/backstop/SCStreamは全廃)。userの移動・resizeは尊重される。
-  退避のpublishはmonitorのlive slide coverを先に着地させてから行う
-  (engineの他のpublicationと同じ規則。workspace切替中にCapsを押しても
-  coverの下へ実frameを書かず、slideの駐機予約とsettleが先に走る)。
-  この規則はtile windowの退避publishが対象で、overlay自身のcentered frame
-  (`publishFrame`) だけはcoverの下で書かれる。
-- **zen優先**: zen保持中はzenがscreenを所有するためoverlayはhidden
-  に落ちる (Capsで再summon)。
-- **focus hold**: summon直後、userが実際にclickするまでsummonが
-  keyboard focusを所有し、daemon自身のfollow-mouse (pointer下の
-  window再focus=app activate) は待機する — さもないとsummon liftと
-  follow-mouseがactivation ping-pongを起こし、pointer下のwindow
-  (kittyなど) が前面に跳ね出る (live report)。clickで_HOLD解除。
-- **follow-mouse死角**: 専用windowのscreen areaは右パネルdockと同じ
-  follow-mouse死角 — pointerがその上にあっても下のtilingをactivate
-  しない。加えてsummon flight中 (launch→claim) はそのbundleの新規
-  windowをtiling modelへ入れない (insert→extract往復の全tile layout
-  flicker防止)。active borderのringも専用windowと重なるtileには描画され
-  ない。
-- **tiling除外・workspace model外 (window単位)**: overlayは専用windowを
-  1つだけ管理し、そのwindowは**workspace modelの外**に置く (右パネルと
-  同じ — idは`caps-overlay.json`に永続化され起動時にseed、tile済みなら
-  即座にmodelから抜く)。pan・workspace切替のparkはworkspace配下にしか
-  作用しない。app全体の管理は奪わない — 他のVivaldi windowは通常どおり
-  tileされ、**右パネル (`panelApps`) も自由にdockできる** (独立)。
-  windowの所属はshow/hide間で保持され、同じwindowを召喚し続ける。
-- IPC: `caps-overlay:toggle`、`caps-overlay:status`。`[plugin.caps-overlay]` sectionは
-  `reload-config`でlive反映 (bundle-identifierのtiling除外は新規window
-  から、daemon再起動で完全)。
-- Caps Lockはこのpluginが登録するchordである。`enabled = false`、またはpluginをinstall
-  していなければ、Caps Lockは素のCaps Lockとして素通りし、`caps-overlay:toggle`は
-  `disabled in config`を返す。
+経緯。初版はScreenCaptureKitのmirrorで中央に映していたが、2026-11に退避方式へ変えた。2026-11の波でcoreからpluginへ移り、Caps Lockはchordとして登録されるようになった。
 
 ## overview描画とdrag配置予覧
 

@@ -24,7 +24,7 @@ AX API + 画面外駐機による仮想workspace (SIP無効化なし) で実装�
 | `UI/` | 7 | 5 |
 | `Daemon/` | 8 | 3 |
 | `OverflowSelfTests/` | 8 | 47 |
-| `CapsOverlay/` | 9 | 4 |
+| `CapsOverlay/` | 9 | 5 |
 | `KittyTint/` | 9 | 1 |
 | `Wallpaper/` | 9 | 4 |
 | `CLI/` | 10 | 2 |
@@ -88,6 +88,7 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `Engine/EngineNativeFullscreen.swift` | native fullscreenの検出 (`fullscreenShaped`・flag不一致)・probe・復帰。frameとmonitorから判定するpure層とengine操作 |
 | `CapsOverlay/CapsOverlay.swift` | caps overlay: Caps Lock toggle、中央配置、tile退避、workspace model外管理。`LayoutExtension`と`InputExtension`を単一所有し、engineの操作は`PluginHost`越しにだけ呼ぶ |
 | `CapsOverlay/CapsOverlayRules.swift` | caps overlayのpure規則: capture要否、zen所有、key window選択のladder |
+| `CapsOverlay/CapsOverlaySettings.swift` | caps overlay pluginの設定: `enabled`、`bundle-identifier`、`launch-argument`を`PluginSettings` cursorから読む (`CapsOverlaySettings`)。空のbundle identifierはdefaultに戻してissueを記録する |
 | `Engine/EngineZen.swift` | zen mode: `Workspace.zen`フラグで対象windowを中央揃え領域 (panel予約なし) 中央·所定幅 (default 0.6) にpinし、他windowをcorner駐機に退けるpublication-only override。focus gate・pan退出・overview選択commitのzen swap・dockのz軸raise |
 | `Engine/UIOutlets.swift` | EngineがUIに求める操作のprotocol (`OverviewPresenting`/`ActiveBorderPresenting`)。実装は`UI/`が持ち、EngineはUIの型名を書かない |
 | `Contract/Plugin.swift` | pluginのprotocol (`OverflowPlugin`/`PluginCommandSpec`/`PluginContext`/`PluginEvents`/`PluginHost`)。pluginから見える語彙で、public surfaceは`tools/plugin-api.tsv`に記録される |
@@ -152,7 +153,7 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `OverflowSelfTests/SelfTestPersistence.swift` / `OverflowSelfTests/SelfTestWallpaperCache.swift` | state.jsonのflushと版移行、共用wallpaper cache (bound計算・hit/再decode契約・実decode上限) |
 | `OverflowSelfTests/SelfTestSuite.swift` | pluginのself-test suiteの型 (`SelfTestSuite`/`PluginSelfTests`)。`SelfTest.run(pluginSuites:)`はcoreのsuiteの後にpluginのsuiteを走らせる |
 | `CapsOverlay/Plugin.swift` / `KittyTint/Plugin.swift` / `Wallpaper/Plugin.swift` | pluginの入口。`CapsOverlay`は`CapsOverlayController`を所有し、layout/input extensionを1回だけclaimし、Caps Lock (key code 57) のchordを登録して`caps-overlay:toggle`と`caps-overlay:status`を宣言する。`Wallpaper`は壁紙picker (`WallpaperPanelController`) と左端stripを所有し、`wallpaper:toggle`、`wallpaper:on`、`wallpaper:off`を宣言する。`PluginKittyTint`は購読だけで`start()`は空 |
-| `CapsOverlay/SelfTestCapsOverlay.swift` / `Wallpaper/SelfTestWallpaperPanel.swift` | pluginのself-test (caps overlayのpure規則とclaimの単一所有、壁紙pickerのframe・listing・scroll・hit test・apply script)。自由関数を`Feature.selfTests`に並べ、`InstalledPlugins`経由で走る |
+| `CapsOverlay/SelfTestCapsOverlay.swift` / `Wallpaper/SelfTestWallpaperPanel.swift` | pluginのself-test (caps overlayのpure規則、claimの単一所有、設定をcursorから読む規則、壁紙pickerのframe・listing・scroll・hit test・apply script)。自由関数を`Feature.selfTests`に並べ、`InstalledPlugins`経由で走る |
 | `tests/RuntimeLatencyMonitor.swift` | CGWindowList frame cluster計測。Nix checkでpure cluster self-testを実行 |
 
 ## Apple の API との対応
@@ -347,9 +348,11 @@ socket: `~/Library/Application Support/mac-overflow-overview/ipc.sock`
 
 キーと、そのキーが書くフィールドを製品コードのどのファイルが読むか。`*`はsection全体を受理するentry、`(なし)`は代入先のfieldを持たないentry。`plugin.<name>`の行はそのpluginが`PluginSettings` cursorで読むkeyで、fieldはplugin内の設定型のproperty。読むファイル名は`python3 tools/readme-tables.py --list KEY --config DIR`で出る。
 
-sectionは、root (最初のheaderの前) と、coreの`[layout]` `[animation]` `[overview]` `[capture]` `[input]` `[border]` `[border.corner-radius-overrides]` `[panel]` `[panel.app.<name>]` `[kitty]` `[zen]` `[bar]` `[plugin.caps-overlay]`、それに`[binds]`とpluginの`[plugin.<name>]`。
+sectionは、root (最初のheaderの前) と、coreの`[layout]` `[animation]` `[overview]` `[capture]` `[input]` `[border]` `[border.corner-radius-overrides]` `[panel]` `[panel.app.<name>]` `[kitty]` `[zen]` `[bar]`、それに`[binds]`とpluginの`[plugin.<name>]`。
 
 parseは寛容である。悪い行 (parseできない行、coreのsectionの未知のkey、型に合わない値、誤った名前のsection、範囲外の値) はそのkeyだけをdefaultに戻し、`line N, [section]: ...`のissueを1つ出し、残りは適用される。他のsectionにだけ知られたkeyは`the key belongs to [kitty]`と案内する。daemonは起動時と`reload-config`時に各issueを一度だけstderr (`daemon.log`) とtraceに書き、`status`の`configIssues`に載せる。
+
+`[plugin.<name>]`はcoreはstoreするだけで判定しない。読むのはそのpluginだけで、型が合わない値とplugin独自の規則に反する値はそのkeyだけがpluginのdefaultに戻り、pluginが一度も読まないkeyは`key `x` was not read`として同じく`configIssues`に載る。`[plugin.caps-overlay]`の`enabled`、`bundle-identifier`、`launch-argument`を読むのは`CapsOverlaySettings`である。
 
 `[binds]`は`chord = command`の行を並べる。chordは`cmd`、`ctrl`、`alt`、`shift`を`+`で
 つないでから1つのkey名へ (修飾子なしでもよい。key名は上の既定の表の下に挙げる)。
@@ -403,9 +406,9 @@ pluginの設定は`[plugin.<名前>]`に置く。名前はpluginの公開名 (co
 | `overview.maximum-scale` | `overviewMaximumScale` | 2 |
 | `panel.width` | `panel.width` | 2 |
 | `panel.width-fraction` | `panel.widthFraction` | 1 |
-| `plugin.caps-overlay.bundle-identifier` | `capsOverlay.bundleIdentifier` | 1 |
-| `plugin.caps-overlay.enabled` | `capsOverlay.enabled` | 2 |
-| `plugin.caps-overlay.launch-argument` | `capsOverlay.launchArgument` | 1 |
+| `plugin.caps-overlay.bundle-identifier` | `CapsOverlaySettings.bundleIdentifier` | 1 |
+| `plugin.caps-overlay.enabled` | `CapsOverlaySettings.enabled` | 1 |
+| `plugin.caps-overlay.launch-argument` | `CapsOverlaySettings.launchArgument` | 1 |
 | `plugin.wallpaper.directory` | `WallpaperSettings.directory` | 1 |
 | `zen.width-fraction` | `zen.widthFraction` | 1 |
 | `visible-columns` | `visibleColumns` | 2 |
@@ -1256,6 +1259,9 @@ launchする)。
 - IPC: `caps-overlay:toggle`、`caps-overlay:status`。`[plugin.caps-overlay]` sectionは
   `reload-config`でlive反映 (bundle-identifierのtiling除外は新規window
   から、daemon再起動で完全)。
+- Caps Lockはこのpluginが登録するchordである。`enabled = false`、またはpluginをinstall
+  していなければ、Caps Lockは素のCaps Lockとして素通りし、`caps-overlay:toggle`は
+  `disabled in config`を返す。
 
 ### zen mode
 

@@ -292,11 +292,6 @@ OverflowKit	Support	plugin	var	Config.BorderConfig.cornerRadiusOverrides	public 
 OverflowKit	Support	plugin	var	Config.BorderConfig.inactiveColor	public var inactiveColor = "#292e42"
 OverflowKit	Support	plugin	init	Config.BorderConfig.init	public init()
 OverflowKit	Support	plugin	var	Config.BorderConfig.size	public var size: Double = 3
-OverflowKit	Support	plugin	type	Config.CapsOverlayConfig	public struct CapsOverlayConfig: Equatable
-OverflowKit	Support	plugin	var	Config.CapsOverlayConfig.bundleIdentifier	public var bundleIdentifier = "com.vivaldi.Vivaldi"
-OverflowKit	Support	plugin	var	Config.CapsOverlayConfig.enabled	public var enabled = true
-OverflowKit	Support	plugin	init	Config.CapsOverlayConfig.init	public init()
-OverflowKit	Support	plugin	var	Config.CapsOverlayConfig.launchArgument	public var launchArgument = "--new-window"
 OverflowKit	Support	plugin	type	Config.InputConfig	public struct InputConfig: Equatable
 OverflowKit	Support	plugin	var	Config.InputConfig.optionDoubleTap	public var optionDoubleTap = LaunchAction()
 OverflowKit	Support	plugin	var	Config.InputConfig.optionTripleTap	public var optionTripleTap = LaunchAction()
@@ -331,7 +326,6 @@ OverflowKit	Support	plugin	var	Config.animationDurationMs	public var animationDu
 OverflowKit	Support	plugin	var	Config.bar	public var bar = BarConfig()
 OverflowKit	Support	plugin	var	Config.bezier	public var bezier: BezierCurve
 OverflowKit	Support	plugin	var	Config.border	public var border = BorderConfig()
-OverflowKit	Support	plugin	var	Config.capsOverlay	public var capsOverlay = CapsOverlayConfig()
 OverflowKit	Support	plugin	var	Config.captureFrameIntervalMs	public var captureFrameIntervalMs: Double = 33
 OverflowKit	Support	plugin	var	Config.captureIdleFrameIntervalMs	public var captureIdleFrameIntervalMs: Double = 1000
 OverflowKit	Support	plugin	init	Config.init	public init()

@@ -192,7 +192,7 @@ def write(out, table):
 
 PROBE_CONFIG = r'''public struct Config {
     public var border = BorderConfig()
-    public var capsOverlay: CapsOverlayConfig
+    public var overlay: OverlayConfig
     public var legacyPanelKeysSeen = false
 }
 
@@ -201,7 +201,7 @@ public struct BorderConfig {
     public var activeGlowRadius: Double = 2
 }
 
-public struct CapsOverlayConfig {
+public struct OverlayConfig {
     public var enabled = false
     public var window = 0
 }
@@ -212,8 +212,8 @@ enum Parser {
     static let schema: [KeySpec] = [
         key("border", "size", \Config.border.size, doubleValue),
         key("border", "glow-radius", \Config.border.activeGlowRadius, doubleValue),
-        key("caps-overlay", "enabled", \Config.capsOverlay.enabled, boolValue),
-        KeySpec("caps-overlay.app", nil) { key, value, config in
+        key("overlay", "enabled", \Config.overlay.enabled, boolValue),
+        KeySpec("overlay.app", nil) { key, value, config in
             config.legacyPanelKeysSeen = true
             return true
         },
@@ -253,7 +253,7 @@ def self_test():
         table = report(config_cases(PROBE_CONFIG), PROBE_CONFIG, rows, layout.CORE + "/Support/Config.swift")
         got = {(row[0] + row[1], row[2]): (row[5], row[6]) for row in table}
         expected = {("border.size", "border.size"): (1, 1), ("border.glow-radius", "border.activeGlowRadius"): (1, 0),
-                    ("caps-overlay.enabled", "capsOverlay.enabled"): (0, 1), ("caps-overlay.app*", "legacyPanelKeysSeen"): (0, 0)}
+                    ("overlay.enabled", "overlay.enabled"): (0, 1), ("overlay.app*", "legacyPanelKeysSeen"): (0, 0)}
         print("probe rows: %s" % sorted(got.items()))
         if got != expected:
             print("SELF-TEST FAILED: expected %s" % sorted(expected.items()))
@@ -269,7 +269,7 @@ def self_test():
         write(scratch, table)
         with open(os.path.join(scratch, "config-usage-summary.txt"), encoding="utf-8") as handle:
             summary = handle.read()
-        if "keys: 4" not in summary or "OverflowSelfTests reads: 2" not in summary or "  caps-overlay.app" not in summary or "  caps-overlay.enabled" not in summary:
+        if "keys: 4" not in summary or "OverflowSelfTests reads: 2" not in summary or "  overlay.app" not in summary or "  overlay.enabled" not in summary:
             print("SELF-TEST FAILED: the summary does not count 4 keys and 2 unread keys")
             return 1
         print("SELF-TEST PASSED: keys map to the fields their case writes, readers come from the xref table, "

@@ -572,7 +572,6 @@ extension SelfTest {
             load.sections["plugin.wallpaper"] == ["directory": "\"/nix/store/wallpapers\""],
             "the plugin.wallpaper section is stored for the plugin, quotes included"
         )
-        check(config.capsOverlay == Config.CapsOverlayConfig(), "the caps overlay keys are every default when the section is absent")
         check(config.bar.remoteAgentHosts == ["buildbox", "user@desktop"], "bar remote-agent-hosts parsed as a string array")
 
         check(configIssues("[bar]\nremote-agent-hosts = []").isEmpty, "empty remote-agent-hosts accepted")
@@ -659,26 +658,16 @@ extension SelfTest {
         )
     }
 
-    mutating func configParsesCapsOverlayAndBounds() {
-        let caps = Config.parse(
-            """
-            [plugin.caps-overlay]
-            enabled = false
-            bundle-identifier = \"com.vivaldi.Vivaldi\"
-            launch-argument = \"--app=panel\"
-            """
-        )
-        check(caps.issues.isEmpty, "the caps overlay section parses with no issue")
+    mutating func configStoresPluginSectionsUnjudged() {
+        let stored = Config.parse("[plugin.caps-overlay]\nenabled = x")
         check(
-            caps.config.capsOverlay.enabled == false
-                && caps.config.capsOverlay.bundleIdentifier == "com.vivaldi.Vivaldi"
-                && caps.config.capsOverlay.launchArgument == "--app=panel",
-            "[plugin.caps-overlay] round-trips all three keys"
+            stored.issues.isEmpty && stored.sections["plugin.caps-overlay"] == ["enabled": "x"]
+                && !Config.coreSections.contains("plugin.caps-overlay"),
+            "core stores [plugin.caps-overlay] for the plugin and judges none of its keys"
         )
-        check(
-            !configIssues("[plugin.caps-overlay]\nenabled = yes").isEmpty,
-            "the boolean vocabulary is true/false only — 'yes' is reported and keeps the default"
-        )
+    }
+
+    mutating func configBoundsRejectOutOfRangeValues() {
         check(
             !configIssues("[zen]\nwidth-fraction = 0").isEmpty
                 && !configIssues("[zen]\nwidth-fraction = 1.5").isEmpty,

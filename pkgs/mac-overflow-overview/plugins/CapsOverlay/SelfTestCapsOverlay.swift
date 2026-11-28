@@ -9,7 +9,41 @@ extension Feature: PluginSelfTests {
         { test in capsOverlayLiftReleaseRules(&test) },
         { test in capsOverlayZenOwnershipRule(&test) },
         { test in capsOverlayPrefersTheKeyWindow(&test) },
+        { test in capsOverlaySettingsComeThroughTheCursor(&test) },
     ]
+}
+
+func capsOverlaySettingsComeThroughTheCursor(_ test: inout SelfTest) {
+    let absent = CapsOverlaySettings(PluginSettings.fixture([:], plugin: "caps-overlay"))
+    test.check(
+        absent.enabled && absent.bundleIdentifier == "com.vivaldi.Vivaldi" && absent.launchArgument == "--new-window",
+        "with no [plugin.caps-overlay] section every key of the caps overlay is its default"
+    )
+    let written = CapsOverlaySettings(PluginSettings.fixture(
+        ["enabled": "false", "bundle-identifier": "\"net.kovidgoyal.kitty\"", "launch-argument": "\"--app=panel\""],
+        plugin: "caps-overlay"
+    ))
+    test.check(
+        !written.enabled && written.bundleIdentifier == "net.kovidgoyal.kitty" && written.launchArgument == "--app=panel",
+        "[plugin.caps-overlay] round-trips enabled, bundle-identifier and launch-argument"
+    )
+    let cursor = PluginSettings.fixture(
+        ["enabled": "yes", "bundle-identifier": "\"\"", "colour": "\"red\""], plugin: "caps-overlay"
+    )
+    cursor.line = { ["enabled": 2, "bundle-identifier": 3, "colour": 4][$0] ?? 0 }
+    let broken = CapsOverlaySettings(cursor)
+    test.check(
+        broken.enabled && broken.bundleIdentifier == "com.vivaldi.Vivaldi",
+        "the boolean vocabulary is true/false only and an empty bundle identifier is refused: both keep their defaults"
+    )
+    test.check(
+        cursor.report.map(\.description) == [
+            "line 2, [plugin.caps-overlay]: invalid value `yes` for `enabled`; the key keeps its default",
+            "line 3, [plugin.caps-overlay]: `bundle-identifier` is empty; the key keeps its default",
+            "line 4, [plugin.caps-overlay]: key `colour` was not read",
+        ],
+        "each bad key is one issue at its line, and a key the plugin never reads is reported"
+    )
 }
 
 func capsOverlayLadderRules(_ test: inout SelfTest) {

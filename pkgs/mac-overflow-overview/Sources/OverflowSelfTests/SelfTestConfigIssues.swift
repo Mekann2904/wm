@@ -202,9 +202,14 @@ extension SelfTest {
                 "line 20, [panel]: cannot parse `nonsense` as `key = value`",
                 "line 21, [panel]: [panel] takes only app subsections: [panel.app.<name>]",
                 "line 26, [tabs]: section [tabs] belongs to no installed plugin",
-                "line 31, [plugin.caps-overlay]: unknown key `colour` in [plugin.caps-overlay]",
             ],
-            "the fixture config yields exactly its expected issues, in file order"
+            "the fixture config yields exactly its expected issues from core, in file order"
+        )
+        let caps = load.settings(for: "caps-overlay")
+        _ = caps.bool("enabled", default: true)
+        check(
+            caps.report.map(\.description) == ["line 31, [plugin.caps-overlay]: key `colour` was not read"],
+            "a plugin section core does not judge is judged by its plugin: the key the plugin never reads is reported at its line"
         )
         check(
             load.config.visibleColumns == 3
@@ -213,9 +218,9 @@ extension SelfTest {
                 && load.config.captureFrameIntervalMs == Config().captureFrameIntervalMs
                 && load.config.captureIdleFrameIntervalMs == Config().captureIdleFrameIntervalMs
                 && load.config.panel.apps.map(\.bundleIdentifier) == ["y"]
-                && !load.config.capsOverlay.enabled
+                && load.sections["plugin.caps-overlay"] == ["enabled": "false", "colour": "\"red\""]
                 && load.sections["plugin.wallpaper"] == ["directory": "\"~/Pictures\""],
-            "every other line of the fixture applies: the good key, the app subsection, the caps key the plugin reads, the wallpaper directory"
+            "every other line of the fixture applies: the good key, the app subsection, the plugin sections as written"
         )
     }
 }

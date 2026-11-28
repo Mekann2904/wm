@@ -79,20 +79,11 @@ public struct Config: Equatable {
     public var captureFrameIntervalMs: Double = 33
     public var captureIdleFrameIntervalMs: Double = 1000
     public var input = InputConfig()
-    public var capsOverlay = CapsOverlayConfig()
 
     public var border = BorderConfig()
     public var panel = PanelConfig()
     public struct BarConfig: Equatable {
         public var remoteAgentHosts: [String] = []
-
-        public init() {}
-    }
-
-    public struct CapsOverlayConfig: Equatable {
-        public var enabled = true
-        public var bundleIdentifier = "com.vivaldi.Vivaldi"
-        public var launchArgument = "--new-window"
 
         public init() {}
     }
@@ -255,9 +246,6 @@ public struct Config: Equatable {
         key("input", "option-double-tap-argument", \Config.input.optionDoubleTap.argument, stringValue),
         key("input", "option-triple-tap-bundle-identifier", \Config.input.optionTripleTap.bundleIdentifier, stringValue),
         key("input", "option-triple-tap-argument", \Config.input.optionTripleTap.argument, stringValue),
-        key("plugin.caps-overlay", "enabled", \Config.capsOverlay.enabled, boolValue),
-        key("plugin.caps-overlay", "bundle-identifier", \Config.capsOverlay.bundleIdentifier, stringValue),
-        key("plugin.caps-overlay", "launch-argument", \Config.capsOverlay.launchArgument, stringValue),
         key("panel", "width-fraction", \Config.panel.widthFraction, doubleValue),
         key("panel", "width", \Config.panel.width, doubleValue),
         key("kitty", "command", \Config.kitty.command, stringValue),
@@ -520,10 +508,6 @@ public struct Config: Equatable {
         }
         for index in matchless.reversed() {
             panel.apps.remove(at: index)
-        }
-        if capsOverlay.bundleIdentifier.isEmpty {
-            fail("plugin.caps-overlay", "bundle-identifier", "is empty; the key keeps its default")
-            reset(\.capsOverlay.bundleIdentifier)
         }
         if !(0 < zen.widthFraction && zen.widthFraction <= 1) {
             let value = Self.show(zen.widthFraction)

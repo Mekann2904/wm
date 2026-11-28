@@ -4,11 +4,11 @@ import OverflowKit
 
 public final class Feature: OverflowPlugin {
     private let controller: CapsOverlayController
-    private var config: Config
+    private var settings: CapsOverlaySettings
 
     public init(context: PluginContext) {
-        config = context.config
-        controller = CapsOverlayController(host: context.host, config: context.config)
+        settings = CapsOverlaySettings(context.settings)
+        controller = CapsOverlayController(host: context.host, settings: settings)
         _ = context.host.claim(layoutExtension: controller)
         _ = context.host.claim(inputExtension: controller)
         _ = context.host.add(
@@ -16,7 +16,7 @@ public final class Feature: OverflowPlugin {
                 keyCode: UInt16(kVK_CapsLock),
                 modifiers: [],
                 request: Ipc.Request(command: "caps-overlay:toggle"),
-                isEnabled: { [weak self] in self?.config.capsOverlay.enabled ?? false }
+                isEnabled: { [weak self] in self?.settings.enabled ?? false }
             )
         )
     }
@@ -30,8 +30,8 @@ public final class Feature: OverflowPlugin {
     }
 
     public func reload(context: PluginContext) {
-        config = context.config
-        controller.refresh(config: context.config)
+        settings = CapsOverlaySettings(context.settings)
+        controller.refresh(settings: settings)
     }
 
     public static let commands: [PluginCommandSpec] = [
@@ -44,7 +44,7 @@ public final class Feature: OverflowPlugin {
     ]
 
     private func answer(toggling: Bool) -> Ipc.Response {
-        guard config.capsOverlay.enabled else {
+        guard settings.enabled else {
             return .failure("caps-overlay: disabled in config")
         }
         if toggling {

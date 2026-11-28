@@ -5,7 +5,7 @@ import OverflowKit
 
 final class CapsOverlayController: LayoutExtension, InputExtension {
     private unowned let host: any PluginHost
-    private var config: Config
+    private var settings: CapsOverlaySettings
     private(set) var shown = false
     private var windowID: WindowId?
     private var windowFrame: Box?
@@ -36,11 +36,11 @@ final class CapsOverlayController: LayoutExtension, InputExtension {
     private var releasedThisSummon = false
     private var ownedMissCount = 0
     private var centeringPending = false
-    init(host: any PluginHost, config: Config) {
+    init(host: any PluginHost, settings: CapsOverlaySettings) {
         self.host = host
-        self.config = config
+        self.settings = settings
         if let persisted = loadPersistedOwnership() {
-            if Self.persistedOwnerPlausible(persisted, bundleIdentifier: config.capsOverlay.bundleIdentifier) {
+            if Self.persistedOwnerPlausible(persisted, bundleIdentifier: settings.bundleIdentifier) {
                 ownedWindowID = persisted
                 host.floatingWindowIDs = [persisted]
                 OverlayLog.write("restored ownership id=\(persisted)")
@@ -72,10 +72,9 @@ final class CapsOverlayController: LayoutExtension, InputExtension {
         endShow()
     }
 
-    func refresh(config: Config) {
-        let bundleChanged = config.capsOverlay.bundleIdentifier
-            != self.config.capsOverlay.bundleIdentifier
-        self.config = config
+    func refresh(settings: CapsOverlaySettings) {
+        let bundleChanged = settings.bundleIdentifier != self.settings.bundleIdentifier
+        self.settings = settings
         if bundleChanged, ownedWindowID != nil {
             summoning = false
             summonExclusions = []
@@ -227,13 +226,13 @@ final class CapsOverlayController: LayoutExtension, InputExtension {
 
     private func targetApp() -> NSRunningApplication? {
         NSWorkspace.shared.runningApplications.first {
-            $0.bundleIdentifier == config.capsOverlay.bundleIdentifier
+            $0.bundleIdentifier == settings.bundleIdentifier
         }
     }
 
     private func appIsActive() -> Bool {
         NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-            == config.capsOverlay.bundleIdentifier
+            == settings.bundleIdentifier
     }
 
     private func overlayWindowIsFront() -> Bool {
@@ -282,7 +281,7 @@ final class CapsOverlayController: LayoutExtension, InputExtension {
 
     func expectsNewcomer(_ record: WindowRecord) -> Bool {
         guard summoning else { return false }
-        return NSRunningApplication.runningApplications(withBundleIdentifier: config.capsOverlay.bundleIdentifier)
+        return NSRunningApplication.runningApplications(withBundleIdentifier: settings.bundleIdentifier)
             .contains { $0.processIdentifier == record.pid }
     }
 
@@ -396,7 +395,7 @@ final class CapsOverlayController: LayoutExtension, InputExtension {
         summoning = true
         summonExclusions = []
         launchAttempts = 0
-        let bundleID = config.capsOverlay.bundleIdentifier
+        let bundleID = settings.bundleIdentifier
         guard
             let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
         else {
@@ -429,10 +428,10 @@ final class CapsOverlayController: LayoutExtension, InputExtension {
             OverlayLog.write("dedicated launch throttled (baseline \(summonExclusions.count))")
         } else {
             lastDedicatedLaunchAt = CFAbsoluteTimeGetCurrent()
-            let bundleID = config.capsOverlay.bundleIdentifier
+            let bundleID = settings.bundleIdentifier
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-            let extra = config.capsOverlay.launchArgument
+            let extra = settings.launchArgument
                 .split(separator: " ").map(String.init)
             process.arguments = ["-n", "-b", bundleID]
                 + (extra.isEmpty ? [] : ["--args"] + extra)
@@ -574,7 +573,7 @@ final class CapsOverlayController: LayoutExtension, InputExtension {
         guard
             let app = note.userInfo?[NSWorkspace.applicationUserInfoKey]
                 as? NSRunningApplication,
-            app.bundleIdentifier == config.capsOverlay.bundleIdentifier
+            app.bundleIdentifier == settings.bundleIdentifier
         else { return }
         guard targetApp() == nil else { return }
         if shown {

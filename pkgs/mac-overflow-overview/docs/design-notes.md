@@ -324,131 +324,44 @@ frameの適用、未変化frameのIPCのskip、animation完了後のfullReconcil
 
 ## メモリ内訳と壁紙decodeの統合
 
-2026-08-28。
+vmmapとheapで稼働中のdaemon (footprint約100MB、2026-08-28) を分解すると、増減できる大きな塊は2つあった。panelのbacking (IOSurface約59MB。overviewの全面panel、slide proxy、active borderの追従panel群) は、[panelの再利用とprewarm](#panelの再利用とprewarm)の既知の代償で、変更していない。もう1つの壁紙のdecode (約59MB) を修正した。slide proxyのprewarm cacheとoverviewのdesktop background cacheが、同じfileを別々にfull decodeして保持していた (両方warmだと約118MB) 。
 
-vmmap/heapで稼働中のdaemon (footprint ~100MB) を分解した結果、増減できる
-大きな塊は2つで、片方は既知の設計代償・もう片方を修正した:
+`WallpaperCache` (`Sources/OverflowKit/Support/WallpaperCache.swift`) に統合した。両方の利用者はmonitorへのscale-to-fillしかしないので、decodeはmonitorの最長辺 (物理解像度) を上限とするImageIOのdownsample-at-decodeに変えた (壁紙pickerのthumbnailと同じ手法。full解像度のbitmapは割り当てない) 。keyはURLとmtimeのままである (壁紙の変更は次回の利用で反映する) 。boundはentryと共に保持し、拡大の要求時だけ再decodeする。slide proxyとoverviewは`engine.wallpaperCache`で共用し、decodeの失敗はnilごとcacheする (壊れたfileを毎drawで再読みしない) 。
 
-- **panel backing (IOSurface ~59MB)**: overview全面panel + slide proxy・
-  ActiveBorderの画面追従panel群の`CA Whippet Drawable`。2026-08-24のpanel再利用の
-  既知の代償 (圧迫時にWindowServerが回収、再検証~40ms)。変更なし
-- **壁紙decode (~59MB)**: profile生成の5K (5120x2880) 黒壁紙を、slide proxyの
-  prewarm cacheとoverviewのdesktop background cacheが**同一fileを別々にフルdecode**
-  して保持していた (両方warmだと~118MB)
-
-後者を`WallpaperCache.swift`に統合。両消費者はモニタへのscale-to-fillしか
-しないため、decodeを**モニタ最長辺 (物理解像度) を上限**とするImageIOの
-downsample-at-decode (壁紙pickerのthumbnailと同一手法。フル解像度bitmapは
-割り当てない) に変え、キーはURL+mtimeのまま (壁紙変更は次回利用で反映 —
-従来semantics)。boundはentryと共に保持し拡大要求時のみ再decode (大きい外部
-モニタ接続で1回だけやり直し、縮小要求は既存decodeを再利用)。slide proxyと
-overviewは`engine.wallpaperCache`で共用し、decode失敗はnilごとcache
-(壊れたfileを毎draw再読みしない — 従来どおり)。
-
-効果 (2560x1664 1枚の実測環境): 壁紙由来のimage memoryが最大~118MB →
-~17MB×1枚。検証: `--self-test`にbound計算・hit/re-decode契約 (同一keyは
-hit、縮小boundはhit、拡大boundとmtime変化は再decode)・実decodeの上限
-(4000x2000 → 512x256、bound内はupscaleなし) を追加。
+効果 (2560×1664の1枚の実測環境) 。壁紙由来のimage memoryは最大約118MBから約17MB×1枚になった。検証は、`--self-test`のboundの計算、hitと再decodeの契約 (同じkeyはhit、縮小するboundはhit、拡大するboundとmtimeの変化は再decode) 、実decodeの上限である。
 
 ## 自動タイリングの信頼性 (実測で確認した修正込み)
 
-構造面の規律 (Hyprland plugin 33b384a相当。個々の症状を直すのではなく、
-問題が起きにくい経路に載せる):
+構造面の規律である (Hyprland plugin 33b384a相当) 。個々の症状を直すのではなく、問題が起きにくい経路に載せる。
 
-- **全ての構造変更は純粋計画関数経由**: 通常表示drag・overview drop・新規window取り込みは
-すべて`Model.planMove`/`planInsertion`(dropArea付き)が新しいstateを作り、Engineはそれを
-採用するだけ (2026-08-21: 新規appの最初のwindowも`NSWorkspace`起動watchでcreated通知を
-確実に拾う)。background reconcileは明示的な新規配置から分離され、取りこぼした
-memberのみを追加する。既存columns・viewport・focusを再構築したり、後から動いたpointerへ
-配置したりしない。無効なdrop点はplanがnilを返し、model無変更のままrelayoutが旧スロットへ戻す
-(pluginの`movedTarget`と同じ契約)
-- **挿入判定はX字分割 (対角線compass)**: 対象paneを2本の対角線で4つの三角形に分け、
-pointerがいる三角形の向きへ配置する — 左右三角でcolumn分割 (前/後)、上下三角で同column内
-stack (上/下)。判定`min(left,right) <= min(top,bottom)`の境界線が対角線そのもの
-(i3/dwindle系dropのcompassと同一。対角線上のtieは水平、pane中心はwide paneなら左分割)。
-33b384aは一時「縦横比でflipする」との理由でpane幅25%のside-zone+中央stackingに変えたが、
-2026-08-22にX字方式へ戻した (pluginと同時に。parity維持)。判定点はマウス座標
-(`dropJudgingPoint`。pluginはwindow中心判定だが、macOSのtitle-bar dragではpointerが
-window内に常にあるため手の位置そのものが直感的)。workArea内のgapへのdropは
-最近接paneへsnapし、area外は無効(nil)
-- **relayoutは出版前にmodelを自己治癒する**: 毎回`Model.reconcile`で実window集合と突き
-合わせ、消滅済みidを落としてからpublishする (pluginの`recalculate`規律)。
-destroy通知取りこばしの被害が2秒timer待ちではなく1 publicationに収束する
-- **overview dropはplanを検証してから採用**: nil planは何も変更せずdropを却下する
-(pluginの`movePreview`検証+`movedTarget`確定と同じ2段構え)。非active workspace cardへの
-dropは採用後に駐機し、宙に浮くwindowを残さない
-- **page選択はHyprlandと同じ規則**: viewportは常に表示column数分のpage境界に位置する
-  (`pageViewport` = floor(column/visible) * visible * columnWidth)。新規windowが新columnを
-  作ったらそのpageへ移動し(newTarget規則)、focus変更はfocus先のpageを選択し(recalculate
-  規則)、windowを閉じてもviewportは保持される(removeTarget規則)。pixel単位のrevealは
-  column端を半分切り出してclamp覗きを露出させるため使わない
-- **stable brokerがprofile上のdaemonを起動する**: broker appの署名をdaemon buildから
-  分離し、更新時の`prepare-restart`で旧daemonとbrokerを正常終了する。
-  launchdが新generationのbrokerを起動し、profile symlinkから新buildをspawnするため、
-  process探索や独自restart pollingは不要
+- すべての構造変更は純粋な計画関数を経由する。通常画面のdrag、overviewのdrop、新規windowの取り込みは、`Model.planMove` (`Sources/OverflowKit/Model/Model.swift:465`) と`planInsertion` (`:216`) がdropArea付きで新しいstateを作り、Engineはそれを採用するだけである。新規appの最初のwindowも`NSWorkspace`の起動watchがcreated通知で拾う。backgroundのreconcileは明示的な新規配置から分離され、取りこぼしたmemberだけを追加する。既存のcolumns、viewport、focusを再構築せず、後から動いたpointerへ配置しない。無効なdrop点ではplanがnilを返し、modelは変わらずrelayoutが旧slotへ戻す。
+- 挿入の判定はX字の分割 (対角線のcompass) である。対象のpaneを2本の対角線で4つの三角形に分け、pointerがいる三角形の向きへ配置する。左右の三角形はcolumnの分割 (前後) 、上下の三角形は同じcolumn内のstack (上下) である。`min(left, right) <= min(top, bottom)`の境界線が対角線そのものである (i3やdwindle系のdropのcompassと同じ) 。判定点はmouseの座標である (`dropJudgingPoint`、`Sources/OverflowKit/Engine/WindowChangeInterpreter.swift:445`) 。pluginはwindowの中心で判定するが、macOSのtitle barのdragではpointerが常にwindowの中にあるので、手の位置が直感的である。workArea内のgapへのdropは最近接のpaneへsnapし、areaの外は無効である。
+- relayoutはpublicationの前にmodelを自己治癒する。毎回`Model.reconcile` (`Sources/OverflowKit/Model/Model.swift:513`) で実windowの集合と突き合わせ、消えたidを落としてからpublishする。destroy通知の取りこぼしの被害が、2秒のtimer待ちではなく1 publicationに収束する。
+- overviewのdropはplanを検証してから採用する。nilのplanは何も変えずdropを却下する。非activeのworkspaceのcardへのdropは、採用後に駐機し、宙に浮くwindowを残さない。
+- pageの選択はHyprlandと同じ規則である。viewportは常に表示するcolumn数分のpageの境界に位置する (`Model.pageAtViewport`、`:859`) 。新規windowが新しいcolumnを作ったらそのpageへ移動する。focusの変更はfocus先のpageを選ぶ。windowを閉じてもviewportは保持する。pixel単位のrevealは、columnの端を半分切り出してclampのpeekを見せるので使わない。
+- stableなbrokerがprofile上のdaemonを起動する。broker appの署名はdaemonのbuildから分離してあり、更新時の`prepare-restart`で旧daemonとbrokerを正常終了する。launchdが新しいgenerationのbrokerを起動し、profileのsymlinkから新しいbuildをspawnするので、processの探索や独自のrestart pollingは不要である。
+
+経緯。2026-08-21に新規appの起動watchを足した。33b384aは挿入判定を「縦横比でflipする」理由でpane幅25%のside zoneと中央のstackingに変えたが、2026-08-22にX字方式へ戻した (pluginと同時。parityの維持) 。
 
 ## 入力の経路
 
-入力はdaemon自身の単一CGEvent tapが所有する:
+入力はdaemon自身の単一のCGEvent tapが所有する (`Sources/OverflowKit/UI/InputController.swift`) 。
 
-- **マウス chord (横pan・workspace click移動)** — `Sources/OverflowKit/UI/InputController.swift`が
-  直接処理する。macOSの方針で修飾keyはOptionを使う
-  (keyboardのSuper=Command対応とは別枠。旧AeroSpace設定もAlt+wheelだった)。
-  Option+wheelは20ms windowでstep数を累積してengine.panを直接呼ぶ (step数は完全保存、
-  1回のlayout計算・1回のpublication)。Option+clickはworkspace前後、Shiftつきなら
-  window移動+follow。修飾key判定はexact matchingで、Option単独 (clickはShift許容) 以外
-  (Command併用を含む) は素通りする。あわせてHyprland `follow_mouse`相当の
-  focus-follows-mouseを実装する: tapは`mouseMoved`も監視し、pointer直下の可視windowへ
-  AX focusする (drag中・overview開中・animation中は無効、空欄なら現状維持)。
-  pointer直下に管理外のsurface (右click menu・launcherのpanel・Dockなど)
-  がある場合はfocusを奪わない (`Engine.followMouseBlocked`: CGWindowListの前面→背面
-  順で最初にpointerを含むsurfaceが対象window自身か判定。menuやlauncher panelは
-  key focusを失うと閉じるため、下のwindowへactivateすると即座にdisappearする。
-  判定はfocusが実際に変わる直前のみ行う — 移動eventごとではなくwindow境界の
-  crossing時のみ — なのでCGWindowList往復は常時コストにならない)。
-  pan直後も同様にpointer直下のwindowへfocusを渡す — 旧実装はfocusが旧pageに残り、
-  次のrelayoutでviewportが旧pageへ引き戻されていた (「元の場所に戻る」問題)。
-  さらにdaemon自身のfocusがappをactivateすると、まず旧key windowのfocus eventが
-  届く (activation echo)。これを外部focusとして扱うと旧windowのrevealでviewportが
-  旧pageへ戻る (実測: pan→page B→1.1秒後にpage Aへsnap-back)。engine内のfocusは
-  `focusWindowAsEngine`でintentを記録し、echoは時間窓ではなく構造的に識別する:
-  intent存続中の「同一appの別window」の報告はechoとして無視する (実測ではkittyが
-  activation中に複数の旧key windowを順に報告するため、単一の旧key windowとの一致だけでは
-  抜けられる)。対象idの報告でsettle、本物のmouse-downや他appへの
-  切替では即座にintentを解除し、ユーザー操作を優先する。echoは同時に「appが旧key windowを復元した
-  (focus書き込みが取り落とされた)」証拠でもあるため、無視だけでなくintentのfocus書き込みを
-  上限2回まで再実行して収束させる (reveal/relayoutは伴わない)。取り落としに備えた3秒の
-  deadlineで必ず解除される。`.focused` event・`adoptFrontmostFocus` (2秒reconcile)・
-  `focusedAppChanged`の3経路すべてにこのguardを適用する。
-  さらに、intentのsettle後も**観測だけでは非表示windowへworkspace/pageを移さない**。
-  対象windowのclickや認識できるnative pickerの一回限りの選択許可が必要で、hoverやlaunchが
-  古い許可を失効させる。非同期focus照会も入力generationを検証する。
-  event tap生成に失敗した場合は全global chordが無効になり、stderrへ権限案内を出す。
-- **key chord** — 同じevent tapがexact modifier chordを判定し、IPCと共通のcommand
-  dispatcherを直接呼ぶ。Option double/triple-tapの起動先はconfig TOMLで
-  宣言し、bundle identifierをLaunch Servicesで解決する。英数長押しのhome-row chord
-  (Q/W/E/R=window移動 左上下右、A/F=横pan 左右、S/D=workspace前後 上下) も同じtapが処理する —
-  英数はmodifier bitを持たないplain key (kVK_JIS_Eisu) なので、tapがkeyDown/keyUpで
-  hold stateを追跡する。英数keyDown自体はtapが握り潰すため、長押し中 (0.3秒超、または
-  chord key押下) はIMEの英字入力切替が発生しない。素早いタップ (0.3秒以内・chord未使用) の
-  ときだけtag付き合成eventを再送して従来どおり英字入力へ切替する。
-  chord表以外のkey・修飾key併用は素通りし、autorepeatのkeyDownごとに発火するため
-  押しっぱなしで連続操作できる。chord表のlookupは1つの規則で、userの`[binds]`、
-  pluginのchord、既定の順に引く (`UI/KeyMap.swift`)。修飾子は4つ (Command、Option、
-  Control、Shift) のmaskとの完全一致で、FnとCaps Lock状態は無視する。Caps Lock
-  (key code 57) は`.flagsChanged`で同じlookupを通り、pluginのchordがあればその
-  requestを発火してeventを握り潰し、なければ素通りする。
+- mouseのchord (横pan、workspaceのclick移動) 。`InputController`が直接処理する。修飾keyはOptionを使う (keyboardのSuperがCommandに対応するのとは別枠) 。Option+wheelは20msのwindowでstep数を累積して`Engine.pan`を呼ぶ。step数は完全に保存され、layoutの計算とpublicationは1回ずつである。Option+clickはworkspaceの前後、Shift付きならwindowの移動とfollowである。修飾keyの判定はexact matchingで、Option単独 (clickはShiftを許容) 以外 (Commandとの併用を含む) は素通りする。
+- follow-mouse (Hyprlandの`follow_mouse`相当) 。tapは`mouseMoved`も監視し、pointerの下の可視windowへAXでfocusする (drag中、overviewを開いている間、animation中は無効。空欄なら現状を維持) 。pointerの下に管理外のsurface (右clickのmenu、launcherのpanel、Dockなど) がある場合はfocusを奪わない (`Engine.followMouseBlocked`、`Sources/OverflowKit/Engine/EngineFocus.swift:411`) 。menuやlauncherのpanelはkey focusを失うと閉じるからである。判定はfocusが実際に変わる直前だけに行う。panの直後もpointerの下のwindowへfocusを渡す (`panFocusHandoffNeeded`、`:565`) 。
+- activationのecho。daemon自身のfocusの書き込みがappをactivateすると、まず旧key windowのfocus eventが届く。これを外部のfocusとして扱うと、旧windowのrevealでviewportが旧pageへ戻る。`FocusArbiter` (`Sources/OverflowKit/Engine/FocusArbiter.swift`) がintentを記録し、echoは時間窓ではなく構造的に識別する。intentの存続中 (`intentWindow`は3秒、`:4`) の「同じappの別window」の報告はechoとして無視する。対象idの報告でsettleし、本物のmouse-downや他appへの切替では即座にintentを解除する。echoは「appが旧key windowを復元した」証拠でもあるので、intentのfocusの書き込みを上限2回まで再実行して収束させる (revealとrelayoutは伴わない) 。`.focused` event、`adoptFrontmostFocus` (`Sources/OverflowKit/Engine/EngineReconcile.swift:143`) 、`focusedAppChanged`の3経路すべてにこのguardを適用する。intentのsettle後も、観測だけでは非表示のwindowへworkspaceやpageを移さない。対象windowのclickか、認識できるnativeのpickerの一度だけの選択の許可が必要で、hoverやlaunchが古い許可を失効させる。
+- keyのchord。同じevent tapがexactな修飾のchordを判定し、IPCと共通のcommandのdispatcherを直接呼ぶ。chord表のlookupは1つの規則で、userの`[binds]`、pluginのchord、既定の順に引く (`UI/KeyMap.swift`) 。既定の表は`KeyBindings.default` (`Sources/OverflowKit/Engine/KeyBindings.swift:50`) で、`[binds]`の行は`KeyBindings.resolve` (`:151`) が解釈する。pluginは構築中に`add(chord:)` (`Sources/OverflowKit/Contract/Plugin.swift:82`) で登録する。修飾子は4つ (Command、Option、Control、Shift) のmaskとの完全一致で、FnとCaps Lockの状態は無視する。Caps Lock (key code 57) は`.flagsChanged`で同じlookupを通り、pluginのchordがあればそのrequestを発火してeventを握り潰し、なければ素通りする (`capsLockDecision`、`Sources/OverflowKit/UI/InputController.swift:107`) 。
+- Optionのdouble tapとtriple tapの起動先は`[input]`の`option-double-tap-bundle-identifier`、`option-double-tap-argument`、`option-triple-tap-bundle-identifier`、`option-triple-tap-argument`で宣言し (`Sources/OverflowKit/Support/Config.swift:245-248`) 、bundle identifierをLaunch Servicesで解決する。
+- 英数の長押しのhome rowのchord (Q、W、E、Rはwindowの移動、A、Fは横pan、S、Dはworkspaceの前後) も同じtapが処理する。英数はmodifier bitを持たないplain key (`kVK_JIS_Eisu`) なので、tapがkeyDownとkeyUpでholdの状態を追跡する。英数のkeyDown自体はtapが握り潰すので、長押し中 (`eisuTapWindow`の0.3秒超、`Sources/OverflowKit/UI/InputController.swift:55`、またはchord keyの押下) はIMEの英字入力への切替が発生しない。速いtap (0.3秒以内、chord未使用) のときだけtag付きの合成eventを再送して (`eisuResendTag`、`:54`) 従来どおり英字入力へ切替する。chord表以外のkeyと修飾keyとの併用は素通りし、autorepeatのkeyDownごとに発火するので、押しっぱなしで連続操作できる。event tapの生成に失敗した場合は全global chordが無効になり、stderrへ権限の案内を出す。
+- wheelは配送された1 eventを1 stepとして間引かない (Hyprlandの`scroll_event_delay = 0`相当) 。横方向の入力はwheelのaxis2 (2本指の水平swipe、Shift+scroll) からも受け付け、axis1と同じ符号の規約でpanへ変換する。workspaceの端から隣へ継続する場合だけ100msのdebounceを適用する。
 
-wheelは配送された1 eventを1 column stepとして間引かない (`scroll_event_delay = 0`相当)。
-横方向の入力はwheelのaxis2 (2本指の水平swipe、Shift+scroll)からも受け付け、axis1と同じ
-符号規約でpanへ変換する。workspace端から隣へ継続する場合だけpluginと同じ100ms
-debounceを適用する。
+経緯。2026-11に、chord表をdataにした (`KeyBindings`、`KeyMap`、`[binds]`) 。それまでは`keyRequest`の連鎖がkey codeごとに判定していた。Caps Lockはcoreの特別扱いからpluginのchordに変わった。
 
 ## グローバルコマンドのポインタールーティング
 
-ワークスペース切替 (Option+←/→・英数 s/d)・pan (Option+wheel・英数 a/f) は、ポインターがあるディスプレイを操作対象に解決する (`Engine.inputMonitorID`)。follow-mouseはポインターが空デスクトップや管理外surfaceを通過する間は前回のfocusを保持するため、focus基準の旧実装では外部モニター上の操作が内蔵画面に飛んでいた。ポインターが管理外・suspended画面にあるときはfocus、それも無ければ1番モニターへフォールバックする。このroutingはディスプレイの選択のみで、native Space帰属の根拠にはしない。
+workspace切替 (Option+左右矢印、英数のSとD) とpan (Option+wheel、英数のAとF) は、pointerがあるディスプレイを操作の対象に解決する (`Engine.inputMonitorID()`、`Sources/OverflowKit/Engine/EngineFocus.swift:242`) 。follow-mouseはpointerが空のdesktopや管理外のsurfaceを通過する間は前回のfocusを保持するので、focus基準では外部monitorへの操作が内蔵画面へ飛んでいた。
 
-方向focus・move・move-node-to-workspace・maximizeも、コマンド解釈前にfocusをポインター画面のworkspace anchorへengine内でのみ再同期する (`alignInputFocusToPointer`。AX書込なし)。closeだけは例外で、破壊的操作のため実際のキーウィンドウ (focus) に対して動く。`SelfTestDisplayRouting.swift`が両画面の分離を検証する。
+方向focus、`move`、`move-node-to-workspace`、maximizeも、commandの解釈の前にfocusをpointerの画面のworkspaceのanchorへengineの中で再同期する (`alignInputFocusToPointer`、`:173`。AXへの書き込みなし) 。`close`だけは例外で、破壊的な操作なので実際のkey window (focus) に対して動く。`SelfTestDisplayRouting.swift`がfixtureで検証する。
 
 ## Status barの設計
 

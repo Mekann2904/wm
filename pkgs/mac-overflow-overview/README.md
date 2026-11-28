@@ -127,7 +127,7 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `Bar/AgentMonitor.swift` | bar用のローカルcoding agent monitor (lifecycle報告優先 + session file末尾検出fallback。cardはkindではなくsession単位) |
 | `Bar/BarDns.swift` | カレンダーpopup右列のDNS切り替え (networksetup get/set + dig実測latency、pure層はself-test固定) |
 | `Bar/EmbeddedBarAssets.swift` | `Assets/*.svg`を`embed-svg.py`でbase64化したicon定数 (nix buildのbuildPhaseが生成) |
-| `CLI/main.swift` | `--self-test` / `daemon` / `bar` / CLI。SIGTERM復帰、flock単一instance |
+| `CLI/main.swift` | `--config PATH`を先頭で受け取ってから`--self-test` / `daemon` / `bar` / CLIへ振る。SIGTERM復帰、flock単一instance。`Invocation`はinternalなので`@testable import OverflowKit`で触れる |
 | `CLI/InstalledPlugins.swift` | `tools/plugin-list.py --emit-swift`が生成する合成根。buildが選んだpluginの公開名と型、pluginのself-test suiteを持つ |
 | `Daemon/DaemonMain.swift` / `Daemon/Bench.swift` | `daemon` コマンドの合成根 (`DaemonMain` と `NSApplicationDelegate`) と開発用の `Bench` |
 | `Daemon/App.swift` | CLIが呼ぶ入口 (`App.runDaemon`/`App.runBar`/`App.runBench`)。`DaemonMain`・`BarMain`・`Bench`はinternalで、`App`を名指せるのはCLIだけ |
@@ -341,6 +341,8 @@ mac-overflow-overview wallpaper:off
 
 pluginのcommandは`<plugin>:<verb>`で、`<plugin>`はpluginの公開名 (module名から導いたkebab-case)。coreのcommand名に`:`は含まれない。
 
+どのsubcommandも先頭の2引数を`--config PATH`として受け取り、残りをそのsubcommandの引数として渡す。`daemon`と`bar`は`PATH`を読み、`--self-test`と`--bench`とone-shot commandは受け取って無視する。`--config`は先頭でのみ読み、`PATH`なしの`--config`はusage行 (`usage: mac-overflow-overview [--config PATH] [--self-test] [daemon | bar | <command> ...]`) をstderrに出してexit 2する。usage行は未知のflagのときも同じく出る。
+
 socket: `~/Library/Application Support/mac-overflow-overview/ipc.sock`
 状態: `~/Library/Application Support/mac-overflow-overview/state.json` (daemonが自動保存・復元)
 ログ: `~/Library/Application Support/mac-overflow-overview/daemon.log` (stderr redirect、4MB cap)
@@ -348,8 +350,40 @@ socket: `~/Library/Application Support/mac-overflow-overview/ipc.sock`
 　　traceは`trace.log`→`trace.log.1`→`trace.log.2`の3世代を回転する (1世代8MB+最大1行、合計24MB上限)。
 　　capに達すると最も古い世代を捨てて書き続け、停止しない。再起動時は現在の`trace.log`のサイズから
 　　数え直し、満杯なら最初のtrace行で回転する。
-設定: `~/.config/mac-overflow-overview/config.toml`。
+設定: `--config PATH`のfile。nix buildに`settings`を渡すとwrapperがstoreの`config.toml`を指し (下の「nixの`settings`引数」)、渡さないbinaryは`~/.config/mac-overflow-overview/config.toml`を読む (開発用)。
 `animation.duration-ms = 0` (default) でAeroSpaceと同じ完全な即時切替になる。
+
+### nixの`settings`引数
+
+設定はderivationの引数である。`pkgs/mac-overflow-overview.nix`が入口で、`plugins`、`pluginSources`、`extraFrameworks`の横に`settings ? null`を取る。Swiftのbuildは`pkgs/mac-overflow-overview-build.nix`にあり、入口はそれを`callPackage`で呼ぶ。`settings`が`null`なら、そのbuildの出力がそのまま返る。`settings`を渡すと、返る出力はbuildの`bin/`以外の各top-level entryへのlink、`bin/` (binary以外の各fileへのlinkと`bin/mac-overflow-overview`。buildのbinaryを`--config <そのfileのstore path>`付きでexecする`makeWrapper`のwrapper)、`share/mac-overflow-overview/config.toml` (`pkgs/mac-overflow-overview-config.nix`の`toConfigText`が`settings`から書く) である。設定を変えるとそのwrapperと`config.toml`だけがbuildし直り、Swiftのbuildは同じstore pathを再利用する。
+
+```nix
+moo = pkgs.callPackage ./pkgs/mac-overflow-overview.nix {
+  pluginSources.Tabs = ./wm-plugins/Tabs;
+  settings = {
+    core.visible-columns = 3;
+    core.layout.inner-gap = 6;
+    core."border.corner-radius-overrides"."com.apple.Safari" = 12;
+    core.panel.apps = [ { bundle-identifier = "com.vivaldi.Vivaldi"; launch-argument = "--app=panel"; } ];
+    binds."cmd+shift+h" = "move left";
+    plugin.wallpaper.directory = "~/Pictures";
+  };
+};
+```
+
+`settings`は次の3つの部分からなる。他のtop-levelの属性は評価の時点で`settings.<name> is not one of core, binds, plugin`として落ちる。
+
+- `core` — このrepositoryのkey。sectionは`core.<section>.<key>`で、root sectionのkeyは`core`の直下に置く (`core.visible-columns`)。dotを含むsectionは引用符で書く (`core."border.corner-radius-overrides".<name>`)。`[panel.app.<n>]`は`core.panel.apps`で、属性集合のlistを並び順に`[panel.app.1]`、`[panel.app.2]`へ書き、そのkeyをsectionの下に置く。
+- `binds` — chord textからcommand textへの属性集合。`[binds]`へ`"chord" = "command"`の行として書く。
+- `plugin` — plugin名から、そのpluginのkeyの属性集合。`[plugin.<name>]`へ書く。
+
+値は`Config.parse`が受理する形で書く。booleanは`true`/`false`、整数と小数はnixが出力する文字列 (このnixでは小数は小数点以下6桁)、文字列とpathは`"`で囲んで`\`と`"`をescape、listはquoted stringの並び (`["a", "b"]`)。TOMLのbare keyに書けないkey名とchord (`cmd+shift+h`、`com.apple.Safari`) は引用符で囲む。sectionとkeyはnixが属性を列挙する順に書かれ、rendererはsortしない (root sectionが先、次に`core`、`binds`、`plugin`の順)。`panel.apps`の要素だけはlistの並び順のまま。
+
+`toConfigText`は3つの部分と形だけを検証する。`core`の直下はsection (属性集合) かroot key (数) 、sectionの下は値か`panel.apps` (属性集合のlist)、`binds`の値は文字列、`plugin.<name>`は属性集合でなければならず、そうでない属性は`settings.core.panel.apps is an attribute set; panel.apps is a list of attribute sets`のようにpath付きで評価に落ちる。key名ごとの検証はまだないので、`core.layout = 3`のような誤りは`layout = 3`としてrenderされ、daemonが起動時に`unknown key`のissueとして報いてそのkeyはdefaultのままになる。
+
+wrapperは`--config`を毎回のcommand lineの先頭に置く。`daemon`と`bar`は渡されたpathを読み (`reload-config`も同じpathを読み直す)、`--self-test`とone-shot command (`status`など) は受け取って無視する。変更した設定は次のdaemonの起動から効く。動き続けるdaemonは起動した時のstore generationのpathを読み続けるので、切り替えは再起動である。`~/.config/mac-overflow-overview/config.toml`は開発用と、`--config`なしで手でbinaryを動かすときだけのpathである。
+
+`python3 tools/config-render-check.py`は`tests/nix-config-fixture.nix`を`nix-instantiate --eval --strict --json`でrenderし、`SelfTestConfigRender.swift`のliteral (self-testが`Config.parse`で読み、値を1つずつ確かめる) と突き合わせる。違えばdiffを出してexit 1、`--write`がliteralを書き直す。derivationの中に`nix-instantiate`はないので、これはlocal gateであり`checkPhase`には入らない。
 
 ### 設定キー
 
@@ -1827,7 +1861,7 @@ result/bin/mac-overflow-overview --self-test
 ```
 
 `checkPhase`が`--self-test`を実行する。Hyprland版ctestの互換性testに加え、
-bezier移植・config parser (寛容なparseのissueとplugin設定のcursorを含む)・駐機geometry・workspace navigation・IPC parserの
+bezier移植・config parser (寛容なparseのissueとplugin設定のcursor、nixの`settings`からrenderした設定文、`--config PATH`のparseを含む)・駐機geometry・workspace navigation・IPC parserの
 testを含む。AXとScreenCaptureKitの実機挙動は手動確認。`--self-test`のtraceは
 一時ディレクトリへ書き、liveの`trace.log`と`trace.enabled`には触れない。
 

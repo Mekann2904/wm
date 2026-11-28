@@ -30,12 +30,6 @@ final class AgentCardsItem: NSView, BarItem {
         return CGFloat(count) * Self.cardWidth + CGFloat(max(count - 1, 0)) * Self.cardGap
     }
 
-    var cardFrames: [AgentCardFrame] {
-        visibleCards.enumerated().map { position, card in
-            AgentCardFrame(sessionIndex: card.offset, frame: cardFrame(at: position))
-        }
-    }
-
     private func cardFrame(at position: Int) -> NSRect {
         NSRect(
             x: CGFloat(position) * (Self.cardWidth + Self.cardGap),

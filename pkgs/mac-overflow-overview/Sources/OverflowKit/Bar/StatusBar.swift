@@ -8,6 +8,15 @@ let barPopupWindowLevel = NSWindow.Level(
     rawValue: NSWindow.Level.statusBar.rawValue + 2
 )
 
+struct BarItemPlacement {
+    let item: any BarItem
+    let frame: NSRect
+}
+
+extension BarItem {
+    var isPlaced: Bool { superview != nil }
+}
+
 final class BarController {
     private var panels: [(panel: NSPanel, view: BarPanelView)] = []
     private var screenObserver: NSObjectProtocol?
@@ -20,7 +29,6 @@ final class BarController {
     private let agentMonitor: CodingAgentMonitor
     private var agentSessions: [CodingAgentSession] = []
     private var dismissedTriagePids: Set<Int32> = []
-    private var agentScreenFrames: [[AgentCardFrame]] = []
 
     private let dnsSwitcher = DnsSwitchController()
 
@@ -146,9 +154,6 @@ final class BarController {
         view.onClockFrameChanged = { [weak self, weak view] localFrame in
             self?.storeClockFrame(localFrame, of: view, slotIndex: index)
         }
-        view.onAgentFramesChanged = { [weak self, weak view] frames in
-            self?.storeAgentFrames(frames, of: view, slotIndex: index)
-        }
     }
 
     private func makeItems(for slot: BarSlot) -> [any BarItem] {
@@ -156,6 +161,13 @@ final class BarController {
         case .leading:
             let cards = AgentCardsItem()
             cards.sessions = agentSessions
+            cards.onPress = { [weak self] sessionIndex, button in
+                guard let self else { return }
+                switch button {
+                case .left: self.fireAgentCardClickAction(sessionIndex: sessionIndex)
+                case .right: self.fireAgentCardDismissAction(sessionIndex: sessionIndex)
+                }
+            }
             return [cards]
         case .heading:
             return [DnsHeadingItem()]
@@ -163,8 +175,10 @@ final class BarController {
             let dns = DnsSectionItem()
             dns.selection = dnsSwitcher.selection
             dns.latency = dnsLatency.milliseconds
+            dns.onSelected = { [weak self] in self?.applyDnsProvider($0) }
             let controller = ControllerCardItem()
             controller.mode = controllerModeState
+            controller.onToggle = { [weak self] in self?.toggleControllerModeFromPopup() }
             dnsSection = dns
             controllerCard = controller
             return [dns, controller]
@@ -263,16 +277,13 @@ final class BarController {
             guard rightPressed else { return }
         }
         let point = NSEvent.mouseLocation
-        if let hit = Self.agentCardHit(point: point, panels: agentScreenFrames),
-            !(calendarPopup?.frame.insetBy(dx: -2, dy: -2).contains(point) ?? false)
-        {
-            if pressed, !wasPressed {
-                fireAgentCardClickAction(sessionIndex: hit.sessionIndex)
-            }
-            if rightPressed, !wasRightPressed {
-                fireAgentCardDismissAction(sessionIndex: hit.sessionIndex)
-            }
-        }
+        Self.forwardPresses(
+            leftEdge: pressed && !wasPressed,
+            rightEdge: rightPressed && !wasRightPressed,
+            at: point,
+            panels: leadingPlacementsOnScreen(),
+            popupFrame: calendarPopup?.frame
+        )
         guard pressed else { return }
         let slotIndex = Self.clockSlotIndex(containing: point, frames: clockScreenFrames)
         let inClockSlot = slotIndex != nil
@@ -297,13 +308,34 @@ final class BarController {
         frames.firstIndex { $0 != .zero && $0.contains(point) }
     }
 
-    static func agentCardHit(point: NSPoint, panels: [[AgentCardFrame]]) -> (slot: Int, sessionIndex: Int)? {
-        for (slot, frames) in panels.enumerated() {
-            for entry in frames where entry.frame.contains(point) {
-                return (slot, entry.sessionIndex)
+    static func forwardPresses(
+        leftEdge: Bool,
+        rightEdge: Bool,
+        at point: NSPoint,
+        panels: [[BarItemPlacement]],
+        popupFrame: NSRect?
+    ) {
+        if let popupFrame, popupFrame.insetBy(dx: -2, dy: -2).contains(point) { return }
+        guard leftEdge || rightEdge else { return }
+        for placements in panels {
+            for placement in placements where placement.frame.contains(point) {
+                let local = NSPoint(x: point.x - placement.frame.minX, y: point.y - placement.frame.minY)
+                if leftEdge { placement.item.press(.left, at: local) }
+                if rightEdge { placement.item.press(.right, at: local) }
+                return
             }
         }
-        return nil
+    }
+
+    private func leadingPlacementsOnScreen() -> [[BarItemPlacement]] {
+        panels.map { entry in
+            guard let window = entry.view.window else { return [] }
+            let origin = window.frame.origin
+            return entry.view.leadingItems.compactMap { item in
+                guard item.isPlaced else { return nil }
+                return BarItemPlacement(item: item, frame: item.frame.offsetBy(dx: origin.x, dy: origin.y))
+            }
+        }
     }
 
     private func fireAgentCardClickAction(sessionIndex: Int) {
@@ -346,27 +378,6 @@ final class BarController {
             width: localFrame.width,
             height: localFrame.height
         )
-    }
-
-    private func storeAgentFrames(_ localFrames: [AgentCardFrame], of view: BarPanelView?, slotIndex: Int) {
-        while agentScreenFrames.count <= slotIndex {
-            agentScreenFrames.append([])
-        }
-        guard let window = view?.window else {
-            agentScreenFrames[slotIndex] = []
-            return
-        }
-        agentScreenFrames[slotIndex] = localFrames.map { entry in
-            AgentCardFrame(
-                sessionIndex: entry.sessionIndex,
-                frame: NSRect(
-                    x: window.frame.minX + entry.frame.minX,
-                    y: window.frame.minY + entry.frame.minY,
-                    width: entry.frame.width,
-                    height: entry.frame.height
-                )
-            )
-        }
     }
 
     private func openCalendarPopup(aroundView view: BarPanelView) {
@@ -453,12 +464,6 @@ final class BarController {
                     month: comps.month ?? self.displayedMonth.month
                 )
                 self.calendarPopup?.redraw(with: self.displayedMonth)
-            },
-            onDnsSelected: { [weak self] provider in
-                self?.applyDnsProvider(provider)
-            },
-            onControllerModeToggle: { [weak self] in
-                self?.toggleControllerModeFromPopup()
             },
             onCloseRequested: { [weak self] in self?.closeCalendarPopup() }
         )
@@ -555,11 +560,6 @@ final class BarController {
     }
 }
 
-struct AgentCardFrame: Equatable {
-    let sessionIndex: Int
-    let frame: NSRect
-}
-
 final class BarPanelView: NSView {
     private(set) var leadingItems: [any BarItem] = []
 
@@ -592,8 +592,6 @@ final class BarPanelView: NSView {
 
     var onClockClicked: ((NSPoint) -> Void)?
     var onClockFrameChanged: ((NSRect?) -> Void)?
-    var onAgentFramesChanged: (([AgentCardFrame]) -> Void)?
-    private var lastReportedAgentFrames: [AgentCardFrame] = []
 
     private let clockView = BarClockView()
     private var clockHitFrame: NSRect?
@@ -629,7 +627,7 @@ final class BarPanelView: NSView {
     }
 
     private func unplace(_ item: any BarItem) {
-        guard item.superview != nil else { return }
+        guard item.isPlaced else { return }
         item.hidden()
         item.removeFromSuperview()
     }
@@ -664,26 +662,13 @@ final class BarPanelView: NSView {
         for (item, frame) in zip(leadingItems, frames) {
             if let frame {
                 item.frame = frame
-                if item.superview == nil {
+                if !item.isPlaced {
                     addSubview(item, positioned: .below, relativeTo: clockView)
                     item.shown()
                 }
             } else {
                 unplace(item)
             }
-        }
-        reportAgentFrames()
-    }
-
-    private func reportAgentFrames() {
-        let frames = leadingItems.compactMap { $0 as? AgentCardsItem }.filter { $0.superview != nil }.flatMap { item in
-            item.cardFrames.map {
-                AgentCardFrame(sessionIndex: $0.sessionIndex, frame: $0.frame.offsetBy(dx: item.frame.minX, dy: item.frame.minY))
-            }
-        }
-        if frames != lastReportedAgentFrames {
-            lastReportedAgentFrames = frames
-            onAgentFramesChanged?(frames)
         }
     }
 
@@ -769,8 +754,6 @@ final class CalendarPopupPanel: NSPanel {
         columns: Int,
         onNavigate: @escaping (Int) -> Void,
         onTodayRequested: @escaping () -> Void,
-        onDnsSelected: @escaping (DnsProvider) -> Void,
-        onControllerModeToggle: @escaping () -> Void,
         onCloseRequested: @escaping () -> Void
     ) {
         view = CalendarPopupView(
@@ -782,8 +765,6 @@ final class CalendarPopupPanel: NSPanel {
             columns: columns,
             onNavigate: onNavigate,
             onTodayRequested: onTodayRequested,
-            onDnsSelected: onDnsSelected,
-            onControllerModeToggle: onControllerModeToggle,
             onCloseRequested: onCloseRequested
         )
         super.init(
@@ -827,14 +808,10 @@ final class CalendarPopupView: NSView {
     private let timeZone: TimeZone
     private let onNavigate: (Int) -> Void
     private let onTodayRequested: () -> Void
-    private let onDnsSelected: (DnsProvider) -> Void
-    private let onControllerModeToggle: () -> Void
     private let onCloseRequested: () -> Void
 
     enum HitZone: Equatable {
         case prevMonth, nextMonth, todayButton, day(Int)
-        case dns(DnsProvider)
-        case controllerMode
     }
     private var hitZones: [(HitZone, NSRect)] = []
 
@@ -850,8 +827,6 @@ final class CalendarPopupView: NSView {
         columns: Int,
         onNavigate: @escaping (Int) -> Void,
         onTodayRequested: @escaping () -> Void,
-        onDnsSelected: @escaping (DnsProvider) -> Void,
-        onControllerModeToggle: @escaping () -> Void,
         onCloseRequested: @escaping () -> Void
     ) {
         self.month = month
@@ -861,8 +836,6 @@ final class CalendarPopupView: NSView {
         self.columnCount = columns
         self.onNavigate = onNavigate
         self.onTodayRequested = onTodayRequested
-        self.onDnsSelected = onDnsSelected
-        self.onControllerModeToggle = onControllerModeToggle
         self.onCloseRequested = onCloseRequested
         super.init(frame: frame)
         computeGrid()
@@ -897,7 +870,7 @@ final class CalendarPopupView: NSView {
     func removeBarItems() {
         for item in barItems {
             item.onExtentChanged = nil
-            if item.superview != nil {
+            if item.isPlaced {
                 item.hidden()
                 item.removeFromSuperview()
             }
@@ -923,11 +896,11 @@ final class CalendarPopupView: NSView {
         for (item, frame) in zip(barItems, frames) {
             if let frame {
                 item.frame = frame
-                if item.superview == nil {
+                if !item.isPlaced {
                     addSubview(item)
                     item.shown()
                 }
-            } else if item.superview != nil {
+            } else if item.isPlaced {
                 item.hidden()
                 item.removeFromSuperview()
             }
@@ -1131,40 +1104,7 @@ final class CalendarPopupView: NSView {
             }
         }
 
-        let cardTop = titleBottom - 14
-        for (index, provider) in DnsProvider.allCases.enumerated() {
-            zones.append((
-                .dns(provider),
-                NSRect(x: leftColumnWidth + 16, y: cardTop - 48 - CGFloat(index) * 58, width: leftColumnWidth - 32, height: 48)
-            ))
-        }
-        zones.append((
-            .controllerMode,
-            Self.controllerModeCardFrame(
-                leftColumnWidth: leftColumnWidth,
-                cardTop: cardTop,
-                providerCount: DnsProvider.allCases.count
-            )
-        ))
         hitZones = zones
-    }
-
-    static func controllerModeCardFrame(
-        leftColumnWidth: CGFloat,
-        cardTop: CGFloat,
-        providerCount: Int
-    ) -> NSRect {
-        let dnsCardHeight: CGFloat = 48
-        let dnsCardGap: CGFloat = 10
-        let lastDNSCardBottom = cardTop - dnsCardHeight
-            - CGFloat(max(0, providerCount - 1)) * (dnsCardHeight + dnsCardGap)
-        let controlHeight: CGFloat = 58
-        return NSRect(
-            x: leftColumnWidth + 16,
-            y: lastDNSCardBottom - 14 - controlHeight,
-            width: leftColumnWidth - 32,
-            height: controlHeight
-        )
     }
 
     private func cellHeaderFrame(column: Int) -> NSRect {
@@ -1180,6 +1120,10 @@ final class CalendarPopupView: NSView {
             onCloseRequested()
             return
         }
+        for item in barItems where item.isPlaced && item.frame.contains(point) {
+            item.press(.left, at: convert(point, to: item))
+            return
+        }
         for (zone, frame) in hitZones where frame.contains(point) {
             switch zone {
             case .prevMonth: onNavigate(-1)
@@ -1188,10 +1132,6 @@ final class CalendarPopupView: NSView {
                 onTodayRequested()
             case .day:
                 break
-            case .dns(let provider):
-                onDnsSelected(provider)
-            case .controllerMode:
-                onControllerModeToggle()
             }
         }
     }

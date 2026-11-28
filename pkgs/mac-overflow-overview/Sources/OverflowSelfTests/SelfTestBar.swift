@@ -480,23 +480,49 @@ extension SelfTest {
     }
 
     private mutating func attentionCardActionRules() {
-        let panels: [[AgentCardFrame]] = [
-            [AgentCardFrame(sessionIndex: 0, frame: NSRect(x: 0, y: 0, width: 178, height: 46))],
-            [AgentCardFrame(sessionIndex: 3, frame: NSRect(x: 400, y: 0, width: 178, height: 46))],
+        let live = CodingAgentSession(kind: .pi, state: .needsInfo, label: "x", cwd: nil, pid: 321, source: .report, host: nil)
+        let crash = CodingAgentSession(kind: .pi, state: .needsTriage, label: "dotfiles", cwd: "/Users/me/github/dotfiles", pid: 555, source: .triage, host: nil)
+        let quiet = CodingAgentSession(kind: .pi, state: .working, label: "x", cwd: nil, pid: 1, source: .report, host: nil)
+        func row(_ x: CGFloat, _ sessions: [CodingAgentSession]) -> BarItemPlacement {
+            let item = AgentCardsItem()
+            item.sessions = sessions
+            let frame = NSRect(x: x, y: 0, width: item.extent, height: 57)
+            item.frame = frame
+            return BarItemPlacement(item: item, frame: frame)
+        }
+        let panels = [
+            [row(0, [live])],
+            [row(400, [quiet, quiet, quiet, crash])],
+            [row(600, [live, crash])],
         ]
+        func press(_ button: BarPress, at point: NSPoint, panels: [[BarItemPlacement]] = panels) -> (panel: Int, sessionIndex: Int)? {
+            var hit: (panel: Int, sessionIndex: Int)?
+            for (panel, placements) in panels.enumerated() {
+                for placement in placements {
+                    (placement.item as? AgentCardsItem)?.onPress = { sessionIndex, _ in hit = (panel, sessionIndex) }
+                }
+            }
+            BarController.forwardPresses(
+                leftEdge: button == .left,
+                rightEdge: button == .right,
+                at: point,
+                panels: panels,
+                popupFrame: nil
+            )
+            return hit
+        }
         check(
-            { let hit = BarController.agentCardHit(point: NSPoint(x: 100, y: 20), panels: panels)
-              return hit?.slot == 0 && hit?.sessionIndex == 0 }(),
+            press(.left, at: NSPoint(x: 100, y: 20)).map { $0.panel == 0 && $0.sessionIndex == 0 } == true,
             "a press inside the first panel's card resolves that session"
         )
         check(
-            { let hit = BarController.agentCardHit(point: NSPoint(x: 500, y: 40), panels: panels)
-              return hit?.slot == 1 && hit?.sessionIndex == 3 }(),
+            press(.left, at: NSPoint(x: 500, y: 40)).map { $0.panel == 1 && $0.sessionIndex == 3 } == true,
             "a press inside the second panel's card resolves panel slot and session index"
         )
         check(
-            BarController.agentCardHit(point: NSPoint(x: 300, y: 20), panels: panels) == nil
-                && BarController.agentCardHit(point: NSPoint(x: 100, y: 20), panels: []) == nil,
+            press(.left, at: NSPoint(x: 300, y: 20)) == nil
+                && press(.left, at: NSPoint(x: 780, y: 20)) == nil
+                && press(.left, at: NSPoint(x: 100, y: 20), panels: []) == nil,
             "the gap between cards and empty frames never hit"
         )
 
@@ -551,29 +577,20 @@ extension SelfTest {
         )
 
         do {
-            let sessions = [
-                CodingAgentSession(kind: .pi, state: .needsInfo, label: "x", cwd: nil, pid: 321, source: .report, host: nil),
-                CodingAgentSession(kind: .pi, state: .needsTriage, label: "dotfiles", cwd: "/Users/me/github/dotfiles", pid: 555, source: .triage, host: nil),
-            ]
-            let triagePanels: [[AgentCardFrame]] = [
-                [
-                    AgentCardFrame(sessionIndex: 0, frame: NSRect(x: 0, y: 0, width: 178, height: 46)),
-                    AgentCardFrame(sessionIndex: 1, frame: NSRect(x: 200, y: 0, width: 178, height: 46)),
-                ]
-            ]
+            let sessions = [live, crash]
             check(
-                { guard let hit = BarController.agentCardHit(point: NSPoint(x: 250, y: 20), panels: triagePanels),
-                      sessions.indices.contains(hit.sessionIndex)
+                { guard let hit = press(.right, at: NSPoint(x: 850, y: 20)), sessions.indices.contains(hit.sessionIndex)
                   else { return false }
-                  return CodingAgentDetection.cardDismissAction(for: sessions[hit.sessionIndex]) == .dismissTriage(pid: 555)
+                  return hit.panel == 2
+                      && CodingAgentDetection.cardDismissAction(for: sessions[hit.sessionIndex]) == .dismissTriage(pid: 555)
                 }(),
                 "a right press resolving to a crash card's frame yields that card's dismiss"
             )
             check(
-                { guard let hit = BarController.agentCardHit(point: NSPoint(x: 50, y: 20), panels: triagePanels),
-                      sessions.indices.contains(hit.sessionIndex)
+                { guard let hit = press(.right, at: NSPoint(x: 650, y: 20)), sessions.indices.contains(hit.sessionIndex)
                   else { return false }
-                  return CodingAgentDetection.cardDismissAction(for: sessions[hit.sessionIndex]) == nil
+                  return hit.panel == 2
+                      && CodingAgentDetection.cardDismissAction(for: sessions[hit.sessionIndex]) == nil
                 }(),
                 "a right press resolving to a live-session card's frame yields no dismiss"
             )
@@ -897,12 +914,15 @@ extension SelfTest {
                 && ControllerModeViewState.from(modeName: nil) == .unavailable,
             "controller popup reflects desktop/game companion modes and unavailable state"
         )
-        let controllerModeFrame = CalendarPopupView.controllerModeCardFrame(
-            leftColumnWidth: 307, cardTop: 442, providerCount: DnsProvider.allCases.count
+        let sectionFrames = BarGeometry.sectionFrames(
+            extents: [DnsSectionItem().extent, ControllerCardItem().extent],
+            leftColumnWidth: 307,
+            titleBottom: CalendarPopupPanel.titleBottom
         )
-        let lastDNSCardMinY = 442 - 48 - CGFloat(DnsProvider.allCases.count - 1) * 58
         check(
-            controllerModeFrame.minY >= 16 && controllerModeFrame.maxY < lastDNSCardMinY,
+            { guard let dnsCards = sectionFrames[0], let controller = sectionFrames[1] else { return false }
+              return controller.minY >= 16 && controller.maxY < dnsCards.minY
+            }(),
             "controller mode switch fits below DNS cards without overlapping the popup edge"
         )
         check(
@@ -950,10 +970,15 @@ extension SelfTest {
         autoreleasepool {
             let view = BarPanelView(frame: NSRect(x: 0, y: 0, width: 1600, height: 57))
             controller.wirePanelView(view, slotIndex: 0)
+            let cards = AgentCardsItem()
+            cards.sessions = [
+                CodingAgentSession(kind: .pi, state: .needsInfo, label: "x", cwd: nil, pid: 1, source: .report, host: nil),
+            ]
+            view.setLeadingItems([cards])
             check(
                 view.onClockClicked != nil && view.onClockFrameChanged != nil
-                    && view.onAgentFramesChanged != nil,
-                "wiring installs the bar view's three callbacks"
+                    && cards.isPlaced && cards.frame == NSRect(x: 614, y: 0, width: 178, height: 57),
+                "wiring installs the bar view's two callbacks and places its leading item left of the clock"
             )
             wired = view
         }

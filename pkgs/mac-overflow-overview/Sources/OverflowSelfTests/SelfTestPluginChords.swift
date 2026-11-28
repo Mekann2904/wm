@@ -59,6 +59,32 @@ extension SelfTest {
             "that refusal names both owners and both commands"
         )
 
+        let eisu = PluginChordSpec(
+            keyCode: 102, modifiers: [], request: Ipc.Request(command: "wallpaper:toggle"), isEnabled: { true }
+        )
+        var tookEisu = true
+        let eisuLines = capturedStderr { tookEisu = registry.add(eisu, owner: "wallpaper") }
+        var tookEisuCommand = true
+        let eisuCommandLines = capturedStderr {
+            tookEisuCommand = registry.add(
+                PluginChordSpec(keyCode: 102, modifiers: .command, request: eisu.request, isEnabled: { true }),
+                owner: "wallpaper"
+            )
+        }
+        check(
+            !tookEisu && !tookEisuCommand && registry.entry(for: Chord(modifiers: [], keyCode: 102)) == nil
+                && registry.entry(for: Chord(modifiers: .command, keyCode: 102)) == nil,
+            "the eisu key is refused for a plugin, alone or under modifiers, and leaves the table as it was"
+        )
+        check(
+            eisuLines == [
+                "[mac-overflow-overview] plugin wallpaper: chord code:102 refused: the eisu key (code 102) is core's modal layer",
+            ] && eisuCommandLines == [
+                "[mac-overflow-overview] plugin wallpaper: chord cmd+code:102 refused: the eisu key (code 102) is core's modal layer",
+            ],
+            "that refusal names the owner and the chord"
+        )
+
         let engine = Self.isolatedEngine(config: Config(), monitors: [])
         var outside = true
         let outsideLines = capturedStderr { outside = engine.add(chord: caps) }

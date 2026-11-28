@@ -150,14 +150,16 @@ chord(kVK_ANSI_H, [.command]): request("focus", ["left"]),
 
     static func resolve(_ binds: [ConfigLoad.BindLine], pluginCommands: Set<String>) -> Resolved {
         var resolved = Resolved()
+        var firstLines: [Chord: Int] = [:]
         for bind in binds {
             let chordText = Config.unquoted(bind.chord) ?? bind.chord
             let command = Config.unquoted(bind.command) ?? bind.command
-            func drop(_ detail: String) {
-                resolved.issues.append(ConfigIssue(line: bind.line, section: "binds", message: "`\(chordText)` \(detail)"))
+            func drop(_ message: String) {
+                resolved.issues.append(ConfigIssue(line: bind.line, section: "binds", message: message))
             }
             guard let chord = parseChord(chordText) else {
-                drop("does not name a chord: cmd, ctrl, alt and shift joined by + to one key; the line is skipped")
+                drop("`\(chordText)` cannot be parsed as a chord (cmd, ctrl, alt and shift joined by + to one key name); "
+                    + "the line is skipped")
                 continue
             }
             let request: Ipc.Request?
@@ -167,13 +169,15 @@ chord(kVK_ANSI_H, [.command]): request("focus", ["left"]),
                 guard let parsed = Ipc.parseArguments(
                     command.split(separator: " ").map(String.init), pluginCommands: pluginCommands
                 ) else {
-                    drop("names no installed command: `\(command)`; the line is skipped")
+                    drop("`\(command)` is an unknown command; the line is skipped")
                     continue
                 }
                 request = parsed
             }
-            if resolved.table[chord] != nil {
-                drop("is bound twice in [binds]; the last line wins")
+            if let first = firstLines[chord] {
+                drop("`\(chordText)` is bound twice (first at line \(first)); the last line wins")
+            } else {
+                firstLines[chord] = bind.line
             }
             resolved.table[chord] = request
         }

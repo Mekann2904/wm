@@ -215,13 +215,13 @@ extension SelfTest {
         )
         check(
             resolved.issues.map(\.description) == [
-                "line 6, [binds]: `hyper+x` does not name a chord: cmd, ctrl, alt and shift joined by + to one key; the line is skipped",
-                "line 7, [binds]: `cmd+l` names no installed command: `focuss left`; the line is skipped",
-                "line 8, [binds]: `cmd+x` names no installed command: `kitty-tint:toggle`; the line is skipped",
-                "line 10, [binds]: `cmd+h` is bound twice in [binds]; the last line wins",
-                "line 11, [binds]: `cmd+y` names no installed command: `none extra`; the line is skipped",
+                "line 6, [binds]: `hyper+x` cannot be parsed as a chord (cmd, ctrl, alt and shift joined by + to one key name); the line is skipped",
+                "line 7, [binds]: `focuss left` is an unknown command; the line is skipped",
+                "line 8, [binds]: `kitty-tint:toggle` is an unknown command; the line is skipped",
+                "line 10, [binds]: `cmd+h` is bound twice (first at line 9); the last line wins",
+                "line 11, [binds]: `none extra` is an unknown command; the line is skipped",
             ],
-            "a chord that does not parse, a command nobody installed and a chord bound twice are each one issue at its line"
+            "a chord that does not parse, a command nobody installed and a chord bound twice are each one issue at its line, naming the first of the two lines"
         )
         let map = KeyMap(user: resolved.table, plugins: PluginChords())
         check(

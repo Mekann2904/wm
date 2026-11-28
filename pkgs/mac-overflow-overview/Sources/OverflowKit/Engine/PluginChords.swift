@@ -21,6 +21,12 @@ final class PluginChords {
             )
             return false
         }
+        if chord.keyCode == KeyNames.eisuKeyCode {
+            refusePluginRegistration(
+                "plugin \(owner): chord \(text) refused: the eisu key (code 102) is core's modal layer"
+            )
+            return false
+        }
         if let first = entries[chord] {
             refusePluginRegistration(
                 "plugin \(owner): chord \(text) refused: plugin \(first.owner) registered it first "

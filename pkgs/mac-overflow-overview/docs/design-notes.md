@@ -213,145 +213,63 @@ Hyprlandではcompositorが全geometryを持ち、appは自分のwindowを動か
 
 ## animation中のイベント経路のgate
 
-2026-08-20。
+macOSではapp側もwindowを動かすので、event経路の副作用が進行中のslideを壊す。`Engine.slideInFlight` (`Sources/OverflowKit/Engine/EngineSlide.swift:4`) が「AXのanimationの実行中、またはproxyのslideの実行中」を1つの真理として握り、次のgateがそれを見る。
 
-macOSはapp側もwindowを動かすため、event経路の副作用が進行中のslideを壊す:
+- switch中のAXのfocus eventは、acknowledgeもrevealもしない。`Engine.acknowledgeFocusReport` (`Sources/OverflowKit/Engine/EngineFocus.swift:10`) は、settle passのfocused-pageの規則がslide完了後にacknowledgeとrevealするのを待つ。即時に`revealFocused` (`:511`) とrelayoutを走らせると、slideの途中でtargetへsnapされてwindowが瞬間移動する。`revealFocused`自身も、実行中のanimationがあるときは早期returnする。panのfocus handoffがappをactivateすると`focusedAppChanged`の通知からacknowledgeが走り、glideの実行中にrelayoutがentryを駐機cornerから組み直すからである。
+- animated relayoutもpanと同じstagingで駐機との遷移を扱う。`Engine.panSlidePlan` (`Sources/OverflowKit/Engine/EngineSlide.swift:57`) が分類し、進入するwindowは自cornerのside edgeにstageしてから滑り込み、退場するwindowは反対側のstripへ滑ってsettleが駐機する。`record.frame`から直接補間すると、cornerとslotの間を斜めに動く。
+- switch中の新規windowの採用はsettleまで保留する。挿入のreflowがslideの下に割り込まないようにするためである。
+- 非animationのrelayoutは、実行中のanimationをsupersedeしてから適用する。tickerが古いfromとtoで補間frameを書き続け、即時適用と書き合うのを防ぐ。
+- floating windowはworkspace切替で付け替えない。元のworkspaceのままで駐機して復帰する。保存したframeが失われ、switch-backで位置が復元されないためである。
 
-- **switch中のAX focus eventはacknowledgeもrevealもしない**: 従来は即時
-  `revealFocused` → `relayout(animated:true)` が走り、workspace slideが途中で
-  targetへsnapされてwindowが瞬間移動していた (「戻ったときに位置関係が復元され
-  ない」の主因)。settle passのfocused-page規則がslide完了後にacknowledge・revealする。
-  `revealFocused`自体も実行中animationで早期returnする (2026-08-24追加):
-  panのfocus handoffがappをactivateすると`focusedAppChanged`通知→`acknowledgeFocusReport(reveal:true)`
-  が走り、glide実行中のrelayoutがentryをrecord.frame (駐機corner) から組み直して
-  いた — 進入windowが下cornerから斜めにslide-in、glide全体がrestartしてちらつく
-  (「滑らかでない・下からスライドin」の実測原因)。
-- **animated relayoutもpanと同じstagingで駐機遷移を扱う** (2026-08-24追加):
-  `relayout(animated:true)`は`Engine.panSlidePlan`で分類し、進入windowは自cornerの
-  side edgeにstageしてから滑り込み、退場windowは反対側stripへ滑ってsettleが駐機する。
-  従来の`from = record.frame`直接補間はfocus reveal等でcorner↔slot間を斜めに
-  動かした
-- **switch中の新規window採用はsettleまで保留する**: 挿入reflowがslideの下に割り込む
-- **非animationのrelayoutは実行中animationをsupersedeさせてから適用する**:
-  tickerが古いfrom/toで補間frameを書き続け、即時適用と書き合うのを防ぐ
-- **floating windowはworkspace切替で付け替えない**: 従来はoutgoing workspaceの
-  floatingを新しいworkspaceへ移していて、保存frameが失われswitch-backで位置が
-  復元されなかった (設計違反だった)。元workspaceのままで駐機・復帰する
+経緯。2026-08-20にgateを導入した。2026-08-24に、`revealFocused`の早期returnとanimated relayoutのstagingを足した (「滑らかでない、下からスライドin」の実測原因) 。
 
 ## workspace切替の追従性と詰まり
 
-2026-08-25、snapshot proxyの回帰修正。
+切替は`WorkspaceSlideProxy` (`Sources/OverflowKit/Slide/WorkspaceSlideProxy.swift:3`) がsnapshotで全windowを一斉にglideさせる。2026-08-25に、lag、ちらつき、入力の詰まりを出していた次の点を修正した。見た目と操作は不変である。
 
-proxy animation導入 (snapshotで全windowを一斉glideさせる方式) で、overview panelの
-掃除で得た知見がproxyに適用されておらず、切替のたびにlag・ちらつき・入力詰まりが
-出ていた。すべて修正 (見た目・操作は不変):
+- proxy panelを切替ごとに新規作らない。新規の全面積の`NSPanel`の最初のcompositeは、WindowServerのsurfaceのsetupでmainを80から160ms塞ぐ ([panelの再利用とprewarm](#panelの再利用とprewarm) と同じ原因) 。monitorごとにpanelを保持して再利用し、起動時と画面の接続時に不可視のprewarmを1回だけ行う。coverのpanelの層も使い回し、layerだけ差し替える。
+- wallpaperのdecodeを切替のcritical pathから外す。`engine.wallpaperCache` (`Sources/OverflowKit/UI/Overlay.swift:497`) がURLとmtimeをkeyにしたcacheに載せ、decodeはcaptureのtask内で非同期に実行する。差し替えは次回の切替から反映する。
+- windowのcaptureを並列化する。`WorkspaceSlide` (`Sources/OverflowKit/Slide/WorkspaceSlide.swift:115`) は`withThrowingTaskGroup`で一斉に取得する。直列にawaitすると、window数×数十msだけproxyの提示が遅れる。
+- 連続したworkspace切替で入力を落とさない。proxyの実行中に`switchWorkspace`が来たら、`finishNow()` (`:248`) で即着地してから新しい切替を実行する。着地のsettleが空のworkspaceをpruneしてindexを詰めるので、切替先はindexではなくworkspaceのIDで再選択する。`pan`がproxyと競合した場合も同じ着地の規則である。
+- proxyの実行中もeventのgateが効く。proxyはAXのanimatorを動かさないので、`animator.hasActiveAnimations`のgateをすり抜けて、reconcile、launchのprobe、dragの解釈、follow-mouse、dragのpreviewがcoverの下でreal windowを書き換えていた。`Engine.slideInFlight` (animatorまたはproxy) にgateを統一した。publicationのcompletion (`completeProxyWorkspaceSlide`、`Sources/OverflowKit/Engine/EnginePublication.swift:111`) は、AXのanimationの実行中はsettleを次のpublicationのcompletionへ譲る。
+- active borderのringはproxy中は隠す。ringのpanelとcoverのpanelが同じlevelなので、proxy中にringだけがreal windowなしで滑走する四角が見えていた。
 
-- **proxy panelを切替ごとに新規作らない**: 新規全面積NSPanelの最初のcompositeは
-  WindowServer surface setupでmainを80-160ms塞ぐ ([panelの再利用とprewarm](#panelの再利用とprewarm)と同原因)。
-  monitorごとにpanelを保持して再利用し、起動時・画面接続時に不可視prewarmを1回だけ
-  行う。カバーpanelの層も使い回し、layerだけ差し替える
-- **wallpaper decodeを切替のcritical pathから外す**: 旧実装はproxy構築時にmain上で
-  同期disk読み込み+decodeをしていた。URL+mtime keyのcacheに載せ、decode自体は
-  capture task内 (非同期) で実行。差し替えは次回切替から反映 — overview背景と同じ規律
-- **window captureを並列化**: 旧実装は`captureImage`を直列awaitしており、window数×
-  数十msだけproxyの提示が遅れていた (「切替がもたつく」の直接原因)。
-  `withThrowingTaskGroup`で一斉取得する
-- **連続workspace切替で入力を落とさない**: 旧実装はproxy実行中の`switchWorkspace`を
-  guardで黙って握り潰していた (rapid chordで最初の1回しか効かない)。
-  実行中なら`finishNow()`で即着地 (layer targetは最終frameなので1frameで消える) してから
-  新しい切替を実行。着地settleが空workspaceをpruneしてindexを詰めるため、
-  切替先はindexでなくworkspace IDで再選択する (pruneで消えた空workspaceも
-  Hyprland `workspace N`規則で再生成され、キーが1個も消えない)。
-  `pan`がproxyと競合した場合も同じ着地規則 (edge-cross直後の連続scrollが
-  新workspace内の続きとして流れる)
-- **proxy実行中もevent gateが効く**: proxyはAX animatorを動かさないため
-  `animator.hasActiveAnimations` gateをすり抜けて、reconcile・launch probe・drag解釈・
-  follow-mouse・drag previewがカバー下でreal windowを書き換え、切替後のworkspaceが
-  乱れていた。`Engine.slideInFlight` (animator OR proxy) に統一して全gateを修正。
-  逆にpublication completion (`completeProxyWorkspaceSlide`) はAX animation実行中は
-  settleを次のpublication completionへ譲る (下に割り込まない。`animationDidComplete`
-  と同じ契約)
-- **ActiveBorderのringをproxy中は隠す**: ring panelとカバーpanelが同levelのため、
-  proxy中にringだけ実windowなしで滑走する四角が見えていた。proxy中はhideして
-  高速追従pollも`slideInFlight`を見る
+経緯。2026-08-25の修正。`--self-test`でmodel、engine、platformを検証し、rapid chordの実機の挙動は手動とruntime testで検証した。
 
-検証: Nix build + `--self-test` (model/engine/platform全部green)。切替echo・rapid chordの
-実機挙動は手動確認・runtime testで検証する (上記はすべてコード経路の修正で、
-操作・見た目のsemanticsは不変)。
+開いているもの。`WorkspaceSlideProxy.slides` (`Sources/OverflowKit/Slide/WorkspaceSlideProxy.swift:6`) はmain threadで書き込まれ (`slide(on:)`、`prune`、`cancel`) 、`isActive(on:)` (`:18`) はAXのlaneのthreadから読む。6並走のself-testで、この読み書きの競合でcrashする (RB-19、`Sources/OverflowSelfTests/SelfTestLifecycle.swift:491`の`onWrite`経路) 。提案は、`slides`と`WorkspaceSlide.isActive`をmain専用にし、proxyがlockで守ったmirror (activeなmonitorの`Set`) を`animate`、`cancel`、`finishNow`、`prune`、完了で更新してpublishすることである。未修正。
 
 ## ワークスペース切替の変な拡大縮小と再レンダリング
 
-2026-08-27、駐機サイズのscan stale。
+症状 (2026-08-27) 。切替のたびにwindowが一瞬拡大または縮小して見え、coverが消えた瞬間に内容がジャンプする。CGWindowListの高頻度のsamplingで特定した。
 
-症状: 切替のたびにwindowが一瞬拡大/縮小 (クロップ) されて見え、coverが消えた瞬間に
-内容がジャンプする。CGWindowList高頻度サンプリング (cover panel可視区間 bracket +
-各windowのframe遷移) で実測して特定:
+- 駐機frameのsize源は、`Engine.lastAppliedFrame` (`Sources/OverflowKit/Engine/EngineSlide.swift:22`) すなわちengine自身の最終の書き込みである (`Sources/OverflowKit/Engine/Engine.swift:535`) 。catalog recordのframeは2秒周期のreconcileのscanでしか更新されず、AXObserverのmovedとresizedはframeを更新しない。record.frameをsize源にすると、古いサイズのまま駐機しているwindowの駐機targetがそのサイズで自己維持し、着地のたびにresizeが往復する。実測では、dock予約込みのslot 1737と駐機2544が毎回往復した。
+- slide proxyのsnapshotのentryの`from`はwindowの現在のサイズ (`lastApplied`優先) でstageし、layerがtargetのサイズへ補間する。real windowがcoverの裏で行うのと同じresizeをslideも描く。snapshotを`resizeAspectFill`で中央クロップすると、約3分の1が切れた絵でslideし、coverが消えた瞬間に本物へジャンプする。
 
-- **駐機frameがscan staleなサイズを使っていた**: `parkFrame`はcatalog recordの
-  frameをsize源にしていたが、record.frameは**2秒reconcile scanでしか更新されない**
-  (AXObserverのmoved/resizedはframeを更新しない)。scanが「すでに古いサイズで駐機中」
-  のwindowを観測すると駐機targetはその古いサイズのまま自己維持し、着地のたびに
-  リサイズが往復する (実測: dock予約込みslot 1737 ↔ 駐機 2544 が毎往復。Vivaldi=
-  Chromiumはサイズ適用がpositionより20〜60ms遅れるため中間stretchも発生)。
-  修正: `parkFrame`は`lastApplied`(engine自身の最終書込、enqueue時に同期更新)
-  を優先する。pane往復リサイズと再layoutが消える
-- **slide proxyのsnapshotがクロップされていた**: incoming windowのsnapshotは
-  **駐機中の実サイズ** (上記のstaleサイズ) でcaptureされるが、layer `from`/`to`は
-  slotサイズだったため `resizeAspectFill` + `masksToBounds` で中央クロップ —
-  約1/3横が切れた絵でslideし、cover消滅時に本物へジャンプ (「変な拡大縮小」の本体)。
-  修正: entryの`from`はwindowの現サイズ (lastApplied優先) でstageし、layerが
-  targetサイズへ補間 — 実windowがcover裏で行うのと同じresizeをslideも描く。
-  サイズが一致するwindow (通常時) は挙動不変
-
-検証: `--self-test`にparkサイズのregression testを追加 (scan-stale recordを撒いて
-`park`がengine書込サイズを保持することを検査)。実機はCGWindowListモニタで
-`<SIZE-CHANGE>`が切替時に出なくなることで確認できる。
+検証。`--self-test`にparkのサイズの回帰testがある (scanで古いrecordを撒いて、parkがengineの書き込みサイズを保つことを検査する) 。
 
 ## daemon再起動での状態維持 (state persistence)
 
-rebuildのたびにstable brokerはdaemonを新buildへ切り替える。以前はこの再起動でmodelが
-すべて失われていた — SIGTERMのgrid復帰が全workspaceのwindowを画面に展開し、
-新daemonは画面上の配置からcolumnを再構築するため、workspace所属・column順・
-viewport・floating frame・focusが毎回リセットされていた (「buildすると画面の状態管理
-がリセットされる」問題)。
+rebuildのたびに、stableなbrokerはdaemonを新しいbuildへ切り替える。以前はこの再起動でmodelがすべて失われていた。AeroSpaceと同じく、daemonの状態の単一の真理はwindowではなく自分のmodelである。そのmodelを再起動を跨いで保存する。
 
-AeroSpaceと同じく「daemonの状態はwindow側ではなく自分のmodelが単一の真実」とする方針で、
-そのmodelを再起動を跨いで保存する:
-
-- **model全体を`state.json`へsnapshotする** (`StatePersistence.swift`):
-  monitorごとのworkspace一覧 (ID・column構造・viewport・focused・page group) と
-  floating windowのdisposition (`naturallyFloating` / `userFloating` /
-  `writeFailureFloating`)・保存frame・最終適用frame・focus。v5ではcolumn membershipを
-  tiled placementそのもの、workspace内の`FloatingPlacement`をfloating placementそのもの
-  とし、独立したassignment side tableを持たない。保存のタイミングは
-  publicationのsettle完了後と2秒reconcileのたび (atomicなtmp+rename書込み)
-- **windowのkeyはCGWindowID**: WindowServerがwindowの生存期間中一意に振るIDで、
-  daemonの再起動を跨いで不変。復元時に生きていないidは`liveFiltered`が列・所属・
-  focusからすべて掃き、採用pass (fullReconcile) がdaemon停止中に開いたwindowを
-  通常どおり現workspaceへ採用する
-- **generation置換と恒久停止を分ける**: 更新時はlaunchd agentを
-  bootoutする前に`prepare-restart`を送り、旧daemonとbrokerを正常終了させる。
-  `KeepAlive.SuccessfulExit = false`なので再起動raceはない。通常のSIGTERM/SIGHUPは
-  state保存後に全windowを作業領域へ戻すため、service無効化も安全に収束する
-- **snapshotが何も一致しないときは従来の画面再構築にfallback**: crash直後や別
-  login sessionではCGWindowIDが変わるため、`rebuildFromWindows`が旧来どおり駐機
-  window込みのgrid復帰を兼ねる
-- 起動時のflock取得は最大2秒retryする: 交代直後の新daemonが旧daemonのlock解放を
-  待ち、旧processとのraceでsuccessorが終了してlaunchdの再起動待ちになるのを防ぐ
+- model全体を`state.json`へsnapshotする (`StatePersistence`、`Sources/OverflowKit/Persistence/StatePersistence.swift`) 。`Engine.snapshotForPersistence` (`Sources/OverflowKit/Engine/EnginePersistence.swift:94`) は、monitorごとのworkspaceの一覧 (ID、columnの構造、viewport、focused、page group) とfloating windowのdisposition (`naturallyFloating`、`userFloating`、`writeFailureFloating`) 、保存frame、最終適用frame、focusを書く。columnのmembershipはtiled placementそのもので、workspace内の`FloatingPlacement`がfloating placementそのものである。独立したassignmentの表は持たない。保存のタイミングはpublicationのsettle完了後と2秒周期のreconcileのたびである (atomicなtmpとrenameの書き込み) 。
+- windowのkeyは`CGWindowID`である。WindowServerがwindowの生存期間中に一意に振るIDで、daemonの再起動を跨いで不変である。復元時に生きていないidは`liveFiltered` (`:255`) が列、所属、focusから掃き、採用のpassがdaemonの停止中に開いたwindowを通常どおり現workspaceへ採用する。
+- generationの置換と恒久停止を分ける。更新時はlaunchd agentをbootoutする前に`prepare-restart`を送り (`Sources/OverflowKit/Daemon/DaemonMain.swift:249`) 、旧daemonとbrokerを正常終了させる。通常のSIGTERMとSIGHUPはstateの保存後に全windowを作業領域へ戻すので、serviceの無効化も安全に収束する。
+- snapshotが何も一致しないときは、従来の画面からの再構築にfallbackする。crash直後や別のlogin sessionでは`CGWindowID`が変わるため、`rebuildFromWindows` (`Sources/OverflowKit/Engine/EngineReconcile.swift:5`) が駐機window込みのgridの復帰を兼ねる。
+- 起動時のflockの取得は`SingleInstance` (`Sources/OverflowKit/Support/SingleInstance.swift`) がretryする。交代直後の新daemonが旧daemonのlockの解放を待つ。
 
 ## 外部ディスプレイへの配置
 
-両方の画面が通常desktopを表示していれば、native Space IDが異なっても通常ドラッグとoverview dropで画面間を移動できる。floatingはfloatingのまま移動する。新規windowはアプリの旧windowの画面ではなく、ポインターがある画面へ配置する。title取得やslideで遅れても選択した画面を保持する。
+両方の画面が通常のdesktopを表示していれば、native SpaceのIDが異なっても、通常のdragとoverviewのdropで画面間を移動できる。floatingはfloatingのまま移動する。新規windowはappの旧windowの画面ではなく、pointerがある画面へ配置する。titleの取得やslideが遅れても選択した画面を保持する。
 
-非表示native Space・切断中のcontext・画面情報が未確定の状態への転送はしない。バックグラウンドのreconcileはポインターに追従せず、元の所有権を保つ。`SelfTestDisplayTransfer.swift`は双方向の配置と保護条件をfixtureで検証する。実際のAX移動・focusの確認は別途必要であり、画面設定や解像度は自動変更しない。
+非表示のnative Space、切断中のcontext、画面情報が未確定の状態への転送はしない。backgroundのreconcileはpointerに追従せず、元の所有権を保つ。`SelfTestDisplayTransfer.swift`は双方向の配置と保護の条件をfixtureで検証する。実際のAXの移動とfocusの確認は別途必要で、画面の設定や解像度は自動では変えない。
 
-外部ディスプレイの切断時、退場したcontextの空でないワークスペースは生存画面へ接木 (graft) され、そのまま使える。key windowが退場側にあれば生存側は元のactiveワークスペースへ切り替わり、なければグラフトは非activeとして駐機される (`retiredDisplayWindowsParkOnSurvivor` / `retiredWorkspacesRemainUsableOnSurvivor`)。最小化中のwindowはDock状態のまま。再接続はグラフトを回収 (reclaim) し、元のworkspace id・構造・floating配置を復元する。displayがidやジオメトリを変えて存続する場合は休眠アーカイブで復元する。
+外部ディスプレイの切断時、退場したcontextの空でないworkspaceは生存する画面へ接木され、そのまま使える (`Sources/OverflowKit/Engine/EngineDisplays.swift:24-34`、`graftedFrom`は`Sources/OverflowKit/Spaces/WorkspaceStore.swift:13`) 。key windowが退場側にあれば生存側は元のactive workspaceへ切り替わり、なければ接木は非activeとして駐機される。
 
 ## 列数 (Cmd+Option+2/3/4) のディスプレイ単位化
 
-2026-10-23追伸。
+`columns`のchordはpointerがあるディスプレイだけに適用され、他方のlayoutを変えない。overrideは`Engine.visibleColumnsByDisplay` (`Sources/OverflowKit/Engine/Engine.swift:130`) で、keyは`DisplayIdentity` (`Sources/OverflowKit/Model/MonitorInfo.swift:7`) である。無設定ならconfigの既定値を使う。overrideはstate.jsonへ保存する (`Sources/OverflowKit/Persistence/StatePersistence.swift:19`) 。
 
-`columns` chordはポインターのあるディスプレイのみに適用され、他方のlayoutを変えない (`Engine.visibleColumnsByDisplay` override、無設定ならconfig既定値)。overrideはディスプレイ (`DisplayIdentity`) をkeyとする。keyはmacOSが返すdisplay UUIDで、UUIDを返さないディスプレイだけ`runtime:<MonitorId>`に落ちる。display UUIDを持つディスプレイは、解像度変更や再接続でruntime idが振り直されても同じ設定を引き継ぐ。`runtime:` keyのディスプレイはidが変わると一致せず、entryを引き継がない。IPCは`columns <N|next|prev> [--monitor DISPLAY_ID]`。密度は表示中contextとともにsnapshot (schema v10のoptional拡張) へ保存・復元され、rebuild後も各画面の設定が戻る。休眠contextの密度はsnapshotの`DisplayIdentity` keyのtableから復元され、restore時に表示中のディスプレイは自身のcontext recordから受け取る。切断中のdaemon再起動を跨いで不在だったディスプレイも、復帰時にはsnapshotの`DisplayIdentity` keyのtableから列数と保存幅を取り戻す。
+経緯。2026-10-23に追加した。
 
 ## 表示までの遅延
 

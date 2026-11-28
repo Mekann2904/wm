@@ -1,0 +1,6 @@
+project	name	language	repository	commit	committed	license	license_file	root
+aerospace	AeroSpace	Swift	https://github.com/nikitabobko/AeroSpace	4dd2692fea12aa2d44500aa63c3ef9397ab854d5	2026-11-28	MIT	LICENSE.txt	-
+yabai	yabai	C and Objective-C	https://github.com/asmvik/yabai	477e859d26dd4489095c55057692abfe809e7502	2026-11-24	MIT	LICENSE.txt	-
+rift	rift	Rust	https://github.com/acsandmann/rift	9bfb0581fb42e0287e2857c0ba2eef26f6070a89	2026-11-28	Apache-2.0, with portions from glide-wm	LICENSE	-
+yashiki	yashiki	Rust	https://github.com/typester/yashiki	4dc2f7b63b1ddc62ee9c35b61a5cfc003eea0ad1	2026-11-07	MIT	LICENSE	-
+mac-overflow-overview	this repository	Swift	-	716d862bed28e1fbfe3a3288e1b078ab21781856	2026-11-29	none declared (no license file)	-	pkgs/mac-overflow-overview

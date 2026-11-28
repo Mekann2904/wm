@@ -1,0 +1,701 @@
+#!/usr/bin/env python3
+import argparse, csv, os, re, shutil, subprocess, sys, tempfile
+
+MD = "docs/other-window-managers.md"
+SOURCES = "docs/window-manager-sources.tsv"
+APIS = "docs/window-manager-apis.tsv"
+SOURCE_COLUMNS = ["project", "name", "language", "repository", "commit", "committed", "license", "license_file", "root"]
+API_COLUMNS = ["kind", "family", "project", "used", "api", "binding", "symbols", "role", "permission", "sip", "used_by", "flow", "edge", "evidence", "note"]
+FAMILIES = [
+    ("ax-read", "Accessibility reads", "public"),
+    ("ax-write", "Accessibility writes and actions", "public"),
+    ("ax-observe", "Accessibility notifications", "public"),
+    ("ax-trust", "Accessibility permission", "public"),
+    ("cg-window-list", "The window list", "public"),
+    ("cg-event-tap", "Event tap", "public"),
+    ("cg-event-post", "Posted events and the pointer", "public"),
+    ("nsevent-monitor", "NSEvent monitors", "public"),
+    ("carbon-events", "Carbon events and hotkeys", "public"),
+    ("workspace-notes", "Workspace and screen notifications", "public"),
+    ("session-notes", "Session notifications", "public"),
+    ("display-info", "Display geometry", "public"),
+    ("app-activation", "Running applications", "public"),
+    ("display-link", "Display link", "public"),
+    ("pixels", "Window pixels", "public"),
+    ("screen-recording", "Screen Recording permission", "public"),
+    ("own-windows", "Windows of its own", "public"),
+    ("process-list", "Process list", "public"),
+    ("service", "launchd", "public"),
+    ("ipc", "CLI transport", "public"),
+    ("spawn", "Starting other programs", "public"),
+    ("ax-private", "Private Accessibility symbols", "private"),
+    ("cgs-private", "Private CoreGraphics symbols (CGS)", "private"),
+    ("sls-private", "Private SkyLight symbols (SLS, SLPS)", "private"),
+    ("multitouch-private", "Private multitouch and haptics", "private"),
+    ("injection-host", "Code inside an Apple process", "private"),
+]
+FAMILY = {f: (t, s) for f, t, s in FAMILIES}
+BINDINGS = {
+    "direct": "declared by the project",
+    "package": "through a package",
+    "crate": "through a crate",
+    "dlsym": "resolved by name at run time",
+    "linked": "private framework linked",
+    "addition": "loaded into an Apple process",
+}
+PERMISSIONS = ["accessibility", "screen-recording", "none"]
+PERMISSION_NAMES = {"accessibility": "Accessibility", "screen-recording": "Screen Recording", "none": "none"}
+SIPS = ["unchanged", "either", "partly disabled"]
+FLOWS = ["read", "write", "both", "observe"]
+MARKERS = ["wm-matrix", "wm-private", "wm-sources"]
+
+
+class Fail(Exception):
+    pass
+
+
+def read_tsv(path, columns):
+    if not os.path.exists(path):
+        raise Fail("%s is missing" % path)
+    with open(path, encoding="utf-8") as h:
+        lines = [line.rstrip("\n") for line in h]
+    while lines and not lines[-1].strip():
+        lines.pop()
+    if not lines:
+        raise Fail("%s is empty" % path)
+    header = lines[0].split("\t")
+    if header != columns:
+        raise Fail("%s:1: the header is %s, expected %s" % (path, header, columns))
+    rows = []
+    for n, line in enumerate(lines[1:], 2):
+        cells = line.split("\t")
+        if len(cells) != len(columns):
+            raise Fail("%s:%d: %d cells, expected %d" % (path, n, len(cells), len(columns)))
+        for c in cells:
+            if not c.strip():
+                raise Fail("%s:%d: an empty cell; write - for a value that does not apply" % (path, n))
+        rows.append(dict(zip(columns, cells)))
+        rows[-1]["_line"] = n
+    return rows
+
+
+def validate(sources, apis):
+    projects = []
+    for s in sources:
+        where = "%s:%d" % (SOURCES, s["_line"])
+        if s["project"] in projects:
+            raise Fail("%s: project %s is listed twice" % (where, s["project"]))
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", s["project"]):
+            raise Fail("%s: project id %r" % (where, s["project"]))
+        projects.append(s["project"])
+        if not re.fullmatch(r"[0-9a-f]{40}", s["commit"]):
+            raise Fail("%s: commit %r is not a full hash" % (where, s["commit"]))
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", s["committed"]):
+            raise Fail("%s: committed %r is not a date" % (where, s["committed"]))
+        if s["license"] == "-":
+            raise Fail("%s: the license is required; write none declared when the project has none" % where)
+        if s["license_file"] == "-" and not s["license"].startswith("none declared"):
+            raise Fail("%s: license file is required when a license is declared" % where)
+        if s["repository"] != "-" and not s["repository"].startswith("https://"):
+            raise Fail("%s: repository %r" % (where, s["repository"]))
+    by_project = {p: {"sources": s, "api": {}, "process": {}} for p, s in zip(projects, sources)}
+    for r in sorted(apis, key=lambda r: r["kind"] != "process"):
+        where = "%s:%d" % (APIS, r["_line"])
+        if r["project"] not in by_project:
+            raise Fail("%s: project %s is not in %s" % (where, r["project"], SOURCES))
+        entry = by_project[r["project"]]
+        if r["kind"] == "process":
+            if r["family"] != "process" or r["used"] != "yes":
+                raise Fail("%s: a process row has family process and used yes" % where)
+            if not re.fullmatch(r"[a-z][a-z0-9-]*", r["symbols"]):
+                raise Fail("%s: process id %r" % (where, r["symbols"]))
+            if r["symbols"] in entry["process"]:
+                raise Fail("%s: process %s is listed twice" % (where, r["symbols"]))
+            for c in ["api", "binding", "used_by", "edge", "evidence"]:
+                if r[c] != "-":
+                    raise Fail("%s: %s is %r, expected -" % (where, c, r[c]))
+            if r["flow"] not in ("-", "gated"):
+                raise Fail("%s: flow %r; a process row has - or gated" % (where, r["flow"]))
+            if r["note"] != "-" and (not r["note"].startswith("started by ") or r["note"][len("started by "):] not in FAMILY):
+                raise Fail("%s: note %r; a process row has - or started by <family>" % (where, r["note"]))
+            if r["permission"] != "none" or r["sip"] != "unchanged":
+                raise Fail("%s: a process row has permission none and sip unchanged" % where)
+            entry["process"][r["symbols"]] = r
+            continue
+        if r["kind"] != "api":
+            raise Fail("%s: kind %r" % (where, r["kind"]))
+        if r["family"] not in FAMILY:
+            raise Fail("%s: family %r is not one of the %d families" % (where, r["family"], len(FAMILIES)))
+        if r["family"] in entry["api"]:
+            raise Fail("%s: family %s is listed twice for %s" % (where, r["family"], r["project"]))
+        entry["api"][r["family"]] = r
+        if r["used"] not in ("yes", "no"):
+            raise Fail("%s: used %r" % (where, r["used"]))
+        if r["used"] == "no":
+            for c in ["api", "binding", "symbols", "role", "used_by", "flow", "edge", "evidence"]:
+                if r[c] != "-":
+                    raise Fail("%s: %s is %r on a row that says the family is not used" % (where, c, r[c]))
+            if r["permission"] != "none" or r["sip"] != "unchanged":
+                raise Fail("%s: a row that is not used has permission none and sip unchanged" % where)
+            continue
+        if r["api"] not in ("public", "private"):
+            raise Fail("%s: api %r" % (where, r["api"]))
+        if FAMILY[r["family"]][1] == "private" and r["api"] != "private":
+            raise Fail("%s: %s is a private family and cannot be api %s" % (where, r["family"], r["api"]))
+        if r["binding"] not in BINDINGS:
+            raise Fail("%s: binding %r is not one of %s" % (where, r["binding"], ", ".join(BINDINGS)))
+        for c in ["symbols", "role", "edge", "note", "used_by"]:
+            if re.search(r"[A-Za-z0-9_]/[^ ]*:\d+", r[c]) or re.search(r"\b[a-z_]+\.(rs|swift|c|m|h|py|toml|lock):\d+", r[c]):
+                raise Fail("%s: %s holds a path:line; evidence belongs in the evidence column" % (where, c))
+        if r["permission"] not in PERMISSIONS:
+            raise Fail("%s: permission %r" % (where, r["permission"]))
+        if r["sip"] not in SIPS:
+            raise Fail("%s: sip %r" % (where, r["sip"]))
+        if r["flow"] not in FLOWS:
+            raise Fail("%s: flow %r" % (where, r["flow"]))
+        users = [u.strip() for u in r["used_by"].split(",")]
+        if not users or users == ["-"]:
+            raise Fail("%s: used_by is required on a row that says the family is used" % where)
+        process = by_project[r["project"]]["process"]
+        for u in users:
+            if u not in process:
+                raise Fail("%s: used_by %r is not a process row of %s" % (where, u, r["project"]))
+        evidence = [e.strip() for e in r["evidence"].split(";")]
+        if not evidence or evidence == ["-"]:
+            raise Fail("%s: evidence is required on a row that says the family is used" % where)
+        for e in evidence:
+            if not re.fullmatch(r"[A-Za-z0-9_./-]+:\d+", e):
+                raise Fail("%s: evidence %r is not path:line" % (where, e))
+            if int(e.rsplit(":", 1)[1]) < 1:
+                raise Fail("%s: evidence %r" % (where, e))
+    for p in projects:
+        entry = by_project[p]
+        for node, r in entry["process"].items():
+            started = r["note"].startswith("started by ") and entry["api"][r["note"][len("started by "):]]["used"] == "yes"
+            if r["flow"] != "gated" and not started and not any(node in [u.strip() for u in a["used_by"].split(",")] for a in entry["api"].values() if a["used"] == "yes"):
+                raise Fail("%s: process %s of %s is used by no row and is not gated or started; name it in a used_by, or mark it gated or started by a family" % (APIS, node, p))
+        missing = [f for f, _, _ in FAMILIES if f not in entry["api"]]
+        if missing:
+            raise Fail("%s: %s has no row for %s" % (SOURCES, p, ", ".join(missing)))
+        if len(entry["process"]) < 2:
+            raise Fail("%s: %s has %d process rows, expected at least a daemon and a CLI" % (SOURCES, p, len(entry["process"])))
+    return {"order": projects, "projects": by_project}
+
+
+def esc(v):
+    return str(v).replace("|", "\\|").replace("\n", " ")
+
+
+def evidence_text(source, evidence):
+    parts = []
+    for e in [x.strip() for x in evidence.split(";")]:
+        path, line = e.rsplit(":", 1)
+        if source["repository"] == "-":
+            parts.append("`%s`" % e)
+        else:
+            parts.append("[%s](%s/blob/%s/%s#L%s)" % (e, source["repository"], source["commit"], path, line))
+    return "; ".join(parts)
+
+
+def cell(row, key):
+    return row[key] if row[key] != "-" else "—"
+
+
+def family_label(family):
+    return "%s (`%s`)" % (FAMILY[family][0], family)
+
+
+def diagram_path(project):
+    return "docs/diagrams/%s-and-macos.mmd" % project
+
+
+GROUPS = [
+    ("AX", "Accessibility", ["ax-read", "ax-write", "ax-observe", "ax-trust", "ax-private"]),
+    ("CG", "CoreGraphics reads", ["cg-window-list", "display-info", "display-link"]),
+    ("INPUT", "Input", ["cg-event-tap", "cg-event-post", "nsevent-monitor", "carbon-events", "multitouch-private"]),
+    ("NOTES", "Notifications and state", ["workspace-notes", "session-notes", "app-activation", "process-list"]),
+    ("PIXELS", "Pixels", ["pixels", "screen-recording"]),
+    ("OWN", "Windows of its own", ["own-windows"]),
+    ("CGS", "The private window server", ["cgs-private", "sls-private"]),
+    ("HOST", "launchd, code in an Apple process", ["injection-host", "service"]),
+    ("IPC", "CLI transport", ["ipc"]),
+    ("RUN", "Starting other programs", ["spawn"]),
+]
+WINDOW_SERVER_GROUPS = ("CG", "PIXELS", "OWN", "CGS")
+GROUP_OF = {f: gid for gid, _, fams in GROUPS for f in fams}
+if sorted(f for _, _, fams in GROUPS for f in fams) != sorted(f for f, _, _ in FAMILIES):
+    raise Fail("GROUPS must cover every family exactly once")
+
+
+def diagram_text(model, project):
+    entry = model["projects"][project]
+    source = entry["sources"]
+    permissions = []
+    nodes = []
+    for gid, title, fams in GROUPS:
+        rows = [entry["api"][f] for f in fams if entry["api"][f]["used"] == "yes"]
+        if not rows:
+            continue
+        shown = [r["symbols"].split(";")[0].strip() + (" (private)" if r["api"] == "private" else "") for r in rows]
+        if len(shown) > 4:
+            shown = shown[:3] + ["+%d more" % (len(shown) - 3)]
+        nodes.append((gid, title, rows, shown))
+        for r in rows:
+            if r["permission"] != "none" and r["permission"] not in permissions:
+                permissions.append(r["permission"])
+    tcc = "Privacy (TCC)<br>" + (" and ".join(PERMISSION_NAMES[p] for p in permissions) if permissions else "nothing to grant")
+    lines = ["flowchart TB", '    subgraph mac["macOS"]',
+             '        WS["WindowServer<br>the real frames, the Spaces, the menu bar"]',
+             '        APP["Apps<br>their windows and their Accessibility trees"]',
+             '        TCC["%s"]' % tcc, "    end",
+             '    subgraph api["Apple\'s APIs: the channels %s is a client of"]' % source["name"]]
+    for gid, title, rows, shown in nodes:
+        lines.append('        %s["%s<br>%s"]' % (gid, title, "<br>".join(shown)))
+    lines += ["    end", '    subgraph proj["%s (%s)"]' % (source["name"], source["language"])]
+    for node, r in entry["process"].items():
+        lines.append('        P_%s["%s"]' % (node.replace("-", "_"), r["role"].replace('"', "'")))
+    lines += ["    end", '    APP -->|"owns the frames of"| WS']
+    if any(gid == "AX" for gid, _, _, _ in nodes):
+        lines.append('    APP -->|"exposes the tree of"| AX')
+    for node, r in entry["process"].items():
+        if r["flow"] == "gated":
+            lines.append('    TCC -.->|"gates"| P_%s' % node.replace("-", "_"))
+        if r["note"].startswith("started by ") and entry["api"][r["note"][len("started by "):]]["used"] == "yes":
+            lines.append('    %s -.->|"starts"| P_%s' % (GROUP_OF[r["note"][len("started by "):]], node.replace("-", "_")))
+    for gid, title, rows, shown in nodes:
+        users = []
+        labels = []
+        flows = set()
+        for r in rows:
+            for u in r["used_by"].split(","):
+                if u.strip() not in users:
+                    users.append(u.strip())
+            if r["edge"] not in labels:
+                labels.append(r["edge"])
+            flows.add(r["flow"])
+        label = ", ".join(labels[:2]) + (" +%d" % (len(labels) - 2) if len(labels) > 2 else "")
+        label = label.replace('"', "'")
+        arrow = "<-->" if flows & {"write", "both"} else "-->"
+        for u in users:
+            lines.append('    %s %s|"%s"| P_%s' % (gid, arrow, label, u.replace("-", "_")))
+        if any(r["family"] == "injection-host" for r in rows):
+            for r in rows:
+                if r["family"] == "injection-host":
+                    for u in r["used_by"].split(","):
+                        lines.append('    %s -.->|"loads"| P_%s' % (gid, u.strip().replace("-", "_")))
+        gates = []
+        for r in rows:
+            if r["permission"] != "none" and r["permission"] not in gates:
+                gates.append(r["permission"])
+        if gates:
+            lines.append('    TCC -.->|"gates"| %s' % gid)
+        if gid in WINDOW_SERVER_GROUPS:
+            lines.append('    %s -->|"window server"| WS' % gid)
+    return "\n".join(lines) + "\n"
+
+
+def blocks(model):
+    out = {}
+    for p in model["order"]:
+        s = model["projects"][p]["sources"]
+        out["wm-diagram-" + p] = "![%s and Apple's window server](diagrams/%s-and-macos.svg)\n\n%s, %s, read at `%s` on %s. Every arrow is a row of the table below." % (
+            s["name"], p, s["name"], s["language"], s["commit"][:10], s["committed"])
+
+    matrix = []
+    for status, heading in (("public", "Public APIs"), ("private", "Private APIs")):
+        matrix += ["**%s**" % heading, "", "| Family | " + " | ".join(model["projects"][p]["sources"]["name"] for p in model["order"]) + " |",
+                   "|---|" + "---|" * len(model["order"])]
+        for family, title, st in FAMILIES:
+            if st != status:
+                continue
+            cells = []
+            for p in model["order"]:
+                r = model["projects"][p]["api"][family]
+                if r["used"] == "no":
+                    cells.append("—")
+                elif st == "public" and r["api"] == "private":
+                    cells.append("private")
+                elif st == "private":
+                    cells.append(r["binding"])
+                else:
+                    cells.append("yes")
+            matrix.append("| %s | %s |" % (family_label(family), " | ".join(cells)))
+        matrix.append("")
+    out["wm-matrix"] = "\n".join(matrix).rstrip()
+
+    for p in model["order"]:
+        entry = model["projects"][p]
+        s = entry["sources"]
+        table = ["| Family | Used by | Symbols | Role | Permission | SIP | Binding | Evidence |", "|---|---|---|---|---|---|---|---|"]
+        for family, _, _ in FAMILIES:
+            r = entry["api"][family]
+            if r["used"] == "no":
+                table.append("| %s | not used | — | %s | — | — | — | — |" % (family_label(family), cell(r, "note")))
+            else:
+                table.append("| %s | %s | %s | %s | %s | %s | %s | %s |" % (
+                    family_label(family), r["used_by"].replace(",", ", "), cell(r, "symbols"), cell(r, "role"),
+                    cell(r, "permission"), cell(r, "sip"), BINDINGS[r["binding"]], evidence_text(s, r["evidence"])))
+        out["wm-detail-" + p] = "\n".join(table)
+
+    table = ["| Project | Family | Symbols | Binding | SIP | Used by | Note |", "|---|---|---|---|---|---|---|"]
+    for p in model["order"]:
+        entry = model["projects"][p]
+        for family, _, st in FAMILIES:
+            r = entry["api"][family]
+            if r["used"] == "yes" and r["api"] == "private":
+                table.append("| %s | %s | %s | %s | %s | %s | %s |" % (
+                    entry["sources"]["name"], family_label(family), cell(r, "symbols"), BINDINGS[r["binding"]],
+                    cell(r, "sip"), r["used_by"].replace(",", ", "), cell(r, "note")))
+    out["wm-private"] = "\n".join(table)
+
+    table = ["| Project | Language | Repository | Commit | Date | License | License file |", "|---|---|---|---|---|---|---|"]
+    for p in model["order"]:
+        s = model["projects"][p]["sources"]
+        repo = "[%s](%s)" % (s["repository"].replace("https://", ""), s["repository"]) if s["repository"] != "-" else "this repository"
+        table.append("| %s | %s | %s | `%s` | %s | %s | `%s` |" % (
+            s["name"], s["language"], repo, s["commit"], s["committed"], esc(s["license"]), s["license_file"]))
+    out["wm-sources"] = "\n".join(table)
+    return out
+
+
+def all_markers(model):
+    return MARKERS + [k for p in model["order"] for k in ("wm-diagram-" + p, "wm-detail-" + p)]
+
+
+def replace_block(text, marker, block):
+    opener, closer = "<!-- %s -->" % marker, "<!-- /%s -->" % marker
+    if opener not in text or closer not in text:
+        raise Fail("%s has no %s ... %s block" % (MD, opener, closer))
+    start = text.index(opener) + len(opener)
+    end = text.index(closer, start)
+    return text[:start] + "\n" + block + "\n" + text[end:]
+
+
+def current_blocks(text, markers):
+    out = {}
+    for marker in markers:
+        opener, closer = "<!-- %s -->" % marker, "<!-- /%s -->" % marker
+        if opener not in text or closer not in text:
+            raise Fail("%s has no %s ... %s block" % (MD, opener, closer))
+        start = text.index(opener) + len(opener)
+        end = text.index(closer, start)
+        out[marker] = text[start:end].strip("\n")
+    return out
+
+
+def load(package):
+    model = validate(read_tsv(os.path.join(package, SOURCES), SOURCE_COLUMNS), read_tsv(os.path.join(package, APIS), API_COLUMNS))
+    return model
+
+
+def check(package):
+    model = load(package)
+    wanted = blocks(model)
+    problems = []
+    md_path = os.path.join(package, MD)
+    if not os.path.exists(md_path):
+        return model, ["%s is missing" % MD]
+    with open(md_path, encoding="utf-8") as h:
+        text = h.read()
+    try:
+        have = current_blocks(text, all_markers(model))
+    except Fail as e:
+        return model, [str(e)]
+    for marker in all_markers(model):
+        if have[marker] != wanted[marker]:
+            problems.append("%s: the %s block is stale; run with --write" % (MD, marker))
+    for p in model["order"]:
+        path = os.path.join(package, diagram_path(p))
+        if not os.path.exists(path):
+            problems.append("%s is missing; run with --write" % diagram_path(p))
+        elif open(path, encoding="utf-8").read() != diagram_text(model, p):
+            problems.append("%s is stale; run with --write" % diagram_path(p))
+    return model, problems
+
+
+def write(package, model):
+    md_path = os.path.join(package, MD)
+    if not os.path.exists(md_path):
+        raise Fail("%s is missing" % MD)
+    text = open(md_path, encoding="utf-8").read()
+    for marker, block in blocks(model).items():
+        text = replace_block(text, marker, block)
+    with open(md_path, "w", encoding="utf-8") as h:
+        h.write(text)
+    changed = [MD]
+    for p in model["order"]:
+        path = os.path.join(package, diagram_path(p))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        content = diagram_text(model, p)
+        if not os.path.exists(path) or open(path, encoding="utf-8").read() != content:
+            with open(path, "w", encoding="utf-8") as h:
+                h.write(content)
+            changed.append(diagram_path(p))
+    return changed
+
+
+def is_comment(line):
+    s = line.strip()
+    return s.startswith(("//", "/*", "*", "///", "# ", "--")) and not s.startswith("#[")
+
+
+def verify_sources(model, mapping):
+    problems = []
+    checked = 0
+    for p, source_dir in mapping.items():
+        if p not in model["projects"]:
+            problems.append("%s is not a project of %s" % (p, SOURCES))
+            continue
+        s = model["projects"][p]["sources"]
+        head = subprocess.run(["git", "-C", source_dir, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        if s["repository"] == "-":
+            have = subprocess.run(["git", "-C", source_dir, "cat-file", "-e", s["commit"] + ":" + s["root"]], capture_output=True).returncode == 0
+            if not have:
+                problems.append("%s: commit %s is not in %s" % (p, s["commit"], source_dir))
+                continue
+        elif head != s["commit"]:
+            problems.append("%s: %s is at %s, the table says %s" % (p, source_dir, head or "no commit", s["commit"]))
+            continue
+        for family, _, _ in FAMILIES:
+            r = model["projects"][p]["api"][family]
+            if r["used"] != "yes":
+                continue
+            tokens = [t for t in re.split(r"[^A-Za-z0-9]+", r["symbols"] + " " + r["note"]) if len(t) >= 4]
+            for e in [x.strip() for x in r["evidence"].split(";")]:
+                path, line = e.rsplit(":", 1)
+                full = os.path.join(s["root"], path) if s["root"] != "-" else path
+                if s["repository"] == "-":
+                    got = subprocess.run(["git", "-C", source_dir, "show", "%s:%s" % (s["commit"], full)], capture_output=True, text=True)
+                    text = got.stdout if got.returncode == 0 else None
+                else:
+                    fp = os.path.join(source_dir, full) if s["root"] != "-" else os.path.join(source_dir, path)
+                    text = open(fp, encoding="utf-8", errors="replace").read() if os.path.exists(fp) else None
+                checked += 1
+                where = "%s:%d (%s %s)" % (APIS, r["_line"], p, family)
+                if text is None:
+                    problems.append("%s: %s does not exist" % (where, e))
+                    continue
+                lines = text.split("\n")
+                n = int(line)
+                if n > len(lines):
+                    problems.append("%s: %s is beyond the end of the file" % (where, e))
+                elif is_comment(lines[n - 1]):
+                    problems.append("%s: %s is a comment line" % (where, e))
+                elif not any(t in lines[n - 1] for t in tokens):
+                    problems.append("%s: %s names none of %s" % (where, e, ", ".join(tokens[:4])))
+    return checked, problems
+
+
+def self_test():
+    checks = 0
+    tmp = tempfile.mkdtemp()
+    os.makedirs(os.path.join(tmp, "docs", "diagrams"))
+    md = "# Compare\n\nintro\n\n<!-- wm-diagram-alpha -->\nold\n<!-- /wm-diagram-alpha -->\n\n<!-- wm-diagram-beta -->\nold\n<!-- /wm-diagram-beta -->\n\n<!-- wm-matrix -->\nold\n<!-- /wm-matrix -->\n\n<!-- wm-detail-alpha -->\nold\n<!-- /wm-detail-alpha -->\n\n<!-- wm-detail-beta -->\nold\n<!-- /wm-detail-beta -->\n\n<!-- wm-private -->\nold\n<!-- /wm-private -->\n\n<!-- wm-sources -->\nold\n<!-- /wm-sources -->\n"
+    open(os.path.join(tmp, MD), "w").write(md)
+    clone = os.path.join(tmp, "clone")
+    os.makedirs(os.path.join(clone, "src"))
+    open(os.path.join(clone, "src", "a.c"), "w").write("int x;\n// AXUIElementCopyAttributeValue in a comment\nint f(void) { return AXUIElementCopyAttributeValue(0); }\n")
+    subprocess.run(["git", "init", "-q", clone], check=True)
+    subprocess.run(["git", "-C", clone, "-c", "user.email=t@t", "-c", "user.name=t", "add", "."], check=True)
+    subprocess.run(["git", "-C", clone, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "one"], check=True)
+    head = subprocess.run(["git", "-C", clone, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    sources = [["project", "name", "language", "repository", "commit", "committed", "license", "license_file", "root"],
+               ["alpha", "Alpha", "C", "https://github.com/x/alpha", head, "2026-01-01", "MIT", "LICENSE", ""],
+               ["beta", "Beta", "Swift", "-", "0" * 40, "2026-01-02", "none declared", "LICENSE", ""]]
+    no_row = ["api", "FAMILY", "PROJECT", "no", "-", "-", "-", "-", "none", "unchanged", "-", "-", "-", "-", "-"]
+    rows = [["kind", "family", "project", "used", "api", "binding", "symbols", "role", "permission", "sip", "used_by", "flow", "edge", "evidence", "note"]]
+    for p in ("alpha", "beta"):
+        rows.append(["process", "process", p, "yes", "-", "-", "server", "the server", "none", "unchanged", "-", "-", "-", "-", "-"])
+        rows.append(["process", "process", p, "yes", "-", "-", "cli", "the CLI", "none", "unchanged", "-", "-", "-", "-", "-"])
+        for family, _, status in FAMILIES:
+            r = [c.replace("FAMILY", family).replace("PROJECT", p) for c in no_row]
+            if family == "ax-read":
+                evidence = "src/a.c:3" if p == "alpha" else "-"
+                r = ["api", family, p, "yes", status, "direct", "AXUIElementCopyAttributeValue", "reads", "accessibility", "unchanged", "server,cli", "read", "reads", evidence if evidence != "-" else "-", "-"]
+                if p == "beta":
+                    r[13] = "Sources/A.swift:1"
+            rows.append(r)
+    def run(rows_, expect_ok, sources_=None, md_=None, step="setup"):
+        nonlocal checks
+        shutil.rmtree(os.path.join(tmp, "docs", "window-manager-sources.tsv"), ignore_errors=True)
+        with open(os.path.join(tmp, SOURCES), "w") as h:
+            for r in sources_ or sources:
+                h.write("\t".join(c or "-" for c in r) + "\n")
+        with open(os.path.join(tmp, APIS), "w") as h:
+            for r in rows_:
+                h.write("\t".join(r) + "\n")
+        if md_ is not None:
+            open(os.path.join(tmp, MD), "w").write(md_)
+        try:
+            model, problems = check(tmp)
+        except Fail as e:
+            model, problems = None, [str(e)]
+        ok = not problems
+        checks += 1
+        if ok != expect_ok:
+            import traceback
+            stack = [f.name for f in traceback.extract_stack()[-4:-1]]
+            print("SELF-TEST FAILED at %s (%s): expected %s, got %s %s" % ("/".join(stack), step, "ok" if expect_ok else "a failure", "ok" if ok else "a failure", problems[:2]))
+            sys.exit(1)
+        return model, problems
+    run(rows, expect_ok=False)
+    for p in ("alpha", "beta"):
+        d = os.path.join(tmp, diagram_path(p))
+        open(d, "w").write("flowchart TB\n")
+    run(rows, expect_ok=False)
+    model, _ = run(rows, expect_ok=False)
+    write(tmp, model)
+    run(rows, expect_ok=True)
+    checks += 1
+    def mutation(name, change, expect):
+        nonlocal checks
+        rows_ = [list(r) for r in rows]
+        change(rows_)
+        run(rows_, expect_ok=False, step=name)
+        checks += 1
+    def drop(rows_):
+        rows_.pop(10)
+    mutation("a missing family row", drop, False)
+    def dup(rows_):
+        rows_.insert(10, list(rows_[10]))
+    mutation("a duplicated family row", dup, False)
+    def noevidence(rows_):
+        rows_[:] = [r if r[:3] != ["api", "ax-read", "alpha"] else r[:13] + ["-"] + r[14:] for r in rows_]
+    mutation("a used row without evidence", noevidence, False)
+    def badenum(rows_):
+        rows_[:] = [r if r[:3] != ["api", "ax-read", "alpha"] else r[:5] + ["dlopen"] + r[6:] for r in rows_]
+    mutation("an unknown binding", badenum, False)
+    def badnode(rows_):
+        rows_[:] = [r if r[:3] != ["api", "ax-read", "alpha"] else r[:10] + ["ghost"] + r[11:] for r in rows_]
+    mutation("a used_by that names no process", badnode, False)
+    def oneprocess(rows_):
+        rows_.pop(1)
+    mutation("one process row", oneprocess, False)
+    def orphan(rows_):
+        rows_.insert(2, ["process", "process", "alpha", "yes", "-", "-", "helper", "a helper", "none", "unchanged", "-", "-", "-", "-", "-"])
+    mutation("a process no row uses", orphan, False)
+    def badnote(rows_):
+        rows_.insert(2, ["process", "process", "alpha", "yes", "-", "-", "helper", "a helper", "none", "unchanged", "-", "-", "-", "-", "started by nowhere"])
+    mutation("a process started by an unknown family", badnote, False)
+    def badflow(rows_):
+        rows_.insert(2, ["process", "process", "alpha", "yes", "-", "-", "helper", "a helper", "none", "unchanged", "-", "both", "-", "-", "-"])
+    mutation("a process row with a flow", badflow, False)
+    def started(rows_):
+        rows_.insert(2, ["process", "process", "alpha", "yes", "-", "-", "helper", "a helper", "none", "unchanged", "-", "-", "-", "-", "started by spawn"])
+    mutation("a process started by a family the project does not use", started, False)
+    rows_helper = [list(r) for r in rows]
+    rows_helper.insert(2, ["process", "process", "alpha", "yes", "-", "-", "helper", "a helper", "none", "unchanged", "-", "gated", "-", "-", "-"])
+    model, problems = run(rows_helper, expect_ok=False)
+    if model is None:
+        print("SELF-TEST FAILED: a gated process should validate: %s" % problems)
+        sys.exit(1)
+    write(tmp, model)
+    run(rows_helper, expect_ok=True)
+    checks += 1
+    rows_spawn = [list(r) for r in rows]
+    rows_spawn.insert(2, ["process", "process", "alpha", "yes", "-", "-", "helper", "a helper", "none", "unchanged", "-", "-", "-", "-", "started by spawn"])
+    rows_spawn = [r if r[:3] != ["api", "spawn", "alpha"] else ["api", "spawn", "alpha", "yes", "public", "direct", "Process", "runs", "none", "unchanged", "server", "write", "runs", "src/a.c:3", "-"] for r in rows_spawn]
+    model, problems = run(rows_spawn, expect_ok=False)
+    if model is None:
+        print("SELF-TEST FAILED: a process started by a used family should validate: %s" % problems)
+        sys.exit(1)
+    write(tmp, model)
+    run(rows_spawn, expect_ok=True)
+    checks += 1
+    def publicprivate(rows_):
+        rows_[:] = [r if r[:3] != ["api", "cgs-private", "alpha"] else ["api", "cgs-private", "alpha", "yes", "public", "direct", "CGSMainConnectionID", "reads", "none", "unchanged", "server", "read", "reads", "src/a.c:3", "-"] for r in rows_]
+    mutation("a private family marked public", publicprivate, False)
+    run(rows, expect_ok=False, sources_=[sources[0], sources[1][:4] + ["abc"] + sources[1][5:], sources[2]])
+    checks += 1
+    run(rows, expect_ok=False, sources_=[sources[0], sources[1][:7] + ["MIT"] + sources[1][8:], sources[2]])
+    checks += 1
+    run(rows, expect_ok=False, sources_=[sources[0], sources[1][:6] + ["-"] + sources[1][7:], sources[2]])
+    checks += 1
+    def emptycell(rows_):
+        rows_[:] = [r if r[:3] != ["api", "ax-write", "alpha"] else r[:14] + [""] for r in rows_]
+    mutation("an empty cell", emptycell, False)
+    rows_ = [list(rows[0][:-1])] + rows[1:]
+    run(rows_, expect_ok=False)
+    checks += 1
+    model, _ = run(rows, expect_ok=False)
+    write(tmp, model)
+    run(rows, expect_ok=True)
+    checked, problems = verify_sources(model, {"alpha": clone})
+    checks += 1
+    if checked != 1 or problems:
+        print("SELF-TEST FAILED: a code line with the symbol should verify: %s" % problems)
+        sys.exit(1)
+    rows_ = [list(r) for r in rows]
+    for r in rows_:
+        if r[:3] == ["api", "ax-read", "alpha"]:
+            r[13] = "src/a.c:2"
+    with open(os.path.join(tmp, APIS), "w") as h:
+        for r in rows_:
+            h.write("\t".join(r) + "\n")
+    checked, problems = verify_sources(load(tmp), {"alpha": clone})
+    checks += 1
+    if not any("comment line" in p for p in problems):
+        print("SELF-TEST FAILED: a comment line should not verify: %s" % problems)
+        sys.exit(1)
+    for r in rows_:
+        if r[:3] == ["api", "ax-read", "alpha"]:
+            r[13] = "src/a.c:1"
+    with open(os.path.join(tmp, APIS), "w") as h:
+        for r in rows_:
+            h.write("\t".join(r) + "\n")
+    checked, problems = verify_sources(load(tmp), {"alpha": clone})
+    checks += 1
+    if not any("names none" in p for p in problems):
+        print("SELF-TEST FAILED: a line without the symbol should not verify: %s" % problems)
+        sys.exit(1)
+    stale = open(os.path.join(tmp, MD)).read().replace("![Alpha and Apple's window server]", "![Alpha]")
+    run(rows, expect_ok=False, md_=stale)
+    checks += 1
+    shutil.rmtree(tmp)
+    return checks
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--package", default=".")
+    ap.add_argument("--check", action="store_true")
+    ap.add_argument("--write", action="store_true")
+    ap.add_argument("--verify-source", action="append", default=[], metavar="PROJECT=DIR")
+    ap.add_argument("--self-test", action="store_true")
+    args = ap.parse_args()
+    if args.self_test:
+        n = self_test()
+        print("SELF-TEST PASSED: %d checks; every project has one row per family, a used row cites a code line, a stale block or diagram fails, a comment line or a line without the symbol does not verify" % n)
+        return 0
+    if not args.check and not args.write:
+        ap.error("pass --check or --write (or --self-test)")
+    try:
+        if args.write:
+            model = load(args.package)
+            changed = write(args.package, model)
+            for c in changed:
+                print("wrote %s" % c)
+        model, problems = check(args.package)
+        if problems:
+            for p in problems:
+                print("window managers: FAIL %s" % p)
+            return 1
+        used = sum(1 for p in model["order"] for f, _, _ in FAMILIES if model["projects"][p]["api"][f]["used"] == "yes")
+        print("window managers: PASS (%d projects, %d families, %d rows, %d used, %d diagrams)" % (
+            len(model["order"]), len(FAMILIES), len(model["order"]) * len(FAMILIES), used, len(model["order"])))
+        if args.verify_source:
+            mapping = dict(m.split("=", 1) for m in args.verify_source)
+            checked, problems = verify_sources(model, mapping)
+            if problems:
+                for p in problems:
+                    print("window managers: FAIL %s" % p)
+                return 1
+            print("window managers: %d evidence lines verified against %d trees" % (checked, len(mapping)))
+        return 0
+    except Fail as e:
+        print("window managers: FAIL %s" % e)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

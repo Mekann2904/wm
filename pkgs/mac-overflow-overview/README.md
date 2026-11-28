@@ -626,6 +626,8 @@ result/bin/mac-overflow-overview --self-test
 `checkPhase`は次に`tools/plugin-api.py --check`を走らせる。`tools/plugin-api.tsv`は`OverflowKit`と`OverflowSelfTests`のpublicな宣言とpublicな型のmemberを1行ずつ並べた表で、`--check`はtext走査で作り直した表と突き合わせる (`--write`で書き直す)。pluginが見えるのはこの表のうち`audience`が`plugin`の行だけ。続いて`modules/api`だけに対して`Engine`、`DaemonMain`、plugin moduleを名指す3つのprobeを`swiftc -typecheck`し、3つとも拒まれることと、`tests/fixture-plugin/`が`modules/api`だけに対してcompileできることを確かめる。
 `tools/diagrams.py --write`は`docs/diagrams/*.mmd`をpeleでSVGに描き、`--check`は各SVGがsourceと一致し、`docs/*.md`が全SVGを表示することを確かめる。peleは`tools/pele.nix`でbuildする (`nix-build -E 'with import <nixpkgs> {}; callPackage ./tools/pele.nix {}'`)。
 
+`tools/window-managers.py --write`は`docs/window-manager-sources.tsv` (project、読んだcommit、license) と`docs/window-manager-apis.tsv` (projectごとに同じ26のAPI familyを1行ずつ) から`docs/other-window-managers.md`の表と対比図5枚 (`<project>-and-macos.mmd`) を作る。`--check`は表と図が2つのTSVと一致することを確かめ、`--verify-source <project>=<dir>`はusedの行の`path:line`がそのcommitのtreeにあって、comment行でなく、行のsymbolを含むことを確かめる。
+
 
 ## Apple の API との対応
 

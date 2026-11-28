@@ -1,28 +1,38 @@
 flowchart TB
-    subgraph mac["macOS: Apple's window server, the apps, their privacy"]
+    subgraph mac["macOS"]
         WS["WindowServer<br>the real frames, the Spaces, the menu bar"]
-        APP["Apps<br>their windows and their AX tree"]
-        TCC["Privacy (TCC)<br>Accessibility for yashiki"]
+        APP["Apps<br>their windows and their Accessibility trees"]
+        TCC["Privacy (TCC)<br>Accessibility"]
     end
     subgraph api["Apple's APIs: the channels yashiki is a client of"]
-        AX["Accessibility<br>AXUIElement read and write<br>_AXUIElementGetWindow (private)"]
-        CGS["CoreGraphics private functions, read-only<br>CGSCopyManagedDisplaySpaces<br>CGSCopySpacesForWindows"]
-        KEYS["Event taps<br>keys consumed and dispatched<br>listen-only mouse moves"]
+        AX["Accessibility<br>AXUIElementCopyAttributeValue<br>AXUIElementSetAttributeValue<br>AXObserverCreate<br>+2 more"]
+        CG["CoreGraphics reads<br>CGWindowListCopyWindowInfo<br>CGGetActiveDisplayList"]
+        INPUT["Input<br>CGEventTap<br>CGWarpMouseCursorPosition"]
+        NOTES["Notifications and state<br>NSWorkspaceDidLaunchApplicationNotification<br>NSRunningApplication"]
+        OWN["Windows of its own<br>NSStatusItem"]
+        CGS["The private window server<br>CGSMainConnectionID (private)"]
+        IPC["CLI transport<br>UnixListener"]
+        RUN["Starting other programs<br>std::process::Command"]
     end
     subgraph proj["yashiki (Rust)"]
-        DMN["Daemon<br>tags as bitmasks<br>other tags parked off-screen"]
-        CLI["yashiki CLI<br>a unix socket with JSON lines"]
-        ENG["Layout engines<br>tatami, byobu<br>JSON over stdin and stdout"]
+        P_daemon["Daemon (Rust)<br>tags as bitmasks<br>other tags parked off-screen"]
+        P_cli["yashiki CLI<br>Unix-domain socket"]
+        P_engines["layout engines<br>tatami, byobu<br>JSON over stdin and stdout"]
     end
-    APP -->|"sets its own frame"| WS
-    APP -->|"AX tree"| AX
+    APP -->|"owns the frames of"| WS
+    APP -->|"exposes the tree of"| AX
+    RUN -.->|"starts"| P_engines
+    AX <-->|"reads role, frame, title, writes position, size +3"| P_daemon
     TCC -.->|"gates"| AX
-    TCC -.->|"gates"| KEYS
-    AX -->|"reads role, position, size"| DMN
-    DMN -->|"position, size, park off-screen"| AX
-    CGS -->|"the Spaces of each display and window"| DMN
-    CGS --> WS
-    KEYS -->|"commands"| DMN
-    CLI -->|"commands and events"| DMN
-    DMN -->|"window ids and the area"| ENG
-    ENG -->|"frames"| DMN
+    CG -->|"window list, displays"| P_daemon
+    CG -->|"window server"| WS
+    INPUT <-->|"hotkeys, mouse moves, moves the pointer"| P_daemon
+    TCC -.->|"gates"| INPUT
+    NOTES -->|"app and screen notifications, running apps"| P_daemon
+    OWN <-->|"menu bar item"| P_daemon
+    OWN -->|"window server"| WS
+    CGS -->|"Spaces (read only)"| P_daemon
+    CGS -->|"window server"| WS
+    IPC <-->|"commands, events"| P_cli
+    IPC <-->|"commands, events"| P_daemon
+    RUN <-->|"starts layout engines, init"| P_daemon

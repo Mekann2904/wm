@@ -1,26 +1,37 @@
 flowchart TB
-    subgraph mac["macOS: Apple's window server, the apps, their privacy"]
+    subgraph mac["macOS"]
         WS["WindowServer<br>the real frames, the Spaces, the menu bar"]
-        APP["Apps<br>their windows and their AX tree"]
-        TCC["Privacy (TCC)<br>Accessibility for AeroSpace.app"]
+        APP["Apps<br>their windows and their Accessibility trees"]
+        TCC["Privacy (TCC)<br>Accessibility"]
     end
     subgraph api["Apple's APIs: the channels AeroSpace is a client of"]
-        AX["Accessibility<br>AXUIElement, AXObserver<br>_AXUIElementGetWindow (private)"]
-        KEYS["Global hotkeys<br>binding modes"]
+        AX["Accessibility<br>AXUIElementCopyAttributeValue<br>AXUIElementSetAttributeValue<br>AXObserverCreate<br>+2 more"]
+        CG["CoreGraphics reads<br>CGWindowListCopyWindowInfo<br>NSScreen.main"]
+        INPUT["Input<br>addGlobalMonitorForEvents<br>HotKey"]
+        NOTES["Notifications and state<br>NSWorkspace.shared.notificationCenter<br>NSRunningApplication"]
+        OWN["Windows of its own<br>NSPanel"]
+        HOST["launchd, code in an Apple process<br>SMAppService"]
+        IPC["CLI transport<br>NWListener"]
+        RUN["Starting other programs<br>Process"]
     end
     subgraph proj["AeroSpace (Swift)"]
-        SRV["Server<br>a tree of tiles and accordion containers<br>workspaces parked off-screen"]
-        CLI["aerospace CLI"]
-        HOOK["exec hooks"]
+        P_server["Server (Swift)<br>a tree of tiles and accordion containers<br>workspaces parked off-screen"]
+        P_cli["aerospace CLI<br>Unix-domain socket"]
+        P_hooks["exec hooks<br>SketchyBar and JankyBorders<br>are separate projects"]
     end
-    OUT["SketchyBar, JankyBorders<br>separate projects"]
-    APP -->|"sets its own frame"| WS
-    APP -->|"AX tree"| AX
+    APP -->|"owns the frames of"| WS
+    APP -->|"exposes the tree of"| AX
+    RUN -.->|"starts"| P_hooks
+    AX <-->|"reads role, frame, title, writes position, size +3"| P_server
     TCC -.->|"gates"| AX
-    TCC -.->|"gates"| KEYS
-    AX -->|"window notifications"| SRV
-    SRV -->|"position and size, park off-screen"| AX
-    KEYS -->|"commands of the active mode"| SRV
-    CLI -->|"socket"| SRV
-    SRV -->|"workspace and window events"| HOOK
-    HOOK -.-> OUT
+    CG -->|"window levels, monitors"| P_server
+    CG -->|"window server"| WS
+    INPUT -->|"mouse clicks, moves, hotkeys"| P_server
+    TCC -.->|"gates"| INPUT
+    NOTES -->|"app and screen notifications, frontmost app"| P_server
+    OWN <-->|"the HUD"| P_server
+    OWN -->|"window server"| WS
+    HOST <-->|"start at login"| P_server
+    IPC <-->|"commands"| P_cli
+    IPC <-->|"commands"| P_server
+    RUN <-->|"runs hook commands"| P_server

@@ -1,0 +1,48 @@
+flowchart TB
+    subgraph mac["macOS"]
+        WS["WindowServer<br>the real frames, the Spaces, the menu bar"]
+        APP["Apps<br>their windows and their Accessibility trees"]
+        TCC["Privacy (TCC)<br>Accessibility and Screen Recording"]
+    end
+    subgraph api["Apple's APIs: the channels this repository is a client of"]
+        AX["Accessibility<br>AXUIElementCopyAttributeValue<br>AXUIElementSetAttributeValue<br>AXObserverCreate<br>+2 more"]
+        CG["CoreGraphics reads<br>CGWindowListCopyWindowInfo<br>NSScreen.screens<br>CADisplayLink"]
+        INPUT["Input<br>CGEvent.tapCreate<br>addGlobalMonitorForEvents"]
+        NOTES["Notifications and state<br>NSWorkspace.shared.notificationCenter<br>CGSessionCopyCurrentDictionary<br>NSRunningApplication<br>proc_pidinfo"]
+        PIXELS["Pixels<br>SCStream<br>CGPreflightScreenCaptureAccess"]
+        OWN["Windows of its own<br>NSPanel"]
+        CGS["The private window server<br>CGSGetActiveSpace (private)"]
+        IPC["CLI transport<br>AF_UNIX"]
+        RUN["Starting other programs<br>Process"]
+    end
+    subgraph proj["this repository (Swift)"]
+        P_daemon["Daemon<br>the engine, the catalog, the observer,<br>the frame applier, the input controller"]
+        P_bar["Bar<br>the clock, the calendar popup,<br>the plugin items"]
+        P_cli["CLI<br>Unix-domain socket"]
+        P_broker["Broker app<br>holds the Accessibility grant<br>built by pkgs/mac-overflow-accessibility-host.nix"]
+    end
+    APP -->|"owns the frames of"| WS
+    APP -->|"exposes the tree of"| AX
+    TCC -.->|"gates"| P_broker
+    AX <-->|"reads role, frame, title, writes position, size +3"| P_daemon
+    TCC -.->|"gates"| AX
+    CG -->|"window list, monitors +1"| P_daemon
+    CG -->|"window list, monitors +1"| P_bar
+    CG -->|"window server"| WS
+    INPUT -->|"keys, wheel, drags, clicks outside (the bar and the wallpaper plugin)"| P_daemon
+    INPUT -->|"keys, wheel, drags, clicks outside (the bar and the wallpaper plugin)"| P_bar
+    TCC -.->|"gates"| INPUT
+    NOTES -->|"app and screen notifications, session dictionary +2"| P_daemon
+    NOTES -->|"app and screen notifications, session dictionary +2"| P_bar
+    PIXELS -->|"snapshots, asks for the permission"| P_daemon
+    TCC -.->|"gates"| PIXELS
+    PIXELS -->|"window server"| WS
+    OWN <-->|"its own windows"| P_daemon
+    OWN <-->|"its own windows"| P_bar
+    OWN -->|"window server"| WS
+    CGS -->|"Spaces (read only)"| P_daemon
+    CGS -->|"window server"| WS
+    IPC <-->|"commands"| P_cli
+    IPC <-->|"commands"| P_daemon
+    RUN <-->|"runs helper commands"| P_bar
+    RUN <-->|"runs helper commands"| P_daemon

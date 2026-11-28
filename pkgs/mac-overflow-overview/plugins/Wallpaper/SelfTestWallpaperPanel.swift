@@ -7,7 +7,33 @@ extension Feature: PluginSelfTests {
     public static let selfTests: [SelfTestSuite] = [
         { test in wallpaperPanelRules(&test) },
         { test in wallpaperEmptyListingRules(&test) },
+        { test in wallpaperSettingsRules(&test) },
     ]
+}
+
+func wallpaperSettingsRules(_ test: inout SelfTest) {
+    test.check(
+        WallpaperSettings(PluginSettings.fixture([:], plugin: "wallpaper")).directory.isEmpty,
+        "without a plugin.wallpaper section the picker is disabled"
+    )
+    let configured = PluginSettings.fixture(["directory": "\"/nix/store/wallpapers\""], plugin: "wallpaper")
+    test.check(
+        WallpaperSettings(configured).directory == "/nix/store/wallpapers" && configured.unread.isEmpty,
+        "a plugin.wallpaper section gives the picker its directory and leaves no key unread"
+    )
+    test.check(
+        WallpaperSettings(PluginSettings.fixture(["directory": "\"~/Pictures/walls\""], plugin: "wallpaper")).directory
+            == "~/Pictures/walls",
+        "a tilde directory is accepted"
+    )
+    let relative = PluginSettings.fixture(["directory": "\"pictures\"", "extra": "1"], plugin: "wallpaper")
+    test.check(
+        WallpaperSettings(relative).directory.isEmpty
+            && relative.issues.map(\.message)
+                == ["= `pictures` is not an absolute path or a ~ path; the plugin keeps its default"]
+            && relative.unread == ["extra"],
+        "a relative directory costs the plugin its default and is reported; a key the plugin never reads is unread"
+    )
 }
 
 func wallpaperPanelRules(_ test: inout SelfTest) {

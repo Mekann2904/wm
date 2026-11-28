@@ -527,7 +527,7 @@ extension SelfTest {
         title-contains = "overflow-panel"
         launch-argument = "--title overflow-panel second"
 
-        [wallpaper]
+        [plugin.wallpaper]
         directory = "/nix/store/wallpapers"
 
         [bar]
@@ -568,15 +568,11 @@ extension SelfTest {
         check(config.panel.apps[1].launchArgument == "--title overflow-panel second", "second panel slot's launch argument parsed")
         check(near(config.panel.widthFraction, 0.25), "panel width fraction parsed")
         check(near(config.panel.width, 420), "panel width parsed")
-        check(config.wallpaper.directory == "/nix/store/wallpapers", "wallpaper directory parsed")
-        check(config.capsOverlay == Config.CapsOverlayConfig(), "the caps overlay keys are every default when the section is absent")
-        let oldSpelling = Config.parse("[caps-overlay]\nenabled = false")
         check(
-            oldSpelling.config.capsOverlay.enabled
-                && oldSpelling.sections["caps-overlay"] == ["enabled": "false"]
-                && oldSpelling.issues.isEmpty,
-            "the old [caps-overlay] spelling is a stored section: core does not read it and the caps keys keep their defaults"
+            load.sections["plugin.wallpaper"] == ["directory": "\"/nix/store/wallpapers\""],
+            "the plugin.wallpaper section is stored for the plugin, quotes included"
         )
+        check(config.capsOverlay == Config.CapsOverlayConfig(), "the caps overlay keys are every default when the section is absent")
         check(config.bar.remoteAgentHosts == ["buildbox", "user@desktop"], "bar remote-agent-hosts parsed as a string array")
 
         check(configIssues("[bar]\nremote-agent-hosts = []").isEmpty, "empty remote-agent-hosts accepted")
@@ -617,9 +613,6 @@ extension SelfTest {
             !configIssues("[panel.app.broken]\ntitle-contains = \"z\"").isEmpty,
             "a panel slot without an app matcher is refused"
         )
-        check(!configIssues("[wallpaper]\ndirectory = \"pictures\"").isEmpty, "relative wallpaper directory rejected")
-        check(!configIssues("[wallpaper]\nfolder = \"/x\"").isEmpty, "unknown wallpaper key rejected")
-        check(configIssues("[wallpaper]\ndirectory = \"~/Pictures/walls\"").isEmpty, "tilde wallpaper directory accepted")
         check(!configIssues("visible-columns = two").isEmpty, "non-numeric value reported")
 
         let defaults = Config()
@@ -638,7 +631,6 @@ extension SelfTest {
         )
         check(near(defaults.animationDurationMs, 0), "default duration is 0 (AeroSpace-style instant)")
         check(near(defaults.overviewMaximumScale, 0.9), "default overview scale is 0.9")
-        check(defaults.wallpaper.directory.isEmpty, "default wallpaper directory is empty (picker disabled)")
     }
 
     mutating func configParsesCommaBearingRemoteAgentHost() {

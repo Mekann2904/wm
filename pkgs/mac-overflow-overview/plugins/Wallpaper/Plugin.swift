@@ -6,10 +6,12 @@ public final class Feature: OverflowPlugin {
     private let button = SidePanelButtonController()
     private var config: Config
     private var monitors: [MonitorInfo]
+    private var directory: String
 
     public init(context: PluginContext) {
         config = context.config
         monitors = context.host.monitors
+        directory = WallpaperSettings(context.settings).directory
         panel.excludeFrame = { [weak button] in
             button?.hitFrame
         }
@@ -42,6 +44,7 @@ public final class Feature: OverflowPlugin {
     public func reload(context: PluginContext) {
         config = context.config
         monitors = context.host.monitors
+        directory = WallpaperSettings(context.settings).directory
         refresh()
     }
 
@@ -59,13 +62,13 @@ public final class Feature: OverflowPlugin {
 
     private func apply(_ action: WallpaperAction) -> Ipc.Response {
         guard panel.setWallpaper(action) else {
-            return .failure("wallpaper: no [wallpaper] directory configured")
+            return .failure("wallpaper: no plugin.wallpaper directory configured")
         }
         return .success()
     }
 
     private func refresh() {
-        panel.refresh(config: config, monitors: monitors)
+        panel.refresh(config: config, directory: directory, monitors: monitors)
         button.refresh(
             visible: panel.enabled,
             monitors: monitors,

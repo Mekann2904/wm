@@ -52,12 +52,6 @@ public struct Config: Equatable {
         public init() {}
     }
 
-    public struct WallpaperConfig: Equatable {
-        public var directory = ""
-
-        public init() {}
-    }
-
     public struct ZenConfig: Equatable {
         public var widthFraction: Double = 0.6
 
@@ -105,7 +99,6 @@ public struct Config: Equatable {
 
     public var bar = BarConfig()
 
-    public var wallpaper = WallpaperConfig()
     public var kitty = KittyConfig()
     public var zen = ZenConfig()
 
@@ -263,7 +256,6 @@ public struct Config: Equatable {
         key("plugin.caps-overlay", "launch-argument", \Config.capsOverlay.launchArgument, stringValue),
         key("panel", "width-fraction", \Config.panel.widthFraction, doubleValue),
         key("panel", "width", \Config.panel.width, doubleValue),
-        key("wallpaper", "directory", \Config.wallpaper.directory, stringValue),
         key("kitty", "command", \Config.kitty.command, stringValue),
         key("kitty", "solid-background", \Config.kitty.solidBackground, stringValue),
         key("kitty", "solid-foreground", \Config.kitty.solidForeground, stringValue),
@@ -524,15 +516,6 @@ public struct Config: Equatable {
         if capsOverlay.bundleIdentifier.isEmpty {
             fail("plugin.caps-overlay", "bundle-identifier", "is empty; the key keeps its default")
             reset(\.capsOverlay.bundleIdentifier)
-        }
-        if !wallpaper.directory.isEmpty,
-            !(wallpaper.directory.hasPrefix("/") || wallpaper.directory.hasPrefix("~"))
-        {
-            fail(
-                "wallpaper", "directory",
-                "= `\(wallpaper.directory)` is not an absolute path or a ~ path; the key keeps its default"
-            )
-            reset(\.wallpaper.directory)
         }
         if !(0 < zen.widthFraction && zen.widthFraction <= 1) {
             let value = Self.show(zen.widthFraction)

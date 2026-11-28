@@ -305,9 +305,6 @@ OverflowKit	Support	plugin	var	Config.PanelConfig.apps	public var apps: [PanelAp
 OverflowKit	Support	plugin	init	Config.PanelConfig.init	public init()
 OverflowKit	Support	plugin	var	Config.PanelConfig.width	public var width: Double = 420
 OverflowKit	Support	plugin	var	Config.PanelConfig.widthFraction	public var widthFraction: Double = 0.25
-OverflowKit	Support	plugin	type	Config.WallpaperConfig	public struct WallpaperConfig: Equatable
-OverflowKit	Support	plugin	var	Config.WallpaperConfig.directory	public var directory = ""
-OverflowKit	Support	plugin	init	Config.WallpaperConfig.init	public init()
 OverflowKit	Support	plugin	type	Config.ZenConfig	public struct ZenConfig: Equatable
 OverflowKit	Support	plugin	init	Config.ZenConfig.init	public init()
 OverflowKit	Support	plugin	var	Config.ZenConfig.widthFraction	public var widthFraction: Double = 0.6
@@ -330,7 +327,6 @@ OverflowKit	Support	plugin	var	Config.panel	public var panel = PanelConfig()
 OverflowKit	Support	plugin	func	Config.parse	public static func parse(_ text: String) -> ConfigLoad
 OverflowKit	Support	plugin	func	Config.rgbaHex	public static func rgbaHex(_ string: String) -> (red: Double, green: Double, blue: Double, alpha: Double)?
 OverflowKit	Support	plugin	var	Config.visibleColumns	public var visibleColumns: Int = 2
-OverflowKit	Support	plugin	var	Config.wallpaper	public var wallpaper = WallpaperConfig()
 OverflowKit	Support	plugin	var	Config.zen	public var zen = ZenConfig()
 OverflowKit	Support	plugin	type	ConfigIssue	public struct ConfigIssue: Equatable, CustomStringConvertible
 OverflowKit	Support	plugin	var	ConfigIssue.description	public var description: String

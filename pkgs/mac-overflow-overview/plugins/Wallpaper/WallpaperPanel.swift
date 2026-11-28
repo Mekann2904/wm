@@ -73,11 +73,10 @@ final class WallpaperPanelController {
         _ = ensurePanel()
     }
 
-    func refresh(config: Config, monitors: [MonitorInfo]) {
+    func refresh(config: Config, directory newDirectory: String, monitors: [MonitorInfo]) {
         monitor = monitors.first
         outerGap = config.outerGap
         border = config.border
-        let newDirectory = config.wallpaper.directory
         let directoryChanged = newDirectory != directory
         directory = newDirectory
         guard enabled else {

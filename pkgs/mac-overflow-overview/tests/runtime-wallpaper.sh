@@ -14,7 +14,7 @@ if (( locked )); then
 fi
 
 if ! "$cli" wallpaper:on 2>/dev/null; then
-  echo "runtime wallpaper test requires a configured [wallpaper] directory (the directory key under [wallpaper])" >&2
+  echo "runtime wallpaper test requires a configured plugin.wallpaper directory (the directory key under [plugin.wallpaper])" >&2
   exit 2
 fi
 

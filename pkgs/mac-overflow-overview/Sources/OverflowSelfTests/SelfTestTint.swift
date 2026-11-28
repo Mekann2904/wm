@@ -177,6 +177,13 @@ extension SelfTest {
             "solid-black-threshold at the root is reported with the section that owns it"
         )
         check(configIssues("[kitty]\nunknown-key = \"x\"").count == 1, "unknown [kitty] keys are reported")
+        let stored = Config.parse("[plugin.tabs]\nsolid-black-threshold = 256")
+        check(
+            stored.sections["plugin.tabs"] == ["solid-black-threshold": "256"]
+                && stored.issues.isEmpty
+                && stored.config.kitty.solidBlackThreshold == 8,
+            "kitty solid-black-threshold under a plugin section is that plugin's key: core stores it and does not judge it"
+        )
         let over = Config.parse("[kitty]\nsolid-black-threshold = 256")
         check(
             over.issues.count == 1 && over.config.kitty.solidBlackThreshold == 8,

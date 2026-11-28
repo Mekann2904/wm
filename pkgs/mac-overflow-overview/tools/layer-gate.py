@@ -52,7 +52,7 @@ xref-symbol-edges.tsv instead.
 Exit status is 0 when the gate passes and 1 when it rejects.
 """
 
-LAYERS = "Model,Support,Spaces|Bar,Windows|Persistence|Slide,Contract,Engine,UI,Daemon|OverflowSelfTests,Plugins,CLI"
+LAYERS = "Model,Support,Spaces,Windows|Persistence|Slide,Contract,Bar,Engine,UI,Daemon|OverflowSelfTests,Plugins,CLI"
 DECLARATION = re.compile(r"^(?:@[A-Za-z_][A-Za-z0-9_.]*(?:\((?:[^()\n]|\([^()\n]*\))*\))?\s+)*"
                          r"(?:(?:public|package|internal|final|private|fileprivate|indirect|open|required|nonisolated)\s+)*"
                          r"(class|struct|enum|protocol|actor|typealias|func|let|var)\s+(`[^`]+`|[A-Za-z_][A-Za-z0-9_]*)")
@@ -637,8 +637,9 @@ def self_test(scratch):
     default = rank_of(expand_layers(LAYERS, []))
     groups = LAYERS.split(",")
     check.append(groups.index("Contract") == groups.index("Windows|Persistence|Slide") + 1
-                 and groups.index("Engine") == groups.index("Contract") + 1
-                 and default["Model"] < default["Contract"] < default["Engine"] < default["UI"]
+                 and groups.index("Bar") == groups.index("Contract") + 1
+                 and groups.index("Engine") == groups.index("Bar") + 1
+                 and default["Model"] < default["Contract"] < default["Bar"] < default["Engine"] < default["UI"]
                  and expand_layers(LAYERS, ["PluginAlpha"]) == LAYERS.replace("Plugins", "PluginAlpha"))
     contract_edges = Counter({("Model", "Contract"): 1, ("Contract", "Model"): 1, ("Engine", "Contract"): 1})
     up, new, stale, outside, cross = evaluate(contract_edges, default, [], sorted(default))

@@ -313,20 +313,20 @@ same binaryの`mac-overflow-overview bar` processがstatus barを描く (daemon�
 |---|---|---|
 | `Model/` | 1 | 8 |
 | `Support/` | 2 | 13 |
-| `Bar/` | 3 | 6 |
 | `Spaces/` | 3 | 7 |
 | `Persistence/` | 4 | 2 |
 | `Slide/` | 4 | 2 |
 | `Windows/` | 4 | 4 |
-| `Contract/` | 5 | 4 |
-| `Engine/` | 6 | 38 |
-| `UI/` | 7 | 5 |
-| `Daemon/` | 8 | 4 |
-| `OverflowSelfTests/` | 8 | 50 |
-| `CapsOverlay/` | 9 | 5 |
-| `KittyTint/` | 9 | 1 |
-| `Wallpaper/` | 9 | 4 |
-| `CLI/` | 10 | 2 |
+| `Contract/` | 5 | 5 |
+| `Bar/` | 6 | 6 |
+| `Engine/` | 7 | 38 |
+| `UI/` | 8 | 5 |
+| `Daemon/` | 9 | 4 |
+| `OverflowSelfTests/` | 9 | 50 |
+| `CapsOverlay/` | 10 | 5 |
+| `KittyTint/` | 10 | 1 |
+| `Wallpaper/` | 10 | 4 |
+| `CLI/` | 11 | 2 |
 | `tests/` | - | 1 |
 <!-- /sources-counts -->
 
@@ -394,6 +394,7 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `Contract/Extension.swift` | 単一所有のextension点 (`LayoutExtension`/`InputExtension`) |
 | `Contract/Parking.swift` | 駐機corner (`ParkCorner`) と、他ディスプレイのはみ出し帯と交差しない側の自動選択 |
 | `Contract/Chord.swift` | chord (`Chord`: 修飾子集合とkey code) と`ChordModifiers` (`command`、`alternate`、`control`、`shift`。event flagsからの変換はこの4つのmaskだけを取る)。`PluginChordSpec`はpluginが登録するchord (key code、修飾子、request、`isEnabled`) |
+| `Contract/BarItem.swift` | barの3つのslot (`BarSlot`: leading、heading、section) に置くitemのprotocol (`BarItem`: 幅または高さの`extent`とその変更通知、pressの受け取り、表示・非表示の通知) とpressの種類 (`BarPress`)。public surfaceは`tools/plugin-api.tsv`に記録される |
 | `Engine/PluginHost.swift` | `PluginHostHandle` (pluginごとに1つ。`PluginHost`の操作を`Engine`へ転送し、floating windowの主張と解放だけはそのpluginの名前で出す) と`Engine`側の実装。pluginのengine操作はここを通る。commandの登録は`PluginCommands` (`<plugin>:<verb>`の規則と同じ名前の再登録を拒む)、chordの登録は`PluginChords`で、`serving(_:_:)`で囲んだpluginの構築の間だけそのpluginのものになる |
 | `Engine/PluginChords.swift` | pluginのchord registry (`PluginChords`)。既定のchordと、先に登録したpluginのあるchordは拒む (stderrに1行、ownerとcommandを並べる)。lookupは登録したchordと修飾子の完全一致で、`isEnabled`がfalseのchordは何も返さない |
 | `Engine/KeyBindings.swift` | keymapのdata: key名 (`KeyNames`)、既定のchord表 (`KeyBindings.default`)、chord textのparseと表示、`[binds]`の解決 (`resolve`: userのtableと、落とした行のissue) |
@@ -591,7 +592,7 @@ result/bin/mac-overflow-overview --self-test
 
 ### gate
 
-`checkPhase`はその前に`tools/layer-gate.py`を走らせる。moduleごとのSILと各ファイルが書いた型名からディレクトリ間の参照を読み、層順序 (`Model`, `Support`, `Spaces`/`Bar`, `Windows`/`Persistence`/`Slide`, `Contract`, `Engine`, `UI`, `Daemon`/`OverflowSelfTests`, `Plugins`, `CLI`) の上向き参照が`tools/layer-baseline.tsv`に載った対以外にないことを確かめる。`Plugins`は`plugins/`と`external/`の各ディレクトリが入る予約rankで、pluginが別のpluginを名指すと`plugin A uses plugin B`として落ちる。載った対が解消されたら行を消す (消さないと失敗する)。毎回、`Model/`に`Engine`を書き足したコピー、`Model/`に`CapsOverlay.Feature`を書き足したコピー、`Wallpaper/`に`CapsOverlay.Feature`を書き足したコピーをgateが拒むことも確かめる。`python3 tools/layer-gate.py --compare-xref DIR`は`tools/xref.py`の出力との差を並べる。
+`checkPhase`はその前に`tools/layer-gate.py`を走らせる。moduleごとのSILと各ファイルが書いた型名からディレクトリ間の参照を読み、層順序 (`Model`, `Support`, `Spaces`, `Windows`/`Persistence`/`Slide`, `Contract`, `Bar`, `Engine`, `UI`, `Daemon`/`OverflowSelfTests`, `Plugins`, `CLI`) の上向き参照が`tools/layer-baseline.tsv`に載った対以外にないことを確かめる。`Plugins`は`plugins/`と`external/`の各ディレクトリが入る予約rankで、pluginが別のpluginを名指すと`plugin A uses plugin B`として落ちる。載った対が解消されたら行を消す (消さないと失敗する)。毎回、`Model/`に`Engine`を書き足したコピー、`Model/`に`CapsOverlay.Feature`を書き足したコピー、`Wallpaper/`に`CapsOverlay.Feature`を書き足したコピーをgateが拒むことも確かめる。`python3 tools/layer-gate.py --compare-xref DIR`は`tools/xref.py`の出力との差を並べる。
 
 `checkPhase`は次に`tools/readme-tables.py --check`を走らせる。構成の表が`Sources/`と`plugins/`と`tests/`の全ファイルを1回ずつ挙げ、ディレクトリごとの層とファイル数のblockが木と一致し、設定キーの表が`Config.swift`のキーと`plugins/`の`PluginSettings` accessor呼び出しのkeyと一致することを確かめる。表のblockは`--write --config DIR` (DIRは`tools/config-usage.py --out`の出力) で作り直す。
 

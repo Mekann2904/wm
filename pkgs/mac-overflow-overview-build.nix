@@ -36,7 +36,6 @@ stdenv.mkDerivation (finalAttrs: {
       "plugins"
       "tools"
       "tests"
-      "docs"
       "Assets"
       "README.md"
       "Package.swift"
@@ -117,7 +116,6 @@ stdenv.mkDerivation (finalAttrs: {
     cp -R tools api-probe/tools
     cp -R Sources api-probe/Sources
     cp -R plugins api-probe/plugins
-    cp -R docs api-probe/docs
     cp README.md api-probe/README.md
     grep -v '^kAXWindowCreatedNotification' api-probe/tools/apple-api-dispositions.tsv > api-probe-dispositions.tsv
     mv api-probe-dispositions.tsv api-probe/tools/apple-api-dispositions.tsv

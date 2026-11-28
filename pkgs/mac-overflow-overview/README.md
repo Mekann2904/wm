@@ -169,7 +169,7 @@ Appleがwindow managerのために用意した定数の一つ一つに、WMの�
 `tools/apple-api-dispositions.tsv`が各定数に`handled` (製品fileが使う)、`covered` (同じ状態を
 別の定数で受ける)、`excluded` (規則と理由) のどれかを1つ与える。SDKが宣言しないのにsystemが
 出す名前と、SDKにないsubroleの文字列は`tools/apple-api-undeclared.tsv`に置く。
-一対一の表は[docs/apple-api.md](docs/apple-api.md)で、`--write-doc`が次のblockと表を書き直す。
+一対一の表は`tools/apple-api-dispositions.tsv`で、`--write-readme`が次のblockを書き直す。
 
 <!-- apple-api -->
 | group | 対応 | 同一の状態を別で受理 | 対象外 | 計 |
@@ -190,7 +190,7 @@ Appleがwindow managerのために用意した定数の一つ一つに、WMの�
 | Accessibility の web content | 0 | 0 | 160 | 160 |
 | 計 | 55 | 25 | 467 | 547 |
 
-一対一の表は [docs/apple-api.md](docs/apple-api.md)。`python3 tools/apple-api.py --check` が突き合わせる。
+一対一の表は `tools/apple-api-dispositions.tsv`。`python3 tools/apple-api.py --check` が突き合わせる。
 <!-- /apple-api -->
 
 ## plugin

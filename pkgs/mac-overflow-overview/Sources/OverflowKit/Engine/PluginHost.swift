@@ -1,4 +1,9 @@
 import Foundation
+func refusePluginRegistration(_ message: String) {
+    Trace.log(message)
+    FileHandle.standardError.write(Data("[mac-overflow-overview] \(message)\n".utf8))
+}
+
 protocol InputExtensionClaiming: AnyObject {
     func claim(inputExtension: any InputExtension) -> Bool
 }
@@ -12,8 +17,7 @@ final class PluginCommands {
             entries[command.name] = (command, owner)
             return true
         }
-        let line = "[mac-overflow-overview] plugin \(owner): command \"\(command.usage)\" refused: \(rule)\n"
-        FileHandle.standardError.write(Data(line.utf8))
+        refusePluginRegistration("plugin \(owner): command \"\(command.usage)\" refused: \(rule)")
         return false
     }
 
@@ -83,6 +87,24 @@ extension Engine: PluginHost {
 
     @discardableResult func add(command: PluginCommandSpec, owner: String) -> Bool {
         commands.add(command, owner: owner)
+    }
+
+    func serving<T>(_ owner: String, _ body: () throws -> T) rethrows -> T {
+        let previous = pluginBeingServed
+        pluginBeingServed = owner
+        defer { pluginBeingServed = previous }
+        return try body()
+    }
+
+    @discardableResult public func add(chord: PluginChordSpec) -> Bool {
+        guard let owner = pluginBeingServed else {
+            refusePluginRegistration(
+                "chord \(KeyBindings.text(Chord(modifiers: chord.modifiers, keyCode: chord.keyCode))) refused: "
+                    + "a plugin registers its chords while it is constructed"
+            )
+            return false
+        }
+        return chords.add(chord, owner: owner)
     }
 
     public func parkFrame(

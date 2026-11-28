@@ -86,6 +86,7 @@ extension SelfTest {
         defaultBindingsMatchTheFixture()
         defaultTableAnswersAsTheFormerChain()
         configKeepsBindsInFileOrder()
+        bindsResolveAgainstTheInstalledCommands()
     }
 
     mutating func modifierFlagsAreTheFourMasks() {
@@ -205,5 +206,49 @@ extension SelfTest {
             "a line of [binds] that is not key = value is one issue at its line, and the dictionary keeps the last value of a repeated key"
         )
         check(Config.parse("visible-columns = 3").binds.isEmpty, "a document without [binds] has no binding lines")
+    }
+
+    mutating func bindsResolveAgainstTheInstalledCommands() {
+        let plugins = PluginChords()
+        plugins.add(
+            PluginChordSpec(keyCode: 57, modifiers: [], request: Ipc.Request(command: "caps-overlay:toggle"), isEnabled: { true }),
+            owner: "caps-overlay"
+        )
+        let load = Config.parse(
+            """
+            [binds]
+            "cmd+shift+h" = "move left"
+            cmd+q = none
+            caps-lock = "caps-overlay:toggle"
+            hyper+x = focus left
+            cmd+x = focuss left
+            cmd+x = "wallpaper:toggle"
+            cmd+h = fullscreen
+            cmd+h = close
+            cmd+y = none extra
+            """
+        )
+        let resolved = KeyBindings.resolve(load.binds, plugins: plugins)
+        check(
+            resolved.table == [
+                Chord(modifiers: [.command, .shift], keyCode: 4): Ipc.Request(command: "move", args: ["left"]),
+                Chord(modifiers: .command, keyCode: 12): nil,
+                Chord(modifiers: [], keyCode: 57): Ipc.Request(command: "caps-overlay:toggle"),
+                Chord(modifiers: .command, keyCode: 4): Ipc.Request(command: "close"),
+            ],
+            "a binding is quoted or bare, none unbinds the chord, a registered plugin command parses, and the last of two lines wins"
+        )
+        check(
+            resolved.issues.map(\.description) == [
+                "line 5, [binds]: `hyper+x` does not name a chord: cmd, ctrl, alt and shift joined by + to one key; the line is skipped",
+                "line 6, [binds]: `cmd+x` names no installed command: `focuss left`; the line is skipped",
+                "line 7, [binds]: `cmd+x` names no installed command: `wallpaper:toggle`; the line is skipped",
+                "line 9, [binds]: `cmd+h` is bound twice in [binds]; the last line wins",
+                "line 10, [binds]: `cmd+y` names no installed command: `none extra`; the line is skipped",
+            ],
+            "a chord that does not parse, a command nobody installed and a chord bound twice are each one issue at its line, and a dropped line leaves the default"
+        )
+        let empty = KeyBindings.resolve(Config.parse("visible-columns = 3").binds, plugins: PluginChords())
+        check(empty.table.isEmpty && empty.issues.isEmpty, "no [binds] lines resolve to no user bindings and no issue")
     }
 }

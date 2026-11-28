@@ -81,6 +81,8 @@ final class Engine {
     let panelChanged = Observers()
     let backgroundChanged = ObserversOf<URL>()
     let commands = PluginCommands()
+    let chords = PluginChords()
+    var pluginBeingServed: String?
     var layoutExtension: (any LayoutExtension)?
 
     var assignments: [WindowId: (monitor: MonitorId, index: Int)] {

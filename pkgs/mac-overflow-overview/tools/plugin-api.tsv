@@ -29,6 +29,12 @@ OverflowKit	Contract	plugin	func	OverflowPlugin.start	func start()
 OverflowKit	Contract	plugin	func	OverflowPlugin.stop	func stop()
 OverflowKit	Contract	plugin	type	ParkCorner	public enum ParkCorner
 OverflowKit	Contract	plugin	func	ParkCorner.parkingCorner	public static func parkingCorner(for monitor: MonitorInfo, monitors: [MonitorInfo]) -> ParkCorner
+OverflowKit	Contract	plugin	type	PluginChordSpec	public struct PluginChordSpec
+OverflowKit	Contract	plugin	init	PluginChordSpec.init	public init(keyCode: UInt16, modifiers: ChordModifiers, request: Ipc.Request, isEnabled: @escaping () -> Bool)
+OverflowKit	Contract	plugin	let	PluginChordSpec.isEnabled	public let isEnabled: () -> Bool
+OverflowKit	Contract	plugin	let	PluginChordSpec.keyCode	public let keyCode: UInt16
+OverflowKit	Contract	plugin	let	PluginChordSpec.modifiers	public let modifiers: ChordModifiers
+OverflowKit	Contract	plugin	let	PluginChordSpec.request	public let request: Ipc.Request
 OverflowKit	Contract	plugin	type	PluginCommandSpec	public struct PluginCommandSpec
 OverflowKit	Contract	plugin	init	PluginCommandSpec.init	public init(usage: String, run: @escaping (any OverflowPlugin, [String]) -> Ipc.Response)
 OverflowKit	Contract	plugin	var	PluginCommandSpec.name	public var name: String
@@ -47,6 +53,7 @@ OverflowKit	Contract	plugin	init	PluginEvents.init	public init(panelChanged: Obs
 OverflowKit	Contract	plugin	let	PluginEvents.panelChanged	public let panelChanged: Observers
 OverflowKit	Contract	plugin	type	PluginHost	public protocol PluginHost: AnyObject
 OverflowKit	Contract	plugin	func	PluginHost.activeWorkspace	func activeWorkspace(for monitor: MonitorId) -> Workspace?
+OverflowKit	Contract	plugin	func	PluginHost.add	@discardableResult func add(chord: PluginChordSpec) -> Bool
 OverflowKit	Contract	plugin	func	PluginHost.applyFrame	func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool)
 OverflowKit	Contract	plugin	func	PluginHost.claim	func claim(inputExtension: any InputExtension) -> Bool
 OverflowKit	Contract	plugin	func	PluginHost.claim	func claim(layoutExtension: any LayoutExtension) -> Bool

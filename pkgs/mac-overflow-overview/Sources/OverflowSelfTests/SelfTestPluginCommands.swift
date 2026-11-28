@@ -34,22 +34,28 @@ final class MisnamedCommandFixture: OverflowPlugin {
     func start() {}
 }
 
-private func namespaceRefusal(
-    _ command: PluginCommandSpec,
-    owner: String,
-    in registry: PluginCommands
-) -> (accepted: Bool, line: String?) {
-    let path = NSTemporaryDirectory() + "plugin-command-refusal-\(UUID().uuidString).log"
+func capturedStderr(_ body: () -> Void) -> [String] {
+    let path = NSTemporaryDirectory() + "self-test-stderr-\(UUID().uuidString).log"
     let descriptor = open(path, O_CREAT | O_WRONLY | O_TRUNC, 0o600)
     let saved = dup(STDERR_FILENO)
     dup2(descriptor, STDERR_FILENO)
-    let accepted = registry.add(command, owner: owner)
+    body()
     dup2(saved, STDERR_FILENO)
     close(saved)
     close(descriptor)
     defer { try? FileManager.default.removeItem(atPath: path) }
     let text = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
-    return (accepted, text.split(separator: "\n").map(String.init).first { $0.contains(command.usage) })
+    return text.split(separator: "\n").map(String.init)
+}
+
+private func namespaceRefusal(
+    _ command: PluginCommandSpec,
+    owner: String,
+    in registry: PluginCommands
+) -> (accepted: Bool, line: String?) {
+    var accepted = false
+    let lines = capturedStderr { accepted = registry.add(command, owner: owner) }
+    return (accepted, lines.first { $0.contains(command.usage) })
 }
 
 extension SelfTest {

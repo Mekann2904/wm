@@ -42,6 +42,11 @@ enum KeyNames {
 }
 
 enum KeyBindings {
+    struct Resolved {
+        var table: [Chord: Ipc.Request?] = [:]
+        var issues: [ConfigIssue] = []
+    }
+
     static let `default`: [Chord: Ipc.Request] = [
 chord(kVK_ANSI_H, [.command]): request("focus", ["left"]),
         chord(kVK_ANSI_L, [.command]): request("focus", ["right"]),
@@ -141,5 +146,37 @@ chord(kVK_ANSI_H, [.command]): request("focus", ["left"]),
             modifiers.insert(modifier)
         }
         return Chord(modifiers: modifiers, keyCode: keyCode)
+    }
+
+    static func resolve(_ binds: [ConfigLoad.BindLine], plugins: PluginChords) -> Resolved {
+        var resolved = Resolved()
+        for bind in binds {
+            let chordText = Config.unquoted(bind.chord) ?? bind.chord
+            let command = Config.unquoted(bind.command) ?? bind.command
+            func drop(_ detail: String) {
+                resolved.issues.append(ConfigIssue(line: bind.line, section: "binds", message: "`\(chordText)` \(detail)"))
+            }
+            guard let chord = parseChord(chordText) else {
+                drop("does not name a chord: cmd, ctrl, alt and shift joined by + to one key; the line is skipped")
+                continue
+            }
+            let request: Ipc.Request?
+            if command == "none" {
+                request = nil
+            } else {
+                guard let parsed = Ipc.parseArguments(
+                    command.split(separator: " ").map(String.init), pluginCommands: plugins.commandNames
+                ) else {
+                    drop("names no installed command: `\(command)`; the line is skipped")
+                    continue
+                }
+                request = parsed
+            }
+            if resolved.table[chord] != nil {
+                drop("is bound twice in [binds]; the last line wins")
+            }
+            resolved.table[chord] = request
+        }
+        return resolved
     }
 }

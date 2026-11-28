@@ -1,0 +1,49 @@
+import Foundation
+
+final class PluginChords {
+    struct Entry {
+        let owner: String
+        let spec: PluginChordSpec
+    }
+
+    private var entries: [Chord: Entry] = [:]
+
+    var commandNames: Set<String> {
+        Set(entries.values.map(\.spec.request.command))
+    }
+
+    func entry(for chord: Chord) -> Entry? {
+        entries[chord]
+    }
+
+    func add(_ spec: PluginChordSpec, owner: String) -> Bool {
+        let chord = Chord(modifiers: spec.modifiers, keyCode: spec.keyCode)
+        let text = KeyBindings.text(chord)
+        if let bound = KeyBindings.default[chord] {
+            refusePluginRegistration(
+                "plugin \(owner): chord \(text) refused: it is a default binding (\(commandText(bound)))"
+            )
+            return false
+        }
+        if let first = entries[chord] {
+            refusePluginRegistration(
+                "plugin \(owner): chord \(text) refused: plugin \(first.owner) registered it first "
+                + "(\(commandText(first.spec.request)))"
+            )
+            return false
+        }
+        entries[chord] = Entry(owner: owner, spec: spec)
+        return true
+    }
+
+    func request(keyCode: UInt16, modifiers: ChordModifiers) -> Ipc.Request? {
+        guard let entry = entries[Chord(modifiers: modifiers, keyCode: keyCode)],
+            entry.spec.isEnabled()
+        else { return nil }
+        return entry.spec.request
+    }
+
+    private func commandText(_ request: Ipc.Request) -> String {
+        ([request.command] + request.args).joined(separator: " ")
+    }
+}

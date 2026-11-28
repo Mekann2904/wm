@@ -361,7 +361,7 @@ public struct Config: Equatable {
         return value
     }
 
-    private static func unquoted(_ key: String) -> String? {
+    static func unquoted(_ key: String) -> String? {
         for quote in ["\"", "'"] where key.hasPrefix(quote) && key.hasSuffix(quote) && key.count > 1 {
             return String(key.dropFirst().dropLast())
         }

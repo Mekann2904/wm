@@ -30,3 +30,22 @@ public struct Chord: Hashable {
         self.keyCode = keyCode
     }
 }
+
+public struct PluginChordSpec {
+    public let keyCode: UInt16
+    public let modifiers: ChordModifiers
+    public let request: Ipc.Request
+    public let isEnabled: () -> Bool
+
+    public init(
+        keyCode: UInt16,
+        modifiers: ChordModifiers,
+        request: Ipc.Request,
+        isEnabled: @escaping () -> Bool
+    ) {
+        self.keyCode = keyCode
+        self.modifiers = modifiers
+        self.request = request
+        self.isEnabled = isEnabled
+    }
+}

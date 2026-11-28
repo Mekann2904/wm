@@ -373,7 +373,7 @@ final class SelfTestCounter {
         return calls
     }
 
-    func next() -> Int {
+    @discardableResult func next() -> Int {
         lock.lock()
         defer { lock.unlock() }
         calls += 1

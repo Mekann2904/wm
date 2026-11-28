@@ -81,7 +81,7 @@ final class FixtureWorld {
         return current
     }
 
-    func update<R>(_ body: (inout FixtureState) -> R) -> R {
+    @discardableResult func update<R>(_ body: (inout FixtureState) -> R) -> R {
         lock.lock()
         defer { lock.unlock() }
         return body(&current)
@@ -439,7 +439,7 @@ extension SelfTest {
             }
         }
         for thread in readers { thread.start() }
-        for _ in readers { ready.wait(timeout: .now() + 5) }
+        for _ in readers { _ = ready.wait(timeout: .now() + 5) }
         let deadline = Date().addingTimeInterval(2)
         var rounds = 0
         repeat {
@@ -461,7 +461,7 @@ extension SelfTest {
             rounds += 1
         } while rounds < 24 || (seen.value == 0 && Date() < deadline)
         stop.next()
-        for _ in readers { done.wait(timeout: .now() + 5) }
+        for _ in readers { _ = done.wait(timeout: .now() + 5) }
         check(reads.value > 0 && broken.value == 0,
               "fixture: every scan and probe reads one snapshot while the world changes")
         check(seen.value > 0, "fixture: readers were scanning while the writer changed the world")

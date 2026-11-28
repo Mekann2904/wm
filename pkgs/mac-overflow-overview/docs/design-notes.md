@@ -153,279 +153,63 @@ Caps Lockでbrowserを画面の中央に呼び出し、他のwindowを退避さ�
 
 ## overview描画とdrag配置予覧
 
-描画構成もHyprland pluginの`OverviewRenderer`に合わせる。overlayは通常配置windowを
-半透明scrim越しに残さず、monitorごとのdesktop backgroundを不透明に描いた上へ、
-`OverviewModel.planContent`/`mapContentBox`の同一geometryでlive windowだけを縮小描画する。
-macOS版独自のworkspace card背景・外枠・番号は描かない。これにより通常配置の巨大なwindowが
-previewの外側へ透けることも、card装飾でpluginとwindowサイズが違って見えることもない。
+描画の構成はHyprland pluginの`OverviewRenderer`に合わせる。overlayは通常配置のwindowを半透明のscrim越しに残さず、monitorごとのdesktop backgroundを不透明に描いた上へ、`OverviewModel.planContent` (`Sources/OverflowKit/Model/OverviewModel.swift:170`) と`mapContentBox` (`:313`) の同じgeometryでlive windowだけを縮小して描く。workspace cardの背景、外枠、番号は描かない。pluginとwindowのサイズが違って見えることがない。
 
-drag配置予覧は33b384aの`PlacementPreviewRenderer`に相当する移植。drag中のoverviewは、
-pointer直下の固定矩形ghostではなく、dropで確定する結果をそのまま描く:
+dragの配置予覧は33b384aの`PlacementPreviewRenderer`に相当する。drag中のoverviewは、pointerの下の固定の矩形ではなく、dropで確定する結果をそのまま描く。
 
-- 予覧はdropと同じ`Engine.planOverviewDrop` (中身は`Model.planMove`、pluginの
-`movePreview`+`movedTarget`と同じ単一plan共有規律) で組み、WYSIWYGを構造で保証する
-- drag元cardはdrag対象を除去した再flow状態、drop先cardはplan挿入済み状態を描画し、
-挿入位置にaccent色の予覧枠 (fill 0.16 / 4px outline 0.95、pluginと同じ定数) を重ねる
-- pointerがcard外(予覧なし)のときはcaptureを0.7 alpha + active枠で描く
-  (pluginの`renderDraggedWindowAt`相当) — 旧来の半透明矩形はcapture無し時のfallback
-- floating windowのdragは再flowなしの落下跌フレーム予覧のみ
-- 通常画面dragのlive previewは対象windowをmodelから一時的にliftするため、release時の
-  workspace解決は現在のassignment (lift後はnil) だけでなくdrag開始時snapshotへfallbackする。
-  旧実装はここでdrop planを実行せず、2秒reconcileが再採用するまで実測1.434秒停止していた。
-  releaseはorigin workspaceへ即時planMove・relayoutする
-- macOSのSCStreamはwindowごとにnative解像度 (病的な巨大windowのみ最長4096pxでcap) で受け取り、sample callbackでCGContextの`.high` filter
-  (Lanczos級。CIFilterのKVCは誤keyでNSException→daemon crashを起こすため不採用) によりoverviewが実際に描画するslotサイズ
-  (model box × plan scale × monitor backing scale) へ縮小してから保持する (queueDepth=1で最新frameのみ)。縮小先のcolorspaceはsourceのまま
-  (P3→sRGB変換で色が濁らないように)。SCK自身のwidth/height缩小 (旧実装: slot、さらに旧: 最長1600px) は内部scalerが唯一のresampleとなり、
-  scaleが1に近いoverview (少数workspace) で一様にぼやけたthumbnailになっていた。native受信+高品質縮小でwindowのpixelと表示の間のresampleは
-  管理下の1回だけになる。旧native Retina解像度×3 surface/windowは6windowで実測peak 513MB、3秒sampleの約20%をCoreImage
-  CGImage化に費やしてdrag描画と競合していた (queueDepth=1で再発なし)
+- 予覧はdropと同じ`Engine.planOverviewDrop` (`Sources/OverflowKit/Engine/EngineOverview.swift:104`) で組む。中身は`Model.planMove` (`Sources/OverflowKit/Model/Model.swift:465`) である。
+- drag元のcardはdrag対象を除いた再flowの状態、drop先のcardはplanで挿入済みの状態で描く。挿入位置にはaccent色の予覧枠を重ねる。
+- pointerがcardの外にあるときは、captureを0.7のalphaとactiveの枠で描く。
+- floating windowのdragは、再flowのない落下跌のframeの予覧だけである。
+- 通常画面のdragのlive previewは、対象のwindowをmodelから一時的にliftする。release時のworkspaceの解決は、現在のassignment (lift後はnil) に加えてdrag開始時のsnapshotへfallbackする。releaseは元のworkspaceへ即時に`planMove`してrelayoutする。
+- captureはwindowごとのnative解像度で受け取り (`Sources/OverflowKit/Windows/Capture.swift`、`queueDepth = 1`は`:287`、`maximumStreamDimension`の4096は`:64`) 、sampleのcallbackで`.high`のfilterによりoverviewが実際に描くslotのサイズへ縮小してから保持する (`Sources/OverflowKit/UI/Overlay.swift:1163`) 。縮小先のcolorspaceはsourceのままである。windowのpixelと表示の間のresampleは、管理下の1回だけになる。
+
+経緯。2026-08-28に、SCK自身の縮小からnative受信と高品質縮小へ変えた。旧実装は少数workspaceのoverviewで一様にぼやけたthumbnailになり、Retina解像度のsurfaceが6 windowでpeak 513MBに達した (実測) 。drag中のpreviewが2 tick目以降に初期slotへ凍結する欠陥は、declarative化で再発した後、drag開始時のworkspaceをcallerが渡す規則で直した。着地slotがpage外になるdropは`Engine.projectedDropViewport` (`Sources/OverflowKit/Engine/EngineGestures.swift:226`) で描く。
 
 ## overviewのcard列とworkspace生成
 
-overviewのcard列は実在するworkspaceだけを並べる — 両端に「空workspaceの扉」cardは
-offerしない。stackの端でscrollは止まり、存在しないworkspaceがoverviewに現れることはない。
+overviewのcard列は、実在するworkspaceだけを並べる。両端に空のworkspaceの「扉」のcardは置かない。stackの端でscrollは止まり、存在しないworkspaceはoverviewに現れない。
 
-- **scroll (wheel/2本指、上下)** はcard間の純粋なview pan (plugin `scrollAt` parity)。
-- **空のままのactive workspaceからscrollで抜ける** と切替となり、その着地pruneがworkspaceを
-  破棄する (「空workspaceは自分がいる間だけ実在する」Hyprlandの体感の継続)。
-  windowを1つでも置けば定着する。
-- **workspaceの新規作成は通常画面の操作のまま**: 相対移動 (Option+左右矢印・Option+click、
-  Hyprland `r+1`/`r-1`相当) と数値指定 (`workspace N`、Command+数字) のみ。端の空workspaceに
-  いる間、その方向へのnext/prevは新規作成せず何もしない (番号が際限なく増えない規則。数値指定は
-  明示的な作成なので常に有効)。
-- window同士の間などcardの空き領域のclickは「そのworkspaceへ切替て閉じる」。
-  どのcardでもない場所のclickは従来どおり閉じるだけ。
-- scrollのstep間引きはpluginのoverview scroll debounce (200ms) と同じ発想で180ms。
-  移動先表示は中心cardへのaccent ring (open/close transitionも中心card基準)。
+- scroll (wheel、2本指、上下) はcard間のviewのpanである。stepの間引きは`overviewScrollStepInterval` (0.18秒、`Sources/OverflowKit/UI/Overlay.swift:24`) である。移動先は中心のcardへのaccentのringで示す。
+- 空のままのactive workspaceからscrollで抜けると切替になり、その着地のpruneがworkspaceを破棄する。空のworkspaceは、自分がいる間だけ実在する。windowを1つでも置けば定着する。
+- workspaceの新規作成は通常画面の操作だけである。相対移動 (Option+左右矢印、Option+click) と数値指定 (`workspace N`、Command+数字) 。端の空のworkspaceにいる間、その方向へのnextとprevは新規作成せず何もしない。数値指定は明示的な作成なので常に有効である。
+- cardの空き領域のclickは、そのworkspaceへ切替えて閉じる。どのcardでもない場所のclickは閉じるだけである。
+- 通常画面のOption+wheelのpanの端は、実在するworkspaceだけを渡り、新規作成しない。
 
-通常画面のOption+wheel pan端 (plugin `crossWorkspace`) は従来どおり実在workspaceのみを
-渡り、新規作成しない — pluginのoverviewもworkspaceを作成しないため、新規作成が通常画面の
-操作だけになった点もplugin parityである。
+## windowの作成、破棄、dragの解釈
 
-## windowを開いた/閉じた瞬間のちらつき (5つの修正)
+Hyprlandではcompositorが全geometryを持ち、appは自分のwindowを動かせない。macOSではappもwindowを動かす (出現のanimation、menuの操作) 。この節の規則はその競合を扱う。
 
-Hyprlandはcompositorが全geometryを持ち、appは自分のwindowを動かせない。macOSは
-appもwindowを動かす (出現animation、menu操作) ため、それとの競合を扱う:
+- 破棄の確認はprobe-firstである。AXのdestroy通知は、window serverがwindowを落とすより早く届く。通知から累積の遅延で単一windowの生存probeを専用のqueueで回し (`Sources/OverflowKit/Windows/WindowObserver.swift`) 、通常は最初のprobeで確定する。最後まで生きていれば、destroyとrecreateのmorphとして通知を破棄する。確認後の除去は`WindowCatalog.forget` (`Sources/OverflowKit/Windows/WindowCatalog.swift:440`) の単一recordの削除である。
+- 採用はcreated通知のelementを単一の分類器`WindowCatalog.classifyCreated` (`:482`) で分類する。標準のsubroleならAXの読み取りは2回 (roleとsubrole) で、frameとowner名は単一windowのwindow-serverのqueryから取る (`NewWindowDraft`、`:6`) 。titleだけは配置の書き込み後に遅延読み取りする。elementがまだ応答しないときは、同じelementをwarm-upのladderで再分類する。全採用経路 (created通知、launch後のsweep、reconcileでの単独採用) は同じengineの入口 (`Engine.adoptCreatedWindow`、`Sources/OverflowKit/Engine/EngineEvents.swift:214`) を通る。採用から0.6秒後に目標frameを再assertする (`:273`) 。
+- 新規window自身はanimationに入れず、目標frameを即時にpublishする (`Engine.relayoutSnapSplit`、`Sources/OverflowKit/Engine/Engine.swift:649`) 。animationの設定時も、隣接windowのreflowだけが動く。userのdrop (drag、overview) は従来どおりslideする。
+- 新規windowの移動は`DragGate.minimumAge` (0.65秒、`Sources/OverflowKit/Engine/Engine.swift:787-789`) の間はdragと解釈しない (`Sources/OverflowKit/Engine/EngineReconcile.swift:92`) 。menuのclickでwindowを開くと、buttonの押下中にappの出現animationがmoved通知を出す。押下中の移動をdragとみなすheuristicが、真新しいwindowをdragと誤認するからである。
+- 挿入のreflowは、animation有効時は必ずanimateする。`animated: false`のAXへの書き込みは1枚ずつ数ms差で届き、隣接windowが段階的にsnapしてちらつく。`duration-ms = 0` (既定) では即時適用が設定の意向である。
+- dropの解釈はbuttonのreleaseのpollで発火する。title barのdragの最後の移動通知はbuttonの押下中に届くので、release後の通知待ちではdropを取りこぼす。armedのwindowを40msでpollし、release時に`Model.planMove`で再挿入する。
+- dragは同時に1つのwindowだけarmする (`WindowChangeInterpreter.mayArmDrag`、`Sources/OverflowKit/Engine/WindowChangeInterpreter.swift:91`) 。drag中の別のwindowの移動は、previewの隣接への書き込みのechoが遅れて抜けたものか、macOSのtab結合のwindowがleaderに追従するものである。追従する側はframe cacheの更新だけを行う。
+- 枠のresizeの検出は通知の種別ではなく観測したsizeで分類する (`isResizeObservation`、`:105`) 。macOSはoriginが動くresize (左と上のedge、4つのcornerのうち3つ) では`AXMoved`を`AXResized`より先に届ける。sizeの変化が0.5px以上あればresizeである。armed dragの途中でresizeに再分類された場合は、drag開始時のsnapshotでliftを復元する。
+- 枠のresizeの各辺は独立に自分の境界を動かす (`Engine.applyUserResize(id:live:)`、`Sources/OverflowKit/Engine/EngineGestures.swift:28`) 。水平辺はcolumnのsplitへ、垂直辺はrowのsplitへ反映する。動かせない辺はその軸だけskipする。resize中も隣接windowはreal timeで追従する (`resizePreview`、`Sources/OverflowKit/Engine/WindowChangeInterpreter.swift:389`) 。arm時にgesture開始前のworkspaceをsnapshotし、毎tickでoriginを復元してから現在の観測frameで境界のdeltaを再適用し、resize中のwindowを除く隣接windowだけを再配置する。releaseの解釈はoriginを復元してから最終frameを一度で解釈する。previewはmodelを汚さない。
+- 外部の移動はapplierの書き込みcacheを失効させる。「前回と同一の目標なら書き込みをskipする」最適化が、userのdrag後の復帰を握り潰すことがある。retryのladderを使い切ったwindowも同じ失効の対象である。断念したstrikeがそのlaneの最新である場合に限る。retryは受理済みのsizeを再送しない。ladderのstrikeはsizeを書いてからpositionを書き、positionだけが拒否されると次のstrikeへ進む。sizeの受理は同じladderへ持ち越す。verify laneの`forceSize`はこのskipより優先する。
+- 2秒周期のreconcileは、所有者のないtiledとfloatingのwindowを回収する (`healModel`、`Sources/OverflowKit/Engine/EnginePublication.swift:5`) 。`userFloating`と`writeFailureFloating`は管理対象で、意図的な除外とは区別する。非activeのworkspaceやpage外のwindowが画面へ逃げたら駐機へ戻す。workspaceの選択とfloatingの保存frameは保持する。
+- workspace modelがruntime placementのownerである。tiledのlocationはcolumnsから、floatingのlocationは`workspace.floating`から導出する。独立した`assignments`表はもうない。floatingの除去も`Engine.removeWindow` (`Sources/OverflowKit/Engine/Engine.swift:684`) に集約する。
+- 画面のlockとfast user switchingの間はAXが盲目になる。`SessionSight` (`Sources/OverflowKit/Spaces/SessionSight.swift:4`) がsessionの可否を握る。盲目中は、windowの消失をいくつpassが経ってもcloseとみなさない (`PresencePolicy.verdict`、`Sources/OverflowKit/Model/Presence.swift:14`) 。`healModel`はcatalogにないidをstripしない。AXの書き込みのtimeoutは書き込み失敗のdemotionに数えない (`Sources/OverflowKit/Engine/Engine.swift:300`) 。盲目中は`snapshotForPersistence` (`Sources/OverflowKit/Engine/EnginePersistence.swift:94`) の書き込みをskipする。
+- 画面listの再構築 (`rebuildFromWindows`、`Sources/OverflowKit/Engine/EngineReconcile.swift:5`) では、空のlistは過渡状態とみなしてno-opにする。seed済みのprimaryはorphanのlistを継承し、生存するprimaryは自分のactiveの選択をsort後のindexへ再mapし、idの重複は未使用のidへ振り替える。衝突したworkspaceはcolumn、floatingのframe、focus、zenなどの状態ごと保持する。
+- restoreは`Engine.restorePlan` (`Sources/OverflowKit/Engine/EnginePersistence.swift:270`) が決める。盲目中のrestoreはsnapshotをfilterなしでinstallし、recordの反映は`tilingModeRestores` (`Sources/OverflowKit/Engine/Engine.swift:248`) を通してreconcileの先頭に集約する。restoreに失敗したときも、盲目中は再構築をdeferする。
 
-- **windowを閉じた直後のreflow遅延もprobe-firstで解消 (実測2026-08-21: close→reflow
-  552ms→27ms)**: 旧実装のdestroy確認は「flat 0.5秒の寛限期→全app走査 (`catalog.refresh`、
-  main threadで数十ms)」で、閉じたwindowは消えたのに残ったwindowの拡張が半秒以上
-  待たされる「閉じるときのもたつき」の原因だった。AXのdestroy通知はwindow serverが
-  windowを落とすより早く届く (実測: 通知時点でserverに残存、50ms以内に消滅) ため、
-  通知時点から累積10/30/70/150/310msの計6回、単一windowのCGWindowList生存probe
-  (~1ms、AX IPCなし、専用queue) で検証する。通常の50ms以内の消滅は56ms probeで
-  確定し、reflowとAX着地に25msとscheduler slackを残す。ladder総計は旧寛限期の0.5秒を超えず、
-  最後まで生きていればdestroy+recreateのmorphとして通知を破棄する (旧挙動と同じ)。
-  確認後の除去も全走査ではなく`catalog.forget`の単一record削除で済ませる
-- **採用はcreated通知elementをobserver thread上で単一分類器`WindowCatalog.classifyCreated`
-  で分類、書き込み前のAX読み取りは2回だけ (appear-then-place解消。
-  実測2026-08-21: 配置遅延165-439ms→15-30ms)**:
-  旧実装は (1) created通知を固定0.15秒待ち、 (2) main threadでCGWindowList全体copy+
-  app内全AX window走査で再分類し、 (3) 書き込み前にrole/subrole/frame×2/ボタンprobe×2/
-  owner/titleの最大8回のcross-process読み取りをしていた。window生成直後のappはbusyで
-  1読み取り≈20msかかるため、通知→書き込みが165ms (通知が未達の場合はreconcile待ちの
-  439ms) — その間にappは自分の (中央寄せ) frameをcompositeし、「一度表示されてから移動」
-  する2段階が見えていた。現在は全採用経路 (created通知・launch後sweep・reconcile単独採用)
-  が同じ単一分類器と同じengine入口 (`windowCreated`→`adoptCreatedWindow`) を通り、
-  分類policyと採用の保証 (focus承認・0.6秒再assert・slide保留) が経路間でdivergeしない。
-  分類は標準subrole (`AXStandardWindow`) ならAX読み取り2回 (role+subrole) でtiled確定、
-  recordのframeとowner名は単一windowのwindow-server query (~1ms、AX IPCなし) から取得して
-  placeholderが存在せず、titleだけ配置書き込み後に遅延読み取りする (`NewWindowDraft`)。
-  要素がまだ応答しない (subrole未回答・frame 0×0) 場合は**同一element**をwarm-up ladder
-  (20/40/50ms間隔、probe queue上) で再分類し、ready観測間隔を50ms以下に保つ。
-  尽きたらidだけengineへ渡して1回のfull scan
-  fallback、最終backstopは2秒reconcile。採用時、新規window自身はanimationに入れず目標
-  frameを即時publishする (`relayoutSnapSplit`) — animation設定時も隣接windowのreflowだけが
-  動き、新規windowは最初から自分のslotに出現する。ユーザー操作のdrop (drag・overview) は
-  従来どおりslideする
-- **新規windowの移動は1秒間drag解釈しない** (`DragGate`): menu clickでwindowを開くと
-  button押下中にappの出現animationがmoved通知を出し、「button押下中の移動=drag」の
-  heuristicが真新しいwindowをdragと誤認、menu位置のpointerで`planMove`が再実行されて
-  layout全体が2回組み替わっていた (画面がちらついてwindowが色んな方向に動く主因)
-- **挿入reflowはanimation有効時は必ずanimateする**: `animated:false`のAX書き込みは
-  1枚ずつ数ms差で届き、隣接windowが段階的にsnapしてちらつく。Hyprlandのcompositor
-  animationと同じ位置づけで、常にduration分補間する。`duration-ms = 0` (default、
-  AeroSpace方式) では即時適用が設定の意向であり、staggerはanimationを隠す動きが
-  存在しないだけの同型現象になる
-- **採用0.6秒後に目標frameを再assert**: appの出現animationが配置後に自分の
-  (中央寄せ) frameを上書きする綱引きに勝つ。2秒reconcileのdrift-healも2秒未満の
-  新規windowを除外し、animation中の全window即時snapを避ける
+経緯。2026-08-21に、destroy確認の0.5秒の寛限期をprobe ladderへ変え (実測でcloseからreflowまで552msから27ms) 、created通知の分類を単一の分類器に集め (実測で配置遅延165から439msを15から30msへ) 、`DragGate`を足した。2026-08-28に、画面listの再構築と持続化の盲目中の扱いを直した。以前は、lidを閉めて開いた直後のlogin windowへの滞在だけでmodel全体が解体され、state.jsonが空のmodelで上書きされていた。2026-11-25に、書き込みcacheの失効の条件とsizeの再送の抑制を加えた。
 
-- **drop解釈はbutton releaseのpollで発火する**: title bar dragの最後の移動通知は
-  button押下中に届くため、release後の通知待ちではdropを取りこぼす
-  (実測: windowが置き去りになりlayoutが更新されない)。armed windowを40ms
-  pollし、release時に`Model.planMove` (workAreaをdropAreaとする単一の移動plan) で再挿入する
-- **dragは同時に1 windowだけarmする** (`mayArmDrag`): macOSはbutton 1回で1 windowしか
-  動かさない。drag中の別windowの移動は (a) previewの隣接fill書込みのechoが
-  0.35秒echo窓を遅れて抜けたもの、または (b) macOSタブ結合windowがleaderに
-  +10px固定offsetで追従するもの (実測: kitty 2windowがlockstepで同時arm、両方liftされて
-  2つのdrop previewが競合し「青い予測枠が壊れる」状態)。armed window自身のeventは
-  通し続け (preview tick継続)、追従側はframe cacheの更新だけ行う
-- **枠リサイズの検出は通知種別ではなく観測sizeで分類する** (`isResizeObservation`):
-  macOSはoriginが動くresize (左/上edge、4cornerのうち3つ) では`AXMoved`を`AXResized`より
-  先に届けるため、通知種別でgestureを分類すると最初のmoved通知がtitle-bar dragと誤認され、
-  live previewがwindowをmodelからliftしたままrelease時のresize解釈がassignmentを見失い、
-  layoutが壊れたまま取り残される (報告: 「macのウィンドウの枠の制御検出」bug)。
-  Hyprlandはpress時のbind (`MBIND_RESIZE`/`MBIND_MOVE`) でgesture種別を把握するため、
-  macOS側では観測frameのsize変化 (≥0.5px — 2×displayの最小可視step) がその等価情報。
-  逆に純moveで`AXResized`を吐くappでも誤armしない。自前書込みの通知がecho除去で
-  飲まれてcache frameが古い場合に備え、最後に適用したtargetのsizeと一致する変化は
-  move扱いする。armed dragが途中でresizeに再分類された場合はdrag開始時snapshotで
-  liftを復元する — Hyprlandの`beginGroupedResize`は常に無傷のmodelから始まり、
-  resize解釈にwindowのassignmentが必要なため。拒否されたresizeはpage選択を変えない
-  (pluginの`discardNewInvalidGroup`と同じ復元)
-- **枠リサイズの各辺は独立に自分の境界を動かす** (`applyUserResize`の軸分離、Hyprland grouped resize parity):
-  水平辺はcolumn split (または後述のdock境界) へ、垂直辺はrow splitへ、それぞれ独立して反映され、
-  動かせない辺 (画面端・隣接なし) はその軸だけスキップされる。かつては4辺のdeltaから最大の1辺だけを
-  選んでおり、 (a) corner掴みで「負けた」軸が捨てられて何も起きない、 (b) ほぼ水平なdragでも僅かな
-  縦ブレで解釈edgeが反転して境界が動かない — 同じ掴み方がドラッグ方向で挙動が変わる状態があった
-  (「掴む場所によって挙動が変わる」報告)。macOSはcornerから両軸gestureを開始するため、
-  両辺が動いた場合は両境界が同時に動く
-- **枠リサイズ中も隣接windowはreal timeに追従する** (`resizePreview` → `applyUserResize(live:)`、
-  Hyprland grouped-resize parity): かつてはresize中に隣接windowが影響を受けず、
-  releaseで初めて再renderされていた (独立にresizeが適用されてから確定 — 利用実感として
-  「リサイズ中に隣接windowが変わるべき」)。現在はarm時にgesture開始前のworkspace状態
-  (tiled) または保存dock幅 (panel) をsnapshotし、毎tick (40ms throttle、drag previewと同じ)
-  そのoriginを復元してから現在の観測frameで境界deltaを再適用し、**リサイズ中のwindow
-  自体を除く**隣接windowだけをviewport固定で再配置する (手が持っているwindowは書かない —
-  dragPreviewと同規則。`beginGroupedResize`も常に無傷のmodelから開始する)。
-  panel windowの左枠dragは同じtickで予約幅を観測幅へ動かし、tilingを手の下で追従させる
-  (`previewPanelUserResize`。panel window自体への書込みはreleaseの再接着1回のみ)。
-  逆側からも同じtickが働く: 最右columnの右枠dragは予約幅を境界deltaへ動かし (`previewPanelBoundaryResize`)、
-  dock windowを移動する境界へlive再接着する — 手が持っているのはtiled windowなのでdockのframeはengineが持つ。
-  どちらの側から掴んでも境界は1本のsplitterとして動く (旧実装はタイリング側から掴んでも何も起きなかった —
-  右側に隣接columnが存在しないため境界解釈が即snap-backし、1列workspaceではpage group自体がなかった)。
-  release解釈はoriginを復元してから最終frameを一度で解釈するため、
-  live preview導入前のrelease意味論と完全に一致する (previewがmodelを汚すことはない)
-- **drag中のpreviewはlift後も毎tick更新し、着地pageを予測して描く**: 旧実装は
-  lift後のwindowが`assignments`から消える (columns派生) ため`dragPreview`が
-  2tick目以降最初のguardでreturnし、indicatorが初期slotに凍結していた
-  (実測trace: 135回のpreview tickに対しindicator更新8回。81ad78fがstored table
-  時代に直した凍結がdeclarative化で再発)。現在はdrag開始時のworkspaceを
-  callerが明示的に渡す。さらに着地slotが現在page外になるdrop (右三角への新column
-  挿入など) は、release時のrelayoutがpage revealすることを見越したviewport
-  (`projectedDropViewport`、`selectFocusedPage`のoff-page規則の純粋投影) で描く —
-  旧実装はdrag開始時viewportのまま画面外 (実測: 1710px画面でx=1715) に描いて
-  preivewが全く見えなかった
-- **外部移動はapplierの書込みcacheを失効させる**: 「前回書込みと同一目標なら
-  書き込みskip」の最適化が、用户drag後の復帰を握り潰すことがある
-  (実測: `columns 2`でも迷子windowが戻らない)。非echo移動・リサイズで必ず失効させる。
-  書込みのretry ladderを使い切った (断念した) windowも同じ失効の対象である。
-  拒否されたtargetは着地していないため、cacheの最後に受理されたframeは窓の位置の
-  証拠にならない。失効しないと、断念後のrelayoutが同一targetを重複判定で飛ばし、
-  窓はappが戻したframeに残る (実測: 再出版で書込み0回)。次の出版は1度だけ書き、
-  成功すればcacheを再記録するので、以後の同一targetの出版はskipされる。この失効は
-  断念したstrikeがまだそのlaneの最新である場合に限る (2026-11-25追加)。ticketの
-  確認と失効は同じlockで行い、間に新しい公開が入った場合はその公開のcacheを残す
-- **retryは受理済みのsizeを再送しない** (2026-11-25追加): ladderのstrikeはsizeを
-  書いてからpositionを書き、positionだけが拒否されると次のstrikeへ進む。cacheが
-  持つ前回受理frameは古いままなので、従来は同じsizeを毎回送っていた (実測:
-  位置だけ拒否される窓の3 ladder降格episodeでposition 30回に対しsize 30回、
-  うち27回が再送)。現在はsizeの受理をitemが同じladderへ持ち越す (同episodeは
-  size 3回・position 30回)。verify laneのforceSizeはこのskipより優先する
-  (AXがsuccessを返してもappが適用しなかったsizeはprobeのmismatchが書き直す)。
-  新しい出版は空のflagで始まる
-- **2秒reconcileは所有権とpublicationを別々にhealする**: 所有者のないtiled/floating
-  windowを回収する。`userFloating`/`writeFailureFloating`も管理対象で、意図的除外とは区別する。
-  可視目標からの漂移に加え、非active workspaceやpage外のwindowが画面へ逃げたら駐機へ戻す。
-  workspace選択とfloating保存frameは保持し、正常なclamp済み駐機は書き直さない。
-- **workspace modelがruntime placementのowner** (2026-08-20追加、2026-08-21改訂):
-  以前の独立`assignments`表は、盲目passでcolumnsだけが空になると孤立idを保持し、再採用を
-  永久に妨げた。現在はtiled locationをcolumns、floating locationを`workspace.floating`
-  から導出するため、表同士のdriftと専用orphan-healを構造的に削除した。pinnedだけは
-  workspace外のtyped `PinnedPlacement`が所有する
-- **floating除去もremoveWindowに集約する**: destroy通知を逸したfloating windowが
-  `workspace.floating`に残る幽霊を防ぐため、tiled columns・floating frame・pinned
-  membershipを同じ除去経路で掃除する。多数派盲目guardも導出した全membershipを数える
-- **SIGTERM復帰はAX queueをflushしてからexitする**: 非同期drainとexit(0)の
-  競合で復帰配置が失われることがある
+## kittyのfocused-window書き込みの黙殺
 
-画面ロック・FUS中はAXが盲目化するため、過半数一括消失は盲目とみなして
-model破壊を禁止する(majority-blindness guard)。かつては連続3 pass (約6秒) で
-証拠を信頼して除去に降っていたため、MacBookのlidを閉めて開いた直後の
-login window滞在 (指紋認証でも6秒を超える) だけでmodel全体が解体され、
-追従する`persistState`が空のmodelをstate.jsonへ上書きし、再login後の採用が
-全workspaceを1つの再構成gridへ平らげていた (「再loginするとタイリングが
-戻らない」問題)。現在は`SessionSight` (`CGSSessionScreenIsLocked`・
-`kCGSSessionOnConsoleKey`) がsession不可を真理として握り、盲目中は (1) 消失
-(過半数一括に限らず1件でも — 単独window model・部分的消失は過半数閾値の
-保護外だった) を何pass経ても実closeとみなさない (`Engine.blindnessVerdict` —
-streakは盲目前の値を保持し、unlock後の可視passで解消)、(2) `healModel`がcatalog不在idを
-stripしない (lid覚醒の画面再構成がlock中に`relayoutAll`を直接呼んでも
-active workspaceが解体されない)、(3) AX書込timeoutを書込失敗demotionに
-勘定しない。unlock後はmodelが無傷のまま残るため再構成不要で、drift-healが
-macOS側の移動だけを元に戻す。
+症状。kittyのwindowが複数のworkspaceに分散しているとき、あるworkspaceでCmd+Wを押すと、表示中ではない別のworkspaceの駐機windowが閉じられる (2026-08-26) 。
 
-画面listの再構築 (`screensChanged` → `WorkspaceStore.rebuild`) もlid開閉と同じ
-盲点だった (2026-08-28修正)。AppKitは再構成の途中経過として空のscreen listを
-通知することがあり、それを鵜呑みにすると全monitorのworkspaceが破棄されて
-次の`persistState`が空snapshotを書き込んでいた。また覚醒時にCoreGraphicsが
-同じpanelに新display idを振ると、orphan mergeが新規seedの空workspace 1を先頭に
-置いてid重複を生み、`active`がその空workspaceを指したままだった — 全windowが
-不可視workspaceの背後にparkされたまま戻らない。現在は (1) 空listは過渡状態と
-みなしてrebuild全体をno-opにする (確定したGUI sessionに画面0枚は存在しない)、
-(2) seed済みprimaryはorphan listを継承し (前置きではなく)、生存primaryは自分の
-active選択をsort後のindexへ再mapし、id重複は未使用idへ振り替え、listは常に
-sort済みを維持する。衝突したworkspaceもcolumn・floating frame・focus・zenなどの
-状態ごと保持する (first-winsで捨てると、切断した画面のwindow所属が失われる)。
+機構 (2026-08-26の実測) 。daemonのfocusの書き込みは`kAXFocusedWindowAttribute`のsetだけであった。kitty (GLFW系) はこの書き込みをAX errorなしに黙殺する。workspace切替後もkittyのkey windowは切替前のwindowのままである。echoの通知も来ないので`FocusArbiter`の再assertも発火しない。Cmd+Wの`performClose:`はappのkey windowへ飛ぶので、表示外の駐機windowが閉じる。
 
-持続化も同じ盲点を抱えていた (2026-08-28修正)。`snapshotForPersistence`は
-`catalog.records`の存在でfloating配置とlastAppliedを圧縮するため、lock中の
-`persistState`は劣化snapshotを最後の良いsnapshotの上に書いていた — 現在は盲目中
-(`persistState`・`persistStateNow`・`prepareHandover`) 書込み自体をskipする
-(滞在中はmodelが変わらないため損失なし)。またlock中のdaemon再起動は
-`restore(from:)`が盲目catalogでlive filterして失敗し、`rebuildFromWindows`が空
-modelを最初のtickで永続化していた — 現在は純粋決定核`Engine.restorePlan`が
-盲目restoreはsnapshotを無filterでinstallし (sightedはrecordでveto)、
-dispositionのrecord反映はsighted/blind問わず`pendingTilingModeRestores`経由で
-reconcile body先頭 (adoption前) に集約する (recordが無くても既定のtiledへ
-採用されない。window消失時は`removeWindow`が保留entryを掃除)。restore失敗時も
-盲目中は再構築をdeferする。
+修正。`AXKernel.focus(_:raise:)` (`Sources/OverflowKit/Windows/AXKernel.swift:464`) は、書き込みの前に`kAXRaiseAction`を1回だけ実行する。raiseの後では書き込みが効く (実測) 。raiseは`FocusArbiter.raiseEligible` (`Sources/OverflowKit/Engine/FocusArbiter.swift:126-129`) でactive workspaceのwindowだけに制限する。駐機windowをraiseすると、1pxのclampのsliverが可視のcolumnの上に出る。検証は、切替3巡と高速の連続切替8往復で、kittyのkey windowが常にそのworkspaceの可視windowと一致することで行った。
 
-## Cmd+Wで別workspaceのwindowが閉じられる
+同じ調査で見つかった2件。
 
-2026-08-26、kittyのfocused-window書き込み黙殺。
-
-症状: kittyのwindowが複数workspaceに分散しているとき、あるworkspaceでCmd+Wを押すと
-**表示中ではない別workspaceの駐機window**が閉じられる。キー入力は正しいwindowへ
-届いているように見えるため、原因が掴みにくい。
-
-実測による機構 (再現手順: kitty 2 windowを別workspaceに置き、`workspace`切替直後に
-`kitty @ ls`の`is_focused`とAXFocusedWindow frameを観測。修正前は全サンプルで再現):
-
-1. daemonのfocus書き込みは`kAXFocusedWindowAttribute`のsetのみ。kitty (GLFW系) は
-   この書き込みを**AX errorなしに黙殺**する (実測: err=0なのにkey window不変)。
-2. よってworkspace切替後もkittyのkey windowは切替前のwindowのまま=
-   **旧workspace側で駐機中のwindow**。echo通知も来ないのでFocusArbiterの再assertも
-   発火しない (intentは3秒で期限切れ、engine側は正しいfocusを信じたまま)。
-3. Cmd+Wの`performClose:`はappのkey windowへ飛ぶため、表示外の駐機windowが閉じる。
-
-修正 (`FocusController.focus`): 書き込み前に`kAXRaiseAction`を1回だけ実行する。
-実測ではraise後に続けるとなぜか書き込みが効くようになる (raise単体でもkeyは移る)。
-raiseは`FocusArbiter.raiseEligible` (純粋決定、self-testあり) で**active workspaceの
-windowのみ**に制限する — 駐機windowをraiseすると1pxのclamp sliverが可視columnの
-上に出る (raiseOrder契約が禁じるpeeking bug)。
-
-検証: 修正版binaryで切替3ラウンド×2workspace+高速連続切替8往復×2、すべて
-`kittyKey == そのworkspaceの可視window` (修正前は旧keyのまま全サンプルRED)。
-nix build checkPhase (`--self-test`) green。
-
-同じ調査で見つかった同族の問題2件 (2026-08-26):
-
-- **駐機zone判定が実測frameを拒否していた** (`Parker.cornerDistance`): ガードは
-  `y >= bottom-2`だったが、WindowServerの縦clampで駐機windowの実frameは
-  topが bottom-28 に着地する (実測: 要求y=bottom-1→着地y=bottom-28)。そのため
-  実frameを渡す全呼び出し元 (crash時再構築の駐機window取り込み、park書き込みechoの
-  第二防御線、corner dropの復帰) が黙って死んでいた。zoneの縦許容を
-  `Parker.parkZoneBottomTolerance` (30pt) に拡大。横ガード (≤2pt peek) は不変
-  なので通常の画面内windowは入らない。実測frameの認識と非駐機の否認をself-testに追加。
-- **非follow moveがkey windowを駐機側に残していた** (`moveNodeToWorkspace`): 移動した
-  windowはfocusされたまま駐機するが、kittyはkey windowを持ち続けるため、可視workspaceを
-  見ながらCmd+Wで駐機windowが閉じられる (上記と同じ症状の別経路、実測再現)。
-  非follow move後に `focusWorkspaceAnchor` で残った可視windowへfocusを返す
-  (`removeWindow`がsource workspaceのfocusを再anchor済みなので選択は自明)。
-  実測: 修正後 kittyKey=可視window、`--follow` は従来どおり切替+追従。
+- 駐機zoneの判定が実frameを拒否していた。WindowServerの縦clampで、駐機windowの実際のframeのtopは`bottom - 28`に着地する。zoneの縦の許容を`Parker.parkZoneBottomTolerance` (30pt、`Sources/OverflowKit/Engine/Parker.swift:50`) へ拡大した。横のguard (2pt以下のpeek) は変えないので、通常の画面内のwindowは入らない。
+- followなしの`move-node-to-workspace`の後、移動したwindowはfocusされたまま駐機する。kittyはkey windowを持ち続けるので、同じ症状が別の経路で起きる。移動の後に`Engine.focusWorkspaceAnchor` (`Sources/OverflowKit/Engine/EngineNavigation.swift:275`) で残った可視windowへfocusを返す。`--follow`は従来どおり切替して追従する。
 
 ## animation中のイベント経路のgate
 

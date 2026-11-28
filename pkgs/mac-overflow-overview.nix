@@ -32,10 +32,21 @@ else
       printf '%s' "$config" > "$out/${configFile}"
       for entry in "$bare"/*; do
         name="$(basename "$entry")"
-        if [ "$name" != bin ]; then
+        if [ "$name" = share ]; then
+          cp -R "$entry/." "$out/share/"
+        elif [ "$name" != bin ]; then
           ln -s "$entry" "$out/$name"
         fi
       done
+      if [ -d "$bare/share/mac-overflow-overview" ]; then
+        for entry in "$bare/share/mac-overflow-overview"/*; do
+          name="$(basename "$entry")"
+          [ -e "$out/share/mac-overflow-overview/$name" ] || {
+            echo "share/mac-overflow-overview/$name is missing from the wrapper output"
+            exit 1
+          }
+        done
+      fi
       for file in "$bare"/bin/*; do
         name="$(basename "$file")"
         if [ "$name" = "${program}" ]; then

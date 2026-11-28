@@ -381,10 +381,17 @@ def schema_file(package, given):
     return given or os.path.join(os.path.dirname(os.path.abspath(package)), SCHEMA)
 
 
+def shown(package, path):
+    path = os.path.abspath(path)
+    if os.path.commonpath([path, os.path.dirname(os.path.abspath(package))]) == os.sep:
+        return path
+    return os.path.relpath(path, TOOLS)
+
+
 def compare(package, path, write=False):
     fresh, counts = generate(package)
     summary = "%d core options, %d plugin options, %d plugins" % counts
-    shown = os.path.relpath(path, TOOLS)
+    name = shown(package, path)
     committed = None
     if os.path.exists(path):
         with open(path, encoding="utf-8") as handle:
@@ -395,13 +402,13 @@ def compare(package, path, write=False):
     if write:
         with open(path, "w", encoding="utf-8") as handle:
             handle.write(fresh)
-        print("nix settings: wrote %s (%s)" % (shown, summary))
+        print("nix settings: wrote %s (%s)" % (name, summary))
         return 0
     if committed is None:
-        print("nix settings: FAIL (there is no committed %s; --write writes it)" % shown)
+        print("nix settings: FAIL (there is no committed %s; --write writes it)" % name)
         return 1
     sys.stdout.writelines(difflib.unified_diff(
-        committed.splitlines(keepends=True), fresh.splitlines(keepends=True), fromfile=shown, tofile="generated"))
+        committed.splitlines(keepends=True), fresh.splitlines(keepends=True), fromfile=name, tofile="generated"))
     print("nix settings: FAIL (the committed module differs from a fresh generation; --write replaces it)")
     return 1
 

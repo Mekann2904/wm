@@ -46,6 +46,7 @@ stdenv.mkDerivation (finalAttrs: {
 
   nativeBuildInputs = [ swift python3 ];
   buildInputs = [ apple-sdk_14 ];
+  settingsSchema = ./mac-overflow-overview-settings.nix;
 
   buildPhase = ''
     runHook preBuild
@@ -108,6 +109,7 @@ stdenv.mkDerivation (finalAttrs: {
     python3 tools/layer-gate.py
     python3 tools/readme-tables.py --check
     python3 tools/readme-tables.py --self-test
+    python3 tools/nix-settings.py --check --schema "$settingsSchema"
     python3 tools/apple-api.py --check
     python3 tools/apple-api.py --self-test
     python3 tools/layout.py --self-test

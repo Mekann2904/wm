@@ -33,7 +33,7 @@ Apple owns the windows and the pixels; this repository owns a model and reaches 
 
 ### The channels to Apple's window server
 
-Apple owns the windows. The WindowServer holds the real frames, the Spaces and the menu bar, and every app sets the frame of its own windows. This window manager owns a model (`Engine`, `Sources/OverflowKit/Engine/Engine.swift`) and reaches the windows through the channels of the diagram. Every Accessibility constant the daemon handles has a row in `tools/apple-api-dispositions.tsv`.
+Apple owns the windows. The WindowServer holds the real frames, the Spaces and the menu bar, and every app sets the frame of its own windows. This window manager owns a model (`Engine`, `Sources/OverflowKit/Engine/Engine.swift`) and reaches the windows through the channels of the diagram. [Other window managers on the same channels](other-window-managers.md) draws AeroSpace, yabai, rift and yashiki in the same three bands for comparison. Every Accessibility constant the daemon handles has a row in `tools/apple-api-dispositions.tsv`.
 
 - Accessibility, read and write (`Sources/OverflowKit/Windows/AXKernel.swift`). The daemon reads role, subrole, position, size, title and the focused window of each app's tree, and writes position and size with `AXUIElementSetAttributeValue` on a serial lane per pid with a 20 ms timeout (`:208`). It presses a window's close button (`kAXPressAction`, `Sources/OverflowKit/Engine/EngineFocus.swift:599`) and raises once before a focus write, because kitty ignores the focus write (`:476`). `AXIsProcessTrustedWithOptions` (`:216`) asks for the permission once.
 - Accessibility notifications (`Sources/OverflowKit/Windows/WindowObserver.swift:192`). One `AXObserver` per app delivers the seventeen handled notifications, from window created and destroyed to app hidden and shown. A destroy notification arrives before the WindowServer drops the window, so a destroy is probed before it is believed (see "Window creation and destruction").
@@ -43,52 +43,6 @@ Apple owns the windows. The WindowServer holds the real frames, the Spaces and t
 - The WM's own windows (`NSPanel`). The slide cover (`Sources/OverflowKit/Slide/WorkspaceSlide.swift:412`), the overview (`OverlayPanel`, `Sources/OverflowKit/UI/Overlay.swift:1006`), the active border (`Sources/OverflowKit/UI/ActiveBorder.swift:399`), the side panel button (`Sources/OverflowKit/UI/SidePanelButton.swift:111`) and the bar (`Sources/OverflowKit/Bar/StatusBar.swift:193`) are windows like any other, composited by the WindowServer at levels the daemon picks (`mainMenu` for the bar, `:5`). The menu-bar band gives the bar no pointer events, so the bar polls the pointer at 20 Hz (`:256`).
 - Notifications of the system (`NSWorkspace`, `NSScreen`). Space changed, app launched and terminated, screen parameters changed, session active and resigned, sleep and wake tell the daemon that the world under the model moved (`Sources/OverflowKit/UI/InputController.swift:213`, `Sources/OverflowKit/Windows/WindowObserver.swift:243`). A lock is not announced as a window event; `SessionSight` (`Sources/OverflowKit/Spaces/SessionSight.swift:9`) reads `CGSSessionScreenIsLocked` on its own.
 - Permissions are macOS user state (TCC), granted by hand to a stable identity. `pkgs/mac-overflow-accessibility-host.nix` builds the broker app `mac-overflow-overview-host.app`; launchd starts it and it starts the daemon as its child, so the Accessibility grant survives every Nix rebuild of the daemon. Screen Recording is requested by the first `overview on` and Automation by the first wallpaper change (README, "有効化する").
-
-### The same channels in four other window managers
-
-The four diagrams below draw AeroSpace, yabai, rift and yashiki in the three bands of the previous diagram, so that the channels can be compared line by line. Each is read from that project's own documentation and source (the links are under the tables) on 2026-11-29. These projects change, so a row is a snapshot and not a promise. The macOS band is the same for all five window managers. What differs is which APIs the middle band holds and what the project puts in the bottom one.
-
-![AeroSpace and Apple's window server](diagrams/aerospace-and-macos.svg)
-
-AeroSpace has one server and reaches the windows only through Accessibility, plus `_AXUIElementGetWindow` for the window id. It has no windows of its own: a bar and borders come from separate projects that it calls through `exec` hooks.
-
-![yabai and Apple's window server](diagrams/yabai-and-macos.svg)
-
-yabai has a second channel that the others do not have. Its scripting addition is loaded into `Dock.app`, which needs SIP partly disabled, and from there it calls private window-server functions. Hotkeys are not yabai's: skhd is a separate daemon with its own event tap.
-
-![rift and Apple's window server](diagrams/rift-and-macos.svg)
-
-rift links the private SkyLight functions directly and queries the window server for windows, Spaces and notifications. It is the only one of the four that moves real windows through intermediate frames, one Accessibility write per `CADisplayLink` tick.
-
-![yashiki and Apple's window server](diagrams/yashiki-and-macos.svg)
-
-yashiki picks the same two kinds of private function as this repository: `_AXUIElementGetWindow` for the window id and read-only CoreGraphics functions that list the Spaces. Tags are bitmasks, the windows of other tags are parked off-screen, and the layouts are separate executables that answer JSON over stdin and stdout.
-
-The channels:
-
-| | AeroSpace | yabai | rift | yashiki | this repository |
-|---|---|---|---|---|---|
-| Language and processes | Swift; one server and the `aerospace` CLI | C; one daemon, the `yabai -m` CLI and the optional addition | Rust; one daemon started by a per-user launchd service, and the `rift-cli` | Rust; one daemon, the `yashiki` CLI over a unix socket, and layout engines as separate executables; configured by an executable `~/.config/yashiki/init` of CLI commands | Swift; the daemon, the bar and one CLI |
-| SIP | unchanged | unchanged for the Accessibility path; the addition needs SIP partly disabled | unchanged | unchanged | unchanged |
-| Beyond Accessibility | `_AXUIElementGetWindow`, the window id | private window-server functions through the addition: create, destroy, swap and move Spaces, opacity, shadow, sub-layer, sticky, scratchpad, picture in picture | SkyLight private functions, linked directly: Spaces, window queries, window-server notifications | `_AXUIElementGetWindow` for the window id; `CGSCopyManagedDisplaySpaces` and `CGSCopySpacesForWindows`, looked up dynamically and read-only, to inspect the Spaces and to detect native fullscreen ones (`yashiki/src/macos/space.rs`) | `_AXUIElementGetWindow` (`Sources/OverflowKit/Windows/AXKernel.swift:171`) and the read-only `CGSGetActiveSpace` (`Sources/OverflowKit/Spaces/SpaceSight.swift:26`) |
-| macOS Spaces | ignored; windows are parked off-screen and one Space per display is recommended | a Space is a workspace; focusing a Space and moving a window to another Space work with SIP on (since 7.1.19 and 7.1.25); creating and removing Spaces needs the addition | workspaces are virtual; tiling is switched on per Space (`Alt + Z`) | tags are bitmasks, not Spaces; the windows of other tags are parked off-screen and a tag switch is instant | each display and Space has its own workspaces, and a Space change swaps the groups (`Sources/OverflowKit/Engine/EngineSpace.swift:50`) |
-| Permissions | Accessibility for `AeroSpace.app` | Accessibility for yabai and for skhd; `sudo` to install the addition | Accessibility | Accessibility; macOS 12 or later | Accessibility, granted to the broker app; Screen Recording for the overview; Automation for the wallpaper |
-
-The behaviour:
-
-| | AeroSpace | yabai | rift | yashiki | this repository |
-|---|---|---|---|---|---|
-| Layout | a tree of tiles and accordion containers | `bsp`, `stack` and `float` | traditional, bsp, master-stack, stack and scrolling | `tatami` (master and stack) and `byobu` (accordion), external engines speaking JSON over stdin and stdout; the outer gap comes from the daemon and the inner gap from the layout; `float` and `ignore` rules | columns laid out sideways with a viewport; maximize, zen and floating |
-| Motion | none | none | windows glide through intermediate frames; `animate` and `animation_fps` (documented default 100) configure it | none | a cover of snapshots hides the real move of a switch (`Sources/OverflowKit/Slide/WorkspaceSlideProxy.swift`); the longest animation is 100 ms (`Sources/OverflowKit/Support/InteractionLatencyPolicy.swift`); off by default |
-| Input | its own hotkeys, with binding modes | skhd, a separate daemon whose event tap sits at the head of the event stream; a mouse modifier moves, resizes and swaps | its own keymap, configured in `[keys]` | its own event tap: a matched key is consumed and dispatched; a listen-only mouse-movement tap when auto-raise is on (`yashiki/src/macos/hotkey.rs`) | one event tap of the daemon (`Sources/OverflowKit/UI/InputController.swift:179`); Option is the mouse chord modifier |
-| Own windows | none; SketchyBar and JankyBorders are separate projects | none | none; outer and inner gaps only | none documented | slide cover, overview, active border, side panel button and bar, all `NSPanel`s |
-
-Sources:
-
-- AeroSpace: the [guide](https://nikitabobko.github.io/AeroSpace/guide) (workspaces, Spaces, binding modes, `exec`), [`Package.swift`](https://github.com/nikitabobko/AeroSpace/blob/main/Package.swift) (the `PrivateApi` target), [discussion 1360](https://github.com/nikitabobko/AeroSpace/discussions/1360) (the frame write through `Ax.sizeAttr` and `Ax.topLeftCornerAttr`).
-- yabai: the [README](https://github.com/asmvik/yabai) and [`doc/yabai.asciidoc`](https://github.com/asmvik/yabai/blob/master/doc/yabai.asciidoc) (the addition at `/Library/ScriptingAdditions/yabai.osax` and the commands that need it), [`src/yabai.c`](https://raw.githubusercontent.com/asmvik/yabai/master/src/yabai.c) (the sockets `/tmp/yabai_${USER}.socket` and `/tmp/yabai-sa_${USER}.socket`), the [SIP wiki page](https://github.com/asmvik/yabai/wiki/Disabling-System-Integrity-Protection/0b75fef379c579096b2a51d6a0ddeb92ebe12130), the [`CHANGELOG.md`](https://github.com/asmvik/yabai/blob/master/CHANGELOG.md) (7.1.19 and 7.1.25); [skhd](https://github.com/asmvik/skhd) and its [`src/event_tap.c`](https://raw.githubusercontent.com/asmvik/skhd/master/src/event_tap.c).
-- rift: [`src/sys/skylight.rs`](https://github.com/acsandmann/rift/blob/main/src/sys/skylight.rs), [`src/sys/axuielement.rs`](https://github.com/acsandmann/rift/blob/main/src/sys/axuielement.rs), [`src/sys/hotkey.rs`](https://github.com/acsandmann/rift/blob/main/src/sys/hotkey.rs), [`src/actor/reactor/animation.rs`](https://github.com/acsandmann/rift/blob/main/src/actor/reactor/animation.rs), the wiki's [CLI page](https://github.com/acsandmann/rift/wiki/CLI), [workspaces and displays](https://acsandmann.github.io/rift-docs/guides/workspaces/), the configuration reference ([general](https://acsandmann.github.io/rift-docs/reference/configuration/general/), [layouts](https://acsandmann.github.io/rift-docs/reference/configuration/layouts/)).
-- yashiki: the [README](https://github.com/typester/yashiki) (install, tags, rules, layouts, commands), [`yashiki/src/macos/accessibility.rs`](https://raw.githubusercontent.com/typester/yashiki/main/yashiki/src/macos/accessibility.rs), [`hotkey.rs`](https://raw.githubusercontent.com/typester/yashiki/main/yashiki/src/macos/hotkey.rs), [`space.rs`](https://raw.githubusercontent.com/typester/yashiki/main/yashiki/src/macos/space.rs), [`src/ipc/server.rs`](https://raw.githubusercontent.com/typester/yashiki/main/yashiki/src/ipc/server.rs) (the sockets), the [quick start](https://github.com/typester/yashiki/blob/main/docs/quick-start.md), the [layout engine protocol](https://github.com/typester/yashiki/blob/main/docs/layout-engine.md).
 
 ### Startup
 

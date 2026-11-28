@@ -5,7 +5,7 @@ AX API + 画面外駐機による仮想workspace (SIP無効化なし) で実装�
 
 - 複数ディスプレイ設計（fixture検証済み、実機受入とsafe parkingは未完了）
 
-このREADMEは事実を引くための文書である。手順は「nix で使う」と「このrepositoryにpluginを足す」の2節だけである。設計の説明 (英語) は[設計](docs/design.md)にある。
+このREADMEは事実を引くための文書である。手順は「nix で使う」と「このrepositoryにpluginを足す」の2節だけである。設計の説明 (英語) は[設計](docs/design.md)に、AeroSpace・yabai・rift・yashikiとの対比 (英語) は[対比](docs/other-window-managers.md)にある。
 
 ## nix で使う
 
@@ -620,7 +620,7 @@ result/bin/mac-overflow-overview --self-test
 `checkPhase`は次に`tools/apple-api.py --check`を走らせる。SDKの定数のどれにも受け持ちが1つあり、`handled`の証拠のfileがその定数を実際に使い、`covered`の先が`handled`で、製品fileがSDKの値を文字列で書き直さず、SDKにも`tools/apple-api-undeclared.tsv`にもない`AX`の名前を使わないことを確かめる。毎回、受け持ちの行を1つ消したコピーをgateが拒むことも確かめる。XcodeのSDKが変わったら`--update`が増えた定数と減った定数を出力し、増えた分には受け持ちを書く。
 
 `checkPhase`は次に`tools/plugin-api.py --check`を走らせる。`tools/plugin-api.tsv`は`OverflowKit`と`OverflowSelfTests`のpublicな宣言とpublicな型のmemberを1行ずつ並べた表で、`--check`はtext走査で作り直した表と突き合わせる (`--write`で書き直す)。pluginが見えるのはこの表のうち`audience`が`plugin`の行だけ。続いて`modules/api`だけに対して`Engine`、`DaemonMain`、plugin moduleを名指す3つのprobeを`swiftc -typecheck`し、3つとも拒まれることと、`tests/fixture-plugin/`が`modules/api`だけに対してcompileできることを確かめる。
-`tools/diagrams.py --write`は`docs/diagrams/*.mmd`をpeleでSVGに描き、`--check`は各SVGがsourceと一致し、`docs/design.md`が全SVGを表示することを確かめる。peleは`tools/pele.nix`でbuildする (`nix-build -E 'with import <nixpkgs> {}; callPackage ./tools/pele.nix {}'`)。
+`tools/diagrams.py --write`は`docs/diagrams/*.mmd`をpeleでSVGに描き、`--check`は各SVGがsourceと一致し、`docs/*.md`が全SVGを表示することを確かめる。peleは`tools/pele.nix`でbuildする (`nix-build -E 'with import <nixpkgs> {}; callPackage ./tools/pele.nix {}'`)。
 
 
 ## Apple の API との対応
@@ -661,4 +661,4 @@ Appleがwindow managerのために用意した定数の一つ一つに、WMの�
 
 ## 設計
 
-Appleのwindow serverとそのAPIに対するこのWMの位置づけ、同じchannelをAeroSpace、yabai、rift、yashikiがどう使っているかとの対比、入力からframeまでの流れ、windowの採用と破棄、workspaceの切替、focusのintent (それぞれTLA+ modelのstate chart付き)、pluginの一生、nix build、注意点は[設計](docs/design.md) (英語) にある。図は`docs/diagrams/*.svg`で、Mermaidのsource (`*.mmd`) をObsidianが使うpele (`tools/pele.nix`) で描いたもの。`python3 tools/diagrams.py --check`がSVGとsourceの一致を確かめる。
+Appleのwindow serverとそのAPIに対するこのWMの位置づけ、入力からframeまでの流れ、windowの採用と破棄、workspaceの切替、focusのintent (それぞれTLA+ modelのstate chart付き)、pluginの一生、nix build、注意点は[設計](docs/design.md) (英語) にある。図は`docs/diagrams/*.svg`で、Mermaidのsource (`*.mmd`) をObsidianが使うpele (`tools/pele.nix`) で描いたもの。`python3 tools/diagrams.py --check`がSVGとsourceの一致を確かめる。AeroSpace、yabai、rift、yashikiが同じchannelをどう使っているかとの対比は[対比](docs/other-window-managers.md) (英語) にある。

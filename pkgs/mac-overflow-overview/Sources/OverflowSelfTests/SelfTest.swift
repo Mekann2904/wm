@@ -208,6 +208,7 @@ public struct SelfTest {
         test.capsOverlayZenPrecedenceRules()
         test.capsOverlayClaimsRefuseASecondOwner()
         test.inputExtensionClaimsAreSingleOwner()
+        test.floatingClaims()
         test.parkFrameAgreesForARecordAndASize()
         test.requestInitializesOutsideTheKit()
         test.pluginCommandNamespace()

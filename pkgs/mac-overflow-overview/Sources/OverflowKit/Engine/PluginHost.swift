@@ -53,7 +53,98 @@ final class PluginCommands {
     }
 }
 
-extension Engine: PluginHost {
+final class PluginHostHandle: PluginHost {
+    private let engine: Engine
+    private let owner: String
+
+    init(engine: Engine, owner: String) {
+        self.engine = engine
+        self.owner = owner
+    }
+
+    var monitors: [MonitorInfo] {
+        engine.store.monitors
+    }
+
+    var focusedWindowID: WindowId? {
+        engine.focusedWindowID
+    }
+
+    var records: [WindowId: WindowRecord] {
+        engine.catalog.records
+    }
+
+    var floatingWindowIDs: Set<WindowId> {
+        get { engine.floatingWindowIDs }
+        set { engine.floatingWindowIDs = newValue }
+    }
+
+    func workspaces(for monitor: MonitorId) -> [Workspace] {
+        engine.store.workspaces(for: monitor)
+    }
+
+    func activeWorkspace(for monitor: MonitorId) -> Workspace? {
+        engine.store.activeWorkspace(for: monitor)
+    }
+
+    func claim(layoutExtension entry: any LayoutExtension) -> Bool {
+        engine.claim(layoutExtension: entry)
+    }
+
+    func claim(inputExtension entry: any InputExtension) -> Bool {
+        engine.claim(inputExtension: entry)
+    }
+
+    @discardableResult func add(chord: PluginChordSpec) -> Bool {
+        engine.add(chord: chord)
+    }
+
+    func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool) {
+        engine.applyFrame(id, frame, on: monitor, forceSize: forceSize)
+    }
+
+    func parkFrame(for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner?) -> Box {
+        engine.parkFrame(for: record, monitor: monitor, corner: corner)
+    }
+
+    func parkFrame(
+        windowSize: (width: Double, height: Double),
+        monitor: MonitorInfo,
+        corner: ParkCorner?
+    ) -> Box {
+        engine.parkFrame(windowSize: windowSize, monitor: monitor, corner: corner)
+    }
+
+    func zenArea(for monitor: MonitorInfo) -> Box {
+        engine.zenArea(for: monitor)
+    }
+
+    func isPanelWindow(_ id: WindowId) -> Bool {
+        engine.isPanelWindow(id)
+    }
+
+    func detachOwnedWindow(_ record: WindowRecord) {
+        engine.detachOwnedWindow(record)
+    }
+
+    func releaseOwnedWindow(_ id: WindowId) {
+        engine.releaseOwnedWindow(id)
+    }
+
+    @discardableResult func setZen(on: Bool) -> Bool {
+        engine.setZen(on: on)
+    }
+
+    func setOverlayRetreat(on: Bool, monitorID: MonitorId) {
+        engine.setOverlayRetreat(on: on, monitorID: monitorID)
+    }
+
+    func refreshDesktopImage() {
+        engine.refreshDesktopImage()
+    }
+}
+
+extension Engine {
     public var monitors: [MonitorInfo] { store.monitors }
 
     public var records: [WindowId: WindowRecord] { catalog.records }

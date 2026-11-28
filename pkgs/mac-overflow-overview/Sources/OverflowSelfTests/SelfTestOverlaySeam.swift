@@ -425,7 +425,7 @@ extension SelfTest {
             ownerName: "kitty", title: "", classification: .tiled,
             frame: Box(x: 10, y: 20, width: 400, height: 300)
         )
-        let host: any PluginHost = engine
+        let host: any PluginHost = PluginHostHandle(engine: engine, owner: "overlay")
         let size = (width: record.frame.width, height: record.frame.height)
         check(
             host.parkFrame(windowSize: size, monitor: monitor, corner: .bottomRight)

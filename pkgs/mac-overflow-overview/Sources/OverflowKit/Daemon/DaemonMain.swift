@@ -54,7 +54,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
     let activeBorder: ActiveBorderController
     let sidePanelButton = SidePanelButtonController()
     let server: Ipc.Server
-    var plugins: [(name: String, plugin: any OverflowPlugin, settings: PluginSettings)]
+    var plugins: [(name: String, plugin: any OverflowPlugin, settings: PluginSettings, host: PluginHostHandle)]
     let events: PluginEvents
     var configIssues = ConfigIssueReport()
 
@@ -101,11 +101,12 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
             }
         }
         plugins = installed.map { installed in
+            let host = PluginHostHandle(engine: engine, owner: installed.name)
             let context = PluginContext(
-                config: config, events: events, host: engine, settings: load.settings(for: installed.name)
+                config: config, events: events, host: host, settings: load.settings(for: installed.name)
             )
             let plugin = engine.serving(installed.name) { installed.type.init(context: context) }
-            return (installed.name, plugin, context.settings)
+            return (installed.name, plugin, context.settings, host)
         }
         super.init()
         handlerBox.handler = { [weak self] request, respond in
@@ -499,7 +500,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
                 let settings = load.settings(for: plugins[index].name)
                 plugins[index].plugin.reload(
                     context: PluginContext(
-                        config: load.config, events: events, host: engine, settings: settings
+                        config: load.config, events: events, host: plugins[index].host, settings: settings
                     )
                 )
                 plugins[index].settings = settings

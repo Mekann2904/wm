@@ -426,121 +426,50 @@ same binaryの`mac-overflow-overview bar` processがstatus barを描く
 
 ## 壁紙picker
 
-画面左端に、壁紙のthumbnail listを表示するpickerを置く。サイドパネルdock
-とは対照的に**tiling areaの予約を取らない** — 開いている間だけtilingの上に浮くtransientなoverlay
-(floating level)で、選択・outside click・toggleで閉じる。
+画面の左端に、壁紙のthumbnailの一覧を表示するpickerを置く。pickerは`plugins/Wallpaper/`のpluginである (`WallpaperPanel.swift`、`WallpaperSettings.swift`) 。side panelのdockとは逆に、tiling areaの予約を取らない。開いている間だけtilingの上に浮くtransientなoverlayで、選択、outside click、toggleで閉じる。
 
-- 一覧は`[plugin.wallpaper] directory` の画像fileを拡張子filter (png/jpg/jpeg/tiff/heic/webp/gif等) して名前順に並べる。
-  file名を`00-`/`01-`のようにzero-padすれば、その並びがそのまま表示順になる
-- thumbnailはImageIO (`CGImageSourceCreateThumbnailAtIndex`) で最大512pxに縮小decodeし、
-  background queueで順次差し込む (URL+mtime cache付き。元画像は4MB級もあるため全decodeしない)。
-  decode前は薄いplaceholder card
-- **clickで全desktopへ適用**: 旧helperと同一のAppleScript (`tell application "System Events" to
-  repeat with desktopItem in desktops … set picture of desktopItem to POSIX file`) を
-  `/usr/bin/osascript`で実行し、成功したらpickerを閉じる。初回のみAutomation (System Events) の
-  permission promptが出る (拒否されたらdaemon.logに記録され、pickerは開いたまま)。
-  適用後のoverview背景cacheはURL+mtime keyのため、次回openで自動的に新壁紙を拾う
-- 現在の壁紙は`NSWorkspace.desktopImageURL`とsymlink解決で突き合わせ、active gradient枠
-  (overviewのfocused windowと同じring) で強調する
-- 開閉は (a) 画面左端のtoggle strip (右端のside panel stripと同じ透明strip。picker開中のstrip
-  clickはoutside-click扱いにせずtoggleへ回す)、(b) IPC `wallpaper:toggle`、`wallpaper:on`、`wallpaper:off`。
-  開閉stateは持たず、daemon起動時は常に閉
-- 高さは内容に合わせて縮み (work areaのouter-gap内側、上端anchor)、溢れたらscroll。
-  幅は固定 (`WallpaperPanelController.panelWidth`)。`wallpapers`が空ならpicker・stripとも無効。
-  directoryは設定されているが画像が0件なら、drawerは「壁紙がありません」の1行分の高さで開く
+- 一覧は`[plugin.wallpaper] directory` (`plugins/Wallpaper/WallpaperSettings.swift:7`) の画像のfileを拡張子でfilterして名前順に並べる。file名を`00-`、`01-`のようにzero padすれば、その並びが表示順になる。
+- thumbnailはImageIO (`CGImageSourceCreateThumbnailAtIndex`、`Sources/OverflowKit/Support/WallpaperCache.swift:68`) で縮小してdecodeし、backgroundのqueueで順次差し込む (URLとmtimeのcache付き) 。decode前は薄いplaceholderのcardである。
+- clickで全desktopへ適用する。AppleScript (`tell application "System Events"`) を`/usr/bin/osascript`で実行し (`plugins/Wallpaper/WallpaperPanel.swift:204`、`:322`) 、成功したらpickerを閉じる。初回だけAutomation (System Events) のpermissionのpromptが出る。拒否されたらdaemon.logに記録され、pickerは開いたままになる。適用の後、coreの`DesktopImage` (`Sources/OverflowKit/Support/DesktopImage.swift`) が`desktopImageURL`とmtimeの変化を検出して`desktopImageChanged`を通知する (`shouldEmit`、`:26`) 。overviewの背景cacheはURLとmtimeがkeyなので、次回のopenで新しい壁紙を拾う。
+- 現在の壁紙は`NSWorkspace.desktopImageURL`とsymlinkの解決で突き合わせ、active gradientの枠 (overviewのfocused windowと同じring) で強調する。
+- 開閉は、画面左端のtoggle strip (右端のside panelのstripと同じ透明なstrip) 、IPC `wallpaper:toggle`、`wallpaper:on`、`wallpaper:off`。開閉の状態は持たず、daemonの起動時は常に閉じている。
+- 高さは内容に合わせて縮み、溢れたらscrollする。幅は固定である (`WallpaperPanelController.panelWidth`、`plugins/Wallpaper/WallpaperPanel.swift:16`) 。directoryに画像が0件なら、「壁紙がありません」の1行分の高さで開く。
+
+経緯。2026-11にcoreからpluginへ移り、`[wallpaper]`のkeyは`[plugin.wallpaper]`になった。壁紙の変更の検出は、pickerが直接通知する形から、coreの`DesktopImage`が通知する形になった。
 
 ## solid-black mode
 
-壁紙が**真っ黒単色**のときだけ、自repo所有の半透明surfaceを「透ける表示」から
-「完全な黒」に切り替える。それ以外の壁紙では何も変わらない。
+壁紙が真っ黒の単色のときだけ、このrepositoryが持つ半透明のsurfaceを「透ける表示」から「完全な黒」へ切り替える。それ以外の壁紙では何も変わらない。kittyの色は`plugins/KittyTint/`のpluginが持ち、barのfillと判定はcoreの`Sources/OverflowKit/Support/WallpaperTint.swift`が持つ。
 
-- **判定はコンテンツベース** (`WallpaperTint.isSolidBlack`): 壁紙fileを≤24px
-  thumbnailに縮小decodeし、全pixelがほぼ不透明かつ全channelが
-  `solid-black-threshold` (default 8) 以下のときだけ真っ黒と判定する。
-  生成済みの黒単色壁紙は合格、wallpaper3 (黒にflattenした被写体入り) は不合格。
-  読めないfileは「真っ黒ではない」扱い (通常表示が安全default)
-- **bar**: fillを無色透明から完全不透明の黒へ (`BarStyle.backgroundAlpha(
-  solidBlackWallpaper:)`)。text色はそのまま
-- **kitty**: 全remote-control socket (`/tmp/mykitty-*`) へ
-  `kitty @ --to unix:… set-colors --all --configured`を放送。対象は
-  runtimeで色を変えられるsurfaceのうちdotfilesが値を持つkey —
-  `background`、`active_tab_background`、`inactive_tab_background` —
-  を`solid-background` (`#000000`) に、`active_tab_foreground`を
-  `solid-foreground` (default `#c0caf5`) に。戻るときは同じkey setを
-  dotfiles kitty.confから導出した値 (`normal-*`) でpushし直す —
-  **明示的`--configured`復元**。`set-colors --reset`は使わない:
-  既存windowは戻るが新規windowが読むconfigured色は戻らない
-  (kitty 0.48.2で実証)。`background_opacity`は触らない —
-  真っ黒壁紙の上では`0.7 × #000000 = #000000`なので、ctrl+k/jの動的
-  opacity操作はそのまま生きる
-- **macOS titlebar**: runtimeでは変更できない (`set-colors`は
-  `macos_titlebar_color`を受け取るが適用しない)。kitty.confへ
-  `macos_titlebar_color background` (特殊値) を追記して
-  背景色に追従させる — pushされた色に自動で合う。通常時の見た目は
-  不変 (静的値#141414は背景色そのもの)。起動時optionなので導入時に
-  一度kittyの再起動が必要
-- **watchの分担**: bar processがclockの毎秒tickで`desktopImageURL`をpath+mtime
-  cache付きで監視し (System Settings経由の変更にも追従)、自分のfillとkittyの
-  両方を切替える。daemonはpicker適用直後 (適用path既知・desktopImageURLと
-  競合しない)・起動時・新規kitty instance起動後 (Option tapのfresh起動、
-  panelの`open -n`起動 — kitty.conf色で起動するため) に再pushする。
-  両pusherは冪等 (同色のset-colorsは無変化)
-- **既知の限界**: Dock/Spotlightから直接起動したkittyや、壁紙on/off
-  素早い切替中に前mode色で生まれたwindowは一瞬ずれるが、barが30秒
-  ごとに現在modeの色をre-assertするため自動で収束する
-  (`[kitty] command`を空にするとkitty側だけ無効化できる)
+- 判定は内容に基づく (`WallpaperTint.isSolidBlack`、`Sources/OverflowKit/Support/WallpaperTint.swift:8`) 。壁紙fileを24px以下のthumbnailに縮小してdecodeし、全pixelがほぼ不透明で、全channelが`[kitty] solid-black-threshold` (既定8) 以下のときだけ真っ黒と判定する。読めないfileは「真っ黒ではない」扱いである。
+- bar。fillを無色透明から完全不透明の黒へ変える (`BarStyle.backgroundAlpha(solidBlackWallpaper:)`、`Sources/OverflowKit/Model/BarStyle.swift:10`) 。文字色はそのままである。
+- kitty。全remote control socketへ`kitty @ --to unix:… set-colors --all --configured`を放送する (`Sources/OverflowKit/Support/WallpaperTint.swift:61`) 。対象はruntimeで色を変えられるsurfaceのうちdotfilesが値を持つkey (`background`、`active_tab_background`、`inactive_tab_background`) を`[kitty] solid-background` (`#000000`) へ、`active_tab_foreground`を`[kitty] solid-foreground`へ (`Sources/OverflowKit/Support/Config.swift:63`、`:253`) 。戻るときは同じkey setをdotfilesのkitty.confから導出した値 (`[kitty] normal-background`など、`:254`) でpushし直す (明示的な`--configured`での復元) 。`set-colors --reset`は使わない。既存のwindowは戻るが、新規のwindowが読むconfiguredの色は戻らないからである (kitty 0.48.2で実証) 。`background_opacity`は触らない。真っ黒の壁紙の上では`0.7 × #000000 = #000000`なので、ctrl+kとctrl+jの動的なopacity操作はそのまま生きる。
+- macOSのtitlebarはruntimeでは変えられない (`set-colors`は`macos_titlebar_color`を受け取るが適用しない) 。kitty.confへ`macos_titlebar_color background`を追記して背景色に追従させる。起動時のoptionなので、導入時に一度kittyの再起動が要る。
+- watchの分担。coreの`DesktopImage`が最初の画面の`desktopImageURL`とmtimeをsampleし、変化を`desktopImageChanged`として出す (`Sources/OverflowKit/Support/DesktopImage.swift`) 。barのfillはbar processが切り替える。kittyへのpushは`Engine.start`、`reload-config`、`Engine.sessionSpaceDidChange()`のタイミングでやり直す (`PluginHost.refreshDesktopImage()`) 。両方のpushは冪等である (同じ色のset-colorsは無変化) 。
+- 既知の限界。DockやSpotlightから直接起動したkittyや、壁紙の素早い切替中に前のmodeの色で生まれたwindowは一瞬ずれる。barは`reassertIntervalTicks` (30、`Sources/OverflowKit/Support/WallpaperTint.swift:86`) ごとに現在のmodeの色を再assertするので自動で収束する。`[kitty] command` (`Sources/OverflowKit/Support/Config.swift:251`) を空にすると、kitty側だけ無効にできる。
+
+経緯。2026-11に、`[wallpaper] solid-black-threshold`は`[kitty] solid-black-threshold`になり、壁紙の検出はcoreの`DesktopImage`に一本化された。
 
 ## `OverflowKit`の`-enable-testing`のcost
 
-`--self-test`と`--bench`は`Sources/OverflowSelfTests/` (`OverflowSelfTests`) に入る。`-enable-testing`の
-costを`--bench`のmedian (5回、2026-11-26) で比べた。Xcode 27.2のbuildでは、flagなしの
-単一moduleに対してflagありは0.97–1.02倍、3 module分けは0.97–1.03倍だった。nix (swift 5.10.1)
-のbuildでは、分ける前に対して0.92–1.00倍だった。いずれもrun間の揺らぎの中にある。
+`--self-test`と`--bench`は`Sources/OverflowSelfTests/` (`OverflowSelfTests`) に入る。`-enable-testing`のcostを`--bench`のmedian (5回) で比べた (2026-11-26) 。Xcode 27.2のbuildでは、flagなしの単一moduleに対してflagありは0.97から1.02倍、3 moduleに分けた場合は0.97から1.03倍だった。nix (swift 5.10.1) のbuildでは、分ける前に対して0.92から1.00倍だった。いずれもrun間の揺らぎの中にある。
 
 ## 回帰testの内容
 
-`SelfTestLifecycle.swift`は実際のengine入口を通る10個の回帰testを追加する:
-native Space往復と画面間focus flip、切替前のpublication/pan/focus要求の無効化、
-不可視windowの誤retag・誤採用防止、駐機と複数画面の所属、新規・floating・panel・
-遅延採用のSpace gate、caps overlay focus中のsnapshot整合性、画面切断時の
-workspace ID衝突による状態消失を検証する。
+- `SelfTestLifecycle.swift` (74検査) は、実際のengineの入口を通る回帰testを持つ。native Spaceの往復と画面間のfocusのflip、切替前のpublicationとpanとfocusの要求の無効化、不可視のwindowの誤ったretagと誤った採用の防止、駐機と複数画面の所属、新規、floating、panel、遅延採用のSpaceのgate、caps overlayにfocusがある間のsnapshotの整合、画面の切断時のworkspace IDの衝突による状態の消失を検証する。
+- `SelfTestSpaceRouting.swift` (44検査) は、focusのflipの後のdisplay localの往復と他のdisplayの編集とfocusの維持、queueに入ったAXと遅延したresultの取消、遅いtitleのgate、拒否されたfocusの原子性、panelのdestinationの認可、dragとresizeのoriginの取消、他のdisplayのgestureの維持、同じSpaceへ戻っても失効するgeneration、hibernate中に所属が変わったwindowのdisplay localのpruneを検証する。fakeのAX elementと一時state pathを使い、daemonを起動しない。
+- `SelfTestDisplayIsolation.swift` (56検査) と`SelfTestSpaceTopology.swift` (25検査) は、別のdisplayのpan、animation、focusを保つ切替、構造変更の前のmoveの認可、移転後の旧final snapとtargetの消去の防止、snapshotのdecodeと確認、unknownからの回復、共有するSpace、UUIDの再構成を検証する。保存のownerはdisplayのUUID、native SpaceのID、WindowServerのlifetimeで照合する。schema v10 (`StatePersistence.currentVersion`、`Sources/OverflowKit/Persistence/StatePersistence.swift:4`) は休眠したcontextと元の画面座標も保存する。v9以前からのmigrationでは、存在しなかったcontextや座標やownerを捏造しない。`status.monitors[]`の`nativeSpace`と`publicationSuspended`で、可視のcontextの認可の状態を確認できる。複数の実画面とAXのclampと駐機の露出の受入は別途必要で、これらのfixtureは代替にならない。
+- `SelfTestRestart.swift` (80検査) は、Cmd+Qの後の自動focusによるworkspaceとpageの移動の防止、画面の切断とmirroring相当の縮退と再接続、切断中の再起動、休眠したnative Spaceの復元、起動直後のAXと画面情報の待機、WindowServerの列挙の失敗を検証する。daemonの停止中に切断されたdisplayのうち、生存する画面へ移動したwindowは接木し、駐機中や別のcontextにあるwindowは元の所属を保つ。
 
-`SelfTestSpaceRouting.swift`はさらに9個の回帰testを持つ: focus flip後のdisplay-local
-往復と他displayの編集/focus維持、queued AXと遅延resultの取消、late titleのgate、
-拒否focusの原子性、panel destination認可、drag/resize originの取消、他displayのgesture
-維持、同一Spaceへ戻っても失効するgeneration、hibernate中に所属が変わったwindowの
-display-local pruneを検証する。fake AX elementと一時state pathを使い、daemonを起動しない。
-
-`SelfTestDisplayIsolation.swift`と`SelfTestSpaceTopology.swift`は別displayのpan/animation/focusを
-保つ切替、9→新設3、構造変更前のmove認可、移転後の旧final snap/target消去防止、
-完全snapshotのdecodeと確認、unknownからの回復、共有Space、UUID再構成を検証する。
-保存ownerはdisplay UUID・native Space ID・WindowServer lifetimeで照合する。
-schema v10は休眠contextと元の画面座標も保存する。v9以前からのmigrationでは、存在しなかったcontextや座標・ownerを捏造しない。`status.monitors[]`の`nativeSpace`と
-`publicationSuspended`で可視contextの認可状態を確認できる。
-複数実画面とAX clamp/駐機露出の受入は別途必要であり、これらのfixtureは代替にならない。
-
-`SelfTestRestart.swift`は、Cmd+Q後の自動focusによるworkspace/page移動の防止、画面切断・ミラーリング相当の縮退と再接続、切断中の再起動、休眠native Spaceの復元、起動直後のAX/画面情報待ち、WindowServer列挙失敗を検証する。daemon停止中に切断されたdisplayのうち、生存画面へ移動したwindowはgraftし、駐機中や別Spaceのcontextは維持する。これらは存在しないPIDのfixtureであり、実際のAirPlay切替や出力解像度の検証ではない。
+経緯。これらのsuiteは2026-11の堅牢化の波で追加された。
 
 ## runtime-place-latency.shの計測
 
-`runtime-place-latency.sh`は専用の一時workspaceとtest-owned kitty windowだけをfixtureにし、
-CGWindowList bounds pollingでopen、column密度変更、方向move、pan、burst/supersede、
-workspace move+follow、closeの各publicationを測る。既存のuser windowは移動しない。
-trigger process起動から最終frameまでのend-to-end遅延が予算内 (default 100ms、`TILING_MS`で調整)
-であることを検証する。実行中daemonのstore pathが選択したCLI buildと一致することを先に検証する。
-比較はpathだけで、同じpathの古いdaemonは通る。
-fixture windowだけを監視する。120Hzの1 display interval以上滞留した非最終frameを
-中間frame露出として失敗させ、単なるchange eventの個数は使わない。
-新規windowの採用はpointerのmonitorに従うため、runはpointerを計測対象のmonitorの
-workArea中央へ移し、終了時に元の位置へ戻す。複数monitor接続時は`--monitor DISPLAY_ID`で
-対象を選ぶ (1枚接続時は省略可。2枚以上で省略すると接続中のidを出してexit 2)。
-`workspace`と`columns`はすべて`--monitor`付きで送り、fixture workspaceはそのmonitorの
-最大workspace id + 1、column密度はそのmonitorの`visibleColumns`を読む。各計測の後は
-`status`の`delivery`をpollし、`settling == false`かつ`outstanding`が空かつ`gaveUp`が空になるまで最大3秒待ち、
-fixture windowが`unplaced`に現れた計測を失敗させる。`gaveUp`にfixture idが現れた計測はその場で失敗させる。
-着地判定が読む`delivery`のkey (`settling`・`outstanding`・`unplaced`・`gaveUp`) が欠けたstatusは、そのschema以前のdaemonとしてpollを続けずその場で失敗させ、現行buildでの再起動を促す。
-`outstanding`はfixture idだけに絞るので、fixture以外のwindowが`outstanding`に残っていても計測を失敗させない。
-open計測は最初のprobeを含めすべて結果行に載り、失敗すればrunも失敗する。pointerのwarpが拒否されたときはstderrに1行出すだけで、
-runの成否は採用monitorの検証が決める。1回のrunは1 monitorを測り、最終行に
-monitor idを出す。2枚ならmonitorごとに実行して行を並べる。kittyとkitten
-(remote control) が必要。
+`tests/runtime-place-latency.sh`は、専用の一時workspaceとtestが所有するkittyのwindowだけをfixtureにして、CGWindowListのboundsのpollingで、open、column数の変更、方向move、pan、burstとsupersede、workspaceのmoveとfollow、closeの各publicationを測る。既存のuserのwindowは動かさない。
+
+- triggerのprocessの起動から最終frameまでのend-to-endの遅延が予算内 (`TILING_MS`、既定100ms) であることを検証する。実行中のdaemonのstore pathが選択したCLIのbuildと一致することを先に検証する。比較はpathだけで、同じpathの古いdaemonは通る。
+- fixtureのwindowだけを監視する。120Hzの1 display interval以上滞留した最終以外のframeを中間frameの露出として失敗とし、change eventの個数は使わない。
+- 新規windowの採用はpointerのmonitorに従うので、runはpointerを計測対象のmonitorのworkAreaの中央へ動かし、終了時に元へ戻す。複数monitorを接続しているときは`--monitor DISPLAY_ID`で対象を選ぶ。`workspace`と`columns`はすべて`--monitor`付きで送る。fixtureのworkspaceはそのmonitorの最大workspace ID + 1で、column数はそのmonitorの`visibleColumns`を読む。
+- 各計測の後に`status`の`delivery`をpollし、`settling == false`、`outstanding`が空、`gaveUp`が空になるまで最大3秒待つ。fixtureのwindowが`unplaced`に現れた計測と、`gaveUp`にfixtureのidが現れた計測は失敗にする。`delivery`のkeyが欠けたstatusは、そのschema以前のdaemonとしてその場で失敗させる。
+- 1回のrunは1 monitorを測り、最終行にmonitor idを出す。kittyとkitten (remote control) が必要である。
+

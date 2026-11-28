@@ -103,7 +103,7 @@ generationを受け取り、`Animator`のanimationに携帯させる
   style相当の追加 (Hyprlandにはない): focused windowの実ringまわりに
   blur `glow-radius` (default 10pt) のhaloを溢わせる。空文字 (default) で無効。
   overview previewは常にflatのまま。overviewではfocused windowだけがactive gradient、他はinactive色、
-  選択枠はpluginの`renderSelection`と同じactive色・`max(2, round(size*scale))`幅で
+  選択枠はpluginの`renderSelection`と同じactive色・`max(2, round(size*scale))`幅で描く。
 
 ## corner駐機の座標
 
@@ -168,7 +168,6 @@ macOS版ではengineがcore相当も持つ (`EngineMaximize.swift`)。挙動はH
 - **永続化**: `Workspace.maximized`はstate.jsonへ保存・復元し (v5 snapshotと互換、
   daemon再起動を跨いで維持)、`status`の各workspaceに`maximized`として出る
 - native fullscreen (緑ボタン / mode 0) は従来どおり管理外 ([READMEの「制約」](../README.md#制約))
-  最後に重ね描きする。
   通常tiling中もfocused windowには`Sources/OverflowKit/UI/ActiveBorder.swift`がactive gradientの枠を
   付ける (Hyprland `col.active_border`相当): DropIndicatorと同じ作りのclick-through
   panel 1枚をwindowの実際のframeへ重ね、幅は`border_size`そのまま (`size = 0`で
@@ -1245,7 +1244,7 @@ same binaryの`mac-overflow-overview bar` processがstatus barを描く
      ごとに1枚、末尾エントリから判定 (livenessを付けられないためworking表示は
      mtime鮮度3分、card存続は同10分で抑える)。
   起動プロセス発見・recordの生存確認・crash残留record掃除は常に`ps -axo
-  pid=,command=`の2s周期走査 / DNS状態 = `networksetup -getdnsservers`
+  pid=,command=`の2s周期走査 / DNS状態 = `networksetup -getdnsservers` (popupを開くたびに読み取り)
 - **remote agent session (常時ssh stream)**: `[bar] remote-agent-hosts`
   (config.toml、`services.mac-bar.remoteAgentHosts`が生成) に列挙したSSH先でも
   同じ拡張 (`homeConfigurations.remote`が配置 — piは`~/.pi/agent/extensions/`を
@@ -1254,7 +1253,6 @@ same binaryの`mac-overflow-overview bar` processがstatus barを描く
   `kill -0`、globは使わない) が`---`終端frameでstreamするrecordを着信即座に
   card反映する (~1s — localの2s scanと同等)。接続断はexponential backoffで
   再接続、最終frameは90s保持して点滅防止。
-  (popupを開くたびに読み取り)。
 - 出力一致契約 (書式・glyph codepoint・色alpha) はself-test
   (`SelfTestBar.swift`) が値そのままで固定する。
 

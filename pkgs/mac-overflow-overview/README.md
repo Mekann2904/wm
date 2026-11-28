@@ -62,11 +62,11 @@ mac-overflow-overview daemon
 mac-overflow-overview bar
 mac-overflow-overview status
 mac-overflow-overview focus <left|right|up|down|window-id>
-mac-overflow-overview workspace <next|prev|N>
+mac-overflow-overview workspace <next|prev|N> [--monitor DISPLAY_ID]
 mac-overflow-overview move <left|right|up|down>
 mac-overflow-overview move-node-to-workspace <N|next|prev> [--follow]
 mac-overflow-overview pan <+N|-N>
-mac-overflow-overview columns <2|3|4|next|prev>
+mac-overflow-overview columns <2|3|4|next|prev> [--monitor DISPLAY_ID]
 mac-overflow-overview fullscreen [toggle|on|off]
 mac-overflow-overview overview <toggle|on|off>
 mac-overflow-overview close
@@ -555,6 +555,7 @@ runtime regression test (実機・screen unlock済みが必要。Hyprland版`tes
 pkgs/mac-overflow-overview/tests/runtime-snapback.sh    # pan後のviewport snap-back検出
 pkgs/mac-overflow-overview/tests/runtime-recovery.sh    # unlock後の再採用・幽霊掃除
 pkgs/mac-overflow-overview/tests/runtime-restart.sh     # daemon再起動 (prepare-restart) 前後の構造一致
+pkgs/mac-overflow-overview/tests/runtime-spaces.sh     # daemonが報告するspaceとCGSのactive spaceの一致
 pkgs/mac-overflow-overview/tests/runtime-place-latency.sh  # open/move/pan/workspace/columns/closeの遅延予算
 pkgs/mac-overflow-overview/tests/runtime-fullscreen.sh  # maximize toggle・focus lock・復帰 (Hyprland版runtime-unmaximize.sh対応)
 pkgs/mac-overflow-overview/tests/runtime-panel.sh       # サイドパネルdockの開閉・予約・workspace非干渉

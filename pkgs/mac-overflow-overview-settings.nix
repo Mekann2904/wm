@@ -146,6 +146,19 @@ lib.modules.evalModules {
                 };
                 default = { };
               };
+              launcher = mkOption {
+                type = types.submodule {
+                  options = {
+                    double-tap-bundle-identifier = mkOption { type = string; default = ""; };
+                    double-tap-argument = mkOption { type = string; default = ""; };
+                    double-tap-no-match-argument = mkOption { type = string; default = ""; };
+                    triple-tap-bundle-identifier = mkOption { type = string; default = ""; };
+                    triple-tap-argument = mkOption { type = string; default = ""; };
+                    triple-tap-no-match-argument = mkOption { type = string; default = ""; };
+                  };
+                };
+                default = { };
+              };
               wallpaper = mkOption {
                 type = types.submodule {
                   options = {

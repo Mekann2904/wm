@@ -7,17 +7,17 @@ import io
 import itertools
 import os
 import re
+import shutil
 import sys
 import tempfile
 
 NUMBER = re.compile(r"[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?")
+PLUGIN_ROOTS = ("plugins", "external")
 TARGETS = (
-    (os.path.join("plugins", "AgentMonitor", "Assets"),
-     os.path.join("plugins", "AgentMonitor", "EmbeddedBarAssets.swift"),
+    ("AgentMonitor",
      "AgentAssets",
      (("pi", "#000=#fff"), ("codex", "currentColor=#fff"))),
-    (os.path.join("plugins", "Dns", "Assets"),
-     os.path.join("plugins", "Dns", "EmbeddedBarAssets.swift"),
+    ("Dns",
      "DnsAssets",
      (("cloudflare", "currentColor=#fff"), ("google", "currentColor=#fff"))),
 )
@@ -136,6 +136,14 @@ def swift_file(package_dir, asset_dir, enum_name, icons):
     return "\n".join(lines) + "\n"
 
 
+def target_paths(package_dir, module):
+    for root in PLUGIN_ROOTS:
+        place = os.path.join(root, module)
+        if os.path.isdir(os.path.join(package_dir, place)):
+            return os.path.join(place, "Assets"), os.path.join(place, "EmbeddedBarAssets.swift")
+    return None
+
+
 def shown(line):
     if line is None:
         return "<no line>"
@@ -143,7 +151,12 @@ def shown(line):
 
 
 def check_one(package_dir, target):
-    asset_dir, path, enum_name, icons = target
+    module, enum_name, icons = target
+    paths = target_paths(package_dir, module)
+    if paths is None:
+        print("%s: neither %s nor %s is a directory" % (module, os.path.join("plugins", module), os.path.join("external", module)))
+        return 1
+    asset_dir, path = paths
     fresh = swift_file(package_dir, asset_dir, enum_name, icons).encode("utf-8")
     try:
         with open(os.path.join(package_dir, path), "rb") as handle:
@@ -168,9 +181,14 @@ def check(package_dir, targets=TARGETS):
 
 
 def write(package_dir, targets=TARGETS):
-    for asset_dir, path, enum_name, icons in targets:
+    for module, enum_name, icons in targets:
+        place = os.path.join("plugins", module)
+        if not os.path.isdir(os.path.join(package_dir, place)):
+            print("skipped %s: %s is not a directory; a plugin under external/ carries its generated file" % (module, place))
+            continue
+        path = os.path.join(place, "EmbeddedBarAssets.swift")
         with open(os.path.join(package_dir, path), "w", encoding="utf-8", newline="") as handle:
-            handle.write(swift_file(package_dir, asset_dir, enum_name, icons))
+            handle.write(swift_file(package_dir, os.path.join(place, "Assets"), enum_name, icons))
         print("wrote %s" % path)
     return 0
 
@@ -197,10 +215,9 @@ def self_test():
             for name, text in files.items():
                 with open(os.path.join(scratch, asset_dir, name + ".svg"), "w", encoding="utf-8") as handle:
                     handle.write(text)
-        for _asset_dir, path, _enum_name, _icons in TARGETS:
-            os.makedirs(os.path.dirname(os.path.join(scratch, path)), exist_ok=True)
         target = TARGETS[0]
-        asset_dir, path, enum_name, icons = target
+        module, enum_name, icons = target
+        asset_dir, path = target_paths(scratch, module)
         fresh = swift_file(scratch, asset_dir, enum_name, icons)
         lines = fresh.split("\n")
         checks.append(len(lines) == 15 and lines[-1] == "" and lines[:len(HEADER)] == ["enum AgentAssets {" if line == "enum BarAssets {" else line for line in HEADER]
@@ -214,7 +231,8 @@ def self_test():
         codex = decoded(lines[12])
         checks.append('fill="#fff"' in pi and 'width="16" height="16"' in pi and 'd="M0 0 L16 0 16 16z"' in pi)
         checks.append('fill="#fff"' in codex and 'width="20" height="20"' in codex and 'd="m1 2a 3 3 0 1 0 1 1 "' in codex)
-        dns_lines = swift_file(scratch, TARGETS[1][0], TARGETS[1][2], TARGETS[1][3]).split("\n")
+        dns_asset_dir, dns_path = target_paths(scratch, TARGETS[1][0])
+        dns_lines = swift_file(scratch, dns_asset_dir, TARGETS[1][1], TARGETS[1][2]).split("\n")
         checks.append(dns_lines[11].startswith('    static let cloudflareIcon = svg("')
                       and dns_lines[12].startswith('    static let googleIcon = svg("'))
 
@@ -250,11 +268,35 @@ def self_test():
         with contextlib.redirect_stdout(output):
             write(scratch, (TARGETS[1],))
         code = check(scratch, (TARGETS[1],))
-        checks.append(code == 0 and output.getvalue() == "wrote %s\n" % TARGETS[1][1])
+        checks.append(code == 0 and output.getvalue() == "wrote %s\n" % dns_path)
+        os.makedirs(os.path.join(scratch, "external"))
+        external = os.path.join("external", module)
+        shutil.move(os.path.join(scratch, "plugins", module), os.path.join(scratch, external))
+        with open(os.path.join(scratch, external, "EmbeddedBarAssets.swift"), "w", encoding="utf-8", newline="") as handle:
+            handle.write(fresh)
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            code = check(scratch, (target,))
+        checks.append(code == 0 and output.getvalue() == "embedded assets: PASS (%s, 2 icons)\n"
+                      % os.path.join(external, "EmbeddedBarAssets.swift"))
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            skipped = write(scratch, (target,))
+        checks.append(skipped == 0 and output.getvalue() ==
+                      "skipped %s: %s is not a directory; a plugin under external/ carries its generated file\n"
+                      % (module, os.path.join("plugins", module)))
+        shutil.rmtree(os.path.join(scratch, external))
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            code = check(scratch, (target,))
+        checks.append(code == 1 and output.getvalue() ==
+                      "%s: neither %s nor %s is a directory\n"
+                      % (module, os.path.join("plugins", module), os.path.join("external", module)))
     if all(checks):
         print("SELF-TEST PASSED: %d checks; a fixture pair of SVGs is recolored, resized to its view box and path-normalized, "
               "a matching file passes, a missing file, a hand-edited icon and an extra line each fail on their first differing line, "
-              "and the DNS plugin's asset file is written by --write and passes --check"
+              "the DNS plugin's asset file is written by --write and passes --check, a plugin under external/ passes --check "
+              "at that root, --write leaves an external plugin alone, and a module in neither root fails naming both roots"
               % len(checks))
         return 0
     print("SELF-TEST FAILED: %s" % checks)

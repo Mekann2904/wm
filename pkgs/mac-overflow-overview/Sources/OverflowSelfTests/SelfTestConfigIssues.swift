@@ -18,9 +18,6 @@ extension SelfTest {
     [zen]
     width-fraction = 0
 
-    [kitty]
-    width-fraction = 2
-
     [panel]
     nonsense
     bundle-identifier = "x"
@@ -106,9 +103,9 @@ extension SelfTest {
             "an unknown key names the one section that knows it"
         )
 
-        let unhinted = configIssues("[kitty]\nwidth-fraction = 2")
+        let unhinted = configIssues("[overview]\nwidth-fraction = 2")
         check(
-            unhinted.map(\.message) == ["unknown key `width-fraction` in [kitty]"],
+            unhinted.map(\.message) == ["unknown key `width-fraction` in [overview]"],
             "an unknown key two sections know carries no hint"
         )
 
@@ -185,12 +182,12 @@ extension SelfTest {
             cursor.report.isEmpty,
             "a plugin that reads every key of its section reports nothing"
         )
-        let typo = Config.parse("[plugin.wallpaper]\ndirectory = \"/x\"\nsolid-black-threshold = 4\ncolour = \"red\"")
+        let typo = Config.parse("[plugin.wallpaper]\ndirectory = \"/x\"\nmaximum-scale = 4\ncolour = \"red\"")
         let unread = typo.settings(for: "wallpaper")
         _ = unread.string("directory", default: "")
         check(
             unread.report.map(\.description) == [
-                "line 3, [plugin.wallpaper]: key `solid-black-threshold` was not read; the key belongs to [kitty]",
+                "line 3, [plugin.wallpaper]: key `maximum-scale` was not read; the key belongs to [overview]",
                 "line 4, [plugin.wallpaper]: key `colour` was not read",
             ],
             "keys of a plugin section that the plugin never reads are reported with their lines, and a key one core section owns names it"
@@ -208,17 +205,16 @@ extension SelfTest {
                 "line 7, [layout]: unknown key `duration-ms` in [layout]; the key belongs to [animation]",
                 "line 11, [capture]: idle-frame-interval-ms = 20 is below frame-interval-ms = 40; both keys keep their defaults",
                 "line 14, [zen]: `width-fraction` = 0 is outside (0, 1]; the key keeps its default",
-                "line 17, [kitty]: unknown key `width-fraction` in [kitty]",
-                "line 20, [panel]: cannot parse `nonsense` as `key = value`",
-                "line 21, [panel]: [panel] takes only app subsections: [panel.app.<name>]",
-                "line 26, [tabs]: section [tabs] belongs to no installed plugin",
+                "line 17, [panel]: cannot parse `nonsense` as `key = value`",
+                "line 18, [panel]: [panel] takes only app subsections: [panel.app.<name>]",
+                "line 23, [tabs]: section [tabs] belongs to no installed plugin",
             ],
             "the fixture config yields exactly its expected issues from core, in file order"
         )
         let caps = load.settings(for: "caps-overlay")
         _ = caps.bool("enabled", default: true)
         check(
-            caps.report.map(\.description) == ["line 31, [plugin.caps-overlay]: key `colour` was not read"],
+            caps.report.map(\.description) == ["line 28, [plugin.caps-overlay]: key `colour` was not read"],
             "a plugin section core does not judge is judged by its plugin: the key the plugin never reads is reported at its line"
         )
         check(

@@ -143,7 +143,7 @@ stdenv.mkDerivation (finalAttrs: {
     printf 'import OverflowKit\nfunc probe(_ engine: Engine) {}\n' > boundary-probe/EngineProbe.swift
     printf 'import OverflowKit\nfunc probe(_ main: DaemonMain) {}\n' > boundary-probe/DaemonMainProbe.swift
     printf 'import CapsOverlay\n' > boundary-probe/CapsOverlayProbe.swift
-    printf 'import Foundation\nimport OverflowKit\nfunc probe(_ events: PluginEvents) { events.desktopImageChanged.send(URL(fileURLWithPath: "/")) }\n' > boundary-probe/SendProbe.swift
+    printf 'import Foundation\nimport OverflowKit\nfunc probe(_ observers: Observers) { observers.send() }\n' > boundary-probe/SendProbe.swift
     printf 'import OverflowKit\nfunc probe(_ style: BarStyle) {}\n' > boundary-probe/BarStyleProbe.swift
     while read -r probe want; do
       log="boundary-probe/$probe.log"

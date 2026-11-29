@@ -41,31 +41,13 @@ public struct PluginCommandSpec {
     }
 }
 
-public struct PluginEvents {
-    public let panelChanged: Observers
-    public let freshKittyLaunch: Observers
-    public let desktopImageChanged: ObserversOf<URL>
-
-    public init(
-        panelChanged: Observers,
-        freshKittyLaunch: Observers,
-        desktopImageChanged: ObserversOf<URL>
-    ) {
-        self.panelChanged = panelChanged
-        self.freshKittyLaunch = freshKittyLaunch
-        self.desktopImageChanged = desktopImageChanged
-    }
-}
-
 public struct PluginContext {
     public let config: Config
-    public let events: PluginEvents
     public let host: any PluginHost
     public let settings: PluginSettings
 
-    public init(config: Config, events: PluginEvents, host: any PluginHost, settings: PluginSettings) {
+    public init(config: Config, host: any PluginHost, settings: PluginSettings) {
         self.config = config
-        self.events = events
         self.host = host
         self.settings = settings
     }
@@ -92,6 +74,5 @@ public protocol PluginHost: AnyObject {
     func releaseOwnedWindow(_ id: WindowId)
     @discardableResult func setZen(on: Bool) -> Bool
     func setOverlayRetreat(on: Bool, monitorID: MonitorId)
-    func refreshDesktopImage()
 }
 

@@ -9,10 +9,6 @@ visible-columns = 3
 [border.corner-radius-overrides]
 "com.apple.Safari" = 12
 
-[kitty]
-command = "/Applications/kitty.app/Contents/MacOS/kitty"
-solid-black-threshold = 16
-
 [layout]
 inner-gap = 6
 outer-gap = 12
@@ -63,10 +59,6 @@ extension SelfTest {
         check(near(config.innerGap, 6) && near(config.outerGap, 12), "the keys of an ordinary section parse")
         check(near(config.zen.widthFraction, 0.55), "a fraction is written as nix prints it and parses to the same value")
         check(config.overviewSidebarBackground == "#1a2b3c", "a colour string of a section parses")
-        check(
-            config.kitty.command == "/Applications/kitty.app/Contents/MacOS/kitty" && config.kitty.solidBlackThreshold == 16,
-            "a quoted string and an integer of a section parse"
-        )
         check(config.border.cornerRadiusOverrides == ["com.apple.Safari": 12], "a dotted section renders its quoted key")
         check(
             load.settings(for: "agent-monitor").stringArray("remote-hosts", default: []) == ["buildbox", "user@desktop"],

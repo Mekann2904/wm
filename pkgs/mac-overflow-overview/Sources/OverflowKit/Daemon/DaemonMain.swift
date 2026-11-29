@@ -67,7 +67,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
     let sidePanelButton = SidePanelButtonController()
     let server: Ipc.Server
     var plugins: [(name: String, plugin: any OverflowPlugin, settings: PluginSettings, host: PluginHostHandle)]
-    let events: PluginEvents
     var configIssues = ConfigIssueReport()
 
     private var settingsReports: [ConfigIssue] {
@@ -102,12 +101,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         server = Ipc.Server { request, respond in
             box.handler?(request, respond) ?? respond(.failure("daemon not ready"))
         }
-        let events = PluginEvents(
-            panelChanged: engine.panelChanged,
-            freshKittyLaunch: input.freshKittyLaunch,
-            desktopImageChanged: engine.desktopImage.changed
-        )
-        self.events = events
         let halves = DaemonMain.halves(installed)
         pluginNames = halves.names
         for entry in halves.daemon {
@@ -118,7 +111,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         plugins = halves.daemon.map { entry in
             let host = PluginHostHandle(engine: engine, owner: entry.name)
             let context = PluginContext(
-                config: config, events: events, host: host, settings: load.settings(for: entry.name)
+                config: config, host: host, settings: load.settings(for: entry.name)
             )
             let plugin = engine.serving(entry.name) { entry.type.init(context: context) }
             return (entry.name, plugin, context.settings, host)
@@ -515,7 +508,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
                 let settings = load.settings(for: plugins[index].name)
                 plugins[index].plugin.reload(
                     context: PluginContext(
-                        config: load.config, events: events, host: plugins[index].host, settings: settings
+                        config: load.config, host: plugins[index].host, settings: settings
                     )
                 )
                 plugins[index].settings = settings

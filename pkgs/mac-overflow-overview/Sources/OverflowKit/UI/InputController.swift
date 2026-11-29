@@ -33,7 +33,6 @@ final class InputController: InputExtensionClaiming {
     private var activationObserver: NSObjectProtocol?
     private weak var engine: Engine?
     private var keyHandler: ((Ipc.Request) -> Void)?
-    let freshKittyLaunch = Observers()
     var inputExtension: (any InputExtension)?
     private var config = Config()
     var keyMap = KeyMap(plugins: PluginChords())
@@ -564,9 +563,6 @@ final class InputController: InputExtensionClaiming {
         process.standardError = FileHandle.nullDevice
         do {
             try process.run()
-            if process.arguments?.first == "--single-instance" {
-                freshKittyLaunch.send()
-            }
         } catch {
             FileHandle.standardError.write(
                 Data("[mac-overflow-overview] Option tap launch failed: \(error)\n".utf8)

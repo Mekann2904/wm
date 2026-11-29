@@ -48,7 +48,6 @@ extension Engine {
     }
 
     func sessionSpaceDidChange() {
-        desktopImage.refresh()
         observeSpaceTopology()
     }
 

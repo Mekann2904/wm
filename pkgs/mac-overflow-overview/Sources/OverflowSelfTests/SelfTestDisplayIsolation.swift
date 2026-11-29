@@ -38,7 +38,6 @@ extension SelfTest {
             appIsRunning: { _ in false }
         )
         engine.readPointerLocation = { nil }
-        engine.desktopImage.read = { DesktopImageSample(url: nil, modifiedAt: nil) }
         return engine
     }
 

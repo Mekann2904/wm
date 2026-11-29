@@ -93,21 +93,6 @@ lib.modules.evalModules {
                 };
                 default = { };
               };
-              kitty = mkOption {
-                type = types.submodule {
-                  options = {
-                    command = mkOption { type = string; default = ""; };
-                    solid-background = mkOption { type = string; default = "#000000"; };
-                    solid-foreground = mkOption { type = string; default = "#c0caf5"; };
-                    normal-background = mkOption { type = string; default = "#141414"; };
-                    normal-active-tab-background = mkOption { type = string; default = "#7aa2f7"; };
-                    normal-active-tab-foreground = mkOption { type = string; default = "#16161e"; };
-                    normal-inactive-tab-background = mkOption { type = string; default = "#292e42"; };
-                    solid-black-threshold = mkOption { type = types.ints.between 0 255; default = 8; };
-                  };
-                };
-                default = { };
-              };
               zen = mkOption {
                 type = types.submodule {
                   options = {

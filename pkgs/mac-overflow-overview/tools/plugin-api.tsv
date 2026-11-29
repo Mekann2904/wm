@@ -60,15 +60,9 @@ OverflowKit	Contract	plugin	let	PluginCommandSpec.run	public let run: (any Overf
 OverflowKit	Contract	plugin	let	PluginCommandSpec.usage	public let usage: String
 OverflowKit	Contract	plugin	type	PluginContext	public struct PluginContext
 OverflowKit	Contract	plugin	let	PluginContext.config	public let config: Config
-OverflowKit	Contract	plugin	let	PluginContext.events	public let events: PluginEvents
 OverflowKit	Contract	plugin	let	PluginContext.host	public let host: any PluginHost
-OverflowKit	Contract	plugin	init	PluginContext.init	public init(config: Config, events: PluginEvents, host: any PluginHost, settings: PluginSettings)
+OverflowKit	Contract	plugin	init	PluginContext.init	public init(config: Config, host: any PluginHost, settings: PluginSettings)
 OverflowKit	Contract	plugin	let	PluginContext.settings	public let settings: PluginSettings
-OverflowKit	Contract	plugin	type	PluginEvents	public struct PluginEvents
-OverflowKit	Contract	plugin	let	PluginEvents.desktopImageChanged	public let desktopImageChanged: ObserversOf<URL>
-OverflowKit	Contract	plugin	let	PluginEvents.freshKittyLaunch	public let freshKittyLaunch: Observers
-OverflowKit	Contract	plugin	init	PluginEvents.init	public init(panelChanged: Observers, freshKittyLaunch: Observers, desktopImageChanged: ObserversOf<URL>)
-OverflowKit	Contract	plugin	let	PluginEvents.panelChanged	public let panelChanged: Observers
 OverflowKit	Contract	plugin	type	PluginHost	public protocol PluginHost: AnyObject
 OverflowKit	Contract	plugin	func	PluginHost.activeWorkspace	func activeWorkspace(for monitor: MonitorId) -> Workspace?
 OverflowKit	Contract	plugin	func	PluginHost.add	@discardableResult func add(chord: PluginChordSpec) -> Bool
@@ -84,7 +78,6 @@ OverflowKit	Contract	plugin	var	PluginHost.monitors	var monitors: [MonitorInfo]
 OverflowKit	Contract	plugin	func	PluginHost.parkFrame	func parkFrame(for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner?) -> Box
 OverflowKit	Contract	plugin	func	PluginHost.parkFrame	func parkFrame(windowSize: (width: Double, height: Double), monitor: MonitorInfo, corner: ParkCorner?) -> Box
 OverflowKit	Contract	plugin	var	PluginHost.records	var records: [WindowId: WindowRecord]
-OverflowKit	Contract	plugin	func	PluginHost.refreshDesktopImage	func refreshDesktopImage()
 OverflowKit	Contract	plugin	func	PluginHost.releaseFloatingWindow	func releaseFloatingWindow(_ id: WindowId)
 OverflowKit	Contract	plugin	func	PluginHost.releaseOwnedWindow	func releaseOwnedWindow(_ id: WindowId)
 OverflowKit	Contract	plugin	func	PluginHost.setOverlayRetreat	func setOverlayRetreat(on: Bool, monitorID: MonitorId)
@@ -316,16 +309,6 @@ OverflowKit	Support	plugin	var	Config.BorderConfig.size	public var size: Double 
 OverflowKit	Support	plugin	type	Config.InputConfig	public struct InputConfig: Equatable
 OverflowKit	Support	plugin	var	Config.InputConfig.optionDoubleTap	public var optionDoubleTap = LaunchAction()
 OverflowKit	Support	plugin	var	Config.InputConfig.optionTripleTap	public var optionTripleTap = LaunchAction()
-OverflowKit	Support	plugin	type	Config.KittyConfig	public struct KittyConfig: Equatable
-OverflowKit	Support	plugin	var	Config.KittyConfig.command	public var command = ""
-OverflowKit	Support	plugin	init	Config.KittyConfig.init	public init()
-OverflowKit	Support	plugin	var	Config.KittyConfig.normalActiveTabBackground	public var normalActiveTabBackground = "#7aa2f7"
-OverflowKit	Support	plugin	var	Config.KittyConfig.normalActiveTabForeground	public var normalActiveTabForeground = "#16161e"
-OverflowKit	Support	plugin	var	Config.KittyConfig.normalBackground	public var normalBackground = "#141414"
-OverflowKit	Support	plugin	var	Config.KittyConfig.normalInactiveTabBackground	public var normalInactiveTabBackground = "#292e42"
-OverflowKit	Support	plugin	var	Config.KittyConfig.solidBackground	public var solidBackground = "#000000"
-OverflowKit	Support	plugin	var	Config.KittyConfig.solidBlackThreshold	public var solidBlackThreshold = 8
-OverflowKit	Support	plugin	var	Config.KittyConfig.solidForeground	public var solidForeground = "#c0caf5"
 OverflowKit	Support	plugin	type	Config.LaunchAction	public struct LaunchAction: Equatable
 OverflowKit	Support	plugin	var	Config.LaunchAction.argument	public var argument = ""
 OverflowKit	Support	plugin	var	Config.LaunchAction.bundleIdentifier	public var bundleIdentifier = ""
@@ -351,7 +334,6 @@ OverflowKit	Support	plugin	var	Config.captureIdleFrameIntervalMs	public var capt
 OverflowKit	Support	plugin	init	Config.init	public init()
 OverflowKit	Support	plugin	var	Config.innerGap	public var innerGap: Double = 8
 OverflowKit	Support	plugin	var	Config.input	public var input = InputConfig()
-OverflowKit	Support	plugin	var	Config.kitty	public var kitty = KittyConfig()
 OverflowKit	Support	plugin	func	Config.load	public static func load(path: String) throws -> ConfigLoad
 OverflowKit	Support	plugin	func	Config.optionTapAction	public func optionTapAction(tapCount: Int) -> LaunchAction?
 OverflowKit	Support	plugin	var	Config.outerGap	public var outerGap: Double = 8

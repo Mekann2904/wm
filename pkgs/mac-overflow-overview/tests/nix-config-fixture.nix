@@ -7,10 +7,6 @@
         inner-gap = 6;
         outer-gap = 12;
       };
-      kitty = {
-        command = "/Applications/kitty.app/Contents/MacOS/kitty";
-        solid-black-threshold = 16;
-      };
       "border.corner-radius-overrides" = {
         "com.apple.Safari" = 12;
       };
@@ -40,5 +36,6 @@
   refused = [
     { name = "an unknown key"; path = "core.visible-column"; settings = { core.visible-column = 3; }; }
     { name = "a wrong type"; path = "core.visible-columns"; settings = { core.visible-columns = "x"; }; }
+    { name = "a key of the deleted kitty section"; path = "core.kitty"; settings = { core.kitty.command = "/x"; }; }
   ];
 }

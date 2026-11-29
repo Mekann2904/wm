@@ -113,9 +113,9 @@ daemonは次のfileを使う。
 
 キーと、そのキーが書くフィールドを製品コードのどのファイルが読むか。`*`はsection全体を受理するentry、`(なし)`は代入先のfieldを持たないentry。`plugin.<name>`の行はそのpluginが`PluginSettings` cursorで読むkeyで、fieldはplugin内の設定型のproperty。読むファイル名は`python3 tools/readme-tables.py --list KEY --config DIR`で出る。
 
-sectionは、root (最初のheaderの前) と、coreの`[layout]` `[animation]` `[overview]` `[capture]` `[input]` `[border]` `[border.corner-radius-overrides]` `[panel]` `[panel.app.<name>]` `[kitty]` `[zen]`、それに`[binds]`とpluginの`[plugin.<name>]`。
+sectionは、root (最初のheaderの前) と、coreの`[layout]` `[animation]` `[overview]` `[capture]` `[input]` `[border]` `[border.corner-radius-overrides]` `[panel]` `[panel.app.<name>]` `[zen]`、それに`[binds]`とpluginの`[plugin.<name>]`。
 
-parseは寛容である。悪い行 (parseできない行、coreのsectionの未知のkey、型に合わない値、誤った名前のsection、範囲外の値) はそのkeyだけをdefaultに戻し、`line N, [section]: ...`のissueを1つ出し、残りは適用される。他のsectionにだけ知られたkeyは`the key belongs to [kitty]`と案内する。`[bar]`はどのpluginのsectionでもないため、残っていると`section [bar] belongs to no installed plugin`をdaemonとbarの両方が出す。daemonは起動時と`reload-config`時に各issueを一度だけstderr (`daemon.log`) とtraceに書き、`status`の`configIssues`に載せる。
+parseは寛容である。悪い行 (parseできない行、coreのsectionの未知のkey、型に合わない値、誤った名前のsection、範囲外の値) はそのkeyだけをdefaultに戻し、`line N, [section]: ...`のissueを1つ出し、残りは適用される。他のsectionにだけ知られたkeyは`the key belongs to [overview]`と案内する。`[bar]`はどのpluginのsectionでもないため、残っていると`section [bar] belongs to no installed plugin`をdaemonとbarの両方が出す。daemonは起動時と`reload-config`時に各issueを一度だけstderr (`daemon.log`) とtraceに書き、`status`の`configIssues`に載せる。
 
 `[plugin.<name>]`はcoreはstoreするだけで判定しない。読むのはそのpluginだけで、型が合わない値とplugin独自の規則に反する値はそのkeyだけがpluginのdefaultに戻り、pluginが一度も読まないkeyは`key `x` was not read`として同じく`configIssues`に載る。`[plugin.caps-overlay]`の`enabled`、`bundle-identifier`、`launch-argument`を読むのは`CapsOverlaySettings`である。
 
@@ -150,14 +150,6 @@ pluginの設定は`[plugin.<名前>]`に置く。名前はpluginの公開名 (co
 | `input.option-double-tap-bundle-identifier` | `input.optionDoubleTap.bundleIdentifier` | 1 |
 | `input.option-triple-tap-argument` | `input.optionTripleTap.argument` | 1 |
 | `input.option-triple-tap-bundle-identifier` | `input.optionTripleTap.bundleIdentifier` | 1 |
-| `kitty.command` | `kitty.command` | 1 |
-| `kitty.normal-active-tab-background` | `kitty.normalActiveTabBackground` | 1 |
-| `kitty.normal-active-tab-foreground` | `kitty.normalActiveTabForeground` | 1 |
-| `kitty.normal-background` | `kitty.normalBackground` | 2 |
-| `kitty.normal-inactive-tab-background` | `kitty.normalInactiveTabBackground` | 1 |
-| `kitty.solid-background` | `kitty.solidBackground` | 1 |
-| `kitty.solid-black-threshold` | `kitty.solidBlackThreshold` | 1 |
-| `kitty.solid-foreground` | `kitty.solidForeground` | 1 |
 | `layout.inner-gap` | `innerGap` | 7 |
 | `layout.outer-gap` | `outerGap` | 7 |
 | `overview.maximum-scale` | `overviewMaximumScale` | 2 |
@@ -187,7 +179,7 @@ pluginの設定は`[plugin.<名前>]`に置く。名前はpluginの公開名 (co
 
 値は`Config.parse`が受理する形で書く。booleanは`true`/`false`、整数と小数はnixが出力する文字列 (このnixでは小数は小数点以下6桁)、文字列とpathは`"`で囲んで`\`と`"`をescape、listはquoted stringの並び (`["a", "b"]`)。TOMLのbare keyに書けないkey名とchord (`cmd+shift+h`、`com.apple.Safari`) は引用符で囲む。sectionとkeyはnixが属性を列挙する順に書かれ、rendererはsortしない (root sectionが先、次に`core`、`binds`、`plugin`の順)。`panel.apps`の要素だけはlistの並び順のまま。
 
-`toConfigText`は`settings`をrenderの前に、生成されたmodule `pkgs/mac-overflow-overview-settings.nix`に対して評価する。moduleは`tools/nix-settings.py --write`が`Config.swift`のキー表と`plugins/`の`PluginSettings` accessor呼び出しから作る。読み方は上の設定キーの表と同じ (`tools/config-usage.py`) なので、keyごとに1つのoptionが立ち、その型とdefaultが乗る。`core`はsubmoduleで、root sectionのkeyとsectionがそのままoption、`layout`、`kitty`、`panel`のようなsectionはそれぞれsubmodule、`core.panel.apps`は`[panel.app.<n>]`のkeyを持つsubmoduleのlist、`border.corner-radius-overrides`のような任意のkeyを取るsectionは`attrsOf`である。`binds`は`attrsOf str`。`plugin`はsubmoduleで、このrepositoryのplugin名 (`caps-overlay`、`kitty-tint`、`wallpaper`。`tools/layout.py`がmodule名から導く) はそのpluginのkeyのsubmodule、設定を読まないpluginは空のsubmodule、それ以外の名前は`attrsOf anything`である。型はキー表のparse関数から決まる。整数keyは`types.ints.<範囲>`、小数keyは`types.number` (整数も受理する。`Config.doubleValue`が`6`を読むから)、文字列keyは`str`またはpath、文字列のlistは`listOf str`。範囲は`validate`の`atLeast`、`inside`、`!(a...b).contains`の3つの形から読み、読めたものだけが型に乗る (`visible-columns`は`ints.between 2 4`、`kitty.solid-black-threshold`は`ints.between 0 255`、`panel.width`は`numbers.between 160 4096`、`layout.inner-gap`は`numbers.nonnegative`)。各optionはdefaultを持ち、`(import ./pkgs/mac-overflow-overview-settings.nix { inherit lib; }).config`が全部のdefaultを返す。`toConfigText`は評価で得た`config`ではなく`settings`をrenderするので、fileにはoperatorが書いたkeyだけが乗り、残りはdaemonのdefaultのままである。評価は書かれた全optionの値をforceするので、buildの前に落ちる。未知のkey (`core.visible-column = 3`) は`The option `core.visible-column' does not exist`、型の違う値 (`core.visible-columns = "x"`) は`A definition for option `core.visible-columns' is not of type `integer between 2 and 4 (both inclusive)'`、範囲外の値も同じ形で、いずれもkeyのpath付きである。`core.layout = 3`のようなsectionへの誤った値も`A definition for option `core.layout' is not of type `submodule'`として落ちる。renderer自身の検証はその後の番兵で、`attrsOf anything`に任された外部のpluginのsectionの値の形だけを担う (`settings.plugin.tabs is an integer; the settings of a plugin are an attribute set of keys`)。
+`toConfigText`は`settings`をrenderの前に、生成されたmodule `pkgs/mac-overflow-overview-settings.nix`に対して評価する。moduleは`tools/nix-settings.py --write`が`Config.swift`のキー表と`plugins/`の`PluginSettings` accessor呼び出しから作る。読み方は上の設定キーの表と同じ (`tools/config-usage.py`) なので、keyごとに1つのoptionが立ち、その型とdefaultが乗る。`core`はsubmoduleで、root sectionのkeyとsectionがそのままoption、`layout`、`overview`、`panel`のようなsectionはそれぞれsubmodule、`core.panel.apps`は`[panel.app.<n>]`のkeyを持つsubmoduleのlist、`border.corner-radius-overrides`のような任意のkeyを取るsectionは`attrsOf`である。`binds`は`attrsOf str`。`plugin`はsubmoduleで、このrepositoryのplugin名 (`caps-overlay`、`dns`、`wallpaper`。`tools/layout.py`がmodule名から導く) はそのpluginのkeyのsubmodule、設定を読まないpluginは空のsubmodule、それ以外の名前は`attrsOf anything`である。型はキー表のparse関数から決まる。整数keyは`types.ints.<範囲>`、小数keyは`types.number` (整数も受理する。`Config.doubleValue`が`6`を読むから)、文字列keyは`str`またはpath、文字列のlistは`listOf str`。範囲は`validate`の`atLeast`、`inside`、`!(a...b).contains`の3つの形から読み、読めたものだけが型に乗る (`visible-columns`は`ints.between 2 4`、`panel.width`は`numbers.between 160 4096`、`layout.inner-gap`は`numbers.nonnegative`)。各optionはdefaultを持ち、`(import ./pkgs/mac-overflow-overview-settings.nix { inherit lib; }).config`が全部のdefaultを返す。`toConfigText`は評価で得た`config`ではなく`settings`をrenderするので、fileにはoperatorが書いたkeyだけが乗り、残りはdaemonのdefaultのままである。評価は書かれた全optionの値をforceするので、buildの前に落ちる。未知のkey (`core.visible-column = 3`) は`The option `core.visible-column' does not exist`、型の違う値 (`core.visible-columns = "x"`) は`A definition for option `core.visible-columns' is not of type `integer between 2 and 4 (both inclusive)'`、範囲外の値も同じ形で、いずれもkeyのpath付きである。`core.layout = 3`のようなsectionへの誤った値も`A definition for option `core.layout' is not of type `submodule'`として落ちる。renderer自身の検証はその後の番兵で、`attrsOf anything`に任された外部のpluginのsectionの値の形だけを担う (`settings.plugin.tabs is an integer; the settings of a plugin are an attribute set of keys`)。
 
 wrapperは`--config`を毎回のcommand lineの先頭に置く。`daemon`と`bar`は渡されたpathを読み (`reload-config`も同じpathを読み直す)、`--self-test`とone-shot command (`status`など) は受け取って無視する。変更した設定は次のdaemonの起動から効く。動き続けるdaemonは起動した時のstore generationのpathを読み続けるので、切り替えは再起動である。`~/.config/mac-overflow-overview/config.toml`は開発用と、`--config`なしで手でbinaryを動かすときだけのpathである。
 
@@ -317,7 +309,7 @@ same binaryの`mac-overflow-overview bar` processがstatus barを描く (daemon�
 | ディレクトリ | 層 | ファイル数 |
 |---|---|---|
 | `Model/` | 1 | 7 |
-| `Support/` | 2 | 12 |
+| `Support/` | 2 | 11 |
 | `Spaces/` | 3 | 7 |
 | `Persistence/` | 4 | 2 |
 | `Slide/` | 4 | 2 |
@@ -327,7 +319,7 @@ same binaryの`mac-overflow-overview bar` processがstatus barを描く (daemon�
 | `Engine/` | 7 | 38 |
 | `UI/` | 8 | 5 |
 | `Daemon/` | 9 | 4 |
-| `OverflowSelfTests/` | 9 | 51 |
+| `OverflowSelfTests/` | 9 | 50 |
 | `AgentMonitor/` | 10 | 7 |
 | `BarClock/` | 10 | 6 |
 | `CapsOverlay/` | 10 | 5 |
@@ -402,7 +394,7 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `CapsOverlay/CapsOverlaySettings.swift` | caps overlay pluginの設定: `enabled`、`bundle-identifier`、`launch-argument`を`PluginSettings` cursorから読む (`CapsOverlaySettings`)。空のbundle identifierはdefaultに戻してissueを記録する |
 | `Engine/EngineZen.swift` | zen mode: `Workspace.zen`フラグで対象windowを中央揃え領域 (panel予約なし) 中央·所定幅 (default 0.6) にpinし、他windowをcorner駐機に退けるpublication-only override。focus gate・pan退出・overview選択commitのzen swap・dockのz軸raise |
 | `Engine/UIOutlets.swift` | EngineがUIに求める操作のprotocol (`OverviewPresenting`/`ActiveBorderPresenting`)。実装は`UI/`が持ち、EngineはUIの型名を書かない |
-| `Contract/Plugin.swift` | pluginのprotocol (`OverflowPlugin`/`PluginCommandSpec`/`PluginContext`/`PluginEvents`/`PluginHost`)。pluginから見える語彙で、public surfaceは`tools/plugin-api.tsv`に記録される |
+| `Contract/Plugin.swift` | pluginのprotocol (`OverflowPlugin`/`PluginCommandSpec`/`PluginContext`/`PluginHost`)。pluginから見える語彙で、public surfaceは`tools/plugin-api.tsv`に記録される |
 | `Contract/Extension.swift` | 単一所有のextension点 (`LayoutExtension`/`InputExtension`) |
 | `Contract/Parking.swift` | 駐機corner (`ParkCorner`) と、他ディスプレイのはみ出し帯と交差しない側の自動選択 |
 | `Contract/Chord.swift` | chord (`Chord`: 修飾子集合とkey code) と`ChordModifiers` (`command`、`alternate`、`control`、`shift`。event flagsからの変換はこの4つのmaskだけを取る)。`PluginChordSpec`はpluginが登録するchord (key code、修飾子、request、`isEnabled`) |
@@ -432,7 +424,6 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `Support/KittySockets.swift` | `/tmp`の`mykitty-*` socketを更新時刻の新しい順に返す (launch動作の引数だけが使う) |
 | `Support/Trace.swift` | trace seam: `trace.enabled`と環境変数で有効化、8MB×3世代の回転、latencyのms整形 |
 | `Support/Observers.swift` | pluginが購読するeventの型 (`Observers`/`ObserversOf<Value>`)。`add`はpublic、`send`はinternalで、main threadだけで使う |
-| `Support/DesktopImage.swift` | desktop imageの唯一の所有者。最初のscreenのdesktop image URLと更新日刻をsamplingし (`read`は差し替え可能)、`shouldEmit`の純粋な規則で変わったときだけ`changed`を発火する |
 | `Bar/BarGeometry.swift` | status barのPURE層: 中央slotとside columnのframe、popupの幅・高さ・列数、notch推定・badge形状。glyph/codepoint含めhelperとの一致契約はSelfTestが固定 |
 | `Bar/StatusBar.swift` | status bar (`bar`): 画面ごとのtop strip NSPanel、pluginの`.center` item、5つのslot (`BarSlot`) のlayoutとpress配送 (`BarWatch`のpureな押下判定)、`.center`のpressで開くgeneric popup (badgeと、置いたitemの`popupTitle`を描くtitle strip、`.body`・`.heading`・`.section`の配置とpress配送、`columns > 0`のときだけ開く)、flock単一instance。bar halfを持つpluginを構築し、そのitemをplugin順にslotへ並べ、plugin順に`start`・逆順に`stop`する。内蔵パネル稼働中は内蔵のみ表示 (外部専用構成は全画面) |
 | `CLI/main.swift` | `--config PATH`を先頭で受け取ってから`--self-test` / `daemon` / `bar` / CLIへ振る。SIGTERM復帰、flock単一instance。`Invocation`はinternalなので`@testable import OverflowKit`で触れる |
@@ -453,10 +444,9 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `OverflowSelfTests/SelfTestRobustness.swift` | robustness系suiteのdispatcher (unitごとに1行を足す) |
 | `OverflowSelfTests/SelfTestFaultsCatalog.swift` | catalogのfault injection: 部分listing・live windowの欠落・mass vanishのladder・H20の猶予 (windowList seam経由) |
 | `OverflowSelfTests/SelfTestFaultsEngine.swift` | engineのfault-injection test (drag rollbackが他のwindowの移動を巻き戻さないこと、origin の復元、commit済み移動の非復元) |
-| `OverflowSelfTests/SelfTestPanel.swift` / `OverflowSelfTests/SelfTestMaximize.swift` / `OverflowSelfTests/SelfTestZen.swift` / `OverflowSelfTests/SelfTestNativeFullscreen.swift` / `OverflowSelfTests/SelfTestBar.swift` / `OverflowSelfTests/SelfTestBarItem.swift`  | panel dock、maximize/zen/native fullscreen、status bar、barの3 slot (`BarItem`) のlayoutとpress配送 |
+| `OverflowSelfTests/SelfTestPanel.swift` / `OverflowSelfTests/SelfTestMaximize.swift` / `OverflowSelfTests/SelfTestZen.swift` / `OverflowSelfTests/SelfTestNativeFullscreen.swift` / `OverflowSelfTests/SelfTestBar.swift` / `OverflowSelfTests/SelfTestBarItem.swift` | panel dock、maximize/zen/native fullscreen、status bar、barの3 slot (`BarItem`) のlayoutとpress配送 |
 | `OverflowSelfTests/SelfTestBarPlugin.swift` | bar pluginの契約 (plugin順の`start`と逆順の`stop`、slotごとのitemの並びとzero extent、barのconfig report、daemonのhalf分割) |
 | `OverflowSelfTests/SelfTestCapsLock.swift` / `OverflowSelfTests/SelfTestOverlaySeam.swift` | Caps Lock chordの有無による消費判定と補正flag、layout/input extension越しのengine gate (overlay frame・newcomer・retreat・zen・release)、claimの単一所有、`parkFrame(windowSize:)`が同じ寸法のrecordと同じframeを返すこと |
-| `OverflowSelfTests/SelfTestDesktopImage.swift` | desktop imageの所有者のgate (`shouldEmit`の初回・同値・更新日刻・URL・nil、`refresh`がsampleを保持する、observerが受け取るURL、pluginのeventが`DesktopImage.changed`と同じもの、`reload-config`と`refreshDesktopImage()`とSpace切替が再samplingする) |
 | `OverflowSelfTests/SelfTestPluginCommands.swift` | pluginのcommand名前空間の規則 (`<plugin>:<verb>`、core名・他pluginのprefix・空や大文字のverbの拒否、同じ名前の再登録の拒否) と`Ipc.coreCommandNames`の両方向の固定 |
 | `OverflowSelfTests/SelfTestKeyBindings.swift` | keymapのdata: 既定のchord表が67行のfixture (`DefaultChordFixture`。READMEの既定の表はここから照合する) と等しいこと、key名、chord text、`[binds]`の行の保持と解決 (quoted/bare、`none`、installしていないcommand、二重登録)、`KeyMap`のlookup順 |
 | `OverflowSelfTests/SelfTestPluginChords.swift` | pluginのchord registry (登録・owner・disabled・修飾子の完全一致・既定のchordと重複の拒否とその行) と、`Engine.serving`の間だけ`add(chord:)`が受かること |
@@ -517,13 +507,11 @@ build treeでは`tools/plugin-list.py --check`が選択の各名前を`plugins/<
 
 ### daemonが呼ぶ順
 
-- `init(context:)` — `DaemonDelegate.init`で生成する。`context`は`config`、`events`、`host`を持つ。pluginはここでchordを登録する
+- `init(context:)` — `DaemonDelegate.init`で生成する。`context`は`config`、`host`、`settings`を持つ。pluginはここでchordを登録する
 - `start()` — `applicationDidFinishLaunching`でlist順に1回ずつ
 - `prewarm()` — 起動0.1秒後
 - `stop()` — `stopServices`でlistの逆順
 - `reload(context:)` — `reload-config`のたび
-
-購読できるeventは`PluginEvents`の3つだけ (`panelChanged: Observers`、`freshKittyLaunch: Observers`、`desktopImageChanged: ObserversOf<URL>`)。`add`はpublic、`send`はinternalなのでpluginはeventを発火できない (nix buildがprobeで確かめる)。desktop imageの所有者はcoreの`DesktopImage`で、最初のscreenの`NSWorkspace.shared.desktopImageURL(for:)`とfileの更新日刻を`Engine.start`、`reload-config`、Space切替のたびにsamplingし、URLがnilでなく、初回かURLか更新日刻が変わったときだけ`desktopImageChanged`を発火する。timerはない。pluginは`host.refreshDesktopImage()`で再samplingを頼めるだけ (`Wallpaper`がosascriptの成功後に呼ぶ)。pickerの外で変わった壁紙も気づく。
 
 commandは`static let commands: [PluginCommandSpec]`に`Feature.make("usage", on: Feature.self) { feature, args in ... }`で宣言する。名前は`usage`の先頭語で、`<plugin>:<verb>`である。`<plugin>`はpluginの公開名で、`tools/plugin-list.py`がmodule名から導く (`CapsOverlay`なら`caps-overlay`、`HTTPServer`なら`httpserver`)。`<verb>`は小文字・数字・`-`の空でない並び。coreのcommand名 (`status`など) に`:`はなく、pluginはそれを名前に使えない。daemonは`DaemonDelegate.init`で、まずinstall済みの各pluginの`commands`を`engine.add(command:owner:)`で`PluginCommands`へ登録し、それからどのpluginの`init(context:)`も`engine.serving(<plugin>)`のもとで呼ぶ。規則を満たさない名前と同じ名前の2回目の登録はstderrに1行 (plugin名・usage・規則) を出して拒まれ、pluginはそのcommandなしで動く。`perform`は`engine.commands`をcoreのswitchより先に引く。CLIのusageも同じ`commands`から作る。
 

@@ -58,19 +58,6 @@ public struct Config: Equatable {
         public init() {}
     }
 
-    public struct KittyConfig: Equatable {
-        public var command = ""
-        public var solidBackground = "#000000"
-        public var solidForeground = "#c0caf5"
-        public var normalBackground = "#141414"
-        public var normalActiveTabBackground = "#7aa2f7"
-        public var normalActiveTabForeground = "#16161e"
-        public var normalInactiveTabBackground = "#292e42"
-        public var solidBlackThreshold = 8
-
-        public init() {}
-    }
-
     public var visibleColumns: Int = 2
     public var innerGap: Double = 8
     public var outerGap: Double = 8
@@ -84,7 +71,6 @@ public struct Config: Equatable {
     public var border = BorderConfig()
     public var panel = PanelConfig()
 
-    public var kitty = KittyConfig()
     public var zen = ZenConfig()
 
     public init() {}
@@ -243,14 +229,6 @@ public struct Config: Equatable {
         key("input", "option-triple-tap-argument", \Config.input.optionTripleTap.argument, stringValue),
         key("panel", "width-fraction", \Config.panel.widthFraction, doubleValue),
         key("panel", "width", \Config.panel.width, doubleValue),
-        key("kitty", "command", \Config.kitty.command, stringValue),
-        key("kitty", "solid-background", \Config.kitty.solidBackground, stringValue),
-        key("kitty", "solid-foreground", \Config.kitty.solidForeground, stringValue),
-        key("kitty", "normal-background", \Config.kitty.normalBackground, stringValue),
-        key("kitty", "normal-active-tab-background", \Config.kitty.normalActiveTabBackground, stringValue),
-        key("kitty", "normal-active-tab-foreground", \Config.kitty.normalActiveTabForeground, stringValue),
-        key("kitty", "normal-inactive-tab-background", \Config.kitty.normalInactiveTabBackground, stringValue),
-        key("kitty", "solid-black-threshold", \Config.kitty.solidBlackThreshold, intValue),
         key("zen", "width-fraction", \Config.zen.widthFraction, doubleValue),
     ]
 
@@ -501,28 +479,6 @@ public struct Config: Equatable {
             let value = Self.show(zen.widthFraction)
             fail("zen", "width-fraction", "= \(value) is outside (0, 1]; the key keeps its default")
             reset(\.zen.widthFraction)
-        }
-        if !(0...255).contains(kitty.solidBlackThreshold) {
-            let value = String(kitty.solidBlackThreshold)
-            fail("kitty", "solid-black-threshold", "= \(value) is outside 0...255; the key keeps its default")
-            reset(\.kitty.solidBlackThreshold)
-        }
-        if !kitty.command.isEmpty {
-            color("kitty", "solid-background", kitty.solidBackground, \.kitty.solidBackground)
-            color("kitty", "solid-foreground", kitty.solidForeground, \.kitty.solidForeground)
-            color("kitty", "normal-background", kitty.normalBackground, \.kitty.normalBackground)
-            color(
-                "kitty", "normal-active-tab-background",
-                kitty.normalActiveTabBackground, \.kitty.normalActiveTabBackground
-            )
-            color(
-                "kitty", "normal-active-tab-foreground",
-                kitty.normalActiveTabForeground, \.kitty.normalActiveTabForeground
-            )
-            color(
-                "kitty", "normal-inactive-tab-background",
-                kitty.normalInactiveTabBackground, \.kitty.normalInactiveTabBackground
-            )
         }
         return issues
     }

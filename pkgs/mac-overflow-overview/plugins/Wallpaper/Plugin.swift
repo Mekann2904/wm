@@ -15,10 +15,6 @@ public final class Feature: OverflowPlugin {
         panel.excludeFrame = { [weak button] in
             button?.hitFrame
         }
-        let host = context.host
-        panel.onApplied = { path in
-            host.refreshDesktopImage()
-        }
     }
 
     public func start() {

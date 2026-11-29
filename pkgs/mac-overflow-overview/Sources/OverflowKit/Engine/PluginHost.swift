@@ -145,10 +145,6 @@ final class PluginHostHandle: PluginHost {
     func setOverlayRetreat(on: Bool, monitorID: MonitorId) {
         engine.setOverlayRetreat(on: on, monitorID: monitorID)
     }
-
-    func refreshDesktopImage() {
-        engine.refreshDesktopImage()
-    }
 }
 
 extension Engine {
@@ -227,9 +223,5 @@ extension Engine {
             monitor: monitor,
             corner: corner ?? ParkCorner.parkingCorner(for: monitor, monitors: store.monitors)
         )
-    }
-
-    public func refreshDesktopImage() {
-        desktopImage.refresh()
     }
 }

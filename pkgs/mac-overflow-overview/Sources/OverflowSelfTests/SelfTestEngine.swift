@@ -548,20 +548,22 @@ extension SelfTest {
             )
         }
         workspace.state.viewport = 492.5
-        workspace.maximized = 1
+        let pins = StaticLayoutPins()
+        engine.pins.add(pins)
+        pins.pin = LayoutPin(window: 1, solitary: false, releasedByPan: false)
 
         let context = engine.dropPlanContext(monitor: monitor, workspaceIndex: 0)
         check(
             context.targets[1] != nil,
-            "the maximized window is a planning target with its column off the page"
+            "the pinned window is a planning target with its column off the page"
         )
-        let onMaximized = context.contentPoint(Point(x: 900, y: 400))
+        let onPinned = context.contentPoint(Point(x: 900, y: 400))
         let planned = Model.planInsertion(
-            workspace.state, context.targets, onMaximized, dropArea: context.dropArea
+            workspace.state, context.targets, onPinned, dropArea: context.dropArea
         )
         check(
             planned?.referenceColumn == 0 && planned?.column == 1,
-            "a drop on the maximized window plans against its column"
+            "a drop on the pinned window plans against its column"
         )
     }
 

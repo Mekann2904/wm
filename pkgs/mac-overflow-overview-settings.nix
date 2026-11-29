@@ -161,6 +161,12 @@ lib.modules.evalModules {
                 };
                 default = { };
               };
+              maximize = mkOption {
+                type = types.submodule {
+                  options = { };
+                };
+                default = { };
+              };
               transitions = mkOption {
                 type = types.submodule {
                   options = { };

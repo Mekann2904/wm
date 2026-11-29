@@ -114,11 +114,13 @@ extension SelfTest {
         engine.panel = nil
 
         workspace.zen = 2
-        workspace.maximized = 3
+        let lingering = StaticLayoutPins(precedence: 0)
+        engine.pins.add(lingering)
+        lingering.pin = LayoutPin(window: 3, solitary: false, releasedByPan: false)
         let healedBoxes = engine.resolveTargetBoxes(monitor: monitor, workspaceIndex: 0)
         check(
-            workspace.maximized == nil,
-            "zen + lingering maximize: the flag heals away"
+            lingering.pin == nil,
+            "zen + lingering pin: the lower-precedence pin is released as the stale one"
         )
         check(
             healedBoxes[2] == expected,
@@ -178,22 +180,24 @@ extension SelfTest {
         Model.insert(&workspace.state, WindowId(2), nil, policy: policy)
         engine.focusedWindowID = 1
 
-        workspace.maximized = 1
+        let held = StaticLayoutPins(precedence: 0)
+        engine.pins.add(held)
+        held.pin = LayoutPin(window: 1, solitary: false, releasedByPan: false)
         _ = engine.setZen(on: true)
         check(
-            workspace.zen == 1 && workspace.maximized == nil,
-            "zen entry converts a held maximize into the centered view"
+            workspace.zen == 1 && held.pin == nil && held.released == [1],
+            "zen entry converts a held lower-precedence pin into the centered view"
         )
 
-        engine.toggleMaximize()
+        engine.setLayoutPinFill(.toggle, monitor: monitor.id, workspaceIndex: 0)
         check(
-            workspace.zenMaximized && workspace.maximized == nil,
-            "maximize chord in zen toggles the zen maximize, not the compositor flag"
+            workspace.zenMaximized,
+            "a fill toggle in zen toggles the zen maximize"
         )
-        engine.toggleMaximize()
+        engine.setLayoutPinFill(.toggle, monitor: monitor.id, workspaceIndex: 0)
         check(
             !workspace.zenMaximized,
-            "maximize chord in zen toggles back to the configured width"
+            "a second fill toggle in zen toggles back to the configured width"
         )
 
         engine.toggleZen()
@@ -201,11 +205,8 @@ extension SelfTest {
             workspace.zen == nil && !workspace.zenMaximized,
             "zen exit clears the zen maximize with the layout"
         )
-        engine.toggleMaximize()
-        check(
-            workspace.maximized == 1,
-            "outside zen the maximize chord is the ordinary maximize again"
-        )
+        check(engine.setLayoutPinFill(.toggle, monitor: monitor.id, workspaceIndex: 0) == false,
+              "outside zen a fill toggle reaches no provider")
     }
 
     mutating func zenOffAnywhereRules() {
@@ -498,11 +499,13 @@ extension SelfTest {
             "overview commit starts zen on the destination workspace"
         )
 
-        workspaces[1].maximized = WindowId(3)
+        let held = StaticLayoutPins(precedence: 0)
+        engine.pins.add(held)
+        held.pin = LayoutPin(window: WindowId(3), solitary: false, releasedByPan: false)
         engine.commitOverviewSelection(WindowId(4))
         check(
-            workspaces[1].zen == WindowId(4) && workspaces[1].maximized == nil,
-            "overview zen commit converts a held maximize (setZen parity)"
+            workspaces[1].zen == WindowId(4) && held.pin == nil,
+            "overview zen commit converts a held lower-precedence pin (setZen parity)"
         )
 
         workspaces[1].zen = nil
@@ -783,7 +786,7 @@ extension SelfTest {
         )
         check(
             store.install(
-                workspaces: [(1, state, [:], nil, 2, true)],
+                workspaces: [(1, state, [:], 2, true)],
                 activeID: 1,
                 for: 7
             ) && store.workspaces(for: 7)[0].zen == 2

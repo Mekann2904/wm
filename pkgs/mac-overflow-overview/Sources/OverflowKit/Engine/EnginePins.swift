@@ -124,10 +124,10 @@ extension Engine {
     }
 }
 
-/// The maximize and zen fields `Workspace` still carries. Deleted as
-/// `plugins/Maximize` and `plugins/Zen` take the fields over.
-final class WorkspaceFieldPins: LayoutOverride {
-    let precedence = 0
+/// The zen fields `Workspace` still carries. Deleted as `plugins/Zen` takes
+/// them over.
+final class WorkspaceZenPins: LayoutOverride {
+    let precedence = 1
     private unowned let engine: Engine
 
     init(engine: Engine) {
@@ -135,53 +135,30 @@ final class WorkspaceFieldPins: LayoutOverride {
     }
 
     func pin(in workspace: Workspace, monitor: MonitorInfo) -> LayoutPin? {
-        if let zen = workspace.zen {
-            workspace.maximized = nil
-            return LayoutPin(window: zen, solitary: true, releasedByPan: true)
-        }
-        if let maximized = workspace.maximized {
-            return LayoutPin(window: maximized, solitary: false, releasedByPan: false)
-        }
-        return nil
+        workspace.zen.map { LayoutPin(window: $0, solitary: true, releasedByPan: true) }
     }
 
     func frame(for pin: LayoutPin, in workspace: Workspace, monitor: MonitorInfo, area: Box) -> Box {
-        pin.solitary
-            ? Engine.zenTargetBox(
-                area: engine.zenArea(for: monitor),
-                widthFraction: workspace.zenMaximized ? 1.0 : engine.config.zen.widthFraction)
-            : area
+        Engine.zenTargetBox(
+            area: engine.zenArea(for: monitor),
+            widthFraction: workspace.zenMaximized ? 1.0 : engine.config.zen.widthFraction)
     }
 
     func setFill(_ action: FillAction, for pin: LayoutPin, in workspace: Workspace, monitor: MonitorInfo) {
-        if pin.solitary {
-            let fills = workspace.zenMaximized
-            workspace.zenMaximized = action == .on || (action == .toggle && !fills)
-            return
-        }
-        if action == .off || action == .toggle { workspace.maximized = nil }
+        let fills = workspace.zenMaximized
+        workspace.zenMaximized = action == .on || (action == .toggle && !fills)
     }
 
     func release(_ pin: LayoutPin, in workspace: Workspace, monitor: MonitorInfo) {
-        if pin.solitary {
-            guard workspace.zen == pin.window else { return }
-            workspace.zen = nil
-            workspace.zenMaximized = false
-        } else if workspace.maximized == pin.window {
-            workspace.maximized = nil
-        }
-    }
-
-    func carry(_ pin: LayoutPin, from: Workspace, to: Workspace, monitor: MonitorInfo) {
-        release(pin, in: from, monitor: monitor)
-        if !pin.solitary { to.maximized = pin.window }
+        guard workspace.zen == pin.window else { return }
+        workspace.zen = nil
+        workspace.zenMaximized = false
     }
 
     func selected(_ window: WindowId, pin: LayoutPin, in workspace: Workspace, monitor: MonitorInfo) -> Bool {
-        guard pin.solitary else { return false }
+        guard workspace.zen != nil else { return false }
         workspace.zen = window
         workspace.zenMaximized = false
-        workspace.maximized = nil
         return true
     }
 }

@@ -50,7 +50,8 @@ pluginSources.<Name> lists the directories under plugins/ in parentheses; the
 list equals the sorted directory names, so a new plugin directory is named
 there too. Every Feature.make("usage", ...) of a plugin's
 Swift files declares a usage whose first word starts with the plugin's name and
-a colon. Every Swift file under plugins/ and external/ carries no @testable and
+a colon, or keeps a core command name that Ipc.movedCommandNames lists. Every
+Swift file under plugins/ and external/ carries no @testable and
 no @_spi, and names no declaration whose tools/plugin-api.tsv row has the
 audience cli (the declaration followed by a dot).
 
@@ -242,8 +243,21 @@ def name_problems(places, core):
     return problems
 
 
+MOVED_NAMES = re.compile(r"movedCommandNames: Set<String> = \[(.*?)\]", re.S)
+
+
+def moved_command_names(root):
+    """The core command names a plugin may keep: `Ipc.movedCommandNames`."""
+    path = os.path.join(root, layout.CORE, "Support", "Ipc.swift")
+    if not os.path.exists(path):
+        return set()
+    match = MOVED_NAMES.search(read(path))
+    return set(re.findall(r'"([^"]+)"', match.group(1))) if match else set()
+
+
 def usage_problems(root):
     problems = []
+    moved = moved_command_names(root)
     for module in sorted(layout.plugins(root)):
         name = layout.plugin_name(module)
         for path in sorted(plugin_files(root, module)):
@@ -253,9 +267,11 @@ def usage_problems(root):
                 literal = USAGE_LITERAL.match(text, call.end())
                 if not literal:
                     problems.append(prefix + "a command usage is not a string literal, so its plugin name cannot be checked")
-                elif not literal.group(1).split(" ")[0].startswith(name + ":"):
-                    problems.append('%scommand usage "%s" does not start with the plugin name %s:'
-                                    % (prefix, literal.group(1), name))
+                else:
+                    command = literal.group(1).split(" ")[0]
+                    if not command.startswith(name + ":") and command not in moved:
+                        problems.append('%scommand usage "%s" does not start with the plugin name %s nor keep a moved core name (%s):'
+                                        % (prefix, literal.group(1), name, " ".join(sorted(moved))))
     return problems
 
 
@@ -659,7 +675,25 @@ def self_test():
     code, refusal, said = outcome(lambda: check(root, listed, "declared"))
     write(beta, good_beta)
     check_list.append(accepted == 0 and code == 1 and refusal is None
-                      and said == 'plugins/Beta/Plugin.swift:%d: command usage "ping" does not start with the plugin name beta:\n' % line)
+                      and said == 'plugins/Beta/Plugin.swift:%d: command usage "ping" does not start with the plugin name beta '
+                      'nor keep a moved core name ():\n' % line)
+    ipc_path = os.path.join(root, layout.CORE, "Support", "Ipc.swift")
+    os.makedirs(os.path.dirname(ipc_path), exist_ok=True)
+    write(ipc_path, "enum Ipc { static let movedCommandNames: Set<String> = [\n        \"ping\", \"measure-corners\",\n    ] }\n")
+    write(beta, commands % '        Feature.make("ping", on: Feature.self) { _, _ in .success() }\n')
+    code, refusal, said = outcome(lambda: check(root, listed, "declared"))
+    write(beta, commands % '        Feature.make("ping off", on: Feature.self) { _, _ in .success() }\n')
+    code_off, refusal_off, said_off = outcome(lambda: check(root, listed, "declared"))
+    write(beta, commands % '        Feature.make("measure", on: Feature.self) { _, _ in .success() }\n')
+    code_part, refusal_part, said_part = outcome(lambda: check(root, listed, "declared"))
+    os.remove(ipc_path)
+    os.rmdir(os.path.dirname(ipc_path))
+    write(beta, good_beta)
+    check_list.append(code == 0 and refusal is None and said == ""
+                      and code_off == 0 and refusal_off is None and said_off == ""
+                      and code_part == 1 and refusal_part is None and said_part == (
+                          'plugins/Beta/Plugin.swift:%d: command usage "measure" does not start with the plugin name beta '
+                          'nor keep a moved core name (measure-corners ping):\n' % line))
     usages = plugin("Delta", "external")
     entry_path = os.path.join(usages, "Plugin.swift")
     write(entry_path, commands % '        Feature.make("delta", on: Feature.self) { _, _ in .success() }\n')
@@ -668,7 +702,8 @@ def self_test():
     code_literal, refusal_literal, said_literal = outcome(lambda: check(root, ["Delta"], "selection"))
     gone(usages)
     check_list.append(code == 1 and code_literal == 1 and refusal is None and refusal_literal is None and said == (
-        'external/Delta/Plugin.swift:%d: command usage "delta" does not start with the plugin name delta:\n' % line)
+        'external/Delta/Plugin.swift:%d: command usage "delta" does not start with the plugin name delta '
+        'nor keep a moved core name ():\n' % line)
         and said_literal == "external/Delta/Plugin.swift:%d: a command usage is not a string literal, "
         "so its plugin name cannot be checked\n" % line)
     code, refusal, said = outcome(lambda: validate(["Alpha", "alpha-1"], "--plugins"))
@@ -722,7 +757,8 @@ def self_test():
            "README's list of the plugins/ directory names is compared with the directories, and a list that misses " \
            "one name or adds an extra name is refused with its line; a command " \
            "usage is read from both roots, and one that does not start with the plugin name and a colon, or is not a " \
-           "string literal, is refused with its file and line" % len(check_list)
+           "string literal, is refused with its file and line, while one keeping a name in Ipc.movedCommandNames passes" \
+           % len(check_list)
 
 
 def main():

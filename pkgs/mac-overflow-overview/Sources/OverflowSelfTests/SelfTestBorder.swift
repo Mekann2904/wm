@@ -97,12 +97,14 @@ extension SelfTest {
         engine.lastLayoutBoxes[30] = nil
         engine.store.activeWorkspace(for: a.id)!.state.columns.removeLast()
 
-        engine.store.activeWorkspace(for: a.id)!.maximized = 11
+        let pins = StaticLayoutPins()
+        engine.pins.add(pins)
+        pins.pin = LayoutPin(window: 11, solitary: false, releasedByPan: false)
         check(
             engine.ringHoverTarget(at: Point(x: 300, y: 400)) == 11,
-            "hover: a maximized window wins over the box the pointer overlaps"
+            "hover: a pinned window wins over the box the pointer overlaps"
         )
-        engine.store.activeWorkspace(for: a.id)!.maximized = nil
+        pins.pin = nil
 
         engine.store.activeWorkspace(for: a.id)!.zen = 11
         check(

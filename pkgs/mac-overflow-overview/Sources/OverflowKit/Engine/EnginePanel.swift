@@ -122,6 +122,19 @@ extension Engine {
         panel?.windows.values.contains(id) ?? false
     }
 
+    /// The side panel's dock is the build's reserved region: the monitor that
+    /// shows it when it is the one asked for.
+    func reservedRegionMonitor(on monitor: MonitorId) -> MonitorId? {
+        panelMonitor()?.id == monitor ? monitor : nil
+    }
+
+    func reservedRegionMonitor(window: WindowId?, at point: Point?) -> MonitorId? {
+        guard let monitor = panelMonitor() else { return nil }
+        if let window, isPanelWindow(window) { return monitor.id }
+        if let point, panelContains(point) { return monitor.id }
+        return nil
+    }
+
     func panelSelectedWindow() -> WindowId? {
         guard let state = panel else { return nil }
         return state.windows[state.selected]

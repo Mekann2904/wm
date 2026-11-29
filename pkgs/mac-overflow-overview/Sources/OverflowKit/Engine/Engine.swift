@@ -309,7 +309,7 @@ final class Engine {
             self?.handleFrameMismatch(id, target: target, observed: observed)
         }
         catalog.livenessProbe = { [weak self] id in self?.livenessProbe(id) ?? nil }
-        pins.add(WorkspaceFieldPins(engine: self))
+        pins.add(WorkspaceZenPins(engine: self))
     }
 
     static func shouldDeferReconcile(

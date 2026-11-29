@@ -189,7 +189,11 @@ extension SelfTest {
         engine.store.activeWorkspace(for: monitor.id)!.state = WorkspaceState(columns: [[record.windowID]])
 
         engine.focusedWindowID = record.windowID
-        engine.toggleMaximize()
+        let pins = StaticLayoutPins()
+        pins.fillsArea = true
+        engine.pins.add(pins)
+        pins.pin = LayoutPin(window: record.windowID, solitary: false, releasedByPan: false)
+        engine.relayout(monitor: monitor, animated: false)
         let stored = engine.resolveTargetBoxes(monitor: monitor, workspaceIndex: 0)[record.windowID]
         guard let stored else {
             check(false, "menu-bar-less display: fixture resolves a target for the maximized window")

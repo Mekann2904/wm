@@ -6,6 +6,7 @@ import ControllerMode
 import Dns
 import InputProfile
 import Launcher
+import Maximize
 import Transitions
 import Wallpaper
 import OverflowKit
@@ -20,6 +21,7 @@ enum InstalledPlugins {
         (name: "dns", daemon: nil, bar: Dns.Feature.self),
         (name: "input-profile", daemon: InputProfile.Feature.self, bar: nil),
         (name: "launcher", daemon: Launcher.Feature.self, bar: nil),
+        (name: "maximize", daemon: Maximize.Feature.self, bar: nil),
         (name: "transitions", daemon: Transitions.Feature.self, bar: nil),
         (name: "wallpaper", daemon: Wallpaper.Feature.self, bar: nil),
     ]

@@ -91,7 +91,6 @@ enum StatePersistence {
         public var id: Int
         public var state: WorkspaceState
         public var floating: [FloatingPlacement]
-        public var maximized: WindowId?
         public var zen: WindowId?
         public var zenMaximized: Bool?
         public var graftedFrom: String?
@@ -102,7 +101,6 @@ enum StatePersistence {
             id: Int,
             state: WorkspaceState,
             floating: [FloatingPlacement] = [],
-            maximized: WindowId? = nil,
             zen: WindowId? = nil,
             zenMaximized: Bool? = nil,
             graftedFrom: String? = nil,
@@ -112,7 +110,6 @@ enum StatePersistence {
             self.id = id
             self.state = state
             self.floating = floating
-            self.maximized = maximized
             self.zen = zen
             self.zenMaximized = zenMaximized
             self.graftedFrom = graftedFrom
@@ -226,9 +223,6 @@ enum StatePersistence {
                 if let displayed = workspace.state.displayedPage, !tiled.contains(displayed.anchorWindow) {
                     return "workspace \(workspace.id) displays a page anchored on the absent window \(displayed.anchorWindow)"
                 }
-                if let maximized = workspace.maximized, !tiled.contains(maximized) {
-                    return "workspace \(workspace.id) maximizes the absent window \(maximized)"
-                }
                 if let zen = workspace.zen, !tiled.contains(zen) {
                     return "workspace \(workspace.id) holds the absent window \(zen) in zen"
                 }
@@ -283,9 +277,6 @@ enum StatePersistence {
                     !liveIds.contains(displayed.anchorWindow)
                 {
                     updated.state.displayedPage = nil
-                }
-                if let maximized = updated.maximized, !liveIds.contains(maximized) {
-                    updated.maximized = nil
                 }
                 if let zen = updated.zen, !liveIds.contains(zen) {
                     updated.zen = nil

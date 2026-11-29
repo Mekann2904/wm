@@ -38,7 +38,6 @@ extension SelfTest {
         original.state = WorkspaceState(columns: [[first.windowID]], focused: first.windowID)
         unchanged.state = WorkspaceState(columns: [[second.windowID]], focused: second.windowID)
         original.zen = first.windowID
-        unchanged.maximized = second.windowID
         engine.focusedWindowID = second.windowID
         let primaryEpoch = engine.contextEpoch(on: primary.id)
         let secondaryEpoch = engine.contextEpoch(on: secondary.id)
@@ -53,7 +52,6 @@ extension SelfTest {
         engine.spaceChangeConfirmTimer?.fire()
         check(!engine.isCurrent(primaryEpoch) && engine.isCurrent(secondaryEpoch), "a native switch expires only its display's epoch")
         check(engine.store.activeWorkspace(for: secondary.id) === unchanged, "native switch preserves the unchanged display's exact workspace")
-        check(engine.store.activeWorkspace(for: secondary.id)?.maximized == second.windowID, "native switch preserves unchanged-display maximize")
         check(engine.focusedWindowID == second.windowID, "switching one display preserves acknowledged focus owned by another")
         unchanged.state.viewport = 123
         primarySpace = 7
@@ -284,9 +282,11 @@ extension SelfTest {
         let original = engine.store.activeWorkspace(for: first.id)!
         original.state = WorkspaceState(columns: [[stayed.windowID], [tiled.windowID]], focused: tiled.windowID)
         original.floating[floating.windowID] = floating.frame
-        original.maximized = tiled.windowID
         original.zen = tiled.windowID
         original.zenMaximized = true
+        let pins = StaticLayoutPins(precedence: 0)
+        engine.pins.add(pins)
+        pins.pin = LayoutPin(window: tiled.windowID, solitary: false, releasedByPan: false)
         engine.pinnedPlacements[pinned.windowID] = Engine.PinnedPlacement(monitor: first.id, frame: pinned.frame)
         engine.commitSpaceChange(to: 9, on: first.id)
         let destination = engine.store.activeWorkspace(for: second.id)!
@@ -301,7 +301,8 @@ extension SelfTest {
         engine.focusedWindowID = tiled.windowID
         engine.commitSpaceChange(to: 7, on: first.id)
         check(original.state.columns == [[stayed.windowID]] && original.floating.isEmpty, "incoming list removes only members no longer on its native Space")
-        check(original.maximized == nil && original.zen == nil && !original.zenMaximized, "incoming pruning removes foreign publication overrides")
+        check(original.zen == nil && !original.zenMaximized, "incoming pruning removes foreign zen")
+        check(pins.pin == nil, "incoming pruning releases a pin whose window left the native Space")
         check(destination.state.columns == [[tiled.windowID]] && destination.floating[floating.windowID] == floating.frame, "incoming pruning never deletes the other display's legitimate membership")
         check(engine.pinnedPlacements[pinned.windowID]?.monitor == second.id, "hibernated pinned placement cannot overwrite its new visible owner")
         check(engine.focusedWindowID == tiled.windowID, "pruning a stale copy preserves visible destination focus")

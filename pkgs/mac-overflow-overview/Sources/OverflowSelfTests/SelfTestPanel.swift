@@ -3004,21 +3004,34 @@ extension SelfTest {
         )
     }
 
-    mutating func panelFullscreenCommandIsIdempotent() {
+    /// The panel's dock is the build's reserved region; a plugin reaching it
+    /// through the host fills it or returns it to the dock, set rather than toggled.
+    mutating func panelReservedRegionFillIsIdempotent() {
+        let monitor = MonitorInfo(id: 1, workArea: Box(x: 0, y: 0, width: 1000, height: 800), frame: Box(x: 0, y: 0, width: 1000, height: 800))
         var config = Config()
         config.panel.apps = [Config.PanelAppConfig(ownerName: "self-test")]
         let delegate = DaemonDelegate(load: ConfigLoad(config: config), configPath: "")
+        delegate.engine.store.replaceMonitorsPreservingContexts([monitor])
+        delegate.engine.catalog.register(Self.isolatedRecord(WindowId(10), on: monitor, space: 7))
         delegate.engine.panel = Engine.PanelState(windows: [0: WindowId(10)], selected: 0, open: true)
         delegate.engine.focusedWindowID = WindowId(10)
-        for (action, expected) in [("off", false), ("on", true), ("on", true), ("off", false), ("off", false)] {
-            let response = delegate.perform(Ipc.Request(command: "fullscreen", args: [action]))
-            check(response.ok, "panel fullscreen \(action) succeeds")
-            check(delegate.engine.panelMaximized == expected, "panel fullscreen \(action) sets, rather than toggles, its state")
+        let host = PluginHostHandle(engine: delegate.engine, owner: "self-test")
+        check(host.reservedRegionMonitor(window: WindowId(10), at: nil) == monitor.id,
+              "a focused panel window reports its monitor as the reserved region")
+        delegate.engine.focusedWindowID = nil
+        check(host.reservedRegionMonitor(window: nil, at: nil) == nil, "no panel focus and no pointer report no region")
+        let dock = delegate.engine.panelFrame(for: monitor)
+        check(host.reservedRegionMonitor(window: nil, at: Point(x: dock.x + dock.width / 2, y: dock.y + dock.height / 2)) == monitor.id,
+              "the pointer over the dock reports its monitor as the reserved region")
+        check(host.reservedRegionMonitor(window: nil, at: Point(x: 300, y: 700)) == nil,
+              "the pointer over the columns reports no region")
+        for (action, expected) in [(FillAction.off, false), (.on, true), (.on, true), (.off, false), (.off, false)] {
+            host.setReservedRegionFill(action, on: monitor.id)
+            check(delegate.engine.panelMaximized == expected, "reserved region fill \(action) sets, rather than toggles, its state")
         }
         let before = delegate.engine.panelMaximized
-        let invalid = delegate.perform(Ipc.Request(command: "fullscreen", args: ["invalid"]))
-        check(!invalid.ok, "invalid fullscreen action fails even with panel focus")
-        check(delegate.engine.panelMaximized == before, "invalid fullscreen action leaves the panel unchanged")
+        host.setReservedRegionFill(.toggle, on: monitor.id + 1)
+        check(delegate.engine.panelMaximized == before, "a fill on a monitor without the dock changes nothing")
     }
 
     mutating func panelMaximizeCoversTiling() {

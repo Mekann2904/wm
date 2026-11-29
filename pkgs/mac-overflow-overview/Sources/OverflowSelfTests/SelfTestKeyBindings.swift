@@ -111,7 +111,7 @@ extension SelfTest {
             cmd+y = none extra
             """
         )
-        let resolved = KeyBindings.resolve(load.binds, pluginCommands: ["caps-overlay:toggle", "wallpaper:toggle"])
+        let resolved = KeyBindings.resolve(load.binds, pluginCommands: ["caps-overlay:toggle", "fullscreen", "wallpaper:toggle"])
         check(
             resolved.table == [
                 Chord(modifiers: [.command, .shift], keyCode: 4): Ipc.Request(command: "move", args: ["left"]),
@@ -120,7 +120,7 @@ extension SelfTest {
                 Chord(modifiers: .command, keyCode: 13): Ipc.Request(command: "wallpaper:toggle"),
                 Chord(modifiers: .command, keyCode: 4): Ipc.Request(command: "close"),
             ],
-            "a binding is quoted or bare, none unbinds the chord, an installed plugin's command binds with or without a chord of its own, and the last of two lines wins"
+            "a binding is quoted or bare, none unbinds the chord, an installed plugin's command (under its moved core name too) binds, and the last of two lines wins"
         )
         check(
             resolved.issues.map(\.description) == [

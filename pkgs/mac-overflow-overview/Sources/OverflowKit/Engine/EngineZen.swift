@@ -41,7 +41,7 @@ extension Engine {
             guard context.workspace.zen != focused else { return true }
             context.workspace.zen = focused
             context.workspace.zenMaximized = false
-            context.workspace.maximized = nil
+            releaseLayoutPins(monitor: context.monitor.id, workspaceIndex: location.index, except: zenPinsEntry)
             if panel?.open == true {
                 _ = setPanel(.off)
             }
@@ -54,6 +54,10 @@ extension Engine {
         relayout(monitor: context.monitor, animated: transitionsAnimate)
         Trace.log("zen id=\(String(describing: context.workspace.zen)) on=\(on)")
         return true
+    }
+
+    var zenPinsEntry: any LayoutOverride {
+        pins.providers.first { $0 is WorkspaceZenPins }!
     }
 
     /// Asks the provider of the workspace's pin to take `id` as a click selected
@@ -202,7 +206,7 @@ extension Engine {
             _ = setPanel(.off)
         }
         context.workspace.zen = id
-        context.workspace.maximized = nil
+        releaseLayoutPins(monitor: context.monitor.id, workspaceIndex: location.index, except: zenPinsEntry)
         context.workspace.zenMaximized = false
         noteInput(on: context.monitor.id)
         if focusedWindowID != id {

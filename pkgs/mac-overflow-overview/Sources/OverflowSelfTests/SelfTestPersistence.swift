@@ -244,8 +244,8 @@ extension SelfTest {
               "the columns restore")
         check(workspaces[0].floating[30] == Box(x: 10, y: 10, width: 100, height: 100), "the floating placement restores")
         check(engine.visibleColumns(on: monitor.id) == 3, "the display's column density restores")
-        check(engine.layoutPin(monitor: monitor.id, workspaceIndex: 0)?.window == 12,
-              "the maximized key still reaches the pin while the fields are the provider")
+        check(engine.layoutPin(monitor: monitor.id, workspaceIndex: 0) == nil,
+              "the maximized key is a plugin's to read; the engine ignores it")
         check(engine.layoutPin(monitor: monitor.id, workspaceIndex: 1)?.solitary == true,
               "the zen key still reaches the pin while the fields are the provider")
         let path = NSTemporaryDirectory() + "mac-overflow-premigration-\(UUID().uuidString).json"
@@ -491,8 +491,8 @@ extension SelfTest {
         check(
             store.install(
                 workspaces: [
-                    (1, WorkspaceState(), [:], nil, nil, false),
-                    (1, WorkspaceState(), [:], nil, nil, false)
+                    (1, WorkspaceState(), [:], nil, false),
+                    (1, WorkspaceState(), [:], nil, false)
                 ],
                 activeID: 1,
                 for: 7
@@ -502,8 +502,8 @@ extension SelfTest {
         check(
             store.install(
                 workspaces: [
-                    (1, WorkspaceState(), [:], nil, nil, false),
-                    (4, WorkspaceState(), [:], nil, nil, false)
+                    (1, WorkspaceState(), [:], nil, false),
+                    (4, WorkspaceState(), [:], nil, false)
                 ],
                 activeID: 4,
                 for: 7
@@ -518,8 +518,8 @@ extension SelfTest {
         check(
             store.install(
                 workspaces: [
-                    (2, second, [30: Box(x: 1, y: 2, width: 3, height: 4)], 20, nil, false),
-                    (3, third, [:], nil, nil, false)
+                    (2, second, [30: Box(x: 1, y: 2, width: 3, height: 4)], 20, false),
+                    (3, third, [:], nil, false)
                 ],
                 activeID: 2,
                 for: 7
@@ -528,10 +528,6 @@ extension SelfTest {
         )
         check(store.workspaceIDs(for: 7) == [2, 3], "reinstall replaces workspace list")
         check(store.workspaces(for: 7)[0].state.columns == [[20]], "reinstall restores columns")
-        check(
-            store.workspaces(for: 7)[0].maximized == 20,
-            "reinstall restores the maximize flag"
-        )
         check(
             store.workspaces(for: 7)[0].floating[30] == Box(x: 1, y: 2, width: 3, height: 4),
             "reinstall restores floating frames"
@@ -568,10 +564,9 @@ extension SelfTest {
                         placement(20, .userFloating),
                         placement(21, .naturallyFloating),
                         placement(22, .userFloating)
-                    ],
-                    maximized: 12
+                    ]
                 ),
-                StatePersistence.WorkspaceSnapshot(id: 3, state: deadColumn, floating: [], maximized: nil)
+                StatePersistence.WorkspaceSnapshot(id: 3, state: deadColumn, floating: [])
             ],
             pinned: [placement(30, .userFloating), placement(31, .naturallyFloating)]
         )
@@ -619,10 +614,6 @@ extension SelfTest {
             sighted.deferredModes == [20: .userFloating, 30: .userFloating],
             "sighted restore defers kept dispositions (naturallyFloating stays nil)"
         )
-        check(
-            sighted.workspaces[0].maximized == 12,
-            "restore plan never touches the maximize flag"
-        )
     }
 
     mutating func sightedRestorePruningKeepsStateSaveable() {
@@ -659,7 +650,7 @@ extension SelfTest {
             guard
                 store.install(
                     workspaces: plan.workspaces.map {
-                        ($0.id, $0.state, $0.floatingFrames, $0.maximized, $0.zen, $0.zenMaximized ?? false)
+                        ($0.id, $0.state, $0.floatingFrames, $0.zen, $0.zenMaximized ?? false)
                     },
                     activeID: monitorSnapshot.activeWorkspaceID,
                     for: monitor.id)
@@ -669,7 +660,7 @@ extension SelfTest {
                     monitorID: monitor.id,
                     activeWorkspaceID: monitorSnapshot.activeWorkspaceID,
                     workspaces: store.workspaces(for: monitor.id).map {
-                        .init(id: $0.id, state: $0.state, maximized: $0.maximized)
+                        .init(id: $0.id, state: $0.state)
                     })
             ])
             let path = NSTemporaryDirectory() + "mac-overflow-restore-groups-\(UUID().uuidString).json"

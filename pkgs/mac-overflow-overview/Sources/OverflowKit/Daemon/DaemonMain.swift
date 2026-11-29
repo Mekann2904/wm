@@ -395,33 +395,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
                 return answer(engine.setColumns(.count(count), monitorID: monitorID), request.command)
             }
 
-        case "fullscreen":
-            let action = args.first ?? "toggle"
-            guard action == "on" || action == "off" || action == "toggle" else {
-                return .failure("fullscreen: expected toggle|on|off, got `\(action)`")
-            }
-            if engine.focusedWindowID.map({ engine.isPanelWindow($0) }) == true
-                || engine.pointerOverShownPanel() {
-                switch action {
-                case "on":
-                    engine.setPanelMaximize(on: true)
-                case "off":
-                    engine.setPanelMaximize(on: false)
-                default:
-                    engine.togglePanelMaximize()
-                }
-                return .success()
-            }
-            switch action {
-            case "on":
-                engine.setMaximize(on: true)
-            case "off":
-                engine.setMaximize(on: false)
-            default:
-                engine.toggleMaximize()
-            }
-            return .success()
-
         case "panel":
             let action = args.first ?? "toggle"
             switch action {

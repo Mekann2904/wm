@@ -29,7 +29,7 @@ moo = pkgs.callPackage ./pkgs/mac-overflow-overview.nix {
 | `extraFrameworks` | 各名前がpluginのcompile行とlink行に`-framework <name>`として乗る。他のescape hatchはない |
 | `settings` | [nixの`settings`引数](#nixのsettings引数)。`null`ならbuildの出力をそのまま返す |
 
-- `pluginSources.<Name>`はpluginのSwift fileを置いたdirectory (または`$out`がそれであるderivation)。名前は属性名で、store pathの末尾ではない。Swiftのidentifier (`[A-Za-z_][A-Za-z0-9_]*`) でなければならず、coreのunit名 (`Model`、`Engine`など)、予約名 (`OverflowKit`、`OverflowSelfTests`、`mac-overflow-overview`)、このrepositoryの`plugins/`にあるdirectory名 (`ActiveBorder`、`AgentMonitor`、`BarClock`、`CapsOverlay`、`ControllerMode`、`Dns`、`InputProfile`、`Launcher`、`Transitions`、`Wallpaper`) は使えない。
+- `pluginSources.<Name>`はpluginのSwift fileを置いたdirectory (または`$out`がそれであるderivation)。名前は属性名で、store pathの末尾ではない。Swiftのidentifier (`[A-Za-z_][A-Za-z0-9_]*`) でなければならず、coreのunit名 (`Model`、`Engine`など)、予約名 (`OverflowKit`、`OverflowSelfTests`、`mac-overflow-overview`)、このrepositoryの`plugins/`にあるdirectory名 (`ActiveBorder`、`AgentMonitor`、`BarClock`、`CapsOverlay`、`ControllerMode`、`Dns`、`InputProfile`、`Launcher`、`Maximize`、`Transitions`、`Wallpaper`) は使えない。
 
 `settings`を渡すと、出力の`bin/mac-overflow-overview`は`--config <storeのconfig.toml>`を先頭に付けてbinaryを起動するwrapperになる。設定を変えると、そのwrapperと`config.toml`だけがbuildし直る。
 
@@ -69,7 +69,7 @@ broker appのbundle identifierと署名はdaemonのderivationから分かれて�
 | `move-node-to-workspace <N\|next\|prev> [--follow]` | windowを別のworkspaceへ移す |
 | `pan <+N\|-N>` | 横にpanする |
 | `columns <2\|3\|4\|next\|prev>` | 表示するcolumn数を変える |
-| `fullscreen [toggle\|on\|off]` | maximize |
+| `fullscreen [toggle\|on\|off]` | maximize。`Maximize` pluginのcommand (coreの名前のまま) |
 | `overview <toggle\|on\|off>` | overview |
 | `close` | focused windowを閉じる |
 | `panel <toggle\|on\|off\|next\|prev>` | side panel |
@@ -77,7 +77,7 @@ broker appのbundle identifierと署名はdaemonのderivationから分かれて�
 | `reload-config` | 設定を読み直す |
 | `prepare-restart` | 再起動の前に駐機windowを元に戻す |
 
-pluginのcommandは`<plugin>:<verb>`である (`caps-overlay:toggle`、`wallpaper:toggle`、`launcher:double-tap`)。coreのcommand名に`:`は含まれない。
+pluginのcommandは`<plugin>:<verb>`である (`caps-overlay:toggle`、`wallpaper:toggle`、`launcher:double-tap`)。coreのcommand名に`:`は含まれない。`fullscreen`と`measure-corners`はcoreからpluginへ移ったcommandで、`:`なしの名前のまま出す。`plugins`から外すとそのcommandは`unknown command`になる。
 
 どのcommandも先頭の2引数を`--config PATH`として受け取る。`PATH`を読むのは`daemon`と`bar`だけである。`--config`は先頭でのみ読み、`PATH`なしの`--config`はusage行をstderrに出してexit 2する。
 

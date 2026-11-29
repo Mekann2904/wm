@@ -47,7 +47,6 @@ guard let request = Ipc.parseArguments(arguments, pluginCommands: pluginCommandN
               move-node-to-workspace <N|next|prev> [--follow]
               pan <+N|-N>
               columns <2|3|4|next|prev> [--monitor DISPLAY_ID]
-              fullscreen [toggle|on|off]
               overview <toggle|on|off>
               panel <toggle|on|off>
               zen <toggle|on|off|swap window-id>

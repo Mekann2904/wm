@@ -92,6 +92,26 @@ public protocol PluginHost: AnyObject {
     func layoutPin(monitor: MonitorId, workspaceIndex: Int) -> LayoutPin?
     /// The frame the effective pin of the workspace takes on screen.
     func layoutPinFrame(monitor: MonitorId, workspaceIndex: Int) -> Box?
+    /// `fullscreen` reached the effective pin of the workspace; false when there is none.
+    @discardableResult func setLayoutPinFill(_ action: FillAction, monitor: MonitorId, workspaceIndex: Int) -> Bool
+    /// Ends every pin in the workspace except the caller's own (a plugin taking the workspace over).
+    @discardableResult func displaceLayoutPins(monitor: MonitorId, workspaceIndex: Int) -> Bool
+    /// Where the engine placed `window`: its monitor and workspace index, nil when it is not a tiled member.
+    func assignment(of window: WindowId) -> (monitor: MonitorId, index: Int)?
+    /// The native Space the monitor shows, nil when the session has none.
+    func spaceID(for monitor: MonitorId) -> Int?
+    /// Moves the input focus to the window the pointer is on before a command acts on the focused window.
+    func alignInputFocusToPointer()
+    /// The pointer in the engine's screen coordinates, nil when it cannot be read.
+    func pointerLocation() -> Point?
+    /// Records a user's input on the monitor and relayouts it with the build's transitions.
+    func relayout(monitor: MonitorId)
+    /// Asks the engine to focus `window` as a command would; false when it was refused.
+    @discardableResult func requestFocus(_ window: WindowId) -> Bool
+    /// The monitor whose reserved region shows `window` or contains `point`, nil when neither.
+    func reservedRegionMonitor(window: WindowId?, at point: Point?) -> MonitorId?
+    /// `fullscreen` reached the reserved region on `monitor`: it covers the whole tiling area or returns to its dock.
+    func setReservedRegionFill(_ action: FillAction, on monitor: MonitorId)
     @discardableResult func add(chord: PluginChordSpec) -> Bool
     @discardableResult func add(optionTap: PluginTapSpec) -> Bool
     @discardableResult func add(hold: PluginHoldSpec) -> Bool

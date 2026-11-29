@@ -202,8 +202,7 @@ extension SelfTest {
         let zen = Self.engineFixture(monitors: [monitor])
         zen.store.activeWorkspace(for: monitor.id)!.state.columns = [[7]]
         zen.store.activeWorkspace(for: monitor.id)!.zen = 7
-        zen.store.activeWorkspace(for: monitor.id)!.maximized = 7
-        check(zen.audit().isEmpty, "zen with maximized between assignment and publish is legal")
+        check(zen.audit().isEmpty, "zen between assignment and publish is legal")
 
         let viewport = Self.engineFixture(monitors: [monitor])
         viewport.store.activeWorkspace(for: monitor.id)!.state.viewport = 100
@@ -331,8 +330,6 @@ extension SelfTest {
             ("moveWindow", { engine.moveWindow(direction: .right) }),
             ("moveNodeToWorkspace", { _ = engine.moveNodeToWorkspace(target: .id(2), follow: false) }),
             ("setColumns", { _ = engine.setColumns(.count(3), monitorID: monitor.id) }),
-            ("toggleMaximize", { engine.toggleMaximize() }),
-            ("setMaximize", { engine.setMaximize(on: true) }),
             ("toggleZen", { engine.toggleZen() }),
             ("setZen", { _ = engine.setZen(on: true) }),
             ("setZenMaximize", { engine.setZenMaximize(on: true) }),

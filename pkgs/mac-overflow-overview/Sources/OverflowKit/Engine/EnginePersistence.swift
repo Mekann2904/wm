@@ -63,7 +63,6 @@ extension Engine {
         _ workspace: Workspace,
         state: WorkspaceState,
         floating: [StatePersistence.FloatingPlacement],
-        maximized: WindowId?,
         zen: WindowId?,
         zenMaximized: Bool
     ) -> StatePersistence.WorkspaceSnapshot {
@@ -71,7 +70,6 @@ extension Engine {
             id: workspace.id,
             state: state,
             floating: floating,
-            maximized: maximized,
             zen: zen,
             zenMaximized: zenMaximized,
             graftedFrom: workspace.graftedFrom,
@@ -131,7 +129,6 @@ extension Engine {
                     floating: workspace.floating.compactMap { id, frame in
                         floatingPlacement(id: id, frame: frame)
                     }.sorted { $0.id < $1.id },
-                    maximized: pinnedMember(workspace.maximized, of: workspace),
                     zen: pinnedMember(workspace.zen, of: workspace),
                     zenMaximized: pinnedMember(workspace.zen, of: workspace) != nil && workspace.zenMaximized
                 )
@@ -184,7 +181,6 @@ extension Engine {
                         workspace,
                         state: state,
                         floating: floating,
-                        maximized: workspace.maximized.flatMap { tiled.contains($0) ? $0 : nil },
                         zen: workspace.zen.flatMap { tiled.contains($0) ? $0 : nil },
                         zenMaximized: workspace.zen.map { tiled.contains($0) } == true && workspace.zenMaximized
                     )
@@ -343,7 +339,7 @@ extension Engine {
         let frame = saved.monitorFrame
         let store = WorkspaceStore(monitors: [MonitorInfo(id: saved.monitorID, workArea: frame ?? Box(), frame: frame ?? Box(), uuid: saved.displayUUID)])
         guard store.install(workspaces: saved.workspaces.map {
-            ($0.id, $0.state, $0.floatingFrames, $0.maximized, $0.zen, $0.zenMaximized ?? false)
+            ($0.id, $0.state, $0.floatingFrames, $0.zen, $0.zenMaximized ?? false)
         }, activeID: saved.activeWorkspaceID, for: saved.monitorID) else { return false }
         Self.reinstateGraftMarkers(from: saved, in: store, for: saved.monitorID)
         let placements = saved.workspaces.flatMap(\.floating) + saved.pinned
@@ -496,7 +492,6 @@ extension Engine {
                     $0.id,
                     $0.state,
                     $0.floatingFrames.mapValues(translated),
-                    $0.maximized,
                     $0.zen,
                     $0.zenMaximized ?? false
                 ) },

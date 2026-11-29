@@ -17,4 +17,20 @@ enum ClockStyle {
     static func textColor(alpha: Double) -> NSColor {
         NSColor.white.withAlphaComponent(CGFloat(alpha))
     }
+
+    static let titleHeight: CGFloat = 44
+
+    static let bodyExtent: CGFloat = 456
+
+    static let heroHeight: CGFloat = 116
+
+    static let headerHeight: CGFloat = 44
+
+    static let weekdayHeight: CGFloat = 30
+
+    static let rowHeight: CGFloat = 42
+
+    static let paddingH: CGFloat = 18
+
+    static let gridBottomPadding: CGFloat = 16
 }

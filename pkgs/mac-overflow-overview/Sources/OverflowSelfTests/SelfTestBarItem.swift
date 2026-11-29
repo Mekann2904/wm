@@ -92,16 +92,12 @@ extension SelfTest {
             "the gap between items and an empty frame list never hit"
         )
 
-        let width = CalendarPopupPanel.size(forScreenWidth: 1512, notchWidth: 347, columns: 2).width
-        func makePopup(contentTopInset: CGFloat, onCloseRequested: @escaping () -> Void = {}) -> CalendarPopupView {
-            CalendarPopupView(
-                frame: NSRect(x: 0, y: 0, width: width, height: CalendarPopupPanel.defaultHeight + contentTopInset),
-                month: BarCalendarSpec(year: 2026, month: 11),
-                timeZone: .current,
+        let width = PopupPanel.size(forScreenWidth: 1512, notchWidth: 347, columns: 2, height: 500).width
+        func makePopup(contentTopInset: CGFloat, onCloseRequested: @escaping () -> Void = {}) -> PopupView {
+            PopupView(
+                frame: NSRect(x: 0, y: 0, width: width, height: 500 + contentTopInset),
                 contentTopInset: contentTopInset,
                 columns: 2,
-                onNavigate: { _ in },
-                onTodayRequested: {},
                 onCloseRequested: onCloseRequested
             )
         }
@@ -113,35 +109,44 @@ extension SelfTest {
         }
 
         let heading = FixtureItem(68)
+        let body = FixtureItem(456)
         let cards = FixtureItem(164)
         let controller = FixtureItem(58)
         let popup = makePopup(contentTopInset: 0)
-        popup.setBarItems(heading: [heading], section: [cards, controller])
-        let opened = heading.shownCount == 1 && cards.shownCount == 1 && controller.shownCount == 1
+        popup.setBarItems(heading: [heading], body: body, section: [cards, controller])
+        let opened = heading.shownCount == 1 && body.shownCount == 1 && cards.shownCount == 1 && controller.shownCount == 1
             && heading.frame == NSRect(x: 540, y: 456, width: 68, height: 44)
             && cards.frame == NSRect(x: 520, y: 278, width: 520, height: 164)
             && controller.frame == NSRect(x: 520, y: 206, width: 520, height: 58)
+        check(
+            body.frame == NSRect(x: 0, y: 0, width: 520, height: 500),
+            "a body item takes the popup's left column from the bottom to the content top at the popup column width"
+        )
         popup.mouseDown(with: leftPress(at: NSPoint(x: 600, y: 300)))
         popup.mouseDown(with: leftPress(at: NSPoint(x: 580, y: 480)))
         popup.mouseDown(with: leftPress(at: NSPoint(x: 100, y: 450)))
         check(
             cards.presses.count == 1 && cards.presses[0].button == .left && cards.presses[0].point == NSPoint(x: 80, y: 22)
                 && heading.presses.count == 1 && heading.presses[0].button == .left && heading.presses[0].point == NSPoint(x: 40, y: 24)
+                && body.presses.count == 1 && body.presses[0].button == .left && body.presses[0].point == NSPoint(x: 100, y: 450)
                 && controller.presses.isEmpty,
-            "a left press in the popup reaches the heading or section item containing the point, in the item's own coordinates, and nothing else"
+            "a left press in the popup reaches the body, heading or section item containing the point, in the item's own coordinates, and nothing else"
         )
         popup.removeBarItems()
         check(
-            opened && heading.hiddenCount == 1 && cards.hiddenCount == 1 && controller.hiddenCount == 1
-                && !heading.isPlaced && !cards.isPlaced && !controller.isPlaced,
-            "a popup shows its heading and sections at the slot frames and hides them all when it closes"
+            opened && heading.hiddenCount == 1 && body.hiddenCount == 1 && cards.hiddenCount == 1 && controller.hiddenCount == 1
+                && !heading.isPlaced && !body.isPlaced && !cards.isPlaced && !controller.isPlaced,
+            "a popup shows its heading, body and sections at the slot frames and hides them all when it closes"
         )
 
         var closes = 0
         let notchedPopup = makePopup(contentTopInset: 37, onCloseRequested: { closes += 1 })
-        notchedPopup.setBarItems(heading: [heading], section: [cards, controller])
+        notchedPopup.setBarItems(heading: [heading], body: body, section: [cards, controller])
         notchedPopup.mouseDown(with: leftPress(at: NSPoint(x: 600, y: 520)))
-        check(closes == 1 && cards.presses.count == 1, "a press in the popup's top inset closes it without reaching an item")
+        check(
+            closes == 1 && body.frame == NSRect(x: 0, y: 0, width: 520, height: 500) && cards.presses.count == 1,
+            "a press in the popup's top inset closes it without reaching an item, and the body still starts at the popup's bottom"
+        )
 
         cards.size = 100
         cards.onExtentChanged?()
@@ -181,10 +186,12 @@ extension SelfTest {
         check(
             near(BarGeometry.popupWidth(screenWidth: 1512, notchWidth: 347, columns: 1), 520.5)
                 && BarGeometry.popupColumnWidth(totalWidth: 520.5, columns: 1) == 520
-                && BarGeometry.popupColumns(extents: [], titleBottom: 456) == 1
-                && BarGeometry.popupColumns(extents: [58], titleBottom: 456) == 2
-                && BarGeometry.popupColumns(extents: [427], titleBottom: 456) == 1,
-            "a popup with no placed section is one column of notch * 1.5; a placed section makes it two"
+                && BarGeometry.popupColumns(bodyExtent: 0, sectionExtents: [], titleHeight: 44) == 0
+                && BarGeometry.popupColumns(bodyExtent: 0, sectionExtents: [58], titleHeight: 44) == 1
+                && BarGeometry.popupColumns(bodyExtent: 456, sectionExtents: [], titleHeight: 44) == 1
+                && BarGeometry.popupColumns(bodyExtent: 456, sectionExtents: [58], titleHeight: 44) == 2
+                && BarGeometry.popupColumns(bodyExtent: 456, sectionExtents: [427], titleHeight: 44) == 1,
+            "a popup with no body and no placed section has no columns, a placed body or section is one column of notch * 1.5, and both are two"
         )
 
         weak var shownItem: FixtureItem?

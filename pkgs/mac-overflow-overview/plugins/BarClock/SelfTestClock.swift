@@ -7,6 +7,8 @@ extension Feature: PluginSelfTests {
     public static let selfTests: [SelfTestSuite] = [
         { test in clockFormatting(&test) },
         { test in clockGeometryRules(&test) },
+        { test in calendarRules(&test) },
+        { test in calendarItemRules(&test) },
         { test in clockStyleRules(&test) },
         { test in clockSlotRules(&test) },
         { test in clockItemRules(&test) },
@@ -69,19 +71,70 @@ private func clockGeometryRules(_ test: inout SelfTest) {
     )
 }
 
+private func calendarRules(_ test: inout SelfTest) {
+    let utc = TimeZone(identifier: "UTC")!
+
+    let august = BarCalendarSpec(year: 2026, month: 8)
+    let grid = BarCalendar.monthGrid(august, timeZone: utc)
+    test.check(grid.first?.prefix(6).allSatisfy { $0 == nil } == true, "2026-08 pads 6 leading cells before the Saturday first day")
+    test.check(grid.first?[6] == 1, "2026-08 first day lands on the Sunday-start grid column 6")
+    test.check(grid.flatMap { $0 }.compactMap { $0 } == Array(1...31), "grid carries every day of the month exactly once, in order")
+    test.check(grid.allSatisfy { $0.count == 7 }, "every week row has exactly 7 cells")
+    test.check(grid.count == 5 || grid.count == 6, "month grids span 5 or 6 weeks")
+
+    test.check(BarCalendar.monthGrid(BarCalendarSpec(year: 2024, month: 3), timeZone: utc).flatMap { $0 }.count % 7 == 0, "all rows are uniform length regardless of trailing padding")
+    test.check(BarCalendar.monthGrid(BarCalendarSpec(year: 2026, month: 13), timeZone: utc) == [], "invalid months render no grid")
+
+    test.check(BarCalendar.monthTitle(august) == "2026年8月", "month title is yyyy年M月 without zero padding")
+
+    test.check(BarCalendar.offset(august, byMonths: 1, timeZone: utc) == BarCalendarSpec(year: 2026, month: 9), "next month advances")
+    test.check(BarCalendar.offset(BarCalendarSpec(year: 2016, month: 12), byMonths: 1, timeZone: utc) == BarCalendarSpec(year: 2017, month: 1), "december wraps into january of next year")
+    test.check(BarCalendar.offset(BarCalendarSpec(year: 2025, month: 1), byMonths: -1, timeZone: utc) == BarCalendarSpec(year: 2024, month: 12), "january wraps back into december of previous year")
+    test.check(
+        BarCalendar.offset(BarCalendar.offset(august, byMonths: -17, timeZone: utc), byMonths: 17, timeZone: utc) == august,
+        "round-trip month offsets restore the original month"
+    )
+}
+
 private func clockStyleRules(_ test: inout SelfTest) {
     test.check(ClockStyle.fontFamily == "Hack Nerd Font", "fonts use the bar style font family")
     test.check(test.near(Double(ClockStyle.statusFontSize), 10), "right cluster font size 10 (--default)")
+    test.check(
+        ClockStyle.titleHeight == 44 && ClockStyle.bodyExtent == 456,
+        "the calendar body is 456 pt tall under the popup's 44 pt title strip"
+    )
+}
+
+private func calendarItemRules(_ test: inout SelfTest) {
+    let item = CalendarItem()
+    item.frame = NSRect(x: 0, y: 0, width: 520, height: 500)
+    let thisMonth = item.month
+    let previous = NSPoint(x: 457, y: 310)
+    let next = NSPoint(x: 495, y: 310)
+    let today = NSPoint(x: 410, y: 310)
+    item.press(.left, at: previous)
+    let steppedBack = item.month
+    item.press(.left, at: next)
+    let steppedForward = item.month
+    item.press(.left, at: today)
+    test.check(
+        item.extent == 456
+            && steppedBack == BarCalendar.offset(thisMonth, byMonths: -1, timeZone: .current)
+            && steppedForward == thisMonth
+            && item.month == thisMonth,
+        "a calendar body is 456 pt tall and its month arrows step one month while Today returns to this month"
+    )
 }
 
 private func clockSlotRules(_ test: inout SelfTest) {
     let feature = Feature(context: BarContext(settings: .fixture([:], plugin: "clock")))
     test.check(
         feature.makeItem(for: .center) is ClockItem
+            && feature.makeItem(for: .body) is CalendarItem
             && feature.makeItem(for: .leading) == nil
             && feature.makeItem(for: .heading) == nil
             && feature.makeItem(for: .section) == nil,
-        "the clock plugin supplies the centre item and nothing for the strip or the popup's columns"
+        "the clock plugin supplies the centre item and the popup's body, and nothing for the strip or the popup's right column"
     )
 }
 

@@ -4,38 +4,12 @@ import Foundation
 
 extension SelfTest {
     mutating func barDisplayRules() {
-        calendarRules()
         geometryMapping()
         notchPlacement()
-        calendarPopupRules()
+        popupRules()
         dnsPopupRules()
         styleConstantsParity()
         barPanelViewLifetimeRules()
-    }
-
-    private mutating func calendarRules() {
-        let utc = TimeZone(identifier: "UTC")!
-
-        let august = BarCalendarSpec(year: 2026, month: 8)
-        let grid = BarCalendar.monthGrid(august, timeZone: utc)
-        check(grid.first?.prefix(6).allSatisfy { $0 == nil } == true, "2026-08 pads 6 leading cells before the Saturday first day")
-        check(grid.first?[6] == 1, "2026-08 first day lands on the Sunday-start grid column 6")
-        check(grid.flatMap { $0 }.compactMap { $0 } == Array(1...31), "grid carries every day of the month exactly once, in order")
-        check(grid.allSatisfy { $0.count == 7 }, "every week row has exactly 7 cells")
-        check(grid.count == 5 || grid.count == 6, "month grids span 5 or 6 weeks")
-
-        check(BarCalendar.monthGrid(BarCalendarSpec(year: 2024, month: 3), timeZone: utc).flatMap { $0 }.count % 7 == 0, "all rows are uniform length regardless of trailing padding")
-        check(BarCalendar.monthGrid(BarCalendarSpec(year: 2026, month: 13), timeZone: utc) == [], "invalid months render no grid")
-
-        check(BarCalendar.monthTitle(august) == "2026年8月", "month title is yyyy年M月 without zero padding")
-
-        check(BarCalendar.offset(august, byMonths: 1, timeZone: utc) == BarCalendarSpec(year: 2026, month: 9), "next month advances")
-        check(BarCalendar.offset(BarCalendarSpec(year: 2016, month: 12), byMonths: 1, timeZone: utc) == BarCalendarSpec(year: 2017, month: 1), "december wraps into january of next year")
-        check(BarCalendar.offset(BarCalendarSpec(year: 2025, month: 1), byMonths: -1, timeZone: utc) == BarCalendarSpec(year: 2024, month: 12), "january wraps back into december of previous year")
-        check(
-            BarCalendar.offset(BarCalendar.offset(august, byMonths: -17, timeZone: utc), byMonths: 17, timeZone: utc) == august,
-            "round-trip month offsets restore the original month"
-        )
     }
 
     private mutating func geometryMapping() {
@@ -59,7 +33,7 @@ extension SelfTest {
         check(BarGeometry.isNotchedScreen(topInset: 0, deepestScreenTopInset: 0) == false, "single external-only setup has no notch drop")
     }
 
-    private mutating func calendarPopupRules() {
+    private mutating func popupRules() {
         check(BarController.watchInterval <= 0.1, "the centre slot watch polls fast enough to catch short presses")
         let slots = [
             NSRect(x: 0, y: 0, width: 200, height: 57),
@@ -79,7 +53,7 @@ extension SelfTest {
 
         check(
             BarGeometry.popupWidth(screenWidth: 2560, notchWidth: 347, columns: 2) == 1041,
-            "badge width = two columns of notch * 1.5"
+            "popup width = two columns of notch * 1.5"
         )
         check(
             BarGeometry.popupWidth(screenWidth: 1000, notchWidth: 900, columns: 2) == 1000,
@@ -87,19 +61,20 @@ extension SelfTest {
         )
         for (screenWidth, notchWidth) in [(1512.0, 520.0), (1024.0, 520.0), (1024.0, 150.0), (2560.0, 520.0)] {
             let screen = NSRect(x: 0, y: 0, width: screenWidth, height: 1000)
-            let width = CalendarPopupPanel.size(
+            let width = PopupPanel.size(
                 forScreenWidth: screen.width,
                 notchWidth: CGFloat(notchWidth),
-                columns: 2
+                columns: 2,
+                height: 500
             ).width
             let left = BarGeometry.barFrame(screenFrame: screen).midX - width / 2
             check(
                 width <= screenWidth,
-                "the two-column calendar badge is no wider than a \(Int(screenWidth))pt screen at a \(Int(notchWidth))pt notch"
+                "the two-column popup is no wider than a \(Int(screenWidth))pt screen at a \(Int(notchWidth))pt notch"
             )
             check(
                 left >= 0 && left + width <= screenWidth,
-                "the calendar badge hangs inside a \(Int(screenWidth))pt screen at a \(Int(notchWidth))pt notch"
+                "the popup hangs inside a \(Int(screenWidth))pt screen at a \(Int(notchWidth))pt notch"
             )
         }
         let estimated = BarGeometry.estimateNotchWidth(
@@ -110,8 +85,8 @@ extension SelfTest {
         )
         check(near(estimated, 182), "the notch is the empty run between the flanking band clusters")
         check(
-            near(CalendarPopupPanel.size(forScreenWidth: 1512, notchWidth: CGFloat(estimated), columns: 2).width, 546),
-            "the calendar popup is sized from the measured notch"
+            near(PopupPanel.size(forScreenWidth: 1512, notchWidth: CGFloat(estimated), columns: 2, height: 500).width, 546),
+            "the popup is sized from the measured notch"
         )
         check(
             near(
@@ -147,16 +122,16 @@ extension SelfTest {
 
     private mutating func dnsPopupRules() {
         check(
-            near(CalendarPopupPanel.defaultHeight, 500),
+            near(BarGeometry.popupHeight(bodyExtent: 456, sectionExtents: [], titleHeight: PopupView.titleHeight), 500),
             "the two-column popup keeps the historical 500pt height — DNS is added beside, not below"
         )
         check(
-            near(CalendarPopupPanel.size(forScreenWidth: 1512, notchWidth: 347, columns: 2).width, 1041),
-            "popup width holds the calendar + DNS columns at notch * 1.5 each"
+            near(PopupPanel.size(forScreenWidth: 1512, notchWidth: 347, columns: 2, height: 500).width, 1041),
+            "popup width holds the body and DNS columns at notch * 1.5 each"
         )
         check(
             near(BarGeometry.popupColumnWidth(totalWidth: 614, columns: 2), 307),
-            "the calendar column keeps its single-column width inside the doubled popup"
+            "the popup column keeps its single-column width inside the doubled popup"
         )
     }
 

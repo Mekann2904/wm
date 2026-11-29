@@ -13,6 +13,7 @@ public final class Feature: BarPlugin {
 
     private var timer: Timer?
     private var clocks: [ItemBox<ClockItem>] = []
+    private var calendars: [ItemBox<CalendarItem>] = []
 
     public init(context: BarContext) {}
 
@@ -27,16 +28,28 @@ public final class Feature: BarPlugin {
     }
 
     public func makeItem(for slot: BarSlot) -> (any BarItem)? {
-        guard slot == .center else { return nil }
-        let item = ClockItem()
-        item.label = ClockFormat.clock(Date())
-        clocks.append(ItemBox(item))
-        return item
+        switch slot {
+        case .center:
+            let item = ClockItem()
+            item.label = ClockFormat.clock(Date())
+            clocks.append(ItemBox(item))
+            return item
+        case .body:
+            let item = CalendarItem()
+            calendars.append(ItemBox(item))
+            return item
+        case .leading, .heading, .section:
+            return nil
+        }
     }
 
     private func refresh() {
         clocks.removeAll { $0.item == nil }
+        calendars.removeAll { $0.item == nil }
         for box in clocks {
+            box.item?.refresh()
+        }
+        for box in calendars {
             box.item?.refresh()
         }
     }

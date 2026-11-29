@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-extension BarGeometry {
+enum BarGeometry {
     static func estimateNotchWidth(
         screenWidth: Double,
         menuBarBandWindows: [(x: Double, width: Double)]
@@ -32,6 +32,25 @@ extension BarGeometry {
 
     static func popupColumnWidth(totalWidth: CGFloat, columns: Int) -> CGFloat {
         (totalWidth / CGFloat(columns)).rounded(.down)
+    }
+
+    static func popupHeight(bodyExtent: CGFloat, sectionExtents: [CGFloat], titleHeight: CGFloat) -> CGFloat {
+        if bodyExtent > 0 {
+            return titleHeight + bodyExtent
+        }
+        let shown = sectionExtents.filter { $0 > 0 }
+        guard !shown.isEmpty else { return titleHeight }
+        return titleHeight + 14 + shown.reduce(0, +) + 14 * CGFloat(shown.count - 1) + 16
+    }
+
+    static func popupColumns(bodyExtent: CGFloat, sectionExtents: [CGFloat], titleHeight: CGFloat) -> Int {
+        let titleBottom = popupHeight(
+            bodyExtent: bodyExtent,
+            sectionExtents: sectionExtents,
+            titleHeight: titleHeight
+        ) - titleHeight
+        let sectionColumn = sectionTops(extents: sectionExtents, titleBottom: titleBottom).contains { $0 != nil }
+        return (bodyExtent > 0 ? 1 : 0) + (sectionColumn ? 1 : 0)
     }
 
     static func centerFrame(extent: CGFloat, bounds: NSRect) -> NSRect {
@@ -68,7 +87,7 @@ extension BarGeometry {
         return extents.map { extent in
             guard extent > 0 else { return nil }
             defer { x += extent + gap }
-            return NSRect(x: x, y: titleBottom, width: extent, height: CalendarPopupView.titleHeight)
+            return NSRect(x: x, y: titleBottom, width: extent, height: PopupView.titleHeight)
         }
     }
 
@@ -94,10 +113,6 @@ extension BarGeometry {
         }
     }
 
-    static func popupColumns(extents: [CGFloat], titleBottom: CGFloat) -> Int {
-        sectionTops(extents: extents, titleBottom: titleBottom).contains { $0 != nil } ? 2 : 1
-    }
-
     static func isNotchedScreen(topInset: Double, deepestScreenTopInset: Double) -> Bool {
         topInset > 0 && topInset >= deepestScreenTopInset
     }
@@ -121,54 +136,7 @@ extension BarGeometry {
         path.closeSubpath()
         return path
     }
-}
 
-enum CalendarPopupBadgeShape {
-    static let bottomRadius: CGFloat = 22
-}
-
-struct BarCalendarSpec: Equatable {
-    var year: Int
-    var month: Int
-}
-
-enum BarCalendar {
-    static func monthTitle(_ spec: BarCalendarSpec) -> String {
-        "\(spec.year)年\(spec.month)月"
-    }
-
-    static func monthGrid(_ spec: BarCalendarSpec, timeZone: TimeZone) -> [[Int?]] {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
-        calendar.firstWeekday = 1
-        guard
-            spec.month >= 1, spec.month <= 12,
-            let firstOfMonth = calendar.date(from: DateComponents(year: spec.year, month: spec.month)),
-            let dayRange = calendar.range(of: .day, in: .month, for: firstOfMonth)
-        else { return [] }
-
-        var days = Array(dayRange).map { Optional($0) }
-        let leading = calendar.component(.weekday, from: firstOfMonth) - 1
-        days = Array(repeating: nil, count: leading) + days
-        while days.count % 7 != 0 {
-            days.append(nil)
-        }
-        return stride(from: 0, to: days.count, by: 7).map { Array(days[$0..<min($0 + 7, days.count)]) }
-    }
-
-    static func offset(_ spec: BarCalendarSpec, byMonths delta: Int, timeZone: TimeZone) -> BarCalendarSpec {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
-        guard
-            let anchor = calendar.date(from: DateComponents(year: spec.year, month: spec.month, day: 1)),
-            let shifted = calendar.date(byAdding: .month, value: delta, to: anchor)
-        else { return spec }
-        let components = calendar.dateComponents([.year, .month], from: shifted)
-        return BarCalendarSpec(year: components.year ?? spec.year, month: components.month ?? spec.month)
-    }
-}
-
-enum BarGeometry {
     static func barFrame(screenFrame: CGRect) -> NSRect {
         NSRect(
             x: screenFrame.origin.x,
@@ -177,4 +145,8 @@ enum BarGeometry {
             height: MonitorInfo.barHeight
         )
     }
+}
+
+enum CalendarPopupBadgeShape {
+    static let bottomRadius: CGFloat = 22
 }

@@ -33,8 +33,7 @@ final class BarController {
 
     private var wallpaperTimer: Timer?
 
-    private var calendarPopup: CalendarPopupPanel?
-    private var displayedMonth = BarCalendarSpec(year: 1970, month: 1)
+    private var popup: PopupPanel?
     private var clickMonitors: [Any] = []
     private var centerScreenFrames: [NSRect] = []
     private var watchTimer: Timer?
@@ -80,7 +79,7 @@ final class BarController {
         watchTimer?.invalidate()
         watchTimer = nil
         removeClickDismissMonitors()
-        closeCalendarPopup()
+        closePopup()
         releasePanels()
     }
 
@@ -97,7 +96,7 @@ final class BarController {
     }
 
     private func rebuildPanels() {
-        closeCalendarPopup()
+        closePopup()
         releasePanels()
         buildPanels()
     }
@@ -152,7 +151,7 @@ final class BarController {
     func wirePanelView(_ view: BarPanelView, slotIndex index: Int) {
         view.onCenterClicked = { [weak self, weak view] _ in
             guard let self, let view else { return }
-            self.calendarPopup != nil ? self.closeCalendarPopup() : self.openCalendarPopup(aroundView: view)
+            self.popup != nil ? self.closePopup() : self.openPopup(aroundView: view)
         }
         view.onCenterFrameChanged = { [weak self, weak view] localFrame in
             self?.storeCenterFrame(localFrame, of: view, slotIndex: index)
@@ -187,7 +186,6 @@ final class BarController {
     }
 
     private func tickWallpaper() {
-        calendarPopup?.view.needsDisplay = true
         tint?.evaluateDesktopIfChanged()
         wallpaperTick += 1
         if WallpaperTint.shouldReassert(tickCount: wallpaperTick) {
@@ -242,24 +240,24 @@ final class BarController {
             rightEdge: rightPressed && !wasRightPressed,
             at: point,
             panels: pressPlacementsOnScreen(),
-            popupFrame: calendarPopup?.frame
+            popupFrame: popup?.frame
         )
         guard pressed else { return }
         let slotIndex = Self.centerItemIndex(containing: point, frames: centerScreenFrames)
         let inClockSlot = slotIndex != nil
-        if let popup = calendarPopup, !inClockSlot,
+        if let popup, !inClockSlot,
             !popup.frame.insetBy(dx: -2, dy: -2).contains(point)
         {
-            closeCalendarPopup()
+            closePopup()
         }
         if !wasPressed, inClockSlot {
-            if calendarPopup == nil {
+            if popup == nil {
                 if !suppressOpenUntilRelease, let index = slotIndex, panels.indices.contains(index) {
                     suppressOpenUntilRelease = true
-                    openCalendarPopup(aroundView: panels[index].view)
+                    openPopup(aroundView: panels[index].view)
                 }
-            } else if let popup = calendarPopup, !popup.frame.insetBy(dx: -2, dy: -2).contains(point) {
-                closeCalendarPopup()
+            } else if let popup, !popup.frame.insetBy(dx: -2, dy: -2).contains(point) {
+                closePopup()
             }
         }
     }
@@ -314,18 +312,12 @@ final class BarController {
         )
     }
 
-    private func openCalendarPopup(aroundView view: BarPanelView) {
-        if calendarPopup != nil { return }
+    private func openPopup(aroundView view: BarPanelView) {
+        if popup != nil { return }
         guard let window = view.window else { return }
-        let now = Date()
-        let comps = Calendar.current.dateComponents([.year, .month], from: now)
-        displayedMonth = BarCalendarSpec(
-            year: comps.year ?? 1970,
-            month: comps.month ?? 1
-        )
         if let screen = NSScreen.screens.first(where: { $0.frame.contains(window.frame.origin) })
             ?? window.screen ?? NSScreen.screens.first {
-            showCalendarPopup(below: window.frame, screen: screen)
+            showPopup(below: window.frame, screen: screen)
         }
     }
 
@@ -351,19 +343,29 @@ final class BarController {
         )
     }
 
-    private func showCalendarPopup(below barFrame: NSRect, screen: NSScreen) {
-        closeCalendarPopupKeepWatch()
+    private func showPopup(below barFrame: NSRect, screen: NSScreen) {
+        closePopupKeepWatch()
         let notchWidth = Self.currentNotchWidth(screen: screen)
+        let bodyItem = firstItem(for: .body)
         let headingItems = makeItems(for: .heading)
         let sectionItems = makeItems(for: .section)
+        let bodyExtent = bodyItem?.extent ?? 0
+        let sectionExtents = sectionItems.map(\.extent)
         let columns = BarGeometry.popupColumns(
-            extents: sectionItems.map(\.extent),
-            titleBottom: CalendarPopupPanel.titleBottom
+            bodyExtent: bodyExtent,
+            sectionExtents: sectionExtents,
+            titleHeight: PopupView.titleHeight
         )
-        let size = CalendarPopupPanel.size(
+        guard columns > 0 else { return }
+        let size = PopupPanel.size(
             forScreenWidth: screen.frame.width,
             notchWidth: notchWidth,
-            columns: columns
+            columns: columns,
+            height: BarGeometry.popupHeight(
+                bodyExtent: bodyExtent,
+                sectionExtents: sectionExtents,
+                titleHeight: PopupView.titleHeight
+            )
         )
         let notchDepth = Double(screen.safeAreaInsets.top)
         let overlapBand = max(0, notchDepth)
@@ -377,44 +379,28 @@ final class BarController {
             width: size.width,
             height: totalHeight
         )
-        let popup = CalendarPopupPanel(
+        let panel = PopupPanel(
             frame: frame,
-            month: displayedMonth,
-            timeZone: .current,
             contentTopInset: CGFloat(adjustedBand),
             columns: columns,
-            onNavigate: { [weak self] delta in
-                guard let self else { return }
-                self.displayedMonth = BarCalendar.offset(self.displayedMonth, byMonths: delta, timeZone: .current)
-                self.calendarPopup?.redraw(with: self.displayedMonth)
-            },
-            onTodayRequested: { [weak self] in
-                guard let self else { return }
-                let comps = Calendar.current.dateComponents([.year, .month], from: Date())
-                self.displayedMonth = BarCalendarSpec(
-                    year: comps.year ?? self.displayedMonth.year,
-                    month: comps.month ?? self.displayedMonth.month
-                )
-                self.calendarPopup?.redraw(with: self.displayedMonth)
-            },
-            onCloseRequested: { [weak self] in self?.closeCalendarPopup() }
+            onCloseRequested: { [weak self] in self?.closePopup() }
         )
-        popup.view.setBarItems(heading: headingItems, section: sectionItems)
-        popup.orderFrontRegardless()
-        calendarPopup = popup
+        panel.view.setBarItems(heading: headingItems, body: bodyItem, section: sectionItems)
+        panel.orderFrontRegardless()
+        popup = panel
     }
 
-    private func closeCalendarPopupKeepWatch() {
-        calendarPopup?.view.removeBarItems()
-        calendarPopup?.orderOut(nil)
-        calendarPopup = nil
+    private func closePopupKeepWatch() {
+        popup?.view.removeBarItems()
+        popup?.orderOut(nil)
+        popup = nil
     }
 
-    private func closeCalendarPopup() {
+    private func closePopup() {
         if NSEvent.pressedMouseButtons & (1 << 0) != 0 {
             suppressOpenUntilRelease = true
         }
-        closeCalendarPopupKeepWatch()
+        closePopupKeepWatch()
     }
 
     private func installClickDismissMonitors() {
@@ -431,8 +417,8 @@ final class BarController {
     private func dismissPopupsForOutsideClick() {
         let point = NSEvent.mouseLocation
         if Self.centerItemIndex(containing: point, frames: centerScreenFrames) != nil { return }
-        if let calendarPopup, !calendarPopup.frame.insetBy(dx: -2, dy: -2).contains(point) {
-            closeCalendarPopup()
+        if let popup, !popup.frame.insetBy(dx: -2, dy: -2).contains(point) {
+            closePopup()
         }
     }
 
@@ -590,37 +576,26 @@ final class BarPanelView: NSView {
     override var acceptsFirstResponder: Bool { false }
 }
 
-final class CalendarPopupPanel: NSPanel {
-    static func size(forScreenWidth screenWidth: CGFloat, notchWidth: CGFloat, columns: Int) -> CGSize {
+final class PopupPanel: NSPanel {
+    static func size(forScreenWidth screenWidth: CGFloat, notchWidth: CGFloat, columns: Int, height: CGFloat) -> CGSize {
         CGSize(
             width: BarGeometry.popupWidth(screenWidth: screenWidth, notchWidth: notchWidth, columns: columns),
-            height: defaultHeight
+            height: height
         )
     }
 
-    static let defaultHeight: CGFloat = 500
-    static var titleBottom: CGFloat { defaultHeight - CalendarPopupView.titleHeight }
-
-    let view: CalendarPopupView
+    let view: PopupView
 
     init(
         frame: NSRect,
-        month: BarCalendarSpec,
-        timeZone: TimeZone,
         contentTopInset: CGFloat,
         columns: Int,
-        onNavigate: @escaping (Int) -> Void,
-        onTodayRequested: @escaping () -> Void,
         onCloseRequested: @escaping () -> Void
     ) {
-        view = CalendarPopupView(
+        view = PopupView(
             frame: NSRect(origin: .zero, size: frame.size),
-            month: month,
-            timeZone: timeZone,
             contentTopInset: contentTopInset,
             columns: columns,
-            onNavigate: onNavigate,
-            onTodayRequested: onTodayRequested,
             onCloseRequested: onCloseRequested
         )
         super.init(
@@ -637,72 +612,39 @@ final class CalendarPopupPanel: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         contentView = view
     }
-
-    func redraw(with month: BarCalendarSpec) {
-        view.updateMonth(month)
-    }
 }
 
-final class CalendarPopupView: NSView {
+final class PopupView: NSView {
     static let titleHeight: CGFloat = 44
-    static let clockHeroHeight: CGFloat = 116
-    static let headerHeight: CGFloat = 44
-    static let weekdayHeight: CGFloat = 30
-    static let rowHeight: CGFloat = 42
 
-    static var cornerRadius: CGFloat { CalendarPopupBadgeShape.bottomRadius }
     private let contentTopInset: CGFloat
     private let columnCount: Int
-
-    private var month: BarCalendarSpec
-    private var weeks: [[Int?]] = []
-    private let timeZone: TimeZone
-    private let onNavigate: (Int) -> Void
-    private let onTodayRequested: () -> Void
     private let onCloseRequested: () -> Void
 
-    enum HitZone: Equatable {
-        case prevMonth, nextMonth, todayButton, day(Int)
-    }
-    private var hitZones: [(HitZone, NSRect)] = []
-
     private var headingItems: [any BarItem] = []
+    private var bodyItem: (any BarItem)?
     private var sectionItems: [any BarItem] = []
 
     init(
         frame: NSRect,
-        month: BarCalendarSpec,
-        timeZone: TimeZone,
         contentTopInset: CGFloat,
         columns: Int,
-        onNavigate: @escaping (Int) -> Void,
-        onTodayRequested: @escaping () -> Void,
         onCloseRequested: @escaping () -> Void
     ) {
-        self.month = month
-        self.timeZone = timeZone
         self.contentTopInset = max(0, contentTopInset)
         self.columnCount = columns
-        self.onNavigate = onNavigate
-        self.onTodayRequested = onTodayRequested
         self.onCloseRequested = onCloseRequested
         super.init(frame: frame)
-        computeGrid()
     }
 
     required init?(coder: NSCoder) { fatalError("unsupported") }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    func updateMonth(_ newMonth: BarCalendarSpec) {
-        month = newMonth
-        computeGrid()
-        needsDisplay = true
-    }
-
-    func setBarItems(heading: [any BarItem], section: [any BarItem]) {
+    func setBarItems(heading: [any BarItem], body: (any BarItem)?, section: [any BarItem]) {
         removeBarItems()
         headingItems = heading
+        bodyItem = body
         sectionItems = section
         for item in barItems {
             item.onExtentChanged = { [weak self] in self?.layoutBarItems() }
@@ -719,21 +661,35 @@ final class CalendarPopupView: NSView {
             }
         }
         headingItems = []
+        bodyItem = nil
         sectionItems = []
     }
 
-    private var barItems: [any BarItem] { headingItems + sectionItems }
+    private var barItems: [any BarItem] {
+        [bodyItem].compactMap { $0 } + headingItems + sectionItems
+    }
+
+    private var contentTopY: CGFloat { bounds.height - contentTopInset }
+
+    private var columnWidth: CGFloat {
+        BarGeometry.popupColumnWidth(totalWidth: bounds.width, columns: columnCount)
+    }
 
     private func layoutBarItems() {
         let titleBottom = contentTopY - Self.titleHeight
-        let frames = BarGeometry.headingFrames(
+        var frames: [NSRect?] = []
+        if bodyItem != nil {
+            frames.append(NSRect(x: 0, y: 0, width: columnWidth, height: contentTopY))
+        }
+        frames += BarGeometry.headingFrames(
             extents: headingItems.map(\.extent),
-            leftColumnWidth: leftColumnWidth,
+            leftColumnWidth: columnWidth,
             titleBottom: titleBottom,
             sideColumn: columnCount > 1
-        ) + BarGeometry.sectionFrames(
+        )
+        frames += BarGeometry.sectionFrames(
             extents: sectionItems.map(\.extent),
-            leftColumnWidth: leftColumnWidth,
+            leftColumnWidth: columnWidth,
             titleBottom: titleBottom
         )
         for (item, frame) in zip(barItems, frames) {
@@ -750,64 +706,12 @@ final class CalendarPopupView: NSView {
         }
     }
 
-    private func computeGrid() {
-        weeks = BarCalendar.monthGrid(month, timeZone: timeZone)
-    }
-
-    private var contentTopY: CGFloat { bounds.height - contentTopInset }
-    private var calendarTopY: CGFloat {
-        contentTopY - Self.titleHeight - Self.clockHeroHeight
-    }
-    private var gridTop: CGFloat {
-        calendarTopY - Self.headerHeight - Self.weekdayHeight
-    }
-    private var gridBottomPadding: CGFloat { 16 }
-
-    private var columns: CGFloat { 7 }
-
-    private var leftColumnWidth: CGFloat {
-        BarGeometry.popupColumnWidth(totalWidth: bounds.width, columns: columnCount)
-    }
-
-    private func cellFrame(row: Int, column: Int) -> NSRect {
-        let usableWidth = leftColumnWidth - Self.paddingH * 2
-        let cellWidth = usableWidth / columns
-        let weekCount = max(1, CGFloat(weeks.count))
-        let availableHeight = gridTop - gridBottomPadding
-        let cellHeight = min(Self.rowHeight, availableHeight / weekCount)
-        return NSRect(
-            x: Self.paddingH + CGFloat(column) * cellWidth,
-            y: gridTop - CGFloat(row + 1) * cellHeight,
-            width: cellWidth,
-            height: cellHeight
-        )
-    }
-
-    private static let paddingH: CGFloat = 18
-
-    private func isToday(_ day: Int) -> Bool {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
-        let now = calendar.dateComponents([.year, .month, .day], from: Date())
-        return now.year == month.year && now.month == month.month && now.day == day
-    }
-
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let path = BarGeometry.islandBadgePath(in: bounds)
         context.addPath(path)
         context.setFillColor(NSColor.black.cgColor)
         context.fillPath()
-
-        let popupFont = NSFont.systemFont(ofSize: 13, weight: .semibold)
-        let textAttributes: [NSAttributedString.Key: Any] = [
-            .font: popupFont,
-            .foregroundColor: NSColor.white.withAlphaComponent(0.95),
-        ]
-        let mutedAttributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 12, weight: .medium),
-            .foregroundColor: NSColor.white.withAlphaComponent(0.52),
-        ]
 
         let titleBottom = contentTopY - Self.titleHeight
         let symbolConfig = NSImage.SymbolConfiguration(pointSize: 19, weight: .medium)
@@ -826,135 +730,6 @@ final class CalendarPopupView: NSView {
         )
         context.setFillColor(NSColor.white.withAlphaComponent(0.12).cgColor)
         context.fill(CGRect(x: 0, y: titleBottom, width: bounds.width, height: 1))
-
-        let now = Date()
-        let timeFormatter = DateFormatter()
-        timeFormatter.locale = Locale(identifier: "en_US_POSIX")
-        timeFormatter.timeZone = timeZone
-        timeFormatter.dateFormat = "HH:mm"
-        let heroTime = timeFormatter.string(from: now)
-        let heroAttributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 62, weight: .regular),
-            .foregroundColor: NSColor.white,
-        ]
-        let heroSize = (heroTime as NSString).size(withAttributes: heroAttributes)
-        let heroTop = titleBottom
-        (heroTime as NSString).draw(
-            at: NSPoint(x: leftColumnWidth / 2 - heroSize.width / 2, y: heroTop - 76),
-            withAttributes: heroAttributes
-        )
-        let dateFormatter = DateFormatter()
-        dateFormatter.locale = Locale(identifier: "en_US_POSIX")
-        dateFormatter.timeZone = timeZone
-        dateFormatter.dateFormat = "EEEE, MMMM d, yyyy"
-        let longDate = dateFormatter.string(from: now)
-        let dateAttributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 14, weight: .medium),
-            .foregroundColor: NSColor.white.withAlphaComponent(0.82),
-        ]
-        let dateSize = (longDate as NSString).size(withAttributes: dateAttributes)
-        (longDate as NSString).draw(
-            at: NSPoint(x: leftColumnWidth / 2 - dateSize.width / 2, y: heroTop - 99),
-            withAttributes: dateAttributes
-        )
-        context.setFillColor(NSColor.white.withAlphaComponent(0.16).cgColor)
-        context.fill(CGRect(x: 16, y: calendarTopY, width: leftColumnWidth - 32, height: 1))
-
-        var zones: [(HitZone, NSRect)] = []
-        let headerBottom = calendarTopY - Self.headerHeight
-        var titleComponents = DateComponents()
-        titleComponents.year = month.year
-        titleComponents.month = month.month
-        titleComponents.day = 1
-        var titleCalendar = Calendar(identifier: .gregorian)
-        titleCalendar.timeZone = timeZone
-        let monthFormatter = DateFormatter()
-        monthFormatter.locale = Locale(identifier: "en_US_POSIX")
-        monthFormatter.timeZone = timeZone
-        monthFormatter.dateFormat = "MMMM yyyy"
-        let title = titleCalendar.date(from: titleComponents).map(monthFormatter.string) ?? BarCalendar.monthTitle(month)
-        (title as NSString).draw(
-            at: NSPoint(x: 20, y: headerBottom + 13),
-            withAttributes: textAttributes
-        )
-
-        let today = "Today"
-        let todaySize = (today as NSString).size(withAttributes: mutedAttributes)
-        let todayFrame = NSRect(x: leftColumnWidth - 138, y: headerBottom, width: 56, height: Self.headerHeight)
-        (today as NSString).draw(
-            at: NSPoint(x: todayFrame.midX - todaySize.width / 2, y: headerBottom + 14),
-            withAttributes: mutedAttributes
-        )
-        zones.append((.todayButton, todayFrame))
-
-        ("‹" as NSString).draw(at: NSPoint(x: leftColumnWidth - 68, y: headerBottom + 14), withAttributes: textAttributes)
-        zones.append((.prevMonth, NSRect(x: leftColumnWidth - 82, y: headerBottom, width: 38, height: Self.headerHeight)))
-        ("›" as NSString).draw(at: NSPoint(x: leftColumnWidth - 30, y: headerBottom + 14), withAttributes: textAttributes)
-        zones.append((.nextMonth, NSRect(x: leftColumnWidth - 44, y: headerBottom, width: 38, height: Self.headerHeight)))
-
-        let weekdays = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"]
-        for (column, symbol) in weekdays.enumerated() {
-            let size = (symbol as NSString).size(withAttributes: mutedAttributes)
-            let frame = cellHeaderFrame(column: column)
-            (symbol as NSString).draw(
-                at: NSPoint(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2),
-                withAttributes: mutedAttributes
-            )
-        }
-
-        let flatDays = weeks.flatMap { $0 }
-        let leadingCount = flatDays.firstIndex(where: { $0 != nil }) ?? 0
-        let currentDayCount = flatDays.compactMap { $0 }.count
-        let previousMonth = BarCalendar.offset(month, byMonths: -1, timeZone: timeZone)
-        let previousDayCount = BarCalendar.monthGrid(previousMonth, timeZone: timeZone)
-            .flatMap { $0 }.compactMap { $0 }.count
-
-        for (row, week) in weeks.enumerated() {
-            for (column, day) in week.enumerated() {
-                let frame = cellFrame(row: row, column: column)
-                let flatIndex = row * 7 + column
-                guard let day else {
-                    let adjacentDay = flatIndex < leadingCount
-                        ? previousDayCount - leadingCount + flatIndex + 1
-                        : flatIndex - leadingCount - currentDayCount + 1
-                    let label = "\(adjacentDay)"
-                    let size = (label as NSString).size(withAttributes: mutedAttributes)
-                    (label as NSString).draw(
-                        at: NSPoint(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2),
-                        withAttributes: mutedAttributes
-                    )
-                    continue
-                }
-                let attributes = isToday(day)
-                    ? [
-                        NSAttributedString.Key.font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .bold),
-                        .foregroundColor: NSColor.black,
-                    ] as [NSAttributedString.Key: Any]
-                    : textAttributes
-                let size = ("\(day)" as NSString).size(withAttributes: attributes)
-                if isToday(day) {
-                    let circle = NSBezierPath(
-                        ovalIn: NSRect(x: frame.midX - 11, y: frame.midY - 11, width: 22, height: 22)
-                    )
-                    NSColor.white.withAlphaComponent(0.92).setFill()
-                    circle.fill()
-                }
-                ("\(day)" as NSString).draw(
-                    at: NSPoint(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2),
-                    withAttributes: attributes
-                )
-                zones.append((.day(day), frame))
-            }
-        }
-
-        hitZones = zones
-    }
-
-    private func cellHeaderFrame(column: Int) -> NSRect {
-        let usableWidth = leftColumnWidth - Self.paddingH * 2
-        let cellWidth = usableWidth / columns
-        let y = calendarTopY - Self.headerHeight - Self.weekdayHeight
-        return NSRect(x: Self.paddingH + CGFloat(column) * cellWidth, y: y, width: cellWidth, height: Self.weekdayHeight)
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -966,16 +741,6 @@ final class CalendarPopupView: NSView {
         for item in barItems where item.isPlaced && item.frame.contains(point) {
             item.press(.left, at: convert(point, to: item))
             return
-        }
-        for (zone, frame) in hitZones where frame.contains(point) {
-            switch zone {
-            case .prevMonth: onNavigate(-1)
-            case .nextMonth: onNavigate(1)
-            case .todayButton:
-                onTodayRequested()
-            case .day:
-                break
-            }
         }
     }
 }

@@ -6,6 +6,7 @@ import OverflowSelfTests
 extension Feature: PluginSelfTests {
     public static let selfTests: [SelfTestSuite] = [
         { test in dnsSwitchRules(&test) },
+        { test in dnsSlotRules(&test) },
     ]
 }
 
@@ -82,5 +83,15 @@ private func dnsSwitchRules(_ test: inout SelfTest) {
     test.check(
         (DnsAssets.cloudflareIcon?.size.width ?? 0) > 1 && (DnsAssets.googleIcon?.size.width ?? 0) > 1,
         "DNS provider marks embed at real intrinsic sizes too"
+    )
+}
+
+private func dnsSlotRules(_ test: inout SelfTest) {
+    let feature = Feature(context: BarContext(settings: .fixture([:], plugin: "dns")))
+    test.check(
+        feature.makeItem(for: .heading) != nil
+            && feature.makeItem(for: .section) != nil
+            && feature.makeItem(for: .leading) == nil,
+        "the DNS plugin supplies a popup heading and section and nothing for the strip"
     )
 }

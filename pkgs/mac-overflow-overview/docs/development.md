@@ -10,7 +10,7 @@
 nix-build -E 'with import <nixpkgs> {}; callPackage ./pkgs/mac-overflow-overview.nix {}'
 ```
 
-`checkPhase`がbuildした`overflow-diagnostics --self-test`を走らせる。installされるbinaryにはsuiteもbenchもlinkしない (`tests/nix-active-border.sh`が`nm`で確かめる)。出力は`model tests passed`の1行で、AXとScreenCaptureKitの実機挙動は手動で確かめる。coreのsuiteは`Sources/OverflowSelfTests/`、benchと診断の入口は`tests/`に入る。barのsuiteは`Sources/OverflowSelfTests/Bar/`にあり、生成物の`OptionalSuites.swift`が`barSuites()`で呼ぶ (pluginのないbuildではこのdirectoryをcompileせず、`barSuites()`は空)。checkoutでは`swift build && "$(swift build --show-bin-path)/overflow-diagnostics" --self-test`が同じsuiteをpluginのsuiteごと走らせる。
+`checkPhase`がbuildした`overflow-diagnostics --self-test`を走らせる。installされるbinaryにはsuiteもbenchもlinkしない (`tests/nix-minimal-core.sh`が`nm`で確かめる)。出力は`model tests passed`の1行で、AXとScreenCaptureKitの実機挙動は手動で確かめる。coreのsuiteは`Sources/OverflowSelfTests/`、benchと診断の入口は`tests/`に入る。barのsuiteは`Sources/OverflowSelfTests/Bar/`にあり、生成物の`OptionalSuites.swift`が`barSuites()`で呼ぶ (pluginのないbuildではこのdirectoryをcompileせず、`barSuites()`は空)。checkoutでは`swift build && "$(swift build --show-bin-path)/overflow-diagnostics" --self-test`が同じsuiteをpluginのsuiteごと走らせる。
 
 pi拡張の報告形式は、checkoutでは`plugins/AgentMonitor/integrations/pi-agent-state.ts`から、install済みbinaryでは`../share/mac-overflow-overview/AgentMonitor/integrations/pi-agent-state.ts`で確かめる。
 
@@ -68,8 +68,7 @@ result/bin/mac-overflow-overview usage
 - `python3 embed-svg.py --check`はpluginの`Assets/*.svg`とcommitされた`EmbeddedBarAssets.swift`を`plugins/<Name>`、なければ`external/<Name>`で比べる。`--write`は`plugins/`の下にしか書かない。
 - `python3 tools/window-managers.py --check`は3つのTSVから`docs/other-window-managers.md`の表と対比図5枚を作り、一致を確かめる (`--write`)。`--verify-source <project>=<dir>`は`path:line`をそのcommitのtreeで確かめる。
 - `python3 tools/diagrams.py --check --pele PATH`は`docs/diagrams/*.mmd`のSVGがsourceと一致し、`docs/*.md`が全SVGを表示することも確かめる。`--write`が描き直す (peleは`tools/pele.nix`)。
-- `bash tests/nix-active-border.sh`は`plugins = []`のbinaryに枠のrendererがlinkされず、既定のbinaryには入ることを`nm`で確かめる (`nix-build`が要る)
-- `bash tests/nix-transitions.sh`は同じく`plugins = []`のbinaryに遷移の視覚効果 (`Transitions.TransitionController`、`WorkspaceSlideProxy`、`Animator`) がlinkされず、既定のbinaryには入ることを`nm`で確かめる (`nix-build`が要る)
+- `bash tests/nix-minimal-core.sh`はminimal coreのmatrixを3つのbuild (`plugins = []`、既定、`plugins = []` + `tests/fixture-plugin`を`pluginSources`に渡した外部plugin入り) で確かめる (`nix-build`が要る。出力のpathを3つ渡せばbuildせずに走る)。coreから出した7つの機能 (active border、bar、transitions、input profile、`measure-corners`、maximize、zen) のsymbolが`plugins = []`のbinaryにlinkされず既定のbinaryに入ること、`fullscreen`・`zen`・`measure-corners`が`plugins = []`のbinaryにexit 2で拒まれ既定のbinaryの`usage`に1回だけ載ること、外部pluginの`fixture:ping`が外部plugin入りのbuildにだけ載ること、どのbuildにもself-test moduleが入らないことを確かめ、3つのbinaryのbyte数を出す
 
 ## pluginを書く
 

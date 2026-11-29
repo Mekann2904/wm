@@ -48,7 +48,7 @@ guard let request = Ipc.parseArguments(arguments, pluginCommands: pluginCommandN
               pan <+N|-N>
               columns <2|3|4|next|prev> [--monitor DISPLAY_ID]
               overview <toggle|on|off>
-              panel <toggle|on|off>
+              panel <toggle|on|off|next|prev>
               prepare-restart
               reload-config
             \(pluginUsage.map { "  \($0)" }.joined(separator: "\n"))

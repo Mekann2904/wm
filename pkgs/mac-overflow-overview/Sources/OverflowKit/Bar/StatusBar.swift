@@ -37,9 +37,7 @@ final class BarController {
     private var clickMonitors: [Any] = []
     private var centerScreenFrames: [NSRect] = []
     private var watchTimer: Timer?
-    private var wasPressed = false
-    private var wasRightPressed = false
-    private var suppressOpenUntilRelease = false
+    private var watch = BarWatch()
     private let barPlugins: [(name: String, plugin: any BarPlugin)]
 
     init(config: Config = Config(), barPlugins: [(name: String, plugin: any BarPlugin)] = []) {
@@ -224,41 +222,26 @@ final class BarController {
 
     private func stepWatch() {
         let buttons = NSEvent.pressedMouseButtons
-        let pressed = buttons & (1 << 0) != 0
-        let rightPressed = buttons & (1 << 1) != 0
-        defer {
-            wasPressed = pressed
-            wasRightPressed = rightPressed
-        }
-        if !pressed {
-            suppressOpenUntilRelease = false
-            guard rightPressed else { return }
-        }
         let point = NSEvent.mouseLocation
+        let outcome = watch.step(
+            pressed: buttons & (1 << 0) != 0,
+            rightPressed: buttons & (1 << 1) != 0,
+            at: point,
+            centerFrames: centerScreenFrames,
+            popupFrame: popup?.frame
+        )
         Self.forwardPresses(
-            leftEdge: pressed && !wasPressed,
-            rightEdge: rightPressed && !wasRightPressed,
+            leftEdge: outcome.leftEdge,
+            rightEdge: outcome.rightEdge,
             at: point,
             panels: pressPlacementsOnScreen(),
             popupFrame: popup?.frame
         )
-        guard pressed else { return }
-        let slotIndex = Self.centerItemIndex(containing: point, frames: centerScreenFrames)
-        let inClockSlot = slotIndex != nil
-        if let popup, !inClockSlot,
-            !popup.frame.insetBy(dx: -2, dy: -2).contains(point)
-        {
+        if outcome.close {
             closePopup()
         }
-        if !wasPressed, inClockSlot {
-            if popup == nil {
-                if !suppressOpenUntilRelease, let index = slotIndex, panels.indices.contains(index) {
-                    suppressOpenUntilRelease = true
-                    openPopup(aroundView: panels[index].view)
-                }
-            } else if let popup, !popup.frame.insetBy(dx: -2, dy: -2).contains(point) {
-                closePopup()
-            }
+        if let index = outcome.openSlot, panels.indices.contains(index) {
+            openPopup(aroundView: panels[index].view)
         }
     }
 
@@ -398,7 +381,7 @@ final class BarController {
 
     private func closePopup() {
         if NSEvent.pressedMouseButtons & (1 << 0) != 0 {
-            suppressOpenUntilRelease = true
+            watch.suppressNextOpen()
         }
         closePopupKeepWatch()
     }
@@ -425,6 +408,59 @@ final class BarController {
     private func removeClickDismissMonitors() {
         clickMonitors.forEach { NSEvent.removeMonitor($0) }
         clickMonitors.removeAll()
+    }
+}
+
+struct BarWatchOutcome: Equatable {
+    var leftEdge = false
+    var rightEdge = false
+    var openSlot: Int?
+    var close = false
+}
+
+struct BarWatch: Equatable {
+    private var wasPressed = false
+    private var wasRightPressed = false
+    private var suppressOpenUntilRelease = false
+
+    mutating func suppressNextOpen() {
+        suppressOpenUntilRelease = true
+    }
+
+    mutating func step(
+        pressed: Bool,
+        rightPressed: Bool,
+        at point: NSPoint,
+        centerFrames: [NSRect],
+        popupFrame: NSRect?
+    ) -> BarWatchOutcome {
+        let leftEdge = pressed && !wasPressed
+        let rightEdge = rightPressed && !wasRightPressed
+        let firstPress = !wasPressed
+        wasPressed = pressed
+        wasRightPressed = rightPressed
+        if !pressed {
+            suppressOpenUntilRelease = false
+            guard rightPressed else { return BarWatchOutcome() }
+        }
+        var outcome = BarWatchOutcome()
+        outcome.leftEdge = leftEdge
+        outcome.rightEdge = rightEdge
+        guard pressed else { return outcome }
+        let index = BarController.centerItemIndex(containing: point, frames: centerFrames)
+        let insidePopup = popupFrame?.insetBy(dx: -2, dy: -2).contains(point) ?? false
+        if popupFrame != nil, index == nil, !insidePopup {
+            outcome.close = true
+        }
+        guard firstPress, let index else { return outcome }
+        if popupFrame == nil {
+            guard !suppressOpenUntilRelease else { return outcome }
+            suppressOpenUntilRelease = true
+            outcome.openSlot = index
+        } else if !insidePopup {
+            outcome.close = true
+        }
+        return outcome
     }
 }
 

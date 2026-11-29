@@ -6,10 +6,64 @@ extension SelfTest {
     mutating func barDisplayRules() {
         geometryMapping()
         notchPlacement()
+        defaultGeometryRules()
         popupRules()
         dnsPopupRules()
+        watchRules()
         styleConstantsParity()
         barPanelViewLifetimeRules()
+    }
+
+    private mutating func defaultGeometryRules() {
+        let strip = NSRect(x: 0, y: 0, width: 1600, height: 57)
+        let center = BarGeometry.centerFrame(extent: 256, bounds: strip)
+        check(
+            center == NSRect(x: 672, y: 0, width: 256, height: 57)
+                && BarGeometry.leadingFrames(extents: [178], centerMinX: center.minX, notchLeftEdge: nil, bounds: strip)
+                    == [NSRect(x: 486, y: 0, width: 178, height: 57)],
+            "with the clock plugin's 256 pt centre item the centre slot is the same 672..928 band the clock label occupied, and the leading row still ends at 486"
+        )
+        check(
+            BarGeometry.popupHeight(bodyExtent: 456, sectionExtents: [164, 58], titleHeight: PopupView.titleHeight) == 500
+                && BarGeometry.popupColumns(bodyExtent: 456, sectionExtents: [164, 58], titleHeight: PopupView.titleHeight) == 2
+                && BarGeometry.popupWidth(screenWidth: 2560, notchWidth: 347, columns: 2) == 1041
+                && BarGeometry.popupColumnWidth(totalWidth: 1041, columns: 2) == 520,
+            "the default popup keeps its 500 pt height as a 456 pt calendar body beside two sections, two columns of notch * 1.5 at 520 pt each"
+        )
+    }
+
+    private mutating func watchRules() {
+        let strip = NSRect(x: 0, y: 0, width: 1512, height: 57)
+        let center = BarGeometry.centerFrame(extent: 120, bounds: strip)
+        let popupFrame = NSRect(x: 235.5, y: -500, width: 1041, height: 500)
+        let inCenter = NSPoint(x: center.midX, y: 28)
+        let outside = NSPoint(x: 20, y: 28)
+        var watch = BarWatch()
+        let opened = watch.step(pressed: true, rightPressed: false, at: inCenter, centerFrames: [center], popupFrame: nil)
+        watch.step(pressed: false, rightPressed: false, at: inCenter, centerFrames: [center], popupFrame: popupFrame)
+        let closedBySecondPress = watch.step(pressed: true, rightPressed: false, at: inCenter, centerFrames: [center], popupFrame: popupFrame)
+        watch.step(pressed: false, rightPressed: false, at: inCenter, centerFrames: [center], popupFrame: popupFrame)
+        let closedByOutsidePress = watch.step(pressed: true, rightPressed: false, at: outside, centerFrames: [center], popupFrame: popupFrame)
+        watch.step(pressed: false, rightPressed: false, at: outside, centerFrames: [center], popupFrame: popupFrame)
+        var suppressed = BarWatch()
+        suppressed.suppressNextOpen()
+        let suppressedPress = suppressed.step(pressed: true, rightPressed: false, at: inCenter, centerFrames: [center], popupFrame: nil)
+        check(
+            opened.openSlot == 0 && opened.leftEdge
+                && closedBySecondPress.close && closedBySecondPress.leftEdge
+                && closedByOutsidePress.close
+                && suppressedPress.openSlot == nil && suppressedPress.leftEdge,
+            "a press in a placed centre slot opens the popup, a press in it again or outside it closes the popup, and a suppressed press opens nothing"
+        )
+        var rightWatch = BarWatch()
+        let rightClick = rightWatch.step(pressed: false, rightPressed: true, at: inCenter, centerFrames: [center], popupFrame: nil)
+        var emptyWatch = BarWatch()
+        let noCenter = emptyWatch.step(pressed: true, rightPressed: false, at: inCenter, centerFrames: [.zero], popupFrame: nil)
+        check(
+            rightClick.rightEdge && !rightClick.leftEdge && rightClick.openSlot == nil
+                && noCenter.openSlot == nil,
+            "a right press forwards an edge without opening the popup, and a press with no placed centre item opens nothing"
+        )
     }
 
     private mutating func geometryMapping() {

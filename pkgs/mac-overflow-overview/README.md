@@ -161,6 +161,7 @@ pluginの設定は`[plugin.<名前>]`に置く。名前はpluginの公開名 (co
 | `layout.inner-gap` | `innerGap` | 7 |
 | `layout.outer-gap` | `outerGap` | 7 |
 | `overview.maximum-scale` | `overviewMaximumScale` | 2 |
+| `overview.sidebar-background` | `overviewSidebarBackground` | 1 |
 | `panel.width` | `panel.width` | 2 |
 | `panel.width-fraction` | `panel.widthFraction` | 1 |
 | `plugin.agent-monitor.remote-hosts` | `AgentMonitorSettings.remoteHosts` | 1 |
@@ -173,6 +174,8 @@ pluginの設定は`[plugin.<名前>]`に置く。名前はpluginの公開名 (co
 <!-- /config-keys -->
 
 `animation.duration-ms = 0` (default) でAeroSpaceと同じ完全な即時切替になる。
+
+`overview.sidebar-background`はoverviewのdisplay列の背景色で、既定は`#141414`。値は`#rrggbb`か`#rrggbbaa`で、読めない値はdefaultに戻してissueを記録する。
 
 ### nixの`settings`引数
 

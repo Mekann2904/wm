@@ -1224,7 +1224,7 @@ final class OverlayView: NSView {
         )
         let path = CGPath(roundedRect: frame, cornerWidth: 10, cornerHeight: 10, transform: nil)
         let fill: NSColor
-        if let c = Config.rgbaHex(coordinator.engine.config.kitty.normalBackground) {
+        if let c = Config.rgbaHex(coordinator.engine.config.overviewSidebarBackground) {
             fill = NSColor(
                 srgbRed: CGFloat(c.red),
                 green: CGFloat(c.green),

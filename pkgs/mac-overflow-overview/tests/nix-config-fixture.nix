@@ -2,6 +2,7 @@
   settings = {
     core = {
       visible-columns = 3;
+      overview.sidebar-background = "#1a2b3c";
       layout = {
         inner-gap = 6;
         outer-gap = 12;

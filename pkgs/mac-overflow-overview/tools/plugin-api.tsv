@@ -356,6 +356,7 @@ OverflowKit	Support	plugin	func	Config.load	public static func load(path: String
 OverflowKit	Support	plugin	func	Config.optionTapAction	public func optionTapAction(tapCount: Int) -> LaunchAction?
 OverflowKit	Support	plugin	var	Config.outerGap	public var outerGap: Double = 8
 OverflowKit	Support	plugin	var	Config.overviewMaximumScale	public var overviewMaximumScale: Double = 0.9
+OverflowKit	Support	plugin	var	Config.overviewSidebarBackground	public var overviewSidebarBackground = "#141414"
 OverflowKit	Support	plugin	var	Config.panel	public var panel = PanelConfig()
 OverflowKit	Support	plugin	func	Config.parse	public static func parse(_ text: String) -> ConfigLoad
 OverflowKit	Support	plugin	func	Config.rgbaHex	public static func rgbaHex(_ string: String) -> (red: Double, green: Double, blue: Double, alpha: Double)?

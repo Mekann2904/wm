@@ -82,6 +82,16 @@ extension SelfTest {
             "a bad range keeps the default and reports the key at the line it was parsed from"
         )
 
+        let badSidebar = Config.parse("[overview]\nsidebar-background = \"nope\"")
+        check(
+            badSidebar.config.overviewSidebarBackground == Config().overviewSidebarBackground
+                && badSidebar.issues == [ConfigIssue(
+                    line: 2, section: "overview",
+                    message: "`sidebar-background` = `nope` is not a #rrggbb or #rrggbbaa color; the key keeps its default"
+                )],
+            "an invalid [overview] sidebar-background is reported and reset to the default"
+        )
+
         let cross = Config.parse("[capture]\nframe-interval-ms = 40\nidle-frame-interval-ms = 20")
         check(
             cross.config.captureFrameIntervalMs == Config().captureFrameIntervalMs

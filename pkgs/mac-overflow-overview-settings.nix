@@ -48,6 +48,7 @@ lib.modules.evalModules {
                 type = types.submodule {
                   options = {
                     maximum-scale = mkOption { type = types.number; default = 0.9; };
+                    sidebar-background = mkOption { type = string; default = "#141414"; };
                   };
                 };
                 default = { };

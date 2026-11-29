@@ -17,6 +17,9 @@ solid-black-threshold = 16
 inner-gap = 6
 outer-gap = 12
 
+[overview]
+sidebar-background = "#1a2b3c"
+
 [panel]
 width = 420
 
@@ -59,6 +62,7 @@ extension SelfTest {
         check(config.visibleColumns == 3, "the root key parses")
         check(near(config.innerGap, 6) && near(config.outerGap, 12), "the keys of an ordinary section parse")
         check(near(config.zen.widthFraction, 0.55), "a fraction is written as nix prints it and parses to the same value")
+        check(config.overviewSidebarBackground == "#1a2b3c", "a colour string of a section parses")
         check(
             config.kitty.command == "/Applications/kitty.app/Contents/MacOS/kitty" && config.kitty.solidBlackThreshold == 16,
             "a quoted string and an integer of a section parse"

@@ -76,6 +76,7 @@ public struct Config: Equatable {
     public var outerGap: Double = 8
     public var animationDurationMs: Double = 0
     public var overviewMaximumScale: Double = 0.9
+    public var overviewSidebarBackground = "#141414"
     public var captureFrameIntervalMs: Double = 33
     public var captureIdleFrameIntervalMs: Double = 1000
     public var input = InputConfig()
@@ -233,6 +234,7 @@ public struct Config: Equatable {
         },
         key("animation", "duration-ms", \Config.animationDurationMs, doubleValue),
         key("overview", "maximum-scale", \Config.overviewMaximumScale, doubleValue),
+        key("overview", "sidebar-background", \Config.overviewSidebarBackground, stringValue),
         key("capture", "frame-interval-ms", \Config.captureFrameIntervalMs, doubleValue),
         key("capture", "idle-frame-interval-ms", \Config.captureIdleFrameIntervalMs, doubleValue),
         key("input", "option-double-tap-bundle-identifier", \Config.input.optionDoubleTap.bundleIdentifier, stringValue),
@@ -461,6 +463,7 @@ public struct Config: Equatable {
             fail("overview", "maximum-scale", "= \(value) is outside (0, 1]; the key keeps its default")
             reset(\.overviewMaximumScale)
         }
+        color("overview", "sidebar-background", overviewSidebarBackground, \.overviewSidebarBackground)
         atLeast("capture", "frame-interval-ms", captureFrameIntervalMs, 8, \.captureFrameIntervalMs)
         if captureIdleFrameIntervalMs < captureFrameIntervalMs {
             let idle = Self.show(captureIdleFrameIntervalMs)

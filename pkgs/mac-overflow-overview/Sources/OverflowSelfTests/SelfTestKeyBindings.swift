@@ -197,7 +197,7 @@ extension SelfTest {
             cmd+w = "wallpaper:toggle"
             hyper+x = focus left
             cmd+l = focuss left
-            cmd+x = "kitty-tint:toggle"
+            cmd+x = "no-such-plugin:toggle"
             cmd+h = fullscreen
             cmd+h = close
             cmd+y = none extra
@@ -218,7 +218,7 @@ extension SelfTest {
             resolved.issues.map(\.description) == [
                 "line 6, [binds]: `hyper+x` cannot be parsed as a chord (cmd, ctrl, opt and shift joined by + to one key name); the line is skipped",
                 "line 7, [binds]: `focuss left` is an unknown command; the line is skipped",
-                "line 8, [binds]: `kitty-tint:toggle` is an unknown command; the line is skipped",
+                "line 8, [binds]: `no-such-plugin:toggle` is an unknown command; the line is skipped",
                 "line 10, [binds]: `cmd+h` is bound twice (first at line 9); the last line wins",
                 "line 11, [binds]: `none extra` is an unknown command; the line is skipped",
             ],

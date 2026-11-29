@@ -3,7 +3,6 @@ import BarClock
 import CapsOverlay
 import ControllerMode
 import Dns
-import KittyTint
 import Wallpaper
 import OverflowKit
 import OverflowSelfTests
@@ -15,7 +14,6 @@ enum InstalledPlugins {
         (name: "caps-overlay", daemon: CapsOverlay.Feature.self, bar: nil),
         (name: "controller-mode", daemon: nil, bar: ControllerMode.Feature.self),
         (name: "dns", daemon: nil, bar: Dns.Feature.self),
-        (name: "kitty-tint", daemon: KittyTint.Feature.self, bar: nil),
         (name: "wallpaper", daemon: Wallpaper.Feature.self, bar: nil),
     ]
     static let selfTestSuites: [SelfTestSuite] =

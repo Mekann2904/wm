@@ -161,12 +161,6 @@ lib.modules.evalModules {
                 };
                 default = { };
               };
-              kitty-tint = mkOption {
-                type = types.submodule {
-                  options = { };
-                };
-                default = { };
-              };
               wallpaper = mkOption {
                 type = types.submodule {
                   options = {

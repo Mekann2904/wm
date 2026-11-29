@@ -127,7 +127,6 @@ extension SelfTest {
     private mutating func barPluginLifecycleOrder() {
         PluginOrderLog.entries = []
         let controller = BarController(
-            config: Config(),
             barPlugins: [
                 ("first", OrderedPlugin(context: BarContext(settings: .fixture([:], plugin: "first")))),
                 ("second", OrderedPlugin(context: BarContext(settings: .fixture([:], plugin: "second")))),
@@ -146,7 +145,6 @@ extension SelfTest {
 
     private mutating func barPluginSlotItems() {
         let controller = BarController(
-            config: Config(),
             barPlugins: [
                 ("silent", EmptyPlugin(context: BarContext(settings: .fixture([:], plugin: "silent")))),
                 ("flat", ExtentPlugin(context: BarContext(settings: .fixture(["extent": "0"], plugin: "flat")))),
@@ -171,7 +169,6 @@ extension SelfTest {
 
     private mutating func barPluginSectionItems() {
         let controller = BarController(
-            config: Config(),
             barPlugins: [
                 ("tall", SectionPlugin(context: BarContext(settings: .fixture(["extent": "58"], plugin: "tall")))),
                 ("short", SectionPlugin(context: BarContext(settings: .fixture(["extent": "30"], plugin: "short")))),

@@ -426,11 +426,6 @@ OverflowKit	Support	plugin	var	PluginSettings.report	public var report: [ConfigI
 OverflowKit	Support	plugin	func	PluginSettings.string	public func string(_ key: String, default fallback: String) -> String
 OverflowKit	Support	plugin	func	PluginSettings.stringArray	public func stringArray(_ key: String, default fallback: [String]) -> [String]
 OverflowKit	Support	plugin	var	PluginSettings.unread	public var unread: Set<String>
-OverflowKit	Support	plugin	type	WallpaperTintController	public final class WallpaperTintController
-OverflowKit	Support	plugin	func	WallpaperTintController.evaluate	public func evaluate(url: URL?)
-OverflowKit	Support	plugin	func	WallpaperTintController.evaluateDesktopIfChanged	public func evaluateDesktopIfChanged()
-OverflowKit	Support	plugin	init	WallpaperTintController.init	public init(config: Config)
-OverflowKit	Support	plugin	func	WallpaperTintController.reassertAfterKittyLaunch	public func reassertAfterKittyLaunch()
 OverflowKit	UI	plugin	type	SidePanelButtonController	public final class SidePanelButtonController
 OverflowKit	UI	plugin	var	SidePanelButtonController.hitFrame	public var hitFrame: NSRect?
 OverflowKit	UI	plugin	init	SidePanelButtonController.init	public init()

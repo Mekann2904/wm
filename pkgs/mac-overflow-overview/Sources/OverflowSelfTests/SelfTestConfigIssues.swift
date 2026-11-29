@@ -160,7 +160,7 @@ extension SelfTest {
     }
 
     mutating func unclaimedSectionsAreReportedOnce() {
-        let installed = ["caps-overlay", "kitty-tint", "wallpaper"]
+        let installed = ["caps-overlay", "controller-mode", "wallpaper"]
         let load = Config.parse("[tabs]\nwidth = 3\nside = \"left\"\n\n[plugin.wallpaper]\ndirectory = \"/x\"")
         let claimed = load.unclaimedSections(plugins: installed)
         check(
@@ -200,7 +200,7 @@ extension SelfTest {
     mutating func fixtureConfigIsReportedLineByLine() {
         let load = Config.parse(SelfTest.fixtureConfig)
         let issues = ConfigIssueReport.ordered(
-            load.issues + load.unclaimedSections(plugins: ["caps-overlay", "kitty-tint", "wallpaper"])
+            load.issues + load.unclaimedSections(plugins: ["caps-overlay", "controller-mode", "wallpaper"])
         )
         check(
             issues.map(\.description) == [

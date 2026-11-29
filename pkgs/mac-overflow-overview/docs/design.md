@@ -50,7 +50,7 @@ Apple owns the windows. The WindowServer holds the real frames, the Spaces and t
 
 The daemon (`Sources/OverflowKit/Daemon/DaemonMain.swift`) loads the config, registers the `static var commands` of each plugin before construction (`:98-101`) and constructs the plugins with a `PluginContext` (`:103-108`). `Engine.start` (`Sources/OverflowKit/Engine/Engine.swift:338`) arms the reconcile timer (2 s, `:355`); then the daemon calls each plugin's `start` (`Daemon/DaemonMain.swift:164`) and `prewarm` (`:202`). Shutdown runs the reverse order, and `prepare-restart` (`:249`) first saves state and restores windows.
 
-The bar is a separate process (`App.runBar`, `Sources/CLI/main.swift:41`). It holds the panels, the popup, the tint and the items of its bar plugins; the clock and the calendar are the `BarClock` plugin's `.center` and `.body` items. It constructs every entry that has a bar half (`BarPlugin`, `Sources/OverflowKit/Contract/BarPlugin.swift`) with a `BarContext` over that plugin's settings, builds the panels, then starts the plugins in order and stops them reversed; the plugins' items fill the five slots in plugin order.
+The bar is a separate process (`App.runBar`, `Sources/CLI/main.swift:41`). It holds the panels, the popup and the items of its bar plugins; the clock and the calendar are the `BarClock` plugin's `.center` and `.body` items. It constructs every entry that has a bar half (`BarPlugin`, `Sources/OverflowKit/Contract/BarPlugin.swift`) with a `BarContext` over that plugin's settings, builds the panels, then starts the plugins in order and stops them reversed; the plugins' items fill the five slots in plugin order.
 
 ### From input to frame
 
@@ -129,7 +129,7 @@ Reconcile runs every 2 s (`Sources/OverflowKit/Engine/Engine.swift:355`). The re
 
 ### Plugin lifecycle
 
-Seven plugins ship in `plugins/`, each one directory and one module whose `Feature` declaration names its halves; `tools/plugin-list.py` reads that declaration and the nix build selects the modules.
+Six plugins ship in `plugins/`, each one directory and one module whose `Feature` declaration names its halves; `tools/plugin-list.py` reads that declaration and the nix build selects the modules.
 
 | Plugin | Half | Owns | Keys |
 | --- | --- | --- | --- |
@@ -138,7 +138,6 @@ Seven plugins ship in `plugins/`, each one directory and one module whose `Featu
 | `CapsOverlay` (`plugins/CapsOverlay/Plugin.swift:5`) | daemon | the caps overlay decision: AX reads and writes on the frontmost app, the window list query, the app launch | `plugin.caps-overlay.bundle-identifier`, `.enabled`, `.launch-argument` |
 | `ControllerMode` (`plugins/ControllerMode/Plugin.swift:5`) | bar | the controller mode card and its one-second poll of the companion's socket | none |
 | `Dns` (`plugins/Dns/Plugin.swift:4`) | bar | the `DNS` heading and the provider cards over `networksetup`, `dig` and `scutil` | none |
-| `KittyTint` (`plugins/KittyTint/Plugin.swift:4`) | daemon | the kitty tint from the desktop image and the kitty launch events | none (the keys are the core's `[kitty]`) |
 | `Wallpaper` (`plugins/Wallpaper/Plugin.swift:4`) | daemon | the wallpaper panel: the picker and the apply script through `osascript` | `plugin.wallpaper.directory` |
 
 ![Plugin lifecycle](diagrams/plugin-lifecycle.svg)

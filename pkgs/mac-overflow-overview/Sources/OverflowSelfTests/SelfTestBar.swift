@@ -213,7 +213,7 @@ extension SelfTest {
     }
 
     private mutating func barPanelViewLifetimeRules() {
-        let controller = BarController(config: Config())
+        let controller = BarController()
         weak var wired: BarPanelView?
         autoreleasepool {
             let view = BarPanelView(frame: NSRect(x: 0, y: 0, width: 1600, height: 57))

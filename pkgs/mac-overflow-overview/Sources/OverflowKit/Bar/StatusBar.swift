@@ -10,10 +10,6 @@ let barPopupWindowLevel = NSWindow.Level(
 
 enum BarBackground {
     static let backgroundAlpha = 0.0
-
-    static func backgroundAlpha(solidBlackWallpaper: Bool) -> Double {
-        solidBlackWallpaper ? 1.0 : backgroundAlpha
-    }
 }
 
 struct BarItemPlacement {
@@ -28,10 +24,6 @@ extension BarItem {
 final class BarController {
     private var panels: [(panel: NSPanel, view: BarPanelView)] = []
     private var screenObserver: NSObjectProtocol?
-    private var tint: WallpaperTintController?
-    private var wallpaperTick = 0
-
-    private var wallpaperTimer: Timer?
 
     private var popup: PopupPanel?
     private var clickMonitors: [Any] = []
@@ -40,12 +32,8 @@ final class BarController {
     private var watch = BarWatch()
     private let barPlugins: [(name: String, plugin: any BarPlugin)]
 
-    init(config: Config = Config(), barPlugins: [(name: String, plugin: any BarPlugin)] = []) {
+    init(barPlugins: [(name: String, plugin: any BarPlugin)] = []) {
         self.barPlugins = barPlugins
-        tint = WallpaperTintController(config: config)
-        tint?.onChange = { [weak self] solid in
-            self?.setWallpaperSolidBlack(solid)
-        }
     }
 
     func start() {
@@ -60,8 +48,6 @@ final class BarController {
             self?.rebuildPanels()
         }
 
-        tickWallpaper()
-        armNextWallpaperTick()
         startWatch()
         installClickDismissMonitors()
     }
@@ -72,8 +58,6 @@ final class BarController {
             NotificationCenter.default.removeObserver(observer)
         }
         screenObserver = nil
-        wallpaperTimer?.invalidate()
-        wallpaperTimer = nil
         watchTimer?.invalidate()
         watchTimer = nil
         removeClickDismissMonitors()
@@ -181,32 +165,6 @@ final class BarController {
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         return panel
-    }
-
-    private func tickWallpaper() {
-        tint?.evaluateDesktopIfChanged()
-        wallpaperTick += 1
-        if WallpaperTint.shouldReassert(tickCount: wallpaperTick) {
-            tint?.reassert()
-        }
-    }
-
-    private func setWallpaperSolidBlack(_ solid: Bool) {
-        for (_, view) in panels {
-            view.wallpaperSolidBlack = solid
-        }
-    }
-
-    private func armNextWallpaperTick() {
-        let now = Date()
-        let nanos = Double(Calendar.current.component(.nanosecond, from: now)) / 1_000_000_000
-        let delay = max(0.05, 1 - nanos + 0.02)
-        let timer = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
-            self?.tickWallpaper()
-            self?.armNextWallpaperTick()
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        wallpaperTimer = timer
     }
 
     static let watchInterval: TimeInterval = 0.05
@@ -584,20 +542,11 @@ final class BarPanelView: NSView {
         }
     }
 
-    var wallpaperSolidBlack = false {
-        didSet {
-            guard oldValue != wallpaperSolidBlack else { return }
-            needsDisplay = true
-        }
-    }
-
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
 
         context.setFillColor(
-            NSColor.black.withAlphaComponent(
-                CGFloat(BarBackground.backgroundAlpha(solidBlackWallpaper: wallpaperSolidBlack))
-            ).cgColor
+            NSColor.black.withAlphaComponent(CGFloat(BarBackground.backgroundAlpha)).cgColor
         )
         context.fill(bounds)
     }
@@ -829,12 +778,11 @@ enum BarMain {
         for issue in issues {
             FileHandle.standardError.write(Data("[mac-overflow-overview] bar config: \(issue)\n".utf8))
         }
-        let config = load.config
         let pairs = barPlugins.map { (name: $0.name, plugin: $0.plugin) }
 
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
-        withExtendedLifetime(BarAppDelegate(config: config, barPlugins: pairs)) { delegate in
+        withExtendedLifetime(BarAppDelegate(barPlugins: pairs)) { delegate in
             app.delegate = delegate
             Self.installTerminationCleanup { [weak delegate] in
                 delegate?.shutdown()
@@ -860,8 +808,8 @@ enum BarMain {
 final class BarAppDelegate: NSObject, NSApplicationDelegate {
     private let controller: BarController
 
-    init(config: Config, barPlugins: [(name: String, plugin: any BarPlugin)]) {
-        controller = BarController(config: config, barPlugins: barPlugins)
+    init(barPlugins: [(name: String, plugin: any BarPlugin)]) {
+        controller = BarController(barPlugins: barPlugins)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

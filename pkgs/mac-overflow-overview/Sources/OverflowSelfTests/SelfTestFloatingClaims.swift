@@ -75,11 +75,11 @@ extension SelfTest {
             "a handle releases under its own name only and answers isFloatingWindow from the union"
         )
 
-        var ended: PluginHostHandle? = PluginHostHandle(engine: engine, owner: "kitty-tint")
+        var ended: PluginHostHandle? = PluginHostHandle(engine: engine, owner: "controller-mode")
         ended?.claimFloatingWindow(window)
         ended = nil
         check(
-            engine.catalog.floatingOwners[window] == ["wallpaper", "kitty-tint"],
+            engine.catalog.floatingOwners[window] == ["wallpaper", "controller-mode"],
             "a claim outlives the handle that made it: only a release or the window leaving the model drops it"
         )
 

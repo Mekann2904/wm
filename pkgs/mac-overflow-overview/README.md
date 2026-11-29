@@ -28,7 +28,7 @@ moo = pkgs.callPackage ./pkgs/mac-overflow-overview.nix {
 
 pluginのfileは自分のrepositoryに置き、そのdirectoryを属性名込みで渡す。このrepositoryのtracked fileは1つも変えない。
 
-- `pluginSources.<Name>`はpluginのSwift fileを置いたdirectory (または`$out`がそれであるderivation)。名前は属性名で、store pathの末尾ではない。Swiftのidentifier (`[A-Za-z_][A-Za-z0-9_]*`) でなければならず、coreのunit名 (`Model`、`Engine`など)、予約名 (`OverflowKit`、`OverflowSelfTests`、`mac-overflow-overview`)、このrepositoryの`plugins/`にあるdirectory名 (`CapsOverlay`、`KittyTint`、`Wallpaper`) は使えない。
+- `pluginSources.<Name>`はpluginのSwift fileを置いたdirectory (または`$out`がそれであるderivation)。名前は属性名で、store pathの末尾ではない。Swiftのidentifier (`[A-Za-z_][A-Za-z0-9_]*`) でなければならず、coreのunit名 (`Model`、`Engine`など)、予約名 (`OverflowKit`、`OverflowSelfTests`、`mac-overflow-overview`)、このrepositoryの`plugins/`にあるdirectory名 (`AgentMonitor`、`CapsOverlay`、`ControllerMode`、`Dns`、`KittyTint`、`Wallpaper`) は使えない。
 - `plugins`をunsetにすると、`plugins/`の全directory (sort順) に`pluginSources`の全属性名 (sort順) を足したものをlinkする。`plugins = [ "CapsOverlay" "Tabs" ]`はその並びの選択で、このとき`pluginSources`の名前はすべてlistに入っていなくてはならない。`plugins = []`はcoreだけでbuildできる。
 - `extraFrameworks`の各名前はpluginのcompile行とlink行に`-framework <name>`として乗る。`extraSwiftFlags`のような他のescape hatchはない (flagは`-I`を足して境界を動かせるから)。
 - `settings`が`null`なら、そのbuildの出力がそのまま返る。`settings`を渡すと、返る出力はbuildの`bin/`以外の各top-level entryへのlink、`bin/` (binary以外の各fileへのlinkと`bin/mac-overflow-overview`。buildのbinaryを`--config <そのfileのstore path>`付きでexecする`makeWrapper`のwrapper)、`share/mac-overflow-overview/config.toml` (`pkgs/mac-overflow-overview-config.nix`の`toConfigText`が`settings`を生成されたschema `pkgs/mac-overflow-overview-settings.nix`に対して評価してから書く) である。設定を変えるとそのwrapperと`config.toml`だけがbuildし直り、Swiftのbuildは同じstore pathを再利用する。`settings`の中身は[「nixの`settings`引数」](#nixのsettings引数)に書く。
@@ -550,13 +550,23 @@ itemは`NSView`で、`extent` (`.leading`と`.heading`は幅、`.section`は高�
 
 commandはdaemonのinstanceで走るので、`BarPlugin`だけのpluginはcommandを持てない。`plugins = []`のbuildではbarにpluginのitemが1つも乗らず、stripはclockだけになる。popupも1列 (`notch × 1.5`の幅) で、title stripとcalendarだけを持つ。agent cardは`AgentMonitor`、DNS cardは`Dns`、controller cardは`ControllerMode` pluginに移った。
 
+### repositoryの外のbar plugin
+
+bar pluginも`pluginSources.<Name>`でrepositoryの外から渡せる。directoryの中身は`plugins/<Name>/`のpluginと同じで、`Plugin.swift`の`public final class Feature: BarPlugin`、その`BarItem` (`.leading`・`.heading`・`.section`のどれに置くかを`makeItem(for:)`が決める)、生成済みの`EmbeddedBarAssets.swift`である。`python3 embed-svg.py --write`は`plugins/`の下にしか書かない (外のdirectoryはoperatorのものだから触らない) ので、外のpluginは生成した`EmbeddedBarAssets.swift`を自分でcommitして持ってくる。nix buildの`embed-svg.py --check`は`plugins/<Name>`がdirectoryでなければ`external/<Name>`を読み、`Assets/`と`EmbeddedBarAssets.swift`をそのrootで比べる (`pkgs/mac-overflow-overview-build.nix`のpluginのcompile loopと同じ規則)。どちらのrootにもないmoduleは`<Name>: neither plugins/<Name> nor external/<Name> is a directory`で落ちる。だからpluginを`plugins/`から外すtreeでは`embed-svg.py`の`TARGETS`からもその行を外す (表はtreeが持つmoduleを挙げる)。`integrations/`は[「nix で使う」](#nix-で使う)のinstall ruleが`external/<Name>/integrations/`から`share/mac-overflow-overview/<Name>/integrations/`へ入れる。
+
+`plugins/AgentMonitor`を外したcopyで3つの形をbuildして測った。
+
+- 選択なし + `pluginSources.AgentMonitor = <外のdirectory>` — `AgentMonitor`はlinkされ、合成根は`(name: "agent-monitor", daemon: nil, bar: AgentMonitor.Feature.self)`を最後に持つ。`--self-test`はそのsuite (97 `check`) を走らせ、`share/mac-overflow-overview/AgentMonitor/integrations/pi-agent-state.ts`は外のcopyと同一byteで入る
+- `plugins = [ "AgentMonitor" ]` + 同じsource — そのpluginだけがlinkされ、合成根はその1行だけになる
+- `plugins = []` + sourceなし — pluginは1つもlinkされず、`$out`は`bin/`だけになる (`share/`がない)
+
 ### self-test
 
 self-testはpluginのdirectoryに置く自由関数 (`func name(_ test: inout SelfTest)`) で、`extension Feature: PluginSelfTests`の`static let selfTests: [SelfTestSuite]`に並べる。`--self-test`はcoreのsuiteの後にこれらを走らせる (`SelfTest.run(pluginSuites:)`)。pluginのdirectory内で`extension SelfTest`を書くと、そのblockは`OverflowSelfTests`に帰属し、pluginの型を使った時点で`OverflowSelfTests uses <Name>`としてlayer gateが落とす。
 
 ### このrepositoryにpluginを足す
 
-1. `plugins/<Name>/`を作り、`Plugin.swift`に`public final class Feature: OverflowPlugin`を書く。
+1. `plugins/<Name>/`を作り、`Plugin.swift`に`public final class Feature: OverflowPlugin`を書く (barに出すpluginは`BarPlugin`、両方に出すならその両方)。
 2. `swift package purge-cache`を実行する。SwiftPMのmanifest cacheは`Package.swift`の内容でしか無効化されず、directoryの追加を見ない (nix buildは毎回評価するので不要)。
 3. `python3 tools/plugin-list.py --emit-swift > Sources/CLI/InstalledPlugins.swift`で合成根を作り直してcommitする (選択なしなので`plugins/`の全directoryが乗る)。
 4. `python3 tools/layer-gate.py` (`Plugins` rank。pluginは他のpluginを使ってはならない)、`python3 tools/plugin-list.py --check`、`swift build`で確かめる。
@@ -619,7 +629,7 @@ result/bin/mac-overflow-overview --self-test
 
 ### gate
 
-`checkPhase`はその前に`tools/layer-gate.py`を走らせる。moduleごとのSILと各ファイルが書いた型名からディレクトリ間の参照を読み、層順序 (`Model`, `Support`, `Spaces`, `Windows`/`Persistence`/`Slide`, `Contract`, `Bar`, `Engine`, `UI`, `Daemon`/`OverflowSelfTests`, `Plugins`, `CLI`) の上向き参照が`tools/layer-baseline.tsv`に載った対以外にないことを確かめる。`Plugins`は`plugins/`と`external/`の各ディレクトリが入る予約rankで、pluginが別のpluginを名指すと`plugin A uses plugin B`として落ちる。載った対が解消されたら行を消す (消さないと失敗する)。毎回、`Model/`に`Engine`を書き足したコピー、`Model/`に`CapsOverlay.Feature`を書き足したコピー、`Wallpaper/`に`CapsOverlay.Feature`を書き足したコピーをgateが拒むことも確かめる。`python3 tools/layer-gate.py --compare-xref DIR`は`tools/xref.py`の出力との差を並べる。
+`checkPhase`はその前に`tools/layer-gate.py`を走らせる。moduleごとのSILと各ファイルが書いた型名からディレクトリ間の参照を読み、層順序 (`Model`, `Support`, `Spaces`, `Windows`/`Persistence`/`Slide`, `Contract`, `Bar`, `Engine`, `UI`, `Daemon`/`OverflowSelfTests`, `Plugins`, `CLI`) の上向き参照が`tools/layer-baseline.tsv`に載った対以外にないことを確かめる。`Plugins`は`plugins/`の各ディレクトリが入る予約rankで (`external/`は読まない)、pluginが別のpluginを名指すと`plugin A uses plugin B`として落ちる。載った対が解消されたら行を消す (消さないと失敗する)。毎回、`Model/`に`Engine`を書き足したコピー、`Model/`に`CapsOverlay.Feature`を書き足したコピー、`Wallpaper/`に`CapsOverlay.Feature`を書き足したコピーをgateが拒むことも確かめる。`python3 tools/layer-gate.py --compare-xref DIR`は`tools/xref.py`の出力との差を並べる。
 
 `checkPhase`は次に`tools/readme-tables.py --check`を走らせる。構成の表が`Sources/`と`plugins/`と`tests/`の全ファイルを1回ずつ挙げ、ディレクトリごとの層とファイル数のblockが木と一致し、設定キーの表が`Config.swift`のキーと`plugins/`の`PluginSettings` accessor呼び出しのkeyと一致することを確かめる。表のblockは`--write --config DIR` (DIRは`tools/config-usage.py --out`の出力) で作り直す。
 

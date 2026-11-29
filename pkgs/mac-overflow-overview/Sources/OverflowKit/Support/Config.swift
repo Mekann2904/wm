@@ -1,16 +1,6 @@
 import Foundation
 
 public struct Config: Equatable {
-    public struct LaunchAction: Equatable {
-        public var bundleIdentifier = ""
-        public var argument = ""
-    }
-
-    public struct InputConfig: Equatable {
-        public var optionDoubleTap = LaunchAction()
-        public var optionTripleTap = LaunchAction()
-    }
-
     public struct BorderConfig: Equatable {
         public var size: Double = 3
         public var activeColor = "#7aa2f7"
@@ -66,7 +56,6 @@ public struct Config: Equatable {
     public var overviewSidebarBackground = "#141414"
     public var captureFrameIntervalMs: Double = 33
     public var captureIdleFrameIntervalMs: Double = 1000
-    public var input = InputConfig()
 
     public var border = BorderConfig()
     public var panel = PanelConfig()
@@ -223,10 +212,6 @@ public struct Config: Equatable {
         key("overview", "sidebar-background", \Config.overviewSidebarBackground, stringValue),
         key("capture", "frame-interval-ms", \Config.captureFrameIntervalMs, doubleValue),
         key("capture", "idle-frame-interval-ms", \Config.captureIdleFrameIntervalMs, doubleValue),
-        key("input", "option-double-tap-bundle-identifier", \Config.input.optionDoubleTap.bundleIdentifier, stringValue),
-        key("input", "option-double-tap-argument", \Config.input.optionDoubleTap.argument, stringValue),
-        key("input", "option-triple-tap-bundle-identifier", \Config.input.optionTripleTap.bundleIdentifier, stringValue),
-        key("input", "option-triple-tap-argument", \Config.input.optionTripleTap.argument, stringValue),
         key("panel", "width-fraction", \Config.panel.widthFraction, doubleValue),
         key("panel", "width", \Config.panel.width, doubleValue),
         key("zen", "width-fraction", \Config.zen.widthFraction, doubleValue),
@@ -357,16 +342,6 @@ public struct Config: Equatable {
             let parsed = try? JSONDecoder().decode([String].self, from: data)
         else { return nil }
         return parsed
-    }
-
-    public func optionTapAction(tapCount: Int) -> LaunchAction? {
-        let action: LaunchAction
-        switch tapCount {
-        case 2: action = input.optionDoubleTap
-        case 3: action = input.optionTripleTap
-        default: return nil
-        }
-        return action.bundleIdentifier.isEmpty ? nil : action
     }
 
     private mutating func reset<Value>(_ path: WritableKeyPath<Config, Value>) {

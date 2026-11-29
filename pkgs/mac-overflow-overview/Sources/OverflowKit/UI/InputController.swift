@@ -21,10 +21,7 @@ final class InputController: InputExtensionClaiming {
     private var pointerTimer: Timer?
     private var flushTimer: Timer?
     private var optionTapTimer: Timer?
-    private var optionPressed = false
-    private var optionTapCount = 0
-    private var optionPressedAt: CFAbsoluteTime?
-    private var optionChordUsed = false
+    private var optionWatch = OptionTapWatch()
     private var eisuHeld = false
     private var eisuPressedAt: CFAbsoluteTime?
     private var eisuChordUsed = false
@@ -34,7 +31,6 @@ final class InputController: InputExtensionClaiming {
     private weak var engine: Engine?
     private var keyHandler: ((Ipc.Request) -> Void)?
     var inputExtension: (any InputExtension)?
-    private var config = Config()
     var keyMap = KeyMap(plugins: PluginChords())
 
     public init() {}
@@ -160,10 +156,9 @@ final class InputController: InputExtensionClaiming {
     }
 
     @discardableResult
-    public func start(engine: Engine, config: Config, keyHandler: @escaping (Ipc.Request) -> Void) -> Bool {
+    public func start(engine: Engine, keyHandler: @escaping (Ipc.Request) -> Void) -> Bool {
         guard tap == nil else { return true }
         self.engine = engine
-        self.config = config
         self.keyHandler = keyHandler
 
         var mask: CGEventMask = 0
@@ -245,10 +240,6 @@ final class InputController: InputExtensionClaiming {
         return timer
     }
 
-    public func updateConfig(_ config: Config) {
-        self.config = config
-    }
-
     public func stop() {
         pointerTimer?.invalidate()
         pointerTimer = nil
@@ -256,10 +247,8 @@ final class InputController: InputExtensionClaiming {
         flushTimer = nil
         optionTapTimer?.invalidate()
         optionTapTimer = nil
+        optionWatch = OptionTapWatch()
         pendingSteps = 0
-        optionTapCount = 0
-        optionPressedAt = nil
-        optionChordUsed = false
         eisuHeld = false
         eisuPressedAt = nil
         eisuChordUsed = false
@@ -359,7 +348,7 @@ final class InputController: InputExtensionClaiming {
                 return nil
             }
             if eisu.consume { return nil }
-            if optionPressed { optionChordUsed = true }
+            optionWatch.chordUsed()
             guard let request = keyMap.request(keyCode: keyCode, modifiers: ChordModifiers(flags: event.flags)) else {
                 return Unmanaged.passRetained(event)
             }
@@ -369,7 +358,7 @@ final class InputController: InputExtensionClaiming {
             keyHandler?(request)
             return nil
         case .scrollWheel:
-            if optionPressed { optionChordUsed = true }
+            optionWatch.chordUsed()
             let decision = InputController.wheelDecision(
                 flags: event.flags,
                 dx: Int(event.getIntegerValueField(.scrollWheelEventDeltaAxis2)),
@@ -381,7 +370,7 @@ final class InputController: InputExtensionClaiming {
             }
             return decision.consume ? nil : Unmanaged.passRetained(event)
         case .leftMouseDown, .rightMouseDown:
-            if optionPressed { optionChordUsed = true }
+            optionWatch.chordUsed()
             let point = Point(x: event.location.x, y: event.location.y)
             engine?.notePointerSelection(at: point, systemPicker: systemGestureOverlayActive)
             inputExtension?.releaseFocusHold()
@@ -477,96 +466,36 @@ final class InputController: InputExtensionClaiming {
     private func handleOptionTap(event: CGEvent) {
         let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
         guard keyCode == 58 || keyCode == 61 else {
-            if optionPressed { optionChordUsed = true }
+            optionWatch.chordUsed()
             return
         }
         let relevant: CGEventFlags = [.maskCommand, .maskAlternate, .maskControl, .maskShift]
         let modifiers = event.flags.intersection(relevant)
         if modifiers == .maskAlternate {
-            optionPressed = true
-            optionPressedAt = CFAbsoluteTimeGetCurrent()
-            optionChordUsed = false
+            optionWatch.optionPressed(at: CFAbsoluteTimeGetCurrent())
             return
         }
-        guard optionPressed else { return }
-        optionPressed = false
-        let duration = optionPressedAt.map { CFAbsoluteTimeGetCurrent() - $0 } ?? .infinity
-        optionPressedAt = nil
-        guard !optionChordUsed, duration <= 0.3 else {
-            optionChordUsed = false
-            optionTapCount = 0
-            optionTapTimer?.invalidate()
-            optionTapTimer = nil
-            return
-        }
-        optionTapCount += 1
-        if optionTapCount == 2, config.optionTapAction(tapCount: 3) == nil {
-            let count = optionTapCount
-            optionTapCount = 0
-            optionTapTimer?.invalidate()
-            optionTapTimer = nil
-            if let action = config.optionTapAction(tapCount: count) {
-                launchNewWindow(action)
-            }
-            return
-        }
+        let awaitThird = engine?.optionTaps.request(count: 3) != nil
+        apply(optionWatch.optionReleased(at: CFAbsoluteTimeGetCurrent(), awaitThird: awaitThird))
+    }
+
+    private func apply(_ step: OptionTapWatch.Step) {
         optionTapTimer?.invalidate()
-        optionTapTimer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: false) { [weak self] _ in
-            guard let self else { return }
-            let count = self.optionTapCount
-            self.optionTapCount = 0
-            guard let action = self.config.optionTapAction(tapCount: count) else { return }
-            self.launchNewWindow(action)
-        }
-        RunLoop.main.add(optionTapTimer!, forMode: .common)
-    }
-
-    static func launchArguments(
-        _ argument: String,
-        kittySockets: [String]? = nil
-    ) -> [String] {
-        var arguments = argument.split(whereSeparator: { $0.isWhitespace }).map(String.init)
-        guard let index = arguments.firstIndex(of: "unix:/tmp/mykitty-*") else {
-            return arguments
-        }
-        let sockets = kittySockets ?? recentKittySockets()
-        guard let socket = sockets.first else {
-            return ["--single-instance"]
-        }
-        arguments[index] = "unix:\(socket)"
-        return arguments
-    }
-
-    static func launchWorkingDirectory(homeDirectory: String = NSHomeDirectory()) -> URL {
-        URL(fileURLWithPath: homeDirectory, isDirectory: true)
-    }
-
-    private func launchNewWindow(_ action: Config.LaunchAction) {
-        guard let appURL = NSWorkspace.shared.urlForApplication(
-            withBundleIdentifier: action.bundleIdentifier
-        ), let executableURL = Bundle(url: appURL)?.executableURL else {
-            FileHandle.standardError.write(
-                Data("[mac-overflow-overview] launch action app not found: \(action.bundleIdentifier)\n".utf8)
-            )
+        optionTapTimer = nil
+        switch step {
+        case .idle:
             return
-        }
-
-        FileHandle.standardError.write(
-            Data("[mac-overflow-overview] launch action: new window \(action.bundleIdentifier)\n".utf8)
-        )
-        engine?.focusArbiter.noteUserInteraction()
-        let process = Process()
-        process.executableURL = executableURL
-        process.arguments = Self.launchArguments(action.argument)
-        process.currentDirectoryURL = Self.launchWorkingDirectory()
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        do {
-            try process.run()
-        } catch {
-            FileHandle.standardError.write(
-                Data("[mac-overflow-overview] Option tap launch failed: \(error)\n".utf8)
-            )
+        case .wait(let seconds):
+            let timer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in
+                guard let self else { return }
+                self.optionTapTimer = nil
+                self.apply(self.optionWatch.timerFired(at: CFAbsoluteTimeGetCurrent()))
+            }
+            optionTapTimer = timer
+            RunLoop.main.add(timer, forMode: .common)
+        case .fire(let count):
+            guard let request = engine?.optionTaps.request(count: count) else { return }
+            keyHandler?(request)
         }
     }
 

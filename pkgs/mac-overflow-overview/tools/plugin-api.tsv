@@ -312,12 +312,6 @@ OverflowKit	Support	plugin	var	Config.BorderConfig.cornerRadiusOverrides	public 
 OverflowKit	Support	plugin	var	Config.BorderConfig.inactiveColor	public var inactiveColor = "#292e42"
 OverflowKit	Support	plugin	init	Config.BorderConfig.init	public init()
 OverflowKit	Support	plugin	var	Config.BorderConfig.size	public var size: Double = 3
-OverflowKit	Support	plugin	type	Config.InputConfig	public struct InputConfig: Equatable
-OverflowKit	Support	plugin	var	Config.InputConfig.optionDoubleTap	public var optionDoubleTap = LaunchAction()
-OverflowKit	Support	plugin	var	Config.InputConfig.optionTripleTap	public var optionTripleTap = LaunchAction()
-OverflowKit	Support	plugin	type	Config.LaunchAction	public struct LaunchAction: Equatable
-OverflowKit	Support	plugin	var	Config.LaunchAction.argument	public var argument = ""
-OverflowKit	Support	plugin	var	Config.LaunchAction.bundleIdentifier	public var bundleIdentifier = ""
 OverflowKit	Support	plugin	type	Config.PanelAppConfig	public struct PanelAppConfig: Equatable
 OverflowKit	Support	plugin	var	Config.PanelAppConfig.bundleIdentifier	public var bundleIdentifier = ""
 OverflowKit	Support	plugin	init	Config.PanelAppConfig.init	public init(bundleIdentifier: String = "", ownerName: String = "", titleContains: String = "", launchArgument: String = "")
@@ -339,9 +333,7 @@ OverflowKit	Support	plugin	var	Config.captureFrameIntervalMs	public var captureF
 OverflowKit	Support	plugin	var	Config.captureIdleFrameIntervalMs	public var captureIdleFrameIntervalMs: Double = 1000
 OverflowKit	Support	plugin	init	Config.init	public init()
 OverflowKit	Support	plugin	var	Config.innerGap	public var innerGap: Double = 8
-OverflowKit	Support	plugin	var	Config.input	public var input = InputConfig()
 OverflowKit	Support	plugin	func	Config.load	public static func load(path: String) throws -> ConfigLoad
-OverflowKit	Support	plugin	func	Config.optionTapAction	public func optionTapAction(tapCount: Int) -> LaunchAction?
 OverflowKit	Support	plugin	var	Config.outerGap	public var outerGap: Double = 8
 OverflowKit	Support	plugin	var	Config.overviewMaximumScale	public var overviewMaximumScale: Double = 0.9
 OverflowKit	Support	plugin	var	Config.overviewSidebarBackground	public var overviewSidebarBackground = "#141414"

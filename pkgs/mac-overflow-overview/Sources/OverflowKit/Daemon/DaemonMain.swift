@@ -158,7 +158,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
-        input.start(engine: engine, config: engine.config) { [weak self] request in
+        input.start(engine: engine) { [weak self] request in
             guard let self else { return }
             let response = self.perform(request)
             if !response.ok {
@@ -501,7 +501,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
                 return .failure("reload-config: \(error)")
             }
             engine.reloadConfig(load.config)
-            input.updateConfig(load.config)
             let binds = KeyBindings.resolve(load.binds, pluginCommands: engine.commands.names)
             input.keyMap = KeyMap(user: binds.table, plugins: engine.chords)
             for index in plugins.indices {

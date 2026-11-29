@@ -216,6 +216,7 @@ public struct SelfTest {
         test.followMousePopupGateDecisions()
         test.keyboardChordDecisions()
         test.optionTaps()
+        test.optionTapWatch()
         test.keyBindings()
         test.pluginChords()
         test.eisuChordDecisions()

@@ -1,0 +1,50 @@
+import Foundation
+
+struct OptionTapWatch {
+    enum Step: Equatable {
+        case idle
+        case wait(Double)
+        case fire(Int)
+    }
+
+    static let window: Double = 0.3
+
+    private var pressedAt: CFAbsoluteTime?
+    private var chordWasUsed = false
+    private var count = 0
+
+    var isPressed: Bool { pressedAt != nil }
+
+    mutating func optionPressed(at time: CFAbsoluteTime) {
+        pressedAt = time
+        chordWasUsed = false
+    }
+
+    mutating func chordUsed() {
+        guard isPressed else { return }
+        chordWasUsed = true
+    }
+
+    mutating func optionReleased(at time: CFAbsoluteTime, awaitThird: Bool) -> Step {
+        guard let press = pressedAt else { return .idle }
+        pressedAt = nil
+        let used = chordWasUsed
+        chordWasUsed = false
+        guard !used, time - press <= Self.window else {
+            count = 0
+            return .idle
+        }
+        count += 1
+        if count == 2, !awaitThird {
+            count = 0
+            return .fire(2)
+        }
+        return .wait(Self.window)
+    }
+
+    mutating func timerFired(at _: CFAbsoluteTime) -> Step {
+        let pending = count
+        count = 0
+        return pending == 0 ? .idle : .fire(pending)
+    }
+}

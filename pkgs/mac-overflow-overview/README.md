@@ -113,7 +113,7 @@ daemonは次のfileを使う。
 
 キーと、そのキーが書くフィールドを製品コードのどのファイルが読むか。`*`はsection全体を受理するentry、`(なし)`は代入先のfieldを持たないentry。`plugin.<name>`の行はそのpluginが`PluginSettings` cursorで読むkeyで、fieldはplugin内の設定型のproperty。読むファイル名は`python3 tools/readme-tables.py --list KEY --config DIR`で出る。
 
-sectionは、root (最初のheaderの前) と、coreの`[layout]` `[animation]` `[overview]` `[capture]` `[input]` `[border]` `[border.corner-radius-overrides]` `[panel]` `[panel.app.<name>]` `[zen]`、それに`[binds]`とpluginの`[plugin.<name>]`。
+sectionは、root (最初のheaderの前) と、coreの`[layout]` `[animation]` `[overview]` `[capture]` `[border]` `[border.corner-radius-overrides]` `[panel]` `[panel.app.<name>]` `[zen]`、それに`[binds]`とpluginの`[plugin.<name>]`。
 
 parseは寛容である。悪い行 (parseできない行、coreのsectionの未知のkey、型に合わない値、誤った名前のsection、範囲外の値) はそのkeyだけをdefaultに戻し、`line N, [section]: ...`のissueを1つ出し、残りは適用される。他のsectionにだけ知られたkeyは`the key belongs to [overview]`と案内する。`[bar]`はどのpluginのsectionでもないため、残っていると`section [bar] belongs to no installed plugin`をdaemonとbarの両方が出す。daemonは起動時と`reload-config`時に各issueを一度だけstderr (`daemon.log`) とtraceに書き、`status`の`configIssues`に載せる。
 
@@ -146,10 +146,6 @@ pluginの設定は`[plugin.<名前>]`に置く。名前はpluginの公開名 (co
 | `border.size` | `border.size` | 2 |
 | `capture.frame-interval-ms` | `captureFrameIntervalMs` | 1 |
 | `capture.idle-frame-interval-ms` | `captureIdleFrameIntervalMs` | 1 |
-| `input.option-double-tap-argument` | `input.optionDoubleTap.argument` | 1 |
-| `input.option-double-tap-bundle-identifier` | `input.optionDoubleTap.bundleIdentifier` | 1 |
-| `input.option-triple-tap-argument` | `input.optionTripleTap.argument` | 1 |
-| `input.option-triple-tap-bundle-identifier` | `input.optionTripleTap.bundleIdentifier` | 1 |
 | `layout.inner-gap` | `innerGap` | 7 |
 | `layout.outer-gap` | `outerGap` | 7 |
 | `overview.maximum-scale` | `overviewMaximumScale` | 2 |
@@ -214,6 +210,8 @@ HyprlandのSuperをmacOSのCommandへ写し、plugin操作のchordを同一に�
 | workspace click移動 | Option+左/右click (Shiftでwindow移動+follow) |
 | overview内card移動 | overview表示中のwheel / 2本指scroll (上下) |
 | caps overlay | Caps Lockでtoggle。表示=中央配置+全tile退避+activate、非表示=退避解除+corner parking (通常windowはそのまま・退避/復帰は即時切替)。OS caps機能は完全停止 (大文字入力なし・LED不点灯)。Caps Lockは`caps-overlay` pluginが登録するchordで、pluginをinstallしていなければCaps Lockは素通りする |
+
+Option tapはcoreが数えて、そのcountを登録したpluginへchordと同じように渡す。Optionを0.3秒以内押して離すのが1 tapで、2回目は3回目のhandlerがあれば0.3秒待ち、なければ即座に発火する。長押しとOptionを使ったchordはそのtapを捨てる。pluginをinstallしていなければOption tapは何も起きない (`add(optionTap:)`)。
 
 key chordの既定はdataである。`Sources/OverflowKit/Engine/KeyBindings.swift`の`KeyBindings.default`が1行に1つのchordを持つ。次の表はそこから生成する (`python3 tools/readme-tables.py --write`。`--check`が表を`KeyBindings.default`と、self-testがそのtableと等しいと確かめた67行のfixtureと照合する)。
 
@@ -315,7 +313,7 @@ same binaryの`mac-overflow-overview bar` processがstatus barを描く (daemon�
 | ディレクトリ | 層 | ファイル数 |
 |---|---|---|
 | `Model/` | 1 | 7 |
-| `Support/` | 2 | 11 |
+| `Support/` | 2 | 10 |
 | `Spaces/` | 3 | 7 |
 | `Persistence/` | 4 | 2 |
 | `Slide/` | 4 | 2 |
@@ -323,7 +321,7 @@ same binaryの`mac-overflow-overview bar` processがstatus barを描く (daemon�
 | `Contract/` | 5 | 6 |
 | `Bar/` | 6 | 2 |
 | `Engine/` | 7 | 39 |
-| `UI/` | 8 | 5 |
+| `UI/` | 8 | 6 |
 | `Daemon/` | 9 | 4 |
 | `OverflowSelfTests/` | 9 | 51 |
 | `AgentMonitor/` | 10 | 7 |
@@ -407,7 +405,7 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `Contract/Chord.swift` | chord (`Chord`: 修飾子集合とkey code) と`ChordModifiers` (`command`、`alternate`、`control`、`shift`。event flagsからの変換はこの4つのmaskだけを取る)。`PluginChordSpec`はpluginが登録するchord (key code、修飾子、request、`isEnabled`) |
 | `Contract/BarItem.swift` | barの3つのslot (`BarSlot`: leading、heading、section) に置くitemのprotocol (`BarItem`: 幅または高さの`extent`とその変更通知、pressの受け取り、表示・非表示の通知) とpressの種類 (`BarPress`)。public surfaceは`tools/plugin-api.tsv`に記録される |
 | `Contract/BarPlugin.swift` | barのpluginのprotocol (`BarPlugin`: `init(context:)`、`start`、`stop`、slotごとにitemを返す`makeItem(for:)`) とそのcontext (`BarContext`: `settings`だけ)。public surfaceは`tools/plugin-api.tsv`に記録される |
-| `Engine/PluginHost.swift` | `PluginHostHandle` (pluginごとに1つ。`PluginHost`の操作を`Engine`へ転送し、floating windowの主張と解放だけはそのpluginの名前で出す) と`Engine`側の実装。pluginのengine操作はここを通る。commandの登録は`PluginCommands` (`<plugin>:<verb>`の規則と同じ名前の再登録を拒む)、chordの登録は`PluginChords`で、`serving(_:_:)`で囲んだpluginの構築の間だけそのpluginのものになる |
+| `Engine/PluginHost.swift` | `PluginHostHandle` (pluginごとに1つ。`PluginHost`の操作を`Engine`へ転送し、floating windowの主張と解放だけはそのpluginの名前で出す) と`Engine`側の実装。pluginのengine操作はここを通る。commandの登録は`PluginCommands` (`<plugin>:<verb>`の規則と同じ名前の再登録を拒む)、chordの登録は`PluginChords`、Option tapの登録は`PluginTaps`で、`serving(_:_:)`で囲んだpluginの構築の間だけそのpluginのものになる |
 | `Engine/PluginChords.swift` | pluginのchord registry (`PluginChords`)。既定のchordと、先に登録したpluginのあるchordは拒む (stderrに1行、ownerとcommandを並べる)。lookupは登録したchordと修飾子の完全一致で、`isEnabled`がfalseのchordは何も返さない |
 | `Engine/PluginTaps.swift` | pluginのOption tap registry (`PluginTaps`)。tap countは2か3だけで、その外と先に登録したpluginのあるcountは拒む (stderrに1行、ownerとcount、先のownerはcommandも並べる)。`request(count:)`は未登録と`isEnabled`がfalseのcountに何も返さない |
 | `Engine/KeyBindings.swift` | keymapのdata: key名 (`KeyNames`)、既定のchord表 (`KeyBindings.default`)、chord textのparseと表示、`[binds]`の解決 (`resolve`: userのtableと、落とした行のissue) |
@@ -418,7 +416,8 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `Engine/EngineOverview.swift` | overview橋渡し (drop plan共有)・status JSON |
 | `Engine/EnginePanel.swift` | サイドパネルdock: 採用・開閉・予約 (`tilingArea`から幅を差引き)・rubber-band snap-back・workspace slide cover領域 (`slideCoverRegion` — slide proxyがdockを覆わない) |
 | `UI/SidePanelButton.swift` | 画面端常駐のtoggle strip (borderless panel、clickで開閉)。右端=side panel dock、左端=壁紙picker |
-| `UI/InputController.swift` | event tapの入力: Caps Lockの消費と補正再送 (`IOHIDSetModifierLockState`)、英数長押しのhome-row chord、gesture/click、wheelのworkspace移動。key chordは`KeyMap`に聞く |
+| `UI/InputController.swift` | event tapの入力: Caps Lockの消費と補正再送 (`IOHIDSetModifierLockState`)、英数長押しのhome-row chord、gesture/click、wheelのworkspace移動。key chordは`KeyMap`に聞き、Option tapは`OptionTapWatch`で数えて、登録したpluginのrequestを`keyHandler`へ渡す |
+| `UI/OptionTapWatch.swift` | Option tapのPUREな数え上げ (`OptionTapWatch`)。長押し (0.3秒超) とchord使用はそのtapを捨て、2回目は3回目のhandlerがあれば0.3秒待ち、なければ即座に2を返す。応答は`idle`・`wait`・`fire(count)` |
 | `UI/KeyMap.swift` | key chordのlookup。userの`[binds]`、pluginのchord、既定の順で1回で引く (`KeyMap`) |
 | `Support/WallpaperCache.swift` | desktop pictureの共用decode cache (slide proxyのcoverとoverview背景で同一fileを1枚だけ保持)。URL+mtime+単調boundキー、decodeはモニタ物理解像度上限のImageIO downsample ([設計の「メモリ」](docs/design.md#動き)参照) |
 | `Wallpaper/WallpaperPanel.swift` | 左端の壁紙picker: daemon所有のoverlay NSPanel。`[plugin.wallpaper] directory`の画像list (thumbnailはImageIOでbackground decode)、clickで全desktopへ適用 (System Events経由のosascript)、現在の壁紙はactive gradient枠で強調、outside click・選択で閉じる |
@@ -429,7 +428,6 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `Engine/WindowChangeInterpreter.swift` | 外部move/resize分類 (drag/resize解釈)・`DeferredBatch` (入力バースト中の一括遅延) |
 | `Support/Ipc.swift` | unix domain socket JSON lines (server + client) |
 | `Support/SingleInstance.swift` | `primary.lock`のflockで単一instanceを保証し、保持者の実行fileを照合する |
-| `Support/KittySockets.swift` | `/tmp`の`mykitty-*` socketを更新時刻の新しい順に返す (launch動作の引数だけが使う) |
 | `Support/Trace.swift` | trace seam: `trace.enabled`と環境変数で有効化、8MB×3世代の回転、latencyのms整形 |
 | `Support/Observers.swift` | pluginが購読するeventの型 (`Observers`/`ObserversOf<Value>`)。`add`はpublic、`send`はinternalで、main threadだけで使う |
 | `Bar/BarGeometry.swift` | status barのPURE層: 中央slotとside columnのframe、popupの幅・高さ・列数、notch推定・badge形状。glyph/codepoint含めhelperとの一致契約はSelfTestが固定 |
@@ -538,9 +536,28 @@ _ = context.host.add(
 )
 ```
 
+Option tapも同じである。`init(context:)`の中で`context.host.add(optionTap: PluginTapSpec(count:request:isEnabled:))`を呼ぶと、coreがOptionの2回・3回tapを数え、`count`ごとにそのpluginの`request`をdispatcherへ渡す。`count`は2か3だけで、その外と先に登録したpluginのある`count`は拒まれてstderrに1行 (owner、count、規則。先に登録したpluginがある場合は両者のownerとcommand) を出し、pluginはそのcountなしで動く。`isEnabled`はhand-overのたびに呼ばれ、falseの`count`は何も渡さない。構築の間以外の`add(optionTap:)`も拒まれる。`Launcher`が`launcher:double-tap`と`launcher:triple-tap`の2つを登録する。
+
 extension点 (`LayoutExtension`/`InputExtension`) は単一所有。`context.host.claim(layoutExtension:)`と`claim(inputExtension:)`が`Bool`を返し、2人目は拒否されてstderrにclaimantの型名が出る。`CapsOverlay`は`CapsOverlayController`で両方を1回だけclaimする。
 
 floating windowはownerごとの主張である。`context.host.claimFloatingWindow(_:)`がそのpluginの名前でwindowをfloatingとして主張し、`releaseFloatingWindow(_:)`が自分の主張を外し、`isFloatingWindow(_:)`が全ownerのunionを答える。主張は`Bool`を返し、別のownerが既にfloatingとしたwindowも主張できて両方が残る。`CapsOverlay`は`init`で自分の他の主張を外してからpersisted windowを、掴んだときはそのwindowを自分の名前で主張し、持ち替えるときと手放すときに前のwindowを外す。主張はpluginの`stop()`では外れず`start()`の後も残るので (overlay windowはpluginの再起動を越えてfloatingのまま)、外れるのはpluginが`releaseFloatingWindow(_:)`で自分の主張を外すときか、`releaseOwnedWindow(_:)`でそのwindowの全ownerの主張が落ちるときだけである。ownerなしの主張 (handleを経由するpluginからは出ない) だけがfalseを返してstderrに1行を出す。
+
+### launcher
+
+`Launcher`はOption tapの2回と3回でappを起動するpluginである。daemon halfで、`[plugin.launcher]`の6 keyを読む (`LauncherSettings`)。tap countごとに`bundle-identifier`、`argument`、`no-match-argument`を持ち、空の`bundle-identifier`はそのcountを無効にするだけでissueではない。
+
+`argument`は空白で区切ってappへ渡す。`unix:<directory>/<pattern>`の形の語は、そのdirectoryの`<pattern>`に一致するsocketのうち更新時刻が最も新しいものの`unix:` pathに置き換わる。`<pattern>`の`*`は1つまでで、`*`がなければその名前だけに一致する。どの`<pattern>`にも一致がなければ、引数list全体が`no-match-argument` (これも空白区切り) になり、これが空なら起動しない。起動は`/`ではなくhome directoryを作業directoryにする (`launchd`のcwd対策)。
+
+```toml
+[plugin.launcher]
+double-tap-bundle-identifier = "net.kovidgoyal.kitty"
+double-tap-argument = "@ --to unix:/tmp/mykitty-* launch --type=os-window --cwd=current"
+double-tap-no-match-argument = "--single-instance"
+triple-tap-bundle-identifier = "com.vivaldi.Vivaldi"
+triple-tap-argument = "--new-window"
+```
+
+commandは`launcher:double-tap`と`launcher:triple-tap`で、そのcountを1回起動する (`mac-overflow-overview launcher:double-tap`)。起動できないときは`launcher: app not found: <bundle-identifier>`で失敗する。
 
 ### barに表示するplugin
 

@@ -62,17 +62,6 @@ lib.modules.evalModules {
                 };
                 default = { };
               };
-              input = mkOption {
-                type = types.submodule {
-                  options = {
-                    option-double-tap-bundle-identifier = mkOption { type = string; default = ""; };
-                    option-double-tap-argument = mkOption { type = string; default = ""; };
-                    option-triple-tap-bundle-identifier = mkOption { type = string; default = ""; };
-                    option-triple-tap-argument = mkOption { type = string; default = ""; };
-                  };
-                };
-                default = { };
-              };
               panel = mkOption {
                 type = types.submodule {
                   options = {

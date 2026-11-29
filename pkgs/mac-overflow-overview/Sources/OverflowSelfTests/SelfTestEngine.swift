@@ -743,26 +743,6 @@ extension SelfTest {
             request([.maskCommand, .maskAlternate], 19) == Ipc.Request(command: "columns", args: ["2"]),
             "key: Command+Option+2 changes column count"
         )
-        check(
-            InputController.launchArguments(
-                "@ --to unix:/tmp/mykitty-* launch --type=os-window --cwd=current",
-                kittySockets: ["/tmp/mykitty-123"]
-            ) == [
-                "@", "--to", "unix:/tmp/mykitty-123", "launch", "--type=os-window", "--cwd=current",
-            ],
-            "Option app launch supports kitty remote-control arguments"
-        )
-        check(
-            InputController.launchArguments(
-                "@ --to unix:/tmp/mykitty-* launch --type=os-window --cwd=current",
-                kittySockets: []
-            ) == ["--single-instance"],
-            "Option app launch starts kitty when no remote-control socket exists"
-        )
-        check(
-            InputController.launchWorkingDirectory(homeDirectory: "/Users/test").path == "/Users/test",
-            "Option app launch fallback uses HOME instead of launchd cwd=/"
-        )
         check(request(.maskCommand, 9) == nil, "key: Command+V passes through")
         check(
             request([.maskCommand, .maskShift], 9) == nil,

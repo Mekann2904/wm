@@ -507,12 +507,6 @@ extension SelfTest {
         frame-interval-ms = 40   # live rate
         idle-frame-interval-ms = 2000
 
-        [input]
-        option-double-tap-bundle-identifier = "net.kovidgoyal.kitty"
-        option-double-tap-argument = "@ --to unix:/tmp/mykitty-* launch --type=os-window --cwd=current"
-        option-triple-tap-bundle-identifier = "com.vivaldi.Vivaldi"
-        option-triple-tap-argument = "--new-window"
-
         [panel]
         width-fraction = 0.25
         width = 420
@@ -553,12 +547,6 @@ extension SelfTest {
         check(near(config.overviewMaximumScale, 0.8), "maximum-scale parsed")
         check(near(config.captureFrameIntervalMs, 40), "frame-interval-ms parsed")
         check(near(config.captureIdleFrameIntervalMs, 2000), "idle-frame-interval-ms parsed")
-        check(config.optionTapAction(tapCount: 2)?.bundleIdentifier == "net.kovidgoyal.kitty", "double-tap app parsed")
-        check(
-            config.optionTapAction(tapCount: 2)?.argument == "@ --to unix:/tmp/mykitty-* launch --type=os-window --cwd=current",
-            "double-tap kitty cwd launch parsed"
-        )
-        check(config.optionTapAction(tapCount: 3)?.argument == "--new-window", "triple-tap argument parsed")
         check(config.panel.apps.count == 2, "panel app sections parse in file order")
         check(config.panel.apps[0].bundleIdentifier == "com.vivaldi.Vivaldi", "first panel slot's bundle id parsed")
         check(config.panel.apps[0].ownerName == "Vivaldi", "first panel slot's owner name parsed")

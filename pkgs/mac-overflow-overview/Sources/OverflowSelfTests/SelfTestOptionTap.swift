@@ -102,3 +102,68 @@ extension SelfTest {
         )
     }
 }
+
+extension SelfTest {
+    mutating func optionTapWatch() {
+        let window = OptionTapWatch.window
+        var immediate = OptionTapWatch()
+        immediate.optionPressed(at: 0)
+        let firstTap = immediate.optionReleased(at: 0.1, awaitThird: false)
+        immediate.optionPressed(at: 0.2)
+        let secondTap = immediate.optionReleased(at: 0.3, awaitThird: false)
+        check(
+            firstTap == .wait(window) && secondTap == .fire(2) && immediate.timerFired(at: 0.6) == .idle,
+            "two taps fire at once when no three-tap handler exists: a 0.10 s tap at 0.00 s waits, "
+                + "the tap at 0.20 s releases 2 at 0.30 s, before any \(window) s wait"
+        )
+
+        var waiting = OptionTapWatch()
+        waiting.optionPressed(at: 0)
+        _ = waiting.optionReleased(at: 0.1, awaitThird: true)
+        waiting.optionPressed(at: 0.2)
+        let secondWait = waiting.optionReleased(at: 0.3, awaitThird: true)
+        check(
+            secondWait == .wait(window) && waiting.timerFired(at: 0.6) == .fire(2),
+            "with a three-tap handler the second tap waits \(window) s and then fires 2: "
+                + "the tap released at 0.30 s fires at 0.60 s"
+        )
+
+        var three = OptionTapWatch()
+        three.optionPressed(at: 0)
+        _ = three.optionReleased(at: 0.1, awaitThird: true)
+        three.optionPressed(at: 0.2)
+        let secondOfThree = three.optionReleased(at: 0.3, awaitThird: true)
+        three.optionPressed(at: 0.4)
+        let thirdTap = three.optionReleased(at: 0.5, awaitThird: true)
+        check(
+            secondOfThree == .wait(window) && thirdTap == .wait(window) && three.timerFired(at: 0.8) == .fire(3),
+            "a third tap within the \(window) s wait makes three: the taps at 0.00 s, 0.20 s and 0.40 s "
+                + "fire 3 at 0.80 s"
+        )
+
+        var longPress = OptionTapWatch()
+        longPress.optionPressed(at: 0)
+        _ = longPress.optionReleased(at: 0.1, awaitThird: true)
+        longPress.optionPressed(at: 0.2)
+        let held = longPress.optionReleased(at: 0.6, awaitThird: true)
+        check(
+            held == .idle && longPress.timerFired(at: 0.9) == .idle,
+            "a press longer than \(window) s resets the sequence: the 0.40 s press from 0.20 s to 0.60 s "
+                + "drops the tap before it"
+        )
+
+        var chord = OptionTapWatch()
+        chord.optionPressed(at: 0)
+        _ = chord.optionReleased(at: 0.1, awaitThird: true)
+        chord.optionPressed(at: 0.2)
+        chord.chordUsed()
+        let used = chord.optionReleased(at: 0.3, awaitThird: true)
+        chord.optionPressed(at: 0.4)
+        let afterChord = chord.optionReleased(at: 0.5, awaitThird: true)
+        check(
+            used == .idle && afterChord == .wait(window) && chord.timerFired(at: 0.8) == .fire(1),
+            "a chord used while Option is held resets the sequence: the Option press at 0.20 s that became "
+                + "a chord drops the tap before it, and the tap at 0.40 s counts 1"
+        )
+    }
+}

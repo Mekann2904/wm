@@ -37,5 +37,6 @@
     { name = "an unknown key"; path = "core.visible-column"; settings = { core.visible-column = 3; }; }
     { name = "a wrong type"; path = "core.visible-columns"; settings = { core.visible-columns = "x"; }; }
     { name = "a key of the deleted kitty section"; path = "core.kitty"; settings = { core.kitty.command = "/x"; }; }
+    { name = "a key of the deleted input section"; path = "core.input"; settings = { core.input.option-double-tap-argument = "--new-window"; }; }
   ];
 }

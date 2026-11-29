@@ -124,6 +124,10 @@ private func calendarItemRules(_ test: inout SelfTest) {
             && item.month == thisMonth,
         "a calendar body is 456 pt tall and its month arrows step one month while Today returns to this month"
     )
+    test.check(
+        CalendarItem().popupTitle == PopupTitle(symbol: "calendar.badge.clock", label: "Calendar"),
+        "the calendar body titles the popup Calendar"
+    )
 }
 
 private func clockSlotRules(_ test: inout SelfTest) {

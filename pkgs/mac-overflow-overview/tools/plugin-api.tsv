@@ -7,6 +7,7 @@ OverflowKit	Contract	plugin	type	BarItem	public protocol BarItem: NSView
 OverflowKit	Contract	plugin	var	BarItem.extent	var extent: CGFloat
 OverflowKit	Contract	plugin	func	BarItem.hidden	func hidden()
 OverflowKit	Contract	plugin	var	BarItem.onExtentChanged	var onExtentChanged: (() -> Void)?
+OverflowKit	Contract	plugin	var	BarItem.popupTitle	var popupTitle: PopupTitle?
 OverflowKit	Contract	plugin	func	BarItem.press	func press(_ button: BarPress, at point: NSPoint)
 OverflowKit	Contract	plugin	func	BarItem.shown	func shown()
 OverflowKit	Contract	plugin	type	BarPlugin	public protocol BarPlugin: AnyObject
@@ -90,6 +91,10 @@ OverflowKit	Contract	plugin	func	PluginHost.setOverlayRetreat	func setOverlayRet
 OverflowKit	Contract	plugin	func	PluginHost.setZen	@discardableResult func setZen(on: Bool) -> Bool
 OverflowKit	Contract	plugin	func	PluginHost.workspaces	func workspaces(for monitor: MonitorId) -> [Workspace]
 OverflowKit	Contract	plugin	func	PluginHost.zenArea	func zenArea(for monitor: MonitorInfo) -> Box
+OverflowKit	Contract	plugin	type	PopupTitle	public struct PopupTitle: Equatable
+OverflowKit	Contract	plugin	init	PopupTitle.init	public init(symbol: String, label: String)
+OverflowKit	Contract	plugin	let	PopupTitle.label	public let label: String
+OverflowKit	Contract	plugin	let	PopupTitle.symbol	public let symbol: String
 OverflowKit	Daemon	cli	type	App	public enum App
 OverflowKit	Daemon	cli	func	App.runBar	public static func runBar(configPath: String, plugins: [(name: String, daemon: (any OverflowPlugin.Type)?, bar: (any BarPlugin.Type)?)])
 OverflowKit	Daemon	cli	func	App.runBench	public static func runBench() -> Int32

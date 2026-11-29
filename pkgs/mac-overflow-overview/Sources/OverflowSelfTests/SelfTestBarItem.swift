@@ -4,6 +4,7 @@ import Foundation
 
 final class FixtureItem: NSView, BarItem {
     var onExtentChanged: (() -> Void)?
+    var popupTitle: PopupTitle?
     var presses: [(button: BarPress, point: NSPoint)] = []
     var shownCount = 0
     var hiddenCount = 0
@@ -146,6 +147,33 @@ extension SelfTest {
         check(
             closes == 1 && body.frame == NSRect(x: 0, y: 0, width: 520, height: 500) && cards.presses.count == 1,
             "a press in the popup's top inset closes it without reaching an item, and the body still starts at the popup's bottom"
+        )
+
+        let bodyTitle = PopupTitle(symbol: "square", label: "Body")
+        let headingTitle = PopupTitle(symbol: "triangle", label: "Heading")
+        let sectionTitle = PopupTitle(symbol: "circle", label: "Section")
+
+        let titledBody = FixtureItem(456)
+        titledBody.popupTitle = bodyTitle
+        let titledSection = FixtureItem(58)
+        titledSection.popupTitle = sectionTitle
+        let bodyWins = makePopup(contentTopInset: 0)
+        bodyWins.setBarItems(heading: [], body: titledBody, section: [titledSection])
+
+        let untitledHeading = FixtureItem(68)
+        let titledHeading = FixtureItem(68)
+        titledHeading.popupTitle = headingTitle
+        let laterSection = FixtureItem(58)
+        laterSection.popupTitle = sectionTitle
+        let headingWins = makePopup(contentTopInset: 0)
+        headingWins.setBarItems(heading: [untitledHeading, titledHeading], body: nil, section: [laterSection])
+
+        let noTitle = makePopup(contentTopInset: 0)
+        noTitle.setBarItems(heading: [FixtureItem(68)], body: FixtureItem(456), section: [FixtureItem(58)])
+
+        check(
+            bodyWins.title == bodyTitle && headingWins.title == headingTitle && noTitle.title == nil,
+            "a popup's title is the body item's, else the first heading or section item's, else nothing"
         )
 
         cards.size = 100

@@ -705,6 +705,12 @@ final class PopupView: NSView {
         [bodyItem].compactMap { $0 } + headingItems + sectionItems
     }
 
+    var title: PopupTitle? {
+        if let bodyTitle = bodyItem?.popupTitle { return bodyTitle }
+        let sideTitles = (headingItems + sectionItems).map { $0.popupTitle }
+        return sideTitles.compactMap { $0 }.first
+    }
+
     private var contentTopY: CGFloat { bounds.height - contentTopInset }
 
     private var columnWidth: CGFloat {
@@ -750,20 +756,22 @@ final class PopupView: NSView {
         context.fillPath()
 
         let titleBottom = contentTopY - Self.titleHeight
-        let symbolConfig = NSImage.SymbolConfiguration(pointSize: 19, weight: .medium)
-            .applying(NSImage.SymbolConfiguration(hierarchicalColor: .white))
-        if let icon = NSImage(systemSymbolName: "calendar.badge.clock", accessibilityDescription: nil)?
-            .withSymbolConfiguration(symbolConfig) {
-            icon.draw(in: NSRect(x: 20, y: titleBottom + 11, width: 22, height: 22))
+        if let title {
+            let symbolConfig = NSImage.SymbolConfiguration(pointSize: 19, weight: .medium)
+                .applying(NSImage.SymbolConfiguration(hierarchicalColor: .white))
+            if let icon = NSImage(systemSymbolName: title.symbol, accessibilityDescription: nil)?
+                .withSymbolConfiguration(symbolConfig) {
+                icon.draw(in: NSRect(x: 20, y: titleBottom + 11, width: 22, height: 22))
+            }
+            let titleAttributes: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 17, weight: .semibold),
+                .foregroundColor: NSColor.white,
+            ]
+            (title.label as NSString).draw(
+                at: NSPoint(x: 50, y: titleBottom + 12),
+                withAttributes: titleAttributes
+            )
         }
-        let calendarTitleAttributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 17, weight: .semibold),
-            .foregroundColor: NSColor.white,
-        ]
-        ("Calendar" as NSString).draw(
-            at: NSPoint(x: 50, y: titleBottom + 12),
-            withAttributes: calendarTitleAttributes
-        )
         context.setFillColor(NSColor.white.withAlphaComponent(0.12).cgColor)
         context.fill(CGRect(x: 0, y: titleBottom, width: bounds.width, height: 1))
     }

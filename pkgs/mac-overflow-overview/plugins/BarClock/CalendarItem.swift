@@ -7,6 +7,10 @@ final class CalendarItem: NSView, BarItem {
 
     var extent: CGFloat { ClockStyle.bodyExtent }
 
+    var popupTitle: PopupTitle? {
+        PopupTitle(symbol: "calendar.badge.clock", label: "Calendar")
+    }
+
     private(set) var month: BarCalendarSpec
     private var weeks: [[Int?]]
     private let timeZone: TimeZone

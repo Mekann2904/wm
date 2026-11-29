@@ -246,8 +246,8 @@ extension SelfTest {
         check(engine.visibleColumns(on: monitor.id) == 3, "the display's column density restores")
         check(engine.layoutPin(monitor: monitor.id, workspaceIndex: 0) == nil,
               "the maximized key is a plugin's to read; the engine ignores it")
-        check(engine.layoutPin(monitor: monitor.id, workspaceIndex: 1)?.solitary == true,
-              "the zen key still reaches the pin while the fields are the provider")
+        check(engine.layoutPin(monitor: monitor.id, workspaceIndex: 1) == nil,
+              "the zen key is a plugin's to read; the engine ignores it")
         let path = NSTemporaryDirectory() + "mac-overflow-premigration-\(UUID().uuidString).json"
         defer { try? FileManager.default.removeItem(atPath: path) }
         check(StatePersistence.save(engine.snapshotForPersistence(), to: path), "the restored state saves again")
@@ -491,8 +491,8 @@ extension SelfTest {
         check(
             store.install(
                 workspaces: [
-                    (1, WorkspaceState(), [:], nil, false),
-                    (1, WorkspaceState(), [:], nil, false)
+                    (1, WorkspaceState(), [:]),
+                    (1, WorkspaceState(), [:])
                 ],
                 activeID: 1,
                 for: 7
@@ -502,8 +502,8 @@ extension SelfTest {
         check(
             store.install(
                 workspaces: [
-                    (1, WorkspaceState(), [:], nil, false),
-                    (4, WorkspaceState(), [:], nil, false)
+                    (1, WorkspaceState(), [:]),
+                    (4, WorkspaceState(), [:])
                 ],
                 activeID: 4,
                 for: 7
@@ -518,8 +518,8 @@ extension SelfTest {
         check(
             store.install(
                 workspaces: [
-                    (2, second, [30: Box(x: 1, y: 2, width: 3, height: 4)], 20, false),
-                    (3, third, [:], nil, false)
+                    (2, second, [30: Box(x: 1, y: 2, width: 3, height: 4)]),
+                    (3, third, [:])
                 ],
                 activeID: 2,
                 for: 7
@@ -650,7 +650,7 @@ extension SelfTest {
             guard
                 store.install(
                     workspaces: plan.workspaces.map {
-                        ($0.id, $0.state, $0.floatingFrames, $0.zen, $0.zenMaximized ?? false)
+                        ($0.id, $0.state, $0.floatingFrames)
                     },
                     activeID: monitorSnapshot.activeWorkspaceID,
                     for: monitor.id)

@@ -27,9 +27,6 @@ launch-argument = "--app=panel"
 owner-name = "Slack Helper"
 title-contains = "huddle"
 
-[zen]
-width-fraction = 0.550000
-
 [binds]
 "cmd+q" = "none"
 "cmd+shift+h" = "move left"
@@ -48,6 +45,9 @@ launch-argument = "--app=panel"
 
 [plugin.wallpaper]
 directory = "~/Pictures/Wall Papers"
+
+[plugin.zen]
+width-fraction = 0.550000
 """#
 }
 
@@ -61,7 +61,8 @@ extension SelfTest {
         )
         check(config.visibleColumns == 3, "the root key parses")
         check(near(config.innerGap, 6) && near(config.outerGap, 12), "the keys of an ordinary section parse")
-        check(near(config.zen.widthFraction, 0.55), "a fraction is written as nix prints it and parses to the same value")
+        check(near(load.settings(for: "zen").double("width-fraction", default: 0), 0.55),
+              "a plugin's fraction is written as nix prints it and reads back through its settings cursor")
         check(config.overviewSidebarBackground == "#1a2b3c", "a colour string of a section parses")
         check(config.border.cornerRadiusOverrides == ["com.apple.Safari": 12], "a dotted section renders its quoted key")
         check(

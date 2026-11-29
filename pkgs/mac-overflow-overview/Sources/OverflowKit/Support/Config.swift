@@ -40,12 +40,6 @@ public struct Config: Equatable {
         public init() {}
     }
 
-    public struct ZenConfig: Equatable {
-        public var widthFraction: Double = 0.6
-
-        public init() {}
-    }
-
     public var visibleColumns: Int = 2
     public var innerGap: Double = 8
     public var outerGap: Double = 8
@@ -58,7 +52,6 @@ public struct Config: Equatable {
     public var border = BorderConfig()
     public var panel = PanelConfig()
 
-    public var zen = ZenConfig()
 
     public init() {}
 
@@ -210,7 +203,6 @@ public struct Config: Equatable {
         key("capture", "idle-frame-interval-ms", \Config.captureIdleFrameIntervalMs, doubleValue),
         key("panel", "width-fraction", \Config.panel.widthFraction, doubleValue),
         key("panel", "width", \Config.panel.width, doubleValue),
-        key("zen", "width-fraction", \Config.zen.widthFraction, doubleValue),
     ]
 
     static let coreSections: Set<String> = Set(schema.map(\.section))
@@ -441,11 +433,6 @@ public struct Config: Equatable {
         }
         for index in matchless.reversed() {
             panel.apps.remove(at: index)
-        }
-        if !(0 < zen.widthFraction && zen.widthFraction <= 1) {
-            let value = Self.show(zen.widthFraction)
-            fail("zen", "width-fraction", "= \(value) is outside (0, 1]; the key keeps its default")
-            reset(\.zen.widthFraction)
         }
         return issues
     }

@@ -486,12 +486,14 @@ extension SelfTest {
         }
 
         let (onPage, onPageWorkspace) = fixture()
-        check(onPage.setZen(on: true), "the zen chord pins the focused window")
-        check(onPageWorkspace.zen == 3, "zen holds the window on the displayed page")
+        let pins = StaticLayoutPins(precedence: 1)
+        onPage.pins.add(pins)
+        pins.pin = LayoutPin(window: 3, solitary: true, releasedByPan: true)
+        check(onPage.layoutPin(monitor: monitor.id, workspaceIndex: 0)?.solitary == true, "the solitary pin holds the window on the displayed page")
         let context = onPage.dropPlanContext(monitor: monitor, workspaceIndex: 0)
         check(
             Set(context.targets.keys) == [3],
-            "zen offers the centered pane as the only planning target"
+            "a solitary pin offers the centered pane as the only planning target"
         )
         let corner = context.contentPoint(
             Point(x: monitor.workArea.x + 0.5, y: monitor.workArea.y + monitor.workArea.height - 5)
@@ -520,8 +522,10 @@ extension SelfTest {
             before.targets[3] == nil,
             "fixture: the focused window's column is off the displayed page"
         )
-        check(offPage.setZen(on: true), "the zen chord pins the focused off-page window")
-        check(offPageWorkspace.zen == 3, "zen holds the window whose slot was parked")
+        let offPagePins = StaticLayoutPins(precedence: 1)
+        offPage.pins.add(offPagePins)
+        offPagePins.pin = LayoutPin(window: 3, solitary: true, releasedByPan: true)
+        check(offPage.layoutPin(monitor: monitor.id, workspaceIndex: 0)?.solitary == true, "the solitary pin holds the window whose slot was parked")
         let parkedContext = offPage.dropPlanContext(monitor: monitor, workspaceIndex: 0)
         check(
             Set(parkedContext.targets.keys) == [3],

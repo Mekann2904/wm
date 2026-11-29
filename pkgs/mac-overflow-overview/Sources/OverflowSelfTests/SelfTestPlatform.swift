@@ -636,11 +636,6 @@ extension SelfTest {
 
     mutating func configBoundsRejectOutOfRangeValues() {
         check(
-            !configIssues("[zen]\nwidth-fraction = 0").isEmpty
-                && !configIssues("[zen]\nwidth-fraction = 1.5").isEmpty,
-            "zen width-fraction is (0, 1]"
-        )
-        check(
             !configIssues("[capture]\nframe-interval-ms = 4").isEmpty,
             "capture frame-interval-ms has an 8 ms floor"
         )
@@ -657,7 +652,7 @@ extension SelfTest {
             ("border.corner-radius-overrides", "\"Vivaldi\""),
             ("animation", "duration-ms"), ("overview", "maximum-scale"),
             ("capture", "frame-interval-ms"), ("capture", "idle-frame-interval-ms"),
-            ("panel", "width"), ("panel", "width-fraction"), ("zen", "width-fraction"),
+            ("panel", "width"), ("panel", "width-fraction"),
         ]
         for (section, key) in fields {
             for value in ["nan", "inf", "-inf", "1e999"] {
@@ -1074,7 +1069,7 @@ extension SelfTest {
         )
         var second = WorkspaceState()
         second.columns = [[20]]
-        check(store.install(workspaces: [(1, WorkspaceState(), [:], nil, false), (2, second, [:], nil, false)], activeID: 2, for: 1))
+        check(store.install(workspaces: [(1, WorkspaceState(), [:]), (2, second, [:])], activeID: 2, for: 1))
         store.replaceMonitorsPreservingContexts([])
         check(store.monitors.map(\.id) == [1], "an empty monitor list is a transient, not a removal")
         check(store.workspaceIDs(for: 1) == [1, 2], "the transient keeps workspaces")

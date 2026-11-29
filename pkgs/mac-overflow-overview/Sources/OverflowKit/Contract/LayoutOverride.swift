@@ -56,6 +56,10 @@ public protocol LayoutOverride: AnyObject {
     /// provider handled it (a centered pin swaps its target), false when the
     /// engine should treat the selection as any other.
     func selected(_ window: WindowId, pin: LayoutPin, in workspace: Workspace, monitor: MonitorInfo) -> Bool
+    /// The user selected `window` into a workspace the provider does not pin while
+    /// browsing one it does (an overview click); true when the provider pins
+    /// `window` there now, so the selection continues into the new pin.
+    func followsSelection(_ window: WindowId, into workspace: Workspace, monitor: MonitorInfo) -> Bool
 }
 
 public extension LayoutOverride {
@@ -64,6 +68,10 @@ public extension LayoutOverride {
     }
 
     func selected(_ window: WindowId, pin: LayoutPin, in workspace: Workspace, monitor: MonitorInfo) -> Bool {
+        false
+    }
+
+    func followsSelection(_ window: WindowId, into workspace: Workspace, monitor: MonitorInfo) -> Bool {
         false
     }
 }

@@ -309,7 +309,6 @@ final class Engine {
             self?.handleFrameMismatch(id, target: target, observed: observed)
         }
         catalog.livenessProbe = { [weak self] id in self?.livenessProbe(id) ?? nil }
-        pins.add(WorkspaceZenPins(engine: self))
     }
 
     static func shouldDeferReconcile(
@@ -629,7 +628,7 @@ final class Engine {
         selectFocusedPage(monitor: monitor, workspaceIndex: index)
         _ = publishBoxes(monitor: monitor, animated: animated, snap: snap)
         showPanelFrames(on: monitor)
-        raisePanelAboveZen()
+        raiseReservedRegionAboveSolitaryPin()
     }
 
     func forgetWindowRecord(_ id: WindowId) {

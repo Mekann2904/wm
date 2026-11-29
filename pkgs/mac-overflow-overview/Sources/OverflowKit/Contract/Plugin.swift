@@ -96,6 +96,8 @@ public protocol PluginHost: AnyObject {
     @discardableResult func setLayoutPinFill(_ action: FillAction, monitor: MonitorId, workspaceIndex: Int) -> Bool
     /// Ends every pin in the workspace except the caller's own (a plugin taking the workspace over).
     @discardableResult func displaceLayoutPins(monitor: MonitorId, workspaceIndex: Int) -> Bool
+    /// Ends every pin in the workspace, whoever owns it.
+    @discardableResult func releaseLayoutPins(monitor: MonitorId, workspaceIndex: Int) -> Bool
     /// Where the engine placed `window`: its monitor and workspace index, nil when it is not a tiled member.
     func assignment(of window: WindowId) -> (monitor: MonitorId, index: Int)?
     /// The native Space the monitor shows, nil when the session has none.
@@ -120,7 +122,15 @@ public protocol PluginHost: AnyObject {
     func dispatchFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId) -> Bool
     func parkFrame(for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner?) -> Box
     func parkFrame(windowSize: (width: Double, height: Double), monitor: MonitorInfo, corner: ParkCorner?) -> Box
-    func zenArea(for monitor: MonitorInfo) -> Box
+    /// The monitor a command acts on: the focused window's, else the first.
+    func focusedMonitor() -> MonitorId?
+    /// The index of the monitor's active workspace in `workspaces(for:)`.
+    func activeWorkspaceIndex(for monitor: MonitorId) -> Int?
+    /// Ends every solitary pin on every workspace of every monitor and relayouts the
+    /// monitors whose active workspace held one; true when something ended.
+    @discardableResult func releaseSolitaryLayoutPins() -> Bool
+    /// Closes the reserved region on the monitor (the side panel's dock).
+    func dismissReservedRegion(on monitor: MonitorId)
     func isPanelWindow(_ id: WindowId) -> Bool
     func desktopImage(for screen: NSScreen) -> CGImage?
     @discardableResult func claimFloatingWindow(_ id: WindowId) -> Bool
@@ -128,7 +138,6 @@ public protocol PluginHost: AnyObject {
     func isFloatingWindow(_ id: WindowId) -> Bool
     func detachOwnedWindow(_ record: WindowRecord)
     func releaseOwnedWindow(_ id: WindowId)
-    @discardableResult func setZen(on: Bool) -> Bool
     func setOverlayRetreat(on: Bool, monitorID: MonitorId)
 }
 

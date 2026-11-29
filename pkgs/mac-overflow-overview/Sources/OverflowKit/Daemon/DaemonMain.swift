@@ -413,31 +413,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
             }
             return .success()
 
-        case "zen":
-            let action = args.first ?? "toggle"
-            switch action {
-            case "on":
-                guard engine.setZen(on: true) else {
-                    return .failure("zen: no tiled window is focused to pin")
-                }
-            case "off":
-                guard engine.setZen(on: false) else {
-                    return .failure("zen: no zen target is centered to end")
-                }
-            case "toggle":
-                engine.toggleZen()
-            case "swap":
-                guard args.count > 1, let id = UInt64(args[1]) else {
-                    return .failure("zen swap: expected a window id (`status` lists them)")
-                }
-                guard engine.swapZenTarget(id) else {
-                    return .failure("zen swap: window \(id) is not a tiled window of a zen workspace")
-                }
-            default:
-                return .failure("zen: expected toggle|on|off|swap <id>, got `\(action)`")
-            }
-            return .success()
-
         case "overview":
             let action = args.first ?? "toggle"
             let opening = action == "on" || (action == "toggle" && !overlay.isOpen)

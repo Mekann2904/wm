@@ -21,7 +21,7 @@ extension SelfTest {
         modelMembershipRules()
         suspendedCauseRules()
         rawPageWriteIsNormalized()
-        destroyedZenLeavesASaveableSnapshot()
+        destroyedPinnedWindowLeavesASaveableSnapshot()
         staleTitleReadDoesNotWriteTheNewRecord()
         blindPidMemoDiesWithItsLastRecord()
         lateWriteCompletionCannotDemoteANewRecord()
@@ -268,7 +268,7 @@ extension SelfTest {
         )
     }
 
-    mutating func destroyedZenLeavesASaveableSnapshot() {
+    mutating func destroyedPinnedWindowLeavesASaveableSnapshot() {
         let monitor = Self.isolatedDisplay(950, x: 976_000)
         let engine = Self.engineFixture(monitors: [monitor])
         engine.activeSpaceID = 3
@@ -281,11 +281,12 @@ extension SelfTest {
         }
         let workspace = engine.store.activeWorkspace(for: monitor.id)!
         workspace.state = WorkspaceState(columns: [[zen.windowID], [spare.windowID]])
-        workspace.zen = zen.windowID
-        workspace.zenMaximized = true
+        let pins = StaticLayoutPins(precedence: 1)
+        pins.workspace = workspace
+        pins.pin = LayoutPin(window: zen.windowID, solitary: true, releasedByPan: true)
+        engine.pins.add(pins)
         engine.forgetWindow(zen.windowID)
-        check(workspace.zen == nil, "H14: forgetting the zen window clears zen")
-        check(!workspace.zenMaximized, "H14: forgetting the zen window clears zenMaximized")
+        check(pins.pin == nil, "H14: forgetting the pinned window releases the pin")
         check(
             !engine.audit().contains { $0.invariant == .pinNotMember },
             "H14: the forgotten zen window leaves no dangling zen rule"
@@ -321,8 +322,10 @@ extension SelfTest {
         listed = [survivor.windowID]
         scanned.catalog.refresh()
         scanWorkspace.state = WorkspaceState(columns: [[stale.windowID], [survivor.windowID]])
-        scanWorkspace.zen = stale.windowID
-        scanWorkspace.zenMaximized = true
+        let scanPins = StaticLayoutPins(precedence: 1)
+        scanPins.workspace = scanWorkspace
+        scanPins.pin = LayoutPin(window: stale.windowID, solitary: true, releasedByPan: true)
+        scanned.pins.add(scanPins)
         scanned.catalog.forget(stale.windowID)
         scanned.healModel(
             monitorID: monitor.id,
@@ -332,11 +335,10 @@ extension SelfTest {
             !scanWorkspace.state.columns.contains { $0.contains(stale.windowID) },
             "H14 fixture: the heal drops the row of the record the listing no longer knows"
         )
-        check(scanWorkspace.zen == nil, "H14: a stale zen dies with the row that held it")
-        check(!scanWorkspace.zenMaximized, "H14: a stale zenMaximized dies with the row that held it")
+        check(scanPins.pin == nil, "H14: a stale pin dies with the row that held it")
         check(
             StatePersistence.isValid(scanned.snapshotForPersistence()),
-            "H14: healing a stale zen leaves a saveable snapshot"
+            "H14: healing a stale pin leaves a saveable snapshot"
         )
     }
 

@@ -126,6 +126,10 @@ final class PluginHostHandle: PluginHost {
         engine.releaseLayoutPins(monitor: monitor, workspaceIndex: workspaceIndex, except: layoutOverride)
     }
 
+    @discardableResult func releaseLayoutPins(monitor: MonitorId, workspaceIndex: Int) -> Bool {
+        engine.releaseLayoutPins(monitor: monitor, workspaceIndex: workspaceIndex)
+    }
+
     func assignment(of window: WindowId) -> (monitor: MonitorId, index: Int)? {
         engine.assignments[window]
     }
@@ -201,8 +205,22 @@ final class PluginHostHandle: PluginHost {
         engine.parkFrame(windowSize: windowSize, monitor: monitor, corner: corner)
     }
 
-    func zenArea(for monitor: MonitorInfo) -> Box {
-        engine.zenArea(for: monitor)
+    func focusedMonitor() -> MonitorId? {
+        engine.store.monitors.isEmpty ? nil : engine.focusedMonitorID()
+    }
+
+    func activeWorkspaceIndex(for monitor: MonitorId) -> Int? {
+        let index = engine.store.activeWorkspaceIndex(for: monitor)
+        return engine.store.workspaces(for: monitor).indices.contains(index) ? index : nil
+    }
+
+    @discardableResult func releaseSolitaryLayoutPins() -> Bool {
+        engine.releaseSolitaryPins()
+    }
+
+    func dismissReservedRegion(on monitor: MonitorId) {
+        guard engine.reservedRegionMonitor(on: monitor) != nil else { return }
+        _ = engine.setPanel(.off)
     }
 
     func isPanelWindow(_ id: WindowId) -> Bool {
@@ -232,10 +250,6 @@ final class PluginHostHandle: PluginHost {
 
     func releaseOwnedWindow(_ id: WindowId) {
         engine.releaseOwnedWindow(id)
-    }
-
-    @discardableResult func setZen(on: Bool) -> Bool {
-        engine.setZen(on: on)
     }
 
     func setOverlayRetreat(on: Bool, monitorID: MonitorId) {

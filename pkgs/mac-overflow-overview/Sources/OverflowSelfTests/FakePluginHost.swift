@@ -31,6 +31,7 @@ public class FakePluginHost: PluginHost {
     public var layoutOverrides: [any LayoutOverride] = []
     public var fills: [(action: FillAction, monitor: MonitorId, index: Int)] = []
     public var displaced: [(monitor: MonitorId, index: Int)] = []
+    public var released: [(monitor: MonitorId, index: Int)] = []
     public var alignedInputFocus = false
     public var relayouts: [MonitorId] = []
     public var focusRequests: [WindowId] = []
@@ -53,7 +54,43 @@ public class FakePluginHost: PluginHost {
 
     public init() {}
 
+    public var activeIndices: [MonitorId: Int] = [:]
+    public var solitaryReleases: [MonitorId] = []
+    public var dismissedRegions: [MonitorId] = []
+    /// Monitors whose relayout the fake records on a solitary release (the active workspace held one).
+    public var solitaryReleaseRelayouts: [MonitorId] = []
+
     public func workspaces(for monitor: MonitorId) -> [Workspace] { workspacesByMonitor[monitor] ?? [] }
+    public func activeWorkspaceIndex(for monitor: MonitorId) -> Int? {
+        let index = activeIndices[monitor] ?? 0
+        return workspaces(for: monitor).indices.contains(index) ? index : nil
+    }
+
+    public func focusedMonitor() -> MonitorId? {
+        focusedWindowID.flatMap { assignments[$0]?.monitor } ?? monitors.first?.id
+    }
+
+    @discardableResult public func releaseSolitaryLayoutPins() -> Bool {
+        var ended = false
+        for monitor in monitors {
+            var republish = false
+            let active = activeIndices[monitor.id] ?? 0
+            for (index, workspace) in workspaces(for: monitor.id).enumerated() {
+                for provider in layoutOverrides {
+                    if let pin = provider.pin(in: workspace, monitor: monitor), pin.solitary {
+                        provider.release(pin, in: workspace, monitor: monitor)
+                        ended = true
+                        if active == index { republish = true }
+                    }
+                }
+            }
+            if republish { solitaryReleaseRelayouts.append(monitor.id) }
+        }
+        if ended { solitaryReleases.append(0) }
+        return ended
+    }
+
+    public func dismissReservedRegion(on monitor: MonitorId) { dismissedRegions.append(monitor) }
     public func activeWorkspace(for monitor: MonitorId) -> Workspace? { workspaces(for: monitor).first }
 
     public func claim(layoutExtension: any LayoutExtension) -> Bool {
@@ -78,6 +115,7 @@ public class FakePluginHost: PluginHost {
         guard !layoutOverrides.contains(where: { $0 === provider }) else { return false }
         layoutOverrides.append(provider)
         layoutOverrides.sort { $0.precedence > $1.precedence }
+        exempt = provider
         return true
     }
 
@@ -107,10 +145,19 @@ public class FakePluginHost: PluginHost {
 
     @discardableResult public func displaceLayoutPins(monitor: MonitorId, workspaceIndex: Int) -> Bool {
         displaced.append((monitor, workspaceIndex))
+        return release(monitor: monitor, workspaceIndex: workspaceIndex, except: exempt)
+    }
+
+    @discardableResult public func releaseLayoutPins(monitor: MonitorId, workspaceIndex: Int) -> Bool {
+        released.append((monitor, workspaceIndex))
+        return release(monitor: monitor, workspaceIndex: workspaceIndex, except: nil)
+    }
+
+    private func release(monitor: MonitorId, workspaceIndex: Int, except kept: (any LayoutOverride)?) -> Bool {
         let list = workspaces(for: monitor)
         guard list.indices.contains(workspaceIndex), let info = monitors.first(where: { $0.id == monitor }) else { return false }
         var released = false
-        for provider in layoutOverrides where provider !== exempt {
+        for provider in layoutOverrides where provider !== kept {
             if let pin = provider.pin(in: list[workspaceIndex], monitor: info) {
                 provider.release(pin, in: list[workspaceIndex], monitor: info)
                 released = true
@@ -119,7 +166,7 @@ public class FakePluginHost: PluginHost {
         return released
     }
 
-    /// The provider a displace keeps: the plugin under test's own.
+    /// The provider a displace keeps: the override added last (the plugin under test's own).
     public var exempt: (any LayoutOverride)?
 
     public func assignment(of window: WindowId) -> (monitor: MonitorId, index: Int)? { assignments[window] }

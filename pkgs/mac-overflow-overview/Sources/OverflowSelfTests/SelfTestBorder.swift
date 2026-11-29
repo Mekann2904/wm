@@ -106,12 +106,14 @@ extension SelfTest {
         )
         pins.pin = nil
 
-        engine.store.activeWorkspace(for: a.id)!.zen = 11
+        let solitary = StaticLayoutPins(precedence: 1)
+        engine.pins.add(solitary)
+        solitary.pin = LayoutPin(window: 11, solitary: true, releasedByPan: true)
         check(
             engine.ringHoverTarget(at: Point(x: 300, y: 400)) == 11,
-            "hover: the zen target is the only surface under the pointer"
+            "hover: the solitary target is the only surface under the pointer"
         )
-        engine.store.activeWorkspace(for: a.id)!.zen = nil
+        solitary.pin = nil
 
     }
 

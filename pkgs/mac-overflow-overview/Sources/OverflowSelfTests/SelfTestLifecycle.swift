@@ -46,8 +46,10 @@ extension SelfTest {
         originalStore.selectWorkspace(id: 9, for: monitor.id)
         let originalWorkspace = originalStore.activeWorkspace(for: monitor.id)!
         originalWorkspace.state = WorkspaceState(columns: [[first.windowID]], focused: first.windowID)
-        originalWorkspace.zen = first.windowID
-        originalWorkspace.zenMaximized = true
+        let pins = StaticLayoutPins(precedence: 1)
+        pins.workspace = originalWorkspace
+        pins.pin = LayoutPin(window: first.windowID, solitary: true, releasedByPan: true)
+        engine.pins.add(pins)
         engine.focusedWindowID = first.windowID
         engine.panelWidthsByDisplay[monitor.display] = 300
         let outgoingGeneration = engine.publicationCoordinator.begin(on: monitor.id)
@@ -81,7 +83,8 @@ extension SelfTest {
         check(engine.store.activeWorkspace(for: monitor.id)?.id == 9, "return restores the original virtual workspace")
         check(engine.assignments[first.windowID] != nil && engine.assignments[second.windowID] == nil, "contexts never mix their window membership")
         check(engine.focusedWindowID == first.windowID, "return restores original focus")
-        check(engine.store.activeWorkspace(for: monitor.id)?.zenMaximized == true, "return preserves zen state")
+        check(engine.layoutPin(monitor: monitor.id, workspaceIndex: engine.store.activeWorkspaceIndex(for: monitor.id))?.solitary == true,
+              "return preserves a pin the provider keys by the workspace object")
         check(engine.panelWidthsByDisplay[monitor.display] == 300, "return restores context-owned panel width")
         check(engine.spaceContexts[secondKey]?.workspaces.workspaces.contains { $0 === secondWorkspace } == true, "return hibernates the second display context under its owning key")
 

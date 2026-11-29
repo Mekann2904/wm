@@ -80,14 +80,6 @@ lib.modules.evalModules {
                 };
                 default = { };
               };
-              zen = mkOption {
-                type = types.submodule {
-                  options = {
-                    width-fraction = mkOption { type = types.number; default = 0.6; };
-                  };
-                };
-                default = { };
-              };
             };
           };
           default = { };
@@ -177,6 +169,14 @@ lib.modules.evalModules {
                 type = types.submodule {
                   options = {
                     directory = mkOption { type = string; default = ""; };
+                  };
+                };
+                default = { };
+              };
+              zen = mkOption {
+                type = types.submodule {
+                  options = {
+                    width-fraction = mkOption { type = types.number; default = 0.6; };
                   };
                 };
                 default = { };

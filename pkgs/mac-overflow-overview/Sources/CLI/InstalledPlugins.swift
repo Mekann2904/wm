@@ -9,6 +9,7 @@ import Launcher
 import Maximize
 import Transitions
 import Wallpaper
+import Zen
 import OverflowKit
 
 enum InstalledPlugins {
@@ -24,6 +25,7 @@ enum InstalledPlugins {
         (name: "maximize", daemon: Maximize.Feature.self, bar: nil),
         (name: "transitions", daemon: Transitions.Feature.self, bar: nil),
         (name: "wallpaper", daemon: Wallpaper.Feature.self, bar: nil),
+        (name: "zen", daemon: Zen.Feature.self, bar: nil),
     ]
 }
 

@@ -199,10 +199,12 @@ extension SelfTest {
             Self.auditBox(monitor: monitor, windows: [8], panel: [0: 9])
         check(archived.audit().isEmpty, "archived and panel ids outside the store are legal")
 
-        let zen = Self.engineFixture(monitors: [monitor])
-        zen.store.activeWorkspace(for: monitor.id)!.state.columns = [[7]]
-        zen.store.activeWorkspace(for: monitor.id)!.zen = 7
-        check(zen.audit().isEmpty, "zen between assignment and publish is legal")
+        let pinned = Self.engineFixture(monitors: [monitor])
+        pinned.store.activeWorkspace(for: monitor.id)!.state.columns = [[7]]
+        let pins = StaticLayoutPins(precedence: 1)
+        pinned.pins.add(pins)
+        pins.pin = LayoutPin(window: 7, solitary: true, releasedByPan: true)
+        check(pinned.audit().isEmpty, "a solitary pin between assignment and publish is legal")
 
         let viewport = Self.engineFixture(monitors: [monitor])
         viewport.store.activeWorkspace(for: monitor.id)!.state.viewport = 100
@@ -330,11 +332,6 @@ extension SelfTest {
             ("moveWindow", { engine.moveWindow(direction: .right) }),
             ("moveNodeToWorkspace", { _ = engine.moveNodeToWorkspace(target: .id(2), follow: false) }),
             ("setColumns", { _ = engine.setColumns(.count(3), monitorID: monitor.id) }),
-            ("toggleZen", { engine.toggleZen() }),
-            ("setZen", { _ = engine.setZen(on: true) }),
-            ("setZenMaximize", { engine.setZenMaximize(on: true) }),
-            ("toggleZenMaximize", { engine.toggleZenMaximize() }),
-            ("swapZenTarget", { _ = engine.swapZenTarget(second.windowID) }),
             ("togglePanelMaximize", { engine.togglePanelMaximize() }),
             ("setPanelMaximize", { engine.setPanelMaximize(on: true) }),
             ("setPanel", { _ = engine.setPanel(.off) }),

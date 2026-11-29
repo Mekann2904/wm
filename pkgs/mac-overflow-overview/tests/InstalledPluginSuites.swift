@@ -9,6 +9,7 @@ import Launcher
 import Maximize
 import Transitions
 import Wallpaper
+import Zen
 import OverflowSelfTests
 
 enum InstalledPluginSuites {
@@ -23,5 +24,6 @@ enum InstalledPluginSuites {
         Launcher.Feature.selfTests +
         Maximize.Feature.selfTests +
         Transitions.Feature.selfTests +
-        Wallpaper.Feature.selfTests
+        Wallpaper.Feature.selfTests +
+        Zen.Feature.selfTests
 }

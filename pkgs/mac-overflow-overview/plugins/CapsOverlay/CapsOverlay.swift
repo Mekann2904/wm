@@ -36,8 +36,11 @@ final class CapsOverlayController: LayoutExtension, InputExtension {
     private var releasedThisSummon = false
     private var ownedMissCount = 0
     private var centeringPending = false
-    init(host: any PluginHost, settings: CapsOverlaySettings) {
+    private var outerGap: Double
+
+    init(host: any PluginHost, settings: CapsOverlaySettings, outerGap: Double) {
         self.host = host
+        self.outerGap = outerGap
         self.settings = settings
         if let persisted = loadPersistedOwnership() {
             if Self.persistedOwnerPlausible(persisted, bundleIdentifier: settings.bundleIdentifier) {
@@ -72,7 +75,8 @@ final class CapsOverlayController: LayoutExtension, InputExtension {
         endShow()
     }
 
-    func refresh(settings: CapsOverlaySettings) {
+    func refresh(settings: CapsOverlaySettings, outerGap: Double) {
+        self.outerGap = outerGap
         let bundleChanged = settings.bundleIdentifier != self.settings.bundleIdentifier
         self.settings = settings
         if bundleChanged, ownedWindowID != nil {
@@ -94,11 +98,8 @@ final class CapsOverlayController: LayoutExtension, InputExtension {
             return
         }
         let summonMonitor = targetMonitor()
-        if CapsOverlayRules.zenOwnsSummonMonitor(
-            workspaces: host.workspaces(for: summonMonitor.id),
-            activeWorkspaceID: host.activeWorkspace(for: summonMonitor.id)?.id
-        ) {
-            host.setZen(on: false)
+        if solitaryOwnsSummonMonitor() {
+            host.releaseSolitaryLayoutPins()
         }
         shown = true
         centeringPending = true
@@ -241,6 +242,13 @@ final class CapsOverlayController: LayoutExtension, InputExtension {
         return FocusController.focusedWindow(of: appElement) == id
     }
 
+    /// A solitary pin on the summon monitor's active workspace owns the monitor.
+    private func solitaryOwnsSummonMonitor() -> Bool {
+        let monitor = targetMonitor()
+        guard let index = host.activeWorkspaceIndex(for: monitor.id) else { return false }
+        return host.layoutPin(monitor: monitor.id, workspaceIndex: index)?.solitary == true
+    }
+
     private func targetMonitor() -> MonitorInfo {
         if let id = host.focusedWindowID,
             let frame = host.records[id]?.frame
@@ -265,7 +273,7 @@ final class CapsOverlayController: LayoutExtension, InputExtension {
         guard windowFrame != nil else { return false }
         claimWindow()
         if centeringPending {
-            let target = host.zenArea(for: targetMonitor())
+            let target = CapsOverlayRules.overlayArea(of: targetMonitor(), outerGap: outerGap)
             publishFrame(target)
             windowFrame = target
             centeringPending = false
@@ -550,11 +558,7 @@ final class CapsOverlayController: LayoutExtension, InputExtension {
                 if centeringPending {
                     settle()
                 }
-                let monitor = targetMonitor()
-                if CapsOverlayRules.zenOwnsSummonMonitor(
-                    workspaces: host.workspaces(for: monitor.id),
-                    activeWorkspaceID: host.activeWorkspace(for: monitor.id)?.id
-                ) {
+                if solitaryOwnsSummonMonitor() {
                     hide()
                     return
                 }

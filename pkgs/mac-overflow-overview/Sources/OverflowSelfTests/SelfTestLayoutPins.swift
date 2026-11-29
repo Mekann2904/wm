@@ -2,25 +2,39 @@
 import AppKit
 import Foundation
 
-/// A layout override a self-test sets directly: one pin for every workspace.
+/// A layout override a self-test sets directly: one pin, for every workspace
+/// or for one of them.
 final class StaticLayoutPins: LayoutOverride {
     let precedence: Int
     var pin: LayoutPin?
+    /// When set, the pin answers for this workspace only.
+    weak var workspace: Workspace?
     var fills: [FillAction] = []
     var released: [WindowId] = []
     var carried: [(window: WindowId, to: ObjectIdentifier)] = []
     var selections: [WindowId] = []
+    /// true: an overview click into another workspace moves the pin there.
+    var follows = false
     /// true: the pin's frame is the tiling area itself, as a maximize's is.
     var fillsArea = false
+    /// When set, the pin's frame is this fraction of the area, centered: a zen-like box.
+    var centeredFraction: Double?
 
     init(precedence: Int = 0) {
         self.precedence = precedence
     }
 
-    func pin(in workspace: Workspace, monitor: MonitorInfo) -> LayoutPin? { pin }
+    func pin(in workspace: Workspace, monitor: MonitorInfo) -> LayoutPin? {
+        self.workspace == nil || self.workspace === workspace ? pin : nil
+    }
 
     func frame(for pin: LayoutPin, in workspace: Workspace, monitor: MonitorInfo, area: Box) -> Box {
-        fillsArea || pin.solitary ? area : area.insetBy(10)
+        if let centeredFraction {
+            let width = max(1, (area.width * centeredFraction).rounded())
+            return Box(x: (area.x + (area.width - width) / 2).rounded(), y: area.y.rounded(),
+                       width: width, height: max(1, area.height.rounded()))
+        }
+        return fillsArea || pin.solitary ? area : area.insetBy(10)
     }
 
     func setFill(_ action: FillAction, for pin: LayoutPin, in workspace: Workspace, monitor: MonitorInfo) {
@@ -40,6 +54,13 @@ final class StaticLayoutPins: LayoutOverride {
     func selected(_ window: WindowId, pin: LayoutPin, in workspace: Workspace, monitor: MonitorInfo) -> Bool {
         selections.append(window)
         self.pin = LayoutPin(window: window, solitary: pin.solitary, releasedByPan: pin.releasedByPan)
+        return true
+    }
+
+    func followsSelection(_ window: WindowId, into workspace: Workspace, monitor: MonitorInfo) -> Bool {
+        guard follows else { return false }
+        self.workspace = workspace
+        self.pin = LayoutPin(window: window, solitary: true, releasedByPan: true)
         return true
     }
 }

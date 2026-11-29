@@ -236,15 +236,15 @@ extension Engine {
 
     public func commitOverviewSelection(_ id: WindowId) {
         defer { commit(at: .command) }
-        var browsingZen = false
-        if let location = assignment(of: id) {
-            browsingZen = layoutPin(
-                monitor: location.monitor,
-                workspaceIndex: store.activeWorkspaceIndex(for: location.monitor)
-            )?.solitary == true
+        let location = assignment(of: id)
+        let browsing = location.flatMap { pair -> (provider: any LayoutOverride, pin: LayoutPin)? in
+            let index = store.activeWorkspaceIndex(for: pair.monitor)
+            guard let context = workspaceContext(monitorID: pair.monitor, index: index),
+                let effective = layoutOverridePin(in: context), effective.pin.solitary
+            else { return nil }
+            return (effective.provider, effective.pin)
         }
-        if let location = assignment(of: id),
-            location.index >= 0,
+        if let location, location.index >= 0,
             store.workspaces(for: location.monitor).indices.contains(location.index)
         {
             store.workspaces(for: location.monitor)[location.index].state.focused = id
@@ -252,8 +252,16 @@ extension Engine {
                 switchWorkspace(monitorID: location.monitor, toIndex: location.index)
             }
         }
-        if browsingZen, swapZenTarget(id, startIfAbsent: true) {
-            return
+        if let location, let browsing, let info = store.monitor(with: location.monitor) {
+            let destination = store.activeWorkspaceIndex(for: location.monitor)
+            if store.workspaces(for: location.monitor).indices.contains(destination),
+                layoutPin(monitor: location.monitor, workspaceIndex: destination) == nil
+            {
+                _ = browsing.provider.followsSelection(id, into: store.workspaces(for: location.monitor)[destination], monitor: info)
+            }
+            if selectIntoSolitaryPin(id, monitor: location.monitor, workspaceIndex: destination) {
+                return
+            }
         }
         focusWindow(id)
     }

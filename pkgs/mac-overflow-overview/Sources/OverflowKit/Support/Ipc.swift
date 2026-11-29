@@ -266,14 +266,14 @@ public enum Ipc {
 
     static let coreCommandNames: Set<String> = [
         "status", "reload-config", "prepare-restart", "close",
-        "panel", "zen", "focus", "workspace", "move", "pan", "columns", "overview",
+        "panel", "focus", "workspace", "move", "pan", "columns", "overview",
         "move-node-to-workspace",
     ]
 
     /// Names the product CLI keeps while a plugin implements them: a core feature
     /// that moved out of the daemon keeps its command name, and one plugin owns it.
     public static let movedCommandNames: Set<String> = [
-        "fullscreen", "measure-corners",
+        "fullscreen", "measure-corners", "zen",
     ]
 
     public static func parseArguments(
@@ -286,11 +286,6 @@ public enum Ipc {
         case "status", "reload-config", "prepare-restart", "close":
             return Request(command: command, args: [])
         case "panel":
-            return Request(command: command, args: [args.first ?? "toggle"])
-        case "zen":
-            if args.first == "swap", args.count > 1 {
-                return Request(command: command, args: args)
-            }
             return Request(command: command, args: [args.first ?? "toggle"])
         case "focus", "workspace", "move", "pan", "columns", "overview", "move-node-to-workspace":
             return Request(command: command, args: args)

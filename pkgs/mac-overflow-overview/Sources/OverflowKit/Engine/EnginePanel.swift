@@ -415,7 +415,7 @@ extension Engine {
             } else {
                 relayoutAll(animated: transitionsAnimate)
             }
-            raisePanelAboveZen()
+            raiseReservedRegionAboveSolitaryPin()
         } else {
             panelContentSince = nil
             relayoutAll(animated: transitionsAnimate)

@@ -123,10 +123,10 @@ extension SelfTest {
         check(registry.command(named: "wallpaper:toggle")?.owner == "wallpaper", "a registered command remembers its owner")
         check(Ipc.coreCommandNames == [
             "status", "reload-config", "prepare-restart", "close",
-            "panel", "zen", "focus", "workspace", "move", "pan", "columns", "overview", "move-node-to-workspace",
-        ], "the core command names are the thirteen core commands")
-        check(Ipc.movedCommandNames == ["fullscreen", "measure-corners"],
-              "the names a core feature moved out of the daemon keeps are fullscreen and measure-corners")
+            "panel", "focus", "workspace", "move", "pan", "columns", "overview", "move-node-to-workspace",
+        ], "the core command names are the twelve core commands")
+        check(Ipc.movedCommandNames == ["fullscreen", "measure-corners", "zen"],
+              "the names a core feature moved out of the daemon keeps are fullscreen, measure-corners and zen")
         check(namespaceRefusal(
                 PluginCommandSpec(usage: "measure-corners") { _, _ in .success() },
                 owner: "active-border", in: PluginCommands()

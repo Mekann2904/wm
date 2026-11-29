@@ -15,9 +15,6 @@ extension SelfTest {
     frame-interval-ms = 40
     idle-frame-interval-ms = 20
 
-    [zen]
-    width-fraction = 0
-
     [panel]
     nonsense
     bundle-identifier = "x"
@@ -103,10 +100,10 @@ extension SelfTest {
             "an unknown key names the one section that knows it"
         )
 
-        let unhinted = configIssues("[overview]\nwidth-fraction = 2")
+        let unhinted = configIssues("[overview]\ncolour = \"red\"")
         check(
-            unhinted.map(\.message) == ["unknown key `width-fraction` in [overview]"],
-            "an unknown key two sections know carries no hint"
+            unhinted.map(\.message) == ["unknown key `colour` in [overview]"],
+            "an unknown key no section knows carries no hint"
         )
 
         let malformed = configIssues("[panel]\nnonsense")
@@ -204,23 +201,21 @@ extension SelfTest {
                 "line 4, [animation]: invalid value `slow` for `duration-ms`; the line is skipped",
                 "line 7, [layout]: unknown key `duration-ms` in [layout]; the key belongs to [animation]",
                 "line 11, [capture]: idle-frame-interval-ms = 20 is below frame-interval-ms = 40; both keys keep their defaults",
-                "line 14, [zen]: `width-fraction` = 0 is outside (0, 1]; the key keeps its default",
-                "line 17, [panel]: cannot parse `nonsense` as `key = value`",
-                "line 18, [panel]: [panel] takes only app subsections: [panel.app.<name>]",
-                "line 23, [tabs]: section [tabs] belongs to no installed plugin",
+                "line 14, [panel]: cannot parse `nonsense` as `key = value`",
+                "line 15, [panel]: [panel] takes only app subsections: [panel.app.<name>]",
+                "line 20, [tabs]: section [tabs] belongs to no installed plugin",
             ],
             "the fixture config yields exactly its expected issues from core, in file order"
         )
         let caps = load.settings(for: "caps-overlay")
         _ = caps.bool("enabled", default: true)
         check(
-            caps.report.map(\.description) == ["line 28, [plugin.caps-overlay]: key `colour` was not read"],
+            caps.report.map(\.description) == ["line 25, [plugin.caps-overlay]: key `colour` was not read"],
             "a plugin section core does not judge is judged by its plugin: the key the plugin never reads is reported at its line"
         )
         check(
             load.config.visibleColumns == 3
                 && load.config.animationDurationMs == Config().animationDurationMs
-                && load.config.zen.widthFraction == Config().zen.widthFraction
                 && load.config.captureFrameIntervalMs == Config().captureFrameIntervalMs
                 && load.config.captureIdleFrameIntervalMs == Config().captureIdleFrameIntervalMs
                 && load.config.panel.apps.map(\.bundleIdentifier) == ["y"]

@@ -40,7 +40,7 @@ final class MaximizePins: LayoutOverride {
             }
             return Self.pin(entry.record.window)
         }
-        let identity = Record(display: Self.display(monitor), space: host?.spaceID(for: monitor.id),
+        let identity = Record(display: monitor.displayIdentity, space: host?.spaceID(for: monitor.id),
                               workspace: workspace.id, window: 0)
         guard let record = restored.first(where: {
             $0.display == identity.display && $0.space == identity.space && $0.workspace == identity.workspace
@@ -85,7 +85,7 @@ final class MaximizePins: LayoutOverride {
     @discardableResult func maximize(_ window: WindowId, in workspace: Workspace, monitor: MonitorInfo) -> Bool {
         let key = ObjectIdentifier(workspace)
         if let entry = entries[key], entry.workspace === workspace, entry.record.window == window { return false }
-        let record = Record(display: Self.display(monitor), space: host?.spaceID(for: monitor.id),
+        let record = Record(display: monitor.displayIdentity, space: host?.spaceID(for: monitor.id),
                             workspace: workspace.id, window: window)
         entries[key] = Entry(workspace: workspace, record: record)
         persist()
@@ -117,11 +117,6 @@ final class MaximizePins: LayoutOverride {
 
     private static func pin(_ window: WindowId) -> LayoutPin {
         LayoutPin(window: window, solitary: false, releasedByPan: false)
-    }
-
-    /// The display identity `StatePersistence` keys a monitor by: its UUID, or the runtime id.
-    static func display(_ monitor: MonitorInfo) -> String {
-        monitor.uuid.flatMap { UUID(uuidString: $0)?.uuidString } ?? "runtime:\(monitor.id)"
     }
 }
 

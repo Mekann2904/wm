@@ -121,17 +121,17 @@ enum BarGeometry {
         let path = CGMutablePath()
         path.move(to: CGPoint(x: bounds.minX, y: bounds.maxY))
         path.addLine(to: CGPoint(x: bounds.maxX, y: bounds.maxY))
-        path.addLine(to: CGPoint(x: bounds.maxX, y: bounds.minY + CalendarPopupBadgeShape.bottomRadius))
+        path.addLine(to: CGPoint(x: bounds.maxX, y: bounds.minY + PopupBadgeShape.bottomRadius))
         path.addArc(
             tangent1End: CGPoint(x: bounds.maxX, y: bounds.minY),
-            tangent2End: CGPoint(x: bounds.maxX - CalendarPopupBadgeShape.bottomRadius, y: bounds.minY),
-            radius: CalendarPopupBadgeShape.bottomRadius
+            tangent2End: CGPoint(x: bounds.maxX - PopupBadgeShape.bottomRadius, y: bounds.minY),
+            radius: PopupBadgeShape.bottomRadius
         )
-        path.addLine(to: CGPoint(x: bounds.minX + CalendarPopupBadgeShape.bottomRadius, y: bounds.minY))
+        path.addLine(to: CGPoint(x: bounds.minX + PopupBadgeShape.bottomRadius, y: bounds.minY))
         path.addArc(
             tangent1End: CGPoint(x: bounds.minX, y: bounds.minY),
-            tangent2End: CGPoint(x: bounds.minX, y: bounds.minY + CalendarPopupBadgeShape.bottomRadius),
-            radius: CalendarPopupBadgeShape.bottomRadius
+            tangent2End: CGPoint(x: bounds.minX, y: bounds.minY + PopupBadgeShape.bottomRadius),
+            radius: PopupBadgeShape.bottomRadius
         )
         path.closeSubpath()
         return path
@@ -147,6 +147,6 @@ enum BarGeometry {
     }
 }
 
-enum CalendarPopupBadgeShape {
+enum PopupBadgeShape {
     static let bottomRadius: CGFloat = 22
 }

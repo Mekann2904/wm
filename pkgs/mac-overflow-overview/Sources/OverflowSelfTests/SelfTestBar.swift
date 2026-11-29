@@ -103,7 +103,7 @@ extension SelfTest {
         let box = path.boundingBoxOfPath
         check(abs(box.minX - rect.minX) < 0.5 && abs(box.maxX - rect.maxX) < 0.5, "badge spans the full width of its frame")
         check(abs(box.minY - rect.minY) < 0.5 && abs(box.maxY - rect.maxY) < 0.5, "badge height matches its frame")
-        check(CalendarPopupBadgeShape.bottomRadius == 22, "bottom-only rounding radius stays put")
+        check(PopupBadgeShape.bottomRadius == 22, "bottom-only rounding radius stays put")
 
         check(
             BarGeometry.popupWidth(screenWidth: 2560, notchWidth: 347, columns: 2) == 1041,

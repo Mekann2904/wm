@@ -128,11 +128,11 @@ extension SelfTest {
         check(CalendarPopupBadgeShape.bottomRadius == 22, "bottom-only rounding radius stays put")
 
         check(
-            BarGeometry.calendarBadgeWidth(screenWidth: 2560, notchWidth: 347, columns: 2) == 1041,
+            BarGeometry.popupWidth(screenWidth: 2560, notchWidth: 347, columns: 2) == 1041,
             "badge width = two columns of notch * 1.5"
         )
         check(
-            BarGeometry.calendarBadgeWidth(screenWidth: 1000, notchWidth: 900, columns: 2) == 1000,
+            BarGeometry.popupWidth(screenWidth: 1000, notchWidth: 900, columns: 2) == 1000,
             "an absurd notch estimate is capped by the screen width"
         )
         for (screenWidth, notchWidth) in [(1512.0, 520.0), (1024.0, 520.0), (1024.0, 150.0), (2560.0, 520.0)] {
@@ -205,7 +205,7 @@ extension SelfTest {
             "popup width holds the calendar + DNS columns at notch * 1.5 each"
         )
         check(
-            near(BarGeometry.calendarColumnWidth(totalWidth: 614, columns: 2), 307),
+            near(BarGeometry.popupColumnWidth(totalWidth: 614, columns: 2), 307),
             "the calendar column keeps its single-column width inside the doubled popup"
         )
     }

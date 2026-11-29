@@ -2,8 +2,10 @@ import AppKit
 
 public enum BarSlot: Sendable {
     case leading
+    case center
     case heading
     case section
+    case body
 }
 
 public enum BarPress: Sendable {

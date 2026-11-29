@@ -26,22 +26,26 @@ extension BarGeometry {
         return max(205.0 * screenWidth / 1512.0, 150)
     }
 
-    static func calendarBadgeWidth(screenWidth: Double, notchWidth: Double, columns: Int) -> Double {
+    static func popupWidth(screenWidth: Double, notchWidth: Double, columns: Int) -> Double {
         min(notchWidth * 1.5 * Double(columns), screenWidth)
     }
 
-    static func calendarColumnWidth(totalWidth: CGFloat, columns: Int) -> CGFloat {
+    static func popupColumnWidth(totalWidth: CGFloat, columns: Int) -> CGFloat {
         (totalWidth / CGFloat(columns)).rounded(.down)
+    }
+
+    static func centerFrame(extent: CGFloat, bounds: NSRect) -> NSRect {
+        NSRect(x: bounds.midX - extent / 2, y: 0, width: extent, height: bounds.height)
     }
 
     static func leadingFrames(
         extents: [CGFloat],
-        clockMinX: CGFloat?,
+        centerMinX: CGFloat?,
         notchLeftEdge: Double?,
         bounds: NSRect
     ) -> [NSRect?] {
         let gap: CGFloat = 8
-        let right = min(clockMinX ?? bounds.midX, notchLeftEdge.map { CGFloat($0) } ?? .infinity) - gap
+        let right = min(centerMinX ?? bounds.midX, notchLeftEdge.map { CGFloat($0) } ?? .infinity) - gap
         let shown = extents.filter { $0 > 0 }
         let width = shown.reduce(0, +) + CGFloat(max(shown.count - 1, 0)) * gap
         var x = max(right - width, gap)

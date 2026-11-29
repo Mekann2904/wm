@@ -31,9 +31,9 @@ extension SelfTest {
     mutating func barItemRules() {
         let strip = NSRect(x: 0, y: 0, width: 1512, height: 57)
 
-        let notched = BarGeometry.leadingFrames(extents: [178], clockMinX: 706, notchLeftEdge: 582.5, bounds: strip)
-        let plain = BarGeometry.leadingFrames(extents: [178], clockMinX: 706, notchLeftEdge: nil, bounds: strip)
-        let unclocked = BarGeometry.leadingFrames(extents: [178], clockMinX: nil, notchLeftEdge: nil, bounds: strip)
+        let notched = BarGeometry.leadingFrames(extents: [178], centerMinX: 706, notchLeftEdge: 582.5, bounds: strip)
+        let plain = BarGeometry.leadingFrames(extents: [178], centerMinX: 706, notchLeftEdge: nil, bounds: strip)
+        let unclocked = BarGeometry.leadingFrames(extents: [178], centerMinX: nil, notchLeftEdge: nil, bounds: strip)
         check(
             notched == [NSRect(x: 396.5, y: 0, width: 178, height: 57)]
                 && plain == [NSRect(x: 520, y: 0, width: 178, height: 57)]
@@ -41,19 +41,19 @@ extension SelfTest {
             "a leading row ends 8 pt left of the clock slot or the notch edge, whichever is nearer, or of the strip's centre without either"
         )
 
-        let packed = BarGeometry.leadingFrames(extents: [178, 164], clockMinX: 706, notchLeftEdge: nil, bounds: strip)
+        let packed = BarGeometry.leadingFrames(extents: [178, 164], centerMinX: 706, notchLeftEdge: nil, bounds: strip)
         check(
             packed == [NSRect(x: 348, y: 0, width: 178, height: 57), NSRect(x: 534, y: 0, width: 164, height: 57)],
             "two leading items pack right to left with 8 pt between them"
         )
 
-        let withEmpty = BarGeometry.leadingFrames(extents: [0, 164], clockMinX: 706, notchLeftEdge: nil, bounds: strip)
+        let withEmpty = BarGeometry.leadingFrames(extents: [0, 164], centerMinX: 706, notchLeftEdge: nil, bounds: strip)
         check(
             withEmpty[0] == nil && withEmpty[1] == NSRect(x: 534, y: 0, width: 164, height: 57),
             "a zero-extent item gets no frame and takes no space"
         )
 
-        let floored = BarGeometry.leadingFrames(extents: [700], clockMinX: 706, notchLeftEdge: 582.5, bounds: strip)
+        let floored = BarGeometry.leadingFrames(extents: [700], centerMinX: 706, notchLeftEdge: 582.5, bounds: strip)
         check(
             floored == [NSRect(x: 8, y: 0, width: 700, height: 57)],
             "a row that would pass 8 pt from the left edge starts at 8 pt"
@@ -180,8 +180,8 @@ extension SelfTest {
         )
 
         check(
-            near(BarGeometry.calendarBadgeWidth(screenWidth: 1512, notchWidth: 347, columns: 1), 520.5)
-                && BarGeometry.calendarColumnWidth(totalWidth: 520.5, columns: 1) == 520
+            near(BarGeometry.popupWidth(screenWidth: 1512, notchWidth: 347, columns: 1), 520.5)
+                && BarGeometry.popupColumnWidth(totalWidth: 520.5, columns: 1) == 520
                 && BarGeometry.popupColumns(extents: [], titleBottom: 456) == 1
                 && BarGeometry.popupColumns(extents: [58], titleBottom: 456) == 2
                 && BarGeometry.popupColumns(extents: [427], titleBottom: 456) == 1,

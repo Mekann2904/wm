@@ -531,7 +531,7 @@ final class BarPanelView: NSView {
     private func layoutLeadingItems() {
         let frames = BarGeometry.leadingFrames(
             extents: leadingItems.map(\.extent),
-            clockMinX: clockHitFrame?.minX,
+            centerMinX: clockHitFrame?.minX,
             notchLeftEdge: notchLeftEdge,
             bounds: bounds
         )
@@ -611,7 +611,7 @@ final class BarClockView: NSView {
 final class CalendarPopupPanel: NSPanel {
     static func size(forScreenWidth screenWidth: CGFloat, notchWidth: CGFloat, columns: Int) -> CGSize {
         CGSize(
-            width: BarGeometry.calendarBadgeWidth(screenWidth: screenWidth, notchWidth: notchWidth, columns: columns),
+            width: BarGeometry.popupWidth(screenWidth: screenWidth, notchWidth: notchWidth, columns: columns),
             height: defaultHeight
         )
     }
@@ -799,7 +799,7 @@ final class CalendarPopupView: NSView {
     private var columns: CGFloat { 7 }
 
     private var leftColumnWidth: CGFloat {
-        BarGeometry.calendarColumnWidth(totalWidth: bounds.width, columns: columnCount)
+        BarGeometry.popupColumnWidth(totalWidth: bounds.width, columns: columnCount)
     }
 
     private func cellFrame(row: Int, column: Int) -> NSRect {

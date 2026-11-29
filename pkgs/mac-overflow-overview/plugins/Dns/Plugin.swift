@@ -13,7 +13,7 @@ public final class Feature: BarPlugin {
 
     public func makeItem(for slot: BarSlot) -> (any BarItem)? {
         switch slot {
-        case .leading:
+        case .leading, .center, .body:
             return nil
         case .heading:
             return DnsHeadingItem()

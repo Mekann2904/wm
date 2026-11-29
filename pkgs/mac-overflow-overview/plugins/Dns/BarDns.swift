@@ -115,6 +115,10 @@ enum DnsLatency {
 
     static let samplesPerProvider = 2
 
+    static func bestSample(of samples: [Int?]) -> Int? {
+        samples.compactMap { $0 }.min()
+    }
+
     static func measurementTarget(provider: DnsProvider, systemResolvers: [String]) -> String? {
         switch provider {
         case .cloudflare:
@@ -177,7 +181,7 @@ final class DnsLatencyController {
                     results[provider] = nil
                     continue
                 }
-                var best: Int?
+                var samples: [Int?] = []
                 for _ in 0..<DnsLatency.samplesPerProvider {
                     let output = Self.run(
                         path: "/usr/bin/dig",
@@ -186,11 +190,9 @@ final class DnsLatencyController {
                             "@\(target)", DnsLatency.queryDomain,
                         ]
                     )
-                    if let milliseconds = output.flatMap(DnsLatency.parseDigQueryTime) {
-                        best = best.map { min($0, milliseconds) } ?? milliseconds
-                    }
+                    samples.append(output.flatMap(DnsLatency.parseDigQueryTime))
                 }
-                results[provider] = best
+                results[provider] = DnsLatency.bestSample(of: samples)
             }
             DispatchQueue.main.async {
                 guard let self else { return }

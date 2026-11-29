@@ -77,6 +77,12 @@ private func dnsSwitchRules(_ test: inout SelfTest) {
         "latency targets: providers hit their primary server, DHCP hits the live system resolver"
     )
     test.check(
+        DnsLatency.bestSample(of: [12, nil, 9, 30]) == 9
+            && DnsLatency.bestSample(of: [nil, nil]) == nil
+            && DnsLatency.bestSample(of: []) == nil,
+        "the latency of a provider is the minimum of its dig samples, and no sample means no value"
+    )
+    test.check(
         DnsAssets.cloudflareIcon != nil && DnsAssets.googleIcon != nil,
         "the DNS provider SVGs decode from the Nix-generated asset table"
     )

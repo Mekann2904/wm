@@ -129,6 +129,17 @@ Reconcile runs every 2 s (`Sources/OverflowKit/Engine/Engine.swift:355`). The re
 
 ### Plugin lifecycle
 
+Six plugins ship in `plugins/`, each one directory and one module whose `Feature` declaration names its halves; `tools/plugin-list.py` reads that declaration and the nix build selects the modules.
+
+| Plugin | Half | Owns | Keys |
+| --- | --- | --- | --- |
+| `AgentMonitor` (`plugins/AgentMonitor/Plugin.swift:4`) | bar | the agent cards on the strip and in the popup, the process scans over `ps`, the pi integration file | `plugin.agent-monitor.remote-hosts` |
+| `CapsOverlay` (`plugins/CapsOverlay/Plugin.swift:5`) | daemon | the caps overlay decision: AX reads and writes on the frontmost app, the window list query, the app launch | `plugin.caps-overlay.bundle-identifier`, `.enabled`, `.launch-argument` |
+| `ControllerMode` (`plugins/ControllerMode/Plugin.swift:5`) | bar | the controller mode card and its one-second poll of the companion's socket | none |
+| `Dns` (`plugins/Dns/Plugin.swift:4`) | bar | the `DNS` heading and the provider cards over `networksetup`, `dig` and `scutil` | none |
+| `KittyTint` (`plugins/KittyTint/Plugin.swift:4`) | daemon | the kitty tint from the desktop image and the kitty launch events | none (the keys are the core's `[kitty]`) |
+| `Wallpaper` (`plugins/Wallpaper/Plugin.swift:4`) | daemon | the wallpaper panel: the picker and the apply script through `osascript` | `plugin.wallpaper.directory` |
+
 ![Plugin lifecycle](diagrams/plugin-lifecycle.svg)
 
 - The daemon constructs daemon halves and the bar constructs bar halves. Commands are registered before construction and chords during construction with `host.add(chord:)` (`Sources/OverflowKit/Engine/PluginHost.swift:93`). `Engine.PluginChords.add(_:owner:)` (`Sources/OverflowKit/Engine/PluginChords.swift:15`) refuses a default chord, an alphanumeric key and a second owner of the same chord.

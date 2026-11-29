@@ -93,6 +93,10 @@ func launcherLaunchRules(_ test: inout SelfTest) {
         ],
         "that failure writes the not-found line once"
     )
+    test.check(
+        Feature.commands.map(\.name) == ["launcher:double-tap", "launcher:triple-tap"],
+        "the dispatcher reaches the two launch commands as launcher:double-tap and launcher:triple-tap"
+    )
 }
 
 func launcherSettingsComeThroughTheCursor(_ test: inout SelfTest) {

@@ -282,8 +282,9 @@ extension Engine {
             }.mapValues(translated)
             let members = Set(allowed).union(workspace.floating.keys)
             if let id = workspace.state.focused, !members.contains(id) { workspace.state.focused = allowed.first }
-            if let id = workspace.maximized, !members.contains(id) { workspace.maximized = nil }
-            if let id = workspace.zen, !members.contains(id) { workspace.zen = nil; workspace.zenMaximized = false }
+            if let info = store.monitor(with: monitor) {
+                releaseStaleLayoutPins(in: (info, workspace))
+            }
         }
         store.installContext(box?.workspaces, for: monitor)
         for (id, disposition) in box?.floatingDispositions ?? [:] {

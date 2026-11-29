@@ -257,7 +257,7 @@ extension Engine {
 
     func focusWorkspaceAnchor(monitorID: MonitorId, workspaceIndex: Int) {
         guard let context = workspaceContext(monitorID: monitorID, index: workspaceIndex) else { return }
-        let anchor = maximizedWindow(monitorID: monitorID, workspaceIndex: workspaceIndex)
+        let anchor = layoutOverridePin(in: context)?.pin.window
             ?? context.workspace.state.focused
             ?? context.workspace.state.displayedPage?.anchorWindow
             ?? visibleAnchor(monitor: context.monitor, workspace: context.workspace)
@@ -304,8 +304,8 @@ extension Engine {
         noteInput(on: monitorID)
         panState.focusRequest = issueFocusRequest()
         let activeIndex = store.activeWorkspaceIndex(for: monitorID)
-        if zenWindow(monitorID: monitorID, workspaceIndex: activeIndex) != nil {
-            exitZen(monitorID: monitorID, workspaceIndex: activeIndex)
+        if let pin = layoutPin(monitor: monitorID, workspaceIndex: activeIndex), pin.releasedByPan {
+            releaseLayoutPins(monitor: monitorID, workspaceIndex: activeIndex)
             relayout(monitor: monitor, animated: transitionsAnimate)
             return commit(.applied)
         }
@@ -415,7 +415,7 @@ extension Engine {
         if wasPending { pruneEmptyInactiveWorkspaces(on: monitorID) }
         if wasPending, !mayLandPublicationFocus(on: monitorID, request: panState.focusRequest) { return }
 
-        if maximizedWindow(monitorID: monitorID, workspaceIndex: index) != nil {
+        if layoutPin(monitor: monitorID, workspaceIndex: index) != nil {
             return
         }
         let visibleBoxes = boxes.filter { _, box in
@@ -472,9 +472,9 @@ extension Engine {
             store.workspaces(for: location.monitor).indices.contains(location.index)
         else { return }
 
-        if let maximized = maximizedWindow(monitorID: location.monitor, workspaceIndex: location.index) {
-            if focused != maximized {
-                focusWindow(maximized)
+        if let pin = layoutPin(monitor: location.monitor, workspaceIndex: location.index)?.window {
+            if focused != pin {
+                focusWindow(pin)
             }
             return
         }
@@ -514,7 +514,7 @@ extension Engine {
             let targetIndex = store.index(ofWorkspace: targetWorkspace.id, for: sourceLocation.monitor),
             let destination = workspaceContext(monitorID: sourceLocation.monitor, index: targetIndex)
         else { return commit(.unchanged) }
-        let wasMaximized = sourceContext.workspace.maximized == focused
+        let carried = layoutOverridePin(in: sourceContext)
         let floatingFrame = sourceContext.workspace.floating[focused]
         cancelWindowTransferWork(id: focused, from: sourceLocation.monitor)
         removeWindow(id: focused)
@@ -523,8 +523,8 @@ extension Engine {
         } else {
             Model.insert(&destination.workspace.state, focused, nil, policy: modelPolicy(on: destination.monitor.id))
         }
-        if wasMaximized {
-            destination.workspace.maximized = focused
+        if let carried, carried.pin.window == focused, floatingFrame == nil {
+            carried.provider.carry(carried.pin, from: sourceContext.workspace, to: destination.workspace, monitor: destination.monitor)
         }
 
         if follow {

@@ -2,21 +2,6 @@ import ApplicationServices
 import Foundation
 
 extension Engine {
-    func zenWindow(monitorID: MonitorId, workspaceIndex: Int) -> WindowId? {
-        guard let context = workspaceContext(monitorID: monitorID, index: workspaceIndex) else {
-            return nil
-        }
-        guard let id = context.workspace.zen else { return nil }
-        if (catalog.records[id] == nil && catalog.windowServerIDs?.contains(id) == false)
-            || !context.workspace.state.columns.contains(where: { $0.contains(id) })
-        {
-            context.workspace.zen = nil
-            context.workspace.zenMaximized = false
-            return nil
-        }
-        return id
-    }
-
     static func zenTargetBox(area: Box, widthFraction: Double) -> Box {
         let width = max(1, (area.width * widthFraction).rounded())
         return Box(
@@ -37,10 +22,8 @@ extension Engine {
             state.open,
             let id = state.windows[state.selected],
             let record = catalog.records[id],
-            zenWindow(
-                monitorID: monitor.id,
-                workspaceIndex: store.activeWorkspaceIndex(for: monitor.id)
-            ) != nil
+            let pin = layoutPin(monitor: monitor.id, workspaceIndex: store.activeWorkspaceIndex(for: monitor.id)),
+            pin.solitary
         else { return }
         AXKernel.lane(for: record.pid).async {
             AXUIElementPerformAction(record.element, kAXRaiseAction as CFString)
@@ -73,9 +56,15 @@ extension Engine {
         return true
     }
 
-    func isZenTarget(_ id: WindowId) -> Bool {
-        guard let location = assignments[id] else { return false }
-        return zenWindow(monitorID: location.monitor, workspaceIndex: location.index) == id
+    /// Asks the provider of the workspace's pin to take `id` as a click selected
+    /// it there; false when the workspace has no pin or the provider did not act.
+    @discardableResult
+    func layoutPinSelected(_ id: WindowId, monitor: MonitorId, workspaceIndex: Int) -> Bool {
+        guard let context = workspaceContext(monitorID: monitor, index: workspaceIndex),
+            let effective = layoutOverridePin(in: context)
+        else { return false }
+        return effective.provider.selected(
+            id, pin: effective.pin, in: context.workspace, monitor: context.monitor)
     }
 
     func interpretExternalSelection(_ id: WindowId, location: (monitor: MonitorId, index: Int)) -> Bool {
@@ -83,19 +72,25 @@ extension Engine {
         guard workspaces.indices.contains(location.index) else { return false }
         let activeIndex = store.activeWorkspaceIndex(for: location.monitor)
         guard workspaces.indices.contains(activeIndex) else { return false }
-        let destinationZen = zenWindow(monitorID: location.monitor, workspaceIndex: location.index) != nil
 
+        func swapIntoPin() {
+            guard layoutPinSelected(id, monitor: location.monitor, workspaceIndex: location.index),
+                let monitor = store.monitor(with: location.monitor)
+            else { return }
+            noteInput(on: monitor.id)
+            relayout(monitor: monitor, animated: transitionsAnimate)
+        }
         if location.index != activeIndex {
-            store.workspaces(for: location.monitor)[location.index].state.focused = id
+            workspaces[location.index].state.focused = id
             switchWorkspace(monitorID: location.monitor, toIndex: location.index)
-            if destinationZen {
-                _ = swapZenTarget(id)
-            }
+            swapIntoPin()
             return true
         }
-        if destinationZen {
-            store.workspaces(for: location.monitor)[location.index].state.focused = id
-            _ = swapZenTarget(id)
+        if let monitor = store.monitor(with: location.monitor),
+            layoutOverridePin(in: (monitor, workspaces[location.index]))?.pin.solitary == true
+        {
+            workspaces[location.index].state.focused = id
+            swapIntoPin()
             return true
         }
         if !focusReportIsVisible(id) {
@@ -134,7 +129,7 @@ extension Engine {
         guard let monitor = monitorID, let index = workspaceIndex,
             store.workspaces(for: monitor).indices.contains(index)
         else { return }
-        if zenWindow(monitorID: monitor, workspaceIndex: index) != nil {
+        if let pin = layoutPin(monitor: monitor, workspaceIndex: index), pin.solitary {
             exitZen(monitorID: monitor, workspaceIndex: index)
             noteInput(on: monitor)
             if let info = store.monitor(with: monitor) {
@@ -151,7 +146,8 @@ extension Engine {
             let activeIndex = store.activeWorkspaceIndex(for: monitor.id)
             let workspaces = store.workspaces(for: monitor.id)
             var republishActive = false
-            for index in workspaces.indices where workspaces[index].zen != nil {
+            for index in workspaces.indices {
+                guard workspaces[index].zen != nil else { continue }
                 workspaces[index].zen = nil
                 workspaces[index].zenMaximized = false
                 if index == activeIndex { republishActive = true }
@@ -165,31 +161,27 @@ extension Engine {
     }
 
     func exitZen(monitorID: MonitorId, workspaceIndex: Int) {
-        guard store.workspaces(for: monitorID).indices.contains(workspaceIndex),
-            store.workspaces(for: monitorID)[workspaceIndex].zen != nil
+        guard let context = workspaceContext(monitorID: monitorID, index: workspaceIndex),
+            let effective = layoutOverridePin(in: context), effective.pin.solitary
         else { return }
-        store.workspaces(for: monitorID)[workspaceIndex].zen = nil
-        store.workspaces(for: monitorID)[workspaceIndex].zenMaximized = false
+        effective.provider.release(effective.pin, in: context.workspace, monitor: context.monitor)
     }
 
     public func setZenMaximize(on: Bool) {
         defer { commit(at: .command) }
         let monitorID = focusedMonitorID()
         let index = store.activeWorkspaceIndex(for: monitorID)
-        guard zenWindow(monitorID: monitorID, workspaceIndex: index) != nil,
-            let workspace = store.workspaces(for: monitorID).indices.contains(index)
-                ? store.workspaces(for: monitorID)[index]
-                : nil
+        guard let context = workspaceContext(monitorID: monitorID, index: index),
+            let pin = layoutOverridePin(in: context)?.pin, pin.solitary,
+            context.workspace.zenMaximized != on
         else { return }
-        guard workspace.zenMaximized != on else { return }
-        workspace.zenMaximized = on
+        _ = setLayoutPinFill(on ? .on : .off, monitor: monitorID, workspaceIndex: index)
         noteInput(on: monitorID)
-        relayout(monitor: store.monitor(with: monitorID)!, animated: transitionsAnimate)
+        relayout(monitor: context.monitor, animated: transitionsAnimate)
         Trace.log("zen maximize on=\(on)")
     }
 
     public func toggleZenMaximize() {
-        defer { commit(at: .command) }
         let monitorID = focusedMonitorID()
         let index = store.activeWorkspaceIndex(for: monitorID)
         let maximized = workspaceContext(monitorID: monitorID, index: index)?
@@ -202,7 +194,7 @@ extension Engine {
         defer { commit(at: .command) }
         guard let location = assignments[id],
             let context = workspaceContext(monitorID: location.monitor, index: location.index),
-            zenWindow(monitorID: location.monitor, workspaceIndex: location.index) != nil || startIfAbsent
+            layoutOverridePin(in: context)?.pin.solitary == true || startIfAbsent
         else { return false }
         guard context.workspace.zen != id else { return true }
         let enteringZen = context.workspace.zen == nil
@@ -217,7 +209,6 @@ extension Engine {
             focusWindow(id)
         }
         relayout(monitor: context.monitor, animated: transitionsAnimate)
-        raisePanelAboveZen()
         Trace.log("zen target id=\(id) startIfAbsent=\(startIfAbsent)")
         return true
     }

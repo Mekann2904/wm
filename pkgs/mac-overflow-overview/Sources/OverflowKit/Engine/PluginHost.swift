@@ -103,6 +103,18 @@ final class PluginHostHandle: PluginHost {
         engine.claim(transitionExtension: entry)
     }
 
+    @discardableResult func add(layoutOverride provider: any LayoutOverride) -> Bool {
+        engine.add(layoutOverride: provider)
+    }
+
+    func layoutPin(monitor: MonitorId, workspaceIndex: Int) -> LayoutPin? {
+        engine.layoutPin(monitor: monitor, workspaceIndex: workspaceIndex)
+    }
+
+    func layoutPinFrame(monitor: MonitorId, workspaceIndex: Int) -> Box? {
+        engine.pinnedFrame(monitor: monitor, workspaceIndex: workspaceIndex)?.frame
+    }
+
     @discardableResult func add(chord: PluginChordSpec) -> Bool {
         engine.add(chord: chord)
     }

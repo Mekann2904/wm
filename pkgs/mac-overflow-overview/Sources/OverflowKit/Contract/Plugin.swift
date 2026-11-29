@@ -78,6 +78,12 @@ public protocol PluginHost: AnyObject {
     func claim(layoutExtension: any LayoutExtension) -> Bool
     func claim(inputExtension: any InputExtension) -> Bool
     func claim(transitionExtension: any TransitionExtension) -> Bool
+    /// Registers a layout override provider for the plugin; false outside the plugin's construction.
+    @discardableResult func add(layoutOverride: any LayoutOverride) -> Bool
+    /// The effective pin of the workspace at `index` on `monitor`, nil when the columns rule alone.
+    func layoutPin(monitor: MonitorId, workspaceIndex: Int) -> LayoutPin?
+    /// The frame the effective pin of the workspace takes on screen.
+    func layoutPinFrame(monitor: MonitorId, workspaceIndex: Int) -> Box?
     @discardableResult func add(chord: PluginChordSpec) -> Bool
     @discardableResult func add(optionTap: PluginTapSpec) -> Bool
     @discardableResult func add(hold: PluginHoldSpec) -> Bool

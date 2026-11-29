@@ -287,7 +287,7 @@ extension SelfTest {
         check(workspace.zen == nil, "H14: forgetting the zen window clears zen")
         check(!workspace.zenMaximized, "H14: forgetting the zen window clears zenMaximized")
         check(
-            !workspace.audit(LayoutPolicy()).contains { $0.invariant == .zenNotMember },
+            !engine.audit().contains { $0.invariant == .pinNotMember },
             "H14: the forgotten zen window leaves no dangling zen rule"
         )
         check(

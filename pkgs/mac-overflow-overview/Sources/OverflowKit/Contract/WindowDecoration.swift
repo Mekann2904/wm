@@ -55,7 +55,9 @@ public struct WindowDecorationSnapshot {
 public struct WindowDecorationFacts {
     public let isManaged: Bool
     public let overviewOpen: Bool
-    public let zenTarget: Bool
+    /// The window is the solitary pin of its workspace: a plugin took it out of
+    /// the column layout and every other tiled window parks.
+    public let solitary: Bool
     public let focusedIsForeign: Bool
     public let overlayRetreated: Bool
     public let cornerRadius: Double
@@ -67,7 +69,7 @@ public struct WindowDecorationFacts {
     public init(
         isManaged: Bool = false,
         overviewOpen: Bool = false,
-        zenTarget: Bool = false,
+        solitary: Bool = false,
         focusedIsForeign: Bool = false,
         overlayRetreated: Bool = false,
         cornerRadius: Double = 0,
@@ -78,7 +80,7 @@ public struct WindowDecorationFacts {
     ) {
         self.isManaged = isManaged
         self.overviewOpen = overviewOpen
-        self.zenTarget = zenTarget
+        self.solitary = solitary
         self.focusedIsForeign = focusedIsForeign
         self.overlayRetreated = overlayRetreated
         self.cornerRadius = cornerRadius

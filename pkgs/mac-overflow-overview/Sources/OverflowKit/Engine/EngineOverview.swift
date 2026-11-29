@@ -6,7 +6,8 @@ extension Engine {
         public let address: WorkspaceAddress
         public let workspaceID: Int
         public let active: Bool
-        public let maximized: WindowId?
+        /// The window a layout override pins out of the columns, at its pinned frame in `tiledBoxes`.
+        public let pinned: WindowId?
         public let tiledBoxes: [WindowId: Box]
         public let floatingBoxes: [WindowId: Box]
         public let contentWidth: Double
@@ -16,7 +17,7 @@ extension Engine {
             address: WorkspaceAddress? = nil,
             workspaceID: Int,
             active: Bool,
-            maximized: WindowId?,
+            pinned: WindowId?,
             tiledBoxes: [WindowId: Box],
             floatingBoxes: [WindowId: Box],
             contentWidth: Double
@@ -26,7 +27,7 @@ extension Engine {
                 ?? WorkspaceAddress(monitor: 0, workspaceID: workspaceID)
             self.workspaceID = workspaceID
             self.active = active
-            self.maximized = maximized
+            self.pinned = pinned
             self.tiledBoxes = tiledBoxes
             self.floatingBoxes = floatingBoxes
             self.contentWidth = contentWidth
@@ -34,6 +35,17 @@ extension Engine {
     }
 
     public static let floatingDropAnchor = (x: 40.0, y: 20.0)
+
+    /// A screen frame inside the tiling area, in the content coordinates the
+    /// overview draws (the viewport offset applied, the area's origin removed).
+    static func contentBox(of frame: Box, in area: Box, viewport: Double) -> Box {
+        Box(
+            x: frame.x - area.x + viewport,
+            y: frame.y - area.y,
+            width: frame.width,
+            height: frame.height
+        )
+    }
 
     public func floatingDropContentBox(
         for record: WindowRecord,
@@ -77,13 +89,10 @@ extension Engine {
                     height: frame.height
                 )
             }
-            let maximized = maximizedWindow(monitorID: monitorID, workspaceIndex: storeIndex)
+            let pinned = pinnedFrame(monitor: monitorID, workspaceIndex: storeIndex)
             var boxes = tiled
-            if let maximized {
-                boxes[maximized] = maximizedContentBox(
-                    monitor: monitor,
-                    viewport: workspace.state.viewport
-                )
+            if let pinned {
+                boxes[pinned.pin.window] = Engine.contentBox(of: pinned.frame, in: area, viewport: workspace.state.viewport)
             }
             result.append(
                 OverviewWorkspace(
@@ -91,7 +100,7 @@ extension Engine {
                     address: WorkspaceAddress(monitor: monitorID, workspaceID: workspace.id),
                     workspaceID: workspace.id,
                     active: storeIndex == active,
-                    maximized: maximized,
+                    pinned: pinned?.pin.window,
                     tiledBoxes: boxes,
                     floatingBoxes: floating,
                     contentWidth: contentWidth(tiled: boxes, floating: floating)
@@ -185,13 +194,17 @@ extension Engine {
         ) else { return false }
 
         let source = assignments[id]
-        let wasMaximized = source.flatMap { location in
-            workspaceContext(monitorID: location.monitor, index: location.index)?.workspace.maximized
-        } == id
+        let carried = source.flatMap { location -> (provider: any LayoutOverride, pin: LayoutPin)? in
+            guard let context = workspaceContext(monitorID: location.monitor, index: location.index),
+                let effective = layoutOverridePin(in: context), effective.pin.window == id
+            else { return nil }
+            return effective
+        }
         prepareUserPlacement(record, target: placement, from: source?.monitor)
         workspace.state = planned
-        if wasMaximized {
-            workspace.maximized = id
+        if let carried {
+            carried.provider.carry(carried.pin, from: source.flatMap { workspaceContext(monitorID: $0.monitor, index: $0.index)?.workspace } ?? workspace,
+                                   to: workspace, monitor: monitor)
         }
         if store.activeWorkspaceIndex(for: monitorID) == workspaceIndex, focusedWindowID == id {
             workspace.state.focused = nil
@@ -225,10 +238,10 @@ extension Engine {
         defer { commit(at: .command) }
         var browsingZen = false
         if let location = assignment(of: id) {
-            browsingZen = zenWindow(
-                monitorID: location.monitor,
+            browsingZen = layoutPin(
+                monitor: location.monitor,
                 workspaceIndex: store.activeWorkspaceIndex(for: location.monitor)
-            ) != nil
+            )?.solitary == true
         }
         if let location = assignment(of: id),
             location.index >= 0,
@@ -267,9 +280,7 @@ extension Engine {
             public var floating: [WindowId]
             public var applications: [String]
             public var focused: WindowId?
-            public var maximized: WindowId?
-            public var zen: WindowId?
-            public var zenMaximized: Bool?
+            public var pinned: WindowId?
         }
 
         public struct MonitorStatus: Codable {
@@ -408,9 +419,7 @@ extension Engine {
                     floating: Array(workspace.floating.keys),
                     applications: applications,
                     focused: workspace.state.focused,
-                    maximized: workspace.maximized,
-                    zen: zenWindow(monitorID: monitor.id, workspaceIndex: index),
-                    zenMaximized: workspace.zen != nil && workspace.zenMaximized
+                    pinned: layoutPin(monitor: monitor.id, workspaceIndex: index)?.window
                 )
             }
             monitors.append(

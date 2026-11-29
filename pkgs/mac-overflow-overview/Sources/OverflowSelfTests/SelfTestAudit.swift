@@ -58,17 +58,12 @@ extension SelfTest {
         workspace.state.columns = [[7]]
         workspace.state.focused = 9
         witness(.focusedNotMember, workspace.audit(LayoutPolicy()), &fired)
-        workspace = Workspace(id: 1)
-        workspace.state.columns = [[7]]
-        workspace.maximized = 9
-        witness(.maximizedNotMember, workspace.audit(LayoutPolicy()), &fired)
-        workspace = Workspace(id: 1)
-        workspace.state.columns = [[7]]
-        workspace.zen = 9
-        witness(.zenNotMember, workspace.audit(LayoutPolicy()), &fired)
-        workspace = Workspace(id: 1)
-        workspace.zenMaximized = true
-        witness(.zenMaximizedWithoutZen, workspace.audit(LayoutPolicy()), &fired)
+        let pinFixture = Self.engineFixture(monitors: [Self.isolatedDisplay(901, x: 100_000)])
+        pinFixture.store.activeWorkspace(for: 901)!.state.columns = [[7]]
+        let provider = StaticLayoutPins()
+        provider.pin = LayoutPin(window: 9, solitary: false, releasedByPan: false)
+        pinFixture.pins.add(provider)
+        witness(.pinNotMember, pinFixture.audit(), &fired)
         workspace = Workspace(id: 1)
         workspace.state.columns = [[7]]
         workspace.floating = [9: Box(x: 0, y: 0, width: -1, height: 10)]
@@ -173,16 +168,18 @@ extension SelfTest {
         applied.lastApplied[7] = Box(x: 0, y: 0, width: 10, height: 10)
         check(applied.audit().isEmpty, "lastApplied without a record is a legal transient")
 
-        let blindZen = Self.engineFixture(monitors: [monitor])
-        blindZen.store.activeWorkspace(for: monitor.id)!.state.columns = [[7]]
-        blindZen.store.activeWorkspace(for: monitor.id)!.zen = 9
+        let blindPin = Self.engineFixture(monitors: [monitor])
+        blindPin.store.activeWorkspace(for: monitor.id)!.state.columns = [[7]]
+        let stale = StaticLayoutPins()
+        stale.pin = LayoutPin(window: 9, solitary: true, releasedByPan: true)
+        blindPin.pins.add(stale)
         let previousBlind = SessionSight.blindOverride
         SessionSight.blindOverride = true
-        check(blindZen.audit().isEmpty, "stale zen while blind is a legal transient")
+        check(blindPin.audit().isEmpty, "a stale pin while blind is a legal transient")
         SessionSight.blindOverride = previousBlind
         check(
-            blindZen.audit().map { $0.invariant } == [.zenNotMember],
-            "the same stale zen is a finding once sight returns"
+            blindPin.audit().map { $0.invariant } == [.pinNotMember],
+            "the same stale pin is a finding once sight returns"
         )
 
         let groups = Self.engineFixture(monitors: [monitor])

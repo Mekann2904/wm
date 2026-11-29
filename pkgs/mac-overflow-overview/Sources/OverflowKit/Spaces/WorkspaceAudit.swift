@@ -22,15 +22,6 @@ extension Workspace {
         if let focused = state.focused, !members.contains(focused) {
             report.append(AuditFinding(.focusedNotMember, workspaceID: id, window: focused))
         }
-        if let maximized, !tiled.contains(maximized) {
-            report.append(AuditFinding(.maximizedNotMember, workspaceID: id, window: maximized))
-        }
-        if !SessionSight.blind, let zen, !tiled.contains(zen) {
-            report.append(AuditFinding(.zenNotMember, workspaceID: id, window: zen))
-        }
-        if zenMaximized && zen == nil {
-            report.append(AuditFinding(.zenMaximizedWithoutZen, workspaceID: id))
-        }
         for (window, box) in self.floating
         where !box.width.isFinite || !box.height.isFinite || box.width < 0 || box.height < 0 {
             report.append(AuditFinding(.floatingFrameInvalid, workspaceID: id, window: window))

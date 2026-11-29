@@ -23,9 +23,7 @@ public enum Invariant: String, CaseIterable, Equatable {
     case groupIdZero
     case floatingOverlapsTiled
     case focusedNotMember
-    case maximizedNotMember
-    case zenNotMember
-    case zenMaximizedWithoutZen
+    case pinNotMember
     case floatingFrameInvalid
     case noWorkspace
     case workspaceIdInvalid

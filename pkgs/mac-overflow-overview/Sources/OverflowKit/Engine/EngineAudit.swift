@@ -46,6 +46,11 @@ extension Engine {
                     tiled.formUnion(column)
                 }
                 floating.formUnion(workspace.floating.keys)
+                for provider in pins.providers where !SessionSight.blind {
+                    if let pin = provider.pin(in: workspace, monitor: monitor), !tiled.contains(pin.window) {
+                        report.append(AuditFinding(.pinNotMember, monitor: monitor.id, workspaceID: workspace.id, window: pin.window))
+                    }
+                }
             }
         }
         var archived = Set<WindowId>()

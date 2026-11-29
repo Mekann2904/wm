@@ -78,12 +78,10 @@ extension Engine {
         }
         let index = store.activeWorkspaceIndex(for: monitor.id)
         guard store.workspaces(for: monitor.id).indices.contains(index) else { return nil }
-        if maximizedWindow(monitorID: monitor.id, workspaceIndex: index) != nil {
-            return bail("maximized")
+        if let pin = layoutPin(monitor: monitor.id, workspaceIndex: index) {
+            return bail(pin.solitary ? "zen-or-retreat" : "maximized")
         }
-        if zenWindow(monitorID: monitor.id, workspaceIndex: index) != nil
-            || store.workspaces(for: monitor.id)[index].overlayRetreat
-        {
+        if store.workspaces(for: monitor.id)[index].overlayRetreat {
             return bail("zen-or-retreat")
         }
         let key = EngineFocusSupport.FollowMouseKey(
@@ -205,14 +203,9 @@ extension Engine {
             return commit(.refusedSuspended(location.monitor))
         }
 
-        if let maximized = maximizedWindow(monitorID: location.monitor, workspaceIndex: location.index) {
-            guard maximized != focused else { return commit(.unchanged) }
-            return commit(focusWindow(maximized))
-        }
-
-        if let zen = zenWindow(monitorID: location.monitor, workspaceIndex: location.index) {
-            guard zen != focused else { return commit(.unchanged) }
-            return commit(focusWindow(zen))
+        if let pin = layoutPin(monitor: location.monitor, workspaceIndex: location.index)?.window {
+            guard pin != focused else { return commit(.unchanged) }
+            return commit(focusWindow(pin))
         }
 
         if let next = neighbor(of: focused, direction: direction, location: location) {
@@ -297,8 +290,7 @@ extension Engine {
         validateTopologyBeforeMutation()
         let requestedLocation = assignment(of: id)
         let target = requestedLocation.flatMap { location in
-            zenWindow(monitorID: location.monitor, workspaceIndex: location.index)
-                ?? maximizedWindow(monitorID: location.monitor, workspaceIndex: location.index)
+            layoutPin(monitor: location.monitor, workspaceIndex: location.index)?.window
         } ?? id
         guard let record = catalog.records[target],
             !((activeSpaceID != nil || !spaceOfDisplay.isEmpty) && record.spaceID == nil && record.offScreen)
@@ -347,7 +339,7 @@ extension Engine {
         }
         for monitor in ordered {
             if let workspace = store.activeWorkspace(for: monitor.id),
-                let id = workspace.maximized
+                let id = layoutPin(monitor: monitor.id, workspaceIndex: store.activeWorkspaceIndex(for: monitor.id))?.window
                     ?? workspace.state.focused
                     ?? workspace.state.displayedPage?.anchorWindow
                     ?? workspace.state.columns.first?.first
@@ -364,8 +356,7 @@ extension Engine {
         guard let monitor = store.monitor(at: point) else { return nil }
         let index = store.activeWorkspaceIndex(for: monitor.id)
         guard let workspace = workspaceContext(monitorID: monitor.id, index: index)?.workspace else { return nil }
-        if let maximized = workspace.maximized { return maximized }
-        if let zen = workspace.zen { return zen }
+        if let pin = layoutPin(monitor: monitor.id, workspaceIndex: index)?.window { return pin }
         if workspace.overlayRetreat { return nil }
         let members = Set(workspace.state.columns.flatMap { $0 })
         let visibleBoxes = lastLayoutBoxes.filter { id, box in
@@ -470,11 +461,7 @@ extension Engine {
         else { return }
         guard focused != workspace.state.focused else { return }
         workspace.state.focused = focused
-        if workspace.maximized == focused
-            || zenWindow(monitorID: monitor.id, workspaceIndex: workspaceIndex) == focused
-        {
-            return
-        }
+        if isLayoutPin(focused) { return }
         guard let position = findWindow(focused, in: workspace.state) else { return }
         let geometry = layoutGeometry(workspace.state, monitor: monitor)
         guard let focusedBox = geometry.boxes[focused] else { return }
@@ -516,11 +503,7 @@ extension Engine {
             let focused = focusedWindowID,
             let position = findWindow(focused, in: workspace.state)
         else { return }
-        if workspace.maximized == focused
-            || zenWindow(monitorID: monitorID, workspaceIndex: index) == focused
-        {
-            return
-        }
+        if isLayoutPin(focused) { return }
         let geometry = layoutGeometry(workspace.state, monitor: monitor)
         guard let focusedBox = geometry.boxes[focused] else { return }
         let tilingWidth = tilingArea(for: monitor).width

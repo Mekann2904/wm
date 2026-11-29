@@ -216,7 +216,7 @@ extension SelfTest {
         func card(_ id: Int, active: Bool = false) -> Engine.OverviewWorkspace {
             Engine.OverviewWorkspace(
                 workspaceIndex: id, workspaceID: id, active: active,
-                maximized: nil, tiledBoxes: [:], floatingBoxes: [:],
+                pinned: nil, tiledBoxes: [:], floatingBoxes: [:],
                 contentWidth: 1000
             )
         }

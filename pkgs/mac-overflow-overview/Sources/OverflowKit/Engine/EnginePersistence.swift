@@ -55,6 +55,10 @@ final class StateWriter {
 }
 
 extension Engine {
+    private func pinnedMember(_ window: WindowId?, of workspace: Workspace) -> WindowId? {
+        window.flatMap { pinned in workspace.state.columns.contains { $0.contains(pinned) } ? pinned : nil }
+    }
+
     private func workspaceSnapshot(
         _ workspace: Workspace,
         state: WorkspaceState,
@@ -127,9 +131,9 @@ extension Engine {
                     floating: workspace.floating.compactMap { id, frame in
                         floatingPlacement(id: id, frame: frame)
                     }.sorted { $0.id < $1.id },
-                    maximized: maximizedWindow(monitorID: monitor.id, workspaceIndex: index),
-                    zen: zenWindow(monitorID: monitor.id, workspaceIndex: index),
-                    zenMaximized: workspace.zen != nil && workspace.zenMaximized
+                    maximized: pinnedMember(workspace.maximized, of: workspace),
+                    zen: pinnedMember(workspace.zen, of: workspace),
+                    zenMaximized: pinnedMember(workspace.zen, of: workspace) != nil && workspace.zenMaximized
                 )
             }
             let pinned = pinnedPlacements.compactMap { id, placement -> StatePersistence.FloatingPlacement? in

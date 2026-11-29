@@ -12,7 +12,7 @@ extension ActiveBorderController {
             facts.isManaged,
             !facts.overviewOpen,
             !snapshot.panelMaximized,
-            !facts.zenTarget,
+            !facts.solitary,
             borderSize > 0,
             !facts.focusedIsForeign,
             !snapshot.slideProxyActive,

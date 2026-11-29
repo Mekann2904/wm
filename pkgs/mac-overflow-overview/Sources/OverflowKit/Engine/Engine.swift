@@ -79,6 +79,7 @@ final class Engine {
     let panelChanged = Observers()
     let commands = PluginCommands()
     let chords = PluginChords()
+    let pins = LayoutPins()
     let optionTaps = PluginTaps()
     let holds = PluginHolds()
     let pointers = PluginPointers()
@@ -308,6 +309,7 @@ final class Engine {
             self?.handleFrameMismatch(id, target: target, observed: observed)
         }
         catalog.livenessProbe = { [weak self] id in self?.livenessProbe(id) ?? nil }
+        pins.add(WorkspaceFieldPins(engine: self))
     }
 
     static func shouldDeferReconcile(
@@ -535,26 +537,20 @@ final class Engine {
                 park(id, (screenBox.width, screenBox.height))
             }
         }
-        if let maximized = workspace.maximized, result[maximized] != nil {
-            result[maximized] = area
-            parked.remove(maximized)
-        }
-        if let zen = zenWindow(monitorID: monitor.id, workspaceIndex: workspaceIndex),
-            result[zen] != nil
+        if let pinned = pinnedFrame(monitor: monitor.id, workspaceIndex: workspaceIndex),
+            result[pinned.pin.window] != nil
         {
-            workspace.maximized = nil
-            result[zen] = Engine.zenTargetBox(
-                area: zenArea(for: monitor),
-                widthFraction: workspace.zenMaximized ? 1.0 : config.zen.widthFraction
-            )
-            parked.remove(zen)
-            let others = result.filter { $0.key != zen }
-            for (id, box) in others {
-                park(id, (box.width, box.height))
+            result[pinned.pin.window] = pinned.frame
+            parked.remove(pinned.pin.window)
+            if pinned.pin.solitary {
+                let others = result.filter { $0.key != pinned.pin.window }
+                for (id, box) in others {
+                    park(id, (box.width, box.height))
+                }
             }
         }
         if workspace.overlayRetreat,
-            zenWindow(monitorID: monitor.id, workspaceIndex: workspaceIndex) == nil
+            layoutPin(monitor: monitor.id, workspaceIndex: workspaceIndex)?.solitary != true
         {
             let bottom = monitor.workArea.y + monitor.workArea.height
             let retreating = result
@@ -633,6 +629,7 @@ final class Engine {
         selectFocusedPage(monitor: monitor, workspaceIndex: index)
         _ = publishBoxes(monitor: monitor, animated: animated, snap: snap)
         showPanelFrames(on: monitor)
+        raisePanelAboveZen()
     }
 
     func forgetWindowRecord(_ id: WindowId) {
@@ -666,13 +663,7 @@ final class Engine {
             if workspace.state.focused == id {
                 workspace.state.focused = workspace.state.columns.first?.first ?? workspace.floating.keys.min()
             }
-            if workspace.maximized == id {
-                workspace.maximized = nil
-            }
-            if workspace.zen == id {
-                workspace.zen = nil
-                workspace.zenMaximized = false
-            }
+            releaseStaleLayoutPins(in: context)
         }
         if let location = floatingAssignments[id], location.index >= 0,
             let context = workspaceContext(monitorID: location.monitor, index: location.index)

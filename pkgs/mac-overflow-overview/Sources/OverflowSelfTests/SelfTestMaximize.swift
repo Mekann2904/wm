@@ -67,7 +67,7 @@ extension SelfTest {
 
         Model.remove(&workspace.state, 3, policy: policy)
         check(
-            engine.maximizedWindow(monitorID: monitor.id, workspaceIndex: 0) == nil,
+            engine.layoutPin(monitor: monitor.id, workspaceIndex: 0) == nil,
             "a maximized window removed from the columns clears the flag"
         )
     }
@@ -190,7 +190,7 @@ extension SelfTest {
             check(false, "maximize overview fixture produces a card")
             return
         }
-        check(card.maximized == 3, "overview card carries the maximized window id")
+        check(card.pinned == 3, "overview card carries the pinned window id")
         let expected = Box(
             x: viewport,
             y: 0,

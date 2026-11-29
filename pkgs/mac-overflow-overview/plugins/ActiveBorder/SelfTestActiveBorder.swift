@@ -170,7 +170,7 @@ private func visibilityRules(_ test: inout SelfTest) {
         WindowDecorationFacts(
             isManaged: managed,
             overviewOpen: overview,
-            zenTarget: zen,
+            solitary: zen,
             focusedIsForeign: foreign,
             overlayRetreated: retreat
         )

@@ -24,13 +24,7 @@ extension Engine {
         if let focused = focusedWindowID, stale.contains(focused) {
             focusedWindowID = nil
         }
-        if let maximized = workspace.maximized, stale.contains(maximized) {
-            workspace.maximized = nil
-        }
-        if let zen = workspace.zen, stale.contains(zen) {
-            workspace.zen = nil
-            workspace.zenMaximized = false
-        }
+        releaseStaleLayoutPins(in: context)
     }
 
     func applyFloating(for monitor: MonitorInfo, workspaceIndex: Int) {

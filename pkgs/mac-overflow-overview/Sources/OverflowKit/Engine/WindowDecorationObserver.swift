@@ -78,7 +78,7 @@ extension Engine {
         return WindowDecorationFacts(
             isManaged: record != nil,
             overviewOpen: overviewOpenOnTarget,
-            zenTarget: id.map { isZenTarget($0) } ?? false,
+            solitary: id.map { solitaryLayoutPin($0) } ?? false,
             focusedIsForeign: id.map { isForeignFocus($0) } ?? false,
             overlayRetreated: id.map { isOverlayRetreatActive(for: $0) } ?? false,
             cornerRadius: cornerRadius(for: id),

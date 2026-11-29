@@ -61,7 +61,7 @@ extension Engine {
             workspaceRouting: decorationWorkspaceRouting(),
             writesInFlight: applier.hasPendingWork,
             slideInFlight: slideInFlight,
-            slideProxyActive: workspaceSlideProxy.isActive,
+            slideProxyActive: transitionExtension?.coverActive(on: nil) == true,
             dragActive: changes.hasActiveDrags,
             lastInputActivityAt: lastInputActivityAt
         )

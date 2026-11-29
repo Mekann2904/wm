@@ -161,6 +161,12 @@ lib.modules.evalModules {
                 };
                 default = { };
               };
+              transitions = mkOption {
+                type = types.submodule {
+                  options = { };
+                };
+                default = { };
+              };
               wallpaper = mkOption {
                 type = types.submodule {
                   options = {

@@ -25,11 +25,9 @@ final class Engine {
     var suspendedDisplays = SuspendedDisplays()
     let parker = Parker()
     let wallpaperCache = WallpaperCache()
-    let workspaceSlideProxy: WorkspaceSlideProxy
-    var slidePrewarmSink: ([WorkspaceSlide.Entry]) -> Void = { WorkspaceSlideProxy.prewarmSnapshots($0) }
-    var proxySlideGenerations: [MonitorId: PublicationGeneration] = [:]
+    var coverGenerations: [MonitorId: PublicationGeneration] = [:]
     public internal(set) var config: Config
-    var animator: Animator!
+    var transitionExtension: (any TransitionExtension)?
     public let capture: CaptureManager
     var overlay: (any OverviewPresenting)?
     var decorationPorts: [WindowDecorationObserver] = []
@@ -287,9 +285,7 @@ final class Engine {
             activeIntervalMs: config.captureFrameIntervalMs,
             idleIntervalMs: config.captureIdleFrameIntervalMs
         )
-        capture.seedSnapshot = WorkspaceSlide.cachedSnapshotImage
-        workspaceSlideProxy = WorkspaceSlideProxy(wallpaperCache: wallpaperCache)
-        animator = makeAnimator()
+        capture.seedSnapshot = { [weak self] id in self?.transitionExtension?.snapshot(of: id) }
         applier.onWriteResults = { [weak self] succeeded, failed in
             guard let self else { return }
             defer { self.commit(at: .event) }
@@ -303,7 +299,7 @@ final class Engine {
             if !failed.isEmpty { repairAttentionRequired = true }
             for record in identified {
                 record.writeFailures += 1
-                if record.writeFailures >= Animator.FailurePolicy.consecutiveFailureLimit {
+                if record.writeFailures >= FrameApplier.FailurePolicy.consecutiveFailureLimit {
                     self.demoteUnlessMinimized(record)
                 }
             }
@@ -312,20 +308,6 @@ final class Engine {
             self?.handleFrameMismatch(id, target: target, observed: observed)
         }
         catalog.livenessProbe = { [weak self] id in self?.livenessProbe(id) ?? nil }
-    }
-
-    private func makeAnimator() -> Animator {
-        Animator(
-            duration: config.animationDurationMs / 1000.0,
-            easing: config.bezier,
-            apply: { [weak self] entry, frame in
-                guard let self else { return false }
-                return self.dispatchFrame(entry: entry, frame: frame)
-            },
-            onComplete: { [weak self] animation in
-                self?.animationDidComplete(animation)
-            }
-        )
     }
 
     static func shouldDeferReconcile(
@@ -382,15 +364,15 @@ final class Engine {
         return true
     }
 
-    func cancelProxySlide(on monitor: MonitorId? = nil) {
-        for (id, generation) in Array(proxySlideGenerations) where monitor == nil || monitor == id {
-            proxySlideGenerations[id] = nil
+    func stopTransitions(on monitor: MonitorId? = nil, except windows: Set<WindowId> = []) {
+        for (id, generation) in Array(coverGenerations) where monitor == nil || monitor == id {
+            coverGenerations[id] = nil
             _ = publicationCoordinator.complete(generation, .cancelled)
             if deferred.prunes.remove(id) != nil {
                 pruneEmptyInactiveWorkspaces(on: id)
             }
         }
-        workspaceSlideProxy.cancel(on: monitor)
+        transitionExtension?.cancel(on: monitor, except: windows)
     }
 
     public func shutdownRestore() {
@@ -399,8 +381,7 @@ final class Engine {
         for work in displayWork.values { work.pan.cancel() }
         changes.stopTracking()
         overlay?.close(immediate: true)
-        cancelProxySlide()
-        animator.finishAllNow()
+        stopTransitions()
 
         for monitor in store.monitors {
             restoreMonitor(monitor)
@@ -646,11 +627,6 @@ final class Engine {
         refreshCaptureWanted()
     }
 
-    static func relayoutSnapSplit(ids: [WindowId], animated: Bool, snap: Set<WindowId>) -> Set<WindowId> {
-        guard animated else { return Set(ids) }
-        return Set(ids).intersection(snap)
-    }
-
     func relayout(monitor: MonitorInfo, animated: Bool, snap: Set<WindowId> = []) {
         let index = store.activeWorkspaceIndex(for: monitor.id)
         healModel(monitorID: monitor.id, workspaceIndex: index)
@@ -719,8 +695,10 @@ final class Engine {
         guard !monitors.isEmpty else { return }
         let affected = updateDisplayContexts(to: monitors)
         validateTopologyBeforeMutation()
-        workspaceSlideProxy.prune(keeping: Set(store.monitors.map(\.id)))
-        workspaceSlideProxy.prewarm(monitors: store.monitors.filter { affected.contains($0.id) })
+        transitionExtension?.displaysChanged(
+            keeping: Set(store.monitors.map(\.id)),
+            prewarm: store.monitors.filter { affected.contains($0.id) }
+        )
         for monitor in store.monitors where affected.contains(monitor.id) && !suspendedDisplays.contains(monitor.id) {
             let active = store.activeWorkspaceIndex(for: monitor.id)
             for index in store.workspaces(for: monitor.id).indices where index != active {
@@ -746,10 +724,8 @@ final class Engine {
         }
         panelChanged.send()
         overlay?.close(immediate: false)
-        cancelProxySlide()
+        stopTransitions()
         noteDecoration(.appearanceChanged(config))
-        animator.finishAllNow()
-        animator = makeAnimator()
         capture.updateIntervals(
             activeMs: config.captureFrameIntervalMs,
             idleMs: config.captureIdleFrameIntervalMs

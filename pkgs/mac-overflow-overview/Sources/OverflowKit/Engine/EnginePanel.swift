@@ -374,7 +374,7 @@ extension Engine {
         panelLog("select slot=\(next)")
         showPanelFrames()
         if wasMaximized {
-            relayoutAll(animated: !animator.instant)
+            relayoutAll(animated: transitionsAnimate)
         }
         if panel?.open == true, panel?.windows[next] == nil {
             notePanelContentRecovery(slot: next)
@@ -400,12 +400,12 @@ extension Engine {
             if state.windows[state.selected] == nil {
                 _ = ensurePanelWindow()
             } else {
-                relayoutAll(animated: !animator.instant)
+                relayoutAll(animated: transitionsAnimate)
             }
             raisePanelAboveZen()
         } else {
             panelContentSince = nil
-            relayoutAll(animated: !animator.instant)
+            relayoutAll(animated: transitionsAnimate)
         }
         panelChanged.send()
         persistState()
@@ -448,7 +448,7 @@ extension Engine {
         if panelMaximized {
             noteDecoration(.hide)
         }
-        relayoutAll(animated: !animator.instant)
+        relayoutAll(animated: transitionsAnimate)
         panelChanged.send()
         persistState()
     }

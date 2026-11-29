@@ -29,7 +29,7 @@ moo = pkgs.callPackage ./pkgs/mac-overflow-overview.nix {
 | `extraFrameworks` | 各名前がpluginのcompile行とlink行に`-framework <name>`として乗る。他のescape hatchはない |
 | `settings` | [nixの`settings`引数](#nixのsettings引数)。`null`ならbuildの出力をそのまま返す |
 
-- `pluginSources.<Name>`はpluginのSwift fileを置いたdirectory (または`$out`がそれであるderivation)。名前は属性名で、store pathの末尾ではない。Swiftのidentifier (`[A-Za-z_][A-Za-z0-9_]*`) でなければならず、coreのunit名 (`Model`、`Engine`など)、予約名 (`OverflowKit`、`OverflowSelfTests`、`mac-overflow-overview`)、このrepositoryの`plugins/`にあるdirectory名 (`ActiveBorder`、`AgentMonitor`、`BarClock`、`CapsOverlay`、`ControllerMode`、`Dns`、`InputProfile`、`Launcher`、`Wallpaper`) は使えない。
+- `pluginSources.<Name>`はpluginのSwift fileを置いたdirectory (または`$out`がそれであるderivation)。名前は属性名で、store pathの末尾ではない。Swiftのidentifier (`[A-Za-z_][A-Za-z0-9_]*`) でなければならず、coreのunit名 (`Model`、`Engine`など)、予約名 (`OverflowKit`、`OverflowSelfTests`、`mac-overflow-overview`)、このrepositoryの`plugins/`にあるdirectory名 (`ActiveBorder`、`AgentMonitor`、`BarClock`、`CapsOverlay`、`ControllerMode`、`Dns`、`InputProfile`、`Launcher`、`Transitions`、`Wallpaper`) は使えない。
 
 `settings`を渡すと、出力の`bin/mac-overflow-overview`は`--config <storeのconfig.toml>`を先頭に付けてbinaryを起動するwrapperになる。設定を変えると、そのwrapperと`config.toml`だけがbuildし直る。
 

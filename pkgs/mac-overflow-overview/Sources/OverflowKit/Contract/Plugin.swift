@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 public protocol OverflowPlugin: AnyObject {
@@ -76,15 +77,18 @@ public protocol PluginHost: AnyObject {
     func activeWorkspace(for monitor: MonitorId) -> Workspace?
     func claim(layoutExtension: any LayoutExtension) -> Bool
     func claim(inputExtension: any InputExtension) -> Bool
+    func claim(transitionExtension: any TransitionExtension) -> Bool
     @discardableResult func add(chord: PluginChordSpec) -> Bool
     @discardableResult func add(optionTap: PluginTapSpec) -> Bool
     @discardableResult func add(hold: PluginHoldSpec) -> Bool
     @discardableResult func add(pointer: PluginPointerSpec) -> Bool
     func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool)
+    func dispatchFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId) -> Bool
     func parkFrame(for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner?) -> Box
     func parkFrame(windowSize: (width: Double, height: Double), monitor: MonitorInfo, corner: ParkCorner?) -> Box
     func zenArea(for monitor: MonitorInfo) -> Box
     func isPanelWindow(_ id: WindowId) -> Bool
+    func desktopImage(for screen: NSScreen) -> CGImage?
     @discardableResult func claimFloatingWindow(_ id: WindowId) -> Bool
     func releaseFloatingWindow(_ id: WindowId)
     func isFloatingWindow(_ id: WindowId) -> Bool

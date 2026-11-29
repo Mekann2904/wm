@@ -103,9 +103,7 @@ extension Engine {
             layoutExtension?.overlayDismissed()
             store.activeWorkspace(for: monitorID)?.overlayRetreat = false
         }
-        if workspaceSlideProxy.isActive(on: monitorID) {
-            workspaceSlideProxy.finishNow(on: monitorID)
-        }
+        transitionExtension?.landCover(on: monitorID)
         let panState = work(on: monitorID).pan
         if panState.pending { flushPanSettle(on: monitorID) }
         noteInput(on: monitorID)
@@ -117,7 +115,7 @@ extension Engine {
         let previousIndex = selection.previous
         let targetIndex = selection.next
 
-        if animator.instant || forceInstant {
+        guard transitionsAnimate, !forceInstant, let transitions = transitionExtension else {
             park(monitorID: monitorID, workspaceIndex: previousIndex)
             _ = publishBoxes(monitor: monitor, animated: false)
             pruneEmptyInactiveWorkspaces(on: monitorID)
@@ -126,7 +124,7 @@ extension Engine {
             return commit(.applied)
         }
 
-        animator.finishForeignAnimations(kind: .workspaceSlide, on: monitorID)
+        transitions.finishGlides(on: monitorID)
 
         let outgoing = resolveTargetBoxes(monitor: monitor, workspaceIndex: previousIndex)
         let incoming = resolveTargetBoxes(monitor: monitor, workspaceIndex: targetIndex)
@@ -139,19 +137,18 @@ extension Engine {
         let incomingOffset = offsets.incoming
         let outgoingOffset = offsets.outgoing
 
-        var entries: [Animator.Entry] = []
+        var entries: [TransitionEntry] = []
         for (id, box) in incoming {
             guard let record = catalog.records[id] else { continue }
             let staged = lastApplied[id] ?? record.frame
             entries.append(
-                Animator.Entry(
+                TransitionEntry(
                     id: id,
-                    element: record.element,
                     from: Box(
                         x: box.x, y: box.y + incomingOffset,
                         width: staged.width, height: staged.height
                     ),
-                    to: box, monitor: monitorID
+                    to: box
                 )
             )
         }
@@ -159,14 +156,13 @@ extension Engine {
             guard let record = catalog.records[id] else { continue }
             let from = lastApplied[id] ?? record.frame
             entries.append(
-                Animator.Entry(
+                TransitionEntry(
                     id: id,
-                    element: record.element,
                     from: from,
                     to: Box(
                         x: box.x, y: box.y + outgoingOffset,
                         width: box.width, height: box.height
-                    ), monitor: monitorID
+                    )
                 )
             )
         }
@@ -177,18 +173,13 @@ extension Engine {
             guard let record = catalog.records[id] else { continue }
             let frame = saved.clamped(into: tilingArea(for: monitor))
             let parked = lastApplied[id] ?? record.frame
-            entries.append(Animator.Entry(id: id, element: record.element, from: parked, to: frame, monitor: monitorID))
+            entries.append(TransitionEntry(id: id, from: parked, to: frame))
         }
         for (id, _) in outgoingWorkspace.floating {
             guard let record = catalog.records[id] else { continue }
             let from = lastApplied[id] ?? record.frame
             entries.append(
-                Animator.Entry(
-                    id: id,
-                    element: record.element,
-                    from: from,
-                    to: parkFrame(for: record, monitor: monitor), monitor: monitorID
-                )
+                TransitionEntry(id: id, from: from, to: parkFrame(for: record, monitor: monitor))
             )
         }
 
@@ -204,41 +195,43 @@ extension Engine {
             for (id, saved) in incomingWorkspace.floating {
                 realIncoming[id] = saved.clamped(into: tilingArea(for: monitor))
             }
-            let proxyEntries = entries.map { entry in
-                WorkspaceSlideProxy.Entry(id: entry.id, from: entry.from, to: entry.to)
-            }
-            if workspaceSlideProxy.animate(
+            if transitions.cover(
                 monitor: monitor,
                 viewport: slideCoverRegion(for: monitor),
-                entries: proxyEntries,
-                duration: config.animationDurationMs / 1000.0,
-                applyRealFrames: { [weak self] in
+                entries: entries,
+                reveal: { [weak self] in
                     guard let self, self.isCurrent(epoch),
                         self.publicationCoordinator.latest(on: monitorID) == generation else { return }
                     for (id, frame) in realIncoming { self.applyFrame(id, frame, on: monitorID) }
                     self.parkPending(on: monitorID)
                 },
-                completion: { [weak self] in
+                settled: { [weak self] in
                     guard let self, self.isCurrent(epoch),
-                        self.proxySlideGenerations[monitorID] == generation else { return }
-                    self.proxySlideGenerations[monitorID] = nil
-                    self.completeProxyWorkspaceSlide(
+                        self.coverGenerations[monitorID] == generation else { return }
+                    self.coverGenerations[monitorID] = nil
+                    self.completeCover(
                         generation: generation,
                         focusMonitor: monitorID,
                         focusRequest: focusRequest
                     )
                 }
             ) {
-                proxySlideGenerations[monitorID] = generation
+                coverGenerations[monitorID] = generation
                 deferred.prunes.insert(monitorID)
                 notePublishedBoxes(incoming, for: monitor)
                 return commit(.applied)
             }
             _ = publicationCoordinator.complete(generation, .cancelled)
         }
+        let generation = publicationCoordinator.begin(on: monitorID)
+        let landing: (() -> Void)? = forward || entries.isEmpty ? nil : { [weak self] in
+            guard let self, self.mayLandPublicationFocus(on: monitorID, request: focusRequest) else { return }
+            self.focusSwitchedWorkspaceAnchor(monitorID: monitorID)
+        }
+        transitions.slide(entries, on: monitorID) { [weak self] cancelled in
+            self?.animationDidComplete(generation: generation, cancelled: cancelled, on: monitorID, landing: landing)
+        }
         if entries.isEmpty {
-            animator.animate(entries: [], kind: .workspaceSlide, generation: publicationCoordinator.begin(on: monitorID),
-                             on: monitorID, completion: nil)
             parkPending(on: monitorID)
             pruneEmptyInactiveWorkspaces(on: monitorID)
             if !forward {
@@ -246,16 +239,6 @@ extension Engine {
             }
             fullReconcileAsync()
         } else {
-            animator.animate(
-                entries: entries,
-                kind: .workspaceSlide,
-                generation: publicationCoordinator.begin(on: monitorID),
-                on: monitorID,
-                completion: forward ? nil : { [weak self] in
-                    guard let self, self.mayLandPublicationFocus(on: monitorID, request: focusRequest) else { return }
-                    self.focusSwitchedWorkspaceAnchor(monitorID: monitorID)
-                }
-            )
             deferred.prunes.insert(monitorID)
         }
         notePublishedBoxes(incoming, for: monitor)
@@ -317,21 +300,19 @@ extension Engine {
             let workspace = store.activeWorkspace(for: monitorID)
         else { return commit(.unchanged) }
         let panState = work(on: monitorID).pan
-        if workspaceSlideProxy.isActive(on: monitorID) {
-            workspaceSlideProxy.finishNow(on: monitorID)
-        }
+        transitionExtension?.landCover(on: monitorID)
         noteInput(on: monitorID)
         panState.focusRequest = issueFocusRequest()
         let activeIndex = store.activeWorkspaceIndex(for: monitorID)
         if zenWindow(monitorID: monitorID, workspaceIndex: activeIndex) != nil {
             exitZen(monitorID: monitorID, workspaceIndex: activeIndex)
-            relayout(monitor: monitor, animated: !animator.instant)
+            relayout(monitor: monitor, animated: transitionsAnimate)
             return commit(.applied)
         }
         if store.activeWorkspace(for: monitorID)?.overlayRetreat == true {
             layoutExtension?.overlayDismissed()
             store.activeWorkspace(for: monitorID)?.overlayRetreat = false
-            relayout(monitor: monitor, animated: !animator.instant)
+            relayout(monitor: monitor, animated: transitionsAnimate)
             return commit(.applied)
         }
         let magnitude = max(1, steps)
@@ -385,7 +366,7 @@ extension Engine {
         let now = clock()
         panState.monitorID = monitorID
         let isolated = now - panState.lastFlushAt > PanSettle.isolatedInterval
-        if !animator.instant {
+        if transitionsAnimate {
             flushPanSettle(on: monitorID, direction: direction)
         } else if isolated || now - panState.burstOriginAt > PanSettle.maxBurstProgress {
             panState.burstOriginAt = now
@@ -509,7 +490,7 @@ extension Engine {
         workspace.state.columns[first.column][first.slot] = other
         workspace.state.columns[second.column][second.slot] = focused
 
-        relayout(monitor: context.monitor, animated: !animator.instant)
+        relayout(monitor: context.monitor, animated: transitionsAnimate)
         Trace.log("move \(direction) enqueued elapsed=\(Trace.ms(moveStart))")
         focusWindow(focused)
     }
@@ -554,7 +535,7 @@ extension Engine {
                 park(monitorID: sourceLocation.monitor, workspaceIndex: targetIndex)
             }
             if let monitor = store.monitor(with: sourceLocation.monitor) {
-                relayout(monitor: monitor, animated: !animator.instant)
+                relayout(monitor: monitor, animated: transitionsAnimate)
             }
             focusWorkspaceAnchor(
                 monitorID: sourceLocation.monitor,
@@ -621,7 +602,7 @@ extension Engine {
                 workspace.state.focused = nil
             }
         }
-        relayout(monitor: monitor, animated: !animator.instant)
+        relayout(monitor: monitor, animated: transitionsAnimate)
         return commit(.applied)
     }
 

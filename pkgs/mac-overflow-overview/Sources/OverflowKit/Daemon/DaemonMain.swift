@@ -203,7 +203,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
             self?.overlay.prewarm()
-            self?.engine.workspaceSlideProxy.prewarm(monitors: self?.engine.store.monitors ?? [])
             self?.plugins.forEach { $0.plugin.prewarm() }
         }
 

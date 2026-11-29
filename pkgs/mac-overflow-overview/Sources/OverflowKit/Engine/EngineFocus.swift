@@ -543,7 +543,7 @@ extension Engine {
         )
         guard abs(target - workspace.state.viewport) > 0.5 else { return }
         store.workspaces(for: monitorID)[index].state.viewport = target
-        relayout(monitor: monitor, animated: !animator.instant)
+        relayout(monitor: monitor, animated: transitionsAnimate)
     }
 
     static func panFocusTarget(

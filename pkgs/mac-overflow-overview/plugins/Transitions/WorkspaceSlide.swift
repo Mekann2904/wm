@@ -1,15 +1,13 @@
 import AppKit
 import CoreGraphics
 import Foundation
+import OverflowKit
 import QuartzCore
 @preconcurrency import ScreenCaptureKit
 
 final class WorkspaceSlide {
-    struct Entry {
-        let id: WindowId
-        let from: Box
-        let to: Box
-    }
+    typealias Entry = TransitionEntry
+    static let captureDeadline: CFTimeInterval = 0.15
 
     private var panels: [MonitorId: NSPanel] = [:]
     private var presentedPanel: NSPanel?
@@ -23,10 +21,10 @@ final class WorkspaceSlide {
 
     private(set) var isActive = false
 
-    private let wallpaperCache: WallpaperCache
+    private let desktopImage: (MonitorInfo) -> CGImage?
 
-    init(wallpaperCache: WallpaperCache) {
-        self.wallpaperCache = wallpaperCache
+    init(desktopImage: @escaping (MonitorInfo) -> CGImage?) {
+        self.desktopImage = desktopImage
     }
 
     @discardableResult
@@ -45,18 +43,14 @@ final class WorkspaceSlide {
         activeRealFrames = applyRealFrames
         activeCompletion = completion
 
-        let wallpaperRequest = wallpaperRequest(for: monitor)
-
         Task(priority: .userInitiated) { [weak self] in
             do {
                 let snapshots = try await Self.withDeadline(
-                    InteractionLatencyPolicy.proxyCaptureDeadlineSeconds
+                    Self.captureDeadline
                 ) {
                     try await Self.captureSnapshots(entries, viewport: viewport)
                 }
-                let wallpaper = wallpaperRequest.flatMap { request in
-                    self?.wallpaperCache.image(for: request)
-                }
+                let wallpaper = self?.desktopImage(monitor)
                 await MainActor.run { [weak self] in
                     self?.beginPresentation(
                         monitor: monitor,
@@ -236,11 +230,12 @@ final class WorkspaceSlide {
         }
     }
 
-    static func prewarmSnapshots(_ entries: [Entry]) {
-        guard !entries.isEmpty else { return }
+    static func prewarmSnapshots(of windows: [WindowId]) {
+        guard !windows.isEmpty else { return }
+        let blank = Box(x: 0, y: 0, width: 0, height: 0)
         Task(priority: .utility) {
-            _ = try? await Self.withDeadline(0.5) {
-                try await Self.captureSnapshots(entries)
+            _ = try? await withDeadline(0.5) {
+                try await captureSnapshots(windows.map { Entry(id: $0, from: blank, to: blank) })
             }
         }
     }
@@ -371,8 +366,7 @@ final class WorkspaceSlide {
 
     func prewarm(monitors: [MonitorInfo]) {
         for monitor in monitors {
-            let request = wallpaperRequest(for: monitor)
-            if let request { _ = wallpaperCache.image(for: request) }
+            _ = desktopImage(monitor)
             let panel = panel(for: monitor, cover: monitor.workArea)
             panel.alphaValue = 0
             panel.orderFrontRegardless()
@@ -429,14 +423,6 @@ final class WorkspaceSlide {
         view.layer?.masksToBounds = true
         panel.contentView = view
         return panel
-    }
-
-    private func wallpaperRequest(for monitor: MonitorInfo) -> WallpaperCache.Request? {
-        guard let screen = NSScreen.screens.first(where: { screen in
-            let id = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
-            return id == monitor.id
-        }) else { return nil }
-        return wallpaperCache.request(for: screen)
     }
 
     private func localRect(_ box: Box, viewport: Box) -> CGRect {

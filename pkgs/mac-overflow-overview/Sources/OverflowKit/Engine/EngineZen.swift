@@ -68,7 +68,7 @@ extension Engine {
             context.workspace.zenMaximized = false
         }
         noteInput(on: context.monitor.id)
-        relayout(monitor: context.monitor, animated: !animator.instant)
+        relayout(monitor: context.monitor, animated: transitionsAnimate)
         Trace.log("zen id=\(String(describing: context.workspace.zen)) on=\(on)")
         return true
     }
@@ -138,7 +138,7 @@ extension Engine {
             exitZen(monitorID: monitor, workspaceIndex: index)
             noteInput(on: monitor)
             if let info = store.monitor(with: monitor) {
-                relayout(monitor: info, animated: !animator.instant)
+                relayout(monitor: info, animated: transitionsAnimate)
             }
         } else {
             _ = setZen(on: true)
@@ -158,7 +158,7 @@ extension Engine {
                 cleared = true
             }
             if republishActive {
-                relayout(monitor: monitor, animated: !animator.instant)
+                relayout(monitor: monitor, animated: transitionsAnimate)
             }
         }
         return cleared
@@ -184,7 +184,7 @@ extension Engine {
         guard workspace.zenMaximized != on else { return }
         workspace.zenMaximized = on
         noteInput(on: monitorID)
-        relayout(monitor: store.monitor(with: monitorID)!, animated: !animator.instant)
+        relayout(monitor: store.monitor(with: monitorID)!, animated: transitionsAnimate)
         Trace.log("zen maximize on=\(on)")
     }
 
@@ -216,7 +216,7 @@ extension Engine {
         if focusedWindowID != id {
             focusWindow(id)
         }
-        relayout(monitor: context.monitor, animated: !animator.instant)
+        relayout(monitor: context.monitor, animated: transitionsAnimate)
         raisePanelAboveZen()
         Trace.log("zen target id=\(id) startIfAbsent=\(startIfAbsent)")
         return true

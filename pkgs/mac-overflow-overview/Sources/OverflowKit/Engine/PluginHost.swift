@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 func refusePluginRegistration(_ message: String) {
     Trace.log(message)
@@ -98,6 +99,10 @@ final class PluginHostHandle: PluginHost {
         engine.claim(inputExtension: entry)
     }
 
+    func claim(transitionExtension entry: any TransitionExtension) -> Bool {
+        engine.claim(transitionExtension: entry)
+    }
+
     @discardableResult func add(chord: PluginChordSpec) -> Bool {
         engine.add(chord: chord)
     }
@@ -118,6 +123,10 @@ final class PluginHostHandle: PluginHost {
         engine.applyFrame(id, frame, on: monitor, forceSize: forceSize)
     }
 
+    func dispatchFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId) -> Bool {
+        engine.dispatchFrame(id: id, frame: frame, on: monitor)
+    }
+
     func parkFrame(for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner?) -> Box {
         engine.parkFrame(for: record, monitor: monitor, corner: corner)
     }
@@ -136,6 +145,11 @@ final class PluginHostHandle: PluginHost {
 
     func isPanelWindow(_ id: WindowId) -> Bool {
         engine.isPanelWindow(id)
+    }
+
+    func desktopImage(for screen: NSScreen) -> CGImage? {
+        guard let request = engine.wallpaperCache.request(for: screen) else { return nil }
+        return engine.wallpaperCache.image(for: request)
     }
 
     @discardableResult func claimFloatingWindow(_ id: WindowId) -> Bool {
@@ -192,6 +206,16 @@ extension Engine {
 
     public func claim(inputExtension entry: any InputExtension) -> Bool {
         input?.claim(inputExtension: entry) ?? false
+    }
+
+    public func claim(transitionExtension entry: any TransitionExtension) -> Bool {
+        guard transitionExtension == nil else {
+            let line = "[mac-overflow-overview] \(type(of: entry)) cannot claim the transition extension; it has an owner\n"
+            FileHandle.standardError.write(Data(line.utf8))
+            return false
+        }
+        transitionExtension = entry
+        return true
     }
 
     @discardableResult func add(command: PluginCommandSpec, owner: String) -> Bool {

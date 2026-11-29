@@ -289,7 +289,6 @@ extension SelfTest {
         config.outerGap = 10
         config.animationDurationMs = 300
         let engine = Self.isolatedEngine(config: config, monitors: [a, b])
-        engine.slidePrewarmSink = { _ in }
         let element = AXUIElementCreateSystemWide()
         for id: WindowId in [1, 3, 4, 5, 6] {
             engine.catalog.register(
@@ -328,11 +327,11 @@ extension SelfTest {
         engine.switchWorkspace(monitorID: b.id, toIndex: 0)
         engine.switchWorkspace(monitorID: a.id, toIndex: 0)
         defer {
-            engine.animator.finishAllNow()
-            engine.workspaceSlideProxy.cancel()
+            engine.stopTransitions()
+            Self.transitions(of: engine).cancel(on: nil, except: [])
         }
         check(
-            engine.workspaceSlideProxy.isActive(on: b.id),
+            Self.transitions(of: engine).coverActive(on: b.id),
             "cover fixture: switching back leaves B's slide cover in flight"
         )
         check(
@@ -346,7 +345,7 @@ extension SelfTest {
         check(engine.setZen(on: false), "zen off from another display ends both targets")
 
         check(
-            !engine.workspaceSlideProxy.isActive(on: b.id),
+            !Self.transitions(of: engine).coverActive(on: b.id),
             "the anywhere clear lands B's cover before it relayouts"
         )
         let slots = engine.resolveTargetBoxes(monitor: b, workspaceIndex: 0)
@@ -361,7 +360,7 @@ extension SelfTest {
                 && written.allSatisfy { $0.x >= cover.x && $0.x + $0.width <= cover.x + cover.width },
             "no written frame for B lands beyond the cover's edge"
         )
-        engine.animator.finishAllNow()
+        engine.stopTransitions()
         let aWrites = [WindowId(1), WindowId(6)].filter { engine.lastApplied[$0] != framesBefore[$0] }
         check(
             aWrites.isEmpty,
@@ -380,13 +379,12 @@ extension SelfTest {
         config.animationDurationMs = 200
         config.panel.apps = [Config.PanelAppConfig()]
         let engine = Self.isolatedEngine(config: config, monitors: [monitor])
-        engine.slidePrewarmSink = { _ in }
         engine.stateWriter = StateWriter { _ in true }
         engine.activeSpaceID = 5
         engine.spaceOfDisplay = [monitor.id: 5]
         defer {
-            engine.animator.finishAllNow()
-            engine.workspaceSlideProxy.cancel()
+            engine.stopTransitions()
+            Self.transitions(of: engine).cancel(on: nil, except: [])
         }
         let dock = Self.isolatedRecord(52, on: monitor, space: 5)
         dock.offScreen = false
@@ -411,16 +409,15 @@ extension SelfTest {
         let park = engine.parkFrame(for: dock, monitor: monitor, corner: .bottomRight)
 
         var dockWhenTheCoverLanded: Box?
-        let armed = engine.workspaceSlideProxy.animate(
+        let armed = Self.transitions(of: engine).cover(
             monitor: monitor,
             viewport: engine.slideCoverRegion(for: monitor),
-            entries: [WorkspaceSlideProxy.Entry(id: dock.windowID, from: openFrame, to: openFrame)],
-            duration: 0.2,
-            applyRealFrames: { dockWhenTheCoverLanded = engine.lastApplied[dock.windowID] },
-            completion: {}
+            entries: [TransitionEntry(id: dock.windowID, from: openFrame, to: openFrame)],
+            reveal: { dockWhenTheCoverLanded = engine.lastApplied[dock.windowID] },
+            settled: {}
         )
         check(
-            armed && engine.workspaceSlideProxy.isActive(on: monitor.id),
+            armed && Self.transitions(of: engine).coverActive(on: monitor.id),
             "fixture leaves a slide cover in flight on the dock's display"
         )
 
@@ -642,7 +639,7 @@ extension SelfTest {
         engine.focusedWindowID = 1
 
         engine.pan(monitorID: monitor.id, direction: 1)
-        defer { engine.animator.finishAllNow() }
+        defer { engine.stopTransitions() }
         check(
             engine.slideInFlight(forWindow: 3),
             "fixture: the production pan left a glide in flight on the display"
@@ -667,7 +664,7 @@ extension SelfTest {
             "the one-shot permit is spent by the report that interpreted it"
         )
 
-        engine.workspaceSlideProxy.finishNow(on: monitor.id)
+        engine.landCover(on: monitor.id)
         let slot = engine.resolveTargetBoxes(monitor: monitor, workspaceIndex: 1)[WindowId(3)]
         check(
             slot != nil && engine.lastApplied[WindowId(3)] == slot,

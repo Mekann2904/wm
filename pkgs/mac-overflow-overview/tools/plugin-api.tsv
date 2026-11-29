@@ -87,8 +87,11 @@ OverflowKit	Contract	plugin	func	PluginHost.add	@discardableResult func add(poin
 OverflowKit	Contract	plugin	func	PluginHost.applyFrame	func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool)
 OverflowKit	Contract	plugin	func	PluginHost.claim	func claim(inputExtension: any InputExtension) -> Bool
 OverflowKit	Contract	plugin	func	PluginHost.claim	func claim(layoutExtension: any LayoutExtension) -> Bool
+OverflowKit	Contract	plugin	func	PluginHost.claim	func claim(transitionExtension: any TransitionExtension) -> Bool
 OverflowKit	Contract	plugin	func	PluginHost.claimFloatingWindow	@discardableResult func claimFloatingWindow(_ id: WindowId) -> Bool
+OverflowKit	Contract	plugin	func	PluginHost.desktopImage	func desktopImage(for screen: NSScreen) -> CGImage?
 OverflowKit	Contract	plugin	func	PluginHost.detachOwnedWindow	func detachOwnedWindow(_ record: WindowRecord)
+OverflowKit	Contract	plugin	func	PluginHost.dispatchFrame	func dispatchFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId) -> Bool
 OverflowKit	Contract	plugin	var	PluginHost.focusedWindowID	var focusedWindowID: WindowId?
 OverflowKit	Contract	plugin	func	PluginHost.isFloatingWindow	func isFloatingWindow(_ id: WindowId) -> Bool
 OverflowKit	Contract	plugin	func	PluginHost.isPanelWindow	func isPanelWindow(_ id: WindowId) -> Bool
@@ -120,6 +123,33 @@ OverflowKit	Contract	plugin	type	PopupTitle	public struct PopupTitle: Equatable
 OverflowKit	Contract	plugin	init	PopupTitle.init	public init(symbol: String, label: String)
 OverflowKit	Contract	plugin	let	PopupTitle.label	public let label: String
 OverflowKit	Contract	plugin	let	PopupTitle.symbol	public let symbol: String
+OverflowKit	Contract	plugin	type	TransitionEntry	public struct TransitionEntry
+OverflowKit	Contract	plugin	let	TransitionEntry.from	public let from: Box
+OverflowKit	Contract	plugin	let	TransitionEntry.id	public let id: WindowId
+OverflowKit	Contract	plugin	init	TransitionEntry.init	public init(id: WindowId, from: Box, to: Box)
+OverflowKit	Contract	plugin	let	TransitionEntry.to	public let to: Box
+OverflowKit	Contract	plugin	type	TransitionExtension	public protocol TransitionExtension: AnyObject
+OverflowKit	Contract	plugin	func	TransitionExtension.cancel	func cancel(on monitor: MonitorId?, except windows: Set<WindowId>)
+OverflowKit	Contract	plugin	func	TransitionExtension.cover	func cover(monitor: MonitorInfo, viewport: Box, entries: [TransitionEntry], reveal: @escaping () -> Void, settled: @escaping () -> Void) -> Bool
+OverflowKit	Contract	plugin	func	TransitionExtension.coverActive	func coverActive(on monitor: MonitorId?) -> Bool
+OverflowKit	Contract	plugin	func	TransitionExtension.displaysChanged	func displaysChanged(keeping monitors: Set<MonitorId>, prewarm monitors: [MonitorInfo])
+OverflowKit	Contract	plugin	func	TransitionExtension.finishGlides	func finishGlides(on monitor: MonitorId)
+OverflowKit	Contract	plugin	func	TransitionExtension.inFlight	func inFlight(on monitor: MonitorId?) -> Bool
+OverflowKit	Contract	plugin	var	TransitionExtension.instant	var instant: Bool
+OverflowKit	Contract	plugin	func	TransitionExtension.landCover	func landCover(on monitor: MonitorId)
+OverflowKit	Contract	plugin	func	TransitionExtension.prewarmSnapshots	func prewarmSnapshots(of windows: [WindowId])
+OverflowKit	Contract	plugin	func	TransitionExtension.publish	func publish(_ publication: TransitionPublication)
+OverflowKit	Contract	plugin	func	TransitionExtension.slide	func slide(_ entries: [TransitionEntry], on monitor: MonitorId, settled: @escaping (_ cancelled: Bool) -> Void)
+OverflowKit	Contract	plugin	func	TransitionExtension.snapshot	func snapshot(of window: WindowId) -> CGImage?
+OverflowKit	Contract	plugin	type	TransitionPublication	public struct TransitionPublication
+OverflowKit	Contract	plugin	let	TransitionPublication.area	public let area: Box
+OverflowKit	Contract	plugin	let	TransitionPublication.direction	public let direction: Int
+OverflowKit	Contract	plugin	let	TransitionPublication.dockOnRight	public let dockOnRight: Bool
+OverflowKit	Contract	plugin	init	TransitionPublication.init	public init(monitor: MonitorInfo, targets: [WindowId: Box], snap: Set<WindowId>, direction: Int, area: Box, dockOnRight: Bool, settled: @escaping (_ cancelled: Bool) -> Void)
+OverflowKit	Contract	plugin	let	TransitionPublication.monitor	public let monitor: MonitorInfo
+OverflowKit	Contract	plugin	let	TransitionPublication.settled	public let settled: (_ cancelled: Bool) -> Void
+OverflowKit	Contract	plugin	let	TransitionPublication.snap	public let snap: Set<WindowId>
+OverflowKit	Contract	plugin	let	TransitionPublication.targets	public let targets: [WindowId: Box]
 OverflowKit	Contract	plugin	type	WindowDecorationEvent	public enum WindowDecorationEvent
 OverflowKit	Contract	plugin	type	WindowDecorationFacts	public struct WindowDecorationFacts
 OverflowKit	Contract	plugin	let	WindowDecorationFacts.cornerRadius	public let cornerRadius: Double

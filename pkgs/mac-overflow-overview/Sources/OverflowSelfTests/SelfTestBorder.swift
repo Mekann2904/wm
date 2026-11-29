@@ -23,19 +23,6 @@ extension SelfTest {
             "a full-pixel move is visibly new"
         )
 
-        check(
-            Animator.tickAllowed(now: 10.0, lastTickAt: nil),
-            "the first fire writes"
-        )
-        check(
-            Animator.tickAllowed(now: 10.0, lastTickAt: 9.983),
-            "a 60 Hz display link (16.6 ms) always writes"
-        )
-        check(
-            !Animator.tickAllowed(now: 10.0, lastTickAt: 9.996),
-            "the second fire of a 120 Hz pair is skipped"
-        )
-
     }
 
     mutating func activeBorderMotionRefreshRules() {
@@ -63,22 +50,12 @@ extension SelfTest {
             engine.inFlightAppliedFrame(71) == nil,
             "no in-flight frame while nothing is moving"
         )
-        engine.animator.animate(
-            entries: [
-                Animator.Entry(
-                    id: 71, element: element,
-                    from: Box(x: 200, y: 10, width: 400, height: 700),
-                    to: Box(x: 600, y: 10, width: 400, height: 700),
-                    monitor: monitor.id
-                )
-            ],
-            kind: .glide
-        )
+        Self.transitions(of: engine).hold([71], on: monitor.id)
         check(
             engine.inFlightAppliedFrame(71) == Box(x: 200, y: 10, width: 400, height: 700),
             "the in-flight frame reads while a glide runs"
         )
-        engine.animator.finishAllNow()
+        engine.stopTransitions()
         check(
             engine.inFlightAppliedFrame(71) == nil,
             "the in-flight frame closes once motion settles"

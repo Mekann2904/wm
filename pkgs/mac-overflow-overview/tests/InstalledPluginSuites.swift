@@ -6,6 +6,7 @@ import ControllerMode
 import Dns
 import InputProfile
 import Launcher
+import Transitions
 import Wallpaper
 import OverflowSelfTests
 
@@ -19,5 +20,6 @@ enum InstalledPluginSuites {
         Dns.Feature.selfTests +
         InputProfile.Feature.selfTests +
         Launcher.Feature.selfTests +
+        Transitions.Feature.selfTests +
         Wallpaper.Feature.selfTests
 }

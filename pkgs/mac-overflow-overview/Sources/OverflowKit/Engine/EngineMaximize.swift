@@ -76,7 +76,7 @@ extension Engine {
             workspace.maximized = nil
         }
         noteInput(on: context.monitor.id)
-        relayout(monitor: context.monitor, animated: !animator.instant)
+        relayout(monitor: context.monitor, animated: transitionsAnimate)
         if on {
             _ = requestFocus(focused)
         }

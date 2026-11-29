@@ -311,15 +311,11 @@ extension SelfTest {
             engine.lastApplied[record.windowID] == nil,
             "suppression: applyFrame enqueues nothing for a flagged record"
         )
-        let entry = Animator.Entry(
-            id: record.windowID,
-            element: record.element,
-            from: record.frame,
-            to: Box(x: 100_050, y: 50, width: 400, height: 300),
-            monitor: monitor.id
-        )
+        func dispatch(_ frame: Box) -> Bool {
+            engine.dispatchFrame(id: record.windowID, frame: frame, on: monitor.id)
+        }
         check(
-            engine.dispatchFrame(entry: entry, frame: Box(x: 100_100, y: 80, width: 380, height: 280)),
+            dispatch(Box(x: 100_100, y: 80, width: 380, height: 280)),
             "suppression: dispatchFrame keeps healthy accounting for a flagged record"
         )
         check(
@@ -334,7 +330,7 @@ extension SelfTest {
             "suppression: applyFrame resumes the moment the flag clears"
         )
         check(
-            engine.dispatchFrame(entry: entry, frame: Box(x: 100_100, y: 80, width: 380, height: 280)),
+            dispatch(Box(x: 100_100, y: 80, width: 380, height: 280)),
             "suppression: dispatchFrame resumes for an unflagged record"
         )
         check(

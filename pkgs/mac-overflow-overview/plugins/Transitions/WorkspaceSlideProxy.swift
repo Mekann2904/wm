@@ -1,21 +1,24 @@
+import CoreGraphics
 import Foundation
+import OverflowKit
 
 final class WorkspaceSlideProxy {
     typealias Entry = WorkspaceSlide.Entry
-    private let wallpaperCache: WallpaperCache
+    private let desktopImage: (MonitorInfo) -> CGImage?
     private var slides: [MonitorId: WorkspaceSlide] = [:]
 
-    init(wallpaperCache: WallpaperCache) { self.wallpaperCache = wallpaperCache }
+    init(desktopImage: @escaping (MonitorInfo) -> CGImage?) { self.desktopImage = desktopImage }
 
     private func slide(on monitor: MonitorId) -> WorkspaceSlide {
         if let existing = slides[monitor] { return existing }
-        let slide = WorkspaceSlide(wallpaperCache: wallpaperCache)
+        let slide = WorkspaceSlide(desktopImage: desktopImage)
         slides[monitor] = slide
         return slide
     }
 
-    var isActive: Bool { slides.values.contains { $0.isActive } }
-    func isActive(on monitor: MonitorId) -> Bool { slides[monitor]?.isActive ?? false }
+    func isActive(on monitor: MonitorId?) -> Bool {
+        monitor.map { slides[$0]?.isActive ?? false } ?? slides.values.contains { $0.isActive }
+    }
 
     @discardableResult
     func animate(monitor: MonitorInfo, viewport: Box, entries: [Entry], duration: Double,
@@ -34,10 +37,6 @@ final class WorkspaceSlideProxy {
 
     func prewarm(monitors: [MonitorInfo]) {
         for monitor in monitors { slide(on: monitor.id).prewarm(monitors: [monitor]) }
-    }
-
-    static func prewarmSnapshots(_ entries: [Entry]) {
-        WorkspaceSlide.prewarmSnapshots(entries)
     }
 
     func prune(keeping monitors: Set<MonitorId>) {

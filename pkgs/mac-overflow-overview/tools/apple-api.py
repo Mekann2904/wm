@@ -16,18 +16,16 @@ constant one status. `handled` names the product files that use it. `covered` na
 handled constant that carries the same state. `excluded` names a rule.
 tools/apple-api-undeclared.tsv lists Apple-facing names the SDK does not declare.
 tools/apple-api-private.tsv lists the non-public functions the product resolves by name.
-The README block is generated from the four tables.
 The product files are this repository's: Sources/ and plugins/ (layout.REPO_ROOTS).
 external/, where the nix build copies the plugin sources the operator passed in,
 is not read, so the tables do not change with an external plugin in the tree.
 
   --update      refresh the snapshot from the SDK (needs xcrun); print what was added or removed
   --scaffold    print a dispositions skeleton with the current usage filled in as evidence
-  --write-readme   rewrite the README block
   --check       exit 1 and name every disagreement; runs without the SDK
   --self-test   seed one known-bad case per check and confirm each is reported
 
-    python3 tools/apple-api.py [--update | --scaffold | --write-readme | --check | --self-test] [--root DIR]
+    python3 tools/apple-api.py [--update | --scaffold | --check | --self-test] [--root DIR]
 """
 
 TOOLS = os.path.dirname(os.path.realpath(__file__))
@@ -103,7 +101,6 @@ AX_LITERAL = re.compile(r'"(AX[A-Za-z0-9]+)"')
 PRIVATE_TOKEN = re.compile(r"\b(?:SLS|CGS)[A-Z][A-Za-z0-9]+\b")
 LOCAL_DEFINE = re.compile(r"^\s*(?:(?:public|internal|private|fileprivate|static)\s+)*(?:let|var)\s+((?:kAX[A-Za-z0-9]+)|(?:NS[A-Za-z0-9]+Notification))\b", re.MULTILINE)
 TEST_FILE = re.compile("/%s/|/SelfTest[A-Za-z0-9]*\\.swift$" % layout.label(layout.TESTS))
-README_OPEN, README_CLOSE = "<!-- apple-api -->", "<!-- /apple-api -->"
 
 
 def read(path):
@@ -346,28 +343,7 @@ def check(root):
                             % (symbol, ", ".join(files) or "nothing", row["evidence"] or "nothing"))
         if not row["purpose"].strip() or not row["note"].strip():
             findings.append("%s needs a purpose and a note" % symbol)
-    if not renderable:
-        return findings
-    readme = read(os.path.join(root, "README.md"))
-    if generated_block(readme, README_OPEN, README_CLOSE) != readme_block(data, dispositions):
-        findings.append("the README apple-api block is stale; run --write-readme")
     return findings
-
-
-def generated_block(text, opener, closer):
-    start = text.find(opener)
-    end = text.find(closer)
-    if start < 0 or end < 0:
-        return None
-    return text[start:end + len(closer)]
-
-
-def replace_block(text, opener, closer, block):
-    start = text.find(opener)
-    end = text.find(closer)
-    if start < 0 or end < 0:
-        raise SystemExit("the marker pair %s %s is missing" % (opener, closer))
-    return text[:start] + block + text[end + len(closer):]
 
 
 def counts(data, dispositions):
@@ -388,34 +364,6 @@ def cell(row, dispositions):
         STATUS_LABEL[entry["status"]],
         detail,
         entry["note"])
-
-
-def readme_block(data, dispositions):
-    table = counts(data, dispositions)
-    lines = [README_OPEN, "| group | 対応 | 同一の状態を別で受理 | 対象外 | 計 |", "|---|---|---|---|---|"]
-    for group, _, _, _ in GROUPS:
-        cell_counts = table.get(group, {status: 0 for status in STATUS})
-        if sum(cell_counts.values()) == 0:
-            continue
-        lines.append("| %s | %d | %d | %d | %d |" % (
-            GROUP_LABEL[group], cell_counts["handled"], cell_counts["covered"], cell_counts["excluded"],
-            sum(cell_counts.values())))
-    totals = [sum(cell_counts[status] for cell_counts in table.values()) for status in STATUS]
-    lines.append("| 計 | %d | %d | %d | %d |" % tuple(totals + [sum(totals)]))
-    lines.append("")
-    lines.append("一対一の表は `tools/apple-api-dispositions.tsv`。`python3 tools/apple-api.py --check` が突き合わせる。")
-    lines.append(README_CLOSE)
-    return "\n".join(lines)
-
-
-def write_readme(root, report=True):
-    data, dispositions, extensions = tables(root)
-    readme = os.path.join(root, "README.md")
-    text = replace_block(read(readme), README_OPEN, README_CLOSE, readme_block(data, dispositions))
-    write(readme, text)
-    if report:
-        print("wrote the README block")
-    return 0
 
 
 def scaffold(root):
@@ -451,7 +399,6 @@ def fixture(base):
              "if subrole == kAXStandardWindowSubrole { adopt() }\nNotificationCenter.default.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: nil) { _ in }\n"
     write(os.path.join(root, layout.CORE, "Core", "Observer.swift"), source)
     write(os.path.join(root, "plugins", "Alpha", "Panel.swift"), "if subrole == kAXStandardWindowSubrole { tile() }\n")
-    write(os.path.join(root, "README.md"), "# README\n\n## API\n\n%s\n%s\n" % (README_OPEN, README_CLOSE))
     return root, sdk
 
 
@@ -474,7 +421,6 @@ def self_test():
     root, sdk = fixture(base)
     write_tables(root, good_dispositions())
     write(os.path.join(root, "tools", "apple-api-private.tsv"), tsv_text(PRIVATE, []))
-    write_readme(root, report=False)
     checks = []
 
     def expect_finding(label, needle):
@@ -525,8 +471,6 @@ def self_test():
     write_tables(root, rows)
     expect_finding("unknown status", "has status `pending`")
     write_tables(root, good_dispositions())
-    write(os.path.join(root, "README.md"), "# README\n\n## API\n\n%s\nstale\n%s\n" % (README_OPEN, README_CLOSE))
-    expect_finding("stale README block", "README apple-api block is stale")
     extension = [{"name": "kAXLegacyNotification", "kind": "ax-notification", "value": "AXLegacy", "status": "legacy",
                   "evidence": "Core/Observer.swift", "note": "posted by the system"},
                  {"name": "AXUtilityWindowSubrole", "kind": "ax-subrole", "value": "AXUtilityWindow", "status": "undocumented",
@@ -535,7 +479,6 @@ def self_test():
     expect_finding("undeclared name without a definition", "undeclared kAXLegacyNotification is used in nothing but the evidence says Core/Observer.swift")
     write(source_path, good_source.replace("adopt()", 'adopt(subrole: "AXUtilityWindow")')
           + "\nlet kAXLegacyNotification = \"AXLegacy\" as CFString\n")
-    write_readme(root, report=False)
     checks.append(("a legacy definition and a literal the extensions declare pass", check(root) == []))
     write(source_path, good_source.replace("adopt()", 'adopt(subrole: "AXUtilityWindow")')
           + "\nlet kAXLegacyNotification = \"AXLegacy\" as CFString\n"
@@ -543,7 +486,6 @@ def self_test():
     expect_finding("private symbol not listed", "calls SLSPrivateThing, which tools/apple-api-private.tsv does not list")
     private = [{"symbol": "SLSPrivateThing", "purpose": "probe", "public": "none", "evidence": "Core/Observer.swift", "note": "test"}]
     write(os.path.join(root, "tools", "apple-api-private.tsv"), tsv_text(PRIVATE, private))
-    write_readme(root, report=False)
     checks.append(("a listed private symbol passes", check(root) == []))
     write(os.path.join(root, "tools", "apple-api-private.tsv"),
           tsv_text(PRIVATE, [dict(private[0], evidence="Core/Other.swift")]))
@@ -553,7 +495,7 @@ def self_test():
         raise SystemExit("SELF-TEST FAILED: %s" % failed)
     return "SELF-TEST PASSED: %d checks; a missing disposition, an unused handled symbol, an SDK value written " \
            "as a string, an unknown kAX token, an unlisted local definition, an unknown NS notification, a cover " \
-           "that is not handled, an unknown rule, an unknown status, a stale doc, a stale README block, " \
+           "that is not handled, an unknown rule, an unknown status, a stale doc, " \
            "an undeclared name without a definition, a file under external/ that changes nothing, " \
            "a literal neither the SDK nor the undeclared table declares, an unlisted " \
            "private symbol and a private row whose evidence is wrong each reject" % len(checks)
@@ -564,7 +506,6 @@ def main():
     parser.add_argument("--root", default=os.path.dirname(TOOLS))
     parser.add_argument("--update", action="store_true")
     parser.add_argument("--scaffold", action="store_true")
-    parser.add_argument("--write-readme", action="store_true")
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--self-test", action="store_true")
     options = parser.parse_args()
@@ -575,8 +516,6 @@ def main():
         return update(options.root)
     if options.scaffold:
         return scaffold(options.root)
-    if options.write_readme:
-        return write_readme(options.root)
     if options.check:
         findings = check(options.root)
         for finding in findings:

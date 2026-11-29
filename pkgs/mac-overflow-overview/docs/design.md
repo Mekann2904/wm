@@ -1,6 +1,6 @@
 # Design of mac-overflow-overview
 
-This document explains how `mac-overflow-overview` is designed: what the current code does, why it does it that way, and what to watch for when you change it. Facts you look up (commands, configuration keys, default binds) are in the [README](../README.md). A `path:line` is relative to `pkgs/mac-overflow-overview/`.
+This document explains how `mac-overflow-overview` is designed: what the current code does, why it does it that way, and what to watch for when you change it. Facts you look up (commands, configuration keys) are in the [README](../README.md), and the default key bindings are `KeyBindings.default` (`Sources/OverflowKit/Engine/KeyBindings.swift`). A `path:line` is relative to `pkgs/mac-overflow-overview/`.
 
 ## Overview
 

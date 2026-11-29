@@ -9,7 +9,8 @@ import shutil
 import sys
 import tempfile
 
-USAGE = """Keep the README file table and its generated block in step with the tree.
+USAGE = """Keep the README file table and its generated block in step with the tree, and
+check the README's links and its size.
 
 The structure table of README.md names one or more files per row, as backticked
 paths that start with the name of the file's unit: Engine/Engine.swift for a
@@ -19,7 +20,8 @@ tests/. --check fails when a file of a
 unit or of tests/ is missing from the table, when a listed file does not
 exist, when the configuration table disagrees with the keys of
 Sources/OverflowKit/Support/Config.swift and of the PluginSettings accessor
-calls under plugins/.
+calls under plugins/, when a link of the form ](#anchor) names no heading of
+README.md, or when README.md is over 61440 bytes.
 The tree is this repository's: Sources/, plugins/ and the Swift files directly
 under tests/ (layout.REPO_ROOTS). external/, where the nix build copies the
 plugin sources the operator passed in, is not read, so the tables do not change
@@ -33,6 +35,10 @@ fields; --write --config DIR fills it from tools/config-usage.py output
 compares only the key names with Config.swift and the accessor calls, so it
 runs in the nix sandbox where xref cannot.
 
+The link check holds each anchor against the headings of README.md, slugged the
+way GitHub slugs them: lowercase, spaces to hyphens, other punctuation dropped.
+The size check fails when README.md is over 61440 bytes.
+
     python3 tools/readme-tables.py [--check | --write [--config DIR] | --list KEY --config DIR] [--package DIR] [--self-test]"""
 
 TOOLS = os.path.dirname(os.path.realpath(__file__))
@@ -43,6 +49,10 @@ TABLE_HEADER = "| ファイル | 役割 |"
 KEY_OPEN, KEY_CLOSE = "<!-- config-keys -->", "<!-- /config-keys -->"
 KEY_HEADER = "| キー | フィールド | 読む製品ファイル数 |"
 PATH = re.compile(r"`([^`]+\.swift)`")
+BUDGET = 61440
+HEADING = re.compile(r"^#{1,6}\s+(.*?)[ \t]*$", re.MULTILINE)
+LINK = re.compile(r"\]\(#([^)]*)\)")
+PUNCTUATION = re.compile(r"[^\w\- ]", re.UNICODE)
 
 
 def tool(name):
@@ -89,6 +99,21 @@ def structure(text, root):
     stale = sorted({path for path in listed if path not in files})
     repeated = sorted({path for path in listed if listed.count(path) > 1})
     return files, missing, stale, repeated
+
+
+def slug(heading):
+    return PUNCTUATION.sub("", heading.replace("`", "")).lower().replace(" ", "-")
+
+
+def link_problems(text):
+    headings = {slug(found) for found in HEADING.findall(text)}
+    return ["README.md links to #%s, which no heading of the file slugs to" % target
+            for target in sorted(set(LINK.findall(text))) if target not in headings]
+
+
+def budget_problems(text):
+    size = len(text.encode("utf-8"))
+    return [] if size <= BUDGET else ["README.md is %d bytes; the budget is %d" % (size, BUDGET)]
 
 
 def key_cases(root):
@@ -173,9 +198,13 @@ def check(root, readme):
         if documented != known:
             problems.append("configuration table and Config.swift disagree: only in README %s, only in Config.swift %s" % (
                 sorted(set(documented) - set(known)), sorted(set(known) - set(documented))))
+    problems += link_problems(text)
+    problems += budget_problems(text)
     print("structure table: %d files of the tree, %d missing, %d stale, %d twice" % (
         len(files), len(missing), len(stale), len(repeated)))
     print("configuration table: %d keys" % (len(table_keys(text)) if KEY_OPEN in text else 0))
+    print("in-page links: %d links, %d without a heading" % (len(set(LINK.findall(text))), len(link_problems(text))))
+    print("size: %d bytes; the budget is %d" % (len(text.encode("utf-8")), BUDGET))
     if problems:
         for problem in problems:
             print("FAIL " + problem)
@@ -364,6 +393,30 @@ def self_test():
                                "| `layout.inner-gap` | `innerGap` | 2 |\n| `layout.extra-key` | `extra` | 1 |")))
         checks.append(rewrite(("| `plugin.alpha.width` | `AlphaSettings.width` | 1 |\n", "")))
 
+        checks.append([slug("nixの`settings`引数"), slug("nix で使う"), slug("Status bar (`bar`コマンド)")]
+                      == ["nixのsettings引数", "nix-で使う", "status-bar-barコマンド"])
+        checks.append(set(LINK.findall(FIXTURE_README)) == {"nixのsettings引数", "nix-で使う", "入力"}
+                      and link_problems(FIXTURE_README) == [])
+        checks.append(rewrite(("](#入力)", "](#入力x)"))
+                      and link_problems(open(readme, encoding="utf-8").read())
+                      == ["README.md links to #入力x, which no heading of the file slugs to"])
+        with open(readme, "w", encoding="utf-8") as handle:
+            handle.write(clean)
+        checks.append(write(root, readme, os.path.join(root, "config")) == 0 and check(root, readme) == 0)
+
+        def at_budget(source, extra):
+            return source + "\n" + "x" * (BUDGET + extra - len(source.encode("utf-8")) - 1)
+
+        sized = os.path.join(root, "Budget.md")
+        with open(sized, "w", encoding="utf-8") as handle:
+            handle.write(at_budget(clean, 0))
+        checks.append(check(root, sized) == 0 and budget_problems(open(sized, encoding="utf-8").read()) == [])
+        with open(sized, "w", encoding="utf-8") as handle:
+            handle.write(at_budget(clean, 1))
+        checks.append(check(root, sized) == 1
+                      and budget_problems(open(sized, encoding="utf-8").read())
+                      == ["README.md is %d bytes; the budget is %d" % (BUDGET + 1, BUDGET)])
+
         with open(os.path.join(root, FIXTURE_CORE, "Low", "Three.swift"), "w", encoding="utf-8") as handle:
             handle.write("enum Three {}\n")
         with open(readme, "w", encoding="utf-8") as handle:
@@ -379,7 +432,9 @@ def self_test():
               "a bare file name is a stale row, a plugin file, the CLI and a file of the tests unit are listed under the "
               "name of their unit, a plugin under external/ adds no file and no row, a plugin's accessor call is a key "
               "of the table with the property it is assigned to as its field, --write leaves the key table alone "
-              "without --config" % len(checks))
+              "without --config, an anchor resolves to a heading slugged the GitHub way, a link that names no heading "
+              "fails with its anchor, a README of exactly 61440 bytes passes and one byte more fails with its size"
+              % len(checks))
         return 0
 
 

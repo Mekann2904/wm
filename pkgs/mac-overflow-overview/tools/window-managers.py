@@ -9,6 +9,20 @@ SOURCE_COLUMNS = ["project", "name", "language", "repository", "commit", "commit
 API_COLUMNS = ["kind", "family", "project", "used", "api", "binding", "symbols", "role", "permission", "sip", "used_by", "flow", "edge", "evidence", "note"]
 BEHAVIOUR_COLUMNS = ["aspect", "project", "claim", "kind", "evidence", "anchors", "note"]
 ASPECTS = ["processes", "sip", "spaces", "permissions", "layout", "motion", "input", "own-windows"]
+ASPECT_LABELS = {
+    "processes": "Language and processes",
+    "sip": "SIP",
+    "spaces": "macOS Spaces",
+    "permissions": "Permissions",
+    "layout": "Layout",
+    "motion": "Motion",
+    "input": "Input",
+    "own-windows": "Own windows",
+}
+BEHAVIOUR_TABLES = [
+    ("The channels", ["processes", "sip", "spaces", "permissions"]),
+    ("The behaviour", ["layout", "motion", "input", "own-windows"]),
+]
 KINDS = ["source", "doc", "url", "absence"]
 FAMILIES = [
     ("ax-read", "Accessibility reads", "public"),
@@ -51,7 +65,7 @@ PERMISSIONS = ["accessibility", "screen-recording", "none"]
 PERMISSION_NAMES = {"accessibility": "Accessibility", "screen-recording": "Screen Recording", "none": "none"}
 SIPS = ["unchanged", "either", "partly disabled"]
 FLOWS = ["read", "write", "both", "observe"]
-MARKERS = ["wm-matrix", "wm-private", "wm-sources"]
+MARKERS = ["wm-matrix", "wm-private", "wm-sources", "wm-behaviour"]
 
 
 class Fail(Exception):
@@ -248,6 +262,32 @@ def cell(row, key):
     return row[key] if row[key] != "-" else "—"
 
 
+def behaviour_evidence(source, row):
+    if row["kind"] in ("source", "doc"):
+        return evidence_text(source, row["evidence"])
+    if row["kind"] == "url":
+        urls = [u.strip() for u in row["evidence"].split(";")]
+        return "%s; read %s" % ("; ".join("[%d](%s)" % (n, u) for n, u in enumerate(urls, 1)), row["anchors"])
+    text = "no match for `%s`" % row["evidence"]
+    return text if row["anchors"] == "-" else "%s in `%s`" % (text, row["anchors"])
+
+
+def behaviour_text(model):
+    lines = []
+    for title, aspects in BEHAVIOUR_TABLES:
+        lines += ["**%s**" % title, "",
+                  "| | " + " | ".join(model["projects"][p]["sources"]["name"] for p in model["order"]) + " |",
+                  "|---|" + "---|" * len(model["order"])]
+        for aspect in aspects:
+            cells = []
+            for p in model["order"]:
+                r = model["behaviour"][(p, aspect)]
+                cells.append("%s<br>%s" % (esc(r["claim"]), behaviour_evidence(model["projects"][p]["sources"], r)))
+            lines.append("| %s | %s |" % (ASPECT_LABELS[aspect], " | ".join(cells)))
+        lines.append("")
+    return "\n".join(lines).rstrip()
+
+
 def family_label(family):
     return "%s (`%s`)" % (FAMILY[family][0], family)
 
@@ -402,6 +442,7 @@ def blocks(model):
         table.append("| %s | %s | %s | `%s` | %s | %s | `%s` |" % (
             s["name"], s["language"], repo, s["commit"], s["committed"], esc(s["license"]), s["license_file"]))
     out["wm-sources"] = "\n".join(table)
+    out["wm-behaviour"] = behaviour_text(model)
     return out
 
 
@@ -577,7 +618,7 @@ def self_test():
     checks = 0
     tmp = tempfile.mkdtemp()
     os.makedirs(os.path.join(tmp, "docs", "diagrams"))
-    md = "# Compare\n\nintro\n\n<!-- wm-diagram-alpha -->\nold\n<!-- /wm-diagram-alpha -->\n\n<!-- wm-diagram-beta -->\nold\n<!-- /wm-diagram-beta -->\n\n<!-- wm-matrix -->\nold\n<!-- /wm-matrix -->\n\n<!-- wm-detail-alpha -->\nold\n<!-- /wm-detail-alpha -->\n\n<!-- wm-detail-beta -->\nold\n<!-- /wm-detail-beta -->\n\n<!-- wm-private -->\nold\n<!-- /wm-private -->\n\n<!-- wm-sources -->\nold\n<!-- /wm-sources -->\n"
+    md = "# Compare\n\nintro\n\n<!-- wm-diagram-alpha -->\nold\n<!-- /wm-diagram-alpha -->\n\n<!-- wm-diagram-beta -->\nold\n<!-- /wm-diagram-beta -->\n\n<!-- wm-matrix -->\nold\n<!-- /wm-matrix -->\n\n<!-- wm-detail-alpha -->\nold\n<!-- /wm-detail-alpha -->\n\n<!-- wm-detail-beta -->\nold\n<!-- /wm-detail-beta -->\n\n<!-- wm-private -->\nold\n<!-- /wm-private -->\n\n<!-- wm-sources -->\nold\n<!-- /wm-sources -->\n\n<!-- wm-behaviour -->\nold\n<!-- /wm-behaviour -->\n"
     open(os.path.join(tmp, MD), "w").write(md)
     clone = os.path.join(tmp, "clone")
     os.makedirs(os.path.join(clone, "src"))
@@ -789,7 +830,13 @@ def self_test():
     if not any("names none" in p for p in problems):
         print("SELF-TEST FAILED: an anchor that is not on the line should not verify: %s" % problems)
         sys.exit(1)
-    stale = open(os.path.join(tmp, MD)).read().replace("![Alpha and Apple's window server]", "![Alpha]")
+    current = open(os.path.join(tmp, MD)).read()
+    model_, problems = run(rows, expect_ok=False, md_=current.replace("Language and processes", "Processes"), step="a stale wm-behaviour block")
+    checks += 1
+    if not any("wm-behaviour" in p for p in problems):
+        print("SELF-TEST FAILED: a stale wm-behaviour block should not pass: %s" % problems[:2])
+        sys.exit(1)
+    stale = current.replace("![Alpha and Apple's window server]", "![Alpha]")
     run(rows, expect_ok=False, md_=stale)
     checks += 1
     shutil.rmtree(tmp)

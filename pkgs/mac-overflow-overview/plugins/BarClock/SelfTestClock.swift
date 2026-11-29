@@ -127,7 +127,7 @@ private func calendarItemRules(_ test: inout SelfTest) {
 }
 
 private func clockSlotRules(_ test: inout SelfTest) {
-    let feature = Feature(context: BarContext(settings: .fixture([:], plugin: "clock")))
+    let feature = Feature(context: BarContext(settings: .fixture([:], plugin: "bar-clock")))
     test.check(
         feature.makeItem(for: .center) is ClockItem
             && feature.makeItem(for: .body) is CalendarItem

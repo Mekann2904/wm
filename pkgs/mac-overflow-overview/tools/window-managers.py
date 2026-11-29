@@ -4,8 +4,12 @@ import argparse, csv, os, re, shutil, subprocess, sys, tempfile
 MD = "docs/other-window-managers.md"
 SOURCES = "docs/window-manager-sources.tsv"
 APIS = "docs/window-manager-apis.tsv"
+BEHAVIOUR = "docs/window-manager-behaviour.tsv"
 SOURCE_COLUMNS = ["project", "name", "language", "repository", "commit", "committed", "license", "license_file", "root"]
 API_COLUMNS = ["kind", "family", "project", "used", "api", "binding", "symbols", "role", "permission", "sip", "used_by", "flow", "edge", "evidence", "note"]
+BEHAVIOUR_COLUMNS = ["aspect", "project", "claim", "kind", "evidence", "anchors", "note"]
+ASPECTS = ["processes", "sip", "spaces", "permissions", "layout", "motion", "input", "own-windows"]
+KINDS = ["source", "doc", "url", "absence"]
 FAMILIES = [
     ("ax-read", "Accessibility reads", "public"),
     ("ax-write", "Accessibility writes and actions", "public"),
@@ -79,7 +83,49 @@ def read_tsv(path, columns):
     return rows
 
 
-def validate(sources, apis):
+def validate_behaviour(rows, by_project):
+    seen = {}
+    for r in rows:
+        where = "%s:%d" % (BEHAVIOUR, r["_line"])
+        if r["project"] not in by_project:
+            raise Fail("%s: project %s is not in %s" % (where, r["project"], SOURCES))
+        if r["aspect"] not in ASPECTS:
+            raise Fail("%s: aspect %r is not one of %s" % (where, r["aspect"], ", ".join(ASPECTS)))
+        if (r["project"], r["aspect"]) in seen:
+            raise Fail("%s: %s has a second row for %s" % (where, r["project"], r["aspect"]))
+        seen[(r["project"], r["aspect"])] = r
+        if "|" in r["claim"]:
+            raise Fail("%s: the claim holds a |, which ends a table cell" % where)
+        if r["kind"] not in KINDS:
+            raise Fail("%s: kind %r is not one of %s" % (where, r["kind"], ", ".join(KINDS)))
+        if r["kind"] in ("source", "doc"):
+            for e in [x.strip() for x in r["evidence"].split(";")]:
+                if not re.fullmatch(r"[A-Za-z0-9_./-]+:\d+", e) or int(e.rsplit(":", 1)[1]) < 1:
+                    raise Fail("%s: evidence %r is not path:line" % (where, e))
+            for t in r["anchors"].split(" "):
+                if not re.fullmatch(r"[A-Za-z0-9]{4,}", t):
+                    raise Fail("%s: anchor %r is not a run of 4 or more letters and digits" % (where, t))
+        elif r["kind"] == "url":
+            for u in [x.strip() for x in r["evidence"].split(";")]:
+                if not u.startswith("https://") or " " in u:
+                    raise Fail("%s: evidence %r is not an https:// URL" % (where, u))
+            if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", r["anchors"]):
+                raise Fail("%s: anchors %r is not an access date" % (where, r["anchors"]))
+        else:
+            if ";" in r["evidence"] or not r["evidence"].strip():
+                raise Fail("%s: absence evidence is one extended regular expression" % where)
+            if r["anchors"] != "-":
+                for p in r["anchors"].split(" "):
+                    if not re.fullmatch(r"[A-Za-z0-9_./-]+", p):
+                        raise Fail("%s: search path %r" % (where, p))
+    for p in by_project:
+        for aspect in ASPECTS:
+            if (p, aspect) not in seen:
+                raise Fail("%s: %s has no row for %s" % (BEHAVIOUR, p, aspect))
+    return [seen[(p, aspect)] for p in by_project for aspect in ASPECTS]
+
+
+def validate(sources, apis, behaviour):
     projects = []
     for s in sources:
         where = "%s:%d" % (SOURCES, s["_line"])
@@ -179,7 +225,8 @@ def validate(sources, apis):
             raise Fail("%s: %s has no row for %s" % (SOURCES, p, ", ".join(missing)))
         if len(entry["process"]) < 2:
             raise Fail("%s: %s has %d process rows, expected at least a daemon and a CLI" % (SOURCES, p, len(entry["process"])))
-    return {"order": projects, "projects": by_project}
+    rows = validate_behaviour(behaviour, by_project)
+    return {"order": projects, "projects": by_project, "behaviour": {(r["project"], r["aspect"]): r for r in rows}}
 
 
 def esc(v):
@@ -384,8 +431,9 @@ def current_blocks(text, markers):
 
 
 def load(package):
-    model = validate(read_tsv(os.path.join(package, SOURCES), SOURCE_COLUMNS), read_tsv(os.path.join(package, APIS), API_COLUMNS))
-    return model
+    return validate(read_tsv(os.path.join(package, SOURCES), SOURCE_COLUMNS),
+                    read_tsv(os.path.join(package, APIS), API_COLUMNS),
+                    read_tsv(os.path.join(package, BEHAVIOUR), BEHAVIOUR_COLUMNS))
 
 
 def check(package):
@@ -483,6 +531,45 @@ def verify_sources(model, mapping):
                     problems.append("%s: %s is a comment line" % (where, e))
                 elif not any(t in lines[n - 1] for t in tokens):
                     problems.append("%s: %s names none of %s" % (where, e, ", ".join(tokens[:4])))
+        for aspect in ASPECTS:
+            r = model["behaviour"][(p, aspect)]
+            where = "%s:%d (%s %s)" % (BEHAVIOUR, r["_line"], p, aspect)
+            if r["kind"] == "url":
+                continue
+            if r["kind"] == "absence":
+                paths = [] if r["anchors"] == "-" else r["anchors"].split(" ")
+                if s["repository"] == "-" and s["root"] != "-":
+                    paths = ["%s/%s" % (s["root"], x) for x in paths]
+                args = ["git", "-C", source_dir, "grep", "-I", "-c", "-E", r["evidence"], s["commit"]]
+                if paths:
+                    args += ["--"] + paths
+                got = subprocess.run(args, capture_output=True, text=True)
+                checked += 1
+                if got.returncode != 1 or got.stdout.strip():
+                    problems.append("%s: the pattern %s matches %s" % (where, r["evidence"], got.stdout.strip().split("\n")[0] if got.stdout.strip() else got.stderr.strip()))
+                continue
+            tokens = r["anchors"].split(" ")
+            for e in [x.strip() for x in r["evidence"].split(";")]:
+                path, line = e.rsplit(":", 1)
+                full = os.path.join(s["root"], path) if s["root"] != "-" else path
+                if s["repository"] == "-":
+                    got = subprocess.run(["git", "-C", source_dir, "show", "%s:%s" % (s["commit"], full)], capture_output=True, text=True)
+                    text = got.stdout if got.returncode == 0 else None
+                else:
+                    fp = os.path.join(source_dir, full)
+                    text = open(fp, encoding="utf-8", errors="replace").read() if os.path.exists(fp) else None
+                checked += 1
+                if text is None:
+                    problems.append("%s: %s does not exist" % (where, e))
+                    continue
+                lines = text.split("\n")
+                n = int(line)
+                if n > len(lines):
+                    problems.append("%s: %s is beyond the end of the file" % (where, e))
+                elif is_comment(lines[n - 1]):
+                    problems.append("%s: %s is a comment line" % (where, e))
+                elif not any(t in lines[n - 1] for t in tokens):
+                    problems.append("%s: %s names none of %s" % (where, e, ", ".join(tokens[:4])))
     return checked, problems
 
 
@@ -515,12 +602,24 @@ def self_test():
                 if p == "beta":
                     r[13] = "Sources/A.swift:1"
             rows.append(r)
-    def run(rows_, expect_ok, sources_=None, md_=None, step="setup"):
+    behaviour = [["aspect", "project", "claim", "kind", "evidence", "anchors", "note"]]
+    for aspect in ASPECTS:
+        behaviour.append([aspect, "alpha", "alpha on %s" % aspect,
+                          "absence" if aspect == "sip" else ("url" if aspect == "input" else "source"),
+                          "zzz_no_such_word" if aspect == "sip" else ("https://example.com/%s" % aspect if aspect == "input" else "src/a.c:3"),
+                          "-" if aspect == "sip" else ("2026-01-01" if aspect == "input" else "AXUIElementCopyAttributeValue"),
+                          "-"])
+        behaviour.append([aspect, "beta", "beta on %s" % aspect, "url",
+                          "https://example.com/beta/%s" % aspect, "2026-01-02", "-"])
+    def run(rows_, expect_ok, sources_=None, md_=None, step="setup", behaviour_=None):
         nonlocal checks
         shutil.rmtree(os.path.join(tmp, "docs", "window-manager-sources.tsv"), ignore_errors=True)
         with open(os.path.join(tmp, SOURCES), "w") as h:
             for r in sources_ or sources:
                 h.write("\t".join(c or "-" for c in r) + "\n")
+        with open(os.path.join(tmp, BEHAVIOUR), "w") as h:
+            for r in behaviour if behaviour_ is None else behaviour_:
+                h.write("\t".join(r) + "\n")
         with open(os.path.join(tmp, APIS), "w") as h:
             for r in rows_:
                 h.write("\t".join(r) + "\n")
@@ -622,8 +721,8 @@ def self_test():
     run(rows, expect_ok=True)
     checked, problems = verify_sources(model, {"alpha": clone})
     checks += 1
-    if checked != 1 or problems:
-        print("SELF-TEST FAILED: a code line with the symbol should verify: %s" % problems)
+    if checked != 8 or problems:
+        print("SELF-TEST FAILED: the code lines and the absent pattern should verify: %s" % problems)
         sys.exit(1)
     rows_ = [list(r) for r in rows]
     for r in rows_:
@@ -648,6 +747,48 @@ def self_test():
     if not any("names none" in p for p in problems):
         print("SELF-TEST FAILED: a line without the symbol should not verify: %s" % problems)
         sys.exit(1)
+    def behaviour_mutation(name, change, contains):
+        nonlocal checks
+        behaviour_ = [list(r) for r in behaviour]
+        change(behaviour_)
+        model_, problems = run(rows, expect_ok=False, step=name, behaviour_=behaviour_)
+        checks += 1
+        if not any(contains in p for p in problems):
+            print("SELF-TEST FAILED at %s: %r is not in %s" % (name, contains, problems[:2]))
+            sys.exit(1)
+    def drop_aspect(behaviour_):
+        behaviour_.pop(1)
+    behaviour_mutation("a missing aspect row", drop_aspect, "no row for")
+    def bad_kind(behaviour_):
+        behaviour_[:] = [r if r[:2] != ["layout", "alpha"] else r[:3] + ["photo"] + r[4:] for r in behaviour_]
+    behaviour_mutation("an unknown kind", bad_kind, "photo")
+    def no_date(behaviour_):
+        behaviour_[:] = [r if r[:2] != ["input", "alpha"] else r[:5] + ["-"] + r[6:] for r in behaviour_]
+    behaviour_mutation("a url row without a date", no_date, "access date")
+    run(rows, expect_ok=True)
+    with open(os.path.join(tmp, APIS), "w") as h:
+        for r in rows:
+            h.write("\t".join(r) + "\n")
+    weak = [list(r) for r in behaviour]
+    weak = [r if r[:2] != ["sip", "alpha"] else r[:4] + ["int"] + r[5:] for r in weak]
+    with open(os.path.join(tmp, BEHAVIOUR), "w") as h:
+        for r in weak:
+            h.write("\t".join(r) + "\n")
+    checked, problems = verify_sources(load(tmp), {"alpha": clone})
+    checks += 1
+    if not any("matches" in p for p in problems):
+        print("SELF-TEST FAILED: an absence pattern that matches should not verify: %s" % problems)
+        sys.exit(1)
+    off_line = [list(r) for r in behaviour]
+    off_line = [r if r[:2] != ["spaces", "alpha"] else r[:5] + ["NopeAnchor"] + r[6:] for r in off_line]
+    with open(os.path.join(tmp, BEHAVIOUR), "w") as h:
+        for r in off_line:
+            h.write("\t".join(r) + "\n")
+    checked, problems = verify_sources(load(tmp), {"alpha": clone})
+    checks += 1
+    if not any("names none" in p for p in problems):
+        print("SELF-TEST FAILED: an anchor that is not on the line should not verify: %s" % problems)
+        sys.exit(1)
     stale = open(os.path.join(tmp, MD)).read().replace("![Alpha and Apple's window server]", "![Alpha]")
     run(rows, expect_ok=False, md_=stale)
     checks += 1
@@ -665,7 +806,7 @@ def main():
     args = ap.parse_args()
     if args.self_test:
         n = self_test()
-        print("SELF-TEST PASSED: %d checks; every project has one row per family, a used row cites a code line, a stale block or diagram fails, a comment line or a line without the symbol does not verify" % n)
+        print("SELF-TEST PASSED: %d checks; every project has one row per family and per aspect, a used or cited row cites a code line, a behaviour row with a missing aspect or an unknown kind fails, a url row without an access date, a stale block or diagram, an absence pattern that matches and an anchor that is not on the line all fail" % n)
         return 0
     if not args.check and not args.write:
         ap.error("pass --check or --write (or --self-test)")
@@ -681,8 +822,8 @@ def main():
                 print("window managers: FAIL %s" % p)
             return 1
         used = sum(1 for p in model["order"] for f, _, _ in FAMILIES if model["projects"][p]["api"][f]["used"] == "yes")
-        print("window managers: PASS (%d projects, %d families, %d rows, %d used, %d diagrams)" % (
-            len(model["order"]), len(FAMILIES), len(model["order"]) * len(FAMILIES), used, len(model["order"])))
+        print("window managers: PASS (%d projects, %d families, %d rows, %d used, %d diagrams, %d behaviour rows)" % (
+            len(model["order"]), len(FAMILIES), len(model["order"]) * len(FAMILIES), used, len(model["order"]), len(model["behaviour"])))
         if args.verify_source:
             mapping = dict(m.split("=", 1) for m in args.verify_source)
             checked, problems = verify_sources(model, mapping)

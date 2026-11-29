@@ -33,8 +33,7 @@ for _ in $(seq 1 12); do
   modeled=$("$cli" status | python3 -c "
 import json, sys
 x = json.load(sys.stdin)
-ws = x['monitors'][0]['workspaces']
-print(sum(len(w['columns']) + len(w['floating']) for w in ws))
+print(sum(len(w['columns']) + len(w['floating']) for mon in x['monitors'] for w in mon['workspaces']))
 ")
   if (( modeled > 0 )); then
     echo "runtime recovery test passed ($onscreen on-screen windows, $modeled modeled entries)"

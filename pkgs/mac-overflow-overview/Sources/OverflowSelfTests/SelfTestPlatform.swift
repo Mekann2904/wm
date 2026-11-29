@@ -1284,23 +1284,23 @@ extension SelfTest {
     mutating func monitorWorkAreaBarReservation() {
         for inset in [0.0, 0.5, 1, 24, 56, 57] {
             let reservation = MonitorInfo.barTopReservation(
-                nativeTopInset: inset, barHeight: BarStyle.barHeight
+                nativeTopInset: inset, barHeight: MonitorInfo.barHeight
             )
             check(
-                inset + reservation >= BarStyle.barHeight,
-                "a \(inset)pt native inset starts the tiling area at \(inset + reservation)pt, inside the bar (bottom edge \(BarStyle.barHeight)pt)"
+                inset + reservation >= MonitorInfo.barHeight,
+                "a \(inset)pt native inset starts the tiling area at \(inset + reservation)pt, inside the bar (bottom edge \(MonitorInfo.barHeight)pt)"
             )
         }
         check(
-            MonitorInfo.barTopReservation(nativeTopInset: 0, barHeight: BarStyle.barHeight) == BarStyle.barHeight,
+            MonitorInfo.barTopReservation(nativeTopInset: 0, barHeight: MonitorInfo.barHeight) == MonitorInfo.barHeight,
             "menu-bar-less displays reserve the full bar height"
         )
         check(
-            MonitorInfo.barTopReservation(nativeTopInset: 24, barHeight: BarStyle.barHeight) == BarStyle.barHeight - 24,
+            MonitorInfo.barTopReservation(nativeTopInset: 24, barHeight: MonitorInfo.barHeight) == MonitorInfo.barHeight - 24,
             "a partial native inset reserves only the strip it leaves uncovered"
         )
         check(
-            MonitorInfo.barTopReservation(nativeTopInset: 60, barHeight: BarStyle.barHeight) == 0,
+            MonitorInfo.barTopReservation(nativeTopInset: 60, barHeight: MonitorInfo.barHeight) == 0,
             "a native inset taller than the bar reserves nothing"
         )
     }
@@ -1319,11 +1319,11 @@ extension SelfTest {
             "external-only setups keep the bar on every display"
         )
         for (isBuiltIn, anyBuiltIn, expected) in [
-            (false, true, 0.0), (false, false, BarStyle.barHeight)
+            (false, true, 0.0), (false, false, MonitorInfo.barHeight)
         ] {
             let shown = MonitorInfo.showsBar(isBuiltIn: isBuiltIn, anyBuiltInPresent: anyBuiltIn)
             let reserve = shown
-                ? MonitorInfo.barTopReservation(nativeTopInset: 0, barHeight: BarStyle.barHeight)
+                ? MonitorInfo.barTopReservation(nativeTopInset: 0, barHeight: MonitorInfo.barHeight)
                 : 0
             check(reserve == expected,
                   "reservation follows bar placement (isBuiltIn=\(isBuiltIn), anyBuiltIn=\(anyBuiltIn))")

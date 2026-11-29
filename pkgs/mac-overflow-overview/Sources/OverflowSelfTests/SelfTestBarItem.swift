@@ -99,7 +99,6 @@ extension SelfTest {
                 month: BarCalendarSpec(year: 2026, month: 11),
                 timeZone: .current,
                 contentTopInset: contentTopInset,
-                overlayClockText: nil,
                 columns: 2,
                 onNavigate: { _ in },
                 onTodayRequested: {},

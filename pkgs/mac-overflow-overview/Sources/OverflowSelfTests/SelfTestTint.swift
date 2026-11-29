@@ -135,13 +135,13 @@ extension SelfTest {
 
         check(
             near(
-                BarStyle.backgroundAlpha(solidBlackWallpaper: false),
+                BarBackground.backgroundAlpha(solidBlackWallpaper: false),
                 0.0
             ),
             "normal wallpaper keeps the strip fully transparent"
         )
         check(
-            near(BarStyle.backgroundAlpha(solidBlackWallpaper: true), 1.0),
+            near(BarBackground.backgroundAlpha(solidBlackWallpaper: true), 1.0),
             "solid-black mode paints the strip fully opaque"
         )
 

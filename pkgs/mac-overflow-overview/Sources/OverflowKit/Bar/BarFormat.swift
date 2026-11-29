@@ -102,31 +102,6 @@ extension BarGeometry {
         topInset > 0 && topInset >= deepestScreenTopInset
     }
 
-    static func clockSlotWidth(textWidth: CGFloat) -> CGFloat {
-        (ceil(textWidth) + BarStyle.labelGap * 2) * 2
-    }
-
-    static func clockDirtyRect(previous: NSRect?, current: NSRect?, bounds: NSRect) -> NSRect {
-        switch (previous, current) {
-        case let (p?, c?): return p.union(c)
-        case let (nil, c?): return c
-        default: return bounds
-        }
-    }
-
-    static func clockTextTopInset(
-        barHeight: Double,
-        textHeight: Double,
-        notchDepth: Double
-    ) -> Double {
-        guard notchDepth > 0 else { return 0 }
-        let safetyGap = 8.0
-        let wanted = max(0, notchDepth - safetyGap)
-        let maxInset = barHeight - textHeight - 3
-        guard maxInset > 0 else { return 0 }
-        return min(wanted, maxInset)
-    }
-
     static func islandBadgePath(in bounds: NSRect) -> CGPath {
         let path = CGMutablePath()
         path.move(to: CGPoint(x: bounds.minX, y: bounds.maxY))
@@ -150,21 +125,6 @@ extension BarGeometry {
 
 enum CalendarPopupBadgeShape {
     static let bottomRadius: CGFloat = 22
-}
-
-enum BarFormat {
-    private static func posixClockFormatter(timeZone: TimeZone) -> DateFormatter {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = timeZone
-        formatter.dateFormat = "yyyy/MM/dd HH:mm:ss"
-        return formatter
-    }
-
-    static func clock(_ date: Date, timeZone: TimeZone = .current) -> String {
-        posixClockFormatter(timeZone: timeZone).string(from: date)
-    }
-
 }
 
 struct BarCalendarSpec: Equatable {
@@ -212,9 +172,9 @@ enum BarGeometry {
     static func barFrame(screenFrame: CGRect) -> NSRect {
         NSRect(
             x: screenFrame.origin.x,
-            y: screenFrame.maxY - BarStyle.barHeight,
+            y: screenFrame.maxY - MonitorInfo.barHeight,
             width: screenFrame.width,
-            height: BarStyle.barHeight
+            height: MonitorInfo.barHeight
         )
     }
 }

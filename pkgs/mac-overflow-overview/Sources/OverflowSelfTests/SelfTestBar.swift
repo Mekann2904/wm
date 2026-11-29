@@ -4,7 +4,6 @@ import Foundation
 
 extension SelfTest {
     mutating func barDisplayRules() {
-        clockFormatting()
         calendarRules()
         geometryMapping()
         notchPlacement()
@@ -12,20 +11,6 @@ extension SelfTest {
         dnsPopupRules()
         styleConstantsParity()
         barPanelViewLifetimeRules()
-    }
-
-    private mutating func clockFormatting() {
-        var components = DateComponents()
-        components.year = 2026; components.month = 8; components.day = 27
-        components.hour = 13; components.minute = 5
-        components.second = 7
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "Asia/Tokyo")!
-        let date = calendar.date(from: components)!
-        check(
-            BarFormat.clock(date, timeZone: TimeZone(identifier: "Asia/Tokyo")!) == "2026/08/27 13:05:07",
-            "clock must render %Y/%m/%d %H:%M:%S with zero padding"
-        )
     }
 
     private mutating func calendarRules() {
@@ -57,7 +42,7 @@ extension SelfTest {
         let primary = CGRect(x: 0, y: 0, width: 3840, height: 2160)
         let barFrame = BarGeometry.barFrame(screenFrame: primary)
         check(near(barFrame.maxY, primary.maxY), "bar pins to the top edge of its screen (position fixed; z-order handles the native bar)")
-        check(near(barFrame.height, BarStyle.barHeight), "bar height matches the configured bar height")
+        check(near(barFrame.height, MonitorInfo.barHeight), "bar height matches the configured bar height")
         check(near(barFrame.width, primary.width), "bar spans the full display width")
 
         let offsetScreen = CGRect(x: -1920, y: -240, width: 1920, height: 1080)
@@ -72,53 +57,18 @@ extension SelfTest {
         check(BarGeometry.isNotchedScreen(topInset: 56, deepestScreenTopInset: 56), "deepest inset screen is the built-in one")
         check(!BarGeometry.isNotchedScreen(topInset: 0, deepestScreenTopInset: 56), "external displays are never notch candidates")
         check(BarGeometry.isNotchedScreen(topInset: 0, deepestScreenTopInset: 0) == false, "single external-only setup has no notch drop")
-
-        let legacy = CGFloat(120) + BarStyle.labelGap * 2
-        check(
-            BarGeometry.clockSlotWidth(textWidth: 120) == legacy * 2,
-            "clock slot doubles the legacy hit width"
-        )
-
-        check(BarGeometry.clockTextTopInset(barHeight: BarStyle.barHeight, textHeight: 12, notchDepth: 0) == 0, "no notch keeps centered clock")
-        check(BarGeometry.clockTextTopInset(barHeight: BarStyle.barHeight, textHeight: 12, notchDepth: 16) == 8, "shallow notch drops by depth minus safety gap")
-        check(BarGeometry.clockTextTopInset(barHeight: BarStyle.barHeight, textHeight: 12, notchDepth: 24) == 16, "medium notch still respects the gap formula")
-        check(BarGeometry.clockTextTopInset(barHeight: BarStyle.barHeight, textHeight: 12, notchDepth: 56) == 42, "live machine notch depth drops the clock but caps before the bottom margin (57-12-3)")
-        check(BarGeometry.clockTextTopInset(barHeight: 40, textHeight: 12, notchDepth: 56) == 25, "deep notch caps before eating the bottom margin")
-        check(BarGeometry.clockTextTopInset(barHeight: 10, textHeight: 12, notchDepth: 30) == 0, "degenerate band keeps centering instead of clipping")
-
-        do {
-            let steady = NSRect(x: 100, y: 0, width: 220, height: 57)
-            let shifted = NSRect(x: 100, y: 0, width: 230, height: 57)
-            let full = NSRect(x: 0, y: 0, width: 3000, height: 57)
-            check(
-                BarGeometry.clockDirtyRect(previous: steady, current: steady, bounds: full) == steady,
-                "a steady tick repaints only the clock slot"
-            )
-            check(
-                BarGeometry.clockDirtyRect(previous: steady, current: shifted, bounds: full) == steady.union(shifted),
-                "a width change repaints both the old and new slot pixels"
-            )
-            check(
-                BarGeometry.clockDirtyRect(previous: nil, current: steady, bounds: full) == steady,
-                "the first label after layout repaints the slot only"
-            )
-            check(
-                BarGeometry.clockDirtyRect(previous: nil, current: nil, bounds: full) == full,
-                "before the first layout the whole strip is the region"
-            )
-        }
     }
 
     private mutating func calendarPopupRules() {
-        check(BarController.clockWatchInterval <= 0.1, "clock click watch polls fast enough to catch short presses")
+        check(BarController.watchInterval <= 0.1, "the centre slot watch polls fast enough to catch short presses")
         let slots = [
             NSRect(x: 0, y: 0, width: 200, height: 57),
             NSRect(x: 300, y: 0, width: 200, height: 57),
         ]
-        check(BarController.clockSlotIndex(containing: NSPoint(x: 100, y: 28), frames: slots) == 0, "clock slot hit-test resolves the first screen")
-        check(BarController.clockSlotIndex(containing: NSPoint(x: 400, y: 28), frames: slots) == 1, "clock slot hit-test resolves the second screen")
-        check(BarController.clockSlotIndex(containing: NSPoint(x: 250, y: 28), frames: slots) == nil, "the gap between slots is not a click target")
-        check(BarController.clockSlotIndex(containing: NSPoint(x: 0, y: 0), frames: [.zero]) == nil, "zero-frame placeholder screens never match")
+        check(BarController.centerItemIndex(containing: NSPoint(x: 100, y: 28), frames: slots) == 0, "the centre hit-test resolves the first screen")
+        check(BarController.centerItemIndex(containing: NSPoint(x: 400, y: 28), frames: slots) == 1, "the centre hit-test resolves the second screen")
+        check(BarController.centerItemIndex(containing: NSPoint(x: 250, y: 28), frames: slots) == nil, "the gap between centre slots is not a click target")
+        check(BarController.centerItemIndex(containing: NSPoint(x: 0, y: 0), frames: [.zero]) == nil, "zero-frame placeholder screens never match")
 
         let rect = NSRect(x: 10, y: 20, width: 288, height: 238)
         let path = BarGeometry.islandBadgePath(in: rect)
@@ -211,10 +161,8 @@ extension SelfTest {
     }
 
     private mutating func styleConstantsParity() {
-        check(near(BarStyle.barHeight, 57), "--bar height matches the measured native menu bar (57pt)")
-        check(near(BarStyle.backgroundAlpha, 0.0), "background fill is fully transparent (tint removed)")
-        check(BarStyle.fontFamily == "Hack Nerd Font", "fonts use the bar style font family")
-        check(near(Double(BarStyle.statusFontSize), 10), "right cluster font size 10 (--default)")
+        check(near(MonitorInfo.barHeight, 57), "--bar height matches the measured native menu bar (57pt)")
+        check(near(BarBackground.backgroundAlpha, 0.0), "background fill is fully transparent (tint removed)")
         check(
             NSWindow.Level.statusBar.rawValue == 25,
             "statusBar level stays 25 across SDKs"
@@ -244,9 +192,9 @@ extension SelfTest {
             let cards = FixtureItem(178)
             view.setLeadingItems([cards])
             check(
-                view.onClockClicked != nil && view.onClockFrameChanged != nil
+                view.onCenterClicked != nil && view.onCenterFrameChanged != nil
                     && cards.isPlaced && cards.frame == NSRect(x: 614, y: 0, width: 178, height: 57),
-                "wiring installs the bar view's two callbacks and places its leading item left of the clock"
+                "wiring installs the bar view's two callbacks and places its leading item 8 pt left of the strip's centre"
             )
             wired = view
         }

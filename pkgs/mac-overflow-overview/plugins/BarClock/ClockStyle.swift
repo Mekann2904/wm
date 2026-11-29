@@ -1,15 +1,7 @@
 import AppKit
-import Foundation
 
-enum BarStyle {
-    static let barHeight: Double = 57
-
-    static let backgroundAlpha = 0.0
+enum ClockStyle {
     static let textAlpha = Double(0xFF) / 255.0
-
-    static func backgroundAlpha(solidBlackWallpaper: Bool) -> Double {
-        solidBlackWallpaper ? 1.0 : backgroundAlpha
-    }
 
     static let labelGap: CGFloat = 4
 

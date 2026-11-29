@@ -132,6 +132,12 @@ lib.modules.evalModules {
                 };
                 default = { };
               };
+              bar-clock = mkOption {
+                type = types.submodule {
+                  options = { };
+                };
+                default = { };
+              };
               caps-overlay = mkOption {
                 type = types.submodule {
                   options = {

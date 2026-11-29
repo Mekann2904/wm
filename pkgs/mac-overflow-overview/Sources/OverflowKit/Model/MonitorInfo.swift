@@ -17,6 +17,8 @@ struct DisplayIdentity: Hashable {
 }
 
 public struct MonitorInfo {
+    static let barHeight: Double = 57
+
     public let id: MonitorId
     public let uuid: String?
     public let workArea: Box
@@ -66,7 +68,7 @@ public struct MonitorInfo {
             let barReserve = MonitorInfo.showsBar(isBuiltIn: candidate.isBuiltIn, anyBuiltInPresent: anyBuiltIn)
                 ? barTopReservation(
                     nativeTopInset: full.maxY - visible.maxY,
-                    barHeight: BarStyle.barHeight
+                    barHeight: MonitorInfo.barHeight
                 )
                 : 0
             let workArea = Box(

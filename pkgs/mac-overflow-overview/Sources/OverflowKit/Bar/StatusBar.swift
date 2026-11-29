@@ -8,6 +8,14 @@ let barPopupWindowLevel = NSWindow.Level(
     rawValue: NSWindow.Level.statusBar.rawValue + 2
 )
 
+enum BarBackground {
+    static let backgroundAlpha = 0.0
+
+    static func backgroundAlpha(solidBlackWallpaper: Bool) -> Double {
+        solidBlackWallpaper ? 1.0 : backgroundAlpha
+    }
+}
+
 struct BarItemPlacement {
     let item: any BarItem
     let frame: NSRect
@@ -23,14 +31,13 @@ final class BarController {
     private var tint: WallpaperTintController?
     private var wallpaperTick = 0
 
-    private var clockLabel: String?
-    private var clockTimer: Timer?
+    private var wallpaperTimer: Timer?
 
     private var calendarPopup: CalendarPopupPanel?
     private var displayedMonth = BarCalendarSpec(year: 1970, month: 1)
     private var clickMonitors: [Any] = []
-    private var clockScreenFrames: [NSRect] = []
-    private var clockWatchTimer: Timer?
+    private var centerScreenFrames: [NSRect] = []
+    private var watchTimer: Timer?
     private var wasPressed = false
     private var wasRightPressed = false
     private var suppressOpenUntilRelease = false
@@ -56,9 +63,9 @@ final class BarController {
             self?.rebuildPanels()
         }
 
-        refreshClockNow()
-        armNextClockTick()
-        startClockWatch()
+        tickWallpaper()
+        armNextWallpaperTick()
+        startWatch()
         installClickDismissMonitors()
     }
 
@@ -68,10 +75,10 @@ final class BarController {
             NotificationCenter.default.removeObserver(observer)
         }
         screenObserver = nil
-        clockTimer?.invalidate()
-        clockTimer = nil
-        clockWatchTimer?.invalidate()
-        clockWatchTimer = nil
+        wallpaperTimer?.invalidate()
+        wallpaperTimer = nil
+        watchTimer?.invalidate()
+        watchTimer = nil
         removeClickDismissMonitors()
         closeCalendarPopup()
         releasePanels()
@@ -93,12 +100,12 @@ final class BarController {
         closeCalendarPopup()
         releasePanels()
         buildPanels()
-        refreshViews()
     }
 
     private func releasePanels() {
         panels.forEach {
             $0.view.removeLeadingItems()
+            $0.view.removeCenterItem()
             $0.panel.orderOut(nil)
         }
         panels.removeAll()
@@ -133,6 +140,7 @@ final class BarController {
             view.notchLeftEdge = screen.auxiliaryTopLeftArea
                 .map { Double($0.maxX - screen.frame.minX) }
             wirePanelView(view, slotIndex: index)
+            view.setCenterItem(firstItem(for: .center))
             view.setLeadingItems(makeItems(for: .leading))
             panel.contentView = view
             panel.setFrame(barFrame, display: false)
@@ -142,17 +150,24 @@ final class BarController {
     }
 
     func wirePanelView(_ view: BarPanelView, slotIndex index: Int) {
-        view.onClockClicked = { [weak self, weak view] _ in
+        view.onCenterClicked = { [weak self, weak view] _ in
             guard let self, let view else { return }
             self.calendarPopup != nil ? self.closeCalendarPopup() : self.openCalendarPopup(aroundView: view)
         }
-        view.onClockFrameChanged = { [weak self, weak view] localFrame in
-            self?.storeClockFrame(localFrame, of: view, slotIndex: index)
+        view.onCenterFrameChanged = { [weak self, weak view] localFrame in
+            self?.storeCenterFrame(localFrame, of: view, slotIndex: index)
         }
     }
 
     func makeItems(for slot: BarSlot) -> [any BarItem] {
         barPlugins.compactMap { $0.plugin.makeItem(for: slot) }
+    }
+
+    func firstItem(for slot: BarSlot) -> (any BarItem)? {
+        for entry in barPlugins {
+            if let item = entry.plugin.makeItem(for: slot) { return item }
+        }
+        return nil
     }
 
     private static func makeBarPanel(initialFrame: NSRect) -> NSPanel {
@@ -171,16 +186,8 @@ final class BarController {
         return panel
     }
 
-    private func refreshViews() {
-        for (_, view) in panels {
-            if view.clockLabel != clockLabel { view.clockLabel = clockLabel }
-        }
-    }
-
-    private func refreshClockNow() {
-        clockLabel = BarFormat.clock(Date())
-        refreshViews()
-        calendarPopup?.updateOverlayClock(clockLabel)
+    private func tickWallpaper() {
+        calendarPopup?.view.needsDisplay = true
         tint?.evaluateDesktopIfChanged()
         wallpaperTick += 1
         if WallpaperTint.shouldReassert(tickCount: wallpaperTick) {
@@ -194,30 +201,30 @@ final class BarController {
         }
     }
 
-    private func armNextClockTick() {
+    private func armNextWallpaperTick() {
         let now = Date()
         let nanos = Double(Calendar.current.component(.nanosecond, from: now)) / 1_000_000_000
         let delay = max(0.05, 1 - nanos + 0.02)
         let timer = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
-            self?.refreshClockNow()
-            self?.armNextClockTick()
+            self?.tickWallpaper()
+            self?.armNextWallpaperTick()
         }
         RunLoop.main.add(timer, forMode: .common)
-        clockTimer = timer
+        wallpaperTimer = timer
     }
 
-    static let clockWatchInterval: TimeInterval = 0.05
+    static let watchInterval: TimeInterval = 0.05
 
-    private func startClockWatch() {
-        clockWatchTimer?.invalidate()
-        clockWatchTimer = Timer.scheduledTimer(withTimeInterval: Self.clockWatchInterval, repeats: true) { [weak self] _ in
+    private func startWatch() {
+        watchTimer?.invalidate()
+        watchTimer = Timer.scheduledTimer(withTimeInterval: Self.watchInterval, repeats: true) { [weak self] _ in
             guard let self else { return }
-            self.stepClockWatch()
+            self.stepWatch()
         }
-        RunLoop.main.add(clockWatchTimer!, forMode: .common)
+        RunLoop.main.add(watchTimer!, forMode: .common)
     }
 
-    private func stepClockWatch() {
+    private func stepWatch() {
         let buttons = NSEvent.pressedMouseButtons
         let pressed = buttons & (1 << 0) != 0
         let rightPressed = buttons & (1 << 1) != 0
@@ -234,11 +241,11 @@ final class BarController {
             leftEdge: pressed && !wasPressed,
             rightEdge: rightPressed && !wasRightPressed,
             at: point,
-            panels: leadingPlacementsOnScreen(),
+            panels: pressPlacementsOnScreen(),
             popupFrame: calendarPopup?.frame
         )
         guard pressed else { return }
-        let slotIndex = Self.clockSlotIndex(containing: point, frames: clockScreenFrames)
+        let slotIndex = Self.centerItemIndex(containing: point, frames: centerScreenFrames)
         let inClockSlot = slotIndex != nil
         if let popup = calendarPopup, !inClockSlot,
             !popup.frame.insetBy(dx: -2, dy: -2).contains(point)
@@ -257,7 +264,7 @@ final class BarController {
         }
     }
 
-    static func clockSlotIndex(containing point: NSPoint, frames: [NSRect]) -> Int? {
+    static func centerItemIndex(containing point: NSPoint, frames: [NSRect]) -> Int? {
         frames.firstIndex { $0 != .zero && $0.contains(point) }
     }
 
@@ -280,26 +287,26 @@ final class BarController {
         }
     }
 
-    private func leadingPlacementsOnScreen() -> [[BarItemPlacement]] {
+    private func pressPlacementsOnScreen() -> [[BarItemPlacement]] {
         panels.map { entry in
             guard let window = entry.view.window else { return [] }
             let origin = window.frame.origin
-            return entry.view.leadingItems.compactMap { item in
+            return entry.view.placedItems.compactMap { item in
                 guard item.isPlaced else { return nil }
                 return BarItemPlacement(item: item, frame: item.frame.offsetBy(dx: origin.x, dy: origin.y))
             }
         }
     }
 
-    private func storeClockFrame(_ localFrame: NSRect?, of view: BarPanelView?, slotIndex: Int) {
-        while clockScreenFrames.count <= slotIndex {
-            clockScreenFrames.append(.zero)
+    private func storeCenterFrame(_ localFrame: NSRect?, of view: BarPanelView?, slotIndex: Int) {
+        while centerScreenFrames.count <= slotIndex {
+            centerScreenFrames.append(.zero)
         }
         guard let localFrame, let window = view?.window else {
-            clockScreenFrames[slotIndex] = .zero
+            centerScreenFrames[slotIndex] = .zero
             return
         }
-        clockScreenFrames[slotIndex] = NSRect(
+        centerScreenFrames[slotIndex] = NSRect(
             x: window.frame.minX + localFrame.minX,
             y: window.frame.minY + localFrame.minY,
             width: localFrame.width,
@@ -375,7 +382,6 @@ final class BarController {
             month: displayedMonth,
             timeZone: .current,
             contentTopInset: CGFloat(adjustedBand),
-            overlayClockText: clockLabel,
             columns: columns,
             onNavigate: { [weak self] delta in
                 guard let self else { return }
@@ -424,7 +430,7 @@ final class BarController {
 
     private func dismissPopupsForOutsideClick() {
         let point = NSEvent.mouseLocation
-        if Self.clockSlotIndex(containing: point, frames: clockScreenFrames) != nil { return }
+        if Self.centerItemIndex(containing: point, frames: centerScreenFrames) != nil { return }
         if let calendarPopup, !calendarPopup.frame.insetBy(dx: -2, dy: -2).contains(point) {
             closeCalendarPopup()
         }
@@ -438,25 +444,10 @@ final class BarController {
 
 final class BarPanelView: NSView {
     private(set) var leadingItems: [any BarItem] = []
-
-    var clockLabel: String? {
-        didSet {
-            let previous = clockHitFrame
-            performLayout()
-            clockView.label = clockLabel
-            setNeedsDisplay(BarGeometry.clockDirtyRect(
-                previous: previous,
-                current: clockHitFrame,
-                bounds: bounds
-            ))
-        }
-    }
+    private(set) var centerItem: (any BarItem)?
 
     var notchDepth: Double = 0 {
-        didSet {
-            clockView.notchDepth = notchDepth
-            needsDisplay = true
-        }
+        didSet { needsDisplay = true }
     }
 
     var notchLeftEdge: Double? {
@@ -466,23 +457,44 @@ final class BarPanelView: NSView {
         }
     }
 
-    var onClockClicked: ((NSPoint) -> Void)?
-    var onClockFrameChanged: ((NSRect?) -> Void)?
+    var onCenterClicked: ((NSPoint) -> Void)?
+    var onCenterFrameChanged: ((NSRect?) -> Void)?
 
-    private let clockView = BarClockView()
-    private var clockHitFrame: NSRect?
+    private var centerHitFrame: NSRect?
 
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        addSubview(clockView)
+    var placedItems: [any BarItem] {
+        leadingItems + [centerItem].compactMap { $0 }
     }
 
     required init?(coder: NSCoder) { fatalError("unsupported") }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+    }
 
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         performLayout()
         needsDisplay = true
+    }
+
+    func setCenterItem(_ item: (any BarItem)?) {
+        if let centerItem, centerItem !== item {
+            centerItem.onExtentChanged = nil
+            unplace(centerItem)
+        }
+        centerItem = item
+        item?.onExtentChanged = { [weak self] in self?.layoutCenterItem() }
+        performLayout()
+    }
+
+    func removeCenterItem() {
+        guard let centerItem else { return }
+        centerItem.onExtentChanged = nil
+        unplace(centerItem)
+        self.centerItem = nil
+        centerHitFrame = nil
+        onCenterFrameChanged?(nil)
     }
 
     func setLeadingItems(_ items: [any BarItem]) {
@@ -509,29 +521,31 @@ final class BarPanelView: NSView {
     }
 
     private func performLayout() {
-        let font = BarStyle.statusFont()
-
-        if let label = clockLabel {
-            let attributes: [NSAttributedString.Key: Any] = [
-                .font: font,
-                .foregroundColor: BarStyle.textColor(alpha: BarStyle.textAlpha),
-            ]
-            let size = (label as NSString).size(withAttributes: attributes)
-            let slotWidth = BarGeometry.clockSlotWidth(textWidth: ceil(size.width))
-            clockHitFrame = NSRect(x: bounds.midX - slotWidth / 2, y: 0, width: slotWidth, height: bounds.height)
-        } else {
-            clockHitFrame = nil
-        }
-        clockView.frame = clockHitFrame ?? .zero
-        clockView.isHidden = clockLabel == nil
+        layoutCenterItem()
         layoutLeadingItems()
-        onClockFrameChanged?(clockHitFrame)
+    }
+
+    private func layoutCenterItem() {
+        guard let centerItem, centerItem.extent > 0 else {
+            if let centerItem { unplace(centerItem) }
+            centerHitFrame = nil
+            onCenterFrameChanged?(nil)
+            return
+        }
+        let frame = BarGeometry.centerFrame(extent: centerItem.extent, bounds: bounds)
+        centerHitFrame = frame
+        centerItem.frame = frame
+        if !centerItem.isPlaced {
+            addSubview(centerItem)
+            centerItem.shown()
+        }
+        onCenterFrameChanged?(frame)
     }
 
     private func layoutLeadingItems() {
         let frames = BarGeometry.leadingFrames(
             extents: leadingItems.map(\.extent),
-            centerMinX: clockHitFrame?.minX,
+            centerMinX: centerHitFrame?.minX,
             notchLeftEdge: notchLeftEdge,
             bounds: bounds
         )
@@ -539,7 +553,7 @@ final class BarPanelView: NSView {
             if let frame {
                 item.frame = frame
                 if !item.isPlaced {
-                    addSubview(item, positioned: .below, relativeTo: clockView)
+                    addSubview(item, positioned: .below, relativeTo: centerItem)
                     item.shown()
                 }
             } else {
@@ -560,7 +574,7 @@ final class BarPanelView: NSView {
 
         context.setFillColor(
             NSColor.black.withAlphaComponent(
-                CGFloat(BarStyle.backgroundAlpha(solidBlackWallpaper: wallpaperSolidBlack))
+                CGFloat(BarBackground.backgroundAlpha(solidBlackWallpaper: wallpaperSolidBlack))
             ).cgColor
         )
         context.fill(bounds)
@@ -568,44 +582,12 @@ final class BarPanelView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        if let frame = clockHitFrame, frame.contains(point) {
-            onClockClicked?(point)
+        if let frame = centerHitFrame, frame.contains(point) {
+            onCenterClicked?(point)
         }
     }
 
     override var acceptsFirstResponder: Bool { false }
-}
-
-final class BarClockView: NSView {
-    var label: String? {
-        didSet { needsDisplay = true }
-    }
-
-    var notchDepth: Double = 0 {
-        didSet { needsDisplay = true }
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        guard let label else { return }
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: BarStyle.statusFont(),
-            .foregroundColor: BarStyle.textColor(alpha: BarStyle.textAlpha),
-        ]
-        let size = (label as NSString).size(withAttributes: attributes)
-        let topInset = BarGeometry.clockTextTopInset(
-            barHeight: Double(bounds.height),
-            textHeight: Double(ceil(size.height)),
-            notchDepth: notchDepth
-        )
-        let usableHeight = bounds.height - CGFloat(topInset)
-        (label as NSString).draw(
-            at: NSPoint(
-                x: bounds.midX - size.width / 2,
-                y: usableHeight / 2 - size.height / 2
-            ),
-            withAttributes: attributes
-        )
-    }
 }
 
 final class CalendarPopupPanel: NSPanel {
@@ -626,7 +608,6 @@ final class CalendarPopupPanel: NSPanel {
         month: BarCalendarSpec,
         timeZone: TimeZone,
         contentTopInset: CGFloat,
-        overlayClockText: String?,
         columns: Int,
         onNavigate: @escaping (Int) -> Void,
         onTodayRequested: @escaping () -> Void,
@@ -637,7 +618,6 @@ final class CalendarPopupPanel: NSPanel {
             month: month,
             timeZone: timeZone,
             contentTopInset: contentTopInset,
-            overlayClockText: overlayClockText,
             columns: columns,
             onNavigate: onNavigate,
             onTodayRequested: onTodayRequested,
@@ -661,10 +641,6 @@ final class CalendarPopupPanel: NSPanel {
     func redraw(with month: BarCalendarSpec) {
         view.updateMonth(month)
     }
-
-    func updateOverlayClock(_ text: String?) {
-        view.updateOverlayClock(text)
-    }
 }
 
 final class CalendarPopupView: NSView {
@@ -677,7 +653,6 @@ final class CalendarPopupView: NSView {
     static var cornerRadius: CGFloat { CalendarPopupBadgeShape.bottomRadius }
     private let contentTopInset: CGFloat
     private let columnCount: Int
-    private var overlayClockText: String?
 
     private var month: BarCalendarSpec
     private var weeks: [[Int?]] = []
@@ -699,7 +674,6 @@ final class CalendarPopupView: NSView {
         month: BarCalendarSpec,
         timeZone: TimeZone,
         contentTopInset: CGFloat,
-        overlayClockText: String?,
         columns: Int,
         onNavigate: @escaping (Int) -> Void,
         onTodayRequested: @escaping () -> Void,
@@ -708,7 +682,6 @@ final class CalendarPopupView: NSView {
         self.month = month
         self.timeZone = timeZone
         self.contentTopInset = max(0, contentTopInset)
-        self.overlayClockText = overlayClockText
         self.columnCount = columns
         self.onNavigate = onNavigate
         self.onTodayRequested = onTodayRequested
@@ -724,12 +697,6 @@ final class CalendarPopupView: NSView {
     func updateMonth(_ newMonth: BarCalendarSpec) {
         month = newMonth
         computeGrid()
-        needsDisplay = true
-    }
-
-    func updateOverlayClock(_ text: String?) {
-        guard text != overlayClockText else { return }
-        overlayClockText = text
         needsDisplay = true
     }
 

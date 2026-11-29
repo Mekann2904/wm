@@ -124,7 +124,7 @@ extension SelfTest {
         let monitors = Self.fullscreenMonitors + [
             MonitorInfo(
                 id: 912,
-                workArea: Box(x: 5120, y: BarStyle.barHeight, width: 2560, height: 1668 - BarStyle.barHeight),
+                workArea: Box(x: 5120, y: MonitorInfo.barHeight, width: 2560, height: 1668 - MonitorInfo.barHeight),
                 frame: Box(x: 5120, y: 0, width: 2560, height: 1668)
             )
         ]

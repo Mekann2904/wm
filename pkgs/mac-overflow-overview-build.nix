@@ -122,7 +122,7 @@ stdenv.mkDerivation (finalAttrs: {
       ${frameworks} \
       -o mac-overflow-overview
     swiftc -O -module-name OverflowDiagnostics -I modules/api -I modules/suites \
-      tests/DiagnosticsMain.swift tests/Bench.swift tests/InstalledPluginSuites.swift \
+      tests/DiagnosticsMain.swift tests/Bench.swift tests/BenchScan.swift tests/InstalledPluginSuites.swift \
       OverflowKit.o OverflowSelfTests.o ''${suite_objects[@]} \
       -framework Cocoa \
       -framework CoreVideo \

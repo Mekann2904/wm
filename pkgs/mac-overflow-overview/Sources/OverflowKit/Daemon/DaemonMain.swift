@@ -109,7 +109,8 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         plugins = halves.daemon.map { entry in
             let host = PluginHostHandle(engine: engine, owner: entry.name)
             let context = PluginContext(
-                config: config, host: host, settings: load.settings(for: entry.name)
+                config: config, host: host, settings: load.settings(for: entry.name),
+                stateDirectory: PluginContext.stateDirectory(for: entry.name)
             )
             let plugin = engine.serving(entry.name) { entry.type.init(context: context) }
             return (entry.name, plugin, context.settings, host)
@@ -504,7 +505,8 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
                 let settings = load.settings(for: plugins[index].name)
                 plugins[index].plugin.reload(
                     context: PluginContext(
-                        config: load.config, host: plugins[index].host, settings: settings
+                        config: load.config, host: plugins[index].host, settings: settings,
+                        stateDirectory: PluginContext.stateDirectory(for: plugins[index].name)
                     )
                 )
                 plugins[index].settings = settings

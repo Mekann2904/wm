@@ -118,6 +118,8 @@ public struct SelfTest {
         test.floatingWorkspaceFocusSnapshotRoundTrip()
         test.inactiveContextSnapshotRules()
         test.stateWriterReportsFlushFailure()
+        test.preMigrationPinKeysStillRestore()
+        test.pluginStateRoundTrip()
         test.rebuildHandoverPreservesLayout()
         test.passiveFocusCannotNavigateNeighbour()
         test.focusSelectionsAreScopedAndSingleUse()

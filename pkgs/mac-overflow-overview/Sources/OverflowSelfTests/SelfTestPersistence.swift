@@ -211,6 +211,64 @@ extension SelfTest {
         check(StatePersistence.load(from: temporary) == nil, "future snapshot versions are rejected")
     }
 
+    /// A state.json the build before plugins owned the pins wrote (version 10,
+    /// with `maximized`, `zen` and `zenMaximized` in a workspace). The decoder
+    /// keeps reading it and the engine restores its workspaces.
+    mutating func preMigrationPinKeysStillRestore() {
+        let fixture = #"{"focusedWindowID":10,"lastApplied":[{"box":{"height":750,"width":497,"x":0,"y":0},"id":10}],"monitors":[{"activeWorkspaceID":2,"displayUUID":"1A2B3C4D-5E6F-7000-8000-000000000001","monitorFrame":{"height":800,"width":1000,"x":0,"y":0},"monitorID":1,"nativeSpaceID":5,"panelWidth":380,"pinned":[],"visibleColumns":3,"windowServerSession":"fixture-session","workspaces":[{"floating":[{"disposition":"userFloating","frame":{"height":100,"width":100,"x":10,"y":10},"id":30}],"id":2,"maximized":12,"state":{"columns":[[10,11],[12]],"focused":10,"nextGroupId":1,"pageGroups":[],"viewport":0}},{"floating":[],"id":3,"state":{"columns":[[20],[21]],"focused":20,"nextGroupId":1,"pageGroups":[],"viewport":0},"zen":20,"zenMaximized":true}]}],"savedAt":1,"version":10}"#
+        guard let data = fixture.data(using: .utf8),
+            let decoded = StatePersistenceMigration.decode(data)
+        else {
+            check(false, "the pre-migration v10 fixture decodes")
+            return
+        }
+        check(StatePersistence.isValid(decoded), "the pre-migration v10 fixture is a valid snapshot")
+        check(decoded.monitors[0].workspaces.map(\.id) == [2, 3], "the fixture keeps both workspaces")
+
+        let monitor = MonitorInfo(id: 1, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+                                  frame: Box(x: 0, y: 0, width: 1000, height: 800),
+                                  uuid: "1A2B3C4D-5E6F-7000-8000-000000000001")
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        engine.spaceOfDisplay = [monitor.id: 5]
+        engine.activeSpaceID = 5
+        engine.nativeSpaceSession = "fixture-session"
+        for id in [10, 11, 12, 20, 21] {
+            engine.catalog.register(Self.isolatedRecord(WindowId(id), on: monitor, space: 5))
+        }
+        engine.catalog.register(Self.isolatedRecord(WindowId(30), on: monitor, space: 5, classification: .floatingTracked))
+        check(engine.restore(from: decoded), "the pre-migration fixture restores into a daemon on the same display and Space")
+        let workspaces = engine.store.workspaces(for: monitor.id)
+        check(workspaces.map(\.id) == [2, 3] && engine.store.activeWorkspaceIndex(for: monitor.id) == 0,
+              "both workspaces restore in order with the saved active one")
+        check(workspaces[0].state.columns == [[10, 11], [12]] && workspaces[1].state.columns == [[20], [21]],
+              "the columns restore")
+        check(workspaces[0].floating[30] == Box(x: 10, y: 10, width: 100, height: 100), "the floating placement restores")
+        check(engine.visibleColumns(on: monitor.id) == 3, "the display's column density restores")
+        check(engine.layoutPin(monitor: monitor.id, workspaceIndex: 0)?.window == 12,
+              "the maximized key still reaches the pin while the fields are the provider")
+        check(engine.layoutPin(monitor: monitor.id, workspaceIndex: 1)?.solitary == true,
+              "the zen key still reaches the pin while the fields are the provider")
+        let path = NSTemporaryDirectory() + "mac-overflow-premigration-\(UUID().uuidString).json"
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        check(StatePersistence.save(engine.snapshotForPersistence(), to: path), "the restored state saves again")
+        check(StatePersistence.load(from: path)?.monitors[0].workspaces.map(\.id) == [2, 3], "and loads back")
+    }
+
+    mutating func pluginStateRoundTrip() {
+        struct Record: Codable, Equatable { var window: WindowId; var fills: Bool }
+        let directory = URL(fileURLWithPath: NSTemporaryDirectory() + "mac-overflow-plugin-state-\(UUID().uuidString)/maximize", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory.deletingLastPathComponent()) }
+        let state = PluginState(directory: directory)
+        check(state.read(Record.self) == nil, "a plugin without a saved state reads nothing")
+        check(state.write(Record(window: 7, fills: true)), "the first write creates the directory and the file")
+        check(state.read(Record.self) == Record(window: 7, fills: true), "the state reads back")
+        check(state.write(Record(window: 8, fills: false)) && state.read(Record.self)?.window == 8, "a second write replaces the state")
+        struct Other: Decodable { var other: Int }
+        check(state.read(Other.self) == nil, "a record of another shape does not decode")
+        state.remove()
+        check(state.read(Record.self) == nil, "remove drops the file")
+    }
+
     mutating func persistedLayoutMetadataMustIndexRealColumns() {
         let monitor = Self.isolatedDisplay(902, x: 102_000)
         let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])

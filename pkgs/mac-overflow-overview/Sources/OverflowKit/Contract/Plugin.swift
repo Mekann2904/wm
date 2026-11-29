@@ -60,11 +60,19 @@ public struct PluginContext {
     public let config: Config
     public let host: any PluginHost
     public let settings: PluginSettings
+    /// The directory the plugin owns for the state it persists itself; `PluginState` keeps its file in it.
+    public let stateDirectory: URL
 
-    public init(config: Config, host: any PluginHost, settings: PluginSettings) {
+    public init(config: Config, host: any PluginHost, settings: PluginSettings, stateDirectory: URL) {
         self.config = config
         self.host = host
         self.settings = settings
+        self.stateDirectory = stateDirectory
+    }
+
+    /// `<Application Support>/mac-overflow-overview/plugins/<plugin>`; the daemon passes it for the plugin's public name.
+    public static func stateDirectory(for plugin: String) -> URL {
+        URL(fileURLWithPath: NSHomeDirectory() + "/Library/Application Support/mac-overflow-overview/plugins/\(plugin)", isDirectory: true)
     }
 }
 

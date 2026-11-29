@@ -86,8 +86,10 @@ OverflowKit	Contract	plugin	let	PluginCommandSpec.usage	public let usage: String
 OverflowKit	Contract	plugin	type	PluginContext	public struct PluginContext
 OverflowKit	Contract	plugin	let	PluginContext.config	public let config: Config
 OverflowKit	Contract	plugin	let	PluginContext.host	public let host: any PluginHost
-OverflowKit	Contract	plugin	init	PluginContext.init	public init(config: Config, host: any PluginHost, settings: PluginSettings)
+OverflowKit	Contract	plugin	init	PluginContext.init	public init(config: Config, host: any PluginHost, settings: PluginSettings, stateDirectory: URL)
 OverflowKit	Contract	plugin	let	PluginContext.settings	public let settings: PluginSettings
+OverflowKit	Contract	plugin	func	PluginContext.stateDirectory	public static func stateDirectory(for plugin: String) -> URL
+OverflowKit	Contract	plugin	let	PluginContext.stateDirectory	public let stateDirectory: URL
 OverflowKit	Contract	plugin	type	PluginHoldSpec	public struct PluginHoldSpec
 OverflowKit	Contract	plugin	init	PluginHoldSpec.init	public init(keyCode: UInt16, window: Double, request: @escaping (UInt16) -> Ipc.Request?)
 OverflowKit	Contract	plugin	let	PluginHoldSpec.keyCode	public let keyCode: UInt16
@@ -515,6 +517,12 @@ OverflowKit	Support	plugin	var	PluginSettings.report	public var report: [ConfigI
 OverflowKit	Support	plugin	func	PluginSettings.string	public func string(_ key: String, default fallback: String) -> String
 OverflowKit	Support	plugin	func	PluginSettings.stringArray	public func stringArray(_ key: String, default fallback: [String]) -> [String]
 OverflowKit	Support	plugin	var	PluginSettings.unread	public var unread: Set<String>
+OverflowKit	Support	plugin	type	PluginState	public struct PluginState
+OverflowKit	Support	plugin	let	PluginState.fileURL	public let fileURL: URL
+OverflowKit	Support	plugin	init	PluginState.init	public init(directory: URL)
+OverflowKit	Support	plugin	func	PluginState.read	public func read<Value: Decodable>(_ type: Value.Type) -> Value?
+OverflowKit	Support	plugin	func	PluginState.remove	public func remove()
+OverflowKit	Support	plugin	func	PluginState.write	@discardableResult public func write<Value: Encodable>(_ value: Value) -> Bool
 OverflowKit	UI	plugin	type	SidePanelButtonController	public final class SidePanelButtonController
 OverflowKit	UI	plugin	var	SidePanelButtonController.hitFrame	public var hitFrame: NSRect?
 OverflowKit	UI	plugin	init	SidePanelButtonController.init	public init()

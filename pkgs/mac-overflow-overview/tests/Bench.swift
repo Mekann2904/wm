@@ -17,9 +17,13 @@ enum Bench {
         return errors
     }
 
-    private final class ScanScript {
+    final class ScanScript {
         var ids: Set<WindowId> = []
         var updates: [WindowId: Box] = [:]
+    }
+
+    static func buildFixture(windows: Int) -> (engine: Engine, script: ScanScript, all: [WindowId], nudge: WindowRecord) {
+        buildEngine(windows: windows)
     }
 
     private static func buildEngine(windows: Int) -> (engine: Engine, script: ScanScript, all: [WindowId], nudge: WindowRecord) {

@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 
@@ -53,6 +54,48 @@ enum BenchScan {
             )
         )
         return parsed > 0 ? 0 : 1
+    }
+
+    // Idle-tick probes time the two fixed-rate timers of a quiet daemon on a
+    // fixture engine: the 10 Hz pointer poll (pointer location + the focus
+    // hit test it runs) and the primary-display flip height the location needs.
+    static func runTick(_ arguments: [String]) -> Int32 {
+        var iterations = 2000
+        if let flag = arguments.firstIndex(of: "--iterations"), arguments.count > flag + 1,
+            let value = Int(arguments[flag + 1]), value > 0
+        {
+            iterations = value
+        }
+        let (engine, _, ids, _) = Bench.buildFixture(windows: 30)
+        guard let first = engine.catalog.records[ids[0]] else { return 1 }
+        let point = Point(x: first.frame.x + 5, y: first.frame.y + 5)
+        func median(_ values: [Double]) -> Double {
+            let ordered = values.sorted()
+            return ordered[ordered.count / 2]
+        }
+        var location: [Double] = []
+        var screens: [Double] = []
+        var tick: [Double] = []
+        func now() -> UInt64 { DispatchTime.now().uptimeNanoseconds }
+        func micros(_ from: UInt64) -> Double { Double(now() - from) / 1_000 }
+        for _ in 0..<iterations {
+            var start = now()
+            _ = engine.pointerLocation()
+            location.append(micros(start))
+            start = now()
+            _ = NSScreen.screens.first?.frame.maxY
+            screens.append(micros(start))
+            start = now()
+            _ = engine.focusWindow(at: point, surfaces: { [] })
+            tick.append(micros(start))
+        }
+        print(
+            String(
+                format: "tick windows=%d iterations=%d pointer-location=%.1fus nsscreen-first=%.1fus pointer-tick=%.1fus",
+                ids.count, iterations, median(location), median(screens), median(tick)
+            )
+        )
+        return 0
     }
 
     // Settle probes read a handful of frames back from the window server after a

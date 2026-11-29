@@ -22,7 +22,10 @@ enum Diagnostics {
         if arguments.contains("--bench-probe") {
             exit(BenchScan.runProbe(arguments))
         }
-        FileHandle.standardError.write(Data("usage: overflow-diagnostics [--self-test | --bench | --bench-scan [--iterations N]]\n".utf8))
+        if arguments.contains("--bench-tick") {
+            exit(BenchScan.runTick(arguments))
+        }
+        FileHandle.standardError.write(Data("usage: overflow-diagnostics [--self-test | --bench | --bench-scan [--iterations N] | --bench-probe | --bench-tick]\n".utf8))
         exit(2)
     }
 }

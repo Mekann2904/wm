@@ -59,10 +59,10 @@ if (( panel_window == 0 )); then
   exit 1
 fi
 
-member=$(python3 - "$panel_window" <<'EOF'
+member=$(python3 - "$panel_window" "$cli" <<'EOF'
 import json, subprocess, sys
 panel_id = int(sys.argv[1])
-x = json.loads(subprocess.check_output(["mac-overflow-overview", "status"]))
+x = json.loads(subprocess.check_output([sys.argv[2], "status"]))
 for mon in x["monitors"]:
     for ws in mon["workspaces"]:
         if panel_id in [w for column in ws["columns"] for w in column] or panel_id in ws["floating"]:

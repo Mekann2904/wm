@@ -76,8 +76,11 @@ enum BenchScan {
         var location: [Double] = []
         var screens: [Double] = []
         var tick: [Double] = []
+        var map: [Double] = []
+        var scan: [Double] = []
         func now() -> UInt64 { DispatchTime.now().uptimeNanoseconds }
         func micros(_ from: UInt64) -> Double { Double(now() - from) / 1_000 }
+        let probe = first.windowID
         for _ in 0..<iterations {
             var start = now()
             _ = engine.pointerLocation()
@@ -88,11 +91,17 @@ enum BenchScan {
             start = now()
             _ = engine.focusWindow(at: point, surfaces: { [] })
             tick.append(micros(start))
+            start = now()
+            _ = engine.assignments[probe]
+            map.append(micros(start))
+            start = now()
+            _ = engine.store.location(of: probe)
+            scan.append(micros(start))
         }
         print(
             String(
-                format: "tick windows=%d iterations=%d pointer-location=%.1fus nsscreen-first=%.1fus pointer-tick=%.1fus",
-                ids.count, iterations, median(location), median(screens), median(tick)
+                format: "tick windows=%d iterations=%d pointer-location=%.1fus nsscreen-first=%.1fus pointer-tick=%.1fus assignment-map=%.1fus location-scan=%.1fus",
+                ids.count, iterations, median(location), median(screens), median(tick), median(map), median(scan)
             )
         )
         return 0

@@ -14,7 +14,11 @@ enum Diagnostics {
             exit(failures == 0 ? 0 : 1)
         }
         if arguments.contains("--bench") {
-            exit(Bench.run())
+            // BENCH_ROUNDS repeats the whole bench in one process so `sample` can profile it.
+            let rounds = Int(ProcessInfo.processInfo.environment["BENCH_ROUNDS"] ?? "") ?? 1
+            var errors: Int32 = 0
+            for _ in 0..<max(rounds, 1) { errors += Bench.run() }
+            exit(errors)
         }
         if arguments.contains("--bench-scan") {
             exit(BenchScan.run(arguments))

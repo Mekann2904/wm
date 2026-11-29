@@ -35,6 +35,10 @@ enum Bench {
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [a.id: 7, b.id: 8]
         engine.stateWriter = StateWriter { _ in true }
+        // The fixture's pid does not exist: without this the applier would spend
+        // ~1 ms per write in bootstrap_look_up2 on the ax lane, and that noise
+        // would reach the main thread's timings through the applier's locks.
+        engine.applier.onWrite = { _, _, _ in true }
 
         let tiledA: Int
         let floatingA: Int

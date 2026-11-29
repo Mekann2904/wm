@@ -193,7 +193,7 @@ self-testはpluginのdirectoryに置く自由関数 (`func name(_ test: inout Se
 | `plugins/Launcher/` | `Plugin.swift` 入口。daemon half。 `LauncherArguments.swift` 起動引数の分割とsocket pathの置換 (pure)。 `LauncherSettings.swift` tap countごとの6 key。 `SelfTestLauncher.swift` self-test。 |
 | `plugins/Transitions/` | `Plugin.swift` 入口。daemon half。遷移portの主張。 `TransitionController.swift` portの実装。glide・slide・cover・prewarm。 `TransitionPlan.swift` pan glideの計画 (pure)。 `Animator.swift` CADisplayLinkのbezier補間。 `WorkspaceSlide.swift` displayごとのcover panel。 `WorkspaceSlideProxy.swift` monitorごとのcover。 `SelfTestTransitions.swift` self-test。 |
 | `plugins/Wallpaper/` | `Plugin.swift` 入口。daemon half。 `WallpaperPanel.swift` 左端の壁紙picker。 `WallpaperSettings.swift` `directory`の検証。 `SelfTestWallpaperPanel.swift` self-test。 |
-| `tests/` | `RuntimeLatencyMonitor.swift` CGWindowListによるframe cluster計測。 `Bench.swift` 開発用の`Bench`。 `DiagnosticsMain.swift` installしない診断binaryの入口 (`--self-test`、`--bench`)。 `InstalledPluginSuites.swift` pluginのsuiteの合成根 (生成物)。 |
+| `tests/` | `RuntimeLatencyMonitor.swift` CGWindowListによるframe cluster計測。 `Bench.swift` 開発用の`Bench`。 `BenchScan.swift` window listとsettle probeの計測 harness。 `DiagnosticsMain.swift` installしない診断binaryの入口 (`--self-test`、`--bench`)。 `InstalledPluginSuites.swift` pluginのsuiteの合成根 (生成物)。 |
 
 ## statusの`delivery`
 

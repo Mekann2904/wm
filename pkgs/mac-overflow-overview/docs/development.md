@@ -10,7 +10,7 @@
 nix-build -E 'with import <nixpkgs> {}; callPackage ./pkgs/mac-overflow-overview.nix {}'
 ```
 
-`checkPhase`がbuildした`overflow-diagnostics --self-test`を走らせる。installされるbinaryにはsuiteもbenchもlinkしない (`tests/nix-minimal-core.sh`が`nm`で確かめる)。出力は`model tests passed`の1行で、AXとScreenCaptureKitの実機挙動は手動で確かめる。coreのsuiteは`Sources/OverflowSelfTests/`、benchと診断の入口は`tests/`に入る。barのsuiteは`Sources/OverflowSelfTests/Bar/`にあり、生成物の`OptionalSuites.swift`が`barSuites()`で呼ぶ (pluginのないbuildではこのdirectoryをcompileせず、`barSuites()`は空)。checkoutでは`swift build && "$(swift build --show-bin-path)/overflow-diagnostics" --self-test`が同じsuiteをpluginのsuiteごと走らせる。
+`overflow-diagnostics --bench`、`--bench-scan`、`--bench-probe`、`--bench-tick`がrelease buildの計測 (fixtureはAXに書かない。`BENCH_ROUNDS=n`で`--bench`を同一processで反復し`sample`に載る)。`checkPhase`がbuildした`overflow-diagnostics --self-test`を走らせる。installされるbinaryにはsuiteもbenchもlinkしない (`tests/nix-minimal-core.sh`が`nm`で確かめる)。出力は`model tests passed`の1行で、AXとScreenCaptureKitの実機挙動は手動で確かめる。coreのsuiteは`Sources/OverflowSelfTests/`、benchと診断の入口は`tests/`に入る。barのsuiteは`Sources/OverflowSelfTests/Bar/`にあり、生成物の`OptionalSuites.swift`が`barSuites()`で呼ぶ (pluginのないbuildではこのdirectoryをcompileせず、`barSuites()`は空)。checkoutでは`swift build && "$(swift build --show-bin-path)/overflow-diagnostics" --self-test`が同じsuiteをpluginのsuiteごと走らせる。
 
 pi拡張の報告形式は、checkoutでは`plugins/AgentMonitor/integrations/pi-agent-state.ts`から、install済みbinaryでは`../share/mac-overflow-overview/AgentMonitor/integrations/pi-agent-state.ts`で確かめる。
 
@@ -194,7 +194,7 @@ self-testはpluginのdirectoryに置く自由関数 (`func name(_ test: inout Se
 | `plugins/Zen/` | `Plugin.swift` 入口。daemon half。`zen`。zenのlayout override。 `SelfTestZen.swift` self-test。 `ZenRules.swift` zenの面積と枠、`[plugin.zen]`。 |
 | `plugins/Transitions/` | `Plugin.swift` 入口。daemon half。遷移portの主張。 `TransitionController.swift` portの実装。glide・slide・cover・prewarm。 `TransitionPlan.swift` pan glideの計画 (pure)。 `Animator.swift` CADisplayLinkのbezier補間。 `WorkspaceSlide.swift` displayごとのcover panel。 `WorkspaceSlideProxy.swift` monitorごとのcover。 `SelfTestTransitions.swift` self-test。 |
 | `plugins/Wallpaper/` | `Plugin.swift` 入口。daemon half。 `WallpaperPanel.swift` 左端の壁紙picker。 `WallpaperSettings.swift` `directory`の検証。 `SelfTestWallpaperPanel.swift` self-test。 |
-| `tests/` | `RuntimeLatencyMonitor.swift` CGWindowListによるframe cluster計測。 `Bench.swift` 開発用の`Bench` (fixtureは`onWrite`でAXに書かない。`BENCH_ROUNDS=n`で同一processで反復し`sample`に載る)。 `BenchScan.swift` window list、settle probe、idle tick (`--bench-tick`) の計測 harness。 `DiagnosticsMain.swift` installしない診断binaryの入口 (`--self-test`、`--bench`)。 `InstalledPluginSuites.swift` pluginのsuiteの合成根 (生成物)。 |
+| `tests/` | `RuntimeLatencyMonitor.swift` CGWindowListによるframe cluster計測。 `Bench.swift` 開発用の`Bench`。fixtureはAXに書かない。 `BenchScan.swift` window list・settle probe・idle tickの計測。 `DiagnosticsMain.swift` installしない診断binaryの入口 (`--self-test`、`--bench`)。 `InstalledPluginSuites.swift` pluginのsuiteの合成根 (生成物)。 |
 
 ## statusの`delivery`
 

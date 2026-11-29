@@ -94,6 +94,10 @@ final class PluginHostHandle: PluginHost {
         engine.add(chord: chord)
     }
 
+    @discardableResult func add(optionTap: PluginTapSpec) -> Bool {
+        engine.add(optionTap: optionTap)
+    }
+
     func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool) {
         engine.applyFrame(id, frame, on: monitor, forceSize: forceSize)
     }
@@ -194,6 +198,16 @@ extension Engine {
             return false
         }
         return chords.add(chord, owner: owner)
+    }
+
+    @discardableResult public func add(optionTap: PluginTapSpec) -> Bool {
+        guard let owner = pluginBeingServed else {
+            refusePluginRegistration(
+                "option tap \(optionTap.count) refused: a plugin registers its taps while it is constructed"
+            )
+            return false
+        }
+        return optionTaps.add(optionTap, owner: owner)
     }
 
     @discardableResult func claimFloatingWindow(_ id: WindowId, owner: String) -> Bool {

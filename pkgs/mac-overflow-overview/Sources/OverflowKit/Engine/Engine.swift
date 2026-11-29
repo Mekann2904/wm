@@ -81,6 +81,7 @@ final class Engine {
     let panelChanged = Observers()
     let commands = PluginCommands()
     let chords = PluginChords()
+    let optionTaps = PluginTaps()
     var pluginBeingServed: String?
     var layoutExtension: (any LayoutExtension)?
 

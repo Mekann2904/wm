@@ -31,6 +31,18 @@ public struct Chord: Hashable {
     }
 }
 
+public struct PluginTapSpec {
+    public let count: Int
+    public let request: Ipc.Request
+    public let isEnabled: () -> Bool
+
+    public init(count: Int, request: Ipc.Request, isEnabled: @escaping () -> Bool) {
+        self.count = count
+        self.request = request
+        self.isEnabled = isEnabled
+    }
+}
+
 public struct PluginChordSpec {
     public let keyCode: UInt16
     public let modifiers: ChordModifiers

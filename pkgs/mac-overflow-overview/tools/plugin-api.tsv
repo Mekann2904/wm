@@ -66,6 +66,7 @@ OverflowKit	Contract	plugin	let	PluginContext.settings	public let settings: Plug
 OverflowKit	Contract	plugin	type	PluginHost	public protocol PluginHost: AnyObject
 OverflowKit	Contract	plugin	func	PluginHost.activeWorkspace	func activeWorkspace(for monitor: MonitorId) -> Workspace?
 OverflowKit	Contract	plugin	func	PluginHost.add	@discardableResult func add(chord: PluginChordSpec) -> Bool
+OverflowKit	Contract	plugin	func	PluginHost.add	@discardableResult func add(optionTap: PluginTapSpec) -> Bool
 OverflowKit	Contract	plugin	func	PluginHost.applyFrame	func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool)
 OverflowKit	Contract	plugin	func	PluginHost.claim	func claim(inputExtension: any InputExtension) -> Bool
 OverflowKit	Contract	plugin	func	PluginHost.claim	func claim(layoutExtension: any LayoutExtension) -> Bool
@@ -84,6 +85,11 @@ OverflowKit	Contract	plugin	func	PluginHost.setOverlayRetreat	func setOverlayRet
 OverflowKit	Contract	plugin	func	PluginHost.setZen	@discardableResult func setZen(on: Bool) -> Bool
 OverflowKit	Contract	plugin	func	PluginHost.workspaces	func workspaces(for monitor: MonitorId) -> [Workspace]
 OverflowKit	Contract	plugin	func	PluginHost.zenArea	func zenArea(for monitor: MonitorInfo) -> Box
+OverflowKit	Contract	plugin	type	PluginTapSpec	public struct PluginTapSpec
+OverflowKit	Contract	plugin	let	PluginTapSpec.count	public let count: Int
+OverflowKit	Contract	plugin	init	PluginTapSpec.init	public init(count: Int, request: Ipc.Request, isEnabled: @escaping () -> Bool)
+OverflowKit	Contract	plugin	let	PluginTapSpec.isEnabled	public let isEnabled: () -> Bool
+OverflowKit	Contract	plugin	let	PluginTapSpec.request	public let request: Ipc.Request
 OverflowKit	Contract	plugin	type	PopupTitle	public struct PopupTitle: Equatable
 OverflowKit	Contract	plugin	init	PopupTitle.init	public init(symbol: String, label: String)
 OverflowKit	Contract	plugin	let	PopupTitle.label	public let label: String

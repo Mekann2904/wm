@@ -316,10 +316,10 @@ same binaryの`mac-overflow-overview bar` processがstatus barを描く (daemon�
 | `Windows/` | 4 | 4 |
 | `Contract/` | 5 | 6 |
 | `Bar/` | 6 | 2 |
-| `Engine/` | 7 | 38 |
+| `Engine/` | 7 | 39 |
 | `UI/` | 8 | 5 |
 | `Daemon/` | 9 | 4 |
-| `OverflowSelfTests/` | 9 | 50 |
+| `OverflowSelfTests/` | 9 | 51 |
 | `AgentMonitor/` | 10 | 7 |
 | `BarClock/` | 10 | 6 |
 | `CapsOverlay/` | 10 | 5 |
@@ -402,6 +402,7 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `Contract/BarPlugin.swift` | barのpluginのprotocol (`BarPlugin`: `init(context:)`、`start`、`stop`、slotごとにitemを返す`makeItem(for:)`) とそのcontext (`BarContext`: `settings`だけ)。public surfaceは`tools/plugin-api.tsv`に記録される |
 | `Engine/PluginHost.swift` | `PluginHostHandle` (pluginごとに1つ。`PluginHost`の操作を`Engine`へ転送し、floating windowの主張と解放だけはそのpluginの名前で出す) と`Engine`側の実装。pluginのengine操作はここを通る。commandの登録は`PluginCommands` (`<plugin>:<verb>`の規則と同じ名前の再登録を拒む)、chordの登録は`PluginChords`で、`serving(_:_:)`で囲んだpluginの構築の間だけそのpluginのものになる |
 | `Engine/PluginChords.swift` | pluginのchord registry (`PluginChords`)。既定のchordと、先に登録したpluginのあるchordは拒む (stderrに1行、ownerとcommandを並べる)。lookupは登録したchordと修飾子の完全一致で、`isEnabled`がfalseのchordは何も返さない |
+| `Engine/PluginTaps.swift` | pluginのOption tap registry (`PluginTaps`)。tap countは2か3だけで、その外と先に登録したpluginのあるcountは拒む (stderrに1行、ownerとcount、先のownerはcommandも並べる)。`request(count:)`は未登録と`isEnabled`がfalseのcountに何も返さない |
 | `Engine/KeyBindings.swift` | keymapのdata: key名 (`KeyNames`)、既定のchord表 (`KeyBindings.default`)、chord textのparseと表示、`[binds]`の解決 (`resolve`: userのtableと、落とした行のissue) |
 | `Engine/EngineReconcile.swift` | 2秒reconcile・盲目guard・採用・drift-heal・画面再構築 |
 | `Engine/EngineRecovery.swift` | 所有者のないtiled/floating recordの回収と、非active workspaceの駐機逸脱修復。既存layout・選択・所有者は保持 |
@@ -450,6 +451,7 @@ moduleはcoreの`OverflowKit`と`OverflowSelfTests`、およびpluginごとの1�
 | `OverflowSelfTests/SelfTestPluginCommands.swift` | pluginのcommand名前空間の規則 (`<plugin>:<verb>`、core名・他pluginのprefix・空や大文字のverbの拒否、同じ名前の再登録の拒否) と`Ipc.coreCommandNames`の両方向の固定 |
 | `OverflowSelfTests/SelfTestKeyBindings.swift` | keymapのdata: 既定のchord表が67行のfixture (`DefaultChordFixture`。READMEの既定の表はここから照合する) と等しいこと、key名、chord text、`[binds]`の行の保持と解決 (quoted/bare、`none`、installしていないcommand、二重登録)、`KeyMap`のlookup順 |
 | `OverflowSelfTests/SelfTestPluginChords.swift` | pluginのchord registry (登録・owner・disabled・修飾子の完全一致・既定のchordと重複の拒否とその行) と、`Engine.serving`の間だけ`add(chord:)`が受かること |
+| `OverflowSelfTests/SelfTestOptionTap.swift` | pluginのOption tap registry (2と3の登録・disabled・未登録のcount・範囲外の拒否とその行・重複の拒否とその行・`Engine.serving`の間だけ`add(optionTap:)`が受かること) と、`OptionTapWatch`の規則 (2 tapの即時発火と0.3秒の待ち、3 tap、長押しとchordのreset) |
 | `OverflowSelfTests/SelfTestFloatingClaims.swift` | floating windowの主張のgate: 2人のownerが1つのwindowを主張して両方が記録されること、片方の解放でもう片方が残ること、最後のownerの解放、主張していないownerの解放が何も変えないこと、`releaseOwnedWindow`で全ownerの主張が落ちること、ownerなしの主張の拒否とその1行、同じengineへの2つのhandleが各自の名前で主張し自分の名前でだけ解放すること、主張がhandleより長生きすること、scanと採用がunionを読むこと |
 | `OverflowSelfTests/SelfTestConfigIssues.swift` / `OverflowSelfTests/SelfTestSettings.swift` | 寛容なparseのgate (悪い値・範囲・captureのcross pair・未知keyのhint・parseできない行・誤った名前のsection・legacy `[panel]` key・claimされないsection・fixture config) と`PluginSettings` cursor (fallback・malformed value・未読key・`fail`)、statusの`configIssues` |
 | `OverflowSelfTests/SelfTestConfigRender.swift` | nixの`settings`からrenderした設定文 (`tools/config-render-check.py`が書くliteral) を`Config.parse`で読むgate (root key、section、dotted section、`panel.app.<n>`の並びとkey、plugin sectionのbooleanとquoted string、小数、list、`[binds]`の2つのchord、issueなし) と、`--config PATH`のparseのgate (先頭で読む、default path、`PATH`なしの拒否、先頭以外は通常の引数) |

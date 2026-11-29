@@ -37,6 +37,7 @@ stdenv.mkDerivation (finalAttrs: {
       "tools"
       "tests"
       "README.md"
+      "docs/development.md"
       "Package.swift"
       "embed-svg.py"
     ]);

@@ -9,7 +9,7 @@ extension SelfTest {
         geometryMapping()
         notchPlacement()
         calendarPopupRules()
-        dnsSwitchRules()
+        dnsPopupRules()
         styleConstantsParity()
         barPanelViewLifetimeRules()
     }
@@ -195,72 +195,7 @@ extension SelfTest {
         )
     }
 
-    private mutating func dnsSwitchRules() {
-        check(
-            DnsControl.classify(getDnsServersOutput: "There aren't any DNS Servers set on Wi-Fi.\n") == .provider(.dhcp),
-            "unset manual servers classify as DHCP (manual解除状態)"
-        )
-        check(
-            DnsControl.classify(getDnsServersOutput: DnsProvider.cloudflare.servers.joined(separator: "\n")) == .provider(.cloudflare),
-            "the exact Cloudflare set classifies as Cloudflare"
-        )
-        check(
-            DnsControl.classify(getDnsServersOutput: DnsProvider.google.servers.reversed().joined(separator: "\n")) == .provider(.google),
-            "classification is order-insensitive"
-        )
-        check(
-            DnsControl.classify(getDnsServersOutput: "1.1.1.1\n9.9.9.9") == .custom,
-            "unknown server sets classify as custom instead of guessing"
-        )
-        check(
-            DnsControl.classify(getDnsServersOutput: "") == .custom,
-            "failed/empty reads classify as custom rather than DHCP"
-        )
-        check(
-            DnsControl.setDnsServersArguments(provider: .dhcp) == ["-setdnsservers", "Wi-Fi", "empty"],
-            "DHCP clears manual servers via empty"
-        )
-        check(
-            Array(DnsControl.setDnsServersArguments(provider: .cloudflare).dropFirst(2)) == DnsProvider.cloudflare.servers,
-            "providers pass their full v4+v6 server list to networksetup"
-        )
-        check(
-            DnsProvider.dhcp.servers.isEmpty && !DnsProvider.cloudflare.servers.isEmpty,
-            "DHCP carries no manual servers while providers do"
-        )
-        check(
-            DnsLatency.parseDigQueryTime(";; Query time: 26 msec\n;; SERVER: 1.1.1.1#53(1.1.1.1)") == 26,
-            "dig +stats query time parsing takes the first msec value"
-        )
-        check(
-            DnsLatency.parseDigQueryTime(";; communications error to 1.2.3.4#53: connection refused") == nil,
-            "dig failures yield no sample instead of a bogus zero"
-        )
-        let scutilFixture = """
-        DNS configuration
-
-        resolver #1
-          search domain[0] : tail123456.ts.net
-          nameserver[0] : 100.100.100.100
-          nameserver[1] : fd7a:115c:a1e0::53
-          if_index : 19 (utun4)
-
-        resolver #2
-          nameserver[0] : 2001:db8:50c4:7500:3ae0:8eff:fe5b:c7e
-          nameserver[1] : 192.168.1.1
-          if_index : 11 (en0)
-        """
-        check(
-            DnsLatency.systemResolverServers(scutilDnsOutput: scutilFixture)
-                == ["2001:db8:50c4:7500:3ae0:8eff:fe5b:c7e", "192.168.1.1"],
-            "system resolvers exclude Tailscale MagicDNS and keep scutil order"
-        )
-        check(
-            DnsLatency.measurementTarget(provider: .dhcp, systemResolvers: ["192.168.1.1"]) == "192.168.1.1"
-                && DnsLatency.measurementTarget(provider: .cloudflare, systemResolvers: ["192.168.1.1"]) == "1.1.1.1"
-                && DnsLatency.measurementTarget(provider: .dhcp, systemResolvers: []) == nil,
-            "latency targets: providers hit their primary server, DHCP hits the live system resolver"
-        )
+    private mutating func dnsPopupRules() {
         check(
             near(CalendarPopupPanel.defaultHeight, 500),
             "the two-column popup keeps the historical 500pt height — DNS is added beside, not below"
@@ -280,7 +215,7 @@ extension SelfTest {
             "controller popup reflects desktop/game companion modes and unavailable state"
         )
         let sectionFrames = BarGeometry.sectionFrames(
-            extents: [DnsSectionItem().extent, ControllerCardItem().extent],
+            extents: [FixtureItem(164).extent, ControllerCardItem().extent],
             leftColumnWidth: 307,
             titleBottom: CalendarPopupPanel.titleBottom
         )
@@ -289,14 +224,6 @@ extension SelfTest {
               return controller.minY >= 16 && controller.maxY < dnsCards.minY
             }(),
             "controller mode switch fits below DNS cards without overlapping the popup edge"
-        )
-        check(
-            BarAssets.cloudflareIcon != nil && BarAssets.googleIcon != nil,
-            "the DNS provider SVGs decode from the Nix-generated asset table"
-        )
-        check(
-            (BarAssets.cloudflareIcon?.size.width ?? 0) > 1 && (BarAssets.googleIcon?.size.width ?? 0) > 1,
-            "DNS provider marks embed at real intrinsic sizes too"
         )
     }
 

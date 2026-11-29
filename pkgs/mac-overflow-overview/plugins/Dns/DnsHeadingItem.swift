@@ -1,4 +1,5 @@
 import AppKit
+import OverflowKit
 
 final class DnsHeadingItem: NSView, BarItem {
     static let title = "DNS"

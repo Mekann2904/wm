@@ -36,7 +36,6 @@ stdenv.mkDerivation (finalAttrs: {
       "plugins"
       "tools"
       "tests"
-      "Assets"
       "README.md"
       "Package.swift"
       "embed-svg.py"

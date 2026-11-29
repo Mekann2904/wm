@@ -26,15 +26,10 @@ final class BarController {
     private var clockLabel: String?
     private var clockTimer: Timer?
 
-    private let dnsSwitcher = DnsSwitchController()
-
-    private let dnsLatency = DnsLatencyController()
-
     private let controllerModeClient = ControllerModeClient()
     private var controllerModeState: ControllerModeViewState = .checking
     private var controllerModePollTimer: Timer?
     private var controllerModeRequestInFlight = false
-    private var dnsSection: DnsSectionItem?
     private var controllerCard: ControllerCardItem?
 
     private var calendarPopup: CalendarPopupPanel?
@@ -165,23 +160,16 @@ final class BarController {
     func makeItems(for slot: BarSlot) -> [any BarItem] {
         let own: [any BarItem]
         switch slot {
-        case .leading:
+        case .leading, .heading:
             own = []
-        case .heading:
-            own = [DnsHeadingItem()]
         case .section:
-            let dns = DnsSectionItem()
-            dns.selection = dnsSwitcher.selection
-            dns.latency = dnsLatency.milliseconds
-            dns.onSelected = { [weak self] in self?.applyDnsProvider($0) }
             let controller = ControllerCardItem()
             controller.mode = controllerModeState
             controller.onToggle = { [weak self] in self?.toggleControllerModeFromPopup() }
-            dnsSection = dns
             controllerCard = controller
-            own = [dns, controller]
+            own = [controller]
         }
-        return own + barPlugins.compactMap { $0.plugin.makeItem(for: slot) }
+        return barPlugins.compactMap { $0.plugin.makeItem(for: slot) } + own
     }
 
     private static func makeBarPanel(initialFrame: NSRect) -> NSPanel {
@@ -427,18 +415,6 @@ final class BarController {
         popup.orderFrontRegardless()
         calendarPopup = popup
         startControllerModePolling()
-        dnsSwitcher.read { [weak self] selection in
-            self?.dnsSection?.selection = selection
-        }
-        dnsLatency.measure { [weak self] results in
-            self?.dnsSection?.latency = results
-        }
-    }
-
-    private func applyDnsProvider(_ provider: DnsProvider) {
-        dnsSwitcher.apply(provider) { [weak self] selection in
-            self?.dnsSection?.selection = selection
-        }
     }
 
     private func requestControllerMode(toggle: Bool) {
@@ -480,7 +456,6 @@ final class BarController {
         calendarPopup?.view.removeBarItems()
         calendarPopup?.orderOut(nil)
         calendarPopup = nil
-        dnsSection = nil
         controllerCard = nil
     }
 

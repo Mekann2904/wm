@@ -16,9 +16,9 @@ TARGETS = (
      os.path.join("plugins", "AgentMonitor", "EmbeddedBarAssets.swift"),
      "AgentAssets",
      (("pi", "#000=#fff"), ("codex", "currentColor=#fff"))),
-    ("Assets",
-     os.path.join("Sources", "OverflowKit", "Bar", "EmbeddedBarAssets.swift"),
-     "BarAssets",
+    (os.path.join("plugins", "Dns", "Assets"),
+     os.path.join("plugins", "Dns", "EmbeddedBarAssets.swift"),
+     "DnsAssets",
      (("cloudflare", "currentColor=#fff"), ("google", "currentColor=#fff"))),
 )
 HEADER = (
@@ -185,7 +185,7 @@ def self_test():
                 "codex": '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="10" height="10">'
                          '<path fill="currentColor" d="m1 2a3 3 0 101 1"/></svg>\n',
             },
-            "Assets": {
+            os.path.join("plugins", "Dns", "Assets"): {
                 "cloudflare": '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">'
                               '<path fill="currentColor" d="M0 0 L24 0 24 24z"/></svg>\n',
                 "google": '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">'
@@ -254,7 +254,7 @@ def self_test():
     if all(checks):
         print("SELF-TEST PASSED: %d checks; a fixture pair of SVGs is recolored, resized to its view box and path-normalized, "
               "a matching file passes, a missing file, a hand-edited icon and an extra line each fail on their first differing line, "
-              "and the bar's own asset file is written by --write and passes --check"
+              "and the DNS plugin's asset file is written by --write and passes --check"
               % len(checks))
         return 0
     print("SELF-TEST FAILED: %s" % checks)

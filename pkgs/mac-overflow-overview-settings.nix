@@ -142,6 +142,12 @@ lib.modules.evalModules {
                 };
                 default = { };
               };
+              dns = mkOption {
+                type = types.submodule {
+                  options = { };
+                };
+                default = { };
+              };
               kitty-tint = mkOption {
                 type = types.submodule {
                   options = { };

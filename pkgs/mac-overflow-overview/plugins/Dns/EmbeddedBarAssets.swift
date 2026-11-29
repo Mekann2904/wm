@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-enum BarAssets {
+enum DnsAssets {
     private static func svg(_ encoded: String) -> NSImage? {
         guard let data = Data(base64Encoded: encoded),
               let image = NSImage(data: data) else { return nil }

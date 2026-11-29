@@ -1,4 +1,5 @@
 import AppKit
+import OverflowKit
 
 final class DnsSectionItem: NSView, BarItem {
     static let cardHeight: CGFloat = 48
@@ -7,6 +8,7 @@ final class DnsSectionItem: NSView, BarItem {
 
     var onExtentChanged: (() -> Void)?
     var onSelected: ((DnsProvider) -> Void)?
+    var onShown: (() -> Void)?
 
     var selection: DnsSelection = .pending {
         didSet {
@@ -54,9 +56,9 @@ final class DnsSectionItem: NSView, BarItem {
             let iconFrame = NSRect(x: frame.minX + 14, y: frame.midY - 9, width: 18, height: 18)
             switch provider {
             case .cloudflare:
-                BarAssets.cloudflareIcon?.draw(in: iconFrame)
+                DnsAssets.cloudflareIcon?.draw(in: iconFrame)
             case .google:
-                BarAssets.googleIcon?.draw(in: iconFrame)
+                DnsAssets.googleIcon?.draw(in: iconFrame)
             case .dhcp:
                 let routerConfig = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium)
                     .applying(NSImage.SymbolConfiguration(hierarchicalColor: .white))
@@ -94,5 +96,9 @@ final class DnsSectionItem: NSView, BarItem {
         for (index, provider) in DnsProvider.allCases.enumerated() where cardFrame(at: index).contains(point) {
             onSelected?(provider)
         }
+    }
+
+    func shown() {
+        onShown?()
     }
 }

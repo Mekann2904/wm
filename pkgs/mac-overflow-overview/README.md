@@ -561,7 +561,7 @@ commandは`launcher:double-tap`と`launcher:triple-tap`で、そのcountを1回�
 
 ### barに表示するplugin
 
-`Feature`が`BarPlugin`にもconformすると、`bar` processもそのpluginを構築する。contextは`BarContext`で、`settings`だけを持つ (engine・`host`・`events`はdaemonのもので、barは持たない)。
+`Feature`が`BarPlugin`にもconformすると、`bar` processもそのpluginを構築する。contextは`BarContext`で、`settings`だけを持つ (engine・`host`はdaemonのもので、barは持たない)。
 
 - `init(context:)` — `BarMain.run`が`Config.load`の後に合成根の順で構築する。`context.settings`は`[plugin.<name>]`のcursorである
 - `makeItem(for:)` — slotごとに1回。`.center`と`.leading`はdisplayごとに1つ、`.body`・`.heading`・`.section`はpopupを開くたびに1つずつ

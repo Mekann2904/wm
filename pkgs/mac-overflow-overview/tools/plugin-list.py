@@ -31,7 +31,10 @@ file: layout.plugin_name derives it from the module name (CapsOverlay is
 caps-overlay, HTTPServer is httpserver). It is lowercase letters, digits and
 hyphens, is not a core unit name or a reserved name in lowercase, and no two
 plugins derive the same one. A plugin module is a Swift identifier, and no
-module is under both roots. Every Feature.make("usage", ...) of a plugin's
+module is under both roots. README.md's sentence that defines
+pluginSources.<Name> lists the directories under plugins/ in parentheses; the
+list equals the sorted directory names, so a new plugin directory is named
+there too. Every Feature.make("usage", ...) of a plugin's
 Swift files declares a usage whose first word starts with the plugin's name and
 a colon. Every Swift file under plugins/ and external/ carries no @testable and
 no @_spi, and names no declaration whose tools/plugin-api.tsv row has the
@@ -65,6 +68,10 @@ MAKE_CALL = re.compile(r"\bFeature\.make\(")
 USAGE_LITERAL = re.compile(r'\s*"((?:[^"\\]|\\.)*)"\s*,')
 PLUGIN_TYPE = "[(name: String, daemon: (any OverflowPlugin.Type)?, bar: (any BarPlugin.Type)?)]"
 ROOT = "Sources/CLI/InstalledPlugins.swift"
+README = "README.md"
+README_SENTENCE = "pluginSources.<Name>"
+PARENTHESES = re.compile(r"\(([^()]*)\)")
+BACKTICKED = re.compile(r"`([^`]+)`")
 DISAGREES = ROOT + " disagrees with the plugin list %s; run `python3 tools/plugin-list.py --emit-swift > " + ROOT + "`"
 
 
@@ -87,6 +94,39 @@ def validate(names, source):
 
 def plugin_directories(root):
     return sorted(layout.plugins(root))
+
+
+def readme_places(root):
+    path = os.path.join(root, README)
+    if not os.path.exists(path):
+        raise SystemExit("%s does not name the plugins/ directories; a sentence defines %s with them in parentheses"
+                         % (README, README_SENTENCE))
+    for number, line in enumerate(read(path).split("\n"), 1):
+        if README_SENTENCE not in line:
+            continue
+        groups = PARENTHESES.findall(line)
+        if groups:
+            return number, BACKTICKED.findall(groups[-1])
+        break
+    raise SystemExit("%s has no sentence that defines %s and names the plugins/ directories after it"
+                     % (README, README_SENTENCE))
+
+
+def readme_problems(root):
+    number, named = readme_places(root)
+    directories = sorted(layout.repo_plugins(root))
+    if sorted(named) == directories:
+        return []
+    missing = [name for name in directories if name not in named]
+    extra = [name for name in named if name not in directories]
+    pieces = []
+    if missing:
+        pieces.append("does not name " + ", ".join(missing))
+    if extra:
+        pieces.append("names " + ", ".join(extra) + ", which is not a directory under plugins/")
+    if not pieces:
+        pieces.append("lists %s; the directories sort as %s" % (", ".join(named), ", ".join(directories)))
+    return ["%s:%d %s" % (README, number, " and ".join(pieces))]
 
 
 def plugin_files(root, directory):
@@ -260,6 +300,7 @@ def check(root, names, mode):
     for directory in places:
         entry(root, directory)
     problems += name_problems(places, core)
+    problems += readme_problems(root)
     for name in names:
         if name not in places:
             problems.append("the plugin list names %s but neither %s exists" % (
@@ -308,7 +349,14 @@ def write_fixture(base):
           "OverflowKit\tDaemon\tcli\ttype\tApp\tpublic enum App\n"
           "OverflowKit\tDaemon\tcli\tfunc\tApp.runBench\tpublic static func runBench() -> Int32\n"
           "OverflowKit\tContract\tplugin\ttype\tParkCorner\tpublic enum ParkCorner\n")
+    write(os.path.join(root, README), readme_sentence(["Alpha", "Beta"]))
     return root
+
+
+def readme_sentence(names):
+    listed = "、".join("`%s`" % name for name in names)
+    return "- `pluginSources.<Name>`はpluginのSwift fileを置いたdirectory。このrepositoryの`plugins/`にあるdirectory名" \
+           " (%s) は使えない。\n" % listed
 
 
 def self_test():
@@ -328,10 +376,15 @@ def self_test():
             except SystemExit as error:
                 return None, str(error), said.getvalue()
 
+    def sync_readme():
+        write(os.path.join(root, README), readme_sentence(sorted(layout.repo_plugins(root))))
+
     def plugin(name, root_name="plugins"):
         path = os.path.join(root, root_name, name)
         os.makedirs(path)
         write(os.path.join(path, "Plugin.swift"), ENTRY_SOURCE)
+        if root_name == layout.BUILT_IN_ROOT:
+            sync_readme()
         return path
 
     def disagrees(names):
@@ -341,6 +394,7 @@ def self_test():
         shutil.rmtree(path)
         if not os.listdir(os.path.dirname(path)):
             os.rmdir(os.path.dirname(path))
+        sync_readme()
 
     check_list.append(plugin_directories(root) == listed)
     check_list.append(check(root, listed, "declared") == 0)
@@ -357,6 +411,16 @@ def self_test():
     check_list.append(check(root, ["Alpha"], "selection") == 0)
     check_list.append(check(root, [], "selection") == 0)
     check_list.append(check(root, ["Beta", "Alpha"], "selection") == 0)
+    readme = os.path.join(root, README)
+    good_readme = read(readme)
+    write(readme, readme_sentence(["Alpha"]))
+    code, refusal, said = outcome(lambda: check(root, listed, "declared"))
+    check_list.append(code == 1 and refusal is None and said == "README.md:1 does not name Beta\n")
+    write(readme, readme_sentence(["Alpha", "Beta", "Gamma"]))
+    code, refusal, said = outcome(lambda: check(root, listed, "declared"))
+    check_list.append(code == 1 and refusal is None and said ==
+                      "README.md:1 names Gamma, which is not a directory under plugins/\n")
+    write(readme, good_readme)
     extra = plugin("Extra")
     for mode, names in (("declared", listed), ("selection", listed), ("selection", [])):
         code, refusal, said = outcome(lambda: check(root, names, mode))
@@ -542,7 +606,9 @@ def self_test():
            "halves, and one that conforms to neither is refused with its file, line and rule; a module derives its " \
            "kebab-case name, " \
            "which stands beside the type in the emitted file, and two modules that derive one name, a name that is a " \
-           "core unit name or a reserved name in lowercase and a name with another character are refused; a command " \
+           "core unit name or a reserved name in lowercase and a name with another character are refused; the " \
+           "README's list of the plugins/ directory names is compared with the directories, and a list that misses " \
+           "one name or adds an extra name is refused with its line; a command " \
            "usage is read from both roots, and one that does not start with the plugin name and a colon, or is not a " \
            "string literal, is refused with its file and line" % len(check_list)
 

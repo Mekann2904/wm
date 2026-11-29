@@ -2,6 +2,7 @@ import AppKit
 import CoreGraphics
 import Foundation
 @preconcurrency import ScreenCaptureKit
+import OverflowKit
 
 struct CornerScanBitmap {
     public let width: Int
@@ -121,10 +122,10 @@ enum CornerMeasurement {
     }
 }
 
-extension Engine {
-    func measureCornerRadii(completion: @escaping (String) -> Void) {
+extension Feature {
+    func measureCorners(respond: @escaping (String) -> Void) {
         guard CaptureManager.requestAuthorization() else {
-            completion(
+            respond(
                 "measure-corners requires Screen Recording permission; grant it (open the overview once) and retry"
             )
             return
@@ -137,12 +138,12 @@ extension Engine {
             let title: String
             let frame: Box
         }
-        let targets = catalog.records.values
+        let targets = host.records.values
             .filter { $0.classification != .unmanaged }
             .sorted { $0.ownerName < $1.ownerName }
             .map { Target(id: $0.windowID, owner: $0.ownerName, bundle: $0.resolvedBundleIdentifier(), title: $0.title, frame: $0.frame) }
         guard !targets.isEmpty else {
-            completion("no managed windows to measure")
+            respond("no managed windows to measure")
             return
         }
 
@@ -202,42 +203,8 @@ extension Engine {
                 report += "\n\nsuggested overrides:\n[border.corner-radius-overrides]\n\(entries)"
             }
             DispatchQueue.main.async {
-                completion(report)
+                respond(report)
             }
         }
-    }
-}
-
-extension Engine {
-    static func resolvedCornerRadius(
-        defaultRadius: Double,
-        overrides: [String: Double],
-        serverRadius: Double?,
-        bundleIdentifier: String?,
-        ownerName: String?
-    ) -> Double {
-        if let bundleIdentifier, let radius = overrides[bundleIdentifier] {
-            return radius
-        }
-        if let ownerName, let radius = overrides[ownerName] {
-            return radius
-        }
-        if let serverRadius {
-            return serverRadius
-        }
-        return defaultRadius
-    }
-
-    func cornerRadius(for id: WindowId?) -> Double {
-        guard let id, let record = catalog.records[id] else {
-            return config.border.cornerRadius
-        }
-        return Engine.resolvedCornerRadius(
-            defaultRadius: config.border.cornerRadius,
-            overrides: config.border.cornerRadiusOverrides,
-            serverRadius: record.serverCornerRadius(),
-            bundleIdentifier: record.resolvedBundleIdentifier(),
-            ownerName: record.ownerName
-        )
     }
 }

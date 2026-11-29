@@ -24,6 +24,10 @@
       "cmd+q" = "none";
     };
     plugin = {
+      "active-border" = {
+        glow-color = "#7aa2f7";
+        glow-radius = 12.0;
+      };
       "agent-monitor".remote-hosts = [ "buildbox" "user@desktop" ];
       wallpaper.directory = "~/Pictures/Wall Papers";
       "caps-overlay" = {

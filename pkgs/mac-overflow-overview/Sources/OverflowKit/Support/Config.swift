@@ -9,8 +9,6 @@ public struct Config: Equatable {
         public var inactiveColor = "#292e42"
         public var cornerRadius: Double = 10
         public var cornerRadiusOverrides: [String: Double] = [:]
-        public var activeGlowColor = ""
-        public var activeGlowRadius: Double = 10
 
         public init() {}
     }
@@ -200,8 +198,6 @@ public struct Config: Equatable {
         key("border", "active-angle", \Config.border.activeAngle, doubleValue),
         key("border", "inactive-color", \Config.border.inactiveColor, stringValue),
         key("border", "corner-radius", \Config.border.cornerRadius, doubleValue),
-        key("border", "glow-color", \Config.border.activeGlowColor, stringValue),
-        key("border", "glow-radius", \Config.border.activeGlowRadius, doubleValue),
         KeySpec("border.corner-radius-overrides", nil) { key, value, config in
             guard let name = unquoted(key), let parsed = doubleValue(value) else { return false }
             config.border.cornerRadiusOverrides[name] = parsed
@@ -387,10 +383,6 @@ public struct Config: Equatable {
         atLeast("layout", "outer-gap", outerGap, 0, \.outerGap)
         atLeast("border", "size", border.size, 0, \.border.size)
         atLeast("border", "corner-radius", border.cornerRadius, 0, \.border.cornerRadius)
-        atLeast("border", "glow-radius", border.activeGlowRadius, 0, \.border.activeGlowRadius)
-        if !border.activeGlowColor.isEmpty {
-            color("border", "glow-color", border.activeGlowColor, \.border.activeGlowColor)
-        }
         let overrides = lines["border.corner-radius-overrides"] ?? [:]
         for (name, radius) in border.cornerRadiusOverrides.sorted(by: { $0.key < $1.key })
         where name.isEmpty || radius < 0 {

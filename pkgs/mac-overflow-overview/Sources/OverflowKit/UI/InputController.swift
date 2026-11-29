@@ -10,11 +10,6 @@ private func ioHIDSetModifierLockState(
 ) -> kern_return_t
 
 final class InputController: InputExtensionClaiming {
-    public enum ClickAction: Equatable {
-        case workspace(next: Bool)
-        case moveNode(next: Bool, follow: Bool)
-    }
-
     private var tap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private var pendingSteps = 0
@@ -32,6 +27,8 @@ final class InputController: InputExtensionClaiming {
     private var keyHandler: ((Ipc.Request) -> Void)?
     var inputExtension: (any InputExtension)?
     var keyMap = KeyMap(plugins: PluginChords())
+    var holds = PluginHolds()
+    var pointers = PluginPointers()
 
     public init() {}
 
@@ -45,49 +42,38 @@ final class InputController: InputExtensionClaiming {
         return true
     }
 
-    static let eisuKeyCode = KeyNames.eisuKeyCode
     static let eisuResendTag: Int64 = 0xEA150001
-    public static let eisuTapWindow: Double = 0.3
-    static let eisuMoveKeys: [UInt16: String] = [12: "left", 13: "up", 14: "down", 15: "right"]
-    static let eisuPanKeys: [UInt16: String] = [0: "-1", 3: "+1"]
-    static let eisuWorkspaceKeys: [UInt16: String] = [1: "prev", 2: "next"]
 
-    public static func eisuDecision(
+    static func eisuDecision(
         keyDown: Bool,
         eisuHeld: Bool,
         flags: CGEventFlags,
-        keyCode: UInt16
+        keyCode: UInt16,
+        spec: PluginHoldSpec?
     ) -> (eisuHeld: Bool, consume: Bool, request: Ipc.Request?) {
-        if keyCode == eisuKeyCode { return (keyDown, keyDown, nil) }
+        guard let spec else { return (false, false, nil) }
+        if keyCode == spec.keyCode { return (keyDown, keyDown, nil) }
         guard eisuHeld, keyDown else { return (eisuHeld, false, nil) }
         let relevant: CGEventFlags = [.maskCommand, .maskAlternate, .maskControl, .maskShift]
         guard flags.intersection(relevant).isEmpty else { return (true, false, nil) }
-        if let direction = eisuMoveKeys[keyCode] {
-            return (true, true, Ipc.Request(command: "move", args: [direction]))
-        }
-        if let pan = eisuPanKeys[keyCode] {
-            return (true, true, Ipc.Request(command: "pan", args: [pan]))
-        }
-        if let workspace = eisuWorkspaceKeys[keyCode] {
-            return (true, true, Ipc.Request(command: "workspace", args: [workspace]))
-        }
-        return (true, false, nil)
+        guard let request = spec.request(keyCode) else { return (true, false, nil) }
+        return (true, true, request)
     }
 
-    public static func eisuResendDecision(
+    static func eisuResendDecision(
         duration: Double?,
         chordUsed: Bool,
-        window: Double = eisuTapWindow
+        window: Double
     ) -> Bool {
         guard let duration, !chordUsed, duration <= window else { return false }
         return true
     }
 
-    static func resendEisuTap() {
+    static func resendEisuTap(keyCode: UInt16) {
         guard let source = CGEventSource(stateID: .combinedSessionState) else { return }
         source.userData = eisuResendTag
-        let down = CGEvent(keyboardEventSource: source, virtualKey: eisuKeyCode, keyDown: true)
-        let up = CGEvent(keyboardEventSource: source, virtualKey: eisuKeyCode, keyDown: false)
+        let down = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true)
+        let up = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false)
         down?.post(tap: .cgSessionEventTap)
         up?.post(tap: .cgSessionEventTap)
     }
@@ -103,35 +89,28 @@ final class InputController: InputExtensionClaiming {
         chord != nil ? (true, true) : (false, false)
     }
 
-    public static func wheelDecision(
-        flags: CGEventFlags,
-        dx: Int,
-        dy: Int
-    ) -> (consume: Bool, step: Int) {
-        guard chordActive(flags, allowShift: false) else { return (false, 0) }
+    public static func wheelStep(dx: Int, dy: Int) -> Int {
         let delta = dx != 0 ? dx : dy
-        if delta == 0 { return (true, 0) }
-        return (true, delta < 0 ? 1 : -1)
+        if delta == 0 { return 0 }
+        return delta < 0 ? 1 : -1
     }
 
-    public static func clickDecision(
-        flags: CGEventFlags,
-        right: Bool
-    ) -> (consume: Bool, action: ClickAction?) {
-        guard chordActive(flags, allowShift: true) else { return (false, nil) }
-        if flags.contains(.maskShift) {
-            return (true, .moveNode(next: right, follow: true))
-        }
-        return (true, .workspace(next: right))
+    static func modifiersMatch(_ flags: CGEventFlags, _ modifiers: ChordModifiers, allowShift: Bool) -> Bool {
+        guard !flags.contains(.maskSecondaryFn) else { return false }
+        let active = ChordModifiers(flags: flags)
+        guard active.intersection(modifiers) == modifiers else { return false }
+        let extra = active.subtracting(modifiers)
+        return extra.isEmpty || (allowShift && extra == .shift)
     }
 
-    private static func chordActive(_ flags: CGEventFlags, allowShift: Bool) -> Bool {
-        guard flags.contains(.maskAlternate),
-            !flags.contains(.maskCommand),
-            !flags.contains(.maskControl),
-            !flags.contains(.maskSecondaryFn)
-        else { return false }
-        return allowShift || !flags.contains(.maskShift)
+    static func wheelConsumes(_ spec: PluginPointerSpec?, flags: CGEventFlags) -> Bool {
+        guard let spec else { return false }
+        return modifiersMatch(flags, spec.modifiers, allowShift: spec.wheelAllowsShift)
+    }
+
+    static func clickConsumes(_ spec: PluginPointerSpec?, flags: CGEventFlags) -> Bool {
+        guard let spec else { return false }
+        return modifiersMatch(flags, spec.modifiers, allowShift: spec.clickAllowsShift)
     }
 
     static func overviewZoneTransition(
@@ -300,7 +279,8 @@ final class InputController: InputExtensionClaiming {
             handleOptionTap(event: event)
             return Unmanaged.passRetained(event)
         case .keyUp:
-            if UInt16(event.getIntegerValueField(.keyboardEventKeycode)) == Self.eisuKeyCode,
+            if let hold = holds.spec,
+                UInt16(event.getIntegerValueField(.keyboardEventKeycode)) == hold.keyCode,
                 event.getIntegerValueField(.eventSourceUserData) != Self.eisuResendTag
             {
                 eisuHeld = false
@@ -308,8 +288,8 @@ final class InputController: InputExtensionClaiming {
                 eisuPressedAt = nil
                 let chordUsed = eisuChordUsed
                 eisuChordUsed = false
-                if Self.eisuResendDecision(duration: duration, chordUsed: chordUsed) {
-                    Self.resendEisuTap()
+                if Self.eisuResendDecision(duration: duration, chordUsed: chordUsed, window: hold.window) {
+                    Self.resendEisuTap(keyCode: hold.keyCode)
                 }
             }
             return Unmanaged.passRetained(event)
@@ -325,7 +305,7 @@ final class InputController: InputExtensionClaiming {
                     engine?.focusArbiter.cancelSelection()
                 }
             }
-            if keyCode == Self.eisuKeyCode,
+            if let hold = holds.spec, keyCode == hold.keyCode,
                 event.getIntegerValueField(.eventSourceUserData) == Self.eisuResendTag
             {
                 return Unmanaged.passRetained(event)
@@ -335,14 +315,15 @@ final class InputController: InputExtensionClaiming {
                 keyDown: true,
                 eisuHeld: eisuHeld,
                 flags: event.flags,
-                keyCode: keyCode
+                keyCode: keyCode,
+                spec: holds.spec
             )
             eisuHeld = eisu.eisuHeld
-            if keyCode == Self.eisuKeyCode, !wasHeld {
+            if let hold = holds.spec, keyCode == hold.keyCode, !wasHeld {
                 eisuPressedAt = CFAbsoluteTimeGetCurrent()
                 eisuChordUsed = false
             }
-            if eisuHeld, keyCode != Self.eisuKeyCode { eisuChordUsed = true }
+            if eisuHeld, keyCode != holds.spec?.keyCode { eisuChordUsed = true }
             if let request = eisu.request {
                 keyHandler?(request)
                 return nil
@@ -359,27 +340,30 @@ final class InputController: InputExtensionClaiming {
             return nil
         case .scrollWheel:
             optionWatch.chordUsed()
-            let decision = InputController.wheelDecision(
-                flags: event.flags,
+            guard Self.wheelConsumes(pointers.spec, flags: event.flags) else {
+                return Unmanaged.passRetained(event)
+            }
+            let step = Self.wheelStep(
                 dx: Int(event.getIntegerValueField(.scrollWheelEventDeltaAxis2)),
                 dy: Int(event.getIntegerValueField(.scrollWheelEventDeltaAxis1))
             )
-            if decision.step != 0 {
-                pendingSteps += decision.step
+            if step != 0 {
+                pendingSteps += step
                 scheduleFlush()
             }
-            return decision.consume ? nil : Unmanaged.passRetained(event)
+            return nil
         case .leftMouseDown, .rightMouseDown:
             optionWatch.chordUsed()
             let point = Point(x: event.location.x, y: event.location.y)
             engine?.notePointerSelection(at: point, systemPicker: systemGestureOverlayActive)
             inputExtension?.releaseFocusHold()
-            let decision = InputController.clickDecision(
-                flags: event.flags,
-                right: type == .rightMouseDown
-            )
-            if let action = decision.action { perform(action) }
-            return decision.consume ? nil : Unmanaged.passRetained(event)
+            guard Self.clickConsumes(pointers.spec, flags: event.flags), let pointer = pointers.spec else {
+                return Unmanaged.passRetained(event)
+            }
+            if let request = pointer.click(type == .rightMouseDown, event.flags.contains(.maskShift)) {
+                keyHandler?(request)
+            }
+            return nil
         case .leftMouseDragged:
             return Unmanaged.passRetained(event)
         case .leftMouseUp:
@@ -509,23 +493,9 @@ final class InputController: InputExtensionClaiming {
             self.flushTimer = nil
             let steps = self.pendingSteps
             self.pendingSteps = 0
-            guard steps != 0, let engine = self.engine else { return }
-            engine.pan(
-                monitorID: engine.inputMonitorID(),
-                direction: steps > 0 ? 1 : -1,
-                steps: abs(steps)
-            )
+            guard steps != 0, let request = self.pointers.spec?.wheel(steps) else { return }
+            self.keyHandler?(request)
         }
         RunLoop.main.add(flushTimer!, forMode: .common)
-    }
-
-    private func perform(_ action: ClickAction) {
-        guard let engine else { return }
-        switch action {
-        case .workspace(let next):
-            engine.switchToWorkspace(target: next ? .next : .previous, monitorID: nil)
-        case .moveNode(let next, let follow):
-            engine.moveNodeToWorkspace(target: next ? .next : .previous, follow: follow)
-        }
     }
 }

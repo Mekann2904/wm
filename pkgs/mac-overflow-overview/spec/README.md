@@ -5,7 +5,7 @@ Model-checked with `nix shell .#tla2tools -c sh -c 'tlc -config <cfg> -deadlock 
 ## Ring.tla
 
 The ActiveBorderController lifecycle (the focused window's highlight
-ring): the display-rate tick's branch order, the layout stand-in on a
+ring in `plugins/ActiveBorder/`, behind the kit's decoration port): the display-rate tick's branch order, the layout stand-in on a
 target change, query single-flight, the engine-owned dispatch
 shortcut, the main-queue reply's apply guard, stop()/hideNow(), and
 the environment the guards read (pointer/focus target, the

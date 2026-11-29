@@ -63,7 +63,6 @@ enum DaemonMain {
 final class DaemonDelegate: NSObject, NSApplicationDelegate {
     let engine: Engine
     let overlay: OverviewCoordinator
-    let activeBorder: ActiveBorderController
     let sidePanelButton = SidePanelButtonController()
     let server: Ipc.Server
     var plugins: [(name: String, plugin: any OverflowPlugin, settings: PluginSettings, host: PluginHostHandle)]
@@ -95,7 +94,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         self.engine = engine
         engine.input = input
         overlay = OverviewCoordinator(engine: engine)
-        activeBorder = ActiveBorderController(engine: engine)
         self.configPath = configPath
         let box = handlerBox
         server = Ipc.Server { request, respond in
@@ -122,11 +120,12 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         }
         let binds = KeyBindings.resolve(load.binds, pluginCommands: engine.commands.names)
         input.keyMap = KeyMap(user: binds.table, plugins: engine.chords)
+        input.holds = engine.holds
+        input.pointers = engine.pointers
         noteConfigIssues(
             load.issues + load.unclaimedSections(plugins: halves.names) + settingsReports + binds.issues
         )
         engine.overlay = overlay
-        engine.activeBorder = activeBorder
         engine.capture.onFrameArrival = { [weak overlay] id in
             overlay?.noteCaptureFrame(id: id)
         }
@@ -189,8 +188,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
-        activeBorder.start()
-
         sidePanelButton.start(
             onToggle: { [weak self] in
                 _ = self?.engine.setPanel(.toggle)
@@ -229,7 +226,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         liveTimer?.invalidate()
         input.stop()
         server.stop()
-        activeBorder.stop()
         sidePanelButton.stop()
         for installed in plugins.reversed() { installed.plugin.stop() }
     }
@@ -246,10 +242,12 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
     private func handle(_ request: Ipc.Request, respond: @escaping (Ipc.Response) -> Void) {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return respond(.failure("daemon gone")) }
-            if request.command == "measure-corners" {
-                self.engine.measureCornerRadii { report in
-                    respond(.success(report))
+            if let command = self.engine.commands.command(named: request.command),
+               let answersLater = command.spec.answersLater {
+                guard let plugin = self.plugins.first(where: { $0.name == command.owner }) else {
+                    return respond(.failure("\(request.command): no plugin owns this command"))
                 }
+                answersLater(plugin.plugin, request.args, respond)
                 return
             }
             let response = self.perform(request)

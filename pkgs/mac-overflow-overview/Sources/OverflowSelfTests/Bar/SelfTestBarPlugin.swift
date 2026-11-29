@@ -81,47 +81,12 @@ private final class PluginItem: NSView, BarItem {
     var extent: CGFloat { width }
 }
 
-private enum BarOnlyModule {
-    final class Feature: BarPlugin {
-        init(context: BarContext) {}
-
-        func start() {}
-
-        func stop() {}
-
-        func makeItem(for slot: BarSlot) -> (any BarItem)? { nil }
-    }
-}
-
-private enum BothModule {
-    final class Feature: OverflowPlugin, BarPlugin {
-        init(context: PluginContext) {}
-
-        init(context: BarContext) {}
-
-        func start() {}
-
-        func stop() {}
-
-        func makeItem(for slot: BarSlot) -> (any BarItem)? { nil }
-    }
-}
-
-private enum DaemonOnlyModule {
-    final class Feature: OverflowPlugin {
-        init(context: PluginContext) {}
-
-        func start() {}
-    }
-}
-
 extension SelfTest {
     mutating func barPluginContract() {
         barPluginLifecycleOrder()
         barPluginSlotItems()
         barPluginSectionItems()
         barPluginConfigReport()
-        daemonPluginHalves()
     }
 
     private mutating func barPluginLifecycleOrder() {
@@ -194,24 +159,6 @@ extension SelfTest {
             issues.map(\.section) == ["plugin.ghost"]
                 && issues.first?.message == "section [plugin.ghost] belongs to no installed plugin",
             "the bar reports a section no installed plugin names as unclaimed and leaves a bar-only plugin's section claimed"
-        )
-    }
-
-    private mutating func daemonPluginHalves() {
-        let entries: [(name: String, daemon: (any OverflowPlugin.Type)?, bar: (any BarPlugin.Type)?)] = [
-            (name: "solo", daemon: nil, bar: BarOnlyModule.Feature.self),
-            (name: "both", daemon: BothModule.Feature.self, bar: BothModule.Feature.self),
-            (name: "daemon", daemon: DaemonOnlyModule.Feature.self, bar: nil),
-        ]
-        let halves = DaemonMain.halves(entries)
-        check(
-            halves.daemon.map(\.name) == ["both", "daemon"] && halves.names == ["solo", "both", "daemon"],
-            "the daemon constructs only the entries with a daemon half and claims every entry's name, a bar-only one included"
-        )
-        check(
-            halves.daemon.first.map { ObjectIdentifier($0.type) } == ObjectIdentifier(BothModule.Feature.self)
-                && entries.filter { $0.bar != nil }.map(\.name) == ["solo", "both"],
-            "an entry that declares both protocols supplies a daemon type and a bar type"
         )
     }
 }

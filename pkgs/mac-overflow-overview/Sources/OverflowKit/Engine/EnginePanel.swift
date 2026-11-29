@@ -446,7 +446,7 @@ extension Engine {
         panelMaximized.toggle()
         panelLog("maximize=\(panelMaximized) slot=\(state.selected)")
         if panelMaximized {
-            activeBorder?.hideNow()
+            noteDecoration(.hide)
         }
         relayoutAll(animated: !animator.instant)
         panelChanged.send()

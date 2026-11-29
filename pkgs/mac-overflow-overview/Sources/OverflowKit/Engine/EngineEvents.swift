@@ -82,11 +82,11 @@ extension Engine {
             )
         case .moved(let id):
             frameEvidenceVersion &+= 1
-            activeBorder?.noteExternalFrameChange(id)
+            noteDecoration(.externalFrameChange(id))
             changes.interpret(id: id, resized: false)
         case .resized(let id):
             frameEvidenceVersion &+= 1
-            activeBorder?.noteExternalFrameChange(id)
+            noteDecoration(.externalFrameChange(id))
             changes.interpret(id: id, resized: true)
         case .focusedAppChanged(let pid), .appActivated(let pid):
             focusedAppChanged(pid)

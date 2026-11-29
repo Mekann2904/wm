@@ -640,38 +640,7 @@ extension SelfTest {
         FocusController.cancelPendingFocus()
     }
 
-    mutating func mouseChordDecisions() {
-        let alt = CGEventFlags.maskAlternate
-        let altShift: CGEventFlags = [.maskAlternate, .maskShift]
-        let altCmd: CGEventFlags = [.maskAlternate, .maskCommand]
-        let cmd = CGEventFlags.maskCommand
-        let bare = CGEventFlags()
-
-        check(InputController.wheelDecision(flags: alt, dx: -3, dy: 0).step == 1, "wheel: negative axis2 pans right")
-        check(InputController.wheelDecision(flags: alt, dx: 0, dy: 4).step == -1, "wheel: positive axis1 pans left")
-        check(InputController.wheelDecision(flags: alt, dx: 2, dy: 9).step == -1, "wheel: axis 2 wins when both are set")
-        check(InputController.wheelDecision(flags: alt, dx: 0, dy: 0) == (true, 0), "wheel: zero delta is consumed without a step")
-        check(!InputController.wheelDecision(flags: altShift, dx: -3, dy: 0).consume, "wheel: Shift+Option is not the pan chord")
-        check(!InputController.wheelDecision(flags: altCmd, dx: -3, dy: 0).consume, "wheel: Option+Command is not the pan chord")
-        check(!InputController.wheelDecision(flags: cmd, dx: -3, dy: 0).consume, "wheel: Command+wheel passes through")
-        check(!InputController.wheelDecision(flags: bare, dx: -3, dy: 0).consume, "wheel: bare wheel passes through")
-
-        check(
-            InputController.clickDecision(flags: alt, right: true).action == .workspace(next: true),
-            "click: Option+right goes to the next workspace"
-        )
-        check(
-            InputController.clickDecision(flags: alt, right: false).action == .workspace(next: false),
-            "click: Option+left goes to the previous workspace"
-        )
-        check(
-            InputController.clickDecision(flags: altShift, right: false).action == .moveNode(next: false, follow: true),
-            "click: Option+Shift+left moves the window back with follow"
-        )
-        check(InputController.clickDecision(flags: altCmd, right: true).action == nil, "click: Option+Command passes through")
-        check(InputController.clickDecision(flags: cmd, right: true).action == nil, "click: Command+click passes through")
-        check(InputController.clickDecision(flags: bare, right: true).consume == false, "click: bare click passes through")
-
+    mutating func overviewZoneDecisions() {
         let screen = Box(x: 0, y: 0, width: 1000, height: 800)
         let entered = InputController.overviewZoneTransition(
             point: Point(x: 500, y: 799), monitorFrames: [screen], armed: true
@@ -710,146 +679,107 @@ extension SelfTest {
         )
     }
 
-    mutating func keyboardChordDecisions() {
-        let map = KeyMap(plugins: PluginChords())
-        func request(_ flags: CGEventFlags, _ keyCode: UInt16) -> Ipc.Request? {
-            map.request(keyCode: keyCode, modifiers: ChordModifiers(flags: flags))
-        }
-        check(
-            request(.maskCommand, 4) == Ipc.Request(command: "focus", args: ["left"]),
-            "key: Command+H focuses left"
-        )
-        check(
-            request(.maskCommand, 12) == Ipc.Request(command: "close", args: []),
-            "key: Command+Q closes the focused window instead of quitting the app"
-        )
-        check(
-            request([.maskCommand, .maskShift], 12) == nil,
-            "key: Command+Shift+Q (logout) passes through"
-        )
-        check(
-            request([], 12) == nil,
-            "key: plain Q passes through"
-        )
-        check(
-            request([.maskCommand, .maskShift], 37) == Ipc.Request(command: "move", args: ["right"]),
-            "key: Command+Shift+L moves right"
-        )
-        check(
-            request(.maskAlternate, 124) == Ipc.Request(command: "workspace", args: ["next"]),
-            "key: Option+right moves to next workspace"
-        )
-        check(
-            request([.maskCommand, .maskAlternate], 19) == Ipc.Request(command: "columns", args: ["2"]),
-            "key: Command+Option+2 changes column count"
-        )
-        check(request(.maskCommand, 9) == nil, "key: Command+V passes through")
-        check(
-            request([.maskCommand, .maskShift], 9) == nil,
-            "key: Command+Shift+V passes through (float is unused on macOS)"
-        )
-    }
-
-    mutating func eisuChordDecisions() {
+    mutating func holdAndPointerMechanism() {
         func decision(
             keyDown: Bool,
-            eisuHeld: Bool,
+            held: Bool,
             flags: CGEventFlags = [],
-            keyCode: UInt16
+            keyCode: UInt16,
+            spec: PluginHoldSpec?
         ) -> (eisuHeld: Bool, consume: Bool, request: Ipc.Request?) {
-            InputController.eisuDecision(keyDown: keyDown, eisuHeld: eisuHeld, flags: flags, keyCode: keyCode)
+            InputController.eisuDecision(
+                keyDown: keyDown, eisuHeld: held, flags: flags, keyCode: keyCode, spec: spec
+            )
         }
-        let press = decision(keyDown: true, eisuHeld: false, keyCode: InputController.eisuKeyCode)
+        let pan = Ipc.Request(command: "pan", args: ["-1"])
+        let hold = PluginHoldSpec(keyCode: 5, window: 0.25, request: { $0 == 0 ? pan : nil })
+        let withoutSpec = decision(keyDown: true, held: false, keyCode: 5, spec: nil)
+        let unknownKey = decision(keyDown: true, held: false, keyCode: 0, spec: nil)
+        let withoutSpecUp = decision(keyDown: false, held: true, keyCode: 5, spec: nil)
+        check(
+            !withoutSpec.eisuHeld && !withoutSpec.consume && withoutSpec.request == nil
+                && !unknownKey.eisuHeld && !unknownKey.consume && unknownKey.request == nil
+                && !withoutSpecUp.eisuHeld && !withoutSpecUp.consume && withoutSpecUp.request == nil,
+            "a hold with no spec does nothing: no key starts a hold and none is consumed"
+        )
+        let press = decision(keyDown: true, held: false, keyCode: 5, spec: hold)
         check(
             press.eisuHeld && press.consume && press.request == nil,
-            "eisu: 英数 keyDown starts the hold and is swallowed (a hold never switches the IME)"
+            "the hold key's keyDown starts the hold and is swallowed (a hold never switches the IME by itself)"
         )
+        let mapped = decision(keyDown: true, held: true, keyCode: 0, spec: hold)
         check(
-            InputController.eisuResendDecision(duration: 0.1, chordUsed: false),
-            "eisu: quick bare tap re-posts the switch"
+            mapped.eisuHeld && mapped.consume && mapped.request == pan,
+            "a key the spec maps while the hold is down sends its request and is consumed"
         )
+        let repeatKey = decision(keyDown: true, held: true, keyCode: 0, spec: hold)
         check(
-            InputController.eisuResendDecision(duration: 1.0, chordUsed: false) == false,
-            "eisu: long press never switches the input source"
+            repeatKey.consume && repeatKey.request == pan,
+            "autorepeat keyDown fires another request (holding a key keeps going)"
         )
+        let unmapped = decision(keyDown: true, held: true, keyCode: 9, spec: hold)
         check(
-            InputController.eisuResendDecision(duration: 0.1, chordUsed: true) == false,
-            "eisu: release after a chord key never switches the input source"
+            unmapped.eisuHeld && !unmapped.consume && unmapped.request == nil,
+            "a key the spec does not map while the hold is down falls through to the app"
         )
+        let modified = decision(keyDown: true, held: true, flags: .maskCommand, keyCode: 0, spec: hold)
         check(
-            InputController.eisuResendDecision(duration: nil, chordUsed: false) == false,
-            "eisu: an untracked press (tap state lost) re-posts nothing"
+            modified.eisuHeld && !modified.consume && modified.request == nil,
+            "a modifier pressed with the hold leaves the hold running and the chord to the key map"
         )
-        check(
-            InputController.eisuResendDecision(duration: 0.3, chordUsed: false),
-            "eisu: the window boundary itself counts as a tap"
-        )
-        check(
-            decision(keyDown: true, eisuHeld: true, keyCode: 12)
-                .request == Ipc.Request(command: "move", args: ["left"]),
-            "eisu: Q moves left"
-        )
-        check(
-            decision(keyDown: true, eisuHeld: true, keyCode: 13)
-                .request == Ipc.Request(command: "move", args: ["up"]),
-            "eisu: W moves up"
-        )
-        check(
-            decision(keyDown: true, eisuHeld: true, keyCode: 14)
-                .request == Ipc.Request(command: "move", args: ["down"]),
-            "eisu: E moves down"
-        )
-        check(
-            decision(keyDown: true, eisuHeld: true, keyCode: 15)
-                .request == Ipc.Request(command: "move", args: ["right"]),
-            "eisu: R moves right"
-        )
-        check(
-            decision(keyDown: true, eisuHeld: true, keyCode: 0)
-                .request == Ipc.Request(command: "pan", args: ["-1"]),
-            "eisu: A pans left"
-        )
-        check(
-            decision(keyDown: true, eisuHeld: true, keyCode: 3)
-                .request == Ipc.Request(command: "pan", args: ["+1"]),
-            "eisu: F pans right"
-        )
-        check(
-            decision(keyDown: true, eisuHeld: true, keyCode: 1)
-                .request == Ipc.Request(command: "workspace", args: ["prev"]),
-            "eisu: S switches to the previous workspace (上)"
-        )
-        check(
-            decision(keyDown: true, eisuHeld: true, keyCode: 2)
-                .request == Ipc.Request(command: "workspace", args: ["next"]),
-            "eisu: D switches to the next workspace (下)"
-        )
-        let repeatS = decision(keyDown: true, eisuHeld: true, keyCode: 3)
-        check(
-            repeatS.consume && repeatS.request == Ipc.Request(command: "pan", args: ["+1"]),
-            "eisu: autorepeat keyDown fires another action (holding the key keeps going)"
-        )
-        check(
-            decision(keyDown: true, eisuHeld: true, keyCode: 5).request == nil,
-            "eisu: keys outside the chord table pass through to the app"
-        )
-        check(
-            decision(keyDown: true, eisuHeld: true, flags: .maskCommand, keyCode: 0).request == nil,
-            "eisu: Command+Eisu+A stays select-all (modifier combos pass through)"
-        )
-        check(
-            decision(keyDown: true, eisuHeld: false, keyCode: 0).request == nil,
-            "eisu: A without the hold types normally"
-        )
-        let release = decision(keyDown: false, eisuHeld: true, keyCode: InputController.eisuKeyCode)
+        let release = decision(keyDown: false, held: true, keyCode: 5, spec: hold)
         check(
             !release.eisuHeld && !release.consume && release.request == nil,
-            "eisu: 英数 keyUp ends the hold"
+            "the hold key's keyUp ends the hold"
         )
-        let strayKeyUp = decision(keyDown: false, eisuHeld: true, keyCode: 2)
+        let strayKeyUp = decision(keyDown: false, held: true, keyCode: 2, spec: hold)
         check(
             strayKeyUp.eisuHeld && !strayKeyUp.consume && strayKeyUp.request == nil,
-            "eisu: keyUp of a chord key passes through without breaking the hold"
+            "keyUp of a key the spec maps passes through without breaking the hold"
+        )
+        check(
+            InputController.eisuResendDecision(duration: 0.24, chordUsed: false, window: hold.window)
+                && !InputController.eisuResendDecision(duration: 0.26, chordUsed: false, window: hold.window)
+                && !InputController.eisuResendDecision(duration: 0.1, chordUsed: true, window: hold.window)
+                && !InputController.eisuResendDecision(duration: nil, chordUsed: false, window: hold.window)
+                && InputController.eisuResendDecision(duration: 0.25, chordUsed: false, window: hold.window),
+            "a hold released inside its window with no key used re-posts the tap, and the window boundary itself counts as a tap"
+        )
+
+        let alt = CGEventFlags.maskAlternate
+        let altShift: CGEventFlags = [.maskAlternate, .maskShift]
+        let altCmd: CGEventFlags = [.maskAlternate, .maskCommand]
+        let cmd = CGEventFlags.maskCommand
+        let bare = CGEventFlags()
+        let pointer = PluginPointerSpec(
+            modifiers: [.alternate],
+            wheelAllowsShift: false,
+            clickAllowsShift: true,
+            wheel: { _ in nil },
+            click: { _, _ in nil }
+        )
+        check(
+            !InputController.wheelConsumes(nil, flags: alt) && !InputController.clickConsumes(nil, flags: alt),
+            "a pointer with no spec passes every wheel event and every click through"
+        )
+        check(
+            InputController.wheelConsumes(pointer, flags: alt) && InputController.clickConsumes(pointer, flags: alt)
+                && !InputController.wheelConsumes(pointer, flags: altShift)
+                && InputController.clickConsumes(pointer, flags: altShift),
+            "the pointer consumes exactly its modifiers: Shift is not the wheel chord but Shift+click still moves a window"
+        )
+        check(
+            !InputController.clickConsumes(pointer, flags: altCmd)
+                && !InputController.wheelConsumes(pointer, flags: cmd)
+                && !InputController.wheelConsumes(pointer, flags: bare)
+                && !InputController.clickConsumes(pointer, flags: cmd)
+                && !InputController.clickConsumes(pointer, flags: bare),
+            "an extra modifier and a bare pointer pass through"
+        )
+        check(
+            InputController.wheelStep(dx: -3, dy: 0) == 1 && InputController.wheelStep(dx: 0, dy: 4) == -1
+                && InputController.wheelStep(dx: 2, dy: 9) == -1 && InputController.wheelStep(dx: 0, dy: 0) == 0,
+            "the wheel's axis 2 wins when both are set, a negative delta steps forward and a zero delta sends nothing"
         )
     }
 

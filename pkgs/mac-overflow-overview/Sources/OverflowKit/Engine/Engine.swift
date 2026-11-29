@@ -32,7 +32,7 @@ final class Engine {
     var animator: Animator!
     public let capture: CaptureManager
     var overlay: (any OverviewPresenting)?
-    var activeBorder: (any ActiveBorderPresenting)?
+    var decorationPorts: [WindowDecorationObserver] = []
     weak var input: (any InputExtensionClaiming)?
 
     lazy var focusArbiter = FocusArbiter(engine: self)
@@ -82,6 +82,8 @@ final class Engine {
     let commands = PluginCommands()
     let chords = PluginChords()
     let optionTaps = PluginTaps()
+    let holds = PluginHolds()
+    let pointers = PluginPointers()
     var pluginBeingServed: String?
     var layoutExtension: (any LayoutExtension)?
 
@@ -397,7 +399,6 @@ final class Engine {
         for work in displayWork.values { work.pan.cancel() }
         changes.stopTracking()
         overlay?.close(immediate: true)
-        activeBorder?.stop()
         cancelProxySlide()
         animator.finishAllNow()
 
@@ -746,7 +747,7 @@ final class Engine {
         panelChanged.send()
         overlay?.close(immediate: false)
         cancelProxySlide()
-        activeBorder?.noteAppearanceChanged()
+        noteDecoration(.appearanceChanged(config))
         animator.finishAllNow()
         animator = makeAnimator()
         capture.updateIntervals(

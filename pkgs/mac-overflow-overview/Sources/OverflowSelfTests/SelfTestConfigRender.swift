@@ -34,6 +34,10 @@ width-fraction = 0.550000
 "cmd+q" = "none"
 "cmd+shift+h" = "move left"
 
+[plugin.active-border]
+glow-color = "#7aa2f7"
+glow-radius = 12.000000
+
 [plugin.agent-monitor]
 remote-hosts = ["buildbox", "user@desktop"]
 
@@ -87,6 +91,13 @@ extension SelfTest {
         check(
             load.settings(for: "wallpaper").string("directory", default: "") == "~/Pictures/Wall Papers",
             "a quoted string keeps its space"
+        )
+        let border = load.settings(for: "active-border")
+        check(
+            border.string("glow-color", default: "") == "#7aa2f7"
+                && near(border.double("glow-radius", default: 0), 12)
+                && border.issues.isEmpty,
+            "the active-border plugin's moved glow keys render from nix"
         )
         let binds = KeyBindings.resolve(load.binds, pluginCommands: [])
         check(

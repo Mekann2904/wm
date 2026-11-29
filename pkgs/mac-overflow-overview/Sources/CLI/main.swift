@@ -1,17 +1,10 @@
 import AppKit
 import Foundation
-
-#if canImport(OverflowKit)
 @testable import OverflowKit
-import OverflowSelfTests
-#endif
-
-import AppKit
-import Foundation
 
 private let configPath = NSHomeDirectory() + "/.config/mac-overflow-overview/config.toml"
 private let lockPath = NSHomeDirectory() + "/Library/Application Support/mac-overflow-overview/primary.lock"
-private let usage = "usage: mac-overflow-overview [--config PATH] [--self-test] [daemon | bar | <command> ...]\n"
+private let usage = "usage: mac-overflow-overview [--config PATH] [daemon" + (InstalledBar.host == nil ? "" : " | bar") + " | <command> ...]\n"
 
 let pluginUsage = InstalledPlugins.plugins.flatMap { entry in (entry.daemon?.commands ?? []).map(\.usage) }
 let pluginCommandNames = Set(pluginUsage.compactMap { $0.split(separator: " ").first.map(String.init) })
@@ -23,22 +16,13 @@ guard let invocation = invocation else {
 }
 let arguments = invocation.arguments
 
-if arguments.contains("--self-test") {
-    let failures = SelfTest.run(pluginSuites: InstalledPlugins.selfTestSuites)
-    exit(failures == 0 ? 0 : 1)
-}
-
-if arguments.contains("--bench") {
-    exit(App.runBench())
-}
-
 if arguments.first == "daemon" {
     App.runDaemon(configPath: invocation.configPath, lockPath: lockPath, plugins: InstalledPlugins.plugins)
     exit(0)
 }
 
-if arguments.first == "bar" {
-    App.runBar(configPath: invocation.configPath, plugins: InstalledPlugins.plugins)
+if arguments.first == "bar", let host = InstalledBar.host {
+    host.run(configPath: invocation.configPath, plugins: InstalledPlugins.plugins)
     exit(0)
 }
 
@@ -67,7 +51,6 @@ guard let request = Ipc.parseArguments(arguments, pluginCommands: pluginCommandN
               overview <toggle|on|off>
               panel <toggle|on|off>
               zen <toggle|on|off|swap window-id>
-              measure-corners
               prepare-restart
               reload-config
             \(pluginUsage.map { "  \($0)" }.joined(separator: "\n"))

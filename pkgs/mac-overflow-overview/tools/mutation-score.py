@@ -59,7 +59,7 @@ def bin_path(work):
 
 
 def executable(path):
-    for name in sorted(os.listdir(path)):
+    for name in sorted(os.listdir(path), key=lambda name: ("diagnostics" not in name, name)):
         full = os.path.join(path, name)
         if "." not in name and os.path.isfile(full) and os.access(full, os.X_OK):
             return full

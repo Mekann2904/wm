@@ -33,6 +33,9 @@ final class PluginCommands {
         if reserved.contains(name) {
             return "\(name) is a core command name"
         }
+        if Ipc.movedCommandNames.contains(name) {
+            return taken ? "the command name is declared twice" : nil
+        }
         let parts = name.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
         guard parts.count == 2 else {
             return "a command name is <plugin>:<verb>"
@@ -56,6 +59,7 @@ final class PluginCommands {
 final class PluginHostHandle: PluginHost {
     private let engine: Engine
     private let owner: String
+    private lazy var decorations = WindowDecorationObserver(engine: engine)
 
     init(engine: Engine, owner: String) {
         self.engine = engine
@@ -64,6 +68,10 @@ final class PluginHostHandle: PluginHost {
 
     var monitors: [MonitorInfo] {
         engine.store.monitors
+    }
+
+    var windowDecorations: any WindowDecorationObservation {
+        decorations
     }
 
     var focusedWindowID: WindowId? {
@@ -96,6 +104,14 @@ final class PluginHostHandle: PluginHost {
 
     @discardableResult func add(optionTap: PluginTapSpec) -> Bool {
         engine.add(optionTap: optionTap)
+    }
+
+    @discardableResult func add(hold: PluginHoldSpec) -> Bool {
+        engine.add(hold: hold)
+    }
+
+    @discardableResult func add(pointer: PluginPointerSpec) -> Bool {
+        engine.add(pointer: pointer)
     }
 
     func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool) {
@@ -192,7 +208,7 @@ extension Engine {
     @discardableResult public func add(chord: PluginChordSpec) -> Bool {
         guard let owner = pluginBeingServed else {
             refusePluginRegistration(
-                "chord \(KeyBindings.text(Chord(modifiers: chord.modifiers, keyCode: chord.keyCode))) refused: "
+                "chord \(Chord(modifiers: chord.modifiers, keyCode: chord.keyCode).text) refused: "
                     + "a plugin registers its chords while it is constructed"
             )
             return false
@@ -208,6 +224,26 @@ extension Engine {
             return false
         }
         return optionTaps.add(optionTap, owner: owner)
+    }
+
+    @discardableResult public func add(hold: PluginHoldSpec) -> Bool {
+        guard let owner = pluginBeingServed else {
+            refusePluginRegistration(
+                "hold \(KeyNames.name(of: hold.keyCode)) refused: a plugin registers its hold while it is constructed"
+            )
+            return false
+        }
+        return holds.add(hold, owner: owner)
+    }
+
+    @discardableResult public func add(pointer: PluginPointerSpec) -> Bool {
+        guard let owner = pluginBeingServed else {
+            refusePluginRegistration(
+                "pointer refused: a plugin registers its pointer profile while it is constructed"
+            )
+            return false
+        }
+        return pointers.add(pointer, owner: owner)
     }
 
     @discardableResult func claimFloatingWindow(_ id: WindowId, owner: String) -> Bool {

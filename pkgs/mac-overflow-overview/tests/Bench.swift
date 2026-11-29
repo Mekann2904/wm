@@ -1,5 +1,6 @@
 import ApplicationServices
 import Foundation
+@testable import OverflowKit
 
 enum Bench {
     static func run() -> Int32 {

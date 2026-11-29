@@ -92,7 +92,7 @@ extension Engine {
     }
 
     func closeContextWork(on monitor: MonitorId, windowIDs: Set<WindowId>) {
-        if let focused = focusedWindowID, windowIDs.contains(focused) { activeBorder?.hideNow() }
+        if let focused = focusedWindowID, windowIDs.contains(focused) { noteDecoration(.hide) }
         contextGenerations[monitor, default: 0] &+= 1
         applier.cancelPending(windowIDs: windowIDs)
         for id in windowIDs {

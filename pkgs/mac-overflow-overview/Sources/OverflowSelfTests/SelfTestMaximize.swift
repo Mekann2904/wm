@@ -256,14 +256,5 @@ extension SelfTest {
             Ipc.parseArguments(["fullscreen", "off"]) == Ipc.Request(command: "fullscreen", args: ["off"]),
             "fullscreen command parses an action argument"
         )
-        check(
-            KeyMap(plugins: PluginChords()).request(keyCode: 3, modifiers: .alternate)
-                == Ipc.Request(command: "fullscreen", args: ["toggle"]),
-            "Option+F maps to the maximize toggle"
-        )
-        check(
-            KeyMap(plugins: PluginChords()).request(keyCode: 3, modifiers: [.command, .alternate]) == nil,
-            "Command+Option+F stays with the application"
-        )
     }
 }

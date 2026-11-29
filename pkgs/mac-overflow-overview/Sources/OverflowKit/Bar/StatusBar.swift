@@ -738,19 +738,16 @@ final class PopupView: NSView {
     }
 }
 
-enum BarMain {
+public enum BarMain: BarHost {
     static func configIssues(
         load: ConfigLoad,
-        plugins: [(name: String, daemon: (any OverflowPlugin.Type)?, bar: (any BarPlugin.Type)?)],
+        plugins: PluginTable,
         settings: [PluginSettings]
     ) -> [ConfigIssue] {
         load.issues + load.unclaimedSections(plugins: plugins.map(\.name)) + settings.flatMap(\.report)
     }
 
-    static func run(
-        configPath: String,
-        plugins: [(name: String, daemon: (any OverflowPlugin.Type)?, bar: (any BarPlugin.Type)?)]
-    ) {
+    public static func run(configPath: String, plugins: PluginTable) {
         guard SingleInstance.becomePrimaryIfFree(
             lockPath: NSHomeDirectory() + "/Library/Application Support/mac-overflow-overview/bar.lock"
         ) else {

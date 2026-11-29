@@ -165,7 +165,7 @@ extension Engine {
         if display == nil, visibleSpaceIDs.contains(newID) {
             guard newID != activeSpaceID else { return }
             activeSpaceID = newID
-            activeBorder?.hideNow()
+            noteDecoration(.hide)
             persistState()
             return
         }

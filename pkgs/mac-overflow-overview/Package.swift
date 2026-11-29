@@ -39,5 +39,11 @@ let package = Package(
             dependencies: ["OverflowKit", "OverflowSelfTests"],
             path: "tests/OverflowKitTests"
         ),
+        .executableTarget(
+            name: "overflow-diagnostics",
+            dependencies: ["OverflowKit", "OverflowSelfTests"] + plugins.map { .target(name: $0) },
+            path: "tests",
+            exclude: ["OverflowKitTests", "RuntimeLatencyMonitor.swift"]
+        ),
     ] + pluginTargets
 )

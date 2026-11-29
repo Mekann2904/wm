@@ -50,7 +50,7 @@ Apple owns the windows. The WindowServer holds the real frames, the Spaces and t
 
 The daemon (`Sources/OverflowKit/Daemon/DaemonMain.swift`) loads the config, registers the `static var commands` of each plugin before construction (`:98-101`) and constructs the plugins with a `PluginContext` (`:103-108`). `Engine.start` (`Sources/OverflowKit/Engine/Engine.swift:338`) arms the reconcile timer (2 s, `:355`); then the daemon calls each plugin's `start` (`Daemon/DaemonMain.swift:164`) and `prewarm` (`:202`). Shutdown runs the reverse order, and `prepare-restart` (`:249`) first saves state and restores windows.
 
-The bar is a separate process (`App.runBar`, `Sources/CLI/main.swift:41`). It holds the panels, the clock, the calendar popup, the tint and the items of its bar plugins. It constructs every entry that has a bar half (`BarPlugin`, `Sources/OverflowKit/Contract/BarPlugin.swift`) with a `BarContext` over that plugin's settings, builds the panels, then starts the plugins in order and stops them reversed; the built-in items and then the plugins' items fill the three slots.
+The bar is a separate process (`App.runBar`, `Sources/CLI/main.swift:41`). It holds the panels, the clock, the calendar popup, the tint and the items of its bar plugins. It constructs every entry that has a bar half (`BarPlugin`, `Sources/OverflowKit/Contract/BarPlugin.swift`) with a `BarContext` over that plugin's settings, builds the panels, then starts the plugins in order and stops them reversed; the plugins' items fill the three slots in plugin order.
 
 ### From input to frame
 
@@ -135,6 +135,12 @@ Reconcile runs every 2 s (`Sources/OverflowKit/Engine/Engine.swift:355`). The re
 - Settings are read through the `PluginSettings` cursor. A bad line becomes one `ConfigIssue` and only that key falls back to its default. Keys nobody reads are reported as unread, and a section nobody claims is reported once by `ConfigLoad.unclaimedSections(plugins:)` (`Sources/OverflowKit/Support/SettingsDocument.swift:75`). `reload-config` passes a new cursor with `reload(context:)`.
 - A floating claim goes through `claimFloatingWindow` (`Sources/OverflowKit/Engine/PluginHost.swift:121`) and `releaseFloatingWindow` (`:125`) of `PluginHostHandle`. The owner name is fixed when the handle is built. A claim survives the plugin's `stop` and `start`. A window the caps overlay claimed is excluded from side panel adoption.
 - The desktop image is sampled by the core's `DesktopImage` (`Sources/OverflowKit/Support/DesktopImage.swift`), which emits `desktopImageChanged`. A plugin only asks for a resample with `refreshDesktopImage()` (`:149`).
+
+The bar half has its own lifetime, from construction to shutdown:
+
+![Bar plugin lifecycle](diagrams/bar-plugin-lifecycle.svg)
+
+- `BarMain.run` constructs each bar half with `init(context:)` in plugin order (`Sources/OverflowKit/Bar/StatusBar.swift:1048`), `BarController.start` builds the panels (`:47`, `:107`) and calls `start` in order (`:80`); a clock click reaches `showCalendarPopup` (`:347`), which asks every plugin for its `.heading` and `.section` item (`:350-351`); `CalendarPopupView.setBarItems` (`:736`) places them and calls `shown()` (`:777`), which starts the item's work (the DNS read and measure, the controller's one-second poll); the close calls `removeBarItems` (`:402`, `:746`) and `hidden()` (`:750`), which stops it; `stop` runs reversed (`:65`, `:86`).
 
 ### From the nix build to the binary
 

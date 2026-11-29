@@ -1,0 +1,19 @@
+sequenceDiagram
+    participant Bar as BarMain.run
+    participant Controller as BarController
+    participant Popup as CalendarPopupView
+    participant Plugin
+    participant Item
+    Bar->>Plugin: init(context:) with the plugin's BarContext (plugin order)
+    Bar->>Controller: BarController(config:barPlugins:)
+    Controller->>Controller: buildPanels (one panel per display)
+    Controller->>Plugin: start (plugin order)
+    Controller->>Plugin: clock click: makeItem(for: .heading) and .section (plugin order)
+    Plugin->>Item: one item per slot
+    Controller->>Popup: setBarItems(heading:section:)
+    Popup->>Item: shown()
+    Item->>Plugin: onShown (DNS read and measure, controller poll)
+    Controller->>Popup: close: removeBarItems()
+    Popup->>Item: hidden()
+    Item->>Plugin: onHidden (the controller poll stops)
+    Controller->>Plugin: stop (reverse order)

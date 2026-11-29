@@ -26,12 +26,6 @@ final class BarController {
     private var clockLabel: String?
     private var clockTimer: Timer?
 
-    private let controllerModeClient = ControllerModeClient()
-    private var controllerModeState: ControllerModeViewState = .checking
-    private var controllerModePollTimer: Timer?
-    private var controllerModeRequestInFlight = false
-    private var controllerCard: ControllerCardItem?
-
     private var calendarPopup: CalendarPopupPanel?
     private var displayedMonth = BarCalendarSpec(year: 1970, month: 1)
     private var clickMonitors: [Any] = []
@@ -158,18 +152,7 @@ final class BarController {
     }
 
     func makeItems(for slot: BarSlot) -> [any BarItem] {
-        let own: [any BarItem]
-        switch slot {
-        case .leading, .heading:
-            own = []
-        case .section:
-            let controller = ControllerCardItem()
-            controller.mode = controllerModeState
-            controller.onToggle = { [weak self] in self?.toggleControllerModeFromPopup() }
-            controllerCard = controller
-            own = [controller]
-        }
-        return barPlugins.compactMap { $0.plugin.makeItem(for: slot) } + own
+        barPlugins.compactMap { $0.plugin.makeItem(for: slot) }
     }
 
     private static func makeBarPanel(initialFrame: NSRect) -> NSPanel {
@@ -364,7 +347,6 @@ final class BarController {
     private func showCalendarPopup(below barFrame: NSRect, screen: NSScreen) {
         closeCalendarPopupKeepWatch()
         let notchWidth = Self.currentNotchWidth(screen: screen)
-        controllerModeState = .checking
         let headingItems = makeItems(for: .heading)
         let sectionItems = makeItems(for: .section)
         let columns = BarGeometry.popupColumns(
@@ -414,49 +396,12 @@ final class BarController {
         popup.view.setBarItems(heading: headingItems, section: sectionItems)
         popup.orderFrontRegardless()
         calendarPopup = popup
-        startControllerModePolling()
-    }
-
-    private func requestControllerMode(toggle: Bool) {
-        guard calendarPopup != nil, !controllerModeRequestInFlight else { return }
-        controllerModeRequestInFlight = true
-        if toggle {
-            controllerCard?.mode = .checking
-        }
-        let completion: (ControllerModeViewState) -> Void = { [weak self] state in
-            guard let self else { return }
-            self.controllerModeRequestInFlight = false
-            self.controllerModeState = state
-            self.controllerCard?.mode = state
-        }
-        if toggle {
-            controllerModeClient.toggle(completion: completion)
-        } else {
-            controllerModeClient.status(completion: completion)
-        }
-    }
-
-    private func toggleControllerModeFromPopup() {
-        requestControllerMode(toggle: true)
-    }
-
-    private func startControllerModePolling() {
-        controllerModePollTimer?.invalidate()
-        requestControllerMode(toggle: false)
-        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-            self?.requestControllerMode(toggle: false)
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        controllerModePollTimer = timer
     }
 
     private func closeCalendarPopupKeepWatch() {
-        controllerModePollTimer?.invalidate()
-        controllerModePollTimer = nil
         calendarPopup?.view.removeBarItems()
         calendarPopup?.orderOut(nil)
         calendarPopup = nil
-        controllerCard = nil
     }
 
     private func closeCalendarPopup() {

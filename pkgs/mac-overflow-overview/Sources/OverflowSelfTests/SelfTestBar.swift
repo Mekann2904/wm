@@ -208,23 +208,6 @@ extension SelfTest {
             near(BarGeometry.calendarColumnWidth(totalWidth: 614, columns: 2), 307),
             "the calendar column keeps its single-column width inside the doubled popup"
         )
-        check(
-            ControllerModeViewState.from(modeName: "desktop") == .cursor
-                && ControllerModeViewState.from(modeName: "game") == .steam
-                && ControllerModeViewState.from(modeName: nil) == .unavailable,
-            "controller popup reflects desktop/game companion modes and unavailable state"
-        )
-        let sectionFrames = BarGeometry.sectionFrames(
-            extents: [FixtureItem(164).extent, ControllerCardItem().extent],
-            leftColumnWidth: 307,
-            titleBottom: CalendarPopupPanel.titleBottom
-        )
-        check(
-            { guard let dnsCards = sectionFrames[0], let controller = sectionFrames[1] else { return false }
-              return controller.minY >= 16 && controller.maxY < dnsCards.minY
-            }(),
-            "controller mode switch fits below DNS cards without overlapping the popup edge"
-        )
     }
 
     private mutating func styleConstantsParity() {

@@ -50,6 +50,23 @@ private final class ExtentPlugin: BarPlugin {
     }
 }
 
+private final class SectionPlugin: BarPlugin {
+    private let extent: CGFloat
+
+    init(context: BarContext) {
+        extent = CGFloat(context.settings.int("extent", default: 0))
+    }
+
+    func start() {}
+
+    func stop() {}
+
+    func makeItem(for slot: BarSlot) -> (any BarItem)? {
+        guard slot == .section else { return nil }
+        return PluginItem(extent)
+    }
+}
+
 private final class PluginItem: NSView, BarItem {
     var onExtentChanged: (() -> Void)?
     private let width: CGFloat
@@ -102,6 +119,7 @@ extension SelfTest {
     mutating func barPluginContract() {
         barPluginLifecycleOrder()
         barPluginSlotItems()
+        barPluginSectionItems()
         barPluginConfigReport()
         daemonPluginHalves()
     }
@@ -148,6 +166,23 @@ extension SelfTest {
                 && items[1].isPlaced && items[1].frame == NSRect(x: 714, y: 0, width: 40, height: 57)
                 && items[2].isPlaced && items[2].frame == NSRect(x: 762, y: 0, width: 30, height: 57),
             "a zero-extent item gets no frame, and the placed plugins pack right to left in plugin order"
+        )
+    }
+
+    private mutating func barPluginSectionItems() {
+        let controller = BarController(
+            config: Config(),
+            barPlugins: [
+                ("tall", SectionPlugin(context: BarContext(settings: .fixture(["extent": "58"], plugin: "tall")))),
+                ("short", SectionPlugin(context: BarContext(settings: .fixture(["extent": "30"], plugin: "short")))),
+            ]
+        )
+        let sections = controller.makeItems(for: .section)
+        check(
+            sections.map(\.extent) == [58, 30]
+                && controller.makeItems(for: .heading).isEmpty
+                && controller.makeItems(for: .leading).isEmpty,
+            "the plugins' section items are the bar's whole side column, in plugin order, and the slots a plugin supplies nothing for stay empty"
         )
     }
 

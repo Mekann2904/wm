@@ -1,4 +1,5 @@
 import AppKit
+import OverflowKit
 
 final class ControllerCardItem: NSView, BarItem {
     static let cardHeight: CGFloat = 58
@@ -6,6 +7,8 @@ final class ControllerCardItem: NSView, BarItem {
 
     var onExtentChanged: (() -> Void)?
     var onToggle: (() -> Void)?
+    var onShown: (() -> Void)?
+    var onHidden: (() -> Void)?
 
     var mode: ControllerModeViewState = .checking {
         didSet {
@@ -50,5 +53,13 @@ final class ControllerCardItem: NSView, BarItem {
     func press(_ button: BarPress, at point: NSPoint) {
         guard button == .left, cardFrame.contains(point) else { return }
         onToggle?()
+    }
+
+    func shown() {
+        onShown?()
+    }
+
+    func hidden() {
+        onHidden?()
     }
 }

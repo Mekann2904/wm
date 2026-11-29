@@ -142,6 +142,12 @@ lib.modules.evalModules {
                 };
                 default = { };
               };
+              controller-mode = mkOption {
+                type = types.submodule {
+                  options = { };
+                };
+                default = { };
+              };
               dns = mkOption {
                 type = types.submodule {
                   options = { };

@@ -1,5 +1,6 @@
 import AgentMonitor
 import CapsOverlay
+import ControllerMode
 import Dns
 import KittyTint
 import Wallpaper
@@ -10,6 +11,7 @@ enum InstalledPlugins {
     static let plugins: [(name: String, daemon: (any OverflowPlugin.Type)?, bar: (any BarPlugin.Type)?)] = [
         (name: "agent-monitor", daemon: nil, bar: AgentMonitor.Feature.self),
         (name: "caps-overlay", daemon: CapsOverlay.Feature.self, bar: nil),
+        (name: "controller-mode", daemon: nil, bar: ControllerMode.Feature.self),
         (name: "dns", daemon: nil, bar: Dns.Feature.self),
         (name: "kitty-tint", daemon: KittyTint.Feature.self, bar: nil),
         (name: "wallpaper", daemon: Wallpaper.Feature.self, bar: nil),
@@ -17,6 +19,7 @@ enum InstalledPlugins {
     static let selfTestSuites: [SelfTestSuite] =
         AgentMonitor.Feature.selfTests +
         CapsOverlay.Feature.selfTests +
+        ControllerMode.Feature.selfTests +
         Dns.Feature.selfTests +
         Wallpaper.Feature.selfTests
 }

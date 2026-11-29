@@ -3,4 +3,4 @@ aerospace	AeroSpace	Swift	https://github.com/nikitabobko/AeroSpace	4dd2692fea12a
 yabai	yabai	C and Objective-C	https://github.com/asmvik/yabai	477e859d26dd4489095c55057692abfe809e7502	2026-11-24	MIT	LICENSE.txt	-
 rift	rift	Rust	https://github.com/acsandmann/rift	9bfb0581fb42e0287e2857c0ba2eef26f6070a89	2026-11-28	Apache-2.0, with portions from glide-wm	LICENSE	-
 yashiki	yashiki	Rust	https://github.com/typester/yashiki	4dc2f7b63b1ddc62ee9c35b61a5cfc003eea0ad1	2026-11-07	MIT	LICENSE	-
-mac-overflow-overview	this repository	Swift	-	1aa98ca0cec88067721cbeb7c0912801e1114843	2026-11-29	none declared (no license file)	-	pkgs/mac-overflow-overview
+mac-overflow-overview	this repository	Swift	-	5d419dd5a0532c8513d49001e96d1189717282e2	2026-11-29	none declared (no license file)	-	pkgs/mac-overflow-overview

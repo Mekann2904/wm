@@ -161,21 +161,21 @@ stdenv.mkDerivation (finalAttrs: {
     cp -R plugins gate-probe/plugins
     cp Package.swift gate-probe/Package.swift
     printf 'enum GateProbe { static func uses(_ engine: Engine) -> Bool { true } }\n' > gate-probe/Sources/OverflowKit/Model/GateProbe.swift
-    printf 'enum PluginProbe { static func uses(_ feature: CapsOverlay.Feature?) -> Bool { feature != nil } }\n' > gate-probe/Sources/OverflowKit/Model/PluginProbe.swift
-    printf 'enum CrossProbe { static func uses(_ feature: CapsOverlay.Feature?) -> Bool { feature != nil } }\n' > gate-probe/plugins/Wallpaper/CrossProbe.swift
+    printf 'enum PluginProbe { static func uses(_ feature: Launcher.Feature?) -> Bool { feature != nil } }\n' > gate-probe/Sources/OverflowKit/Model/PluginProbe.swift
+    printf 'enum CrossProbe { static func uses(_ feature: Launcher.Feature?) -> Bool { feature != nil } }\n' > gate-probe/plugins/Wallpaper/CrossProbe.swift
     if python3 tools/layer-gate.py --root gate-probe --text-only --baseline tools/layer-baseline.tsv > gate-probe.log; then
       echo "layer gate accepted a file in Model/ that names Engine, a file in Model/ that names a plugin, or a plugin that names a plugin"
       exit 1
     fi
     grep -q "Model uses Engine: 1, NEW" gate-probe.log
-    grep -q "Model uses CapsOverlay: 1, NEW" gate-probe.log
-    grep -q "plugin Wallpaper uses plugin CapsOverlay: 1" gate-probe.log
+    grep -q "Model uses Launcher: 1, NEW" gate-probe.log
+    grep -q "plugin Wallpaper uses plugin Launcher: 1" gate-probe.log
     target=$(swiftc -print-target-info | python3 -c 'import json, sys; print(json.load(sys.stdin)["target"]["triple"])')
     sdk=$(xcrun --show-sdk-path)
     mkdir -p boundary-probe
     printf 'import OverflowKit\nfunc probe(_ engine: Engine) {}\n' > boundary-probe/EngineProbe.swift
     printf 'import OverflowKit\nfunc probe(_ main: DaemonMain) {}\n' > boundary-probe/DaemonMainProbe.swift
-    printf 'import CapsOverlay\n' > boundary-probe/CapsOverlayProbe.swift
+    printf 'import Launcher\n' > boundary-probe/LauncherProbe.swift
     printf 'import Foundation\nimport OverflowKit\nfunc probe(_ observers: Observers) { observers.send() }\n' > boundary-probe/SendProbe.swift
     printf 'import OverflowKit\nfunc probe(_ style: BarStyle) {}\n' > boundary-probe/BarStyleProbe.swift
     while read -r probe want; do
@@ -193,7 +193,7 @@ stdenv.mkDerivation (finalAttrs: {
     done <<'PROBES'
 Engine cannot find type 'Engine' in scope
 DaemonMain cannot find type 'DaemonMain' in scope
-CapsOverlay no such module 'CapsOverlay'
+Launcher no such module 'Launcher'
 Send 'send' is inaccessible
 BarStyle cannot find type 'BarStyle' in scope
 PROBES

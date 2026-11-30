@@ -98,37 +98,7 @@ lib.modules.evalModules {
                 };
                 default = { };
               };
-              agent-monitor = mkOption {
-                type = types.submodule {
-                  options = {
-                    remote-hosts = mkOption { type = types.listOf types.str; default = [ ]; };
-                  };
-                };
-                default = { };
-              };
               bar-clock = mkOption {
-                type = types.submodule {
-                  options = { };
-                };
-                default = { };
-              };
-              caps-overlay = mkOption {
-                type = types.submodule {
-                  options = {
-                    enabled = mkOption { type = types.bool; default = true; };
-                    bundle-identifier = mkOption { type = string; default = "com.vivaldi.Vivaldi"; };
-                    launch-argument = mkOption { type = string; default = "--new-window"; };
-                  };
-                };
-                default = { };
-              };
-              controller-mode = mkOption {
-                type = types.submodule {
-                  options = { };
-                };
-                default = { };
-              };
-              dns = mkOption {
                 type = types.submodule {
                   options = { };
                 };

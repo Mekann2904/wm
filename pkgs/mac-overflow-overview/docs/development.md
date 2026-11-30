@@ -12,7 +12,7 @@ nix-build -E 'with import <nixpkgs> {}; callPackage ./pkgs/mac-overflow-overview
 
 `overflow-diagnostics --bench`、`--bench-scan`、`--bench-probe`、`--bench-tick`がrelease buildの計測 (fixtureはAXに書かない。`BENCH_ROUNDS=n`で`--bench`を同一processで反復し`sample`に載る)。`checkPhase`がbuildした`overflow-diagnostics --self-test`を走らせる。installされるbinaryにはsuiteもbenchもlinkしない (`tests/nix-minimal-core.sh`が`nm`で確かめる)。出力は`model tests passed`の1行で、AXとScreenCaptureKitの実機挙動は手動で確かめる。coreのsuiteは`Sources/OverflowSelfTests/`、benchと診断の入口は`tests/`に入る。barのsuiteは`Sources/OverflowSelfTests/Bar/`にあり、生成物の`OptionalSuites.swift`が`barSuites()`で呼ぶ (pluginのないbuildではこのdirectoryをcompileせず、`barSuites()`は空)。checkoutでは`swift build && "$(swift build --show-bin-path)/overflow-diagnostics" --self-test`が同じsuiteをpluginのsuiteごと走らせる。
 
-pi拡張の報告形式は、checkoutでは`plugins/AgentMonitor/integrations/pi-agent-state.ts`から、install済みbinaryでは`../share/mac-overflow-overview/AgentMonitor/integrations/pi-agent-state.ts`で確かめる。
+pi拡張の報告形式は、自分のrepositoryに置いたpluginの`integrations/pi-agent-state.ts`で確かめる。
 
 `--config`を読むのは先頭の2引数だけである。
 
@@ -59,7 +59,7 @@ result/bin/mac-overflow-overview usage
 
 `checkPhase`は次のgateを走らせる。
 
-- `python3 tools/layer-gate.py`はmoduleごとのSILと各fileが書いた型名からdirectory間の参照を読み、層順序 (`Model`、`Support`、`Spaces`、`Windows`/`Persistence`、`Contract`、`Bar`、`Engine`、`UI`、`Daemon`/`OverflowSelfTests`、`Plugins`、`CLI`) の上向き参照が`tools/layer-baseline.tsv`に載った対の外にないことを確かめる。`Plugins`はplugin directoryの予約rankで、別のpluginを名指すと`plugin A uses plugin B`で落ちる。対が解消したら行を消す。毎回、`Model/`に`Engine`と`CapsOverlay.Feature`、`Wallpaper/`に`CapsOverlay.Feature`を足したコピーも拒む。
+- `python3 tools/layer-gate.py`はmoduleごとのSILと各fileが書いた型名からdirectory間の参照を読み、層順序 (`Model`、`Support`、`Spaces`、`Windows`/`Persistence`、`Contract`、`Bar`、`Engine`、`UI`、`Daemon`/`OverflowSelfTests`、`Plugins`、`CLI`) の上向き参照が`tools/layer-baseline.tsv`に載った対の外にないことを確かめる。`Plugins`はplugin directoryの予約rankで、別のpluginを名指すと`plugin A uses plugin B`で落ちる。対が解消したら行を消す。毎回、`Model/`に`Engine`と`Launcher.Feature`、`Wallpaper/`に`Launcher.Feature`を足したコピーも拒む。
 - `python3 tools/readme-tables.py --check`は`docs/development.md`の構成表が`Sources/`、`plugins/`、`tests/`の全fileを1回ずつ挙げ、`README.md`の設定キー表が`Config.swift`と`plugins/`の`PluginSettings` accessorに一致し、両fileのリンクが解決し、`README.md`が20480 byte、`docs/development.md`が32768 byte以下であることを確かめる。`--write --config DIR`が設定キー表を`README.md`へ書く (DIRは`tools/config-usage.py --out`)。`--self-test`が両fileのfixtureで同じ規則を確かめる。
 - `python3 tools/nix-settings.py --check`は`--write`が`Config.swift`のkey表と`plugins/`のaccessorから`pkgs/mac-overflow-overview-settings.nix`を作り、commitされたfileと違えば落ちる。keyやpluginを足すとき、defaultや範囲を変えるときに走らせる。
 - `python3 tools/config-render-check.py`は`tests/nix-config-fixture.nix`の`settings`をrenderして`SelfTestConfigRender.swift`のliteralと突き合わせ、`refused`の2つがkeyのpath付きの評価errorで落ちることも確かめる。`--write`がliteralを書き直す。`nix-instantiate`が要る。
@@ -90,7 +90,7 @@ public final class Feature: OverflowPlugin {
 
 ### 拒まれるもの
 
-compilerが拒むもの。plugin moduleは`modules/api` (`OverflowKit`と`OverflowSelfTests`) だけに対してcompileされ、別のpluginのmoduleは`modules/plugins/`に置かれる。だから`Engine`をはじめkitのinternalな宣言は`import OverflowKit`の後にも存在せず (`cannot find type 'Engine' in scope`)、pluginが別のpluginをimportすることもできない (`no such module 'CapsOverlay'`)。`checkPhase`はこの2つと、`tests/fixture-plugin/`が`modules/api`だけでcompileできることを毎回確かめる。
+compilerが拒むもの。plugin moduleは`modules/api` (`OverflowKit`と`OverflowSelfTests`) だけに対してcompileされ、別のpluginのmoduleは`modules/plugins/`に置かれる。だから`Engine`をはじめkitのinternalな宣言は`import OverflowKit`の後にも存在せず (`cannot find type 'Engine' in scope`)、pluginが別のpluginをimportすることもできない (`no such module 'Launcher'`)。`checkPhase`はこの2つと、`tests/fixture-plugin/`が`modules/api`だけでcompileできることを毎回確かめる。
 
 textでしか閉じられないものを`tools/plugin-list.py --check`が両方のrootの全Swift fileに課す。
 
@@ -110,7 +110,7 @@ build treeでは`tools/plugin-list.py --check`が各名前を`plugins/<Name>`と
 - `stop()`は`stopServices`でlistの逆順
 - `reload(context:)`は`reload-config`のたび
 
-commandは`static let commands: [PluginCommandSpec]`に`Feature.make("usage", on: Feature.self) { feature, args in ... }`で宣言する。名前は`usage`の先頭語の`<plugin>:<verb>`で、`<plugin>`は公開名 (`tools/plugin-list.py`がmodule名から導く。`CapsOverlay`なら`caps-overlay`)、`<verb>`は小文字・数字・`-`の空でない並び。coreのcommand名に`:`はなく、pluginはそれを名前に使えない。daemonは`DaemonDelegate.init`で、まずinstall済みpluginの`commands`を`engine.add(command:owner:)`で`PluginCommands`へ登録し、それからどのpluginの`init(context:)`も`engine.serving(<plugin>)`のもとで呼ぶ。規則に反する名前と同じ名前の2回目の登録はstderrに1行 (plugin名・usage・規則) を出して拒まれ、pluginはそのcommandなしで動く。
+commandは`static let commands: [PluginCommandSpec]`に`Feature.make("usage", on: Feature.self) { feature, args in ... }`で宣言する。名前は`usage`の先頭語の`<plugin>:<verb>`で、`<plugin>`は公開名 (`tools/plugin-list.py`がmodule名から導く。`Wallpaper`なら`wallpaper`)、`<verb>`は小文字・数字・`-`の空でない並び。coreのcommand名に`:`はなく、pluginはそれを名前に使えない。daemonは`DaemonDelegate.init`で、まずinstall済みpluginの`commands`を`engine.add(command:owner:)`で`PluginCommands`へ登録し、それからどのpluginの`init(context:)`も`engine.serving(<plugin>)`のもとで呼ぶ。規則に反する名前と同じ名前の2回目の登録はstderrに1行 (plugin名・usage・規則) を出して拒まれ、pluginはそのcommandなしで動く。
 
 chordも同じである。`init(context:)`の中で`context.host.add(chord: PluginChordSpec(keyCode:modifiers:request:isEnabled:))`を呼ぶ。`keyCode`はCarbonの`kVK_…`、`modifiers`は`ChordModifiers` (`command`、`alternate`、`control`、`shift`。eventのflagsとの完全一致)、`request`は発火するcommand、`isEnabled`はlookupのたびに呼ばれる。英数key (key code 102。holdのkey) と先に登録したpluginのあるchordは拒まれてstderrに1行 (owner、chord、規則。先のownerがいる場合は両者のownerとcommand) を出し、そのchordなしで動く。構築の間以外の`add(chord:)`も拒まれる。lookupはuserの`[binds]`、pluginのchordの順で、`[binds]`のcommand名にはinstall済みpluginのcommand名が使える (chordを持たないcommandも)。coreの既定chord表は空で、このrepositoryが同梱する67 chordは`input-profile` pluginの表である。
 
@@ -119,8 +119,8 @@ holdとpointerも同じ2つのregistryを通る。`context.host.add(hold: Plugin
 ```swift
 _ = context.host.add(
     chord: PluginChordSpec(
-        keyCode: UInt16(kVK_CapsLock), modifiers: [],
-        request: Ipc.Request(command: "caps-overlay:toggle"),
+        keyCode: UInt16(kVK_ANSI_2), modifiers: [.command, .alternate],
+        request: Ipc.Request(command: "columns", args: ["2"]),
         isEnabled: { [weak self] in self?.enabled ?? false }
     )
 )
@@ -128,7 +128,7 @@ _ = context.host.add(
 
 Option tapも同じである。`init(context:)`の中で`context.host.add(optionTap: PluginTapSpec(count:request:isEnabled:))`を呼ぶと、coreがOptionの2回・3回tapを数え、`count`ごとにそのpluginの`request`をdispatcherへ渡す。`count`は2か3だけで、その外と先に登録したpluginのある`count`は拒まれてstderrに1行 (owner、count、規則。先のownerがいる場合は両者のownerとcommand) を出し、そのcountなしで動く。`isEnabled`はhand-overのたびに呼ばれ、falseの`count`は何も渡さない。構築の間以外の`add(optionTap:)`も拒まれる。`Launcher`が`launcher:double-tap`と`launcher:triple-tap`を登録する。
 
-extension点 (`LayoutExtension`/`InputExtension`) は単一所有。`context.host.claim(layoutExtension:)`と`claim(inputExtension:)`が`Bool`を返し、2人目は拒否されてstderrにclaimantの型名が出る。`CapsOverlay`は`CapsOverlayController`で両方を1回だけclaimする。
+extension点 (`LayoutExtension`/`InputExtension`) は単一所有。`context.host.claim(layoutExtension:)`と`claim(inputExtension:)`が`Bool`を返し、2人目は拒否されてstderrにclaimantの型名が出る。
 
 floating windowはownerごとの主張である。`context.host.claimFloatingWindow(_:)`がそのpluginの名前でwindowをfloatingとして主張し、`releaseFloatingWindow(_:)`が自分の主張を外す。主張はpluginの`stop()`では外れず`start()`の後も残るので、外れるのはpluginが自分で外すときか、`releaseOwnedWindow(_:)`でそのwindowの全ownerの主張が落ちるときだけである。
 
@@ -143,7 +143,7 @@ floating windowはownerごとの主張である。`context.host.claimFloatingWin
 
 itemは`NSView`で、`extent` (`.center`・`.leading`・`.heading`・`.body`は幅、`.section`は高さ)、`onExtentChanged`、`popupTitle`、`press(_:at:)`、`shown()`、`hidden()`を持つ。`popupTitle`はpopupのtitle stripに出すiconとlabel (`PopupTitle`) で、既定はnil。popupのtitleは`.body` itemの`popupTitle`、なければ`.heading`・`.section` itemの順で最初の`popupTitle` (`PopupView.title`)。`extent == 0`のitemは置かれない。`extent`が変わったら`onExtentChanged?()`を呼ぶと、そのsurfaceがlayoutし直される。displayの再構築とpopupの開き直しでは`makeItem(for:)`をもう一度呼び、置かれていたitemには`hidden()`を呼ぶ。`press(_:at:)`のpointはitem自身の座標で、stripは左右のclickを、popupは左clickだけを届ける。`.center`はdisplayのstrip中央に置かれ、plugin順で最初に返した1つだけが置かれる。そのframeへのpressがpopupの開閉handleで、`extent`はlabelのhit幅の2倍 (左右に余白)。`.body`はpopupの左columnで、popupの高さは`.body`があれば44ptのtitle strip + その`extent`、`.body`がなく`.section`だけならその積み上げ (`BarGeometry.popupHeight`)。収まらない`.section`は置かれない。`.body`も`.section`も置かれないpopupは列を持たず、開かない。`.leading`列の右端は中央slotの左端 (notch画面はnotch左端との手前) から8pt内側。barは内蔵のitemを持たず、5つのslotはplugin順に、pluginのitemだけで埋まる。
 
-commandはdaemonのinstanceで走るので、`BarPlugin`だけのpluginはcommandを持てない。barのhostはpluginを1つでも選んだbuildにだけ入る (`Dns`のようなbarだけのpluginが`bar`のために要るから)。pluginが1つもないbuildには`bar`がなく、usageにも載らず、unknown commandとしてexit 2する。既定のplugin順では`BarClock`がclockとcalendar bodyを、`AgentMonitor`がagent cardを、`Dns`がDNS cardを、`ControllerMode`がcontroller cardを供給する。
+commandはdaemonのinstanceで走るので、`BarPlugin`だけのpluginはcommandを持てない。barのhostはpluginを1つでも選んだbuildにだけ入る (`BarClock`のようなbarだけのpluginが`bar`のために要るから)。pluginが1つもないbuildには`bar`がなく、usageにも載らず、unknown commandとしてexit 2する。既定のplugin順では`BarClock`がclockとcalendar bodyを供給する。
 
 ### repositoryの外のbar plugin
 
@@ -183,11 +183,7 @@ self-testはpluginのdirectoryに置く自由関数 (`func name(_ test: inout Se
 | `OverflowSelfTests/Bar/` | `SelfTestBar.swift` barとslot、popupの幾何。 `SelfTestBarItem.swift` bar itemの契約。 `SelfTestBarPlugin.swift` bar pluginの契約。hostと一緒にだけcompileされる。 |
 | `CLI/` | `main.swift` 引数を`--config`、`daemon`、生成根の`bar`、CLIへ振る。 `InstalledPlugins.swift` 合成根 (生成物)。公開名、両halfの型、`InstalledBar`。 |
 | `plugins/ActiveBorder/` | `Plugin.swift` 入口。daemon half。`measure-corners` command。 `ActiveBorderController.swift` tickerとquery、枠の配置。 `ActiveBorderRules.swift` 表示とpollの規則。 `ActiveBorderSettings.swift` glowの2 key。 `ActiveBorderView.swift` 枠とglowの描画。 `CornerMeasurement.swift` `measure-corners`の角丸実測。 `SelfTestActiveBorder.swift` self-test。 |
-| `plugins/AgentMonitor/` | `Plugin.swift` 入口。daemonとbarの両half。 `AgentMonitor.swift` local coding agentの監視とkittyへのjump。 `AgentCardsItem.swift` stripのagent card列。 `AgentStyle.swift` agent cardのfont。 `AgentMonitorSettings.swift` `remote-hosts`の検証。 `EmbeddedBarAssets.swift` pi/codexのicon (生成物)。 `SelfTestAgentMonitor.swift` self-test。 |
 | `plugins/BarClock/` | `Plugin.swift` 入口。bar half。 `ClockItem.swift` `.center`のclock。 `CalendarItem.swift` `.body`のカレンダー。 `ClockStyle.swift` style定数とカレンダーの寸法。 `ClockFormat.swift` clock書式と月計算、notch・slot幅 (pure)。 `SelfTestClock.swift` self-test。 |
-| `plugins/CapsOverlay/` | `Plugin.swift` 入口。daemon half。 `CapsOverlay.swift` Caps Lockのoverlay。中央配置とtile退避。 `CapsOverlayRules.swift` caps overlayのpure規則。 `CapsOverlaySettings.swift` `enabled`など3 key。 `SelfTestCapsOverlay.swift` self-test。 |
-| `plugins/ControllerMode/` | `Plugin.swift` 入口。bar half。 `ControllerCardItem.swift` controller mode card。 `ControllerModeClient.swift` controller companionのsocket client。 `SelfTestControllerMode.swift` self-test。 |
-| `plugins/Dns/` | `Plugin.swift` 入口。bar half。 `BarDns.swift` DNS切り替えとlatency実測。 `DnsHeadingItem.swift` popupの`DNS`見出し。 `DnsSectionItem.swift` DNS provider card 3枚。 `EmbeddedBarAssets.swift` Cloudflare/Googleのicon (生成物)。 `SelfTestDns.swift` self-test。 |
 | `plugins/InputProfile/` | `Plugin.swift` 入口。daemon half。chord・hold・pointerの登録。 `ProfileChords.swift` 既定の67 chord表。 `ProfileHold.swift` 英数長押しのmodal layer (move・pan・workspaceの3 map)。 `ProfilePointer.swift` Option+wheelとOption+click。 `SelfTestInputProfile.swift` self-test。 |
 | `plugins/Launcher/` | `Plugin.swift` 入口。daemon half。 `LauncherArguments.swift` 起動引数の分割とsocket pathの置換 (pure)。 `LauncherSettings.swift` tap countごとの6 key。 `SelfTestLauncher.swift` self-test。 |
 | `plugins/Maximize/` | `Plugin.swift` 入口。daemon half。`fullscreen`。maximizeのlayout override。 `SelfTestMaximize.swift` self-test。 |

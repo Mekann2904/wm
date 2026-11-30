@@ -25,22 +25,22 @@ moo = pkgs.callPackage ./pkgs/mac-overflow-overview.nix {
 
 | 引数 | 内容 |
 |---|---|
-| `plugins` | linkするpluginのlist。unsetなら`plugins/`の全directoryと`pluginSources`の全属性名 (それぞれsort順) をlinkする。`plugins = [ "Dns" "ControllerMode" ]`はその並びで選び、このとき`pluginSources`の名前はすべてlistに入れていなくてはならない。`plugins = []`はcoreだけでbuildする (status barのhostも入らない) |
+| `plugins` | linkするpluginのlist。unsetなら`plugins/`の全directoryと`pluginSources`の全属性名 (それぞれsort順) をlinkする。`plugins = [ "Wallpaper" "ActiveBorder" ]`はその並びで選び、このとき`pluginSources`の名前はすべてlistに入れていなくてはならない。`plugins = []`はcoreだけでbuildする (status barのhostも入らない) |
 | `extraFrameworks` | 各名前がpluginのcompile行とlink行に`-framework <name>`として乗る。他のescape hatchはない |
 | `settings` | [nixの`settings`引数](#nixのsettings引数)。`null`ならbuildの出力をそのまま返す |
 
-- `pluginSources.<Name>`はpluginのSwift fileを置いたdirectory (または`$out`がそれであるderivation)。名前は属性名で、store pathの末尾ではない。Swiftのidentifier (`[A-Za-z_][A-Za-z0-9_]*`) でなければならず、coreのunit名 (`Model`、`Engine`など)、予約名 (`OverflowKit`、`OverflowSelfTests`、`mac-overflow-overview`)、このrepositoryの`plugins/`にあるdirectory名 (`ActiveBorder`、`AgentMonitor`、`BarClock`、`CapsOverlay`、`ControllerMode`、`Dns`、`InputProfile`、`Launcher`、`Maximize`、`Transitions`、`Wallpaper`、`Zen`) は使えない。
+- `pluginSources.<Name>`はpluginのSwift fileを置いたdirectory (または`$out`がそれであるderivation)。名前は属性名で、store pathの末尾ではない。Swiftのidentifier (`[A-Za-z_][A-Za-z0-9_]*`) でなければならず、coreのunit名 (`Model`、`Engine`など)、予約名 (`OverflowKit`、`OverflowSelfTests`、`mac-overflow-overview`)、このrepositoryの`plugins/`にあるdirectory名 (`ActiveBorder`、`BarClock`、`InputProfile`、`Launcher`、`Maximize`、`Transitions`、`Wallpaper`、`Zen`) は使えない。
 
 `settings`を渡すと、出力の`bin/mac-overflow-overview`は`--config <storeのconfig.toml>`を先頭に付けてbinaryを起動するwrapperになる。設定を変えると、そのwrapperと`config.toml`だけがbuildし直る。
 
-pluginが`integrations/`を持つと、`share/mac-overflow-overview/<Name>/integrations/`に入る。`AgentMonitor`のpi拡張 `pi-agent-state.ts` は`~/.pi/agent/extensions/`へ置く (現在のfile名は`mac-bar-agent-state.ts`)。
+pluginが`integrations/`を持つと、`share/mac-overflow-overview/<Name>/integrations/`に入る。
 
 nixは評価の時点で、buildの前に次を拒む。
 
 ```text
 pluginSources name '9Tabs' is not a Swift identifier
 pluginSources names Tabs, which is not in plugins
-plugin CapsOverlay exists as both a built-in and an external source
+plugin Launcher exists as both a built-in and an external source
 pluginSources.Tabs is neither a path nor a derivation
 ```
 
@@ -77,7 +77,7 @@ broker appのbundle identifierと署名はdaemonのderivationから分かれて�
 | `reload-config` | 設定を読み直す |
 | `prepare-restart` | 再起動の前に駐機windowを元に戻す |
 
-pluginのcommandは`<plugin>:<verb>`である (`caps-overlay:toggle`、`wallpaper:toggle`、`launcher:double-tap`)。coreのcommand名に`:`は含まれない。`fullscreen`、`zen`、`measure-corners`はcoreからpluginへ移ったcommandで、`:`なしの名前のまま出す。`plugins`から外すとそのcommandは`unknown command`になる。
+pluginのcommandは`<plugin>:<verb>`である (`wallpaper:toggle`、`launcher:double-tap`)。coreのcommand名に`:`は含まれない。`fullscreen`、`zen`、`measure-corners`はcoreからpluginへ移ったcommandで、`:`なしの名前のまま出す。`plugins`から外すとそのcommandは`unknown command`になる。
 
 どのcommandも先頭の2引数を`--config PATH`として受け取る。`PATH`を読むのは`daemon`と`bar`だけである。`--config`は先頭でのみ読み、`PATH`なしの`--config`はusage行をstderrに出してexit 2する。
 
@@ -114,10 +114,6 @@ daemonは`~/Library/Application Support/mac-overflow-overview/`を使う。
 | `panel.width-fraction` | `panel.widthFraction` | 1 |
 | `plugin.active-border.glow-color` | `ActiveBorderSettings.glowColor` | 1 |
 | `plugin.active-border.glow-radius` | `ActiveBorderSettings.glowRadius` | 1 |
-| `plugin.agent-monitor.remote-hosts` | `AgentMonitorSettings.remoteHosts` | 1 |
-| `plugin.caps-overlay.bundle-identifier` | `CapsOverlaySettings.bundleIdentifier` | 1 |
-| `plugin.caps-overlay.enabled` | `CapsOverlaySettings.enabled` | 1 |
-| `plugin.caps-overlay.launch-argument` | `CapsOverlaySettings.launchArgument` | 1 |
 | `plugin.launcher.double-tap-argument` | `Tap.argument` | 1 |
 | `plugin.launcher.double-tap-bundle-identifier` | `Tap.bundleIdentifier` | 1 |
 | `plugin.launcher.double-tap-no-match-argument` | `Tap.noMatchArgument` | 1 |
@@ -147,7 +143,7 @@ parseは寛容である。悪い行 (parseできない行、未知のkey、型�
 [binds]
 "cmd+shift+h" = "move left"
 cmd+q = none
-caps-lock = "caps-overlay:toggle"
+caps-lock = "wallpaper:toggle"
 code:76 = "zen toggle"
 ```
 
@@ -189,7 +185,6 @@ HyprlandのSuperをmacOSのCommandへ写している。OptionはHyprlandのAlt�
 | 横pan | Option+wheel / Option+2本指scroll (axis 2優先) |
 | workspace click移動 | Option+左/右click (Shiftでwindow移動+follow) |
 | overview内card移動 | overview表示中のwheel / 2本指scroll (上下) |
-| caps overlay | Caps Lockでtoggle。表示=中央配置+全tile退避+activate、非表示=退避解除+corner parking (通常windowはそのまま・退避/復帰は即時切替)。OS caps機能は完全停止 (大文字入力なし・LED不点灯)。Caps Lockは`caps-overlay` pluginが登録するchordで、pluginをinstallしていなければCaps Lockは素通りする |
 
 既定のchordの全体は`input-profile` pluginの表 (`plugins/InputProfile/ProfileChords.swift`) にある。どのchordも`[binds]`で差し替えられ、pluginを入れなければ1つも効かない。
 
@@ -201,27 +196,22 @@ key名は`a`…`z`、`0`…`9`、`space`、`tab`、`return`、`delete`、`escape
 
 `mac-overflow-overview bar`がstatus barを描く。daemonとは別processなので、barのcrashはlayoutに影響しない。barのhostはpluginを1つでもlinkしたbuildにだけ入り、`plugins = []`のbuildでは`bar`はunknown commandになる。
 
-- **表示**: 各displayの上端に透明なstripを置く。高さはnative menu barと同じ57 ptである。中央に`bar-clock`のclock (`%Y/%m/%d %H:%M:%S`) がある。その左にagentのcard列 (Pi/Codexの稼働状況) が右揃えで並ぶ。
-- **click**: clockをclickするとpopupが開く。popupの左は`bar-clock`のcalendarで、右にはcontroller cardとDNS cardが乗る。popupの外をclickすると閉じる。DNS cardは`networksetup`でCloudflare/Google/DHCPを切り替え、切り替えた後に読み戻した状態と実測latencyを表示する。
-- **agent card**: pi拡張 `pi-agent-state.ts` が報告するlifecycleを最初に使い、報告のないpiはsession fileの末尾から判定する。`[plugin.agent-monitor] remote-hosts`にSSH先を挙げると、同じ拡張がremoteのrecordも書き、barは常時ssh接続で受け取る。
+- **表示**: 各displayの上端に透明なstripを置く。高さはnative menu barと同じ57 ptである。中央に`bar-clock`のclock (`%Y/%m/%d %H:%M:%S`) がある。
+- **click**: clockをclickするとpopupが開く。popupの左は`bar-clock`のcalendarである。popupの外をclickすると閉じる。
 
 ## plugin
 
-同梱するpluginは9つで、nixの`plugins`引数がbuild時に選ぶ。
+同梱するpluginは5つで、nixの`plugins`引数がbuild時に選ぶ。
 
 | 公開名 | half | 何をするか | 設定キー |
 |---|---|---|---|
 | `active-border` | daemon | tiling中のfocused windowの枠と角丸・glow | `glow-color`、`glow-radius` |
-| `agent-monitor` | bar | Pi/Codexのcard列 | `remote-hosts` |
 | `bar-clock` | bar | stripのclockとpopupのcalendar | なし |
-| `caps-overlay` | daemon | Caps Lockのoverlay | `enabled`、`bundle-identifier`、`launch-argument` |
-| `controller-mode` | bar | controller companionのmode card | なし |
-| `dns` | bar | DNSの切り替えとlatency | なし |
 | `input-profile` | daemon | 既定の67 chord、英数長押しのmodal layer、Option+wheel/click | なし |
 | `launcher` | daemon | Option tapでappを起動 | 6 key (下) |
 | `wallpaper` | daemon | 壁紙picker (左端のstrip) | `directory` |
 
-pluginの設定は`[plugin.<公開名>]`に置く。既定のplugin順はmodule名のsort順で、`ControllerMode`のcardが`Dns`のcardの上に立つ。`plugins = [ "Dns" "ControllerMode" ]`で順を固定できる。
+pluginの設定は`[plugin.<公開名>]`に置く。既定のplugin順はmodule名のsort順である。
 
 ### launcher
 

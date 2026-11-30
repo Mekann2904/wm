@@ -8,7 +8,7 @@ flowchart TB
         AX["Accessibility<br>AXUIElementCopyAttributeValue<br>AXUIElementSetAttributeValue<br>AXObserverCreate<br>+2 more"]
         CG["CoreGraphics reads<br>CGWindowListCopyWindowInfo<br>NSScreen.screens<br>CADisplayLink"]
         INPUT["Input<br>CGEvent.tapCreate<br>addGlobalMonitorForEvents"]
-        NOTES["Notifications and state<br>NSWorkspace.shared.notificationCenter<br>CGSessionCopyCurrentDictionary<br>NSRunningApplication<br>proc_pidinfo"]
+        NOTES["Notifications and state<br>NSWorkspace.shared.notificationCenter<br>CGSessionCopyCurrentDictionary<br>NSRunningApplication<br>proc_listallpids"]
         PIXELS["Pixels<br>SCStream<br>CGPreflightScreenCaptureAccess"]
         OWN["Windows of its own<br>NSPanel"]
         CGS["The private window server<br>CGSGetActiveSpace (private)"]
@@ -33,7 +33,6 @@ flowchart TB
     INPUT -->|"keys, wheel, drags, clicks outside (the bar and the wallpaper plugin)"| P_bar
     TCC -.->|"gates"| INPUT
     NOTES -->|"app and screen notifications, session dictionary +2"| P_daemon
-    NOTES -->|"app and screen notifications, session dictionary +2"| P_bar
     PIXELS -->|"snapshots, asks for the permission"| P_daemon
     TCC -.->|"gates"| PIXELS
     PIXELS -->|"window server"| WS
@@ -44,5 +43,4 @@ flowchart TB
     CGS -->|"window server"| WS
     IPC <-->|"commands"| P_cli
     IPC <-->|"commands"| P_daemon
-    RUN <-->|"runs helper commands"| P_bar
     RUN <-->|"runs helper commands"| P_daemon

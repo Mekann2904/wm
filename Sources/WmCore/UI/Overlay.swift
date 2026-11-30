@@ -155,9 +155,9 @@ final class OverviewCoordinator: OverviewPresenting {
         ensurePanels()
         guard isOpen else { return }
         rebuildPlans()
-        let digest = plansDigest()
-        guard digest != lastPlansDigest else { return }
-        lastPlansDigest = digest
+        let signature = plansSignature()
+        guard signature != lastPlansSignature else { return }
+        lastPlansSignature = signature
         redrawAll()
     }
 
@@ -243,36 +243,56 @@ final class OverviewCoordinator: OverviewPresenting {
         }
     }
 
-    private var lastPlansDigest: UInt64 = 0
+    private var lastPlansSignature: PlansSignature?
 
-    func plansDigest() -> UInt64 {
-        var hasher = Hasher()
-        hasher.combine(openMonitorID)
-        for (monitorID, monitorPlan) in plans.sorted(by: { $0.key < $1.key }) {
-            hasher.combine(monitorID)
-            hasher.combine(monitorPlan.outputWidth)
-            for workspace in monitorPlan.workspaces {
-                hasher.combine(workspace.active)
-                hasher.combine(workspace.workspaceID)
-                hasher.combine(workspace.contentWidth)
-                hasher.combine(workspace.pinned)
-                for (id, box) in workspace.tiledBoxes {
-                    hasher.combine(id)
-                    hasher.combine(box.x)
-                    hasher.combine(box.y)
-                    hasher.combine(box.width)
-                    hasher.combine(box.height)
-                }
-                for (id, box) in workspace.floatingBoxes {
-                    hasher.combine(id)
-                    hasher.combine(box.x)
-                    hasher.combine(box.y)
-                    hasher.combine(box.width)
-                    hasher.combine(box.height)
-                }
-            }
+    struct Placement: Equatable {
+        let id: WindowId
+        let box: Box
+    }
+
+    struct WorkspaceSignature: Equatable {
+        let active: Bool
+        let workspaceID: Int
+        let contentWidth: Double
+        let pinned: WindowId?
+        let tiled: [Placement]
+        let floating: [Placement]
+    }
+
+    struct MonitorSignature: Equatable {
+        let monitor: MonitorId
+        let outputWidth: Double
+        let workspaces: [WorkspaceSignature]
+    }
+
+    struct PlansSignature: Equatable {
+        let presented: MonitorId?
+        let monitors: [MonitorSignature]
+    }
+
+    func plansSignature() -> PlansSignature {
+        func placed(_ boxes: [WindowId: Box]) -> [Placement] {
+            boxes.map { Placement(id: $0.key, box: $0.value) }.sorted { $0.id < $1.id }
         }
-        return UInt64(bitPattern: Int64(hasher.finalize()))
+        return PlansSignature(
+            presented: openMonitorID,
+            monitors: plans.sorted { $0.key < $1.key }.map { monitorID, monitorPlan in
+                MonitorSignature(
+                    monitor: monitorID,
+                    outputWidth: monitorPlan.outputWidth,
+                    workspaces: monitorPlan.workspaces.map { workspace in
+                        WorkspaceSignature(
+                            active: workspace.active,
+                            workspaceID: workspace.workspaceID,
+                            contentWidth: workspace.contentWidth,
+                            pinned: workspace.pinned,
+                            tiled: placed(workspace.tiledBoxes),
+                            floating: placed(workspace.floatingBoxes)
+                        )
+                    }
+                )
+            }
+        )
     }
 
     private static let contentPresentationTimeout: TimeInterval = 0.75

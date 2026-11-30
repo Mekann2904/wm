@@ -19,7 +19,7 @@ USAGE = """plugin-list.py: keep the plugin selection and its generated files in 
 A plugin is a directory under plugins/, built into this repository, or under
 external/, where the nix build copies a source the operator passed as
 pluginSources.<Name>. The selection is the plugins argument of
-pkgs/wm.nix, handed to the build as OVERFLOW_PLUGINS: unset,
+pkgs/wm.nix, handed to the build as WM_PLUGINS: unset,
 every directory under plugins/ and every pluginSources name; a list, exactly
 those names in that order. Without a selection the repository's own plugins,
 the directories under plugins/ sorted, are taken; Package.swift builds those.
@@ -32,14 +32,14 @@ binary links the plugin list and never a suite.
 Sources/WmSelfTests/OptionalSuites.swift is generated the same way by
 --emit-optional-suites: the entry of the self-test suites that cover the
 status-bar host. The host exists iff the plugin set is non-empty, and
-OVERFLOW_BAR chooses the variant the way OVERFLOW_PLUGINS chooses the plugins:
+WM_BAR chooses the variant the way WM_PLUGINS chooses the plugins:
 "1", the default, ends InstalledPlugins.swift with an enum InstalledBar whose
 host is BarMain.self and makes barSuites() call the bar suites; "0" writes nil
 there and an empty body here, so a build that subtracts Sources/WmCore/Bar/
 and Sources/WmSelfTests/Bar/ compiles and the CLI has no bar subcommand;
 any other value is refused. The
 three comparisons run on every run against the committed files, which are
-the variant with the host, whatever OVERFLOW_PLUGINS and OVERFLOW_BAR are. A
+the variant with the host, whatever WM_PLUGINS and WM_BAR are. A
 plugin's public name stands beside its type in that
 file: layout.plugin_name derives it from the module name (CapsOverlay is
 caps-overlay, HTTPServer is httpserver). It is lowercase letters, digits and
@@ -55,10 +55,10 @@ Swift file under plugins/ and external/ carries no @testable and
 no @_spi, and names no declaration whose tools/plugin-api.tsv row has the
 audience cli (the declaration followed by a dot).
 
-  --plugins "A B"   select these plugins (space or comma separated) instead of OVERFLOW_PLUGINS
+  --plugins "A B"   select these plugins (space or comma separated) instead of WM_PLUGINS
   --emit-swift      print Sources/CLI/InstalledPlugins.swift for the selection
   --emit-suites     print tests/InstalledPluginSuites.swift for the selection
-  --emit-optional-suites  print Sources/WmSelfTests/OptionalSuites.swift for OVERFLOW_BAR
+  --emit-optional-suites  print Sources/WmSelfTests/OptionalSuites.swift for WM_BAR
   --check           exit 1 and name both sides of every disagreement
   --self-test       check the tool on a fixture tree
 """
@@ -87,7 +87,7 @@ PLUGIN_TYPE = "[(name: String, daemon: (any WmPlugin.Type)?, bar: (any BarPlugin
 ROOT = "Sources/CLI/InstalledPlugins.swift"
 SUITES = "tests/InstalledPluginSuites.swift"
 OPTIONAL_SUITES = "Sources/WmSelfTests/OptionalSuites.swift"
-BAR_VARIABLE = "OVERFLOW_BAR"
+BAR_VARIABLE = "WM_BAR"
 BAR_HOST = "BarMain.self"
 BAR_TYPE = "static let host: (any BarHost.Type)? = "
 BAR_SUITES = ["barDisplayRules()", "barItemRules()", "barPluginContract()"]
@@ -349,7 +349,7 @@ def package_globs(root):
     text, bodies = target_bodies(root)
     if 'appendingPathComponent("plugins")' not in text:
         raise SystemExit("Package.swift does not list the plugins/ directory")
-    tool = bodies.get("wm")
+    tool = bodies.get("WmCLI")
     if not tool or not re.search(r"dependencies:\s*\[[^\]]*\]\s*\+\s*plugins", tool):
         raise SystemExit("Package.swift does not make the executable depend on the plugin glob")
 
@@ -416,7 +416,7 @@ def write_fixture(base):
           '    .sorted()\n'
           'let package = Package(targets: [\n'
           '    .target(name: "WmCore", swiftSettings: [.unsafeFlags(["-enable-testing"])]),\n'
-          '    .executableTarget(name: "wm", dependencies: ["WmCore"] + plugins, path: "Sources/CLI"),\n'
+          '    .executableTarget(name: "WmCLI", dependencies: ["WmCore"] + plugins, path: "Sources/CLI"),\n'
           '])\n')
     write(os.path.join(root, RECORD),
           "module\tunit\taudience\tkind\tname\tsignature\n"
@@ -740,7 +740,7 @@ def self_test():
     return "SELF-TEST PASSED: %d checks; the repository's own plugins pass with their committed composition root, " \
            "a selection may name a subset and a missing name is refused with the two roots that were searched; " \
            "the committed composition root ends with the status-bar host and the committed optional suites call the bar " \
-           "suites, OVERFLOW_BAR=0 emits nil and an empty body, any other value is refused, and a committed variant " \
+           "suites, WM_BAR=0 emits nil and an empty body, any other value is refused, and a committed variant " \
            "without the host or a missing suites file rejects; " \
            "a new directory, a hand-edited composition root and a committed root that names another plugin reject " \
            "in both modes whatever the selection is; a file in the plugin root and a core unit are not plugins, " \
@@ -779,10 +779,10 @@ def main():
         names = names_of(options.plugins)
         mode = "selection"
         validate(names, "--plugins")
-    elif "OVERFLOW_PLUGINS" in os.environ:
-        names = names_of(os.environ["OVERFLOW_PLUGINS"])
+    elif "WM_PLUGINS" in os.environ:
+        names = names_of(os.environ["WM_PLUGINS"])
         mode = "selection"
-        validate(names, "OVERFLOW_PLUGINS")
+        validate(names, "WM_PLUGINS")
     else:
         names = sorted(layout.repo_plugins(options.root))
         mode = "declared"

@@ -4,7 +4,7 @@ import json
 import re
 import sys
 
-LINE = re.compile(r"^\[moo-trace\] ([\d.]+) (.*)$")
+LINE = re.compile(r"^\[wm-trace\] ([\d.]+) (.*)$")
 WRITE_OK = re.compile(r"^write ok id=(\d+) pid=(\d+) owner=(\S+) ([\d.]+)ms$")
 BUSY = re.compile(r"^write busy-retry id=\d+ pid=(\d+)")
 FAILED = re.compile(r"^write FAILED id=\d+ pid=(\d+)")

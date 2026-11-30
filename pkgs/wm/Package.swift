@@ -23,6 +23,10 @@ let pluginTargets: [Target] = plugins.map { directory in
 let package = Package(
     name: "wm",
     platforms: [.macOS(.v14)],
+    products: [
+        .executable(name: "wm", targets: ["WmCLI"]),
+        .executable(name: "wm-diagnostics", targets: ["wm-diagnostics"]),
+    ],
     targets: [
         .target(
             name: "WmCore",
@@ -30,7 +34,7 @@ let package = Package(
         ),
         .target(name: "WmSelfTests", dependencies: ["WmCore"]),
         .executableTarget(
-            name: "wm",
+            name: "WmCLI",
             dependencies: ["WmCore", "WmSelfTests"] + plugins.map { .target(name: $0) },
             path: "Sources/CLI"
         ),

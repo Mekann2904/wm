@@ -72,7 +72,7 @@ def main() -> int:
     ap.add_argument("--base", default="",
                    help="git rev to diff against; empty sweeps whole files")
     ap.add_argument("--files", required=True)
-    ap.add_argument("--workdir", default="/tmp/moo-mutation")
+    ap.add_argument("--workdir", default="/tmp/wm-mutation")
     args = ap.parse_args()
 
     root = Path(__file__).resolve().parent.parent

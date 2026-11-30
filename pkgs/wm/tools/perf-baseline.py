@@ -62,7 +62,7 @@ def run_place_runs(cli, runs, monitor, harness, out):
     command = ["bash", os.path.join(harness, PLACE)]
     if monitor:
         command += ["--monitor", str(monitor)]
-    environment = dict(os.environ, MAC_OVERFLOW_CLI=cli)
+    environment = dict(os.environ, WM_CLI=cli)
     results, budgets, logs = [], set(), []
     for index in range(1, runs + 1):
         started = time.time()
@@ -96,7 +96,7 @@ def latency_table(results, budgets):
 
 
 def run_others(cli, out):
-    environment = dict(os.environ, MAC_OVERFLOW_CLI=cli)
+    environment = dict(os.environ, WM_CLI=cli)
     rows = []
     for name in OTHERS:
         started = time.time()

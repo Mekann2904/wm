@@ -51,7 +51,7 @@ EXTERNAL_ROOT = "external"
 PLUGIN_ROOTS = (BUILT_IN_ROOT, EXTERNAL_ROOT)
 REPO_ROOTS = (SOURCES, BUILT_IN_ROOT)
 ROOTS = REPO_ROOTS + (EXTERNAL_ROOT,)
-RESERVED = {"WmCore", "WmSelfTests", "wm"}
+RESERVED = {"WmCore", "WmSelfTests", "WmCLI", "wm"}
 KIND_CORE, KIND_TESTS, KIND_CLI, KIND_PLUGIN = "core", "tests", "cli", "plugin"
 KINDS = (KIND_CORE, KIND_TESTS, KIND_CLI, KIND_PLUGIN)
 FIXTURE = {
@@ -259,8 +259,8 @@ def self_test():
               lambda: [is_plugin(name, root) for name in ("Alpha", "Beta", "Plugin", "Model", "AFile", "plugin")],
               [True, True, False, False, False, False])
         check("the reserved names are the module names a plugin may not take",
-              lambda: [name in RESERVED for name in ("WmCore", "WmSelfTests", "wm", "CapsOverlay")],
-              [True, True, True, False])
+              lambda: [name in RESERVED for name in ("WmCore", "WmSelfTests", "WmCLI", "wm", "CapsOverlay")],
+              [True, True, True, True, False])
         check("plugin_name puts a hyphen before an uppercase letter that follows a lowercase letter or a digit, "
               "then lowercases everything",
               lambda: [plugin_name(name) for name in ("CapsOverlay", "KittyTint", "Wallpaper", "Tabs2", "HTTPServer", "Tabs2X")],

@@ -39,7 +39,7 @@ layout = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(layout)
 PACKAGE = os.path.dirname(TOOLS)
 KNOWN_FLAKY = [p for p in os.environ.get("WM_KNOWN_FLAKY", "").split(os.pathsep) if p]
-BUILD = os.path.join(os.environ.get("TMPDIR", "/tmp"), "moo-step-verify")
+BUILD = os.path.join(os.environ.get("TMPDIR", "/tmp"), "wm-step-verify")
 
 
 def log(out, name, command, env=None):

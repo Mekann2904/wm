@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-cli=${MAC_OVERFLOW_CLI:-wm}
+cli=${WM_CLI:-wm}
 kitten_bin=$(command -v kitten || true)
 command -v "$cli" >/dev/null 2>&1 || { echo "runtime test requires wm on PATH" >&2; exit 2; }
 [[ -n "$kitten_bin" ]] || { echo "runtime test requires kitten" >&2; exit 2; }

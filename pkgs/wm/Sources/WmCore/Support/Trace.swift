@@ -25,7 +25,7 @@ enum Trace {
     private static var rotationBlocked = false
 
     private static let envTraceEnabled =
-        ProcessInfo.processInfo.environment["MAC_OVERFLOW_TRACE"] != nil
+        ProcessInfo.processInfo.environment["WM_TRACE"] != nil
 
     private static var cachedEnabled = envTraceEnabled
     private static var lastStatAt = CFAbsoluteTime(0)
@@ -45,7 +45,7 @@ enum Trace {
         defer { ioLock.unlock() }
         let destination = Self.destination
         guard enabled(in: destination) else { return }
-        var line = "[moo-trace] \(String(format: "%.3f", CFAbsoluteTimeGetCurrent())) \(message())\n"
+        var line = "[wm-trace] \(String(format: "%.3f", CFAbsoluteTimeGetCurrent())) \(message())\n"
         line.withUTF8 { buffer in
             try? FileManager.default.createDirectory(
                 atPath: destination.directory, withIntermediateDirectories: true
@@ -61,7 +61,7 @@ enum Trace {
             guard fd >= 0 else { return }
             defer { close(fd) }
             if rotated {
-                var note = "[moo-trace] trace rotated; previous lines are in trace.log.1\n"
+                var note = "[wm-trace] trace rotated; previous lines are in trace.log.1\n"
                 note.withUTF8 { bytesWritten += write(fd, $0.baseAddress, $0.count) }
             }
             bytesWritten += write(fd, buffer.baseAddress, buffer.count)
@@ -81,7 +81,7 @@ enum Trace {
                 let fd = open(destination.logPath, O_WRONLY | O_CREAT | O_APPEND, 0o644)
                 guard fd >= 0 else { return false }
                 defer { close(fd) }
-                var note = "[moo-trace] trace rotation failed; stopping\n"
+                var note = "[wm-trace] trace rotation failed; stopping\n"
                 note.withUTF8 { _ = write(fd, $0.baseAddress, $0.count) }
                 return false
             }

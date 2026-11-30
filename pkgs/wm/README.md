@@ -11,7 +11,7 @@
 `pkgs/wm.nix`が入口である。pluginのfileは自分のrepositoryに置き、そのdirectoryを属性名込みで渡す。
 
 ```nix
-moo = pkgs.callPackage ./pkgs/wm.nix {
+wm = pkgs.callPackage ./pkgs/wm.nix {
   pluginSources.Tabs = ./wm-plugins/Tabs;
   extraFrameworks = [ "CoreImage" ];
   settings = {

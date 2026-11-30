@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-cli=${MAC_OVERFLOW_CLI:-wm}
+cli=${WM_CLI:-wm}
 if ! command -v "$cli" >/dev/null 2>&1; then
   echo "runtime recovery test requires wm on PATH" >&2
   exit 2

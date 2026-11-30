@@ -294,7 +294,7 @@ def main():
     parser.add_argument("--nulls", type=int, default=0)
     parser.add_argument("--known-flaky")
     parser.add_argument("--timeout", type=int, default=600)
-    parser.add_argument("--work", default="/tmp/moo-mutation-score")
+    parser.add_argument("--work", default="/tmp/wm-mutation-score")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:

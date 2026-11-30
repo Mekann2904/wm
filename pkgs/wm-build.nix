@@ -60,8 +60,8 @@ stdenv.mkDerivation (finalAttrs: {
       fi
     done
     plugins=( ${escapeShellArgs selected} )
-    export OVERFLOW_PLUGINS="''${plugins[*]}"
-    export OVERFLOW_BAR=${if barEnabled then "1" else "0"}
+    export WM_PLUGINS="''${plugins[*]}"
+    export WM_BAR=${if barEnabled then "1" else "0"}
     python3 tools/plugin-list.py --check
     python3 tools/plugin-list.py --emit-swift > Sources/CLI/InstalledPlugins.swift
     python3 tools/plugin-list.py --emit-suites > tests/InstalledPluginSuites.swift
@@ -112,7 +112,7 @@ stdenv.mkDerivation (finalAttrs: {
       fi
     done
     plugin_objects=( ''${plugins[@]/%/.o} )
-    swiftc -O -module-name OverflowCLI -I modules/api -I modules/plugins \
+    swiftc -O -module-name WmCLI -I modules/api -I modules/plugins \
       Sources/CLI/main.swift Sources/CLI/InstalledPlugins.swift WmCore.o ''${plugin_objects[@]} \
       -framework Cocoa \
       -framework CoreVideo \

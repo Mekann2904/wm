@@ -3,7 +3,7 @@ flowchart TB
     S --> P[plugins and external plugins against modules/api]
     K --> L[one binary with the CLI]
     P --> L
-    L --> PR[api probes: Engine, DaemonMain, CapsOverlay, Send are rejected]
+    L --> PR[api probes: Engine, DaemonMain, Launcher, Send are rejected]
     L --> ST[self-test and tool checks]
     PR --> OUT[result bin]
     ST --> OUT

@@ -13,14 +13,7 @@ import tempfile
 
 NUMBER = re.compile(r"[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?")
 PLUGIN_ROOTS = ("plugins", "external")
-TARGETS = (
-    ("AgentMonitor",
-     "AgentAssets",
-     (("pi", "#000=#fff"), ("codex", "currentColor=#fff"))),
-    ("Dns",
-     "DnsAssets",
-     (("cloudflare", "currentColor=#fff"), ("google", "currentColor=#fff"))),
-)
+TARGETS = ()
 HEADER = (
     "import AppKit",
     "import Foundation",
@@ -195,6 +188,12 @@ def write(package_dir, targets=TARGETS):
 
 def self_test():
     checks = []
+    agent = ("AgentMonitor",
+             "AgentAssets",
+             (("pi", "#000=#fff"), ("codex", "currentColor=#fff")))
+    dns = ("Dns",
+           "DnsAssets",
+           (("cloudflare", "currentColor=#fff"), ("google", "currentColor=#fff")))
     with tempfile.TemporaryDirectory() as scratch:
         fixtures = {
             os.path.join("plugins", "AgentMonitor", "Assets"): {
@@ -215,7 +214,7 @@ def self_test():
             for name, text in files.items():
                 with open(os.path.join(scratch, asset_dir, name + ".svg"), "w", encoding="utf-8") as handle:
                     handle.write(text)
-        target = TARGETS[0]
+        target = agent
         module, enum_name, icons = target
         asset_dir, path = target_paths(scratch, module)
         fresh = swift_file(scratch, asset_dir, enum_name, icons)
@@ -231,8 +230,8 @@ def self_test():
         codex = decoded(lines[12])
         checks.append('fill="#fff"' in pi and 'width="16" height="16"' in pi and 'd="M0 0 L16 0 16 16z"' in pi)
         checks.append('fill="#fff"' in codex and 'width="20" height="20"' in codex and 'd="m1 2a 3 3 0 1 0 1 1 "' in codex)
-        dns_asset_dir, dns_path = target_paths(scratch, TARGETS[1][0])
-        dns_lines = swift_file(scratch, dns_asset_dir, TARGETS[1][1], TARGETS[1][2]).split("\n")
+        dns_asset_dir, dns_path = target_paths(scratch, dns[0])
+        dns_lines = swift_file(scratch, dns_asset_dir, dns[1], dns[2]).split("\n")
         checks.append(dns_lines[11].startswith('    static let cloudflareIcon = svg("')
                       and dns_lines[12].startswith('    static let googleIcon = svg("'))
 
@@ -266,8 +265,8 @@ def self_test():
         checks.append(code == 1 and output.startswith("%s:16: differs from a fresh render\n" % path))
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
-            write(scratch, (TARGETS[1],))
-        code = check(scratch, (TARGETS[1],))
+            write(scratch, (dns,))
+        code = check(scratch, (dns,))
         checks.append(code == 0 and output.getvalue() == "wrote %s\n" % dns_path)
         os.makedirs(os.path.join(scratch, "external"))
         external = os.path.join("external", module)

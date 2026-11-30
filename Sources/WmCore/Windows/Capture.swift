@@ -59,12 +59,31 @@ public final class CaptureManager {
     private var enumerationPending = false
     static let fallbackMaximumPixelDimension = 1600
 
-    var slotPixelSizes: [WindowId: (width: Int, height: Int)] = [:]
+    struct Size: Hashable {
+        var width: Int
+        var height: Int
+    }
+
+    var slotPixelSizes: [WindowId: Size] = [:]
+    /// Native sizes of the wanted windows as the engine last saw them. A stream's configuration
+    /// follows its window's native size, and only an enumeration can apply a new one.
+    var nativeSizes: [WindowId: Size] = [:]
+    private var enumeratedWanted: Set<WindowId> = []
+    private var enumeratedSlots: [WindowId: Size] = [:]
+    private var enumeratedNatives: [WindowId: Size] = [:]
+    private var enumerationSatisfied = false
 
     static let maximumStreamDimension = 4096
 
     var wanted: Set<WindowId> = []
     var startOrder: [WindowId] = []
+
+    /// Enumerating asks replayd for every window on the system and decodes each one; it is only
+    /// worth that when something an enumeration could change has changed since the last one.
+    private var needsEnumeration: Bool {
+        !enumerationSatisfied || wanted != enumeratedWanted
+            || slotPixelSizes != enumeratedSlots || nativeSizes != enumeratedNatives
+    }
 
     public init(activeIntervalMs: Double, idleIntervalMs: Double) {
         activeInterval = CMTime(value: 1, timescale: CMTimeScale(1000.0 / activeIntervalMs))
@@ -197,6 +216,7 @@ public final class CaptureManager {
         overviewOpen = open
         if open {
             seedFromSnapshotCache()
+            enumerationSatisfied = false
             refresh()
         } else {
             stopAllStreams()
@@ -215,10 +235,8 @@ public final class CaptureManager {
         let slots = slotPixelSizes
         queue.async { [weak self] in
             let seeded = candidates.map { id, image -> (WindowId, CGImage) in
-                let slot = slots[id] ?? Self.outputDimensions(
-                    nativeWidth: image.width,
-                    nativeHeight: image.height
-                )
+                let fitted = Self.outputDimensions(nativeWidth: image.width, nativeHeight: image.height)
+                let slot = slots[id] ?? Size(width: fitted.width, height: fitted.height)
                 return (id, Self.downscale(image, toWidth: slot.width, height: slot.height))
             }
             DispatchQueue.main.async { [weak self] in
@@ -313,6 +331,10 @@ public final class CaptureManager {
             enumerationPending = true
             return
         }
+        guard needsEnumeration else { return }
+        enumeratedWanted = wanted
+        enumeratedSlots = slotPixelSizes
+        enumeratedNatives = nativeSizes
         enumerationInFlight = true
         let wanted = self.wanted
         Task(priority: .userInitiated) { [weak self] in
@@ -340,6 +362,7 @@ public final class CaptureManager {
 
     private func finishEnumeration(with windows: [SCWindow]) {
         enumerationInFlight = false
+        enumerationSatisfied = wanted.isSubset(of: windows.map { WindowId($0.windowID) })
         let pending = enumerationPending
         enumerationPending = false
         defer {

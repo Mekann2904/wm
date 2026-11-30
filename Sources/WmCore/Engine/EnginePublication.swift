@@ -222,10 +222,10 @@ extension Engine {
         }
     }
 
-    static func captureSlotPixels(for box: Box, scale: Double) -> (width: Int, height: Int) {
-        (
-            max(Int((box.width * scale).rounded()), 1),
-            max(Int((box.height * scale).rounded()), 1)
+    static func captureSlotPixels(for box: Box, scale: Double) -> CaptureManager.Size {
+        CaptureManager.Size(
+            width: max(Int((box.width * scale).rounded()), 1),
+            height: max(Int((box.height * scale).rounded()), 1)
         )
     }
 

@@ -427,8 +427,18 @@ extension Engine {
         wanted.formUnion(floatingAssignments.keys)
         let changed = wanted != lastWanted
         if changed { lastWanted = wanted }
+        var natives: [WindowId: CaptureManager.Size] = [:]
+        for id in wanted {
+            if let record = catalog.records[id] {
+                natives[id] = CaptureManager.Size(
+                    width: Int(record.frame.width.rounded()),
+                    height: Int(record.frame.height.rounded())
+                )
+            }
+        }
         capture.wanted = wanted
         capture.startOrder = ordered
+        capture.nativeSizes = natives
         if overlay?.isOpen == true {
             updateCaptureSlotSizes()
         }
@@ -438,7 +448,7 @@ extension Engine {
     }
 
     func updateCaptureSlotSizes() {
-        var sizes: [WindowId: (width: Int, height: Int)] = [:]
+        var sizes: [WindowId: CaptureManager.Size] = [:]
         let presented = overviewOpenMonitorID
         let sidebar = presented.flatMap { id -> OverviewModel.SidebarLayout? in
             store.monitor(with: id).map { monitor in
@@ -475,10 +485,12 @@ extension Engine {
             guard scale > 0 else { continue }
             for workspace in snapshot.workspaces {
                 for (id, box) in workspace.tiledBoxes {
-                    sizes[id] = Engine.captureSlotPixels(for: box, scale: scale)
+                    let pixels = Engine.captureSlotPixels(for: box, scale: scale)
+                sizes[id] = CaptureManager.Size(width: pixels.width, height: pixels.height)
                 }
                 for (id, box) in workspace.floatingBoxes {
-                    sizes[id] = Engine.captureSlotPixels(for: box, scale: scale)
+                    let pixels = Engine.captureSlotPixels(for: box, scale: scale)
+                sizes[id] = CaptureManager.Size(width: pixels.width, height: pixels.height)
                 }
             }
         }

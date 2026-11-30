@@ -249,7 +249,7 @@ extension SelfTest {
         let manager = CaptureManager(activeIntervalMs: 33, idleIntervalMs: 2000)
         let id = WindowId(991_082)
         manager.wanted = [id]
-        manager.slotPixelSizes = [id: (width: 120, height: 80)]
+        manager.slotPixelSizes = [id: CaptureManager.Size(width: 120, height: 80)]
         manager.seedSnapshot = { requested in
             requested == id ? Self.plainImage(width: 480, height: 320) : nil
         }
@@ -341,12 +341,12 @@ extension SelfTest {
 
         check(
             Engine.captureSlotPixels(for: Box(x: 0, y: 0, width: 673.2, height: 872.9), scale: 2.0)
-                == (width: 1346, height: 1746),
+                == CaptureManager.Size(width: 1346, height: 1746),
             "capture slot pixels round the scaled logical box"
         )
         check(
             Engine.captureSlotPixels(for: Box(x: 0, y: 0, width: 0, height: 0), scale: 2.0)
-                == (width: 1, height: 1),
+                == CaptureManager.Size(width: 1, height: 1),
             "capture slot pixels floor degenerate boxes at 1 px"
         )
 

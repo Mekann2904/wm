@@ -147,7 +147,7 @@ commandはdaemonのinstanceで走るので、`BarPlugin`だけのpluginはcomman
 
 ### repositoryの外のbar plugin
 
-bar pluginも`pluginSources.<Name>`でrepositoryの外から渡せる。directoryの中身は`plugins/<Name>/`のpluginと同じで、`Plugin.swift`の`public final class Feature: BarPlugin`、その`BarItem` (どのslotに置くかを`makeItem(for:)`が決める)、生成済みの`EmbeddedBarAssets.swift`である。`python3 embed-svg.py --write`は`plugins/`の下にしか書かないので、外のpluginは生成したfileを自分でcommitする。`--check`は`plugins/<Name>`がdirectoryでなければ`external/<Name>`を読み、`plugins/`から外したtreeでは`TARGETS`からもその行を外す。`integrations/`は[「nixで使う」](../README.md#nixで使う)のinstall ruleが`external/<Name>/integrations/`から`share/wm/<Name>/integrations/`へ入れる。
+bar pluginも`pluginSources.<Name>`でrepositoryの外から渡せる。directoryの中身は`plugins/<Name>/`のpluginと同じで、`Plugin.swift`の`public final class Feature: BarPlugin`、その`BarItem` (どのslotに置くかを`makeItem(for:)`が決める)、生成済みの`EmbeddedBarAssets.swift`である。`python3 embed-svg.py --write`は`plugins/`の下にしか書かないので、外のpluginは生成したfileを自分でcommitする。`--check`は`plugins/<Name>`がdirectoryでなければ`external/<Name>`を読み、`plugins/`から外したtreeでは`TARGETS`からもその行を外す。`integrations/`は[「Use with nix」](../README.md#use-with-nix)のinstall ruleが`external/<Name>/integrations/`から`share/wm/<Name>/integrations/`へ入れる。
 
 ### self-test
 

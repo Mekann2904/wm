@@ -1,41 +1,41 @@
 # wm
 
-`wm`はmacOSのtiling window managerである。Hyprlandのoverflow-columns pluginと同じlayout modelを、Accessibility APIと画面外駐機による仮想workspaceで実装する。SIPは無効化しない。複数displayはfixtureで検証済みで、実機受入とsafe parkingは未完了である。
+`wm` is a tiling window manager for macOS. It implements the layout model of Hyprland's overflow-columns plugin on the Accessibility API, with virtual workspaces that park windows off-screen. It does not need SIP disabled.
 
-- 使う: このREADME (`nixで使う`、`コマンド`、`設定キー`、`入力`)
-- 作る: [開発](docs/development.md) (build、test、gate、pluginの書き方、構成)
-- 設計: [設計](docs/design.md) (英語)。AeroSpace・yabai・rift・yashikiとの対比は[対比](docs/other-window-managers.md) (英語)
+- Use: this README. Start at [Use with nix](#use-with-nix), then read [Commands](#commands), [Configuration keys](#configuration-keys) and [Keyboard shortcuts](#keyboard-shortcuts).
+- Build and change: [development](docs/development.md) (Japanese) covers the build, the tests, the gates, how to write a plugin, and the layout of the tree.
+- Understand: [design](docs/design.md), and the [comparison with AeroSpace, yabai, rift and yashiki](docs/other-window-managers.md).
 
-## nixで使う
+## Use with nix
 
-`default.nix`が入口である。checkoutのrootがpackageなので、`callPackage`へは`./wm`のようにdirectoryごと渡す。pluginのfileは自分のrepositoryに置き、そのdirectoryを属性名込みで渡す。
+`default.nix` is the entry point. The repository root is the package, so pass the directory to `callPackage`, as `./wm`. Keep your own plugins in your repository and pass each plugin directory as one `pluginSources` attribute.
 
 ```nix
 wm = pkgs.callPackage ./wm {
-  pluginSources.Tabs = ./wm-plugins/Tabs;
-  extraFrameworks = [ "CoreImage" ];
-  settings = {
-    core.visible-columns = 3;
-    core.panel.apps = [ { bundle-identifier = "com.vivaldi.Vivaldi"; launch-argument = "--app=panel"; } ];
-    binds."cmd+shift+h" = "move left";
-    plugin.wallpaper.directory = "~/Pictures";
-  };
+	pluginSources.Tabs = ./wm-plugins/Tabs;
+	extraFrameworks = [ "CoreImage" ];
+	settings = {
+		core.visible-columns = 3;
+		core.panel.apps = [ { bundle-identifier = "com.vivaldi.Vivaldi"; launch-argument = "--app=panel"; } ];
+		binds."cmd+shift+h" = "move left";
+		plugin.wallpaper.directory = "~/Pictures";
+	};
 };
 ```
 
-| 引数 | 内容 |
+| Argument | Content |
 |---|---|
-| `plugins` | linkするpluginのlist。unsetなら`plugins/`の全directoryと`pluginSources`の全属性名 (それぞれsort順) をlinkする。`plugins = [ "Wallpaper" "ActiveBorder" ]`はその並びで選び、このとき`pluginSources`の名前はすべてlistに入れていなくてはならない。`plugins = []`はcoreだけでbuildする (status barのhostも入らない) |
-| `extraFrameworks` | 各名前がpluginのcompile行とlink行に`-framework <name>`として乗る。他のescape hatchはない |
-| `settings` | [nixの`settings`引数](#nixのsettings引数)。`null`ならbuildの出力をそのまま返す |
+| `plugins` | The plugins to link. When unset, links every directory of `plugins/` and every name of `pluginSources`, each in sort order. `plugins = [ "Wallpaper" "ActiveBorder" ]` selects in that order, and then every name of `pluginSources` must be in the list. `plugins = []` builds the core alone, without the status bar host. |
+| `extraFrameworks` | Each name is added as `-framework <name>` to the compile line and the link line of every plugin. There is no other escape hatch. |
+| `settings` | The nix [`settings` argument](#the-nix-settings-argument). `null` returns the build output unchanged. |
 
-- `pluginSources.<Name>`はpluginのSwift fileを置いたdirectory (または`$out`がそれであるderivation)。名前は属性名で、store pathの末尾ではない。Swiftのidentifier (`[A-Za-z_][A-Za-z0-9_]*`) でなければならず、coreのunit名 (`Model`、`Engine`など)、予約名 (`WmCore`、`WmSelfTests`、`wm`)、このrepositoryの`plugins/`にあるdirectory名 (`ActiveBorder`、`BarClock`、`InputProfile`、`Launcher`、`Maximize`、`Transitions`、`Wallpaper`、`Zen`) は使えない。
+- `pluginSources.<Name>` is the directory that holds the plugin's Swift files, or a derivation whose `$out` is that directory. The name is the attribute name, not the end of the store path. It must be a Swift identifier (`[A-Za-z_][A-Za-z0-9_]*`). It cannot be a core unit name (`Model`, `Engine`), a reserved name (`WmCore`, `WmSelfTests`, `wm`), or a directory of this repository's `plugins/` (`ActiveBorder`, `BarClock`, `InputProfile`, `Launcher`, `Maximize`, `Transitions`, `Wallpaper`, `Zen`).
 
-`settings`を渡すと、出力の`bin/wm`は`--config <storeのconfig.toml>`を先頭に付けてbinaryを起動するwrapperになる。設定を変えると、そのwrapperと`config.toml`だけがbuildし直る。
+With `settings`, `bin/wm` in the output is a wrapper that starts the binary with `--config <the store path of config.toml>` first. A settings change rebuilds only that wrapper and `config.toml`.
 
-pluginが`integrations/`を持つと、`share/wm/<Name>/integrations/`に入る。
+A plugin with an `integrations/` directory gets it installed at `share/wm/<Name>/integrations/`.
 
-nixは評価の時点で、buildの前に次を拒む。
+Nix refuses the following at evaluation time, before the build:
 
 ```text
 pluginSources name '9Tabs' is not a Swift identifier
@@ -44,57 +44,57 @@ plugin Launcher exists as both a built-in and an external source
 pluginSources.Tabs is neither a path nor a derivation
 ```
 
-### 有効化する
+### Enable it
 
-権限は手動で付与する。AeroSpaceとは同時には稼働できない。
+You grant the permissions by hand. `wm` and AeroSpace cannot run at the same time.
 
-1. System Settings > Privacy & Security > Accessibilityで、登録した`wm-accessibility-host.app`へ許可する。
-2. 初回の`overview on`が要求するScreen Recordingを許可する。拒否中は、overviewは空で開かずにIPC errorを返す。
-3. 初回の壁紙適用が要求するAutomation (System Events) を許可する。拒否中は適用が`daemon.log`に記録されるだけで、他の機能には影響しない。
-4. `wm status`で`accessibilityTrusted`と`screenCaptureAuthorized`が`true`になることを確かめる。
+1. In **System Settings > Privacy & Security > Accessibility**, allow the registered `wm-accessibility-host.app`.
+2. Allow **Screen Recording** when the first `overview on` asks for it. While it is denied, `overview` does not open and returns an IPC error.
+3. Allow **Automation** for **System Events** when the first wallpaper change asks for it. While it is denied, `daemon.log` records the change and nothing else is affected.
+4. Run `wm status` and check that `accessibilityTrusted` and `screenCaptureAuthorized` are `true`.
 
-broker appのbundle identifierと署名はdaemonのderivationから分かれている。だから、rebuildでAccessibilityの許可を付け直す必要はない。
+The bundle identifier and the signature of the broker app are separate from the daemon's derivation, so a rebuild does not ask for the Accessibility permission again.
 
-## コマンド
+## Commands
 
-`wm usage`が全commandを出す。主なcommandは次のとおりである。
+`wm usage` prints every command. The main ones:
 
-| command | 内容 |
+| Command | Content |
 |---|---|
-| `daemon`、`bar` | daemon本体とstatus bar (別process。`bar`はpluginを1つでもlinkしたbuildのみ) |
-| `status` | 接続、権限、設定のissue、frameの書き込み状況 |
-| `focus <left\|right\|up\|down\|window-id>` | focusを動かす |
-| `move <left\|right\|up\|down>` | windowを動かす |
-| `workspace <next\|prev\|N> [--monitor DISPLAY_ID]` | workspaceを切り替える |
-| `move-node-to-workspace <N\|next\|prev> [--follow]` | windowを別のworkspaceへ移す |
-| `pan <+N\|-N>` | 横にpanする |
-| `columns <2\|3\|4\|next\|prev>` | 表示するcolumn数を変える |
-| `fullscreen [toggle\|on\|off]` | maximize。`Maximize` pluginのcommand (coreの名前のまま) |
-| `overview <toggle\|on\|off>` | overview |
-| `close` | focused windowを閉じる |
-| `panel <toggle\|on\|off\|next\|prev>` | side panel |
-| `zen <toggle\|on\|off\|swap window-id>` | zen mode。`Zen` pluginのcommand (coreの名前のまま) |
-| `reload-config` | 設定を読み直す |
-| `prepare-restart` | 再起動の前に駐機windowを元に戻す |
+| `daemon`, `bar` | The daemon and the status bar. They are separate processes. `bar` exists only in a build that links at least one plugin. |
+| `status` | Connection, permissions, configuration issues, frame writes |
+| `focus <left\|right\|up\|down\|window-id>` | Move the focus |
+| `move <left\|right\|up\|down>` | Move the window |
+| `workspace <next\|prev\|N> [--monitor DISPLAY_ID]` | Switch the workspace |
+| `move-node-to-workspace <N\|next\|prev> [--follow]` | Move the window to another workspace |
+| `pan <+N\|-N>` | Pan sideways |
+| `columns <2\|3\|4\|next\|prev> [--monitor DISPLAY_ID]` | Change the number of visible columns |
+| `fullscreen [toggle\|on\|off]` | Maximize. A `Maximize` plugin command that keeps its core name |
+| `overview <toggle\|on\|off>` | The overview |
+| `close` | Close the focused window |
+| `panel <toggle\|on\|off\|next\|prev>` | The side panel |
+| `zen <toggle\|on\|off\|swap window-id>` | Zen mode. A `Zen` plugin command that keeps its core name |
+| `reload-config` | Read the configuration again |
+| `prepare-restart` | Put the parked windows back before a restart |
 
-pluginのcommandは`<plugin>:<verb>`である (`wallpaper:toggle`、`launcher:double-tap`)。coreのcommand名に`:`は含まれない。`fullscreen`、`zen`、`measure-corners`はcoreからpluginへ移ったcommandで、`:`なしの名前のまま出す。`plugins`から外すとそのcommandは`unknown command`になる。
+Plugin commands are `<plugin>:<verb>`, as in `wallpaper:toggle` and `launcher:double-tap`. Core command names contain no `:`. `fullscreen`, `zen` and `measure-corners` moved from the core to plugins and keep their names without `:`. Drop the plugin from `plugins`, and its command becomes `unknown command`.
 
-どのcommandも先頭の2引数を`--config PATH`として受け取る。`PATH`を読むのは`daemon`と`bar`だけである。`--config`は先頭でのみ読み、`PATH`なしの`--config`はusage行をstderrに出してexit 2する。
+Every command takes `--config PATH` as its first two arguments. Only `daemon` and `bar` read `PATH`. `--config` is read only at the front. `--config` without `PATH` prints the usage line to stderr and exits with 2.
 
-daemonは`~/Library/Application Support/mac-overflow-overview/`を使う。
+The daemon uses `~/Library/Application Support/mac-overflow-overview/`:
 
-- `ipc.sock`: CLIとのsocket
-- `state.json`: workspaceの状態 (daemonが自動で保存・復元する)
-- `daemon.log`: stderrのredirect (4 MB上限)
-- `trace.log`: AX書き込みのlatency (`trace.enabled` という空のfileで有効化。8 MBずつ3世代)
-- 設定: nixのwrapperが`--config`で指す`config.toml`。`--config`なしで起動したときは`~/.config/mac-overflow-overview/config.toml` (開発用)
+- `ipc.sock`: the socket of the CLI
+- `state.json`: the workspace state. The daemon saves and restores it.
+- `daemon.log`: the stderr redirect, up to 4 MB
+- `trace.log`: the latency of the AX writes. Enable it with an empty file named `trace.enabled`. It keeps 3 generations of 8 MB.
+- The configuration: the `config.toml` that the nix wrapper passes with `--config`. Without `--config`, `~/.config/mac-overflow-overview/config.toml` (for development)
 
-## 設定キー
+## Configuration keys
 
-キーと、そのキーが書くfieldを読む製品fileの数である。`*`はsection全体を受理するentryである。
+The table lists each key, the field the key writes, and the number of product files that read that field. `*` marks an entry that accepts the whole section. `python3 tools/readme-tables.py --write --config DIR` regenerates it from the output of `tools/config-usage.py --out DIR`.
 
 <!-- config-keys -->
-| キー | フィールド | 読む製品ファイル数 |
+| Key | Field | Files that read it |
 |---|---|---|
 | `animation.duration-ms` | `animationDurationMs` | 5 |
 | `border.active-angle` | `border.activeAngle` | 1 |
@@ -125,19 +125,19 @@ daemonは`~/Library/Application Support/mac-overflow-overview/`を使う。
 | `visible-columns` | `visibleColumns` | 2 |
 <!-- /config-keys -->
 
-sectionは、root (最初のheaderの前) と、coreの`[layout]` `[animation]` `[overview]` `[capture]` `[border]` `[border.corner-radius-overrides]` `[panel]` `[panel.app.<name>]` `[zen]`、`[binds]`、pluginの`[plugin.<name>]`である。
+The sections are the root (before the first header), the core's `[layout]`, `[animation]`, `[overview]`, `[capture]`, `[border]`, `[border.corner-radius-overrides]`, `[panel]`, `[panel.app.<name>]` and `[binds]`, and each plugin's `[plugin.<name>]`.
 
-`animation.duration-ms = 0` (既定) なら、AeroSpaceと同じく切替が即時である。`overview.sidebar-background`はoverviewのdisplay列の背景色で、既定は`#141414` (`#rrggbb`か`#rrggbbaa`) である。
+`animation.duration-ms = 0` (the default) makes switches instant, as AeroSpace does. `overview.sidebar-background` is the background color of the display column in the overview. Its default is `#141414`. A color is `#rrggbb` or `#rrggbbaa`.
 
-parseは寛容である。悪い行 (parseできない行、未知のkey、型に合わない値、範囲外の値) はそのkeyだけを既定に戻し、`line N, [section]: ...`のissueを1つ出す。残りの行は適用する。issueは`daemon.log`と`status`の`configIssues`に出る。
+Parsing is lenient. A bad line, meaning one that does not parse, has an unknown key, a value of the wrong type, or a value out of range, resets only that key to its default and emits one issue of the form `line N, [section]: ...`. The other lines apply. The issues appear in `daemon.log` and in `configIssues` of `status`.
 
-`[plugin.active-border]`はtiling中のfocused windowの枠を描くpluginの設定である。`glow-color` (既定は空でhaloはoff) と`glow-radius` (既定は10) を持ち、`plugins`から外すと枠は描かれない。この2つのkeyは以前`[border]`にあった。移行は`[border]`の2行を`[plugin.active-border]`へ書き換えるだけで、既定値も見た目も変わらない。`[border]`の側には残っていないので、そのまま置くと`unknown key`のissueが出る。
+`[plugin.<name>]` is read only by that plugin. A key the plugin did not read becomes ``key `x` was not read``. A section for a plugin that is not installed becomes `section [...] belongs to no installed plugin`. `[bar]` belongs to no plugin, so it gets the same report.
 
-`[plugin.<名前>]`はそのpluginだけが読む。pluginが読まなかったkeyは`key `x` was not read`、installしていないpluginのsectionは`section [...] belongs to no installed plugin`になる。`[bar]`はどのpluginのものでもないので、同じ報告になる。
+`[plugin.active-border]` configures the plugin that draws the border of the focused window while tiling. `glow-color` defaults to empty, which turns the glow off. `glow-radius` defaults to 10. Drop the plugin from `plugins` and no border is drawn. These two keys used to live in `[border]`. To migrate, move the two lines to `[plugin.active-border]`. The defaults and the look do not change.
 
 ### `[binds]`
 
-`[binds]`は`chord = command`の行を並べる。chordは`cmd`、`ctrl`、`opt`、`shift`を`+`でつないでから1つのkey名へつなぐ (修飾子なしでもよい)。commandはcoreのcommand名か、install済みpluginの`<plugin>:<verb>`とその引数である。`none`はそのchordの割り当てを消す。
+`[binds]` holds lines of `chord = command`. A chord joins `cmd`, `ctrl`, `opt` and `shift` with `+`, then one key name. The modifiers are optional. A command is a core command name, or the `<plugin>:<verb>` of an installed plugin with its arguments. `none` removes the assignment of that chord.
 
 ```toml
 [binds]
@@ -147,77 +147,78 @@ caps-lock = "wallpaper:toggle"
 code:76 = "zen toggle"
 ```
 
-lookupはuserの`[binds]`、`input-profile`のchordの順である。parseできないchordとinstallしていないcommandはissueになってその行が捨てられ、そのchordにはpluginのchordが適用される。coreの既定chord表は空なので、`input-profile`を入れていないbuildでは`[binds]`だけがchordを持つ。
+The lookup checks the user's `[binds]` first, then the chords of `input-profile`. A chord that does not parse, or a command that is not installed, becomes an issue and the line is dropped, so the chord of the plugin applies. The core binds nothing by default, so in a build without `input-profile`, `[binds]` is the only source of chords.
 
-### nixの`settings`引数
+### The nix `settings` argument
 
-`settings`は`core`、`binds`、`plugin`の3つからなる。他のtop-levelの属性は`The option `<name>' does not exist`で落ちる。
+`settings` has three parts: `core`, `binds` and `plugin`. Any other top-level attribute fails with ``The option `<name>' does not exist``.
 
-- `core`はこのREADMEのkeyである。sectionは`core.<section>.<key>`で、root sectionのkeyは`core`の直下に置く (`core.visible-columns`)。dotを含むsectionは引用符で書く (`core."border.corner-radius-overrides"."com.apple.Safari" = 12`)。`[panel.app.<n>]`は`core.panel.apps`の属性集合のlistで、並び順に`[panel.app.1]`、`[panel.app.2]`になる。
-- `binds`はchord textからcommand textへの属性集合である。
-- `plugin`はplugin名から、そのpluginのkeyへの属性集合である。このrepositoryのpluginのkeyはschemaが検証する。外部のpluginのsectionは属性集合であればそのままrenderする。
+- `core` holds the keys of this README. A section key is `core.<section>.<key>`, and a root key sits directly under `core`, as `core.visible-columns`. Quote a section that contains a dot, as `core."border.corner-radius-overrides"."com.apple.Safari" = 12`. `[panel.app.<n>]` is the list `core.panel.apps` of attribute sets. The list order gives `[panel.app.1]`, `[panel.app.2]`.
+- `binds` is an attribute set from chord text to command text.
+- `plugin` is an attribute set from plugin name to the keys of that plugin. The schema validates the keys of the plugins in this repository. A section of an external plugin renders as it is, if it is an attribute set.
 
-値は`Config.parse`が受理する形で書く。booleanは`true`/`false`、数はnixが出す文字列、文字列とpathは`"`で囲む、listは`["a", "b"]`である。TOMLのbare keyに書けないkey名とchord (`cmd+shift+h`、`com.apple.Safari`) は引用符で囲む。
+Write each value in a form that `Config.parse` accepts: `true` or `false` for a boolean, the string nix prints for a number, `"` around a string or a path, and `["a", "b"]` for a list. Quote the key names and chords that a bare TOML key cannot hold, as `cmd+shift+h` and `com.apple.Safari`.
 
-nixはbuildの前に全optionの値を評価する。未知のkeyは`The option `core.visible-column' does not exist`、型の違う値は`A definition for option `core.visible-columns' is not of type `integer between 2 and 4 (both inclusive)'`で落ちる。どちらもkeyのpath付きである。
+Nix evaluates every option before the build. An unknown key fails with ``The option `core.visible-column' does not exist``. A value of the wrong type fails with ``A definition for option `core.visible-columns' is not of type `integer between 2 and 4 (both inclusive)'``. Both errors carry the path of the key.
 
-wrapperは`--config`を毎回のcommand lineの先頭に置く。変えた設定は次のdaemonの起動から効く。動いているdaemonは起動時の`config.toml`を読み続けるので、切り替えは再起動である。
+The wrapper puts `--config` at the front of every command line. A changed setting applies from the next daemon start. A running daemon keeps the `config.toml` it read at start, so a switch means a restart.
 
-## 入力
+## Keyboard shortcuts
 
-HyprlandのSuperをmacOSのCommandへ写している。OptionはHyprlandのAltに当たる。
+The shortcuts map Hyprland's Super to Command on macOS. Option takes the place of Hyprland's Alt. Eisu (英数) is the Eisu key of a JIS keyboard.
 
-| 操作 | macOS / Hyprland対応chord |
+| Action | Chord |
 |---|---|
-| focus | Command+H/J/K/L、Command+矢印 |
-| windowを閉じる | Command+Q (Hyprland `mod+Q`相当: アプリ全体の終了ではなくfocused windowのみ閉じる) |
-| window移動 | Command+Shift+H/J/K/L、Command+Shift+矢印 |
-| window移動 (home row) | 英数長押し+Q/W/E/R (左/上/下/右。autorepeat対応で押しっぱなし・連続入力で連続移動) |
-| 横pan (home row) | 英数長押し+A (左)/F (右) |
-| workspace前後 (home row) | 英数長押し+S (上/前)/D (下/次)。左上下右対応 |
-| workspace前後 | Option+左右矢印 |
-| windowをworkspace前後へ移動してfollow | Option+Shift+左右矢印 |
-| workspace 1..10 | Command+数字、Option+数字 (`0`は10) |
-| workspace 1..10へwindow移動 | Command+Control+数字、Option+Control+数字 |
-| maximize | Option+F (Hyprland `ALT + F`、`fullscreen` mode 1) |
-| overview | Command+Tab |
-| 表示column数 | Command+Option+2/3/4 |
-| 横pan | Option+wheel / Option+2本指scroll (axis 2優先) |
-| workspace click移動 | Option+左/右click (Shiftでwindow移動+follow) |
-| overview内card移動 | overview表示中のwheel / 2本指scroll (上下) |
+| Focus | Command+H, J, K or L, or the Command+arrow keys |
+| Close the window | Command+Q. Closes the focused window only, not the whole app. |
+| Move the window | Command+Shift+H, J, K or L, or Command+Shift+arrows |
+| Move the window, home row | Hold Eisu and press Q, W, E or R (left, up, down, right). Autorepeat moves again while you hold. |
+| Pan, home row | Hold Eisu and press A (left) or F (right) |
+| Previous or next workspace, home row | Hold Eisu and press S (up, previous) or D (down, next) |
+| Previous or next workspace | Option+left arrow, Option+right arrow |
+| Move the window to the previous or next workspace, and follow | Option+Shift+left arrow, Option+Shift+right arrow |
+| Workspace 1 to 10 | Command+1 to 0, Option+1 to 0 (`0` is 10) |
+| Move the window to workspace 1 to 10 | Command+Control+1 to 0, Option+Control+1 to 0 |
+| Maximize | Option+F (Hyprland `ALT + F`, `fullscreen` mode 1) |
+| Zen | Option+Z |
+| Overview | Command+Tab |
+| Visible columns | Command+Option+2, 3 or 4 |
+| Pan | Option with the wheel or a two-finger scroll (axis 2 first) |
+| Switch workspace by click | Option+left click or Option+right click. Shift moves the window and follows. |
+| Move between the cards of the overview | The wheel or a two-finger scroll (up, down) while the overview shows |
 
-既定のchordの全体は`input-profile` pluginの表 (`plugins/InputProfile/ProfileChords.swift`) にある。どのchordも`[binds]`で差し替えられ、pluginを入れなければ1つも効かない。
+The full default chord table is in the `input-profile` plugin, at `plugins/InputProfile/ProfileChords.swift`. Every chord can be replaced in `[binds]`. Without the plugin, none of them works.
 
-Optionは、0.3秒以内に押して離すと1 tapである。2回tap、3回tapを`launcher` pluginが受け取る (`launcher`の節)。長押しと、Optionを修飾子に使ったchordはtapに数えない。
+Option is one tap when you press and release it within 0.3 seconds. The `launcher` plugin takes 2 taps and 3 taps (see [Launcher](#launcher)). A long press does not count, and neither does a chord that uses Option as a modifier.
 
-key名は`a`…`z`、`0`…`9`、`space`、`tab`、`return`、`delete`、`escape`、`help`、`home`、`end`、`page-up`、`page-down`、`forward-delete`、`left`、`right`、`up`、`down`、`f1`…`f20`、`grave`、`minus`、`equal`、`left-bracket`、`right-bracket`、`backslash`、`semicolon`、`quote`、`comma`、`period`、`slash`、`caps-lock`である。それ以外のkeyは`code:<n>`で書く。
+The key names are `a` to `z`, `0` to `9`, `space`, `tab`, `return`, `delete`, `escape`, `help`, `home`, `end`, `page-up`, `page-down`, `forward-delete`, `left`, `right`, `up`, `down`, `f1` to `f20`, `grave`, `minus`, `equal`, `left-bracket`, `right-bracket`, `backslash`, `semicolon`, `quote`, `comma`, `period`, `slash` and `caps-lock`. Write every other key as `code:<n>`.
 
 ## Status bar
 
-`wm bar`がstatus barを描く。daemonとは別processなので、barのcrashはlayoutに影響しない。barのhostはpluginを1つでもlinkしたbuildにだけ入り、`plugins = []`のbuildでは`bar`はunknown commandになる。
+`wm bar` draws the status bar. It is a separate process, so a bar crash does not affect the layout. The bar host is in a build that links at least one plugin. In a `plugins = []` build, `bar` is an unknown command.
 
-- **表示**: 各displayの上端に透明なstripを置く。高さはnative menu barと同じ57 ptである。中央に`bar-clock`のclock (`%Y/%m/%d %H:%M:%S`) がある。
-- **click**: clockをclickするとpopupが開く。popupの左は`bar-clock`のcalendarである。popupの外をclickすると閉じる。
+- **Display**: a transparent strip at the top edge of each display, as high as the native menu bar. The `bar-clock` clock (`yyyy/MM/dd HH:mm:ss`) sits in the center.
+- **Click**: click the clock to open a popup. The `bar-clock` calendar is on the left of the popup. Click outside the popup to close it.
 
-## plugin
+## Plugins
 
-同梱するpluginは5つで、nixの`plugins`引数がbuild時に選ぶ。
+Five plugins ship with the repository. The nix `plugins` argument selects them at build time.
 
-| 公開名 | half | 何をするか | 設定キー |
+| Public name | Half | What it does | Keys |
 |---|---|---|---|
-| `active-border` | daemon | tiling中のfocused windowの枠と角丸・glow | `glow-color`、`glow-radius` |
-| `bar-clock` | bar | stripのclockとpopupのcalendar | なし |
-| `input-profile` | daemon | 既定の67 chord、英数長押しのmodal layer、Option+wheel/click | なし |
-| `launcher` | daemon | Option tapでappを起動 | 6 key (下) |
-| `wallpaper` | daemon | 壁紙picker (左端のstrip) | `directory` |
+| `active-border` | daemon | Border, corner radius and glow of the focused window while tiling | `glow-color`, `glow-radius` |
+| `bar-clock` | bar | The clock of the strip and the calendar of the popup | none |
+| `input-profile` | daemon | The 67 default chords, the Eisu hold layer, Option+wheel and Option+click | none |
+| `launcher` | daemon | Starts an app on Option taps | 6 keys, see [Launcher](#launcher) |
+| `wallpaper` | daemon | The wallpaper picker, the strip at the left edge | `directory` |
 
-pluginの設定は`[plugin.<公開名>]`に置く。既定のplugin順はmodule名のsort順である。
+Plugin settings go in `[plugin.<public name>]`. The default plugin order is the sort order of the module names.
 
-### launcher
+### Launcher
 
-Optionを2回tap、3回tapするとappを起動する。tap countごとに`bundle-identifier`、`argument`、`no-match-argument`を持つ。空の`bundle-identifier`はそのcountを無効にする。
+Two or three Option taps start an app. Each tap count has a `bundle-identifier`, an `argument` and a `no-match-argument`. An empty `bundle-identifier` disables that count.
 
-`argument`は空白で区切ってappへ渡す。`unix:<directory>/<pattern>`の形の語は、そのdirectoryで`<pattern>`に一致するsocketのうち最新のものの`unix:` pathに置き換わる (`*`は1つまで)。一致がなければ`argument`全体が`no-match-argument`になり、これが空なら起動しない。
+`argument` is split at spaces and passed to the app. A word of the form `unix:<directory>/<pattern>` is replaced with the newest `unix:` path among the sockets of that directory that match `<pattern>` (`*` at most once). With no match, the whole `argument` becomes `no-match-argument`. If that is empty too, nothing starts.
 
 ```toml
 [plugin.launcher]
@@ -228,13 +229,14 @@ triple-tap-bundle-identifier = "com.vivaldi.Vivaldi"
 triple-tap-argument = "--new-window"
 ```
 
-この例では、kittyが動いていれば今のdirectoryで新しいOS windowを開き、動いていなければkittyを起動する。`wm launcher:double-tap`でも同じ起動ができる。
+Here, kitty opens a new OS window in the current directory when it runs, and starts when it does not. `wm launcher:double-tap` starts the same way.
 
-## 制約
+## Limits
 
-- Swift 5.10 + apple-sdk_14でbuildする。
-- 3本指swipeの横取りはmacOSが許さないので、再現しない。
-- 駐機は所属monitorのcorner単位である。横並びのmulti-monitorでは、隣のmonitorに駐機windowの本体が見える。単体monitorでは問題にならない。
-- 駐機windowはMission ControlとCmd+Tabに現れ続ける。
-- native fullscreenのappは本物のSpaceを作るので、管理外である。
-- native Space (仮想デスクトップ) とは、(display, native Space) ごとに独立したworkspace群を持って併用する。SIPを無効化しないCGSの読み取り専用SPIを使う。focus flipは所有権を変えない。windowを別displayの別のSpaceへ移動したことにしてpanel採用する機能はない。Mission Controlでの未観測の移動は所属を解決できず、元のcontextに残る。永続化は同じWindowServer lifetime内の可視・休眠contextだけを対象とする。
+- The build needs Swift 5.10 and `apple-sdk_14`.
+- macOS does not allow taking over a three-finger swipe, so `wm` does not reproduce it.
+- Parking is per corner of the owning monitor. On side-by-side monitors, the body of a parked window shows on the next monitor. A single monitor has no problem.
+- Parked windows stay in Mission Control and Cmd+Tab.
+- An app in native fullscreen makes a real Space, and `wm` does not manage it.
+- Native Spaces work side by side with `wm`: each display and native Space pair has its own workspaces. This uses the read-only CGS SPI, so SIP stays on. A focus flip does not change ownership. No feature moves a window to a Space on another display and then adopts the panel. An unobserved move in Mission Control cannot be resolved, and the window stays in its old context. Persistence covers only the visible and sleeping contexts of one WindowServer lifetime.
+- Multiple displays are verified with the fixture only. Real-machine acceptance and safe parking are not done.

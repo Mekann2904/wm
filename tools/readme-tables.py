@@ -53,7 +53,7 @@ DEVELOPMENT = os.path.join("docs", "development.md")
 BUDGETS = {README: 22528, DEVELOPMENT: 40960}
 DIRECTORY_HEADER = "| ディレクトリ | ファイルと役割 |"
 KEY_OPEN, KEY_CLOSE = "<!-- config-keys -->", "<!-- /config-keys -->"
-KEY_HEADER = "| キー | フィールド | 読む製品ファイル数 |"
+KEY_HEADER = "| Key | Field | Files that read it |"
 PATH = re.compile(r"`([^`]+\.swift)`")
 ROLE_LIMIT = 60
 HEADING = re.compile(r"^#{1,6}\s+(.*?)[ \t]*$", re.MULTILINE)
@@ -218,7 +218,7 @@ def key_block(merged):
     lines = [KEY_OPEN, KEY_HEADER, "|---|---|---|"]
     for key in sorted(merged, key=lambda name: (name.startswith("visible-columns"), name)):
         entry = merged[key]
-        fields = ", ".join("`%s`" % name for name in entry["fields"]) or "(なし)"
+        fields = ", ".join("`%s`" % name for name in entry["fields"]) or "(none)"
         lines.append("| `%s` | %s | %d |" % (key, fields, len(entry["files"])))
     lines.append(KEY_CLOSE)
     return "\n".join(lines)
@@ -426,7 +426,7 @@ def self_test():
                       and merged["plugin.alpha.width"]["fields"] == ["AlphaSettings.width"]
                       and merged["plugin.alpha.width"]["files"] == {"plugins/Alpha/Deep/Extra.swift"})
         checks.append("| `layout.inner-gap` | `innerGap` | 2 |" in key_block(merged)
-                      and "| `panel.bundle-identifier` | (なし) | 0 |" in key_block(merged)
+                      and "| `panel.bundle-identifier` | (none) | 0 |" in key_block(merged)
                       and "| `plugin.alpha.width` | `AlphaSettings.width` | 1 |" in key_block(merged))
 
         def rewrite(name, old, new):

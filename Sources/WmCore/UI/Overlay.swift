@@ -1076,6 +1076,8 @@ final class OverlayView: NSView {
         self.coordinator = coordinator
         self.monitorID = monitorID
         super.init(frame: .zero)
+        wantsLayer = true
+        layer?.contentsFormat = .RGBA8Uint
     }
 
     @available(*, unavailable)

@@ -7,12 +7,15 @@ extension Engine {
         let space: Int
         let uuid: String?
 
+        let display: DisplayIdentity
+
         init(monitor: MonitorId, space: Int, uuid: String? = nil) {
             self.monitor = monitor
             self.space = space
             self.uuid = uuid.flatMap { UUID(uuidString: $0)?.uuidString }
+            // Parsed once; every dictionary lookup on this key used to re-parse the UUID.
+            display = DisplayIdentity(uuid: self.uuid, runtime: monitor)
         }
-        var display: DisplayIdentity { DisplayIdentity(uuid: uuid, runtime: monitor) }
         static func == (lhs: Self, rhs: Self) -> Bool { lhs.display == rhs.display && lhs.space == rhs.space }
         func hash(into hasher: inout Hasher) { hasher.combine(display); hasher.combine(space) }
     }

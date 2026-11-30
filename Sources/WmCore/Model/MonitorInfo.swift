@@ -24,6 +24,7 @@ public struct MonitorInfo {
     public let workArea: Box
     public let frame: Box
     public let backingScale: Double
+    let display: DisplayIdentity
 
     public init(
         id: MonitorId,
@@ -37,9 +38,8 @@ public struct MonitorInfo {
         self.workArea = workArea
         self.frame = frame
         self.backingScale = max(backingScale, 1)
+        display = DisplayIdentity(uuid: uuid, runtime: id)
     }
-
-    var display: DisplayIdentity { DisplayIdentity(uuid: uuid, runtime: id) }
     /// The identity `StatePersistence` keys a monitor by: its UUID, or the runtime id.
     public var displayIdentity: String { display.value }
 

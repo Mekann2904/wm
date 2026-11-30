@@ -182,6 +182,10 @@ final class OverviewCoordinator: OverviewPresenting {
     private func ensurePanels() {
         let monitors = engine.store.monitors
         let alive = Set(monitors.map(\.id))
+        // Monitor frames are global-top coordinates with the primary display at the origin, so
+        // its height converts them to AppKit's bottom-left space without asking AppKit.
+        let primaryHeight = monitors.first { $0.frame.x == 0 && $0.frame.y == 0 }?.frame.height
+            ?? NSScreen.screens.first?.frame.height ?? 0
 
         closeIfPresentingDisplayGone(alive: alive)
 
@@ -194,7 +198,7 @@ final class OverviewCoordinator: OverviewPresenting {
             let frame = monitor.frame
             let screenFrame = NSRect(
                 x: frame.x,
-                y: primaryBottomLeftY(forGlobalTop: frame.y + frame.height),
+                y: primaryHeight - (frame.y + frame.height),
                 width: frame.width,
                 height: frame.height
             )
@@ -232,13 +236,6 @@ final class OverviewCoordinator: OverviewPresenting {
         } else {
             panels.values.first?.makeKey()
         }
-    }
-
-    private func primaryBottomLeftY(forGlobalTop globalTop: Double) -> Double {
-        guard let primary = NSScreen.screens.first else { return 0 }
-        let primaryFrame = primary.frame
-        let maxY = primaryFrame.origin.y + primaryFrame.height
-        return maxY - globalTop
     }
 
     private func redrawAll() {

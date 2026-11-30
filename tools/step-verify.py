@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 
-USAGE = """Verify one Phase 2 step of pkgs/wm on the real artifact.
+USAGE = """Verify one Phase 2 step of the package on the real artifact.
 
 Runs, in this order, and stops at the first red result: SIL identity of the
 WmCore module between --before (a git revision) and the working tree, a
@@ -58,7 +58,7 @@ def archive(revision, directory):
     tar.stdout.close()
     if untar.wait() != 0 or tar.wait() != 0:
         raise RuntimeError("git archive %s failed" % revision)
-    return os.path.join(directory, "pkgs", "wm")
+    return directory
 
 
 def sil(out, before, moves, fileids):

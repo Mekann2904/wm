@@ -14,7 +14,7 @@ let
   identifier = name: builtins.match "[A-Za-z_][A-Za-z0-9_]*" name != null;
   first = predicate: lib.head (lib.filter predicate (attrNames pluginSources));
   external = attrNames pluginSources;
-  builtInPlugins = attrNames (filterAttrs (_: kind: kind == "directory") (builtins.readDir ./wm/plugins));
+  builtInPlugins = attrNames (filterAttrs (_: kind: kind == "directory") (builtins.readDir ./plugins));
   selected = if plugins == null then builtInPlugins ++ external else plugins;
   barEnabled = selected != [ ];
   frameworks = concatStringsSep " " (map (name: "-framework ${escapeShellArg name}") extraFrameworks);
@@ -31,8 +31,8 @@ stdenv.mkDerivation (finalAttrs: {
   pname = "wm";
   version = "0.1.0";
   src = lib.fileset.toSource {
-    root = ./wm;
-    fileset = lib.fileset.unions (map (entry: ./wm + "/${entry}") [
+    root = ./.;
+    fileset = lib.fileset.unions (map (entry: ./. + "/${entry}") [
       "Sources"
       "plugins"
       "tools"

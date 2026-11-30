@@ -7,7 +7,7 @@
 ### self-testの実行
 
 ```bash
-nix-build -E 'with import <nixpkgs> {}; callPackage ./pkgs/wm.nix {}'
+nix-build -E 'with import <nixpkgs> {}; callPackage ./default.nix {}'
 ```
 
 `wm-diagnostics --bench`、`--bench-scan`、`--bench-probe`、`--bench-tick`がrelease buildの計測 (fixtureはAXに書かない。`BENCH_ROUNDS=n`で`--bench`を同一processで反復し`sample`に載る)。`checkPhase`がbuildした`wm-diagnostics --self-test`を走らせる。installされるbinaryにはsuiteもbenchもlinkしない (`tests/nix-minimal-core.sh`が`nm`で確かめる)。出力は`model tests passed`の1行で、AXとScreenCaptureKitの実機挙動は手動で確かめる。coreのsuiteは`Sources/WmSelfTests/`、benchと診断の入口は`tests/`に入る。barのsuiteは`Sources/WmSelfTests/Bar/`にあり、生成物の`OptionalSuites.swift`が`barSuites()`で呼ぶ (pluginのないbuildではこのdirectoryをcompileせず、`barSuites()`は空)。checkoutでは`swift build && "$(swift build --show-bin-path)/wm-diagnostics" --self-test`が同じsuiteをpluginのsuiteごと走らせる。
@@ -47,7 +47,7 @@ git checkout Sources/CLI/InstalledPlugins.swift && rm plugins/Tabs
 Releaseはnixのcallだけである。このcheckoutから自分のpluginだけをbuildするには次を使う。
 
 ```sh
-nix-build -E 'with import <nixpkgs> {}; callPackage ./pkgs/wm.nix { pluginSources.Tabs = ./wm-plugins/Tabs; }'
+nix-build -E 'with import <nixpkgs> {}; callPackage ./default.nix { pluginSources.Tabs = ./wm-plugins/Tabs; }'
 result/bin/wm usage
 ```
 
@@ -61,7 +61,7 @@ result/bin/wm usage
 
 - `python3 tools/layer-gate.py`はmoduleごとのSILと各fileが書いた型名からdirectory間の参照を読み、層順序 (`Model`、`Support`、`Spaces`、`Windows`/`Persistence`、`Contract`、`Bar`、`Engine`、`UI`、`Daemon`/`WmSelfTests`、`Plugins`、`CLI`) の上向き参照が`tools/layer-baseline.tsv`に載った対の外にないことを確かめる。`Plugins`はplugin directoryの予約rankで、別のpluginを名指すと`plugin A uses plugin B`で落ちる。対が解消したら行を消す。毎回、`Model/`に`Engine`と`Launcher.Feature`、`Wallpaper/`に`Launcher.Feature`を足したコピーも拒む。
 - `python3 tools/readme-tables.py --check`は`docs/development.md`の構成表が`Sources/`、`plugins/`、`tests/`の全fileを1回ずつ挙げ、`README.md`の設定キー表が`Config.swift`と`plugins/`の`PluginSettings` accessorに一致し、両fileのリンクが解決し、`README.md`が20480 byte、`docs/development.md`が32768 byte以下であることを確かめる。`--write --config DIR`が設定キー表を`README.md`へ書く (DIRは`tools/config-usage.py --out`)。`--self-test`が両fileのfixtureで同じ規則を確かめる。
-- `python3 tools/nix-settings.py --check`は`--write`が`Config.swift`のkey表と`plugins/`のaccessorから`pkgs/wm-settings.nix`を作り、commitされたfileと違えば落ちる。keyやpluginを足すとき、defaultや範囲を変えるときに走らせる。
+- `python3 tools/nix-settings.py --check`は`--write`が`Config.swift`のkey表と`plugins/`のaccessorから`wm-settings.nix`を作り、commitされたfileと違えば落ちる。keyやpluginを足すとき、defaultや範囲を変えるときに走らせる。
 - `python3 tools/config-render-check.py`は`tests/nix-config-fixture.nix`の`settings`をrenderして`SelfTestConfigRender.swift`のliteralと突き合わせ、`refused`の2つがkeyのpath付きの評価errorで落ちることも確かめる。`--write`がliteralを書き直す。`nix-instantiate`が要る。
 - `python3 tools/apple-api.py --check`はSDKの定数ごとに受け持ちが1つあり、`handled`の証拠のfileがその定数を使い、`covered`の先が`handled`で、製品fileはSDKの値を文字列で書かない。SDKが変わったら`--update`が定数を写し直す。受け持ちの行を1つ消したコピーも拒む。
 - `python3 tools/plugin-api.py --check`は`tools/plugin-api.tsv`をtext走査で作り直して突き合わせ (`--write`)、`modules/api`だけに対して`Engine`、`DaemonMain`、plugin moduleを名指す3つのprobeが拒まれ、`tests/fixture-plugin/`がcompileできることを確かめる。

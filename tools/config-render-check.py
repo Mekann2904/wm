@@ -13,8 +13,8 @@ import tempfile
 
 USAGE = """Keep the nix renderer, the settings schema and the self-test's literal one text.
 
-Evaluates toConfigText of pkgs/wm-config.nix on the
-settings of pkgs/wm/tests/nix-config-fixture.nix with
+Evaluates toConfigText of wm-config.nix on the
+settings of tests/nix-config-fixture.nix with
 nix-instantiate --eval --strict --json and compares the text with the raw
 string literal that follows the line `static let rendered = #\"\"\"` of
 Sources/WmSelfTests/SelfTestConfigRender.swift, the text that self-test
@@ -25,7 +25,7 @@ the exit is 1; --write replaces the literal and exits 0. Then the `refused`
 entries of the fixture (name, path, settings) are each evaluated: every one
 must fail at evaluation with the key path in the message, which proves that
 settings is evaluated against the generated module of
-pkgs/wm-settings.nix before anything renders. nix-instantiate
+wm-settings.nix before anything renders. nix-instantiate
 is not available inside the derivation, so this is a local gate and checkPhase
 does not run it. --self-test renders a two-line fixture in a temporary
 directory, writes its literal into a file that holds the marker lines, fails
@@ -54,7 +54,7 @@ NOISY = re.compile(r"^(fetching |warning: Nix search path entry)")
 def paths(package):
     package = os.path.abspath(package)
     return (
-        os.path.join(os.path.dirname(package), "wm-config.nix"),
+        os.path.join(package, "wm-config.nix"),
         os.path.join(package, "tests", "nix-config-fixture.nix"),
         os.path.join(package, SWIFT),
     )

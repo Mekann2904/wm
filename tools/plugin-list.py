@@ -19,7 +19,7 @@ USAGE = """plugin-list.py: keep the plugin selection and its generated files in 
 A plugin is a directory under plugins/, built into this repository, or under
 external/, where the nix build copies a source the operator passed as
 pluginSources.<Name>. The selection is the plugins argument of
-pkgs/wm.nix, handed to the build as WM_PLUGINS: unset,
+default.nix, handed to the build as WM_PLUGINS: unset,
 every directory under plugins/ and every pluginSources name; a list, exactly
 those names in that order. Without a selection the repository's own plugins,
 the directories under plugins/ sorted, are taken; Package.swift builds those.
@@ -396,7 +396,7 @@ def write(path, text):
 
 
 def write_fixture(base):
-    root = os.path.join(base, "pkgs", "wm")
+    root = base
     for directory in ["plugins/Alpha", "plugins/Beta", "Sources/WmCore/Core", layout.CLI, layout.TESTS, "tools", "tests"]:
         os.makedirs(os.path.join(root, directory), exist_ok=True)
     write(os.path.join(root, layout.CORE, "Core", "One.swift"), "enum One {}\n")

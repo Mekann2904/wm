@@ -11,7 +11,7 @@ import sys
 
 USAGE = """Generate the nix module that settings is evaluated against.
 
-pkgs/wm-settings.nix, beside the package directory, is the
+wm-settings.nix, in the package root, is the
 evaluated module ({ lib }: lib.modules.evalModules ...) whose options.core is
 a submodule of the root keys and of one submodule per section, whose
 options.binds is an attrsOf str and whose options.plugin is a submodule with
@@ -378,12 +378,12 @@ def generate(package):
 
 
 def schema_file(package, given):
-    return given or os.path.join(os.path.dirname(os.path.abspath(package)), SCHEMA)
+    return given or os.path.join(os.path.abspath(package), SCHEMA)
 
 
 def shown(package, path):
     path = os.path.abspath(path)
-    if os.path.commonpath([path, os.path.dirname(os.path.abspath(package))]) == os.sep:
+    if os.path.commonpath([path, os.path.abspath(package)]) == os.sep:
         return path
     return os.path.relpath(path, TOOLS)
 

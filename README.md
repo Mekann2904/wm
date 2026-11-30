@@ -8,10 +8,10 @@
 
 ## nixで使う
 
-`pkgs/wm.nix`が入口である。pluginのfileは自分のrepositoryに置き、そのdirectoryを属性名込みで渡す。
+`default.nix`が入口である。checkoutのrootがpackageなので、`callPackage`へは`./wm`のようにdirectoryごと渡す。pluginのfileは自分のrepositoryに置き、そのdirectoryを属性名込みで渡す。
 
 ```nix
-wm = pkgs.callPackage ./pkgs/wm.nix {
+wm = pkgs.callPackage ./wm {
   pluginSources.Tabs = ./wm-plugins/Tabs;
   extraFrameworks = [ "CoreImage" ];
   settings = {

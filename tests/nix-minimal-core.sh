@@ -8,14 +8,14 @@
 # module. `nix-build` is needed unless the three outputs are given.
 set -euo pipefail
 
-root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root"
 
 program=wm
 if (( $# == 0 )); then
-  bare=$(nix-build --no-out-link -E 'with import <nixpkgs> {}; callPackage ./pkgs/wm.nix { plugins = []; }')
-  full=$(nix-build --no-out-link -E 'with import <nixpkgs> {}; callPackage ./pkgs/wm.nix {}')
-  external=$(nix-build --no-out-link -E 'with import <nixpkgs> {}; callPackage ./pkgs/wm.nix { plugins = [ "Fixture" ]; pluginSources = { Fixture = ./pkgs/wm/tests/fixture-plugin; }; }')
+  bare=$(nix-build --no-out-link -E 'with import <nixpkgs> {}; callPackage ./default.nix { plugins = []; }')
+  full=$(nix-build --no-out-link -E 'with import <nixpkgs> {}; callPackage ./default.nix {}')
+  external=$(nix-build --no-out-link -E 'with import <nixpkgs> {}; callPackage ./default.nix { plugins = [ "Fixture" ]; pluginSources = { Fixture = ./tests/fixture-plugin; }; }')
 elif (( $# == 3 )); then
   bare=$1
   full=$2

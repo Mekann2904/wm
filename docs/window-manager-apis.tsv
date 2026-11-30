@@ -143,4 +143,4 @@ api	injection-host	wm	no	-	-	-	-	none	unchanged	-	-	-	-	-
 process	process	wm	yes	-	-	daemon	Daemon<br>the engine, the catalog, the observer,<br>the frame applier, the input controller	none	unchanged	-	-	-	-	-
 process	process	wm	yes	-	-	bar	Bar<br>the clock, the calendar popup,<br>the plugin items	none	unchanged	-	-	-	-	-
 process	process	wm	yes	-	-	cli	CLI<br>Unix-domain socket	none	unchanged	-	-	-	-	-
-process	process	wm	yes	-	-	broker	Broker app<br>holds the Accessibility grant<br>built by pkgs/wm-accessibility-host.nix	none	unchanged	-	gated	-	-	-
+process	process	wm	yes	-	-	broker	Broker app<br>holds the Accessibility grant<br>built by accessibility-host/default.nix	none	unchanged	-	gated	-	-	-

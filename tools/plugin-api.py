@@ -499,7 +499,7 @@ OPEN_FUNCTION = """    public func open(_ text: String) -> String {
 
 
 def fixture(base):
-    root = os.path.join(base, "pkgs", "wm")
+    root = base
     for name, text in list(FIXTURE.items()) + [(RECORD, "")]:
         path = os.path.join(root, name)
         os.makedirs(os.path.dirname(path), exist_ok=True)

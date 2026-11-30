@@ -380,7 +380,7 @@ def scaffold(root):
 
 
 def fixture(base):
-    root = os.path.join(base, "pkgs", "wm")
+    root = base
     os.makedirs(os.path.join(root, "tools"))
     os.makedirs(os.path.join(root, layout.CORE, "Core"))
     os.makedirs(os.path.join(root, "plugins", "Alpha"))

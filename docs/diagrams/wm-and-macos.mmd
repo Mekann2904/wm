@@ -19,7 +19,7 @@ flowchart TB
         P_daemon["Daemon<br>the engine, the catalog, the observer,<br>the frame applier, the input controller"]
         P_bar["Bar<br>the clock, the calendar popup,<br>the plugin items"]
         P_cli["CLI<br>Unix-domain socket"]
-        P_broker["Broker app<br>holds the Accessibility grant<br>built by pkgs/wm-accessibility-host.nix"]
+        P_broker["Broker app<br>holds the Accessibility grant<br>built by accessibility-host/default.nix"]
     end
     APP -->|"owns the frames of"| WS
     APP -->|"exposes the tree of"| AX

@@ -199,7 +199,11 @@ final class OverviewCoordinator: OverviewPresenting {
                 height: frame.height
             )
             if let existing = panels[monitor.id] {
-                existing.setFrame(screenFrame, display: false)
+                // Called 20 times per second while open; AppKit's setFrame costs half a
+                // millisecond even for an unchanged frame.
+                if existing.frame != screenFrame {
+                    existing.setFrame(screenFrame, display: false)
+                }
             } else {
                 let panel = OverlayPanel(coordinator: self, monitorID: monitor.id)
                 panel.setFrame(screenFrame, display: false)

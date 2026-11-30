@@ -1,0 +1,520 @@
+import CoreGraphics
+import CoreMedia
+import CoreVideo
+import Foundation
+@preconcurrency import ScreenCaptureKit
+
+public final class CaptureManager {
+    public final class WindowCapture {
+        let windowID: WindowId
+        fileprivate var stream: SCStream?
+        fileprivate var pixelWidth: Int
+        fileprivate var pixelHeight: Int
+        fileprivate var streamWidth: Int
+        fileprivate var streamHeight: Int
+        fileprivate var tracedSurfaceSize: (width: Int, height: Int)?
+        private let lock = NSLock()
+        private var latestImage: CGImage?
+
+        init(windowID: WindowId, pixelWidth: Int, pixelHeight: Int, streamWidth: Int, streamHeight: Int) {
+            self.windowID = windowID
+            self.pixelWidth = pixelWidth
+            self.pixelHeight = pixelHeight
+            self.streamWidth = streamWidth
+            self.streamHeight = streamHeight
+        }
+
+        func store(_ image: CGImage?) {
+            lock.lock()
+            latestImage = image
+            lock.unlock()
+        }
+
+        public func image() -> CGImage? {
+            lock.lock()
+            defer { lock.unlock() }
+            return latestImage
+        }
+    }
+
+    public static var authorized: Bool {
+        CGPreflightScreenCaptureAccess()
+    }
+
+    public static func requestAuthorization() -> Bool {
+        authorized || CGRequestScreenCaptureAccess()
+    }
+
+    private var captures: [WindowId: WindowCapture] = [:]
+    private var outputs: [WindowId: StreamOutputBox] = [:]
+    private let queue = DispatchQueue(label: "wm.capture", qos: .userInitiated)
+    private let ciContext = CIContext()
+    private var activeInterval: CMTime
+    private var idleInterval: CMTime
+    private var overviewOpen = false
+    public var onFrameArrival: ((WindowId) -> Void)?
+    var seedSnapshot: ((WindowId) -> CGImage?)?
+    private var seededIDs: Set<WindowId> = []
+    private var enumerationInFlight = false
+    private var enumerationPending = false
+    static let fallbackMaximumPixelDimension = 1600
+
+    var slotPixelSizes: [WindowId: (width: Int, height: Int)] = [:]
+
+    static let maximumStreamDimension = 4096
+
+    var wanted: Set<WindowId> = []
+    var startOrder: [WindowId] = []
+
+    public init(activeIntervalMs: Double, idleIntervalMs: Double) {
+        activeInterval = CMTime(value: 1, timescale: CMTimeScale(1000.0 / activeIntervalMs))
+        idleInterval = CMTime(value: 1, timescale: CMTimeScale(1000.0 / idleIntervalMs))
+    }
+
+    public func capture(for id: WindowId) -> WindowCapture? {
+        captures[id]
+    }
+
+    func thumbnail(from image: CIImage, for capture: WindowCapture) -> CGImage? {
+        let targetWidth = max(capture.pixelWidth, 1)
+        let targetHeight = max(capture.pixelHeight, 1)
+        let extent = image.extent
+        guard extent.width > 0, extent.height > 0 else { return nil }
+        if abs(extent.width - CGFloat(targetWidth)) <= 1,
+            abs(extent.height - CGFloat(targetHeight)) <= 1 {
+            return ciContext.createCGImage(image, from: extent)
+        }
+        let translate = CGAffineTransform(
+            translationX: -extent.minX, y: -extent.minY
+        )
+        let scaleX = CGFloat(targetWidth) / extent.width
+        let scaleY = CGFloat(targetHeight) / extent.height
+        let scaled = image
+            .transformed(by: translate)
+            .transformed(by: CGAffineTransform(scaleX: scaleX, y: scaleY))
+        let target = CGRect(x: 0, y: 0, width: targetWidth, height: targetHeight)
+        var buffer = [UInt8](repeating: 0, count: targetWidth * targetHeight * 4)
+        let colorSpace = image.colorSpace ?? CGColorSpaceCreateDeviceRGB()
+        ciContext.render(
+            scaled,
+            toBitmap: &buffer,
+            rowBytes: targetWidth * 4,
+            bounds: target,
+            format: .BGRA8,
+            colorSpace: colorSpace
+        )
+        guard let provider = CGDataProvider(data: Data(buffer) as CFData) else { return nil }
+        return CGImage(
+            width: targetWidth,
+            height: targetHeight,
+            bitsPerComponent: 8,
+            bitsPerPixel: 32,
+            bytesPerRow: targetWidth * 4,
+            space: colorSpace,
+            bitmapInfo: CGBitmapInfo(
+                rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue
+                    | CGBitmapInfo.byteOrder32Little.rawValue
+            ),
+            provider: provider,
+            decode: nil,
+            shouldInterpolate: true,
+            intent: .defaultIntent
+        )
+    }
+
+    func firstFrameWindowIDs() -> Set<WindowId> {
+        Set(captures.compactMap { id, capture in
+            capture.image() == nil ? nil : id
+        })
+    }
+
+    public func updateIntervals(activeMs: Double, idleMs: Double) {
+        activeInterval = Self.interval(milliseconds: activeMs)
+        idleInterval = Self.interval(milliseconds: idleMs)
+        guard overviewOpen else { return }
+        for capture in captures.values {
+            applyConfiguration(to: capture, interval: activeInterval)
+        }
+    }
+
+    private static func interval(milliseconds: Double) -> CMTime {
+        CMTime(value: 1, timescale: CMTimeScale(1000.0 / milliseconds))
+    }
+
+    static func outputDimensions(
+        nativeWidth: Int,
+        nativeHeight: Int,
+        maximumDimension: Int = fallbackMaximumPixelDimension
+    ) -> (width: Int, height: Int) {
+        let width = max(nativeWidth, 1)
+        let height = max(nativeHeight, 1)
+        let longest = max(width, height)
+        guard maximumDimension > 0, longest > maximumDimension else {
+            return (width: width, height: height)
+        }
+        let scale = Double(maximumDimension) / Double(longest)
+        return (
+            width: max(Int((Double(width) * scale).rounded()), 1),
+            height: max(Int((Double(height) * scale).rounded()), 1)
+        )
+    }
+
+    static func outputDimensions(
+        nativeWidth: Int,
+        nativeHeight: Int,
+        slotWidth: Int?,
+        slotHeight: Int?
+    ) -> (width: Int, height: Int) {
+        if let slotWidth, let slotHeight, slotWidth > 0, slotHeight > 0 {
+            let nativeLongest = max(max(nativeWidth, 1), max(nativeHeight, 1))
+            let slotLongest = max(slotWidth, slotHeight)
+            if slotLongest > nativeLongest {
+                let scale = Double(nativeLongest) / Double(slotLongest)
+                return (
+                    width: max(Int((Double(slotWidth) * scale).rounded()), 1),
+                    height: max(Int((Double(slotHeight) * scale).rounded()), 1)
+                )
+            }
+            return (width: slotWidth, height: slotHeight)
+        }
+        return outputDimensions(nativeWidth: nativeWidth, nativeHeight: nativeHeight)
+    }
+
+    static func streamDimensions(
+        nativeWidth: Int,
+        nativeHeight: Int,
+        maximumDimension: Int = maximumStreamDimension
+    ) -> (width: Int, height: Int) {
+        outputDimensions(
+            nativeWidth: nativeWidth,
+            nativeHeight: nativeHeight,
+            maximumDimension: maximumDimension
+        )
+    }
+
+    public func setOverview(open: Bool) {
+        guard open != overviewOpen else { return }
+        overviewOpen = open
+        if open {
+            seedFromSnapshotCache()
+            refresh()
+        } else {
+            stopAllStreams()
+        }
+    }
+
+    private func seedFromSnapshotCache() {
+        guard let seedSnapshot else { return }
+        var candidates: [(WindowId, CGImage)] = []
+        for id in wanted where captures[id] == nil {
+            if let image = seedSnapshot(id) {
+                candidates.append((id, image))
+            }
+        }
+        guard !candidates.isEmpty else { return }
+        let slots = slotPixelSizes
+        queue.async { [weak self] in
+            let seeded = candidates.map { id, image -> (WindowId, CGImage) in
+                let slot = slots[id] ?? Self.outputDimensions(
+                    nativeWidth: image.width,
+                    nativeHeight: image.height
+                )
+                return (id, Self.downscale(image, toWidth: slot.width, height: slot.height))
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.overviewOpen else { return }
+                self.installSeededSnapshots(seeded)
+            }
+        }
+    }
+
+    func installSeededSnapshots(_ seeded: [(WindowId, CGImage)]) {
+        for (id, image) in seeded where captures[id] == nil {
+            let capture = WindowCapture(
+                windowID: id,
+                pixelWidth: image.width,
+                pixelHeight: image.height,
+                streamWidth: 0,
+                streamHeight: 0
+            )
+            capture.store(image)
+            captures[id] = capture
+            onFrameArrival?(id)
+        }
+        seededIDs.formUnion(seeded.map(\.0))
+    }
+
+    static func downscale(_ image: CGImage, toWidth width: Int, height: Int) -> CGImage {
+        guard width > 0, height > 0, width != image.width || height != image.height else { return image }
+        guard
+            let bitmap = CGContext(
+                data: nil,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: image.colorSpace ?? CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )
+        else { return image }
+        bitmap.interpolationQuality = .high
+        bitmap.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return bitmap.makeImage() ?? image
+    }
+
+    private func stopAllStreams() {
+        let existing = Array(captures.values)
+        captures.removeAll()
+        outputs.removeAll()
+        seededIDs.removeAll()
+        for capture in existing {
+            capture.stream?.stopCapture { _ in }
+            capture.stream = nil
+        }
+    }
+
+    private func streamConfiguration(
+        interval: CMTime,
+        pixelWidth: Int,
+        pixelHeight: Int
+    ) -> SCStreamConfiguration {
+        let configuration = SCStreamConfiguration()
+        configuration.width = pixelWidth
+        configuration.height = pixelHeight
+        configuration.pixelFormat = kCVPixelFormatType_32BGRA
+        configuration.minimumFrameInterval = interval
+        configuration.showsCursor = false
+        configuration.queueDepth = 1
+        configuration.scalesToFit = true
+        configuration.preservesAspectRatio = true
+        configuration.captureResolution = .best
+        return configuration
+    }
+
+    private func applyConfiguration(to capture: WindowCapture, interval: CMTime) {
+        guard let stream = capture.stream else { return }
+        let configuration = streamConfiguration(
+            interval: interval,
+            pixelWidth: capture.streamWidth,
+            pixelHeight: capture.streamHeight
+        )
+        stream.updateConfiguration(configuration) { error in
+            if let error {
+                FileHandle.standardError.write(
+                    Data("[wm] stream update failed: \(error)\n".utf8)
+                )
+            }
+        }
+    }
+
+    public func refresh() {
+        guard overviewOpen, Self.authorized else { return }
+        if enumerationInFlight {
+            enumerationPending = true
+            return
+        }
+        enumerationInFlight = true
+        let wanted = self.wanted
+        Task(priority: .userInitiated) { [weak self] in
+            do {
+                let content = try await SCShareableContent.excludingDesktopWindows(
+                    false,
+                    onScreenWindowsOnly: false
+                )
+                let windows = content.windows.filter { window in
+                    wanted.contains(WindowId(window.windowID))
+                }
+                DispatchQueue.main.async { [weak self] in
+                    self?.finishEnumeration(with: windows)
+                }
+            } catch {
+                FileHandle.standardError.write(
+                    Data("[wm] SCShareableContent failed: \(error)\n".utf8)
+                )
+                DispatchQueue.main.async { [weak self] in
+                    self?.finishEnumeration(with: [])
+                }
+            }
+        }
+    }
+
+    private func finishEnumeration(with windows: [SCWindow]) {
+        enumerationInFlight = false
+        let pending = enumerationPending
+        enumerationPending = false
+        defer {
+            if pending { refresh() }
+        }
+        guard overviewOpen else {
+            stopAllStreams()
+            return
+        }
+        syncStreams(with: windows)
+    }
+
+    private final class StreamOutputBox: NSObject, SCStreamOutput {
+        weak var owner: CaptureManager?
+        weak var capture: WindowCapture?
+
+        init(owner: CaptureManager, capture: WindowCapture) {
+            self.owner = owner
+            self.capture = capture
+        }
+
+        func stream(
+            _ stream: SCStream,
+            didOutputSampleBuffer sampleBuffer: CMSampleBuffer,
+            of type: SCStreamOutputType
+        ) {
+            guard type == .screen, sampleBuffer.isValid else { return }
+            guard frameIsComplete(sampleBuffer) else { return }
+            guard
+                let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer),
+                let owner,
+                let capture = capture
+            else { return }
+
+            let image = CIImage(cvPixelBuffer: pixelBuffer)
+            guard let cgImage = owner.thumbnail(from: image, for: capture) else { return }
+            let surfaceWidth = Int(image.extent.width)
+            let surfaceHeight = Int(image.extent.height)
+            if capture.tracedSurfaceSize?.width != surfaceWidth
+                || capture.tracedSurfaceSize?.height != surfaceHeight
+            {
+                capture.tracedSurfaceSize = (width: surfaceWidth, height: surfaceHeight)
+                Trace.log(
+                    "capture frame id=\(capture.windowID) "
+                        + "surface=\(surfaceWidth)x\(surfaceHeight) "
+                        + "stored=\(cgImage.width)x\(cgImage.height)"
+                )
+            }
+            capture.store(cgImage)
+            DispatchQueue.main.async {
+                owner.onFrameArrival?(capture.windowID)
+            }
+        }
+
+        private func frameIsComplete(_ sampleBuffer: CMSampleBuffer) -> Bool {
+            guard
+                let attachments = CMSampleBufferGetSampleAttachmentsArray(
+                    sampleBuffer,
+                    createIfNecessary: false
+                ) as? [[SCStreamFrameInfo: Any]],
+                let status = attachments.first?[.status] as? NSNumber
+            else { return false }
+            return status.intValue == SCFrameStatus.complete.rawValue
+        }
+    }
+
+    private func syncStreams(with windows: [SCWindow]) {
+        guard overviewOpen else {
+            stopAllStreams()
+            return
+        }
+
+        let available = Dictionary(
+            windows.map { (WindowId($0.windowID), $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+
+        for id in orderedWantedIDs {
+            guard let scWindow = available[id] else { continue }
+            let filter = SCContentFilter(desktopIndependentWindow: scWindow)
+            let scale = max(CGFloat(filter.pointPixelScale), 1)
+            let nativeWidth = max(Int((filter.contentRect.width * scale).rounded()), 1)
+            let nativeHeight = max(Int((filter.contentRect.height * scale).rounded()), 1)
+            let target = Self.outputDimensions(
+                nativeWidth: nativeWidth,
+                nativeHeight: nativeHeight,
+                slotWidth: slotPixelSizes[id]?.width,
+                slotHeight: slotPixelSizes[id]?.height
+            )
+            let streamSize = Self.streamDimensions(nativeWidth: nativeWidth, nativeHeight: nativeHeight)
+            Trace.log(
+                "capture stream id=\(id) native=\(nativeWidth)x\(nativeHeight) "
+                    + "stream=\(streamSize.width)x\(streamSize.height) stored=\(target.width)x\(target.height)"
+            )
+
+            if let capture = captures[id], capture.stream != nil {
+                if capture.pixelWidth != target.width || capture.pixelHeight != target.height
+                    || capture.streamWidth != streamSize.width || capture.streamHeight != streamSize.height
+                {
+                    capture.pixelWidth = target.width
+                    capture.pixelHeight = target.height
+                    capture.streamWidth = streamSize.width
+                    capture.streamHeight = streamSize.height
+                    applyConfiguration(
+                        to: capture,
+                        interval: activeInterval
+                    )
+                }
+                continue
+            }
+
+            let configuration = streamConfiguration(
+                interval: activeInterval,
+                pixelWidth: streamSize.width,
+                pixelHeight: streamSize.height
+            )
+
+            let capture: WindowCapture
+            if let seeded = captures[id] {
+                seeded.pixelWidth = target.width
+                seeded.pixelHeight = target.height
+                seeded.streamWidth = streamSize.width
+                seeded.streamHeight = streamSize.height
+                capture = seeded
+            } else {
+                capture = WindowCapture(
+                    windowID: id,
+                    pixelWidth: target.width,
+                    pixelHeight: target.height,
+                    streamWidth: streamSize.width,
+                    streamHeight: streamSize.height
+                )
+            }
+            let box = StreamOutputBox(owner: self, capture: capture)
+            let stream = SCStream(filter: filter, configuration: configuration, delegate: nil)
+            do {
+                try stream.addStreamOutput(box, type: .screen, sampleHandlerQueue: queue)
+            } catch {
+                FileHandle.standardError.write(
+                    Data("[wm] stream output failed for \(id): \(error)\n".utf8)
+                )
+                continue
+            }
+
+            captures[id] = capture
+            outputs[id] = box
+            capture.stream = stream
+            Task { [weak self] in
+                do {
+                    _ = try await stream.startCapture()
+                    DispatchQueue.main.async {
+                        guard let self, self.captures[id] === capture else {
+                            stream.stopCapture { _ in }
+                            return
+                        }
+                    }
+                } catch {
+                    FileHandle.standardError.write(
+                        Data("[wm] stream start failed for \(id): \(error)\n".utf8)
+                    )
+                }
+            }
+        }
+
+        let stale = Set(captures.keys).subtracting(wanted)
+        for id in stale {
+            let capture = captures.removeValue(forKey: id)
+            outputs.removeValue(forKey: id)
+            capture?.stream?.stopCapture { _ in }
+        }
+    }
+
+    private var orderedWantedIDs: [WindowId] {
+        let prioritized = startOrder.filter { wanted.contains($0) }
+        let rest = wanted.subtracting(prioritized)
+        return prioritized + rest.sorted { $0 < $1 }
+    }
+}

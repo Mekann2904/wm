@@ -1,0 +1,143 @@
+import AppKit
+import Foundation
+
+public protocol WmPlugin: AnyObject {
+    init(context: PluginContext)
+    static var commands: [PluginCommandSpec] { get }
+    func start()
+    func stop()
+    func prewarm()
+    func reload(context: PluginContext)
+}
+
+public extension WmPlugin {
+    static var commands: [PluginCommandSpec] { [] }
+
+    static func make(
+        _ usage: String,
+        on _: Self.Type,
+        _ run: @escaping (Self, [String]) -> Ipc.Response
+    ) -> PluginCommandSpec {
+        PluginCommandSpec(usage: usage) { plugin, arguments in
+            guard let plugin = plugin as? Self else {
+                return .failure("\(usage): plugin mismatch")
+            }
+            return run(plugin, arguments)
+        }
+    }
+
+    func stop() {}
+    func prewarm() {}
+    func reload(context: PluginContext) {}
+}
+
+public struct PluginCommandSpec {
+    public let usage: String
+    public var name: String { usage.split(separator: " ").first.map(String.init) ?? usage }
+    public let run: (any WmPlugin, [String]) -> Ipc.Response
+    public let answersLater: ((any WmPlugin, [String], @escaping (Ipc.Response) -> Void) -> Void)?
+
+    public init(usage: String, run: @escaping (any WmPlugin, [String]) -> Ipc.Response) {
+        self.usage = usage
+        self.run = run
+        answersLater = nil
+    }
+
+    public init(
+        usage: String,
+        answersLater: @escaping (any WmPlugin, [String], @escaping (Ipc.Response) -> Void) -> Void
+    ) {
+        self.usage = usage
+        run = { plugin, arguments in
+            answersLater(plugin, arguments) { _ in }
+            return .failure("\(usage) answers only a request, not a key")
+        }
+        self.answersLater = answersLater
+    }
+}
+
+public struct PluginContext {
+    public let config: Config
+    public let host: any PluginHost
+    public let settings: PluginSettings
+    /// The directory the plugin owns for the state it persists itself; `PluginState` keeps its file in it.
+    public let stateDirectory: URL
+
+    public init(config: Config, host: any PluginHost, settings: PluginSettings, stateDirectory: URL) {
+        self.config = config
+        self.host = host
+        self.settings = settings
+        self.stateDirectory = stateDirectory
+    }
+
+    /// `~/Library/Application Support/mac-overflow-overview/plugins/<plugin>`; the daemon passes it for the plugin's public name.
+    public static func stateDirectory(for plugin: String) -> URL {
+        URL(fileURLWithPath: NSHomeDirectory() + "/Library/Application Support/mac-overflow-overview/plugins/\(plugin)", isDirectory: true)
+    }
+}
+
+public protocol PluginHost: AnyObject {
+    var monitors: [MonitorInfo] { get }
+    var windowDecorations: any WindowDecorationObservation { get }
+    var focusedWindowID: WindowId? { get }
+    var records: [WindowId: WindowRecord] { get }
+    func workspaces(for monitor: MonitorId) -> [Workspace]
+    func activeWorkspace(for monitor: MonitorId) -> Workspace?
+    func claim(layoutExtension: any LayoutExtension) -> Bool
+    func claim(inputExtension: any InputExtension) -> Bool
+    func claim(transitionExtension: any TransitionExtension) -> Bool
+    /// Registers a layout override provider for the plugin; false outside the plugin's construction.
+    @discardableResult func add(layoutOverride: any LayoutOverride) -> Bool
+    /// The effective pin of the workspace at `index` on `monitor`, nil when the columns rule alone.
+    func layoutPin(monitor: MonitorId, workspaceIndex: Int) -> LayoutPin?
+    /// The frame the effective pin of the workspace takes on screen.
+    func layoutPinFrame(monitor: MonitorId, workspaceIndex: Int) -> Box?
+    /// `fullscreen` reached the effective pin of the workspace; false when there is none.
+    @discardableResult func setLayoutPinFill(_ action: FillAction, monitor: MonitorId, workspaceIndex: Int) -> Bool
+    /// Ends every pin in the workspace except the caller's own (a plugin taking the workspace over).
+    @discardableResult func displaceLayoutPins(monitor: MonitorId, workspaceIndex: Int) -> Bool
+    /// Ends every pin in the workspace, whoever owns it.
+    @discardableResult func releaseLayoutPins(monitor: MonitorId, workspaceIndex: Int) -> Bool
+    /// Where the engine placed `window`: its monitor and workspace index, nil when it is not a tiled member.
+    func assignment(of window: WindowId) -> (monitor: MonitorId, index: Int)?
+    /// The native Space the monitor shows, nil when the session has none.
+    func spaceID(for monitor: MonitorId) -> Int?
+    /// Moves the input focus to the window the pointer is on before a command acts on the focused window.
+    func alignInputFocusToPointer()
+    /// The pointer in the engine's screen coordinates, nil when it cannot be read.
+    func pointerLocation() -> Point?
+    /// Records a user's input on the monitor and relayouts it with the build's transitions.
+    func relayout(monitor: MonitorId)
+    /// Asks the engine to focus `window` as a command would; false when it was refused.
+    @discardableResult func requestFocus(_ window: WindowId) -> Bool
+    /// The monitor whose reserved region shows `window` or contains `point`, nil when neither.
+    func reservedRegionMonitor(window: WindowId?, at point: Point?) -> MonitorId?
+    /// `fullscreen` reached the reserved region on `monitor`: it covers the whole tiling area or returns to its dock.
+    func setReservedRegionFill(_ action: FillAction, on monitor: MonitorId)
+    @discardableResult func add(chord: PluginChordSpec) -> Bool
+    @discardableResult func add(optionTap: PluginTapSpec) -> Bool
+    @discardableResult func add(hold: PluginHoldSpec) -> Bool
+    @discardableResult func add(pointer: PluginPointerSpec) -> Bool
+    func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool)
+    func dispatchFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId) -> Bool
+    func parkFrame(for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner?) -> Box
+    func parkFrame(windowSize: (width: Double, height: Double), monitor: MonitorInfo, corner: ParkCorner?) -> Box
+    /// The monitor a command acts on: the focused window's, else the first.
+    func focusedMonitor() -> MonitorId?
+    /// The index of the monitor's active workspace in `workspaces(for:)`.
+    func activeWorkspaceIndex(for monitor: MonitorId) -> Int?
+    /// Ends every solitary pin on every workspace of every monitor and relayouts the
+    /// monitors whose active workspace held one; true when something ended.
+    @discardableResult func releaseSolitaryLayoutPins() -> Bool
+    /// Closes the reserved region on the monitor (the side panel's dock).
+    func dismissReservedRegion(on monitor: MonitorId)
+    func isPanelWindow(_ id: WindowId) -> Bool
+    func desktopImage(for screen: NSScreen) -> CGImage?
+    @discardableResult func claimFloatingWindow(_ id: WindowId) -> Bool
+    func releaseFloatingWindow(_ id: WindowId)
+    func isFloatingWindow(_ id: WindowId) -> Bool
+    func detachOwnedWindow(_ record: WindowRecord)
+    func releaseOwnedWindow(_ id: WindowId)
+    func setOverlayRetreat(on: Bool, monitorID: MonitorId)
+}
+

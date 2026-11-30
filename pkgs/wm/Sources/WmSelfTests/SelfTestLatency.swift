@@ -1,0 +1,937 @@
+@testable import WmCore
+import AppKit
+import ApplicationServices
+import Foundation
+
+extension SelfTest {
+
+    mutating func warmupLadderRules() {
+        check(
+            InteractionLatencyPolicy.warmupRetryDelay(afterAttempt: 0) == 0.02,
+            "warmup: first retry follows the notification within 20 ms"
+        )
+        check(
+            InteractionLatencyPolicy.warmupRetryDelay(afterAttempt: 1) == 0.04,
+            "warmup: second retry follows 40 ms later"
+        )
+        check(
+            InteractionLatencyPolicy.warmupRetryDelay(afterAttempt: 2) == 0.05,
+            "warmup: third retry preserves the 50 ms observation ceiling"
+        )
+        check(
+            InteractionLatencyPolicy.warmupRetryDelay(afterAttempt: 3) == nil,
+            "warmup: ladder ends — the engine's full-scan fallback owns the window"
+        )
+        check(
+            InteractionLatencyPolicy.warmupRetryDelay(afterAttempt: 99) == nil,
+            "warmup: out-of-range attempts never schedule"
+        )
+        let delays = (0...2).compactMap(InteractionLatencyPolicy.warmupRetryDelay(afterAttempt:))
+        check(
+            delays == delays.sorted() && delays.allSatisfy { $0 > 0 },
+            "warmup: retry delays are strictly positive and non-decreasing"
+        )
+        check(
+            delays.allSatisfy { $0 <= 0.05 },
+            "warmup: readiness is re-probed at least every 50 ms"
+        )
+    }
+
+    mutating func launchSweepRules() {
+        let delays = (0...InteractionLatencyPolicy.launchProbeLimit).map {
+            InteractionLatencyPolicy.launchProbeDelay(afterAttempt: $0)
+        }
+        check(delays.dropLast().allSatisfy { $0 == 0.02 }, "launch probes keep a 20 ms observation gap")
+        check(
+            InteractionLatencyPolicy.launchProbeDelay(
+                afterAttempt: InteractionLatencyPolicy.launchProbeLimit
+            ) == nil,
+            "launch probes stop at the bounded attempt limit"
+        )
+        let rearmCount = (0..<InteractionLatencyPolicy.launchProbeLimit).filter {
+            InteractionLatencyPolicy.shouldRearmLaunchObserver(attempt: $0)
+        }.count
+        check(rearmCount == 4, "observer maintenance is sparse, not one rearm per probe")
+        check(
+            Engine.LaunchProbe(generation: 1, attempt: 0)
+                != Engine.LaunchProbe(generation: 2, attempt: 0),
+            "recycled pids reject stale callbacks by generation, not attempt alone"
+        )
+    }
+
+    mutating func destroyRecheckRules() {
+        check(
+            InteractionLatencyPolicy.destroyRecheckDelay(afterAttempt: 0) == 0.008,
+            "destroy: first recheck follows the immediate probe within 8 ms"
+        )
+        check(
+            InteractionLatencyPolicy.destroyRecheckDelay(afterAttempt: 1) == 0.016,
+            "destroy: second recheck lands 24 ms after the notification"
+        )
+        check(
+            InteractionLatencyPolicy.destroyRecheckDelay(afterAttempt: 2) == 0.032,
+            "destroy: third recheck lands 56 ms after the notification"
+        )
+        check(
+            InteractionLatencyPolicy.destroyRecheckDelay(afterAttempt: 3) == 0.064,
+            "destroy: fourth recheck lands 120 ms after the notification"
+        )
+        check(
+            InteractionLatencyPolicy.destroyRecheckDelay(afterAttempt: 4) == 0.128,
+            "destroy: final recheck completes at 248 ms"
+        )
+        check(
+            InteractionLatencyPolicy.destroyRecheckDelay(afterAttempt: 5) == nil,
+            "destroy: ladder ends — a still-alive window is a morph, not a close"
+        )
+        let delays = (0...4).compactMap(InteractionLatencyPolicy.destroyRecheckDelay(afterAttempt:))
+        let total = delays.reduce(0, +)
+        check(
+            total <= 0.5 + 0.0001,
+            "destroy: ladder total never exceeds the old 0.5 s grace"
+        )
+        check(
+            delays.prefix(3).reduce(0, +)
+                + InteractionLatencyPolicy.framePublicationBudgetSeconds
+                + InteractionLatencyPolicy.schedulerSlackSeconds
+                <= InteractionLatencyPolicy.endToEndSeconds + 0.000001,
+            "destroy: early confirmation plus publication/slack fits the complete budget"
+        )
+        check(
+            delays.allSatisfy { $0 > 0 },
+            "destroy: recheck delays are strictly positive"
+        )
+    }
+
+    mutating func destroyProbeVerdictRules() {
+        check(
+            WindowObserver.destroyProbeOutcome(listedOwnerPID: nil, destroyedOwnerPID: 4242) == .confirmedClose,
+            "destroy: an unlisted id is a real close"
+        )
+        check(
+            WindowObserver.destroyProbeOutcome(listedOwnerPID: 4242, destroyedOwnerPID: 4242) == .stillListed,
+            "destroy: same owner still listing the id is a morph candidate"
+        )
+        check(
+            WindowObserver.destroyProbeOutcome(listedOwnerPID: 4243, destroyedOwnerPID: 4242) == .confirmedClose,
+            "destroy: a different process owning the id means the original closed (id reuse)"
+        )
+        check(
+            WindowObserver.destroyProbeOutcome(listedOwnerPID: nil, destroyedOwnerPID: -1) == .confirmedClose,
+            "destroy: without an owner pid the old id-only verdict still applies (gone)"
+        )
+        check(
+            WindowObserver.destroyProbeOutcome(listedOwnerPID: 4242, destroyedOwnerPID: -1) == .stillListed,
+            "destroy: without an owner pid the old id-only verdict still applies (listed)"
+        )
+    }
+
+    mutating func focusRetiredLaneRules() {
+        let element = AXUIElementCreateSystemWide()
+        func record(_ id: WindowId, pid: pid_t) -> WindowRecord {
+            WindowRecord(windowID: id, pid: pid, element: element, appElement: element,
+                         ownerName: "retired-lane", title: "", classification: .tiled,
+                         frame: Box(x: 0, y: 0, width: 100, height: 100))
+        }
+        let deadPID = (900_000..<900_100).first {
+            NSRunningApplication(processIdentifier: $0) == nil
+        } ?? 900_099
+        let deadDone = DispatchSemaphore(value: 0)
+        AXKernel.queue.sync {
+            FocusController.focusAsync(record(900_101, pid: deadPID), raise: false) { _, _ in
+                deadDone.signal()
+            }
+        }
+        AXKernel.queue.sync {}
+        AXKernel.lane(for: deadPID).sync {}
+        check(
+            deadDone.wait(timeout: .now() + 0.2) == .timedOut,
+            "focus: a request for a terminated process never reaches the writer"
+        )
+        AXKernel.retireLane(for: deadPID)
+
+        let liveDone = DispatchSemaphore(value: 0)
+        let livePID = getpid()
+        AXKernel.queue.sync {
+            FocusController.focusAsync(record(900_102, pid: livePID), raise: false) { _, _ in
+                liveDone.signal()
+            }
+        }
+        AXKernel.queue.sync {}
+        AXKernel.lane(for: livePID).sync {}
+        check(
+            liveDone.wait(timeout: .now() + 1) == .success,
+            "focus: a live process request still reaches the writer after a dead one was dropped"
+        )
+        AXKernel.retireLane(for: livePID)
+    }
+
+    mutating func createdAdoptionIdempotence() {
+        let monitor = Self.isolatedDisplay(901, x: 100_000)
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        engine.readSpaceSnapshot = { _ in
+            .init(displays: [monitor.id: .init(id: 5, isUserSpace: true)],
+                  focusedSpace: 5, separateSpaces: false)
+        }
+        engine.activeSpaceID = 5
+        engine.spaceOfDisplay = [monitor.id: 5]
+        let element = AXUIElementCreateApplication(993_001)
+        func draft(_ id: WindowId) -> NewWindowDraft {
+            NewWindowDraft(windowID: id, pid: 993_001, element: element, appElement: element,
+                           ownerName: "adoption-fixture", title: nil, classification: .tiled,
+                           frame: Box(x: 100_100, y: 100, width: 400, height: 400))
+        }
+        let lock = NSLock()
+        var writes = 0
+        let engineResults = engine.applier.onWriteResults
+        engine.applier.onWriteResults = { succeeded, failed in
+            lock.lock(); writes += succeeded.count + failed.count; lock.unlock()
+            engineResults?(succeeded, failed)
+        }
+        engine.windowCreated(950_001, draft: draft(950_001))
+        engine.applier.flushAndWait()
+        let workspace = engine.store.activeWorkspace(for: monitor.id)!
+        check(
+            workspace.state.columns.contains { $0.contains(950_001) },
+            "adoption fixture: the first created event adopts into the active workspace"
+        )
+        lock.lock(); let firstPassWrites = writes; lock.unlock()
+        engine.windowCreated(950_001, draft: draft(950_001))
+        engine.applier.flushAndWait()
+        lock.lock(); let duplicateWrites = writes - firstPassWrites; lock.unlock()
+        check(
+            duplicateWrites == 0,
+            "created: a duplicate created event for a live record never re-runs placement"
+        )
+        FocusController.cancelPendingFocus()
+        engine.applier.onWriteResults = engineResults
+        engine.applier.forget(pid: 993_001)
+        AXKernel.retireLane(for: 993_001)
+    }
+
+    mutating func framePublicationDoesNotExposeStaleSize() {
+        let element = AXUIElementCreateSystemWide()
+        let record = WindowRecord(
+            windowID: 9_000,
+            pid: 302,
+            element: element,
+            appElement: element,
+            ownerName: "publication-order-test",
+            title: "",
+            classification: .tiled,
+            frame: Box(x: -842, y: 1060, width: 843, height: 768)
+        )
+        var attributes: [String] = []
+        let applied = FrameApplier.applyNow(
+            record,
+            Box(x: 10, y: 48, width: 843, height: 1054),
+            previous: record.frame
+        ) { _, attribute, _ in
+            attributes.append(attribute as String)
+            return .success
+        }
+        check(applied, "frame publication succeeds through the AX boundary")
+        check(
+            attributes == [kAXSizeAttribute as String, kAXPositionAttribute as String],
+            "resize lands while parked before the window moves on-screen"
+        )
+
+        let maximized = Box(x: 8, y: 64, width: 2544, height: 1592)
+        let dock = Box(x: 1725, y: 72, width: 827, height: 1576)
+        check(
+            FrameApplier.anchoredRightMovesFirst(reference: maximized, target: dock),
+            "anchored order: a rightward (shrinking) move writes the position first"
+        )
+        check(
+            !FrameApplier.anchoredRightMovesFirst(reference: dock, target: maximized),
+            "anchored order: a leftward (growing) move keeps resize-first"
+        )
+        var unmaximizeOrder: [String] = []
+        let unmaximized = FrameApplier.applyNow(
+            record,
+            dock,
+            previous: maximized,
+            positionFirst: true
+        ) { _, attribute, _ in
+            unmaximizeOrder.append(attribute as String)
+            return .success
+        }
+        check(
+            unmaximized
+                && unmaximizeOrder == [kAXPositionAttribute as String, kAXSizeAttribute as String],
+            "un-maximize moves the docked window before resizing it"
+        )
+        var maximizeOrder: [String] = []
+        let maximizedApply = FrameApplier.applyNow(
+            record,
+            maximized,
+            previous: dock
+        ) { _, attribute, _ in
+            maximizeOrder.append(attribute as String)
+            return .success
+        }
+        check(
+            maximizedApply
+                && maximizeOrder == [kAXSizeAttribute as String, kAXPositionAttribute as String],
+            "maximize keeps the resize-first default (grows rightward from the dock)"
+        )
+
+        let fullWidth = Box(x: 10, y: 48, width: 1690, height: 1054)
+        let restoredHalfWidth = Box(x: 10, y: 48, width: 843, height: 1054)
+        check(
+            FrameApplier.ownWriteInFlight(
+                pending: false, lastWritten: fullWidth, writtenAt: 10,
+                observed: restoredHalfWidth, now: 10.1
+            ),
+            "a differing frame inside the AX landing grace is still our in-flight write"
+        )
+        check(
+            !FrameApplier.ownWriteInFlight(
+                pending: false, lastWritten: fullWidth, writtenAt: 10,
+                observed: restoredHalfWidth, now: 10.2
+            ),
+            "an app-restored half-width frame becomes healable after the landing grace"
+        )
+    }
+
+    mutating func frameApplierFlushContract() {
+        let element = AXUIElementCreateSystemWide()
+        let record = WindowRecord(
+            windowID: 9_001,
+            pid: 303,
+            element: element,
+            appElement: element,
+            ownerName: "self-test",
+            title: "",
+            classification: .tiled,
+            frame: Box(x: 0, y: 0, width: 100, height: 100)
+        )
+        let lock = NSLock()
+        var calls = 0
+        let applier = FrameApplier { _, _, _, _, _ in
+            lock.lock()
+            calls += 1
+            let succeeds = calls > 1
+            lock.unlock()
+            return succeeds
+        }
+        applier.enqueue(record, frame: Box(x: 10, y: 10, width: 100, height: 100))
+        applier.flushAndWait()
+        lock.lock()
+        let appliedCalls = calls
+        lock.unlock()
+        check(appliedCalls == 2, "flush retries a pending failed target synchronously before return")
+        check(!applier.hasPendingWork, "flush returns with no queued, active or delayed retry")
+        applier.forget(pid: record.pid)
+        AXKernel.retireLane(for: record.pid)
+    }
+
+    mutating func frameApplierSchedulingContracts() {
+        func record(_ id: WindowId, pid: pid_t, x: Double) -> WindowRecord {
+            let element = AXUIElementCreateSystemWide()
+            return WindowRecord(
+                windowID: id,
+                pid: pid,
+                element: element,
+                appElement: element,
+                ownerName: "scheduler-test",
+                title: "",
+                classification: .tiled,
+                frame: Box(x: x, y: 0, width: 100, height: 100)
+            )
+        }
+
+        let pid: pid_t = 401
+        let laneGate = DispatchSemaphore(value: 0)
+        AXKernel.lane(for: pid).async { laneGate.wait() }
+        let callsLock = NSLock()
+        var calls: [(WindowId, Box)] = []
+        let latestApplier = FrameApplier { item, frame, _, _, _ in
+            callsLock.lock(); calls.append((item.windowID, frame)); callsLock.unlock()
+            return true
+        }
+        let right = record(4_002, pid: pid, x: 500)
+        let left = record(4_001, pid: pid, x: 0)
+        latestApplier.enqueue(right, frame: Box(x: 900, y: 0, width: 100, height: 100))
+        latestApplier.enqueue(left, frame: Box(x: 0, y: 0, width: 100, height: 100))
+        latestApplier.enqueue(right, frame: Box(x: 500, y: 0, width: 100, height: 100))
+        laneGate.signal()
+        latestApplier.flushAndWait()
+        callsLock.lock(); let latestCalls = calls; callsLock.unlock()
+        check(latestCalls.map(\.0) == [left.windowID, right.windowID], "same-PID drain is ordered and coalesces superseded targets")
+        check(latestCalls.last?.1.x == 500, "latest target, never the superseded frame, is published")
+        latestApplier.forget(pid: pid)
+        AXKernel.retireLane(for: pid)
+
+        let burstPID: pid_t = 403
+        let burstGate = DispatchSemaphore(value: 0)
+        let burstDone = DispatchSemaphore(value: 0)
+        AXKernel.lane(for: burstPID).async { burstGate.wait() }
+        let burstRecords = (0..<3).map { record(WindowId(4_010 + $0), pid: burstPID, x: Double($0 * 200)) }
+        let burstLock = NSLock()
+        var burstCalls: [WindowId] = []
+        var burstFrames: [WindowId: Box] = [:]
+        var generation = 0
+        var burstApplier: FrameApplier!
+        burstApplier = FrameApplier { item, frame, _, _, _ in
+            burstLock.lock()
+            burstCalls.append(item.windowID)
+            burstFrames[item.windowID] = frame
+            burstLock.unlock()
+            if item.windowID == burstRecords[0].windowID, generation < 5 {
+                generation += 1
+                for (index, candidate) in burstRecords.enumerated() {
+                    burstApplier.enqueue(candidate,
+                        frame: Box(x: Double(index * 200 + generation * 10), y: 0, width: 100, height: 100),
+                        verifiable: false)
+                }
+            }
+            if item.windowID == burstRecords[2].windowID, frame.x == 450 { burstDone.signal() }
+            return true
+        }
+        for (index, candidate) in burstRecords.enumerated() {
+            burstApplier.enqueue(candidate, frame: Box(x: Double(index * 200), y: 0, width: 100, height: 100),
+                                 verifiable: false)
+        }
+        burstGate.signal()
+        let burstFinished = burstDone.wait(timeout: .now() + 2) == .success
+        burstApplier.flushAndWait()
+        burstLock.lock()
+        let observedBurst = burstCalls
+        let finalBurstFrames = burstFrames
+        burstLock.unlock()
+        check(burstFinished, "continuous pan: latest targets eventually land")
+        check(burstRecords.enumerated().allSatisfy { index, candidate in
+            finalBurstFrames[candidate.windowID]?.x == Double(index * 200 + 50)
+        }, "continuous pan: every window lands at the newest target without stale replay")
+        check(Set(observedBurst.prefix(3)).count == 3,
+              "continuous pan: all same-app windows advance in the first drain, not only after the burst (calls=\(observedBurst))")
+        burstApplier.forget(pid: burstPID)
+        AXKernel.retireLane(for: burstPID)
+        burstApplier = nil
+
+        for direction in [-1, 1] {
+            for retarget in [false, true] {
+                let overlapPID: pid_t = 404
+                let gate = DispatchSemaphore(value: 0)
+                let done = DispatchSemaphore(value: 0)
+                AXKernel.lane(for: overlapPID).async { gate.wait() }
+                let pair = [record(4_020, pid: overlapPID, x: 0), record(4_021, pid: overlapPID, x: 108)]
+                var physical = Dictionary(uniqueKeysWithValues: pair.map { ($0.windowID, $0.frame) })
+                var overlaps = 0
+                var writes = 0
+                var mover: FrameApplier!
+                let distance = Double(direction * 40)
+                mover = FrameApplier { item, frame, _, _, _ in
+                    physical[item.windowID] = frame
+                    writes += 1
+                    if physical[pair[0].windowID]!.overlaps(physical[pair[1].windowID]!) { overlaps += 1 }
+                    if retarget, writes == 1 {
+                        for candidate in pair {
+                            mover.enqueue(candidate,
+                                frame: Box(x: candidate.frame.x + distance * 2, y: 0, width: 100, height: 100),
+                                verifiable: false)
+                        }
+                    }
+                    let finalDistance = distance * (retarget ? 2 : 1)
+                    if pair.allSatisfy({ physical[$0.windowID]!.x == $0.frame.x + finalDistance }) { done.signal() }
+                    return true
+                }
+                for candidate in pair {
+                    mover.enqueue(candidate,
+                        frame: Box(x: candidate.frame.x + distance, y: 0, width: 100, height: 100),
+                        verifiable: false)
+                }
+                gate.signal()
+                let finished = done.wait(timeout: .now() + 2) == .success
+                mover.flushAndWait()
+                check(finished, "pan overlap fixture reaches latest positions")
+                check(overlaps == 0,
+                      "pan writes never overlap adjacent windows (direction=\(direction), retarget=\(retarget), overlaps=\(overlaps))")
+                mover.forget(pid: overlapPID)
+                AXKernel.retireLane(for: overlapPID)
+                mover = nil
+            }
+        }
+
+        let retiredPID: pid_t = 405
+        let retiredGate = DispatchSemaphore(value: 0)
+        let retiredDone = DispatchSemaphore(value: 0)
+        AXKernel.lane(for: retiredPID).async { retiredGate.wait() }
+        let retiring = [record(4_030, pid: retiredPID, x: 0), record(4_031, pid: retiredPID, x: 108)]
+        var retiredWrites: [Double] = []
+        var retiringApplier: FrameApplier!
+        retiringApplier = FrameApplier { item, frame, _, _, _ in
+            if item.windowID == retiring[0].windowID {
+                retiringApplier.enqueue(retiring[1], frame: Box(x: 200, y: 0, width: 100, height: 100), verifiable: false)
+                retiringApplier.cancelPending(windowIDs: [retiring[1].windowID])
+                retiringApplier.enqueue(retiring[1], frame: Box(x: 300, y: 0, width: 100, height: 100), verifiable: false)
+            } else {
+                retiredWrites.append(frame.x)
+                if frame.x == 300 { retiredDone.signal() }
+            }
+            return true
+        }
+        for candidate in retiring {
+            retiringApplier.enqueue(candidate, frame: Box(x: candidate.frame.x - 10, y: 0, width: 100, height: 100), verifiable: false)
+        }
+        retiredGate.signal()
+        let retirementFinished = retiredDone.wait(timeout: .now() + 2) == .success
+        retiringApplier.flushAndWait()
+        check(retirementFinished && retiredWrites == [300], "coherent pan batch never writes a retired context's snapshot")
+        retiringApplier.forget(pid: retiredPID)
+        AXKernel.retireLane(for: retiredPID)
+        retiringApplier = nil
+
+        let forgottenPID: pid_t = 402
+        let forgottenGate = DispatchSemaphore(value: 0)
+        AXKernel.lane(for: forgottenPID).async { forgottenGate.wait() }
+        let forgottenLock = NSLock()
+        var forgottenCalls = 0
+        let forgottenApplier = FrameApplier { _, _, _, _, _ in
+            forgottenLock.lock(); forgottenCalls += 1; forgottenLock.unlock()
+            return true
+        }
+        let forgotten = record(4_003, pid: forgottenPID, x: 0)
+        forgottenApplier.enqueue(forgotten, frame: Box(x: 10, y: 0, width: 100, height: 100))
+        forgottenApplier.forget(window: forgotten.windowID)
+        forgottenGate.signal()
+        forgottenApplier.flushAndWait()
+        forgottenLock.lock(); let callsAfterForget = forgottenCalls; forgottenLock.unlock()
+        check(callsAfterForget == 0, "window teardown removes queued targets before the PID exits")
+        check(!forgottenApplier.hasPendingWork, "window teardown clears publication caches")
+        forgottenApplier.forget(pid: forgottenPID)
+        AXKernel.retireLane(for: forgottenPID)
+
+        let entered = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        let parallelApplier = FrameApplier { _, _, _, _, _ in
+            entered.signal()
+            release.wait()
+            return true
+        }
+        parallelApplier.enqueue(record(4_101, pid: 411, x: 0), frame: Box(x: 10, y: 0, width: 100, height: 100))
+        parallelApplier.enqueue(record(4_201, pid: 412, x: 0), frame: Box(x: 20, y: 0, width: 100, height: 100))
+        let firstEntered = entered.wait(timeout: .now() + 1) == .success
+        let secondEntered = entered.wait(timeout: .now() + 1) == .success
+        check(firstEntered && secondEntered, "different PIDs publish without serial head-of-line blocking")
+        release.signal(); release.signal()
+        parallelApplier.flushAndWait()
+        parallelApplier.forget(pid: 411); parallelApplier.forget(pid: 412)
+        AXKernel.retireLane(for: 411); AXKernel.retireLane(for: 412)
+
+        let retryPID: pid_t = 421
+        let retryGate = DispatchSemaphore(value: 0)
+        AXKernel.lane(for: retryPID).async { retryGate.wait() }
+        let retryLock = NSLock()
+        var attempts: [WindowId: Int] = [:]
+        var quickRetryObserved = false
+        var slowAttemptsAtQuickRetry: Int?
+        let slowID: WindowId = 4_301
+        let quickID: WindowId = 4_302
+        let retryApplier = FrameApplier { item, _, _, _, _ in
+            retryLock.lock()
+            attempts[item.windowID, default: 0] += 1
+            let count = attempts[item.windowID, default: 0]
+            if item.windowID == quickID, count == 2 {
+                quickRetryObserved = true
+                slowAttemptsAtQuickRetry = attempts[slowID, default: 0]
+            }
+            retryLock.unlock()
+            return item.windowID == quickID && count >= 2
+        }
+        retryApplier.enqueue(record(slowID, pid: retryPID, x: 0), frame: Box(x: 10, y: 0, width: 100, height: 100))
+        retryApplier.enqueue(record(quickID, pid: retryPID, x: 100), frame: Box(x: 110, y: 0, width: 100, height: 100))
+        retryGate.signal()
+        let deadline = CFAbsoluteTimeGetCurrent() + 0.5
+        while CFAbsoluteTimeGetCurrent() < deadline {
+            retryLock.lock(); let done = quickRetryObserved; retryLock.unlock()
+            if done { break }
+            usleep(1_000)
+        }
+        retryLock.lock()
+        let quickObserved = quickRetryObserved
+        let slowCount = slowAttemptsAtQuickRetry
+        retryLock.unlock()
+        check(
+            quickObserved && (slowCount ?? Int.max) <= 2,
+            "a first retry is not promoted behind another window's recovery cadence"
+        )
+        retryApplier.forget(pid: retryPID)
+        AXKernel.retireLane(for: retryPID)
+    }
+
+    mutating func frameVerificationContracts() {
+        let target = Box(x: 8, y: 64, width: 1268, height: 1592)
+        check(
+            FrameApplier.verificationMatch(target, Box(x: 8.5, y: 63.2, width: 1267.4, height: 1591.3)),
+            "verification: sub-pixel and 1 px deviations count as landed"
+        )
+        check(
+            !FrameApplier.verificationMatch(target, Box(x: 8, y: 64, width: 1200, height: 1592)),
+            "verification: a min-size clamp (width 1200 vs 1268) is a mismatch"
+        )
+
+        func record(_ id: WindowId, pid: pid_t) -> WindowRecord {
+            let element = AXUIElementCreateSystemWide()
+            return WindowRecord(
+                windowID: id,
+                pid: pid,
+                element: element,
+                appElement: element,
+                ownerName: "verify-test",
+                title: "",
+                classification: .tiled,
+                frame: Box(x: 0, y: 0, width: 100, height: 100)
+            )
+        }
+
+        let pid: pid_t = 441
+        let id: WindowId = 4_401
+        let wanted = Box(x: 10, y: 10, width: 100, height: 100)
+        let enforced = Box(x: 10, y: 10, width: 400, height: 100)
+        let callsLock = NSLock()
+        var calls = 0
+        let applier = FrameApplier { _, _, _, _, _ in
+            callsLock.lock(); calls += 1; callsLock.unlock()
+            return true
+        }
+        applier.probeFrames = { [enforced] ids in
+            ids.reduce(into: [WindowId: Box]()) { result, id in result[id] = enforced }
+        }
+        let mismatchesLock = NSLock()
+        var mismatches: [(WindowId, Box, Box)] = []
+        applier.onFrameMismatch = { id, target, observed in
+            mismatchesLock.lock()
+            mismatches.append((id, target, observed))
+            mismatchesLock.unlock()
+        }
+        func pumpMainQueue(_ seconds: TimeInterval, until predicate: () -> Bool) {
+            let deadline = Date().addingTimeInterval(seconds)
+            while Date() < deadline {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.005))
+                if predicate() { break }
+            }
+        }
+
+        applier.enqueue(record(id, pid: pid), frame: wanted)
+        pumpMainQueue(1.0) {
+            mismatchesLock.lock()
+            let done = mismatches.count >= InteractionLatencyPolicy.frameVerificationRewrites + 1
+            mismatchesLock.unlock()
+            return done
+        }
+        mismatchesLock.lock()
+        let reportCount = mismatches.count
+        let firstReport = mismatches.first
+        mismatchesLock.unlock()
+        check(
+            reportCount == InteractionLatencyPolicy.frameVerificationRewrites + 1,
+            "verification: the ladder reports exactly the budgeted mismatch probes"
+        )
+        check(
+            firstReport.map { $0.1 == wanted && $0.2 == enforced } == true,
+            "verification: reports carry the written target and the app's enforced frame"
+        )
+
+        applier.accept(id, infeasible: wanted)
+        check(
+            applier.isConstrained(id, frame: wanted) && !applier.isConstrained(id, frame: Box(x: 0, y: 0, width: 100, height: 100)),
+            "verification: the constraint applies only to the infeasible target"
+        )
+        callsLock.lock(); let callsBeforeSkip = calls; callsLock.unlock()
+        applier.enqueue(record(id, pid: pid), frame: wanted)
+        applier.enqueue(record(id, pid: pid), frame: Box(x: 10, y: 10, width: 500, height: 100))
+        applier.flushAndWait()
+        callsLock.lock(); let callsAfter = calls; callsLock.unlock()
+        check(
+            callsAfter == callsBeforeSkip + 1,
+            "verification: an accepted constraint skips the identical frame and retries a different one"
+        )
+        applier.forget(pid: pid)
+        AXKernel.retireLane(for: pid)
+
+        check(
+            Engine.mismatchRewriteForcesSize(
+                target: Box(x: 2568, y: -1040, width: 1908, height: 2144),
+                observed: Box(x: 2568, y: -1040, width: 1908, height: 1600)
+            ),
+            "verification: a size mismatch forces the size rewrite"
+        )
+        check(
+            !Engine.mismatchRewriteForcesSize(
+                target: Box(x: 8, y: 64, width: 1268, height: 1592),
+                observed: Box(x: 12, y: 64, width: 1268, height: 1592)
+            ),
+            "verification: a position-only mismatch keeps the cheap rewrite"
+        )
+        var wroteSizeAttribute = false
+        var wrotePositionAttribute = false
+        _ = FrameApplier.applyNow(
+            record(id, pid: pid),
+            wanted,
+            previous: wanted,
+            forceSize: true,
+            setAttribute: { _, attribute, _ in
+                if attribute == (kAXSizeAttribute as CFString) { wroteSizeAttribute = true }
+                if attribute == (kAXPositionAttribute as CFString) { wrotePositionAttribute = true }
+                return .success
+            }
+        )
+        check(
+            wroteSizeAttribute && wrotePositionAttribute,
+            "verification: a forced rewrite writes kAXSize even when the reference matches the target"
+        )
+        wroteSizeAttribute = false
+        _ = FrameApplier.applyNow(
+            record(id, pid: pid),
+            wanted,
+            previous: wanted,
+            setAttribute: { _, attribute, _ in
+                if attribute == (kAXSizeAttribute as CFString) { wroteSizeAttribute = true }
+                return .success
+            }
+        )
+        check(
+            !wroteSizeAttribute,
+            "verification: without the force the reference-matching size write stays skipped"
+        )
+        let forcedFlagsLock = NSLock()
+        var forcedFlags: [Bool] = []
+        let forcedPid: pid_t = 442
+        let forcedApplier = FrameApplier { _, _, _, _, forced in
+            forcedFlagsLock.lock(); forcedFlags.append(forced); forcedFlagsLock.unlock()
+            return true
+        }
+        forcedApplier.enqueue(record(WindowId(4_402), pid: forcedPid), frame: wanted, forceSize: true)
+        forcedApplier.flushAndWait()
+        forcedFlagsLock.lock(); let sawForcedWrite = forcedFlags.contains(true); forcedFlagsLock.unlock()
+        check(
+            sawForcedWrite,
+            "verification: enqueued force-size rewrites reach the AX write boundary flagged"
+        )
+        forcedApplier.forget(pid: forcedPid)
+        AXKernel.retireLane(for: forcedPid)
+
+        let stalePid: pid_t = 443
+        let staleID: WindowId = 4_403
+        let staleEntered = DispatchSemaphore(value: 0)
+        let staleRelease = DispatchSemaphore(value: 0)
+        let staleApplier = FrameApplier { _, _, _, _, _ in
+            staleEntered.signal()
+            staleRelease.wait()
+            return true
+        }
+        staleApplier.probeFrames = { _ in
+            [staleID: Box(x: 10, y: 10, width: 100, height: 71)]
+        }
+        let staleReportLock = NSLock()
+        var staleReports = 0
+        staleApplier.onFrameMismatch = { _, _, _ in
+            staleReportLock.lock(); staleReports += 1; staleReportLock.unlock()
+        }
+        staleApplier.enqueue(record(staleID, pid: stalePid), frame: wanted)
+        check(
+            staleEntered.wait(timeout: .now() + 1) == .success,
+            "stale-write setup: the placement write is in flight"
+        )
+        staleApplier.enqueue(record(staleID, pid: stalePid), frame: wanted)
+        staleRelease.signal()
+        pumpMainQueue(1.0) {
+            staleReportLock.lock()
+            let done = staleReports >= 1
+            staleReportLock.unlock()
+            return done
+        }
+        staleReportLock.lock()
+        let staleProbed = staleReports >= 1
+        staleReportLock.unlock()
+        check(
+            staleProbed,
+            "verification: a superseded-ticket success still arms the probe"
+        )
+        staleApplier.flushAndWait()
+        staleApplier.forget(pid: stalePid)
+        AXKernel.retireLane(for: stalePid)
+
+        check(
+            WindowChangeInterpreter.shouldScheduleReassert(
+                id: 1, isTiled: true, assigned: true, windowAge: 5, dragging: false
+            ),
+            "reassert: an assigned tiled window re-asserts its target"
+        )
+        check(
+            !WindowChangeInterpreter.shouldScheduleReassert(
+                id: 1, isTiled: false, assigned: true, windowAge: 5, dragging: false
+            ),
+            "reassert: floating frames are app-owned"
+        )
+        check(
+            !WindowChangeInterpreter.shouldScheduleReassert(
+                id: 1, isTiled: true, assigned: true, windowAge: 0.1, dragging: false
+            ),
+            "reassert: young windows belong to the entrance re-assert"
+        )
+        check(
+            !WindowChangeInterpreter.shouldScheduleReassert(
+                id: 1, isTiled: true, assigned: true, windowAge: 5, dragging: true
+            ),
+            "reassert: never fight the user's hand"
+        )
+        check(
+            !WindowChangeInterpreter.shouldScheduleReassert(
+                id: 1, isTiled: true, assigned: false, windowAge: 5, dragging: false
+            ),
+            "reassert: unassigned windows have no model target"
+        )
+    }
+
+    mutating func observerRegistrationBackoffRules() {
+        check(
+            WindowObserver.registrationRetryDelay(afterFailures: 0) == 0,
+            "observer backoff: no failures means no delay"
+        )
+        check(
+            WindowObserver.registrationRetryDelay(afterFailures: 1) == 2,
+            "observer backoff: first failure skips one reconcile cadence"
+        )
+        check(
+            WindowObserver.registrationRetryDelay(afterFailures: 2) == 4,
+            "observer backoff: consecutive failures double"
+        )
+        check(
+            WindowObserver.registrationRetryDelay(afterFailures: 3) == 8,
+            "observer backoff: consecutive failures double"
+        )
+        check(
+            WindowObserver.registrationRetryDelay(afterFailures: 10) == 30,
+            "observer backoff: ceiling at 30 s"
+        )
+        let delays = (1...10).map { WindowObserver.registrationRetryDelay(afterFailures: $0) }
+        check(
+            delays == delays.sorted() && delays.allSatisfy { $0 <= 30 },
+            "observer backoff: monotonic and bounded"
+        )
+    }
+
+    mutating func panInputLatencyDecisions() {
+        let animatedFirstFrame = Double(InteractionLatencyPolicy.framePublicationBudgetSeconds)
+            + InteractionLatencyPolicy.schedulerSlackSeconds
+        check(
+            animatedFirstFrame <= InteractionLatencyPolicy.endToEndSeconds + 0.000001,
+            "an animated command's first interpolated frame lands inside the end-to-end budget"
+        )
+        check(
+            near(InteractionLatencyPolicy.maximumAnimationDurationMs, 100),
+            "animation glide cap matches the Hyprland plugin's 100 ms windowsMove/slidevert"
+        )
+        let late = BezierCurve.default().value(0.6)
+        check(late > 0.95, "default bezier is front-loaded (60% of time covers >95% of distance)")
+        let trailingPanPath = InteractionLatencyPolicy.inputBatchInterval
+            + InteractionLatencyPolicy.panTrailingDelay
+            + Double(InteractionLatencyPolicy.framePublicationBudgetSeconds)
+            + InteractionLatencyPolicy.schedulerSlackSeconds
+        check(
+            trailingPanPath <= InteractionLatencyPolicy.endToEndSeconds + 0.000001,
+            "input, trailing deferral, publication and slack stay inside the end-to-end budget"
+        )
+        let progressPanPath = InteractionLatencyPolicy.inputBatchInterval
+            + InteractionLatencyPolicy.panProgressInterval
+            + Double(InteractionLatencyPolicy.framePublicationBudgetSeconds)
+            + InteractionLatencyPolicy.schedulerSlackSeconds
+        check(
+            progressPanPath <= InteractionLatencyPolicy.endToEndSeconds + 0.000001,
+            "sustained pan publication follows the same complete budget path"
+        )
+        check(
+            Engine.PanSettle.trailingDelay <= 0.0451,
+            "pan budget: input batch + trailing publish stays inside the perception budget"
+        )
+        check(
+            Engine.PanSettle.maxBurstProgress <= 0.0451,
+            "pan budget: sustained-scroll progress publishes keep every step inside the budget"
+        )
+
+        check(
+            InteractionLatencyPolicy.axMessagingTimeoutSeconds <= 0.02,
+            "AX budget: one busy app fails fast enough to preserve the 100 ms publication budget"
+        )
+        let floor = InteractionLatencyPolicy.axCallTimeoutFloorSeconds
+        let budget = Float(InteractionLatencyPolicy.framePublicationBudgetSeconds)
+        for callCount in [1, 2, 3, 6, 20] {
+            let timeout = InteractionLatencyPolicy.frameCallTimeout(callCount: callCount)
+            check(
+                timeout <= InteractionLatencyPolicy.axMessagingTimeoutSeconds,
+                "same-PID per-call timeout never exceeds the messaging cap"
+            )
+            check(timeout >= floor, "same-PID per-call timeout keeps the healthy-write floor")
+            if budget / Float(callCount) >= floor {
+                check(
+                    timeout * Float(callCount) <= budget + 0.0001,
+                    "same-PID serial calls share one bounded publication budget above the floor"
+                )
+            } else {
+                check(
+                    near(Double(timeout), Double(floor)),
+                    "below the share floor the timeout clamps to the floor"
+                )
+            }
+        }
+        check(
+            floor >= 0.008,
+            "the healthy-write floor covers measured multi-window write tails (5–8 ms)"
+        )
+        check(
+            AXKernel.lane(for: 101) === AXKernel.lane(for: 101),
+            "AX lanes serialize calls to the same application"
+        )
+        check(
+            AXKernel.lane(for: 101) !== AXKernel.lane(for: 202),
+            "AX lanes let independent applications publish concurrently"
+        )
+        AXKernel.retireLane(for: 101)
+        AXKernel.retireLane(for: 202)
+
+        check(InteractionLatencyPolicy.frameRetryDelay(count: 1) == 0.02, "retry: fast lane for the first attempts")
+        check(InteractionLatencyPolicy.frameRetryDelay(count: 3) == 0.02, "retry: fast lane up to the drain limit")
+        check(InteractionLatencyPolicy.frameRetryDelay(count: 4) == 0.1, "retry: slow backoff lane after the fast lane")
+        check(InteractionLatencyPolicy.frameRetryDelay(count: 9) == 0.1, "retry: slow lane up to the hard limit")
+        check(InteractionLatencyPolicy.frameRetryDelay(count: 10) == nil, "retry: hard limit reports a permanent failure")
+
+        check(
+            Engine.panFocusHandoffNeeded(replacement: 10, focused: 10) == false,
+            "pan focus: no handoff when the target is already focused"
+        )
+        check(
+            Engine.panFocusHandoffNeeded(replacement: 11, focused: 10) == true,
+            "pan focus: a real focus change hands off"
+        )
+        check(
+            Engine.panFocusHandoffNeeded(replacement: 10, focused: nil) == true,
+            "pan focus: nil focus adopts the pointer target"
+        )
+
+        check(
+            Engine.shouldDeferReconcile(lastInputActivityAt: nil, pendingFrameWrites: true),
+            "reconcile defers while frame writes are pending"
+        )
+        check(
+            !Engine.shouldDeferReconcile(lastInputActivityAt: nil, pendingFrameWrites: false),
+            "reconcile runs when idle with an empty queue"
+        )
+        check(
+            Engine.shouldDeferReconcile(
+                lastInputActivityAt: CFAbsoluteTimeGetCurrent() - 0.1,
+                pendingFrameWrites: false
+            ),
+            "reconcile defers right after input activity"
+        )
+        check(
+            !Engine.shouldDeferReconcile(
+                lastInputActivityAt: CFAbsoluteTimeGetCurrent() - 1.0,
+                pendingFrameWrites: false
+            ),
+            "reconcile resumes once input has settled"
+        )
+    }
+}

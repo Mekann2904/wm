@@ -36,7 +36,7 @@ stdenv.mkDerivation {
   '';
 
   meta = {
-    description = "Stable Accessibility broker for mac-overflow-overview";
+    description = "Stable Accessibility broker for wm";
     platforms = lib.platforms.darwin;
   };
 }

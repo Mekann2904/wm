@@ -1,9 +1,0 @@
-.build/
-mac-overflow-overview_mutated/
-muter_logs/
-muter_tmp/
-spec/states/
-external/
-
-__pycache__/
-*.pyc

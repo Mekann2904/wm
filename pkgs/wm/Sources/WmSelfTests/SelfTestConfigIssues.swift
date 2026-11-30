@@ -1,0 +1,227 @@
+@testable import WmCore
+import Foundation
+
+extension SelfTest {
+    static let fixtureConfig = """
+    visible-columns = 3
+
+    [animation]
+    duration-ms = slow
+
+    [layout]
+    duration-ms = 100
+
+    [capture]
+    frame-interval-ms = 40
+    idle-frame-interval-ms = 20
+
+    [panel]
+    nonsense
+    bundle-identifier = "x"
+
+    [panel.app.x]
+    bundle-identifier = "y"
+
+    [tabs]
+    width = 3
+
+    [plugin.caps-overlay]
+    enabled = false
+    colour = "red"
+
+    [plugin.wallpaper]
+    directory = "~/Pictures"
+    """
+
+    func configIssues(_ text: String) -> [ConfigIssue] {
+        Config.parse(text).issues
+    }
+
+    mutating func settingsOwnership() {
+        configIssuesAreReportedPerLine()
+        unclaimedSectionsAreReportedOnce()
+        fixtureConfigIsReportedLineByLine()
+        statusCarriesTheConfigIssues()
+        pluginSettingsAreReadThroughTheCursor()
+    }
+
+    mutating func configIssuesAreReportedPerLine() {
+        let badInt = Config.parse("visible-columns = x\n[layout]\ninner-gap = 5\nouter-gap = wide")
+        check(
+            badInt.config.visibleColumns == 2
+                && badInt.issues == [
+                    ConfigIssue(
+                        line: 1, section: "root",
+                        message: "invalid value `x` for `visible-columns`; the line is skipped"
+                    ),
+                    ConfigIssue(
+                        line: 4, section: "layout",
+                        message: "invalid value `wide` for `outer-gap`; the line is skipped"
+                    ),
+                ],
+            "a bad int keeps 2 and reports its line, and a second bad int is reported too"
+        )
+        check(
+            near(badInt.config.innerGap, 5) && near(badInt.config.outerGap, Config().outerGap),
+            "the line after a bad int still applies"
+        )
+
+        let badRange = Config.parse("visible-columns = 0")
+        check(
+            badRange.config.visibleColumns == 2
+                && badRange.issues == [ConfigIssue(
+                    line: 1, section: "root",
+                    message: "`visible-columns` = 0 is outside 2...4; the key keeps its default"
+                )],
+            "a bad range keeps the default and reports the key at the line it was parsed from"
+        )
+
+        let badSidebar = Config.parse("[overview]\nsidebar-background = \"nope\"")
+        check(
+            badSidebar.config.overviewSidebarBackground == Config().overviewSidebarBackground
+                && badSidebar.issues == [ConfigIssue(
+                    line: 2, section: "overview",
+                    message: "`sidebar-background` = `nope` is not a #rrggbb or #rrggbbaa color; the key keeps its default"
+                )],
+            "an invalid [overview] sidebar-background is reported and reset to the default"
+        )
+
+        let cross = Config.parse("[capture]\nframe-interval-ms = 40\nidle-frame-interval-ms = 20")
+        check(
+            cross.config.captureFrameIntervalMs == Config().captureFrameIntervalMs
+                && cross.config.captureIdleFrameIntervalMs == Config().captureIdleFrameIntervalMs
+                && cross.issues.count == 1,
+            "idle-frame-interval-ms below frame-interval-ms resets both keys and reports once"
+        )
+
+        let hinted = configIssues("[layout]\nduration-ms = 100")
+        check(
+            hinted.map(\.message) == ["unknown key `duration-ms` in [layout]; the key belongs to [animation]"],
+            "an unknown key names the one section that knows it"
+        )
+
+        let unhinted = configIssues("[overview]\ncolour = \"red\"")
+        check(
+            unhinted.map(\.message) == ["unknown key `colour` in [overview]"],
+            "an unknown key no section knows carries no hint"
+        )
+
+        let malformed = configIssues("[panel]\nnonsense")
+        check(
+            malformed.map(\.message) == ["cannot parse `nonsense` as `key = value`"],
+            "a malformed line is reported and skipped"
+        )
+
+        let misnamed = configIssues("[panel.app.]\nbundle-identifier = \"x\"\n[panel.app.a.b]\nbundle-identifier = \"y\"")
+        check(
+            misnamed.map(\.line) == [1, 3]
+                && misnamed.allSatisfy { $0.message.hasPrefix("wrongly named section") },
+            "a wrongly named panel app section is reported and skipped"
+        )
+
+        let missing = try? Config.load(path: "/tmp/u6-missing-\(UUID().uuidString)/config.toml")
+        check(
+            missing?.config == Config() && missing?.sections.isEmpty == true && missing?.issues.isEmpty == true,
+            "a missing file is every default, no section and no issue"
+        )
+
+        let legacy = Config.parse("[panel]\nbundle-identifier = \"x\"\n\n[panel.app.extra]\nbundle-identifier = \"y\"")
+        check(
+            legacy.issues.map(\.message) == ["[panel] takes only app subsections: [panel.app.<name>]"]
+                && legacy.config.panel.apps.map(\.bundleIdentifier) == ["y"],
+            "a legacy [panel] app key is refused and the app subsection beside it is still accepted"
+        )
+    }
+
+    mutating func statusCarriesTheConfigIssues() {
+        let issues = (1...25).reversed().map { ConfigIssue(line: $0, section: "root", message: "issue \($0)") }
+        let report = ConfigIssueReport(issues)
+        check(
+            report.count == 25 && report.lines == (1...20).map { "line \($0), [root]: issue \($0)" },
+            "the status report counts every issue and carries the first 20 in file order"
+        )
+        let engine = Self.isolatedEngine(config: Config(), monitors: [])
+        let json = engine.statusJSON(configIssues: report)
+        let decoded = json.data(using: .utf8).flatMap { try? JSONDecoder().decode(Engine.Status.self, from: $0) }
+        check(
+            decoded?.configIssues == report && json.contains("\"configIssues\""),
+            "status carries the report under configIssues"
+        )
+        check(
+            !engine.statusJSON().contains("configIssues"),
+            "a status without a report omits the key"
+        )
+    }
+
+    mutating func unclaimedSectionsAreReportedOnce() {
+        let installed = ["caps-overlay", "controller-mode", "wallpaper"]
+        let load = Config.parse("[tabs]\nwidth = 3\nside = \"left\"\n\n[plugin.wallpaper]\ndirectory = \"/x\"")
+        let claimed = load.unclaimedSections(plugins: installed)
+        check(
+            claimed.map(\.description) == ["line 1, [tabs]: section [tabs] belongs to no installed plugin"],
+            "a section no core section and no installed plugin claims is reported once, with its header line"
+        )
+        check(
+            Config.parse("[plugin.tabs]\nwidth = 3").unclaimedSections(plugins: ["tabs"]).isEmpty
+                && Config.parse("[binds]\ncmd+q = none").unclaimedSections(plugins: []).isEmpty
+                && Config.parse("[panel.app.x]\nbundle-identifier = \"x\"").unclaimedSections(plugins: []).isEmpty,
+            "an installed plugin claims its section, and [binds] and [panel.app.<name>] are claimed without a plugin"
+        )
+        let grouped = Config.parse("[plugin.tabs.width]\nvalue = 1")
+        check(
+            grouped.unclaimedSections(plugins: ["tabs"]).map(\.message)
+                == ["section [plugin.tabs.width] belongs to no installed plugin"],
+            "[plugin.<name>.<group>] is a section that belongs to no installed plugin"
+        )
+        let cursor = load.settings(for: "wallpaper")
+        _ = cursor.string("directory", default: "")
+        check(
+            cursor.report.isEmpty,
+            "a plugin that reads every key of its section reports nothing"
+        )
+        let typo = Config.parse("[plugin.wallpaper]\ndirectory = \"/x\"\nmaximum-scale = 4\ncolour = \"red\"")
+        let unread = typo.settings(for: "wallpaper")
+        _ = unread.string("directory", default: "")
+        check(
+            unread.report.map(\.description) == [
+                "line 3, [plugin.wallpaper]: key `maximum-scale` was not read; the key belongs to [overview]",
+                "line 4, [plugin.wallpaper]: key `colour` was not read",
+            ],
+            "keys of a plugin section that the plugin never reads are reported with their lines, and a key one core section owns names it"
+        )
+    }
+
+    mutating func fixtureConfigIsReportedLineByLine() {
+        let load = Config.parse(SelfTest.fixtureConfig)
+        let issues = ConfigIssueReport.ordered(
+            load.issues + load.unclaimedSections(plugins: ["caps-overlay", "controller-mode", "wallpaper"])
+        )
+        check(
+            issues.map(\.description) == [
+                "line 4, [animation]: invalid value `slow` for `duration-ms`; the line is skipped",
+                "line 7, [layout]: unknown key `duration-ms` in [layout]; the key belongs to [animation]",
+                "line 11, [capture]: idle-frame-interval-ms = 20 is below frame-interval-ms = 40; both keys keep their defaults",
+                "line 14, [panel]: cannot parse `nonsense` as `key = value`",
+                "line 15, [panel]: [panel] takes only app subsections: [panel.app.<name>]",
+                "line 20, [tabs]: section [tabs] belongs to no installed plugin",
+            ],
+            "the fixture config yields exactly its expected issues from core, in file order"
+        )
+        let caps = load.settings(for: "caps-overlay")
+        _ = caps.bool("enabled", default: true)
+        check(
+            caps.report.map(\.description) == ["line 25, [plugin.caps-overlay]: key `colour` was not read"],
+            "a plugin section core does not judge is judged by its plugin: the key the plugin never reads is reported at its line"
+        )
+        check(
+            load.config.visibleColumns == 3
+                && load.config.animationDurationMs == Config().animationDurationMs
+                && load.config.captureFrameIntervalMs == Config().captureFrameIntervalMs
+                && load.config.captureIdleFrameIntervalMs == Config().captureIdleFrameIntervalMs
+                && load.config.panel.apps.map(\.bundleIdentifier) == ["y"]
+                && load.sections["plugin.caps-overlay"] == ["enabled": "false", "colour": "\"red\""]
+                && load.sections["plugin.wallpaper"] == ["directory": "\"~/Pictures\""],
+            "every other line of the fixture applies: the good key, the app subsection, the plugin sections as written"
+        )
+    }
+}

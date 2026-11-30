@@ -1,0 +1,848 @@
+@testable import WmCore
+import ApplicationServices
+import Foundation
+
+extension SelfTest {
+    private static func lifecycleRecord(
+        _ id: WindowId,
+        frame: Box,
+        space: Int? = nil,
+        classification: WindowClass = .tiled,
+        owner: String = "Lifecycle fixture"
+    ) -> WindowRecord {
+        let element = AXUIElementCreateSystemWide()
+        let record = WindowRecord(
+            windowID: id, pid: 991_001, element: element, appElement: element,
+            ownerName: owner, title: "", classification: classification, frame: frame
+        )
+        record.spaceID = space
+        return record
+    }
+
+    private static func coverEngineFixture(monitors: [MonitorInfo]) -> Engine {
+        var config = Config()
+        config.visibleColumns = 2
+        config.innerGap = 5
+        config.outerGap = 10
+        config.animationDurationMs = 200
+        let engine = Self.engineFixture(monitors: monitors, config: config)
+        return engine
+    }
+
+    mutating func nativeSpaceSwitchRoundTrip() {
+        let monitor = MonitorInfo(
+            id: 901, workArea: Box(x: 100_000, y: 0, width: 1000, height: 800),
+            frame: Box(x: 100_000, y: 0, width: 1000, height: 800)
+        )
+        var config = Config()
+        config.panel.apps = []
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [monitor.id: 7]
+        let first = Self.lifecycleRecord(991_001, frame: Box(x: 0, y: 0, width: 400, height: 600), space: 7)
+        first.offScreen = true
+        engine.catalog.register(first)
+        let originalStore = engine.store
+        originalStore.selectWorkspace(id: 9, for: monitor.id)
+        let originalWorkspace = originalStore.activeWorkspace(for: monitor.id)!
+        originalWorkspace.state = WorkspaceState(columns: [[first.windowID]], focused: first.windowID)
+        let pins = StaticLayoutPins(precedence: 1)
+        pins.workspace = originalWorkspace
+        pins.pin = LayoutPin(window: first.windowID, solitary: true, releasedByPan: true)
+        engine.pins.add(pins)
+        engine.focusedWindowID = first.windowID
+        engine.panelWidthsByDisplay[monitor.display] = 300
+        let outgoingGeneration = engine.publicationCoordinator.begin(on: monitor.id)
+        engine.work(on: monitor.id).pan.pending = true
+        engine.work(on: monitor.id).pan.monitorID = monitor.id
+        engine.deferred.parks = [(monitor.id, workspaceID: 9)]
+
+        engine.commitSpaceChange(to: 8)
+        check(engine.activeSpaceID == 8, "switch updates the active native Space")
+        check(engine.spaceOfDisplay[monitor.id] == 8, "single-display switch updates its Space map even with no attributable focus or cursor")
+        let firstKey = Engine.SpaceContextKey(monitor: monitor.id, space: 7)
+        let secondKey = Engine.SpaceContextKey(monitor: monitor.id, space: 8)
+        check(engine.spaceContexts[firstKey]?.workspaces.workspaces.contains { $0 === originalWorkspace } == true, "outgoing display context retains its exact workspaces")
+        check(engine.spaceContexts[secondKey] == nil, "incoming context is not replaced by the outgoing context")
+        check(engine.store === originalStore && engine.assignments.isEmpty && engine.store.activeWorkspace(for: monitor.id) !== originalWorkspace, "first visit installs a fresh display list, not a second global store")
+        check(engine.focusedWindowID == nil, "first visit does not retain outgoing focus")
+        check(!engine.work(on: monitor.id).pan.pending && engine.work(on: monitor.id).pan.monitorID == nil && engine.deferred.parks.isEmpty, "outgoing pan and parking work cannot settle into the incoming context")
+        check(engine.publicationCoordinator.complete(outgoingGeneration, .committed) == .ignore, "outgoing publication completion is invalid after a native Space switch")
+
+        let secondStore = engine.store
+        let second = Self.lifecycleRecord(991_002, frame: Box(x: 0, y: 0, width: 400, height: 600), space: 8)
+        second.offScreen = true
+        engine.catalog.register(second)
+        let secondWorkspace = secondStore.activeWorkspace(for: monitor.id)!
+        secondWorkspace.state = WorkspaceState(columns: [[second.windowID]], focused: second.windowID)
+        engine.focusedWindowID = second.windowID
+        engine.panelWidthsByDisplay[monitor.display] = 220
+
+        engine.commitSpaceChange(to: 7)
+        check(engine.store.activeWorkspace(for: monitor.id) === originalWorkspace, "return restores the exact original workspace object")
+        check(engine.store.activeWorkspace(for: monitor.id)?.id == 9, "return restores the original virtual workspace")
+        check(engine.assignments[first.windowID] != nil && engine.assignments[second.windowID] == nil, "contexts never mix their window membership")
+        check(engine.focusedWindowID == first.windowID, "return restores original focus")
+        check(engine.layoutPin(monitor: monitor.id, workspaceIndex: engine.store.activeWorkspaceIndex(for: monitor.id))?.solitary == true,
+              "return preserves a pin the provider keys by the workspace object")
+        check(engine.panelWidthsByDisplay[monitor.display] == 300, "return restores context-owned panel width")
+        check(engine.spaceContexts[secondKey]?.workspaces.workspaces.contains { $0 === secondWorkspace } == true, "return hibernates the second display context under its owning key")
+
+        engine.commitSpaceChange(to: 8)
+        check(engine.store.activeWorkspace(for: monitor.id) === secondWorkspace && engine.assignments[second.windowID] != nil, "subsequent visits restore the second context too")
+        check(engine.focusedWindowID == second.windowID, "subsequent visits restore incoming focus, not just its membership")
+    }
+
+    mutating func nativeSpaceWithoutASavedWidthRestoresTheConfiguredDockWidth() {
+        let monitor = MonitorInfo(
+            id: 901, workArea: Box(x: 100_000, y: 0, width: 1000, height: 800),
+            frame: Box(x: 100_000, y: 0, width: 1000, height: 800)
+        )
+        var config = Config()
+        config.panel.widthFraction = 0.25
+        config.panel.apps = []
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [monitor.id: 7]
+        engine.stateWriter = StateWriter { _ in true }
+
+        engine.commitSpaceChange(to: 8, on: monitor.id)
+        engine.panelWidthsByDisplay[monitor.display] = 600
+        check(near(engine.panelWidth(for: monitor), 600), "fixture: the new Space carries a saved dock width")
+
+        engine.commitSpaceChange(to: 7, on: monitor.id)
+        check(
+            near(engine.panelWidth(for: monitor), 250),
+            "returning to a Space with no saved width clears the display's saved width"
+        )
+    }
+
+    mutating func nativeSpaceFlipKeepsContext() {
+        let primary = MonitorInfo(
+            id: 901, workArea: Box(x: 100_000, y: 0, width: 1000, height: 800),
+            frame: Box(x: 100_000, y: 0, width: 1000, height: 800)
+        )
+        let secondary = MonitorInfo(
+            id: 902, workArea: Box(x: 101_000, y: 0, width: 1000, height: 800),
+            frame: Box(x: 101_000, y: 0, width: 1000, height: 800)
+        )
+        let engine = Self.isolatedEngine(config: Config(), monitors: [primary, secondary])
+        engine.activeSpaceID = 7
+        let map: [MonitorId: Int] = [primary.id: 7, secondary.id: 8]
+        engine.spaceOfDisplay = map
+        let originalStore = engine.store
+        for space in [8, 7, 8] {
+            engine.commitSpaceChange(to: space)
+            check(engine.store === originalStore, "cross-display focus flip keeps the installed model")
+            check(engine.spaceContexts.isEmpty, "focus flip never creates hibernated contexts")
+            check(engine.spaceOfDisplay == map, "focus flip preserves both display mappings")
+        }
+        engine.commitSpaceChange(to: 8)
+        check(engine.store === originalStore && engine.spaceContexts.isEmpty, "duplicate Space confirmation is a no-op")
+    }
+
+    mutating func foreignFocusAndQueuedFocusAreRejected() {
+        let monitor = MonitorInfo(
+            id: 901, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+            frame: Box(x: 0, y: 0, width: 1000, height: 800)
+        )
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [monitor.id: 7]
+        let frame = Box(x: 100, y: 100, width: 400, height: 400)
+        let local = Self.lifecycleRecord(991_061, frame: frame, space: 7)
+        let foreign = Self.lifecycleRecord(991_062, frame: frame, space: 8)
+        for record in [local, foreign] {
+            record.offScreen = true
+            engine.catalog.register(record)
+        }
+        let workspace = engine.store.activeWorkspace(for: monitor.id)!
+        workspace.state = WorkspaceState(columns: [[local.windowID], [foreign.windowID]], focused: local.windowID)
+        engine.focusedWindowID = local.windowID
+        engine.focusWindow(foreign.windowID)
+        check(engine.focusedWindowID == local.windowID, "explicit focus cannot activate a foreign native Space")
+        check(workspace.state.focused == local.windowID, "rejected foreign focus does not mutate workspace focus")
+        FocusController.cancelPendingFocus()
+
+        let lane = AXKernel.lane(for: local.pid)
+        let entered = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        lane.async {
+            entered.signal()
+            release.wait()
+        }
+        check(entered.wait(timeout: .now() + 2) == .success, "focus fixture owns the app lane")
+        var applied = false
+        FocusController.focusAsync(local, raise: false) { _, _ in applied = true }
+        AXKernel.queue.sync {}
+        engine.commitSpaceChange(to: 8)
+        release.signal()
+        lane.sync {}
+        check(!applied, "native Space switch cancels outgoing focus already queued on an app lane")
+    }
+
+    mutating func spaceRestampIgnoresInvisibleWindows() {
+        let monitor = MonitorInfo(
+            id: 901, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+            frame: Box(x: 0, y: 0, width: 1000, height: 800)
+        )
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [monitor.id: 7]
+        let frame = Box(x: 100, y: 100, width: 400, height: 400)
+        let invisible = Self.lifecycleRecord(991_011, frame: frame, space: 8)
+        invisible.offScreen = true
+        let visible = Self.lifecycleRecord(991_012, frame: frame, space: 8)
+        engine.catalog.register(invisible)
+        engine.catalog.register(visible)
+
+        engine.restampDisplaySpaces()
+        check(invisible.spaceID == 8, "off-screen records keep their native Space tag despite stale visible-looking bounds")
+        check(!engine.belongsToActiveSpace(invisible), "off-screen foreign windows remain foreign after reconcile restamping")
+        check(visible.spaceID == 7, "a composited window can heal a stale native Space tag")
+
+        let neighbor = MonitorInfo(
+            id: 902, workArea: Box(x: 1000, y: 800, width: 1000, height: 800),
+            frame: Box(x: 1000, y: 800, width: 1000, height: 800)
+        )
+        let diagonal = Self.isolatedEngine(config: Config(), monitors: [monitor, neighbor])
+        diagonal.activeSpaceID = 7
+        diagonal.spaceOfDisplay = [monitor.id: 7, neighbor.id: 8]
+        let parked = Self.lifecycleRecord(
+            991_013,
+            frame: diagonal.parker.parkedFrame(windowSize: (400, 400), monitor: monitor, corner: .bottomRight),
+            space: 7
+        )
+        diagonal.catalog.register(parked)
+        diagonal.store.activeWorkspace(for: monitor.id)!.state.columns = [[parked.windowID]]
+        diagonal.restampDisplaySpaces()
+        check(parked.spaceID == 7, "a parked center inside another display cannot retag its native Space")
+    }
+
+    mutating func parkedWindowsKeepDisplaySpaceMembership() {
+        let primary = MonitorInfo(
+            id: 901, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+            frame: Box(x: 0, y: 0, width: 1000, height: 800)
+        )
+        let secondary = MonitorInfo(
+            id: 902, workArea: Box(x: 1000, y: 0, width: 1000, height: 800),
+            frame: Box(x: 1000, y: 0, width: 1000, height: 800)
+        )
+        let engine = Self.isolatedEngine(config: Config(), monitors: [primary, secondary])
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [primary.id: 7, secondary.id: 8]
+        for (offset, corner) in [ParkCorner.bottomLeft, .bottomRight].enumerated() {
+            let parked = Self.lifecycleRecord(
+                WindowId(991_021 + offset),
+                frame: engine.parker.parkedFrame(windowSize: (400, 400), monitor: secondary, corner: corner),
+                space: 8
+            )
+            engine.catalog.register(parked)
+            check(engine.belongsToActiveSpace(parked), "parked window uses its owning display's Space, not the globally focused Space")
+        }
+        let retreated = Self.lifecycleRecord(
+            991_023, frame: Box(x: 1100, y: 799, width: 400, height: 400), space: 8
+        )
+        engine.catalog.register(retreated)
+        engine.store.activeWorkspace(for: secondary.id)!.state.columns = [[retreated.windowID]]
+        check(engine.belongsToActiveSpace(retreated), "publication-only retreat retains model-owned display attribution")
+        engine.pruneForeignWindows()
+        check(engine.assignments[retreated.windowID]?.monitor == secondary.id, "foreign prune does not remove a visible secondary display's retreated tile")
+    }
+
+    mutating func createdAndFloatingWindowsRespectDisplaySpaces() {
+        let primary = MonitorInfo(
+            id: 901, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+            frame: Box(x: 0, y: 0, width: 1000, height: 800)
+        )
+        let secondary = MonitorInfo(
+            id: 902, workArea: Box(x: 1000, y: 0, width: 1000, height: 800),
+            frame: Box(x: 1000, y: 0, width: 1000, height: 800)
+        )
+        var config = Config()
+        config.panel.apps = []
+        let engine = Self.isolatedEngine(config: config, monitors: [primary, secondary])
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [primary.id: 7, secondary.id: 8]
+        engine.readPointerLocation = { Point(x: 1200, y: 200) }
+        let frame = Box(x: 1100, y: 100, width: 400, height: 400)
+        for (offset, space) in [Int?(8), nil].enumerated() {
+            let created = Self.lifecycleRecord(WindowId(991_031 + offset), frame: frame, space: space)
+            engine.catalog.register(created)
+            engine.adoptCreatedWindow(created)
+            check(created.spaceID == 8, "created window is tagged with its own display's native Space")
+            check(engine.assignments[created.windowID]?.monitor == secondary.id, "created window on the non-focused visible display is adopted on that display")
+        }
+
+        let foreign = Self.lifecycleRecord(991_033, frame: frame, space: 9, classification: .floatingTracked)
+        engine.catalog.register(foreign)
+        engine.anchorFloatingWindow(foreign)
+        check(engine.floatingAssignments[foreign.windowID] == nil, "floating intake cannot bypass the foreign-Space gate")
+
+        let floating = Self.lifecycleRecord(991_034, frame: frame, classification: .floatingTracked)
+        engine.catalog.register(floating)
+        engine.anchorFloatingWindow(floating)
+        check(floating.spaceID == 8, "floating intake stamps its owning display's native Space")
+        check(engine.floatingAssignments[floating.windowID]?.monitor == secondary.id, "visible secondary-display floating window is anchored there")
+
+        for (offset, classification) in [WindowClass.tiled, .floatingTracked].enumerated() {
+            let unseen = Self.lifecycleRecord(WindowId(991_035 + offset), frame: frame, classification: classification)
+            unseen.offScreen = true
+            engine.catalog.register(unseen)
+            engine.adoptCreatedWindow(unseen)
+            check(unseen.spaceID == nil && engine.assignment(of: unseen.windowID) == nil, "untagged off-screen intake waits until its native Space becomes observable")
+        }
+        let overlayOwned = Self.lifecycleRecord(991_037, frame: frame, classification: .floatingTracked)
+        engine.catalog.register(overlayOwned)
+        engine.catalog.claimFloating(overlayOwned.windowID, owner: "overlay")
+        engine.anchorFloatingWindow(overlayOwned)
+        check(engine.assignment(of: overlayOwned.windowID) == nil, "caps overlay ownership stays outside floating workspace membership")
+    }
+
+    mutating func settledSlidePrewarmsAdjacentWorkspaces() {
+        let monitor = MonitorInfo(
+            id: 901, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+            frame: Box(x: 0, y: 0, width: 1000, height: 800)
+        )
+        var config = Config()
+        config.animationDurationMs = 100
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [monitor.id: 7]
+        engine.stateWriter = StateWriter { _ in true }
+        let below = Self.lifecycleRecord(991_075, frame: Box(x: 0, y: 0, width: 300, height: 300))
+        let above = Self.lifecycleRecord(991_076, frame: Box(x: 0, y: 0, width: 300, height: 300))
+        for record in [below, above] { engine.catalog.register(record) }
+        _ = engine.store.ensureWorkspace(id: 1, for: monitor.id)
+        _ = engine.store.ensureWorkspace(id: 2, for: monitor.id)
+        _ = engine.store.ensureWorkspace(id: 3, for: monitor.id)
+        engine.store.selectWorkspace(id: 2, for: monitor.id)
+        engine.store.workspace(id: 1, for: monitor.id)!.state.columns = [[below.windowID]]
+        engine.store.workspace(id: 3, for: monitor.id)!.state.columns = [[above.windowID]]
+        let generation = engine.publicationCoordinator.begin(on: monitor.id)
+        engine.completeCover(generation: generation, focusMonitor: monitor.id)
+        check(Set(Self.transitions(of: engine).prewarmed) == [below.windowID, above.windowID],
+              "a settled slide captures the neighboring workspaces' windows for the next switch")
+        FocusController.cancelPendingFocus()
+    }
+
+    mutating func coverLandsBeforePublicationRules() {
+        let monitor = MonitorInfo(
+            id: 1, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+            frame: Box(x: 0, y: 0, width: 1000, height: 800)
+        )
+        let other = MonitorInfo(
+            id: 902, workArea: Box(x: 100_000, y: 0, width: 1000, height: 800),
+            frame: Box(x: 100_000, y: 0, width: 1000, height: 800)
+        )
+        let engine = Self.coverEngineFixture(monitors: [monitor, other])
+        defer {
+            engine.stopTransitions()
+            Self.transitions(of: engine).cancel(on: nil, except: [])
+        }
+        let element = AXUIElementCreateSystemWide()
+        for id: WindowId in [11, 12] {
+            engine.catalog.register(
+                WindowRecord(
+                    windowID: id, pid: 112, element: element, appElement: element,
+                    ownerName: "cover-close", title: "w\(id)",
+                    classification: .tiled,
+                    frame: Box(x: 0, y: 0, width: 100, height: 100)
+                )
+            )
+        }
+        let policy = LayoutPolicy(visibleColumns: 2)
+        let workspace = engine.store.workspaces(for: monitor.id)[0]
+        Model.insert(&workspace.state, WindowId(11), nil, policy: policy)
+        Model.insert(&workspace.state, WindowId(12), nil, policy: policy)
+        engine.focusedWindowID = WindowId(11)
+        engine.relayout(monitor: monitor, animated: false)
+        let covered = engine.lastApplied[WindowId(11)]
+
+        let armed = Self.transitions(of: engine).cover(
+            monitor: monitor,
+            viewport: monitor.workArea,
+            entries: [
+                TransitionEntry(
+                    id: WindowId(12),
+                    from: Box(x: 500, y: 0, width: 490, height: 800),
+                    to: Box(x: 500, y: 0, width: 490, height: 800)
+                )
+            ],
+            reveal: {},
+            settled: {}
+        )
+        check(
+            armed && Self.transitions(of: engine).coverActive(on: monitor.id),
+            "cover fixture: a proxy cover is live"
+        )
+
+        engine.windowDestroyedNow(WindowId(12))
+        check(
+            !Self.transitions(of: engine).coverActive(on: monitor.id),
+            "the close publication lands the monitor's cover before it writes"
+        )
+        let survivor = engine.resolveTargetBoxes(monitor: monitor, workspaceIndex: 0)[WindowId(11)]
+        let written = engine.lastApplied[WindowId(11)]
+        check(
+            written != nil && written == survivor && written != covered,
+            "the survivor is written at its one-column slot, not left at the covered frame"
+        )
+
+        _ = engine.store.ensureWorkspace(id: 2, for: monitor.id)
+        engine.switchWorkspace(monitorID: monitor.id, toIndex: 1)
+        engine.relayout(monitor: monitor, animated: false)
+        check(
+            !Self.transitions(of: engine).coverActive(on: monitor.id),
+            "a bare relayout lands the switch's cover"
+        )
+        let parkedRecord = engine.catalog.records[WindowId(11)]
+        check(
+            parkedRecord != nil
+                && engine.lastApplied[WindowId(11)] == engine.parkFrame(for: parkedRecord!, monitor: monitor),
+            "the frames the cover was hiding are written at their targets"
+        )
+
+        Self.transitions(of: engine).cancel(on: nil, except: [])
+        let parked = engine.lastApplied[WindowId(11)] ?? Box(x: 0, y: 0, width: 490, height: 800)
+        let rearmed = Self.transitions(of: engine).cover(
+            monitor: monitor,
+            viewport: monitor.workArea,
+            entries: [TransitionEntry(id: WindowId(11), from: parked, to: parked)],
+            reveal: {},
+            settled: {}
+        )
+        engine.relayout(monitor: monitor, animated: true)
+        check(
+            rearmed && !Self.transitions(of: engine).coverActive(on: monitor.id),
+            "an animated publication lands the cover too"
+        )
+
+        engine.stopTransitions()
+        Self.transitions(of: engine).cancel(on: nil, except: [])
+        let firstArmed = Self.transitions(of: engine).cover(
+            monitor: monitor,
+            viewport: monitor.workArea,
+            entries: [TransitionEntry(id: WindowId(11), from: parked, to: parked)],
+            reveal: {},
+            settled: {}
+        )
+        let otherArmed = Self.transitions(of: engine).cover(
+            monitor: other,
+            viewport: other.workArea,
+            entries: [
+                TransitionEntry(
+                    id: WindowId(21),
+                    from: Box(x: 100_500, y: 0, width: 490, height: 800),
+                    to: Box(x: 100_500, y: 0, width: 490, height: 800)
+                )
+            ],
+            reveal: {},
+            settled: {}
+        )
+        engine.relayout(monitor: monitor, animated: false)
+        check(
+            firstArmed && otherArmed && Self.transitions(of: engine).coverActive(on: other.id),
+            "the landing is scoped to the publishing monitor"
+        )
+    }
+
+    mutating func capsSettleLandsTheCoverBeforePublishing() {
+        let monitor = MonitorInfo(
+            id: 1, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+            frame: Box(x: 0, y: 0, width: 1000, height: 800)
+        )
+        let other = MonitorInfo(
+            id: 902, workArea: Box(x: 100_000, y: 0, width: 1000, height: 800),
+            frame: Box(x: 100_000, y: 0, width: 1000, height: 800)
+        )
+        let engine = Self.coverEngineFixture(monitors: [monitor, other])
+        defer {
+            engine.stopTransitions()
+            Self.transitions(of: engine).cancel(on: nil, except: [])
+            engine.applier.onWrite = nil
+        }
+        let element = AXUIElementCreateSystemWide()
+        for id: WindowId in [11, 12] {
+            engine.catalog.register(
+                WindowRecord(
+                    windowID: id, pid: 112, element: element, appElement: element,
+                    ownerName: "caps-settle", title: "w\(id)",
+                    classification: .tiled,
+                    frame: Box(x: 0, y: 0, width: 100, height: 100)
+                )
+            )
+        }
+        let policy = LayoutPolicy(visibleColumns: 2)
+        let workspace = engine.store.workspaces(for: monitor.id)[0]
+        Model.insert(&workspace.state, WindowId(11), nil, policy: policy)
+        Model.insert(&workspace.state, WindowId(12), nil, policy: policy)
+        engine.focusedWindowID = WindowId(11)
+
+        let transitions = Self.transitions(of: engine)
+        let writeLock = NSLock()
+        var writes: [(id: WindowId, frame: Box, covered: Bool)] = []
+        engine.applier.probeFrames = { _ in [:] }
+        engine.applier.onWrite = { id, _, frame in
+            writeLock.lock()
+            writes.append((id, frame, transitions.coverActive(on: monitor.id)))
+            writeLock.unlock()
+            return true
+        }
+        engine.relayout(monitor: monitor, animated: false)
+        AXKernel.lane(for: 112).sync {}
+
+        func cover() {
+            _ = Self.transitions(of: engine).cover(
+                monitor: monitor,
+                viewport: monitor.workArea,
+                entries: [
+                    TransitionEntry(
+                        id: WindowId(12),
+                        from: Box(x: 500, y: 0, width: 490, height: 800),
+                        to: Box(x: 500, y: 0, width: 490, height: 800)
+                    )
+                ],
+                reveal: {},
+                settled: {}
+            )
+        }
+
+        engine.setOverlayRetreat(on: true, monitorID: monitor.id)
+        check(workspace.overlayRetreat, "caps settle fixture: the retreat is armed")
+        let retreatBoxes = engine.resolveTargetBoxes(monitor: monitor, workspaceIndex: 0)
+        cover()
+        check(
+            Self.transitions(of: engine).coverActive(on: monitor.id),
+            "caps settle fixture: the switch's cover is live"
+        )
+        engine.setOverlayRetreat(on: true, monitorID: monitor.id)
+        check(
+            !Self.transitions(of: engine).coverActive(on: monitor.id),
+            "the caps settlement lands the monitor's cover before it publishes"
+        )
+
+        engine.setOverlayRetreat(on: false, monitorID: monitor.id)
+        AXKernel.lane(for: 112).sync {}
+        Self.transitions(of: engine).cancel(on: nil, except: [])
+        cover()
+        writeLock.lock()
+        writes.removeAll()
+        writeLock.unlock()
+        engine.setOverlayRetreat(on: true, monitorID: monitor.id)
+        AXKernel.lane(for: 112).sync {}
+        writeLock.lock()
+        let covered = writes.filter(\.covered)
+        let tiled = writes.filter { $0.id == 11 || $0.id == 12 }
+        writeLock.unlock()
+        check(
+            covered.isEmpty,
+            "no real frame write reaches the kernel under a presenting cover "
+                + "(wrote \(covered.map { "\($0.id)" }))"
+        )
+        check(
+            Set(tiled.map(\.id)) == [WindowId(11), WindowId(12)]
+                && tiled.allSatisfy { retreatBoxes[$0.id] == $0.frame },
+            "the settlement publishes its retreat frames after the cover closes"
+        )
+
+        engine.setOverlayRetreat(on: false, monitorID: monitor.id)
+        Self.transitions(of: engine).cancel(on: nil, except: [])
+        cover()
+        let otherArmed = Self.transitions(of: engine).cover(
+            monitor: other,
+            viewport: other.workArea,
+            entries: [
+                TransitionEntry(
+                    id: WindowId(21),
+                    from: Box(x: 100_500, y: 0, width: 490, height: 800),
+                    to: Box(x: 100_500, y: 0, width: 490, height: 800)
+                )
+            ],
+            reveal: {},
+            settled: {}
+        )
+        engine.setOverlayRetreat(on: true, monitorID: monitor.id)
+        check(
+            otherArmed && Self.transitions(of: engine).coverActive(on: other.id),
+            "a caps settlement on one display leaves another display's switch cover alone"
+        )
+
+        engine.setOverlayRetreat(on: false, monitorID: monitor.id)
+        Self.transitions(of: engine).cancel(on: nil, except: [])
+        engine.setOverlayRetreat(on: true, monitorID: monitor.id)
+        check(
+            workspace.overlayRetreat
+                && [WindowId(11), WindowId(12)].allSatisfy { engine.lastApplied[$0] == retreatBoxes[$0] },
+            "a settlement with no cover publishes the retreat frames"
+        )
+    }
+
+    mutating func chordDuringSlideKeepsThePublishedBoxes() {
+        let monitor = MonitorInfo(
+            id: 901, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+            frame: Box(x: 0, y: 0, width: 1000, height: 800)
+        )
+        var config = Config()
+        config.panel.apps = []
+        config.innerGap = 5
+        config.outerGap = 10
+        config.animationDurationMs = 400
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        engine.stateWriter = StateWriter { _ in true }
+        defer {
+            engine.stopTransitions()
+            Self.transitions(of: engine).cancel(on: nil, except: [])
+            FocusController.cancelPendingFocus()
+        }
+        let element = AXUIElementCreateSystemWide()
+        for id: WindowId in [11, 12, 13] {
+            engine.catalog.register(
+                WindowRecord(
+                    windowID: id, pid: 113, element: element, appElement: element,
+                    ownerName: "cover-chord", title: "w\(id)",
+                    classification: .tiled,
+                    frame: Box(x: 0, y: 0, width: 100, height: 100)
+                )
+            )
+        }
+        _ = engine.store.ensureWorkspace(id: 2, for: monitor.id)
+        _ = engine.store.ensureWorkspace(id: 25, for: monitor.id)
+        _ = engine.store.ensureWorkspace(id: 30, for: monitor.id)
+        let policy = LayoutPolicy(visibleColumns: 2)
+        let first = engine.store.workspaces(for: monitor.id)[0]
+        Model.insert(&first.state, WindowId(11), nil, policy: policy)
+        Model.insert(&engine.store.workspace(id: 2, for: monitor.id)!.state, WindowId(12), nil, policy: policy)
+        Model.insert(&engine.store.workspace(id: 30, for: monitor.id)!.state, WindowId(13), nil, policy: policy)
+
+        _ = engine.switchWorkspace(monitorID: monitor.id, toIndex: 3)
+        check(
+            Self.transitions(of: engine).coverActive(on: monitor.id),
+            "cover fixture: the switch left a live proxy cover"
+        )
+
+        _ = engine.setColumns(.count(3), monitorID: monitor.id)
+        check(
+            engine.store.workspaceIDs(for: monitor.id) == [1, 2, 30]
+                && engine.store.activeWorkspaceIndex(for: monitor.id) == 2,
+            "landing fixture: the prune removed the empty workspace and shifted the active index"
+        )
+        let written = engine.lastApplied[WindowId(13)]
+        check(
+            written != nil && engine.lastLayoutBoxes[WindowId(13)] == written,
+            "a publication that lands a cover publishes the box it wrote"
+        )
+    }
+
+    mutating func nativeSpaceChangeDropsTheCoverBeforeParking() {
+        let monitor = MonitorInfo(
+            id: 1, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+            frame: Box(x: 0, y: 0, width: 1000, height: 800)
+        )
+        let engine = Self.coverEngineFixture(monitors: [monitor])
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [monitor.id: 7]
+        defer {
+            engine.stopTransitions()
+            Self.transitions(of: engine).cancel(on: nil, except: [])
+        }
+        let element = AXUIElementCreateSystemWide()
+        for id: WindowId in [11, 12] {
+            engine.catalog.register(
+                WindowRecord(
+                    windowID: id, pid: 112, element: element, appElement: element,
+                    ownerName: "native-space", title: "w\(id)",
+                    classification: .tiled,
+                    frame: Box(x: 0, y: 0, width: 100, height: 100)
+                )
+            )
+        }
+        let policy = LayoutPolicy(visibleColumns: 2)
+        let workspace = engine.store.workspaces(for: monitor.id)[0]
+        Model.insert(&workspace.state, WindowId(11), nil, policy: policy)
+        engine.focusedWindowID = WindowId(11)
+        engine.relayout(monitor: monitor, animated: false)
+
+        engine.commitSpaceChange(to: 8, on: monitor.id)
+        _ = engine.store.ensureWorkspace(id: 2, for: monitor.id)
+        let incoming = engine.store.workspace(id: 2, for: monitor.id)!
+        Model.insert(&incoming.state, WindowId(12), nil, policy: policy)
+        engine.relayout(monitor: monitor, animated: false)
+        engine.commitSpaceChange(to: 7, on: monitor.id)
+
+        var landed = false
+        var realFramesRan = false
+        let armed = Self.transitions(of: engine).cover(
+            monitor: monitor,
+            viewport: monitor.workArea,
+            entries: [
+                TransitionEntry(
+                    id: WindowId(11),
+                    from: Box(x: 500, y: 0, width: 490, height: 800),
+                    to: Box(x: 500, y: 0, width: 490, height: 800)
+                )
+            ],
+            reveal: { realFramesRan = true },
+            settled: { landed = true }
+        )
+        check(
+            armed && Self.transitions(of: engine).coverActive(on: monitor.id),
+            "cover fixture: a proxy cover is live"
+        )
+
+        engine.deferred.parks = [(monitor.id, workspaceID: 2)]
+        engine.commitSpaceChange(to: 8, on: monitor.id)
+        check(
+            !landed && !realFramesRan,
+            "the native-Space change drops the monitor's cover instead of landing it"
+        )
+        let park = engine.catalog.records[WindowId(12)]
+            .map { engine.parkFrame(for: $0, monitor: monitor) }
+        check(
+            park != nil && engine.lastApplied[WindowId(12)] != park,
+            "the native-Space change writes no park frame for the workspace it hibernates"
+        )
+    }
+
+    mutating func spaceSnapshotDropsTheCoverBeforeParking() {
+        let monitor = MonitorInfo(
+            id: 1, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+            frame: Box(x: 0, y: 0, width: 1000, height: 800)
+        )
+        let engine = Self.coverEngineFixture(monitors: [monitor])
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [monitor.id: 7]
+        defer {
+            engine.stopTransitions()
+            Self.transitions(of: engine).cancel(on: nil, except: [])
+        }
+        let element = AXUIElementCreateSystemWide()
+        for id: WindowId in [11, 12] {
+            engine.catalog.register(
+                WindowRecord(
+                    windowID: id, pid: 112, element: element, appElement: element,
+                    ownerName: "native-space", title: "w\(id)",
+                    classification: .tiled,
+                    frame: Box(x: 0, y: 0, width: 100, height: 100)
+                )
+            )
+        }
+        let policy = LayoutPolicy(visibleColumns: 2)
+        let workspace = engine.store.workspaces(for: monitor.id)[0]
+        Model.insert(&workspace.state, WindowId(11), nil, policy: policy)
+        engine.focusedWindowID = WindowId(11)
+        engine.relayout(monitor: monitor, animated: false)
+
+        engine.commitSpaceChange(to: 8, on: monitor.id)
+        _ = engine.store.ensureWorkspace(id: 2, for: monitor.id)
+        let incoming = engine.store.workspace(id: 2, for: monitor.id)!
+        Model.insert(&incoming.state, WindowId(12), nil, policy: policy)
+        engine.relayout(monitor: monitor, animated: false)
+        engine.commitSpaceChange(to: 7, on: monitor.id)
+
+        var landed = false
+        var realFramesRan = false
+        let armed = Self.transitions(of: engine).cover(
+            monitor: monitor,
+            viewport: monitor.workArea,
+            entries: [
+                TransitionEntry(
+                    id: WindowId(11),
+                    from: Box(x: 500, y: 0, width: 490, height: 800),
+                    to: Box(x: 500, y: 0, width: 490, height: 800)
+                )
+            ],
+            reveal: { realFramesRan = true },
+            settled: { landed = true }
+        )
+        check(
+            armed && Self.transitions(of: engine).coverActive(on: monitor.id),
+            "cover fixture: a proxy cover is live"
+        )
+
+        engine.deferred.parks = [(monitor.id, workspaceID: 2)]
+        engine.commitSpaceSnapshot(
+            .init(
+                displays: [monitor.id: .init(id: 8, isUserSpace: true)],
+                focusedSpace: 8, separateSpaces: true
+            )
+        )
+        check(
+            !landed && !realFramesRan,
+            "the space-monitor entry drops the monitor's cover instead of landing it"
+        )
+        let park = engine.catalog.records[WindowId(12)]
+            .map { engine.parkFrame(for: $0, monitor: monitor) }
+        check(
+            park != nil && engine.lastApplied[WindowId(12)] != park,
+            "the space-monitor entry writes no park frame for the workspace it hibernates"
+        )
+    }
+
+    mutating func deferredAdoptionRespectsSpaceMembership() {
+        let monitor = MonitorInfo(
+            id: 901, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+            frame: Box(x: 0, y: 0, width: 1000, height: 800)
+        )
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [monitor.id: 7]
+        let foreign = Self.lifecycleRecord(991_071, frame: Box(x: 100, y: 100, width: 400, height: 400), space: 8)
+        foreign.offScreen = true
+        engine.catalog.register(foreign)
+        engine.deferred.adoptions = [foreign.windowID]
+        let generation = engine.publicationCoordinator.begin(on: monitor.id)
+        engine.completeCover(generation: generation, focusMonitor: monitor.id)
+        check(engine.assignment(of: foreign.windowID) == nil, "publication settle rechecks native Space membership before adopting a queued window")
+        check(engine.catalog.records[foreign.windowID] != nil, "rejected deferred adoption retains the foreign window's catalog record")
+    }
+
+    mutating func panelUsesDockDisplaySpace() {
+        let primary = MonitorInfo(
+            id: 901, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+            frame: Box(x: 0, y: 0, width: 1000, height: 800)
+        )
+        let secondary = MonitorInfo(
+            id: 902, workArea: Box(x: 1000, y: 0, width: 1000, height: 800),
+            frame: Box(x: 1000, y: 0, width: 1000, height: 800)
+        )
+        var config = Config()
+        config.panel.apps = [Config.PanelAppConfig(ownerName: "Vivaldi")]
+        let engine = Self.isolatedEngine(config: config, monitors: [primary, secondary])
+        engine.activeSpaceID = 8
+        engine.spaceOfDisplay = [primary.id: 7, secondary.id: 8]
+        let dock = Self.lifecycleRecord(991_041, frame: engine.panelFrame(for: primary), owner: "Vivaldi")
+        engine.catalog.register(dock)
+        engine.adoptPanel(dock)
+        check(dock.spaceID == 7, "panel ownership is stamped with the dock display's Space even when another display holds focus")
+        check(engine.belongsToActiveSpace(dock), "dock on the non-focused visible display remains writable")
+    }
+
+    mutating func snapshotSurvivesOutOfModelFocus() {
+        let monitor = MonitorInfo(
+            id: 901, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+            frame: Box(x: 0, y: 0, width: 1000, height: 800)
+        )
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        let workspace = engine.store.activeWorkspace(for: monitor.id)!
+        workspace.state = WorkspaceState(columns: [[991_081]], focused: 991_081)
+        let overlay = Self.lifecycleRecord(991_082, frame: Box(x: 100, y: 100, width: 400, height: 400), classification: .floatingTracked)
+        engine.catalog.register(overlay)
+        engine.catalog.claimFloating(overlay.windowID, owner: "overlay")
+        engine.acknowledgeFocusReport(overlay.windowID, acknowledgeWorkspace: true, reveal: false)
+        check(engine.focusedWindowID == overlay.windowID, "fixture acknowledges caps overlay focus outside the workspace model")
+        var snapshot = engine.snapshotForPersistence()
+        check(snapshot.focusedWindowID == nil, "caps overlay focus does not enter the persisted membership graph")
+        check(StatePersistence.isValid(snapshot), "caps overlay focus cannot poison the entire saved layout")
+
+        engine.focusedWindowID = 991_081
+        snapshot = engine.snapshotForPersistence()
+        check(snapshot.focusedWindowID == 991_081, "ordinary tiled focus remains persisted")
+        let floating = Self.lifecycleRecord(991_083, frame: overlay.frame, classification: .floatingTracked)
+        engine.catalog.register(floating)
+        workspace.floating[floating.windowID] = floating.frame
+        engine.focusedWindowID = floating.windowID
+        snapshot = engine.snapshotForPersistence()
+        check(snapshot.focusedWindowID == floating.windowID && StatePersistence.isValid(snapshot), "ordinary floating focus remains persisted")
+    }
+}

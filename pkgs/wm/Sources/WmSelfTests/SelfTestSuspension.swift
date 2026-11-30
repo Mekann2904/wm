@@ -1,0 +1,45 @@
+@testable import WmCore
+import Foundation
+
+extension SelfTest {
+    mutating func suspendedCommandsAnswerFailure() {
+        let a = Self.isolatedDisplay(931, x: 400_000)
+        let b = Self.isolatedDisplay(932, x: 401_000)
+        let delegate = DaemonDelegate(load: ConfigLoad(), configPath: "", monitors: [a, b])
+        let engine = delegate.engine
+        engine.activeSpaceID = 5
+        engine.spaceOfDisplay = [a.id: 5, b.id: 5]
+        engine.stateWriter = StateWriter { _ in true }
+        engine.readPointerLocation = { Point(x: a.frame.x + 500, y: 400) }
+        let record = Self.isolatedRecord(972, on: a, space: 5)
+        record.offScreen = false
+        engine.catalog.register(record)
+        engine.store.activeWorkspace(for: a.id)!.state =
+            WorkspaceState(columns: [[record.windowID]], focused: record.windowID)
+        engine.focusedWindowID = record.windowID
+        engine.suspendedDisplays = [a.id]
+
+        let commands = [
+            Ipc.Request(command: "workspace", args: ["2", "--monitor", "931"]),
+            Ipc.Request(command: "pan", args: ["+1"]),
+            Ipc.Request(command: "columns", args: ["3", "--monitor", "931"]),
+            Ipc.Request(command: "focus", args: ["972"]),
+            Ipc.Request(command: "move-node-to-workspace", args: ["2"]),
+        ]
+        for request in commands {
+            let label = "\(request.command) \(request.args.joined(separator: " "))"
+            let response = delegate.perform(request)
+            check(!response.ok, "\(label) addressed to a suspended display answers failure")
+            check(response.error?.contains("931") == true, "\(label) names the suspended display")
+        }
+
+        let live = delegate.perform(Ipc.Request(command: "workspace", args: ["2", "--monitor", "932"]))
+        check(live.ok && engine.store.activeWorkspace(for: b.id)?.id == 2,
+              "a command addressed to a live display still succeeds while its neighbour is suspended")
+        let satisfied = delegate.perform(Ipc.Request(command: "workspace", args: ["2", "--monitor", "932"]))
+        check(satisfied.ok, "a workspace command that is already satisfied still answers success")
+        engine.suspendedDisplays = []
+        let resumed = delegate.perform(Ipc.Request(command: "pan", args: ["+1"]))
+        check(resumed.ok, "the same command answers success once the display resumes")
+    }
+}

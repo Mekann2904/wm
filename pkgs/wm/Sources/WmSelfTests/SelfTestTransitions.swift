@@ -1,0 +1,132 @@
+@testable import WmCore
+import ApplicationServices
+import Foundation
+
+extension SelfTest {
+    mutating func transitionPortRules() {
+        let monitor = Self.isolatedDisplay(901, x: 100_000)
+        let bare = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        bare.stateWriter = StateWriter { _ in true }
+        let first = Self.isolatedRecord(998_001, on: monitor, space: 7)
+        let second = Self.isolatedRecord(998_002, on: monitor, space: 7)
+        for record in [first, second] {
+            record.offScreen = false
+            bare.catalog.register(record)
+        }
+        let workspace = bare.store.activeWorkspace(for: monitor.id)!
+        Model.insert(&workspace.state, first.windowID, nil, policy: bare.modelPolicy())
+        Model.insert(&workspace.state, second.windowID, nil, policy: bare.modelPolicy())
+        _ = bare.store.ensureWorkspace(id: 2, for: monitor.id)
+
+        bare.relayout(monitor: monitor, animated: true, snap: [first.windowID])
+        let boxes = bare.resolveTargetBoxes(monitor: monitor, workspaceIndex: 0)
+        check(bare.transitionExtension == nil && !bare.transitionsAnimate, "without a transition extension nothing animates")
+        check(!bare.slideInFlight && !bare.slideInFlight(on: monitor.id) && !bare.slideInFlight(forWindow: first.windowID),
+              "without a transition extension nothing is in flight")
+        check(engineFrames(bare, [first.windowID, second.windowID]) == [first.windowID: boxes[first.windowID]!, second.windowID: boxes[second.windowID]!],
+              "an animated relayout without transitions writes every final frame at once")
+        check(bare.inFlightAppliedFrame(first.windowID) == nil
+                && bare.lastAppliedFrame(first.windowID) == boxes[first.windowID],
+              "no in-flight frame without transitions")
+        let snapshot = bare.decorationSnapshot()
+        check(!snapshot.slideInFlight && !snapshot.slideProxyActive, "the decoration snapshot reports no motion and no cover")
+        check(bare.capture.seedSnapshot?(first.windowID) == nil, "the overview's snapshot seed has no port to ask")
+        check(bare.pan(monitorID: monitor.id, direction: 1) == .applied && !bare.slideInFlight(on: monitor.id),
+              "a pan without transitions leaves nothing in flight")
+        let target = bare.store.activeWorkspaceIndex(for: monitor.id) == 0 ? 1 : 0
+        check(bare.switchWorkspace(monitorID: monitor.id, toIndex: target) == .applied
+                && bare.store.activeWorkspaceIndex(for: monitor.id) == target && !bare.slideInFlight(on: monitor.id)
+                && bare.coverGenerations.isEmpty,
+              "a switch without transitions lands at once and arms no cover")
+        bare.stopTransitions()
+
+        let scripted = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        scripted.stateWriter = StateWriter { _ in true }
+        let transitions = ScriptedTransitions()
+        scripted.transitionExtension = transitions
+        check(scripted.transitionsAnimate && !transitions.instant, "a claimed extension animates when it is not instant")
+        transitions.instant = true
+        check(!scripted.transitionsAnimate, "an instant extension makes every publication direct")
+        transitions.instant = false
+    }
+
+    mutating func transitionClaimRules() {
+        let monitor = Self.isolatedDisplay(901, x: 100_000)
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        engine.stateWriter = StateWriter { _ in true }
+        let first = PluginHostHandle(engine: engine, owner: "transitions")
+        let second = PluginHostHandle(engine: engine, owner: "other")
+        let transitions = ScriptedTransitions()
+        check(first.claim(transitionExtension: transitions) && engine.transitionExtension === transitions,
+              "the first plugin to claim the transition extension owns it")
+        check(!second.claim(transitionExtension: ScriptedTransitions()) && engine.transitionExtension === transitions,
+              "a second claim is refused and leaves the owner in place")
+
+        let resident = Self.isolatedRecord(998_011, on: monitor, space: 7)
+        let newcomer = Self.isolatedRecord(998_012, on: monitor, space: 7)
+        for record in [resident, newcomer] {
+            record.offScreen = false
+            engine.catalog.register(record)
+        }
+        let workspace = engine.store.activeWorkspace(for: monitor.id)!
+        Model.insert(&workspace.state, resident.windowID, nil, policy: engine.modelPolicy())
+        engine.focusedWindowID = resident.windowID
+        workspace.state.focused = resident.windowID
+        _ = engine.store.ensureWorkspace(id: 2, for: monitor.id)
+        Model.insert(&engine.store.workspace(id: 2, for: monitor.id)!.state, newcomer.windowID, nil, policy: engine.modelPolicy())
+
+        engine.relayout(monitor: monitor, animated: true)
+        check(transitions.published.count == 1 && transitions.published[0].targets[resident.windowID] != nil
+                && transitions.published[0].monitor.id == monitor.id && transitions.published[0].snap.isEmpty,
+              "an animated relayout hands the extension one publication with the resolved targets")
+        check(engine.slideInFlight(on: monitor.id) && !engine.decorationSnapshot().slideProxyActive,
+              "the publication is in flight and no cover stands")
+        engine.relayout(monitor: monitor, animated: false)
+        check(transitions.published.count == 1 && transitions.cancellations(on: monitor.id) == [[]],
+              "a direct relayout supersedes the in-flight publication through one cancel")
+        check(engineFrames(engine, [resident.windowID])[resident.windowID]
+                == engine.resolveTargetBoxes(monitor: monitor, workspaceIndex: 0)[resident.windowID],
+              "the direct relayout writes the final frame itself")
+        RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        check(!engine.slideInFlight(on: monitor.id), "the superseded glide settles cancelled without a second publication")
+
+        check(engine.switchWorkspace(monitorID: monitor.id, toIndex: 1) == .applied,
+              "a switch with transitions applies")
+        check(transitions.coverActive(on: monitor.id) && engine.coverGenerations[monitor.id] != nil
+                && engine.slideInFlight(on: monitor.id) && engine.decorationSnapshot().slideProxyActive,
+              "the switch covers the monitor and holds the cover's publication generation")
+        check(engine.lastApplied[newcomer.windowID] == nil, "the real frames wait under the cover")
+        engine.landCover(on: monitor.id)
+        check(!transitions.coverActive(on: monitor.id) && engine.coverGenerations.isEmpty && !engine.slideInFlight(on: monitor.id),
+              "landing the cover completes its generation")
+        let incoming = engine.resolveTargetBoxes(monitor: monitor, workspaceIndex: 1)
+        check(engine.lastApplied[newcomer.windowID] == incoming[newcomer.windowID],
+              "the landed cover writes the real frames it hid")
+        check(Set(transitions.prewarmed) == [resident.windowID], "a settled cover prewarms the neighbouring workspace")
+
+        transitions.refusesCovers = true
+        check(engine.switchWorkspace(monitorID: monitor.id, toIndex: 0) == .applied && transitions.slides.count == 1
+                && transitions.slides[0].map(\.id) == [resident.windowID, newcomer.windowID],
+              "a refused cover slides the real windows instead")
+        check(engine.slideInFlight(on: monitor.id) && !engine.slideInFlight(on: 1_000_000), "the slide is in flight on its monitor alone")
+        engine.stopTransitions()
+        check(!engine.slideInFlight(on: monitor.id), "stopTransitions ends the slide at once")
+        RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        check(transitions.slideSettlements == [true], "the stopped slide settles as cancelled")
+
+        let image = CGContext(
+            data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )?.makeImage()
+        transitions.snapshots[resident.windowID] = image
+        check(engine.capture.seedSnapshot?(resident.windowID) === image, "the overview's snapshot seed asks the extension")
+    }
+
+    private func engineFrames(_ engine: Engine, _ ids: [WindowId]) -> [WindowId: Box] {
+        var frames: [WindowId: Box] = [:]
+        for id in ids {
+            frames[id] = engine.lastApplied[id]
+        }
+        return frames
+    }
+}

@@ -1,0 +1,724 @@
+module	unit	audience	kind	name	signature
+WmCore	Bar	plugin	type	BarMain	public enum BarMain: BarHost
+WmCore	Bar	plugin	func	BarMain.run	public static func run(configPath: String, plugins: PluginTable)
+WmCore	Contract	plugin	type	BarContext	public struct BarContext
+WmCore	Contract	plugin	init	BarContext.init	public init(settings: PluginSettings)
+WmCore	Contract	plugin	let	BarContext.settings	public let settings: PluginSettings
+WmCore	Contract	plugin	type	BarHost	public protocol BarHost
+WmCore	Contract	plugin	func	BarHost.run	static func run(configPath: String, plugins: PluginTable)
+WmCore	Contract	plugin	extension	BarItem	public extension BarItem
+WmCore	Contract	plugin	type	BarItem	public protocol BarItem: NSView
+WmCore	Contract	plugin	var	BarItem.extent	var extent: CGFloat
+WmCore	Contract	plugin	func	BarItem.hidden	func hidden()
+WmCore	Contract	plugin	var	BarItem.onExtentChanged	var onExtentChanged: (() -> Void)?
+WmCore	Contract	plugin	var	BarItem.popupTitle	var popupTitle: PopupTitle?
+WmCore	Contract	plugin	func	BarItem.press	func press(_ button: BarPress, at point: NSPoint)
+WmCore	Contract	plugin	func	BarItem.shown	func shown()
+WmCore	Contract	plugin	type	BarPlugin	public protocol BarPlugin: AnyObject
+WmCore	Contract	plugin	init	BarPlugin.init	init(context: BarContext)
+WmCore	Contract	plugin	func	BarPlugin.makeItem	func makeItem(for slot: BarSlot) -> (any BarItem)?
+WmCore	Contract	plugin	func	BarPlugin.start	func start()
+WmCore	Contract	plugin	func	BarPlugin.stop	func stop()
+WmCore	Contract	plugin	type	BarPress	public enum BarPress: Sendable
+WmCore	Contract	plugin	type	BarSlot	public enum BarSlot: Sendable
+WmCore	Contract	plugin	extension	Chord	public extension Chord
+WmCore	Contract	plugin	type	Chord	public struct Chord: Hashable
+WmCore	Contract	plugin	init	Chord.init	public init(modifiers: ChordModifiers, keyCode: UInt16)
+WmCore	Contract	plugin	let	Chord.keyCode	public let keyCode: UInt16
+WmCore	Contract	plugin	let	Chord.modifiers	public let modifiers: ChordModifiers
+WmCore	Contract	plugin	var	Chord.text	var text: String
+WmCore	Contract	plugin	type	ChordModifiers	public struct ChordModifiers: OptionSet, Hashable
+WmCore	Contract	plugin	let	ChordModifiers.alternate	public static let alternate = ChordModifiers(rawValue: 2)
+WmCore	Contract	plugin	let	ChordModifiers.command	public static let command = ChordModifiers(rawValue: 8)
+WmCore	Contract	plugin	let	ChordModifiers.control	public static let control = ChordModifiers(rawValue: 4)
+WmCore	Contract	plugin	init	ChordModifiers.init	public init(flags: CGEventFlags)
+WmCore	Contract	plugin	init	ChordModifiers.init	public init(rawValue: Int)
+WmCore	Contract	plugin	let	ChordModifiers.rawValue	public let rawValue: Int
+WmCore	Contract	plugin	let	ChordModifiers.shift	public static let shift = ChordModifiers(rawValue: 1)
+WmCore	Contract	plugin	type	FillAction	public enum FillAction
+WmCore	Contract	plugin	type	InputExtension	public protocol InputExtension: AnyObject
+WmCore	Contract	plugin	func	InputExtension.holdsFocus	func holdsFocus() -> Bool
+WmCore	Contract	plugin	func	InputExtension.releaseFocusHold	func releaseFocusHold()
+WmCore	Contract	plugin	type	KeyNames	public enum KeyNames
+WmCore	Contract	plugin	let	KeyNames.eisuKeyCode	public static let eisuKeyCode = UInt16(kVK_JIS_Eisu)
+WmCore	Contract	plugin	type	LayoutExtension	public protocol LayoutExtension: AnyObject
+WmCore	Contract	plugin	func	LayoutExtension.expectsNewcomer	func expectsNewcomer(_ record: WindowRecord) -> Bool
+WmCore	Contract	plugin	func	LayoutExtension.interactionFrame	func interactionFrame() -> Box?
+WmCore	Contract	plugin	func	LayoutExtension.overlayDismissed	func overlayDismissed()
+WmCore	Contract	plugin	extension	LayoutOverride	public extension LayoutOverride
+WmCore	Contract	plugin	type	LayoutOverride	public protocol LayoutOverride: AnyObject
+WmCore	Contract	plugin	func	LayoutOverride.carry	func carry(_ pin: LayoutPin, from: Workspace, to: Workspace, monitor: MonitorInfo)
+WmCore	Contract	plugin	func	LayoutOverride.followsSelection	func followsSelection(_ window: WindowId, into workspace: Workspace, monitor: MonitorInfo) -> Bool
+WmCore	Contract	plugin	func	LayoutOverride.frame	func frame(for pin: LayoutPin, in workspace: Workspace, monitor: MonitorInfo, area: Box) -> Box
+WmCore	Contract	plugin	func	LayoutOverride.pin	func pin(in workspace: Workspace, monitor: MonitorInfo) -> LayoutPin?
+WmCore	Contract	plugin	var	LayoutOverride.precedence	var precedence: Int
+WmCore	Contract	plugin	func	LayoutOverride.release	func release(_ pin: LayoutPin, in workspace: Workspace, monitor: MonitorInfo)
+WmCore	Contract	plugin	func	LayoutOverride.selected	func selected(_ window: WindowId, pin: LayoutPin, in workspace: Workspace, monitor: MonitorInfo) -> Bool
+WmCore	Contract	plugin	func	LayoutOverride.setFill	func setFill(_ action: FillAction, for pin: LayoutPin, in workspace: Workspace, monitor: MonitorInfo)
+WmCore	Contract	plugin	type	LayoutPin	public struct LayoutPin: Equatable
+WmCore	Contract	plugin	init	LayoutPin.init	public init(window: WindowId, solitary: Bool, releasedByPan: Bool)
+WmCore	Contract	plugin	let	LayoutPin.releasedByPan	public let releasedByPan: Bool
+WmCore	Contract	plugin	let	LayoutPin.solitary	public let solitary: Bool
+WmCore	Contract	plugin	let	LayoutPin.window	public let window: WindowId
+WmCore	Contract	plugin	type	ParkCorner	public enum ParkCorner
+WmCore	Contract	plugin	func	ParkCorner.parkingCorner	public static func parkingCorner(for monitor: MonitorInfo, monitors: [MonitorInfo]) -> ParkCorner
+WmCore	Contract	plugin	type	PluginChordSpec	public struct PluginChordSpec
+WmCore	Contract	plugin	init	PluginChordSpec.init	public init(keyCode: UInt16, modifiers: ChordModifiers, request: Ipc.Request, isEnabled: @escaping () -> Bool)
+WmCore	Contract	plugin	let	PluginChordSpec.isEnabled	public let isEnabled: () -> Bool
+WmCore	Contract	plugin	let	PluginChordSpec.keyCode	public let keyCode: UInt16
+WmCore	Contract	plugin	let	PluginChordSpec.modifiers	public let modifiers: ChordModifiers
+WmCore	Contract	plugin	let	PluginChordSpec.request	public let request: Ipc.Request
+WmCore	Contract	plugin	type	PluginCommandSpec	public struct PluginCommandSpec
+WmCore	Contract	plugin	let	PluginCommandSpec.answersLater	public let answersLater: ((any WmPlugin, [String], @escaping (Ipc.Response) -> Void) -> Void)?
+WmCore	Contract	plugin	init	PluginCommandSpec.init	public init(usage: String, answersLater: @escaping (any WmPlugin, [String], @escaping (Ipc.Response) -> Void) -> Void)
+WmCore	Contract	plugin	init	PluginCommandSpec.init	public init(usage: String, run: @escaping (any WmPlugin, [String]) -> Ipc.Response)
+WmCore	Contract	plugin	var	PluginCommandSpec.name	public var name: String
+WmCore	Contract	plugin	let	PluginCommandSpec.run	public let run: (any WmPlugin, [String]) -> Ipc.Response
+WmCore	Contract	plugin	let	PluginCommandSpec.usage	public let usage: String
+WmCore	Contract	plugin	type	PluginContext	public struct PluginContext
+WmCore	Contract	plugin	let	PluginContext.config	public let config: Config
+WmCore	Contract	plugin	let	PluginContext.host	public let host: any PluginHost
+WmCore	Contract	plugin	init	PluginContext.init	public init(config: Config, host: any PluginHost, settings: PluginSettings, stateDirectory: URL)
+WmCore	Contract	plugin	let	PluginContext.settings	public let settings: PluginSettings
+WmCore	Contract	plugin	func	PluginContext.stateDirectory	public static func stateDirectory(for plugin: String) -> URL
+WmCore	Contract	plugin	let	PluginContext.stateDirectory	public let stateDirectory: URL
+WmCore	Contract	plugin	type	PluginHoldSpec	public struct PluginHoldSpec
+WmCore	Contract	plugin	init	PluginHoldSpec.init	public init(keyCode: UInt16, window: Double, request: @escaping (UInt16) -> Ipc.Request?)
+WmCore	Contract	plugin	let	PluginHoldSpec.keyCode	public let keyCode: UInt16
+WmCore	Contract	plugin	let	PluginHoldSpec.request	public let request: (UInt16) -> Ipc.Request?
+WmCore	Contract	plugin	let	PluginHoldSpec.window	public let window: Double
+WmCore	Contract	plugin	type	PluginHost	public protocol PluginHost: AnyObject
+WmCore	Contract	plugin	func	PluginHost.activeWorkspace	func activeWorkspace(for monitor: MonitorId) -> Workspace?
+WmCore	Contract	plugin	func	PluginHost.activeWorkspaceIndex	func activeWorkspaceIndex(for monitor: MonitorId) -> Int?
+WmCore	Contract	plugin	func	PluginHost.add	@discardableResult func add(chord: PluginChordSpec) -> Bool
+WmCore	Contract	plugin	func	PluginHost.add	@discardableResult func add(hold: PluginHoldSpec) -> Bool
+WmCore	Contract	plugin	func	PluginHost.add	@discardableResult func add(layoutOverride: any LayoutOverride) -> Bool
+WmCore	Contract	plugin	func	PluginHost.add	@discardableResult func add(optionTap: PluginTapSpec) -> Bool
+WmCore	Contract	plugin	func	PluginHost.add	@discardableResult func add(pointer: PluginPointerSpec) -> Bool
+WmCore	Contract	plugin	func	PluginHost.alignInputFocusToPointer	func alignInputFocusToPointer()
+WmCore	Contract	plugin	func	PluginHost.applyFrame	func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool)
+WmCore	Contract	plugin	func	PluginHost.assignment	func assignment(of window: WindowId) -> (monitor: MonitorId, index: Int)?
+WmCore	Contract	plugin	func	PluginHost.claim	func claim(inputExtension: any InputExtension) -> Bool
+WmCore	Contract	plugin	func	PluginHost.claim	func claim(layoutExtension: any LayoutExtension) -> Bool
+WmCore	Contract	plugin	func	PluginHost.claim	func claim(transitionExtension: any TransitionExtension) -> Bool
+WmCore	Contract	plugin	func	PluginHost.claimFloatingWindow	@discardableResult func claimFloatingWindow(_ id: WindowId) -> Bool
+WmCore	Contract	plugin	func	PluginHost.desktopImage	func desktopImage(for screen: NSScreen) -> CGImage?
+WmCore	Contract	plugin	func	PluginHost.detachOwnedWindow	func detachOwnedWindow(_ record: WindowRecord)
+WmCore	Contract	plugin	func	PluginHost.dismissReservedRegion	func dismissReservedRegion(on monitor: MonitorId)
+WmCore	Contract	plugin	func	PluginHost.dispatchFrame	func dispatchFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId) -> Bool
+WmCore	Contract	plugin	func	PluginHost.displaceLayoutPins	@discardableResult func displaceLayoutPins(monitor: MonitorId, workspaceIndex: Int) -> Bool
+WmCore	Contract	plugin	func	PluginHost.focusedMonitor	func focusedMonitor() -> MonitorId?
+WmCore	Contract	plugin	var	PluginHost.focusedWindowID	var focusedWindowID: WindowId?
+WmCore	Contract	plugin	func	PluginHost.isFloatingWindow	func isFloatingWindow(_ id: WindowId) -> Bool
+WmCore	Contract	plugin	func	PluginHost.isPanelWindow	func isPanelWindow(_ id: WindowId) -> Bool
+WmCore	Contract	plugin	func	PluginHost.layoutPin	func layoutPin(monitor: MonitorId, workspaceIndex: Int) -> LayoutPin?
+WmCore	Contract	plugin	func	PluginHost.layoutPinFrame	func layoutPinFrame(monitor: MonitorId, workspaceIndex: Int) -> Box?
+WmCore	Contract	plugin	var	PluginHost.monitors	var monitors: [MonitorInfo]
+WmCore	Contract	plugin	func	PluginHost.parkFrame	func parkFrame(for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner?) -> Box
+WmCore	Contract	plugin	func	PluginHost.parkFrame	func parkFrame(windowSize: (width: Double, height: Double), monitor: MonitorInfo, corner: ParkCorner?) -> Box
+WmCore	Contract	plugin	func	PluginHost.pointerLocation	func pointerLocation() -> Point?
+WmCore	Contract	plugin	var	PluginHost.records	var records: [WindowId: WindowRecord]
+WmCore	Contract	plugin	func	PluginHost.relayout	func relayout(monitor: MonitorId)
+WmCore	Contract	plugin	func	PluginHost.releaseFloatingWindow	func releaseFloatingWindow(_ id: WindowId)
+WmCore	Contract	plugin	func	PluginHost.releaseLayoutPins	@discardableResult func releaseLayoutPins(monitor: MonitorId, workspaceIndex: Int) -> Bool
+WmCore	Contract	plugin	func	PluginHost.releaseOwnedWindow	func releaseOwnedWindow(_ id: WindowId)
+WmCore	Contract	plugin	func	PluginHost.releaseSolitaryLayoutPins	@discardableResult func releaseSolitaryLayoutPins() -> Bool
+WmCore	Contract	plugin	func	PluginHost.requestFocus	@discardableResult func requestFocus(_ window: WindowId) -> Bool
+WmCore	Contract	plugin	func	PluginHost.reservedRegionMonitor	func reservedRegionMonitor(window: WindowId?, at point: Point?) -> MonitorId?
+WmCore	Contract	plugin	func	PluginHost.setLayoutPinFill	@discardableResult func setLayoutPinFill(_ action: FillAction, monitor: MonitorId, workspaceIndex: Int) -> Bool
+WmCore	Contract	plugin	func	PluginHost.setOverlayRetreat	func setOverlayRetreat(on: Bool, monitorID: MonitorId)
+WmCore	Contract	plugin	func	PluginHost.setReservedRegionFill	func setReservedRegionFill(_ action: FillAction, on monitor: MonitorId)
+WmCore	Contract	plugin	func	PluginHost.spaceID	func spaceID(for monitor: MonitorId) -> Int?
+WmCore	Contract	plugin	var	PluginHost.windowDecorations	var windowDecorations: any WindowDecorationObservation
+WmCore	Contract	plugin	func	PluginHost.workspaces	func workspaces(for monitor: MonitorId) -> [Workspace]
+WmCore	Contract	plugin	type	PluginPointerSpec	public struct PluginPointerSpec
+WmCore	Contract	plugin	let	PluginPointerSpec.click	public let click: (_ right: Bool, _ shift: Bool) -> Ipc.Request?
+WmCore	Contract	plugin	let	PluginPointerSpec.clickAllowsShift	public let clickAllowsShift: Bool
+WmCore	Contract	plugin	init	PluginPointerSpec.init	public init(modifiers: ChordModifiers, wheelAllowsShift: Bool, clickAllowsShift: Bool, wheel: @escaping (Int) -> Ipc.Request?, click: @escaping (_ right: Bool, _ shift: Bool) -> Ipc.Request?)
+WmCore	Contract	plugin	let	PluginPointerSpec.modifiers	public let modifiers: ChordModifiers
+WmCore	Contract	plugin	let	PluginPointerSpec.wheel	public let wheel: (Int) -> Ipc.Request?
+WmCore	Contract	plugin	let	PluginPointerSpec.wheelAllowsShift	public let wheelAllowsShift: Bool
+WmCore	Contract	plugin	typealias	PluginTable	public typealias PluginTable = [(name: String, daemon: (any WmPlugin.Type)?, bar: (any BarPlugin.Type)?)]
+WmCore	Contract	plugin	type	PluginTapSpec	public struct PluginTapSpec
+WmCore	Contract	plugin	let	PluginTapSpec.count	public let count: Int
+WmCore	Contract	plugin	init	PluginTapSpec.init	public init(count: Int, request: Ipc.Request, isEnabled: @escaping () -> Bool)
+WmCore	Contract	plugin	let	PluginTapSpec.isEnabled	public let isEnabled: () -> Bool
+WmCore	Contract	plugin	let	PluginTapSpec.request	public let request: Ipc.Request
+WmCore	Contract	plugin	type	PopupTitle	public struct PopupTitle: Equatable
+WmCore	Contract	plugin	init	PopupTitle.init	public init(symbol: String, label: String)
+WmCore	Contract	plugin	let	PopupTitle.label	public let label: String
+WmCore	Contract	plugin	let	PopupTitle.symbol	public let symbol: String
+WmCore	Contract	plugin	type	TransitionEntry	public struct TransitionEntry
+WmCore	Contract	plugin	let	TransitionEntry.from	public let from: Box
+WmCore	Contract	plugin	let	TransitionEntry.id	public let id: WindowId
+WmCore	Contract	plugin	init	TransitionEntry.init	public init(id: WindowId, from: Box, to: Box)
+WmCore	Contract	plugin	let	TransitionEntry.to	public let to: Box
+WmCore	Contract	plugin	type	TransitionExtension	public protocol TransitionExtension: AnyObject
+WmCore	Contract	plugin	func	TransitionExtension.cancel	func cancel(on monitor: MonitorId?, except windows: Set<WindowId>)
+WmCore	Contract	plugin	func	TransitionExtension.cover	func cover(monitor: MonitorInfo, viewport: Box, entries: [TransitionEntry], reveal: @escaping () -> Void, settled: @escaping () -> Void) -> Bool
+WmCore	Contract	plugin	func	TransitionExtension.coverActive	func coverActive(on monitor: MonitorId?) -> Bool
+WmCore	Contract	plugin	func	TransitionExtension.displaysChanged	func displaysChanged(keeping monitors: Set<MonitorId>, prewarm monitors: [MonitorInfo])
+WmCore	Contract	plugin	func	TransitionExtension.finishGlides	func finishGlides(on monitor: MonitorId)
+WmCore	Contract	plugin	func	TransitionExtension.inFlight	func inFlight(on monitor: MonitorId?) -> Bool
+WmCore	Contract	plugin	var	TransitionExtension.instant	var instant: Bool
+WmCore	Contract	plugin	func	TransitionExtension.landCover	func landCover(on monitor: MonitorId)
+WmCore	Contract	plugin	func	TransitionExtension.prewarmSnapshots	func prewarmSnapshots(of windows: [WindowId])
+WmCore	Contract	plugin	func	TransitionExtension.publish	func publish(_ publication: TransitionPublication)
+WmCore	Contract	plugin	func	TransitionExtension.slide	func slide(_ entries: [TransitionEntry], on monitor: MonitorId, settled: @escaping (_ cancelled: Bool) -> Void)
+WmCore	Contract	plugin	func	TransitionExtension.snapshot	func snapshot(of window: WindowId) -> CGImage?
+WmCore	Contract	plugin	type	TransitionPublication	public struct TransitionPublication
+WmCore	Contract	plugin	let	TransitionPublication.area	public let area: Box
+WmCore	Contract	plugin	let	TransitionPublication.direction	public let direction: Int
+WmCore	Contract	plugin	let	TransitionPublication.dockOnRight	public let dockOnRight: Bool
+WmCore	Contract	plugin	init	TransitionPublication.init	public init(monitor: MonitorInfo, targets: [WindowId: Box], snap: Set<WindowId>, direction: Int, area: Box, dockOnRight: Bool, settled: @escaping (_ cancelled: Bool) -> Void)
+WmCore	Contract	plugin	let	TransitionPublication.monitor	public let monitor: MonitorInfo
+WmCore	Contract	plugin	let	TransitionPublication.settled	public let settled: (_ cancelled: Bool) -> Void
+WmCore	Contract	plugin	let	TransitionPublication.snap	public let snap: Set<WindowId>
+WmCore	Contract	plugin	let	TransitionPublication.targets	public let targets: [WindowId: Box]
+WmCore	Contract	plugin	type	WindowDecorationEvent	public enum WindowDecorationEvent
+WmCore	Contract	plugin	type	WindowDecorationFacts	public struct WindowDecorationFacts
+WmCore	Contract	plugin	let	WindowDecorationFacts.cornerRadius	public let cornerRadius: Double
+WmCore	Contract	plugin	let	WindowDecorationFacts.focusedIsForeign	public let focusedIsForeign: Bool
+WmCore	Contract	plugin	let	WindowDecorationFacts.inFlightAppliedFrame	public let inFlightAppliedFrame: Box?
+WmCore	Contract	plugin	init	WindowDecorationFacts.init	public init(isManaged: Bool = false, overviewOpen: Bool = false, solitary: Bool = false, focusedIsForeign: Bool = false, overlayRetreated: Bool = false, cornerRadius: Double = 0, layoutBox: Box? = nil, lastAppliedFrame: Box? = nil, inFlightAppliedFrame: Box? = nil, slideInFlight: Bool = false)
+WmCore	Contract	plugin	let	WindowDecorationFacts.isManaged	public let isManaged: Bool
+WmCore	Contract	plugin	let	WindowDecorationFacts.lastAppliedFrame	public let lastAppliedFrame: Box?
+WmCore	Contract	plugin	let	WindowDecorationFacts.layoutBox	public let layoutBox: Box?
+WmCore	Contract	plugin	let	WindowDecorationFacts.overlayRetreated	public let overlayRetreated: Bool
+WmCore	Contract	plugin	let	WindowDecorationFacts.overviewOpen	public let overviewOpen: Bool
+WmCore	Contract	plugin	let	WindowDecorationFacts.slideInFlight	public let slideInFlight: Bool
+WmCore	Contract	plugin	let	WindowDecorationFacts.solitary	public let solitary: Bool
+WmCore	Contract	plugin	type	WindowDecorationObservation	public protocol WindowDecorationObservation: AnyObject
+WmCore	Contract	plugin	func	WindowDecorationObservation.facts	func facts(for id: WindowId?) -> WindowDecorationFacts
+WmCore	Contract	plugin	func	WindowDecorationObservation.hoverTarget	func hoverTarget(at point: Point?) -> WindowId?
+WmCore	Contract	plugin	func	WindowDecorationObservation.interactionFrame	func interactionFrame() -> Box?
+WmCore	Contract	plugin	func	WindowDecorationObservation.isParked	func isParked(_ frame: Box) -> Bool
+WmCore	Contract	plugin	func	WindowDecorationObservation.observe	func observe(_ handler: @escaping (WindowDecorationEvent) -> Void)
+WmCore	Contract	plugin	var	WindowDecorationObservation.snapshot	var snapshot: WindowDecorationSnapshot
+WmCore	Contract	plugin	func	WindowDecorationObservation.windowFrame	func windowFrame(_ id: WindowId) -> Box?
+WmCore	Contract	plugin	type	WindowDecorationSnapshot	public struct WindowDecorationSnapshot
+WmCore	Contract	plugin	let	WindowDecorationSnapshot.dragActive	public let dragActive: Bool
+WmCore	Contract	plugin	let	WindowDecorationSnapshot.focusedWindowID	public let focusedWindowID: WindowId?
+WmCore	Contract	plugin	init	WindowDecorationSnapshot.init	public init(monitors: [MonitorInfo] = [], focusedWindowID: WindowId? = nil, pointer: Point? = nil, overlayOpen: Bool = false, panelOpen: Bool = false, panelSelectedWindow: WindowId? = nil, panelMaximized: Bool = false, layoutGeneration: UInt = 0, layoutBoxes: [WindowId: Box] = [:], workspaceRouting: Int = 0, writesInFlight: Bool = false, slideInFlight: Bool = false, slideProxyActive: Bool = false, dragActive: Bool = false, lastInputActivityAt: CFAbsoluteTime? = nil)
+WmCore	Contract	plugin	let	WindowDecorationSnapshot.lastInputActivityAt	public let lastInputActivityAt: CFAbsoluteTime?
+WmCore	Contract	plugin	let	WindowDecorationSnapshot.layoutBoxes	public let layoutBoxes: [WindowId: Box]
+WmCore	Contract	plugin	let	WindowDecorationSnapshot.layoutGeneration	public let layoutGeneration: UInt
+WmCore	Contract	plugin	let	WindowDecorationSnapshot.monitors	public let monitors: [MonitorInfo]
+WmCore	Contract	plugin	let	WindowDecorationSnapshot.overlayOpen	public let overlayOpen: Bool
+WmCore	Contract	plugin	let	WindowDecorationSnapshot.panelMaximized	public let panelMaximized: Bool
+WmCore	Contract	plugin	let	WindowDecorationSnapshot.panelOpen	public let panelOpen: Bool
+WmCore	Contract	plugin	let	WindowDecorationSnapshot.panelSelectedWindow	public let panelSelectedWindow: WindowId?
+WmCore	Contract	plugin	let	WindowDecorationSnapshot.pointer	public let pointer: Point?
+WmCore	Contract	plugin	let	WindowDecorationSnapshot.slideInFlight	public let slideInFlight: Bool
+WmCore	Contract	plugin	let	WindowDecorationSnapshot.slideProxyActive	public let slideProxyActive: Bool
+WmCore	Contract	plugin	let	WindowDecorationSnapshot.workspaceRouting	public let workspaceRouting: Int
+WmCore	Contract	plugin	let	WindowDecorationSnapshot.writesInFlight	public let writesInFlight: Bool
+WmCore	Contract	plugin	extension	WmPlugin	public extension WmPlugin
+WmCore	Contract	plugin	type	WmPlugin	public protocol WmPlugin: AnyObject
+WmCore	Contract	plugin	var	WmPlugin.commands	static var commands: [PluginCommandSpec]
+WmCore	Contract	plugin	init	WmPlugin.init	init(context: PluginContext)
+WmCore	Contract	plugin	func	WmPlugin.make	static func make(_ usage: String, on _: Self.Type, _ run: @escaping (Self, [String]) -> Ipc.Response) -> PluginCommandSpec
+WmCore	Contract	plugin	func	WmPlugin.prewarm	func prewarm()
+WmCore	Contract	plugin	func	WmPlugin.reload	func reload(context: PluginContext)
+WmCore	Contract	plugin	func	WmPlugin.start	func start()
+WmCore	Contract	plugin	func	WmPlugin.stop	func stop()
+WmCore	Daemon	cli	type	App	public enum App
+WmCore	Daemon	cli	func	App.runDaemon	public static func runDaemon(configPath: String, lockPath: String, plugins: PluginTable)
+WmCore	Model	plugin	type	AuditFinding	public struct AuditFinding: Equatable, CustomStringConvertible
+WmCore	Model	plugin	let	AuditFinding.column	public let column: Int?
+WmCore	Model	plugin	var	AuditFinding.description	public var description: String
+WmCore	Model	plugin	let	AuditFinding.first	public let first: WorkspaceAddress?
+WmCore	Model	plugin	init	AuditFinding.init	public init(_ invariant: Invariant, monitor: MonitorId? = nil, workspaceID: Int? = nil, window: WindowId? = nil, column: Int? = nil, first: WorkspaceAddress? = nil, second: WorkspaceAddress? = nil)
+WmCore	Model	plugin	let	AuditFinding.invariant	public let invariant: Invariant
+WmCore	Model	plugin	let	AuditFinding.monitor	public let monitor: MonitorId?
+WmCore	Model	plugin	let	AuditFinding.second	public let second: WorkspaceAddress?
+WmCore	Model	plugin	let	AuditFinding.window	public let window: WindowId?
+WmCore	Model	plugin	let	AuditFinding.workspaceID	public let workspaceID: Int?
+WmCore	Model	plugin	typealias	AuditReport	public typealias AuditReport = [AuditFinding]
+WmCore	Model	plugin	type	BezierCurve	public struct BezierCurve
+WmCore	Model	plugin	let	BezierCurve.bakedPoints	public static let bakedPoints = 255
+WmCore	Model	plugin	func	BezierCurve.default	public static func `default`() -> BezierCurve
+WmCore	Model	plugin	let	BezierCurve.defaultControlPoints	public static let defaultControlPoints = ((x: 0.0, y: 0.75), (x: 0.15, y: 1.0))
+WmCore	Model	plugin	init	BezierCurve.init	public init(p1x: Double, p1y: Double, p2x: Double, p2y: Double)
+WmCore	Model	plugin	func	BezierCurve.value	public func value(_ x: Double) -> Double
+WmCore	Model	plugin	type	Box	public struct Box: Equatable, Codable
+WmCore	Model	plugin	func	Box.clamped	public func clamped(into area: Box) -> Box
+WmCore	Model	plugin	func	Box.contains	public func contains(_ point: Point) -> Bool
+WmCore	Model	plugin	var	Box.height	public var height: Double = 0
+WmCore	Model	plugin	init	Box.init	public init(x: Double = 0, y: Double = 0, width: Double = 0, height: Double = 0)
+WmCore	Model	plugin	func	Box.insetBy	public func insetBy(_ amount: Double) -> Box
+WmCore	Model	plugin	func	Box.overlaps	public func overlaps(_ other: Box) -> Bool
+WmCore	Model	plugin	func	Box.visibleWithinWidth	public func visibleWithinWidth(of area: Box) -> Bool
+WmCore	Model	plugin	var	Box.width	public var width: Double = 0
+WmCore	Model	plugin	var	Box.x	public var x: Double = 0
+WmCore	Model	plugin	var	Box.y	public var y: Double = 0
+WmCore	Model	plugin	type	ContentInsets	public struct ContentInsets
+WmCore	Model	plugin	var	ContentInsets.bottom	public var bottom: Double = 0
+WmCore	Model	plugin	init	ContentInsets.init	public init(top: Double = 0, right: Double = 0, bottom: Double = 0, left: Double = 0)
+WmCore	Model	plugin	var	ContentInsets.left	public var left: Double = 0
+WmCore	Model	plugin	var	ContentInsets.right	public var right: Double = 0
+WmCore	Model	plugin	var	ContentInsets.top	public var top: Double = 0
+WmCore	Model	plugin	type	ContentTransform	public struct ContentTransform
+WmCore	Model	plugin	init	ContentTransform.init	public init(scale: Double = 0, left: Double = 0, top: Double = 0)
+WmCore	Model	plugin	var	ContentTransform.left	public var left: Double = 0
+WmCore	Model	plugin	var	ContentTransform.scale	public var scale: Double = 0
+WmCore	Model	plugin	var	ContentTransform.top	public var top: Double = 0
+WmCore	Model	plugin	type	DisplayedPage	public struct DisplayedPage: Equatable, Codable
+WmCore	Model	plugin	var	DisplayedPage.anchorWindow	public var anchorWindow: WindowId
+WmCore	Model	plugin	var	DisplayedPage.columnCount	public var columnCount: Int
+WmCore	Model	plugin	init	DisplayedPage.init	public init(anchorWindow: WindowId, columnCount: Int)
+WmCore	Model	plugin	type	Geometry	public struct Geometry
+WmCore	Model	plugin	var	Geometry.boxes	public var boxes: [WindowId: Box] = [:]
+WmCore	Model	plugin	var	Geometry.contentWidth	public var contentWidth: Double = 0
+WmCore	Model	plugin	init	Geometry.init	public init(boxes: [WindowId: Box] = [:], contentWidth: Double = 0)
+WmCore	Model	plugin	typealias	GroupId	public typealias GroupId = UInt64
+WmCore	Model	plugin	type	Insertion	public struct Insertion: Equatable
+WmCore	Model	plugin	var	Insertion.column	public var column: Int = 0
+WmCore	Model	plugin	var	Insertion.group	public var group: GroupId?
+WmCore	Model	plugin	init	Insertion.init	public init(column: Int = 0, slot: Int = 0, vertical: Bool = false, group: GroupId? = nil, referenceColumn: Int? = nil, referenceSlot: Int? = nil)
+WmCore	Model	plugin	var	Insertion.referenceColumn	public var referenceColumn: Int?
+WmCore	Model	plugin	var	Insertion.referenceSlot	public var referenceSlot: Int?
+WmCore	Model	plugin	var	Insertion.slot	public var slot: Int = 0
+WmCore	Model	plugin	var	Insertion.vertical	public var vertical: Bool = false
+WmCore	Model	plugin	type	Interpolation	public enum Interpolation
+WmCore	Model	plugin	func	Interpolation.box	public static func box(_ from: Box, _ to: Box, _ amount: Double) -> Box
+WmCore	Model	plugin	func	Interpolation.lerp	public static func lerp(_ from: Double, _ to: Double, _ amount: Double) -> Double
+WmCore	Model	plugin	type	Invariant	public enum Invariant: String, CaseIterable, Equatable
+WmCore	Model	plugin	type	LayoutPolicy	public struct LayoutPolicy: Equatable
+WmCore	Model	plugin	init	LayoutPolicy.init	public init(visibleColumns: Int = 2)
+WmCore	Model	plugin	var	LayoutPolicy.visibleColumns	public var visibleColumns: Int
+WmCore	Model	plugin	type	Model	public enum Model
+WmCore	Model	plugin	func	Model.alignBoxToPixels	public static func alignBoxToPixels(_ box: Box) -> Box
+WmCore	Model	plugin	func	Model.applyGroupColumnWidths	public static func applyGroupColumnWidths(_ state: WorkspaceState, policy: LayoutPolicy, widths: [Double], gapFraction: Double, preferredGroup: GroupId? = nil, ordinaryOnly: Bool = false) -> [Double]
+WmCore	Model	plugin	func	Model.clampViewport	public static func clampViewport(_ viewport: Double, _ contentWidth: Double, _ areaWidth: Double) -> Double
+WmCore	Model	plugin	func	Model.displayedPageValid	public static func displayedPageValid(_ state: WorkspaceState, policy: LayoutPolicy = LayoutPolicy()) -> Bool
+WmCore	Model	plugin	func	Model.geometry	public static func geometry(_ state: WorkspaceState, _ area: Box, _ columnWidth: Double, columnGap: Double = 0, rowGap: Double = 0) -> Geometry
+WmCore	Model	plugin	func	Model.geometry	public static func geometry(_ state: WorkspaceState, _ area: Box, columnWidths: [Double], rowHeights: [[Double]] = [], columnGap: Double = 0, rowGap: Double = 0) -> Geometry
+WmCore	Model	plugin	func	Model.groupAtColumn	public static func groupAtColumn(_ state: WorkspaceState, _ column: Int) -> GroupId?
+WmCore	Model	plugin	func	Model.groupRangeFits	public static func groupRangeFits(_ group: PageGroup, _ columnCount: Int) -> Bool
+WmCore	Model	plugin	func	Model.groupRowHeights	public static func groupRowHeights(_ state: WorkspaceState, policy: LayoutPolicy, gapFraction: Double) -> [[Double]]
+WmCore	Model	plugin	func	Model.groupVisiblePage	public static func groupVisiblePage(_ state: inout WorkspaceState, policy: LayoutPolicy, geometry: Geometry, viewport: Double, areaWidth: Double) -> GroupId?
+WmCore	Model	plugin	func	Model.groupsValid	public static func groupsValid(_ state: WorkspaceState, policy: LayoutPolicy = LayoutPolicy()) -> Bool
+WmCore	Model	plugin	func	Model.insert	public static func insert(_ state: inout WorkspaceState, _ id: WindowId, _ requestedInsertion: Insertion? = nil, policy: LayoutPolicy = LayoutPolicy())
+WmCore	Model	plugin	func	Model.intersectsViewport	public static func intersectsViewport(_ box: Box, _ viewport: Double, _ areaWidth: Double) -> Bool
+WmCore	Model	plugin	func	Model.layoutShape	public static func layoutShape(_ state: WorkspaceState) -> AuditReport
+WmCore	Model	plugin	func	Model.normalizeDisplayedPage	public static func normalizeDisplayedPage(_ state: inout WorkspaceState, policy: LayoutPolicy = LayoutPolicy())
+WmCore	Model	plugin	func	Model.pageAtViewport	public static func pageAtViewport(_ state: WorkspaceState, policy: LayoutPolicy, geometry: Geometry, viewport: Double, areaWidth: Double, direction: Int) -> DisplayedPage?
+WmCore	Model	plugin	func	Model.pageFirstColumn	public static func pageFirstColumn(_ focusedColumn: Int, _ columnCount: Int, visibleColumns: Int, direction: Int) -> Int
+WmCore	Model	plugin	func	Model.pageForColumn	public static func pageForColumn(_ state: WorkspaceState, policy: LayoutPolicy, column: Int, direction: Int) -> DisplayedPage?
+WmCore	Model	plugin	func	Model.panViewport	public static func panViewport(_ viewport: Double, _ maxViewport: Double, _ areaWidth: Double, _ direction: Int, _ columnWidth: Double, columnGap: Double = 0) -> Double?
+WmCore	Model	plugin	func	Model.planInsertion	public static func planInsertion(_ state: WorkspaceState, _ targets: [WindowId: Box], _ point: Point, dropArea: Box? = nil) -> Insertion?
+WmCore	Model	plugin	func	Model.planMove	public static func planMove(_ state: WorkspaceState, _ id: WindowId, _ targets: [WindowId: Box], _ point: Point, dropArea: Box? = nil, policy: LayoutPolicy = LayoutPolicy()) -> WorkspaceState?
+WmCore	Model	plugin	func	Model.planRemoval	public static func planRemoval(_ state: WorkspaceState, _ id: WindowId, policy: LayoutPolicy = LayoutPolicy()) -> WorkspaceState
+WmCore	Model	plugin	func	Model.planRestore	public static func planRestore(_ state: WorkspaceState, _ id: WindowId, _ origin: SlotAddress, policy: LayoutPolicy = LayoutPolicy()) -> WorkspaceState
+WmCore	Model	plugin	func	Model.profileForPage	public static func profileForPage(_ state: WorkspaceState, _ page: DisplayedPage) -> GroupId?
+WmCore	Model	plugin	func	Model.pruneGroups	public static func pruneGroups(_ state: inout WorkspaceState, policy: LayoutPolicy = LayoutPolicy())
+WmCore	Model	plugin	func	Model.reconcile	public static func reconcile(_ state: inout WorkspaceState, _ ids: [WindowId], _ planner: ((WorkspaceState, WindowId) -> Insertion?)? = nil, policy: LayoutPolicy = LayoutPolicy()) -> [WindowId]
+WmCore	Model	plugin	func	Model.reconstruct	public static func reconstruct(_ boxes: [WindowId: Box], _ workAreaX: Double) -> WorkspaceState
+WmCore	Model	plugin	func	Model.remove	public static func remove(_ state: inout WorkspaceState, _ id: WindowId, policy: LayoutPolicy = LayoutPolicy(), preserveDegenerate: Bool = false)
+WmCore	Model	plugin	func	Model.resizeGroupBoundary	@discardableResult public static func resizeGroupBoundary(_ state: inout WorkspaceState, group id: GroupId, horizontal: Bool, localColumn: Int, boundary: Int, deltaPixels: Double, area: Box, gap: Double, snap: Bool) -> Bool
+WmCore	Model	plugin	func	Model.snapSplitShare	public static func snapSplitShare(_ share: Double) -> Double
+WmCore	Model	plugin	typealias	MonitorId	public typealias MonitorId = CGDirectDisplayID
+WmCore	Model	plugin	type	MonitorInfo	public struct MonitorInfo
+WmCore	Model	plugin	func	MonitorInfo.all	public static func all() -> [MonitorInfo]
+WmCore	Model	plugin	let	MonitorInfo.backingScale	public let backingScale: Double
+WmCore	Model	plugin	func	MonitorInfo.barTopReservation	public static func barTopReservation(nativeTopInset: Double, barHeight: Double) -> Double
+WmCore	Model	plugin	var	MonitorInfo.displayIdentity	public var displayIdentity: String
+WmCore	Model	plugin	let	MonitorInfo.frame	public let frame: Box
+WmCore	Model	plugin	let	MonitorInfo.id	public let id: MonitorId
+WmCore	Model	plugin	init	MonitorInfo.init	public init(id: MonitorId, workArea: Box, frame: Box, backingScale: Double = 1, uuid: String? = nil)
+WmCore	Model	plugin	func	MonitorInfo.showsBar	public static func showsBar(isBuiltIn: Bool, anyBuiltInPresent: Bool) -> Bool
+WmCore	Model	plugin	let	MonitorInfo.uuid	public let uuid: String?
+WmCore	Model	plugin	let	MonitorInfo.workArea	public let workArea: Box
+WmCore	Model	plugin	type	OverviewModel	public enum OverviewModel
+WmCore	Model	plugin	type	OverviewModel.SidebarLayout	public struct SidebarLayout
+WmCore	Model	plugin	type	OverviewModel.SidebarLayout.Slice	public struct Slice
+WmCore	Model	plugin	let	OverviewModel.SidebarLayout.Slice.frame	public let frame: Box
+WmCore	Model	plugin	init	OverviewModel.SidebarLayout.Slice.init	public init(monitor: MonitorInfo, frame: Box, mini: Box, scale: Double)
+WmCore	Model	plugin	let	OverviewModel.SidebarLayout.Slice.mini	public let mini: Box
+WmCore	Model	plugin	let	OverviewModel.SidebarLayout.Slice.monitor	public let monitor: MonitorInfo
+WmCore	Model	plugin	let	OverviewModel.SidebarLayout.Slice.scale	public let scale: Double
+WmCore	Model	plugin	init	OverviewModel.SidebarLayout.init	public init(main: Box, slices: [Slice])
+WmCore	Model	plugin	let	OverviewModel.SidebarLayout.main	public let main: Box
+WmCore	Model	plugin	let	OverviewModel.SidebarLayout.slices	public let slices: [Slice]
+WmCore	Model	plugin	func	OverviewModel.contentCard	public static func contentCard(_ workspaceCard: Box, _ workspaceHeight: Double, _ contentWidth: Double, _ insets: ContentInsets) -> Box
+WmCore	Model	plugin	let	OverviewModel.defaultSidebarFraction	public static let defaultSidebarFraction: Double = 0.3
+WmCore	Model	plugin	func	OverviewModel.fitContent	public static func fitContent(_ workspaceCard: Box, _ workspaceHeight: Double, _ contentWidth: Double) -> ContentTransform
+WmCore	Model	plugin	func	OverviewModel.mapContentBox	public static func mapContentBox(_ workspaceCard: Box, _ workspaceHeight: Double, _ contentWidth: Double, _ logicalBox: Box) -> Box
+WmCore	Model	plugin	func	OverviewModel.plan	public static func plan(_ outputWidth: Double, _ outputHeight: Double, _ workspaceCount: Int, _ activeWorkspace: Int, _ maximumScale: Double = 0.9) -> OverviewPlan
+WmCore	Model	plugin	func	OverviewModel.planContent	public static func planContent(_ outputWidth: Double, _ outputHeight: Double, _ contentBounds: [Box], _ centeredWorkspace: Int, _ maximumScale: Double = 0.9) -> OverviewPlan
+WmCore	Model	plugin	func	OverviewModel.sidebarLayout	public static func sidebarLayout(panelWidth: Double, panelHeight: Double, sidebarFraction: Double, presented: MonitorId, monitors: [MonitorInfo]) -> SidebarLayout
+WmCore	Model	plugin	func	OverviewModel.sidebarPointToLocal	public static func sidebarPointToLocal(_ point: Point, slice: SidebarLayout.Slice) -> Point?
+WmCore	Model	plugin	func	OverviewModel.sidebarRectFromLocal	public static func sidebarRectFromLocal(_ box: Box, slice: SidebarLayout.Slice) -> Box
+WmCore	Model	plugin	func	OverviewModel.transition	public static func transition(_ finalPlan: OverviewPlan, _ outputWidth: Double, _ outputHeight: Double, _ activeWorkspace: Int, _ progress: Double) -> OverviewPlan
+WmCore	Model	plugin	func	OverviewModel.unmapContentPoint	public static func unmapContentPoint(_ workspaceCard: Box, _ workspaceHeight: Double, _ contentWidth: Double, _ point: Point) -> Point?
+WmCore	Model	plugin	func	OverviewModel.visualContentBox	public static func visualContentBox(_ contentLogicalBox: Box, _ currentLogicalBox: Box, _ currentVisualBox: Box) -> Box
+WmCore	Model	plugin	type	OverviewPlan	public struct OverviewPlan
+WmCore	Model	plugin	init	OverviewPlan.init	public init(scale: Double = 0, scrollable: Bool = false, workspaceCards: [Box] = [])
+WmCore	Model	plugin	var	OverviewPlan.scale	public var scale: Double = 0
+WmCore	Model	plugin	var	OverviewPlan.scrollable	public var scrollable: Bool = false
+WmCore	Model	plugin	var	OverviewPlan.workspaceCards	public var workspaceCards: [Box] = []
+WmCore	Model	plugin	type	PageGroup	public struct PageGroup: Equatable, Codable
+WmCore	Model	plugin	var	PageGroup.columnShares	public var columnShares: [Double]
+WmCore	Model	plugin	var	PageGroup.firstColumn	public var firstColumn: Int
+WmCore	Model	plugin	var	PageGroup.id	public var id: GroupId
+WmCore	Model	plugin	init	PageGroup.init	public init(id: GroupId, firstColumn: Int, columnShares: [Double], rowShares: [[Double]])
+WmCore	Model	plugin	var	PageGroup.rowShares	public var rowShares: [[Double]]
+WmCore	Model	plugin	type	Point	public struct Point: Equatable
+WmCore	Model	plugin	init	Point.init	public init(x: Double = 0, y: Double = 0)
+WmCore	Model	plugin	var	Point.x	public var x: Double = 0
+WmCore	Model	plugin	var	Point.y	public var y: Double = 0
+WmCore	Model	plugin	type	PresencePolicy	public enum PresencePolicy
+WmCore	Model	plugin	type	PresencePolicy.Verdict	public struct Verdict: Equatable
+WmCore	Model	plugin	let	PresencePolicy.Verdict.allowsRemoval	public let allowsRemoval: Bool
+WmCore	Model	plugin	init	PresencePolicy.Verdict.init	public init(allowsRemoval: Bool, streak: Int)
+WmCore	Model	plugin	let	PresencePolicy.Verdict.streak	public let streak: Int
+WmCore	Model	plugin	func	PresencePolicy.verdict	public static func verdict(missing: Int, total: Int, sessionUnavailable: Bool, streak: Int) -> Verdict
+WmCore	Model	plugin	type	SlotAddress	public struct SlotAddress: Equatable
+WmCore	Model	plugin	var	SlotAddress.alone	public var alone: Bool
+WmCore	Model	plugin	var	SlotAddress.column	public var column: Int
+WmCore	Model	plugin	init	SlotAddress.init	public init(column: Int, slot: Int, alone: Bool)
+WmCore	Model	plugin	var	SlotAddress.slot	public var slot: Int
+WmCore	Model	plugin	typealias	WindowId	public typealias WindowId = UInt64
+WmCore	Model	plugin	type	WorkspaceAddress	public struct WorkspaceAddress: Equatable, Hashable, CustomStringConvertible
+WmCore	Model	plugin	var	WorkspaceAddress.description	public var description: String
+WmCore	Model	plugin	init	WorkspaceAddress.init	public init(monitor: MonitorId, workspaceID: Int)
+WmCore	Model	plugin	let	WorkspaceAddress.monitor	public let monitor: MonitorId
+WmCore	Model	plugin	let	WorkspaceAddress.workspaceID	public let workspaceID: Int
+WmCore	Model	plugin	type	WorkspaceState	public struct WorkspaceState: Equatable, Codable
+WmCore	Model	plugin	func	WorkspaceState.audit	public func audit(_ policy: LayoutPolicy = LayoutPolicy()) -> AuditReport
+WmCore	Model	plugin	var	WorkspaceState.columns	public var columns: [[WindowId]] = []
+WmCore	Model	plugin	var	WorkspaceState.displayedPage	public var displayedPage: DisplayedPage?
+WmCore	Model	plugin	var	WorkspaceState.focused	public var focused: WindowId?
+WmCore	Model	plugin	init	WorkspaceState.init	public init(columns: [[WindowId]] = [], viewport: Double = 0, focused: WindowId? = nil, displayedPage: DisplayedPage? = nil, pageGroups: [PageGroup] = [], nextGroupId: GroupId = 1)
+WmCore	Model	plugin	var	WorkspaceState.nextGroupId	public var nextGroupId: GroupId = 1
+WmCore	Model	plugin	var	WorkspaceState.pageGroups	public var pageGroups: [PageGroup] = []
+WmCore	Model	plugin	var	WorkspaceState.viewport	public var viewport: Double = 0
+WmCore	Spaces	plugin	type	Workspace	public final class Workspace
+WmCore	Spaces	plugin	func	Workspace.audit	public func audit(_ policy: LayoutPolicy = LayoutPolicy()) -> AuditReport
+WmCore	Spaces	plugin	var	Workspace.floating	public var floating: [WindowId: Box] = [:]
+WmCore	Spaces	plugin	var	Workspace.graftedFrom	public internal(set) var graftedFrom: String?
+WmCore	Spaces	plugin	var	Workspace.graftedOriginID	public internal(set) var graftedOriginID: Int?
+WmCore	Spaces	plugin	var	Workspace.id	public internal(set) var id: Int
+WmCore	Spaces	plugin	init	Workspace.init	public init(id: Int)
+WmCore	Spaces	plugin	var	Workspace.overlayRetreat	public var overlayRetreat = false
+WmCore	Spaces	plugin	var	Workspace.state	public var state = WorkspaceState()
+WmCore	Spaces	plugin	var	Workspace.wasActiveOnOrigin	public internal(set) var wasActiveOnOrigin = false
+WmCore	Spaces	plugin	type	WorkspaceStore	public final class WorkspaceStore
+WmCore	Spaces	plugin	func	WorkspaceStore.activeWorkspace	public func activeWorkspace(for monitor: MonitorId) -> Workspace?
+WmCore	Spaces	plugin	func	WorkspaceStore.activeWorkspaceIndex	public func activeWorkspaceIndex(for monitor: MonitorId) -> Int
+WmCore	Spaces	plugin	func	WorkspaceStore.adjacentWorkspace	public func adjacentWorkspace(for monitor: MonitorId, direction: Int) -> Int?
+WmCore	Spaces	plugin	func	WorkspaceStore.adjacentWorkspaceID	public func adjacentWorkspaceID(beyond id: Int, direction: Int, for monitor: MonitorId) -> Int?
+WmCore	Spaces	plugin	func	WorkspaceStore.audit	public func audit() -> AuditReport
+WmCore	Spaces	plugin	func	WorkspaceStore.ensureWorkspace	@discardableResult public func ensureWorkspace(id: Int, for monitor: MonitorId) -> Workspace?
+WmCore	Spaces	plugin	func	WorkspaceStore.index	public func index(ofWorkspace id: Int, for monitor: MonitorId) -> Int?
+WmCore	Spaces	plugin	init	WorkspaceStore.init	public init(monitors: [MonitorInfo])
+WmCore	Spaces	plugin	func	WorkspaceStore.install	@discardableResult public func install(workspaces entries: [(id: Int, state: WorkspaceState, floating: [WindowId: Box])], activeID: Int, for monitor: MonitorId) -> Bool
+WmCore	Spaces	plugin	func	WorkspaceStore.monitor	public func monitor(at point: Point, inFrame frames: Bool = false) -> MonitorInfo?
+WmCore	Spaces	plugin	func	WorkspaceStore.monitor	public func monitor(with id: MonitorId) -> MonitorInfo?
+WmCore	Spaces	plugin	var	WorkspaceStore.monitors	public private(set) var monitors: [MonitorInfo]
+WmCore	Spaces	plugin	func	WorkspaceStore.pruneEmptyInactive	public func pruneEmptyInactive(for monitor: MonitorId) -> [Int: Int]
+WmCore	Spaces	plugin	func	WorkspaceStore.resetToDefaults	public func resetToDefaults()
+WmCore	Spaces	plugin	func	WorkspaceStore.selectWorkspace	@discardableResult public func selectWorkspace(id: Int, for monitor: MonitorId) -> (previous: Int, next: Int)?
+WmCore	Spaces	plugin	func	WorkspaceStore.setActiveWorkspace	public func setActiveWorkspace(index: Int, for monitor: MonitorId)
+WmCore	Spaces	plugin	func	WorkspaceStore.workspace	public func workspace(id: Int, for monitor: MonitorId) -> Workspace?
+WmCore	Spaces	plugin	func	WorkspaceStore.workspaceIDs	public func workspaceIDs(for monitor: MonitorId) -> [Int]
+WmCore	Spaces	plugin	func	WorkspaceStore.workspaces	public func workspaces(for monitor: MonitorId) -> [Workspace]
+WmCore	Support	plugin	type	Config	public struct Config: Equatable
+WmCore	Support	plugin	type	Config.BorderConfig	public struct BorderConfig: Equatable
+WmCore	Support	plugin	var	Config.BorderConfig.activeAngle	public var activeAngle: Double = 45
+WmCore	Support	plugin	var	Config.BorderConfig.activeColor	public var activeColor = "#7aa2f7"
+WmCore	Support	plugin	var	Config.BorderConfig.activeColorSecondary	public var activeColorSecondary = "#bb9af7"
+WmCore	Support	plugin	var	Config.BorderConfig.cornerRadius	public var cornerRadius: Double = 10
+WmCore	Support	plugin	var	Config.BorderConfig.cornerRadiusOverrides	public var cornerRadiusOverrides: [String: Double] = [:]
+WmCore	Support	plugin	var	Config.BorderConfig.inactiveColor	public var inactiveColor = "#292e42"
+WmCore	Support	plugin	init	Config.BorderConfig.init	public init()
+WmCore	Support	plugin	var	Config.BorderConfig.size	public var size: Double = 3
+WmCore	Support	plugin	type	Config.PanelAppConfig	public struct PanelAppConfig: Equatable
+WmCore	Support	plugin	var	Config.PanelAppConfig.bundleIdentifier	public var bundleIdentifier = ""
+WmCore	Support	plugin	init	Config.PanelAppConfig.init	public init(bundleIdentifier: String = "", ownerName: String = "", titleContains: String = "", launchArgument: String = "")
+WmCore	Support	plugin	var	Config.PanelAppConfig.launchArgument	public var launchArgument = ""
+WmCore	Support	plugin	var	Config.PanelAppConfig.ownerName	public var ownerName = ""
+WmCore	Support	plugin	var	Config.PanelAppConfig.titleContains	public var titleContains = ""
+WmCore	Support	plugin	type	Config.PanelConfig	public struct PanelConfig: Equatable
+WmCore	Support	plugin	var	Config.PanelConfig.apps	public var apps: [PanelAppConfig] = []
+WmCore	Support	plugin	init	Config.PanelConfig.init	public init()
+WmCore	Support	plugin	var	Config.PanelConfig.width	public var width: Double = 420
+WmCore	Support	plugin	var	Config.PanelConfig.widthFraction	public var widthFraction: Double = 0.25
+WmCore	Support	plugin	var	Config.animationDurationMs	public var animationDurationMs: Double = 0
+WmCore	Support	plugin	var	Config.bezier	public var bezier: BezierCurve
+WmCore	Support	plugin	var	Config.border	public var border = BorderConfig()
+WmCore	Support	plugin	var	Config.captureFrameIntervalMs	public var captureFrameIntervalMs: Double = 33
+WmCore	Support	plugin	var	Config.captureIdleFrameIntervalMs	public var captureIdleFrameIntervalMs: Double = 1000
+WmCore	Support	plugin	init	Config.init	public init()
+WmCore	Support	plugin	var	Config.innerGap	public var innerGap: Double = 8
+WmCore	Support	plugin	func	Config.load	public static func load(path: String) throws -> ConfigLoad
+WmCore	Support	plugin	var	Config.outerGap	public var outerGap: Double = 8
+WmCore	Support	plugin	var	Config.overviewMaximumScale	public var overviewMaximumScale: Double = 0.9
+WmCore	Support	plugin	var	Config.overviewSidebarBackground	public var overviewSidebarBackground = "#141414"
+WmCore	Support	plugin	var	Config.panel	public var panel = PanelConfig()
+WmCore	Support	plugin	func	Config.parse	public static func parse(_ text: String) -> ConfigLoad
+WmCore	Support	plugin	func	Config.rgbaHex	public static func rgbaHex(_ string: String) -> (red: Double, green: Double, blue: Double, alpha: Double)?
+WmCore	Support	plugin	var	Config.visibleColumns	public var visibleColumns: Int = 2
+WmCore	Support	plugin	type	ConfigIssue	public struct ConfigIssue: Hashable, CustomStringConvertible
+WmCore	Support	plugin	var	ConfigIssue.description	public var description: String
+WmCore	Support	plugin	init	ConfigIssue.init	public init(line: Int, section: String, message: String)
+WmCore	Support	plugin	let	ConfigIssue.line	public let line: Int
+WmCore	Support	plugin	let	ConfigIssue.message	public let message: String
+WmCore	Support	plugin	let	ConfigIssue.section	public let section: String
+WmCore	Support	plugin	type	ConfigIssueReport	public struct ConfigIssueReport: Codable, Equatable
+WmCore	Support	plugin	let	ConfigIssueReport.count	public let count: Int
+WmCore	Support	plugin	init	ConfigIssueReport.init	public init(_ issues: [ConfigIssue] = [])
+WmCore	Support	plugin	let	ConfigIssueReport.lineLimit	public static let lineLimit = 20
+WmCore	Support	plugin	let	ConfigIssueReport.lines	public let lines: [String]
+WmCore	Support	plugin	func	ConfigIssueReport.ordered	public static func ordered(_ issues: [ConfigIssue]) -> [ConfigIssue]
+WmCore	Support	plugin	type	ConfigLoad	public struct ConfigLoad
+WmCore	Support	plugin	type	ConfigLoad.BindLine	public struct BindLine: Hashable
+WmCore	Support	plugin	let	ConfigLoad.BindLine.chord	public let chord: String
+WmCore	Support	plugin	let	ConfigLoad.BindLine.command	public let command: String
+WmCore	Support	plugin	init	ConfigLoad.BindLine.init	public init(line: Int, chord: String, command: String)
+WmCore	Support	plugin	let	ConfigLoad.BindLine.line	public let line: Int
+WmCore	Support	plugin	let	ConfigLoad.binds	public let binds: [BindLine]
+WmCore	Support	plugin	let	ConfigLoad.config	public let config: Config
+WmCore	Support	plugin	let	ConfigLoad.issues	public let issues: [ConfigIssue]
+WmCore	Support	plugin	let	ConfigLoad.sections	public let sections: [String: [String: String]]
+WmCore	Support	plugin	func	ConfigLoad.unclaimedSections	public func unclaimedSections(plugins: [String]) -> [ConfigIssue]
+WmCore	Support	plugin	type	Ipc	public enum Ipc
+WmCore	Support	plugin	type	Ipc.Request	public struct Request: Codable, Equatable
+WmCore	Support	plugin	var	Ipc.Request.args	public var args: [String] = []
+WmCore	Support	plugin	var	Ipc.Request.command	public var command: String
+WmCore	Support	plugin	init	Ipc.Request.init	public init(command: String, args: [String] = [])
+WmCore	Support	plugin	type	Ipc.Response	public struct Response: Codable
+WmCore	Support	plugin	var	Ipc.Response.error	public var error: String?
+WmCore	Support	plugin	func	Ipc.Response.failure	public static func failure(_ message: String) -> Response
+WmCore	Support	plugin	var	Ipc.Response.ok	public var ok: Bool
+WmCore	Support	plugin	var	Ipc.Response.result	public var result: String?
+WmCore	Support	plugin	func	Ipc.Response.success	public static func success(_ result: String? = nil) -> Response
+WmCore	Support	plugin	type	Ipc.Server	public final class Server
+WmCore	Support	plugin	init	Ipc.Server.init	public init(handler: @escaping (Request, @escaping (Response) -> Void) -> Void)
+WmCore	Support	plugin	func	Ipc.Server.start	public func start() -> Bool
+WmCore	Support	plugin	func	Ipc.Server.stop	public func stop()
+WmCore	Support	plugin	func	Ipc.ensureDirectory	public static func ensureDirectory()
+WmCore	Support	plugin	let	Ipc.movedCommandNames	public static let movedCommandNames: Set<String> = [ "fullscreen", "measure-corners", "zen", ]
+WmCore	Support	plugin	func	Ipc.parseArguments	public static func parseArguments(_ arguments: [String], pluginCommands: Set<String> = []) -> Request?
+WmCore	Support	plugin	func	Ipc.send	public static func send(_ request: Request, timeout: Double = 2.0) throws -> Response
+WmCore	Support	plugin	var	Ipc.socketPath	public static var socketPath: String
+WmCore	Support	plugin	type	Observers	public final class Observers
+WmCore	Support	plugin	func	Observers.add	public func add(_ body: @escaping () -> Void)
+WmCore	Support	plugin	init	Observers.init	public init()
+WmCore	Support	plugin	type	ObserversOf	public final class ObserversOf<Value>
+WmCore	Support	plugin	func	ObserversOf.add	public func add(_ body: @escaping (Value) -> Void)
+WmCore	Support	plugin	init	ObserversOf.init	public init()
+WmCore	Support	plugin	type	OverviewAppearance	public enum OverviewAppearance
+WmCore	Support	plugin	func	OverviewAppearance.drawBorder	public static func drawBorder(_ border: Config.BorderConfig, active: Bool, radius: Double, scale: Double, in context: CGContext, rect: CGRect)
+WmCore	Support	plugin	type	PluginSettings	public final class PluginSettings
+WmCore	Support	plugin	func	PluginSettings.bool	public func bool(_ key: String, default fallback: Bool) -> Bool
+WmCore	Support	plugin	func	PluginSettings.double	public func double(_ key: String, default fallback: Double) -> Double
+WmCore	Support	plugin	func	PluginSettings.fail	public func fail(_ key: String, _ message: String)
+WmCore	Support	plugin	func	PluginSettings.fixture	public static func fixture(_ section: [String: String], plugin: String = "tabs") -> PluginSettings
+WmCore	Support	plugin	func	PluginSettings.int	public func int(_ key: String, default fallback: Int) -> Int
+WmCore	Support	plugin	var	PluginSettings.issues	public private(set) var issues: [ConfigIssue] = []
+WmCore	Support	plugin	var	PluginSettings.line	public var line: (_ key: String) -> Int =
+WmCore	Support	plugin	let	PluginSettings.name	public let name: String
+WmCore	Support	plugin	var	PluginSettings.read	public var read: Set<String>
+WmCore	Support	plugin	var	PluginSettings.report	public var report: [ConfigIssue]
+WmCore	Support	plugin	func	PluginSettings.string	public func string(_ key: String, default fallback: String) -> String
+WmCore	Support	plugin	func	PluginSettings.stringArray	public func stringArray(_ key: String, default fallback: [String]) -> [String]
+WmCore	Support	plugin	var	PluginSettings.unread	public var unread: Set<String>
+WmCore	Support	plugin	type	PluginState	public struct PluginState
+WmCore	Support	plugin	let	PluginState.fileURL	public let fileURL: URL
+WmCore	Support	plugin	init	PluginState.init	public init(directory: URL)
+WmCore	Support	plugin	func	PluginState.read	public func read<Value: Decodable>(_ type: Value.Type) -> Value?
+WmCore	Support	plugin	func	PluginState.remove	public func remove()
+WmCore	Support	plugin	func	PluginState.write	@discardableResult public func write<Value: Encodable>(_ value: Value) -> Bool
+WmCore	UI	plugin	type	SidePanelButtonController	public final class SidePanelButtonController
+WmCore	UI	plugin	var	SidePanelButtonController.hitFrame	public var hitFrame: NSRect?
+WmCore	UI	plugin	init	SidePanelButtonController.init	public init()
+WmCore	UI	plugin	func	SidePanelButtonController.refresh	public func refresh(visible: Bool, monitors: [MonitorInfo], innerGap: Double, outerGap: Double)
+WmCore	UI	plugin	func	SidePanelButtonController.start	public func start(onToggle: @escaping () -> Void, onScroll: ((Int) -> Void)? = nil, edge: SidePanelEdge = .right)
+WmCore	UI	plugin	func	SidePanelButtonController.stop	public func stop()
+WmCore	UI	plugin	type	SidePanelEdge	public enum SidePanelEdge
+WmCore	Windows	plugin	type	AXKernel	public enum AXKernel
+WmCore	Windows	plugin	type	AXKernel.CGWindowSnapshot	public struct CGWindowSnapshot
+WmCore	Windows	plugin	let	AXKernel.CGWindowSnapshot.bounds	public let bounds: Box?
+WmCore	Windows	plugin	let	AXKernel.CGWindowSnapshot.id	public let id: WindowId
+WmCore	Windows	plugin	let	AXKernel.CGWindowSnapshot.layer	public let layer: Int
+WmCore	Windows	plugin	let	AXKernel.CGWindowSnapshot.onScreen	public let onScreen: Bool
+WmCore	Windows	plugin	let	AXKernel.CGWindowSnapshot.ownerName	public let ownerName: String?
+WmCore	Windows	plugin	let	AXKernel.CGWindowSnapshot.pid	public let pid: pid_t
+WmCore	Windows	plugin	func	AXKernel.elementArrayValue	public static func elementArrayValue(_ element: AXUIElement, _ attribute: String) -> [AXUIElement]
+WmCore	Windows	plugin	func	AXKernel.elementValue	public static func elementValue(_ element: AXUIElement, _ attribute: String) -> AXUIElement?
+WmCore	Windows	plugin	func	AXKernel.frame	public static func frame(of element: AXUIElement) -> Box?
+WmCore	Windows	plugin	func	AXKernel.isTrusted	public static func isTrusted(prompt: Bool = false) -> Bool
+WmCore	Windows	plugin	func	AXKernel.parseWindowList	public static func parseWindowList(_ raw: CFArray) -> [CGWindowSnapshot]
+WmCore	Windows	plugin	let	AXKernel.queue	public static let queue = DispatchQueue(label: "wm.ax-coordination")
+WmCore	Windows	plugin	func	AXKernel.stringValue	public static func stringValue(_ element: AXUIElement, _ attribute: String) -> String?
+WmCore	Windows	plugin	func	AXKernel.windowCornerRadius	public static func windowCornerRadius(_ id: WindowId) -> Double?
+WmCore	Windows	plugin	func	AXKernel.windowID	public static func windowID(of element: AXUIElement) -> WindowId?
+WmCore	Windows	plugin	func	AXKernel.windowIDIfWindow	public static func windowIDIfWindow(_ element: AXUIElement) -> WindowId?
+WmCore	Windows	plugin	func	AXKernel.windowList	public static func windowList() -> [CGWindowSnapshot]?
+WmCore	Windows	plugin	type	CaptureManager	public final class CaptureManager
+WmCore	Windows	plugin	type	CaptureManager.WindowCapture	public final class WindowCapture
+WmCore	Windows	plugin	func	CaptureManager.WindowCapture.image	public func image() -> CGImage?
+WmCore	Windows	plugin	var	CaptureManager.authorized	public static var authorized: Bool
+WmCore	Windows	plugin	func	CaptureManager.capture	public func capture(for id: WindowId) -> WindowCapture?
+WmCore	Windows	plugin	init	CaptureManager.init	public init(activeIntervalMs: Double, idleIntervalMs: Double)
+WmCore	Windows	plugin	var	CaptureManager.onFrameArrival	public var onFrameArrival: ((WindowId) -> Void)?
+WmCore	Windows	plugin	func	CaptureManager.refresh	public func refresh()
+WmCore	Windows	plugin	func	CaptureManager.requestAuthorization	public static func requestAuthorization() -> Bool
+WmCore	Windows	plugin	func	CaptureManager.setOverview	public func setOverview(open: Bool)
+WmCore	Windows	plugin	func	CaptureManager.updateIntervals	public func updateIntervals(activeMs: Double, idleMs: Double)
+WmCore	Windows	plugin	type	FocusController	public enum FocusController
+WmCore	Windows	plugin	func	FocusController.focusedWindow	public static func focusedWindow(of appElement: AXUIElement) -> WindowId?
+WmCore	Windows	plugin	type	NewWindowDraft	public struct NewWindowDraft
+WmCore	Windows	plugin	let	NewWindowDraft.appElement	public let appElement: AXUIElement
+WmCore	Windows	plugin	let	NewWindowDraft.classification	public let classification: WindowClass
+WmCore	Windows	plugin	let	NewWindowDraft.element	public let element: AXUIElement
+WmCore	Windows	plugin	let	NewWindowDraft.frame	public let frame: Box
+WmCore	Windows	plugin	let	NewWindowDraft.ownerName	public let ownerName: String
+WmCore	Windows	plugin	let	NewWindowDraft.pid	public let pid: pid_t
+WmCore	Windows	plugin	let	NewWindowDraft.title	public let title: String?
+WmCore	Windows	plugin	let	NewWindowDraft.windowID	public let windowID: WindowId
+WmCore	Windows	plugin	type	SessionEvent	public enum SessionEvent
+WmCore	Windows	plugin	type	TilingMode	public enum TilingMode: String, Codable
+WmCore	Windows	plugin	type	WindowCatalog	public final class WindowCatalog
+WmCore	Windows	plugin	type	WindowCatalog.Scan	public struct Scan
+WmCore	Windows	plugin	var	WindowCatalog.floatingWindowIDs	public var floatingWindowIDs: Set<WindowId>
+WmCore	Windows	plugin	func	WindowCatalog.forget	public func forget(_ id: WindowId)
+WmCore	Windows	plugin	init	WindowCatalog.init	public init(windowList: @escaping (Set<WindowId>) -> [AXKernel.CGWindowSnapshot]? = { _ in AXKernel.windowList() })
+WmCore	Windows	plugin	var	WindowCatalog.records	public private(set) var records: [WindowId: WindowRecord] = [:]
+WmCore	Windows	plugin	func	WindowCatalog.refresh	public func refresh()
+WmCore	Windows	plugin	func	WindowCatalog.refreshAsync	public func refreshAsync(completion: @escaping (Bool) -> Void)
+WmCore	Windows	plugin	func	WindowCatalog.register	public func register(_ record: WindowRecord)
+WmCore	Windows	plugin	let	WindowCatalog.scanQueue	public static let scanQueue = DispatchQueue(label: "wm.catalog-scan", qos: .utility)
+WmCore	Windows	plugin	type	WindowClass	public enum WindowClass
+WmCore	Windows	plugin	type	WindowEvent	public enum WindowEvent
+WmCore	Windows	plugin	type	WindowObserver	public final class WindowObserver
+WmCore	Windows	plugin	func	WindowObserver.addHandler	public func addHandler(_ handler: @escaping (WindowEvent) -> Void)
+WmCore	Windows	plugin	func	WindowObserver.addSessionHandler	public func addSessionHandler(_ handler: @escaping (SessionEvent) -> Void)
+WmCore	Windows	plugin	var	WindowObserver.destroyCheck	public var destroyCheck: ((WindowId) -> Void)?
+WmCore	Windows	plugin	var	WindowObserver.echoCheck	public var echoCheck: ((WindowId) -> Bool)?
+WmCore	Windows	plugin	func	WindowObserver.forget	public func forget(window id: WindowId)
+WmCore	Windows	plugin	init	WindowObserver.init	public init()
+WmCore	Windows	plugin	func	WindowObserver.observeApp	public func observeApp(pid: pid_t, appElement: AXUIElement, windowIDs: [WindowId], catalog: WindowCatalog)
+WmCore	Windows	plugin	var	WindowObserver.onAppLaunched	public var onAppLaunched: ((pid_t) -> Void)?
+WmCore	Windows	plugin	var	WindowObserver.onAppTerminated	public var onAppTerminated: ((pid_t) -> Void)?
+WmCore	Windows	plugin	func	WindowObserver.start	public func start()
+WmCore	Windows	plugin	type	WindowRecord	public final class WindowRecord
+WmCore	Windows	plugin	let	WindowRecord.appElement	public let appElement: AXUIElement
+WmCore	Windows	plugin	let	WindowRecord.classification	public let classification: WindowClass
+WmCore	Windows	plugin	let	WindowRecord.createdAt	public let createdAt: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()
+WmCore	Windows	plugin	let	WindowRecord.element	public let element: AXUIElement
+WmCore	Windows	plugin	var	WindowRecord.frame	public var frame: Box
+WmCore	Windows	plugin	var	WindowRecord.frameObservedAt	public var frameObservedAt: CFAbsoluteTime
+WmCore	Windows	plugin	var	WindowRecord.isFloating	public var isFloating: Bool
+WmCore	Windows	plugin	var	WindowRecord.isNativeFullscreen	public var isNativeFullscreen = false
+WmCore	Windows	plugin	var	WindowRecord.isTiled	public var isTiled: Bool
+WmCore	Windows	plugin	var	WindowRecord.offScreen	public var offScreen = false
+WmCore	Windows	plugin	var	WindowRecord.ownerName	public var ownerName: String
+WmCore	Windows	plugin	let	WindowRecord.pid	public let pid: pid_t
+WmCore	Windows	plugin	func	WindowRecord.resolvedBundleIdentifier	public func resolvedBundleIdentifier() -> String?
+WmCore	Windows	plugin	func	WindowRecord.serverCornerRadius	public func serverCornerRadius() -> Double?
+WmCore	Windows	plugin	var	WindowRecord.spaceID	public var spaceID: Int?
+WmCore	Windows	plugin	var	WindowRecord.tilingMode	public var tilingMode: TilingMode = .tiled
+WmCore	Windows	plugin	var	WindowRecord.title	public var title: String
+WmCore	Windows	plugin	let	WindowRecord.windowID	public let windowID: WindowId
+WmCore	Windows	plugin	var	WindowRecord.writeFailures	public var writeFailures: Int = 0
+WmSelfTests	WmSelfTests	plugin	type	FakePluginHost	public class FakePluginHost: PluginHost
+WmSelfTests	WmSelfTests	plugin	type	FakePluginHost.Decorations	public final class Decorations: WindowDecorationObservation
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.Decorations.facts	public func facts(for id: WindowId?) -> WindowDecorationFacts
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.Decorations.hoverTarget	public func hoverTarget(at point: Point?) -> WindowId?
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.Decorations.interactionFrame	public func interactionFrame() -> Box?
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.Decorations.isParked	public func isParked(_ frame: Box) -> Bool
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.Decorations.observe	public func observe(_ handler: @escaping (WindowDecorationEvent) -> Void)
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.Decorations.snapshot	public var snapshot = WindowDecorationSnapshot()
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.Decorations.windowFrame	public func windowFrame(_ id: WindowId) -> Box?
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.acceptedInputExtensions	public var acceptedInputExtensions: [any InputExtension] = []
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.acceptedLayoutExtensions	public var acceptedLayoutExtensions: [any LayoutExtension] = []
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.acceptedTransitionExtensions	public var acceptedTransitionExtensions: [any TransitionExtension] = []
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.activeIndices	public var activeIndices: [MonitorId: Int] = [:]
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.activeWorkspace	public func activeWorkspace(for monitor: MonitorId) -> Workspace?
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.activeWorkspaceIndex	public func activeWorkspaceIndex(for monitor: MonitorId) -> Int?
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.add	@discardableResult public func add(chord: PluginChordSpec) -> Bool
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.add	@discardableResult public func add(hold: PluginHoldSpec) -> Bool
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.add	@discardableResult public func add(layoutOverride provider: any LayoutOverride) -> Bool
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.add	@discardableResult public func add(optionTap: PluginTapSpec) -> Bool
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.add	@discardableResult public func add(pointer: PluginPointerSpec) -> Bool
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.alignInputFocusToPointer	public func alignInputFocusToPointer()
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.alignedInputFocus	public var alignedInputFocus = false
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.appliedFrames	public var appliedFrames: [(id: WindowId, frame: Box, monitor: MonitorId?, forceSize: Bool)] = []
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.applyFrame	public func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool)
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.assignment	public func assignment(of window: WindowId) -> (monitor: MonitorId, index: Int)?
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.assignments	public var assignments: [WindowId: (monitor: MonitorId, index: Int)] = [:]
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.chords	public var chords: [PluginChordSpec] = []
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.claim	public func claim(inputExtension: any InputExtension) -> Bool
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.claim	public func claim(layoutExtension: any LayoutExtension) -> Bool
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.claim	public func claim(transitionExtension: any TransitionExtension) -> Bool
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.claimFloatingWindow	@discardableResult public func claimFloatingWindow(_ id: WindowId) -> Bool
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.desktopImage	public func desktopImage(for screen: NSScreen) -> CGImage?
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.detachOwnedWindow	public func detachOwnedWindow(_ record: WindowRecord)
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.detached	public var detached: [WindowRecord] = []
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.dismissReservedRegion	public func dismissReservedRegion(on monitor: MonitorId)
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.dismissedRegions	public var dismissedRegions: [MonitorId] = []
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.dispatchFrame	public func dispatchFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId) -> Bool
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.dispatchedFrames	public var dispatchedFrames: [(id: WindowId, frame: Box, monitor: MonitorId)] = []
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.displaceLayoutPins	@discardableResult public func displaceLayoutPins(monitor: MonitorId, workspaceIndex: Int) -> Bool
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.displaced	public var displaced: [(monitor: MonitorId, index: Int)] = []
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.exempt	public var exempt: (any LayoutOverride)?
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.fills	public var fills: [(action: FillAction, monitor: MonitorId, index: Int)] = []
+WmSelfTests	WmSelfTests	plugin	let	FakePluginHost.fixtureMonitor	public static let fixtureMonitor = MonitorInfo(id: 1, workArea: Box(x: 0, y: 0, width: 1000, height: 800), frame: Box(x: 0, y: 0, width: 1000, height: 800))
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.floatingClaims	public var floatingClaims: [WindowId] = []
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.focusRefused	public var focusRefused: Set<WindowId> = []
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.focusRequests	public var focusRequests: [WindowId] = []
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.focusedMonitor	public func focusedMonitor() -> MonitorId?
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.focusedWindowID	public var focusedWindowID: WindowId?
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.holds	public var holds: [PluginHoldSpec] = []
+WmSelfTests	WmSelfTests	plugin	init	FakePluginHost.init	public init()
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.isFloatingWindow	public func isFloatingWindow(_ id: WindowId) -> Bool
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.isPanelWindow	public func isPanelWindow(_ id: WindowId) -> Bool
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.layoutOverrides	public var layoutOverrides: [any LayoutOverride] = []
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.layoutPin	public func layoutPin(monitor: MonitorId, workspaceIndex: Int) -> LayoutPin?
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.layoutPinFrame	public func layoutPinFrame(monitor: MonitorId, workspaceIndex: Int) -> Box?
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.monitors	public var monitors: [MonitorInfo] = []
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.optionTaps	public var optionTaps: [PluginTapSpec] = []
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.overlayRetreats	public var overlayRetreats: [(on: Bool, monitor: MonitorId)] = []
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.parkFrame	public func parkFrame(for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner?) -> Box
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.parkFrame	public func parkFrame(windowSize: (width: Double, height: Double), monitor: MonitorInfo, corner: ParkCorner?) -> Box
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.pointer	public var pointer: Point?
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.pointerLocation	public func pointerLocation() -> Point?
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.pointers	public var pointers: [PluginPointerSpec] = []
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.records	public var records: [WindowId: WindowRecord] = [:]
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.refusals	public var refusals: [String] = []
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.relayout	public func relayout(monitor: MonitorId)
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.relayouts	public var relayouts: [MonitorId] = []
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.releaseFloatingWindow	public func releaseFloatingWindow(_ id: WindowId)
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.releaseLayoutPins	@discardableResult public func releaseLayoutPins(monitor: MonitorId, workspaceIndex: Int) -> Bool
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.releaseOwnedWindow	public func releaseOwnedWindow(_ id: WindowId)
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.releaseSolitaryLayoutPins	@discardableResult public func releaseSolitaryLayoutPins() -> Bool
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.released	public var released: [(monitor: MonitorId, index: Int)] = []
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.releasedFloating	public var releasedFloating: [WindowId] = []
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.releasedOwned	public var releasedOwned: [WindowId] = []
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.requestFocus	@discardableResult public func requestFocus(_ window: WindowId) -> Bool
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.reservedFills	public var reservedFills: [(action: FillAction, monitor: MonitorId)] = []
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.reservedRegionMonitor	public func reservedRegionMonitor(window: WindowId?, at point: Point?) -> MonitorId?
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.reservedRegionMonitor	public var reservedRegionMonitor: MonitorId?
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.setLayoutPinFill	@discardableResult public func setLayoutPinFill(_ action: FillAction, monitor: MonitorId, workspaceIndex: Int) -> Bool
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.setOverlayRetreat	public func setOverlayRetreat(on: Bool, monitorID: MonitorId)
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.setReservedRegionFill	public func setReservedRegionFill(_ action: FillAction, on monitor: MonitorId)
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.setZen	@discardableResult public func setZen(on: Bool) -> Bool
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.solitaryReleaseRelayouts	public var solitaryReleaseRelayouts: [MonitorId] = []
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.solitaryReleases	public var solitaryReleases: [MonitorId] = []
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.spaceID	public func spaceID(for monitor: MonitorId) -> Int?
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.spaceIDs	public var spaceIDs: [MonitorId: Int] = [:]
+WmSelfTests	WmSelfTests	plugin	let	FakePluginHost.windowDecorations	public let windowDecorations: any WindowDecorationObservation = Decorations()
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.workspaces	public func workspaces(for monitor: MonitorId) -> [Workspace]
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.workspacesByMonitor	public var workspacesByMonitor: [MonitorId: [Workspace]] = [:]
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.zenArea	public func zenArea(for monitor: MonitorInfo) -> Box
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.zenRequests	public var zenRequests: [Bool] = []
+WmSelfTests	WmSelfTests	plugin	type	PluginSelfTests	public protocol PluginSelfTests
+WmSelfTests	WmSelfTests	plugin	var	PluginSelfTests.selfTests	static var selfTests: [SelfTestSuite]
+WmSelfTests	WmSelfTests	plugin	type	SelfTest	public struct SelfTest
+WmSelfTests	WmSelfTests	plugin	func	SelfTest.check	public mutating func check(_ expression: Bool, _ message: @autoclosure () -> String = "", line: Int = #line)
+WmSelfTests	WmSelfTests	plugin	func	SelfTest.near	public func near(_ left: Double, _ right: Double) -> Bool
+WmSelfTests	WmSelfTests	plugin	func	SelfTest.run	public static func run(pluginSuites: [SelfTestSuite] = []) -> Int
+WmSelfTests	WmSelfTests	plugin	typealias	SelfTestSuite	public typealias SelfTestSuite = (inout SelfTest) -> Void

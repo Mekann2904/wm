@@ -1,0 +1,145 @@
+import Foundation
+import WmCore
+import WmSelfTests
+
+extension Feature: PluginSelfTests {
+    public static let selfTests: [SelfTestSuite] = [
+        { test in fullscreenCommandRules(&test) },
+        { test in maximizeStateRules(&test) },
+    ]
+}
+
+private func fixture(
+    _ test: inout SelfTest, columns: [[WindowId]] = [[1, 2], [3]], uuid: String? = nil
+) -> (host: FakePluginHost, feature: Feature, directory: URL) {
+    let host = FakePluginHost()
+    var monitor = FakePluginHost.fixtureMonitor
+    if let uuid { monitor = MonitorInfo(id: monitor.id, workArea: monitor.workArea, frame: monitor.frame, uuid: uuid) }
+    host.monitors = [monitor]
+    let workspace = Workspace(id: 1)
+    workspace.state = WorkspaceState(columns: columns, focused: columns.first?.first)
+    host.workspacesByMonitor = [monitor.id: [workspace]]
+    host.assignments = [1: (monitor.id, 0), 2: (monitor.id, 0), 3: (monitor.id, 0)]
+    host.focusedWindowID = 1
+    let directory = URL(fileURLWithPath: NSTemporaryDirectory() + "mac-overflow-maximize-\(UUID().uuidString)", isDirectory: true)
+    let feature = Feature(context: PluginContext(
+        config: Config(), host: host, settings: PluginSettings.fixture([:], plugin: "maximize"), stateDirectory: directory
+    ))
+    test.check(host.layoutOverrides.count == 1, "the plugin registers one layout override")
+    return (host, feature, directory)
+}
+
+func fullscreenCommandRules(_ test: inout SelfTest) {
+    test.check(Ipc.parseArguments(["fullscreen"]) == nil, "fullscreen is no longer a core command")
+    test.check(Ipc.parseArguments(["fullscreen"], pluginCommands: ["fullscreen"]) == Ipc.Request(command: "fullscreen", args: []),
+               "fullscreen parses like a plugin command once installed, keeping its arguments raw")
+    test.check(Ipc.parseArguments(["fullscreen", "off"], pluginCommands: ["fullscreen"]) == Ipc.Request(command: "fullscreen", args: ["off"]),
+               "fullscreen keeps an explicit action")
+    test.check(Feature.commands.map(\.name) == ["fullscreen"], "fullscreen is the plugin's one command, under its moved core name")
+
+    var made = fixture(&test)
+    let host = made.host, feature = made.feature
+    defer { try? FileManager.default.removeItem(at: made.directory) }
+    let bad = feature.fullscreen("bogus")
+    test.check(!bad.ok && bad.error?.contains("expected toggle|on|off") == true, "an unknown action fails with the core's message")
+    test.check(host.relayouts.isEmpty && host.layoutPin(monitor: 1, workspaceIndex: 0) == nil, "a failed action changes nothing")
+
+    test.check(feature.fullscreen("toggle").ok, "toggle succeeds")
+    test.check(host.layoutPin(monitor: 1, workspaceIndex: 0) == LayoutPin(window: 1, solitary: false, releasedByPan: false),
+               "toggle maximizes the focused window through the override port")
+    test.check(host.relayouts == [1] && host.focusRequests == [1], "a maximize relayouts the monitor and refocuses the window")
+    test.check(host.alignedInputFocus, "fullscreen aligns the input focus to the pointer first")
+
+    test.check(feature.fullscreen("on").ok && host.relayouts == [1], "on over an existing maximize relayouts nothing")
+    host.focusedWindowID = 2
+    test.check(feature.fullscreen("toggle").ok, "toggle over a drifted focus succeeds")
+    test.check(host.layoutPin(monitor: 1, workspaceIndex: 0)?.window == 2 && host.relayouts == [1, 1] && host.focusRequests == [1, 2],
+               "toggle with another window focused replaces the maximize")
+    test.check(feature.fullscreen("off").ok, "off succeeds")
+    test.check(host.layoutPin(monitor: 1, workspaceIndex: 0) == nil && host.relayouts == [1, 1, 1],
+               "off unmaximizes and relayouts")
+    test.check(feature.fullscreen("off").ok && host.relayouts == [1, 1, 1], "off with nothing maximized relayouts nothing")
+
+    host.focusedWindowID = nil
+    test.check(feature.fullscreen("toggle").ok && host.layoutPin(monitor: 1, workspaceIndex: 0) == nil,
+               "no focused window is a no-op success")
+}
+
+/// A zen-like provider: a solitary pin of higher precedence.
+private final class SolitaryPins: LayoutOverride {
+    let precedence = 1
+    var pin: LayoutPin?
+    var fills: [FillAction] = []
+    func pin(in workspace: Workspace, monitor: MonitorInfo) -> LayoutPin? { pin }
+    func frame(for pin: LayoutPin, in workspace: Workspace, monitor: MonitorInfo, area: Box) -> Box { area }
+    func setFill(_ action: FillAction, for pin: LayoutPin, in workspace: Workspace, monitor: MonitorInfo) { fills.append(action) }
+    func release(_ pin: LayoutPin, in workspace: Workspace, monitor: MonitorInfo) { self.pin = nil }
+}
+
+func maximizeStateRules(_ test: inout SelfTest) {
+    // The reserved region comes first, as the core's command ordered it.
+    var made = fixture(&test)
+    var host = made.host
+    let feature = made.feature
+    defer { try? FileManager.default.removeItem(at: made.directory) }
+    host.reservedRegionMonitor = 1
+    test.check(feature.fullscreen("on").ok && host.reservedFills.count == 1 && host.reservedFills[0].action == .on
+               && host.reservedFills[0].monitor == 1 && host.relayouts.isEmpty,
+               "the focused panel window takes the fill, not the columns")
+    host.reservedRegionMonitor = nil
+
+    // A solitary pin of a higher precedence takes the fill.
+    let zen = SolitaryPins()
+    host.add(layoutOverride: zen)
+    zen.pin = LayoutPin(window: 1, solitary: true, releasedByPan: true)
+    test.check(feature.fullscreen("toggle").ok && zen.fills == [.toggle] && host.relayouts.isEmpty,
+               "fullscreen in a zen workspace toggles the zen maximize through the host")
+    test.check(host.layoutPin(monitor: 1, workspaceIndex: 0)?.solitary == true, "the plugin's own pin stays out of the zen workspace")
+    zen.pin = nil
+    host.fills.removeAll()
+
+    // The state file: keyed by display identity, Space and workspace id; a fresh
+    // provider over a fresh workspace object with the same key reads it back.
+    let uuid = "1A2B3C4D-5E6F-7000-8000-000000000001"
+    made = fixture(&test, uuid: uuid)
+    host = made.host
+    let pinned = made.feature
+    defer { try? FileManager.default.removeItem(at: made.directory) }
+    host.spaceIDs = [1: 5]
+    test.check(pinned.fullscreen("on").ok, "maximize on a display with a UUID succeeds")
+    let file = made.directory.appendingPathComponent("state.json")
+    let written = try? String(contentsOf: file, encoding: .utf8)
+    test.check(written?.contains("\"display\" : \"\(uuid)\"") == true && written?.contains("\"space\" : 5") == true
+               && written?.contains("\"workspace\" : 1") == true && written?.contains("\"window\" : 1") == true,
+               "the state file records display, Space, workspace and window")
+    let fresh = FakePluginHost()
+    var monitor = FakePluginHost.fixtureMonitor
+    monitor = MonitorInfo(id: 1, workArea: monitor.workArea, frame: monitor.frame, uuid: uuid.lowercased())
+    fresh.monitors = [monitor]
+    let workspace = Workspace(id: 1)
+    fresh.workspacesByMonitor = [1: [workspace]]
+    fresh.spaceIDs = [1: 5]
+    let restored = MaximizePins(state: PluginState(directory: made.directory), host: fresh)
+    test.check(restored.pin(in: workspace, monitor: monitor)?.window == 1, "a restarted plugin reads its pin back for the same key")
+    let other = Workspace(id: 2)
+    test.check(restored.pin(in: other, monitor: monitor) == nil, "another workspace id has no pin")
+    fresh.spaceIDs = [1: 6]
+    let elsewhere = Workspace(id: 1)
+    test.check(restored.pin(in: elsewhere, monitor: monitor) == nil, "another native Space has no pin")
+    fresh.spaceIDs = [1: 5]
+
+    // The engine's releases and carries reach the state.
+    restored.release(LayoutPin(window: 1, solitary: false, releasedByPan: false), in: workspace, monitor: monitor)
+    test.check(restored.pin(in: workspace, monitor: monitor) == nil && restored.records.isEmpty,
+               "the engine releasing the pin drops it and the state file follows")
+    test.check(fresh.relayouts.isEmpty, "an engine-initiated release relayouts nothing: the engine publishes")
+    test.check(restored.maximize(3, in: workspace, monitor: monitor) && fresh.relayouts == [1], "maximizing relayouts the monitor")
+    test.check(!restored.maximize(3, in: workspace, monitor: monitor) && fresh.relayouts == [1], "maximizing the same window again relayouts nothing")
+    let destination = Workspace(id: 7)
+    restored.carry(LayoutPin(window: 3, solitary: false, releasedByPan: false), from: workspace, to: destination, monitor: monitor)
+    test.check(restored.pin(in: workspace, monitor: monitor) == nil && restored.pin(in: destination, monitor: monitor)?.window == 3
+               && restored.records.map(\.workspace) == [7],
+               "a carry moves the pin and its record to the destination workspace")
+    test.check(restored.unmaximize(in: destination, monitor: monitor) && fresh.relayouts == [1, 1] && restored.records.isEmpty,
+               "unmaximize relayouts and clears the state")
+}

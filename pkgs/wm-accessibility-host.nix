@@ -4,29 +4,29 @@
   apple-sdk_14,
 }:
 stdenv.mkDerivation {
-  pname = "mac-overflow-accessibility-host";
+  pname = "wm-accessibility-host";
   version = "1.1.0";
-  src = ./mac-overflow-accessibility-host;
+  src = ./wm-accessibility-host;
 
   buildInputs = [ apple-sdk_14 ];
 
   buildPhase = ''
     runHook preBuild
-    $CC -O2 main.c -framework ApplicationServices -o mac-overflow-overview-host
+    $CC -O2 main.c -framework ApplicationServices -o wm-accessibility-host
     runHook postBuild
   '';
 
   installPhase = ''
     runHook preInstall
-    app="$out/Applications/mac-overflow-overview-host.app"
-    install -Dm555 mac-overflow-overview-host "$app/Contents/MacOS/mac-overflow-overview-host"
+    app="$out/Applications/wm-accessibility-host.app"
+    install -Dm555 wm-accessibility-host "$app/Contents/MacOS/wm-accessibility-host"
     cat > "$app/Contents/Info.plist" <<'EOF'
     <?xml version="1.0" encoding="UTF-8"?>
     <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
     <plist version="1.0"><dict>
-      <key>CFBundleIdentifier</key><string>com.mekann.mac-overflow-overview-host</string>
-      <key>CFBundleName</key><string>mac-overflow-overview-host</string>
-      <key>CFBundleExecutable</key><string>mac-overflow-overview-host</string>
+      <key>CFBundleIdentifier</key><string>com.mekann.wm-accessibility-host</string>
+      <key>CFBundleName</key><string>wm-accessibility-host</string>
+      <key>CFBundleExecutable</key><string>wm-accessibility-host</string>
       <key>CFBundlePackageType</key><string>APPL</string>
       <key>LSUIElement</key><true/>
     </dict></plist>

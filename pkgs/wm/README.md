@@ -48,7 +48,7 @@ pluginSources.Tabs is neither a path nor a derivation
 
 権限は手動で付与する。AeroSpaceとは同時には稼働できない。
 
-1. System Settings > Privacy & Security > Accessibilityで、登録した`mac-overflow-overview-host.app`へ許可する。
+1. System Settings > Privacy & Security > Accessibilityで、登録した`wm-accessibility-host.app`へ許可する。
 2. 初回の`overview on`が要求するScreen Recordingを許可する。拒否中は、overviewは空で開かずにIPC errorを返す。
 3. 初回の壁紙適用が要求するAutomation (System Events) を許可する。拒否中は適用が`daemon.log`に記録されるだけで、他の機能には影響しない。
 4. `wm status`で`accessibilityTrusted`と`screenCaptureAuthorized`が`true`になることを確かめる。

@@ -378,7 +378,6 @@ final class OverviewCoordinator: OverviewPresenting {
         } else if progress <= 0.0 && !isOpen {
             for panel in panels.values {
                 panel.orderOut(nil)
-                panel.resetTransientState()
             }
             stopDisplayLink()
         }
@@ -1080,17 +1079,10 @@ struct OverviewDragGesture {
 }
 
 final class OverlayView: NSView {
-    private struct Backdrop {
-        let source: ObjectIdentifier
-        let pixels: CGSize
-        let image: NSImage?
-    }
-
     private weak var coordinator: OverviewCoordinator?
     private let monitorID: MonitorId
     private var dragWindowID: WindowId?
     private var dragGesture = OverviewDragGesture()
-    private var backdrop: Backdrop?
 
     init(coordinator: OverviewCoordinator, monitorID: MonitorId) {
         self.coordinator = coordinator
@@ -1224,62 +1216,25 @@ final class OverlayView: NSView {
 
         guard let coordinator,
             let screen = window?.screen,
-            let source = coordinator.desktopImage(for: screen),
-            source.width > 0, source.height > 0
+            let image = coordinator.desktopImage(for: screen),
+            image.width > 0, image.height > 0
         else { return }
 
-        let scale = window?.backingScaleFactor ?? 1
-        let pixels = CGSize(
-            width: (bounds.width * scale).rounded(),
-            height: (bounds.height * scale).rounded()
-        )
-        if backdrop?.source != ObjectIdentifier(source) || backdrop?.pixels != pixels {
-            var image: NSImage?
-            if let scaled = Self.scaledBackdrop(source: source, screen: screen, pixels: pixels) {
-                image = NSImage(cgImage: scaled, size: bounds.size)
-            }
-            backdrop = Backdrop(source: ObjectIdentifier(source), pixels: pixels, image: image)
-        }
-        guard let image = backdrop?.image else { return }
-        image.draw(
-            in: bounds,
-            from: .zero,
-            operation: .copy,
-            fraction: 1,
-            respectFlipped: true,
-            hints: nil
-        )
-    }
-
-    static func scaledBackdrop(source: CGImage, screen: NSScreen, pixels: CGSize) -> CGImage? {
-        let width = Int(pixels.width)
-        let height = Int(pixels.height)
-        let space = screen.colorSpace?.cgColorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)
-        guard width > 0, height > 0, let space,
-            let context = CGContext(
-                data: nil,
-                width: width,
-                height: height,
-                bitsPerComponent: 8,
-                bytesPerRow: 0,
-                space: space,
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-            )
-        else { return nil }
-        let scale = max(pixels.width / CGFloat(source.width), pixels.height / CGFloat(source.height))
-        let size = CGSize(width: CGFloat(source.width) * scale, height: CGFloat(source.height) * scale)
-        context.interpolationQuality = .high
+        // The cache decodes at cover size, so the common draw is a 1:1 blit centered on the
+        // screen; anything smaller than the screen still aspect-fills with resampling.
+        let backing = window?.backingScaleFactor ?? 1
+        let covers = CGFloat(image.width) >= bounds.width * backing && CGFloat(image.height) >= bounds.height * backing
+        let scale = covers ? 1 / backing : max(bounds.width / CGFloat(image.width), bounds.height / CGFloat(image.height))
+        let size = CGSize(width: CGFloat(image.width) * scale, height: CGFloat(image.height) * scale)
+        let originX = ((bounds.midX - size.width / 2) * backing).rounded() / backing
+        let originY = ((bounds.midY - size.height / 2) * backing).rounded() / backing
+        context.saveGState()
+        context.translateBy(x: originX, y: originY + size.height)
+        context.scaleBy(x: 1, y: -1)
         context.setBlendMode(.copy)
-        context.draw(
-            source,
-            in: CGRect(
-                x: (pixels.width - size.width) / 2,
-                y: (pixels.height - size.height) / 2,
-                width: size.width,
-                height: size.height
-            )
-        )
-        return context.makeImage()
+        context.interpolationQuality = covers ? .none : .high
+        context.draw(image, in: CGRect(origin: .zero, size: size))
+        context.restoreGState()
     }
 
     private func drawSidebarSlice(

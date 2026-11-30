@@ -6,20 +6,42 @@ import ImageIO
 extension SelfTest {
     mutating func wallpaperCacheRules() {
         check(
-            WallpaperCache.maxPixelSize(width: 1280, height: 832, backingScale: 2) == 2560,
-            "bound is the monitor's longest side in physical pixels (built-in 2x)"
+            WallpaperCache.pixelSize(width: 1280, height: 832, backingScale: 2) == CGSize(width: 2560, height: 1664),
+            "the screen's pixel size is its frame in physical pixels (built-in 2x)"
         )
         check(
-            WallpaperCache.maxPixelSize(width: 1470, height: 957, backingScale: 2) == 2940,
-            "bound follows the frame, not a fixed display size"
+            WallpaperCache.pixelSize(width: 1470, height: 957, backingScale: 2) == CGSize(width: 2940, height: 1914),
+            "the pixel size follows the frame, not a fixed display size"
         )
         check(
-            WallpaperCache.maxPixelSize(width: 3840, height: 2160, backingScale: 1) == 3840,
+            WallpaperCache.pixelSize(width: 3840, height: 2160, backingScale: 1) == CGSize(width: 3840, height: 2160),
             "non-Retina frames use their raw points"
         )
         check(
-            WallpaperCache.maxPixelSize(width: 0, height: 0, backingScale: 2) == 1,
-            "degenerate frames clamp to a 1px bound"
+            WallpaperCache.pixelSize(width: 0, height: 0, backingScale: 2) == CGSize(width: 0, height: 0),
+            "degenerate frames stay degenerate; the bound clamps"
+        )
+        check(
+            WallpaperCache.coverBound(
+                sourceWidth: 5120, sourceHeight: 2880, screen: CGSize(width: 2560, height: 1664)
+            ) == 2959,
+            "a 16:9 picture covering a 16:10 screen decodes to the screen's height"
+        )
+        check(
+            WallpaperCache.coverBound(
+                sourceWidth: 3840, sourceHeight: 2160, screen: CGSize(width: 2560, height: 1440)
+            ) == 2560,
+            "a 16:9 picture covering a 16:9 screen decodes to the screen's width"
+        )
+        check(
+            WallpaperCache.coverBound(
+                sourceWidth: 3440, sourceHeight: 1440, screen: CGSize(width: 2560, height: 1440)
+            ) == 3440,
+            "an ultrawide picture covering a 16:9 screen keeps its width"
+        )
+        check(
+            WallpaperCache.coverBound(sourceWidth: 0, sourceHeight: 0, screen: CGSize(width: 2560, height: 1440)) == 2560,
+            "an unknown source size falls back to the screen's longest side"
         )
 
         let directory = NSTemporaryDirectory() + "/wallpaper-cache-selftest-\(UUID().uuidString)"
@@ -32,31 +54,32 @@ extension SelfTest {
         var calls: [String] = []
         let marker = wallpaperCacheProbeImage()
         check(marker != nil, "the probe image builds")
-        let cache = WallpaperCache { url, bound in
-            calls.append("\(url.lastPathComponent):\(Int(bound))")
+        let cache = WallpaperCache { url, pixels in
+            calls.append("\(url.lastPathComponent):\(Int(pixels.width))x\(Int(pixels.height))")
             return marker
         }
-        func request(_ name: String, _ stamp: Date?, _ bound: CGFloat) -> WallpaperCache.Request {
+        func request(_ name: String, _ stamp: Date?, _ pixels: CGSize) -> WallpaperCache.Request {
             WallpaperCache.Request(
                 url: URL(fileURLWithPath: directory + "/" + name),
                 modifiedAt: stamp,
-                maxPixelSize: bound
+                pixelSize: pixels
             )
         }
+        let wide = CGSize(width: 2560, height: 1440)
+        let tall = CGSize(width: 2560, height: 1664)
         let stamp = Date(timeIntervalSince1970: 1000)
-        let first = cache.image(for: request("desk.png", stamp, 2560))
-        _ = cache.image(for: request("desk.png", stamp, 2560))
-        _ = cache.image(for: request("desk.png", stamp, 1280))
-        _ = cache.image(for: request("desk.png", stamp, 3840))
-        _ = cache.image(for: request("desk.png", Date(timeIntervalSince1970: 2000), 3840))
-        let other = cache.image(for: request("other.png", nil, 2560))
+        let first = cache.image(for: request("desk.png", stamp, wide))
+        _ = cache.image(for: request("desk.png", stamp, wide))
+        _ = cache.image(for: request("desk.png", stamp, tall))
+        _ = cache.image(for: request("desk.png", Date(timeIntervalSince1970: 2000), tall))
+        let other = cache.image(for: request("other.png", nil, wide))
         check(
             first === marker && other === marker,
             "the cache returns the decoded image itself, not a copy"
         )
         check(
-            calls == ["desk.png:2560", "desk.png:3840", "desk.png:3840", "other.png:2560"],
-            "same key hits, smaller bound hits, larger bound and mtime change re-decode"
+            calls == ["desk.png:2560x1440", "desk.png:2560x1664", "desk.png:2560x1664", "other.png:2560x1440"],
+            "same key hits; another screen size and an mtime change re-decode"
         )
 
         var failedCalls = 0
@@ -64,7 +87,7 @@ extension SelfTest {
             failedCalls += 1
             return nil
         }
-        let broken = request("broken.png", nil, 2560)
+        let broken = request("broken.png", nil, wide)
         _ = failing.image(for: broken)
         _ = failing.image(for: broken)
         check(
@@ -79,11 +102,11 @@ extension SelfTest {
         let memo = WallpaperCache(decode: { _, _ in marker }, now: { clock })
         _ = memo.request(key: desktop) {
             lookups.append("desktop")
-            return request("desk.png", stamp, 2560)
+            return request("desk.png", stamp, wide)
         }
         let again = memo.request(key: desktop) {
             lookups.append("desktop")
-            return request("desk.png", stamp, 2560)
+            return request("desk.png", stamp, wide)
         }
         _ = memo.request(key: laptop) {
             lookups.append("laptop")
@@ -94,13 +117,13 @@ extension SelfTest {
             return nil
         }
         check(
-            again == request("desk.png", stamp, 2560) && lookups == ["desktop", "laptop"],
+            again == request("desk.png", stamp, wide) && lookups == ["desktop", "laptop"],
             "a screen resolves its wallpaper file once per interval, a missing one too"
         )
         clock = clock.addingTimeInterval(WallpaperCache.resolveInterval + 0.5)
         _ = memo.request(key: desktop) {
             lookups.append("desktop")
-            return request("desk.png", stamp, 2560)
+            return request("desk.png", stamp, wide)
         }
         check(
             lookups == ["desktop", "laptop", "desktop"],
@@ -109,7 +132,7 @@ extension SelfTest {
 
         let bigPath = directory + "/big.png"
         wallpaperCacheProbeWritePNG(path: bigPath, width: 4000, height: 2000)
-        if let big = WallpaperCache.decode(url: URL(fileURLWithPath: bigPath), maxPixelSize: 512) {
+        if let big = WallpaperCache.decode(url: URL(fileURLWithPath: bigPath), pixelSize: CGSize(width: 512, height: 256)) {
             check(
                 big.width == 512 && big.height == 256,
                 "oversized sources decode directly at the bound, aspect preserved"
@@ -119,7 +142,7 @@ extension SelfTest {
         }
         let smallPath = directory + "/small.png"
         wallpaperCacheProbeWritePNG(path: smallPath, width: 64, height: 32)
-        if let small = WallpaperCache.decode(url: URL(fileURLWithPath: smallPath), maxPixelSize: 512) {
+        if let small = WallpaperCache.decode(url: URL(fileURLWithPath: smallPath), pixelSize: CGSize(width: 512, height: 256)) {
             check(
                 small.width == 64 && small.height == 32,
                 "sources within the bound decode at native size (no upscale)"

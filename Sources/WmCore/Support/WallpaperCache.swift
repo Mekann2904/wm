@@ -7,7 +7,7 @@ final class WallpaperCache {
     struct Request: Equatable {
         let url: URL
         let modifiedAt: Date?
-        let maxPixelSize: CGFloat
+        let pixelSize: CGSize
     }
 
     struct ScreenKey: Hashable {
@@ -28,7 +28,7 @@ final class WallpaperCache {
 
     private struct Entry {
         let modifiedAt: Date?
-        let maxPixelSize: CGFloat
+        let pixelSize: CGSize
         let image: CGImage?
     }
 
@@ -37,14 +37,14 @@ final class WallpaperCache {
         let request: Request?
     }
 
-    private let decode: (URL, CGFloat) -> CGImage?
+    private let decode: (URL, CGSize) -> CGImage?
     private let now: () -> Date
     private var entries: [String: Entry] = [:]
     private var resolutions: [ScreenKey: Resolution] = [:]
     private let lock = NSLock()
 
     init(
-        decode: @escaping (URL, CGFloat) -> CGImage? = WallpaperCache.decode(url:maxPixelSize:),
+        decode: @escaping (URL, CGSize) -> CGImage? = WallpaperCache.decode(url:pixelSize:),
         now: @escaping () -> Date = Date.init
     ) {
         self.decode = decode
@@ -72,19 +72,18 @@ final class WallpaperCache {
 
     func image(for request: Request) -> CGImage? {
         let path = request.url.path
-        let bound = max(1, request.maxPixelSize)
         lock.lock()
         if let cached = entries[path], cached.modifiedAt == request.modifiedAt,
-            cached.maxPixelSize >= bound
+            cached.pixelSize == request.pixelSize
         {
             lock.unlock()
             return cached.image
         }
         lock.unlock()
 
-        let image = decode(request.url, bound)
+        let image = decode(request.url, request.pixelSize)
         lock.lock()
-        entries[path] = Entry(modifiedAt: request.modifiedAt, maxPixelSize: bound, image: image)
+        entries[path] = Entry(modifiedAt: request.modifiedAt, pixelSize: request.pixelSize, image: image)
         lock.unlock()
         return image
     }
@@ -95,7 +94,7 @@ final class WallpaperCache {
         return Request(
             url: url,
             modifiedAt: modifiedAt,
-            maxPixelSize: maxPixelSize(
+            pixelSize: pixelSize(
                 width: screen.frame.width,
                 height: screen.frame.height,
                 backingScale: screen.backingScaleFactor
@@ -103,18 +102,30 @@ final class WallpaperCache {
         )
     }
 
-    static func decode(url: URL, maxPixelSize: CGFloat) -> CGImage? {
+    static func decode(url: URL, pixelSize: CGSize) -> CGImage? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let properties = CGImageSourceCopyProperties(source, nil) as? [CFString: Any]
+        let sourceWidth = (properties?[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0
+        let sourceHeight = (properties?[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 0
+        let bound = coverBound(sourceWidth: sourceWidth, sourceHeight: sourceHeight, screen: pixelSize)
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+            kCGImageSourceThumbnailMaxPixelSize: bound,
         ]
         return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     }
 
-    static func maxPixelSize(width: Double, height: Double, backingScale: Double) -> CGFloat {
-        max(max(width, height) * max(backingScale, 1), 1)
+    static func coverBound(sourceWidth: Int, sourceHeight: Int, screen: CGSize) -> CGFloat {
+        let fallback = max(screen.width, screen.height).rounded(.up)
+        guard sourceWidth > 0, sourceHeight > 0 else { return max(fallback, 1) }
+        let scale = max(screen.width / CGFloat(sourceWidth), screen.height / CGFloat(sourceHeight))
+        return max((CGFloat(max(sourceWidth, sourceHeight)) * scale).rounded(.up), 1)
+    }
+
+    static func pixelSize(width: Double, height: Double, backingScale: Double) -> CGSize {
+        let scale = CGFloat(max(backingScale, 1))
+        return CGSize(width: (CGFloat(width) * scale).rounded(), height: (CGFloat(height) * scale).rounded())
     }
 }

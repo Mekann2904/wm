@@ -1,6 +1,6 @@
 # 開発
 
-このfileは、このrepositoryを変える人向けのdocである。buildは`swift build -Xswiftc -swift-version -Xswiftc 5`と`nix-build`の2つで、nixの`checkPhase`が下のgateを走らせる。使う人向けのdocは[README](../README.md)にある。
+このfileは、このrepositoryを変える人向けのdocである。buildは`swift build -Xswiftc -swift-version -Xswiftc 5`と`nix-build`の2つで、nixの`checkPhase`が下のgateを走らせる。使う人向けは[README](../README.md)。
 
 ## 開発
 
@@ -8,14 +8,13 @@
 
 ```bash
 nix-build -E 'with import <nixpkgs> {}; callPackage ./pkgs/mac-overflow-overview.nix {}'
-result/bin/mac-overflow-overview --self-test
 ```
 
-`checkPhase`も`--self-test`を走らせる。出力は`model tests passed`の1行である。AXとScreenCaptureKitの実機挙動は手動で確かめる。`--self-test`と`--bench`は`Sources/OverflowSelfTests/`のmoduleに入る。
+`overflow-diagnostics --bench`、`--bench-scan`、`--bench-probe`、`--bench-tick`がrelease buildの計測 (fixtureはAXに書かない。`BENCH_ROUNDS=n`で`--bench`を同一processで反復し`sample`に載る)。`checkPhase`がbuildした`overflow-diagnostics --self-test`を走らせる。installされるbinaryにはsuiteもbenchもlinkしない (`tests/nix-minimal-core.sh`が`nm`で確かめる)。出力は`model tests passed`の1行で、AXとScreenCaptureKitの実機挙動は手動で確かめる。coreのsuiteは`Sources/OverflowSelfTests/`、benchと診断の入口は`tests/`に入る。barのsuiteは`Sources/OverflowSelfTests/Bar/`にあり、生成物の`OptionalSuites.swift`が`barSuites()`で呼ぶ (pluginのないbuildではこのdirectoryをcompileせず、`barSuites()`は空)。checkoutでは`swift build && "$(swift build --show-bin-path)/overflow-diagnostics" --self-test`が同じsuiteをpluginのsuiteごと走らせる。
 
-pi拡張の報告形式は、checkoutでは`plugins/AgentMonitor/integrations/pi-agent-state.ts`から、installされたbinaryでは`../share/mac-overflow-overview/AgentMonitor/integrations/pi-agent-state.ts`から読んで確かめる。
+pi拡張の報告形式は、checkoutでは`plugins/AgentMonitor/integrations/pi-agent-state.ts`から、install済みbinaryでは`../share/mac-overflow-overview/AgentMonitor/integrations/pi-agent-state.ts`で確かめる。
 
-`--config`を読むのは先頭の2引数だけで、`--self-test`、`--bench`、one-shot commandは`PATH`を受け取って無視する。
+`--config`を読むのは先頭の2引数だけである。
 
 ### runtime test
 
@@ -30,7 +29,7 @@ tests/runtime-panel.sh
 tests/runtime-wallpaper.sh
 ```
 
-どれもpackage rootから実行し、実機とscreen unlockが要る。lock中はskip (exit 2) する。`SessionSight`がlock中の破壊を禁じるので、unlock後の追従は`runtime-recovery.sh`、`prepare-restart`を跨ぐ構造は`runtime-restart.sh`が検証する。`runtime-place-latency.sh`はkittyとkittenを要し、2枚以上のdisplayで`--monitor DISPLAY_ID`を省略するとexit 2する。予算は既定100msで`TILING_MS`で調整する。
+どれもpackage rootから実行し、実機とscreen unlockが要る。lock中はskip (exit 2) する。`SessionSight`がlock中を禁じるので、unlock後の追従は`runtime-recovery.sh`、`prepare-restart`を跨ぐ構造は`runtime-restart.sh`が検証する。`runtime-place-latency.sh`はkittyとkittenを要し、2枚以上のdisplayで`--monitor DISPLAY_ID`を省略するとexit 2する。予算は既定100msで`TILING_MS`で調整する。
 
 ### 開発のloop
 
@@ -39,41 +38,41 @@ SwiftPMはpackage rootの上のdirectoryを見られないので、開発中は`
 ```sh
 ln -s ~/cfg/wm-plugins/Tabs plugins/Tabs
 python3 tools/plugin-list.py --emit-swift > Sources/CLI/InstalledPlugins.swift
-swift package purge-cache && swift build && .build/debug/mac-overflow-overview --self-test
+swift package purge-cache && swift build && "$(swift build --show-bin-path)/overflow-diagnostics" --self-test
 git checkout Sources/CLI/InstalledPlugins.swift && rm plugins/Tabs
 ```
 
 `plugin-list.py`は選択なしなら`plugins/`の全directory (symlinkを含む) を選ぶ。`Sources/CLI/InstalledPlugins.swift`はcommitされた生成物で、nix buildは毎回それを`plugins/`の内容と突き合わせてbuildする。だから最後の行で両方を戻し、tracked fileかsymlinkのどちらかだけを残す。
 
-Releaseはnixのcallだけで、どちらの経路でもtracked fileは編集しない。このcheckoutから自分のpluginだけをbuildするには次を使う。
+Releaseはnixのcallだけである。このcheckoutから自分のpluginだけをbuildするには次を使う。
 
 ```sh
 nix-build -E 'with import <nixpkgs> {}; callPackage ./pkgs/mac-overflow-overview.nix { pluginSources.Tabs = ./wm-plugins/Tabs; }'
 result/bin/mac-overflow-overview usage
-result/bin/mac-overflow-overview --self-test
 ```
 
-`plugins = []`はcoreだけのbinary、`plugins = [ "Tabs" ]`は外部plugin 1つだけのbinaryになり、両方でもbuildする。新しい世代へ切り替える前に`prepare-restart`を送り、駐機windowはSIGTERMでも`shutdownRestore`が戻す。
+`plugins = []`はcoreだけのbinary (status barのhostも入らない)、`plugins = [ "Tabs" ]`は外部plugin 1つだけのbinaryになり、両方でもbuildする。新しい世代へ切り替える前に`prepare-restart`を送り、駐機windowはSIGTERMでも`shutdownRestore`が戻す。
 
-`python3 tools/concurrency-warnings.py --out DIR`は`-strict-concurrency=complete`で`-emit-sil -wmo`をcompileし、診断を行・file・summaryに分ける (`-typecheck`はSILの隔離検査を飛ばす)。`@MainActor`の注釈はまだ足していない。
+`tools/concurrency-warnings.py --out DIR`は`-strict-concurrency=complete`のSIL診断を行・file・summaryに分ける (`-typecheck`は隔離検査を飛ばす)。`@MainActor`はまだ足していない。
 
 ### gate
 
 `checkPhase`は次のgateを走らせる。
 
-- `python3 tools/layer-gate.py`はmoduleごとのSILと各fileが書いた型名からdirectory間の参照を読み、層順序 (`Model`、`Support`、`Spaces`、`Windows`/`Persistence`/`Slide`、`Contract`、`Bar`、`Engine`、`UI`、`Daemon`/`OverflowSelfTests`、`Plugins`、`CLI`) の上向き参照が`tools/layer-baseline.tsv`に載った対の外にないことを確かめる。`Plugins`は各plugin directoryが入る予約rankで、pluginが別のpluginを名指すと`plugin A uses plugin B`で落ちる。対が解消したら行を消す。毎回、`Model/`に`Engine`と`CapsOverlay.Feature`、`Wallpaper/`に`CapsOverlay.Feature`を足したコピーも拒む。
+- `python3 tools/layer-gate.py`はmoduleごとのSILと各fileが書いた型名からdirectory間の参照を読み、層順序 (`Model`、`Support`、`Spaces`、`Windows`/`Persistence`、`Contract`、`Bar`、`Engine`、`UI`、`Daemon`/`OverflowSelfTests`、`Plugins`、`CLI`) の上向き参照が`tools/layer-baseline.tsv`に載った対の外にないことを確かめる。`Plugins`はplugin directoryの予約rankで、別のpluginを名指すと`plugin A uses plugin B`で落ちる。対が解消したら行を消す。毎回、`Model/`に`Engine`と`CapsOverlay.Feature`、`Wallpaper/`に`CapsOverlay.Feature`を足したコピーも拒む。
 - `python3 tools/readme-tables.py --check`は`docs/development.md`の構成表が`Sources/`、`plugins/`、`tests/`の全fileを1回ずつ挙げ、`README.md`の設定キー表が`Config.swift`と`plugins/`の`PluginSettings` accessorに一致し、両fileのリンクが解決し、`README.md`が20480 byte、`docs/development.md`が32768 byte以下であることを確かめる。`--write --config DIR`が設定キー表を`README.md`へ書く (DIRは`tools/config-usage.py --out`)。`--self-test`が両fileのfixtureで同じ規則を確かめる。
 - `python3 tools/nix-settings.py --check`は`--write`が`Config.swift`のkey表と`plugins/`のaccessorから`pkgs/mac-overflow-overview-settings.nix`を作り、commitされたfileと違えば落ちる。keyやpluginを足すとき、defaultや範囲を変えるときに走らせる。
 - `python3 tools/config-render-check.py`は`tests/nix-config-fixture.nix`の`settings`をrenderして`SelfTestConfigRender.swift`のliteralと突き合わせ、`refused`の2つがkeyのpath付きの評価errorで落ちることも確かめる。`--write`がliteralを書き直す。`nix-instantiate`が要る。
-- `python3 tools/apple-api.py --check`はSDKの定数ごとに受け持ちが1つあり、`handled`の証拠のfileがその定数を使い、`covered`の先が`handled`で、製品fileがSDKの値を文字列で書き直さないことを確かめる。SDKが変わったら`--update`が定数を写し直す。受け持ちの行を1つ消したコピーも拒む。
+- `python3 tools/apple-api.py --check`はSDKの定数ごとに受け持ちが1つあり、`handled`の証拠のfileがその定数を使い、`covered`の先が`handled`で、製品fileはSDKの値を文字列で書かない。SDKが変わったら`--update`が定数を写し直す。受け持ちの行を1つ消したコピーも拒む。
 - `python3 tools/plugin-api.py --check`は`tools/plugin-api.tsv`をtext走査で作り直して突き合わせ (`--write`)、`modules/api`だけに対して`Engine`、`DaemonMain`、plugin moduleを名指す3つのprobeが拒まれ、`tests/fixture-plugin/`がcompileできることを確かめる。
 - `python3 embed-svg.py --check`はpluginの`Assets/*.svg`とcommitされた`EmbeddedBarAssets.swift`を`plugins/<Name>`、なければ`external/<Name>`で比べる。`--write`は`plugins/`の下にしか書かない。
-- `python3 tools/window-managers.py --check`は3つのTSVから`docs/other-window-managers.md`の表と対比図5枚を作り、一致を確かめる (`--write`)。`--verify-source <project>=<dir>`は`path:line`がそのcommitのtreeにあることを確かめる。
-- `python3 tools/diagrams.py --check --pele PATH`は`docs/diagrams/*.mmd`を描いたSVGがsourceと一致し、`docs/*.md`が全SVGを表示することを確かめる。`--write`が描き直し、peleは`tools/pele.nix`でbuildする。
+- `python3 tools/window-managers.py --check`は3つのTSVから`docs/other-window-managers.md`の表と対比図5枚を作り、一致を確かめる (`--write`)。`--verify-source <project>=<dir>`は`path:line`をそのcommitのtreeで確かめる。
+- `python3 tools/diagrams.py --check --pele PATH`は`docs/diagrams/*.mmd`のSVGがsourceと一致し、`docs/*.md`が全SVGを表示することも確かめる。`--write`が描き直す (peleは`tools/pele.nix`)。
+- `bash tests/nix-minimal-core.sh`はminimal coreのmatrixを3つのbuild (`plugins = []`、既定、`plugins = []` + `tests/fixture-plugin`を`pluginSources`に渡した外部plugin入り) で確かめる (`nix-build`が要る。出力のpathを3つ渡せばbuildせずに走る)。coreから出した7つの機能 (active border、bar、transitions、input profile、`measure-corners`、maximize、zen) のsymbolが`plugins = []`のbinaryにlinkされず既定のbinaryに入ること、`fullscreen`・`zen`・`measure-corners`が`plugins = []`のbinaryにexit 2で拒まれ既定のbinaryの`usage`に1回だけ載ること、外部pluginの`fixture:ping`が外部plugin入りのbuildにだけ載ること、どのbuildにもself-test moduleが入らないことを確かめ、3つのbinaryのbyte数を出す
 
 ## pluginを書く
 
-pluginはdirectory 1つと、それが作るSwift module 1つである (directory名がmodule名)。barは`Sources/OverflowKit/Bar/`のcoreで、pluginではない。入口は`Plugin.swift`の`public final class Feature` 1つだけで、`OverflowPlugin` (daemon half)、`BarPlugin` (bar half)、またはその両方にconformする (`tools/plugin-list.py`がそう要求する)。状態は`Feature`が所有し、engineの操作は`PluginContext.host` (`PluginHost`) 越しにだけ呼ぶ。daemonがpluginごとに1つのhandleを作り、`init(context:)`にも`reload(context:)`にも同じものを渡す。最小のfileは次の1つで、`tests/fixture-plugin/`にself-test付きの例がある。
+pluginはdirectory 1つと、それが作るSwift module 1つである (directory名がmodule名)。barは`Sources/OverflowKit/Bar/`のcoreで (pluginを1つでも選んだbuildだけに入る)、pluginではない。入口は`Plugin.swift`の`public final class Feature` 1つだけで、`OverflowPlugin` (daemon half)、`BarPlugin` (bar half)、またはその両方にconformする (`tools/plugin-list.py`がそう要求する)。状態は`Feature`が所有し、engineの操作は`PluginContext.host` (`PluginHost`) 越しに呼ぶ。daemonはpluginごとに1つのhandleを`init(context:)`と`reload(context:)`に渡す。最小の例は`tests/fixture-plugin/`にある。
 
 ```swift
 import OverflowKit
@@ -99,9 +98,9 @@ textでしか閉じられないものを`tools/plugin-list.py --check`が両方�
 - `@testable`も`@_spi`も書かない (`OverflowKit`は`OverflowSelfTests`のために`-enable-testing`でcompileされるので、`@testable import OverflowKit`はinternalをすべて晒す)
 - `audience`が`cli`の宣言 (`App`とそのmember) を書かない。CLIのentry pointで、compilerはpluginからこれを見せてしまう
 
-pluginから見えるのは`tools/plugin-api.tsv`の`audience`が`plugin`の行だけ。この表は`OverflowKit`と`OverflowSelfTests`のpublicな宣言とmemberを1行ずつ並べたもの (`tools/plugin-api.py --write`) で、2つのversion間のdiffが移行costである。
+pluginから見えるのは`tools/plugin-api.tsv`の`audience`が`plugin`の行だけ。この表 (`tools/plugin-api.py --write`) は両moduleのpublic宣言とmemberを1行ずつ並べ、2つのversion間のdiffが移行costである。
 
-build treeでは`tools/plugin-list.py --check`が各名前を`plugins/<Name>`と`external/<Name>`の2つのrootで解決し、どちらにも同じ規則を課す。pluginを外すとmoduleごとlinkされないので、そのcommandはusageにもdispatchにも現れない。
+build treeでは`tools/plugin-list.py --check`が各名前を`plugins/<Name>`と`external/<Name>`で解決し、同じ規則を課す。pluginを外すとmoduleごとlinkされないので、commandはusageにもdispatchにも現れない。
 
 ### daemonが呼ぶ順
 
@@ -113,7 +112,9 @@ build treeでは`tools/plugin-list.py --check`が各名前を`plugins/<Name>`と
 
 commandは`static let commands: [PluginCommandSpec]`に`Feature.make("usage", on: Feature.self) { feature, args in ... }`で宣言する。名前は`usage`の先頭語の`<plugin>:<verb>`で、`<plugin>`は公開名 (`tools/plugin-list.py`がmodule名から導く。`CapsOverlay`なら`caps-overlay`)、`<verb>`は小文字・数字・`-`の空でない並び。coreのcommand名に`:`はなく、pluginはそれを名前に使えない。daemonは`DaemonDelegate.init`で、まずinstall済みpluginの`commands`を`engine.add(command:owner:)`で`PluginCommands`へ登録し、それからどのpluginの`init(context:)`も`engine.serving(<plugin>)`のもとで呼ぶ。規則に反する名前と同じ名前の2回目の登録はstderrに1行 (plugin名・usage・規則) を出して拒まれ、pluginはそのcommandなしで動く。
 
-chordも同じである。`init(context:)`の中で`context.host.add(chord: PluginChordSpec(keyCode:modifiers:request:isEnabled:))`を呼ぶ。`keyCode`はCarbonの`kVK_…`、`modifiers`は`ChordModifiers` (`command`、`alternate`、`control`、`shift`。eventのflagsとの完全一致)、`request`は発火するcommand、`isEnabled`はlookupのたびに呼ばれる。既定のchord (`KeyBindings.default`)、英数key (key code 102。coreのmodal layer)、先に登録したpluginのあるchordは拒まれてstderrに1行 (owner、chord、規則。先のownerがいる場合は両者のownerとcommand) を出し、そのchordなしで動く。構築の間以外の`add(chord:)`も拒まれる。lookupはuserの`[binds]`、pluginのchord、既定の順で、`[binds]`のcommand名にはinstall済みpluginのcommand名が使える (chordを持たないcommandも)。
+chordも同じである。`init(context:)`の中で`context.host.add(chord: PluginChordSpec(keyCode:modifiers:request:isEnabled:))`を呼ぶ。`keyCode`はCarbonの`kVK_…`、`modifiers`は`ChordModifiers` (`command`、`alternate`、`control`、`shift`。eventのflagsとの完全一致)、`request`は発火するcommand、`isEnabled`はlookupのたびに呼ばれる。英数key (key code 102。holdのkey) と先に登録したpluginのあるchordは拒まれてstderrに1行 (owner、chord、規則。先のownerがいる場合は両者のownerとcommand) を出し、そのchordなしで動く。構築の間以外の`add(chord:)`も拒まれる。lookupはuserの`[binds]`、pluginのchordの順で、`[binds]`のcommand名にはinstall済みpluginのcommand名が使える (chordを持たないcommandも)。coreの既定chord表は空で、このrepositoryが同梱する67 chordは`input-profile` pluginの表である。
+
+holdとpointerも同じ2つのregistryを通る。`context.host.add(hold: PluginHoldSpec(keyCode:window:request:))`はmodal keyを1つ持ち、そのkeyを修飾子なしで押している間のkeyDownを`request(keyCode)`が答え、`window`秒以内にkeyを使わずに離すとtapを再送する。`context.host.add(pointer: PluginPointerSpec(modifiers:wheelAllowsShift:clickAllowsShift:wheel:click:))`はwheelとleft/right clickを持ち、修飾子が`modifiers`と一致するときだけ消費して、batchのstep数と(右か、Shiftか)を`wheel`/`click`に渡す。どちらもownerは1つで、2人目は拒まれてstderrに1行を出し、構築の間以外の`add(hold:)`/`add(pointer:)`も拒まれる。specがないkeyはそのままappへ通り、`[binds]`は変わらず効く。
 
 ```swift
 _ = context.host.add(
@@ -140,9 +141,9 @@ floating windowはownerごとの主張である。`context.host.claimFloatingWin
 - `start()`はpanelを作った後、plugin順に1回ずつ
 - `stop()`は逆向き
 
-itemは`NSView`で、`extent` (`.center`・`.leading`・`.heading`・`.body`は幅、`.section`は高さ)、`onExtentChanged`、`popupTitle`、`press(_:at:)`、`shown()`、`hidden()`を持つ。`popupTitle`はpopupのtitle stripに出すiconとlabel (`PopupTitle`) で、既定はnil。popupのtitleは`.body` itemの`popupTitle`、なければ`.heading`・`.section` itemの順で最初の`popupTitle` (`PopupView.title`)。`extent == 0`のitemにはframeもpressも与えられないので、何も出さないpluginは0を返す。`extent`が変わったら`onExtentChanged?()`を呼ぶと、そのsurfaceがlayoutし直される。displayの再構築とpopupの開き直しでは`makeItem(for:)`をもう一度呼び、置かれていたitemには`hidden()`を呼ぶ。`press(_:at:)`のpointはitem自身の座標で、stripは左右のclickを、popupは左clickだけを届ける。`.center`はdisplayのstrip中央に置かれ、plugin順で最初に返した1つだけが置かれる。そのframeへのpressがpopupの開閉handleで、`extent`はlabelのhit幅の2倍 (左右に余白)。`.body`はpopupの左columnで、popupの高さは`.body`があれば44ptのtitle strip + その`extent`、`.body`がなく`.section`だけならその積み上げ (`BarGeometry.popupHeight`)。収まらない`.section`は置かれない。`.body`も`.section`も置かれないpopupは列を持たず、開かない。`.leading`列の右端は中央slotの左端 (notch画面はnotch左端との手前) から8pt内側。barは内蔵のitemを持たず、5つのslotはplugin順に、pluginのitemだけで埋まる。
+itemは`NSView`で、`extent` (`.center`・`.leading`・`.heading`・`.body`は幅、`.section`は高さ)、`onExtentChanged`、`popupTitle`、`press(_:at:)`、`shown()`、`hidden()`を持つ。`popupTitle`はpopupのtitle stripに出すiconとlabel (`PopupTitle`) で、既定はnil。popupのtitleは`.body` itemの`popupTitle`、なければ`.heading`・`.section` itemの順で最初の`popupTitle` (`PopupView.title`)。`extent == 0`のitemは置かれない。`extent`が変わったら`onExtentChanged?()`を呼ぶと、そのsurfaceがlayoutし直される。displayの再構築とpopupの開き直しでは`makeItem(for:)`をもう一度呼び、置かれていたitemには`hidden()`を呼ぶ。`press(_:at:)`のpointはitem自身の座標で、stripは左右のclickを、popupは左clickだけを届ける。`.center`はdisplayのstrip中央に置かれ、plugin順で最初に返した1つだけが置かれる。そのframeへのpressがpopupの開閉handleで、`extent`はlabelのhit幅の2倍 (左右に余白)。`.body`はpopupの左columnで、popupの高さは`.body`があれば44ptのtitle strip + その`extent`、`.body`がなく`.section`だけならその積み上げ (`BarGeometry.popupHeight`)。収まらない`.section`は置かれない。`.body`も`.section`も置かれないpopupは列を持たず、開かない。`.leading`列の右端は中央slotの左端 (notch画面はnotch左端との手前) から8pt内側。barは内蔵のitemを持たず、5つのslotはplugin順に、pluginのitemだけで埋まる。
 
-commandはdaemonのinstanceで走るので、`BarPlugin`だけのpluginはcommandを持てない。`plugins = []`のbuildではbarにitemが1つも乗らず、stripは空で、中央slotも置かれないからpopupは開かない。既定のplugin順では`BarClock`がclockとcalendar bodyを、`AgentMonitor`がagent cardを、`Dns`がDNS cardを、`ControllerMode`がcontroller cardを供給する。
+commandはdaemonのinstanceで走るので、`BarPlugin`だけのpluginはcommandを持てない。barのhostはpluginを1つでも選んだbuildにだけ入る (`Dns`のようなbarだけのpluginが`bar`のために要るから)。pluginが1つもないbuildには`bar`がなく、usageにも載らず、unknown commandとしてexit 2する。既定のplugin順では`BarClock`がclockとcalendar bodyを、`AgentMonitor`がagent cardを、`Dns`がDNS cardを、`ControllerMode`がcontroller cardを供給する。
 
 ### repositoryの外のbar plugin
 
@@ -150,7 +151,7 @@ bar pluginも`pluginSources.<Name>`でrepositoryの外から渡せる。director
 
 ### self-test
 
-self-testはpluginのdirectoryに置く自由関数 (`func name(_ test: inout SelfTest)`) で、`extension Feature: PluginSelfTests`の`static let selfTests: [SelfTestSuite]`に並べる。`--self-test`はcoreのsuiteの後にこれらを走らせる (`SelfTest.run(pluginSuites:)`)。pluginのdirectory内で`extension SelfTest`を書くとそのblockは`OverflowSelfTests`に帰属し、pluginの型を使った時点で`OverflowSelfTests uses <Name>`としてlayer gateが落とす。
+self-testはpluginのdirectoryに置く自由関数 (`func name(_ test: inout SelfTest)`) で、`extension Feature: PluginSelfTests`の`static let selfTests: [SelfTestSuite]`に並べる。`overflow-diagnostics --self-test`はcoreのsuiteの後にこれらを走らせる (`SelfTest.run(pluginSuites:)`)。pluginのsuiteはsuite専用のmoduleとしてbuildし、productのplugin moduleには入れない。suiteはpolicyのある側に置く: 既定の67 chord、英数長押しのmove・pan・workspace、Option+wheel/clickの規則は`plugins/InputProfile/SelfTestInputProfile.swift`にあり、coreの`SelfTestKeyBindings.swift`と`SelfTestEngine.swift`は`[binds]`の解決と、specがないときに入力を素通りさせるmechanismだけを持つ。pluginのdirectory内で`extension SelfTest`を書くとそのblockは`OverflowSelfTests`に帰属し、pluginの型を使った時点で`OverflowSelfTests uses <Name>`としてlayer gateが落とす。
 
 ### このrepositoryにpluginを足す
 
@@ -169,26 +170,31 @@ self-testはpluginのdirectoryに置く自由関数 (`func name(_ test: inout Se
 | ディレクトリ | ファイルと役割 |
 |---|---|
 | `Model/` | `Geometry.swift` `Point`/`Box`の基本型と述語。 `Model.swift` C++ `Model`の移植。column構造と挿入規則。 `Audit.swift` 不変条件の語彙とpolicy-freeな`layoutShape`。 `OverviewModel.swift` C++ `OverviewModel`の移植。cardと遷移の幾何。 `Bezier.swift` hyprutils `CBezierCurve`の移植。 `MonitorInfo.swift` monitorのid・workArea・`NSScreen`一覧、barの高さ。 `Presence.swift` presenceの判定。mass vanishを3回まで保留。 |
-| `Support/` | `Config.swift` 寛容なTOML parserとcoreのkey表、検証。 `SettingsDocument.swift` parseのissueとconfig読込み。 `PluginSettings.swift` pluginが自分のsectionを読むcursor。 `OverviewAppearance.swift` overview描画のpure層。背景、枠、色、角丸。 `InteractionLatencyPolicy.swift` 100ms budgetの分解。 `Ipc.swift` unix socketのJSON lines。 `SingleInstance.swift` `primary.lock`による単一instance。 `Trace.swift` trace seamと8MB×3世代の回転。 `Observers.swift` pluginが購読するeventの型。 `WallpaperCache.swift` 壁紙のdecode cache。 |
+| `Support/` | `Config.swift` 寛容なTOML parserとcoreのkey表、検証。 `SettingsDocument.swift` parseのissueとconfig読込み。 `PluginSettings.swift` pluginが自分のsectionを読むcursor。 `PluginState.swift` pluginが自分のstateを保存するfile。 `OverviewAppearance.swift` overview描画のpure層。背景、枠、色、角丸。 `InteractionLatencyPolicy.swift` 100ms budgetの分解。 `Ipc.swift` unix socketのJSON lines。 `SingleInstance.swift` `primary.lock`による単一instance。 `Trace.swift` trace seamと8MB×3世代の回転。 `Observers.swift` pluginが購読するeventの型。 `WallpaperCache.swift` 壁紙のdecode cache。 |
 | `Spaces/` | `WorkspaceStore.swift` 可視monitor×workspaceのmembershipとsnapshot。 `WorkspaceAudit.swift` workspace class層の不変条件のtagging。 `WorkspaceStoreAudit.swift` monitor×workspaceのshape・id・所有の監査。 `NativeSpaceTopology.swift` native Spaceの読み取りとprojectionの検証。 `NativeSpaceSession.swift` boot UUIDとWindowServer lifetimeの証拠。 `SessionSight.swift` sessionの可用性。lock中はmodelを壊さない。 `SpaceSight.swift` native Spaceの認識とwindow所属の刻印。 |
 | `Persistence/` | `StatePersistence.swift` model全体のsnapshot (state.json) の保存と復元。 `StatePersistenceMigration.swift` 旧snapshotの`Snapshot`へのdecode。 |
-| `Slide/` | `WorkspaceSlideProxy.swift` workspace切替のproxy。 `WorkspaceSlide.swift` displayごとのproxy panelのlifetime。 |
 | `Windows/` | `AXKernel.swift` windowの列挙・識別・採用分類とper-PIDのAX lane。 `WindowCatalog.swift` window scanの台帳。frame差分、intake、floating。 `WindowObserver.swift` AX通知の購読とecho除去、destroy確認。 `Capture.swift` overview表示中だけwindowごとのSCStream。 |
-| `Contract/` | `Plugin.swift` daemon pluginのprotocolと`PluginHost`。 `Extension.swift` 単一所有のextension点。 `Parking.swift` 駐機cornerと自動選択。 `Chord.swift` chordと修飾子、pluginのchord登録。 `BarItem.swift` barのslotに置くitemのprotocolとpress。 `BarPlugin.swift` bar pluginのprotocolと`BarContext`。 |
-| `Bar/` | `BarGeometry.swift` status barのpure層。slotとpopupのframe、notch推定。 `StatusBar.swift` `bar`。stripとpopup、slotのlayoutとpress配送。 |
-| `Engine/` | `Animator.swift` CADisplayLinkのbezier補間とfloating降格。 `CornerRadiusMeasure.swift` `measure-corners`。角丸の実測。 `DropIndicator.swift` overviewのdrop位置の枠。 `Engine.swift` model単一所有者のコア。宣言、起動、layout解決。 `EngineAdmission.swift` intake入口が共有するdestinationの認可。 `EngineAudit.swift` engine全体の不変条件の監査。 `EngineContextWork.swift` display contextのlifetimeと遅延処理。 `EngineCreatedPlacement.swift` 新規windowの置き場所。 `EngineDisplays.swift` displayの再構成とruntime ID・geometry変更。 `EngineEvents.swift` AX eventの受け付けと新規windowの採用。 `EngineFocus.swift` engine起点focusの解決と認可。 `EngineFocusSelection.swift` model上の可視性と選択scope。 `EngineGestures.swift` native drag/resizeのpreviewとrelease。 `EngineMaximize.swift` maximize。tiling areaのpinとfocus lock。 `EngineMutation.swift` publicationの拒否をcommand結果へ写す。 `EngineNativeFullscreen.swift` native fullscreenの検出・probe・復帰。 `EngineNavigation.swift` workspace切替、pan、window移動、column密度。 `EngineOverview.swift` overview橋渡しとstatus JSON。 `EnginePanel.swift` side panel dockの開閉と予約。 `EnginePersistence.swift` state.jsonの保存・復元・handover。 `EnginePlacement.swift` tiled/floatingの遷移と新規windowの挿入。 `EnginePublication.swift` frame書込み、settle、publicationの拒否判定。 `EngineReconcile.swift` 2秒reconcileとdrift-heal。 `EngineRecovery.swift` recordの回収と駐機逸脱の修復。 `EngineSlide.swift` pan・slideの計画とcover着地。 `EngineSpace.swift` (display, Space) ごとのworkspace群の退避と復元。 `EngineWindowTransfer.swift` 画面間の配置。 `EngineZen.swift` zen modeのpublication override。 `FocusArbiter.swift` focusのintentとactivation echoのguard。 `FrameApplier.swift` frame書込みのowner管理、retry、probe。 `KeyBindings.swift` key名と既定のchord表、`[binds]`の解決。 `LayoutPublication.swift` layout publicationのgeneration管理。 `Parker.swift` AeroSpace式corner駐機とmonitorの帰属。 `PluginChords.swift` pluginのchord registry。 `PluginHost.swift` engine操作の入口とcommand・chord・tapの登録。 `PluginTaps.swift` pluginのOption tap registry。 `SuspendedDisplays.swift` publicationを止めているdisplayと理由。 `UIOutlets.swift` EngineがUIに求める操作。 `WindowChangeInterpreter.swift` 外部move/resizeの解釈と入力burstの遅延。 |
-| `UI/` | `ActiveBorder.swift` tiling中のfocused window枠と角丸・glow。 `InputController.swift` event tapの入力。chord、gesture、wheel。 `KeyMap.swift` key chordのlookup順。 `OptionTapWatch.swift` Option tapの数え上げ (pure)。 `Overlay.swift` overview panel。選択、drag、keyboard、window枠。 `SidePanelButton.swift` 画面端のtoggle strip。 |
-| `Daemon/` | `App.swift` CLIが呼ぶ入口。 `Bench.swift` 開発用の`Bench`。 `DaemonMain.swift` `daemon`の合成根。 `Invocation.swift` 起動引数のparse。 |
-| `OverflowSelfTests/` | `SelfTest.swift` ctestの移植とsuiteの型。 `SelfTestAudit.swift` 不変条件ごとのwitnessとreachability。 `SelfTestBar.swift` barとslot、popupの幾何。 `SelfTestBarItem.swift` bar itemの契約。 `SelfTestBarPlugin.swift` bar pluginの契約。 `SelfTestBorder.swift` borderの描画規則。 `SelfTestCapsLock.swift` Caps Lockの消費。 `SelfTestConfigIssues.swift` 寛容なparseのgate。 `SelfTestConfigRender.swift` 設定文のrenderと`--config`のgate。 `SelfTestContract.swift` `@testable`なしのplugin視野。 `SelfTestDelivery.swift` frame着地の予算と順序。 `SelfTestDisplayHealth.swift` displayごとのfocusのscope。 `SelfTestDisplayIsolation.swift` displayの分離と再接続。 `SelfTestDisplayOverrides.swift` displayごとのoverrideの寿命。 `SelfTestDisplayRouting.swift` pointer routingとcorner。 `SelfTestDisplayTransfer.swift` display間のtransferとcache。 `SelfTestEngine.swift` engine core。 `SelfTestFaultsCatalog.swift` catalogのfault injection。 `SelfTestFaultsEngine.swift` engineのfault injection。 `SelfTestFloatingClaims.swift` floating windowの主張のgate。 `SelfTestGen.swift` 決定的な乱数とop stream。 `SelfTestKeyBindings.swift` chord表の67行fixtureと`[binds]`。 `SelfTestLatency.swift` 100ms budgetの検証ラダー。 `SelfTestLifecycle.swift` lifecycle回帰。 `SelfTestMaximize.swift` maximizeとfocus lock。 `SelfTestModel.swift` model core。 `SelfTestNativeFullscreen.swift` native fullscreenの分類。 `SelfTestNotifications.swift` Appleの通知の受け持ち。 `SelfTestOpenReassert.swift` openの再適用。 `SelfTestOptionTap.swift` Option tap registryと数え上げ。 `SelfTestOverlaySeam.swift` extension越しのengine gate。 `SelfTestPanel.swift` side panelの開閉と予約。 `SelfTestPersistence.swift` state.jsonの版移行。 `SelfTestPlatform.swift` platform分類。 `SelfTestPluginChords.swift` pluginのchord registry。 `SelfTestPluginCommands.swift` plugin commandの名前空間。 `SelfTestProperty.swift` modelのproperty suiteとshrinker。 `SelfTestPropertyEngine.swift` engineのproperty suite。 `SelfTestRestart.swift` 再起動を跨ぐ構造の保持。 `SelfTestRetry.swift` 拒まれたframeのretryとgive-up。 `SelfTestRetrySize.swift` retryが着地したsizeを保つ。 `SelfTestRobustness.swift` robustness suiteのdispatcher。 `SelfTestSettings.swift` `PluginSettings` cursor。 `SelfTestSpace.swift` Spaceのassignmentと往復。 `SelfTestSpaceRouting.swift` native Space越しのrouting。 `SelfTestSpaceTopology.swift` topologyの復元と未知の構成。 `SelfTestSuspension.swift` suspended displayの応答。 `SelfTestSuite.swift` pluginのself-test suiteの型。 `SelfTestTrace.swift` trace seamの隔離。 `SelfTestWallpaperCache.swift` 壁紙cache。 `SelfTestZen.swift` zen modeのpublication。 |
-| `CLI/` | `main.swift` 引数を`--config`、`--self-test`、`daemon`、`bar`、CLIへ振る。 `InstalledPlugins.swift` 合成根 (生成物)。公開名と両halfの型。 |
-| `plugins/AgentMonitor/` | `Plugin.swift` 入口。daemonとbarの両half。 `AgentMonitor.swift` local coding agentの監視とkittyへのjump。 `AgentCardsItem.swift` stripのagent card列。 `AgentStyle.swift` agent cardのfont。 `AgentMonitorSettings.swift` `remote-hosts`の読み取りと検証。 `EmbeddedBarAssets.swift` pi/codexのicon (生成物)。 `SelfTestAgentMonitor.swift` pluginのself-test。 |
-| `plugins/BarClock/` | `Plugin.swift` 入口。bar half。 `ClockItem.swift` `.center`のclock。 `CalendarItem.swift` `.body`のカレンダー。 `ClockStyle.swift` style定数とカレンダーの寸法。 `ClockFormat.swift` clock書式と月計算、notch・slot幅 (pure)。 `SelfTestClock.swift` pluginのself-test。 |
-| `plugins/CapsOverlay/` | `Plugin.swift` 入口。daemon half。 `CapsOverlay.swift` Caps Lockのoverlay。中央配置とtile退避。 `CapsOverlayRules.swift` caps overlayのpure規則。 `CapsOverlaySettings.swift` `enabled`など3 keyを読む。 `SelfTestCapsOverlay.swift` pluginのself-test。 |
-| `plugins/ControllerMode/` | `Plugin.swift` 入口。bar half。 `ControllerCardItem.swift` controller mode card。 `ControllerModeClient.swift` controller companionのsocket client。 `SelfTestControllerMode.swift` pluginのself-test。 |
-| `plugins/Dns/` | `Plugin.swift` 入口。bar half。 `BarDns.swift` DNS切り替えとlatency実測。 `DnsHeadingItem.swift` popupの`DNS`見出し。 `DnsSectionItem.swift` DNS provider card 3枚。 `EmbeddedBarAssets.swift` Cloudflare/Googleのicon (生成物)。 `SelfTestDns.swift` pluginのself-test。 |
-| `plugins/Launcher/` | `Plugin.swift` 入口。daemon half。 `LauncherArguments.swift` 起動引数の分割とsocket pathの置換 (pure)。 `LauncherSettings.swift` tap countごとの6 key。 `SelfTestLauncher.swift` pluginのself-test。 |
-| `plugins/Wallpaper/` | `Plugin.swift` 入口。daemon half。 `WallpaperPanel.swift` 左端の壁紙picker。 `WallpaperSettings.swift` `directory`の読み取りと検証。 `SelfTestWallpaperPanel.swift` pluginのself-test。 |
-| `tests/` | `RuntimeLatencyMonitor.swift` CGWindowListによるframe cluster計測。 |
+| `Contract/` | `Plugin.swift` daemon pluginのprotocolと`PluginHost`。 `Extension.swift` 単一所有のextension点。 `Transition.swift` 遷移のport (publication・slide・cover)。 `LayoutOverride.swift` layout overrideのport (pin・frame・fill・release・carry)。 `Parking.swift` 駐機cornerと自動選択。 `Chord.swift` chordと修飾子、pluginのchord登録。 `Hold.swift` pluginのhold layer (modal key) の登録。 `KeyNames.swift` key名とchordのtext。 `Pointer.swift` pluginのwheel/clickの登録。 `WindowDecoration.swift` 窓装飾の観測port (snapshot、event)。 `BarItem.swift` barのslotに置くitemのprotocolとpress。 `BarPlugin.swift` bar pluginのprotocolと`BarContext`。 `BarHost.swift` bar hostのprotocolと`PluginTable`。 |
+| `OverflowKit/Bar/` | `BarGeometry.swift` status barのpure層。slotとpopupのframe、notch推定。 `StatusBar.swift` `bar`のhost。strip、popup、slotのlayout。pluginありのbuildだけ。 |
+| `Engine/` | `CornerRadius.swift` 角丸の解決 (既定・override・server)。 `DropIndicator.swift` overviewのdrop位置の枠。 `Engine.swift` model単一所有者のコア。宣言、起動、layout解決。 `EngineAdmission.swift` intake入口が共有するdestinationの認可。 `EngineAudit.swift` engine全体の不変条件の監査。 `EngineContextWork.swift` display contextのlifetimeと遅延処理。 `EngineCreatedPlacement.swift` 新規windowの置き場所。 `EngineDisplays.swift` displayの再構成とruntime ID・geometry変更。 `EngineEvents.swift` AX eventの受け付けと新規windowの採用。 `EngineFocus.swift` engine起点focusの解決と認可。 `EngineFocusSelection.swift` model上の可視性と選択scope。 `EngineGestures.swift` native drag/resizeのpreviewとrelease。 `EngineMutation.swift` publicationの拒否をcommand結果へ写す。 `EngineNativeFullscreen.swift` native fullscreenの検出・probe・復帰。 `EngineNavigation.swift` workspace切替、pan、window移動、column密度。 `EngineOverview.swift` overview橋渡しとstatus JSON。 `EnginePanel.swift` side panel dockの開閉と予約。 `EnginePersistence.swift` state.jsonの保存・復元・handover。 `EnginePins.swift` layout overrideのregistry。有効なpinの解決、staleなpinの解放、fillの転送。 `EnginePlacement.swift` tiled/floatingの遷移と新規windowの挿入。 `EnginePublication.swift` frame書込み、settle、publicationの拒否判定。 `EngineReconcile.swift` 2秒reconcileとdrift-heal。 `EngineRecovery.swift` recordの回収と駐機逸脱の修復。 `EngineSlide.swift` 遷移port越しのpublicationとcover着地。 `EngineSpace.swift` (display, Space) ごとのworkspace群の退避と復元。 `EngineWindowTransfer.swift` 画面間の配置。 `EngineSelection.swift` solitaryなlayout pinの選択・公開・解除の規則。 `FocusArbiter.swift` focusのintentとactivation echoのguard。 `FrameApplier.swift` frame書込みのowner管理、retry、probe。 `KeyBindings.swift` `[binds]`の解決。 `LayoutPublication.swift` layout publicationのgeneration管理。 `Parker.swift` AeroSpace式corner駐機とmonitorの帰属。 `PluginChords.swift` pluginのchord registry。 `PluginHolds.swift` pluginのhold registry。 `PluginHost.swift` engine操作の入口とcommand・chord・tap・hold・pointerの登録。 `PluginPointers.swift` pluginのpointer registry。 `PluginTaps.swift` pluginのOption tap registry。 `SuspendedDisplays.swift` publicationを止めているdisplayと理由。 `UIOutlets.swift` EngineがUIに求める操作。 `WindowChangeInterpreter.swift` 外部move/resizeの解釈と入力burstの遅延。 `WindowDecorationObserver.swift` 装飾portの実装。 |
+| `UI/` | `InputController.swift` event tapの入力。key・wheel・clickのdecode、holdの記録と再送。 `KeyMap.swift` key chordのlookup順。 `OptionTapWatch.swift` Option tapの数え上げ (pure)。 `Overlay.swift` overview panel。選択、drag、keyboard、window枠。 `DisplayTicker.swift` overviewの開閉を動かすdisplay link。 `SidePanelButton.swift` 画面端のtoggle strip。 |
+| `Daemon/` | `App.swift` CLIが呼ぶ入口。 `DaemonMain.swift` `daemon`の合成根。 `Invocation.swift` 起動引数のparse。 |
+| `OverflowSelfTests/` | `SelfTest.swift` ctestの移植とsuiteの型。 `SelfTestAudit.swift` 不変条件ごとのwitnessとreachability。 `OptionalSuites.swift` barのsuiteの入口 (生成物)。hostがなければ空。 `ScriptedTransitions.swift` 遷移portのscripted double。 `SelfTestBorder.swift` frame配信とhover、overview sidebarの規則。 `SelfTestCapsLock.swift` Caps Lockの消費。 `SelfTestConfigIssues.swift` 寛容なparseのgate。 `SelfTestConfigRender.swift` 設定文のrenderと`--config`のgate。 `SelfTestContract.swift` `@testable`なしのplugin視野。 `SelfTestDelivery.swift` frame着地の予算と順序。 `SelfTestDisplayHealth.swift` displayごとのfocusのscope。 `SelfTestDisplayIsolation.swift` displayの分離と再接続。 `SelfTestDisplayOverrides.swift` displayごとのoverrideの寿命。 `SelfTestDisplayRouting.swift` pointer routingとcorner。 `SelfTestDisplayTransfer.swift` display間のtransferとcache。 `SelfTestEngine.swift` engine core。 `SelfTestFaultsCatalog.swift` catalogのfault injection。 `SelfTestFaultsEngine.swift` engineのfault injection。 `SelfTestFloatingClaims.swift` floating windowの主張のgate。 `SelfTestGen.swift` 決定的な乱数とop stream。 `SelfTestKeyBindings.swift` `[binds]`の解決とchordのtext。 `SelfTestLatency.swift` 100ms budgetの検証ラダー。 `SelfTestLifecycle.swift` lifecycle回帰。 `SelfTestLayoutPins.swift` layout overrideのself-test用のproviderとpinの規則。 `SelfTestModel.swift` model core。 `SelfTestNativeFullscreen.swift` native fullscreenの分類。 `SelfTestNotifications.swift` Appleの通知の受け持ち。 `SelfTestOpenReassert.swift` openの再適用。 `SelfTestOptionTap.swift` Option tap registryと数え上げ。 `SelfTestOverlaySeam.swift` extension越しのengine gate。 `SelfTestPanel.swift` side panelの開閉と予約。 `SelfTestPersistence.swift` state.jsonの版移行。 `SelfTestPlatform.swift` platform分類。 `SelfTestPluginChords.swift` pluginのchord・hold・pointer registry。 `SelfTestPluginCommands.swift` plugin commandの名前空間とdaemonの使うhalf。 `SelfTestProperty.swift` modelのproperty suiteとshrinker。 `SelfTestPropertyEngine.swift` engineのproperty suite。 `SelfTestRestart.swift` 再起動を跨ぐ構造の保持。 `SelfTestRetry.swift` 拒まれたframeのretryとgive-up。 `SelfTestRetrySize.swift` retryが着地したsizeを保つ。 `SelfTestRobustness.swift` robustness suiteのdispatcher。 `SelfTestSettings.swift` `PluginSettings` cursor。 `SelfTestSpace.swift` Spaceのassignmentと往復。 `SelfTestSpaceRouting.swift` native Space越しのrouting。 `SelfTestSpaceTopology.swift` topologyの復元と未知の構成。 `SelfTestSuspension.swift` suspended displayの応答。 `SelfTestSuite.swift` pluginのself-test suiteの型。 `SelfTestTrace.swift` trace seamの隔離。 `SelfTestTransitions.swift` 遷移portなし・ありのpublicationの規則。 `SelfTestWallpaperCache.swift` 壁紙cache。 `SelfTestSolitaryPins.swift` solitaryなlayout pinの規則。 `FakePluginHost.swift` pluginのself-testが使う`PluginHost`のfake。 |
+| `OverflowSelfTests/Bar/` | `SelfTestBar.swift` barとslot、popupの幾何。 `SelfTestBarItem.swift` bar itemの契約。 `SelfTestBarPlugin.swift` bar pluginの契約。hostと一緒にだけcompileされる。 |
+| `CLI/` | `main.swift` 引数を`--config`、`daemon`、生成根の`bar`、CLIへ振る。 `InstalledPlugins.swift` 合成根 (生成物)。公開名、両halfの型、`InstalledBar`。 |
+| `plugins/ActiveBorder/` | `Plugin.swift` 入口。daemon half。`measure-corners` command。 `ActiveBorderController.swift` tickerとquery、枠の配置。 `ActiveBorderRules.swift` 表示とpollの規則。 `ActiveBorderSettings.swift` glowの2 key。 `ActiveBorderView.swift` 枠とglowの描画。 `CornerMeasurement.swift` `measure-corners`の角丸実測。 `SelfTestActiveBorder.swift` self-test。 |
+| `plugins/AgentMonitor/` | `Plugin.swift` 入口。daemonとbarの両half。 `AgentMonitor.swift` local coding agentの監視とkittyへのjump。 `AgentCardsItem.swift` stripのagent card列。 `AgentStyle.swift` agent cardのfont。 `AgentMonitorSettings.swift` `remote-hosts`の検証。 `EmbeddedBarAssets.swift` pi/codexのicon (生成物)。 `SelfTestAgentMonitor.swift` self-test。 |
+| `plugins/BarClock/` | `Plugin.swift` 入口。bar half。 `ClockItem.swift` `.center`のclock。 `CalendarItem.swift` `.body`のカレンダー。 `ClockStyle.swift` style定数とカレンダーの寸法。 `ClockFormat.swift` clock書式と月計算、notch・slot幅 (pure)。 `SelfTestClock.swift` self-test。 |
+| `plugins/CapsOverlay/` | `Plugin.swift` 入口。daemon half。 `CapsOverlay.swift` Caps Lockのoverlay。中央配置とtile退避。 `CapsOverlayRules.swift` caps overlayのpure規則。 `CapsOverlaySettings.swift` `enabled`など3 key。 `SelfTestCapsOverlay.swift` self-test。 |
+| `plugins/ControllerMode/` | `Plugin.swift` 入口。bar half。 `ControllerCardItem.swift` controller mode card。 `ControllerModeClient.swift` controller companionのsocket client。 `SelfTestControllerMode.swift` self-test。 |
+| `plugins/Dns/` | `Plugin.swift` 入口。bar half。 `BarDns.swift` DNS切り替えとlatency実測。 `DnsHeadingItem.swift` popupの`DNS`見出し。 `DnsSectionItem.swift` DNS provider card 3枚。 `EmbeddedBarAssets.swift` Cloudflare/Googleのicon (生成物)。 `SelfTestDns.swift` self-test。 |
+| `plugins/InputProfile/` | `Plugin.swift` 入口。daemon half。chord・hold・pointerの登録。 `ProfileChords.swift` 既定の67 chord表。 `ProfileHold.swift` 英数長押しのmodal layer (move・pan・workspaceの3 map)。 `ProfilePointer.swift` Option+wheelとOption+click。 `SelfTestInputProfile.swift` self-test。 |
+| `plugins/Launcher/` | `Plugin.swift` 入口。daemon half。 `LauncherArguments.swift` 起動引数の分割とsocket pathの置換 (pure)。 `LauncherSettings.swift` tap countごとの6 key。 `SelfTestLauncher.swift` self-test。 |
+| `plugins/Maximize/` | `Plugin.swift` 入口。daemon half。`fullscreen`。maximizeのlayout override。 `SelfTestMaximize.swift` self-test。 |
+| `plugins/Zen/` | `Plugin.swift` 入口。daemon half。`zen`。zenのlayout override。 `SelfTestZen.swift` self-test。 `ZenRules.swift` zenの面積と枠、`[plugin.zen]`。 |
+| `plugins/Transitions/` | `Plugin.swift` 入口。daemon half。遷移portの主張。 `TransitionController.swift` portの実装。glide・slide・cover・prewarm。 `TransitionPlan.swift` pan glideの計画 (pure)。 `Animator.swift` CADisplayLinkのbezier補間。 `WorkspaceSlide.swift` displayごとのcover panel。 `WorkspaceSlideProxy.swift` monitorごとのcover。 `SelfTestTransitions.swift` self-test。 |
+| `plugins/Wallpaper/` | `Plugin.swift` 入口。daemon half。 `WallpaperPanel.swift` 左端の壁紙picker。 `WallpaperSettings.swift` `directory`の検証。 `SelfTestWallpaperPanel.swift` self-test。 |
+| `tests/` | `RuntimeLatencyMonitor.swift` CGWindowListによるframe cluster計測。 `Bench.swift` 開発用の`Bench`。fixtureはAXに書かない。 `BenchScan.swift` window list・settle probe・idle tickの計測。 `DiagnosticsMain.swift` installしない診断binaryの入口 (`--self-test`、`--bench`)。 `InstalledPluginSuites.swift` pluginのsuiteの合成根 (生成物)。 |
 
 ## statusの`delivery`
 

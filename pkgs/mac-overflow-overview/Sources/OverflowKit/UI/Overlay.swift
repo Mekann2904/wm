@@ -255,7 +255,7 @@ final class OverviewCoordinator: OverviewPresenting {
                 hasher.combine(workspace.active)
                 hasher.combine(workspace.workspaceID)
                 hasher.combine(workspace.contentWidth)
-                hasher.combine(workspace.maximized)
+                hasher.combine(workspace.pinned)
                 for (id, box) in workspace.tiledBoxes {
                     hasher.combine(id)
                     hasher.combine(box.x)
@@ -972,11 +972,11 @@ final class OverviewCoordinator: OverviewPresenting {
         for (id, box) in workspace.floatingBoxes where isSelectableFloating(id) {
             if box.contains(content) { return id }
         }
-        if let maximized = workspace.maximized,
-            let box = workspace.tiledBoxes[maximized],
+        if let pinned = workspace.pinned,
+            let box = workspace.tiledBoxes[pinned],
             box.contains(content)
         {
-            return maximized
+            return pinned
         }
         for (id, box) in workspace.tiledBoxes where box.contains(content) {
             return id
@@ -1349,23 +1349,26 @@ final class OverlayView: NSView {
         }
 
         func drawMaximized(excluding excluded: WindowId?) {
-            guard let maximized = workspace.maximized,
-                maximized != excluded,
-                let box = workspace.tiledBoxes[maximized]
+            guard let pinned = workspace.pinned,
+                pinned != excluded,
+                let box = workspace.tiledBoxes[pinned]
             else { return }
-            drawBox(box, id: maximized, contentWidth: workspace.contentWidth)
+            drawBox(box, id: pinned, contentWidth: workspace.contentWidth)
         }
 
         func drawPlannedMaximized(
             monitor: MonitorInfo,
-            maximized: WindowId?,
+            workspaceIndex: Int,
             viewport: Double,
             excluding excluded: WindowId?,
             contentWidth: Double
         ) {
-            guard let maximized, maximized != excluded else { return }
-            let box = coordinator.engine.maximizedContentBox(monitor: monitor, viewport: viewport)
-            drawBox(box, id: maximized, contentWidth: contentWidth)
+            guard let pinned = coordinator.engine.pinnedFrame(monitor: monitor.id, workspaceIndex: workspaceIndex),
+                pinned.pin.window != excluded
+            else { return }
+            let box = Engine.contentBox(
+                of: pinned.frame, in: coordinator.engine.tilingArea(for: monitor), viewport: viewport)
+            drawBox(box, id: pinned.pin.window, contentWidth: contentWidth)
         }
 
         if let preview = coordinator.placementPreview {
@@ -1378,17 +1381,17 @@ final class OverlayView: NSView {
             if isDestination, preview.tiledDrag {
                 let geometry = engine.layoutGeometry(preview.destinationState, monitor: plan.monitor)
                 let contentWidth = plannedContentWidth(geometry)
-                let destinationMaximized = engine.maximizedWindow(
-                    monitorID: plan.monitor.id,
+                let destinationPinned = engine.layoutPin(
+                    monitor: plan.monitor.id,
                     workspaceIndex: workspace.workspaceIndex
-                )
+                )?.window
                 for (id, box) in geometry.boxes
-                where id != preview.draggedID && id != destinationMaximized {
+                where id != preview.draggedID && id != destinationPinned {
                     drawBox(box, id: id, contentWidth: contentWidth)
                 }
                 drawPlannedMaximized(
                     monitor: plan.monitor,
-                    maximized: destinationMaximized,
+                    workspaceIndex: workspace.workspaceIndex,
                     viewport: preview.destinationState.viewport,
                     excluding: preview.draggedID,
                     contentWidth: contentWidth
@@ -1398,7 +1401,7 @@ final class OverlayView: NSView {
                 return
             }
             if isDestination, !preview.tiledDrag {
-                for (id, box) in workspace.tiledBoxes where id != workspace.maximized {
+                for (id, box) in workspace.tiledBoxes where id != workspace.pinned {
                     drawBox(box, id: id, contentWidth: workspace.contentWidth)
                 }
                 drawMaximized(excluding: preview.draggedID)
@@ -1409,16 +1412,16 @@ final class OverlayView: NSView {
             if isSource, preview.tiledDrag {
                 let geometry = engine.layoutGeometry(preview.sourceState, monitor: plan.monitor)
                 let contentWidth = plannedContentWidth(geometry)
-                let sourceMaximized = engine.maximizedWindow(
-                    monitorID: plan.monitor.id,
+                let sourcePinned = engine.layoutPin(
+                    monitor: plan.monitor.id,
                     workspaceIndex: workspace.workspaceIndex
-                )
-                for (id, box) in geometry.boxes where id != sourceMaximized {
+                )?.window
+                for (id, box) in geometry.boxes where id != sourcePinned {
                     drawBox(box, id: id, contentWidth: contentWidth)
                 }
                 drawPlannedMaximized(
                     monitor: plan.monitor,
-                    maximized: sourceMaximized,
+                    workspaceIndex: workspace.workspaceIndex,
                     viewport: preview.sourceState.viewport,
                     excluding: preview.draggedID,
                     contentWidth: contentWidth
@@ -1428,7 +1431,7 @@ final class OverlayView: NSView {
             }
         }
 
-        for (id, box) in workspace.tiledBoxes where id != workspace.maximized {
+        for (id, box) in workspace.tiledBoxes where id != workspace.pinned {
             drawBox(box, id: id, contentWidth: workspace.contentWidth)
         }
         drawMaximized(excluding: nil)

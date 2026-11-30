@@ -17,14 +17,18 @@
           { owner-name = "Slack Helper"; title-contains = "huddle"; }
         ];
       };
-      zen.width-fraction = 0.55;
     };
     binds = {
       "cmd+shift+h" = "move left";
       "cmd+q" = "none";
     };
     plugin = {
+      "active-border" = {
+        glow-color = "#7aa2f7";
+        glow-radius = 12.0;
+      };
       "agent-monitor".remote-hosts = [ "buildbox" "user@desktop" ];
+      zen.width-fraction = 0.55;
       wallpaper.directory = "~/Pictures/Wall Papers";
       "caps-overlay" = {
         enabled = true;

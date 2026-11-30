@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 func refusePluginRegistration(_ message: String) {
     Trace.log(message)
@@ -33,6 +34,9 @@ final class PluginCommands {
         if reserved.contains(name) {
             return "\(name) is a core command name"
         }
+        if Ipc.movedCommandNames.contains(name) {
+            return taken ? "the command name is declared twice" : nil
+        }
         let parts = name.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
         guard parts.count == 2 else {
             return "a command name is <plugin>:<verb>"
@@ -56,6 +60,8 @@ final class PluginCommands {
 final class PluginHostHandle: PluginHost {
     private let engine: Engine
     private let owner: String
+    private lazy var decorations = WindowDecorationObserver(engine: engine)
+    private(set) var layoutOverride: (any LayoutOverride)?
 
     init(engine: Engine, owner: String) {
         self.engine = engine
@@ -64,6 +70,10 @@ final class PluginHostHandle: PluginHost {
 
     var monitors: [MonitorInfo] {
         engine.store.monitors
+    }
+
+    var windowDecorations: any WindowDecorationObservation {
+        decorations
     }
 
     var focusedWindowID: WindowId? {
@@ -90,6 +100,75 @@ final class PluginHostHandle: PluginHost {
         engine.claim(inputExtension: entry)
     }
 
+    func claim(transitionExtension entry: any TransitionExtension) -> Bool {
+        engine.claim(transitionExtension: entry)
+    }
+
+    @discardableResult func add(layoutOverride provider: any LayoutOverride) -> Bool {
+        guard engine.add(layoutOverride: provider) else { return false }
+        layoutOverride = provider
+        return true
+    }
+
+    func layoutPin(monitor: MonitorId, workspaceIndex: Int) -> LayoutPin? {
+        engine.layoutPin(monitor: monitor, workspaceIndex: workspaceIndex)
+    }
+
+    func layoutPinFrame(monitor: MonitorId, workspaceIndex: Int) -> Box? {
+        engine.pinnedFrame(monitor: monitor, workspaceIndex: workspaceIndex)?.frame
+    }
+
+    @discardableResult func setLayoutPinFill(_ action: FillAction, monitor: MonitorId, workspaceIndex: Int) -> Bool {
+        engine.setLayoutPinFill(action, monitor: monitor, workspaceIndex: workspaceIndex)
+    }
+
+    @discardableResult func displaceLayoutPins(monitor: MonitorId, workspaceIndex: Int) -> Bool {
+        engine.releaseLayoutPins(monitor: monitor, workspaceIndex: workspaceIndex, except: layoutOverride)
+    }
+
+    @discardableResult func releaseLayoutPins(monitor: MonitorId, workspaceIndex: Int) -> Bool {
+        engine.releaseLayoutPins(monitor: monitor, workspaceIndex: workspaceIndex)
+    }
+
+    func assignment(of window: WindowId) -> (monitor: MonitorId, index: Int)? {
+        engine.assignments[window]
+    }
+
+    func spaceID(for monitor: MonitorId) -> Int? {
+        engine.spaceOfDisplay[monitor] ?? (engine.store.monitors.count == 1 ? engine.activeSpaceID : nil)
+    }
+
+    func alignInputFocusToPointer() {
+        engine.alignInputFocusToPointer()
+    }
+
+    func pointerLocation() -> Point? {
+        engine.pointerLocation()
+    }
+
+    func relayout(monitor: MonitorId) {
+        guard let info = engine.store.monitor(with: monitor) else { return }
+        engine.noteInput(on: monitor)
+        engine.relayout(monitor: info, animated: engine.transitionsAnimate)
+    }
+
+    @discardableResult func requestFocus(_ window: WindowId) -> Bool {
+        engine.requestFocus(window).didApply
+    }
+
+    func reservedRegionMonitor(window: WindowId?, at point: Point?) -> MonitorId? {
+        engine.reservedRegionMonitor(window: window, at: point)
+    }
+
+    func setReservedRegionFill(_ action: FillAction, on monitor: MonitorId) {
+        guard engine.reservedRegionMonitor(on: monitor) != nil else { return }
+        switch action {
+        case .on: engine.setPanelMaximize(on: true)
+        case .off: engine.setPanelMaximize(on: false)
+        case .toggle: engine.togglePanelMaximize()
+        }
+    }
+
     @discardableResult func add(chord: PluginChordSpec) -> Bool {
         engine.add(chord: chord)
     }
@@ -98,8 +177,20 @@ final class PluginHostHandle: PluginHost {
         engine.add(optionTap: optionTap)
     }
 
+    @discardableResult func add(hold: PluginHoldSpec) -> Bool {
+        engine.add(hold: hold)
+    }
+
+    @discardableResult func add(pointer: PluginPointerSpec) -> Bool {
+        engine.add(pointer: pointer)
+    }
+
     func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool) {
         engine.applyFrame(id, frame, on: monitor, forceSize: forceSize)
+    }
+
+    func dispatchFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId) -> Bool {
+        engine.dispatchFrame(id: id, frame: frame, on: monitor)
     }
 
     func parkFrame(for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner?) -> Box {
@@ -114,12 +205,31 @@ final class PluginHostHandle: PluginHost {
         engine.parkFrame(windowSize: windowSize, monitor: monitor, corner: corner)
     }
 
-    func zenArea(for monitor: MonitorInfo) -> Box {
-        engine.zenArea(for: monitor)
+    func focusedMonitor() -> MonitorId? {
+        engine.store.monitors.isEmpty ? nil : engine.focusedMonitorID()
+    }
+
+    func activeWorkspaceIndex(for monitor: MonitorId) -> Int? {
+        let index = engine.store.activeWorkspaceIndex(for: monitor)
+        return engine.store.workspaces(for: monitor).indices.contains(index) ? index : nil
+    }
+
+    @discardableResult func releaseSolitaryLayoutPins() -> Bool {
+        engine.releaseSolitaryPins()
+    }
+
+    func dismissReservedRegion(on monitor: MonitorId) {
+        guard engine.reservedRegionMonitor(on: monitor) != nil else { return }
+        _ = engine.setPanel(.off)
     }
 
     func isPanelWindow(_ id: WindowId) -> Bool {
         engine.isPanelWindow(id)
+    }
+
+    func desktopImage(for screen: NSScreen) -> CGImage? {
+        guard let request = engine.wallpaperCache.request(for: screen) else { return nil }
+        return engine.wallpaperCache.image(for: request)
     }
 
     @discardableResult func claimFloatingWindow(_ id: WindowId) -> Bool {
@@ -140,10 +250,6 @@ final class PluginHostHandle: PluginHost {
 
     func releaseOwnedWindow(_ id: WindowId) {
         engine.releaseOwnedWindow(id)
-    }
-
-    @discardableResult func setZen(on: Bool) -> Bool {
-        engine.setZen(on: on)
     }
 
     func setOverlayRetreat(on: Bool, monitorID: MonitorId) {
@@ -178,6 +284,16 @@ extension Engine {
         input?.claim(inputExtension: entry) ?? false
     }
 
+    public func claim(transitionExtension entry: any TransitionExtension) -> Bool {
+        guard transitionExtension == nil else {
+            let line = "[mac-overflow-overview] \(type(of: entry)) cannot claim the transition extension; it has an owner\n"
+            FileHandle.standardError.write(Data(line.utf8))
+            return false
+        }
+        transitionExtension = entry
+        return true
+    }
+
     @discardableResult func add(command: PluginCommandSpec, owner: String) -> Bool {
         commands.add(command, owner: owner)
     }
@@ -192,7 +308,7 @@ extension Engine {
     @discardableResult public func add(chord: PluginChordSpec) -> Bool {
         guard let owner = pluginBeingServed else {
             refusePluginRegistration(
-                "chord \(KeyBindings.text(Chord(modifiers: chord.modifiers, keyCode: chord.keyCode))) refused: "
+                "chord \(Chord(modifiers: chord.modifiers, keyCode: chord.keyCode).text) refused: "
                     + "a plugin registers its chords while it is constructed"
             )
             return false
@@ -208,6 +324,26 @@ extension Engine {
             return false
         }
         return optionTaps.add(optionTap, owner: owner)
+    }
+
+    @discardableResult public func add(hold: PluginHoldSpec) -> Bool {
+        guard let owner = pluginBeingServed else {
+            refusePluginRegistration(
+                "hold \(KeyNames.name(of: hold.keyCode)) refused: a plugin registers its hold while it is constructed"
+            )
+            return false
+        }
+        return holds.add(hold, owner: owner)
+    }
+
+    @discardableResult public func add(pointer: PluginPointerSpec) -> Bool {
+        guard let owner = pluginBeingServed else {
+            refusePluginRegistration(
+                "pointer refused: a plugin registers its pointer profile while it is constructed"
+            )
+            return false
+        }
+        return pointers.add(pointer, owner: owner)
     }
 
     @discardableResult func claimFloatingWindow(_ id: WindowId, owner: String) -> Bool {

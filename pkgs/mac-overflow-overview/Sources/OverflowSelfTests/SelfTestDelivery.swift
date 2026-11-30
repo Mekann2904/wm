@@ -123,22 +123,23 @@ extension SelfTest {
             "an owed write for a window outside the catalog has no owner"
         )
 
-        engine.workspaceSlideProxy.animate(
+        let transitions = ScriptedTransitions()
+        engine.transitionExtension = transitions
+        _ = transitions.cover(
             monitor: monitor,
             viewport: monitor.workArea,
             entries: [
-                WorkspaceSlideProxy.Entry(
+                TransitionEntry(
                     id: ids[0],
                     from: records[0].frame,
                     to: Box(x: 102_010, y: 10, width: 300, height: 200)
                 )
             ],
-            duration: 0.05,
-            applyRealFrames: {},
-            completion: {}
+            reveal: {},
+            settled: {}
         )
         check(deliveryProbe(engine)?.settling == true, "an armed proxy cover settles the snapshot")
-        engine.workspaceSlideProxy.cancel(on: monitor.id)
+        transitions.cancel(on: monitor.id, except: [])
 
         engine.applier.probeFrames = { requested in
             writeLock.lock()

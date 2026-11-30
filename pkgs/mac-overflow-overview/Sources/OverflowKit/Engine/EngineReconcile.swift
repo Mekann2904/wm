@@ -325,7 +325,7 @@ extension Engine {
         adoptPanelWindowsIfVacant(locations: locations)
         panelRecoverySweep(now: CFAbsoluteTimeGetCurrent())
 
-        raisePanelAboveZen()
+        raiseReservedRegionAboveSolitaryPin()
 
         let known = Set(catalog.records.keys).union(catalog.windowServerIDs ?? [])
         var touchedMonitors = rehostedDisplays

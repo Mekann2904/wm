@@ -49,7 +49,7 @@ extension Engine {
             DispatchQueue.main.async {
                 guard let self, epoch.map({ self.isCurrent($0) }) ?? true,
                     let live = self.catalog.records[id],
-                    live.writeFailures >= Animator.FailurePolicy.consecutiveFailureLimit
+                    live.writeFailures >= FrameApplier.FailurePolicy.consecutiveFailureLimit
                 else { return }
                 if minimized {
                     live.writeFailures = 0
@@ -177,7 +177,7 @@ extension Engine {
         }
         relayout(
             monitor: monitor,
-            animated: !animator.instant,
+            animated: transitionsAnimate,
             snap: snapToTarget ? [id] : []
         )
     }

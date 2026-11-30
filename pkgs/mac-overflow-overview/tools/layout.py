@@ -9,11 +9,13 @@ USAGE = """layout.py: the one rule that says which unit a Swift file belongs to
 Every other tool of the package asks this file; nothing else names a root, a
 depth or a prefix. A package holds four kinds of unit. A core unit is a
 directory directly under Sources/OverflowKit, and its members are the Swift
-files directly inside it. The tests unit is Sources/OverflowSelfTests and the
-cli unit is Sources/CLI, and each holds the Swift files directly inside it. A
-plugin is a directory directly under plugins/ or external/, and every Swift
-file below it belongs to it at any depth. external/ may be absent. Any other
-Swift file is an orphan and belongs to no unit.
+files directly inside it. The tests unit is Sources/OverflowSelfTests and holds
+the Swift files below it at any depth, as a plugin does (Bar/ holds the suites
+of the status-bar host, which a build without plugins subtracts); the cli unit
+is Sources/CLI and holds the Swift files directly inside it. A plugin is a
+directory directly under plugins/ or external/, and every Swift file below it
+belongs to it at any depth. external/ may be absent. Any other Swift file is an
+orphan and belongs to no unit.
 
 Two root lists follow. REPO_ROOTS (Sources and plugins) holds the files of this
 repository: a tool whose result describes this repository walks it and never
@@ -57,6 +59,7 @@ FIXTURE = {
     "Sources/OverflowKit/Model/Deep/Two.swift": "enum Two {}\n",
     "Sources/OverflowKit/Stray.swift": "enum Stray {}\n",
     "Sources/OverflowSelfTests/Three.swift": "enum Three {}\n",
+    "Sources/OverflowSelfTests/Bar/Four.swift": "enum Four {}\n",
     "Sources/CLI/main.swift": "print(1)\n",
     "plugins/Alpha/Plugin.swift": "enum Alpha {}\n",
     "plugins/Alpha/Extra/Four.swift": "enum Four {}\n",
@@ -88,11 +91,10 @@ def member(parts):
         return None
     if parts[0] in PLUGIN_ROOTS:
         return KIND_PLUGIN, parts[1], os.path.join(parts[0], parts[1])
-    if len(parts) == 3 and parts[0] == SOURCES:
-        if parts[1] == label(TESTS):
-            return KIND_TESTS, label(TESTS), TESTS
-        if parts[1] == label(CLI):
-            return KIND_CLI, label(CLI), CLI
+    if parts[0] == SOURCES and parts[1] == label(TESTS):
+        return KIND_TESTS, label(TESTS), TESTS
+    if len(parts) == 3 and parts[0] == SOURCES and parts[1] == label(CLI):
+        return KIND_CLI, label(CLI), CLI
     place = os.path.join(parts[0], parts[1], parts[2])
     if len(parts) == 4 and os.path.dirname(place) == CORE:
         return KIND_CORE, parts[2], place
@@ -181,6 +183,10 @@ def self_test():
               lambda: unit(root, full("Sources/OverflowKit/Model/One.swift")), (KIND_CORE, "Model"))
         check("a test file is a member of the tests unit",
               lambda: unit(root, full("Sources/OverflowSelfTests/Three.swift")), (KIND_TESTS, "OverflowSelfTests"))
+        check("a test file below a subdirectory of the tests unit is a member of the tests unit at any depth",
+              lambda: [unit(root, full(name)) for name in ("Sources/OverflowSelfTests/Bar/Four.swift",
+                                                           "Sources/OverflowSelfTests/Bar/Deep/Five.swift")],
+              [(KIND_TESTS, "OverflowSelfTests")] * 2)
         check("a cli file is a member of the cli unit", lambda: unit(root, full("Sources/CLI/main.swift")), (KIND_CLI, "CLI"))
         check("a plugin's entry file is a member of the plugin",
               lambda: unit(root, full("plugins/Alpha/Plugin.swift")), (KIND_PLUGIN, "Alpha"))
@@ -194,7 +200,6 @@ def self_test():
               lambda: unit(root, full("Sources/OverflowKit/Stray.swift")), None)
         check("a Swift file below a core unit is an orphan",
               lambda: unit(root, full("Sources/OverflowKit/Model/Deep/Two.swift")), None)
-        check("a Swift file below the tests unit is an orphan", lambda: unit(None, "Sources/OverflowSelfTests/Deep/One.swift"), None)
         check("a Swift file below the cli unit is an orphan", lambda: unit(None, "Sources/CLI/Deep/One.swift"), None)
         check("a Swift file directly under a plugin root is an orphan",
               lambda: [unit(None, name) for name in ("plugins/Loose.swift", "external/Loose.swift")], [None, None])
@@ -262,9 +267,11 @@ def self_test():
               ["caps-overlay", "kitty-tint", "wallpaper", "tabs2", "httpserver", "tabs2-x"])
         check("directory is the directory of the unit",
               lambda: [directory(root, full("Sources/OverflowKit/Model/One.swift")),
-                       directory(None, "Sources/OverflowSelfTests/Three.swift"), directory(None, "Sources/CLI/main.swift"),
+                       directory(None, "Sources/OverflowSelfTests/Three.swift"), directory(None, "Sources/OverflowSelfTests/Bar/Four.swift"),
+                       directory(None, "Sources/CLI/main.swift"),
                        directory(None, "plugins/Alpha/Extra/Four.swift"), directory(None, "external/Beta/Plugin.swift")],
-              ["Sources/OverflowKit/Model", "Sources/OverflowSelfTests", "Sources/CLI", "plugins/Alpha", "external/Beta"])
+              ["Sources/OverflowKit/Model", "Sources/OverflowSelfTests", "Sources/OverflowSelfTests", "Sources/CLI",
+               "plugins/Alpha", "external/Beta"])
         check("directory of a file outside every unit is the first two components of its path",
               lambda: [directory(None, name) for name in (
                   "Sources/Stray.swift", "Sources/OverflowKit/Stray.swift", "Sources/OverflowKit/Model/Deep/Two.swift",
@@ -279,8 +286,9 @@ def self_test():
             print("SELF-TEST FAILED: %s: %s" % (name, detail))
         if failed:
             return 1
-        print("SELF-TEST PASSED: %d checks; a core, tests, cli and plugin file is told apart, a plugin owns every Swift file below it, "
-              "a stray, a nested and a foreign file is an orphan, the roots of this repository and every root are two lists, "
+        print("SELF-TEST PASSED: %d checks; a core, tests, cli and plugin file is told apart, a plugin owns every Swift file below it "
+              "and so does the tests unit, a stray, a nested core or cli and a foreign file is an orphan, the roots of this repository "
+              "and every root are two lists, "
               "units and plugins answer for the fixture, a missing root adds nothing "
               "and a name in two roots is refused, an external plugin owns every Swift file below it and stays out of "
               "repo_plugins, a plugin named like a core unit is left to plugin-list.py, "

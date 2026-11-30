@@ -63,7 +63,6 @@ enum DaemonMain {
 final class DaemonDelegate: NSObject, NSApplicationDelegate {
     let engine: Engine
     let overlay: OverviewCoordinator
-    let activeBorder: ActiveBorderController
     let sidePanelButton = SidePanelButtonController()
     let server: Ipc.Server
     var plugins: [(name: String, plugin: any OverflowPlugin, settings: PluginSettings, host: PluginHostHandle)]
@@ -95,7 +94,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         self.engine = engine
         engine.input = input
         overlay = OverviewCoordinator(engine: engine)
-        activeBorder = ActiveBorderController(engine: engine)
         self.configPath = configPath
         let box = handlerBox
         server = Ipc.Server { request, respond in
@@ -111,7 +109,8 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         plugins = halves.daemon.map { entry in
             let host = PluginHostHandle(engine: engine, owner: entry.name)
             let context = PluginContext(
-                config: config, host: host, settings: load.settings(for: entry.name)
+                config: config, host: host, settings: load.settings(for: entry.name),
+                stateDirectory: PluginContext.stateDirectory(for: entry.name)
             )
             let plugin = engine.serving(entry.name) { entry.type.init(context: context) }
             return (entry.name, plugin, context.settings, host)
@@ -122,11 +121,12 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         }
         let binds = KeyBindings.resolve(load.binds, pluginCommands: engine.commands.names)
         input.keyMap = KeyMap(user: binds.table, plugins: engine.chords)
+        input.holds = engine.holds
+        input.pointers = engine.pointers
         noteConfigIssues(
             load.issues + load.unclaimedSections(plugins: halves.names) + settingsReports + binds.issues
         )
         engine.overlay = overlay
-        engine.activeBorder = activeBorder
         engine.capture.onFrameArrival = { [weak overlay] id in
             overlay?.noteCaptureFrame(id: id)
         }
@@ -189,8 +189,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
-        activeBorder.start()
-
         sidePanelButton.start(
             onToggle: { [weak self] in
                 _ = self?.engine.setPanel(.toggle)
@@ -206,7 +204,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
             self?.overlay.prewarm()
-            self?.engine.workspaceSlideProxy.prewarm(monitors: self?.engine.store.monitors ?? [])
             self?.plugins.forEach { $0.plugin.prewarm() }
         }
 
@@ -229,7 +226,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         liveTimer?.invalidate()
         input.stop()
         server.stop()
-        activeBorder.stop()
         sidePanelButton.stop()
         for installed in plugins.reversed() { installed.plugin.stop() }
     }
@@ -246,10 +242,12 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
     private func handle(_ request: Ipc.Request, respond: @escaping (Ipc.Response) -> Void) {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return respond(.failure("daemon gone")) }
-            if request.command == "measure-corners" {
-                self.engine.measureCornerRadii { report in
-                    respond(.success(report))
+            if let command = self.engine.commands.command(named: request.command),
+               let answersLater = command.spec.answersLater {
+                guard let plugin = self.plugins.first(where: { $0.name == command.owner }) else {
+                    return respond(.failure("\(request.command): no plugin owns this command"))
                 }
+                answersLater(plugin.plugin, request.args, respond)
                 return
             }
             let response = self.perform(request)
@@ -397,33 +395,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
                 return answer(engine.setColumns(.count(count), monitorID: monitorID), request.command)
             }
 
-        case "fullscreen":
-            let action = args.first ?? "toggle"
-            guard action == "on" || action == "off" || action == "toggle" else {
-                return .failure("fullscreen: expected toggle|on|off, got `\(action)`")
-            }
-            if engine.focusedWindowID.map({ engine.isPanelWindow($0) }) == true
-                || engine.pointerOverShownPanel() {
-                switch action {
-                case "on":
-                    engine.setPanelMaximize(on: true)
-                case "off":
-                    engine.setPanelMaximize(on: false)
-                default:
-                    engine.togglePanelMaximize()
-                }
-                return .success()
-            }
-            switch action {
-            case "on":
-                engine.setMaximize(on: true)
-            case "off":
-                engine.setMaximize(on: false)
-            default:
-                engine.toggleMaximize()
-            }
-            return .success()
-
         case "panel":
             let action = args.first ?? "toggle"
             switch action {
@@ -439,31 +410,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
                 engine.cyclePanel(-1)
             default:
                 return .failure("panel: expected toggle|on|off|next|prev, got `\(action)`")
-            }
-            return .success()
-
-        case "zen":
-            let action = args.first ?? "toggle"
-            switch action {
-            case "on":
-                guard engine.setZen(on: true) else {
-                    return .failure("zen: no tiled window is focused to pin")
-                }
-            case "off":
-                guard engine.setZen(on: false) else {
-                    return .failure("zen: no zen target is centered to end")
-                }
-            case "toggle":
-                engine.toggleZen()
-            case "swap":
-                guard args.count > 1, let id = UInt64(args[1]) else {
-                    return .failure("zen swap: expected a window id (`status` lists them)")
-                }
-                guard engine.swapZenTarget(id) else {
-                    return .failure("zen swap: window \(id) is not a tiled window of a zen workspace")
-                }
-            default:
-                return .failure("zen: expected toggle|on|off|swap <id>, got `\(action)`")
             }
             return .success()
 
@@ -507,7 +453,8 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
                 let settings = load.settings(for: plugins[index].name)
                 plugins[index].plugin.reload(
                     context: PluginContext(
-                        config: load.config, host: plugins[index].host, settings: settings
+                        config: load.config, host: plugins[index].host, settings: settings,
+                        stateDirectory: PluginContext.stateDirectory(for: plugins[index].name)
                     )
                 )
                 plugins[index].settings = settings

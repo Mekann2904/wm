@@ -6,9 +6,6 @@ public final class Workspace {
     public internal(set) var id: Int
     public var state = WorkspaceState()
     public var floating: [WindowId: Box] = [:]
-    public var maximized: WindowId?
-    public var zen: WindowId?
-    public var zenMaximized = false
     public var overlayRetreat = false
     public internal(set) var graftedFrom: String?
     public internal(set) var graftedOriginID: Int?
@@ -159,7 +156,7 @@ public final class WorkspaceStore {
 
     @discardableResult
     public func install(
-        workspaces entries: [(id: Int, state: WorkspaceState, floating: [WindowId: Box], maximized: WindowId?, zen: WindowId?, zenMaximized: Bool)],
+        workspaces entries: [(id: Int, state: WorkspaceState, floating: [WindowId: Box])],
         activeID: Int,
         for monitor: MonitorId
     ) -> Bool {
@@ -174,9 +171,6 @@ public final class WorkspaceStore {
                 let workspace = Workspace(id: entry.id)
                 workspace.state = entry.state
                 workspace.floating = entry.floating
-                workspace.maximized = entry.maximized
-                workspace.zen = entry.zen
-                workspace.zenMaximized = entry.zenMaximized && entry.zen != nil
                 return workspace
             }
         workspacesByMonitor[monitor] = installed

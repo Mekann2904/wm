@@ -12,7 +12,6 @@ final class KeyMap {
     func request(keyCode: UInt16, modifiers: ChordModifiers) -> Ipc.Request? {
         let chord = Chord(modifiers: modifiers, keyCode: keyCode)
         if let bound = user[chord] { return bound }
-        if let request = plugins.request(keyCode: keyCode, modifiers: modifiers) { return request }
-        return KeyBindings.default[chord]
+        return plugins.request(keyCode: keyCode, modifiers: modifiers)
     }
 }

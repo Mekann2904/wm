@@ -216,7 +216,7 @@ extension SelfTest {
         func card(_ id: Int, active: Bool = false) -> Engine.OverviewWorkspace {
             Engine.OverviewWorkspace(
                 workspaceIndex: id, workspaceID: id, active: active,
-                maximized: nil, tiledBoxes: [:], floatingBoxes: [:],
+                pinned: nil, tiledBoxes: [:], floatingBoxes: [:],
                 contentWidth: 1000
             )
         }
@@ -490,8 +490,6 @@ extension SelfTest {
         active-angle = 30
         inactive-color = "#292e42"
         corner-radius = 12
-        glow-color = "#7aa2f7"
-        glow-radius = 12
 
         [border.corner-radius-overrides]
         "net.kovidgoyal.kitty" = 6
@@ -541,8 +539,6 @@ extension SelfTest {
         check(near(config.border.cornerRadius, 12), "corner radius parsed")
         check(config.border.cornerRadiusOverrides["net.kovidgoyal.kitty"] == 6, "bundle-id corner override parsed")
         check(config.border.cornerRadiusOverrides["Vivaldi"] == 8, "owner-name corner override parsed")
-        check(config.border.activeGlowColor == "#7aa2f7", "glow color parsed")
-        check(near(config.border.activeGlowRadius, 12), "glow radius parsed")
         check(near(config.animationDurationMs, 100), "duration-ms parsed")
         check(near(config.overviewMaximumScale, 0.8), "maximum-scale parsed")
         check(near(config.captureFrameIntervalMs, 40), "frame-interval-ms parsed")
@@ -568,10 +564,10 @@ extension SelfTest {
         check(!configIssues("[border]\ncorner-radius = -1").isEmpty, "negative corner radius rejected")
         check(!configIssues("[border.corner-radius-overrides]\n\"kitty\" = -1").isEmpty, "negative corner override rejected")
         check(!configIssues("[border]\nactive-color = \"nope\"").isEmpty, "malformed border color rejected")
-        check(configIssues("[border]\nglow-color = \"#7aa2f7\"").isEmpty, "a configured glow color is accepted")
-        check(configIssues("[border]\nglow-color = \"\"").isEmpty, "an empty glow color (halo off) is accepted")
-        check(!configIssues("[border]\nglow-color = \"nope\"").isEmpty, "malformed glow color rejected")
-        check(!configIssues("[border]\nglow-radius = -1").isEmpty, "negative glow radius rejected")
+        check(
+            !configIssues("[border]\nglow-color = \"#7aa2f7\"").isEmpty,
+            "the glow keys moved to [plugin.active-border]; the core [border] section refuses them"
+        )
         check(!configIssues("[animation]\nduration-ms = -1").isEmpty, "negative duration rejected")
         check(!configIssues("[animation]\nduration-ms = 101").isEmpty, "duration above the Hyprland glide cap rejected")
         check(configIssues("[animation]\nduration-ms = 100").isEmpty, "100 ms Hyprland-parity glide accepted")
@@ -597,8 +593,6 @@ extension SelfTest {
 
         let defaults = Config()
         check(defaults.visibleColumns == 2, "default density is 2")
-        check(defaults.border.activeGlowColor.isEmpty, "default glow halo is off")
-        check(near(defaults.border.activeGlowRadius, 10), "default glow radius matches JankyBorders' 10")
         check(near(defaults.innerGap, 8), "default inner gap matches the outer screen-edge padding")
         check(near(defaults.outerGap, 8), "default outer gap is 8 pt")
         check(near(defaults.innerGap, defaults.outerGap), "default normal-layout padding is uniform")
@@ -642,11 +636,6 @@ extension SelfTest {
 
     mutating func configBoundsRejectOutOfRangeValues() {
         check(
-            !configIssues("[zen]\nwidth-fraction = 0").isEmpty
-                && !configIssues("[zen]\nwidth-fraction = 1.5").isEmpty,
-            "zen width-fraction is (0, 1]"
-        )
-        check(
             !configIssues("[capture]\nframe-interval-ms = 4").isEmpty,
             "capture frame-interval-ms has an 8 ms floor"
         )
@@ -663,7 +652,7 @@ extension SelfTest {
             ("border.corner-radius-overrides", "\"Vivaldi\""),
             ("animation", "duration-ms"), ("overview", "maximum-scale"),
             ("capture", "frame-interval-ms"), ("capture", "idle-frame-interval-ms"),
-            ("panel", "width"), ("panel", "width-fraction"), ("zen", "width-fraction"),
+            ("panel", "width"), ("panel", "width-fraction"),
         ]
         for (section, key) in fields {
             for value in ["nan", "inf", "-inf", "1e999"] {
@@ -831,203 +820,6 @@ extension SelfTest {
         )
     }
 
-    mutating func activeBorderVisibilityRules() {
-        let monitors = [
-            MonitorInfo(
-                id: 1,
-                workArea: Box(x: 0, y: 38, width: 1000, height: 762),
-                frame: Box(x: 0, y: 0, width: 1000, height: 800)
-            ),
-        ]
-        let parker = Parker()
-
-        for retreat in [false, true] {
-            check(
-                !ActiveBorderController.shouldTrack(
-                    focused: WindowId(42), isManaged: true,
-                    overviewOpen: false, borderSize: 2,
-                    slideProxyActive: !retreat, overlayRetreated: retreat
-                ),
-                "query completion cannot resurrect a ring during slide or retreat"
-            )
-        }
-        check(
-            ActiveBorderController.shouldTrack(
-                focused: WindowId(42),
-                isManaged: true,
-                overviewOpen: false,
-                borderSize: 2
-            ),
-            "managed focused window with closed overview wears the ring"
-        )
-        check(
-            !ActiveBorderController.shouldTrack(
-                focused: WindowId(42),
-                isManaged: true,
-                overviewOpen: false,
-                borderSize: 2,
-                focusedIsForeign: true
-            ),
-            "foreign-Space focus hides the ring (stale-focus guard)"
-        )
-        check(
-            !ActiveBorderController.shouldTrack(
-                focused: nil,
-                isManaged: false,
-                overviewOpen: false,
-                borderSize: 2
-            ),
-            "no focused window means no ring"
-        )
-        check(
-            !ActiveBorderController.shouldTrack(
-                focused: WindowId(42),
-                isManaged: true,
-                overviewOpen: true,
-                borderSize: 2
-            ),
-            "overview open hides the real-window ring (its panels draw their own)"
-        )
-        check(
-            !ActiveBorderController.shouldTrack(
-                focused: WindowId(42),
-                isManaged: true,
-                overviewOpen: false,
-                borderSize: 0
-            ),
-            "border_size = 0 disables the real-window ring (Hyprland semantics)"
-        )
-        check(
-            !ActiveBorderController.shouldTrack(
-                focused: WindowId(42),
-                isManaged: false,
-                overviewOpen: false,
-                borderSize: 2
-            ),
-            "unmanaged/foreign focus windows never wear the ring"
-        )
-        check(
-            !ActiveBorderController.shouldTrack(
-                focused: WindowId(42),
-                isManaged: true,
-                overviewOpen: false,
-                borderSize: 2,
-                panelMaximized: true
-            ),
-            "maximized side panel covers the tiling — no ring may draw over it"
-        )
-        check(
-            ActiveBorderController.shouldTrack(
-                focused: WindowId(42),
-                isManaged: true,
-                overviewOpen: false,
-                borderSize: 2,
-                panelMaximized: false
-            ),
-            "a docked (not maximized) panel leaves the ring alone"
-        )
-        check(
-            !ActiveBorderController.shouldTrack(
-                focused: WindowId(42),
-                isManaged: true,
-                overviewOpen: false,
-                borderSize: 2,
-                zenTarget: true
-            ),
-            "the zen target wears no ring — the centered view IS the focus"
-        )
-        check(
-            ActiveBorderController.shouldTrack(
-                focused: WindowId(42),
-                isManaged: true,
-                overviewOpen: false,
-                borderSize: 2,
-                zenTarget: false
-            ),
-            "a non-zen focused window keeps the ring"
-        )
-
-        let stale = Box(x: 8, y: 47, width: 1694, height: 1058)
-        let latest = Box(x: 8, y: 960, width: 1694, height: 1058)
-        check(
-            ActiveBorderController.placementFrame(
-                queried: stale, engineOwnsMotion: true, engineFrame: latest,
-                targetChanged: false, layout: nil
-            ) == latest,
-            "live animation discards a stale async border frame"
-        )
-        check(
-            ActiveBorderController.placementFrame(
-                queried: stale, engineOwnsMotion: false, engineFrame: nil,
-                targetChanged: false, layout: nil
-            ) == stale,
-            "stable border uses the completed async query"
-        )
-
-        check(
-            ActiveBorderController.outsideBorderFrame(
-                window: Box(x: 100, y: 100, width: 800, height: 600),
-                borderSize: 3
-            ) == Box(x: 97, y: 97, width: 806, height: 606),
-            "active border expands outside without covering window content"
-        )
-        check(
-            ActiveBorderController.outsideBorderFrame(
-                window: Box(x: 100, y: 100, width: 800, height: 600),
-                borderSize: 3,
-                glowRadius: 10
-            ) == Box(x: 87, y: 87, width: 826, height: 626),
-            "an enabled glow halo expands the panel by its blur radius so the halo is not clipped"
-        )
-
-        var glowBorder = Config.BorderConfig()
-        check(
-            ActiveBorderController.glowRadius(glowBorder) == 0,
-            "glow is off by default (empty color)"
-        )
-        glowBorder.activeGlowColor = "#7aa2f7"
-        check(
-            ActiveBorderController.glowRadius(glowBorder) == 10,
-            "a configured glow color enables the halo at the configured radius"
-        )
-        glowBorder.activeGlowRadius = 0
-        check(
-            ActiveBorderController.glowRadius(glowBorder) == 0,
-            "a zero glow radius collapses the halo padding"
-        )
-
-        let visible = Box(x: 100, y: 100, width: 800, height: 600)
-        check(
-            ActiveBorderController.ringFrame(visible, monitors: monitors, parker: parker) != nil,
-            "an on-screen focused frame rings"
-        )
-        let parked = parker.parkedFrame(windowSize: (800, 600), monitor: monitors[0])
-        check(
-            ActiveBorderController.ringFrame(parked, monitors: monitors, parker: parker) == nil,
-            "a parked corner frame hides the ring (1pt sliver)"
-        )
-        let slidingOff = Box(x: 100, y: 799, width: 800, height: 600)
-        check(
-            ActiveBorderController.ringFrame(slidingOff, monitors: monitors, parker: parker) == nil,
-            "a frame barely intersecting the monitor hides the ring"
-        )
-        let mostlyOff = Box(x: -790, y: 100, width: 800, height: 600)
-        check(
-            ActiveBorderController.ringFrame(mostlyOff, monitors: monitors, parker: parker) == nil,
-            "a frame with only a narrow on-screen slice hides the ring"
-        )
-        let partlyVisible = Box(x: -750, y: 100, width: 800, height: 600)
-        check(
-            ActiveBorderController.ringFrame(partlyVisible, monitors: monitors, parker: parker) != nil,
-            "a partially clipped frame keeps its ring like Hyprland's window border"
-        )
-        let mostlyOn = Box(x: -10, y: 100, width: 800, height: 600)
-        check(
-            ActiveBorderController.ringFrame(mostlyOn, monitors: monitors, parker: parker) != nil,
-            "a frame substantially on-screen still rings"
-        )
-    }
-
     mutating func cornerRadiusResolutionRules() {
         let overrides = [
             "net.kovidgoyal.kitty": 6.0,
@@ -1094,53 +886,6 @@ extension SelfTest {
             ) == 10,
             "no identity at all falls back to the default"
         )
-    }
-
-    static func cornerBitmap(width: Int, height: Int, radius: Double) -> CornerScanBitmap {
-        var pixels = [UInt8](repeating: 255, count: width * height * 4)
-        for x in 0..<width {
-            for y in 0..<height {
-                let cx: Double? = Double(x) < radius
-                    ? radius
-                    : (Double(x) >= Double(width) - radius ? Double(width) - radius : nil)
-                let cy: Double? = Double(y) < radius
-                    ? radius
-                    : (Double(y) >= Double(height) - radius ? Double(height) - radius : nil)
-                guard let cx, let cy else { continue }
-                let dx = Double(x) - cx
-                let dy = Double(y) - cy
-                if dx * dx + dy * dy > radius * radius {
-                    pixels[(y * width + x) * 4 + 3] = 0
-                }
-            }
-        }
-        return CornerScanBitmap(width: width, height: height, pixels: pixels)
-    }
-
-    mutating func cornerMeasurementEstimates() {
-        let rounded = Self.cornerBitmap(width: 240, height: 240, radius: 40)
-        let estimate = CornerMeasurement.estimateRadius(rounded)
-        check(estimate != nil, "rounded-corner bitmap yields an estimate")
-        if let estimate {
-            check(abs(estimate - 40) <= 1.5, "rounded corner estimate is within 1.5 pt (got \(estimate))")
-        }
-
-        let sharp = CornerScanBitmap(
-            width: 100,
-            height: 100,
-            pixels: [UInt8](repeating: 255, count: 100 * 100 * 4)
-        )
-        check(
-            CornerMeasurement.estimateRadius(sharp) == 0,
-            "fully opaque bitmap measures as sharp (0)"
-        )
-
-        let retina = Self.cornerBitmap(width: 480, height: 480, radius: 80)
-        let points = CornerMeasurement.estimateRadius(retina, pixelsPerPoint: 2)
-        check(points != nil, "retina bitmap yields an estimate")
-        if let points {
-            check(abs(points - 40) <= 1.5, "retina estimate converts px to points (got \(points))")
-        }
     }
 
     mutating func workspaceStoreNavigation() {
@@ -1324,7 +1069,7 @@ extension SelfTest {
         )
         var second = WorkspaceState()
         second.columns = [[20]]
-        check(store.install(workspaces: [(1, WorkspaceState(), [:], nil, nil, false), (2, second, [:], nil, nil, false)], activeID: 2, for: 1))
+        check(store.install(workspaces: [(1, WorkspaceState(), [:]), (2, second, [:])], activeID: 2, for: 1))
         store.replaceMonitorsPreservingContexts([])
         check(store.monitors.map(\.id) == [1], "an empty monitor list is a transient, not a removal")
         check(store.workspaceIDs(for: 1) == [1, 2], "the transient keeps workspaces")

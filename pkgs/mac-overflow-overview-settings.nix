@@ -29,8 +29,6 @@ lib.modules.evalModules {
                     active-angle = mkOption { type = types.number; default = 45.0; };
                     inactive-color = mkOption { type = string; default = "#292e42"; };
                     corner-radius = mkOption { type = types.numbers.nonnegative; default = 10.0; };
-                    glow-color = mkOption { type = string; default = ""; };
-                    glow-radius = mkOption { type = types.numbers.nonnegative; default = 10.0; };
                   };
                 };
                 default = { };
@@ -82,14 +80,6 @@ lib.modules.evalModules {
                 };
                 default = { };
               };
-              zen = mkOption {
-                type = types.submodule {
-                  options = {
-                    width-fraction = mkOption { type = types.number; default = 0.6; };
-                  };
-                };
-                default = { };
-              };
             };
           };
           default = { };
@@ -99,6 +89,15 @@ lib.modules.evalModules {
           type = types.submodule {
             freeformType = types.attrsOf types.anything;
             options = {
+              active-border = mkOption {
+                type = types.submodule {
+                  options = {
+                    glow-color = mkOption { type = string; default = ""; };
+                    glow-radius = mkOption { type = types.number; default = 10.0; };
+                  };
+                };
+                default = { };
+              };
               agent-monitor = mkOption {
                 type = types.submodule {
                   options = {
@@ -135,6 +134,12 @@ lib.modules.evalModules {
                 };
                 default = { };
               };
+              input-profile = mkOption {
+                type = types.submodule {
+                  options = { };
+                };
+                default = { };
+              };
               launcher = mkOption {
                 type = types.submodule {
                   options = {
@@ -148,10 +153,30 @@ lib.modules.evalModules {
                 };
                 default = { };
               };
+              maximize = mkOption {
+                type = types.submodule {
+                  options = { };
+                };
+                default = { };
+              };
+              transitions = mkOption {
+                type = types.submodule {
+                  options = { };
+                };
+                default = { };
+              };
               wallpaper = mkOption {
                 type = types.submodule {
                   options = {
                     directory = mkOption { type = string; default = ""; };
+                  };
+                };
+                default = { };
+              };
+              zen = mkOption {
+                type = types.submodule {
+                  options = {
+                    width-fraction = mkOption { type = types.number; default = 0.6; };
                   };
                 };
                 default = { };

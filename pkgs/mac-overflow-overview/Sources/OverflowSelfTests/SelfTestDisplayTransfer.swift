@@ -2,28 +2,6 @@
 import Foundation
 
 extension SelfTest {
-    mutating func slideCacheEligibility() {
-        let viewport = Box(x: 0, y: 0, width: 1000, height: 800)
-        let onScreen = WorkspaceSlide.Entry(
-            id: 5,
-            from: Box(x: 100, y: 100, width: 400, height: 600),
-            to: Box(x: 100, y: -900, width: 400, height: 600)
-        )
-        let offScreen = WorkspaceSlide.Entry(
-            id: 6,
-            from: Box(x: 100, y: 1700, width: 400, height: 600),
-            to: Box(x: 100, y: 100, width: 400, height: 600)
-        )
-        check(
-            !WorkspaceSlide.cacheEligible(entry: onScreen, viewport: viewport),
-            "an on-screen window captures live, not from the cache"
-        )
-        check(
-            WorkspaceSlide.cacheEligible(entry: offScreen, viewport: viewport),
-            "an off-screen (incoming) window accepts the cached image"
-        )
-    }
-
     mutating func brandNewMonitorManagesOnlyItsOwnWindows() {
         let a = MonitorInfo(id: 901, workArea: Box(x: 100_000, y: 56, width: 2560, height: 1608),
                             frame: Box(x: 100_000, width: 2560, height: 1664),
@@ -368,16 +346,15 @@ extension SelfTest {
             let record = Self.isolatedRecord(996_121, on: a, space: 7)
             engine.catalog.register(record)
             if deferral == "slide" {
-                engine.animator = Animator(duration: 10, easing: .default(), apply: { _, _ in true }, onComplete: { _ in })
-                engine.animator.animate(entries: [.init(id: 996_122, element: record.element,
-                    from: record.frame, to: record.frame, monitor: b.id)])
+                engine.transitionExtension = ScriptedTransitions()
+                Self.transitions(of: engine).hold([996_122], on: b.id)
             }
             engine.adoptCreatedWindow(record, titleKnown: deferral != "title")
             check(engine.assignment(of: record.windowID) == nil && engine.deferred.createdPlacements[record.windowID]?.monitor == b.id,
                   "\(deferral) defers the newcomer without losing its requested display")
             point = Point(x: a.frame.x + 200, y: 200)
             if deferral == "slide" {
-                engine.animator.finishAllNow(on: b.id)
+                engine.stopTransitions(on: b.id)
                 engine.drainPendingAdoptions(on: b.id)
             } else {
                 record.title = "ordinary window"

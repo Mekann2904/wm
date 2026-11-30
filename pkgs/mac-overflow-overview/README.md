@@ -25,11 +25,11 @@ moo = pkgs.callPackage ./pkgs/mac-overflow-overview.nix {
 
 | 引数 | 内容 |
 |---|---|
-| `plugins` | linkするpluginのlist。unsetなら`plugins/`の全directoryと`pluginSources`の全属性名 (それぞれsort順) をlinkする。`plugins = [ "Dns" "ControllerMode" ]`はその並びで選び、このとき`pluginSources`の名前はすべてlistに入れていなくてはならない。`plugins = []`はcoreだけでbuildする |
+| `plugins` | linkするpluginのlist。unsetなら`plugins/`の全directoryと`pluginSources`の全属性名 (それぞれsort順) をlinkする。`plugins = [ "Dns" "ControllerMode" ]`はその並びで選び、このとき`pluginSources`の名前はすべてlistに入れていなくてはならない。`plugins = []`はcoreだけでbuildする (status barのhostも入らない) |
 | `extraFrameworks` | 各名前がpluginのcompile行とlink行に`-framework <name>`として乗る。他のescape hatchはない |
 | `settings` | [nixの`settings`引数](#nixのsettings引数)。`null`ならbuildの出力をそのまま返す |
 
-- `pluginSources.<Name>`はpluginのSwift fileを置いたdirectory (または`$out`がそれであるderivation)。名前は属性名で、store pathの末尾ではない。Swiftのidentifier (`[A-Za-z_][A-Za-z0-9_]*`) でなければならず、coreのunit名 (`Model`、`Engine`など)、予約名 (`OverflowKit`、`OverflowSelfTests`、`mac-overflow-overview`)、このrepositoryの`plugins/`にあるdirectory名 (`AgentMonitor`、`BarClock`、`CapsOverlay`、`ControllerMode`、`Dns`、`Launcher`、`Wallpaper`) は使えない。
+- `pluginSources.<Name>`はpluginのSwift fileを置いたdirectory (または`$out`がそれであるderivation)。名前は属性名で、store pathの末尾ではない。Swiftのidentifier (`[A-Za-z_][A-Za-z0-9_]*`) でなければならず、coreのunit名 (`Model`、`Engine`など)、予約名 (`OverflowKit`、`OverflowSelfTests`、`mac-overflow-overview`)、このrepositoryの`plugins/`にあるdirectory名 (`ActiveBorder`、`AgentMonitor`、`BarClock`、`CapsOverlay`、`ControllerMode`、`Dns`、`InputProfile`、`Launcher`、`Maximize`、`Transitions`、`Wallpaper`、`Zen`) は使えない。
 
 `settings`を渡すと、出力の`bin/mac-overflow-overview`は`--config <storeのconfig.toml>`を先頭に付けてbinaryを起動するwrapperになる。設定を変えると、そのwrapperと`config.toml`だけがbuildし直る。
 
@@ -61,7 +61,7 @@ broker appのbundle identifierと署名はdaemonのderivationから分かれて�
 
 | command | 内容 |
 |---|---|
-| `daemon`、`bar` | daemon本体とstatus bar (別process) |
+| `daemon`、`bar` | daemon本体とstatus bar (別process。`bar`はpluginを1つでもlinkしたbuildのみ) |
 | `status` | 接続、権限、設定のissue、frameの書き込み状況 |
 | `focus <left\|right\|up\|down\|window-id>` | focusを動かす |
 | `move <left\|right\|up\|down>` | windowを動かす |
@@ -69,15 +69,15 @@ broker appのbundle identifierと署名はdaemonのderivationから分かれて�
 | `move-node-to-workspace <N\|next\|prev> [--follow]` | windowを別のworkspaceへ移す |
 | `pan <+N\|-N>` | 横にpanする |
 | `columns <2\|3\|4\|next\|prev>` | 表示するcolumn数を変える |
-| `fullscreen [toggle\|on\|off]` | maximize |
+| `fullscreen [toggle\|on\|off]` | maximize。`Maximize` pluginのcommand (coreの名前のまま) |
 | `overview <toggle\|on\|off>` | overview |
 | `close` | focused windowを閉じる |
 | `panel <toggle\|on\|off\|next\|prev>` | side panel |
-| `zen <toggle\|on\|off\|swap window-id>` | zen mode |
+| `zen <toggle\|on\|off\|swap window-id>` | zen mode。`Zen` pluginのcommand (coreの名前のまま) |
 | `reload-config` | 設定を読み直す |
 | `prepare-restart` | 再起動の前に駐機windowを元に戻す |
 
-pluginのcommandは`<plugin>:<verb>`である (`caps-overlay:toggle`、`wallpaper:toggle`、`launcher:double-tap`)。coreのcommand名に`:`は含まれない。
+pluginのcommandは`<plugin>:<verb>`である (`caps-overlay:toggle`、`wallpaper:toggle`、`launcher:double-tap`)。coreのcommand名に`:`は含まれない。`fullscreen`、`zen`、`measure-corners`はcoreからpluginへ移ったcommandで、`:`なしの名前のまま出す。`plugins`から外すとそのcommandは`unknown command`になる。
 
 どのcommandも先頭の2引数を`--config PATH`として受け取る。`PATH`を読むのは`daemon`と`bar`だけである。`--config`は先頭でのみ読み、`PATH`なしの`--config`はusage行をstderrに出してexit 2する。
 
@@ -102,8 +102,6 @@ daemonは`~/Library/Application Support/mac-overflow-overview/`を使う。
 | `border.active-color-secondary` | `border.activeColorSecondary` | 1 |
 | `border.corner-radius` | `border.cornerRadius` | 1 |
 | `border.corner-radius-overrides*` | `border.cornerRadiusOverrides` | 1 |
-| `border.glow-color` | `border.activeGlowColor` | 1 |
-| `border.glow-radius` | `border.activeGlowRadius` | 1 |
 | `border.inactive-color` | `border.inactiveColor` | 1 |
 | `border.size` | `border.size` | 2 |
 | `capture.frame-interval-ms` | `captureFrameIntervalMs` | 1 |
@@ -114,6 +112,8 @@ daemonは`~/Library/Application Support/mac-overflow-overview/`を使う。
 | `overview.sidebar-background` | `overviewSidebarBackground` | 1 |
 | `panel.width` | `panel.width` | 2 |
 | `panel.width-fraction` | `panel.widthFraction` | 1 |
+| `plugin.active-border.glow-color` | `ActiveBorderSettings.glowColor` | 1 |
+| `plugin.active-border.glow-radius` | `ActiveBorderSettings.glowRadius` | 1 |
 | `plugin.agent-monitor.remote-hosts` | `AgentMonitorSettings.remoteHosts` | 1 |
 | `plugin.caps-overlay.bundle-identifier` | `CapsOverlaySettings.bundleIdentifier` | 1 |
 | `plugin.caps-overlay.enabled` | `CapsOverlaySettings.enabled` | 1 |
@@ -125,7 +125,7 @@ daemonは`~/Library/Application Support/mac-overflow-overview/`を使う。
 | `plugin.launcher.triple-tap-bundle-identifier` | `Tap.bundleIdentifier` | 1 |
 | `plugin.launcher.triple-tap-no-match-argument` | `Tap.noMatchArgument` | 1 |
 | `plugin.wallpaper.directory` | `WallpaperSettings.directory` | 1 |
-| `zen.width-fraction` | `zen.widthFraction` | 1 |
+| `plugin.zen.width-fraction` | `ZenSettings.widthFraction` | 1 |
 | `visible-columns` | `visibleColumns` | 2 |
 <!-- /config-keys -->
 
@@ -134,6 +134,8 @@ sectionは、root (最初のheaderの前) と、coreの`[layout]` `[animation]` 
 `animation.duration-ms = 0` (既定) なら、AeroSpaceと同じく切替が即時である。`overview.sidebar-background`はoverviewのdisplay列の背景色で、既定は`#141414` (`#rrggbb`か`#rrggbbaa`) である。
 
 parseは寛容である。悪い行 (parseできない行、未知のkey、型に合わない値、範囲外の値) はそのkeyだけを既定に戻し、`line N, [section]: ...`のissueを1つ出す。残りの行は適用する。issueは`daemon.log`と`status`の`configIssues`に出る。
+
+`[plugin.active-border]`はtiling中のfocused windowの枠を描くpluginの設定である。`glow-color` (既定は空でhaloはoff) と`glow-radius` (既定は10) を持ち、`plugins`から外すと枠は描かれない。この2つのkeyは以前`[border]`にあった。移行は`[border]`の2行を`[plugin.active-border]`へ書き換えるだけで、既定値も見た目も変わらない。`[border]`の側には残っていないので、そのまま置くと`unknown key`のissueが出る。
 
 `[plugin.<名前>]`はそのpluginだけが読む。pluginが読まなかったkeyは`key `x` was not read`、installしていないpluginのsectionは`section [...] belongs to no installed plugin`になる。`[bar]`はどのpluginのものでもないので、同じ報告になる。
 
@@ -149,7 +151,7 @@ caps-lock = "caps-overlay:toggle"
 code:76 = "zen toggle"
 ```
 
-lookupはuserの`[binds]`、pluginのchord、既定の順である。parseできないchordとinstallしていないcommandはissueになってその行が捨てられ、そのchordには既定が適用される。
+lookupはuserの`[binds]`、`input-profile`のchordの順である。parseできないchordとinstallしていないcommandはissueになってその行が捨てられ、そのchordにはpluginのchordが適用される。coreの既定chord表は空なので、`input-profile`を入れていないbuildでは`[binds]`だけがchordを持つ。
 
 ### nixの`settings`引数
 
@@ -189,7 +191,7 @@ HyprlandのSuperをmacOSのCommandへ写している。OptionはHyprlandのAlt�
 | overview内card移動 | overview表示中のwheel / 2本指scroll (上下) |
 | caps overlay | Caps Lockでtoggle。表示=中央配置+全tile退避+activate、非表示=退避解除+corner parking (通常windowはそのまま・退避/復帰は即時切替)。OS caps機能は完全停止 (大文字入力なし・LED不点灯)。Caps Lockは`caps-overlay` pluginが登録するchordで、pluginをinstallしていなければCaps Lockは素通りする |
 
-既定のchordの全体は`KeyBindings.default` (`Sources/OverflowKit/Engine/KeyBindings.swift`) にある。どのchordも`[binds]`で差し替えられる。
+既定のchordの全体は`input-profile` pluginの表 (`plugins/InputProfile/ProfileChords.swift`) にある。どのchordも`[binds]`で差し替えられ、pluginを入れなければ1つも効かない。
 
 Optionは、0.3秒以内に押して離すと1 tapである。2回tap、3回tapを`launcher` pluginが受け取る (`launcher`の節)。長押しと、Optionを修飾子に使ったchordはtapに数えない。
 
@@ -197,7 +199,7 @@ key名は`a`…`z`、`0`…`9`、`space`、`tab`、`return`、`delete`、`escape
 
 ## Status bar
 
-`mac-overflow-overview bar`がstatus barを描く。daemonとは別processなので、barのcrashはlayoutに影響しない。
+`mac-overflow-overview bar`がstatus barを描く。daemonとは別processなので、barのcrashはlayoutに影響しない。barのhostはpluginを1つでもlinkしたbuildにだけ入り、`plugins = []`のbuildでは`bar`はunknown commandになる。
 
 - **表示**: 各displayの上端に透明なstripを置く。高さはnative menu barと同じ57 ptである。中央に`bar-clock`のclock (`%Y/%m/%d %H:%M:%S`) がある。その左にagentのcard列 (Pi/Codexの稼働状況) が右揃えで並ぶ。
 - **click**: clockをclickするとpopupが開く。popupの左は`bar-clock`のcalendarで、右にはcontroller cardとDNS cardが乗る。popupの外をclickすると閉じる。DNS cardは`networksetup`でCloudflare/Google/DHCPを切り替え、切り替えた後に読み戻した状態と実測latencyを表示する。
@@ -205,15 +207,17 @@ key名は`a`…`z`、`0`…`9`、`space`、`tab`、`return`、`delete`、`escape
 
 ## plugin
 
-同梱するpluginは7つで、nixの`plugins`引数がbuild時に選ぶ。
+同梱するpluginは9つで、nixの`plugins`引数がbuild時に選ぶ。
 
 | 公開名 | half | 何をするか | 設定キー |
 |---|---|---|---|
+| `active-border` | daemon | tiling中のfocused windowの枠と角丸・glow | `glow-color`、`glow-radius` |
 | `agent-monitor` | bar | Pi/Codexのcard列 | `remote-hosts` |
 | `bar-clock` | bar | stripのclockとpopupのcalendar | なし |
 | `caps-overlay` | daemon | Caps Lockのoverlay | `enabled`、`bundle-identifier`、`launch-argument` |
 | `controller-mode` | bar | controller companionのmode card | なし |
 | `dns` | bar | DNSの切り替えとlatency | なし |
+| `input-profile` | daemon | 既定の67 chord、英数長押しのmodal layer、Option+wheel/click | なし |
 | `launcher` | daemon | Option tapでappを起動 | 6 key (下) |
 | `wallpaper` | daemon | 壁紙picker (左端のstrip) | `directory` |
 

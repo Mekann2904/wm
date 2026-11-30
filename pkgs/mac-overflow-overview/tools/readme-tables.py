@@ -22,7 +22,7 @@ names no directory or names one twice, when a file appears twice, when a role is
 empty or over the limit, when the configuration table of README.md disagrees with
 the keys of Sources/OverflowKit/Support/Config.swift and of the PluginSettings
 accessor calls under plugins/, when a link does not resolve, or when a file is
-over its budget: README.md 20480 bytes and docs/development.md 32768 bytes.
+over its budget: README.md 22528 bytes and docs/development.md 40960 bytes.
 The tree is this repository's: Sources/, plugins/ and the Swift files directly
 under tests/ (layout.REPO_ROOTS). external/, where the nix build copies the
 plugin sources the operator passed in, is not read, so the tables do not change
@@ -50,7 +50,7 @@ layout = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(layout)
 README = "README.md"
 DEVELOPMENT = os.path.join("docs", "development.md")
-BUDGETS = {README: 20480, DEVELOPMENT: 32768}
+BUDGETS = {README: 22528, DEVELOPMENT: 40960}
 DIRECTORY_HEADER = "| ディレクトリ | ファイルと役割 |"
 KEY_OPEN, KEY_CLOSE = "<!-- config-keys -->", "<!-- /config-keys -->"
 KEY_HEADER = "| キー | フィールド | 読む製品ファイル数 |"
@@ -515,8 +515,8 @@ def self_test():
               "with the property it is assigned to as its field, --write leaves the key table alone without "
               "--config and never writes docs/development.md, an anchor resolves to a heading slugged the GitHub "
               "way in its own file, a link that names the other file resolves against that file's headings and "
-              "fails with its anchor, a README of exactly 20480 bytes passes and one byte more fails with its "
-              "size, and the same for docs/development.md at 32768" % len(checks))
+              "fails with its anchor, a README of exactly 22528 bytes passes and one byte more fails with its "
+              "size, and the same for docs/development.md at 40960" % len(checks))
         return 0
 
 

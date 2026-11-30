@@ -25,14 +25,12 @@ final class Engine {
     var suspendedDisplays = SuspendedDisplays()
     let parker = Parker()
     let wallpaperCache = WallpaperCache()
-    let workspaceSlideProxy: WorkspaceSlideProxy
-    var slidePrewarmSink: ([WorkspaceSlide.Entry]) -> Void = { WorkspaceSlideProxy.prewarmSnapshots($0) }
-    var proxySlideGenerations: [MonitorId: PublicationGeneration] = [:]
+    var coverGenerations: [MonitorId: PublicationGeneration] = [:]
     public internal(set) var config: Config
-    var animator: Animator!
+    var transitionExtension: (any TransitionExtension)?
     public let capture: CaptureManager
     var overlay: (any OverviewPresenting)?
-    var activeBorder: (any ActiveBorderPresenting)?
+    var decorationPorts: [WindowDecorationObserver] = []
     weak var input: (any InputExtensionClaiming)?
 
     lazy var focusArbiter = FocusArbiter(engine: self)
@@ -81,7 +79,10 @@ final class Engine {
     let panelChanged = Observers()
     let commands = PluginCommands()
     let chords = PluginChords()
+    let pins = LayoutPins()
     let optionTaps = PluginTaps()
+    let holds = PluginHolds()
+    let pointers = PluginPointers()
     var pluginBeingServed: String?
     var layoutExtension: (any LayoutExtension)?
 
@@ -285,9 +286,7 @@ final class Engine {
             activeIntervalMs: config.captureFrameIntervalMs,
             idleIntervalMs: config.captureIdleFrameIntervalMs
         )
-        capture.seedSnapshot = WorkspaceSlide.cachedSnapshotImage
-        workspaceSlideProxy = WorkspaceSlideProxy(wallpaperCache: wallpaperCache)
-        animator = makeAnimator()
+        capture.seedSnapshot = { [weak self] id in self?.transitionExtension?.snapshot(of: id) }
         applier.onWriteResults = { [weak self] succeeded, failed in
             guard let self else { return }
             defer { self.commit(at: .event) }
@@ -301,7 +300,7 @@ final class Engine {
             if !failed.isEmpty { repairAttentionRequired = true }
             for record in identified {
                 record.writeFailures += 1
-                if record.writeFailures >= Animator.FailurePolicy.consecutiveFailureLimit {
+                if record.writeFailures >= FrameApplier.FailurePolicy.consecutiveFailureLimit {
                     self.demoteUnlessMinimized(record)
                 }
             }
@@ -310,20 +309,6 @@ final class Engine {
             self?.handleFrameMismatch(id, target: target, observed: observed)
         }
         catalog.livenessProbe = { [weak self] id in self?.livenessProbe(id) ?? nil }
-    }
-
-    private func makeAnimator() -> Animator {
-        Animator(
-            duration: config.animationDurationMs / 1000.0,
-            easing: config.bezier,
-            apply: { [weak self] entry, frame in
-                guard let self else { return false }
-                return self.dispatchFrame(entry: entry, frame: frame)
-            },
-            onComplete: { [weak self] animation in
-                self?.animationDidComplete(animation)
-            }
-        )
     }
 
     static func shouldDeferReconcile(
@@ -380,15 +365,15 @@ final class Engine {
         return true
     }
 
-    func cancelProxySlide(on monitor: MonitorId? = nil) {
-        for (id, generation) in Array(proxySlideGenerations) where monitor == nil || monitor == id {
-            proxySlideGenerations[id] = nil
+    func stopTransitions(on monitor: MonitorId? = nil, except windows: Set<WindowId> = []) {
+        for (id, generation) in Array(coverGenerations) where monitor == nil || monitor == id {
+            coverGenerations[id] = nil
             _ = publicationCoordinator.complete(generation, .cancelled)
             if deferred.prunes.remove(id) != nil {
                 pruneEmptyInactiveWorkspaces(on: id)
             }
         }
-        workspaceSlideProxy.cancel(on: monitor)
+        transitionExtension?.cancel(on: monitor, except: windows)
     }
 
     public func shutdownRestore() {
@@ -397,9 +382,7 @@ final class Engine {
         for work in displayWork.values { work.pan.cancel() }
         changes.stopTracking()
         overlay?.close(immediate: true)
-        activeBorder?.stop()
-        cancelProxySlide()
-        animator.finishAllNow()
+        stopTransitions()
 
         for monitor in store.monitors {
             restoreMonitor(monitor)
@@ -553,26 +536,20 @@ final class Engine {
                 park(id, (screenBox.width, screenBox.height))
             }
         }
-        if let maximized = workspace.maximized, result[maximized] != nil {
-            result[maximized] = area
-            parked.remove(maximized)
-        }
-        if let zen = zenWindow(monitorID: monitor.id, workspaceIndex: workspaceIndex),
-            result[zen] != nil
+        if let pinned = pinnedFrame(monitor: monitor.id, workspaceIndex: workspaceIndex),
+            result[pinned.pin.window] != nil
         {
-            workspace.maximized = nil
-            result[zen] = Engine.zenTargetBox(
-                area: zenArea(for: monitor),
-                widthFraction: workspace.zenMaximized ? 1.0 : config.zen.widthFraction
-            )
-            parked.remove(zen)
-            let others = result.filter { $0.key != zen }
-            for (id, box) in others {
-                park(id, (box.width, box.height))
+            result[pinned.pin.window] = pinned.frame
+            parked.remove(pinned.pin.window)
+            if pinned.pin.solitary {
+                let others = result.filter { $0.key != pinned.pin.window }
+                for (id, box) in others {
+                    park(id, (box.width, box.height))
+                }
             }
         }
         if workspace.overlayRetreat,
-            zenWindow(monitorID: monitor.id, workspaceIndex: workspaceIndex) == nil
+            layoutPin(monitor: monitor.id, workspaceIndex: workspaceIndex)?.solitary != true
         {
             let bottom = monitor.workArea.y + monitor.workArea.height
             let retreating = result
@@ -645,17 +622,13 @@ final class Engine {
         refreshCaptureWanted()
     }
 
-    static func relayoutSnapSplit(ids: [WindowId], animated: Bool, snap: Set<WindowId>) -> Set<WindowId> {
-        guard animated else { return Set(ids) }
-        return Set(ids).intersection(snap)
-    }
-
     func relayout(monitor: MonitorInfo, animated: Bool, snap: Set<WindowId> = []) {
         let index = store.activeWorkspaceIndex(for: monitor.id)
         healModel(monitorID: monitor.id, workspaceIndex: index)
         selectFocusedPage(monitor: monitor, workspaceIndex: index)
         _ = publishBoxes(monitor: monitor, animated: animated, snap: snap)
         showPanelFrames(on: monitor)
+        raiseReservedRegionAboveSolitaryPin()
     }
 
     func forgetWindowRecord(_ id: WindowId) {
@@ -689,13 +662,7 @@ final class Engine {
             if workspace.state.focused == id {
                 workspace.state.focused = workspace.state.columns.first?.first ?? workspace.floating.keys.min()
             }
-            if workspace.maximized == id {
-                workspace.maximized = nil
-            }
-            if workspace.zen == id {
-                workspace.zen = nil
-                workspace.zenMaximized = false
-            }
+            releaseStaleLayoutPins(in: context)
         }
         if let location = floatingAssignments[id], location.index >= 0,
             let context = workspaceContext(monitorID: location.monitor, index: location.index)
@@ -718,8 +685,10 @@ final class Engine {
         guard !monitors.isEmpty else { return }
         let affected = updateDisplayContexts(to: monitors)
         validateTopologyBeforeMutation()
-        workspaceSlideProxy.prune(keeping: Set(store.monitors.map(\.id)))
-        workspaceSlideProxy.prewarm(monitors: store.monitors.filter { affected.contains($0.id) })
+        transitionExtension?.displaysChanged(
+            keeping: Set(store.monitors.map(\.id)),
+            prewarm: store.monitors.filter { affected.contains($0.id) }
+        )
         for monitor in store.monitors where affected.contains(monitor.id) && !suspendedDisplays.contains(monitor.id) {
             let active = store.activeWorkspaceIndex(for: monitor.id)
             for index in store.workspaces(for: monitor.id).indices where index != active {
@@ -745,10 +714,8 @@ final class Engine {
         }
         panelChanged.send()
         overlay?.close(immediate: false)
-        cancelProxySlide()
-        activeBorder?.noteAppearanceChanged()
-        animator.finishAllNow()
-        animator = makeAnimator()
+        stopTransitions()
+        noteDecoration(.appearanceChanged(config))
         capture.updateIntervals(
             activeMs: config.captureFrameIntervalMs,
             idleMs: config.captureIdleFrameIntervalMs

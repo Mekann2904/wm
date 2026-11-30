@@ -38,6 +38,9 @@ extension SelfTest {
             appIsRunning: { _ in false }
         )
         engine.readPointerLocation = { nil }
+        if config.animationDurationMs > 0 {
+            engine.transitionExtension = ScriptedTransitions()
+        }
         return engine
     }
 
@@ -135,13 +138,12 @@ extension SelfTest {
         let sleeping = engine.store.activeWorkspace(for: a.id)!
         engine.commitSpaceChange(to: 7, on: a.id)
         let publication = engine.publicationCoordinator.begin(on: b.id)
-        engine.animator.animate(entries: [Animator.Entry(id: record.windowID, element: record.element,
-            from: record.frame, to: record.frame, monitor: b.id)], kind: .glide, generation: publication)
+        Self.transitions(of: engine).hold([record.windowID], on: b.id)
         let epoch = engine.contextEpoch(on: b.id)
         let movedA = MonitorInfo(id: 903, workArea: a.workArea, frame: a.frame, uuid: uuidA)
         let affected = engine.updateDisplayContexts(to: [movedA, b])
         check(affected == [movedA.id], "display reconfiguration affects only changed display identities/geometry")
-        check(engine.isCurrent(epoch) && engine.animator.hasActiveAnimations(on: b.id),
+        check(engine.isCurrent(epoch) && engine.slideInFlight(on: b.id),
               "A reconnect preserves B epoch and in-flight animation")
         check(engine.publicationCoordinator.complete(publication, .committed) == .commit,
               "A reconnect preserves B completion authority")
@@ -150,7 +152,7 @@ extension SelfTest {
         check(engine.spaceOfDisplay == [movedA.id: 7, b.id: 8], "UUID reconnect remaps native ownership without guessing")
         check(engine.spaceContexts.values.contains { $0.workspaces.workspaces.contains { $0 === sleeping } },
               "geometry/runtime-id change retains other native contexts on the same physical display")
-        engine.animator.finishAllNow()
+        engine.stopTransitions()
     }
 
     mutating func persistedProjectionRequiresItsDisplayAndNativeSpace() {
@@ -211,14 +213,12 @@ extension SelfTest {
             let created = Self.isolatedRecord(993_420, on: b, space: 8, classification: classification)
             for record in [moving, created] { engine.catalog.register(record) }
             engine.store.activeWorkspace(for: a.id)!.state.columns = [[moving.windowID]]
-            engine.animator.animate(entries: [Animator.Entry(id: moving.windowID, element: moving.element,
-                from: moving.frame, to: moving.frame, monitor: a.id)], kind: .glide,
-                generation: engine.publicationCoordinator.begin(on: a.id))
+            Self.transitions(of: engine).hold([moving.windowID], on: a.id)
             engine.adoptCreatedWindow(created)
             check(engine.assignment(of: created.windowID)?.monitor == b.id,
                   "B newcomer is admitted while only A animates (\(classification))")
-            check(engine.animator.hasActiveAnimations(on: a.id), "B admission cannot supersede A motion")
-            engine.animator.finishAllNow()
+            check(engine.slideInFlight(on: a.id), "B admission cannot supersede A motion")
+            engine.stopTransitions()
         }
     }
 
@@ -260,17 +260,15 @@ extension SelfTest {
             neighbour.state = WorkspaceState(columns: [[record.windowID]])
             engine.store.ensureWorkspace(id: 7, for: b.id)
             let publication = engine.publicationCoordinator.begin(on: b.id)
-            engine.animator.animate(entries: [Animator.Entry(id: record.windowID, element: record.element,
-                from: record.frame, to: Box(x: 101_200, y: 100, width: 400, height: 400), monitor: b.id)],
-                kind: .glide, generation: publication)
+            Self.transitions(of: engine).hold([record.windowID], on: b.id)
             if native { engine.commitSpaceChange(to: 9, on: a.id) }
             else { engine.switchToWorkspace(target: .id(2), monitorID: a.id, forceInstant: true) }
-            check(engine.animator.hasActiveAnimations, "switching A preserves B animation (native=\(native))")
+            check(engine.slideInFlight, "switching A preserves B animation (native=\(native))")
             check(engine.publicationCoordinator.complete(publication, .committed) == .commit,
                   "switching A preserves B publication completion")
             check(engine.store.activeWorkspace(for: b.id) === neighbour && engine.store.workspaceIDs(for: b.id) == [1, 7],
                   "switching A does not prune or replace B workspace list")
-            engine.animator.finishAllNow()
+            engine.stopTransitions()
         }
     }
 
@@ -335,12 +333,9 @@ extension SelfTest {
                   "rejected overview move preserves both contexts, focus and native membership")
             engine.suspendedDisplays = []
             engine.spaceOfDisplay[b.id] = 7
-            var sourceSnaps = 0
             if !floating {
-                engine.animator = Animator(duration: 10, easing: .default(),
-                    apply: { _, _ in sourceSnaps += 1; return true }, onComplete: { _ in })
-                engine.animator.animate(entries: [.init(id: record.windowID, element: record.element,
-                    from: record.frame, to: record.frame, monitor: a.id)])
+                engine.transitionExtension = ScriptedTransitions()
+                Self.transitions(of: engine).hold([record.windowID], on: a.id)
             }
             check(engine.overviewDrop(id: record.windowID, into: Self.workspaceAddress(engine, b.id, 0),
                                       contentPoint: Point(x: 100, y: 100)),
@@ -348,7 +343,8 @@ extension SelfTest {
             check(engine.assignment(of: record.windowID)?.monitor == b.id
                   && source.state.columns.isEmpty && source.floating.isEmpty,
                   "accepted overview move has one destination owner")
-            check(sourceSnaps == 0, "overview ownership transfer cannot final-snap the moved window back onto its source")
+            check(floating || Self.transitions(of: engine).cancellations(on: a.id).last == [record.windowID],
+                  "overview ownership transfer excepts the moving window from the cancel that lands its source's motion")
             if !floating {
                 engine.relayout(monitor: a, animated: false)
                 check(engine.lastLayoutBoxes[record.windowID] != nil,
@@ -493,20 +489,17 @@ extension SelfTest {
             engine.catalog.register(stayed)
             source.state = WorkspaceState(columns: [[moved.windowID], [stayed.windowID]], focused: moved.windowID)
             engine.focusedWindowID = moved.windowID
-            var movedSnaps = 0
-            engine.animator = Animator(duration: 10, easing: .default(),
-                apply: { entry, _ in if entry.id == moved.windowID { movedSnaps += 1 }; return true },
-                onComplete: { _ in })
-            engine.animator.animate(entries: [.init(id: moved.windowID, element: moved.element,
-                from: moved.frame, to: moved.frame, monitor: a.id)])
+            engine.transitionExtension = ScriptedTransitions()
+            Self.transitions(of: engine).hold([moved.windowID], on: a.id)
             engine.moveNodeToWorkspace(target: .id(3), follow: follow)
             let destination = engine.store.workspaces(for: a.id).first { $0.id == 3 }
             check(destination?.state.columns == [[moved.windowID]] && source.state.columns == [[stayed.windowID]],
                   "workspace 9 to new workspace 3 moves by identity after sorting (follow=\(follow))")
             check(engine.store.activeWorkspace(for: a.id)?.id == (follow ? 3 : 9),
                   "workspace move preserves the source or follows the destination by ID")
-            check(movedSnaps == 0, "workspace transfer cannot final-snap an outgoing animation after parking")
-            engine.animator.finishAllNow(on: a.id, except: [moved.windowID])
+            check(Self.transitions(of: engine).cancellations(on: a.id).last == [moved.windowID],
+                  "workspace transfer excepts the outgoing window from the cancel that lands its source's motion")
+            engine.stopTransitions(on: a.id)
             check(engine.focusedWindowID == (follow ? moved.windowID : stayed.windowID),
                   "workspace move focuses the correct source/destination anchor after sorting")
             check(engine.store.activeWorkspace(for: b.id) === neighbour,

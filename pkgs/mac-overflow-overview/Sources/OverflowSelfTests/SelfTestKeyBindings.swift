@@ -2,91 +2,14 @@
 import CoreGraphics
 import Foundation
 
-enum DefaultChordFixture {
-    static let rows: [(chord: String, flags: CGEventFlags, keyCode: UInt16, request: Ipc.Request)] = [
-        ("cmd+h", .maskCommand, 4, Ipc.Request(command: "focus", args: ["left"])),
-        ("cmd+l", .maskCommand, 37, Ipc.Request(command: "focus", args: ["right"])),
-        ("cmd+k", .maskCommand, 40, Ipc.Request(command: "focus", args: ["up"])),
-        ("cmd+j", .maskCommand, 38, Ipc.Request(command: "focus", args: ["down"])),
-        ("cmd+left", .maskCommand, 123, Ipc.Request(command: "focus", args: ["left"])),
-        ("cmd+right", .maskCommand, 124, Ipc.Request(command: "focus", args: ["right"])),
-        ("cmd+up", .maskCommand, 126, Ipc.Request(command: "focus", args: ["up"])),
-        ("cmd+down", .maskCommand, 125, Ipc.Request(command: "focus", args: ["down"])),
-        ("cmd+shift+h", [.maskCommand, .maskShift], 4, Ipc.Request(command: "move", args: ["left"])),
-        ("cmd+shift+l", [.maskCommand, .maskShift], 37, Ipc.Request(command: "move", args: ["right"])),
-        ("cmd+shift+k", [.maskCommand, .maskShift], 40, Ipc.Request(command: "move", args: ["up"])),
-        ("cmd+shift+j", [.maskCommand, .maskShift], 38, Ipc.Request(command: "move", args: ["down"])),
-        ("cmd+shift+left", [.maskCommand, .maskShift], 123, Ipc.Request(command: "move", args: ["left"])),
-        ("cmd+shift+right", [.maskCommand, .maskShift], 124, Ipc.Request(command: "move", args: ["right"])),
-        ("cmd+shift+up", [.maskCommand, .maskShift], 126, Ipc.Request(command: "move", args: ["up"])),
-        ("cmd+shift+down", [.maskCommand, .maskShift], 125, Ipc.Request(command: "move", args: ["down"])),
-        ("opt+left", .maskAlternate, 123, Ipc.Request(command: "workspace", args: ["prev"])),
-        ("opt+right", .maskAlternate, 124, Ipc.Request(command: "workspace", args: ["next"])),
-        ("opt+shift+left", [.maskAlternate, .maskShift], 123, Ipc.Request(command: "move-node-to-workspace", args: ["prev", "--follow"])),
-        ("opt+shift+right", [.maskAlternate, .maskShift], 124, Ipc.Request(command: "move-node-to-workspace", args: ["next", "--follow"])),
-        ("cmd+tab", .maskCommand, 48, Ipc.Request(command: "overview", args: ["toggle"])),
-        ("cmd+q", .maskCommand, 12, Ipc.Request(command: "close")),
-        ("opt+f", .maskAlternate, 3, Ipc.Request(command: "fullscreen", args: ["toggle"])),
-        ("opt+z", .maskAlternate, 6, Ipc.Request(command: "zen", args: ["toggle"])),
-        ("cmd+1", .maskCommand, 18, Ipc.Request(command: "workspace", args: ["1"])),
-        ("cmd+2", .maskCommand, 19, Ipc.Request(command: "workspace", args: ["2"])),
-        ("cmd+3", .maskCommand, 20, Ipc.Request(command: "workspace", args: ["3"])),
-        ("cmd+4", .maskCommand, 21, Ipc.Request(command: "workspace", args: ["4"])),
-        ("cmd+5", .maskCommand, 23, Ipc.Request(command: "workspace", args: ["5"])),
-        ("cmd+6", .maskCommand, 22, Ipc.Request(command: "workspace", args: ["6"])),
-        ("cmd+7", .maskCommand, 26, Ipc.Request(command: "workspace", args: ["7"])),
-        ("cmd+8", .maskCommand, 28, Ipc.Request(command: "workspace", args: ["8"])),
-        ("cmd+9", .maskCommand, 25, Ipc.Request(command: "workspace", args: ["9"])),
-        ("cmd+0", .maskCommand, 29, Ipc.Request(command: "workspace", args: ["10"])),
-        ("opt+1", .maskAlternate, 18, Ipc.Request(command: "workspace", args: ["1"])),
-        ("opt+2", .maskAlternate, 19, Ipc.Request(command: "workspace", args: ["2"])),
-        ("opt+3", .maskAlternate, 20, Ipc.Request(command: "workspace", args: ["3"])),
-        ("opt+4", .maskAlternate, 21, Ipc.Request(command: "workspace", args: ["4"])),
-        ("opt+5", .maskAlternate, 23, Ipc.Request(command: "workspace", args: ["5"])),
-        ("opt+6", .maskAlternate, 22, Ipc.Request(command: "workspace", args: ["6"])),
-        ("opt+7", .maskAlternate, 26, Ipc.Request(command: "workspace", args: ["7"])),
-        ("opt+8", .maskAlternate, 28, Ipc.Request(command: "workspace", args: ["8"])),
-        ("opt+9", .maskAlternate, 25, Ipc.Request(command: "workspace", args: ["9"])),
-        ("opt+0", .maskAlternate, 29, Ipc.Request(command: "workspace", args: ["10"])),
-        ("cmd+ctrl+1", [.maskCommand, .maskControl], 18, Ipc.Request(command: "move-node-to-workspace", args: ["1"])),
-        ("cmd+ctrl+2", [.maskCommand, .maskControl], 19, Ipc.Request(command: "move-node-to-workspace", args: ["2"])),
-        ("cmd+ctrl+3", [.maskCommand, .maskControl], 20, Ipc.Request(command: "move-node-to-workspace", args: ["3"])),
-        ("cmd+ctrl+4", [.maskCommand, .maskControl], 21, Ipc.Request(command: "move-node-to-workspace", args: ["4"])),
-        ("cmd+ctrl+5", [.maskCommand, .maskControl], 23, Ipc.Request(command: "move-node-to-workspace", args: ["5"])),
-        ("cmd+ctrl+6", [.maskCommand, .maskControl], 22, Ipc.Request(command: "move-node-to-workspace", args: ["6"])),
-        ("cmd+ctrl+7", [.maskCommand, .maskControl], 26, Ipc.Request(command: "move-node-to-workspace", args: ["7"])),
-        ("cmd+ctrl+8", [.maskCommand, .maskControl], 28, Ipc.Request(command: "move-node-to-workspace", args: ["8"])),
-        ("cmd+ctrl+9", [.maskCommand, .maskControl], 25, Ipc.Request(command: "move-node-to-workspace", args: ["9"])),
-        ("cmd+ctrl+0", [.maskCommand, .maskControl], 29, Ipc.Request(command: "move-node-to-workspace", args: ["10"])),
-        ("ctrl+opt+1", [.maskControl, .maskAlternate], 18, Ipc.Request(command: "move-node-to-workspace", args: ["1"])),
-        ("ctrl+opt+2", [.maskControl, .maskAlternate], 19, Ipc.Request(command: "move-node-to-workspace", args: ["2"])),
-        ("ctrl+opt+3", [.maskControl, .maskAlternate], 20, Ipc.Request(command: "move-node-to-workspace", args: ["3"])),
-        ("ctrl+opt+4", [.maskControl, .maskAlternate], 21, Ipc.Request(command: "move-node-to-workspace", args: ["4"])),
-        ("ctrl+opt+5", [.maskControl, .maskAlternate], 23, Ipc.Request(command: "move-node-to-workspace", args: ["5"])),
-        ("ctrl+opt+6", [.maskControl, .maskAlternate], 22, Ipc.Request(command: "move-node-to-workspace", args: ["6"])),
-        ("ctrl+opt+7", [.maskControl, .maskAlternate], 26, Ipc.Request(command: "move-node-to-workspace", args: ["7"])),
-        ("ctrl+opt+8", [.maskControl, .maskAlternate], 28, Ipc.Request(command: "move-node-to-workspace", args: ["8"])),
-        ("ctrl+opt+9", [.maskControl, .maskAlternate], 25, Ipc.Request(command: "move-node-to-workspace", args: ["9"])),
-        ("ctrl+opt+0", [.maskControl, .maskAlternate], 29, Ipc.Request(command: "move-node-to-workspace", args: ["10"])),
-        ("cmd+opt+2", [.maskCommand, .maskAlternate], 19, Ipc.Request(command: "columns", args: ["2"])),
-        ("cmd+opt+3", [.maskCommand, .maskAlternate], 20, Ipc.Request(command: "columns", args: ["3"])),
-        ("cmd+opt+4", [.maskCommand, .maskAlternate], 21, Ipc.Request(command: "columns", args: ["4"])),
-    ]
-
-    static func chord(_ row: (chord: String, flags: CGEventFlags, keyCode: UInt16, request: Ipc.Request)) -> Chord {
-        Chord(modifiers: ChordModifiers(flags: row.flags), keyCode: row.keyCode)
-    }
-}
-
 extension SelfTest {
     mutating func keyBindings() {
         modifierFlagsAreTheFourMasks()
         keyNamesAreDistinct()
         chordTextsParseAndPrint()
-        defaultBindingsMatchTheFixture()
         configKeepsBindsInFileOrder()
         bindsResolveAgainstTheInstalledCommands()
-        keyMapLooksUpUserThenPluginThenDefault()
+        keyMapLooksUpUserThenPlugin()
     }
 
     mutating func modifierFlagsAreTheFourMasks() {
@@ -137,26 +60,11 @@ extension SelfTest {
             "a text with no key, an unknown modifier, a repeated modifier or an unknown key name is no chord"
         )
         check(
-            KeyBindings.text(Chord(modifiers: [.shift, .command], keyCode: 4)) == "cmd+shift+h"
-                && KeyBindings.text(Chord(modifiers: [], keyCode: 57)) == "caps-lock"
-                && KeyBindings.text(Chord(modifiers: .alternate, keyCode: 102)) == "opt+code:102",
+            Chord(modifiers: [.shift, .command], keyCode: 4).text == "cmd+shift+h"
+                && Chord(modifiers: [], keyCode: 57).text == "caps-lock"
+                && Chord(modifiers: .alternate, keyCode: 102).text == "opt+code:102",
             "a chord prints its modifiers in the order cmd, ctrl, opt, shift, then its key"
         )
-    }
-
-    mutating func defaultBindingsMatchTheFixture() {
-        check(
-            KeyBindings.default.count == DefaultChordFixture.rows.count,
-            "the default table holds exactly the fixture's chords"
-        )
-        for row in DefaultChordFixture.rows {
-            let chord = DefaultChordFixture.chord(row)
-            let command = ([row.request.command] + row.request.args).joined(separator: " ")
-            check(
-                KeyBindings.default[chord] == row.request && KeyBindings.text(chord) == row.chord,
-                "the default table binds \(row.chord) to \(command)"
-            )
-        }
     }
 
     mutating func configKeepsBindsInFileOrder() {
@@ -203,7 +111,7 @@ extension SelfTest {
             cmd+y = none extra
             """
         )
-        let resolved = KeyBindings.resolve(load.binds, pluginCommands: ["caps-overlay:toggle", "wallpaper:toggle"])
+        let resolved = KeyBindings.resolve(load.binds, pluginCommands: ["caps-overlay:toggle", "fullscreen", "wallpaper:toggle"])
         check(
             resolved.table == [
                 Chord(modifiers: [.command, .shift], keyCode: 4): Ipc.Request(command: "move", args: ["left"]),
@@ -212,7 +120,7 @@ extension SelfTest {
                 Chord(modifiers: .command, keyCode: 13): Ipc.Request(command: "wallpaper:toggle"),
                 Chord(modifiers: .command, keyCode: 4): Ipc.Request(command: "close"),
             ],
-            "a binding is quoted or bare, none unbinds the chord, an installed plugin's command binds with or without a chord of its own, and the last of two lines wins"
+            "a binding is quoted or bare, none unbinds the chord, an installed plugin's command (under its moved core name too) binds, and the last of two lines wins"
         )
         check(
             resolved.issues.map(\.description) == [
@@ -226,15 +134,15 @@ extension SelfTest {
         )
         let map = KeyMap(user: resolved.table, plugins: PluginChords())
         check(
-            map.request(keyCode: 37, modifiers: .command) == Ipc.Request(command: "focus", args: ["right"])
+            map.request(keyCode: 37, modifiers: .command) == nil
                 && map.request(keyCode: 13, modifiers: .command) == Ipc.Request(command: "wallpaper:toggle"),
-            "a dropped line leaves the default for its chord, and a bound plugin command answers from the user table"
+            "a dropped line leaves its chord unbound because core binds nothing of its own, and a bound plugin command answers from the user table"
         )
         let empty = KeyBindings.resolve(Config.parse("visible-columns = 3").binds, pluginCommands: [])
         check(empty.table.isEmpty && empty.issues.isEmpty, "no [binds] lines resolve to no user bindings and no issue")
     }
 
-    mutating func keyMapLooksUpUserThenPluginThenDefault() {
+    mutating func keyMapLooksUpUserThenPlugin() {
         let plugins = PluginChords()
         var enabled = true
         let toggle = Ipc.Request(command: "caps-overlay:toggle")
@@ -248,14 +156,14 @@ extension SelfTest {
         check(
             map.request(keyCode: 4, modifiers: .command) == Ipc.Request(command: "move", args: ["left"])
                 && map.request(keyCode: 12, modifiers: .command) == nil,
-            "a user binding answers before the default, and a user binding of none ends the lookup with no request"
+            "a user binding answers before a plugin's chord, and a user binding of none ends the lookup with no request"
         )
         check(
-            map.request(keyCode: 37, modifiers: .command) == Ipc.Request(command: "focus", args: ["right"])
+            map.request(keyCode: 37, modifiers: .command) == nil
                 && map.request(keyCode: 9, modifiers: .command) == nil,
-            "a chord nobody bound answers from the default table, and a chord nobody bound or tabled answers nothing"
+            "a chord nobody bound answers nothing"
         )
-        check(map.request(keyCode: 57, modifiers: []) == toggle, "a plugin's chord answers where the default table has nothing")
+        check(map.request(keyCode: 57, modifiers: []) == toggle, "a plugin's chord answers where no user binding exists")
         enabled = false
         check(map.request(keyCode: 57, modifiers: []) == nil, "a plugin's chord whose plugin is disabled answers nothing")
         enabled = true
@@ -269,9 +177,8 @@ extension SelfTest {
         ).table
         check(
             KeyMap(user: rebound, plugins: plugins).request(keyCode: 57, modifiers: [])
-                == Ipc.Request(command: "focus", args: ["left"])
-                && KeyBindings.default[Chord(modifiers: [], keyCode: 57)] == nil,
-            "for one chord with a user binding and a plugin's chord the user binding answers, and the default table holds nothing for it"
+                == Ipc.Request(command: "focus", args: ["left"]),
+            "for one chord with a user binding and a plugin's chord the user binding answers"
         )
     }
 }

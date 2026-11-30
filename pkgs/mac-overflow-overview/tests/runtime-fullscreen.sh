@@ -22,7 +22,7 @@ for mon in x['monitors']:
     for ws in mon['workspaces']:
         for column in ws['columns']:
             if focused in column:
-                print(focused, ws.get('maximized') or 0, ws['id'], ws['columns'])
+                print(focused, ws.get('pinned') or 0, ws['id'], ws['columns'])
                 sys.exit()
 print(focused, 0, 0, [])
 "
@@ -30,8 +30,8 @@ print(focused, 0, 0, [])
 
 restore() {
   state=$(field)
-  read -r _ maximized _ _ <<<"$state"
-  if (( maximized )); then
+  read -r _ pinned _ _ <<<"$state"
+  if (( pinned )); then
     "$cli" fullscreen off >/dev/null 2>&1 || true
   fi
 }

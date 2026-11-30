@@ -8,6 +8,7 @@ extension Feature: PluginSelfTests {
         { test in capsOverlayLadderRules(&test) },
         { test in capsOverlayLiftReleaseRules(&test) },
         { test in capsOverlayZenOwnershipRule(&test) },
+        { test in capsOverlaySummonEndsASolitaryPin(&test) },
         { test in capsOverlayPrefersTheKeyWindow(&test) },
         { test in capsSettingsComeThroughTheCursor(&test) },
     ]
@@ -131,16 +132,50 @@ func capsOverlayLiftReleaseRules(_ test: inout SelfTest) {
 }
 
 func capsOverlayZenOwnershipRule(_ test: inout SelfTest) {
-    let idle = Workspace(id: 1)
-    let zen = Workspace(id: 2)
-    zen.zen = WindowId(9)
+    let monitor = FakePluginHost.fixtureMonitor
+    let area = CapsOverlayRules.overlayArea(of: monitor, outerGap: 10)
     test.check(
-        !CapsOverlayRules.zenOwnsSummonMonitor(workspaces: [idle, zen], activeWorkspaceID: 1),
-        "a zen target on another workspace does not own the summon monitor"
+        area == Box(x: 10, y: 10, width: 980, height: 780),
+        "the overlay centers in the work area less the outer gap"
     )
     test.check(
-        CapsOverlayRules.zenOwnsSummonMonitor(workspaces: [idle, zen], activeWorkspaceID: 2),
-        "a zen target on the active workspace owns the summon monitor"
+        CapsOverlayRules.overlayArea(of: monitor, outerGap: -1) == monitor.workArea,
+        "a negative outer gap insets nothing"
+    )
+}
+
+/// A solitary pin of the host's active workspace: what the summon path asks the host.
+private final class SummonsPins: LayoutOverride {
+    let precedence = 1
+    var pin: LayoutPin?
+    weak var workspace: Workspace?
+    func pin(in workspace: Workspace, monitor: MonitorInfo) -> LayoutPin? {
+        self.workspace == nil || self.workspace === workspace ? pin : nil
+    }
+    func frame(for pin: LayoutPin, in workspace: Workspace, monitor: MonitorInfo, area: Box) -> Box { area }
+    func setFill(_ action: FillAction, for pin: LayoutPin, in workspace: Workspace, monitor: MonitorInfo) {}
+    func release(_ pin: LayoutPin, in workspace: Workspace, monitor: MonitorInfo) { self.pin = nil }
+}
+
+func capsOverlaySummonEndsASolitaryPin(_ test: inout SelfTest) {
+    let host = FakePluginHost()
+    let monitor = FakePluginHost.fixtureMonitor
+    host.monitors = [monitor]
+    host.workspacesByMonitor = [monitor.id: [Workspace(id: 1), Workspace(id: 2)]]
+    let pins = SummonsPins()
+    host.add(layoutOverride: pins)
+    pins.pin = LayoutPin(window: 9, solitary: true, releasedByPan: true)
+    test.check(
+        host.activeWorkspaceIndex(for: monitor.id).flatMap { host.layoutPin(monitor: monitor.id, workspaceIndex: $0) }?.solitary == true,
+        "a solitary pin on the active workspace owns the summon monitor"
+    )
+    test.check(host.releaseSolitaryLayoutPins(), "the summon path ends the solitary pin through the host")
+    test.check(pins.pin == nil && !host.releaseSolitaryLayoutPins(), "the second release reports nothing ended")
+    pins.pin = LayoutPin(window: 9, solitary: true, releasedByPan: true)
+    pins.workspace = host.workspaces(for: monitor.id)[1]
+    test.check(
+        host.layoutPin(monitor: monitor.id, workspaceIndex: host.activeWorkspaceIndex(for: monitor.id) ?? 0) == nil,
+        "a solitary pin on an inactive workspace does not own the summon monitor"
     )
 }
 

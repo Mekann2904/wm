@@ -26,7 +26,6 @@ extension SelfTest {
         config.outerGap = 10
         config.animationDurationMs = 200
         let engine = Self.engineFixture(monitors: monitors, config: config)
-        engine.slidePrewarmSink = { _ in }
         return engine
     }
 
@@ -47,8 +46,10 @@ extension SelfTest {
         originalStore.selectWorkspace(id: 9, for: monitor.id)
         let originalWorkspace = originalStore.activeWorkspace(for: monitor.id)!
         originalWorkspace.state = WorkspaceState(columns: [[first.windowID]], focused: first.windowID)
-        originalWorkspace.zen = first.windowID
-        originalWorkspace.zenMaximized = true
+        let pins = StaticLayoutPins(precedence: 1)
+        pins.workspace = originalWorkspace
+        pins.pin = LayoutPin(window: first.windowID, solitary: true, releasedByPan: true)
+        engine.pins.add(pins)
         engine.focusedWindowID = first.windowID
         engine.panelWidthsByDisplay[monitor.display] = 300
         let outgoingGeneration = engine.publicationCoordinator.begin(on: monitor.id)
@@ -82,7 +83,8 @@ extension SelfTest {
         check(engine.store.activeWorkspace(for: monitor.id)?.id == 9, "return restores the original virtual workspace")
         check(engine.assignments[first.windowID] != nil && engine.assignments[second.windowID] == nil, "contexts never mix their window membership")
         check(engine.focusedWindowID == first.windowID, "return restores original focus")
-        check(engine.store.activeWorkspace(for: monitor.id)?.zenMaximized == true, "return preserves zen state")
+        check(engine.layoutPin(monitor: monitor.id, workspaceIndex: engine.store.activeWorkspaceIndex(for: monitor.id))?.solitary == true,
+              "return preserves a pin the provider keys by the workspace object")
         check(engine.panelWidthsByDisplay[monitor.display] == 300, "return restores context-owned panel width")
         check(engine.spaceContexts[secondKey]?.workspaces.workspaces.contains { $0 === secondWorkspace } == true, "return hibernates the second display context under its owning key")
 
@@ -317,11 +319,9 @@ extension SelfTest {
         engine.store.selectWorkspace(id: 2, for: monitor.id)
         engine.store.workspace(id: 1, for: monitor.id)!.state.columns = [[below.windowID]]
         engine.store.workspace(id: 3, for: monitor.id)!.state.columns = [[above.windowID]]
-        var prewarmed: [WindowId] = []
-        engine.slidePrewarmSink = { entries in prewarmed.append(contentsOf: entries.map(\.id)) }
         let generation = engine.publicationCoordinator.begin(on: monitor.id)
-        engine.completeProxyWorkspaceSlide(generation: generation, focusMonitor: monitor.id)
-        check(Set(prewarmed) == [below.windowID, above.windowID],
+        engine.completeCover(generation: generation, focusMonitor: monitor.id)
+        check(Set(Self.transitions(of: engine).prewarmed) == [below.windowID, above.windowID],
               "a settled slide captures the neighboring workspaces' windows for the next switch")
         FocusController.cancelPendingFocus()
     }
@@ -337,8 +337,8 @@ extension SelfTest {
         )
         let engine = Self.coverEngineFixture(monitors: [monitor, other])
         defer {
-            engine.animator.finishAllNow()
-            engine.workspaceSlideProxy.cancel()
+            engine.stopTransitions()
+            Self.transitions(of: engine).cancel(on: nil, except: [])
         }
         let element = AXUIElementCreateSystemWide()
         for id: WindowId in [11, 12] {
@@ -359,28 +359,27 @@ extension SelfTest {
         engine.relayout(monitor: monitor, animated: false)
         let covered = engine.lastApplied[WindowId(11)]
 
-        let armed = engine.workspaceSlideProxy.animate(
+        let armed = Self.transitions(of: engine).cover(
             monitor: monitor,
             viewport: monitor.workArea,
             entries: [
-                WorkspaceSlideProxy.Entry(
+                TransitionEntry(
                     id: WindowId(12),
                     from: Box(x: 500, y: 0, width: 490, height: 800),
                     to: Box(x: 500, y: 0, width: 490, height: 800)
                 )
             ],
-            duration: 0.2,
-            applyRealFrames: {},
-            completion: {}
+            reveal: {},
+            settled: {}
         )
         check(
-            armed && engine.workspaceSlideProxy.isActive(on: monitor.id),
+            armed && Self.transitions(of: engine).coverActive(on: monitor.id),
             "cover fixture: a proxy cover is live"
         )
 
         engine.windowDestroyedNow(WindowId(12))
         check(
-            !engine.workspaceSlideProxy.isActive(on: monitor.id),
+            !Self.transitions(of: engine).coverActive(on: monitor.id),
             "the close publication lands the monitor's cover before it writes"
         )
         let survivor = engine.resolveTargetBoxes(monitor: monitor, workspaceIndex: 0)[WindowId(11)]
@@ -394,7 +393,7 @@ extension SelfTest {
         engine.switchWorkspace(monitorID: monitor.id, toIndex: 1)
         engine.relayout(monitor: monitor, animated: false)
         check(
-            !engine.workspaceSlideProxy.isActive(on: monitor.id),
+            !Self.transitions(of: engine).coverActive(on: monitor.id),
             "a bare relayout lands the switch's cover"
         )
         let parkedRecord = engine.catalog.records[WindowId(11)]
@@ -404,49 +403,46 @@ extension SelfTest {
             "the frames the cover was hiding are written at their targets"
         )
 
-        engine.workspaceSlideProxy.cancel()
+        Self.transitions(of: engine).cancel(on: nil, except: [])
         let parked = engine.lastApplied[WindowId(11)] ?? Box(x: 0, y: 0, width: 490, height: 800)
-        let rearmed = engine.workspaceSlideProxy.animate(
+        let rearmed = Self.transitions(of: engine).cover(
             monitor: monitor,
             viewport: monitor.workArea,
-            entries: [WorkspaceSlideProxy.Entry(id: WindowId(11), from: parked, to: parked)],
-            duration: 0.2,
-            applyRealFrames: {},
-            completion: {}
+            entries: [TransitionEntry(id: WindowId(11), from: parked, to: parked)],
+            reveal: {},
+            settled: {}
         )
         engine.relayout(monitor: monitor, animated: true)
         check(
-            rearmed && !engine.workspaceSlideProxy.isActive(on: monitor.id),
+            rearmed && !Self.transitions(of: engine).coverActive(on: monitor.id),
             "an animated publication lands the cover too"
         )
 
-        engine.animator.finishAllNow()
-        engine.workspaceSlideProxy.cancel()
-        let firstArmed = engine.workspaceSlideProxy.animate(
+        engine.stopTransitions()
+        Self.transitions(of: engine).cancel(on: nil, except: [])
+        let firstArmed = Self.transitions(of: engine).cover(
             monitor: monitor,
             viewport: monitor.workArea,
-            entries: [WorkspaceSlideProxy.Entry(id: WindowId(11), from: parked, to: parked)],
-            duration: 0.2,
-            applyRealFrames: {},
-            completion: {}
+            entries: [TransitionEntry(id: WindowId(11), from: parked, to: parked)],
+            reveal: {},
+            settled: {}
         )
-        let otherArmed = engine.workspaceSlideProxy.animate(
+        let otherArmed = Self.transitions(of: engine).cover(
             monitor: other,
             viewport: other.workArea,
             entries: [
-                WorkspaceSlideProxy.Entry(
+                TransitionEntry(
                     id: WindowId(21),
                     from: Box(x: 100_500, y: 0, width: 490, height: 800),
                     to: Box(x: 100_500, y: 0, width: 490, height: 800)
                 )
             ],
-            duration: 0.2,
-            applyRealFrames: {},
-            completion: {}
+            reveal: {},
+            settled: {}
         )
         engine.relayout(monitor: monitor, animated: false)
         check(
-            firstArmed && otherArmed && engine.workspaceSlideProxy.isActive(on: other.id),
+            firstArmed && otherArmed && Self.transitions(of: engine).coverActive(on: other.id),
             "the landing is scoped to the publishing monitor"
         )
     }
@@ -462,8 +458,8 @@ extension SelfTest {
         )
         let engine = Self.coverEngineFixture(monitors: [monitor, other])
         defer {
-            engine.animator.finishAllNow()
-            engine.workspaceSlideProxy.cancel()
+            engine.stopTransitions()
+            Self.transitions(of: engine).cancel(on: nil, except: [])
             engine.applier.onWrite = nil
         }
         let element = AXUIElementCreateSystemWide()
@@ -483,12 +479,13 @@ extension SelfTest {
         Model.insert(&workspace.state, WindowId(12), nil, policy: policy)
         engine.focusedWindowID = WindowId(11)
 
+        let transitions = Self.transitions(of: engine)
         let writeLock = NSLock()
         var writes: [(id: WindowId, frame: Box, covered: Bool)] = []
         engine.applier.probeFrames = { _ in [:] }
         engine.applier.onWrite = { id, _, frame in
             writeLock.lock()
-            writes.append((id, frame, engine.workspaceSlideProxy.isActive(on: monitor.id)))
+            writes.append((id, frame, transitions.coverActive(on: monitor.id)))
             writeLock.unlock()
             return true
         }
@@ -496,19 +493,18 @@ extension SelfTest {
         AXKernel.lane(for: 112).sync {}
 
         func cover() {
-            _ = engine.workspaceSlideProxy.animate(
+            _ = Self.transitions(of: engine).cover(
                 monitor: monitor,
                 viewport: monitor.workArea,
                 entries: [
-                    WorkspaceSlideProxy.Entry(
+                    TransitionEntry(
                         id: WindowId(12),
                         from: Box(x: 500, y: 0, width: 490, height: 800),
                         to: Box(x: 500, y: 0, width: 490, height: 800)
                     )
                 ],
-                duration: 0.2,
-                applyRealFrames: {},
-                completion: {}
+                reveal: {},
+                settled: {}
             )
         }
 
@@ -517,18 +513,18 @@ extension SelfTest {
         let retreatBoxes = engine.resolveTargetBoxes(monitor: monitor, workspaceIndex: 0)
         cover()
         check(
-            engine.workspaceSlideProxy.isActive(on: monitor.id),
+            Self.transitions(of: engine).coverActive(on: monitor.id),
             "caps settle fixture: the switch's cover is live"
         )
         engine.setOverlayRetreat(on: true, monitorID: monitor.id)
         check(
-            !engine.workspaceSlideProxy.isActive(on: monitor.id),
+            !Self.transitions(of: engine).coverActive(on: monitor.id),
             "the caps settlement lands the monitor's cover before it publishes"
         )
 
         engine.setOverlayRetreat(on: false, monitorID: monitor.id)
         AXKernel.lane(for: 112).sync {}
-        engine.workspaceSlideProxy.cancel()
+        Self.transitions(of: engine).cancel(on: nil, except: [])
         cover()
         writeLock.lock()
         writes.removeAll()
@@ -551,30 +547,29 @@ extension SelfTest {
         )
 
         engine.setOverlayRetreat(on: false, monitorID: monitor.id)
-        engine.workspaceSlideProxy.cancel()
+        Self.transitions(of: engine).cancel(on: nil, except: [])
         cover()
-        let otherArmed = engine.workspaceSlideProxy.animate(
+        let otherArmed = Self.transitions(of: engine).cover(
             monitor: other,
             viewport: other.workArea,
             entries: [
-                WorkspaceSlideProxy.Entry(
+                TransitionEntry(
                     id: WindowId(21),
                     from: Box(x: 100_500, y: 0, width: 490, height: 800),
                     to: Box(x: 100_500, y: 0, width: 490, height: 800)
                 )
             ],
-            duration: 0.2,
-            applyRealFrames: {},
-            completion: {}
+            reveal: {},
+            settled: {}
         )
         engine.setOverlayRetreat(on: true, monitorID: monitor.id)
         check(
-            otherArmed && engine.workspaceSlideProxy.isActive(on: other.id),
+            otherArmed && Self.transitions(of: engine).coverActive(on: other.id),
             "a caps settlement on one display leaves another display's switch cover alone"
         )
 
         engine.setOverlayRetreat(on: false, monitorID: monitor.id)
-        engine.workspaceSlideProxy.cancel()
+        Self.transitions(of: engine).cancel(on: nil, except: [])
         engine.setOverlayRetreat(on: true, monitorID: monitor.id)
         check(
             workspace.overlayRetreat
@@ -594,11 +589,10 @@ extension SelfTest {
         config.outerGap = 10
         config.animationDurationMs = 400
         let engine = Self.isolatedEngine(config: config, monitors: [monitor])
-        engine.slidePrewarmSink = { _ in }
         engine.stateWriter = StateWriter { _ in true }
         defer {
-            engine.animator.finishAllNow()
-            engine.workspaceSlideProxy.cancel()
+            engine.stopTransitions()
+            Self.transitions(of: engine).cancel(on: nil, except: [])
             FocusController.cancelPendingFocus()
         }
         let element = AXUIElementCreateSystemWide()
@@ -623,7 +617,7 @@ extension SelfTest {
 
         _ = engine.switchWorkspace(monitorID: monitor.id, toIndex: 3)
         check(
-            engine.workspaceSlideProxy.isActive(on: monitor.id),
+            Self.transitions(of: engine).coverActive(on: monitor.id),
             "cover fixture: the switch left a live proxy cover"
         )
 
@@ -649,8 +643,8 @@ extension SelfTest {
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         defer {
-            engine.animator.finishAllNow()
-            engine.workspaceSlideProxy.cancel()
+            engine.stopTransitions()
+            Self.transitions(of: engine).cancel(on: nil, except: [])
         }
         let element = AXUIElementCreateSystemWide()
         for id: WindowId in [11, 12] {
@@ -678,22 +672,21 @@ extension SelfTest {
 
         var landed = false
         var realFramesRan = false
-        let armed = engine.workspaceSlideProxy.animate(
+        let armed = Self.transitions(of: engine).cover(
             monitor: monitor,
             viewport: monitor.workArea,
             entries: [
-                WorkspaceSlideProxy.Entry(
+                TransitionEntry(
                     id: WindowId(11),
                     from: Box(x: 500, y: 0, width: 490, height: 800),
                     to: Box(x: 500, y: 0, width: 490, height: 800)
                 )
             ],
-            duration: 0.2,
-            applyRealFrames: { realFramesRan = true },
-            completion: { landed = true }
+            reveal: { realFramesRan = true },
+            settled: { landed = true }
         )
         check(
-            armed && engine.workspaceSlideProxy.isActive(on: monitor.id),
+            armed && Self.transitions(of: engine).coverActive(on: monitor.id),
             "cover fixture: a proxy cover is live"
         )
 
@@ -720,8 +713,8 @@ extension SelfTest {
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         defer {
-            engine.animator.finishAllNow()
-            engine.workspaceSlideProxy.cancel()
+            engine.stopTransitions()
+            Self.transitions(of: engine).cancel(on: nil, except: [])
         }
         let element = AXUIElementCreateSystemWide()
         for id: WindowId in [11, 12] {
@@ -749,22 +742,21 @@ extension SelfTest {
 
         var landed = false
         var realFramesRan = false
-        let armed = engine.workspaceSlideProxy.animate(
+        let armed = Self.transitions(of: engine).cover(
             monitor: monitor,
             viewport: monitor.workArea,
             entries: [
-                WorkspaceSlideProxy.Entry(
+                TransitionEntry(
                     id: WindowId(11),
                     from: Box(x: 500, y: 0, width: 490, height: 800),
                     to: Box(x: 500, y: 0, width: 490, height: 800)
                 )
             ],
-            duration: 0.2,
-            applyRealFrames: { realFramesRan = true },
-            completion: { landed = true }
+            reveal: { realFramesRan = true },
+            settled: { landed = true }
         )
         check(
-            armed && engine.workspaceSlideProxy.isActive(on: monitor.id),
+            armed && Self.transitions(of: engine).coverActive(on: monitor.id),
             "cover fixture: a proxy cover is live"
         )
 
@@ -800,7 +792,7 @@ extension SelfTest {
         engine.catalog.register(foreign)
         engine.deferred.adoptions = [foreign.windowID]
         let generation = engine.publicationCoordinator.begin(on: monitor.id)
-        engine.completeProxyWorkspaceSlide(generation: generation, focusMonitor: monitor.id)
+        engine.completeCover(generation: generation, focusMonitor: monitor.id)
         check(engine.assignment(of: foreign.windowID) == nil, "publication settle rechecks native Space membership before adopting a queued window")
         check(engine.catalog.records[foreign.windowID] != nil, "rejected deferred adoption retains the foreign window's catalog record")
     }

@@ -8,6 +8,10 @@ final class FrameApplier {
         let sizeWritten: Bool
     }
 
+    enum FailurePolicy {
+        static let consecutiveFailureLimit = 3
+    }
+
     typealias ApplyFrame = (WindowRecord, Box, Box?, Bool, Bool) -> Bool
 
     private final class WriteTicket {

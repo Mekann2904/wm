@@ -14,11 +14,9 @@ enum CapsOverlayRules {
         !heldWindow || !frameReadable
     }
 
-    static func zenOwnsSummonMonitor(
-        workspaces: [Workspace],
-        activeWorkspaceID: Int?
-    ) -> Bool {
-        workspaces.first { $0.id == activeWorkspaceID }?.zen != nil
+    /// The work area less the outer gap: the box the overlay takes when it centers.
+    static func overlayArea(of monitor: MonitorInfo, outerGap: Double) -> Box {
+        monitor.workArea.insetBy(max(outerGap, 0))
     }
 
     static func liftWhileFresh(

@@ -5,7 +5,7 @@ Model-checked with `nix shell .#tla2tools -c sh -c 'tlc -config <cfg> -deadlock 
 ## Ring.tla
 
 The ActiveBorderController lifecycle (the focused window's highlight
-ring): the display-rate tick's branch order, the layout stand-in on a
+ring in `plugins/ActiveBorder/`, behind the kit's decoration port): the display-rate tick's branch order, the layout stand-in on a
 target change, query single-flight, the engine-owned dispatch
 shortcut, the main-queue reply's apply guard, stop()/hideNow(), and
 the environment the guards read (pointer/focus target, the
@@ -193,7 +193,7 @@ The workspace management side: `WorkspaceStore`'s own operations
 navigation that drives them — `switchWorkspace`'s instant prune vs the
 animated path's deferred settle, `overviewDrop`,
 `moveNodeToWorkspace`, window close, the settle chain's kill sites
-(`cancelProxySlide`, the instant `publishBoxes` reset), and the
+(`stopTransitions`, the instant `publishBoxes` reset), and the
 persist/restore cycle.
 
 Question: can the list the overview draws cards from (and next/prev
@@ -219,7 +219,7 @@ Run matrix:
     follow=true never prunes there),
   - a parked window closing on an inactive workspace
     (`removeWindow` prunes nothing),
-  - the animated switch's landing settle killed by `cancelProxySlide`
+  - the animated switch's landing settle killed by `stopTransitions`
     (reloadConfig, shutdownRestore, monitor prune) or the instant
     `publishBoxes` reset — parks are inherited on these paths, the
     prune explicitly is not.
@@ -236,7 +236,7 @@ Run matrix:
     reconcile removal sweep) end in the landing prune.
   - `FIX_PruneOnSettleDrop` — a killed settle chain inherits the
     prune through `deferred.prunes` (switchWorkspace records the
-    obligation; settle drains it; cancelProxySlide and publishBoxes'
+    obligation; settle drains it; stopTransitions and publishBoxes'
     instant reset inherit it alongside the park transfer).
   - `FIX_PruneOnPersist` — `snapshotForPersistence` filters live and
     dormant sections to the pruned projection, so a restore can never

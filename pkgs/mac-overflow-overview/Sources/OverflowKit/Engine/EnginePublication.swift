@@ -24,13 +24,7 @@ extension Engine {
         if let focused = focusedWindowID, stale.contains(focused) {
             focusedWindowID = nil
         }
-        if let maximized = workspace.maximized, stale.contains(maximized) {
-            workspace.maximized = nil
-        }
-        if let zen = workspace.zen, stale.contains(zen) {
-            workspace.zen = nil
-            workspace.zenMaximized = false
-        }
+        releaseStaleLayoutPins(in: context)
     }
 
     func applyFloating(for monitor: MonitorInfo, workspaceIndex: Int) {
@@ -81,34 +75,37 @@ extension Engine {
             || last.height.rounded() != next.height.rounded()
     }
 
-    func dispatchFrame(entry: Animator.Entry, frame: Box) -> Bool {
-        guard let record = catalog.records[entry.id] else { return false }
-        if frameWriteSuppressed(record, to: entry.monitor) {
+    func dispatchFrame(id: WindowId, frame: Box, on monitor: MonitorId) -> Bool {
+        guard let record = catalog.records[id] else { return false }
+        if frameWriteSuppressed(record, to: monitor) {
             return true
         }
-        guard Engine.frameIsVisiblyNew(lastApplied[entry.id], frame) else { return true }
-        lastApplied[entry.id] = frame
-        applier.enqueue(record, frame: frame, anchoredRight: isPanelWindow(entry.id))
+        guard Engine.frameIsVisiblyNew(lastApplied[id], frame) else { return true }
+        lastApplied[id] = frame
+        applier.enqueue(record, frame: frame, anchoredRight: isPanelWindow(id))
         return true
     }
 
-    func animationDidComplete(_ animation: Animator.Animation) {
-        guard let generation = animation.generation else { return }
-        let outcome: PublicationOutcome = animation.cancelled ? .cancelled : .committed
+    func animationDidComplete(
+        generation: PublicationGeneration,
+        cancelled: Bool,
+        on monitor: MonitorId,
+        landing: (() -> Void)? = nil
+    ) {
+        let outcome: PublicationOutcome = cancelled ? .cancelled : .committed
         switch publicationCoordinator.complete(generation, outcome) {
         case .commit, .fallback:
-            if slideInFlight(on: animation.monitor) {
+            if slideInFlight(on: monitor) {
                 break
             }
-            settleAfterPublication(on: animation.monitor)
-            animation.completion?()
-            animation.completion = nil
+            settleAfterPublication(on: monitor)
+            landing?()
         case .ignore:
             break
         }
     }
 
-    func completeProxyWorkspaceSlide(
+    func completeCover(
         generation: PublicationGeneration,
         focusMonitor: MonitorId,
         focusRequest: FocusRequest? = nil
@@ -123,22 +120,16 @@ extension Engine {
     }
 
     private func prewarmAdjacentWorkspaceSlides(on monitorID: MonitorId) {
-        guard !animator.instant,
-            let monitor = store.monitor(with: monitorID) else { return }
+        guard transitionsAnimate, let monitor = store.monitor(with: monitorID),
+            let transitions = transitionExtension else { return }
         let active = store.activeWorkspaceIndex(for: monitorID)
         let list = store.workspaces(for: monitorID)
-        var entries: [WorkspaceSlide.Entry] = []
+        var windows: [WindowId] = []
         for index in [active - 1, active + 1] where list.indices.contains(index) {
-            let boxes = resolveTargetBoxes(monitor: monitor, workspaceIndex: index)
-            for (id, box) in boxes {
-                entries.append(WorkspaceSlide.Entry(id: id, from: box, to: box))
-            }
-            for (id, saved) in list[index].floating {
-                let box = saved.clamped(into: tilingArea(for: monitor))
-                entries.append(WorkspaceSlide.Entry(id: id, from: box, to: box))
-            }
+            windows += resolveTargetBoxes(monitor: monitor, workspaceIndex: index).keys
+            windows += list[index].floating.keys
         }
-        slidePrewarmSink(entries)
+        transitions.prewarmSnapshots(of: windows)
     }
 
     func mayLandPublicationFocus(on monitor: MonitorId, request: FocusRequest? = nil) -> Bool {

@@ -55,21 +55,19 @@ final class StateWriter {
 }
 
 extension Engine {
+    private func pinnedMember(_ window: WindowId?, of workspace: Workspace) -> WindowId? {
+        window.flatMap { pinned in workspace.state.columns.contains { $0.contains(pinned) } ? pinned : nil }
+    }
+
     private func workspaceSnapshot(
         _ workspace: Workspace,
         state: WorkspaceState,
-        floating: [StatePersistence.FloatingPlacement],
-        maximized: WindowId?,
-        zen: WindowId?,
-        zenMaximized: Bool
+        floating: [StatePersistence.FloatingPlacement]
     ) -> StatePersistence.WorkspaceSnapshot {
         StatePersistence.WorkspaceSnapshot(
             id: workspace.id,
             state: state,
             floating: floating,
-            maximized: maximized,
-            zen: zen,
-            zenMaximized: zenMaximized,
             graftedFrom: workspace.graftedFrom,
             graftedOriginID: workspace.graftedOriginID,
             wasActiveOnOrigin: workspace.wasActiveOnOrigin ? true : nil
@@ -126,10 +124,7 @@ extension Engine {
                     state: workspace.state,
                     floating: workspace.floating.compactMap { id, frame in
                         floatingPlacement(id: id, frame: frame)
-                    }.sorted { $0.id < $1.id },
-                    maximized: maximizedWindow(monitorID: monitor.id, workspaceIndex: index),
-                    zen: zenWindow(monitorID: monitor.id, workspaceIndex: index),
-                    zenMaximized: workspace.zen != nil && workspace.zenMaximized
+                    }.sorted { $0.id < $1.id }
                 )
             }
             let pinned = pinnedPlacements.compactMap { id, placement -> StatePersistence.FloatingPlacement? in
@@ -179,10 +174,7 @@ extension Engine {
                     return workspaceSnapshot(
                         workspace,
                         state: state,
-                        floating: floating,
-                        maximized: workspace.maximized.flatMap { tiled.contains($0) ? $0 : nil },
-                        zen: workspace.zen.flatMap { tiled.contains($0) ? $0 : nil },
-                        zenMaximized: workspace.zen.map { tiled.contains($0) } == true && workspace.zenMaximized
+                        floating: floating
                     )
                 }
                 let pinned = box.pinnedPlacements.compactMap { id, placement -> StatePersistence.FloatingPlacement? in
@@ -339,7 +331,7 @@ extension Engine {
         let frame = saved.monitorFrame
         let store = WorkspaceStore(monitors: [MonitorInfo(id: saved.monitorID, workArea: frame ?? Box(), frame: frame ?? Box(), uuid: saved.displayUUID)])
         guard store.install(workspaces: saved.workspaces.map {
-            ($0.id, $0.state, $0.floatingFrames, $0.maximized, $0.zen, $0.zenMaximized ?? false)
+            ($0.id, $0.state, $0.floatingFrames)
         }, activeID: saved.activeWorkspaceID, for: saved.monitorID) else { return false }
         Self.reinstateGraftMarkers(from: saved, in: store, for: saved.monitorID)
         let placements = saved.workspaces.flatMap(\.floating) + saved.pinned
@@ -491,10 +483,7 @@ extension Engine {
                 workspaces: plan.workspaces.map { (
                     $0.id,
                     $0.state,
-                    $0.floatingFrames.mapValues(translated),
-                    $0.maximized,
-                    $0.zen,
-                    $0.zenMaximized ?? false
+                    $0.floatingFrames.mapValues(translated)
                 ) },
                 activeID: monitorSnapshot.activeWorkspaceID,
                 for: monitor.id

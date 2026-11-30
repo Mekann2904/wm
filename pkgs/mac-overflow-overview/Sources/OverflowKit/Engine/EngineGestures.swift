@@ -8,7 +8,7 @@ extension Engine {
             let context = workspaceContext(monitorID: monitorID, index: workspaceIndex)
         else { return }
         guard !slideInFlight(on: monitorID) else { return }
-        if context.workspace.maximized == id { return }
+        if isLayoutPin(id) { return }
         let monitor = context.monitor
         let workspace = context.workspace
         let lifted = !engineHasWindow(id, in: workspace.state)
@@ -35,7 +35,7 @@ extension Engine {
         func snapBack() {
             if !live { relayout(monitor: monitor, animated: false) }
         }
-        if context.workspace.maximized == id {
+        if isLayoutPin(id) {
             snapBack()
             return
         }

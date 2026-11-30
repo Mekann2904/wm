@@ -14,16 +14,10 @@ final class PluginChords {
 
     @discardableResult func add(_ spec: PluginChordSpec, owner: String) -> Bool {
         let chord = Chord(modifiers: spec.modifiers, keyCode: spec.keyCode)
-        let text = KeyBindings.text(chord)
-        if let bound = KeyBindings.default[chord] {
-            refusePluginRegistration(
-                "plugin \(owner): chord \(text) refused: it is a default binding (\(commandText(bound)))"
-            )
-            return false
-        }
+        let text = chord.text
         if chord.keyCode == KeyNames.eisuKeyCode {
             refusePluginRegistration(
-                "plugin \(owner): chord \(text) refused: the eisu key (code 102) is core's modal layer"
+                "plugin \(owner): chord \(text) refused: the eisu key (code 102) is a hold key, not a chord"
             )
             return false
         }

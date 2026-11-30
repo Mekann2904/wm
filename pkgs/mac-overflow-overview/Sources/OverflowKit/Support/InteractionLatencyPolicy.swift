@@ -28,7 +28,6 @@ enum InteractionLatencyPolicy {
     static let frameVerificationDelay: CFTimeInterval = 0.05
     static let frameVerificationRewrites = 2
     static let externalReassertDelay: CFTimeInterval = 0.15
-    static let proxyCaptureDeadlineSeconds: CFTimeInterval = 0.15
 
     static func launchProbeDelay(afterAttempt attempt: Int) -> CFTimeInterval? {
         attempt < launchProbeLimit ? launchProbeInterval : nil

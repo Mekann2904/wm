@@ -8,7 +8,7 @@ public final class Feature: OverflowPlugin {
 
     public init(context: PluginContext) {
         settings = CapsOverlaySettings(context.settings)
-        controller = CapsOverlayController(host: context.host, settings: settings)
+        controller = CapsOverlayController(host: context.host, settings: settings, outerGap: context.config.outerGap)
         _ = context.host.claim(layoutExtension: controller)
         _ = context.host.claim(inputExtension: controller)
         _ = context.host.add(
@@ -31,7 +31,7 @@ public final class Feature: OverflowPlugin {
 
     public func reload(context: PluginContext) {
         settings = CapsOverlaySettings(context.settings)
-        controller.refresh(settings: settings)
+        controller.refresh(settings: settings, outerGap: context.config.outerGap)
     }
 
     public static let commands: [PluginCommandSpec] = [

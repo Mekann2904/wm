@@ -58,17 +58,12 @@ extension SelfTest {
         workspace.state.columns = [[7]]
         workspace.state.focused = 9
         witness(.focusedNotMember, workspace.audit(LayoutPolicy()), &fired)
-        workspace = Workspace(id: 1)
-        workspace.state.columns = [[7]]
-        workspace.maximized = 9
-        witness(.maximizedNotMember, workspace.audit(LayoutPolicy()), &fired)
-        workspace = Workspace(id: 1)
-        workspace.state.columns = [[7]]
-        workspace.zen = 9
-        witness(.zenNotMember, workspace.audit(LayoutPolicy()), &fired)
-        workspace = Workspace(id: 1)
-        workspace.zenMaximized = true
-        witness(.zenMaximizedWithoutZen, workspace.audit(LayoutPolicy()), &fired)
+        let pinFixture = Self.engineFixture(monitors: [Self.isolatedDisplay(901, x: 100_000)])
+        pinFixture.store.activeWorkspace(for: 901)!.state.columns = [[7]]
+        let provider = StaticLayoutPins()
+        provider.pin = LayoutPin(window: 9, solitary: false, releasedByPan: false)
+        pinFixture.pins.add(provider)
+        witness(.pinNotMember, pinFixture.audit(), &fired)
         workspace = Workspace(id: 1)
         workspace.state.columns = [[7]]
         workspace.floating = [9: Box(x: 0, y: 0, width: -1, height: 10)]
@@ -173,16 +168,18 @@ extension SelfTest {
         applied.lastApplied[7] = Box(x: 0, y: 0, width: 10, height: 10)
         check(applied.audit().isEmpty, "lastApplied without a record is a legal transient")
 
-        let blindZen = Self.engineFixture(monitors: [monitor])
-        blindZen.store.activeWorkspace(for: monitor.id)!.state.columns = [[7]]
-        blindZen.store.activeWorkspace(for: monitor.id)!.zen = 9
+        let blindPin = Self.engineFixture(monitors: [monitor])
+        blindPin.store.activeWorkspace(for: monitor.id)!.state.columns = [[7]]
+        let stale = StaticLayoutPins()
+        stale.pin = LayoutPin(window: 9, solitary: true, releasedByPan: true)
+        blindPin.pins.add(stale)
         let previousBlind = SessionSight.blindOverride
         SessionSight.blindOverride = true
-        check(blindZen.audit().isEmpty, "stale zen while blind is a legal transient")
+        check(blindPin.audit().isEmpty, "a stale pin while blind is a legal transient")
         SessionSight.blindOverride = previousBlind
         check(
-            blindZen.audit().map { $0.invariant } == [.zenNotMember],
-            "the same stale zen is a finding once sight returns"
+            blindPin.audit().map { $0.invariant } == [.pinNotMember],
+            "the same stale pin is a finding once sight returns"
         )
 
         let groups = Self.engineFixture(monitors: [monitor])
@@ -202,11 +199,12 @@ extension SelfTest {
             Self.auditBox(monitor: monitor, windows: [8], panel: [0: 9])
         check(archived.audit().isEmpty, "archived and panel ids outside the store are legal")
 
-        let zen = Self.engineFixture(monitors: [monitor])
-        zen.store.activeWorkspace(for: monitor.id)!.state.columns = [[7]]
-        zen.store.activeWorkspace(for: monitor.id)!.zen = 7
-        zen.store.activeWorkspace(for: monitor.id)!.maximized = 7
-        check(zen.audit().isEmpty, "zen with maximized between assignment and publish is legal")
+        let pinned = Self.engineFixture(monitors: [monitor])
+        pinned.store.activeWorkspace(for: monitor.id)!.state.columns = [[7]]
+        let pins = StaticLayoutPins(precedence: 1)
+        pinned.pins.add(pins)
+        pins.pin = LayoutPin(window: 7, solitary: true, releasedByPan: true)
+        check(pinned.audit().isEmpty, "a solitary pin between assignment and publish is legal")
 
         let viewport = Self.engineFixture(monitors: [monitor])
         viewport.store.activeWorkspace(for: monitor.id)!.state.viewport = 100
@@ -334,13 +332,6 @@ extension SelfTest {
             ("moveWindow", { engine.moveWindow(direction: .right) }),
             ("moveNodeToWorkspace", { _ = engine.moveNodeToWorkspace(target: .id(2), follow: false) }),
             ("setColumns", { _ = engine.setColumns(.count(3), monitorID: monitor.id) }),
-            ("toggleMaximize", { engine.toggleMaximize() }),
-            ("setMaximize", { engine.setMaximize(on: true) }),
-            ("toggleZen", { engine.toggleZen() }),
-            ("setZen", { _ = engine.setZen(on: true) }),
-            ("setZenMaximize", { engine.setZenMaximize(on: true) }),
-            ("toggleZenMaximize", { engine.toggleZenMaximize() }),
-            ("swapZenTarget", { _ = engine.swapZenTarget(second.windowID) }),
             ("togglePanelMaximize", { engine.togglePanelMaximize() }),
             ("setPanelMaximize", { engine.setPanelMaximize(on: true) }),
             ("setPanel", { _ = engine.setPanel(.off) }),

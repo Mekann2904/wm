@@ -9,8 +9,7 @@ extension Engine {
             let context = workspaceContext(monitorID: location.monitor, index: location.index) else { return false }
         let workspace = context.workspace
         if workspace.floating[id] != nil { return true }
-        if let zen = workspace.zen { return zen == id }
-        if let maximized = workspace.maximized { return maximized == id }
+        if let pin = layoutPin(monitor: location.monitor, workspaceIndex: location.index) { return pin.window == id }
         if workspace.overlayRetreat { return false }
         let area = tilingArea(for: context.monitor)
         guard let box = layoutGeometry(workspace.state, monitor: context.monitor).boxes[id] else { return false }

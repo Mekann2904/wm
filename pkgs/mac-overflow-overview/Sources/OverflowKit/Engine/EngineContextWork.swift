@@ -87,12 +87,11 @@ extension Engine {
     func cancelWindowTransferWork(id: WindowId, from monitor: MonitorId?) {
         applier.cancelPending(windowIDs: [id])
         guard let monitor else { return }
-        cancelProxySlide(on: monitor)
-        animator.finishAllNow(on: monitor, except: [id])
+        stopTransitions(on: monitor, except: [id])
     }
 
     func closeContextWork(on monitor: MonitorId, windowIDs: Set<WindowId>) {
-        if let focused = focusedWindowID, windowIDs.contains(focused) { activeBorder?.hideNow() }
+        if let focused = focusedWindowID, windowIDs.contains(focused) { noteDecoration(.hide) }
         contextGenerations[monitor, default: 0] &+= 1
         applier.cancelPending(windowIDs: windowIDs)
         for id in windowIDs {
@@ -103,8 +102,7 @@ extension Engine {
         focusArbiter.discardIntent(on: monitor)
         FocusController.cancelPendingFocus(windowIDs: windowIDs)
         overlay?.contextWillChange(on: monitor)
-        cancelProxySlide(on: monitor)
-        animator.finishAllNow(on: monitor, except: windowIDs)
+        stopTransitions(on: monitor, except: windowIDs)
         publicationCoordinator.reset(on: monitor)
         work(on: monitor).pan.cancel()
         deferred.parks.removeAll { $0.0 == monitor }

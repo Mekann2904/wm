@@ -1,0 +1,635 @@
+import Foundation
+import OverflowKit
+import OverflowSelfTests
+
+extension Feature: PluginSelfTests {
+    public static let selfTests: [SelfTestSuite] = [
+        { test in pollRules(&test) },
+        { test in visibilityRules(&test) },
+        { test in hoverMemoRules(&test) },
+        { test in ringDecisionRules(&test) },
+        { test in replyGateRules(&test) },
+        { test in placementFrameRules(&test) },
+        { test in outsideFrameRules(&test) },
+        { test in glowRules(&test) },
+        { test in ringFrameRules(&test) },
+        { test in cornerMeasurementEstimates(&test) },
+    ]
+}
+
+private final class FixtureDecorations: WindowDecorationObservation {
+    var snapshotValue = WindowDecorationSnapshot()
+    var factsValue = WindowDecorationFacts()
+    var frames: [WindowId: Box] = [:]
+    var hovered: WindowId?
+    var parked: (Box) -> Bool = { _ in false }
+    private(set) var hoverCalls = 0
+    private(set) var handler: ((WindowDecorationEvent) -> Void)?
+
+    var snapshot: WindowDecorationSnapshot {
+        snapshotValue
+    }
+
+    func facts(for id: WindowId?) -> WindowDecorationFacts {
+        factsValue
+    }
+
+    func hoverTarget(at point: Point?) -> WindowId? {
+        hoverCalls += 1
+        return hovered
+    }
+
+    func windowFrame(_ id: WindowId) -> Box? {
+        frames[id]
+    }
+
+    func isParked(_ frame: Box) -> Bool {
+        parked(frame)
+    }
+
+    func interactionFrame() -> Box? {
+        nil
+    }
+
+    func observe(_ handler: @escaping (WindowDecorationEvent) -> Void) {
+        self.handler = handler
+    }
+}
+
+private func fixtureSettings(_ section: [String: String] = [:]) -> ActiveBorderSettings {
+    ActiveBorderSettings(PluginSettings.fixture(section, plugin: "active-border"))
+}
+
+private func fixtureController(_ decorations: FixtureDecorations) -> ActiveBorderController {
+    ActiveBorderController(
+        observations: decorations,
+        config: Config(),
+        settings: fixtureSettings()
+    )
+}
+
+private func pollRules(_ test: inout SelfTest) {
+    test.check(
+        ActiveBorderController.pollStride(stableTicks: 0) == 6,
+        "the first stable tick uses the 10 Hz rung"
+    )
+    test.check(
+        ActiveBorderController.pollStride(stableTicks: 119) == 6,
+        "just under 2 s of stillness stays on the 10 Hz rung"
+    )
+    test.check(
+        ActiveBorderController.pollStride(stableTicks: 120) == 60,
+        "the 2 s boundary steps up to the 1 Hz rung"
+    )
+    test.check(
+        ActiveBorderController.pollStride(stableTicks: 599) == 60,
+        "just under 10 s of stillness stays on the 1 Hz rung"
+    )
+    test.check(
+        ActiveBorderController.pollStride(stableTicks: 600) == 300,
+        "the 10 s boundary steps up to the 5 s rung"
+    )
+    test.check(
+        ActiveBorderController.pollStride(stableTicks: 3_600) == 300,
+        "a fully rested target rests on the 5 s rung"
+    )
+
+    var streak = 0
+    var rungs: Set<Int> = []
+    for _ in 0..<900 {
+        streak = ActiveBorderController.nextStableTicks(current: streak, fast: false)
+        rungs.insert(ActiveBorderController.pollStride(stableTicks: streak))
+    }
+    test.check(streak == 900, "an unbroken streak grows one tick at a time")
+    test.check(rungs == [6, 60, 300], "an unbroken streak climbs all three rungs")
+    test.check(
+        ActiveBorderController.nextStableTicks(current: 900, fast: true) == 0,
+        "a fast tick resets even a fully rested streak"
+    )
+
+    func fastGate(
+        targetChanged: Bool = false,
+        slideInFlight: Bool = false,
+        applierBusy: Bool = false,
+        dragActive: Bool = false,
+        recentObservedChange: Bool = false,
+        recentInput: Bool = false,
+        freshFrameEvidence: Bool = false
+    ) -> Bool {
+        ActiveBorderController.fastPoll(
+            targetChanged: targetChanged,
+            slideInFlight: slideInFlight,
+            applierBusy: applierBusy,
+            dragActive: dragActive,
+            recentObservedChange: recentObservedChange,
+            recentInput: recentInput,
+            freshFrameEvidence: freshFrameEvidence
+        )
+    }
+    test.check(!fastGate(), "a quiet tick does not force a full-rate poll")
+    test.check(fastGate(targetChanged: true), "a target change alone polls fast")
+    test.check(fastGate(slideInFlight: true), "our own animation alone polls fast")
+    test.check(fastGate(applierBusy: true), "pending frame writes alone poll fast")
+    test.check(fastGate(dragActive: true), "an armed drag alone polls fast")
+    test.check(fastGate(recentObservedChange: true), "recently observed motion alone polls fast")
+    test.check(fastGate(recentInput: true), "fresh pointer input alone polls fast")
+    test.check(fastGate(freshFrameEvidence: true), "fresh external frame evidence alone polls fast")
+
+    test.check(
+        !ActiveBorderController.evidenceIsFresh(notedAt: nil, now: 100),
+        "no note means no evidence"
+    )
+    test.check(
+        ActiveBorderController.evidenceIsFresh(notedAt: 100, now: 100.016),
+        "a note one tick old is fresh"
+    )
+    test.check(
+        ActiveBorderController.evidenceIsFresh(
+            notedAt: 100,
+            now: 100 + ActiveBorderController.evidenceTTL
+        ),
+        "a note exactly at the TTL boundary is still fresh"
+    )
+    test.check(
+        !ActiveBorderController.evidenceIsFresh(
+            notedAt: 100,
+            now: 100 + ActiveBorderController.evidenceTTL + 0.001
+        ),
+        "a note past the TTL is stale"
+    )
+}
+
+private func visibilityRules(_ test: inout SelfTest) {
+    func facts(
+        managed: Bool = true,
+        overview: Bool = false,
+        zen: Bool = false,
+        foreign: Bool = false,
+        retreat: Bool = false
+    ) -> WindowDecorationFacts {
+        WindowDecorationFacts(
+            isManaged: managed,
+            overviewOpen: overview,
+            solitary: zen,
+            focusedIsForeign: foreign,
+            overlayRetreated: retreat
+        )
+    }
+    func tracked(
+        focused: WindowId? = 42,
+        facts value: WindowDecorationFacts = facts(),
+        panelMaximized: Bool = false,
+        slideProxyActive: Bool = false,
+        borderSize: Double = 2
+    ) -> Bool {
+        ActiveBorderController.shouldTrack(
+            focused: focused,
+            facts: value,
+            snapshot: WindowDecorationSnapshot(
+                panelMaximized: panelMaximized,
+                slideProxyActive: slideProxyActive
+            ),
+            borderSize: borderSize
+        )
+    }
+
+    for retreat in [false, true] {
+        test.check(
+            !tracked(facts: facts(retreat: retreat), slideProxyActive: !retreat),
+            "query completion cannot resurrect a ring during slide or retreat"
+        )
+    }
+    test.check(tracked(), "managed focused window with closed overview wears the ring")
+    test.check(
+        !tracked(facts: facts(foreign: true)),
+        "foreign-Space focus hides the ring (stale-focus guard)"
+    )
+    test.check(!tracked(focused: nil, facts: facts(managed: false)), "no focused window means no ring")
+    test.check(
+        !tracked(facts: facts(overview: true)),
+        "overview open hides the real-window ring (its panels draw their own)"
+    )
+    test.check(
+        !tracked(borderSize: 0),
+        "border_size = 0 disables the real-window ring (Hyprland semantics)"
+    )
+    test.check(
+        !tracked(facts: facts(managed: false)),
+        "unmanaged/foreign focus windows never wear the ring"
+    )
+    test.check(
+        !tracked(panelMaximized: true),
+        "maximized side panel covers the tiling — no ring may draw over it"
+    )
+    test.check(
+        tracked(panelMaximized: false),
+        "a docked (not maximized) panel leaves the ring alone"
+    )
+    test.check(
+        !tracked(facts: facts(zen: true)),
+        "the zen target wears no ring — the centered view IS the focus"
+    )
+    test.check(tracked(facts: facts(zen: false)), "a non-zen focused window keeps the ring")
+}
+
+private func hoverMemoRules(_ test: inout SelfTest) {
+    let base = ActiveBorderController.HoverKey(
+        point: Point(x: 300, y: 400),
+        layoutGeneration: 7,
+        frameEvidence: 2,
+        panelOpen: false,
+        panelSelected: nil,
+        panelMaximized: false,
+        workspaceRouting: 5,
+        writesInFlight: false
+    )
+    test.check(
+        ActiveBorderController.hoverCacheHit(key: base, cached: base),
+        "hover memo: an identical key reuses the cached resolution"
+    )
+    test.check(
+        !ActiveBorderController.hoverCacheHit(key: base, cached: nil),
+        "hover memo: an empty cache never reuses"
+    )
+
+    func differs(_ key: ActiveBorderController.HoverKey, _ reason: String) {
+        test.check(
+            !ActiveBorderController.hoverCacheHit(key: key, cached: base),
+            "hover memo: \(reason)"
+        )
+    }
+    differs(
+        ActiveBorderController.HoverKey(
+            point: Point(x: 301, y: 400), layoutGeneration: 7, frameEvidence: 2,
+            panelOpen: false, panelSelected: nil, panelMaximized: false,
+            workspaceRouting: 5, writesInFlight: false
+        ),
+        "a moved pointer re-resolves"
+    )
+    differs(
+        ActiveBorderController.HoverKey(
+            point: Point(x: 300, y: 400), layoutGeneration: 8, frameEvidence: 2,
+            panelOpen: false, panelSelected: nil, panelMaximized: false,
+            workspaceRouting: 5, writesInFlight: false
+        ),
+        "a layout publication bump re-resolves"
+    )
+    differs(
+        ActiveBorderController.HoverKey(
+            point: Point(x: 300, y: 400), layoutGeneration: 7, frameEvidence: 3,
+            panelOpen: false, panelSelected: nil, panelMaximized: false,
+            workspaceRouting: 5, writesInFlight: false
+        ),
+        "a fresh external frame note re-resolves"
+    )
+    differs(
+        ActiveBorderController.HoverKey(
+            point: Point(x: 300, y: 400), layoutGeneration: 7, frameEvidence: 2,
+            panelOpen: true, panelSelected: nil, panelMaximized: false,
+            workspaceRouting: 5, writesInFlight: false
+        ),
+        "the panel opening re-resolves"
+    )
+    differs(
+        ActiveBorderController.HoverKey(
+            point: Point(x: 300, y: 400), layoutGeneration: 7, frameEvidence: 2,
+            panelOpen: false, panelSelected: WindowId(99), panelMaximized: false,
+            workspaceRouting: 5, writesInFlight: false
+        ),
+        "a panel slot switch re-resolves (slot switches publish nothing)"
+    )
+    differs(
+        ActiveBorderController.HoverKey(
+            point: Point(x: 300, y: 400), layoutGeneration: 7, frameEvidence: 2,
+            panelOpen: false, panelSelected: nil, panelMaximized: true,
+            workspaceRouting: 5, writesInFlight: false
+        ),
+        "the panel maximize flag re-resolves"
+    )
+    differs(
+        ActiveBorderController.HoverKey(
+            point: Point(x: 300, y: 400), layoutGeneration: 7, frameEvidence: 2,
+            panelOpen: false, panelSelected: nil, panelMaximized: false,
+            workspaceRouting: 6, writesInFlight: false
+        ),
+        "an active workspace switch re-resolves"
+    )
+    differs(
+        ActiveBorderController.HoverKey(
+            point: Point(x: 300, y: 400), layoutGeneration: 7, frameEvidence: 2,
+            panelOpen: false, panelSelected: nil, panelMaximized: false,
+            workspaceRouting: 5, writesInFlight: true
+        ),
+        "frame writes in flight re-resolve (retry landings)"
+    )
+
+    let decorations = FixtureDecorations()
+    decorations.snapshotValue = WindowDecorationSnapshot(
+        layoutGeneration: 7,
+        layoutBoxes: [
+            10: Box(x: 8, y: 8, width: 488, height: 784),
+            11: Box(x: 504, y: 8, width: 488, height: 784),
+        ]
+    )
+    decorations.hovered = 10
+    let controller = fixtureController(decorations)
+    let pointer = Point(x: 300, y: 400)
+
+    test.check(
+        controller.hoverTarget(at: pointer, snapshot: decorations.snapshot) == 10,
+        "hover memo: the first resolution answers the window under the pointer"
+    )
+    let missesAfterFirst = controller.hoverMemoMisses
+    test.check(
+        controller.hoverTarget(at: pointer, snapshot: decorations.snapshot) == 10
+            && controller.hoverMemoHits == 1,
+        "hover memo: an unchanged key reuses the cached resolution instead of re-resolving"
+    )
+    test.check(
+        controller.hoverMemoMisses == missesAfterFirst,
+        "hover memo: the reuse path performs no re-resolution"
+    )
+
+    decorations.snapshotValue = WindowDecorationSnapshot(
+        layoutGeneration: 8,
+        layoutBoxes: decorations.snapshotValue.layoutBoxes
+    )
+    decorations.hovered = 11
+    test.check(
+        controller.hoverTarget(at: pointer, snapshot: decorations.snapshot) == 11,
+        "hover memo: a layout generation bump never returns the stale target"
+    )
+    test.check(
+        controller.hoverMemoMisses == missesAfterFirst + 1,
+        "hover memo: the generation bump re-resolved exactly once"
+    )
+
+    controller.noteExternalFrameChange(11)
+    let hitsBeforeEvidence = controller.hoverMemoHits
+    _ = controller.hoverTarget(at: pointer, snapshot: decorations.snapshot)
+    test.check(
+        controller.hoverMemoHits == hitsBeforeEvidence
+            && controller.hoverMemoMisses == missesAfterFirst + 2,
+        "hover memo: a fresh external frame note re-resolves"
+    )
+}
+
+private func ringDecisionRules(_ test: inout SelfTest) {
+    test.check(
+        ActiveBorderController.ringTarget(hovered: 5, focused: 9) == 5,
+        "ring target: the hovered window outranks the focused window"
+    )
+    test.check(
+        ActiveBorderController.ringTarget(hovered: nil, focused: 9) == 9,
+        "ring target: no hover falls back to AX focus (pointer on empty desktop)"
+    )
+    test.check(
+        ActiveBorderController.ringTarget(hovered: nil, focused: nil) == nil,
+        "ring target: nothing to track means no ring"
+    )
+}
+
+private func replyGateRules(_ test: inout SelfTest) {
+    test.check(
+        ActiveBorderController.replyPlacesRing(
+            stopped: false, targetIsCurrent: true, trackable: true
+        ),
+        "reply: a current, trackable target places the ring while running"
+    )
+    test.check(
+        !ActiveBorderController.replyPlacesRing(
+            stopped: false, targetIsCurrent: false, trackable: true
+        ),
+        "reply: a window that is no longer the target never places"
+    )
+    test.check(
+        !ActiveBorderController.replyPlacesRing(
+            stopped: false, targetIsCurrent: true, trackable: false
+        ),
+        "reply: an untrackable target never places (overview, maximize, zen, foreign)"
+    )
+    test.check(
+        !ActiveBorderController.replyPlacesRing(
+            stopped: true, targetIsCurrent: true, trackable: true
+        ),
+        "reply: a stopped controller's reply never places the ring"
+    )
+}
+
+private func placementFrameRules(_ test: inout SelfTest) {
+    let queried = Box(x: 10, y: 10, width: 400, height: 700)
+    let layout = Box(x: 0, y: 0, width: 500, height: 800)
+    let engineFrame = Box(x: 200, y: 10, width: 400, height: 700)
+
+    test.check(
+        ActiveBorderController.placementFrame(
+            queried: queried, engineOwnsMotion: false, engineFrame: nil,
+            targetChanged: false, layout: layout
+        ) == queried,
+        "placement: the steady state keeps the queried frame"
+    )
+    test.check(
+        ActiveBorderController.placementFrame(
+            queried: nil, engineOwnsMotion: false, engineFrame: nil,
+            targetChanged: true, layout: layout
+        ) == layout,
+        "placement: a fresh target stands in at the layout box"
+    )
+    test.check(
+        ActiveBorderController.placementFrame(
+            queried: nil, engineOwnsMotion: false, engineFrame: nil,
+            targetChanged: false, layout: layout
+        ) == nil,
+        "placement: an unchanged target never substitutes the layout box"
+    )
+    test.check(
+        ActiveBorderController.placementFrame(
+            queried: queried, engineOwnsMotion: true, engineFrame: engineFrame,
+            targetChanged: false, layout: layout
+        ) == engineFrame,
+        "placement: engine-owned motion places the dispatched frame"
+    )
+    test.check(
+        ActiveBorderController.placementFrame(
+            queried: queried, engineOwnsMotion: true, engineFrame: nil,
+            targetChanged: false, layout: layout
+        ) == queried,
+        "placement: engine-owned motion with no dispatched frame falls to the query, not a re-query"
+    )
+    test.check(
+        ActiveBorderController.placementFrame(
+            queried: queried, engineOwnsMotion: false, engineFrame: engineFrame,
+            targetChanged: false, layout: layout
+        ) == queried,
+        "placement: foreign motion tracks the async query — never a synchronous refresh on main"
+    )
+    test.check(
+        ActiveBorderController.placementFrame(
+            queried: nil, engineOwnsMotion: false, engineFrame: engineFrame,
+            targetChanged: true, layout: layout
+        ) == layout,
+        "placement: a failed query stands in at the layout box instead of hiding"
+    )
+
+    let stale = Box(x: 8, y: 47, width: 1694, height: 1058)
+    let latest = Box(x: 8, y: 960, width: 1694, height: 1058)
+    test.check(
+        ActiveBorderController.placementFrame(
+            queried: stale, engineOwnsMotion: true, engineFrame: latest,
+            targetChanged: false, layout: nil
+        ) == latest,
+        "live animation discards a stale async border frame"
+    )
+    test.check(
+        ActiveBorderController.placementFrame(
+            queried: stale, engineOwnsMotion: false, engineFrame: nil,
+            targetChanged: false, layout: nil
+        ) == stale,
+        "stable border uses the completed async query"
+    )
+}
+
+private func outsideFrameRules(_ test: inout SelfTest) {
+    test.check(
+        ActiveBorderController.outsideBorderFrame(
+            window: Box(x: 100, y: 100, width: 800, height: 600),
+            borderSize: 3
+        ) == Box(x: 97, y: 97, width: 806, height: 606),
+        "active border expands outside without covering window content"
+    )
+    test.check(
+        ActiveBorderController.outsideBorderFrame(
+            window: Box(x: 100, y: 100, width: 800, height: 600),
+            borderSize: 3,
+            glowRadius: 10
+        ) == Box(x: 87, y: 87, width: 826, height: 626),
+        "an enabled glow halo expands the panel by its blur radius so the halo is not clipped"
+    )
+}
+
+private func glowRules(_ test: inout SelfTest) {
+    let defaults = fixtureSettings()
+    test.check(defaults.glowColor.isEmpty, "glow is off by default (empty color)")
+    test.check(test.near(defaults.glowRadius, 10), "default glow radius matches JankyBorders' 10")
+    test.check(ActiveBorderController.glowRadius(defaults) == 0, "the default halo has no radius")
+
+    let configured = PluginSettings.fixture(
+        ["glow-color": "\"#7aa2f7\"", "glow-radius": "12"],
+        plugin: "active-border"
+    )
+    let parsed = ActiveBorderSettings(configured)
+    test.check(parsed.glowColor == "#7aa2f7", "[plugin.active-border] glow-color parses")
+    test.check(test.near(parsed.glowRadius, 12), "[plugin.active-border] glow-radius parses")
+    test.check(configured.issues.isEmpty, "the moved glow keys parse with no issue")
+
+    var zeroRadius = PluginSettings.fixture(["glow-color": "\"#7aa2f7\"", "glow-radius": "0"])
+    test.check(
+        ActiveBorderController.glowRadius(ActiveBorderSettings(zeroRadius)) == 0,
+        "a zero glow radius collapses the halo padding"
+    )
+
+    let malformed = PluginSettings.fixture(["glow-color": "\"nope\""], plugin: "active-border")
+    let rejectedColor = ActiveBorderSettings(malformed)
+    test.check(
+        rejectedColor.glowColor.isEmpty && malformed.issues.count == 1,
+        "a malformed glow color is reported and keeps the default"
+    )
+
+    zeroRadius = PluginSettings.fixture(["glow-radius": "-1"], plugin: "active-border")
+    let rejectedRadius = ActiveBorderSettings(zeroRadius)
+    test.check(
+        test.near(rejectedRadius.glowRadius, 10) && zeroRadius.issues.count == 1,
+        "a negative glow radius is reported and keeps the default"
+    )
+}
+
+private func ringFrameRules(_ test: inout SelfTest) {
+    let monitors = [
+        MonitorInfo(
+            id: 1,
+            workArea: Box(x: 0, y: 38, width: 1000, height: 762),
+            frame: Box(x: 0, y: 0, width: 1000, height: 800)
+        ),
+    ]
+
+    let visible = Box(x: 100, y: 100, width: 800, height: 600)
+    test.check(
+        ActiveBorderController.ringFrame(visible, monitors: monitors, isParked: { _ in false }) != nil,
+        "an on-screen focused frame rings"
+    )
+    test.check(
+        ActiveBorderController.ringFrame(
+            Box(x: -999, y: 799, width: 800, height: 600),
+            monitors: monitors,
+            isParked: { _ in true }
+        ) == nil,
+        "a parked corner frame hides the ring (1pt sliver)"
+    )
+    let slidingOff = Box(x: 100, y: 799, width: 800, height: 600)
+    test.check(
+        ActiveBorderController.ringFrame(slidingOff, monitors: monitors, isParked: { _ in false }) == nil,
+        "a frame barely intersecting the monitor hides the ring"
+    )
+    let mostlyOff = Box(x: -790, y: 100, width: 800, height: 600)
+    test.check(
+        ActiveBorderController.ringFrame(mostlyOff, monitors: monitors, isParked: { _ in false }) == nil,
+        "a frame with only a narrow on-screen slice hides the ring"
+    )
+    let partlyVisible = Box(x: -750, y: 100, width: 800, height: 600)
+    test.check(
+        ActiveBorderController.ringFrame(partlyVisible, monitors: monitors, isParked: { _ in false }) != nil,
+        "a partially clipped frame keeps its ring like Hyprland's window border"
+    )
+    let mostlyOn = Box(x: -10, y: 100, width: 800, height: 600)
+    test.check(
+        ActiveBorderController.ringFrame(mostlyOn, monitors: monitors, isParked: { _ in false }) != nil,
+        "a frame substantially on-screen still rings"
+    )
+}
+
+private func cornerBitmap(width: Int, height: Int, radius: Double) -> CornerScanBitmap {
+    var pixels = [UInt8](repeating: 255, count: width * height * 4)
+    for x in 0..<width {
+        for y in 0..<height {
+            let cx: Double? = Double(x) < radius
+                ? radius
+                : (Double(x) >= Double(width) - radius ? Double(width) - radius : nil)
+            let cy: Double? = Double(y) < radius
+                ? radius
+                : (Double(y) >= Double(height) - radius ? Double(height) - radius : nil)
+            guard let cx, let cy else { continue }
+            let dx = Double(x) - cx
+            let dy = Double(y) - cy
+            if dx * dx + dy * dy > radius * radius {
+                pixels[(y * width + x) * 4 + 3] = 0
+            }
+        }
+    }
+    return CornerScanBitmap(width: width, height: height, pixels: pixels)
+}
+
+private func cornerMeasurementEstimates(_ test: inout SelfTest) {
+    let rounded = cornerBitmap(width: 240, height: 240, radius: 40)
+    let estimate = CornerMeasurement.estimateRadius(rounded)
+    test.check(estimate != nil, "rounded-corner bitmap yields an estimate")
+    if let estimate {
+        test.check(abs(estimate - 40) <= 1.5, "rounded corner estimate is within 1.5 pt (got \(estimate))")
+    }
+
+    let sharp = CornerScanBitmap(
+        width: 100,
+        height: 100,
+        pixels: [UInt8](repeating: 255, count: 100 * 100 * 4)
+    )
+    test.check(
+        CornerMeasurement.estimateRadius(sharp) == 0,
+        "fully opaque bitmap measures as sharp (0)"
+    )
+
+    let retina = cornerBitmap(width: 480, height: 480, radius: 80)
+    let points = CornerMeasurement.estimateRadius(retina, pixelsPerPoint: 2)
+    test.check(points != nil, "retina bitmap yields an estimate")
+    if let points {
+        test.check(abs(points - 40) <= 1.5, "retina estimate converts px to points (got \(points))")
+    }
+}

@@ -486,12 +486,14 @@ extension SelfTest {
         }
 
         let (onPage, onPageWorkspace) = fixture()
-        check(onPage.setZen(on: true), "the zen chord pins the focused window")
-        check(onPageWorkspace.zen == 3, "zen holds the window on the displayed page")
+        let pins = StaticLayoutPins(precedence: 1)
+        onPage.pins.add(pins)
+        pins.pin = LayoutPin(window: 3, solitary: true, releasedByPan: true)
+        check(onPage.layoutPin(monitor: monitor.id, workspaceIndex: 0)?.solitary == true, "the solitary pin holds the window on the displayed page")
         let context = onPage.dropPlanContext(monitor: monitor, workspaceIndex: 0)
         check(
             Set(context.targets.keys) == [3],
-            "zen offers the centered pane as the only planning target"
+            "a solitary pin offers the centered pane as the only planning target"
         )
         let corner = context.contentPoint(
             Point(x: monitor.workArea.x + 0.5, y: monitor.workArea.y + monitor.workArea.height - 5)
@@ -520,8 +522,10 @@ extension SelfTest {
             before.targets[3] == nil,
             "fixture: the focused window's column is off the displayed page"
         )
-        check(offPage.setZen(on: true), "the zen chord pins the focused off-page window")
-        check(offPageWorkspace.zen == 3, "zen holds the window whose slot was parked")
+        let offPagePins = StaticLayoutPins(precedence: 1)
+        offPage.pins.add(offPagePins)
+        offPagePins.pin = LayoutPin(window: 3, solitary: true, releasedByPan: true)
+        check(offPage.layoutPin(monitor: monitor.id, workspaceIndex: 0)?.solitary == true, "the solitary pin holds the window whose slot was parked")
         let parkedContext = offPage.dropPlanContext(monitor: monitor, workspaceIndex: 0)
         check(
             Set(parkedContext.targets.keys) == [3],
@@ -548,20 +552,22 @@ extension SelfTest {
             )
         }
         workspace.state.viewport = 492.5
-        workspace.maximized = 1
+        let pins = StaticLayoutPins()
+        engine.pins.add(pins)
+        pins.pin = LayoutPin(window: 1, solitary: false, releasedByPan: false)
 
         let context = engine.dropPlanContext(monitor: monitor, workspaceIndex: 0)
         check(
             context.targets[1] != nil,
-            "the maximized window is a planning target with its column off the page"
+            "the pinned window is a planning target with its column off the page"
         )
-        let onMaximized = context.contentPoint(Point(x: 900, y: 400))
+        let onPinned = context.contentPoint(Point(x: 900, y: 400))
         let planned = Model.planInsertion(
-            workspace.state, context.targets, onMaximized, dropArea: context.dropArea
+            workspace.state, context.targets, onPinned, dropArea: context.dropArea
         )
         check(
             planned?.referenceColumn == 0 && planned?.column == 1,
-            "a drop on the maximized window plans against its column"
+            "a drop on the pinned window plans against its column"
         )
     }
 
@@ -640,38 +646,7 @@ extension SelfTest {
         FocusController.cancelPendingFocus()
     }
 
-    mutating func mouseChordDecisions() {
-        let alt = CGEventFlags.maskAlternate
-        let altShift: CGEventFlags = [.maskAlternate, .maskShift]
-        let altCmd: CGEventFlags = [.maskAlternate, .maskCommand]
-        let cmd = CGEventFlags.maskCommand
-        let bare = CGEventFlags()
-
-        check(InputController.wheelDecision(flags: alt, dx: -3, dy: 0).step == 1, "wheel: negative axis2 pans right")
-        check(InputController.wheelDecision(flags: alt, dx: 0, dy: 4).step == -1, "wheel: positive axis1 pans left")
-        check(InputController.wheelDecision(flags: alt, dx: 2, dy: 9).step == -1, "wheel: axis 2 wins when both are set")
-        check(InputController.wheelDecision(flags: alt, dx: 0, dy: 0) == (true, 0), "wheel: zero delta is consumed without a step")
-        check(!InputController.wheelDecision(flags: altShift, dx: -3, dy: 0).consume, "wheel: Shift+Option is not the pan chord")
-        check(!InputController.wheelDecision(flags: altCmd, dx: -3, dy: 0).consume, "wheel: Option+Command is not the pan chord")
-        check(!InputController.wheelDecision(flags: cmd, dx: -3, dy: 0).consume, "wheel: Command+wheel passes through")
-        check(!InputController.wheelDecision(flags: bare, dx: -3, dy: 0).consume, "wheel: bare wheel passes through")
-
-        check(
-            InputController.clickDecision(flags: alt, right: true).action == .workspace(next: true),
-            "click: Option+right goes to the next workspace"
-        )
-        check(
-            InputController.clickDecision(flags: alt, right: false).action == .workspace(next: false),
-            "click: Option+left goes to the previous workspace"
-        )
-        check(
-            InputController.clickDecision(flags: altShift, right: false).action == .moveNode(next: false, follow: true),
-            "click: Option+Shift+left moves the window back with follow"
-        )
-        check(InputController.clickDecision(flags: altCmd, right: true).action == nil, "click: Option+Command passes through")
-        check(InputController.clickDecision(flags: cmd, right: true).action == nil, "click: Command+click passes through")
-        check(InputController.clickDecision(flags: bare, right: true).consume == false, "click: bare click passes through")
-
+    mutating func overviewZoneDecisions() {
         let screen = Box(x: 0, y: 0, width: 1000, height: 800)
         let entered = InputController.overviewZoneTransition(
             point: Point(x: 500, y: 799), monitorFrames: [screen], armed: true
@@ -710,146 +685,107 @@ extension SelfTest {
         )
     }
 
-    mutating func keyboardChordDecisions() {
-        let map = KeyMap(plugins: PluginChords())
-        func request(_ flags: CGEventFlags, _ keyCode: UInt16) -> Ipc.Request? {
-            map.request(keyCode: keyCode, modifiers: ChordModifiers(flags: flags))
-        }
-        check(
-            request(.maskCommand, 4) == Ipc.Request(command: "focus", args: ["left"]),
-            "key: Command+H focuses left"
-        )
-        check(
-            request(.maskCommand, 12) == Ipc.Request(command: "close", args: []),
-            "key: Command+Q closes the focused window instead of quitting the app"
-        )
-        check(
-            request([.maskCommand, .maskShift], 12) == nil,
-            "key: Command+Shift+Q (logout) passes through"
-        )
-        check(
-            request([], 12) == nil,
-            "key: plain Q passes through"
-        )
-        check(
-            request([.maskCommand, .maskShift], 37) == Ipc.Request(command: "move", args: ["right"]),
-            "key: Command+Shift+L moves right"
-        )
-        check(
-            request(.maskAlternate, 124) == Ipc.Request(command: "workspace", args: ["next"]),
-            "key: Option+right moves to next workspace"
-        )
-        check(
-            request([.maskCommand, .maskAlternate], 19) == Ipc.Request(command: "columns", args: ["2"]),
-            "key: Command+Option+2 changes column count"
-        )
-        check(request(.maskCommand, 9) == nil, "key: Command+V passes through")
-        check(
-            request([.maskCommand, .maskShift], 9) == nil,
-            "key: Command+Shift+V passes through (float is unused on macOS)"
-        )
-    }
-
-    mutating func eisuChordDecisions() {
+    mutating func holdAndPointerMechanism() {
         func decision(
             keyDown: Bool,
-            eisuHeld: Bool,
+            held: Bool,
             flags: CGEventFlags = [],
-            keyCode: UInt16
+            keyCode: UInt16,
+            spec: PluginHoldSpec?
         ) -> (eisuHeld: Bool, consume: Bool, request: Ipc.Request?) {
-            InputController.eisuDecision(keyDown: keyDown, eisuHeld: eisuHeld, flags: flags, keyCode: keyCode)
+            InputController.eisuDecision(
+                keyDown: keyDown, eisuHeld: held, flags: flags, keyCode: keyCode, spec: spec
+            )
         }
-        let press = decision(keyDown: true, eisuHeld: false, keyCode: InputController.eisuKeyCode)
+        let pan = Ipc.Request(command: "pan", args: ["-1"])
+        let hold = PluginHoldSpec(keyCode: 5, window: 0.25, request: { $0 == 0 ? pan : nil })
+        let withoutSpec = decision(keyDown: true, held: false, keyCode: 5, spec: nil)
+        let unknownKey = decision(keyDown: true, held: false, keyCode: 0, spec: nil)
+        let withoutSpecUp = decision(keyDown: false, held: true, keyCode: 5, spec: nil)
+        check(
+            !withoutSpec.eisuHeld && !withoutSpec.consume && withoutSpec.request == nil
+                && !unknownKey.eisuHeld && !unknownKey.consume && unknownKey.request == nil
+                && !withoutSpecUp.eisuHeld && !withoutSpecUp.consume && withoutSpecUp.request == nil,
+            "a hold with no spec does nothing: no key starts a hold and none is consumed"
+        )
+        let press = decision(keyDown: true, held: false, keyCode: 5, spec: hold)
         check(
             press.eisuHeld && press.consume && press.request == nil,
-            "eisu: 英数 keyDown starts the hold and is swallowed (a hold never switches the IME)"
+            "the hold key's keyDown starts the hold and is swallowed (a hold never switches the IME by itself)"
         )
+        let mapped = decision(keyDown: true, held: true, keyCode: 0, spec: hold)
         check(
-            InputController.eisuResendDecision(duration: 0.1, chordUsed: false),
-            "eisu: quick bare tap re-posts the switch"
+            mapped.eisuHeld && mapped.consume && mapped.request == pan,
+            "a key the spec maps while the hold is down sends its request and is consumed"
         )
+        let repeatKey = decision(keyDown: true, held: true, keyCode: 0, spec: hold)
         check(
-            InputController.eisuResendDecision(duration: 1.0, chordUsed: false) == false,
-            "eisu: long press never switches the input source"
+            repeatKey.consume && repeatKey.request == pan,
+            "autorepeat keyDown fires another request (holding a key keeps going)"
         )
+        let unmapped = decision(keyDown: true, held: true, keyCode: 9, spec: hold)
         check(
-            InputController.eisuResendDecision(duration: 0.1, chordUsed: true) == false,
-            "eisu: release after a chord key never switches the input source"
+            unmapped.eisuHeld && !unmapped.consume && unmapped.request == nil,
+            "a key the spec does not map while the hold is down falls through to the app"
         )
+        let modified = decision(keyDown: true, held: true, flags: .maskCommand, keyCode: 0, spec: hold)
         check(
-            InputController.eisuResendDecision(duration: nil, chordUsed: false) == false,
-            "eisu: an untracked press (tap state lost) re-posts nothing"
+            modified.eisuHeld && !modified.consume && modified.request == nil,
+            "a modifier pressed with the hold leaves the hold running and the chord to the key map"
         )
-        check(
-            InputController.eisuResendDecision(duration: 0.3, chordUsed: false),
-            "eisu: the window boundary itself counts as a tap"
-        )
-        check(
-            decision(keyDown: true, eisuHeld: true, keyCode: 12)
-                .request == Ipc.Request(command: "move", args: ["left"]),
-            "eisu: Q moves left"
-        )
-        check(
-            decision(keyDown: true, eisuHeld: true, keyCode: 13)
-                .request == Ipc.Request(command: "move", args: ["up"]),
-            "eisu: W moves up"
-        )
-        check(
-            decision(keyDown: true, eisuHeld: true, keyCode: 14)
-                .request == Ipc.Request(command: "move", args: ["down"]),
-            "eisu: E moves down"
-        )
-        check(
-            decision(keyDown: true, eisuHeld: true, keyCode: 15)
-                .request == Ipc.Request(command: "move", args: ["right"]),
-            "eisu: R moves right"
-        )
-        check(
-            decision(keyDown: true, eisuHeld: true, keyCode: 0)
-                .request == Ipc.Request(command: "pan", args: ["-1"]),
-            "eisu: A pans left"
-        )
-        check(
-            decision(keyDown: true, eisuHeld: true, keyCode: 3)
-                .request == Ipc.Request(command: "pan", args: ["+1"]),
-            "eisu: F pans right"
-        )
-        check(
-            decision(keyDown: true, eisuHeld: true, keyCode: 1)
-                .request == Ipc.Request(command: "workspace", args: ["prev"]),
-            "eisu: S switches to the previous workspace (上)"
-        )
-        check(
-            decision(keyDown: true, eisuHeld: true, keyCode: 2)
-                .request == Ipc.Request(command: "workspace", args: ["next"]),
-            "eisu: D switches to the next workspace (下)"
-        )
-        let repeatS = decision(keyDown: true, eisuHeld: true, keyCode: 3)
-        check(
-            repeatS.consume && repeatS.request == Ipc.Request(command: "pan", args: ["+1"]),
-            "eisu: autorepeat keyDown fires another action (holding the key keeps going)"
-        )
-        check(
-            decision(keyDown: true, eisuHeld: true, keyCode: 5).request == nil,
-            "eisu: keys outside the chord table pass through to the app"
-        )
-        check(
-            decision(keyDown: true, eisuHeld: true, flags: .maskCommand, keyCode: 0).request == nil,
-            "eisu: Command+Eisu+A stays select-all (modifier combos pass through)"
-        )
-        check(
-            decision(keyDown: true, eisuHeld: false, keyCode: 0).request == nil,
-            "eisu: A without the hold types normally"
-        )
-        let release = decision(keyDown: false, eisuHeld: true, keyCode: InputController.eisuKeyCode)
+        let release = decision(keyDown: false, held: true, keyCode: 5, spec: hold)
         check(
             !release.eisuHeld && !release.consume && release.request == nil,
-            "eisu: 英数 keyUp ends the hold"
+            "the hold key's keyUp ends the hold"
         )
-        let strayKeyUp = decision(keyDown: false, eisuHeld: true, keyCode: 2)
+        let strayKeyUp = decision(keyDown: false, held: true, keyCode: 2, spec: hold)
         check(
             strayKeyUp.eisuHeld && !strayKeyUp.consume && strayKeyUp.request == nil,
-            "eisu: keyUp of a chord key passes through without breaking the hold"
+            "keyUp of a key the spec maps passes through without breaking the hold"
+        )
+        check(
+            InputController.eisuResendDecision(duration: 0.24, chordUsed: false, window: hold.window)
+                && !InputController.eisuResendDecision(duration: 0.26, chordUsed: false, window: hold.window)
+                && !InputController.eisuResendDecision(duration: 0.1, chordUsed: true, window: hold.window)
+                && !InputController.eisuResendDecision(duration: nil, chordUsed: false, window: hold.window)
+                && InputController.eisuResendDecision(duration: 0.25, chordUsed: false, window: hold.window),
+            "a hold released inside its window with no key used re-posts the tap, and the window boundary itself counts as a tap"
+        )
+
+        let alt = CGEventFlags.maskAlternate
+        let altShift: CGEventFlags = [.maskAlternate, .maskShift]
+        let altCmd: CGEventFlags = [.maskAlternate, .maskCommand]
+        let cmd = CGEventFlags.maskCommand
+        let bare = CGEventFlags()
+        let pointer = PluginPointerSpec(
+            modifiers: [.alternate],
+            wheelAllowsShift: false,
+            clickAllowsShift: true,
+            wheel: { _ in nil },
+            click: { _, _ in nil }
+        )
+        check(
+            !InputController.wheelConsumes(nil, flags: alt) && !InputController.clickConsumes(nil, flags: alt),
+            "a pointer with no spec passes every wheel event and every click through"
+        )
+        check(
+            InputController.wheelConsumes(pointer, flags: alt) && InputController.clickConsumes(pointer, flags: alt)
+                && !InputController.wheelConsumes(pointer, flags: altShift)
+                && InputController.clickConsumes(pointer, flags: altShift),
+            "the pointer consumes exactly its modifiers: Shift is not the wheel chord but Shift+click still moves a window"
+        )
+        check(
+            !InputController.clickConsumes(pointer, flags: altCmd)
+                && !InputController.wheelConsumes(pointer, flags: cmd)
+                && !InputController.wheelConsumes(pointer, flags: bare)
+                && !InputController.clickConsumes(pointer, flags: cmd)
+                && !InputController.clickConsumes(pointer, flags: bare),
+            "an extra modifier and a bare pointer pass through"
+        )
+        check(
+            InputController.wheelStep(dx: -3, dy: 0) == 1 && InputController.wheelStep(dx: 0, dy: 4) == -1
+                && InputController.wheelStep(dx: 2, dy: 9) == -1 && InputController.wheelStep(dx: 0, dy: 0) == 0,
+            "the wheel's axis 2 wins when both are set, a negative delta steps forward and a zero delta sends nothing"
         )
     }
 
@@ -1512,30 +1448,6 @@ extension SelfTest {
         )
     }
 
-    mutating func relayoutSnapSplitRules() {
-        let ids: [WindowId] = [1, 2, 3]
-        check(
-            Engine.relayoutSnapSplit(ids: ids, animated: true, snap: [2]) == [2],
-            "snap: adopted window is written immediately while neighbours animate"
-        )
-        check(
-            Engine.relayoutSnapSplit(ids: ids, animated: true, snap: []).isEmpty,
-            "snap: ordinary animated relayout animates everything"
-        )
-        check(
-            Engine.relayoutSnapSplit(ids: ids, animated: true, snap: Set(ids)) == Set(ids),
-            "snap: every listed window snaps when requested"
-        )
-        check(
-            Engine.relayoutSnapSplit(ids: ids, animated: false, snap: []) == Set(ids),
-            "snap: non-animated relayout applies every frame immediately"
-        )
-        check(
-            Engine.relayoutSnapSplit(ids: ids, animated: false, snap: [1]) == Set(ids),
-            "snap: instant configuration ignores the snap set (everything snaps)"
-        )
-    }
-
     mutating func panCrossWaitsForFreshGesture() {
         let monitor = MonitorInfo(id: 921, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
                                   frame: Box(x: 0, y: 0, width: 1000, height: 800))
@@ -1565,20 +1477,10 @@ extension SelfTest {
             "the mid-burst cross left the workspace alone"
         )
 
-        engine.animator.animate(
-            entries: [
-                Animator.Entry(
-                    id: 61, element: element,
-                    from: Box(x: 10, y: 10, width: 400, height: 700),
-                    to: Box(x: 510, y: 10, width: 400, height: 700),
-                    monitor: monitor.id
-                )
-            ],
-            kind: .glide
-        )
+        Self.transitions(of: engine).hold([61], on: monitor.id)
         crossed = engine.crossWorkspace(monitorID: monitor.id, direction: 1, wheelGap: 0.5)
         check(!crossed, "a cross waits while the previous slide is still in flight")
-        engine.animator.finishAllNow()
+        engine.stopTransitions()
         crossed = engine.crossWorkspace(monitorID: monitor.id, direction: 1, wheelGap: 0.5)
         check(crossed, "a fresh-gesture flush crosses once the display is idle")
         check(
@@ -1687,197 +1589,6 @@ extension SelfTest {
         let emptyEngine = Self.engineFixture(monitors: [emptyMonitor])
         let idle = emptyEngine.focus(direction: .right)
         check(idle == .unchanged, "a focus move with no window to fall back to reports unchanged")
-    }
-
-    mutating func panSlidePlanRules() {
-        let area = Box(x: 0, y: 0, width: 1000, height: 800)
-        let monitor = MonitorInfo(id: 1, workArea: area, frame: area)
-        let parker = Parker()
-        let parked: (Box) -> Bool = { parker.isParked($0, monitors: [monitor]) }
-        let slot0 = Box(x: 0, y: 0, width: 500, height: 800)
-        let slot1 = Box(x: 500, y: 0, width: 500, height: 800)
-        let cornerLeft = Box(x: -499, y: 799, width: 500, height: 800)
-        let cornerRight = Box(x: 999, y: 799, width: 500, height: 800)
-
-        for corner in [cornerLeft, cornerRight] {
-            for direction in [-1, 1] {
-                let right = direction > 0
-                let plan = Engine.panSlidePlan(
-                    targets: [1: corner, 2: right ? slot0 : slot1, 3: right ? slot1 : slot0],
-                    current: [1: right ? slot0 : slot1, 2: right ? slot1 : slot0, 3: corner],
-                    area: area, screen: area, dockOnRight: false,
-                    panDirection: direction, isParked: parked
-                )
-                check(plan.steps.count == 3, "safe-corner pan plans all three windows")
-                check(plan.steps.allSatisfy { ($0.to.x - $0.from.x) * Double(direction) < 0 },
-                      "safe-corner pan: entering and exiting windows follow visible motion (direction=\(direction), corner=\(corner.x))")
-                let jump = Engine.panSlidePlan(
-                    targets: [1: corner, 3: slot0], current: [1: slot0, 3: corner],
-                    area: area, screen: area, dockOnRight: false,
-                    panDirection: direction, isParked: parked
-                )
-                check(jump.steps.count == 2 && jump.steps.allSatisfy {
-                    ($0.to.x - $0.from.x) * Double(direction) < 0
-                }, "safe-corner pan: full-page jumps preserve direction")
-                let dock = Engine.panSlidePlan(
-                    targets: [1: corner, 3: right ? slot1 : slot0],
-                    current: [1: right ? slot0 : slot1, 3: corner],
-                    area: area, screen: area, dockOnRight: true,
-                    panDirection: direction, isParked: parked
-                )
-                check(dock.snaps[right ? 3 : 1] != nil && dock.steps.count == 1,
-                      "safe-corner pan: right-side traffic snaps behind dock regardless of parking corner")
-            }
-        }
-
-        let planRight = Engine.panSlidePlan(
-            targets: [1: cornerLeft, 2: slot0, 3: slot1],
-            current: [1: slot0, 2: slot1, 3: cornerRight],
-            area: area,
-            screen: area,
-            dockOnRight: false,
-            isParked: parked
-        )
-        check(planRight.steps.count == 3, "pan plan: every moved window plans a step")
-        check(
-            planRight.steps.map(\.id) == [3, 2, 1],
-            "pan plan: entering first, plain slides second, exits last"
-        )
-        guard let enter = planRight.steps.first(where: { $0.id == 3 }) else {
-            check(false, "pan plan: entering step present")
-            return
-        }
-        check(
-            planRight.stages[3] == Box(x: 999, y: 0, width: 500, height: 800)
-                && enter.from == planRight.stages[3] && enter.to == slot1,
-            "pan plan: entering column stages at the right edge and slides in"
-        )
-        check(
-            planRight.steps.first(where: { $0.id == 2 })?.from == slot1
-                && planRight.steps.first(where: { $0.id == 2 })?.to == slot0,
-            "pan plan: visible column interpolates between slots"
-        )
-        let exit = planRight.steps.first(where: { $0.id == 1 })
-        check(
-            exit?.to == Box(x: -499, y: 0, width: 500, height: 800) && exit?.from == slot0,
-            "pan plan: exiting column glides to the LEFT edge strip, not the corner"
-        )
-        check(planRight.snaps.isEmpty, "pan plan: no snaps when every endpoint is visible")
-
-        let planLeft = Engine.panSlidePlan(
-            targets: [1: slot0, 2: slot1, 3: cornerRight],
-            current: [1: cornerLeft, 2: slot0, 3: slot1],
-            area: area,
-            screen: area,
-            dockOnRight: false,
-            isParked: parked
-        )
-        check(
-            planLeft.stages[1] == Box(x: -499, y: 0, width: 500, height: 800),
-            "pan plan: left pan stages the entering column at the left edge"
-        )
-        check(
-            planLeft.steps.first(where: { $0.id == 3 })?.to
-                == Box(x: 999, y: 0, width: 500, height: 800),
-            "pan plan: left pan exits the rightmost column through the right edge"
-        )
-
-        let planStay = Engine.panSlidePlan(
-            targets: [4: cornerLeft],
-            current: [4: cornerRight],
-            area: area,
-            screen: area,
-            dockOnRight: false,
-            isParked: parked
-        )
-        check(
-            planStay.snaps[4] == cornerLeft && planStay.steps.isEmpty && planStay.stages.isEmpty,
-            "pan plan: park-to-park moves snap directly"
-        )
-
-        let strip = Box(x: -499, y: 0, width: 500, height: 800)
-        let planResume = Engine.panSlidePlan(
-            targets: [1: cornerLeft],
-            current: [1: strip],
-            area: area,
-            screen: area,
-            dockOnRight: false,
-            isParked: parked
-        )
-        check(
-            planResume.steps.first(where: { $0.id == 1 })?.to == strip,
-            "pan plan: a window already at the edge strip holds it until the settle parks"
-        )
-
-        let planMixed = Engine.panSlidePlan(
-            targets: [5: slot0, 6: slot1],
-            current: [5: cornerLeft, 6: cornerRight],
-            area: area,
-            screen: area,
-            dockOnRight: false,
-            isParked: parked
-        )
-        check(
-            planMixed.stages[5] == Box(x: -499, y: 0, width: 500, height: 800)
-                && planMixed.stages[6] == Box(x: 999, y: 0, width: 500, height: 800),
-            "pan plan: mixed-affinity entrances stage on their own corner's side"
-        )
-
-        let dockArea = Box(x: 0, y: 0, width: 742, height: 800)
-        let screen = Box(x: 0, y: 0, width: 1000, height: 800)
-        let planDockClosed = Engine.panSlidePlan(
-            targets: [6: Box(x: 242, y: 0, width: 500, height: 800)],
-            current: [6: cornerRight],
-            area: dockArea,
-            screen: screen,
-            dockOnRight: false,
-            isParked: parked
-        )
-        check(
-            planDockClosed.stages[6] == Box(x: 999, y: 0, width: 500, height: 800),
-            "pan plan: dock closed, an entering column stages at the MONITOR edge, not the tiling-area edge"
-        )
-
-        let slot = Box(x: 242, y: 0, width: 500, height: 800)
-        let planDockEnter = Engine.panSlidePlan(
-            targets: [6: slot],
-            current: [6: cornerRight],
-            area: dockArea,
-            screen: screen,
-            dockOnRight: true,
-            isParked: parked
-        )
-        check(
-            planDockEnter.snaps[6] == slot && planDockEnter.stages.isEmpty
-                && planDockEnter.steps.isEmpty,
-            "pan plan: dock open, a right-affinity entering column lands at its slot (no sweep across the dock)"
-        )
-        let planDockExit = Engine.panSlidePlan(
-            targets: [6: cornerRight],
-            current: [6: slot],
-            area: dockArea,
-            screen: screen,
-            dockOnRight: true,
-            isParked: parked
-        )
-        check(
-            planDockExit.snaps[6] == cornerRight && planDockExit.steps.isEmpty
-                && planDockExit.stages.isEmpty,
-            "pan plan: dock open, a right-affinity exiting column snaps to its corner park (no sweep across the dock)"
-        )
-        let planDockLeft = Engine.panSlidePlan(
-            targets: [5: slot0],
-            current: [5: cornerLeft],
-            area: dockArea,
-            screen: screen,
-            dockOnRight: true,
-            isParked: parked
-        )
-        check(
-            planDockLeft.stages[5] == Box(x: -499, y: 0, width: 500, height: 800)
-                && !planDockLeft.steps.isEmpty,
-            "pan plan: dock open, LEFT-affinity traffic keeps its edge sweep"
-        )
     }
 
     mutating func ghostFloatingCleanup() {
@@ -2406,148 +2117,6 @@ extension SelfTest {
             near(parked.width, slot.width) && near(parked.height, slot.height),
             "park keeps the engine-written size: a scan-stale record frame must not resize the parked window"
         )
-    }
-
-    mutating func animatorAdvancesWithoutGlobalDrainGate() {
-        var applied: [Box] = []
-        let animator = Animator(
-            duration: 0.5,
-            easing: BezierCurve.default(),
-            apply: { _, frame in applied.append(frame); return true },
-            onComplete: { _ in }
-        )
-        let element = AXUIElementCreateSystemWide()
-        animator.animate(
-            entries: [
-                Animator.Entry(
-                    id: 7, element: element,
-                    from: Box(x: 0, y: 0, width: 10, height: 10),
-                    to: Box(x: 100, y: 0, width: 10, height: 10)
-                )
-            ]
-        )
-        animator.tick()
-        animator.lastTickAt = 0
-        animator.tick()
-        check(applied.count == 2, "ticks apply frames regardless of pending cross-app writes")
-        check(
-            applied.allSatisfy { abs($0.x - 0) > 0.001 || abs($0.x - 100) < 0.001 },
-            "applied frames stay on the easing path"
-        )
-        animator.finishAllNow()
-    }
-
-    mutating func animatorSupersedeKeepsCarriedFrames() {
-        var applied: [(WindowId, Box)] = []
-        let animator = Animator(
-            duration: 0.5,
-            easing: BezierCurve.default(),
-            apply: { entry, frame in
-                applied.append((entry.id, frame))
-                return true
-            },
-            onComplete: { _ in }
-        )
-        let element = AXUIElementCreateSystemWide()
-        animator.animate(
-            entries: [
-                Animator.Entry(
-                    id: 7, element: element,
-                    from: Box(x: 0, y: 0, width: 10, height: 10),
-                    to: Box(x: 100, y: 0, width: 10, height: 10)
-                )
-            ]
-        )
-        applied.removeAll()
-        animator.animate(
-            entries: [
-                Animator.Entry(
-                    id: 7, element: element,
-                    from: Box(x: 40, y: 0, width: 10, height: 10),
-                    to: Box(x: 200, y: 0, width: 10, height: 10)
-                )
-            ]
-        )
-        check(
-            !applied.contains { $0.0 == 7 && abs($0.1.x - 100) < 0.001 },
-            "supersede must not snap carried windows to the old target"
-        )
-        animator.finishAllNow()
-    }
-
-    mutating func animatorCrossKindSupersedeSnaps() {
-        var applied: [(WindowId, Box)] = []
-        let animator = Animator(
-            duration: 0.5,
-            easing: BezierCurve.default(),
-            apply: { entry, frame in
-                applied.append((entry.id, frame))
-                return true
-            },
-            onComplete: { _ in }
-        )
-        let element = AXUIElementCreateSystemWide()
-
-        animator.animate(
-            entries: [
-                Animator.Entry(
-                    id: 7, element: element,
-                    from: Box(x: 0, y: 0, width: 10, height: 10),
-                    to: Box(x: 100, y: 0, width: 10, height: 10)
-                )
-            ],
-            kind: .glide
-        )
-
-        applied.removeAll()
-        animator.finishForeignAnimations(kind: .workspaceSlide)
-        check(
-            applied.contains { $0.0 == 7 && abs($0.1.x - 100) < 0.001 },
-            "cross-kind pre-snap lands the old animation's target"
-        )
-        animator.animate(
-            entries: [
-                Animator.Entry(
-                    id: 7, element: element,
-                    from: Box(x: 100, y: 0, width: 10, height: 10),
-                    to: Box(x: 100, y: 800, width: 10, height: 10)
-                )
-            ],
-            kind: .workspaceSlide
-        )
-
-        applied.removeAll()
-        animator.animate(
-            entries: [
-                Animator.Entry(
-                    id: 7, element: element,
-                    from: Box(x: 100, y: 400, width: 10, height: 10),
-                    to: Box(x: 100, y: 0, width: 10, height: 10)
-                )
-            ],
-            kind: .workspaceSlide
-        )
-        check(
-            !applied.contains { $0.0 == 7 && abs($0.1.y - 800) < 0.001 },
-            "same-kind supersede keeps the carried-window contract"
-        )
-
-        applied.removeAll()
-        animator.animate(
-            entries: [
-                Animator.Entry(
-                    id: 7, element: element,
-                    from: Box(x: 0, y: 400, width: 10, height: 10),
-                    to: Box(x: 200, y: 400, width: 10, height: 10)
-                )
-            ],
-            kind: .glide
-        )
-        check(
-            applied.contains { $0.0 == 7 && abs($0.1.y - 0) < 0.001 },
-            "cross-kind supersede inside animate snaps the old target too"
-        )
-        animator.finishAllNow()
     }
 
     mutating func raiseOrderContract() {

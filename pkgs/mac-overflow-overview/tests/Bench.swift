@@ -1,5 +1,6 @@
 import ApplicationServices
 import Foundation
+@testable import OverflowKit
 
 enum Bench {
     static func run() -> Int32 {
@@ -12,27 +13,32 @@ enum Bench {
         errors += measure(label: "dirty_full", windows: 30, samples: samples, iterations: iterations, dirty: true)
         errors += measurePan(label: "pan_flush_full", windows: 30, samples: samples, iterations: iterations, forceLeading: true)
         errors += measurePan(label: "pan_burst_full", windows: 30, samples: samples, iterations: iterations, forceLeading: false)
-        errors += measurePan(label: "pan_glide_full", windows: 30, samples: samples, iterations: iterations, forceLeading: true, animated: true)
         print("errors=\(errors)")
         return errors
     }
 
-    private final class ScanScript {
+    final class ScanScript {
         var ids: Set<WindowId> = []
         var updates: [WindowId: Box] = [:]
     }
 
-    private static func buildEngine(windows: Int, animated: Bool = false) -> (engine: Engine, script: ScanScript, all: [WindowId], nudge: WindowRecord) {
+    static func buildFixture(windows: Int) -> (engine: Engine, script: ScanScript, all: [WindowId], nudge: WindowRecord) {
+        buildEngine(windows: windows)
+    }
+
+    private static func buildEngine(windows: Int) -> (engine: Engine, script: ScanScript, all: [WindowId], nudge: WindowRecord) {
         let a = MonitorInfo(id: 901, workArea: Box(x: 100_000, y: 0, width: 1000, height: 800),
                             frame: Box(x: 100_000, y: 0, width: 1000, height: 800))
         let b = MonitorInfo(id: 902, workArea: Box(x: 101_000, y: 0, width: 1000, height: 800),
                             frame: Box(x: 101_000, y: 0, width: 1000, height: 800))
-        var config = Config()
-        if animated { config.animationDurationMs = 100 }
-        let engine = Engine(config: config, monitors: [a, b])
+        let engine = Engine(config: Config(), monitors: [a, b])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [a.id: 7, b.id: 8]
         engine.stateWriter = StateWriter { _ in true }
+        // The fixture's pid does not exist: without this the applier would spend
+        // ~1 ms per write in bootstrap_look_up2 on the ax lane, and that noise
+        // would reach the main thread's timings through the applier's locks.
+        engine.applier.onWrite = { _, _, _ in true }
 
         let tiledA: Int
         let floatingA: Int
@@ -107,8 +113,8 @@ enum Bench {
         return (engine, script, ids, nudge)
     }
 
-    private static func measurePan(label: String, windows: Int, samples: Int, iterations: Int, forceLeading: Bool, animated: Bool = false) -> Int32 {
-        let (engine, script, _, _) = buildEngine(windows: windows, animated: animated)
+    private static func measurePan(label: String, windows: Int, samples: Int, iterations: Int, forceLeading: Bool) -> Int32 {
+        let (engine, script, _, _) = buildEngine(windows: windows)
         var direction = 1
         var perSample: [Double] = []
         for _ in 0..<20 {

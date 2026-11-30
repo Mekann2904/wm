@@ -1,7 +1,11 @@
 module	unit	audience	kind	name	signature
+OverflowKit	Bar	plugin	type	BarMain	public enum BarMain: BarHost
+OverflowKit	Bar	plugin	func	BarMain.run	public static func run(configPath: String, plugins: PluginTable)
 OverflowKit	Contract	plugin	type	BarContext	public struct BarContext
 OverflowKit	Contract	plugin	init	BarContext.init	public init(settings: PluginSettings)
 OverflowKit	Contract	plugin	let	BarContext.settings	public let settings: PluginSettings
+OverflowKit	Contract	plugin	type	BarHost	public protocol BarHost
+OverflowKit	Contract	plugin	func	BarHost.run	static func run(configPath: String, plugins: PluginTable)
 OverflowKit	Contract	plugin	extension	BarItem	public extension BarItem
 OverflowKit	Contract	plugin	type	BarItem	public protocol BarItem: NSView
 OverflowKit	Contract	plugin	var	BarItem.extent	var extent: CGFloat
@@ -17,10 +21,12 @@ OverflowKit	Contract	plugin	func	BarPlugin.start	func start()
 OverflowKit	Contract	plugin	func	BarPlugin.stop	func stop()
 OverflowKit	Contract	plugin	type	BarPress	public enum BarPress: Sendable
 OverflowKit	Contract	plugin	type	BarSlot	public enum BarSlot: Sendable
+OverflowKit	Contract	plugin	extension	Chord	public extension Chord
 OverflowKit	Contract	plugin	type	Chord	public struct Chord: Hashable
 OverflowKit	Contract	plugin	init	Chord.init	public init(modifiers: ChordModifiers, keyCode: UInt16)
 OverflowKit	Contract	plugin	let	Chord.keyCode	public let keyCode: UInt16
 OverflowKit	Contract	plugin	let	Chord.modifiers	public let modifiers: ChordModifiers
+OverflowKit	Contract	plugin	var	Chord.text	var text: String
 OverflowKit	Contract	plugin	type	ChordModifiers	public struct ChordModifiers: OptionSet, Hashable
 OverflowKit	Contract	plugin	let	ChordModifiers.alternate	public static let alternate = ChordModifiers(rawValue: 2)
 OverflowKit	Contract	plugin	let	ChordModifiers.command	public static let command = ChordModifiers(rawValue: 8)
@@ -29,13 +35,31 @@ OverflowKit	Contract	plugin	init	ChordModifiers.init	public init(flags: CGEventF
 OverflowKit	Contract	plugin	init	ChordModifiers.init	public init(rawValue: Int)
 OverflowKit	Contract	plugin	let	ChordModifiers.rawValue	public let rawValue: Int
 OverflowKit	Contract	plugin	let	ChordModifiers.shift	public static let shift = ChordModifiers(rawValue: 1)
+OverflowKit	Contract	plugin	type	FillAction	public enum FillAction
 OverflowKit	Contract	plugin	type	InputExtension	public protocol InputExtension: AnyObject
 OverflowKit	Contract	plugin	func	InputExtension.holdsFocus	func holdsFocus() -> Bool
 OverflowKit	Contract	plugin	func	InputExtension.releaseFocusHold	func releaseFocusHold()
+OverflowKit	Contract	plugin	type	KeyNames	public enum KeyNames
+OverflowKit	Contract	plugin	let	KeyNames.eisuKeyCode	public static let eisuKeyCode = UInt16(kVK_JIS_Eisu)
 OverflowKit	Contract	plugin	type	LayoutExtension	public protocol LayoutExtension: AnyObject
 OverflowKit	Contract	plugin	func	LayoutExtension.expectsNewcomer	func expectsNewcomer(_ record: WindowRecord) -> Bool
 OverflowKit	Contract	plugin	func	LayoutExtension.interactionFrame	func interactionFrame() -> Box?
 OverflowKit	Contract	plugin	func	LayoutExtension.overlayDismissed	func overlayDismissed()
+OverflowKit	Contract	plugin	extension	LayoutOverride	public extension LayoutOverride
+OverflowKit	Contract	plugin	type	LayoutOverride	public protocol LayoutOverride: AnyObject
+OverflowKit	Contract	plugin	func	LayoutOverride.carry	func carry(_ pin: LayoutPin, from: Workspace, to: Workspace, monitor: MonitorInfo)
+OverflowKit	Contract	plugin	func	LayoutOverride.followsSelection	func followsSelection(_ window: WindowId, into workspace: Workspace, monitor: MonitorInfo) -> Bool
+OverflowKit	Contract	plugin	func	LayoutOverride.frame	func frame(for pin: LayoutPin, in workspace: Workspace, monitor: MonitorInfo, area: Box) -> Box
+OverflowKit	Contract	plugin	func	LayoutOverride.pin	func pin(in workspace: Workspace, monitor: MonitorInfo) -> LayoutPin?
+OverflowKit	Contract	plugin	var	LayoutOverride.precedence	var precedence: Int
+OverflowKit	Contract	plugin	func	LayoutOverride.release	func release(_ pin: LayoutPin, in workspace: Workspace, monitor: MonitorInfo)
+OverflowKit	Contract	plugin	func	LayoutOverride.selected	func selected(_ window: WindowId, pin: LayoutPin, in workspace: Workspace, monitor: MonitorInfo) -> Bool
+OverflowKit	Contract	plugin	func	LayoutOverride.setFill	func setFill(_ action: FillAction, for pin: LayoutPin, in workspace: Workspace, monitor: MonitorInfo)
+OverflowKit	Contract	plugin	type	LayoutPin	public struct LayoutPin: Equatable
+OverflowKit	Contract	plugin	init	LayoutPin.init	public init(window: WindowId, solitary: Bool, releasedByPan: Bool)
+OverflowKit	Contract	plugin	let	LayoutPin.releasedByPan	public let releasedByPan: Bool
+OverflowKit	Contract	plugin	let	LayoutPin.solitary	public let solitary: Bool
+OverflowKit	Contract	plugin	let	LayoutPin.window	public let window: WindowId
 OverflowKit	Contract	plugin	extension	OverflowPlugin	public extension OverflowPlugin
 OverflowKit	Contract	plugin	type	OverflowPlugin	public protocol OverflowPlugin: AnyObject
 OverflowKit	Contract	plugin	var	OverflowPlugin.commands	static var commands: [PluginCommandSpec]
@@ -54,6 +78,8 @@ OverflowKit	Contract	plugin	let	PluginChordSpec.keyCode	public let keyCode: UInt
 OverflowKit	Contract	plugin	let	PluginChordSpec.modifiers	public let modifiers: ChordModifiers
 OverflowKit	Contract	plugin	let	PluginChordSpec.request	public let request: Ipc.Request
 OverflowKit	Contract	plugin	type	PluginCommandSpec	public struct PluginCommandSpec
+OverflowKit	Contract	plugin	let	PluginCommandSpec.answersLater	public let answersLater: ((any OverflowPlugin, [String], @escaping (Ipc.Response) -> Void) -> Void)?
+OverflowKit	Contract	plugin	init	PluginCommandSpec.init	public init(usage: String, answersLater: @escaping (any OverflowPlugin, [String], @escaping (Ipc.Response) -> Void) -> Void)
 OverflowKit	Contract	plugin	init	PluginCommandSpec.init	public init(usage: String, run: @escaping (any OverflowPlugin, [String]) -> Ipc.Response)
 OverflowKit	Contract	plugin	var	PluginCommandSpec.name	public var name: String
 OverflowKit	Contract	plugin	let	PluginCommandSpec.run	public let run: (any OverflowPlugin, [String]) -> Ipc.Response
@@ -61,30 +87,67 @@ OverflowKit	Contract	plugin	let	PluginCommandSpec.usage	public let usage: String
 OverflowKit	Contract	plugin	type	PluginContext	public struct PluginContext
 OverflowKit	Contract	plugin	let	PluginContext.config	public let config: Config
 OverflowKit	Contract	plugin	let	PluginContext.host	public let host: any PluginHost
-OverflowKit	Contract	plugin	init	PluginContext.init	public init(config: Config, host: any PluginHost, settings: PluginSettings)
+OverflowKit	Contract	plugin	init	PluginContext.init	public init(config: Config, host: any PluginHost, settings: PluginSettings, stateDirectory: URL)
 OverflowKit	Contract	plugin	let	PluginContext.settings	public let settings: PluginSettings
+OverflowKit	Contract	plugin	func	PluginContext.stateDirectory	public static func stateDirectory(for plugin: String) -> URL
+OverflowKit	Contract	plugin	let	PluginContext.stateDirectory	public let stateDirectory: URL
+OverflowKit	Contract	plugin	type	PluginHoldSpec	public struct PluginHoldSpec
+OverflowKit	Contract	plugin	init	PluginHoldSpec.init	public init(keyCode: UInt16, window: Double, request: @escaping (UInt16) -> Ipc.Request?)
+OverflowKit	Contract	plugin	let	PluginHoldSpec.keyCode	public let keyCode: UInt16
+OverflowKit	Contract	plugin	let	PluginHoldSpec.request	public let request: (UInt16) -> Ipc.Request?
+OverflowKit	Contract	plugin	let	PluginHoldSpec.window	public let window: Double
 OverflowKit	Contract	plugin	type	PluginHost	public protocol PluginHost: AnyObject
 OverflowKit	Contract	plugin	func	PluginHost.activeWorkspace	func activeWorkspace(for monitor: MonitorId) -> Workspace?
+OverflowKit	Contract	plugin	func	PluginHost.activeWorkspaceIndex	func activeWorkspaceIndex(for monitor: MonitorId) -> Int?
 OverflowKit	Contract	plugin	func	PluginHost.add	@discardableResult func add(chord: PluginChordSpec) -> Bool
+OverflowKit	Contract	plugin	func	PluginHost.add	@discardableResult func add(hold: PluginHoldSpec) -> Bool
+OverflowKit	Contract	plugin	func	PluginHost.add	@discardableResult func add(layoutOverride: any LayoutOverride) -> Bool
 OverflowKit	Contract	plugin	func	PluginHost.add	@discardableResult func add(optionTap: PluginTapSpec) -> Bool
+OverflowKit	Contract	plugin	func	PluginHost.add	@discardableResult func add(pointer: PluginPointerSpec) -> Bool
+OverflowKit	Contract	plugin	func	PluginHost.alignInputFocusToPointer	func alignInputFocusToPointer()
 OverflowKit	Contract	plugin	func	PluginHost.applyFrame	func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool)
+OverflowKit	Contract	plugin	func	PluginHost.assignment	func assignment(of window: WindowId) -> (monitor: MonitorId, index: Int)?
 OverflowKit	Contract	plugin	func	PluginHost.claim	func claim(inputExtension: any InputExtension) -> Bool
 OverflowKit	Contract	plugin	func	PluginHost.claim	func claim(layoutExtension: any LayoutExtension) -> Bool
+OverflowKit	Contract	plugin	func	PluginHost.claim	func claim(transitionExtension: any TransitionExtension) -> Bool
 OverflowKit	Contract	plugin	func	PluginHost.claimFloatingWindow	@discardableResult func claimFloatingWindow(_ id: WindowId) -> Bool
+OverflowKit	Contract	plugin	func	PluginHost.desktopImage	func desktopImage(for screen: NSScreen) -> CGImage?
 OverflowKit	Contract	plugin	func	PluginHost.detachOwnedWindow	func detachOwnedWindow(_ record: WindowRecord)
+OverflowKit	Contract	plugin	func	PluginHost.dismissReservedRegion	func dismissReservedRegion(on monitor: MonitorId)
+OverflowKit	Contract	plugin	func	PluginHost.dispatchFrame	func dispatchFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId) -> Bool
+OverflowKit	Contract	plugin	func	PluginHost.displaceLayoutPins	@discardableResult func displaceLayoutPins(monitor: MonitorId, workspaceIndex: Int) -> Bool
+OverflowKit	Contract	plugin	func	PluginHost.focusedMonitor	func focusedMonitor() -> MonitorId?
 OverflowKit	Contract	plugin	var	PluginHost.focusedWindowID	var focusedWindowID: WindowId?
 OverflowKit	Contract	plugin	func	PluginHost.isFloatingWindow	func isFloatingWindow(_ id: WindowId) -> Bool
 OverflowKit	Contract	plugin	func	PluginHost.isPanelWindow	func isPanelWindow(_ id: WindowId) -> Bool
+OverflowKit	Contract	plugin	func	PluginHost.layoutPin	func layoutPin(monitor: MonitorId, workspaceIndex: Int) -> LayoutPin?
+OverflowKit	Contract	plugin	func	PluginHost.layoutPinFrame	func layoutPinFrame(monitor: MonitorId, workspaceIndex: Int) -> Box?
 OverflowKit	Contract	plugin	var	PluginHost.monitors	var monitors: [MonitorInfo]
 OverflowKit	Contract	plugin	func	PluginHost.parkFrame	func parkFrame(for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner?) -> Box
 OverflowKit	Contract	plugin	func	PluginHost.parkFrame	func parkFrame(windowSize: (width: Double, height: Double), monitor: MonitorInfo, corner: ParkCorner?) -> Box
+OverflowKit	Contract	plugin	func	PluginHost.pointerLocation	func pointerLocation() -> Point?
 OverflowKit	Contract	plugin	var	PluginHost.records	var records: [WindowId: WindowRecord]
+OverflowKit	Contract	plugin	func	PluginHost.relayout	func relayout(monitor: MonitorId)
 OverflowKit	Contract	plugin	func	PluginHost.releaseFloatingWindow	func releaseFloatingWindow(_ id: WindowId)
+OverflowKit	Contract	plugin	func	PluginHost.releaseLayoutPins	@discardableResult func releaseLayoutPins(monitor: MonitorId, workspaceIndex: Int) -> Bool
 OverflowKit	Contract	plugin	func	PluginHost.releaseOwnedWindow	func releaseOwnedWindow(_ id: WindowId)
+OverflowKit	Contract	plugin	func	PluginHost.releaseSolitaryLayoutPins	@discardableResult func releaseSolitaryLayoutPins() -> Bool
+OverflowKit	Contract	plugin	func	PluginHost.requestFocus	@discardableResult func requestFocus(_ window: WindowId) -> Bool
+OverflowKit	Contract	plugin	func	PluginHost.reservedRegionMonitor	func reservedRegionMonitor(window: WindowId?, at point: Point?) -> MonitorId?
+OverflowKit	Contract	plugin	func	PluginHost.setLayoutPinFill	@discardableResult func setLayoutPinFill(_ action: FillAction, monitor: MonitorId, workspaceIndex: Int) -> Bool
 OverflowKit	Contract	plugin	func	PluginHost.setOverlayRetreat	func setOverlayRetreat(on: Bool, monitorID: MonitorId)
-OverflowKit	Contract	plugin	func	PluginHost.setZen	@discardableResult func setZen(on: Bool) -> Bool
+OverflowKit	Contract	plugin	func	PluginHost.setReservedRegionFill	func setReservedRegionFill(_ action: FillAction, on monitor: MonitorId)
+OverflowKit	Contract	plugin	func	PluginHost.spaceID	func spaceID(for monitor: MonitorId) -> Int?
+OverflowKit	Contract	plugin	var	PluginHost.windowDecorations	var windowDecorations: any WindowDecorationObservation
 OverflowKit	Contract	plugin	func	PluginHost.workspaces	func workspaces(for monitor: MonitorId) -> [Workspace]
-OverflowKit	Contract	plugin	func	PluginHost.zenArea	func zenArea(for monitor: MonitorInfo) -> Box
+OverflowKit	Contract	plugin	type	PluginPointerSpec	public struct PluginPointerSpec
+OverflowKit	Contract	plugin	let	PluginPointerSpec.click	public let click: (_ right: Bool, _ shift: Bool) -> Ipc.Request?
+OverflowKit	Contract	plugin	let	PluginPointerSpec.clickAllowsShift	public let clickAllowsShift: Bool
+OverflowKit	Contract	plugin	init	PluginPointerSpec.init	public init(modifiers: ChordModifiers, wheelAllowsShift: Bool, clickAllowsShift: Bool, wheel: @escaping (Int) -> Ipc.Request?, click: @escaping (_ right: Bool, _ shift: Bool) -> Ipc.Request?)
+OverflowKit	Contract	plugin	let	PluginPointerSpec.modifiers	public let modifiers: ChordModifiers
+OverflowKit	Contract	plugin	let	PluginPointerSpec.wheel	public let wheel: (Int) -> Ipc.Request?
+OverflowKit	Contract	plugin	let	PluginPointerSpec.wheelAllowsShift	public let wheelAllowsShift: Bool
+OverflowKit	Contract	plugin	typealias	PluginTable	public typealias PluginTable = [(name: String, daemon: (any OverflowPlugin.Type)?, bar: (any BarPlugin.Type)?)]
 OverflowKit	Contract	plugin	type	PluginTapSpec	public struct PluginTapSpec
 OverflowKit	Contract	plugin	let	PluginTapSpec.count	public let count: Int
 OverflowKit	Contract	plugin	init	PluginTapSpec.init	public init(count: Int, request: Ipc.Request, isEnabled: @escaping () -> Bool)
@@ -94,10 +157,73 @@ OverflowKit	Contract	plugin	type	PopupTitle	public struct PopupTitle: Equatable
 OverflowKit	Contract	plugin	init	PopupTitle.init	public init(symbol: String, label: String)
 OverflowKit	Contract	plugin	let	PopupTitle.label	public let label: String
 OverflowKit	Contract	plugin	let	PopupTitle.symbol	public let symbol: String
+OverflowKit	Contract	plugin	type	TransitionEntry	public struct TransitionEntry
+OverflowKit	Contract	plugin	let	TransitionEntry.from	public let from: Box
+OverflowKit	Contract	plugin	let	TransitionEntry.id	public let id: WindowId
+OverflowKit	Contract	plugin	init	TransitionEntry.init	public init(id: WindowId, from: Box, to: Box)
+OverflowKit	Contract	plugin	let	TransitionEntry.to	public let to: Box
+OverflowKit	Contract	plugin	type	TransitionExtension	public protocol TransitionExtension: AnyObject
+OverflowKit	Contract	plugin	func	TransitionExtension.cancel	func cancel(on monitor: MonitorId?, except windows: Set<WindowId>)
+OverflowKit	Contract	plugin	func	TransitionExtension.cover	func cover(monitor: MonitorInfo, viewport: Box, entries: [TransitionEntry], reveal: @escaping () -> Void, settled: @escaping () -> Void) -> Bool
+OverflowKit	Contract	plugin	func	TransitionExtension.coverActive	func coverActive(on monitor: MonitorId?) -> Bool
+OverflowKit	Contract	plugin	func	TransitionExtension.displaysChanged	func displaysChanged(keeping monitors: Set<MonitorId>, prewarm monitors: [MonitorInfo])
+OverflowKit	Contract	plugin	func	TransitionExtension.finishGlides	func finishGlides(on monitor: MonitorId)
+OverflowKit	Contract	plugin	func	TransitionExtension.inFlight	func inFlight(on monitor: MonitorId?) -> Bool
+OverflowKit	Contract	plugin	var	TransitionExtension.instant	var instant: Bool
+OverflowKit	Contract	plugin	func	TransitionExtension.landCover	func landCover(on monitor: MonitorId)
+OverflowKit	Contract	plugin	func	TransitionExtension.prewarmSnapshots	func prewarmSnapshots(of windows: [WindowId])
+OverflowKit	Contract	plugin	func	TransitionExtension.publish	func publish(_ publication: TransitionPublication)
+OverflowKit	Contract	plugin	func	TransitionExtension.slide	func slide(_ entries: [TransitionEntry], on monitor: MonitorId, settled: @escaping (_ cancelled: Bool) -> Void)
+OverflowKit	Contract	plugin	func	TransitionExtension.snapshot	func snapshot(of window: WindowId) -> CGImage?
+OverflowKit	Contract	plugin	type	TransitionPublication	public struct TransitionPublication
+OverflowKit	Contract	plugin	let	TransitionPublication.area	public let area: Box
+OverflowKit	Contract	plugin	let	TransitionPublication.direction	public let direction: Int
+OverflowKit	Contract	plugin	let	TransitionPublication.dockOnRight	public let dockOnRight: Bool
+OverflowKit	Contract	plugin	init	TransitionPublication.init	public init(monitor: MonitorInfo, targets: [WindowId: Box], snap: Set<WindowId>, direction: Int, area: Box, dockOnRight: Bool, settled: @escaping (_ cancelled: Bool) -> Void)
+OverflowKit	Contract	plugin	let	TransitionPublication.monitor	public let monitor: MonitorInfo
+OverflowKit	Contract	plugin	let	TransitionPublication.settled	public let settled: (_ cancelled: Bool) -> Void
+OverflowKit	Contract	plugin	let	TransitionPublication.snap	public let snap: Set<WindowId>
+OverflowKit	Contract	plugin	let	TransitionPublication.targets	public let targets: [WindowId: Box]
+OverflowKit	Contract	plugin	type	WindowDecorationEvent	public enum WindowDecorationEvent
+OverflowKit	Contract	plugin	type	WindowDecorationFacts	public struct WindowDecorationFacts
+OverflowKit	Contract	plugin	let	WindowDecorationFacts.cornerRadius	public let cornerRadius: Double
+OverflowKit	Contract	plugin	let	WindowDecorationFacts.focusedIsForeign	public let focusedIsForeign: Bool
+OverflowKit	Contract	plugin	let	WindowDecorationFacts.inFlightAppliedFrame	public let inFlightAppliedFrame: Box?
+OverflowKit	Contract	plugin	init	WindowDecorationFacts.init	public init(isManaged: Bool = false, overviewOpen: Bool = false, solitary: Bool = false, focusedIsForeign: Bool = false, overlayRetreated: Bool = false, cornerRadius: Double = 0, layoutBox: Box? = nil, lastAppliedFrame: Box? = nil, inFlightAppliedFrame: Box? = nil, slideInFlight: Bool = false)
+OverflowKit	Contract	plugin	let	WindowDecorationFacts.isManaged	public let isManaged: Bool
+OverflowKit	Contract	plugin	let	WindowDecorationFacts.lastAppliedFrame	public let lastAppliedFrame: Box?
+OverflowKit	Contract	plugin	let	WindowDecorationFacts.layoutBox	public let layoutBox: Box?
+OverflowKit	Contract	plugin	let	WindowDecorationFacts.overlayRetreated	public let overlayRetreated: Bool
+OverflowKit	Contract	plugin	let	WindowDecorationFacts.overviewOpen	public let overviewOpen: Bool
+OverflowKit	Contract	plugin	let	WindowDecorationFacts.slideInFlight	public let slideInFlight: Bool
+OverflowKit	Contract	plugin	let	WindowDecorationFacts.solitary	public let solitary: Bool
+OverflowKit	Contract	plugin	type	WindowDecorationObservation	public protocol WindowDecorationObservation: AnyObject
+OverflowKit	Contract	plugin	func	WindowDecorationObservation.facts	func facts(for id: WindowId?) -> WindowDecorationFacts
+OverflowKit	Contract	plugin	func	WindowDecorationObservation.hoverTarget	func hoverTarget(at point: Point?) -> WindowId?
+OverflowKit	Contract	plugin	func	WindowDecorationObservation.interactionFrame	func interactionFrame() -> Box?
+OverflowKit	Contract	plugin	func	WindowDecorationObservation.isParked	func isParked(_ frame: Box) -> Bool
+OverflowKit	Contract	plugin	func	WindowDecorationObservation.observe	func observe(_ handler: @escaping (WindowDecorationEvent) -> Void)
+OverflowKit	Contract	plugin	var	WindowDecorationObservation.snapshot	var snapshot: WindowDecorationSnapshot
+OverflowKit	Contract	plugin	func	WindowDecorationObservation.windowFrame	func windowFrame(_ id: WindowId) -> Box?
+OverflowKit	Contract	plugin	type	WindowDecorationSnapshot	public struct WindowDecorationSnapshot
+OverflowKit	Contract	plugin	let	WindowDecorationSnapshot.dragActive	public let dragActive: Bool
+OverflowKit	Contract	plugin	let	WindowDecorationSnapshot.focusedWindowID	public let focusedWindowID: WindowId?
+OverflowKit	Contract	plugin	init	WindowDecorationSnapshot.init	public init(monitors: [MonitorInfo] = [], focusedWindowID: WindowId? = nil, pointer: Point? = nil, overlayOpen: Bool = false, panelOpen: Bool = false, panelSelectedWindow: WindowId? = nil, panelMaximized: Bool = false, layoutGeneration: UInt = 0, layoutBoxes: [WindowId: Box] = [:], workspaceRouting: Int = 0, writesInFlight: Bool = false, slideInFlight: Bool = false, slideProxyActive: Bool = false, dragActive: Bool = false, lastInputActivityAt: CFAbsoluteTime? = nil)
+OverflowKit	Contract	plugin	let	WindowDecorationSnapshot.lastInputActivityAt	public let lastInputActivityAt: CFAbsoluteTime?
+OverflowKit	Contract	plugin	let	WindowDecorationSnapshot.layoutBoxes	public let layoutBoxes: [WindowId: Box]
+OverflowKit	Contract	plugin	let	WindowDecorationSnapshot.layoutGeneration	public let layoutGeneration: UInt
+OverflowKit	Contract	plugin	let	WindowDecorationSnapshot.monitors	public let monitors: [MonitorInfo]
+OverflowKit	Contract	plugin	let	WindowDecorationSnapshot.overlayOpen	public let overlayOpen: Bool
+OverflowKit	Contract	plugin	let	WindowDecorationSnapshot.panelMaximized	public let panelMaximized: Bool
+OverflowKit	Contract	plugin	let	WindowDecorationSnapshot.panelOpen	public let panelOpen: Bool
+OverflowKit	Contract	plugin	let	WindowDecorationSnapshot.panelSelectedWindow	public let panelSelectedWindow: WindowId?
+OverflowKit	Contract	plugin	let	WindowDecorationSnapshot.pointer	public let pointer: Point?
+OverflowKit	Contract	plugin	let	WindowDecorationSnapshot.slideInFlight	public let slideInFlight: Bool
+OverflowKit	Contract	plugin	let	WindowDecorationSnapshot.slideProxyActive	public let slideProxyActive: Bool
+OverflowKit	Contract	plugin	let	WindowDecorationSnapshot.workspaceRouting	public let workspaceRouting: Int
+OverflowKit	Contract	plugin	let	WindowDecorationSnapshot.writesInFlight	public let writesInFlight: Bool
 OverflowKit	Daemon	cli	type	App	public enum App
-OverflowKit	Daemon	cli	func	App.runBar	public static func runBar(configPath: String, plugins: [(name: String, daemon: (any OverflowPlugin.Type)?, bar: (any BarPlugin.Type)?)])
-OverflowKit	Daemon	cli	func	App.runBench	public static func runBench() -> Int32
-OverflowKit	Daemon	cli	func	App.runDaemon	public static func runDaemon(configPath: String, lockPath: String, plugins: [(name: String, daemon: (any OverflowPlugin.Type)?, bar: (any BarPlugin.Type)?)])
+OverflowKit	Daemon	cli	func	App.runDaemon	public static func runDaemon(configPath: String, lockPath: String, plugins: PluginTable)
 OverflowKit	Model	plugin	type	AuditFinding	public struct AuditFinding: Equatable, CustomStringConvertible
 OverflowKit	Model	plugin	let	AuditFinding.column	public let column: Int?
 OverflowKit	Model	plugin	var	AuditFinding.description	public var description: String
@@ -197,6 +323,7 @@ OverflowKit	Model	plugin	type	MonitorInfo	public struct MonitorInfo
 OverflowKit	Model	plugin	func	MonitorInfo.all	public static func all() -> [MonitorInfo]
 OverflowKit	Model	plugin	let	MonitorInfo.backingScale	public let backingScale: Double
 OverflowKit	Model	plugin	func	MonitorInfo.barTopReservation	public static func barTopReservation(nativeTopInset: Double, barHeight: Double) -> Double
+OverflowKit	Model	plugin	var	MonitorInfo.displayIdentity	public var displayIdentity: String
 OverflowKit	Model	plugin	let	MonitorInfo.frame	public let frame: Box
 OverflowKit	Model	plugin	let	MonitorInfo.id	public let id: MonitorId
 OverflowKit	Model	plugin	init	MonitorInfo.init	public init(id: MonitorId, workArea: Box, frame: Box, backingScale: Double = 1, uuid: String? = nil)
@@ -274,12 +401,9 @@ OverflowKit	Spaces	plugin	var	Workspace.graftedFrom	public internal(set) var gra
 OverflowKit	Spaces	plugin	var	Workspace.graftedOriginID	public internal(set) var graftedOriginID: Int?
 OverflowKit	Spaces	plugin	var	Workspace.id	public internal(set) var id: Int
 OverflowKit	Spaces	plugin	init	Workspace.init	public init(id: Int)
-OverflowKit	Spaces	plugin	var	Workspace.maximized	public var maximized: WindowId?
 OverflowKit	Spaces	plugin	var	Workspace.overlayRetreat	public var overlayRetreat = false
 OverflowKit	Spaces	plugin	var	Workspace.state	public var state = WorkspaceState()
 OverflowKit	Spaces	plugin	var	Workspace.wasActiveOnOrigin	public internal(set) var wasActiveOnOrigin = false
-OverflowKit	Spaces	plugin	var	Workspace.zen	public var zen: WindowId?
-OverflowKit	Spaces	plugin	var	Workspace.zenMaximized	public var zenMaximized = false
 OverflowKit	Spaces	plugin	type	WorkspaceStore	public final class WorkspaceStore
 OverflowKit	Spaces	plugin	func	WorkspaceStore.activeWorkspace	public func activeWorkspace(for monitor: MonitorId) -> Workspace?
 OverflowKit	Spaces	plugin	func	WorkspaceStore.activeWorkspaceIndex	public func activeWorkspaceIndex(for monitor: MonitorId) -> Int
@@ -289,7 +413,7 @@ OverflowKit	Spaces	plugin	func	WorkspaceStore.audit	public func audit() -> Audit
 OverflowKit	Spaces	plugin	func	WorkspaceStore.ensureWorkspace	@discardableResult public func ensureWorkspace(id: Int, for monitor: MonitorId) -> Workspace?
 OverflowKit	Spaces	plugin	func	WorkspaceStore.index	public func index(ofWorkspace id: Int, for monitor: MonitorId) -> Int?
 OverflowKit	Spaces	plugin	init	WorkspaceStore.init	public init(monitors: [MonitorInfo])
-OverflowKit	Spaces	plugin	func	WorkspaceStore.install	@discardableResult public func install(workspaces entries: [(id: Int, state: WorkspaceState, floating: [WindowId: Box], maximized: WindowId?, zen: WindowId?, zenMaximized: Bool)], activeID: Int, for monitor: MonitorId) -> Bool
+OverflowKit	Spaces	plugin	func	WorkspaceStore.install	@discardableResult public func install(workspaces entries: [(id: Int, state: WorkspaceState, floating: [WindowId: Box])], activeID: Int, for monitor: MonitorId) -> Bool
 OverflowKit	Spaces	plugin	func	WorkspaceStore.monitor	public func monitor(at point: Point, inFrame frames: Bool = false) -> MonitorInfo?
 OverflowKit	Spaces	plugin	func	WorkspaceStore.monitor	public func monitor(with id: MonitorId) -> MonitorInfo?
 OverflowKit	Spaces	plugin	var	WorkspaceStore.monitors	public private(set) var monitors: [MonitorInfo]
@@ -305,8 +429,6 @@ OverflowKit	Support	plugin	type	Config.BorderConfig	public struct BorderConfig: 
 OverflowKit	Support	plugin	var	Config.BorderConfig.activeAngle	public var activeAngle: Double = 45
 OverflowKit	Support	plugin	var	Config.BorderConfig.activeColor	public var activeColor = "#7aa2f7"
 OverflowKit	Support	plugin	var	Config.BorderConfig.activeColorSecondary	public var activeColorSecondary = "#bb9af7"
-OverflowKit	Support	plugin	var	Config.BorderConfig.activeGlowColor	public var activeGlowColor = ""
-OverflowKit	Support	plugin	var	Config.BorderConfig.activeGlowRadius	public var activeGlowRadius: Double = 10
 OverflowKit	Support	plugin	var	Config.BorderConfig.cornerRadius	public var cornerRadius: Double = 10
 OverflowKit	Support	plugin	var	Config.BorderConfig.cornerRadiusOverrides	public var cornerRadiusOverrides: [String: Double] = [:]
 OverflowKit	Support	plugin	var	Config.BorderConfig.inactiveColor	public var inactiveColor = "#292e42"
@@ -323,9 +445,6 @@ OverflowKit	Support	plugin	var	Config.PanelConfig.apps	public var apps: [PanelAp
 OverflowKit	Support	plugin	init	Config.PanelConfig.init	public init()
 OverflowKit	Support	plugin	var	Config.PanelConfig.width	public var width: Double = 420
 OverflowKit	Support	plugin	var	Config.PanelConfig.widthFraction	public var widthFraction: Double = 0.25
-OverflowKit	Support	plugin	type	Config.ZenConfig	public struct ZenConfig: Equatable
-OverflowKit	Support	plugin	init	Config.ZenConfig.init	public init()
-OverflowKit	Support	plugin	var	Config.ZenConfig.widthFraction	public var widthFraction: Double = 0.6
 OverflowKit	Support	plugin	var	Config.animationDurationMs	public var animationDurationMs: Double = 0
 OverflowKit	Support	plugin	var	Config.bezier	public var bezier: BezierCurve
 OverflowKit	Support	plugin	var	Config.border	public var border = BorderConfig()
@@ -341,7 +460,6 @@ OverflowKit	Support	plugin	var	Config.panel	public var panel = PanelConfig()
 OverflowKit	Support	plugin	func	Config.parse	public static func parse(_ text: String) -> ConfigLoad
 OverflowKit	Support	plugin	func	Config.rgbaHex	public static func rgbaHex(_ string: String) -> (red: Double, green: Double, blue: Double, alpha: Double)?
 OverflowKit	Support	plugin	var	Config.visibleColumns	public var visibleColumns: Int = 2
-OverflowKit	Support	plugin	var	Config.zen	public var zen = ZenConfig()
 OverflowKit	Support	plugin	type	ConfigIssue	public struct ConfigIssue: Hashable, CustomStringConvertible
 OverflowKit	Support	plugin	var	ConfigIssue.description	public var description: String
 OverflowKit	Support	plugin	init	ConfigIssue.init	public init(line: Int, section: String, message: String)
@@ -381,6 +499,7 @@ OverflowKit	Support	plugin	init	Ipc.Server.init	public init(handler: @escaping (
 OverflowKit	Support	plugin	func	Ipc.Server.start	public func start() -> Bool
 OverflowKit	Support	plugin	func	Ipc.Server.stop	public func stop()
 OverflowKit	Support	plugin	func	Ipc.ensureDirectory	public static func ensureDirectory()
+OverflowKit	Support	plugin	let	Ipc.movedCommandNames	public static let movedCommandNames: Set<String> = [ "fullscreen", "measure-corners", "zen", ]
 OverflowKit	Support	plugin	func	Ipc.parseArguments	public static func parseArguments(_ arguments: [String], pluginCommands: Set<String> = []) -> Request?
 OverflowKit	Support	plugin	func	Ipc.send	public static func send(_ request: Request, timeout: Double = 2.0) throws -> Response
 OverflowKit	Support	plugin	var	Ipc.socketPath	public static var socketPath: String
@@ -406,6 +525,12 @@ OverflowKit	Support	plugin	var	PluginSettings.report	public var report: [ConfigI
 OverflowKit	Support	plugin	func	PluginSettings.string	public func string(_ key: String, default fallback: String) -> String
 OverflowKit	Support	plugin	func	PluginSettings.stringArray	public func stringArray(_ key: String, default fallback: [String]) -> [String]
 OverflowKit	Support	plugin	var	PluginSettings.unread	public var unread: Set<String>
+OverflowKit	Support	plugin	type	PluginState	public struct PluginState
+OverflowKit	Support	plugin	let	PluginState.fileURL	public let fileURL: URL
+OverflowKit	Support	plugin	init	PluginState.init	public init(directory: URL)
+OverflowKit	Support	plugin	func	PluginState.read	public func read<Value: Decodable>(_ type: Value.Type) -> Value?
+OverflowKit	Support	plugin	func	PluginState.remove	public func remove()
+OverflowKit	Support	plugin	func	PluginState.write	@discardableResult public func write<Value: Encodable>(_ value: Value) -> Bool
 OverflowKit	UI	plugin	type	SidePanelButtonController	public final class SidePanelButtonController
 OverflowKit	UI	plugin	var	SidePanelButtonController.hitFrame	public var hitFrame: NSRect?
 OverflowKit	UI	plugin	init	SidePanelButtonController.init	public init()
@@ -499,6 +624,97 @@ OverflowKit	Windows	plugin	var	WindowRecord.tilingMode	public var tilingMode: Ti
 OverflowKit	Windows	plugin	var	WindowRecord.title	public var title: String
 OverflowKit	Windows	plugin	let	WindowRecord.windowID	public let windowID: WindowId
 OverflowKit	Windows	plugin	var	WindowRecord.writeFailures	public var writeFailures: Int = 0
+OverflowSelfTests	OverflowSelfTests	plugin	type	FakePluginHost	public class FakePluginHost: PluginHost
+OverflowSelfTests	OverflowSelfTests	plugin	type	FakePluginHost.Decorations	public final class Decorations: WindowDecorationObservation
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.Decorations.facts	public func facts(for id: WindowId?) -> WindowDecorationFacts
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.Decorations.hoverTarget	public func hoverTarget(at point: Point?) -> WindowId?
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.Decorations.interactionFrame	public func interactionFrame() -> Box?
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.Decorations.isParked	public func isParked(_ frame: Box) -> Bool
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.Decorations.observe	public func observe(_ handler: @escaping (WindowDecorationEvent) -> Void)
+OverflowSelfTests	OverflowSelfTests	plugin	var	FakePluginHost.Decorations.snapshot	public var snapshot = WindowDecorationSnapshot()
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.Decorations.windowFrame	public func windowFrame(_ id: WindowId) -> Box?
+OverflowSelfTests	OverflowSelfTests	plugin	var	FakePluginHost.acceptedInputExtensions	public var acceptedInputExtensions: [any InputExtension] = []
+OverflowSelfTests	OverflowSelfTests	plugin	var	FakePluginHost.acceptedLayoutExtensions	public var acceptedLayoutExtensions: [any LayoutExtension] = []
+OverflowSelfTests	OverflowSelfTests	plugin	var	FakePluginHost.acceptedTransitionExtensions	public var acceptedTransitionExtensions: [any TransitionExtension] = []
+OverflowSelfTests	OverflowSelfTests	plugin	var	FakePluginHost.activeIndices	public var activeIndices: [MonitorId: Int] = [:]
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.activeWorkspace	public func activeWorkspace(for monitor: MonitorId) -> Workspace?
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.activeWorkspaceIndex	public func activeWorkspaceIndex(for monitor: MonitorId) -> Int?
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.add	@discardableResult public func add(chord: PluginChordSpec) -> Bool
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.add	@discardableResult public func add(hold: PluginHoldSpec) -> Bool
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.add	@discardableResult public func add(layoutOverride provider: any LayoutOverride) -> Bool
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.add	@discardableResult public func add(optionTap: PluginTapSpec) -> Bool
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.add	@discardableResult public func add(pointer: PluginPointerSpec) -> Bool
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.alignInputFocusToPointer	public func alignInputFocusToPointer()
+OverflowSelfTests	OverflowSelfTests	plugin	var	FakePluginHost.alignedInputFocus	public var alignedInputFocus = false
+OverflowSelfTests	OverflowSelfTests	plugin	var	FakePluginHost.appliedFrames	public var appliedFrames: [(id: WindowId, frame: Box, monitor: MonitorId?, forceSize: Bool)] = []
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.applyFrame	public func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool)
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.assignment	public func assignment(of window: WindowId) -> (monitor: MonitorId, index: Int)?
+OverflowSelfTests	OverflowSelfTests	plugin	var	FakePluginHost.assignments	public var assignments: [WindowId: (monitor: MonitorId, index: Int)] = [:]
+OverflowSelfTests	OverflowSelfTests	plugin	var	FakePluginHost.chords	public var chords: [PluginChordSpec] = []
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.claim	public func claim(inputExtension: any InputExtension) -> Bool
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.claim	public func claim(layoutExtension: any LayoutExtension) -> Bool
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.claim	public func claim(transitionExtension: any TransitionExtension) -> Bool
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.claimFloatingWindow	@discardableResult public func claimFloatingWindow(_ id: WindowId) -> Bool
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.desktopImage	public func desktopImage(for screen: NSScreen) -> CGImage?
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.detachOwnedWindow	public func detachOwnedWindow(_ record: WindowRecord)
+OverflowSelfTests	OverflowSelfTests	plugin	var	FakePluginHost.detached	public var detached: [WindowRecord] = []
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.dismissReservedRegion	public func dismissReservedRegion(on monitor: MonitorId)
+OverflowSelfTests	OverflowSelfTests	plugin	var	FakePluginHost.dismissedRegions	public var dismissedRegions: [MonitorId] = []
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.dispatchFrame	public func dispatchFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId) -> Bool
+OverflowSelfTests	OverflowSelfTests	plugin	var	FakePluginHost.dispatchedFrames	public var dispatchedFrames: [(id: WindowId, frame: Box, monitor: MonitorId)] = []
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.displaceLayoutPins	@discardableResult public func displaceLayoutPins(monitor: MonitorId, workspaceIndex: Int) -> Bool
+OverflowSelfTests	OverflowSelfTests	plugin	var	FakePluginHost.displaced	public var displaced: [(monitor: MonitorId, index: Int)] = []
+OverflowSelfTests	OverflowSelfTests	plugin	var	FakePluginHost.exempt	public var exempt: (any LayoutOverride)?
+OverflowSelfTests	OverflowSelfTests	plugin	var	FakePluginHost.fills	public var fills: [(action: FillAction, monitor: MonitorId, index: Int)] = []
+OverflowSelfTests	OverflowSelfTests	plugin	let	FakePluginHost.fixtureMonitor	public static let fixtureMonitor = MonitorInfo(id: 1, workArea: Box(x: 0, y: 0, width: 1000, height: 800), frame: Box(x: 0, y: 0, width: 1000, height: 800))
+OverflowSelfTests	OverflowSelfTests	plugin	var	FakePluginHost.floatingClaims	public var floatingClaims: [WindowId] = []
+OverflowSelfTests	OverflowSelfTests	plugin	var	FakePluginHost.focusRefused	public var focusRefused: Set<WindowId> = []
+OverflowSelfTests	OverflowSelfTests	plugin	var	FakePluginHost.focusRequests	public var focusRequests: [WindowId] = []
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.focusedMonitor	public func focusedMonitor() -> MonitorId?
+OverflowSelfTests	OverflowSelfTests	plugin	var	FakePluginHost.focusedWindowID	public var focusedWindowID: WindowId?
+OverflowSelfTests	OverflowSelfTests	plugin	var	FakePluginHost.holds	public var holds: [PluginHoldSpec] = []
+OverflowSelfTests	OverflowSelfTests	plugin	init	FakePluginHost.init	public init()
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.isFloatingWindow	public func isFloatingWindow(_ id: WindowId) -> Bool
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.isPanelWindow	public func isPanelWindow(_ id: WindowId) -> Bool
+OverflowSelfTests	OverflowSelfTests	plugin	var	FakePluginHost.layoutOverrides	public var layoutOverrides: [any LayoutOverride] = []
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.layoutPin	public func layoutPin(monitor: MonitorId, workspaceIndex: Int) -> LayoutPin?
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.layoutPinFrame	public func layoutPinFrame(monitor: MonitorId, workspaceIndex: Int) -> Box?
+OverflowSelfTests	OverflowSelfTests	plugin	var	FakePluginHost.monitors	public var monitors: [MonitorInfo] = []
+OverflowSelfTests	OverflowSelfTests	plugin	var	FakePluginHost.optionTaps	public var optionTaps: [PluginTapSpec] = []
+OverflowSelfTests	OverflowSelfTests	plugin	var	FakePluginHost.overlayRetreats	public var overlayRetreats: [(on: Bool, monitor: MonitorId)] = []
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.parkFrame	public func parkFrame(for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner?) -> Box
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.parkFrame	public func parkFrame(windowSize: (width: Double, height: Double), monitor: MonitorInfo, corner: ParkCorner?) -> Box
+OverflowSelfTests	OverflowSelfTests	plugin	var	FakePluginHost.pointer	public var pointer: Point?
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.pointerLocation	public func pointerLocation() -> Point?
+OverflowSelfTests	OverflowSelfTests	plugin	var	FakePluginHost.pointers	public var pointers: [PluginPointerSpec] = []
+OverflowSelfTests	OverflowSelfTests	plugin	var	FakePluginHost.records	public var records: [WindowId: WindowRecord] = [:]
+OverflowSelfTests	OverflowSelfTests	plugin	var	FakePluginHost.refusals	public var refusals: [String] = []
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.relayout	public func relayout(monitor: MonitorId)
+OverflowSelfTests	OverflowSelfTests	plugin	var	FakePluginHost.relayouts	public var relayouts: [MonitorId] = []
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.releaseFloatingWindow	public func releaseFloatingWindow(_ id: WindowId)
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.releaseLayoutPins	@discardableResult public func releaseLayoutPins(monitor: MonitorId, workspaceIndex: Int) -> Bool
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.releaseOwnedWindow	public func releaseOwnedWindow(_ id: WindowId)
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.releaseSolitaryLayoutPins	@discardableResult public func releaseSolitaryLayoutPins() -> Bool
+OverflowSelfTests	OverflowSelfTests	plugin	var	FakePluginHost.released	public var released: [(monitor: MonitorId, index: Int)] = []
+OverflowSelfTests	OverflowSelfTests	plugin	var	FakePluginHost.releasedFloating	public var releasedFloating: [WindowId] = []
+OverflowSelfTests	OverflowSelfTests	plugin	var	FakePluginHost.releasedOwned	public var releasedOwned: [WindowId] = []
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.requestFocus	@discardableResult public func requestFocus(_ window: WindowId) -> Bool
+OverflowSelfTests	OverflowSelfTests	plugin	var	FakePluginHost.reservedFills	public var reservedFills: [(action: FillAction, monitor: MonitorId)] = []
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.reservedRegionMonitor	public func reservedRegionMonitor(window: WindowId?, at point: Point?) -> MonitorId?
+OverflowSelfTests	OverflowSelfTests	plugin	var	FakePluginHost.reservedRegionMonitor	public var reservedRegionMonitor: MonitorId?
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.setLayoutPinFill	@discardableResult public func setLayoutPinFill(_ action: FillAction, monitor: MonitorId, workspaceIndex: Int) -> Bool
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.setOverlayRetreat	public func setOverlayRetreat(on: Bool, monitorID: MonitorId)
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.setReservedRegionFill	public func setReservedRegionFill(_ action: FillAction, on monitor: MonitorId)
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.setZen	@discardableResult public func setZen(on: Bool) -> Bool
+OverflowSelfTests	OverflowSelfTests	plugin	var	FakePluginHost.solitaryReleaseRelayouts	public var solitaryReleaseRelayouts: [MonitorId] = []
+OverflowSelfTests	OverflowSelfTests	plugin	var	FakePluginHost.solitaryReleases	public var solitaryReleases: [MonitorId] = []
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.spaceID	public func spaceID(for monitor: MonitorId) -> Int?
+OverflowSelfTests	OverflowSelfTests	plugin	var	FakePluginHost.spaceIDs	public var spaceIDs: [MonitorId: Int] = [:]
+OverflowSelfTests	OverflowSelfTests	plugin	let	FakePluginHost.windowDecorations	public let windowDecorations: any WindowDecorationObservation = Decorations()
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.workspaces	public func workspaces(for monitor: MonitorId) -> [Workspace]
+OverflowSelfTests	OverflowSelfTests	plugin	var	FakePluginHost.workspacesByMonitor	public var workspacesByMonitor: [MonitorId: [Workspace]] = [:]
+OverflowSelfTests	OverflowSelfTests	plugin	func	FakePluginHost.zenArea	public func zenArea(for monitor: MonitorInfo) -> Box
+OverflowSelfTests	OverflowSelfTests	plugin	var	FakePluginHost.zenRequests	public var zenRequests: [Bool] = []
 OverflowSelfTests	OverflowSelfTests	plugin	type	PluginSelfTests	public protocol PluginSelfTests
 OverflowSelfTests	OverflowSelfTests	plugin	var	PluginSelfTests.selfTests	static var selfTests: [SelfTestSuite]
 OverflowSelfTests	OverflowSelfTests	plugin	type	SelfTest	public struct SelfTest

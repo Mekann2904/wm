@@ -40,7 +40,8 @@ public struct MonitorInfo {
     }
 
     var display: DisplayIdentity { DisplayIdentity(uuid: uuid, runtime: id) }
-    var displayIdentity: String { display.value }
+    /// The identity `StatePersistence` keys a monitor by: its UUID, or the runtime id.
+    public var displayIdentity: String { display.value }
 
     public static func all() -> [MonitorInfo] {
         var result: [MonitorInfo] = []

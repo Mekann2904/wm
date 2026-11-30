@@ -492,12 +492,9 @@ final class OverviewCoordinator: OverviewPresenting {
         return rects
     }
 
-    func desktopImage(for screen: NSScreen) -> NSImage? {
-        guard
-            let request = engine.wallpaperCache.request(for: screen),
-            let image = engine.wallpaperCache.image(for: request)
-        else { return nil }
-        return NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
+    func desktopImage(for screen: NSScreen) -> CGImage? {
+        guard let request = engine.wallpaperCache.request(for: screen) else { return nil }
+        return engine.wallpaperCache.image(for: request)
     }
 
     private func prefetchDesktopBackgrounds() {
@@ -1063,10 +1060,17 @@ struct OverviewDragGesture {
 }
 
 final class OverlayView: NSView {
+    private struct Backdrop {
+        let source: ObjectIdentifier
+        let pixels: CGSize
+        let image: NSImage?
+    }
+
     private weak var coordinator: OverviewCoordinator?
     private let monitorID: MonitorId
     private var dragWindowID: WindowId?
     private var dragGesture = OverviewDragGesture()
+    private var backdrop: Backdrop?
 
     init(coordinator: OverviewCoordinator, monitorID: MonitorId) {
         self.coordinator = coordinator
@@ -1103,11 +1107,18 @@ final class OverlayView: NSView {
         for (index, workspace) in plan.workspaces.enumerated() {
             guard currentPlan.workspaceCards.indices.contains(index) else { continue }
             let card = currentPlan.workspaceCards[index]
+            guard needsToDraw(CGRect(x: card.x, y: card.y, width: card.width, height: card.height)) else {
+                continue
+            }
 
             drawWindows(workspace: workspace, index: index, card: card, plan: plan, context: context)
         }
 
         for slice in coordinator.sidebarSlices(for: monitorID) {
+            let frame = slice.frame
+            guard needsToDraw(CGRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height)) else {
+                continue
+            }
             drawSidebarSlice(slice, context: context)
         }
 
@@ -1191,26 +1202,62 @@ final class OverlayView: NSView {
 
         guard let coordinator,
             let screen = window?.screen,
-            let image = coordinator.desktopImage(for: screen),
-            image.size.width > 0, image.size.height > 0
+            let source = coordinator.desktopImage(for: screen),
+            source.width > 0, source.height > 0
         else { return }
 
-        let scale = max(bounds.width / image.size.width, bounds.height / image.size.height)
-        let size = NSSize(width: image.size.width * scale, height: image.size.height * scale)
-        let destination = NSRect(
-            x: bounds.midX - size.width / 2,
-            y: bounds.midY - size.height / 2,
-            width: size.width,
-            height: size.height
+        let scale = window?.backingScaleFactor ?? 1
+        let pixels = CGSize(
+            width: (bounds.width * scale).rounded(),
+            height: (bounds.height * scale).rounded()
         )
+        if backdrop?.source != ObjectIdentifier(source) || backdrop?.pixels != pixels {
+            var image: NSImage?
+            if let scaled = Self.scaledBackdrop(source: source, screen: screen, pixels: pixels) {
+                image = NSImage(cgImage: scaled, size: bounds.size)
+            }
+            backdrop = Backdrop(source: ObjectIdentifier(source), pixels: pixels, image: image)
+        }
+        guard let image = backdrop?.image else { return }
         image.draw(
-            in: destination,
+            in: bounds,
             from: .zero,
             operation: .copy,
             fraction: 1,
             respectFlipped: true,
-            hints: [.interpolation: NSImageInterpolation.high]
+            hints: nil
         )
+    }
+
+    static func scaledBackdrop(source: CGImage, screen: NSScreen, pixels: CGSize) -> CGImage? {
+        let width = Int(pixels.width)
+        let height = Int(pixels.height)
+        let space = screen.colorSpace?.cgColorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)
+        guard width > 0, height > 0, let space,
+            let context = CGContext(
+                data: nil,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: space,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )
+        else { return nil }
+        let scale = max(pixels.width / CGFloat(source.width), pixels.height / CGFloat(source.height))
+        let size = CGSize(width: CGFloat(source.width) * scale, height: CGFloat(source.height) * scale)
+        context.interpolationQuality = .high
+        context.setBlendMode(.copy)
+        context.draw(
+            source,
+            in: CGRect(
+                x: (pixels.width - size.width) / 2,
+                y: (pixels.height - size.height) / 2,
+                width: size.width,
+                height: size.height
+            )
+        )
+        return context.makeImage()
     }
 
     private func drawSidebarSlice(

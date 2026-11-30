@@ -1042,6 +1042,9 @@ final class OverlayPanel: NSPanel {
         hasShadow = false
         hidesOnDeactivate = false
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        // The overlay shows SDR content only; an extended-range backing store on the built-in
+        // display would cost 16 MB per panel and run every draw through the RGBAf16 paths.
+        colorSpace = .sRGB
 
         let view = OverlayView(coordinator: coordinator, monitorID: monitorID)
         contentView = view

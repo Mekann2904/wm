@@ -4,11 +4,27 @@ import Foundation
 import ImageIO
 
 final class WallpaperCache {
-    struct Request {
+    struct Request: Equatable {
         let url: URL
         let modifiedAt: Date?
         let maxPixelSize: CGFloat
     }
+
+    struct ScreenKey: Hashable {
+        let frame: CGRect
+        let scale: CGFloat
+
+        init(frame: CGRect, scale: CGFloat) {
+            self.frame = frame
+            self.scale = scale
+        }
+
+        init(_ screen: NSScreen) {
+            self.init(frame: screen.frame, scale: screen.backingScaleFactor)
+        }
+    }
+
+    static let resolveInterval: TimeInterval = 1
 
     private struct Entry {
         let modifiedAt: Date?
@@ -16,26 +32,42 @@ final class WallpaperCache {
         let image: CGImage?
     }
 
+    private struct Resolution {
+        let at: Date
+        let request: Request?
+    }
+
     private let decode: (URL, CGFloat) -> CGImage?
+    private let now: () -> Date
     private var entries: [String: Entry] = [:]
+    private var resolutions: [ScreenKey: Resolution] = [:]
     private let lock = NSLock()
 
-    init(decode: @escaping (URL, CGFloat) -> CGImage? = WallpaperCache.decode(url:maxPixelSize:)) {
+    init(
+        decode: @escaping (URL, CGFloat) -> CGImage? = WallpaperCache.decode(url:maxPixelSize:),
+        now: @escaping () -> Date = Date.init
+    ) {
         self.decode = decode
+        self.now = now
     }
 
     func request(for screen: NSScreen) -> Request? {
-        guard let url = NSWorkspace.shared.desktopImageURL(for: screen) else { return nil }
-        let modifiedAt = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
-        return Request(
-            url: url,
-            modifiedAt: modifiedAt,
-            maxPixelSize: Self.maxPixelSize(
-                width: screen.frame.width,
-                height: screen.frame.height,
-                backingScale: screen.backingScaleFactor
-            )
-        )
+        request(key: ScreenKey(screen)) { Self.resolve(screen) }
+    }
+
+    func request(key: ScreenKey, resolving resolve: () -> Request?) -> Request? {
+        let time = now()
+        lock.lock()
+        if let hit = resolutions[key], time.timeIntervalSince(hit.at) < Self.resolveInterval {
+            lock.unlock()
+            return hit.request
+        }
+        lock.unlock()
+        let request = resolve()
+        lock.lock()
+        resolutions[key] = Resolution(at: time, request: request)
+        lock.unlock()
+        return request
     }
 
     func image(for request: Request) -> CGImage? {
@@ -55,6 +87,20 @@ final class WallpaperCache {
         entries[path] = Entry(modifiedAt: request.modifiedAt, maxPixelSize: bound, image: image)
         lock.unlock()
         return image
+    }
+
+    private static func resolve(_ screen: NSScreen) -> Request? {
+        guard let url = NSWorkspace.shared.desktopImageURL(for: screen) else { return nil }
+        let modifiedAt = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+        return Request(
+            url: url,
+            modifiedAt: modifiedAt,
+            maxPixelSize: maxPixelSize(
+                width: screen.frame.width,
+                height: screen.frame.height,
+                backingScale: screen.backingScaleFactor
+            )
+        )
     }
 
     static func decode(url: URL, maxPixelSize: CGFloat) -> CGImage? {

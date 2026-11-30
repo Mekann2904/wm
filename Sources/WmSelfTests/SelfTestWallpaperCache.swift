@@ -72,6 +72,41 @@ extension SelfTest {
             "decode failures cache like successes (no per-draw re-read of a broken file)"
         )
 
+        var clock = Date(timeIntervalSince1970: 10_000)
+        var lookups: [String] = []
+        let desktop = WallpaperCache.ScreenKey(frame: CGRect(x: 0, y: 0, width: 2560, height: 1440), scale: 1)
+        let laptop = WallpaperCache.ScreenKey(frame: CGRect(x: 2560, y: -496, width: 2560, height: 1607), scale: 2)
+        let memo = WallpaperCache(decode: { _, _ in marker }, now: { clock })
+        _ = memo.request(key: desktop) {
+            lookups.append("desktop")
+            return request("desk.png", stamp, 2560)
+        }
+        let again = memo.request(key: desktop) {
+            lookups.append("desktop")
+            return request("desk.png", stamp, 2560)
+        }
+        _ = memo.request(key: laptop) {
+            lookups.append("laptop")
+            return nil
+        }
+        _ = memo.request(key: laptop) {
+            lookups.append("laptop")
+            return nil
+        }
+        check(
+            again == request("desk.png", stamp, 2560) && lookups == ["desktop", "laptop"],
+            "a screen resolves its wallpaper file once per interval, a missing one too"
+        )
+        clock = clock.addingTimeInterval(WallpaperCache.resolveInterval + 0.5)
+        _ = memo.request(key: desktop) {
+            lookups.append("desktop")
+            return request("desk.png", stamp, 2560)
+        }
+        check(
+            lookups == ["desktop", "laptop", "desktop"],
+            "the interval over, the screen asks again"
+        )
+
         let bigPath = directory + "/big.png"
         wallpaperCacheProbeWritePNG(path: bigPath, width: 4000, height: 2000)
         if let big = WallpaperCache.decode(url: URL(fileURLWithPath: bigPath), maxPixelSize: 512) {

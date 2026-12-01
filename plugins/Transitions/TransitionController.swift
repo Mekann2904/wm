@@ -54,6 +54,7 @@ final class TransitionController: TransitionExtension {
             screen: publication.monitor.frame,
             dockOnRight: publication.dockOnRight,
             panDirection: publication.direction,
+            otherMonitors: publication.otherMonitors,
             isParked: { [weak host] frame in host?.windowDecorations.isParked(frame) ?? false }
         )
         for (id, frame) in plan.stages {

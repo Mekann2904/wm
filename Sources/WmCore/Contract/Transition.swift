@@ -26,6 +26,7 @@ public struct TransitionPublication {
     public let direction: Int
     public let area: Box
     public let dockOnRight: Bool
+    public let otherMonitors: [Box]
     public let settled: (_ cancelled: Bool) -> Void
 
     public init(
@@ -35,6 +36,7 @@ public struct TransitionPublication {
         direction: Int,
         area: Box,
         dockOnRight: Bool,
+        otherMonitors: [Box] = [],
         settled: @escaping (_ cancelled: Bool) -> Void
     ) {
         self.monitor = monitor
@@ -43,6 +45,7 @@ public struct TransitionPublication {
         self.direction = direction
         self.area = area
         self.dockOnRight = dockOnRight
+        self.otherMonitors = otherMonitors
         self.settled = settled
     }
 }

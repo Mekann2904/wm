@@ -71,6 +71,7 @@ extension Engine {
                 direction: panDirection,
                 area: tilingArea(for: monitor),
                 dockOnRight: panelReservesWidth(on: monitor),
+                otherMonitors: store.monitors.filter { $0.id != monitor.id }.map(\.frame),
                 settled: { [weak self] cancelled in
                     self?.animationDidComplete(generation: generation, cancelled: cancelled, on: monitor.id)
                 }

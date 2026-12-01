@@ -119,9 +119,14 @@ final class TransitionController: TransitionExtension {
                             publication.settled(true)
                             return
                         }
-                        slide.hide()
-                        self.edgeSlides[monitor] = nil
-                        publication.settled(false)
+                        slide.handOff { [weak self, weak slide] in
+                            guard let self, let slide, self.edgeSlides[monitor] === slide else {
+                                publication.settled(true)
+                                return
+                            }
+                            self.edgeSlides[monitor] = nil
+                            publication.settled(false)
+                        }
                     }
                 }
                 return

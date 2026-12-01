@@ -46,6 +46,17 @@ final class PanEdgeSlide {
     }
     func hide() { window.orderOut(nil) }
 
+    func handOff(then: @escaping () -> Void) {
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 3.0 / 60.0
+            context.timingFunction = CAMediaTimingFunction(name: .linear)
+            window.animator().alphaValue = 0
+        } completionHandler: { [weak self] in
+            self?.hide()
+            then()
+        }
+    }
+
     func draw(_ id: WindowId, at box: Box) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)

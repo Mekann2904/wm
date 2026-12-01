@@ -182,6 +182,16 @@ func panEdgeSlideRules(_ test: inout SelfTest) {
     test.check(start.isNull && middle.map { $0 > 0 && $0 < 843 } == true,
                "an edge image starts outside the display and slides through the clip")
     test.check(live == pictures && pictures.count == 1, "the edge image and real windows use the same spring tick")
+    let neighbor = TransitionEntry(
+        id: 2,
+        from: Box(x: 1709, y: 65, width: 843, height: 1591),
+        to: Box(x: 8, y: 65, width: 843, height: 1591)
+    )
+    let displayed = PanEdgeSlide.following(target, target: target, referenceX: 438, reference: neighbor)
+    test.check(
+        displayed.x == 2139 && displayed.x - 438 == target.x - neighbor.to.x,
+        "an edge window keeps its column spacing even if the live frame lags the spring"
+    )
     animator.finishAllNow()
 }
 

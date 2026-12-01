@@ -6,11 +6,18 @@ final class PanEdgeSlide {
     let landings: [RevealRequest]
     private let viewport: Box
     private let window: NSWindow
+    private let reference: TransitionEntry?
     private var layers: [WindowId: CALayer] = [:]
+    private var sampledAt = -Double.infinity
+    private var referenceX: Double?
 
-    init(viewport: Box, snapshots: [(TransitionEntry, CGImage)], landings: [RevealRequest]) {
+    init(
+        viewport: Box, snapshots: [(TransitionEntry, CGImage)], landings: [RevealRequest],
+        reference: TransitionEntry?
+    ) {
         self.viewport = viewport
         self.landings = landings
+        self.reference = reference
         let bounds = NSRect(
             x: viewport.x,
             y: (NSScreen.screens.first?.frame.maxY ?? 0) - viewport.y - viewport.height,
@@ -47,6 +54,7 @@ final class PanEdgeSlide {
     func hide() { window.orderOut(nil) }
 
     func handOff(then: @escaping () -> Void) {
+        for landing in landings { draw(landing.id, at: landing.target) }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 3.0 / 60.0
             context.timingFunction = CAMediaTimingFunction(name: .linear)
@@ -57,7 +65,28 @@ final class PanEdgeSlide {
         }
     }
 
-    func draw(_ id: WindowId, at box: Box) {
+    func follow(_ entry: TransitionEntry, at planned: Box) {
+        guard let reference else { return draw(entry.id, at: planned) }
+        let now = CACurrentMediaTime()
+        if now - sampledAt >= 1.0 / 120.0 {
+            sampledAt = now
+            let windows = CGWindowListCopyWindowInfo(.optionIncludingWindow, CGWindowID(reference.id))
+            let row = (windows as? [[String: Any]])?.first
+            if let bounds = row?[kCGWindowBounds as String] as? NSDictionary,
+                let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary) {
+                referenceX = Double(frame.minX)
+            }
+        }
+        let visible = referenceX.map { Self.following(planned, target: entry.to, referenceX: $0, reference: reference) }
+        draw(entry.id, at: visible ?? planned)
+    }
+
+    static func following(_ box: Box, target: Box, referenceX: Double, reference: TransitionEntry) -> Box {
+        let x = min(max(referenceX, min(reference.from.x, reference.to.x)), max(reference.from.x, reference.to.x))
+        return Box(x: target.x + x - reference.to.x, y: box.y, width: box.width, height: box.height)
+    }
+
+    private func draw(_ id: WindowId, at box: Box) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         layers[id]?.frame = Self.localFrame(box, in: viewport)

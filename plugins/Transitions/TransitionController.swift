@@ -100,12 +100,16 @@ final class TransitionController: TransitionExtension {
                     RevealRequest(id: entry.id, approach: plan.approaches[entry.id] ?? entry.to,
                                   target: entry.to, covers: [])
                 }
-                let slide = PanEdgeSlide(viewport: publication.area, snapshots: snapshots, landings: landings)
+                let reference = entries.filter { entry in
+                    entry.from.overlaps(publication.area) && entry.to.overlaps(publication.area) && entry.from.x != entry.to.x
+                }.max { $0.travel < $1.travel }.map { TransitionEntry(id: $0.id, from: $0.from, to: $0.to) }
+                let slide = PanEdgeSlide(viewport: publication.area, snapshots: snapshots, landings: landings,
+                                         reference: reference)
                 self.edgeSlides[monitor] = slide
                 slide.show()
                 var drawn: [Animator.Entry] = []
                 for (entry, _) in snapshots {
-                    drawn.append(Animator.Entry(entry, draw: { [weak slide] in slide?.draw(entry.id, at: $0) }))
+                    drawn.append(Animator.Entry(entry, draw: { [weak slide] in slide?.follow(entry, at: $0) }))
                 }
                 self.revealTokens[monitor] = nil
                 self.animator.animate(entries: entries + drawn, kind: .glide, on: monitor, timing: .spring) {

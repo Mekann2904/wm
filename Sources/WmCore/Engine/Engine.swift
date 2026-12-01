@@ -309,6 +309,9 @@ final class Engine {
             self?.handleFrameMismatch(id, target: target, observed: observed)
         }
         catalog.livenessProbe = { [weak self] id in self?.livenessProbe(id) ?? nil }
+        FocusController.afterFocus = { [weak self] record in
+            DispatchQueue.main.async { self?.raiseFloatersAboveTiled(after: record) }
+        }
     }
 
     static func shouldDeferReconcile(

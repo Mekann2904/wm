@@ -87,7 +87,7 @@ kAXDecrementAction	excluded	widget	window の中の部品の action。
 kAXIncrementAction	excluded	widget	window の中の部品の action。
 kAXPickAction	excluded	widget	window の中の部品の action。
 kAXPressAction	handled	Engine/EngineFocus.swift	close command が close button を press する。
-kAXRaiseAction	handled	Engine/EngineSelection.swift Windows/AXKernel.swift	focus command が window を raise する。
+kAXRaiseAction	handled	Engine/EngineSelection.swift Engine/EngineStacking.swift Windows/AXKernel.swift	focus command が window を raise する。
 kAXShowAlternateUIAction	excluded	widget	window の中の部品の action。
 kAXShowDefaultUIAction	excluded	widget	window の中の部品の action。
 kAXShowMenuAction	excluded	widget	window の中の部品の action。
@@ -241,7 +241,7 @@ kAXVisibleRowsAttribute	excluded	widget	window の中の部品の属性。WM は
 kAXVisibleTextAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXWarningValueAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXWindowAttribute	covered	kAXWindowsAttribute	階層を辿らず、pid から app 要素を作って AXWindows を読む。値は role の AXWindow と同じ文字列。
-kAXWindowsAttribute	handled	Engine/EngineEvents.swift Windows/WindowCatalog.swift	app の window 一覧。
+kAXWindowsAttribute	handled	Engine/EngineEvents.swift Windows/AXKernel.swift Windows/WindowCatalog.swift	app の window 一覧。
 kAXYearFieldAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXZoomButtonAttribute	handled	Windows/AXKernel.swift	window が main window の操作を持つかの判別。
 kAXApplicationRole	covered	kAXWindowsAttribute	app 要素は pid から作る。

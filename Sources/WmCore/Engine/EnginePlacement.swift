@@ -17,6 +17,7 @@ extension Engine {
                 applyFrame(record.windowID, parkFrame(for: record, monitor: monitor), on: monitor.id)
             }
         }
+        raiseFloatersAboveTiled(after: record)
     }
 
     public func detachOwnedWindow(_ record: WindowRecord) {

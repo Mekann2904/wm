@@ -297,6 +297,7 @@ public struct SelfTest {
         test.panelAdoptionDoorsLeaveForeignWindowsAlone()
         test.wallpaperCacheRules()
         test.permissionBrokerRules()
+        test.stackingPassRules()
         test.panelMultiSlotCycle()
         test.panelReloadReconcilesSlots()
         test.panelTitleDecisionHoldsTiling()

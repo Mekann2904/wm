@@ -33,6 +33,7 @@ extension Engine {
             noteInput(on: monitor)
         }
         focusedWindowID = id
+        if let record = catalog.records[id], record.isTiled { raiseFloatersAboveTiled(after: record) }
         guard let location = assignment(of: id),
             store.workspaces(for: location.monitor).indices.contains(location.index)
         else { return }

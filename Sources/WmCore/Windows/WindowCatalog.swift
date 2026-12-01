@@ -322,6 +322,9 @@ public final class WindowCatalog {
                     bounds: bounds,
                     element: element
                 )
+                Trace.log(
+                    "scan classify id=\(id) pid=\(pid) owner=\(owner) subrole=\(subrole) layer=\(intake.layers[id] ?? 0) -> \(classification)"
+                )
                 guard classification != .unmanaged else {
                     remember(id, pid: pid, now: observedAt, cause: .unclassifiableSubrole(subrole))
                     continue
@@ -469,10 +472,24 @@ public final class WindowCatalog {
         basename.lowercased().hasPrefix("wine")
     }
 
+    static let systemPromptBundleIdentifiers: Set<String> = [
+        "com.apple.accessibility.universalAccessAuthWarn",
+        "com.apple.UserNotificationCenter",
+        "com.apple.coreservices.uiagent",
+    ]
+
     static func isUnmanagedProcess(pid: pid_t) -> Bool {
-        guard let executable = NSRunningApplication(processIdentifier: pid)?.executableURL
-        else { return false }
-        return isWineExecutableName(executable.lastPathComponent)
+        guard let app = NSRunningApplication(processIdentifier: pid) else { return false }
+        return isSystemPrompt(app) || isWineExecutableName(app.executableURL?.lastPathComponent ?? "")
+    }
+
+    static func isSystemPrompt(pid: pid_t) -> Bool {
+        guard let app = NSRunningApplication(processIdentifier: pid) else { return false }
+        return isSystemPrompt(app)
+    }
+
+    private static func isSystemPrompt(_ app: NSRunningApplication) -> Bool {
+        systemPromptBundleIdentifiers.contains(app.bundleIdentifier ?? "")
     }
 
     static func isNonWindowRole(_ role: String) -> Bool {
@@ -517,6 +534,9 @@ public final class WindowCatalog {
             layer: info.layer,
             bounds: info.bounds,
             element: element
+        )
+        Trace.log(
+            "classify id=\(id) pid=\(pid) owner=\(ownerName) subrole=\(subrole) layer=\(info.layer) -> \(classification)"
         )
         guard classification != .unmanaged else { return .unmanaged }
         let title = AXKernel.stringValue(element, kAXTitleAttribute as String)

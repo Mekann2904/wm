@@ -201,6 +201,18 @@ public enum AXKernel {
         getWindowIDFromElement(element)
     }
 
+    static func windowElement(pid: pid_t, windowID target: WindowId) -> AXUIElement? {
+        let appElement = AXUIElementCreateApplication(pid)
+        applyMessagingTimeout(appElement)
+        for element in elementArrayValue(appElement, kAXWindowsAttribute as String) {
+            if windowID(element) == target {
+                applyMessagingTimeout(element)
+                return element
+            }
+        }
+        return nil
+    }
+
     static func applyMessagingTimeout(
         _ element: AXUIElement,
         seconds: Float = InteractionLatencyPolicy.axMessagingTimeoutSeconds
@@ -462,6 +474,8 @@ public enum FocusController {
         NSRunningApplication(processIdentifier: $0) != nil
     }
 
+    static var afterFocus: (WindowRecord) -> Void = { _ in }
+
     static var apply: (WindowRecord, Bool) -> Void = { record, raise in
         focus(record, raise: raise)
     }
@@ -488,6 +502,7 @@ public enum FocusController {
             record.element
         )
         let writeEnd = CFAbsoluteTimeGetCurrent()
+        afterFocus(record)
         Trace.log(
             "focus apply id=\(record.windowID) pid=\(record.pid)"
                 + " owner=\(record.ownerName)"

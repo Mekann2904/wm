@@ -10,12 +10,20 @@ final class WallpaperCache {
         let pixelSize: CGSize
     }
 
+    /// CGRect is not Hashable under the apple-sdk 14 overlay the Nix build compiles
+    /// against, so the frame is kept as its four numbers.
     struct ScreenKey: Hashable {
-        let frame: CGRect
+        let x: Double
+        let y: Double
+        let width: Double
+        let height: Double
         let scale: CGFloat
 
         init(frame: CGRect, scale: CGFloat) {
-            self.frame = frame
+            x = frame.origin.x
+            y = frame.origin.y
+            width = frame.width
+            height = frame.height
             self.scale = scale
         }
 

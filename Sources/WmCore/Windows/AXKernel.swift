@@ -341,6 +341,8 @@ public enum AXKernel {
     /// for other apps' windows here, which left frame verification pending.)
     static func windowServerFrames(_ ids: Set<WindowId>) -> [WindowId: Box] {
         var frames: [WindowId: Box] = [:]
+        let listStartedAt = CFAbsoluteTimeGetCurrent()
+        defer { Trace.log("verify probe windows=\(ids.count) \(Trace.ms(listStartedAt))") }
         for id in ids {
             guard let raw = CGWindowListCopyWindowInfo(
                 [.optionIncludingWindow], CGWindowID(truncatingIfNeeded: id)

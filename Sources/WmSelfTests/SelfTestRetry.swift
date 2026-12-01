@@ -259,4 +259,77 @@ extension SelfTest {
             "give-up: a newer publication of the cached frame keeps its duplicate skip (writes \(after - newestWrites))"
         )
     }
+
+    mutating func glideDropsThePendingVerification() {
+        let applier = FrameApplier(applyFrame: { _, frame, _, _, _ in
+            FrameApplierGlideFixture.server = frame
+            FrameApplierGlideFixture.writes.append(frame)
+            return true
+        })
+        let pid: pid_t = 998_960
+        let id: WindowId = 998_961
+        let element = AXUIElementCreateSystemWide()
+        let record = WindowRecord(
+            windowID: id, pid: pid, element: element, appElement: element,
+            ownerName: "glide verification fixture", title: "", classification: .tiled,
+            frame: Box(x: 0, y: 0, width: 400, height: 300)
+        )
+        let stage = Box(x: -1000, y: 100, width: 400, height: 300)
+        let glide = Box(x: -600, y: 100, width: 400, height: 300)
+        FrameApplierGlideFixture.reset()
+        applier.probeFrames = { _ in [id: FrameApplierGlideFixture.server] }
+        applier.onFrameMismatch = { _, _, _ in FrameApplierGlideFixture.mismatches += 1 }
+        defer {
+            applier.onFrameMismatch = nil
+            applier.probeFrames = AXKernel.windowServerFrames
+            applier.forget(pid: pid)
+            AXKernel.retireLane(for: pid)
+        }
+
+        applier.enqueue(record, frame: stage)
+        awaitFrameApplier { FrameApplierGlideFixture.server == stage && !applier.hasPendingWork }
+        applier.stream(record, frame: glide)
+        awaitFrameApplier { FrameApplierGlideFixture.server == glide && !applier.hasPendingWork }
+        RunLoop.main.run(until: Date().addingTimeInterval(InteractionLatencyPolicy.frameVerificationDelay * 6))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+
+        check(
+            FrameApplierGlideFixture.mismatches == 0 && FrameApplierGlideFixture.writes == [stage, glide],
+            "glide: a glide frame drops the verification of the write it supersedes, so nothing rewrites the old frame"
+        )
+        check(
+            applier.unsettledWrites().verifying.isEmpty,
+            "glide: the dropped verification leaves no wake behind"
+        )
+
+        let landing = Box(x: 100, y: 100, width: 400, height: 300)
+        applier.enqueue(record, frame: landing)
+        awaitFrameApplier { FrameApplierGlideFixture.server == landing }
+        FrameApplierGlideFixture.server = Box(x: 130, y: 100, width: 400, height: 300)
+        RunLoop.main.run(until: Date().addingTimeInterval(InteractionLatencyPolicy.frameVerificationDelay * 6))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        check(
+            FrameApplierGlideFixture.mismatches == InteractionLatencyPolicy.frameVerificationRewrites + 1,
+            "glide: the landing after the glide is verified again (mismatches \(FrameApplierGlideFixture.mismatches))"
+        )
+    }
+}
+
+private func awaitFrameApplier(_ condition: () -> Bool) {
+    let deadline = Date().addingTimeInterval(2)
+    while !condition(), Date() < deadline {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.005))
+    }
+}
+
+private enum FrameApplierGlideFixture {
+    static var server = Box(x: 0, y: 0, width: 0, height: 0)
+    static var writes: [Box] = []
+    static var mismatches = 0
+
+    static func reset() {
+        server = Box(x: 0, y: 0, width: 0, height: 0)
+        writes = []
+        mismatches = 0
+    }
 }

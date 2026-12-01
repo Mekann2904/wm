@@ -117,6 +117,7 @@ WmCore	Contract	plugin	var	PluginHost.monitors	var monitors: [MonitorInfo]
 WmCore	Contract	plugin	func	PluginHost.parkFrame	func parkFrame(for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner?) -> Box
 WmCore	Contract	plugin	func	PluginHost.parkFrame	func parkFrame(windowSize: (width: Double, height: Double), monitor: MonitorInfo, corner: ParkCorner?) -> Box
 WmCore	Contract	plugin	func	PluginHost.pointerLocation	func pointerLocation() -> Point?
+WmCore	Contract	plugin	func	PluginHost.raise	func raise(_ windows: [WindowId], over subjects: [WindowId], on monitor: MonitorId, then: @escaping () -> Void)
 WmCore	Contract	plugin	var	PluginHost.records	var records: [WindowId: WindowRecord]
 WmCore	Contract	plugin	func	PluginHost.relayout	func relayout(monitor: MonitorId)
 WmCore	Contract	plugin	func	PluginHost.releaseFloatingWindow	func releaseFloatingWindow(_ id: WindowId)
@@ -125,7 +126,6 @@ WmCore	Contract	plugin	func	PluginHost.releaseOwnedWindow	func releaseOwnedWindo
 WmCore	Contract	plugin	func	PluginHost.releaseSolitaryLayoutPins	@discardableResult func releaseSolitaryLayoutPins() -> Bool
 WmCore	Contract	plugin	func	PluginHost.requestFocus	@discardableResult func requestFocus(_ window: WindowId) -> Bool
 WmCore	Contract	plugin	func	PluginHost.reservedRegionMonitor	func reservedRegionMonitor(window: WindowId?, at point: Point?) -> MonitorId?
-WmCore	Contract	plugin	func	PluginHost.reveal	func reveal(_ requests: [RevealRequest], on monitor: MonitorId, then: @escaping () -> Void)
 WmCore	Contract	plugin	func	PluginHost.setLayoutPinFill	@discardableResult func setLayoutPinFill(_ action: FillAction, monitor: MonitorId, workspaceIndex: Int) -> Bool
 WmCore	Contract	plugin	func	PluginHost.setOverlayRetreat	func setOverlayRetreat(on: Bool, monitorID: MonitorId)
 WmCore	Contract	plugin	func	PluginHost.setReservedRegionFill	func setReservedRegionFill(_ action: FillAction, on monitor: MonitorId)
@@ -149,12 +149,6 @@ WmCore	Contract	plugin	type	PopupTitle	public struct PopupTitle: Equatable
 WmCore	Contract	plugin	init	PopupTitle.init	public init(symbol: String, label: String)
 WmCore	Contract	plugin	let	PopupTitle.label	public let label: String
 WmCore	Contract	plugin	let	PopupTitle.symbol	public let symbol: String
-WmCore	Contract	plugin	type	RevealRequest	public struct RevealRequest: Equatable
-WmCore	Contract	plugin	let	RevealRequest.approach	public let approach: Box
-WmCore	Contract	plugin	let	RevealRequest.covers	public let covers: [WindowId]
-WmCore	Contract	plugin	let	RevealRequest.id	public let id: WindowId
-WmCore	Contract	plugin	init	RevealRequest.init	public init(id: WindowId, approach: Box, target: Box, covers: [WindowId])
-WmCore	Contract	plugin	let	RevealRequest.target	public let target: Box
 WmCore	Contract	plugin	type	TransitionEntry	public struct TransitionEntry
 WmCore	Contract	plugin	let	TransitionEntry.from	public let from: Box
 WmCore	Contract	plugin	let	TransitionEntry.id	public let id: WindowId
@@ -682,9 +676,9 @@ WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.focusRefused	public var focusR
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.focusRequests	public var focusRequests: [WindowId] = []
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.focusedMonitor	public func focusedMonitor() -> MonitorId?
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.focusedWindowID	public var focusedWindowID: WindowId?
-WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.heldReveal	public var heldReveal: (() -> Void)?
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.heldRaise	public var heldRaise: (() -> Void)?
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.holds	public var holds: [PluginHoldSpec] = []
-WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.holdsReveals	public var holdsReveals = false
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.holdsRaises	public var holdsRaises = false
 WmSelfTests	WmSelfTests	plugin	init	FakePluginHost.init	public init()
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.isFloatingWindow	public func isFloatingWindow(_ id: WindowId) -> Bool
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.isPanelWindow	public func isPanelWindow(_ id: WindowId) -> Bool
@@ -699,6 +693,8 @@ WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.parkFrame	public func parkFra
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.pointer	public var pointer: Point?
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.pointerLocation	public func pointerLocation() -> Point?
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.pointers	public var pointers: [PluginPointerSpec] = []
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.raise	public func raise(_ windows: [WindowId], over subjects: [WindowId], on monitor: MonitorId, then: @escaping () -> Void)
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.raises	public var raises: [(windows: [WindowId], subjects: [WindowId], monitor: MonitorId)] = []
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.records	public var records: [WindowId: WindowRecord] = [:]
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.refusals	public var refusals: [String] = []
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.register	public func register(window id: WindowId, frame: Box, pid: pid_t = 111)
@@ -715,8 +711,6 @@ WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.requestFocus	@discardableResu
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.reservedFills	public var reservedFills: [(action: FillAction, monitor: MonitorId)] = []
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.reservedRegionMonitor	public func reservedRegionMonitor(window: WindowId?, at point: Point?) -> MonitorId?
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.reservedRegionMonitor	public var reservedRegionMonitor: MonitorId?
-WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.reveal	public func reveal(_ requests: [RevealRequest], on monitor: MonitorId, then: @escaping () -> Void)
-WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.reveals	public var reveals: [RevealRequest] = []
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.setLayoutPinFill	@discardableResult public func setLayoutPinFill(_ action: FillAction, monitor: MonitorId, workspaceIndex: Int) -> Bool
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.setOverlayRetreat	public func setOverlayRetreat(on: Bool, monitorID: MonitorId)
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.setReservedRegionFill	public func setReservedRegionFill(_ action: FillAction, on monitor: MonitorId)

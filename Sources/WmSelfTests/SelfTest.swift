@@ -165,6 +165,7 @@ public struct SelfTest {
         test.frameVerificationContracts()
         test.refusedFrameRetriesOnNextPublication()
         test.giveUpKeepsANewerPublicationInTheCache()
+        test.glideDropsThePendingVerification()
         test.frameRetryKeepsTheSizeThatLanded()
         test.selfTestTraceIsolationContract()
         test.traceRotationContracts()

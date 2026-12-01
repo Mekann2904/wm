@@ -27,6 +27,7 @@ extension Engine {
     func raiseFloatersAboveTiled(after record: WindowRecord) {
         guard let raw = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
         else { return }
+
         var elements: [WindowId: AXUIElement] = [:]
         var frontToBack: [StackingPass.Surface] = []
         for snapshot in AXKernel.parseWindowList(raw) {

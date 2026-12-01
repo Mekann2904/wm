@@ -50,6 +50,9 @@ final class FrameApplier {
         private var verifyAttempts: [WindowId: Int] = [:]
         private var verifyWake: DispatchWorkItem?
         private var drainScheduled = false
+        private var streaming: [WindowId: (item: Item, landing: UInt64)] = [:]
+        private var landings: [WindowId: UInt64] = [:]
+        private var streamScheduled = false
         private var stopped = false
 
         init(owner: FrameApplier, lane: AXKernel.ApplicationLane) {
@@ -65,6 +68,10 @@ final class FrameApplier {
                 return
             }
             guard item.ticket.isValid else { stateLock.unlock(); return }
+            if item.verifiable {
+                landings[id, default: 0] += 1
+                streaming[id] = nil
+            }
             if latest[id]?.frame != item.frame {
                 retryCounts[id] = 0
                 verifyAttempts[id] = nil
@@ -83,13 +90,89 @@ final class FrameApplier {
             }
         }
 
+        /// One frame of a glide: the newest frame of the window replaces the one
+        /// waiting, and nothing is read back. The landing goes through `enqueue`,
+        /// and a glide frame queued before it is dropped after it.
+        func stream(_ item: Item) {
+            let id = item.record.windowID
+            stateLock.lock()
+            guard !stopped, item.lifetime.isValid else {
+                stateLock.unlock()
+                return
+            }
+            streaming[id] = (item, landings[id, default: 0])
+            let shouldSchedule = !streamScheduled
+            if shouldSchedule { streamScheduled = true }
+            stateLock.unlock()
+            if shouldSchedule {
+                lane.async { [weak self] in self?.drainStream() }
+            }
+        }
+
+        private func drainStream() {
+            stateLock.lock()
+            let queued = streaming
+            streaming.removeAll()
+            streamScheduled = false
+            let isStopped = stopped
+            let landed = landings
+            stateLock.unlock()
+            guard !isStopped else { return }
+            let work = queued.filter { $0.value.item.lifetime.isValid && $0.value.landing == landed[$0.key, default: 0] }
+            let callTimeout = InteractionLatencyPolicy.frameCallTimeout(callCount: work.count)
+            for (id, entry) in work.sorted(by: { $0.value.item.frame.x < $1.value.item.frame.x }) {
+                let item = entry.item
+                guard let owner else { continue }
+                let previous = owner.lastWrittenBox(id)
+                AXKernel.applyMessagingTimeout(item.record.element, seconds: callTimeout)
+                let outcome = owner.applyFrame(
+                    item.record,
+                    item.frame,
+                    previous,
+                    item.anchoredRight && FrameApplier.anchoredRightMovesFirst(reference: previous ?? item.record.frame, target: item.frame),
+                    false,
+                    false
+                )
+                AXKernel.applyMessagingTimeout(item.record.element)
+                if outcome.applied {
+                    owner.recordLastWritten(id, item.frame)
+                } else {
+                    owner.invalidate(id)
+                }
+            }
+        }
+
         func forget(window id: WindowId) { forget(windows: [id]) }
+
+        /// A glide takes the window over: a write still queued or awaiting its
+        /// verification is dropped, since it would read a glide frame back, call
+        /// it a mismatch and rewrite the old frame under the glide.
+        func glide(id: WindowId) {
+            stateLock.lock()
+            guard desired[id] != nil || latest[id] != nil || pendingRetries[id] != nil
+                || verifyAt[id] != nil || verifyAttempts[id] != nil
+            else {
+                stateLock.unlock()
+                return
+            }
+            desired[id] = nil
+            latest[id] = nil
+            retryCounts[id] = nil
+            pendingRetries[id] = nil
+            verifyAt[id] = nil
+            verifyAttempts[id] = nil
+            scheduleRetryWakeLocked()
+            scheduleVerifyWakeLocked()
+            stateLock.unlock()
+            owner?.clearPending(id)
+        }
 
         func forget(windows ids: Set<WindowId>) {
             stateLock.lock()
             for id in ids {
                 desired[id] = nil
                 latest[id] = nil
+                streaming[id] = nil
                 retryCounts[id] = nil
                 pendingRetries[id] = nil
                 verifyAt[id] = nil
@@ -106,6 +189,7 @@ final class FrameApplier {
             stopped = true
             let ids = Set(desired.keys).union(pendingRetries.keys)
             desired.removeAll()
+            streaming.removeAll()
             pendingRetries.removeAll()
             verifyAt.removeAll()
             verifyAttempts.removeAll()
@@ -127,6 +211,7 @@ final class FrameApplier {
                 verifyWake = nil
                 verifyAt.removeAll()
                 verifyAttempts.removeAll()
+                streaming.removeAll()
                 var pending = pendingRetries.mapValues(\.item)
                 for (id, item) in desired { pending[id] = item }
                 pendingRetries.removeAll()
@@ -574,6 +659,34 @@ final class FrameApplier {
         )
     }
 
+    /// A glide's frame: written once, newest first, never read back.
+    func stream(_ record: WindowRecord, frame: Box, anchoredRight: Bool = false) {
+        lanesLock.lock()
+        guard acceptingWrites else {
+            lanesLock.unlock()
+            return
+        }
+        let writer: ApplicationWriter
+        if let existing = writers[record.pid] {
+            writer = existing
+        } else {
+            writer = ApplicationWriter(owner: self, lane: AXKernel.lane(for: record.pid))
+            writers[record.pid] = writer
+        }
+        lanesLock.unlock()
+
+        cacheLock.lock()
+        windowPids[record.windowID] = record.pid
+        let lifetime = writeLifetimes[record.windowID] ?? WriteTicket()
+        writeLifetimes[record.windowID] = lifetime
+        cacheLock.unlock()
+        registerEcho(record.windowID)
+        writer.glide(id: record.windowID)
+        writer.stream(
+            Item(ticket: lifetime, lifetime: lifetime, record: record, frame: frame, verifiable: false, anchoredRight: anchoredRight, forceSize: false, sizeWritten: false)
+        )
+    }
+
     func cancelPending(windowIDs: Set<WindowId>) {
         var byPID: [pid_t: Set<WindowId>] = [:]
         cacheLock.lock()
@@ -654,6 +767,13 @@ final class FrameApplier {
     private func recordLastWritten(_ id: WindowId, _ box: Box, ticket: WriteTicket) {
         cacheLock.lock()
         guard ticket.isValid else { cacheLock.unlock(); return }
+        lastWritten[id] = box
+        lastWrittenAt[id] = CFAbsoluteTimeGetCurrent()
+        cacheLock.unlock()
+    }
+
+    private func recordLastWritten(_ id: WindowId, _ box: Box) {
+        cacheLock.lock()
         lastWritten[id] = box
         lastWrittenAt[id] = CFAbsoluteTimeGetCurrent()
         cacheLock.unlock()

@@ -75,6 +75,8 @@ extension Engine {
             || last.height.rounded() != next.height.rounded()
     }
 
+    /// A glide's frame: newest first, written once, never read back. The
+    /// landing is an `applyFrame`, which is verified.
     func dispatchFrame(id: WindowId, frame: Box, on monitor: MonitorId) -> Bool {
         guard let record = catalog.records[id] else { return false }
         if frameWriteSuppressed(record, to: monitor) {
@@ -82,7 +84,7 @@ extension Engine {
         }
         guard Engine.frameIsVisiblyNew(lastApplied[id], frame) else { return true }
         lastApplied[id] = frame
-        applier.enqueue(record, frame: frame, anchoredRight: isPanelWindow(id))
+        applier.stream(record, frame: frame, anchoredRight: isPanelWindow(id))
         return true
     }
 

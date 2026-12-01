@@ -216,18 +216,14 @@ public class FakePluginHost: PluginHost {
         )
     }
 
-    public var reveals: [RevealRequest] = []
-    public var holdsReveals = false
-    public var heldReveal: (() -> Void)?
+    public var raises: [(windows: [WindowId], subjects: [WindowId], monitor: MonitorId)] = []
+    public var holdsRaises = false
+    public var heldRaise: (() -> Void)?
 
-    public func reveal(_ requests: [RevealRequest], on monitor: MonitorId, then: @escaping () -> Void) {
-        reveals.append(contentsOf: requests)
-        for request in requests {
-            applyFrame(request.id, request.approach, on: monitor, forceSize: false)
-            applyFrame(request.id, request.target, on: monitor, forceSize: false)
-        }
-        if holdsReveals {
-            heldReveal = then
+    public func raise(_ windows: [WindowId], over subjects: [WindowId], on monitor: MonitorId, then: @escaping () -> Void) {
+        raises.append((windows, subjects, monitor))
+        if holdsRaises {
+            heldRaise = then
             return
         }
         then()

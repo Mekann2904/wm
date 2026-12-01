@@ -119,9 +119,11 @@ public protocol PluginHost: AnyObject {
     @discardableResult func add(hold: PluginHoldSpec) -> Bool
     @discardableResult func add(pointer: PluginPointerSpec) -> Bool
     func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool)
-    /// Raises each request's `covers` above it, writes `approach` then `target`, and
-    /// runs `then` on the main queue once every write has drained.
-    func reveal(_ requests: [RevealRequest], on monitor: MonitorId, then: @escaping () -> Void)
+    /// Raises `windows` above the glide's `subjects` on `monitor`, kept there
+    /// until the glide settles, then runs `then` on the main queue.
+    func raise(_ windows: [WindowId], over subjects: [WindowId], on monitor: MonitorId, then: @escaping () -> Void)
+    /// Queues one frame of a glide: the newest frame of the window wins, nothing
+    /// is read back; the landing is an `applyFrame`.
     func dispatchFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId) -> Bool
     func parkFrame(for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner?) -> Box
     func parkFrame(windowSize: (width: Double, height: Double), monitor: MonitorInfo, corner: ParkCorner?) -> Box

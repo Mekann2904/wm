@@ -1,7 +1,6 @@
 import AppKit
 import Foundation
 import WmCore
-import QuartzCore
 
 final class TransitionTicker {
     final class Target: NSObject {
@@ -12,7 +11,6 @@ final class TransitionTicker {
     }
 
     private let target = Target()
-    private var link: CADisplayLink?
     private var timer: Timer?
 
     init() {}
@@ -21,38 +19,35 @@ final class TransitionTicker {
         target.handler = handler
     }
 
+    /// Steps far faster than the display: the windows of a glide then reach the
+    /// window server within a step of each other, whatever frame boundary falls
+    /// between their writes.
     func start() {
-        guard link == nil, timer == nil else { return }
-        if let screen = NSScreen.main {
-            let link = screen.displayLink(target: target, selector: #selector(Target.fire))
-            link.add(to: RunLoop.main, forMode: RunLoop.Mode.common)
-            self.link = link
-        } else {
-            let timer = Timer(
-                timeInterval: 1.0 / 60.0,
-                target: target,
-                selector: #selector(Target.fire),
-                userInfo: nil,
-                repeats: true
-            )
-            RunLoop.main.add(timer, forMode: .common)
-            self.timer = timer
+        guard timer == nil else { return }
+        let timer = Timer(timeInterval: Animator.stepInterval, repeats: true) { [target] _ in
+            target.fire()
         }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
     }
 
     func stop() {
-        link?.invalidate()
-        link = nil
         timer?.invalidate()
         timer = nil
     }
 }
 
 final class Animator {
+    /// One window's motion: the camera's frames run `from` to `glideTo`; `to` is
+    /// the landing, the parked frame for an exit through a shared edge. `written`
+    /// maps a camera frame to the frame the window server sees, nil once the
+    /// window is hidden and the landing applies at once.
     struct Entry {
         let id: WindowId
         let from: Box
         let to: Box
+        let glideTo: Box
+        let written: ((Box) -> Box?)?
         var consecutiveFailures = 0
         var velocity: Double = 0
         let draw: ((Box) -> Void)?
@@ -65,12 +60,23 @@ final class Animator {
             id = entry.id
             from = entry.from
             to = entry.to
+            glideTo = entry.to
+            written = nil
             self.draw = draw
         }
 
+        init(_ step: PanSlidePlan.Step) {
+            id = step.id
+            from = step.from
+            to = step.landing
+            glideTo = step.glideTo
+            written = step.written(_:)
+            draw = nil
+        }
+
         var signedTravel: Double {
-            let dx = to.x - from.x
-            let dy = to.y - from.y
+            let dx = glideTo.x - from.x
+            let dy = glideTo.y - from.y
             return abs(dx) >= abs(dy) ? dx : dy
         }
 
@@ -264,11 +270,11 @@ final class Animator {
         }
     }
 
-    static let frameRateFloor: CFTimeInterval = 1.0 / 60.0
+    static let stepInterval: CFTimeInterval = 0.001
 
     static func tickAllowed(now: CFTimeInterval, lastTickAt: CFTimeInterval?) -> Bool {
         guard let lastTickAt else { return true }
-        return now - lastTickAt >= frameRateFloor
+        return now - lastTickAt >= stepInterval
     }
 
     var lastTickAt: CFTimeInterval?
@@ -306,8 +312,12 @@ final class Animator {
                 let eased = animation.easing.value(min(max(progress, 0), 1))
                 var surviving: [Entry] = []
                 for var entry in animation.entries {
-                    let frame = progress >= 1 ? entry.to : Interpolation.box(entry.from, entry.to, eased)
-                    if advance(&entry, to: frame, on: animation.monitor) {
+                    let camera = Interpolation.box(entry.from, entry.glideTo, eased)
+                    if progress >= 1 || entry.written?(camera) == nil && entry.written != nil {
+                        _ = apply(entry, entry.to, animation.monitor)
+                        continue
+                    }
+                    if advance(&entry, to: entry.written?(camera) ?? camera, on: animation.monitor) {
                         surviving.append(entry)
                     }
                 }
@@ -326,8 +336,12 @@ final class Animator {
                         _ = apply(entry, entry.to, animation.monitor)
                         continue
                     }
-                    let frame = Interpolation.box(entry.from, entry.to, progress)
-                    if advance(&entry, to: frame, on: animation.monitor) {
+                    let camera = Interpolation.box(entry.from, entry.glideTo, progress)
+                    if entry.written?(camera) == nil && entry.written != nil {
+                        _ = apply(entry, entry.to, animation.monitor)
+                        continue
+                    }
+                    if advance(&entry, to: entry.written?(camera) ?? camera, on: animation.monitor) {
                         surviving.append(entry)
                     }
                 }

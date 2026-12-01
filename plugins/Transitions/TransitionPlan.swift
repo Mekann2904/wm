@@ -43,9 +43,18 @@ struct PanSlidePlan {
                     width: step.from.width,
                     height: step.from.height
                 )
+                // Only a column that still glides over the slot uncovers it gradually.
+                // The entering window cannot cover itself, and a snapped exit is already gone.
                 covers[step.id] = steps.compactMap { other in
-                    guard case .sliding = other.edge, other.from.overlaps(target) else { return nil }
-                    return other.id
+                    guard other.from.overlaps(target) else { return nil }
+                    switch other.edge {
+                    case .sliding:
+                        return other.id
+                    case let .exiting(side) where !blocked.contains(side):
+                        return other.id
+                    case .entering, .exiting:
+                        return nil
+                    }
                 }
                 settled += 1
             case let .exiting(side) where blocked.contains(side):

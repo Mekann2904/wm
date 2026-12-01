@@ -215,6 +215,7 @@ final class Engine {
     }
 
     var lastLayoutBoxes: [WindowId: Box] = [:]
+    var lastPublishedViewport: [MonitorId: Double] = [:]
     private(set) var layoutGeneration: UInt = 0
     var frameEvidenceVersion: UInt = 0
     var followMouseMemo: (key: EngineFocusSupport.FollowMouseKey, context: EngineFocusSupport.FollowMouseContext)?

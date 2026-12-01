@@ -329,9 +329,9 @@ func panSlidePlanRules(_ test: inout SelfTest) {
         return
     }
     test.check(
-        planRight.stages[3] == Box(x: 999, y: 0, width: 500, height: 800)
+        planRight.stages[3] == Box(x: 1000, y: 0, width: 500, height: 800)
             && enter.from == planRight.stages[3] && enter.to == slot1,
-        "pan plan: entering column stages at the right edge and slides in"
+        "pan plan: entering column starts one travel beyond the right edge and slides in lockstep"
     )
     test.check(
         planRight.steps.first(where: { $0.id == 2 })?.from == slot1
@@ -354,8 +354,8 @@ func panSlidePlanRules(_ test: inout SelfTest) {
         isParked: parked
     )
     test.check(
-        planLeft.stages[1] == Box(x: -499, y: 0, width: 500, height: 800),
-        "pan plan: left pan stages the entering column at the left edge"
+        planLeft.stages[1] == Box(x: -500, y: 0, width: 500, height: 800),
+        "pan plan: left pan starts the entering column one travel beyond the left edge"
     )
     test.check(
         planLeft.steps.first(where: { $0.id == 3 })?.to
@@ -399,9 +399,9 @@ func panSlidePlanRules(_ test: inout SelfTest) {
         isParked: parked
     )
     test.check(
-        planMixed.stages[5] == Box(x: -499, y: 0, width: 500, height: 800)
-            && planMixed.stages[6] == Box(x: 999, y: 0, width: 500, height: 800),
-        "pan plan: mixed-affinity entrances stage on their own corner's side"
+        planMixed.stages[5] == Box(x: -1000, y: 0, width: 500, height: 800)
+            && planMixed.stages[6] == Box(x: 1500, y: 0, width: 500, height: 800),
+        "pan plan: without visible motion, entrances take their own corner's side one screen beyond"
     )
 
     let dockArea = Box(x: 0, y: 0, width: 742, height: 800)
@@ -415,8 +415,8 @@ func panSlidePlanRules(_ test: inout SelfTest) {
         isParked: parked
     )
     test.check(
-        planDockClosed.stages[6] == Box(x: 999, y: 0, width: 500, height: 800),
-        "pan plan: dock closed, an entering column stages at the MONITOR edge, not the tiling-area edge"
+        planDockClosed.stages[6] == Box(x: 1000, y: 0, width: 500, height: 800),
+        "pan plan: dock closed, an entering column starts beyond the MONITOR edge, not the tiling-area edge"
     )
 
     let slot = Box(x: 242, y: 0, width: 500, height: 800)
@@ -455,9 +455,9 @@ func panSlidePlanRules(_ test: inout SelfTest) {
         isParked: parked
     )
     test.check(
-        planDockLeft.stages[5] == Box(x: -499, y: 0, width: 500, height: 800)
+        planDockLeft.stages[5] == Box(x: -742, y: 0, width: 500, height: 800)
             && !planDockLeft.steps.isEmpty,
-        "pan plan: dock open, LEFT-affinity traffic keeps its edge sweep"
+        "pan plan: dock open, LEFT-affinity traffic keeps its glide from beyond the edge"
     )
 
     let wideParked = Box(x: -749, y: cornerLeft.y, width: 750, height: slot0.height)
@@ -465,11 +465,11 @@ func panSlidePlanRules(_ test: inout SelfTest) {
         targets: [9: slot0], current: [9: wideParked], area: area, screen: screen,
         dockOnRight: false, isParked: parked
     )
-    let wideStrip = Box(x: -749, y: slot0.y, width: 750, height: slot0.height)
+    let wideStrip = Box(x: -1000, y: slot0.y, width: 750, height: slot0.height)
     test.check(
         resizeOnEntry.stages[9] == wideStrip && resizeOnEntry.steps.first?.from == wideStrip
             && resizeOnEntry.steps.first?.to == slot0,
-        "glide: an entering window moves out of parking at its original size and resizes during the glide"
+        "glide: an entering window moves out of parking at its original size beyond the edge and resizes during the glide"
     )
 
     test.check(
@@ -575,7 +575,7 @@ func coverDecisionRules(_ test: inout SelfTest) {
     test.check(
         backwardRightSettled == 1 && backwardRight.steps.count == 2
             && leftEntry.flatMap(enteringSide) == .left
-            && leftEntry?.from == Box(x: -499, y: 0, width: 500, height: 800),
+            && leftEntry?.from == Box(x: -500, y: 0, width: 500, height: 800),
         "a right neighbour still glides the column entering from the free left edge"
     )
     test.check(
@@ -592,6 +592,17 @@ func coverDecisionRules(_ test: inout SelfTest) {
     test.check(
         wideEntering.approaches[9] == Box(x: 250, y: 0, width: 750, height: 800),
         "a parked 750 wide column lands at its parked size, anchored on the blocked edge"
+    )
+
+    let leftCornerEntry = TransitionPlan.glide(
+        targets: [1: cornerLeft, 2: slot0, 3: slot1], current: [1: slot0, 2: slot1, 3: cornerLeft],
+        area: area, screen: area, dockOnRight: false, panDirection: 1, isParked: parked
+    )
+    test.check(
+        leftCornerEntry.steps.first(where: { $0.id == 3 }).flatMap(enteringSide) == .right
+            && leftCornerEntry.stages[3] == Box(x: 1000, y: 0, width: 500, height: 800)
+            && leftCornerEntry.steps.first(where: { $0.id == 1 }).flatMap(exitingSide) == .left,
+        "the content direction, not the parking corner, decides the edge a window enters and leaves through"
     )
 
     var loneEntering = TransitionPlan.glide(

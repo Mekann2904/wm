@@ -31,7 +31,8 @@ public struct RevealRequest: Equatable {
 
 /// One relayout of a monitor's active workspace, as the engine resolved it.
 /// `targets` are the tiled frames, `snap` the windows that must land at once
-/// before the rest glide, `direction` the pan that caused it (0 when none),
+/// before the rest glide, `direction` the way the content moves (+1 to the
+/// left, -1 to the right, from the viewport's change; 0 when unknown),
 /// `area` the tiling area and `dockOnRight` whether the side panel reserves
 /// the right edge. `settled` runs once, with `true` when the motion was cut
 /// short.

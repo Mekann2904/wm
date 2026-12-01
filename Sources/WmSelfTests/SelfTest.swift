@@ -300,6 +300,7 @@ public struct SelfTest {
         test.wallpaperCacheRules()
         test.permissionBrokerRules()
         test.stackingPassRules()
+        test.viewportDirectionRules()
         test.panelMultiSlotCycle()
         test.panelReloadReconcilesSlots()
         test.panelTitleDecisionHoldsTiling()

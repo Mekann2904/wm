@@ -1,4 +1,5 @@
 @testable import WmCore
+import ApplicationServices
 import Foundation
 
 extension SelfTest {
@@ -37,6 +38,19 @@ extension SelfTest {
         check(
             StackingPass.revealRaises(covers: [1, 2, 7], frontToBack: [9, 3, 1, 8, 2]) == [7, 2, 1],
             "a reveal raises the covering windows back to front in their current order, strangers first"
+        )
+    }
+}
+
+extension SelfTest {
+    mutating func viewportDirectionRules() {
+        check(
+            Engine.viewportDirection(from: 1701, to: 4267) == 1 && Engine.viewportDirection(from: 4267, to: 1701) == -1,
+            "a viewport that grows moves the content left, one that shrinks moves it right"
+        )
+        check(
+            Engine.viewportDirection(from: nil, to: 1701) == 0 && Engine.viewportDirection(from: 1701, to: 1701.4) == 0,
+            "a viewport without a predecessor, or one that barely moved, gives no direction"
         )
     }
 }

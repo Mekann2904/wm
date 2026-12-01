@@ -36,6 +36,11 @@ extension Engine {
         transitionExtension?.landCover(on: monitor)
     }
 
+    static func viewportDirection(from old: Double?, to new: Double) -> Int {
+        guard let old, abs(new - old) > 0.5 else { return 0 }
+        return new > old ? 1 : -1
+    }
+
     func publishBoxes(
         monitor: MonitorInfo,
         animated: Bool,
@@ -45,6 +50,11 @@ extension Engine {
         guard !suspendedDisplays.contains(monitor.id) else { return [:] }
         landCover(on: monitor.id)
         let index = store.activeWorkspaceIndex(for: monitor.id)
+        let viewport = store.workspaces(for: monitor.id).indices.contains(index)
+            ? store.workspaces(for: monitor.id)[index].state.viewport : 0
+        let direction = panDirection != 0 ? panDirection
+            : Engine.viewportDirection(from: lastPublishedViewport[monitor.id], to: viewport)
+        lastPublishedViewport[monitor.id] = viewport
         guard animated, transitionsAnimate, let transitions = transitionExtension else {
             supersedePublication(on: monitor.id)
             parkPending(on: monitor.id)
@@ -68,7 +78,7 @@ extension Engine {
                 monitor: monitor,
                 targets: boxes,
                 snap: Set(boxes.keys).intersection(snap),
-                direction: panDirection,
+                direction: direction,
                 area: tilingArea(for: monitor),
                 dockOnRight: panelReservesWidth(on: monitor),
                 otherMonitors: store.monitors.filter { $0.id != monitor.id }.map(\.frame),

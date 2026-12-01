@@ -86,6 +86,30 @@ enum TransitionPlan {
         return frame.x + frame.width / 2 < area.x + area.width / 2 ? .left : .right
     }
 
+    /// How far the windows visible in both frames move, nil when none does.
+    static func contentTravel(
+        targets: [WindowId: Box],
+        current: [WindowId: Box],
+        isParked: (Box) -> Bool
+    ) -> Double? {
+        for (id, target) in targets {
+            guard let from = current[id], !isParked(from), !isParked(target), from.x != target.x else { continue }
+            return abs(target.x - from.x)
+        }
+        return nil
+    }
+
+    /// Where an entering window starts its glide: its target shifted back by the
+    /// content's travel, and never inside the screen.
+    static func entryStage(side: PanSlideSide, entry: Box, by travel: Double, screen: Box) -> Box {
+        switch side {
+        case .left:
+            return Box(x: min(entry.x - travel, screen.x - entry.width), y: entry.y, width: entry.width, height: entry.height)
+        case .right:
+            return Box(x: max(entry.x + travel, screen.x + screen.width), y: entry.y, width: entry.width, height: entry.height)
+        }
+    }
+
     static func glide(
         targets: [WindowId: Box],
         current: [WindowId: Box],
@@ -99,6 +123,12 @@ enum TransitionPlan {
         var entering: [PanSlidePlan.Step] = []
         var sliding: [PanSlidePlan.Step] = []
         var exiting: [PanSlidePlan.Step] = []
+        let travel = contentTravel(targets: targets, current: current, isParked: isParked)
+        func side(entering: Bool, frame: Box) -> PanSlideSide {
+            if panDirection > 0 { return entering ? .right : .left }
+            if panDirection < 0 { return entering ? .left : .right }
+            return parkedSide(frame, area: area)
+        }
         for (id, target) in targets {
             guard let from = current[id] else {
                 plan.snaps[id] = target
@@ -109,8 +139,7 @@ enum TransitionPlan {
             if fromParked, toParked {
                 plan.snaps[id] = target
             } else if toParked {
-                let side: PanSlideSide = panDirection > 0 ? .left
-                    : panDirection < 0 ? .right : parkedSide(target, area: area)
+                let side = side(entering: false, frame: target)
                 if dockOnRight, side == .right {
                     plan.snaps[id] = target
                 } else {
@@ -118,13 +147,12 @@ enum TransitionPlan {
                     exiting.append(.init(id: id, from: from, to: strip, edge: .exiting(side)))
                 }
             } else if fromParked {
-                let side: PanSlideSide = panDirection > 0 ? .right
-                    : panDirection < 0 ? .left : parkedSide(from, area: area)
+                let side = side(entering: true, frame: from)
                 if dockOnRight, side == .right {
                     plan.snaps[id] = target
                 } else {
                     let entry = Box(x: target.x, y: target.y, width: from.width, height: from.height)
-                    let staged = panEdgeFrame(side: side, box: entry, screen: screen)
+                    let staged = entryStage(side: side, entry: entry, by: travel ?? area.width, screen: screen)
                     plan.stages[id] = staged
                     entering.append(.init(id: id, from: staged, to: target, edge: .entering(side)))
                 }

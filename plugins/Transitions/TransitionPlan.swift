@@ -74,7 +74,8 @@ enum TransitionPlan {
                 if dockOnRight, side == .right {
                     plan.snaps[id] = target
                 } else {
-                    let staged = panEdgeFrame(side: side, box: target, screen: screen)
+                    let entry = Box(x: target.x, y: target.y, width: from.width, height: from.height)
+                    let staged = panEdgeFrame(side: side, box: entry, screen: screen)
                     plan.stages[id] = staged
                     entering.append(.init(id: id, from: staged, to: target))
                 }

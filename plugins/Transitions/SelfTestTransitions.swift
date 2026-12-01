@@ -313,6 +313,18 @@ func panSlidePlanRules(_ test: inout SelfTest) {
         "pan plan: dock open, LEFT-affinity traffic keeps its edge sweep"
     )
 
+    let wideParked = Box(x: -749, y: cornerLeft.y, width: 750, height: slot0.height)
+    let resizeOnEntry = TransitionPlan.glide(
+        targets: [9: slot0], current: [9: wideParked], area: area, screen: screen,
+        dockOnRight: false, isParked: parked
+    )
+    let wideStrip = Box(x: -749, y: slot0.y, width: 750, height: slot0.height)
+    test.check(
+        resizeOnEntry.stages[9] == wideStrip && resizeOnEntry.steps.first?.from == wideStrip
+            && resizeOnEntry.steps.first?.to == slot0,
+        "glide: an entering window moves out of parking at its original size and resizes during the glide"
+    )
+
     test.check(
         TransitionPlan.glide(targets: [9: slot0], current: [:], area: area, screen: area, dockOnRight: false, isParked: parked)
             .snaps == [9: slot0],

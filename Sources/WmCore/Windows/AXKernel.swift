@@ -323,15 +323,12 @@ public enum AXKernel {
         return parseWindowList(raw)
     }
 
-    /// Frames of the given windows straight from the window server. Asking for the whole list
-    /// costs most of a millisecond per call on a busy desktop (every window gets serialized);
-    /// the per-window query only serializes the ones asked for.
     static func windowServerFrames(_ ids: Set<WindowId>) -> [WindowId: Box] {
-        guard !ids.isEmpty else { return [:] }
-        let wanted = ids.map { CGWindowID(truncatingIfNeeded: $0) } as CFArray
-        guard let raw = CGWindowListCreateDescriptionFromArray(wanted) else { return [:] }
+        guard !ids.isEmpty,
+            let raw = CGWindowListCopyWindowInfo([], kCGNullWindowID)
+        else { return [:] }
         var frames: [WindowId: Box] = [:]
-        for snapshot in parseWindowList(raw) {
+        for snapshot in parseWindowList(raw) where ids.contains(snapshot.id) {
             guard let bounds = snapshot.bounds else { continue }
             frames[snapshot.id] = bounds
         }

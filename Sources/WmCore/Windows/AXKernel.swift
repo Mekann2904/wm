@@ -501,15 +501,34 @@ public enum FocusController {
             kAXFocusedWindowAttribute as CFString,
             record.element
         )
+        // Chromium apps expose AXFocusedWindow as read-only and answer a write
+        // with success, so the app's own report is the only evidence it moved.
+        var forcedMain = false
+        let reported = AXKernel.elementValue(record.appElement, kAXFocusedWindowAttribute as String)
+            .flatMap { AXKernel.windowIDIfWindow($0) }
+        if FocusController.needsMainFallback(reported: reported, target: record.windowID) {
+            AXUIElementSetAttributeValue(
+                record.element,
+                kAXMainAttribute as CFString,
+                kCFBooleanTrue
+            )
+            forcedMain = true
+        }
         let writeEnd = CFAbsoluteTimeGetCurrent()
         afterFocus(record)
+        let activateText = activated ? Trace.ms(activateStart, raiseStart) : "skip"
+        let raiseText = raised ? Trace.ms(raiseStart, writeStart) : "skip"
+        let writeText = Trace.ms(writeStart, writeEnd)
+        let reportedText = reported.map(String.init) ?? "nil"
         Trace.log(
-            "focus apply id=\(record.windowID) pid=\(record.pid)"
-                + " owner=\(record.ownerName)"
-                + " activate=\(activated ? Trace.ms(activateStart, raiseStart) : "skip")"
-                + " raise=\(raised ? Trace.ms(raiseStart, writeStart) : "skip")"
-                + " write=\(Trace.ms(writeStart, writeEnd))"
+            "focus apply id=\(record.windowID) pid=\(record.pid) owner=\(record.ownerName)"
+                + " activate=\(activateText) raise=\(raiseText) write=\(writeText)"
+                + " reported=\(reportedText) main=\(forcedMain)"
         )
+    }
+
+    static func needsMainFallback(reported: WindowId?, target: WindowId) -> Bool {
+        reported != target
     }
 
     static func focusAsync(

@@ -153,7 +153,7 @@ kAXLayoutPointForScreenPointParameterizedAttribute	excluded	widget	window の中
 kAXLayoutSizeForScreenSizeParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXLineForIndexParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXLinkedUIElementsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
-kAXMainAttribute	excluded	no-command	window を main にする command がない。
+kAXMainAttribute	handled	Windows/AXKernel.swift	Chromium の app は AXFocusedWindow を書けないので、main window でキーウィンドウを移す。
 kAXMainWindowAttribute	excluded	no-command	app の main window を読む command がない。
 kAXMarkerTypeAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXMarkerTypeDescriptionAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。

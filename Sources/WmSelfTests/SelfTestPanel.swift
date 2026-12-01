@@ -3297,6 +3297,19 @@ extension SelfTest {
             Engine.shouldProbeFrontmostFocus(focused: WindowId(10), focusedPid: nil, frontmostPid: 501),
             "a focused record that vanished probes"
         )
+
+        check(
+            FocusController.needsMainFallback(reported: WindowId(10), target: WindowId(11)),
+            "a key window the app did not adopt falls back to AXMain"
+        )
+        check(
+            !FocusController.needsMainFallback(reported: WindowId(11), target: WindowId(11)),
+            "an adopted key window skips the AXMain fallback"
+        )
+        check(
+            FocusController.needsMainFallback(reported: nil, target: WindowId(11)),
+            "an app that reports no key window falls back to AXMain"
+        )
     }
 
     mutating func panelSnapshotSurvivesPanelFocus() {

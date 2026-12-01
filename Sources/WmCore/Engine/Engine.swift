@@ -216,6 +216,7 @@ final class Engine {
 
     var lastLayoutBoxes: [WindowId: Box] = [:]
     var lastPublishedViewport: [MonitorId: Double] = [:]
+    var revealMasks: [MonitorId: RevealMask] = [:]
     private(set) var layoutGeneration: UInt = 0
     var frameEvidenceVersion: UInt = 0
     var followMouseMemo: (key: EngineFocusSupport.FollowMouseKey, context: EngineFocusSupport.FollowMouseContext)?
@@ -372,6 +373,7 @@ final class Engine {
     }
 
     func stopTransitions(on monitor: MonitorId? = nil, except windows: Set<WindowId> = []) {
+        releaseRevealMask(on: monitor)
         for (id, generation) in Array(coverGenerations) where monitor == nil || monitor == id {
             coverGenerations[id] = nil
             _ = publicationCoordinator.complete(generation, .cancelled)

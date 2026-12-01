@@ -1,7 +1,22 @@
 import ApplicationServices
 import Foundation
 
+struct RevealMask {
+    let subjects: Set<WindowId>
+    let covers: [WindowId]
+}
+
 extension Engine {
+    /// The windows a glide keeps above `id` while it uncovers them; empty when
+    /// `id` is not being revealed.
+    func revealCovers(for id: WindowId) -> [WindowId] {
+        revealMasks.values.first { $0.subjects.contains(id) }?.covers ?? []
+    }
+
+    func releaseRevealMask(on monitor: MonitorId?) {
+        if let monitor { revealMasks[monitor] = nil } else { revealMasks.removeAll() }
+    }
+
     func reveal(_ requests: [RevealRequest], on monitor: MonitorId, then: @escaping () -> Void) {
         let coverIDs = Set(requests.flatMap(\.covers))
         var order: [WindowId] = []
@@ -13,6 +28,7 @@ extension Engine {
             guard let record = catalog.records[id] else { continue }
             raised.append((id, record.pid, record.element))
         }
+        revealMasks[monitor] = RevealMask(subjects: Set(requests.map(\.id)), covers: raised.map(\.id))
         AXKernel.queue.async { [weak self] in
             for raise in raised {
                 AXKernel.lane(for: raise.pid).sync {

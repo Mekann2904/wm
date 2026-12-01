@@ -92,6 +92,7 @@ extension Engine {
         on monitor: MonitorId,
         landing: (() -> Void)? = nil
     ) {
+        releaseRevealMask(on: monitor)
         let outcome: PublicationOutcome = cancelled ? .cancelled : .committed
         switch publicationCoordinator.complete(generation, outcome) {
         case .commit, .fallback:

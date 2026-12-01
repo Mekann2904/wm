@@ -301,6 +301,7 @@ public struct SelfTest {
         test.permissionBrokerRules()
         test.stackingPassRules()
         test.viewportDirectionRules()
+        test.revealMaskRules()
         test.panelMultiSlotCycle()
         test.panelReloadReconcilesSlots()
         test.panelTitleDecisionHoldsTiling()

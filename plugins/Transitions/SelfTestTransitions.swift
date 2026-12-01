@@ -187,10 +187,16 @@ func panEdgeSlideRules(_ test: inout SelfTest) {
         from: Box(x: 1709, y: 65, width: 843, height: 1591),
         to: Box(x: 8, y: 65, width: 843, height: 1591)
     )
-    let displayed = PanEdgeSlide.following(target, target: target, referenceX: 438, reference: neighbor)
+    let steps: [PanSlidePlan.Step] = [
+        .init(id: neighbor.id, from: neighbor.from, to: neighbor.to, edge: .sliding),
+        .init(id: entry.id, from: entry.from, to: entry.to, edge: .entering(.right)),
+    ]
+    let travel = PanEdgeSlide.travel(of: steps)
+    let scene = PanEdgeSlide.sceneEntries(steps, travel: travel ?? 0)
     test.check(
-        displayed.x == 2139 && displayed.x - 438 == target.x - neighbor.to.x,
-        "an edge window keeps its column spacing even if the live frame lags the spring"
+        travel == -1701 && scene[1].from.x == 3410 && scene[1].to == target
+            && scene[1].from.x - scene[0].from.x == scene[1].to.x - scene[0].to.x,
+        "entering and visible columns share one displacement without changing their spacing"
     )
     animator.finishAllNow()
 }

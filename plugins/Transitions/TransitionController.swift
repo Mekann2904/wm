@@ -17,13 +17,16 @@ final class TransitionController: TransitionExtension {
         self.host = host
         self.captureEdgeEntries = captureEdgeEntries
         proxy = WorkspaceSlideProxy { [weak host] monitor in
-            guard let screen = NSScreen.screens.first(where: { screen in
-                let id = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
-                return id == monitor.id
-            }) else { return nil }
-            return host?.desktopImage(for: screen)
+            host.flatMap { Self.desktopImage(on: monitor, host: $0) }
         }
         animator = Self.makeAnimator(host: host, duration: duration, easing: easing)
+    }
+
+    private static func desktopImage(on monitor: MonitorInfo, host: any PluginHost) -> CGImage? {
+        let screen = NSScreen.screens.first {
+            ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == monitor.id
+        }
+        return screen.flatMap { host.desktopImage(for: $0) }
     }
 
     private static func makeAnimator(host: any PluginHost, duration: Double, easing: BezierCurve) -> Animator {
@@ -66,11 +69,19 @@ final class TransitionController: TransitionExtension {
         )
         let blocked = TransitionPlan.blockedSides(
             of: publication.monitor.frame, others: publication.otherMonitors)
-        let edgeEntries = plan.steps.compactMap { step -> TransitionEntry? in
-            guard case let .entering(side) = step.edge, blocked.contains(side),
-                host.records[step.id] != nil else { return nil }
-            return TransitionEntry(id: step.id, from: step.from, to: step.to)
+        let crossesBlockedEdge = plan.steps.contains { step in
+            switch step.edge {
+            case let .entering(side), let .exiting(side): return blocked.contains(side)
+            case .sliding: return false
+            }
         }
+        let sceneSteps = plan.steps
+        let canCover = publication.snap.isEmpty && !publication.dockOnRight
+            && sceneSteps.allSatisfy { host.records[$0.id] != nil }
+            && !plan.snaps.values.contains { $0.overlaps(publication.area) }
+            && !host.records.values.contains {
+                $0.frame.overlaps(publication.area) && host.isFloatingWindow($0.windowID)
+            }
         if !blocked.isEmpty {
             let settled = plan.settleEdges(targets: publication.targets, blocked: blocked)
             if settled > 0 {
@@ -87,32 +98,22 @@ final class TransitionController: TransitionExtension {
             .map { Animator.Entry(TransitionEntry(id: $0.id, from: $0.from, to: $0.to)) }
         let token = UUID()
         revealTokens[monitor] = token
-        let begin: ([(TransitionEntry, CGImage)]?) -> Void = { [weak self] snapshots in
+        let begin: ([(TransitionEntry, CGImage)]?, CGImage?) -> Void = { [weak self] snapshots, wallpaper in
             guard let self, self.revealTokens[monitor] == token else { return }
-            for (id, frame) in plan.snaps {
-                self.host.applyFrame(id, frame, on: monitor, forceSize: false)
-            }
-            for (id, frame) in plan.stages {
-                self.host.applyFrame(id, frame, on: monitor, forceSize: false)
-            }
-            if let snapshots, !snapshots.isEmpty {
-                let landings = snapshots.map { entry, _ in
-                    RevealRequest(id: entry.id, approach: plan.approaches[entry.id] ?? entry.to,
-                                  target: entry.to, covers: [])
+            if let snapshots, let wallpaper, let driver = snapshots.first?.0 {
+                let landings = publication.targets.compactMap { id, target -> RevealRequest? in
+                    guard current[id] != target else { return nil }
+                    return RevealRequest(id: id, approach: plan.approaches[id] ?? target, target: target, covers: [])
                 }
-                let reference = entries.filter { entry in
-                    entry.from.overlaps(publication.area) && entry.to.overlaps(publication.area) && entry.from.x != entry.to.x
-                }.max { $0.travel < $1.travel }.map { TransitionEntry(id: $0.id, from: $0.from, to: $0.to) }
-                let slide = PanEdgeSlide(viewport: publication.area, snapshots: snapshots, landings: landings,
-                                         reference: reference)
+                let slide = PanEdgeSlide(viewport: publication.area, screen: publication.monitor.frame,
+                                         wallpaper: wallpaper, snapshots: snapshots, landings: landings)
                 self.edgeSlides[monitor] = slide
                 slide.show()
-                var drawn: [Animator.Entry] = []
-                for (entry, _) in snapshots {
-                    drawn.append(Animator.Entry(entry, draw: { [weak slide] in slide?.follow(entry, at: $0) }))
-                }
+                let strip = Animator.Entry(driver, draw: { [weak slide] frame in
+                    slide?.draw(offset: frame.x - driver.from.x)
+                })
                 self.revealTokens[monitor] = nil
-                self.animator.animate(entries: entries + drawn, kind: .glide, on: monitor, timing: .spring) {
+                self.animator.animate(entries: [strip], kind: .glide, on: monitor, timing: .spring) {
                     [weak self, weak slide] cancelled in
                     guard let self, let slide, self.edgeSlides[monitor] === slide, !cancelled else {
                         publication.settled(true)
@@ -135,6 +136,12 @@ final class TransitionController: TransitionExtension {
                 }
                 return
             }
+            for (id, frame) in plan.snaps {
+                self.host.applyFrame(id, frame, on: monitor, forceSize: false)
+            }
+            for (id, frame) in plan.stages {
+                self.host.applyFrame(id, frame, on: monitor, forceSize: false)
+            }
             let start = { [weak self] in
                 guard let self, self.revealTokens[monitor] == token else { return }
                 self.revealTokens[monitor] = nil
@@ -148,10 +155,13 @@ final class TransitionController: TransitionExtension {
             }
             if requests.isEmpty { start() } else { self.host.reveal(requests, on: monitor, then: start) }
         }
-        if let captureEdgeEntries, !instant, !edgeEntries.isEmpty, !animator.inFlight(on: monitor) {
-            Task { @MainActor in begin(await captureEdgeEntries(edgeEntries)) }
+        if let captureEdgeEntries, !instant, crossesBlockedEdge, canCover, !animator.inFlight(on: monitor),
+            let travel = PanEdgeSlide.travel(of: sceneSteps),
+            let wallpaper = Self.desktopImage(on: publication.monitor, host: host) {
+            let scene = PanEdgeSlide.sceneEntries(sceneSteps, travel: travel)
+            Task { @MainActor in begin(await captureEdgeEntries(scene), wallpaper) }
         } else {
-            begin(nil)
+            begin(nil, nil)
         }
     }
 

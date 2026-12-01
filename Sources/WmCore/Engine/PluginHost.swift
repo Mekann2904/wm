@@ -189,6 +189,10 @@ final class PluginHostHandle: PluginHost {
         engine.applyFrame(id, frame, on: monitor, forceSize: forceSize)
     }
 
+    func reveal(_ requests: [RevealRequest], on monitor: MonitorId, then: @escaping () -> Void) {
+        engine.reveal(requests, on: monitor, then: then)
+    }
+
     func dispatchFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId) -> Bool {
         engine.dispatchFrame(id: id, frame: frame, on: monitor)
     }

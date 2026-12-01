@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import Foundation
 @testable import WmCore
 
@@ -9,16 +10,18 @@ import Foundation
 public class FakePluginHost: PluginHost {
     public final class Decorations: WindowDecorationObservation {
         public var snapshot = WindowDecorationSnapshot()
+        public var parked: (Box) -> Bool = { _ in false }
         public func facts(for id: WindowId?) -> WindowDecorationFacts { WindowDecorationFacts() }
         public func hoverTarget(at point: Point?) -> WindowId? { nil }
         public func windowFrame(_ id: WindowId) -> Box? { nil }
-        public func isParked(_ frame: Box) -> Bool { false }
+        public func isParked(_ frame: Box) -> Bool { parked(frame) }
         public func interactionFrame() -> Box? { nil }
         public func observe(_ handler: @escaping (WindowDecorationEvent) -> Void) {}
     }
 
     public var monitors: [MonitorInfo] = []
-    public let windowDecorations: any WindowDecorationObservation = Decorations()
+    public let decorations = Decorations()
+    public var windowDecorations: any WindowDecorationObservation { decorations }
     public var focusedWindowID: WindowId?
     public var records: [WindowId: WindowRecord] = [:]
     public var workspacesByMonitor: [MonitorId: [Workspace]] = [:]
@@ -197,6 +200,37 @@ public class FakePluginHost: PluginHost {
 
     public func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool) {
         appliedFrames.append((id, frame, monitor, forceSize))
+    }
+
+    public func register(window id: WindowId, frame: Box, pid: pid_t = 111) {
+        let element = AXUIElementCreateSystemWide()
+        records[id] = WindowRecord(
+            windowID: id,
+            pid: pid,
+            element: element,
+            appElement: element,
+            ownerName: "Test",
+            title: "",
+            classification: .tiled,
+            frame: frame
+        )
+    }
+
+    public var reveals: [RevealRequest] = []
+    public var holdsReveals = false
+    public var heldReveal: (() -> Void)?
+
+    public func reveal(_ requests: [RevealRequest], on monitor: MonitorId, then: @escaping () -> Void) {
+        reveals.append(contentsOf: requests)
+        for request in requests {
+            applyFrame(request.id, request.approach, on: monitor, forceSize: false)
+            applyFrame(request.id, request.target, on: monitor, forceSize: false)
+        }
+        if holdsReveals {
+            heldReveal = then
+            return
+        }
+        then()
     }
 
     public func dispatchFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId) -> Bool {

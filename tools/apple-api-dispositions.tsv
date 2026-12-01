@@ -87,7 +87,7 @@ kAXDecrementAction	excluded	widget	window の中の部品の action。
 kAXIncrementAction	excluded	widget	window の中の部品の action。
 kAXPickAction	excluded	widget	window の中の部品の action。
 kAXPressAction	handled	Engine/EngineFocus.swift	close command が close button を press する。
-kAXRaiseAction	handled	Engine/EngineSelection.swift Engine/EngineStacking.swift Windows/AXKernel.swift	focus command が window を raise する。
+kAXRaiseAction	handled	Engine/EngineReveal.swift Engine/EngineSelection.swift Engine/EngineStacking.swift Windows/AXKernel.swift	focus command と glide 前の reveal が window を raise する。
 kAXShowAlternateUIAction	excluded	widget	window の中の部品の action。
 kAXShowDefaultUIAction	excluded	widget	window の中の部品の action。
 kAXShowMenuAction	excluded	widget	window の中の部品の action。

@@ -9,8 +9,29 @@ extension Feature: PluginSelfTests {
         { test in panSpringTiming(&test) },
         { test in panSlidePlanRules(&test) },
         { test in coverDecisionRules(&test) },
+        { test in revealControllerRules(&test) },
         { test in slideCacheEligibility(&test) },
     ]
+}
+
+private func isSliding(_ step: PanSlidePlan.Step) -> Bool {
+    if case .sliding = step.edge { return true }
+    return false
+}
+
+private func isExiting(_ step: PanSlidePlan.Step) -> Bool {
+    if case .exiting = step.edge { return true }
+    return false
+}
+
+private func enteringSide(_ step: PanSlidePlan.Step) -> PanSlideSide? {
+    if case let .entering(side) = step.edge { return side }
+    return nil
+}
+
+private func exitingSide(_ step: PanSlidePlan.Step) -> PanSlideSide? {
+    if case let .exiting(side) = step.edge { return side }
+    return nil
 }
 
 private final class Applied {
@@ -482,38 +503,110 @@ func coverDecisionRules(_ test: inout SelfTest) {
         )
     }
     test.check(
-        !TransitionPlan.abutsHorizontally(area, others: [left]) == false
-            && TransitionPlan.abutsHorizontally(area, others: [right])
-            && TransitionPlan.abutsHorizontally(area, others: [left, right]),
-        "pan symmetry: a display beside the screen is a horizontal neighbour"
+        TransitionPlan.blockedSides(of: area, others: [left]) == [.left],
+        "blocked sides: a display on the left blocks the left edge only"
     )
     test.check(
-        !TransitionPlan.abutsHorizontally(area, others: [above, below])
-            && !TransitionPlan.abutsHorizontally(area, others: []),
-        "pan symmetry: displays above or below the screen leave the edges animating"
+        TransitionPlan.blockedSides(of: area, others: [right]) == [.right],
+        "blocked sides: a display on the right blocks the right edge only"
+    )
+    test.check(
+        TransitionPlan.blockedSides(of: area, others: [left, right]) == [.left, .right],
+        "blocked sides: displays on both sides block both edges"
+    )
+    test.check(
+        TransitionPlan.blockedSides(of: area, others: [above, below]).isEmpty,
+        "blocked sides: displays above or below block nothing"
+    )
+    test.check(
+        TransitionPlan.blockedSides(of: area, others: []).isEmpty,
+        "blocked sides: no other display blocks nothing"
+    )
+    test.check(
+        TransitionPlan.blockedSides(of: area, others: [Box(x: 1000, y: 800, width: 1000, height: 800)]).isEmpty,
+        "blocked sides: a display to the right without vertical overlap blocks nothing"
     )
     var forwardPlan = plan(direction: 1)
     var backwardPlan = plan(direction: -1)
-    let forwardSettled = forwardPlan.settleEdges(targets: [1: cornerLeft, 2: slot0, 3: slot1])
-    let backwardSettled = backwardPlan.settleEdges(targets: [1: slot0, 2: slot1, 3: cornerRight])
+    let bothSides: Set<PanSlideSide> = [.left, .right]
+    let forwardSettled = forwardPlan.settleEdges(targets: [1: cornerLeft, 2: slot0, 3: slot1], blocked: bothSides)
+    let backwardSettled = backwardPlan.settleEdges(
+        targets: [1: slot0, 2: slot1, 3: cornerRight], blocked: bothSides)
     test.check(
         forwardSettled == 2 && backwardSettled == 2,
         "pan symmetry: both pan directions settle the same number of edges"
     )
     test.check(
         forwardPlan.steps.count == 1 && backwardPlan.steps.count == 1
-            && forwardPlan.steps.allSatisfy { $0.edge == .sliding },
+            && forwardPlan.steps.allSatisfy(isSliding),
         "pan symmetry: only the columns that stay on the screen animate"
     )
     test.check(
         forwardPlan.snaps.count == 1 && forwardPlan.arrivals.count == 1
             && backwardPlan.snaps.count == 1 && backwardPlan.arrivals.count == 1,
-        "pan symmetry: the leaving column parks at once and the entering one lands when the glide ends"
+        "pan symmetry: the leaving column parks at once and the entering one lands before the glide"
+    )
+    test.check(
+        forwardPlan.covers[3] == [2] && backwardPlan.covers[1] == [2],
+        "pan symmetry: the entering column is revealed under the column that covers its slot"
+    )
+
+    var forwardRight = plan(direction: 1)
+    let forwardRightSettled = forwardRight.settleEdges(
+        targets: [1: cornerLeft, 2: slot0, 3: slot1], blocked: [.right])
+    let rightExit = forwardRight.steps.first(where: { $0.id == 1 })
+    test.check(
+        forwardRightSettled == 1 && forwardRight.steps.count == 2
+            && forwardRight.steps.first(where: { $0.id == 2 }).map(isSliding) == true
+            && rightExit?.to == Box(x: -499, y: 0, width: 500, height: 800)
+            && rightExit.flatMap(exitingSide) == .left,
+        "a right neighbour keeps the sliding column and the left exit gliding"
+    )
+    test.check(
+        forwardRight.arrivals[3] == slot1 && forwardRight.approaches[3] == slot1
+            && forwardRight.covers[3] == [2] && forwardRight.snaps.isEmpty,
+        "a right neighbour lands the entering column in its slot under the sliding column"
+    )
+
+    var backwardRight = plan(direction: -1)
+    let backwardRightSettled = backwardRight.settleEdges(
+        targets: [1: slot0, 2: slot1, 3: cornerRight], blocked: [.right])
+    let leftEntry = backwardRight.steps.first(where: { $0.id == 1 })
+    test.check(
+        backwardRightSettled == 1 && backwardRight.steps.count == 2
+            && leftEntry.flatMap(enteringSide) == .left
+            && leftEntry?.from == Box(x: -499, y: 0, width: 500, height: 800),
+        "a right neighbour still glides the column entering from the free left edge"
+    )
+    test.check(
+        backwardRight.snaps[3] == cornerRight && backwardRight.arrivals.isEmpty,
+        "a right neighbour lands the column leaving through the blocked edge at once"
+    )
+
+    let wideParkedRight = Box(x: 999, y: cornerRight.y, width: 750, height: slot1.height)
+    var wideEntering = TransitionPlan.glide(
+        targets: [9: slot1], current: [9: wideParkedRight], area: area, screen: area,
+        dockOnRight: false, panDirection: 1, isParked: parked
+    )
+    _ = wideEntering.settleEdges(targets: [9: slot1], blocked: [.right])
+    test.check(
+        wideEntering.approaches[9] == Box(x: 250, y: 0, width: 750, height: 800),
+        "a parked 750 wide column lands at its parked size, anchored on the blocked edge"
+    )
+
+    var loneEntering = TransitionPlan.glide(
+        targets: [3: slot1], current: [3: cornerRight], area: area, screen: area,
+        dockOnRight: false, isParked: parked
+    )
+    _ = loneEntering.settleEdges(targets: [3: slot1], blocked: [.right])
+    test.check(
+        loneEntering.covers[3]?.isEmpty == true,
+        "an entering column no sliding column covers is revealed without a raise"
     )
     let docked = plan(direction: 1, dockOnRight: true)
     test.check(
         docked.snaps.count == 1 && docked.steps.count == 2
-            && docked.steps.filter { $0.edge == .exiting }.count == 1,
+            && docked.steps.filter(isExiting).count == 1,
         "pan symmetry: the column entering behind the dock lands without animating"
     )
 }
@@ -538,4 +631,50 @@ func slideCacheEligibility(_ test: inout SelfTest) {
         WorkspaceSlide.cacheEligible(entry: offScreen, viewport: viewport),
         "an off-screen (incoming) window accepts the cached image"
     )
+}
+
+func revealControllerRules(_ test: inout SelfTest) {
+    let monitor = FakePluginHost.fixtureMonitor
+    let area = monitor.frame
+    let slot0 = Box(x: 0, y: 0, width: 500, height: 800)
+    let slot1 = Box(x: 500, y: 0, width: 500, height: 800)
+    let cornerLeft = Box(x: -499, y: 799, width: 500, height: 800)
+    let cornerRight = Box(x: 999, y: 799, width: 500, height: 800)
+    let host = FakePluginHost()
+    host.monitors = [monitor]
+    host.decorations.parked = { frame in
+        frame.y >= area.y + area.height - 30
+            && (frame.x + frame.width <= area.x + 2 || frame.x >= area.x + area.width - 2)
+    }
+    for (id, frame) in [(WindowId(1), slot0), (WindowId(2), slot1), (WindowId(3), cornerRight)] {
+        host.register(window: id, frame: frame)
+    }
+    host.holdsReveals = true
+    let controller = TransitionController(host: host, duration: 0.5, easing: .default())
+    controller.publish(
+        TransitionPublication(
+            monitor: monitor,
+            targets: [1: cornerLeft, 2: slot0, 3: slot1],
+            snap: [],
+            direction: 1,
+            area: area,
+            dockOnRight: false,
+            otherMonitors: [Box(x: 1000, y: 0, width: 1000, height: 800)],
+            settled: { _ in }
+        ))
+    test.check(
+        host.reveals.count == 1 && host.reveals.first?.id == 3
+            && host.reveals.first?.covers == [2] && host.reveals.first?.target == slot1,
+        "a blocked right edge hands the entering column to the reveal, under the column covering it"
+    )
+    test.check(
+        !controller.inFlight(on: monitor.id),
+        "the glide waits for the reveal to drain"
+    )
+    host.heldReveal?()
+    test.check(
+        controller.inFlight(on: monitor.id),
+        "the glide starts once the reveal drains"
+    )
+    controller.cancel(on: nil, except: [])
 }

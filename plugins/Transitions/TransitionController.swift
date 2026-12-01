@@ -56,33 +56,46 @@ final class TransitionController: TransitionExtension {
             panDirection: publication.direction,
             isParked: { [weak host] frame in host?.windowDecorations.isParked(frame) ?? false }
         )
-        if TransitionPlan.abutsHorizontally(publication.monitor.frame, others: publication.otherMonitors) {
-            let settled = plan.settleEdges(targets: publication.targets)
+        let blocked = TransitionPlan.blockedSides(
+            of: publication.monitor.frame, others: publication.otherMonitors)
+        if !blocked.isEmpty {
+            let settled = plan.settleEdges(targets: publication.targets, blocked: blocked)
             if settled > 0 {
                 let animated = Set<WindowId>(plan.steps.map { $0.id })
                 plan.stages = plan.stages.filter { animated.contains($0.key) }
             }
         }
-        for (id, frame) in plan.stages {
-            host.applyFrame(id, frame, on: monitor, forceSize: false)
+        let requests = plan.arrivals.compactMap { id, target -> RevealRequest? in
+            guard let covers = plan.covers[id], !covers.isEmpty else { return nil }
+            return RevealRequest(id: id, approach: plan.approaches[id] ?? target, target: target, covers: covers)
         }
         let entries = plan.steps
             .filter { host.records[$0.id] != nil }
             .map { Animator.Entry(TransitionEntry(id: $0.id, from: $0.from, to: $0.to)) }
-        animator.animate(
-            entries: entries,
-            kind: .glide,
-            on: monitor,
-            timing: .spring,
-            settled: { [weak host] cancelled in
-                for (id, frame) in plan.arrivals {
-                    host?.applyFrame(id, frame, on: monitor, forceSize: false)
+        let start: () -> Void = { [self] in
+            animator.animate(
+                entries: entries,
+                kind: .glide,
+                on: monitor,
+                timing: .spring,
+                settled: { [weak host] cancelled in
+                    for (id, frame) in plan.arrivals {
+                        host?.applyFrame(id, frame, on: monitor, forceSize: false)
+                    }
+                    publication.settled(cancelled)
                 }
-                publication.settled(cancelled)
-            }
-        )
+            )
+        }
         for (id, frame) in plan.snaps {
             host.applyFrame(id, frame, on: monitor, forceSize: false)
+        }
+        for (id, frame) in plan.stages {
+            host.applyFrame(id, frame, on: monitor, forceSize: false)
+        }
+        if requests.isEmpty {
+            start()
+        } else {
+            host.reveal(requests, on: monitor, then: start)
         }
     }
 

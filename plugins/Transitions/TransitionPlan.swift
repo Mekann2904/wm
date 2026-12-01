@@ -7,7 +7,9 @@ enum PanSlideSide {
 
 struct PanSlidePlan {
     enum Edge {
-        case entering, sliding, exiting
+        case entering(PanSlideSide)
+        case sliding
+        case exiting(PanSlideSide)
     }
 
     struct Step {
@@ -20,9 +22,11 @@ struct PanSlidePlan {
     var stages: [WindowId: Box] = [:]
     var snaps: [WindowId: Box] = [:]
     var arrivals: [WindowId: Box] = [:]
+    var approaches: [WindowId: Box] = [:]
+    var covers: [WindowId: [WindowId]] = [:]
     var steps: [Step] = []
 
-    mutating func settleEdges(targets: [WindowId: Box]) -> Int {
+    mutating func settleEdges(targets: [WindowId: Box], blocked: Set<PanSlideSide>) -> Int {
         var kept: [Step] = []
         var settled = 0
         for step in steps {
@@ -31,13 +35,23 @@ struct PanSlidePlan {
                 continue
             }
             switch step.edge {
-            case .entering:
+            case let .entering(side) where blocked.contains(side):
                 arrivals[step.id] = target
+                approaches[step.id] = Box(
+                    x: side == .right ? target.x + target.width - step.from.width : target.x,
+                    y: target.y,
+                    width: step.from.width,
+                    height: step.from.height
+                )
+                covers[step.id] = steps.compactMap { other in
+                    guard case .sliding = other.edge, other.from.overlaps(target) else { return nil }
+                    return other.id
+                }
                 settled += 1
-            case .exiting:
+            case let .exiting(side) where blocked.contains(side):
                 snaps[step.id] = target
                 settled += 1
-            case .sliding:
+            case .entering, .exiting, .sliding:
                 kept.append(step)
             }
         }
@@ -56,10 +70,14 @@ enum TransitionPlan {
         }
     }
 
-    static func abutsHorizontally(_ screen: Box, others: [Box]) -> Bool {
-        others.contains { other in
-            other.y < screen.y + screen.height && screen.y < other.y + other.height
+    static func blockedSides(of screen: Box, others: [Box]) -> Set<PanSlideSide> {
+        var blocked: Set<PanSlideSide> = []
+        for other in others {
+            guard other.y < screen.y + screen.height, screen.y < other.y + other.height else { continue }
+            if other.x + other.width <= screen.x + 2 { blocked.insert(.left) }
+            if other.x >= screen.x + screen.width - 2 { blocked.insert(.right) }
         }
+        return blocked
     }
 
     static func parkedSide(_ frame: Box, area: Box) -> PanSlideSide {
@@ -97,7 +115,7 @@ enum TransitionPlan {
                     plan.snaps[id] = target
                 } else {
                     let strip = panEdgeFrame(side: side, box: from, screen: screen)
-                    exiting.append(.init(id: id, from: from, to: strip, edge: .exiting))
+                    exiting.append(.init(id: id, from: from, to: strip, edge: .exiting(side)))
                 }
             } else if fromParked {
                 let side: PanSlideSide = panDirection > 0 ? .right
@@ -108,7 +126,7 @@ enum TransitionPlan {
                     let entry = Box(x: target.x, y: target.y, width: from.width, height: from.height)
                     let staged = panEdgeFrame(side: side, box: entry, screen: screen)
                     plan.stages[id] = staged
-                    entering.append(.init(id: id, from: staged, to: target, edge: .entering))
+                    entering.append(.init(id: id, from: staged, to: target, edge: .entering(side)))
                 }
             } else {
                 sliding.append(.init(id: id, from: from, to: target, edge: .sliding))

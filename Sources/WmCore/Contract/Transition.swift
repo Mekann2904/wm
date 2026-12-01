@@ -13,6 +13,22 @@ public struct TransitionEntry {
     }
 }
 
+/// An entering window the plugin wants landed beneath the windows that still
+/// cover its target: `approach` is written first (the target position at the
+/// parked size, anchored on the edge that faces the neighbour), then `target`.
+public struct RevealRequest: Equatable {
+    public let id: WindowId
+    public let approach: Box
+    public let target: Box
+    public let covers: [WindowId]
+    public init(id: WindowId, approach: Box, target: Box, covers: [WindowId]) {
+        self.id = id
+        self.approach = approach
+        self.target = target
+        self.covers = covers
+    }
+}
+
 /// One relayout of a monitor's active workspace, as the engine resolved it.
 /// `targets` are the tiled frames, `snap` the windows that must land at once
 /// before the rest glide, `direction` the pan that caused it (0 when none),

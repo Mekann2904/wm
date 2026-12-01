@@ -566,22 +566,28 @@ extension Engine {
     }
 
     public func closeFocusedWindow() {
-        defer { commit(at: .command) }
-        guard let id = focusedWindowID, let record = catalog.records[id] else { return }
-        focusArbiter.beginClose(id)
-        AXKernel.lane(for: record.pid).async { [weak self] in
-            guard let button = AXKernel.elementValue(
-                record.element,
-                kAXCloseButtonAttribute as String
-            ) else {
-                FileHandle.standardError.write(
-                    Data("[wm] close: window \(id) has no close button\n".utf8)
-                )
-                DispatchQueue.main.async { self?.focusArbiter.cancelClose(id) }
-                return
-            }
-            if AXUIElementPerformAction(button, kAXPressAction as CFString) != .success {
-                DispatchQueue.main.async { self?.focusArbiter.cancelClose(id) }
+        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier, pid != getpid() else { return }
+        let lane = AXKernel.lane(for: pid)
+        lane.async { [weak self] in
+            let app = AXUIElementCreateApplication(pid)
+            AXKernel.applyMessagingTimeout(app)
+            guard let window = AXKernel.elementValue(app, kAXFocusedWindowAttribute as String),
+                let id = AXKernel.windowIDIfWindow(window),
+                let button = AXKernel.elementValue(window, kAXCloseButtonAttribute as String)
+            else { return }
+            DispatchQueue.main.async {
+                guard let self, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
+                self.focusArbiter.beginClose(id)
+                self.commit(at: .command)
+                lane.async { [weak self] in
+                    guard FocusController.focusedWindow(of: app) == id,
+                        NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+                        AXUIElementPerformAction(button, kAXPressAction as CFString) == .success
+                    else {
+                        DispatchQueue.main.async { self?.focusArbiter.cancelClose(id) }
+                        return
+                    }
+                }
             }
         }
     }

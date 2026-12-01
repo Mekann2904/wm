@@ -20,7 +20,7 @@ extension SelfTest {
                 current.state = WorkspaceState(columns: hasSurvivor ? [[closing.windowID, survivor.windowID]] : [[closing.windowID]],
                                                focused: closing.windowID)
                 engine.focusedWindowID = closing.windowID
-                engine.closeFocusedWindow()
+                engine.focusArbiter.beginClose(closing.windowID)
                 if !focusArrivesFirst { engine.windowDestroyedNow(closing.windowID) }
                 engine.acknowledgeFocusReport(parked.windowID, acknowledgeWorkspace: true, reveal: false)
                 if focusArrivesFirst { engine.windowDestroyedNow(closing.windowID) }
@@ -53,7 +53,7 @@ extension SelfTest {
         _ = engine.resolveTargetBoxes(monitor: monitor, workspaceIndex: 0)
         let viewport = workspace.state.viewport
         engine.focusedWindowID = ids[2]
-        engine.closeFocusedWindow()
+        engine.focusArbiter.beginClose(ids[2])
         engine.windowDestroyedNow(ids[2])
         engine.acknowledgeFocusReport(ids[0], acknowledgeWorkspace: true, reveal: true)
         check(near(workspace.state.viewport, viewport) && engine.focusedWindowID == ids[1],

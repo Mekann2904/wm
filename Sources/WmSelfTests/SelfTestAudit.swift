@@ -312,7 +312,6 @@ extension SelfTest {
                 "focusWindowAt",
                 { _ = engine.focusWindow(at: Point(x: monitor.frame.x + 120, y: 120)) }
             ),
-            ("closeFocusedWindow", { engine.closeFocusedWindow() }),
             ("switchWorkspace", { _ = engine.switchWorkspace(monitorID: monitor.id, toIndex: 1) }),
             (
                 "switchToWorkspace",

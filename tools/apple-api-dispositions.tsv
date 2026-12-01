@@ -128,7 +128,7 @@ kAXFilenameAttribute	excluded	content	window が開く file。WM は app と sub
 kAXFocusedApplicationAttribute	covered	kAXFocusedWindowChangedNotification	frontmost は通知の pid で受け、属性では読まない。
 kAXFocusedAttribute	covered	kAXFocusedWindowAttribute	どの window が focus しているかは app の AXFocusedWindow で読む。
 kAXFocusedUIElementAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
-kAXFocusedWindowAttribute	handled	Windows/AXKernel.swift	frontmost の app の focused window を読む。
+kAXFocusedWindowAttribute	handled	Engine/EngineFocus.swift Windows/AXKernel.swift	frontmost の app の focused window を読む。
 kAXFrontmostAttribute	covered	kAXRaiseAction	app の活性化は NSRunningApplication.activate と AXRaise で行う。
 kAXFullScreenButtonAttribute	excluded	no-command	native fullscreen への切り替えを button からしない。状態は SDK 外の AXFullScreen 属性で読む。
 kAXGrowAreaAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。

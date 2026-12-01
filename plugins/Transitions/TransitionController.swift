@@ -7,9 +7,15 @@ final class TransitionController: TransitionExtension {
     private var animator: Animator
     private let proxy: WorkspaceSlideProxy
     private var revealTokens: [MonitorId: UUID] = [:]
+    private var edgeSlides: [MonitorId: PanEdgeSlide] = [:]
+    private let captureEdgeEntries: (([TransitionEntry]) async -> [(TransitionEntry, CGImage)]?)?
 
-    init(host: any PluginHost, duration: Double, easing: BezierCurve) {
+    init(
+        host: any PluginHost, duration: Double, easing: BezierCurve,
+        captureEdgeEntries: (([TransitionEntry]) async -> [(TransitionEntry, CGImage)]?)? = nil
+    ) {
         self.host = host
+        self.captureEdgeEntries = captureEdgeEntries
         proxy = WorkspaceSlideProxy { [weak host] monitor in
             guard let screen = NSScreen.screens.first(where: { screen in
                 let id = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
@@ -29,7 +35,7 @@ final class TransitionController: TransitionExtension {
     var instant: Bool { animator.instant }
 
     func inFlight(on monitor: MonitorId?) -> Bool {
-        animator.inFlight(on: monitor)
+        animator.inFlight(on: monitor) || (monitor.map { edgeSlides[$0] != nil } ?? !edgeSlides.isEmpty)
     }
 
     func coverActive(on monitor: MonitorId?) -> Bool {
@@ -38,6 +44,7 @@ final class TransitionController: TransitionExtension {
 
     func publish(_ publication: TransitionPublication) {
         let monitor = publication.monitor.id
+        landEdgeSlides(on: monitor)
         for id in publication.snap {
             if let box = publication.targets[id] {
                 host.applyFrame(id, box, on: monitor, forceSize: false)
@@ -59,6 +66,11 @@ final class TransitionController: TransitionExtension {
         )
         let blocked = TransitionPlan.blockedSides(
             of: publication.monitor.frame, others: publication.otherMonitors)
+        let edgeEntries = plan.steps.compactMap { step -> TransitionEntry? in
+            guard case let .entering(side) = step.edge, blocked.contains(side),
+                host.records[step.id] != nil else { return nil }
+            return TransitionEntry(id: step.id, from: step.from, to: step.to)
+        }
         if !blocked.isEmpty {
             let settled = plan.settleEdges(targets: publication.targets, blocked: blocked)
             if settled > 0 {
@@ -75,32 +87,62 @@ final class TransitionController: TransitionExtension {
             .map { Animator.Entry(TransitionEntry(id: $0.id, from: $0.from, to: $0.to)) }
         let token = UUID()
         revealTokens[monitor] = token
-        let start: () -> Void = { [weak self] in
+        let begin: ([(TransitionEntry, CGImage)]?) -> Void = { [weak self] snapshots in
             guard let self, self.revealTokens[monitor] == token else { return }
-            self.revealTokens[monitor] = nil
-            self.animator.animate(
-                entries: entries,
-                kind: .glide,
-                on: monitor,
-                timing: .spring,
-                settled: { [weak host] cancelled in
+            for (id, frame) in plan.snaps {
+                self.host.applyFrame(id, frame, on: monitor, forceSize: false)
+            }
+            for (id, frame) in plan.stages {
+                self.host.applyFrame(id, frame, on: monitor, forceSize: false)
+            }
+            if let snapshots, !snapshots.isEmpty {
+                let landings = snapshots.map { entry, _ in
+                    RevealRequest(id: entry.id, approach: plan.approaches[entry.id] ?? entry.to,
+                                  target: entry.to, covers: [])
+                }
+                let slide = PanEdgeSlide(viewport: publication.area, snapshots: snapshots, landings: landings)
+                self.edgeSlides[monitor] = slide
+                slide.show()
+                var drawn: [Animator.Entry] = []
+                for (entry, _) in snapshots {
+                    drawn.append(Animator.Entry(entry, draw: { [weak slide] in slide?.draw(entry.id, at: $0) }))
+                }
+                self.revealTokens[monitor] = nil
+                self.animator.animate(entries: entries + drawn, kind: .glide, on: monitor, timing: .spring) {
+                    [weak self, weak slide] cancelled in
+                    guard let self, let slide, self.edgeSlides[monitor] === slide, !cancelled else {
+                        publication.settled(true)
+                        return
+                    }
+                    self.host.reveal(slide.landings, on: monitor) { [weak self, weak slide] in
+                        guard let self, let slide, self.edgeSlides[monitor] === slide else {
+                            publication.settled(true)
+                            return
+                        }
+                        slide.hide()
+                        self.edgeSlides[monitor] = nil
+                        publication.settled(false)
+                    }
+                }
+                return
+            }
+            let start = { [weak self] in
+                guard let self, self.revealTokens[monitor] == token else { return }
+                self.revealTokens[monitor] = nil
+                self.animator.animate(entries: entries, kind: .glide, on: monitor, timing: .spring) {
+                    [weak host = self.host] cancelled in
                     for (id, frame) in plan.arrivals {
                         host?.applyFrame(id, frame, on: monitor, forceSize: false)
                     }
                     publication.settled(cancelled)
                 }
-            )
+            }
+            if requests.isEmpty { start() } else { self.host.reveal(requests, on: monitor, then: start) }
         }
-        for (id, frame) in plan.snaps {
-            host.applyFrame(id, frame, on: monitor, forceSize: false)
-        }
-        for (id, frame) in plan.stages {
-            host.applyFrame(id, frame, on: monitor, forceSize: false)
-        }
-        if requests.isEmpty {
-            start()
+        if let captureEdgeEntries, !instant, !edgeEntries.isEmpty, !animator.inFlight(on: monitor) {
+            Task { @MainActor in begin(await captureEdgeEntries(edgeEntries)) }
         } else {
-            host.reveal(requests, on: monitor, then: start)
+            begin(nil)
         }
     }
 
@@ -122,8 +164,19 @@ final class TransitionController: TransitionExtension {
         )
     }
 
+    private func landEdgeSlides(on monitor: MonitorId? = nil, except windows: Set<WindowId> = []) {
+        for id in Array(edgeSlides.keys) where monitor == nil || id == monitor {
+            guard let slide = edgeSlides.removeValue(forKey: id) else { continue }
+            for request in slide.landings where !windows.contains(request.id) {
+                host.applyFrame(request.id, request.target, on: id, forceSize: false)
+            }
+            slide.hide()
+        }
+    }
+
     func finishGlides(on monitor: MonitorId) {
         revealTokens[monitor] = nil
+        landEdgeSlides(on: monitor)
         animator.finishOtherKinds(than: .workspaceSlide, on: monitor)
     }
 
@@ -133,11 +186,14 @@ final class TransitionController: TransitionExtension {
 
     func cancel(on monitor: MonitorId?, except windows: Set<WindowId>) {
         if let monitor { revealTokens[monitor] = nil } else { revealTokens.removeAll() }
+        landEdgeSlides(on: monitor, except: windows)
         proxy.cancel(on: monitor)
         animator.finishAllNow(on: monitor, except: windows)
     }
 
     func displaysChanged(keeping monitors: Set<MonitorId>, prewarm changed: [MonitorInfo]) {
+        for id in Array(edgeSlides.keys) where !monitors.contains(id) { cancel(on: id, except: []) }
+        for id in Array(revealTokens.keys) where !monitors.contains(id) { revealTokens[id] = nil }
         proxy.prune(keeping: monitors)
         proxy.prewarm(monitors: changed)
     }
@@ -155,6 +211,8 @@ final class TransitionController: TransitionExtension {
     }
 
     func reload(duration: Double, easing: BezierCurve) {
+        revealTokens.removeAll()
+        landEdgeSlides()
         animator.finishAllNow()
         animator = Self.makeAnimator(host: host, duration: duration, easing: easing)
     }

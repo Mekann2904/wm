@@ -55,11 +55,17 @@ final class Animator {
         let to: Box
         var consecutiveFailures = 0
         var velocity: Double = 0
+        let draw: ((Box) -> Void)?
 
         init(_ entry: TransitionEntry) {
+            self.init(entry, draw: nil)
+        }
+
+        init(_ entry: TransitionEntry, draw: ((Box) -> Void)?) {
             id = entry.id
             from = entry.from
             to = entry.to
+            self.draw = draw
         }
 
         var signedTravel: Double {
@@ -153,7 +159,7 @@ final class Animator {
     private let now: () -> CFAbsoluteTime
     let duration: Double
     var instant: Bool { duration <= 0 }
-    private let apply: (Entry, Box, MonitorId) -> Bool
+    private let write: (Entry, Box, MonitorId) -> Bool
     private var running = false
 
     init(
@@ -165,7 +171,7 @@ final class Animator {
         self.duration = max(duration, 0)
         bezier = easing
         self.now = now
-        self.apply = apply
+        write = apply
         ticker = TransitionTicker()
         ticker.setHandler { [weak self] in
             self?.tick()
@@ -266,6 +272,14 @@ final class Animator {
     }
 
     var lastTickAt: CFTimeInterval?
+
+    private func apply(_ entry: Entry, _ frame: Box, _ monitor: MonitorId) -> Bool {
+        if let draw = entry.draw {
+            draw(frame)
+            return true
+        }
+        return write(entry, frame, monitor)
+    }
 
     private func advance(_ entry: inout Entry, to frame: Box, on monitor: MonitorId) -> Bool {
         if apply(entry, frame, monitor) {

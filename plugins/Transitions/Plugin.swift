@@ -10,7 +10,8 @@ public final class Feature: WmPlugin {
         controller = TransitionController(
             host: context.host,
             duration: context.config.animationDurationMs / 1000.0,
-            easing: context.config.bezier
+            easing: context.config.bezier,
+            captureEdgeEntries: WorkspaceSlide.capturePanEntries
         )
         _ = context.host.claim(transitionExtension: controller)
     }

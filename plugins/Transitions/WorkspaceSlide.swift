@@ -312,6 +312,21 @@ final class WorkspaceSlide {
         }
     }
 
+    static func capturePanEntries(_ entries: [Entry]) async -> [(Entry, CGImage)]? {
+        try? await withDeadline(0.18) {
+            let available = try await shareableWindows()
+            return try await withThrowingTaskGroup(of: (Entry, CGImage).self) { group in
+                for entry in entries {
+                    guard let window = available[entry.id] else { throw ProxyError.windowUnavailable(entry.id) }
+                    group.addTask { (entry, try await captureWindow(window)) }
+                }
+                var snapshots: [(Entry, CGImage)] = []
+                for try await snapshot in group { snapshots.append(snapshot) }
+                return snapshots
+            }
+        }
+    }
+
     static func prewarmSnapshots(of windows: [WindowId]) {
         guard !windows.isEmpty else { return }
         let blank = Box(x: 0, y: 0, width: 0, height: 0)

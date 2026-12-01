@@ -19,6 +19,10 @@ extension Engine {
 
     func reveal(_ requests: [RevealRequest], on monitor: MonitorId, then: @escaping () -> Void) {
         let coverIDs = Set(requests.flatMap(\.covers))
+        if coverIDs.isEmpty {
+            landRevealRequests(requests, on: monitor, then: then)
+            return
+        }
         var order: [WindowId] = []
         if let raw = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) {
             order = AXKernel.parseWindowList(raw).map(\.id)
@@ -43,12 +47,16 @@ extension Engine {
                 if let record = raised.last.flatMap({ self.catalog.records[$0.id] }) {
                     self.raiseFloatersAboveTiled(after: record)
                 }
-                self.revealWrites(requests.map { (id: $0.id, frame: $0.approach) }, on: monitor) {
-                    let landing = requests.filter { $0.target != $0.approach }
-                    guard !landing.isEmpty else { return then() }
-                    self.revealWrites(landing.map { (id: $0.id, frame: $0.target) }, on: monitor, then: then)
-                }
+                self.landRevealRequests(requests, on: monitor, then: then)
             }
+        }
+    }
+
+    private func landRevealRequests(_ requests: [RevealRequest], on monitor: MonitorId, then: @escaping () -> Void) {
+        revealWrites(requests.map { (id: $0.id, frame: $0.approach) }, on: monitor) {
+            let landing = requests.filter { $0.target != $0.approach }
+            guard !landing.isEmpty else { return then() }
+            self.revealWrites(landing.map { (id: $0.id, frame: $0.target) }, on: monitor, then: then)
         }
     }
 

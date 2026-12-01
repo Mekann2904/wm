@@ -7,6 +7,7 @@ extension Feature: PluginSelfTests {
         { test in animatorTickRules(&test) },
         { test in animatorSupersedeRules(&test) },
         { test in panSpringTiming(&test) },
+        { test in panEdgeSlideRules(&test) },
         { test in panSlidePlanRules(&test) },
         { test in coverDecisionRules(&test) },
         { test in revealControllerRules(&test) },
@@ -155,6 +156,33 @@ func animatorSupersedeRules(_ test: inout SelfTest) {
     test.check(!instant.inFlight(on: fixtureMonitor), "an instant motion is never in flight")
     RunLoop.main.run(until: Date().addingTimeInterval(0.01))
     test.check(landed, "an instant motion settles as committed")
+}
+
+func panEdgeSlideRules(_ test: inout SelfTest) {
+    let viewport = Box(x: 8, y: 65, width: 2544, height: 1591)
+    let staged = Box(x: 2560, y: 65, width: 843, height: 1591)
+    let target = Box(x: 1709, y: 65, width: 843, height: 1591)
+    let bounds = CGRect(x: 0, y: 0, width: viewport.width, height: viewport.height)
+    let entry = TransitionEntry(id: 1, from: staged, to: target)
+    var clock: Double = 1
+    var live: [Box] = []
+    var pictures: [Box] = []
+    let animator = Animator(duration: 0.1, easing: .default(), now: { clock }) { _, frame, _ in
+        live.append(frame)
+        return true
+    }
+    animator.animate(
+        entries: [Animator.Entry(entry), Animator.Entry(entry, draw: { pictures.append($0) })],
+        kind: .glide, on: fixtureMonitor, timing: .spring
+    )
+    clock += 0.10
+    animator.tick()
+    let start = PanEdgeSlide.localFrame(staged, in: viewport).intersection(bounds)
+    let middle = pictures.first.map { PanEdgeSlide.localFrame($0, in: viewport).intersection(bounds).width }
+    test.check(start.isNull && middle.map { $0 > 0 && $0 < 843 } == true,
+               "an edge image starts outside the display and slides through the clip")
+    test.check(live == pictures && pictures.count == 1, "the edge image and real windows use the same spring tick")
+    animator.finishAllNow()
 }
 
 func panSpringTiming(_ test: inout SelfTest) {

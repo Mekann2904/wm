@@ -34,5 +34,9 @@ extension SelfTest {
             !WindowCatalog.systemPromptBundleIdentifiers.contains("com.apple.finder"),
             "an app is never a system prompt owner"
         )
+        check(
+            StackingPass.revealRaises(covers: [1, 2, 7], frontToBack: [9, 3, 1, 8, 2]) == [7, 2, 1],
+            "a reveal raises the covering windows back to front in their current order, strangers first"
+        )
     }
 }

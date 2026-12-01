@@ -677,4 +677,22 @@ func revealControllerRules(_ test: inout SelfTest) {
         "the glide starts once the reveal drains"
     )
     controller.cancel(on: nil, except: [])
+    controller.publish(
+        TransitionPublication(
+            monitor: monitor,
+            targets: [1: cornerLeft, 2: slot0, 3: slot1],
+            snap: [],
+            direction: 1,
+            area: area,
+            dockOnRight: false,
+            otherMonitors: [Box(x: 1000, y: 0, width: 1000, height: 800)],
+            settled: { _ in }
+        ))
+    let waiting = host.heldReveal
+    controller.cancel(on: monitor.id, except: [])
+    waiting?()
+    test.check(
+        !controller.inFlight(on: monitor.id),
+        "a glide cancelled while its reveal waits never starts"
+    )
 }

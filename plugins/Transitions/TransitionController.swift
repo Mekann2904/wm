@@ -6,6 +6,7 @@ final class TransitionController: TransitionExtension {
     private let host: any PluginHost
     private var animator: Animator
     private let proxy: WorkspaceSlideProxy
+    private var revealTokens: [MonitorId: UUID] = [:]
 
     init(host: any PluginHost, duration: Double, easing: BezierCurve) {
         self.host = host
@@ -72,8 +73,12 @@ final class TransitionController: TransitionExtension {
         let entries = plan.steps
             .filter { host.records[$0.id] != nil }
             .map { Animator.Entry(TransitionEntry(id: $0.id, from: $0.from, to: $0.to)) }
-        let start: () -> Void = { [self] in
-            animator.animate(
+        let token = UUID()
+        revealTokens[monitor] = token
+        let start: () -> Void = { [weak self] in
+            guard let self, self.revealTokens[monitor] == token else { return }
+            self.revealTokens[monitor] = nil
+            self.animator.animate(
                 entries: entries,
                 kind: .glide,
                 on: monitor,
@@ -118,6 +123,7 @@ final class TransitionController: TransitionExtension {
     }
 
     func finishGlides(on monitor: MonitorId) {
+        revealTokens[monitor] = nil
         animator.finishOtherKinds(than: .workspaceSlide, on: monitor)
     }
 
@@ -126,6 +132,7 @@ final class TransitionController: TransitionExtension {
     }
 
     func cancel(on monitor: MonitorId?, except windows: Set<WindowId>) {
+        if let monitor { revealTokens[monitor] = nil } else { revealTokens.removeAll() }
         proxy.cancel(on: monitor)
         animator.finishAllNow(on: monitor, except: windows)
     }

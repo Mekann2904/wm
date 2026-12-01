@@ -16,6 +16,11 @@ enum StackingPass {
             return surface.systemPrompt
         }.reversed()
     }
+
+    static func revealRaises(covers: Set<WindowId>, frontToBack: [WindowId]) -> [WindowId] {
+        let listed = frontToBack.filter(covers.contains).reversed()
+        return covers.filter { !frontToBack.contains($0) } + listed
+    }
 }
 
 extension Engine {

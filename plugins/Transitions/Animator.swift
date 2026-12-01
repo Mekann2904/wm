@@ -54,12 +54,21 @@ final class Animator {
         let from: Box
         let to: Box
         var consecutiveFailures = 0
+        var velocity: Double = 0
 
         init(_ entry: TransitionEntry) {
             id = entry.id
             from = entry.from
             to = entry.to
         }
+
+        var signedTravel: Double {
+            let dx = to.x - from.x
+            let dy = to.y - from.y
+            return abs(dx) >= abs(dy) ? dx : dy
+        }
+
+        var travel: Double { abs(signedTravel) }
     }
 
     enum Kind {
@@ -67,11 +76,47 @@ final class Animator {
         case workspaceSlide
     }
 
+    enum Timing {
+        case curve
+        case spring
+    }
+
+    // Mass 1, critical damping, stiffness 800: the spring Rift and niri move a pan with.
+    // Motion under a pixel a frame reads as rest, so the pan settles there instead of at
+    // Rift's quarter pixel and the column waiting to land arrives with the others.
+    enum Spring {
+        static let stiffness: Double = 800
+        static let tolerance: Double = 2
+        static let omega: Double = stiffness.squareRoot()
+
+        static func progress(elapsed: Double, velocity: Double) -> Double {
+            let t = max(elapsed, 0)
+            return 1 - exp(-omega * t) * (1 + (omega - velocity) * t)
+        }
+
+        static func velocity(elapsed: Double, velocity: Double) -> Double {
+            let t = max(elapsed, 0)
+            return exp(-omega * t) * (velocity + omega * (omega - velocity) * t)
+        }
+
+        static func settled(progress: Double, velocity: Double, travel: Double) -> Bool {
+            guard travel != 0 else { return true }
+            return abs(1 - progress) * travel <= tolerance
+                && abs(velocity) * travel / omega <= tolerance
+        }
+
+        static func carriedVelocity(_ velocity: Double, from oldTravel: Double, to newTravel: Double) -> Double {
+            guard abs(newTravel) >= 1 else { return 0 }
+            return velocity * oldTravel / newTravel
+        }
+    }
+
     final class Animation {
         let startedAt: CFAbsoluteTime
         let duration: Double
         let easing: BezierCurve
         let kind: Kind
+        let timing: Timing
         let monitor: MonitorId
         var entries: [Entry]
         let settled: (Bool) -> Void
@@ -82,13 +127,16 @@ final class Animator {
             easing: BezierCurve,
             entries: [Entry],
             kind: Kind,
+            timing: Timing = .curve,
             monitor: MonitorId,
+            startedAt: CFAbsoluteTime,
             settled: @escaping (Bool) -> Void
         ) {
-            startedAt = CFAbsoluteTimeGetCurrent()
+            self.startedAt = startedAt
             self.duration = duration
             self.easing = easing
             self.kind = kind
+            self.timing = timing
             self.monitor = monitor
             self.entries = entries
             self.settled = settled
@@ -102,6 +150,7 @@ final class Animator {
     private var current: [MonitorId: Animation] = [:]
     private let ticker: TransitionTicker
     private let bezier: BezierCurve
+    private let now: () -> CFAbsoluteTime
     let duration: Double
     var instant: Bool { duration <= 0 }
     private let apply: (Entry, Box, MonitorId) -> Bool
@@ -110,10 +159,12 @@ final class Animator {
     init(
         duration: Double,
         easing: BezierCurve,
+        now: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent,
         apply: @escaping (Entry, Box, MonitorId) -> Bool
     ) {
         self.duration = max(duration, 0)
         bezier = easing
+        self.now = now
         self.apply = apply
         ticker = TransitionTicker()
         ticker.setHandler { [weak self] in
@@ -133,17 +184,32 @@ final class Animator {
         entries: [Entry],
         kind: Kind,
         on monitor: MonitorId,
+        timing: Timing = .curve,
         settled: @escaping (Bool) -> Void = { _ in }
     ) {
         precondition(Thread.isMainThread)
-        let carried = current[monitor]?.kind == kind ? Set(entries.map(\.id)) : []
+        let previous = current[monitor]
+        let carried = previous?.kind == kind ? Set(entries.map(\.id)) : []
+        var entries = entries
+        if timing == .spring, let previous, previous.kind == kind, previous.timing == .spring {
+            let elapsed = now() - previous.startedAt
+            for index in entries.indices {
+                guard let old = previous.entries.first(where: { $0.id == entries[index].id }) else { continue }
+                entries[index].velocity = Spring.carriedVelocity(
+                    Spring.velocity(elapsed: elapsed, velocity: old.velocity),
+                    from: old.signedTravel,
+                    to: entries[index].signedTravel
+                )
+            }
+        }
         finish(on: monitor, except: carried)
         guard !entries.isEmpty, duration > 0 else {
             for entry in entries {
                 _ = apply(entry, entry.to, monitor)
             }
             scheduleCompletion(Animation(
-                duration: 0, easing: bezier, entries: entries, kind: kind, monitor: monitor, settled: settled))
+                duration: 0, easing: bezier, entries: entries, kind: kind, timing: timing, monitor: monitor,
+                startedAt: now(), settled: settled))
             return
         }
 
@@ -152,7 +218,9 @@ final class Animator {
             easing: bezier,
             entries: entries,
             kind: kind,
+            timing: timing,
             monitor: monitor,
+            startedAt: now(),
             settled: settled
         )
         if !running {
@@ -199,37 +267,61 @@ final class Animator {
 
     var lastTickAt: CFTimeInterval?
 
+    private func advance(_ entry: inout Entry, to frame: Box, on monitor: MonitorId) -> Bool {
+        if apply(entry, frame, monitor) {
+            entry.consecutiveFailures = 0
+            return true
+        }
+        entry.consecutiveFailures += 1
+        guard entry.consecutiveFailures >= FailurePolicy.consecutiveFailureLimit else { return true }
+        _ = apply(entry, entry.to, monitor)
+        return false
+    }
+
     func tick() {
         precondition(Thread.isMainThread)
 
-        let now = CFAbsoluteTimeGetCurrent()
+        let now = self.now()
         guard Animator.tickAllowed(now: now, lastTickAt: lastTickAt) else { return }
         lastTickAt = now
         for (monitor, animation) in Array(current) {
             guard current[monitor] === animation else { continue }
-            let progress = animation.duration > 0 ? (now - animation.startedAt) / animation.duration : 1
-            let finished = progress >= 1
-            let eased = animation.easing.value(min(max(progress, 0), 1))
-            var surviving: [Entry] = []
-            for var entry in animation.entries {
-                let frame = finished ? entry.to : Interpolation.box(entry.from, entry.to, eased)
-                let ok = apply(entry, frame, animation.monitor)
-                if finished { continue }
-                if ok {
-                    entry.consecutiveFailures = 0
-                } else {
-                    entry.consecutiveFailures += 1
-                    if entry.consecutiveFailures >= FailurePolicy.consecutiveFailureLimit {
+            switch animation.timing {
+            case .curve:
+                let progress = animation.duration > 0 ? (now - animation.startedAt) / animation.duration : 1
+                let eased = animation.easing.value(min(max(progress, 0), 1))
+                var surviving: [Entry] = []
+                for var entry in animation.entries {
+                    let frame = progress >= 1 ? entry.to : Interpolation.box(entry.from, entry.to, eased)
+                    if advance(&entry, to: frame, on: animation.monitor) {
+                        surviving.append(entry)
+                    }
+                }
+                animation.entries = surviving
+                if progress >= 1, current[monitor] === animation {
+                    current[monitor] = nil
+                    scheduleCompletion(animation)
+                }
+            case .spring:
+                let elapsed = now - animation.startedAt
+                var surviving: [Entry] = []
+                for var entry in animation.entries {
+                    let progress = Spring.progress(elapsed: elapsed, velocity: entry.velocity)
+                    let velocity = Spring.velocity(elapsed: elapsed, velocity: entry.velocity)
+                    if Spring.settled(progress: progress, velocity: velocity, travel: entry.travel) {
                         _ = apply(entry, entry.to, animation.monitor)
                         continue
                     }
+                    let frame = Interpolation.box(entry.from, entry.to, progress)
+                    if advance(&entry, to: frame, on: animation.monitor) {
+                        surviving.append(entry)
+                    }
                 }
-                surviving.append(entry)
-            }
-            animation.entries = surviving
-            if finished, current[monitor] === animation {
-                current[monitor] = nil
-                scheduleCompletion(animation)
+                animation.entries = surviving
+                if surviving.isEmpty, current[monitor] === animation {
+                    current[monitor] = nil
+                    scheduleCompletion(animation)
+                }
             }
         }
         if current.isEmpty, running {

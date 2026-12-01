@@ -69,12 +69,18 @@ final class TransitionController: TransitionExtension {
         let entries = plan.steps
             .filter { host.records[$0.id] != nil }
             .map { Animator.Entry(TransitionEntry(id: $0.id, from: $0.from, to: $0.to)) }
-        animator.animate(entries: entries, kind: .glide, on: monitor, settled: { [weak host] cancelled in
-            for (id, frame) in plan.arrivals {
-                host?.applyFrame(id, frame, on: monitor, forceSize: false)
+        animator.animate(
+            entries: entries,
+            kind: .glide,
+            on: monitor,
+            timing: .spring,
+            settled: { [weak host] cancelled in
+                for (id, frame) in plan.arrivals {
+                    host?.applyFrame(id, frame, on: monitor, forceSize: false)
+                }
+                publication.settled(cancelled)
             }
-            publication.settled(cancelled)
-        })
+        )
         for (id, frame) in plan.snaps {
             host.applyFrame(id, frame, on: monitor, forceSize: false)
         }

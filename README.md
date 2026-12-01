@@ -127,7 +127,7 @@ The table lists each key, the field the key writes, and the number of product fi
 
 The sections are the root (before the first header), the core's `[layout]`, `[animation]`, `[overview]`, `[capture]`, `[border]`, `[border.corner-radius-overrides]`, `[panel]`, `[panel.app.<name>]` and `[binds]`, and each plugin's `[plugin.<name>]`.
 
-`animation.duration-ms = 0` (the default) makes switches instant, as AeroSpace does. `overview.sidebar-background` is the background color of the display column in the overview. Its default is `#141414`. A color is `#rrggbb` or `#rrggbbaa`.
+`animation.duration-ms = 0` (the default) makes switches instant, as AeroSpace does. Above 0 the horizontal pan follows a critically damped spring and ignores the duration; the workspace slide and layout changes keep it. `overview.sidebar-background` is the background color of the display column in the overview. Its default is `#141414`. A color is `#rrggbb` or `#rrggbbaa`.
 
 Parsing is lenient. A bad line, meaning one that does not parse, has an unknown key, a value of the wrong type, or a value out of range, resets only that key to its default and emits one issue of the form `line N, [section]: ...`. The other lines apply. The issues appear in `daemon.log` and in `configIssues` of `status`.
 

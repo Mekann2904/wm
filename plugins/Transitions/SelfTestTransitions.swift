@@ -6,6 +6,7 @@ extension Feature: PluginSelfTests {
     public static let selfTests: [SelfTestSuite] = [
         { test in animatorTickRules(&test) },
         { test in animatorSupersedeRules(&test) },
+        { test in panSpringTiming(&test) },
         { test in panSlidePlanRules(&test) },
         { test in coverDecisionRules(&test) },
         { test in slideCacheEligibility(&test) },
@@ -28,6 +29,18 @@ private func fixtureEntry(_ id: WindowId, from: Box, to: Box) -> Animator.Entry 
 }
 
 private let fixtureMonitor: MonitorId = 1
+
+private func springSettleTime(travel: Double, velocity: Double = 0) -> Double? {
+    for step in 0...2000 {
+        let elapsed = Double(step) / 1000
+        let progress = Animator.Spring.progress(elapsed: elapsed, velocity: velocity)
+        let speed = Animator.Spring.velocity(elapsed: elapsed, velocity: velocity)
+        if Animator.Spring.settled(progress: progress, velocity: speed, travel: travel) {
+            return elapsed
+        }
+    }
+    return nil
+}
 
 func animatorTickRules(_ test: inout SelfTest) {
     let applied = Applied()
@@ -120,6 +133,119 @@ func animatorSupersedeRules(_ test: inout SelfTest) {
     test.check(!instant.inFlight(on: fixtureMonitor), "an instant motion is never in flight")
     RunLoop.main.run(until: Date().addingTimeInterval(0.01))
     test.check(landed, "an instant motion settles as committed")
+}
+
+func panSpringTiming(_ test: inout SelfTest) {
+    let firstFrame = Animator.Spring.progress(elapsed: 0.0167, velocity: 0)
+    let hundred = Animator.Spring.progress(elapsed: 0.1, velocity: 0)
+    test.check(firstFrame < 0.1, "a pan from rest has moved under 10% after one frame")
+    test.check((0.7...0.85).contains(hundred), "a pan from rest has covered 70 to 85% at 100 ms")
+    test.check(
+        Animator.Spring.progress(elapsed: 0.17, velocity: 0) >= 0.95,
+        "a pan from rest has covered at least 95% at 170 ms"
+    )
+    var previous = -Double.infinity
+    var monotone = true
+    var peak = 0.0
+    for step in 0...2000 {
+        let progress = Animator.Spring.progress(elapsed: Double(step) / 1000, velocity: 0)
+        monotone = monotone && progress >= previous
+        peak = max(peak, progress)
+        previous = progress
+    }
+    test.check(monotone && peak <= 1, "a pan from rest never backs up and never overshoots")
+
+    test.check(
+        springSettleTime(travel: 1920).map { (0.29...0.36).contains($0) } ?? false,
+        "a full-width pan settles between 290 and 360 ms"
+    )
+    test.check(
+        springSettleTime(travel: 850).map { (0.27...0.33).contains($0) } ?? false,
+        "a narrow pan settles between 270 and 330 ms"
+    )
+    test.check(
+        [1920.0, 850].allSatisfy { travel in
+            let last = springSettleTime(travel: travel) ?? 0
+            let before = Animator.Spring.progress(elapsed: last - 0.0167, velocity: 0)
+            return (1 - before) * travel <= 2 * Animator.Spring.tolerance
+        },
+        "the frame before a pan settles moves no more than two pixels"
+    )
+    test.check(
+        [1920.0, 850].allSatisfy { travel in
+            !Animator.Spring.settled(
+                progress: Animator.Spring.progress(elapsed: 0.2, velocity: 0),
+                velocity: Animator.Spring.velocity(elapsed: 0.2, velocity: 0),
+                travel: travel
+            )
+        },
+        "neither pan has settled at 200 ms"
+    )
+
+    test.check(
+        Animator.Spring.carriedVelocity(4, from: 500, to: 500) == 4,
+        "a retarget that keeps its travel carries the same velocity"
+    )
+    test.check(
+        Animator.Spring.carriedVelocity(4, from: 500, to: -250) == -8,
+        "a reversal onto half the travel carries twice the velocity the other way"
+    )
+    test.check(
+        Animator.Spring.carriedVelocity(4, from: 500, to: 0) == 0,
+        "a retarget that ends where it started carries no velocity"
+    )
+
+    var dipped = false
+    var returned = false
+    var overshoot = 0.0
+    for step in 0...2000 {
+        let progress = Animator.Spring.progress(elapsed: Double(step) / 1000, velocity: -10)
+        dipped = dipped || progress < 0
+        returned = returned || (dipped && progress > 0)
+        overshoot = max(overshoot, progress)
+    }
+    test.check(
+        dipped && returned && overshoot <= 1,
+        "a reversed pan dips behind its start, comes back, and never overshoots"
+    )
+    test.check(
+        springSettleTime(travel: 850, velocity: -10).map { $0 < 1 } ?? false,
+        "a reversed pan settles"
+    )
+
+    let applied = Applied()
+    var clock: CFTimeInterval = 1000
+    let animator = Animator(duration: 0.1, easing: .default(), now: { clock }) { entry, frame, _ in
+        applied.frames.append((entry.id, frame))
+        return true
+    }
+    animator.animate(
+        entries: [fixtureEntry(11, from: Box(x: 0, y: 0, width: 10, height: 10), to: Box(x: 100, y: 0, width: 10, height: 10))],
+        kind: .glide, on: fixtureMonitor, timing: .spring
+    )
+    clock += 0.05
+    animator.lastTickAt = nil
+    animator.tick()
+    let firstX = applied.frames.last.map { $0.1.x } ?? -1
+    test.check(
+        abs(firstX - 100 * Animator.Spring.progress(elapsed: 0.05, velocity: 0)) < 0.01,
+        "an injected clock puts a gliding window on the spring's own position"
+    )
+    animator.animate(
+        entries: [
+            fixtureEntry(11, from: Box(x: firstX, y: 0, width: 10, height: 10), to: Box(x: 200, y: 0, width: 10, height: 10))
+        ],
+        kind: .glide, on: fixtureMonitor, timing: .spring
+    )
+    clock += 0.02
+    animator.lastTickAt = nil
+    animator.tick()
+    let carriedX = applied.frames.last.map { $0.1.x } ?? -1
+    let coldX = firstX + (200 - firstX) * Animator.Spring.progress(elapsed: 0.02, velocity: 0)
+    test.check(carriedX > coldX, "a pan retargeted mid-flight keeps its momentum")
+    animator.finishAllNow()
+    animator.lastTickAt = nil
+    animator.tick()
 }
 
 func panSlidePlanRules(_ test: inout SelfTest) {

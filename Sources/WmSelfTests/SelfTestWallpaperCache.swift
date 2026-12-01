@@ -81,6 +81,12 @@ extension SelfTest {
             calls == ["desk.png:2560x1440", "desk.png:2560x1664", "desk.png:2560x1664", "other.png:2560x1440"],
             "same key hits; another screen size and an mtime change re-decode"
         )
+        _ = cache.image(for: request("desk.png", Date(timeIntervalSince1970: 2000), wide))
+        _ = cache.image(for: request("desk.png", Date(timeIntervalSince1970: 2000), tall))
+        check(
+            calls.count == 5,
+            "two displays sharing a picture each keep their decode (calls \(calls.count))"
+        )
 
         var failedCalls = 0
         let failing = WallpaperCache { _, _ in

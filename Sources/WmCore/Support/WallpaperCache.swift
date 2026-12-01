@@ -34,9 +34,22 @@ final class WallpaperCache {
 
     static let resolveInterval: TimeInterval = 1
 
+    /// One decode per picture and screen size: two displays sharing a picture
+    /// keep an image each instead of decoding it again on every lookup.
+    private struct Key: Hashable {
+        let path: String
+        let width: Double
+        let height: Double
+
+        init(_ request: Request) {
+            path = request.url.path
+            width = request.pixelSize.width
+            height = request.pixelSize.height
+        }
+    }
+
     private struct Entry {
         let modifiedAt: Date?
-        let pixelSize: CGSize
         let image: CGImage?
     }
 
@@ -47,7 +60,7 @@ final class WallpaperCache {
 
     private let decode: (URL, CGSize) -> CGImage?
     private let now: () -> Date
-    private var entries: [String: Entry] = [:]
+    private var entries: [Key: Entry] = [:]
     private var resolutions: [ScreenKey: Resolution] = [:]
     private let lock = NSLock()
 
@@ -79,19 +92,19 @@ final class WallpaperCache {
     }
 
     func image(for request: Request) -> CGImage? {
-        let path = request.url.path
+        let key = Key(request)
         lock.lock()
-        if let cached = entries[path], cached.modifiedAt == request.modifiedAt,
-            cached.pixelSize == request.pixelSize
-        {
+        if let cached = entries[key], cached.modifiedAt == request.modifiedAt {
             lock.unlock()
             return cached.image
         }
         lock.unlock()
 
+        let startedAt = CFAbsoluteTimeGetCurrent()
         let image = decode(request.url, request.pixelSize)
+        Trace.log("wallpaper decoded \(Trace.ms(startedAt)) size=\(image.map { "\($0.width)x\($0.height)" } ?? "nil")")
         lock.lock()
-        entries[path] = Entry(modifiedAt: request.modifiedAt, pixelSize: request.pixelSize, image: image)
+        entries[key] = Entry(modifiedAt: request.modifiedAt, image: image)
         lock.unlock()
         return image
     }

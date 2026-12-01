@@ -367,6 +367,14 @@ extension Engine {
         public var panel: PanelStatus?
         public var configIssues: ConfigIssueReport?
         public var monitors: [MonitorStatus]
+        public var permissions: Permissions?
+
+        public struct Permissions: Codable {
+            public var brokerApp: String?
+            public var accessibility: Bool
+            public var screenRecording: Bool
+            public var missing: [String]
+        }
     }
 
     public func deliveryStatus() -> Status.DeliveryStatus {
@@ -461,7 +469,13 @@ extension Engine {
                 )
                 : nil,
             configIssues: configIssues,
-            monitors: monitors
+            monitors: monitors,
+            permissions: Status.Permissions(
+                brokerApp: PermissionBroker.current?.path,
+                accessibility: PermissionBroker.granted(.accessibility),
+                screenRecording: PermissionBroker.granted(.screenRecording),
+                missing: PermissionBroker.missing()
+            )
         )
 
         let encoder = JSONEncoder()

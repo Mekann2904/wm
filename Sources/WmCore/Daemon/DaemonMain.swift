@@ -417,8 +417,10 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
             let action = args.first ?? "toggle"
             let opening = action == "on" || (action == "toggle" && !overlay.isOpen)
             if opening, !CaptureManager.requestAuthorization() {
+                PermissionBroker.presentGrantFlow(for: .screenRecording)
                 return .failure(
-                    "overview requires Screen Recording permission; grant wm in System Settings > Privacy & Security > Screen Recording, then retry"
+                    "overview requires Screen Recording permission; \(PermissionBroker.line(for: .screenRecording))"
+                        + " (the pane and the app are open in Finder); retry once it is on"
                 )
             }
             switch action {

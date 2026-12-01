@@ -6,35 +6,43 @@ enum PanSlideSide {
 }
 
 struct PanSlidePlan {
+    enum Edge {
+        case entering, sliding, exiting
+    }
+
     struct Step {
         let id: WindowId
         let from: Box
         let to: Box
+        let edge: Edge
     }
 
     var stages: [WindowId: Box] = [:]
     var snaps: [WindowId: Box] = [:]
+    var arrivals: [WindowId: Box] = [:]
     var steps: [Step] = []
 
-    func crosses(_ others: [Box]) -> Bool {
-        steps.contains { step in others.contains { $0.overlaps(step.from) || $0.overlaps(step.to) } }
-    }
-
-    mutating func snapCrossingSteps(targets: [WindowId: Box], avoiding others: [Box]) -> Int {
-        guard !others.isEmpty else { return 0 }
+    mutating func settleEdges(targets: [WindowId: Box]) -> Int {
         var kept: [Step] = []
-        var snapped = 0
+        var settled = 0
         for step in steps {
-            let crossing = others.contains { $0.overlaps(step.from) || $0.overlaps(step.to) }
-            if crossing, let target = targets[step.id] {
+            guard let target = targets[step.id] else {
+                kept.append(step)
+                continue
+            }
+            switch step.edge {
+            case .entering:
+                arrivals[step.id] = target
+                settled += 1
+            case .exiting:
                 snaps[step.id] = target
-                snapped += 1
-            } else {
+                settled += 1
+            case .sliding:
                 kept.append(step)
             }
         }
         steps = kept
-        return snapped
+        return settled
     }
 }
 
@@ -45,6 +53,12 @@ enum TransitionPlan {
             return Box(x: screen.x - box.width + 1, y: box.y, width: box.width, height: box.height)
         case .right:
             return Box(x: screen.x + screen.width - 1, y: box.y, width: box.width, height: box.height)
+        }
+    }
+
+    static func abutsHorizontally(_ screen: Box, others: [Box]) -> Bool {
+        others.contains { other in
+            other.y < screen.y + screen.height && screen.y < other.y + other.height
         }
     }
 
@@ -83,7 +97,7 @@ enum TransitionPlan {
                     plan.snaps[id] = target
                 } else {
                     let strip = panEdgeFrame(side: side, box: from, screen: screen)
-                    exiting.append(.init(id: id, from: from, to: strip))
+                    exiting.append(.init(id: id, from: from, to: strip, edge: .exiting))
                 }
             } else if fromParked {
                 let side: PanSlideSide = panDirection > 0 ? .right
@@ -94,10 +108,10 @@ enum TransitionPlan {
                     let entry = Box(x: target.x, y: target.y, width: from.width, height: from.height)
                     let staged = panEdgeFrame(side: side, box: entry, screen: screen)
                     plan.stages[id] = staged
-                    entering.append(.init(id: id, from: staged, to: target))
+                    entering.append(.init(id: id, from: staged, to: target, edge: .entering))
                 }
             } else {
-                sliding.append(.init(id: id, from: from, to: target))
+                sliding.append(.init(id: id, from: from, to: target, edge: .sliding))
             }
         }
         plan.steps = entering + sliding + exiting

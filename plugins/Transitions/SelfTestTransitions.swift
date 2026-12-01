@@ -355,22 +355,41 @@ func coverDecisionRules(_ test: inout SelfTest) {
             panDirection: direction, isParked: parked
         )
     }
-    test.check(plan(direction: 1).crosses([]) == false && plan(direction: -1).crosses([]) == false,
-               "cover decision: with no other monitor the pan glides in both directions")
-    test.check(plan(direction: 1).crosses([left]) && plan(direction: -1).crosses([left])
-        && plan(direction: 1).crosses([right]) && plan(direction: -1).crosses([right]),
-        "cover decision: a monitor on either side catches the entering or the exiting strip")
-    test.check(plan(direction: 1).crosses([below]) == false && plan(direction: -1).crosses([above]) == false,
-        "cover decision: a monitor above or below the screen is not on the path")
     test.check(
-        TransitionPlan.glide(
-            targets: [2: slot0, 3: slot1], current: [2: slot1, 3: slot0],
-            area: area, screen: area, dockOnRight: false, panDirection: 1, isParked: parked
-        ).crosses([left, right]) == false,
-        "cover decision: a plan that only slides inside the screen never crosses")
-    test.check(plan(direction: 1, dockOnRight: true).crosses([right]) == false
-        && plan(direction: 1, dockOnRight: true).crosses([left]),
-        "cover decision: right-side traffic snapped behind the dock leaves the path; the left exit stays on it")
+        !TransitionPlan.abutsHorizontally(area, others: [left]) == false
+            && TransitionPlan.abutsHorizontally(area, others: [right])
+            && TransitionPlan.abutsHorizontally(area, others: [left, right]),
+        "pan symmetry: a display beside the screen is a horizontal neighbour"
+    )
+    test.check(
+        !TransitionPlan.abutsHorizontally(area, others: [above, below])
+            && !TransitionPlan.abutsHorizontally(area, others: []),
+        "pan symmetry: displays above or below the screen leave the edges animating"
+    )
+    var forwardPlan = plan(direction: 1)
+    var backwardPlan = plan(direction: -1)
+    let forwardSettled = forwardPlan.settleEdges(targets: [1: cornerLeft, 2: slot0, 3: slot1])
+    let backwardSettled = backwardPlan.settleEdges(targets: [1: slot0, 2: slot1, 3: cornerRight])
+    test.check(
+        forwardSettled == 2 && backwardSettled == 2,
+        "pan symmetry: both pan directions settle the same number of edges"
+    )
+    test.check(
+        forwardPlan.steps.count == 1 && backwardPlan.steps.count == 1
+            && forwardPlan.steps.allSatisfy { $0.edge == .sliding },
+        "pan symmetry: only the columns that stay on the screen animate"
+    )
+    test.check(
+        forwardPlan.snaps.count == 1 && forwardPlan.arrivals.count == 1
+            && backwardPlan.snaps.count == 1 && backwardPlan.arrivals.count == 1,
+        "pan symmetry: the leaving column parks at once and the entering one lands when the glide ends"
+    )
+    let docked = plan(direction: 1, dockOnRight: true)
+    test.check(
+        docked.snaps.count == 1 && docked.steps.count == 2
+            && docked.steps.filter { $0.edge == .exiting }.count == 1,
+        "pan symmetry: the column entering behind the dock lands without animating"
+    )
 }
 
 func slideCacheEligibility(_ test: inout SelfTest) {

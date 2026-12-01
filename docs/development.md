@@ -27,9 +27,10 @@ tests/runtime-place-latency.sh
 tests/runtime-fullscreen.sh
 tests/runtime-panel.sh
 tests/runtime-wallpaper.sh
+tests/runtime-pan-bleed.sh
 ```
 
-どれもpackage rootから実行し、実機とscreen unlockが要る。lock中はskip (exit 2) する。`SessionSight`がlock中を禁じるので、unlock後の追従は`runtime-recovery.sh`、`prepare-restart`を跨ぐ構造は`runtime-restart.sh`が検証する。`runtime-place-latency.sh`はkittyとkittenを要し、2枚以上のdisplayで`--monitor DISPLAY_ID`を省略するとexit 2する。予算は既定100msで`TILING_MS`で調整する。
+どれもpackage rootから実行し、実機とscreen unlockが要る。lock中はskip (exit 2) する。`SessionSight`がlock中を禁じるので、unlock後の追従は`runtime-recovery.sh`、`prepare-restart`を跨ぐ構造は`runtime-restart.sh`が検証する。`runtime-place-latency.sh`はkittyとkittenを要し、2枚以上のdisplayで`--monitor DISPLAY_ID`を省略するとexit 2する。予算は既定100msで`TILING_MS`で調整する。`runtime-pan-bleed.sh`は2枚以上のdisplayを要し、`--monitor DISPLAY_ID`のmonitor (既定はfocused windowのmonitor) で`wm pan +1`と`-1`をglideの間`pan-bleed`に見せ、隣のdisplayにlayer 0のwindowが写ったsampleを1つでも数えたらexit 1する。
 
 ### 開発のloop
 
@@ -190,7 +191,7 @@ self-testはpluginのdirectoryに置く自由関数 (`func name(_ test: inout Se
 | `plugins/Zen/` | `Plugin.swift` 入口。daemon half。`zen`。zenのlayout override。 `SelfTestZen.swift` self-test。 `ZenRules.swift` zenの面積と枠、`[plugin.zen]`。 |
 | `plugins/Transitions/` | `Plugin.swift` 入口。daemon half。遷移portの主張。 `TransitionController.swift` portの実装。glide・slide・cover・prewarm。 `TransitionPlan.swift` pan glideの計画 (pure)。 `Animator.swift` CADisplayLinkのbezier補間。 `WorkspaceSlide.swift` displayごとのcover panel。 `WorkspaceSlideProxy.swift` monitorごとのcover。 `SelfTestTransitions.swift` self-test。 |
 | `plugins/Wallpaper/` | `Plugin.swift` 入口。daemon half。 `WallpaperPanel.swift` 左端の壁紙picker。 `WallpaperSettings.swift` `directory`の検証。 `SelfTestWallpaperPanel.swift` self-test。 |
-| `tests/` | `RuntimeLatencyMonitor.swift` CGWindowListによるframe cluster計測。 `Bench.swift` 開発用の`Bench`。fixtureはAXに書かない。 `BenchScan.swift` window list・settle probe・idle tickの計測。 `DiagnosticsMain.swift` installしない診断binaryの入口 (`--self-test`、`--bench`)。 `InstalledPluginSuites.swift` pluginのsuiteの合成根 (生成物)。 |
+| `tests/` | `RuntimeLatencyMonitor.swift` CGWindowListによるframe cluster計測。 `Bench.swift` 開発用の`Bench`。fixtureはAXに書かない。 `BenchScan.swift` window list・settle probe・idle tickの計測。 `DiagnosticsMain.swift` installしない診断binaryの入口 (`--self-test`、`--bench`)。 `InstalledPluginSuites.swift` pluginのsuiteの合成根 (生成物)。 `pan-bleed.swift` `runtime-pan-bleed.sh`のpoller。隣へ跨がるlayer 0のwindowを数える。 |
 
 ## statusの`delivery`
 

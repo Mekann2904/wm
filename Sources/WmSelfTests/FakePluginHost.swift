@@ -216,19 +216,6 @@ public class FakePluginHost: PluginHost {
         )
     }
 
-    public var raises: [(windows: [WindowId], subjects: [WindowId], monitor: MonitorId)] = []
-    public var holdsRaises = false
-    public var heldRaise: (() -> Void)?
-
-    public func raise(_ windows: [WindowId], over subjects: [WindowId], on monitor: MonitorId, then: @escaping () -> Void) {
-        raises.append((windows, subjects, monitor))
-        if holdsRaises {
-            heldRaise = then
-            return
-        }
-        then()
-    }
-
     public func dispatchFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId) -> Bool {
         dispatchedFrames.append((id, frame, monitor))
         return true

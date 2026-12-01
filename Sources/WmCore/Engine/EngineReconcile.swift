@@ -239,6 +239,10 @@ extension Engine {
             persistState()
             return
         }
+        // A window list query waits for the daemon's pending transactions to
+        // commit, and while a glide moves the ring that wait can reach half a
+        // second; the next tick scans instead.
+        guard !slideInFlight else { return }
         fullReconcileAsync(topologyFresh: true)
     }
 

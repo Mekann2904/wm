@@ -84,6 +84,11 @@ extension Engine {
         }
         guard Engine.frameIsVisiblyNew(lastApplied[id], frame) else { return true }
         lastApplied[id] = frame
+        let now = CFAbsoluteTimeGetCurrent()
+        if let lastGlideFrameAt, now - lastGlideFrameAt > 0.03, now - lastGlideFrameAt < 1 {
+            Trace.log("glide frame gap \(Trace.ms(lastGlideFrameAt))")
+        }
+        lastGlideFrameAt = now
         applier.stream(record, frame: frame, anchoredRight: isPanelWindow(id))
         return true
     }
@@ -94,7 +99,6 @@ extension Engine {
         on monitor: MonitorId,
         landing: (() -> Void)? = nil
     ) {
-        releaseRevealMask(on: monitor)
         let outcome: PublicationOutcome = cancelled ? .cancelled : .committed
         switch publicationCoordinator.complete(generation, outcome) {
         case .commit, .fallback:

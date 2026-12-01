@@ -95,7 +95,7 @@ final class FocusArbiter {
     func restoreVisibleFocus() {
         guard repairAttempts < 2, let id = engine.focusedWindowID,
             engine.focusReportIsVisible(id), let record = engine.catalog.records[id],
-            engine.canPublish(record), engine.revealCovers(for: id).isEmpty else { return }
+            engine.canPublish(record) else { return }
         repairAttempts += 1
         FocusController.focusAsync(record, raise: raiseEligible(id))
     }
@@ -147,7 +147,6 @@ final class FocusArbiter {
             expired: expired
         )
         if isEcho, FocusArbiter.mayReassertFocus(retries: current.retries),
-            engine.revealCovers(for: current.id).isEmpty,
             let record = engine.catalog.records[current.id],
             engine.canPublish(record), engine.focusReportIsVisible(current.id)
         {

@@ -11,38 +11,18 @@ struct PanSlidePlan {
         case sliding
         case exiting(PanSlideSide)
 
-        /// The part of the step's sweep that lies beyond `screen`, nil when the
-        /// step stays inside it.
-        func outside(step: Step, screen: Box) -> Box? {
-            let side: PanSlideSide
-            switch self {
-            case let .entering(value), let .exiting(value): side = value
-            case .sliding: return nil
-            }
-            return Self.outside(step: step, screen: screen, side: side)
-        }
-
-        static func outside(step: Step, screen: Box, side: PanSlideSide) -> Box? {
-            guard let start = step.written(step.from) else { return nil }
-            let x0 = min(start.x, step.glideTo.x)
-            let x1 = max(start.x + start.width, step.glideTo.x + step.glideTo.width)
-            let y0 = min(start.y, step.glideTo.y)
-            let y1 = max(start.y + start.height, step.glideTo.y + step.glideTo.height)
-            let beyond = side == .right ? (screen.x + screen.width, x1) : (x0, screen.x)
-            guard beyond.1 > beyond.0 else { return nil }
-            return Box(x: beyond.0, y: y0, width: beyond.1 - beyond.0, height: y1 - y0)
-        }
     }
 
-    /// How a window meets a display edge another display shares: the window
-    /// server pulls a window onto whichever display holds most of it and
-    /// reshapes it to that display, so a glide never writes such a frame.
+    /// How a window meets a display edge. The window server pulls a window
+    /// onto whichever display holds most of it, drags a fully hidden one back
+    /// until a slice of it shows and keeps most of one that leaves on screen,
+    /// so a glide writes no such frame.
     enum Limit: Equatable {
-        /// Entering: the window waits just inside the display at `x` until the
-        /// camera reaches it.
+        /// Entering: the window waits at `x`, just inside a shared edge or one
+        /// pixel outside a free one, until the camera reaches it.
         case waits(atX: Double)
-        /// Exiting: the window lands at `landing` once its edge nearest the
-        /// display's reaches `hiddenAtX`, hidden under the covers by then.
+        /// Exiting: the window lands at `landing`, its park, once the edge of
+        /// it nearest the display's edge reaches `hiddenAtX`, one pixel showing.
         case lands(_ landing: Box, hiddenAtX: Double)
     }
 
@@ -93,64 +73,9 @@ struct PanSlidePlan {
     var snaps: [WindowId: Box] = [:]
     var steps: [Step] = []
 
-    /// The windows whose sweep leaves the display on a side another display
-    /// shares: they pass under that display's windows once those are raised.
-    func crossing(_ blocked: Set<PanSlideSide>, of screen: Box) -> [Step] {
-        steps.filter { step in
-            switch step.edge {
-            case let .entering(side), let .exiting(side):
-                return blocked.contains(side) && step.edge.outside(step: step, screen: screen) != nil
-            case .sliding: return false
-            }
-        }
-    }
-
 }
 
 enum TransitionPlan {
-
-    /// The windows beyond `screen` that `crossing` sweeps over. Raised above
-    /// the glide, they hide the part of each window that leaves the display.
-    static func neighbourCovers(
-        _ crossing: [PanSlidePlan.Step], of screen: Box, records: [WindowId: WindowRecord], isParked: (Box) -> Bool
-    ) -> [WindowId] {
-        let moving = Set(crossing.map(\.id))
-        let bands = crossing.compactMap { $0.edge.outside(step: $0, screen: screen) }
-        return records.filter { id, record in
-            !moving.contains(id) && !isParked(record.frame) && bands.contains { record.frame.overlaps($0) }
-        }.map(\.key).sorted()
-    }
-
-    /// Where an opaque panel must sit while `crossing` moves: the band beyond the
-    /// shared edge, behind the raised neighbour windows, and the strip of the
-    /// display's own edge the exits disappear under, behind the key window.
-    static func coverFrames(_ crossing: [PanSlidePlan.Step], of screen: Box) -> (neighbour: Box?, edge: Box?) {
-        var neighbour: Box?
-        var edge: Box?
-        func cover(_ box: Box?, _ other: Box) -> Box {
-            let x0 = min(box?.x ?? other.x, other.x), y0 = min(box?.y ?? other.y, other.y)
-            let x1 = max(box.map { $0.x + $0.width } ?? other.x + other.width, other.x + other.width)
-            let y1 = max(box.map { $0.y + $0.height } ?? other.y + other.height, other.y + other.height)
-            return Box(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
-        }
-        for step in crossing {
-            guard let band = step.edge.outside(step: step, screen: screen) else { continue }
-            neighbour = neighbour.map { cover($0, band) } ?? band
-            guard case let .lands(_, hiddenAtX) = step.limit else { continue }
-            let width: Double
-            let x: Double
-            if case .exiting(.right) = step.edge {
-                width = screen.x + screen.width - hiddenAtX
-                x = hiddenAtX
-            } else {
-                width = hiddenAtX - screen.x
-                x = screen.x
-            }
-            let strip = Box(x: x, y: band.y, width: width, height: band.height)
-            edge = edge.map { cover($0, strip) } ?? strip
-        }
-        return (neighbour, edge)
-    }
 
     static func blockedSides(of screen: Box, others: [Box]) -> Set<PanSlideSide> {
         var blocked: Set<PanSlideSide> = []
@@ -192,12 +117,25 @@ enum TransitionPlan {
         }
     }
 
-    /// The last frame the window server leaves alone for a window leaving
-    /// `screen` toward `side`: until then it keeps most of the window here.
-    static func hiddenAtX(leaving screen: Box, toward side: PanSlideSide, width: Double) -> Double {
+    /// Where an entering window waits for the camera: just inside a shared edge,
+    /// where the window server would pull it onto the neighbour display, and one
+    /// pixel outside a free one, where it would otherwise drag a fully hidden
+    /// window back until 40 px of it showed.
+    static func waitX(entering side: PanSlideSide, width: Double, screen: Box, shared: Bool) -> Double {
         switch side {
-        case .right: return screen.x + screen.width - width / 2
-        case .left: return screen.x + width / 2
+        case .left: return shared ? screen.x : screen.x - width + 1
+        case .right: return shared ? screen.x + screen.width - width : screen.x + screen.width - 1
+        }
+    }
+
+    /// The x of the last frame before a window leaving `screen` toward `side`
+    /// lands at its park: one pixel of it still showing. A window never
+    /// crosses a shared edge, where the window server would pull it onto the
+    /// neighbour display and stall the glide while it does.
+    static func hiddenAtX(leaving screen: Box, toward side: PanSlideSide) -> Double {
+        switch side {
+        case .right: return screen.x + screen.width - 1
+        case .left: return screen.x + 1
         }
     }
 
@@ -239,9 +177,8 @@ enum TransitionPlan {
                     // goes where the camera sends it, off the display, not merely to its edge.
                     let displacement = (travel ?? area.width) * (side == .right ? 1 : -1)
                     let camera = Box(x: from.x + displacement, y: from.y, width: from.width, height: from.height)
-                    let limit: PanSlidePlan.Limit? = blocked.contains(side)
-                        ? .lands(target, hiddenAtX: hiddenAtX(leaving: screen, toward: side, width: from.width))
-                        : nil
+                    let limit = PanSlidePlan.Limit.lands(
+                        target, hiddenAtX: hiddenAtX(leaving: screen, toward: side))
                     exiting.append(.init(id: id, from: from, to: camera, edge: .exiting(side), limit: limit))
                 }
             } else if fromParked {
@@ -251,13 +188,8 @@ enum TransitionPlan {
                 } else {
                     let entry = Box(x: target.x, y: target.y, width: from.width, height: from.height)
                     let staged = entryStage(side: side, entry: entry, by: travel ?? area.width, screen: screen)
-                    var limit: PanSlidePlan.Limit?
-                    if blocked.contains(side) {
-                        // A shared edge is no place to wait: the window sits just inside
-                        // the display, under the key window, until the camera reaches it.
-                        let waitX = side == .right ? screen.x + screen.width - from.width : screen.x
-                        limit = .waits(atX: waitX)
-                    }
+                    let limit = PanSlidePlan.Limit.waits(
+                        atX: waitX(entering: side, width: from.width, screen: screen, shared: blocked.contains(side)))
                     let step = PanSlidePlan.Step(id: id, from: staged, to: target, edge: .entering(side), limit: limit)
                     plan.stages[id] = step.written(staged)
                     entering.append(step)

@@ -119,6 +119,12 @@ final class FrameApplier {
             stateLock.unlock()
             guard !isStopped else { return }
             let work = queued.filter { $0.value.item.lifetime.isValid && $0.value.landing == landed[$0.key, default: 0] }
+            let drainStartedAt = CFAbsoluteTimeGetCurrent()
+            defer {
+                if CFAbsoluteTimeGetCurrent() - drainStartedAt > 0.03 {
+                    Trace.log("stream drain slow windows=\(work.count) \(Trace.ms(drainStartedAt))")
+                }
+            }
             let callTimeout = InteractionLatencyPolicy.frameCallTimeout(callCount: work.count)
             for (id, entry) in work.sorted(by: { $0.value.item.frame.x < $1.value.item.frame.x }) {
                 let item = entry.item

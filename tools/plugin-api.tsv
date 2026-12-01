@@ -117,7 +117,6 @@ WmCore	Contract	plugin	var	PluginHost.monitors	var monitors: [MonitorInfo]
 WmCore	Contract	plugin	func	PluginHost.parkFrame	func parkFrame(for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner?) -> Box
 WmCore	Contract	plugin	func	PluginHost.parkFrame	func parkFrame(windowSize: (width: Double, height: Double), monitor: MonitorInfo, corner: ParkCorner?) -> Box
 WmCore	Contract	plugin	func	PluginHost.pointerLocation	func pointerLocation() -> Point?
-WmCore	Contract	plugin	func	PluginHost.raise	func raise(_ windows: [WindowId], over subjects: [WindowId], on monitor: MonitorId, then: @escaping () -> Void)
 WmCore	Contract	plugin	var	PluginHost.records	var records: [WindowId: WindowRecord]
 WmCore	Contract	plugin	func	PluginHost.relayout	func relayout(monitor: MonitorId)
 WmCore	Contract	plugin	func	PluginHost.releaseFloatingWindow	func releaseFloatingWindow(_ id: WindowId)
@@ -676,9 +675,7 @@ WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.focusRefused	public var focusR
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.focusRequests	public var focusRequests: [WindowId] = []
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.focusedMonitor	public func focusedMonitor() -> MonitorId?
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.focusedWindowID	public var focusedWindowID: WindowId?
-WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.heldRaise	public var heldRaise: (() -> Void)?
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.holds	public var holds: [PluginHoldSpec] = []
-WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.holdsRaises	public var holdsRaises = false
 WmSelfTests	WmSelfTests	plugin	init	FakePluginHost.init	public init()
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.isFloatingWindow	public func isFloatingWindow(_ id: WindowId) -> Bool
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.isPanelWindow	public func isPanelWindow(_ id: WindowId) -> Bool
@@ -693,8 +690,6 @@ WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.parkFrame	public func parkFra
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.pointer	public var pointer: Point?
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.pointerLocation	public func pointerLocation() -> Point?
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.pointers	public var pointers: [PluginPointerSpec] = []
-WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.raise	public func raise(_ windows: [WindowId], over subjects: [WindowId], on monitor: MonitorId, then: @escaping () -> Void)
-WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.raises	public var raises: [(windows: [WindowId], subjects: [WindowId], monitor: MonitorId)] = []
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.records	public var records: [WindowId: WindowRecord] = [:]
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.refusals	public var refusals: [String] = []
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.register	public func register(window id: WindowId, frame: Box, pid: pid_t = 111)

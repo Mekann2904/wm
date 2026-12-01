@@ -27,7 +27,6 @@ extension Engine {
 
     private func supersedePublication(on monitor: MonitorId) {
         publicationCoordinator.reset(on: monitor)
-        releaseRevealMask(on: monitor)
         if slideInFlight(on: monitor) { stopTransitions(on: monitor) }
     }
 

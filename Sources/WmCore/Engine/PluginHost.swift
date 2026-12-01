@@ -189,9 +189,6 @@ final class PluginHostHandle: PluginHost {
         engine.applyFrame(id, frame, on: monitor, forceSize: forceSize)
     }
 
-    func raise(_ windows: [WindowId], over subjects: [WindowId], on monitor: MonitorId, then: @escaping () -> Void) {
-        engine.raise(Set(windows), over: subjects, on: monitor, then: then)
-    }
 
     func dispatchFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId) -> Bool {
         engine.dispatchFrame(id: id, frame: frame, on: monitor)

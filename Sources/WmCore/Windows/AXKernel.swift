@@ -319,20 +319,37 @@ public enum AXKernel {
         return snapshots
     }
 
-    static func windowServerInfo(_ id: WindowId) -> (bounds: Box, ownerName: String, layer: Int, ownerPID: pid_t)? {
+    /// The window server's answer to a window list query; a slow one is traced,
+    /// since the window server serialises them behind the writes it is applying
+    /// and a caller on the main queue stalls every glide with it.
+    static func windowList(
+        _ options: CGWindowListOption, _ relativeTo: CGWindowID, caller: String = #function
+    ) -> [CGWindowSnapshot]? {
+        let startedAt = CFAbsoluteTimeGetCurrent()
+        guard let raw = CGWindowListCopyWindowInfo(options, relativeTo) else { return nil }
+        let parsed = parseWindowList(raw)
+        let elapsed = CFAbsoluteTimeGetCurrent() - startedAt
+        if elapsed > 0.02 {
+            Trace.log(
+                "window list slow caller=\(caller) windows=\(parsed.count) main=\(Thread.isMainThread) \(Trace.ms(startedAt))"
+            )
+        }
+        return parsed
+    }
+
+    static func windowServerInfo(
+        _ id: WindowId, caller: String = #function
+    ) -> (bounds: Box, ownerName: String, layer: Int, ownerPID: pid_t)? {
         guard
-            let raw = CGWindowListCopyWindowInfo(
-                [.optionIncludingWindow], CGWindowID(truncatingIfNeeded: id)
-            ),
-            let info = parseWindowList(raw).first(where: { $0.id == id }),
+            let info = windowList([.optionIncludingWindow], CGWindowID(truncatingIfNeeded: id), caller: caller)?
+                .first(where: { $0.id == id }),
             let bounds = info.bounds
         else { return nil }
         return (bounds, info.ownerName ?? "", info.layer, info.pid)
     }
 
     public static func windowList() -> [CGWindowSnapshot]? {
-        guard let raw = CGWindowListCopyWindowInfo([], kCGNullWindowID) else { return nil }
-        return parseWindowList(raw)
+        windowList([], kCGNullWindowID)
     }
 
     /// Per-window queries: listing every window costs most of a millisecond on a busy desktop
@@ -344,10 +361,8 @@ public enum AXKernel {
         let listStartedAt = CFAbsoluteTimeGetCurrent()
         defer { Trace.log("verify probe windows=\(ids.count) \(Trace.ms(listStartedAt))") }
         for id in ids {
-            guard let raw = CGWindowListCopyWindowInfo(
-                [.optionIncludingWindow], CGWindowID(truncatingIfNeeded: id)
-            ),
-                let bounds = parseWindowList(raw).first(where: { $0.id == id })?.bounds
+            guard let bounds = windowList([.optionIncludingWindow], CGWindowID(truncatingIfNeeded: id))?
+                .first(where: { $0.id == id })?.bounds
             else { continue }
             frames[id] = bounds
         }
@@ -423,10 +438,9 @@ public enum AXKernel {
     }
 
     static func onScreenSurfacesFrontToBack() -> [ScreenSurface] {
-        guard let raw = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID)
-        else { return [] }
+        guard let snapshots = windowList([.optionOnScreenOnly], kCGNullWindowID) else { return [] }
         var surfaces: [ScreenSurface] = []
-        for snapshot in parseWindowList(raw) {
+        for snapshot in snapshots {
             guard let frame = snapshot.bounds, snapshot.pid >= 0 else { continue }
             surfaces.append(
                 ScreenSurface(

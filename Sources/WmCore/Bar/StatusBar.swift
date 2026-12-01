@@ -264,19 +264,12 @@ final class BarController {
 
     static func currentNotchWidth(screen: NSScreen) -> Double {
         let screenWidth = Double(screen.frame.width)
-        let list = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID)
-            as? [[String: Any]] ?? []
         var bandWindows: [(x: Double, width: Double)] = []
-        for window in list {
-            guard let layer = window["kCGWindowLayer"] as? Int, layer == 24 || layer == 25 else { continue }
-            guard let bounds = window["kCGWindowBounds"] as? [String: Any],
-                let x = bounds["X"] as? Double,
-                bounds["Y"] is Double,
-                let width = bounds["Width"] as? Double,
-                let height = bounds["Height"] as? Double,
-                height <= 60, height > 0
+        for window in AXKernel.windowList([.optionAll], kCGNullWindowID, caller: "currentNotchWidth") ?? [] {
+            guard window.layer == 24 || window.layer == 25, let bounds = window.bounds,
+                bounds.height <= 60, bounds.height > 0
             else { continue }
-            bandWindows.append((x: x - Double(screen.frame.origin.x), width: width))
+            bandWindows.append((x: bounds.x - Double(screen.frame.origin.x), width: bounds.width))
         }
         return BarGeometry.estimateNotchWidth(
             screenWidth: screenWidth,

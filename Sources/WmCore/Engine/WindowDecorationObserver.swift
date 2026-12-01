@@ -21,8 +21,13 @@ final class WindowDecorationObserver: WindowDecorationObservation {
         engine.ringHoverTarget(at: point)
     }
 
+    /// Asks the application. A window list query would first make the window
+    /// server commit the daemon's pending transactions, and every thread of
+    /// the daemon that touches the window server waits behind it meanwhile,
+    /// the glide's own commits included.
     func windowFrame(_ id: WindowId) -> Box? {
-        AXKernel.windowServerInfo(id)?.bounds
+        guard let record = engine.catalog.records[id] else { return nil }
+        return AXKernel.frame(of: record.element)
     }
 
     func isParked(_ frame: Box) -> Bool {

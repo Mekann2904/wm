@@ -16,21 +16,16 @@ enum StackingPass {
             return surface.systemPrompt
         }.reversed()
     }
-
-    static func revealRaises(covers: Set<WindowId>, frontToBack: [WindowId]) -> [WindowId] {
-        let listed = frontToBack.filter(covers.contains).reversed()
-        return covers.filter { !frontToBack.contains($0) } + listed
-    }
 }
 
 extension Engine {
     func raiseFloatersAboveTiled(after record: WindowRecord) {
-        guard let raw = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+        guard let snapshots = AXKernel.windowList([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
         else { return }
 
         var elements: [WindowId: AXUIElement] = [:]
         var frontToBack: [StackingPass.Surface] = []
-        for snapshot in AXKernel.parseWindowList(raw) {
+        for snapshot in snapshots {
             guard snapshot.onScreen, snapshot.layer == 0, snapshot.pid > 0, snapshot.pid != getpid()
             else { continue }
             let known = catalog.records[snapshot.id]

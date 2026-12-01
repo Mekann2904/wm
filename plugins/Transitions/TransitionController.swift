@@ -6,13 +6,17 @@ final class TransitionController: TransitionExtension {
     private let host: any PluginHost
     private var animator: Animator
     private let proxy: WorkspaceSlideProxy
+    private final class Refits {
+        var monitors: [MonitorId: Set<WindowId>] = [:]
+    }
+    private let refits = Refits()
 
     init(host: any PluginHost, duration: Double, easing: BezierCurve) {
         self.host = host
         proxy = WorkspaceSlideProxy { [weak host] monitor in
             host.flatMap { Self.wallpaper(on: monitor.id, host: $0) }
         }
-        animator = Self.makeAnimator(host: host, duration: duration, easing: easing)
+        animator = Self.makeAnimator(host: host, refits: refits, duration: duration, easing: easing)
     }
 
     private static func wallpaper(on display: MonitorId, host: any PluginHost) -> CGImage? {
@@ -22,15 +26,24 @@ final class TransitionController: TransitionExtension {
     }
 
     /// A glide's frames stream to the window server unread; the landing is an
-    /// `applyFrame`, which the engine verifies.
-    private static func makeAnimator(host: any PluginHost, duration: Double, easing: BezierCurve) -> Animator {
+    /// `applyFrame`, which the engine verifies. AppKit fits a window to the
+    /// neighbour display while more than half of it lies there and keeps that
+    /// height, so the size is written again once a gliding window has most of
+    /// it back on its own display, and when a leaving window lands at its park.
+    private static func makeAnimator(
+        host: any PluginHost, refits: Refits, duration: Double, easing: BezierCurve
+    ) -> Animator {
         Animator(duration: duration, easing: easing) { [weak host] entry, frame, monitor in
             guard let host else { return false }
+            let again = entry.needsSize?(frame) == true
             if frame == entry.to {
-                host.applyFrame(entry.id, frame, on: monitor, forceSize: false)
+                let forceSize = entry.landsAtPark
+                    || (again && refits.monitors[monitor, default: []].insert(entry.id).inserted)
+                host.applyFrame(entry.id, frame, on: monitor, forceSize: forceSize)
                 return true
             }
-            return host.dispatchFrame(entry.id, frame, on: monitor)
+            let forceSize = again && refits.monitors[monitor, default: []].insert(entry.id).inserted
+            return host.dispatchFrame(entry.id, frame, on: monitor, forceSize: forceSize)
         }
     }
 
@@ -58,7 +71,7 @@ final class TransitionController: TransitionExtension {
         }
         let isParked = { [weak host] frame in host?.windowDecorations.isParked(frame) ?? false }
         let screen = publication.monitor.frame
-        let blocked = TransitionPlan.blockedSides(of: screen, others: publication.otherMonitors)
+        refits.monitors[monitor] = []
         let plan = TransitionPlan.glide(
             targets: publication.targets,
             current: current,
@@ -66,11 +79,10 @@ final class TransitionController: TransitionExtension {
             screen: screen,
             dockOnRight: publication.dockOnRight,
             panDirection: publication.direction,
-            blocked: blocked,
             isParked: isParked
         )
         for (id, frame) in plan.stages {
-            host.dispatchFrame(id, frame, on: monitor)
+            host.dispatchFrame(id, frame, on: monitor, forceSize: false)
         }
         let entries = plan.steps.filter { host.records[$0.id] != nil }.map(Animator.Entry.init)
         animator.animate(entries: entries, kind: .glide, on: monitor, timing: .spring) { cancelled in
@@ -128,6 +140,6 @@ final class TransitionController: TransitionExtension {
 
     func reload(duration: Double, easing: BezierCurve) {
         animator.finishAllNow()
-        animator = Self.makeAnimator(host: host, duration: duration, easing: easing)
+        animator = Self.makeAnimator(host: host, refits: refits, duration: duration, easing: easing)
     }
 }

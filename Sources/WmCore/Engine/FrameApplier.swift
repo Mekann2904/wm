@@ -29,6 +29,10 @@ final class FrameApplier {
         let verifiable: Bool
         let anchoredRight: Bool
         let forceSize: Bool
+        /// AppKit fits a window to whichever display holds most of it, the one
+        /// it still lies on included, so a size written after a move follows
+        /// the position.
+        let positionFirst: Bool
         var sizeWritten: Bool
     }
 
@@ -68,6 +72,17 @@ final class FrameApplier {
                 return
             }
             guard item.ticket.isValid else { stateLock.unlock(); return }
+            var item = item
+            if let waiting = desired[id], waiting.frame == item.frame {
+                // The settle of a glide repeats a landing's frame before the lane
+                // wrote it; the stronger write survives.
+                item = Item(
+                    ticket: item.ticket, lifetime: item.lifetime, record: item.record, frame: item.frame,
+                    verifiable: item.verifiable, anchoredRight: item.anchoredRight,
+                    forceSize: item.forceSize || waiting.forceSize,
+                    positionFirst: item.positionFirst || waiting.positionFirst, sizeWritten: item.sizeWritten
+                )
+            }
             if item.verifiable {
                 landings[id, default: 0] += 1
                 streaming[id] = nil
@@ -99,6 +114,16 @@ final class FrameApplier {
             guard !stopped, item.lifetime.isValid else {
                 stateLock.unlock()
                 return
+            }
+            var item = item
+            if let waiting = streaming[id], waiting.item.forceSize, !item.forceSize {
+                // The frame that was to write the size again is superseded
+                // before the lane wrote it; the newest frame carries it.
+                item = Item(
+                    ticket: item.ticket, lifetime: item.lifetime, record: item.record, frame: item.frame,
+                    verifiable: item.verifiable, anchoredRight: item.anchoredRight,
+                    forceSize: true, positionFirst: item.positionFirst, sizeWritten: item.sizeWritten
+                )
             }
             streaming[id] = (item, landings[id, default: 0])
             let shouldSchedule = !streamScheduled
@@ -135,8 +160,9 @@ final class FrameApplier {
                     item.record,
                     item.frame,
                     previous,
-                    item.anchoredRight && FrameApplier.anchoredRightMovesFirst(reference: previous ?? item.record.frame, target: item.frame),
-                    false,
+                    item.forceSize
+                        || (item.anchoredRight && FrameApplier.anchoredRightMovesFirst(reference: previous ?? item.record.frame, target: item.frame)),
+                    item.forceSize,
                     false
                 )
                 AXKernel.applyMessagingTimeout(item.record.element)
@@ -233,11 +259,12 @@ final class FrameApplier {
                         item.record,
                         item.frame,
                         previous,
-                        item.anchoredRight
-                            && FrameApplier.anchoredRightMovesFirst(
-                                reference: previous ?? item.record.frame,
-                                target: item.frame
-                            ),
+                        item.positionFirst
+                            || (item.anchoredRight
+                                && FrameApplier.anchoredRightMovesFirst(
+                                    reference: previous ?? item.record.frame,
+                                    target: item.frame
+                                )),
                         item.forceSize,
                         item.sizeWritten
                     ).applied ?? false
@@ -286,11 +313,12 @@ final class FrameApplier {
                     item.record,
                     item.frame,
                     previous,
-                    item.anchoredRight
-                        && FrameApplier.anchoredRightMovesFirst(
-                            reference: previous ?? item.record.frame,
-                            target: item.frame
-                        ),
+                    item.positionFirst
+                            || (item.anchoredRight
+                                && FrameApplier.anchoredRightMovesFirst(
+                                    reference: previous ?? item.record.frame,
+                                    target: item.frame
+                                )),
                     item.forceSize,
                     item.sizeWritten
                 ) ?? ApplyOutcome(applied: false, sizeWritten: item.sizeWritten)
@@ -620,12 +648,16 @@ final class FrameApplier {
         cacheLock.unlock()
     }
 
+    /// `forceSize` writes the size although the reference holds it already;
+    /// `positionFirst` writes it after the position, for a window that may
+    /// have been fitted to another display on its way to the frame.
     func enqueue(
         _ record: WindowRecord,
         frame: Box,
         verifiable: Bool = true,
         anchoredRight: Bool = false,
-        forceSize: Bool = false
+        forceSize: Bool = false,
+        positionFirst: Bool = false
     ) {
         lanesLock.lock()
         guard acceptingWrites else {
@@ -661,12 +693,12 @@ final class FrameApplier {
         cacheLock.unlock()
         registerEcho(record.windowID)
         writer.enqueue(
-            Item(ticket: ticket, lifetime: lifetime, record: record, frame: frame, verifiable: verifiable, anchoredRight: anchoredRight, forceSize: forceSize, sizeWritten: false)
+            Item(ticket: ticket, lifetime: lifetime, record: record, frame: frame, verifiable: verifiable, anchoredRight: anchoredRight, forceSize: forceSize, positionFirst: positionFirst, sizeWritten: false)
         )
     }
 
     /// A glide's frame: written once, newest first, never read back.
-    func stream(_ record: WindowRecord, frame: Box, anchoredRight: Bool = false) {
+    func stream(_ record: WindowRecord, frame: Box, anchoredRight: Bool = false, forceSize: Bool = false) {
         lanesLock.lock()
         guard acceptingWrites else {
             lanesLock.unlock()
@@ -689,7 +721,7 @@ final class FrameApplier {
         registerEcho(record.windowID)
         writer.glide(id: record.windowID)
         writer.stream(
-            Item(ticket: lifetime, lifetime: lifetime, record: record, frame: frame, verifiable: false, anchoredRight: anchoredRight, forceSize: false, sizeWritten: false)
+            Item(ticket: lifetime, lifetime: lifetime, record: record, frame: frame, verifiable: false, anchoredRight: anchoredRight, forceSize: forceSize, positionFirst: false, sizeWritten: false)
         )
     }
 

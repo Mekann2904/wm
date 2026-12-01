@@ -105,7 +105,7 @@ WmCore	Contract	plugin	func	PluginHost.claimFloatingWindow	@discardableResult fu
 WmCore	Contract	plugin	func	PluginHost.desktopImage	func desktopImage(for screen: NSScreen) -> CGImage?
 WmCore	Contract	plugin	func	PluginHost.detachOwnedWindow	func detachOwnedWindow(_ record: WindowRecord)
 WmCore	Contract	plugin	func	PluginHost.dismissReservedRegion	func dismissReservedRegion(on monitor: MonitorId)
-WmCore	Contract	plugin	func	PluginHost.dispatchFrame	func dispatchFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId) -> Bool
+WmCore	Contract	plugin	func	PluginHost.dispatchFrame	func dispatchFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId, forceSize: Bool) -> Bool
 WmCore	Contract	plugin	func	PluginHost.displaceLayoutPins	@discardableResult func displaceLayoutPins(monitor: MonitorId, workspaceIndex: Int) -> Bool
 WmCore	Contract	plugin	func	PluginHost.focusedMonitor	func focusedMonitor() -> MonitorId?
 WmCore	Contract	plugin	var	PluginHost.focusedWindowID	var focusedWindowID: WindowId?
@@ -170,9 +170,8 @@ WmCore	Contract	plugin	type	TransitionPublication	public struct TransitionPublic
 WmCore	Contract	plugin	let	TransitionPublication.area	public let area: Box
 WmCore	Contract	plugin	let	TransitionPublication.direction	public let direction: Int
 WmCore	Contract	plugin	let	TransitionPublication.dockOnRight	public let dockOnRight: Bool
-WmCore	Contract	plugin	init	TransitionPublication.init	public init(monitor: MonitorInfo, targets: [WindowId: Box], snap: Set<WindowId>, direction: Int, area: Box, dockOnRight: Bool, otherMonitors: [Box] = [], settled: @escaping (_ cancelled: Bool) -> Void)
+WmCore	Contract	plugin	init	TransitionPublication.init	public init(monitor: MonitorInfo, targets: [WindowId: Box], snap: Set<WindowId>, direction: Int, area: Box, dockOnRight: Bool, settled: @escaping (_ cancelled: Bool) -> Void)
 WmCore	Contract	plugin	let	TransitionPublication.monitor	public let monitor: MonitorInfo
-WmCore	Contract	plugin	let	TransitionPublication.otherMonitors	public let otherMonitors: [Box]
 WmCore	Contract	plugin	let	TransitionPublication.settled	public let settled: (_ cancelled: Bool) -> Void
 WmCore	Contract	plugin	let	TransitionPublication.snap	public let snap: Set<WindowId>
 WmCore	Contract	plugin	let	TransitionPublication.targets	public let targets: [WindowId: Box]
@@ -663,8 +662,8 @@ WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.detachOwnedWindow	public func
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.detached	public var detached: [WindowRecord] = []
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.dismissReservedRegion	public func dismissReservedRegion(on monitor: MonitorId)
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.dismissedRegions	public var dismissedRegions: [MonitorId] = []
-WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.dispatchFrame	public func dispatchFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId) -> Bool
-WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.dispatchedFrames	public var dispatchedFrames: [(id: WindowId, frame: Box, monitor: MonitorId)] = []
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.dispatchFrame	public func dispatchFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId, forceSize: Bool) -> Bool
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.dispatchedFrames	public var dispatchedFrames: [(id: WindowId, frame: Box, monitor: MonitorId, forceSize: Bool)] = []
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.displaceLayoutPins	@discardableResult public func displaceLayoutPins(monitor: MonitorId, workspaceIndex: Int) -> Bool
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.displaced	public var displaced: [(monitor: MonitorId, index: Int)] = []
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.exempt	public var exempt: (any LayoutOverride)?

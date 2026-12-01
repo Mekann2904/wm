@@ -48,6 +48,8 @@ final class Animator {
         let to: Box
         let glideTo: Box
         let written: ((Box) -> Box?)?
+        let needsSize: ((Box) -> Bool)?
+        let landsAtPark: Bool
         var consecutiveFailures = 0
         var velocity: Double = 0
         let draw: ((Box) -> Void)?
@@ -62,6 +64,8 @@ final class Animator {
             to = entry.to
             glideTo = entry.to
             written = nil
+            needsSize = nil
+            landsAtPark = false
             self.draw = draw
         }
 
@@ -71,6 +75,8 @@ final class Animator {
             to = step.landing
             glideTo = step.glideTo
             written = step.written(_:)
+            needsSize = step.needsSize(_:)
+            landsAtPark = step.parks
             draw = nil
         }
 

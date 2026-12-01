@@ -250,6 +250,7 @@ final class Engine {
         var parks: [(MonitorId, workspaceID: Int)] = []
         var prunes: Set<MonitorId> = []
         var reveals: Set<MonitorId> = []
+        var floaterRaises: Set<WindowId> = []
         var tilingModeRestores: [WindowId: TilingMode] = [:]
         var floatingRestores: [WindowId: StatePersistence.FloatingDisposition] = [:]
         var createdPlacements: [WindowId: ContextEpoch] = [:]

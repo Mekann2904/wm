@@ -58,12 +58,14 @@ extension Engine {
             return
         }
         lastApplied[id] = frame
+        let parked = parker.isParked(frame, monitors: store.monitors)
         applier.enqueue(
             record,
             frame: frame,
-            verifiable: !parker.isParked(frame, monitors: store.monitors),
+            verifiable: !parked,
             anchoredRight: isPanelWindow(id),
-            forceSize: forceSize
+            forceSize: forceSize,
+            positionFirst: forceSize && parked
         )
     }
 
@@ -77,19 +79,19 @@ extension Engine {
 
     /// A glide's frame: newest first, written once, never read back. The
     /// landing is an `applyFrame`, which is verified.
-    func dispatchFrame(id: WindowId, frame: Box, on monitor: MonitorId) -> Bool {
+    func dispatchFrame(id: WindowId, frame: Box, on monitor: MonitorId, forceSize: Bool = false) -> Bool {
         guard let record = catalog.records[id] else { return false }
         if frameWriteSuppressed(record, to: monitor) {
             return true
         }
-        guard Engine.frameIsVisiblyNew(lastApplied[id], frame) else { return true }
+        guard forceSize || Engine.frameIsVisiblyNew(lastApplied[id], frame) else { return true }
         lastApplied[id] = frame
         let now = CFAbsoluteTimeGetCurrent()
         if let lastGlideFrameAt, now - lastGlideFrameAt > 0.03, now - lastGlideFrameAt < 1 {
             Trace.log("glide frame gap \(Trace.ms(lastGlideFrameAt))")
         }
         lastGlideFrameAt = now
-        applier.stream(record, frame: frame, anchoredRight: isPanelWindow(id))
+        applier.stream(record, frame: frame, anchoredRight: isPanelWindow(id), forceSize: forceSize)
         return true
     }
 
@@ -156,6 +158,7 @@ extension Engine {
         if deferred.reveals.remove(monitorID) != nil {
             revealFocused(monitorID: monitorID)
         }
+        raiseDeferredFloaters(on: monitorID)
         persistState()
     }
 

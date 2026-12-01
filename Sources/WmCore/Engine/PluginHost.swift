@@ -190,8 +190,8 @@ final class PluginHostHandle: PluginHost {
     }
 
 
-    func dispatchFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId) -> Bool {
-        engine.dispatchFrame(id: id, frame: frame, on: monitor)
+    func dispatchFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId, forceSize: Bool) -> Bool {
+        engine.dispatchFrame(id: id, frame: frame, on: monitor, forceSize: forceSize)
     }
 
     func parkFrame(for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner?) -> Box {

@@ -120,8 +120,9 @@ public protocol PluginHost: AnyObject {
     @discardableResult func add(pointer: PluginPointerSpec) -> Bool
     func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool)
     /// Queues one frame of a glide: the newest frame of the window wins, nothing
-    /// is read back; the landing is an `applyFrame`.
-    func dispatchFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId) -> Bool
+    /// is read back; the landing is an `applyFrame`. `forceSize` writes the size
+    /// with the position.
+    func dispatchFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId, forceSize: Bool) -> Bool
     func parkFrame(for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner?) -> Box
     func parkFrame(windowSize: (width: Double, height: Double), monitor: MonitorInfo, corner: ParkCorner?) -> Box
     /// The monitor a command acts on: the focused window's, else the first.

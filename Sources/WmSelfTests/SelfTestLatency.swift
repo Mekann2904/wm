@@ -667,20 +667,27 @@ extension SelfTest {
         )
         var wroteSizeAttribute = false
         var wrotePositionAttribute = false
+        var forcedOrder: [CFString] = []
         _ = FrameApplier.applyNow(
             record(id, pid: pid),
             wanted,
             previous: wanted,
+            positionFirst: true,
             forceSize: true,
             setAttribute: { _, attribute, _ in
                 if attribute == (kAXSizeAttribute as CFString) { wroteSizeAttribute = true }
                 if attribute == (kAXPositionAttribute as CFString) { wrotePositionAttribute = true }
+                forcedOrder.append(attribute)
                 return .success
             }
         )
         check(
             wroteSizeAttribute && wrotePositionAttribute,
             "verification: a forced rewrite writes kAXSize even when the reference matches the target"
+        )
+        check(
+            forcedOrder == [kAXPositionAttribute as CFString, kAXSizeAttribute as CFString],
+            "verification: a rewrite flagged position first moves the window before it writes the size, so AppKit fits it to the display it landed on"
         )
         wroteSizeAttribute = false
         _ = FrameApplier.applyNow(
@@ -712,6 +719,56 @@ extension SelfTest {
         )
         forcedApplier.forget(pid: forcedPid)
         AXKernel.retireLane(for: forcedPid)
+
+        let repeatedPid: pid_t = 444
+        let repeatedID: WindowId = 4_404
+        let repeatedFlagsLock = NSLock()
+        var repeatedFlags: [(forced: Bool, positionFirst: Bool)] = []
+        let repeatedApplier = FrameApplier { _, _, _, positionFirst, forced in
+            repeatedFlagsLock.lock(); repeatedFlags.append((forced, positionFirst)); repeatedFlagsLock.unlock()
+            return true
+        }
+        let repeatedRecord = record(repeatedID, pid: repeatedPid)
+        repeatedApplier.enqueue(repeatedRecord, frame: wanted, forceSize: true, positionFirst: true)
+        repeatedApplier.enqueue(repeatedRecord, frame: wanted)
+        repeatedApplier.flushAndWait()
+        repeatedFlagsLock.lock(); let repeated = repeatedFlags; repeatedFlagsLock.unlock()
+        check(
+            repeated.count == 1 && repeated.first?.forced == true && repeated.first?.positionFirst == true,
+            "verification: a later write of the same frame waiting in the lane keeps the forced size and its order (\(repeated.count) writes)"
+        )
+        repeatedApplier.forget(pid: repeatedPid)
+        AXKernel.retireLane(for: repeatedPid)
+
+        let glidingPid: pid_t = 445
+        let glidingID: WindowId = 4_405
+        let glideLock = NSLock()
+        var glideFrames: [(x: Double, forced: Bool, positionFirst: Bool)] = []
+        let laneBusy = DispatchSemaphore(value: 0)
+        let laneRelease = DispatchSemaphore(value: 0)
+        let glidingApplier = FrameApplier { _, frame, _, positionFirst, forced in
+            if frame.x == 10 {
+                laneBusy.signal()
+                laneRelease.wait()
+            }
+            glideLock.lock(); glideFrames.append((frame.x, forced, positionFirst)); glideLock.unlock()
+            return true
+        }
+        let glidingRecord = record(glidingID, pid: glidingPid)
+        glidingApplier.stream(glidingRecord, frame: Box(x: 10, y: 0, width: 500, height: 800))
+        _ = laneBusy.wait(timeout: .now() + 2)
+        glidingApplier.stream(glidingRecord, frame: Box(x: 20, y: 0, width: 500, height: 800), forceSize: true)
+        glidingApplier.stream(glidingRecord, frame: Box(x: 30, y: 0, width: 500, height: 800))
+        glidingApplier.stream(glidingRecord, frame: Box(x: 40, y: 0, width: 500, height: 800))
+        laneRelease.signal()
+        Thread.sleep(forTimeInterval: 0.2)
+        glideLock.lock(); let glided = glideFrames; glideLock.unlock()
+        check(
+            glided.count == 2 && glided.last?.x == 40 && glided.last?.forced == true && glided.last?.positionFirst == true,
+            "verification: a glide frame superseded before its forced size was written passes the size on to the newest frame (\(glided.map { Int($0.x) }))"
+        )
+        glidingApplier.forget(pid: glidingPid)
+        AXKernel.retireLane(for: glidingPid)
 
         let stalePid: pid_t = 443
         let staleID: WindowId = 4_403

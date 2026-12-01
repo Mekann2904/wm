@@ -46,7 +46,7 @@ public class FakePluginHost: PluginHost {
     public var holds: [PluginHoldSpec] = []
     public var pointers: [PluginPointerSpec] = []
     public var appliedFrames: [(id: WindowId, frame: Box, monitor: MonitorId?, forceSize: Bool)] = []
-    public var dispatchedFrames: [(id: WindowId, frame: Box, monitor: MonitorId)] = []
+    public var dispatchedFrames: [(id: WindowId, frame: Box, monitor: MonitorId, forceSize: Bool)] = []
     public var floatingClaims: [WindowId] = []
     public var releasedFloating: [WindowId] = []
     public var detached: [WindowRecord] = []
@@ -216,8 +216,8 @@ public class FakePluginHost: PluginHost {
         )
     }
 
-    public func dispatchFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId) -> Bool {
-        dispatchedFrames.append((id, frame, monitor))
+    public func dispatchFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId, forceSize: Bool) -> Bool {
+        dispatchedFrames.append((id, frame, monitor, forceSize))
         return true
     }
 

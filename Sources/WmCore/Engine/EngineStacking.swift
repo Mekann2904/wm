@@ -19,7 +19,29 @@ enum StackingPass {
 }
 
 extension Engine {
+    /// The window list query makes the window server commit the daemon's
+    /// pending transactions first and waits for them, 25-50 ms while a glide
+    /// streams its frames, on the main thread; a glide in flight defers the pass
+    /// to its settle.
     func raiseFloatersAboveTiled(after record: WindowRecord) {
+        if slideInFlight(forWindow: record.windowID) {
+            deferred.floaterRaises.insert(record.windowID)
+            return
+        }
+        raiseFloaters(record)
+    }
+
+    func raiseDeferredFloaters(on monitor: MonitorId) {
+        let ids = deferred.floaterRaises.filter { id in
+            catalog.records[id].flatMap { spaceMonitor(for: $0)?.id } == monitor
+        }
+        deferred.floaterRaises.subtract(ids)
+        for id in ids {
+            if let record = catalog.records[id] { raiseFloaters(record) }
+        }
+    }
+
+    private func raiseFloaters(_ record: WindowRecord) {
         guard let snapshots = AXKernel.windowList([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
         else { return }
 

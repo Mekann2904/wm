@@ -335,9 +335,9 @@ func panSlidePlanRules(_ test: inout SelfTest) {
     test.check(
         planRight.stages[3] == Box(x: 999, y: 0, width: 500, height: 800)
             && enter.from == Box(x: 1000, y: 0, width: 500, height: 800) && enter.glideTo == slot1
-            && enter.limit == .waits(atX: 999)
+            && enter.limit == .waits(atX: 999, refitAt: 750)
             && enter.written(Box(x: 1300, y: 0, width: 500, height: 800)) == planRight.stages[3],
-        "pan plan: entering column waits one pixel outside the free right edge for the camera, then slides in lockstep"
+        "pan plan: entering column waits with one pixel showing for the camera, then slides in lockstep"
     )
     test.check(
         planRight.steps.first(where: { $0.id == 2 })?.from == slot1
@@ -498,50 +498,21 @@ func edgeLimitRules(_ test: inout SelfTest) {
     let slot1 = Box(x: 500, y: 0, width: 500, height: 800)
     let cornerLeft = Box(x: -499, y: 799, width: 500, height: 800)
     let cornerRight = Box(x: 999, y: 799, width: 500, height: 800)
-    let left = Box(x: -1000, y: 0, width: 1000, height: 800)
-    let right = Box(x: 1000, y: 0, width: 1000, height: 800)
-    let below = Box(x: 0, y: 800, width: 1000, height: 800)
-    let above = Box(x: 0, y: -800, width: 1000, height: 800)
-    func plan(direction: Int, dockOnRight: Bool = false, blocked: Set<PanSlideSide> = []) -> PanSlidePlan {
+    func plan(direction: Int, dockOnRight: Bool = false) -> PanSlidePlan {
         let forward = direction > 0
         return TransitionPlan.glide(
             targets: [1: forward ? cornerLeft : slot0, 2: forward ? slot0 : slot1, 3: forward ? slot1 : cornerRight],
             current: [1: forward ? slot0 : cornerLeft, 2: forward ? slot1 : slot0, 3: forward ? cornerRight : slot1],
             area: area, screen: area, dockOnRight: dockOnRight,
-            panDirection: direction, blocked: blocked, isParked: parked
+            panDirection: direction, isParked: parked
         )
     }
-    test.check(
-        TransitionPlan.blockedSides(of: area, others: [left]) == [.left],
-        "blocked sides: a display on the left blocks the left edge only"
-    )
-    test.check(
-        TransitionPlan.blockedSides(of: area, others: [right]) == [.right],
-        "blocked sides: a display on the right blocks the right edge only"
-    )
-    test.check(
-        TransitionPlan.blockedSides(of: area, others: [left, right]) == [.left, .right],
-        "blocked sides: displays on both sides block both edges"
-    )
-    test.check(
-        TransitionPlan.blockedSides(of: area, others: [above, below]).isEmpty,
-        "blocked sides: displays above or below block nothing"
-    )
-    test.check(
-        TransitionPlan.blockedSides(of: area, others: []).isEmpty,
-        "blocked sides: no other display blocks nothing"
-    )
-    test.check(
-        TransitionPlan.blockedSides(of: area, others: [Box(x: 1000, y: 800, width: 1000, height: 800)]).isEmpty,
-        "blocked sides: a display to the right without vertical overlap blocks nothing"
-    )
-    let bothSides: Set<PanSlideSide> = [.left, .right]
-    let forwardPlan = plan(direction: 1, blocked: bothSides)
-    let backwardPlan = plan(direction: -1, blocked: bothSides)
+    let forwardPlan = plan(direction: 1)
+    let backwardPlan = plan(direction: -1)
     test.check(
         forwardPlan.steps.count == 3 && backwardPlan.steps.count == 3 && forwardPlan.snaps.isEmpty
             && backwardPlan.snaps.isEmpty && forwardPlan.stages.count == 1 && backwardPlan.stages.count == 1,
-        "pan symmetry: with displays on both sides every column glides, the entering one from its stage"
+        "pan symmetry: every column glides, the entering one from its stage"
     )
     test.check(
         forwardPlan.steps.compactMap(exitingSide) == [.left] && backwardPlan.steps.compactMap(exitingSide) == [.right]
@@ -549,15 +520,21 @@ func edgeLimitRules(_ test: inout SelfTest) {
         "pan symmetry: each direction leaves through one shared edge and enters through the other"
     )
     let waiting = forwardPlan.steps.first { $0.id == 3 }
+    let onePixel = Box(x: 999, y: 0, width: 500, height: 800)
     test.check(
-        waiting?.limit == .waits(atX: 500) && waiting?.from == Box(x: 1000, y: 0, width: 500, height: 800)
-            && waiting?.glideTo == slot1 && forwardPlan.stages[3] == slot1,
-        "a shared edge is no place to wait: the entering column is staged just inside it and the camera frames clamp there"
+        waiting?.limit == .waits(atX: 999, refitAt: 750) && waiting?.from == Box(x: 1000, y: 0, width: 500, height: 800)
+            && waiting?.glideTo == slot1 && forwardPlan.stages[3] == onePixel,
+        "the entering column is staged with one pixel showing, the last frame the window server leaves alone on any edge"
     )
     test.check(
-        waiting?.written(Box(x: 1200, y: 0, width: 500, height: 800)) == slot1
+        waiting?.written(Box(x: 1200, y: 0, width: 500, height: 800)) == onePixel
             && waiting?.written(Box(x: 300, y: 0, width: 500, height: 800)) == Box(x: 300, y: 0, width: 500, height: 800),
         "an entering column stays at the edge until the camera reaches it, then follows the camera"
+    )
+    test.check(
+        waiting?.needsSize(Box(x: 750, y: 0, width: 500, height: 800)) == false
+            && waiting?.needsSize(Box(x: 749, y: 0, width: 500, height: 800)) == true,
+        "AppKit fits a window to the neighbour display while more than half of it lies there: the size is written again once most of the column is back"
     )
     let leftExit = forwardPlan.steps.first { $0.id == 1 }
     test.check(
@@ -570,13 +547,18 @@ func edgeLimitRules(_ test: inout SelfTest) {
             && leftExit?.written(Box(x: -499, y: 0, width: 500, height: 800)) == nil,
         "the leaving column is hidden once one pixel of it shows"
     )
-    let rightExitPlan = plan(direction: -1, blocked: [.right])
+    let rightExitPlan = plan(direction: -1)
     let rightExit = rightExitPlan.steps.first { $0.id == 3 }
     test.check(
         rightExit?.limit == .lands(cornerRight, hiddenAtX: 999)
             && rightExit?.written(Box(x: 998, y: 0, width: 500, height: 800)) != nil
             && rightExit?.written(Box(x: 999, y: 0, width: 500, height: 800)) == nil,
-        "the window server pulls a window onto the display holding most of it: the last frame stays this side"
+        "the last frame stays this side of the edge"
+    )
+    test.check(
+        rightExit?.needsSize(cornerRight) == false && rightExit?.parks == true
+            && forwardPlan.steps.first { $0.id == 2 }?.needsSize(slot0) == false && forwardPlan.steps.first { $0.id == 2 }?.parks == false,
+        "a leaving column parks, where its size is written again; a sliding one never needs it"
     )
     func staysInside(_ plan: PanSlidePlan) -> Bool {
         plan.steps.allSatisfy { step in
@@ -590,7 +572,7 @@ func edgeLimitRules(_ test: inout SelfTest) {
         staysInside(forwardPlan) && staysInside(backwardPlan) && staysInside(rightExitPlan),
         "no frame a glide writes reaches into a neighbour display, whatever the camera does"
     )
-    let forwardRight = plan(direction: 1, blocked: [.right])
+    let forwardRight = plan(direction: 1)
     test.check(
         forwardRight.steps.first { $0.id == 2 }.map(isSliding) == true
             && forwardRight.steps.first { $0.id == 1 }?.limit == .lands(cornerLeft, hiddenAtX: 1)
@@ -599,7 +581,7 @@ func edgeLimitRules(_ test: inout SelfTest) {
     )
     let vacatedSlot = TransitionPlan.glide(
         targets: [1: cornerLeft, 3: slot1], current: [1: slot1, 3: cornerRight],
-        area: area, screen: area, dockOnRight: false, panDirection: 1, blocked: bothSides, isParked: parked
+        area: area, screen: area, dockOnRight: false, panDirection: 1, isParked: parked
     )
     test.check(
         vacatedSlot.steps.count == 2 && vacatedSlot.steps.first { $0.id == 1 }.flatMap(exitingSide) == .left
@@ -607,7 +589,7 @@ func edgeLimitRules(_ test: inout SelfTest) {
         "a column gliding out of the entering slot leaves through the edge it came in by"
     )
 
-    let docked = plan(direction: 1, dockOnRight: true, blocked: bothSides)
+    let docked = plan(direction: 1, dockOnRight: true)
     test.check(
         docked.snaps.count == 1 && docked.steps.count == 2
             && docked.steps.filter(isExiting).count == 1,
@@ -658,7 +640,6 @@ private func sharedEdgeFixture() -> (host: FakePluginHost, controller: Transitio
 
 func sharedEdgeGlideRules(_ test: inout SelfTest) {
     let monitor = FakePluginHost.fixtureMonitor
-    let neighbour = Box(x: 1000, y: 0, width: 1000, height: 800)
     let slot0 = Box(x: 0, y: 0, width: 500, height: 800)
     let slot1 = Box(x: 500, y: 0, width: 500, height: 800)
     let cornerLeft = Box(x: -499, y: 799, width: 500, height: 800)
@@ -668,13 +649,13 @@ func sharedEdgeGlideRules(_ test: inout SelfTest) {
         controller.publish(
             TransitionPublication(
                 monitor: monitor, targets: targets, snap: [], direction: direction, area: monitor.frame,
-                dockOnRight: false, otherMonitors: [neighbour], settled: { _ in }))
+                dockOnRight: false, settled: { _ in }))
     }
     host.focusedWindowID = 3
     publish([1: cornerRight, 2: slot1, 3: slot0], direction: -1)
     test.check(
         controller.inFlight(on: monitor.id) && !host.appliedFrames.contains { $0.id == 1 },
-        "a column leaving through a shared edge glides at once: nothing to raise, nothing to cover, nothing applied yet"
+        "a column leaving through the edge glides at once: nothing applied yet"
     )
     controller.cancel(on: nil, except: [])
     test.check(
@@ -689,9 +670,9 @@ func sharedEdgeGlideRules(_ test: inout SelfTest) {
     publish([1: cornerLeft, 2: slot0, 3: slot1], direction: 1)
     test.check(
         controller.inFlight(on: monitor.id)
-            && host.dispatchedFrames.contains { $0.id == 3 && $0.frame == slot1 }
+            && host.dispatchedFrames.contains { $0.id == 3 && $0.frame == Box(x: 999, y: 0, width: 500, height: 800) && !$0.forceSize }
             && !host.appliedFrames[appliedBefore...].contains { $0.id == 3 },
-        "an entering column through a shared edge is staged just inside it and glides at once"
+        "an entering column is staged with one pixel showing and glides at once"
     )
     controller.cancel(on: nil, except: [])
 }
@@ -726,14 +707,14 @@ func landingRules(_ test: inout SelfTest) {
     let waiting = Applied()
     let waitingAnimator = fixtureAnimator(waiting)
     let enter = PanSlidePlan.Step(
-        id: 3, from: Box(x: 1000, y: 0, width: 500, height: 800), to: Box(x: 500, y: 0, width: 500, height: 800),
-        edge: .entering(.right), limit: .waits(atX: 500))
+        id: 3, from: Box(x: 1400, y: 0, width: 500, height: 800), to: Box(x: 500, y: 0, width: 500, height: 800),
+        edge: .entering(.right), limit: .waits(atX: 999, refitAt: 750))
     waitingAnimator.animate(entries: [Animator.Entry(enter)], kind: .glide, on: fixtureMonitor)
     waitingAnimator.lastTickAt = 0
     waitingAnimator.tick()
     test.check(
-        waiting.frames.last?.1 == Box(x: 500, y: 0, width: 500, height: 800),
-        "an entering column through a shared edge writes its wait frame, not the camera's first frame"
+        waiting.frames.last?.1 == Box(x: 999, y: 0, width: 500, height: 800),
+        "an entering column writes its wait frame, not the camera's first frame"
     )
     waitingAnimator.finishAllNow()
     RunLoop.main.run(until: Date().addingTimeInterval(0.01))
@@ -763,14 +744,13 @@ func freeEdgeStagingRule(_ test: inout SelfTest) {
             direction: 1,
             area: area,
             dockOnRight: false,
-            otherMonitors: [],
             settled: { _ in }
         ))
     test.check(
         controller.inFlight(on: monitor.id)
             && host.dispatchedFrames.contains { $0.id == 3 && $0.frame == stage }
             && host.appliedFrames.isEmpty,
-        "a free right edge waits the entering column one pixel outside it, unread"
+        "an entering column waits with one pixel showing at a free edge too, unread"
     )
     controller.cancel(on: nil, except: [])
 }

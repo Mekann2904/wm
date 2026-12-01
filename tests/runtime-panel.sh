@@ -39,25 +39,21 @@ restore() {
 trap restore EXIT
 
 "$cli" panel on >/dev/null
-wait_open() {
+wait_docked() {
   for _ in $(seq 1 80); do
-    read -r open _ _ _ <<<"$(panel_field)"
-    if (( open )); then
+    read -r open panel_window _ _ <<<"$(panel_field)"
+    if (( open )) && (( panel_window != 0 )); then
       return 0
     fi
     sleep 0.25
   done
   return 1
 }
-if ! wait_open; then
-  echo "panel did not open (is the configured panel app able to create a window?)" >&2
+if ! wait_docked; then
+  echo "panel did not dock a window (is the configured panel app able to create a window?)" >&2
   exit 1
 fi
 read -r open_before panel_window width reserved <<<"$(panel_field)"
-if (( panel_window == 0 )); then
-  echo "open panel reports no docked window id" >&2
-  exit 1
-fi
 
 member=$(python3 - "$panel_window" "$cli" <<'EOF'
 import json, subprocess, sys

@@ -101,6 +101,73 @@ extension SelfTest {
         )
     }
 
+    mutating func panelWaitsForALateTitleMarker() {
+        var config = Config()
+        config.animationDurationMs = 0
+        config.innerGap = 8
+        config.outerGap = 8
+        config.panel.apps = [
+            Config.PanelAppConfig(
+                bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: ""
+            )
+        ]
+        let display = Self.isolatedDisplay(911, x: 300_000)
+        let element = AXUIElementCreateApplication(993_002)
+        func launchWindow(_ id: WindowId) -> WindowRecord {
+            let record = WindowRecord(
+                windowID: id,
+                pid: 993_002,
+                element: element,
+                appElement: element,
+                ownerName: "kitty",
+                title: "",
+                classification: .tiled,
+                frame: Box(x: display.frame.x + 100, y: 100, width: 300, height: 300)
+            )
+            record.offScreen = false
+            record.spaceID = 7
+            return record
+        }
+
+        let engine = Self.engineFixture(monitors: [display], config: config)
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [display.id: 7]
+        let launched = launchWindow(WindowId(9_910_001))
+        engine.catalog.register(launched)
+        engine.panelLaunchPending = true
+        engine.adoptCreatedWindow(launched)
+        check(
+            engine.assignments[launched.windowID] == nil
+                && engine.pendingPanelDecision.contains(launched.windowID),
+            "a panel window that reports its title after mapping waits instead of tiling as a column"
+        )
+        launched.title = "overflow-panel"
+        engine.panelTitleCompleted(launched.windowID)
+        check(
+            engine.panelSelectedWindow() == launched.windowID
+                && engine.assignments[launched.windowID] == nil,
+            "the late title marker docks the panel window outside every column"
+        )
+
+        let silentEngine = Self.engineFixture(monitors: [display], config: config)
+        silentEngine.activeSpaceID = 7
+        silentEngine.spaceOfDisplay = [display.id: 7]
+        let silent = launchWindow(WindowId(9_910_002))
+        silentEngine.catalog.register(silent)
+        silentEngine.panelLaunchPending = true
+        silentEngine.adoptCreatedWindow(silent)
+        check(
+            silentEngine.pendingPanelDecision.contains(silent.windowID),
+            "fixture: a title-less panel window waits on its grace deadline"
+        )
+        RunLoop.main.run(until: Date().addingTimeInterval(Engine.panelTitleGraceSeconds + 0.2))
+        check(
+            !silentEngine.pendingPanelDecision.contains(silent.windowID)
+                && silentEngine.assignments[silent.windowID] != nil,
+            "a title that never arrives falls back to a normal column after the grace deadline"
+        )
+    }
+
     mutating func panelButtonGeometry() {
         check(
             near(SidePanelButtonController.pillWidth(innerGap: 8), 8),

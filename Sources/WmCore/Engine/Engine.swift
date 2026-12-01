@@ -60,6 +60,7 @@ final class Engine {
     }
 
     var panel: PanelState?
+    var panelMonitorID: MonitorId?
     var panelLaunchPending = false
     var panelContentSince: CFAbsoluteTime?
     var pendingPanelDecision: Set<WindowId> = []

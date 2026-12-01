@@ -188,8 +188,9 @@ extension Engine {
             if Engine.fullscreenShaped(draft.frame, monitors: store.monitors) {
                 probeNativeFullscreen(id: id)
             }
-            adoptCreatedWindow(record, titleKnown: draft.title != nil)
-            if draft.title == nil {
+            let titleKnown = draft.title.map { !$0.isEmpty } ?? false
+            adoptCreatedWindow(record, titleKnown: titleKnown)
+            if !titleKnown {
                 let element = draft.element
                 AXKernel.lane(for: draft.pid).async { [weak self] in
                     let title = AXKernel.stringValue(element, kAXTitleAttribute as String) ?? ""
@@ -222,6 +223,17 @@ extension Engine {
         let target = assignment(of: record.windowID) == nil
             ? (createdPlacementTarget(for: record) ?? observed) : observed
         let epoch = target.epoch
+        if matchesPanelApp(record) {
+            let slotText = panelSlot(for: record).map(String.init) ?? "nil"
+            let monitorText = panelMonitor().map { String($0.id) } ?? "nil"
+            let admitText = admissionTarget(for: record, to: panelMonitor()) != nil
+            Trace.log(
+                "panel created id=\(record.windowID) title=\"\(record.title)\" known=\(titleKnown)"
+                    + " slot=\(slotText) launch=\(panelLaunchPending) open=\(panel?.open == true)"
+                    + " canAdopt=\(canAdoptPanel(record)) claim=\(panelClaimEligible(record))"
+                    + " admit=\(admitText) monitor=\(monitorText)"
+            )
+        }
         if canBackgroundAdoptPanel(record) {
             if slideInFlight(on: panelMonitor()?.id ?? target.monitor.id) {
                 pendingPanelAdoption = record.windowID
@@ -234,6 +246,7 @@ extension Engine {
         }
         if panelWantsTitleDecision(record, titleKnown: titleKnown) {
             pendingPanelDecision.insert(record.windowID)
+            schedulePanelDecisionDeadline(record.windowID)
             observeKnownApps()
             refreshCaptureWanted()
             return

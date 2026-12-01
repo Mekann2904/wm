@@ -231,9 +231,12 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func refreshSidePanelButton() {
+        let panelMonitor = engine.panelMonitor()
+        let monitors = engine.store.monitors.filter { $0.id != panelMonitor?.id }
+            .reduce(into: panelMonitor.map { [$0] } ?? []) { $0.append($1) }
         sidePanelButton.refresh(
             visible: engine.panelEnabled,
-            monitors: engine.store.monitors,
+            monitors: monitors,
             innerGap: engine.config.innerGap,
             outerGap: engine.config.outerGap
         )

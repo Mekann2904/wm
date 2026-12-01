@@ -116,7 +116,7 @@ extension SelfTest {
         FocusController.cancelPendingFocus()
     }
 
-    mutating func panelAdmissionValidatesDestinationSpace() {
+    mutating func panelAdmissionFollowsTheDockedWindowDisplay() {
         let primary = MonitorInfo(id: 901, workArea: Box(x: 0, y: 0, width: 1000, height: 800), frame: Box(x: 0, y: 0, width: 1000, height: 800))
         let secondary = MonitorInfo(id: 902, workArea: Box(x: 1000, y: 0, width: 1000, height: 800), frame: Box(x: 1000, y: 0, width: 1000, height: 800))
         var config = Config()
@@ -130,10 +130,11 @@ extension SelfTest {
         engine.catalog.register(record)
         check(engine.belongsToActiveSpace(record), "secondary-display candidate is visible")
         engine.adoptCreatedWindow(record)
-        check(!engine.isPanelWindow(record.windowID), "panel cannot occupy a primary-display slot with a secondary native-Space window")
-        check(engine.belongsToActiveSpace(record), "rejected panel claim preserves candidate membership")
-        check(!engine.panelReservesWidth(on: primary), "rejected panel claim creates no invisible reservation")
-        check(record.spaceID == 8, "panel rejection never retags the window to pretend AX moved it between Spaces")
+        check(engine.isPanelWindow(record.windowID), "the panel docks a window on the display that window occupies")
+        check(engine.panelMonitor()?.id == secondary.id, "the dock moves the panel to that display")
+        check(engine.belongsToActiveSpace(record), "docked panel keeps candidate membership")
+        check(!engine.panelReservesWidth(on: primary), "docking on the secondary display reserves nothing on the primary")
+        check(record.spaceID == 8, "panel adoption never retags the window to pretend AX moved it between Spaces")
         record.spaceID = nil
         record.offScreen = false
         engine.spaceOfDisplay = [primary.id: 7]

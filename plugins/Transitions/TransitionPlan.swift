@@ -15,6 +15,10 @@ struct PanSlidePlan {
     var stages: [WindowId: Box] = [:]
     var snaps: [WindowId: Box] = [:]
     var steps: [Step] = []
+
+    func crosses(_ others: [Box]) -> Bool {
+        steps.contains { step in others.contains { $0.overlaps(step.from) || $0.overlaps(step.to) } }
+    }
 }
 
 enum TransitionPlan {
@@ -33,19 +37,6 @@ enum TransitionPlan {
         return frame.x + frame.width / 2 < area.x + area.width / 2 ? .left : .right
     }
 
-    static func belowFrame(box: Box, screen: Box) -> Box {
-        Box(x: box.x, y: screen.y + screen.height - 1, width: box.width, height: box.height)
-    }
-
-    static func aboveFrame(box: Box, screen: Box) -> Box {
-        Box(x: box.x, y: screen.y - box.height + 1, width: box.width, height: box.height)
-    }
-
-    static func approachFrame(box: Box, screen: Box, side: PanSlideSide, otherMonitors: [Box]) -> Box? {
-        [panEdgeFrame(side: side, box: box, screen: screen), belowFrame(box: box, screen: screen), aboveFrame(box: box, screen: screen)]
-            .first { candidate in !otherMonitors.contains { candidate.overlaps($0) } }
-    }
-
     static func glide(
         targets: [WindowId: Box],
         current: [WindowId: Box],
@@ -53,7 +44,6 @@ enum TransitionPlan {
         screen: Box,
         dockOnRight: Bool,
         panDirection: Int = 0,
-        otherMonitors: [Box] = [],
         isParked: (Box) -> Bool
     ) -> PanSlidePlan {
         var plan = PanSlidePlan()
@@ -74,21 +64,19 @@ enum TransitionPlan {
                     : panDirection < 0 ? .right : parkedSide(target, area: area)
                 if dockOnRight, side == .right {
                     plan.snaps[id] = target
-                } else if let strip = approachFrame(box: from, screen: screen, side: side, otherMonitors: otherMonitors) {
-                    exiting.append(.init(id: id, from: from, to: strip))
                 } else {
-                    plan.snaps[id] = target
+                    let strip = panEdgeFrame(side: side, box: from, screen: screen)
+                    exiting.append(.init(id: id, from: from, to: strip))
                 }
             } else if fromParked {
                 let side: PanSlideSide = panDirection > 0 ? .right
                     : panDirection < 0 ? .left : parkedSide(from, area: area)
                 if dockOnRight, side == .right {
                     plan.snaps[id] = target
-                } else if let staged = approachFrame(box: target, screen: screen, side: side, otherMonitors: otherMonitors) {
+                } else {
+                    let staged = panEdgeFrame(side: side, box: target, screen: screen)
                     plan.stages[id] = staged
                     entering.append(.init(id: id, from: staged, to: target))
-                } else {
-                    plan.snaps[id] = target
                 }
             } else {
                 sliding.append(.init(id: id, from: from, to: target))

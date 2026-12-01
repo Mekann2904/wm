@@ -7,7 +7,7 @@ extension Feature: PluginSelfTests {
         { test in animatorTickRules(&test) },
         { test in animatorSupersedeRules(&test) },
         { test in panSlidePlanRules(&test) },
-        { test in neighbourEdgeGlideRules(&test) },
+        { test in coverDecisionRules(&test) },
         { test in slideCacheEligibility(&test) },
     ]
 }
@@ -320,9 +320,8 @@ func panSlidePlanRules(_ test: inout SelfTest) {
     )
 }
 
-func neighbourEdgeGlideRules(_ test: inout SelfTest) {
+func coverDecisionRules(_ test: inout SelfTest) {
     let area = Box(x: 0, y: 0, width: 1000, height: 800)
-    let screen = area
     let parked: (Box) -> Bool = { frame in
         frame.y >= area.y + area.height - 30
             && (frame.x + frame.width <= area.x + 2 || frame.x >= area.x + area.width - 2)
@@ -335,88 +334,31 @@ func neighbourEdgeGlideRules(_ test: inout SelfTest) {
     let right = Box(x: 1000, y: 0, width: 1000, height: 800)
     let below = Box(x: 0, y: 800, width: 1000, height: 800)
     let above = Box(x: 0, y: -800, width: 1000, height: 800)
-    let belowSlot0 = Box(x: 0, y: 799, width: 500, height: 800)
-    let aboveSlot0 = Box(x: 0, y: -799, width: 500, height: 800)
-    let rightStrip = Box(x: 999, y: 0, width: 500, height: 800)
-    let leftStrip = Box(x: -499, y: 0, width: 500, height: 800)
-
-    let planLeft = TransitionPlan.glide(
-        targets: [1: cornerLeft, 2: slot0, 3: slot1],
-        current: [1: slot0, 2: slot1, 3: cornerRight],
-        area: area, screen: screen, dockOnRight: false,
-        panDirection: 1, otherMonitors: [left], isParked: parked
-    )
+    func plan(direction: Int, dockOnRight: Bool = false) -> PanSlidePlan {
+        let forward = direction > 0
+        return TransitionPlan.glide(
+            targets: [1: forward ? cornerLeft : slot0, 2: forward ? slot0 : slot1, 3: forward ? slot1 : cornerRight],
+            current: [1: forward ? slot0 : cornerLeft, 2: forward ? slot1 : slot0, 3: forward ? cornerRight : slot1],
+            area: area, screen: area, dockOnRight: dockOnRight,
+            panDirection: direction, isParked: parked
+        )
+    }
+    test.check(plan(direction: 1).crosses([]) == false && plan(direction: -1).crosses([]) == false,
+               "cover decision: with no other monitor the pan glides in both directions")
+    test.check(plan(direction: 1).crosses([left]) && plan(direction: -1).crosses([left])
+        && plan(direction: 1).crosses([right]) && plan(direction: -1).crosses([right]),
+        "cover decision: a monitor on either side catches the entering or the exiting strip")
+    test.check(plan(direction: 1).crosses([below]) == false && plan(direction: -1).crosses([above]) == false,
+        "cover decision: a monitor above or below the screen is not on the path")
     test.check(
-        planLeft.steps.first(where: { $0.id == 1 })?.from == slot0
-            && planLeft.steps.first(where: { $0.id == 1 })?.to == belowSlot0
-            && belowSlot0.x == slot0.x && belowSlot0.y == screen.y + screen.height - 1,
-        "neighbour edge: pan +1 with a monitor on the left, the exiting column drops below its own slot instead of the left strip"
-    )
-    test.check(
-        planLeft.stages[3] == rightStrip
-            && planLeft.steps.first(where: { $0.id == 3 })?.from == rightStrip,
-        "neighbour edge: pan +1 with a monitor on the left, the entering column still stages at the right strip"
-    )
-    test.check(planLeft.snaps.isEmpty && planLeft.steps.count == 3, "neighbour edge: below is free, so nothing snaps")
-
-    let planBelow = TransitionPlan.glide(
-        targets: [1: cornerLeft, 2: slot0, 3: slot1],
-        current: [1: slot0, 2: slot1, 3: cornerRight],
-        area: area, screen: screen, dockOnRight: false,
-        panDirection: 1, otherMonitors: [left, below], isParked: parked
-    )
-    test.check(
-        planBelow.steps.first(where: { $0.id == 1 })?.to == aboveSlot0,
-        "neighbour edge: with monitors on the left and below, the exiting column approaches from above"
-    )
-    test.check(
-        planBelow.stages[3] == rightStrip,
-        "neighbour edge: the right strip still serves the entering column"
-    )
-
-    let planBoxed = TransitionPlan.glide(
-        targets: [1: cornerLeft, 2: slot0, 3: slot1],
-        current: [1: slot0, 2: slot1, 3: cornerRight],
-        area: area, screen: screen, dockOnRight: false,
-        panDirection: 1, otherMonitors: [left, below, right, above], isParked: parked
-    )
-    test.check(
-        planBoxed.snaps == [1: cornerLeft, 3: slot1] && planBoxed.stages.isEmpty && planBoxed.steps.map(\.id) == [2],
-        "neighbour edge: monitors on all four sides, the exiting and the entering column snap and only the slide glides"
-    )
-
-    let planRight = TransitionPlan.glide(
-        targets: [1: slot0, 2: slot1, 3: cornerRight],
-        current: [1: cornerLeft, 2: slot0, 3: slot1],
-        area: area, screen: screen, dockOnRight: false,
-        panDirection: -1, otherMonitors: [right], isParked: parked
-    )
-    test.check(
-        planRight.steps.first(where: { $0.id == 3 })?.from == slot1
-            && planRight.steps.first(where: { $0.id == 3 })?.to == Box(x: 500, y: 799, width: 500, height: 800),
-        "neighbour edge: pan -1 with a monitor on the right, the exiting column drops below its own slot instead of the right strip"
-    )
-    test.check(
-        planRight.stages[1] == leftStrip,
-        "neighbour edge: pan -1 with a monitor on the right, the entering column still stages at the left strip"
-    )
-
-    let planEnterBelow = TransitionPlan.glide(
-        targets: [1: slot0, 2: slot1, 3: cornerRight],
-        current: [1: cornerLeft, 2: slot0, 3: slot1],
-        area: area, screen: screen, dockOnRight: false,
-        panDirection: -1, otherMonitors: [left], isParked: parked
-    )
-    test.check(
-        planEnterBelow.stages[1] == belowSlot0
-            && planEnterBelow.steps.first(where: { $0.id == 1 })?.from == belowSlot0
-            && planEnterBelow.steps.first(where: { $0.id == 1 })?.to == slot0,
-        "neighbour edge: pan -1 with a monitor on the left, the entering column stages below its target and rises in"
-    )
-    test.check(
-        planEnterBelow.steps.first(where: { $0.id == 3 })?.to == rightStrip,
-        "neighbour edge: the right strip still serves the exiting column"
-    )
+        TransitionPlan.glide(
+            targets: [2: slot0, 3: slot1], current: [2: slot1, 3: slot0],
+            area: area, screen: area, dockOnRight: false, panDirection: 1, isParked: parked
+        ).crosses([left, right]) == false,
+        "cover decision: a plan that only slides inside the screen never crosses")
+    test.check(plan(direction: 1, dockOnRight: true).crosses([right]) == false
+        && plan(direction: 1, dockOnRight: true).crosses([left]),
+        "cover decision: right-side traffic snapped behind the dock leaves the path; the left exit stays on it")
 }
 
 func slideCacheEligibility(_ test: inout SelfTest) {

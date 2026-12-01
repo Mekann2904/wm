@@ -50,6 +50,43 @@ extension SelfTest {
         transitions.instant = false
     }
 
+    mutating func deferredRevealRules() {
+        let monitor = Self.isolatedDisplay(901, x: 100_000)
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        engine.stateWriter = StateWriter { _ in true }
+        let transitions = ScriptedTransitions()
+        engine.transitionExtension = transitions
+        let columns = (0..<3).map { Self.isolatedRecord(998_101 + UInt64($0), on: monitor, space: 7) }
+        for record in columns {
+            record.offScreen = false
+            engine.catalog.register(record)
+        }
+        let workspace = engine.store.activeWorkspace(for: monitor.id)!
+        for record in columns {
+            Model.insert(&workspace.state, record.windowID, nil, policy: engine.modelPolicy())
+        }
+        engine.focusedWindowID = columns[0].windowID
+        workspace.state.focused = columns[0].windowID
+        engine.relayout(monitor: monitor, animated: false)
+        let start = workspace.state.viewport
+
+        engine.relayout(monitor: monitor, animated: true)
+        check(engine.slideInFlight(on: monitor.id), "an animated relayout is in flight")
+        _ = engine.focusWindow(columns[2].windowID)
+        check(engine.focusedWindowID == columns[2].windowID && workspace.state.viewport == start,
+              "a reveal asked for during a glide moves the focus and waits")
+        transitions.commitGlides(on: monitor.id)
+        check(workspace.state.viewport > start && engine.slideInFlight(on: monitor.id),
+              "the glide that settles runs the waiting reveal as a glide of its own")
+        let box = engine.resolveTargetBoxes(monitor: monitor, workspaceIndex: 0)[columns[2].windowID]!
+        let tiling = engine.tilingArea(for: monitor)
+        check(box.x - tiling.x >= workspace.state.viewport - 0.5
+              && box.x - tiling.x + box.width <= workspace.state.viewport + tiling.width + 0.5,
+              "the revealed column lies inside the viewport")
+        transitions.commitGlides(on: monitor.id)
+        check(!engine.slideInFlight(on: monitor.id), "the reveal's glide settles without publishing again")
+    }
+
     mutating func transitionClaimRules() {
         let monitor = Self.isolatedDisplay(901, x: 100_000)
         let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])

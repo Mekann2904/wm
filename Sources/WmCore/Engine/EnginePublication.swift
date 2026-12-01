@@ -146,6 +146,9 @@ extension Engine {
         deferred.prunes.remove(monitorID)
         drainPendingAdoptions(on: monitorID)
         relayout(monitor: monitor, animated: false)
+        if deferred.reveals.remove(monitorID) != nil {
+            revealFocused(monitorID: monitorID)
+        }
         persistState()
     }
 

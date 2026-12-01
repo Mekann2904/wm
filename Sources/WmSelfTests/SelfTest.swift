@@ -245,6 +245,7 @@ public struct SelfTest {
         test.workspaceSlideFlowsBothWorkspaces()
         test.transitionPortRules()
         test.transitionClaimRules()
+        test.deferredRevealRules()
         test.dragPreviewNeverWritesTheDraggedWindow()
         test.parkUsesEngineWrittenSizeNotScanStaleRecord()
         test.raiseOrderContract()

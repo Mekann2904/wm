@@ -87,6 +87,14 @@ final class ScriptedTransitions: TransitionExtension {
         finish(on: monitor, where: { $0.glide })
     }
 
+    func commitGlides(on monitor: MonitorId) {
+        for id in Array(motions.keys) where monitor == id {
+            let (ended, kept) = (motions[id] ?? []).partitioned(by: { $0.glide })
+            motions[id] = kept.isEmpty ? nil : kept
+            for motion in ended { motion.settled(false) }
+        }
+    }
+
     func landCover(on monitor: MonitorId) {
         guard let cover = covers.removeValue(forKey: monitor) else { return }
         landed.append(monitor)

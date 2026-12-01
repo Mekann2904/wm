@@ -497,7 +497,10 @@ extension Engine {
     }
 
     func revealFocused(monitorID: MonitorId) {
-        guard !slideInFlight(on: monitorID) else { return }
+        guard !slideInFlight(on: monitorID) else {
+            deferred.reveals.insert(monitorID)
+            return
+        }
         let index = store.activeWorkspaceIndex(for: monitorID)
         guard let monitor = store.monitor(with: monitorID),
             let workspace = store.activeWorkspace(for: monitorID),

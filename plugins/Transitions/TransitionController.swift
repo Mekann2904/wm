@@ -47,7 +47,7 @@ final class TransitionController: TransitionExtension {
         for id in publication.targets.keys where !publication.snap.contains(id) {
             current[id] = host.windowDecorations.facts(for: id).lastAppliedFrame ?? host.records[id]?.frame
         }
-        let plan = TransitionPlan.glide(
+        var plan = TransitionPlan.glide(
             targets: publication.targets,
             current: current,
             area: publication.area,
@@ -57,13 +57,14 @@ final class TransitionController: TransitionExtension {
             isParked: { [weak host] frame in host?.windowDecorations.isParked(frame) ?? false }
         )
         if plan.crosses(publication.otherMonitors) {
-            animator.finishOtherKinds(than: .workspaceSlide, on: monitor)
-            if coverPan(plan, publication) { return }
-            for (id, frame) in publication.targets {
-                host.applyFrame(id, frame, on: monitor, forceSize: false)
+            let snapped = plan.snapCrossingSteps(
+                targets: publication.targets,
+                avoiding: publication.otherMonitors
+            )
+            if snapped > 0 {
+                let animated = Set<WindowId>(plan.steps.map { $0.id })
+                plan.stages = plan.stages.filter { animated.contains($0.key) }
             }
-            publication.settled(false)
-            return
         }
         for (id, frame) in plan.stages {
             host.applyFrame(id, frame, on: monitor, forceSize: false)
@@ -75,20 +76,6 @@ final class TransitionController: TransitionExtension {
         for (id, frame) in plan.snaps {
             host.applyFrame(id, frame, on: monitor, forceSize: false)
         }
-    }
-
-    private func coverPan(_ plan: PanSlidePlan, _ publication: TransitionPublication) -> Bool {
-        let monitor = publication.monitor.id
-        let targets = publication.targets
-        return cover(
-            monitor: publication.monitor,
-            viewport: publication.area,
-            entries: plan.steps.map { TransitionEntry(id: $0.id, from: $0.from, to: $0.to) },
-            reveal: { [weak host] in
-                for (id, frame) in targets { host?.applyFrame(id, frame, on: monitor, forceSize: false) }
-            },
-            settled: { publication.settled(false) }
-        )
     }
 
     func slide(_ entries: [TransitionEntry], on monitor: MonitorId, settled: @escaping (Bool) -> Void) {

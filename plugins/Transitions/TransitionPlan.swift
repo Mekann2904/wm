@@ -19,6 +19,23 @@ struct PanSlidePlan {
     func crosses(_ others: [Box]) -> Bool {
         steps.contains { step in others.contains { $0.overlaps(step.from) || $0.overlaps(step.to) } }
     }
+
+    mutating func snapCrossingSteps(targets: [WindowId: Box], avoiding others: [Box]) -> Int {
+        guard !others.isEmpty else { return 0 }
+        var kept: [Step] = []
+        var snapped = 0
+        for step in steps {
+            let crossing = others.contains { $0.overlaps(step.from) || $0.overlaps(step.to) }
+            if crossing, let target = targets[step.id] {
+                snaps[step.id] = target
+                snapped += 1
+            } else {
+                kept.append(step)
+            }
+        }
+        steps = kept
+        return snapped
+    }
 }
 
 enum TransitionPlan {

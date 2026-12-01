@@ -45,12 +45,18 @@ final class WorkspaceSlide {
 
         Task(priority: .userInitiated) { [weak self] in
             do {
+                let display = try? await Self.captureDisplay(monitor)
                 let snapshots = try await Self.withDeadline(
                     Self.captureDeadline
                 ) {
-                    try await Self.captureSnapshots(entries, viewport: viewport)
+                    try await Self.captureSnapshots(
+                        entries,
+                        viewport: viewport,
+                        monitor: monitor,
+                        display: display
+                    )
                 }
-                let wallpaper = self?.desktopImage(monitor)
+                let wallpaper = display ?? self?.desktopImage(monitor)
                 await MainActor.run { [weak self] in
                     self?.beginPresentation(
                         monitor: monitor,
@@ -122,7 +128,69 @@ final class WorkspaceSlide {
         }
     }
 
-    private static func captureSnapshots(_ entries: [Entry], viewport: Box? = nil) async throws -> [(Entry, CGImage)] {
+    private static var displayCache: (at: CFAbsoluteTime, displays: [SCDisplay])?
+
+    private static func shareableDisplays() async throws -> [SCDisplay] {
+        shareableLock.lock()
+        if let cached = displayCache, CFAbsoluteTimeGetCurrent() - cached.at < shareableTTL {
+            shareableLock.unlock()
+            return cached.displays
+        }
+        shareableLock.unlock()
+        let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+        shareableLock.lock()
+        displayCache = (CFAbsoluteTimeGetCurrent(), content.displays)
+        shareableLock.unlock()
+        return content.displays
+    }
+
+    static func captureDisplay(_ monitor: MonitorInfo) async throws -> CGImage {
+        guard let display = try await shareableDisplays().first(where: { $0.displayID == monitor.id }) else {
+            throw ProxyError.windowUnavailable(WindowId(0))
+        }
+        let filter = SCContentFilter(display: display, excludingWindows: [])
+        let configuration = SCStreamConfiguration()
+        configuration.width = display.width
+        configuration.height = display.height
+        configuration.showsCursor = false
+        let image: CGImage = try await SCScreenshotManager.captureImage(
+            contentFilter: filter,
+            configuration: configuration
+        )
+        return image
+    }
+
+    private static func captureFromDisplay(
+        _ entries: [(Entry, SCWindow)],
+        monitor: MonitorInfo,
+        image: CGImage
+    ) -> [(Entry, CGImage)] {
+        guard monitor.frame.width > 0 else { return [] }
+        let scale = Double(image.width) / monitor.frame.width
+        var cropped: [(Entry, CGImage)] = []
+        for (entry, _) in entries {
+            let rect = CGRect(
+                x: (entry.from.x - monitor.frame.x) * scale,
+                y: (entry.from.y - monitor.frame.y) * scale,
+                width: entry.from.width * scale,
+                height: entry.from.height * scale
+            ).integral
+            guard rect.width > 1, rect.height > 1,
+                rect.minX >= 0, rect.minY >= 0,
+                rect.maxX <= Double(image.width), rect.maxY <= Double(image.height),
+                let window = image.cropping(to: rect)
+            else { continue }
+            cropped.append((entry, window))
+        }
+        return cropped
+    }
+
+    private static func captureSnapshots(
+        _ entries: [Entry],
+        viewport: Box? = nil,
+        monitor: MonitorInfo? = nil,
+        display: CGImage? = nil
+    ) async throws -> [(Entry, CGImage)] {
         let available = try await shareableWindows()
         var windows: [SCWindow] = []
         for entry in entries {
@@ -142,6 +210,20 @@ final class WorkspaceSlide {
             } else {
                 misses.append((entry, window))
             }
+        }
+        guard !misses.isEmpty else { return results }
+        var displayImage = display
+        if displayImage == nil, let monitor { displayImage = try? await captureDisplay(monitor) }
+        if let monitor, let displayImage {
+            let cropped = Self.captureFromDisplay(misses, monitor: monitor, image: displayImage)
+            let croppedIDs = Set(cropped.map { $0.0.id })
+            for (entry, image) in cropped {
+                if let window = misses.first(where: { $0.0.id == entry.id })?.1 {
+                    Self.storeSnapshot(id: entry.id, size: window.frame.size, image: image)
+                }
+                results.append((entry, image))
+            }
+            misses = misses.filter { !croppedIDs.contains($0.0.id) }
         }
         guard !misses.isEmpty else { return results }
         let captured = try await withThrowingTaskGroup(

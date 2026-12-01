@@ -10,6 +10,7 @@ extension Feature: PluginSelfTests {
         { test in panSlidePlanRules(&test) },
         { test in coverDecisionRules(&test) },
         { test in revealControllerRules(&test) },
+        { test in exitingColumnRevealRule(&test) },
         { test in slideCacheEligibility(&test) },
     ]
 }
@@ -583,6 +584,41 @@ func coverDecisionRules(_ test: inout SelfTest) {
         "a right neighbour lands the column leaving through the blocked edge at once"
     )
 
+    var vacatedSlot = TransitionPlan.glide(
+        targets: [1: cornerLeft, 3: slot1], current: [1: slot1, 3: cornerRight],
+        area: area, screen: area, dockOnRight: false, panDirection: 1, isParked: parked
+    )
+    let vacatedSettled = vacatedSlot.settleEdges(
+        targets: [1: cornerLeft, 3: slot1], blocked: [.right])
+    test.check(
+        vacatedSettled == 1 && vacatedSlot.steps.map(\.id) == [1]
+            && vacatedSlot.steps.first.flatMap(exitingSide) == .left
+            && vacatedSlot.arrivals[3] == slot1 && vacatedSlot.covers[3] == [1],
+        "a column gliding out of the entering slot covers it, not only a sliding column"
+    )
+
+    var mirrorVacated = TransitionPlan.glide(
+        targets: [2: cornerRight, 4: slot0], current: [2: slot0, 4: cornerLeft],
+        area: area, screen: area, dockOnRight: false, panDirection: -1, isParked: parked
+    )
+    _ = mirrorVacated.settleEdges(targets: [2: cornerRight, 4: slot0], blocked: [.left])
+    test.check(
+        mirrorVacated.steps.first(where: { $0.id == 2 }).flatMap(exitingSide) == .right
+            && mirrorVacated.arrivals[4] == slot0 && mirrorVacated.covers[4] == [2],
+        "the mirrored edge reveals it the same way through the free right edge"
+    )
+
+    var snappedExit = TransitionPlan.glide(
+        targets: [1: cornerLeft, 3: slot1], current: [1: slot1, 3: cornerRight],
+        area: area, screen: area, dockOnRight: false, panDirection: 1, isParked: parked
+    )
+    _ = snappedExit.settleEdges(targets: [1: cornerLeft, 3: slot1], blocked: [.left, .right])
+    test.check(
+        snappedExit.snaps[1] == cornerLeft && snappedExit.arrivals[3] == slot1
+            && snappedExit.covers[3]?.isEmpty == true,
+        "a column that snaps out through a blocked edge never covers the entering one"
+    )
+
     let wideParkedRight = Box(x: 999, y: cornerRight.y, width: 750, height: slot1.height)
     var wideEntering = TransitionPlan.glide(
         targets: [9: slot1], current: [9: wideParkedRight], area: area, screen: area,
@@ -706,4 +742,43 @@ func revealControllerRules(_ test: inout SelfTest) {
         !controller.inFlight(on: monitor.id),
         "a glide cancelled while its reveal waits never starts"
     )
+}
+
+func exitingColumnRevealRule(_ test: inout SelfTest) {
+    let monitor = FakePluginHost.fixtureMonitor
+    let area = monitor.frame
+    let slot1 = Box(x: 500, y: 0, width: 500, height: 800)
+    let cornerLeft = Box(x: -499, y: 799, width: 500, height: 800)
+    let cornerRight = Box(x: 999, y: 799, width: 500, height: 800)
+    let host = FakePluginHost()
+    host.monitors = [monitor]
+    host.decorations.parked = { frame in
+        frame.y >= area.y + area.height - 30
+            && (frame.x + frame.width <= area.x + 2 || frame.x >= area.x + area.width - 2)
+    }
+    for (id, frame) in [(WindowId(1), slot1), (WindowId(3), cornerRight)] {
+        host.register(window: id, frame: frame)
+    }
+    let controller = TransitionController(host: host, duration: 0.5, easing: .default())
+    controller.publish(
+        TransitionPublication(
+            monitor: monitor,
+            targets: [1: cornerLeft, 3: slot1],
+            snap: [],
+            direction: 1,
+            area: area,
+            dockOnRight: false,
+            otherMonitors: [Box(x: 1000, y: 0, width: 1000, height: 800)],
+            settled: { _ in }
+        ))
+    test.check(
+        host.reveals.count == 1 && host.reveals.first?.id == 3
+            && host.reveals.first?.covers == [1] && host.reveals.first?.target == slot1,
+        "a blocked right edge reveals the entering column under the column gliding out of its slot"
+    )
+    test.check(
+        controller.inFlight(on: monitor.id),
+        "the glide runs once the exiting column has been raised over the entering one"
+    )
+    controller.cancel(on: nil, except: [])
 }

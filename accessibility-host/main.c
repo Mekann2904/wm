@@ -4,7 +4,6 @@
 #include <spawn.h>
 #include <stdbool.h>
 #include <stdlib.h>
-#include <string.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -34,7 +33,14 @@ static bool trusted(bool prompt) {
     return result;
 }
 
-static int run_child(const char *path, char *const args[], int clean_when_signalled) {
+int main(int argc, char **argv) {
+    if (argc != 2) return 2;
+    signal(SIGTERM, handle_signal);
+    signal(SIGHUP, handle_signal);
+    signal(SIGINT, handle_signal);
+
+    if (!trusted(true)) return 77;
+
     sigset_t blocked_signals;
     sigset_t previous_mask;
     sigemptyset(&blocked_signals);
@@ -59,8 +65,9 @@ static int run_child(const char *path, char *const args[], int clean_when_signal
     }
 
     pid_t pid = -1;
+    char *args[] = { argv[1], "daemon", NULL };
     int spawn_error = attribute_error == 0
-        ? posix_spawn(&pid, path, NULL, &attributes, args, environ)
+        ? posix_spawn(&pid, argv[1], NULL, &attributes, args, environ)
         : attribute_error;
     posix_spawnattr_destroy(&attributes);
     if (spawn_error != 0) {
@@ -77,26 +84,8 @@ static int run_child(const char *path, char *const args[], int clean_when_signal
     } while (waited < 0 && errno == EINTR);
     child_pid = -1;
     if (waited < 0) return 1;
-    if (terminating && clean_when_signalled) return 0;
+    if (terminating) return 0;
     if (WIFEXITED(status)) return WEXITSTATUS(status);
     if (WIFSIGNALED(status)) return 128 + WTERMSIG(status);
     return 1;
-}
-
-int main(int argc, char **argv) {
-    if (argc >= 3 && strcmp(argv[1], "run") == 0) {
-        signal(SIGTERM, handle_signal);
-        signal(SIGHUP, handle_signal);
-        signal(SIGINT, handle_signal);
-        return run_child(argv[2], argv + 2, 0);
-    }
-    if (argc != 2) return 2;
-    signal(SIGTERM, handle_signal);
-    signal(SIGHUP, handle_signal);
-    signal(SIGINT, handle_signal);
-
-    if (!trusted(true)) return 77;
-
-    char *args[] = { argv[1], "daemon", NULL };
-    return run_child(argv[1], args, 1);
 }

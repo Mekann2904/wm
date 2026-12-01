@@ -5,7 +5,7 @@
 }:
 stdenv.mkDerivation {
   pname = "wm-accessibility-host";
-  version = "1.2.0";
+  version = "1.1.0";
   src = ./.;
 
   buildInputs = [ apple-sdk_14 ];

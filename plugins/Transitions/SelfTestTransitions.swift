@@ -198,6 +198,12 @@ func panEdgeSlideRules(_ test: inout SelfTest) {
             && scene[1].from.x - scene[0].from.x == scene[1].to.x - scene[0].to.x,
         "entering and visible columns share one displacement without changing their spacing"
     )
+    let rounded: [PanSlidePlan.Step] = [
+        .init(id: 2, from: target, to: Box(x: 859, y: 65, width: 843, height: 1591), edge: .sliding),
+        .init(id: 3, from: Box(x: 859, y: 65, width: 843, height: 1591), to: neighbor.to, edge: .sliding),
+    ]
+    test.check(PanEdgeSlide.travel(of: rounded) != nil,
+               "a one-column pan remains a shared slide when rounded distances differ by one point")
     animator.finishAllNow()
 }
 

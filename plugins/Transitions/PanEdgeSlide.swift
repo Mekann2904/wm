@@ -12,7 +12,7 @@ final class PanEdgeSlide {
         guard let first = sliding.first else { return nil }
         let dx = first.to.x - first.from.x
         guard abs(dx) >= 1, sliding.allSatisfy({ step in
-            abs(step.to.x - step.from.x - dx) < 1 && step.to.y == step.from.y
+            abs(step.to.x - step.from.x - dx) <= 1 && step.to.y == step.from.y
                 && step.to.width == step.from.width && step.to.height == step.from.height
         }) else { return nil }
         return dx

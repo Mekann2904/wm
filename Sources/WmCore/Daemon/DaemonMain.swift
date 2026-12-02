@@ -36,8 +36,7 @@ enum DaemonMain {
             signal(sig, SIG_IGN)
             let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
             source.setEventHandler {
-                delegate.shutdown()
-                exit(0)
+                delegate.shutDown(handover: false) { exit(0) }
             }
             source.resume()
             retainedSignalSources.append(source)
@@ -76,6 +75,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
     let input = InputController()
     var liveTimer: Timer?
     var handoverRequested = false
+    private var shuttingDown = false
 
     private final class HandlerBox {
         var handler: ((Ipc.Request, @escaping (Ipc.Response) -> Void) -> Void)?
@@ -159,7 +159,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         }
 
         input.start(engine: engine) { [weak self] request in
-            guard let self else { return }
+            guard let self, !self.shuttingDown else { return }
             let response = self.perform(request)
             if !response.ok {
                 FileHandle.standardError.write(
@@ -203,9 +203,10 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         refreshSidePanelButton()
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
-            self?.overlay.prewarm()
-            self?.engine.prewarmWallpapers()
-            self?.plugins.forEach { $0.plugin.prewarm() }
+            guard let self, !self.shuttingDown else { return }
+            self.overlay.prewarm()
+            self.engine.prewarmWallpapers()
+            self.plugins.forEach { $0.plugin.prewarm() }
         }
 
         FileHandle.standardError.write(
@@ -213,14 +214,23 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         )
     }
 
-    func applicationWillTerminate(_ notification: Notification) {
-        shutdown()
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        shutDown(handover: false) { sender.reply(toApplicationShouldTerminate: true) }
+        return .terminateLater
     }
 
-    func shutdown() {
+    func shutDown(handover: Bool, then finish: @escaping () -> Void) {
+        guard !shuttingDown else { return }
+        shuttingDown = true
         stopServices()
-        engine.shutdownRestore()
-        engine.waitForWrites()
+        if !handover {
+            engine.shutdownRestore()
+            engine.waitForWrites()
+        }
+        engine.capture.drainForShutdown { drained in
+            Trace.log(drained ? "overview capture drained before exit" : "overview capture drain timed out")
+            finish()
+        }
     }
 
     private func stopServices() {
@@ -245,7 +255,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
 
     private func handle(_ request: Ipc.Request, respond: @escaping (Ipc.Response) -> Void) {
         DispatchQueue.main.async { [weak self] in
-            guard let self else { return respond(.failure("daemon gone")) }
+            guard let self, !self.shuttingDown else { return respond(.failure("daemon stopping")) }
             if let command = self.engine.commands.command(named: request.command),
                let answersLater = command.spec.answersLater {
                 guard let plugin = self.plugins.first(where: { $0.name == command.owner }) else {
@@ -255,10 +265,13 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
                 return
             }
             let response = self.perform(request)
-            respond(response)
             if request.command == "prepare-restart", self.handoverRequested {
-                self.stopServices()
-                exit(0)
+                self.shutDown(handover: true) {
+                    respond(response)
+                    exit(0)
+                }
+            } else {
+                respond(response)
             }
         }
     }

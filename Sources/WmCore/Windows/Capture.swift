@@ -8,6 +8,7 @@ public final class CaptureManager {
     public final class WindowCapture {
         let windowID: WindowId
         fileprivate var stream: SCStream?
+        fileprivate var streamLifetime: StreamLifetime?
         fileprivate var pixelWidth: Int
         fileprivate var pixelHeight: Int
         fileprivate var streamWidth: Int
@@ -45,6 +46,45 @@ public final class CaptureManager {
         authorized || CGRequestScreenCaptureAccess()
     }
 
+    final class StreamLifetime {
+        private enum State { case starting, running, retiring, finished }
+
+        private var state: State = .starting
+        private let activity: DispatchGroup
+        private let stop: (@escaping () -> Void) -> Void
+
+        init(activity: DispatchGroup, stop: @escaping (@escaping () -> Void) -> Void) {
+            self.activity = activity
+            self.stop = stop
+            activity.enter()
+        }
+
+        func didStart(successfully: Bool) {
+            if !successfully {
+                state = .finished
+                activity.leave()
+            } else if state == .retiring {
+                stopRunningStream()
+            } else {
+                state = .running
+            }
+        }
+
+        func retire() {
+            switch state {
+            case .starting: state = .retiring
+            case .running: stopRunningStream()
+            case .retiring, .finished: break
+            }
+        }
+
+        private func stopRunningStream() {
+            state = .finished
+            stop { [activity] in activity.leave() }
+        }
+    }
+
+    private let streamActivity = DispatchGroup()
     private var captures: [WindowId: WindowCapture] = [:]
     private var outputs: [WindowId: StreamOutputBox] = [:]
     private let queue = DispatchQueue(label: "wm.capture", qos: .userInitiated)
@@ -285,9 +325,27 @@ public final class CaptureManager {
         captures.removeAll()
         outputs.removeAll()
         seededIDs.removeAll()
-        for capture in existing {
-            capture.stream?.stopCapture { _ in }
-            capture.stream = nil
+        for capture in existing { retireStream(in: capture) }
+    }
+
+    private func retireStream(in capture: WindowCapture) {
+        capture.streamLifetime?.retire()
+        capture.streamLifetime = nil
+        capture.stream = nil
+    }
+
+    func drainForShutdown(_ completed: @escaping (_ drained: Bool) -> Void) {
+        setOverview(open: false)
+        let timeout = DispatchWorkItem { completed(false) }
+        streamActivity.notify(queue: .main) {
+            guard !timeout.isCancelled else { return }
+            timeout.cancel()
+            completed(true)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            guard !timeout.isCancelled else { return }
+            timeout.perform()
+            timeout.cancel()
         }
     }
 
@@ -510,28 +568,27 @@ public final class CaptureManager {
             captures[id] = capture
             outputs[id] = box
             capture.stream = stream
-            Task { [weak self] in
-                do {
-                    _ = try await stream.startCapture()
-                    DispatchQueue.main.async {
-                        guard let self, self.captures[id] === capture else {
-                            stream.stopCapture { _ in }
-                            return
-                        }
+            let lifetime = StreamLifetime(activity: streamActivity) { stopped in
+                stream.stopCapture { error in
+                    if let error {
+                        FileHandle.standardError.write(Data("[wm] stream stop failed for \(id): \(error)\n".utf8))
                     }
-                } catch {
-                    FileHandle.standardError.write(
-                        Data("[wm] stream start failed for \(id): \(error)\n".utf8)
-                    )
+                    stopped()
                 }
+            }
+            capture.streamLifetime = lifetime
+            stream.startCapture { error in
+                if let error {
+                    FileHandle.standardError.write(Data("[wm] stream start failed for \(id): \(error)\n".utf8))
+                }
+                DispatchQueue.main.async { lifetime.didStart(successfully: error == nil) }
             }
         }
 
         let stale = Set(captures.keys).subtracting(wanted)
         for id in stale {
-            let capture = captures.removeValue(forKey: id)
             outputs.removeValue(forKey: id)
-            capture?.stream?.stopCapture { _ in }
+            if let capture = captures.removeValue(forKey: id) { retireStream(in: capture) }
         }
     }
 

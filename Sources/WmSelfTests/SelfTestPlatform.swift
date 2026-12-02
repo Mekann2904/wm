@@ -289,6 +289,30 @@ extension SelfTest {
               "an expired memo re-decodes")
     }
 
+    mutating func overviewCaptureDrainWaitsForStopAcknowledgement() {
+        let activity = DispatchGroup()
+        var stops: [() -> Void] = []
+        let capture = CaptureManager.StreamLifetime(activity: activity) { stops.append($0) }
+
+        capture.retire()
+        check(stops.isEmpty, "closing during startup must not stop a stream that has not started")
+        check(activity.wait(timeout: .now()) == .timedOut, "shutdown waits for the pending start")
+
+        capture.didStart(successfully: true)
+        capture.retire()
+        check(stops.count == 1, "a late start is stopped once")
+        check(activity.wait(timeout: .now()) == .timedOut, "shutdown waits for the stop acknowledgement")
+
+        stops.first?()
+        check(activity.wait(timeout: .now()) == .success, "the daemon may exit after the stop is acknowledged")
+
+        let failed = CaptureManager.StreamLifetime(activity: activity) { stops.append($0) }
+        failed.retire()
+        failed.didStart(successfully: false)
+        check(stops.count == 1 && activity.wait(timeout: .now()) == .success,
+              "a failed start leaves nothing to stop or wait for")
+    }
+
     mutating func captureThumbnailBudget() {
         let large = CaptureManager.outputDimensions(nativeWidth: 3420, nativeHeight: 2224)
         check(

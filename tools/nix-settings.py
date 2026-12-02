@@ -34,7 +34,8 @@ not needed here.
 
 TOOLS = os.path.dirname(os.path.realpath(__file__))
 SCHEMA = "wm-settings.nix"
-PARSERS = {"boolValue": "bool", "intValue": "int", "doubleValue": "double", "stringValue": "string", "stringArrayValue": "strings"}
+PARSERS = {"boolValue": "bool", "intValue": "int", "doubleValue": "double", "stringValue": "string", "stringArrayValue": "strings",
+           "workspaceSwitchValue": "switch"}
 ACCESSORS = {"bool": "bool", "int": "int", "double": "double", "string": "string", "stringArray": "strings"}
 SWIFT_TYPES = {"Bool": "bool", "Int": "int", "Double": "double", "String": "string", "[String]": "strings"}
 LEAF_TYPES = {
@@ -43,7 +44,9 @@ LEAF_TYPES = {
     "double": "types.number",
     "string": "string",
     "strings": "types.listOf types.str",
+    "switch": 'types.enum [ "cover" "drain" ]',
 }
+ENUM_CASE = re.compile(r"\w+\.(\w+)$")
 ESCAPES = {"\\": "\\", '"': '"', "n": "\n", "t": "\t", "r": "\r"}
 KEYWORDS = {"if", "then", "else", "assert", "with", "let", "inherit", "in", "rec", "or"}
 MODIFIERS = r"(?:(?:public|private|fileprivate|internal|package|static|final|open|weak|lazy)\s+)*"
@@ -136,6 +139,10 @@ def literal(text, kind, where):
         return text == "true"
     if kind == "string":
         return unquote(text, where)
+    if kind == "switch":
+        case = ENUM_CASE.fullmatch(text)
+        if case:
+            return case.group(1)
     if kind == "strings" and text.startswith("[") and text.endswith("]"):
         if re.fullmatch(r"[\s,]*", STRING.sub("", text[1:-1])):
             return [unquote(item, where) for item in STRING.findall(text[1:-1])]
@@ -415,6 +422,10 @@ def compare(package, path, write=False):
 
 FIXTURE_CONFIG = r'''import Foundation
 
+public enum WorkspaceSwitch: String {
+    case cover, drain
+}
+
 public struct Config {
     public struct PanelAppConfig: Equatable {
         public var bundleIdentifier = ""
@@ -430,6 +441,7 @@ public struct Config {
     public var innerGap: Double = 8
     public var label = "none"
     public var hosts: [String] = []
+    public var workspaceSwitch = WorkspaceSwitch.cover
     public var radii: [String: Double] = [:]
     public var panel = PanelConfig()
 
@@ -452,6 +464,7 @@ public struct Config {
         key("layout", "inner-gap", \Config.innerGap, doubleValue),
         key("layout", "label", \Config.label, stringValue),
         key("bar", "remote-agent-hosts", \Config.hosts, stringArrayValue),
+        key("animation", "workspace-switch", \Config.workspaceSwitch, workspaceSwitchValue),
         KeySpec("border.corner-radius-overrides", nil) { key, value, config in
             guard let name = unquoted(key), let parsed = doubleValue(value) else { return false }
             config.radii[name] = parsed
@@ -459,6 +472,10 @@ public struct Config {
         },
         key("panel", "width", \Config.panel.width, doubleValue),
     ]
+
+    private static func workspaceSwitchValue(_ text: String) -> WorkspaceSwitch? {
+        stringValue(text).flatMap(WorkspaceSwitch.init(rawValue:))
+    }
 
     private static let panelAppKeys: [String: WritableKeyPath<PanelAppConfig, String>] = [
         "bundle-identifier": \PanelAppConfig.bundleIdentifier,
@@ -535,6 +552,14 @@ lib.modules.evalModules {
                 type = types.submodule {
                   options = {
                     remote-agent-hosts = mkOption { type = types.listOf types.str; default = [ ]; };
+                  };
+                };
+                default = { };
+              };
+              animation = mkOption {
+                type = types.submodule {
+                  options = {
+                    workspace-switch = mkOption { type = types.enum [ "cover" "drain" ]; default = "cover"; };
                   };
                 };
                 default = { };
@@ -635,12 +660,12 @@ def self_test():
         except SystemExit as error:
             refused = str(error)
     missing, wrote, passed, rewrote, edited = outputs
-    if counts != (8, 2, 2) or codes != [1, 0, 0, 0, 1]:
+    if counts != (9, 2, 2) or codes != [1, 0, 0, 0, 1]:
         print("".join(outputs))
         print("SELF-TEST FAILED: a missing file, --write, --check, a second --write and a hand-edited row exit %s, not 1, 0, 0, 0 and 1 "
               "(%d core options, %d plugin options, %d plugins)" % (codes, *counts))
         return 1
-    if ("FAIL (there is no committed" not in missing or "wrote " not in wrote or "PASS (8 core options, 2 plugin options, 2 plugins)" not in passed
+    if ("FAIL (there is no committed" not in missing or "wrote " not in wrote or "PASS (9 core options, 2 plugin options, 2 plugins)" not in passed
             or not re.search(r"^-+\s*" + re.escape(row.replace("types.numbers.nonnegative", "types.number")) + r"$", edited, re.M)
             or not re.search(r"^\++\s*" + re.escape(row) + r"$", edited, re.M)
             or "FAIL (the committed module differs" not in edited or written != EXPECTED):

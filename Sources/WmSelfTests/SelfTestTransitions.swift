@@ -87,6 +87,59 @@ extension SelfTest {
         check(!engine.slideInFlight(on: monitor.id), "the reveal's glide settles without publishing again")
     }
 
+    mutating func drainSwitchRules() {
+        let monitor = Self.isolatedDisplay(902, x: 100_000)
+        var config = Config()
+        config.workspaceSwitch = .drain
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        engine.stateWriter = StateWriter { _ in true }
+        let transitions = ScriptedTransitions()
+        _ = PluginHostHandle(engine: engine, owner: "transitions").claim(transitionExtension: transitions)
+        let leaving = Self.isolatedRecord(998_021, on: monitor, space: 7)
+        let arriving = Self.isolatedRecord(998_022, on: monitor, space: 7)
+        for record in [leaving, arriving] {
+            record.offScreen = false
+            engine.catalog.register(record)
+        }
+        let workspace = engine.store.activeWorkspace(for: monitor.id)!
+        Model.insert(&workspace.state, leaving.windowID, nil, policy: engine.modelPolicy())
+        engine.focusedWindowID = leaving.windowID
+        workspace.state.focused = leaving.windowID
+        let leavingFloating = Self.isolatedRecord(998_023, on: monitor, space: 7)
+        let arrivingFloating = Self.isolatedRecord(998_024, on: monitor, space: 7)
+        for record in [leavingFloating, arrivingFloating] {
+            record.offScreen = false
+            record.tilingMode = .userFloating
+            engine.catalog.register(record)
+        }
+        workspace.floating[leavingFloating.windowID] = leavingFloating.frame
+        _ = engine.store.ensureWorkspace(id: 2, for: monitor.id)
+        Model.insert(&engine.store.workspace(id: 2, for: monitor.id)!.state, arriving.windowID, nil, policy: engine.modelPolicy())
+        engine.store.workspace(id: 2, for: monitor.id)!.floating[arrivingFloating.windowID] = Box(
+            x: 300, y: 300, width: 300, height: 300
+        )
+        engine.relayout(monitor: monitor, animated: false)
+
+        check(engine.switchWorkspace(monitorID: monitor.id, toIndex: 1) == .applied, "a draining switch applies")
+        let arrivingBox = engine.resolveTargetBoxes(monitor: monitor, workspaceIndex: 1)[arriving.windowID]
+        let publication = transitions.published.last
+        check(transitions.published.count == 1 && transitions.slides.isEmpty && !transitions.coverActive(on: nil),
+              "the draining switch publishes one glide and takes no cover")
+        check(publication?.snap == [arriving.windowID, arrivingFloating.windowID]
+                && publication?.targets[arriving.windowID] == arrivingBox
+                && publication?.targets[arrivingFloating.windowID]
+                    == Box(x: 300, y: 300, width: 300, height: 300).clamped(into: engine.tilingArea(for: monitor)),
+              "the arriving windows land at once, a floating one at its saved frame")
+        check(publication?.targets[leaving.windowID] == engine.parkFrame(for: leaving, monitor: monitor)
+                && publication?.targets[leavingFloating.windowID] == engine.parkFrame(for: leavingFloating, monitor: monitor),
+              "the leaving windows glide to the parking corner")
+        check(engine.focusedWindowID == leaving.windowID, "the focus waits for the glide")
+        transitions.commitGlides(on: monitor.id)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        check(engine.focusedWindowID == arriving.windowID && !engine.slideInFlight(on: monitor.id),
+              "the settled glide lands the focus on the new workspace")
+    }
+
     mutating func transitionClaimRules() {
         let monitor = Self.isolatedDisplay(901, x: 100_000)
         let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])

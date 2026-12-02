@@ -1,5 +1,10 @@
 import Foundation
 
+public enum WorkspaceSwitch: String, Equatable {
+    case cover
+    case drain
+}
+
 public struct Config: Equatable {
     public struct BorderConfig: Equatable {
         public var size: Double = 3
@@ -44,6 +49,7 @@ public struct Config: Equatable {
     public var innerGap: Double = 8
     public var outerGap: Double = 8
     public var animationDurationMs: Double = 0
+    public var workspaceSwitch = WorkspaceSwitch.cover
     public var overviewMaximumScale: Double = 0.9
     public var overviewSidebarBackground = "#141414"
     public var captureFrameIntervalMs: Double = 33
@@ -197,6 +203,7 @@ public struct Config: Equatable {
             return true
         },
         key("animation", "duration-ms", \Config.animationDurationMs, doubleValue),
+        key("animation", "workspace-switch", \Config.workspaceSwitch, workspaceSwitchValue),
         key("overview", "maximum-scale", \Config.overviewMaximumScale, doubleValue),
         key("overview", "sidebar-background", \Config.overviewSidebarBackground, stringValue),
         key("capture", "frame-interval-ms", \Config.captureFrameIntervalMs, doubleValue),
@@ -323,6 +330,10 @@ public struct Config: Equatable {
             let parsed = try? JSONDecoder().decode(String.self, from: data)
         else { return nil }
         return parsed
+    }
+
+    static func workspaceSwitchValue(_ text: String) -> WorkspaceSwitch? {
+        stringValue(text).flatMap(WorkspaceSwitch.init(rawValue:))
     }
 
     static func stringArrayValue(_ text: String) -> [String]? {

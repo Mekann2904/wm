@@ -130,6 +130,17 @@ extension Engine {
         let incoming = resolveTargetBoxes(monitor: monitor, workspaceIndex: targetIndex)
 
         let forward = targetIndex > previousIndex
+        let incomingWorkspace = store.workspaces(for: monitorID)[targetIndex]
+        let outgoingWorkspace = store.workspaces(for: monitorID)[previousIndex]
+        if store.workspaces(for: monitorID).indices.contains(previousIndex) {
+            deferred.parks.append((monitorID, store.workspaces(for: monitorID)[previousIndex].id))
+        }
+        if config.workspaceSwitch == .drain {
+            return drainSwitch(
+                monitor: monitor, transitions: transitions, incoming: incoming, outgoing: outgoing,
+                floating: (incomingWorkspace.floating, outgoingWorkspace.floating), focusRequest: focusRequest
+            )
+        }
         let offsets = Engine.workspaceSlideOffsets(
             forward: forward,
             workAreaHeight: monitor.workArea.height
@@ -167,8 +178,6 @@ extension Engine {
             )
         }
 
-        let incomingWorkspace = store.workspaces(for: monitorID)[targetIndex]
-        let outgoingWorkspace = store.workspaces(for: monitorID)[previousIndex]
         for (id, saved) in incomingWorkspace.floating {
             guard let record = catalog.records[id] else { continue }
             let frame = saved.clamped(into: tilingArea(for: monitor))
@@ -181,10 +190,6 @@ extension Engine {
             entries.append(
                 TransitionEntry(id: id, from: from, to: parkFrame(for: record, monitor: monitor))
             )
-        }
-
-        if store.workspaces(for: monitorID).indices.contains(previousIndex) {
-            deferred.parks.append((monitorID, store.workspaces(for: monitorID)[previousIndex].id))
         }
 
         overlay?.workspaceChanged(monitorID: monitorID)
@@ -245,6 +250,50 @@ extension Engine {
         if forward {
             focusSwitchedWorkspaceAnchor(monitorID: monitorID)
         }
+        return commit(.applied)
+    }
+
+    func drainSwitch(
+        monitor: MonitorInfo,
+        transitions: TransitionExtension,
+        incoming: [WindowId: Box],
+        outgoing: [WindowId: Box],
+        floating: (incoming: [WindowId: Box], outgoing: [WindowId: Box]),
+        focusRequest: FocusRequest?
+    ) -> MutationOutcome {
+        let monitorID = monitor.id
+        overlay?.workspaceChanged(monitorID: monitorID)
+        var targets = incoming
+        var snap = Set(incoming.keys)
+        for (id, saved) in floating.incoming where catalog.records[id] != nil {
+            targets[id] = saved.clamped(into: tilingArea(for: monitor))
+            snap.insert(id)
+        }
+        for id in Set(outgoing.keys).union(floating.outgoing.keys) {
+            guard let record = catalog.records[id] else { continue }
+            targets[id] = parkFrame(for: record, monitor: monitor)
+        }
+        let generation = publicationCoordinator.begin(on: monitorID)
+        let epoch = contextEpoch(on: monitorID)
+        transitions.publish(
+            TransitionPublication(
+                monitor: monitor,
+                targets: targets,
+                snap: snap,
+                direction: 1,
+                area: tilingArea(for: monitor),
+                dockOnRight: panelReservesWidth(on: monitor),
+                settled: { [weak self] cancelled in
+                    guard let self, self.isCurrent(epoch) else { return }
+                    self.animationDidComplete(generation: generation, cancelled: cancelled, on: monitorID) { [weak self] in
+                        guard let self, self.mayLandPublicationFocus(on: monitorID, request: focusRequest) else { return }
+                        self.focusSwitchedWorkspaceAnchor(monitorID: monitorID)
+                    }
+                }
+            )
+        )
+        deferred.prunes.insert(monitorID)
+        notePublishedBoxes(incoming, for: monitor)
         return commit(.applied)
     }
 

@@ -45,6 +45,17 @@ extension SelfTest {
         pluginSettingsAreReadThroughTheCursor()
     }
 
+    mutating func workspaceSwitchParsing() {
+        let drain = Config.parse("[animation]\nworkspace-switch = \"drain\"")
+        check(drain.issues.isEmpty && drain.config.workspaceSwitch == .drain, "workspace-switch reads drain")
+        let cover = Config.parse("[animation]\nworkspace-switch = \"cover\"")
+        check(cover.issues.isEmpty && cover.config.workspaceSwitch == .cover, "workspace-switch reads cover")
+        let unknown = Config.parse("[animation]\nworkspace-switch = \"wipe\"")
+        check(unknown.config.workspaceSwitch == .cover && unknown.issues.count == 1
+                && unknown.issues[0].line == 2 && unknown.issues[0].section == "animation",
+              "an unknown style keeps the default and is reported on its line")
+    }
+
     mutating func configIssuesAreReportedPerLine() {
         let badInt = Config.parse("visible-columns = x\n[layout]\ninner-gap = 5\nouter-gap = wide")
         check(

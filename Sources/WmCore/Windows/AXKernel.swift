@@ -520,11 +520,13 @@ public enum FocusController {
             kAXFocusedWindowAttribute as CFString,
             record.element
         )
+        let readStart = CFAbsoluteTimeGetCurrent()
         // Chromium apps expose AXFocusedWindow as read-only and answer a write
         // with success, so the app's own report is the only evidence it moved.
         var forcedMain = false
         let reported = AXKernel.elementValue(record.appElement, kAXFocusedWindowAttribute as String)
             .flatMap { AXKernel.windowIDIfWindow($0) }
+        let mainStart = CFAbsoluteTimeGetCurrent()
         if FocusController.needsMainFallback(reported: reported, target: record.windowID) {
             AXUIElementSetAttributeValue(
                 record.element,
@@ -543,6 +545,8 @@ public enum FocusController {
             "focus apply id=\(record.windowID) pid=\(record.pid) owner=\(record.ownerName)"
                 + " activate=\(activateText) raise=\(raiseText) write=\(writeText)"
                 + " reported=\(reportedText) main=\(forcedMain)"
+                + " set=\(Trace.ms(writeStart, readStart)) read=\(Trace.ms(readStart, mainStart))"
+                + " fallback=\(Trace.ms(mainStart, writeEnd))"
         )
     }
 

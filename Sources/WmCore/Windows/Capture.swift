@@ -78,6 +78,24 @@ public final class CaptureManager {
         CGPreflightScreenCaptureAccess()
     }
 
+    private static let authorizationLock = NSLock()
+    private static var authorization: (at: CFAbsoluteTime, allowed: Bool)?
+    /// How long a status reply may trust an earlier preflight; the permission
+    /// only changes in System Settings.
+    static var authorizationMemory: CFAbsoluteTime = 2
+
+    /// `authorized` is a privacy-daemon round trip, 5.7 ms inside the daemon;
+    /// a status reply asks at most this often.
+    static var authorizedRecently: Bool {
+        authorizationLock.lock()
+        defer { authorizationLock.unlock() }
+        let now = CFAbsoluteTimeGetCurrent()
+        if let authorization, now - authorization.at < authorizationMemory { return authorization.allowed }
+        let allowed = CGPreflightScreenCaptureAccess()
+        authorization = (now, allowed)
+        return allowed
+    }
+
     public static func requestAuthorization() -> Bool {
         authorized || CGRequestScreenCaptureAccess()
     }

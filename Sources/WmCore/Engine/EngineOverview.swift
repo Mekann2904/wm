@@ -459,7 +459,7 @@ extension Engine {
 
         // Each screen-capture preflight is a privacy daemon round trip of about a
         // millisecond; the status used to make three per reply.
-        let captureAuthorized = CaptureManager.authorized
+        let captureAuthorized = CaptureManager.authorizedRecently
         let accessibilityGranted = PermissionBroker.granted(.accessibility)
         let status = Status(
             executablePath: Bundle.main.executableURL?.resolvingSymlinksInPath().path ?? CommandLine.arguments[0],

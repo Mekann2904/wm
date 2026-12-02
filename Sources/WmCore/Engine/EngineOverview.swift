@@ -457,10 +457,14 @@ extension Engine {
             )
         }
 
+        // Each screen-capture preflight is a privacy daemon round trip of about a
+        // millisecond; the status used to make three per reply.
+        let captureAuthorized = CaptureManager.authorized
+        let accessibilityGranted = PermissionBroker.granted(.accessibility)
         let status = Status(
             executablePath: Bundle.main.executableURL?.resolvingSymlinksInPath().path ?? CommandLine.arguments[0],
             accessibilityTrusted: AXKernel.isTrusted(),
-            screenCaptureAuthorized: CaptureManager.authorized,
+            screenCaptureAuthorized: captureAuthorized,
             space: activeSpaceID,
             visibleColumns: config.visibleColumns,
             innerGap: config.innerGap,
@@ -488,9 +492,13 @@ extension Engine {
             monitors: monitors,
             permissions: Status.Permissions(
                 brokerApp: PermissionBroker.current?.path,
-                accessibility: PermissionBroker.granted(.accessibility),
-                screenRecording: PermissionBroker.granted(.screenRecording),
-                missing: PermissionBroker.missing()
+                accessibility: accessibilityGranted,
+                screenRecording: captureAuthorized,
+                missing: PermissionBroker.Permission.allCases
+                    .filter { permission in
+                        permission == .screenRecording ? !captureAuthorized : !accessibilityGranted
+                    }
+                    .map(PermissionBroker.line)
             )
         )
 

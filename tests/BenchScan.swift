@@ -199,6 +199,40 @@ enum BenchScan {
 
     // With tracing on, every traced line is written before the call returns. This
     // probe times one line into a throwaway fixture destination.
+    static func runStatus(_ arguments: [String]) -> Int32 {
+        var iterations = 200
+        if let flag = arguments.firstIndex(of: "--iterations"), arguments.count > flag + 1,
+            let value = Int(arguments[flag + 1]), value > 0
+        {
+            iterations = value
+        }
+        let (engine, _, _, _) = Bench.buildFixture(windows: 30)
+        var total: UInt64 = 0
+        var preflight: UInt64 = 0
+        var trusted: UInt64 = 0
+        for _ in 0..<iterations {
+            var start = DispatchTime.now().uptimeNanoseconds
+            let json = engine.statusJSON(configIssues: nil)
+            total += DispatchTime.now().uptimeNanoseconds - start
+            if json.count < 100 { return 1 }
+            start = DispatchTime.now().uptimeNanoseconds
+            _ = CaptureManager.authorized
+            preflight += DispatchTime.now().uptimeNanoseconds - start
+            start = DispatchTime.now().uptimeNanoseconds
+            _ = AXKernel.isTrusted()
+            trusted += DispatchTime.now().uptimeNanoseconds - start
+        }
+        func micros(_ ns: UInt64) -> Double { Double(ns) / Double(iterations) / 1_000 }
+        print(
+            String(
+                format: "status iterations=%d json=%.1fus preflight=%.1fus trusted=%.1fus bytes=%d",
+                iterations, micros(total), micros(preflight), micros(trusted),
+                engine.statusJSON(configIssues: nil).utf8.count
+            )
+        )
+        return 0
+    }
+
     static func runTrace(_ arguments: [String]) -> Int32 {
         var iterations = 2000
         if let flag = arguments.firstIndex(of: "--iterations"), arguments.count > flag + 1,

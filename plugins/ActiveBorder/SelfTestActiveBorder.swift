@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import WmCore
 import WmSelfTests
@@ -14,7 +15,30 @@ extension Feature: PluginSelfTests {
         { test in glowRules(&test) },
         { test in ringFrameRules(&test) },
         { test in cornerMeasurementEstimates(&test) },
+        { test in drawKeyRules(&test) },
     ]
+}
+
+private func drawKeyRules(_ test: inout SelfTest) {
+    let rect = NSRect(x: 8, y: 100, width: 843, height: 1591)
+    let key = ActiveBorderController.DrawKey(
+        rect: rect, radius: 10, glow: 10, glowColor: "", border: Config.BorderConfig()
+    )
+    test.check(!ActiveBorderController.redrawNeeded(drawn: key, now: key),
+        "the ring on another window of the same shape and radius draws nothing")
+    test.check(ActiveBorderController.redrawNeeded(drawn: nil, now: key),
+        "a ring not drawn yet draws")
+    test.check(ActiveBorderController.redrawNeeded(
+        drawn: key, now: .init(rect: rect.offsetBy(dx: 10, dy: 0), radius: 10, glow: 10, glowColor: "", border: Config.BorderConfig())),
+        "a ring at another size draws")
+    test.check(ActiveBorderController.redrawNeeded(
+        drawn: key, now: .init(rect: rect, radius: 12, glow: 10, glowColor: "", border: Config.BorderConfig())),
+        "a ring of another corner radius draws")
+    var border = Config.BorderConfig()
+    border.activeColor = "#ff0000"
+    test.check(ActiveBorderController.redrawNeeded(
+        drawn: key, now: .init(rect: rect, radius: 10, glow: 10, glowColor: "", border: border)),
+        "a ring of another colour draws")
 }
 
 private final class FixtureDecorations: WindowDecorationObservation {

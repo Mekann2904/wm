@@ -18,6 +18,7 @@ final class ActiveBorderController {
     private var lastObservedTarget: WindowId?
     private var shownID: WindowId?
     private var shownRect: NSRect = .zero
+    private var drawn: ActiveBorderController.DrawKey?
     private var lastChangeAt: CFAbsoluteTime = 0
     private var stableTicks = 0
     private var frameEvidenceAt: [WindowId: CFAbsoluteTime] = [:]
@@ -53,6 +54,7 @@ final class ActiveBorderController {
         panel?.orderOut(nil)
         shownID = nil
         shownRect = .zero
+        drawn = nil
         frameEvidenceAt.removeAll()
         hoverMemo = nil
     }
@@ -81,6 +83,7 @@ final class ActiveBorderController {
 
     private func noteAppearanceChanged() {
         shownRect = .zero
+        drawn = nil
         lastObservedTarget = nil
         hoverMemo = nil
         guard let view = panel?.contentView as? ActiveBorderView else { return }
@@ -257,11 +260,16 @@ final class ActiveBorderController {
         )
         let panel = self.panel ?? makePanel()
         self.panel = panel
+        let radius = observations.facts(for: id).cornerRadius
         if let view = panel.contentView as? ActiveBorderView {
-            view.radius = observations.facts(for: id).cornerRadius
+            view.radius = radius
             view.glowColor = settings.glowColor
             view.glow = glowPadding
         }
+        let appearance = ActiveBorderController.DrawKey(
+            rect: rect, radius: radius, glow: glowPadding, glowColor: settings.glowColor,
+            border: config.border
+        )
 
         let changedTarget = shownID != id || rect != shownRect
         if rect != shownRect {
@@ -272,9 +280,10 @@ final class ActiveBorderController {
             panel.orderFrontRegardless()
             shownID = id
         }
-        if changedTarget {
-            lastChangeAt = CFAbsoluteTimeGetCurrent()
+        if changedTarget { lastChangeAt = CFAbsoluteTimeGetCurrent() }
+        if ActiveBorderController.redrawNeeded(drawn: drawn, now: appearance) {
             panel.contentView?.needsDisplay = true
+            drawn = appearance
         }
     }
 

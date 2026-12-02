@@ -1,7 +1,22 @@
+import AppKit
 import Foundation
 import WmCore
 
 extension ActiveBorderController {
+    /// What the ring's bitmap depends on. Moving the ring to another window of
+    /// the same shape and radius draws nothing: the bitmap is already on screen.
+    struct DrawKey: Equatable {
+        var rect: NSRect
+        var radius: Double
+        var glow: Double
+        var glowColor: String
+        var border: Config.BorderConfig
+    }
+
+    static func redrawNeeded(drawn: DrawKey?, now: DrawKey) -> Bool {
+        drawn != now
+    }
+
     static func shouldTrack(
         focused: WindowId?,
         facts: WindowDecorationFacts,

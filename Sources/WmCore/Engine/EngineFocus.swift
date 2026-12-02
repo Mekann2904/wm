@@ -102,12 +102,11 @@ extension Engine {
             panelLaunchPending: panelLaunchPending,
             panelRecoveryInFlight: panelContentSince != nil
         )
+        if followMouseProbe?.point == point, followMouseProbe?.key == key { return nil }
         let context: EngineFocusSupport.FollowMouseContext
-        if followMouseMemo?.key == key {
-            followMemoHits += 1
-            context = followMouseMemo!.context
+        if let memo = followMouseMemo, memo.key == key {
+            context = memo.context
         } else {
-            followMemoMisses += 1
             context = EngineFocusSupport.followMouseContext(
                 columns: store.workspaces(for: monitor.id)[index].state.columns,
                 layoutBoxes: lastLayoutBoxes,
@@ -122,7 +121,10 @@ extension Engine {
             ),
             target != focusedWindowID,
             catalog.records[target] != nil
-        else { return bail(context.boxes.isEmpty ? "no-boxes" : "no-target") }
+        else {
+            followMouseProbe = (point, key)
+            return bail(context.boxes.isEmpty ? "no-boxes" : "no-target")
+        }
         if Engine.followMouseBlocked(
             point: point,
             target: target,

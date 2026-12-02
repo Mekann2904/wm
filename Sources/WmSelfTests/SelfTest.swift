@@ -252,6 +252,7 @@ public struct SelfTest {
         test.raiseOrderContract()
         test.dropJudgingFollowsCursor()
         test.followMouseMemoRebuildRules()
+        test.pointerPollSkipsStillState()
         test.layoutPinToggleAndGeometry()
         test.layoutPinFocusLock()
         test.layoutPinOverviewBoxes()

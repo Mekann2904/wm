@@ -2246,20 +2246,69 @@ extension SelfTest {
         let inside = Point(x: 120, y: 140)
 
         _ = engine.focusWindow(at: inside, surfaces: { [] })
-        let missesAfterFirst = engine.followMemoMisses
-        check(engine.followMemoHits == 0 && missesAfterFirst == 1, "follow memo: the first event builds the context")
+        check(engine.followMouseMemo != nil, "follow memo: the first event builds the context")
+        let built = engine.followMouseMemo
         _ = engine.focusWindow(at: inside, surfaces: { [] })
-        check(engine.followMemoHits == 1 && engine.followMemoMisses == missesAfterFirst, "follow memo: an identical key reuses the cached context")
+        check(engine.followMouseMemo?.key == built?.key, "follow memo: an identical key reuses the cached context")
 
+        let outside = Point(x: 120, y: 700)
+        check(engine.focusWindow(at: outside, surfaces: { [] }) == nil && engine.followMouseProbe?.point == outside,
+              "pointer poll: a pointer over no window is remembered with the state it saw")
         engine.frameEvidenceVersion &+= 1
         _ = engine.focusWindow(at: inside, surfaces: { [] })
-        check(engine.followMemoMisses == missesAfterFirst + 1, "follow memo: a frame-evidence bump rebuilds")
+        check(engine.followMouseMemo?.key != built?.key, "follow memo: a frame-evidence bump rebuilds")
 
         engine.store.setActiveWorkspace(index: 0, for: a.id)
         _ = engine.store.ensureWorkspace(id: 2, for: a.id)
         engine.store.setActiveWorkspace(index: 1, for: a.id)
         _ = engine.focusWindow(at: Point(x: 120, y: 700), surfaces: { [] })
-        check(engine.followMemoMisses >= missesAfterFirst + 2, "follow memo: a workspace routing change rebuilds")
+        check(engine.followMouseProbe?.key != built?.key, "follow memo: a workspace routing change rebuilds")
+    }
+
+    mutating func pointerPollSkipsStillState() {
+        let a = MonitorInfo(id: 771, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+                            frame: Box(x: 0, y: 0, width: 1000, height: 800))
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a])
+        engine.activeSpaceID = 1
+        engine.spaceOfDisplay = [a.id: 1]
+        engine.stateWriter = StateWriter { _ in true }
+        func tile(_ id: WindowId, _ box: Box) {
+            let element = AXUIElementCreateApplication(pid_t(994_000 + Int(id)))
+            let record = WindowRecord(windowID: id, pid: pid_t(994_000 + Int(id)), element: element, appElement: element,
+                                      ownerName: "poll", title: "", classification: .tiled, frame: box)
+            record.spaceID = 1
+            record.offScreen = true
+            engine.catalog.register(record)
+        }
+        tile(61, Box(x: 0, y: 38, width: 500, height: 762))
+        tile(62, Box(x: 500, y: 38, width: 500, height: 762))
+        let seen: Set<WindowId> = [61, 62]
+        engine.catalog.readScan = { known, _ in
+            WindowCatalog.Scan(knownAtScanStart: known, seen: seen, frameUpdates: [:],
+                 discovered: [], observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: seen)
+        }
+        engine.fullReconcile()
+        engine.store.activeWorkspace(for: a.id)!.state.columns = [[61], [62]]
+        engine.relayout(monitor: a, animated: false)
+        engine.focusedWindowID = 61
+        let over62 = Point(x: 700, y: 300)
+        let menu = [AXKernel.ScreenSurface(id: 70, pid: 994_700, layer: 101, frame: Box(x: 600, y: 200, width: 300, height: 300))]
+        check(engine.focusWindow(at: over62, surfaces: { menu }) == nil && engine.focusedWindowID == 61,
+              "pointer poll: a popup over the window under the pointer keeps the focus")
+        check(engine.focusWindow(at: over62, surfaces: { [] }) == 62,
+              "pointer poll: the same pointer is evaluated again once the popup is gone")
+        check(engine.focusWindow(at: over62, surfaces: { [] }) == nil && engine.focusedWindowID == 62,
+              "pointer poll: a pointer over the focused window has nothing to follow")
+        engine.store.activeWorkspace(for: a.id)!.state.columns = [[61]]
+        engine.relayout(monitor: a, animated: false)
+        engine.focusedWindowID = 61
+        check(engine.focusWindow(at: over62, surfaces: { [] }) == nil && engine.focusedWindowID == 61,
+              "pointer poll: a pointer over the focused window after a relayout has nothing to follow")
+        engine.store.activeWorkspace(for: a.id)!.state.columns = [[61], [62]]
+        engine.relayout(monitor: a, animated: false)
+        _ = engine.focusWindow(at: over62, surfaces: { [] })
+        check(engine.focusedWindowID == 62,
+              "pointer poll: a window arriving under a still pointer is followed")
     }
 
     mutating func followMousePopupGateDecisions() {

@@ -109,7 +109,17 @@ def median(values):
     return round(percentile(values, 0.5), 2) if values else -1.0
 
 
-def overview_notes(overview, reveal_ms):
+def active_workspace_windows(status, monitor):
+    """Windows of the monitor's active workspace, the cards the reveal gate waits for."""
+    for entry in (status or {}).get("monitors", []):
+        if entry.get("id") == monitor:
+            for workspace in entry.get("workspaces", []):
+                if workspace.get("active"):
+                    return sum(len(column) for column in workspace.get("columns", [])) + len(workspace.get("floating", []))
+    return -1
+
+
+def overview_notes(overview, reveal_ms, status=None):
     """The daemon's own account of an open, as `wm status` reports it while open."""
     reveal = (overview or {}).get("reveal") or {}
     captures = (overview or {}).get("captures") or []
@@ -123,6 +133,7 @@ def overview_notes(overview, reveal_ms):
         "frames_total": frames,
         "frames_per_s": round(frames / open_s, 1) if open_s > 0 else -1.0,
         "first_frames": sum(1 for capture in captures if capture.get("firstFrameMs") is not None),
+        "active_windows": active_workspace_windows(status, reveal.get("monitor", -1)),
     }
 
 
@@ -424,7 +435,7 @@ class Workload:
                             "cpu_hold": opened["cpu_pct"], "cpu_closed": closed["cpu_pct"],
                             "ws_delta": opened["ws_cpu_pct"] - closed["ws_cpu_pct"],
                             "ws_hold": opened["ws_cpu_pct"], "ws_closed": closed["ws_cpu_pct"]})
-                row.update(overview_notes(overview, row["reveal_ms"]))
+                row.update(overview_notes(overview, row["reveal_ms"], self.status()))
                 row["off_ms"] = self.call("overview", "off")[0]
                 time.sleep(0.3)
                 if self.status()["overviewOpen"]:
@@ -448,7 +459,9 @@ class Workload:
                           "timed_out_all": [row["timed_out"] for row in rows]})
             for row in rows:
                 ready, total = (int(part) for part in row["active_ready"].split("/"))
-                if total and ready < total:
+                windows = row.get("active_windows", -1)
+                # A gate of 0/0 passes on nothing: an active workspace with windows must be waited for.
+                if (total and ready < total) or (not total and windows > 0):
                     self.errors += 1
             return [row["off_ms"] for row in rows], notes
         return body

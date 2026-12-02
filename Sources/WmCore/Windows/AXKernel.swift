@@ -499,14 +499,25 @@ public enum FocusController {
         focus(record, raise: raise)
     }
 
+    /// Activation goes through RunningBoard; the focused-window write goes to the
+    /// app's own AX server. In flight together the write lands first (1 to 2 ms
+    /// where the app answers at once), so the app comes forward with the target
+    /// already key instead of keying it 10 to 20 ms later.
+    private static let activateQueue = DispatchQueue(label: "wm.activate", qos: .userInteractive)
+
     static func focus(_ record: WindowRecord, raise: Bool) {
         let activateStart = CFAbsoluteTimeGetCurrent()
         var activated = false
         if let running = NSRunningApplication(processIdentifier: record.pid),
             !running.isActive
         {
-            running.activate(options: [])
             activated = true
+            let windowID = record.windowID
+            let pid = record.pid
+            activateQueue.async {
+                running.activate(options: [])
+                Trace.log("focus activate id=\(windowID) pid=\(pid) \(Trace.ms(activateStart, CFAbsoluteTimeGetCurrent()))")
+            }
         }
         let raiseStart = CFAbsoluteTimeGetCurrent()
         var raised = false
@@ -537,7 +548,7 @@ public enum FocusController {
         }
         let writeEnd = CFAbsoluteTimeGetCurrent()
         afterFocus(record)
-        let activateText = activated ? Trace.ms(activateStart, raiseStart) : "skip"
+        let activateText = activated ? "async" : "skip"
         let raiseText = raised ? Trace.ms(raiseStart, writeStart) : "skip"
         let writeText = Trace.ms(writeStart, writeEnd)
         let reportedText = reported.map(String.init) ?? "nil"

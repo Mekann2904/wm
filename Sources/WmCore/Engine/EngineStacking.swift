@@ -2,6 +2,11 @@ import ApplicationServices
 import Foundation
 
 enum StackingPass {
+    /// The window server answers a window list query only once it has committed
+    /// the writes it is applying, 20-50 ms while a layout lands; the query runs
+    /// here so the main queue keeps serving commands and the border meanwhile.
+    static let queryQueue = DispatchQueue(label: "wm.stacking-query", qos: .userInteractive)
+
     struct Surface: Equatable {
         let id: WindowId
         let pid: pid_t
@@ -63,10 +68,20 @@ extension Engine {
     }
 
     private func raiseFloaters(_ record: WindowRecord) {
-        guard let snapshots = AXKernel.windowList([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-        else { return }
+        let raised = record.windowID
+        let fallback = record.frame
+        StackingPass.queryQueue.async { [weak self] in
+            guard
+                let snapshots = AXKernel.windowList(
+                    [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID, caller: "raiseFloaters"
+                )
+            else { return }
+            DispatchQueue.main.async { self?.raiseFloaters(snapshots, raised: raised, fallback: fallback) }
+        }
+    }
 
-        let raisedFrame = snapshots.first { $0.id == record.windowID }?.bounds ?? record.frame
+    private func raiseFloaters(_ snapshots: [AXKernel.CGWindowSnapshot], raised: WindowId, fallback: Box) {
+        let raisedFrame = snapshots.first { $0.id == raised }?.bounds ?? fallback
         let monitors = store.monitors.map(\.frame)
         var elements: [WindowId: AXUIElement] = [:]
         var frontToBack: [StackingPass.Surface] = []
@@ -85,7 +100,7 @@ extension Engine {
                 )
             )
         }
-        raise(StackingPass.raises(frontToBack, raised: record.windowID), elements: elements)
+        raise(StackingPass.raises(frontToBack, raised: raised), elements: elements)
     }
 
     /// Raises the given normal on-screen windows back to front, so their order

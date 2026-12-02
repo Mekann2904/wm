@@ -379,6 +379,7 @@ final class InputController: InputExtensionClaiming {
         case .leftMouseDown, .rightMouseDown:
             optionWatch.chordUsed()
             let point = Point(x: event.location.x, y: event.location.y)
+            engine?.notePointerEvent(point)
             engine?.notePointerSelection(at: point, systemPicker: systemGestureOverlayActive)
             inputExtension?.releaseFocusHold()
             guard Self.clickConsumes(pointers.spec, flags: event.flags), let pointer = pointers.spec else {
@@ -389,12 +390,15 @@ final class InputController: InputExtensionClaiming {
             }
             return false
         case .leftMouseDragged:
+            let dragged = event.location
+            engine?.notePointerEvent(Point(x: dragged.x, y: dragged.y))
             return true
         case .leftMouseUp:
             return true
         case .mouseMoved:
             let location = event.location
             let point = Point(x: location.x, y: location.y)
+            engine?.notePointerEvent(point)
             if let engine {
                 let zone = Self.overviewZoneTransition(
                     point: point,

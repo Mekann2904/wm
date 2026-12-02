@@ -56,7 +56,7 @@ extension Engine {
         WindowDecorationSnapshot(
             monitors: store.monitors,
             focusedWindowID: focusedWindowID,
-            pointer: pointerLocation(),
+            pointer: decorationPointer(),
             overlayOpen: overlay?.isOpen ?? false,
             panelOpen: panel?.open ?? false,
             panelSelectedWindow: panelSelectedWindow(),

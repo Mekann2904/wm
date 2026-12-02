@@ -790,12 +790,28 @@ final class Engine {
         return NSWorkspace.shared.frontmostApplication?.processIdentifier
     }
 
+    /// Where the pointer was last seen, by a mouse event on the tap or by a
+    /// read; the decoration tick takes it from here rather than asking the
+    /// window server sixty times a second.
+    private(set) var pointerLocationSeen: Point?
+
+    func notePointerEvent(_ point: Point) {
+        pointerLocationSeen = point
+    }
+
     func pointerLocation() -> Point? {
         if let readPointerLocation { return readPointerLocation() }
         let location = NSEvent.mouseLocation
         guard let primary = NSScreen.screens.first else { return nil }
         let maxY = primary.frame.origin.y + primary.frame.height
-        return Point(x: Double(location.x), y: Double(maxY - location.y))
+        let point = Point(x: Double(location.x), y: Double(maxY - location.y))
+        pointerLocationSeen = point
+        return point
+    }
+
+    func decorationPointer() -> Point? {
+        if readPointerLocation != nil { return pointerLocation() }
+        return pointerLocationSeen ?? pointerLocation()
     }
 
     func isParkedTarget(_ id: WindowId, actual: Box) -> Bool {

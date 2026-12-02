@@ -138,6 +138,23 @@ extension SelfTest {
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         check(engine.focusedWindowID == arriving.windowID && !engine.slideInFlight(on: monitor.id),
               "the settled glide lands the focus on the new workspace")
+
+        _ = engine.switchWorkspace(monitorID: monitor.id, toIndex: 0)
+        transitions.commitGlides(on: monitor.id)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        let home = engine.store.activeWorkspace(for: monitor.id)!
+        Model.remove(&home.state, leaving.windowID, policy: engine.modelPolicy())
+        home.floating[leavingFloating.windowID] = nil
+        let before = transitions.published.count
+        check(engine.switchWorkspace(monitorID: monitor.id, toIndex: 1) == .applied,
+              "a draining switch off an empty workspace applies")
+        let only = transitions.published.last
+        check(transitions.published.count == before + 1 && only?.targets.isEmpty == false
+                && only.map { Set($0.targets.keys) == $0.snap } == true,
+              "with nothing leaving, every target lands at once")
+        transitions.commitGlides(on: monitor.id)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        check(engine.focusedWindowID == arriving.windowID, "the switch off an empty workspace lands the focus")
     }
 
     mutating func transitionClaimRules() {

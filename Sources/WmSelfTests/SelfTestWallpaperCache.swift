@@ -4,6 +4,33 @@ import Foundation
 import ImageIO
 
 extension SelfTest {
+    final class DecodeTally: @unchecked Sendable {
+        var count = 0
+        var thread: Thread?
+    }
+
+    mutating func wallpaperPrewarmRules() {
+        let decoded = DispatchSemaphore(value: 0)
+        let tally = DecodeTally()
+        let cache = WallpaperCache { _, _ in
+            tally.count += 1
+            tally.thread = Thread.current
+            decoded.signal()
+            return wallpaperCacheProbeImage()
+        }
+        let request = WallpaperCache.Request(
+            url: URL(fileURLWithPath: "/none/desk.png"),
+            modifiedAt: nil,
+            pixelSize: CGSize(width: 10, height: 10)
+        )
+        cache.prewarm(for: request)
+        check(decoded.wait(timeout: .now() + 5) == .success, "a prewarm decodes the picture")
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        check(tally.thread != Thread.main, "the prewarm decodes off the calling thread")
+        _ = cache.image(for: request)
+        check(tally.count == 1, "the picture asked for afterwards comes from the cache")
+    }
+
     mutating func wallpaperCacheRules() {
         check(
             WallpaperCache.pixelSize(width: 1280, height: 832, backingScale: 2) == CGSize(width: 2560, height: 1664),

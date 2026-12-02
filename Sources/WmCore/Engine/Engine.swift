@@ -25,6 +25,13 @@ final class Engine {
     var suspendedDisplays = SuspendedDisplays()
     let parker = Parker()
     let wallpaperCache = WallpaperCache()
+
+    func prewarmWallpapers() {
+        for screen in NSScreen.screens {
+            guard let request = wallpaperCache.request(for: screen) else { continue }
+            wallpaperCache.prewarm(for: request)
+        }
+    }
     var coverGenerations: [MonitorId: PublicationGeneration] = [:]
     public internal(set) var config: Config
     var transitionExtension: (any TransitionExtension)?

@@ -91,6 +91,12 @@ final class WallpaperCache {
         return request
     }
 
+    func prewarm(for request: Request) {
+        DispatchQueue.global(qos: .utility).async { [self] in
+            _ = image(for: request)
+        }
+    }
+
     func image(for request: Request) -> CGImage? {
         let key = Key(request)
         lock.lock()

@@ -303,6 +303,7 @@ public struct SelfTest {
         test.panelNeverStealsAssignedWindow()
         test.panelAdoptionDoorsLeaveForeignWindowsAlone()
         test.wallpaperCacheRules()
+        test.wallpaperPrewarmRules()
         test.permissionBrokerRules()
         test.stackingPassRules()
         test.viewportDirectionRules()

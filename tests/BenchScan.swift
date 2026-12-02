@@ -151,4 +151,88 @@ enum BenchScan {
         )
         return 0
     }
+
+    // The active-border plugin's 60 Hz tick builds a decoration snapshot and the
+    // facts of its target on every frame. This probe times both on a fixture engine,
+    // with the pointer read replaced by a constant and with the real read.
+    static func runDecoration(_ arguments: [String]) -> Int32 {
+        var iterations = 2000
+        if let flag = arguments.firstIndex(of: "--iterations"), arguments.count > flag + 1,
+            let value = Int(arguments[flag + 1]), value > 0
+        {
+            iterations = value
+        }
+        let (engine, _, ids, _) = Bench.buildFixture(windows: 30)
+        guard let target = ids.first else { return 1 }
+        func median(_ values: [Double]) -> Double {
+            let ordered = values.sorted()
+            return ordered[ordered.count / 2]
+        }
+        func now() -> UInt64 { DispatchTime.now().uptimeNanoseconds }
+        func micros(_ from: UInt64) -> Double { Double(now() - from) / 1_000 }
+        var constant: [Double] = []
+        var read: [Double] = []
+        var facts: [Double] = []
+        engine.readPointerLocation = { Point(x: 1, y: 1) }
+        for _ in 0..<iterations {
+            var start = now()
+            _ = engine.decorationSnapshot()
+            constant.append(micros(start))
+            start = now()
+            _ = engine.decorationFacts(for: target)
+            facts.append(micros(start))
+        }
+        engine.readPointerLocation = nil
+        for _ in 0..<iterations {
+            let start = now()
+            _ = engine.decorationSnapshot()
+            read.append(micros(start))
+        }
+        print(
+            String(
+                format: "decoration windows=%d iterations=%d snapshot-constant-pointer=%.1fus snapshot=%.1fus facts=%.1fus",
+                ids.count, iterations, median(constant), median(read), median(facts)
+            )
+        )
+        return 0
+    }
+
+    // With tracing on, every traced line is written before the call returns. This
+    // probe times one line into a throwaway fixture destination.
+    static func runTrace(_ arguments: [String]) -> Int32 {
+        var iterations = 2000
+        if let flag = arguments.firstIndex(of: "--iterations"), arguments.count > flag + 1,
+            let value = Int(arguments[flag + 1]), value > 0
+        {
+            iterations = value
+        }
+        let directory = NSTemporaryDirectory() + "wm-bench-trace-\(getpid())"
+        guard (try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)) != nil
+        else { return 1 }
+        defer { try? FileManager.default.removeItem(atPath: directory) }
+        Trace.destinationOverride = Trace.Destination(
+            directory: directory, byteCap: 1 << 30, generations: 1, isFixture: true)
+        defer { Trace.destinationOverride = nil }
+        func median(_ values: [Double]) -> Double {
+            let ordered = values.sorted()
+            return ordered[ordered.count / 2]
+        }
+        func now() -> UInt64 { DispatchTime.now().uptimeNanoseconds }
+        var lines: [Double] = []
+        lines.reserveCapacity(iterations)
+        Trace.log("bench trace warm line")
+        for index in 0..<iterations {
+            let start = now()
+            Trace.log("follow-mouse bail no-target point=(\(index % 3000),\(index % 2000))")
+            lines.append(Double(now() - start) / 1_000)
+        }
+        let bytes = (try? FileManager.default.attributesOfItem(atPath: directory + "/trace.log")[.size] as? Int) ?? 0
+        print(
+            String(
+                format: "trace iterations=%d line=%.2fus bytes=%d work=%d errors=0",
+                iterations, median(lines), bytes ?? 0, iterations
+            )
+        )
+        return 0
+    }
 }

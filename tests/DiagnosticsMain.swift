@@ -35,7 +35,13 @@ enum Diagnostics {
         if arguments.contains("--bench-tick") {
             exit(BenchScan.runTick(arguments))
         }
-        FileHandle.standardError.write(Data("usage: wm-diagnostics [--self-test | --bench | --bench-scan [--iterations N] | --bench-probe | --bench-tick]\n".utf8))
+        if arguments.contains("--bench-decoration") {
+            exit(BenchScan.runDecoration(arguments))
+        }
+        if arguments.contains("--bench-trace") {
+            exit(BenchScan.runTrace(arguments))
+        }
+        FileHandle.standardError.write(Data("usage: wm-diagnostics [--self-test | --bench | --bench-scan [--iterations N] | --bench-probe | --bench-tick | --bench-decoration [--iterations N] | --bench-trace [--iterations N]]\n".utf8))
         exit(2)
     }
 }

@@ -267,6 +267,8 @@ final class Engine {
         var createdPlacements: [WindowId: ContextEpoch] = [:]
     }
     var deferred = DeferredIntake()
+    var floaterRaiseCoalescer = StackingPass.Coalescer()
+    var floaterRaiseLatest: WindowRecord?
     var displayWork: [MonitorId: DisplayWork] = [:]
     var lastCrossWorkspaceAt: [MonitorId: CFAbsoluteTime] = [:]
     #if DEBUG

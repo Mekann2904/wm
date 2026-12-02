@@ -68,6 +68,23 @@ extension SelfTest {
             !WindowCatalog.systemPromptBundleIdentifiers.contains("com.apple.finder"),
             "an app is never a system prompt owner"
         )
+        coalescerRules()
+    }
+
+    private mutating func coalescerRules() {
+        var coalescer = StackingPass.Coalescer()
+        check(coalescer.admit(now: 1.000), "the first request runs at once")
+        check(!coalescer.admit(now: 1.030), "a request inside the window waits")
+        check(
+            coalescer.settled(now: 1.040) == .wait(until: 1.060),
+            "a pass that lands before the window closes waits for it")
+        check(coalescer.settled(now: 1.060) == .run, "one more pass runs when the window closes")
+        check(!coalescer.admit(now: 1.070), "the window opens again with that pass")
+        check(coalescer.settled(now: 1.080) == .wait(until: 1.120), "and a request inside it waits again")
+        check(coalescer.settled(now: 1.120) == .run, "and runs once at its close")
+        check(coalescer.settled(now: 1.200) == .none, "no request, no pass")
+        check(coalescer.admit(now: 1.200), "a request after the window runs at once")
+        check(coalescer.settled(now: 1.210) == .none, "a lone request is served by its own pass")
     }
 
     /// A grid cascade lands its windows in one stack, so the engine raises the windows in the

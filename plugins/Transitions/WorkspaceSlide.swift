@@ -45,17 +45,18 @@ final class WorkspaceSlide {
 
         Task(priority: .userInitiated) { [weak self] in
             do {
-                let display = try? await Self.captureDisplay(monitor)
-                let snapshots = try await Self.withDeadline(
-                    Self.captureDeadline
-                ) {
-                    try await Self.captureSnapshots(
+                let captured = try await Self.withDeadline(Self.captureDeadline) {
+                    let display = try? await Self.captureDisplay(monitor)
+                    let snapshots = try await Self.captureSnapshots(
                         entries,
                         viewport: viewport,
                         monitor: monitor,
                         display: display
                     )
+                    return (display, snapshots)
                 }
+                let display = captured.0
+                let snapshots = captured.1
                 let wallpaper = display ?? self?.desktopImage(monitor)
                 await MainActor.run { [weak self] in
                     self?.beginPresentation(
@@ -108,24 +109,17 @@ final class WorkspaceSlide {
         return windows
     }
 
+    /// Races the operation against the deadline. A task group would wait for
+    /// the cancelled operation before the deadline's error got out, and the
+    /// captures do not stop, so the deadline bounded nothing. The operation
+    /// runs unstructured; past the deadline it is cancelled and its result
+    /// dropped.
     private static func withDeadline<T: Sendable>(
         _ seconds: CFTimeInterval,
         _ operation: @escaping @Sendable () async throws -> T
     ) async throws -> T {
-        try await withThrowingTaskGroup(of: T.self) { group in
-            group.addTask { try await operation() }
-            group.addTask {
-                try await Task.sleep(
-                    nanoseconds: UInt64(seconds * 1_000_000_000)
-                )
-                throw ProxyError.captureDeadline
-            }
-            guard let first = try await group.next() else {
-                throw ProxyError.captureDeadline
-            }
-            group.cancelAll()
-            return first
-        }
+        let race = DeadlineRace<T>()
+        return try await race.run(operation, seconds: seconds, timeout: ProxyError.captureDeadline)
     }
 
     private static var displayCache: (at: CFAbsoluteTime, displays: [SCDisplay])?
@@ -514,5 +508,45 @@ final class WorkspaceSlide {
             width: box.width,
             height: box.height
         )
+    }
+}
+
+final class DeadlineRace<Value: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Value, Error>?
+    private var operation: Task<Void, Never>?
+
+    func run(
+        _ work: @escaping @Sendable () async throws -> Value,
+        seconds: CFTimeInterval,
+        timeout: Error
+    ) async throws -> Value {
+        try await withCheckedThrowingContinuation { continuation in
+            lock.lock()
+            self.continuation = continuation
+            lock.unlock()
+            operation = Task(priority: .userInitiated) { [self] in
+                do {
+                    finish(.success(try await work()))
+                } catch {
+                    finish(.failure(error))
+                }
+            }
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + seconds) { [self] in
+                finish(.failure(timeout))
+            }
+        }
+    }
+
+    private func finish(_ result: Result<Value, Error>) {
+        lock.lock()
+        let continuation = self.continuation
+        self.continuation = nil
+        let operation = self.operation
+        self.operation = nil
+        lock.unlock()
+        guard let continuation else { return }
+        if case .failure = result { operation?.cancel() }
+        continuation.resume(with: result)
     }
 }

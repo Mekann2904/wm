@@ -14,6 +14,7 @@ extension Feature: PluginSelfTests {
         { test in landingRules(&test) },
         { test in freeEdgeStagingRule(&test) },
         { test in slideCacheEligibility(&test) },
+        { test in deadlineRaceRules(&test) },
     ]
 }
 
@@ -753,4 +754,36 @@ func freeEdgeStagingRule(_ test: inout SelfTest) {
         "an entering column waits with one pixel showing at a free edge too, unread"
     )
     controller.cancel(on: nil, except: [])
+}
+
+private func deadlineRaceRules(_ test: inout SelfTest) {
+    enum Failure: Error { case timeout }
+    func run(_ work: @escaping @Sendable () async throws -> Int, seconds: CFTimeInterval) -> (Int?, Error?) {
+        let done = DispatchSemaphore(value: 0)
+        var value: Int?
+        var failure: Error?
+        Task.detached {
+            do {
+                value = try await DeadlineRace<Int>().run(work, seconds: seconds, timeout: Failure.timeout)
+            } catch {
+                failure = error
+            }
+            done.signal()
+        }
+        _ = done.wait(timeout: .now() + 5)
+        return (value, failure)
+    }
+    let (quick, quickError) = run({ 7 }, seconds: 1)
+    test.check(quick == 7 && quickError == nil, "an operation inside the deadline returns its value")
+    let started = CFAbsoluteTimeGetCurrent()
+    let (slow, slowError) = run({
+        try await Task.sleep(nanoseconds: 600_000_000)
+        return 1
+    }, seconds: 0.05)
+    let elapsed = CFAbsoluteTimeGetCurrent() - started
+    test.check(slow == nil && (slowError as? Failure) == .timeout,
+        "an operation past the deadline fails with the deadline error")
+    test.check(elapsed < 0.4, "the deadline's error is out before the operation ends (\(elapsed * 1000) ms)")
+    let (thrown, thrownError) = run({ throw Failure.timeout }, seconds: 1)
+    test.check(thrown == nil && thrownError != nil, "an operation's own error is reported")
 }

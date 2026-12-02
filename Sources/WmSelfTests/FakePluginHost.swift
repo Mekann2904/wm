@@ -221,6 +221,11 @@ public class FakePluginHost: PluginHost {
         return true
     }
 
+    public var raised: [[WindowId]] = []
+    public func raise(_ windows: [WindowId]) {
+        raised.append(windows)
+    }
+
     public func parkFrame(for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner?) -> Box { record.frame }
     public func parkFrame(windowSize: (width: Double, height: Double), monitor: MonitorInfo, corner: ParkCorner?) -> Box {
         Box(x: 0, y: 0, width: windowSize.width, height: windowSize.height)

@@ -123,6 +123,11 @@ public protocol PluginHost: AnyObject {
     /// is read back; the landing is an `applyFrame`. `forceSize` writes the size
     /// with the position.
     func dispatchFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId, forceSize: Bool) -> Bool
+    /// Raises the given normal on-screen windows in front, keeping their order
+    /// among themselves. A transition uses it where a window must not cross a
+    /// shared display edge: the window stays, and the windows that will slide
+    /// over it, or away from it, are raised first.
+    func raise(_ windows: [WindowId])
     func parkFrame(for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner?) -> Box
     func parkFrame(windowSize: (width: Double, height: Double), monitor: MonitorInfo, corner: ParkCorner?) -> Box
     /// The monitor a command acts on: the focused window's, else the first.

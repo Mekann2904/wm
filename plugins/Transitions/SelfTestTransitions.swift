@@ -14,6 +14,12 @@ extension Feature: PluginSelfTests {
         { test in landingRules(&test) },
         { test in freeEdgeStagingRule(&test) },
         { test in openingTravelRules(&test) },
+        { test in pageMotionRules(&test) },
+        { test in motionEdgeRules(&test) },
+        { test in newcomerStartRules(&test) },
+        { test in recordedMotionRules(&test) },
+        { test in sharedEdgeRules(&test) },
+        { test in sharedEdgeCoverRevealRules(&test) },
         { test in slideCacheEligibility(&test) },
         { test in deadlineRaceRules(&test) },
     ]
@@ -788,6 +794,355 @@ func openingTravelRules(_ test: inout SelfTest) {
             "the new window glides from where its app opened it (family \(family))"
         )
     }
+}
+
+private func recordedFixture() -> (
+    area: Box, screen: Box, parked: (Box) -> Bool, box: (Double) -> Box, park: () -> Box
+) {
+    let screen = Box(x: 0, y: 0, width: 2_560, height: 1_663)
+    let area = Box(x: 8, y: 65, width: 2_544, height: 1_591)
+    let parked: (Box) -> Bool = { frame in
+        frame.y >= screen.height - 40
+            && (frame.x + frame.width <= area.x + 2 || frame.x >= area.x + area.width - 2)
+    }
+    return (area, screen, parked, { Box(x: $0, y: 65, width: 843, height: 1_591) }, { Box(x: -842, y: 1_632, width: 843, height: 1_591) })
+}
+
+func pageMotionRules(_ test: inout SelfTest) {
+    let area = Box(x: 8, y: 65, width: 2_544, height: 1_591)
+    func shift(_ from: Double, _ to: Double, width: Double = 1_268) -> PageMotion.Shift {
+        .init(from: Box(x: from, y: 65, width: width, height: 1_591), to: Box(x: to, y: 65, width: width, height: 1_591))
+    }
+    let any = Box(x: 8, y: 65, width: 843, height: 1_591)
+    let camera = PageMotion.of(.init(sliding: [shift(1_284, 8)], direction: 1, area: area))
+    test.check(
+        camera.exitSide(for: any) == .left && camera.entrySide(for: any) == .right
+            && camera.travel == 1_276 && camera.source == .camera,
+        "page motion: the camera's +1 is the content moving left; a mover still measures the distance"
+    )
+    let cameraAgainst = PageMotion.of(.init(sliding: [shift(8, 1_284)], direction: 1, area: area))
+    test.check(
+        cameraAgainst.exitSide(for: any) == .left && cameraAgainst.travel == 1_276
+            && PageMotion.of(.init(sliding: [shift(8, 1_284)], direction: -1, area: area)).exitSide(for: any) == .right,
+        "page motion: the camera outranks a mover for the side; its -1 is the content moving right"
+    )
+    let layout = PageMotion.of(.init(sliding: [shift(859, 1_709, width: 843), shift(8, 8, width: 843)], area: area))
+    test.check(
+        layout.exitSide(for: any) == .right && layout.entrySide(for: any) == .left
+            && layout.travel == 850 && layout.source == .layout,
+        "page motion: the slots shifting right is the page moving right, camera or no camera"
+    )
+    let stepped = PageMotion.of(.init(sliding: [shift(8, 1_708, width: 843), shift(859, 1_709, width: 843)], area: area))
+    test.check(stepped.travel == 850 && stepped.exitSide(for: any) == .right,
+               "page motion: the travel is the smallest measured step, not the first window's")
+    let edge = PageMotion.of(.init(leaving: [Box(x: 1_709, y: 65, width: 843, height: 1_591)], area: area))
+    test.check(
+        edge.exitSide(for: any) == .right && edge.entrySide(for: any) == .left
+            && edge.travel == area.width && edge.source == .edge,
+        "page motion: with nothing moving, the column pushed furthest out says where the page goes"
+    )
+    let still = PageMotion.of(.init(area: area))
+    test.check(
+        still.exitSide(for: Box(x: 1_709, y: 65, width: 843, height: 1_591)) == .right
+            && still.exitSide(for: Box(x: 8, y: 65, width: 843, height: 1_591)) == .left
+            && still.entrySide(for: Box(x: 8, y: 65, width: 843, height: 1_591)) == .left
+            && still.source == .edge,
+        "page motion: an inert page gives each window the edge its own slot lies nearest"
+    )
+    let leaving = [Box(x: 1_709, y: 65, width: 843, height: 1_591)]
+    test.check(
+        PageMotion.of(.init(sliding: [shift(8, 1_708, width: 843), shift(859, 1_709, width: 843)], leaving: leaving, area: area))
+            == PageMotion.of(.init(sliding: [shift(859, 1_709, width: 843), shift(8, 1_708, width: 843)], leaving: leaving, area: area)),
+        "page motion: the derivation does not depend on the order the windows arrive in"
+    )
+    let slotRight = Box(x: 1_284, y: 65, width: 1_268, height: 1_591)
+    let openedLeft = Box(x: 340, y: 56, width: 843, height: 1_608)
+    let openedRight = Box(x: 2_000, y: 56, width: 843, height: 1_608)
+    let openedOverlapping = Box(x: 1_100, y: 56, width: 843, height: 1_608)
+    test.check(
+        !camera.joinsFromOpening(openedLeft, target: slotRight)
+            && camera.joinsFromOpening(openedRight, target: slotRight)
+            && camera.joinsFromOpening(openedOverlapping, target: slotRight),
+        "page motion: content moving left, a new window keeps its opening frame when it reaches its slot from the right"
+    )
+    let slotMiddle = Box(x: 859, y: 65, width: 843, height: 1_591)
+    test.check(
+        layout.joinsFromOpening(openedLeft, target: slotMiddle)
+            && !layout.joinsFromOpening(openedRight, target: slotMiddle),
+        "page motion: content moving right, a new window keeps its opening frame when it reaches its slot from the left"
+    )
+}
+
+func motionEdgeRules(_ test: inout SelfTest) {
+    let area = Box(x: 0, y: 0, width: 1000, height: 800)
+    let parked: (Box) -> Bool = { frame in
+        frame.y >= area.y + area.height - 30
+            && (frame.x + frame.width <= area.x + 2 || frame.x >= area.x + area.width - 2)
+    }
+    let cornerLeft = Box(x: -499, y: 799, width: 500, height: 800)
+    let cornerRight = Box(x: 999, y: 799, width: 500, height: 800)
+    func box(_ x: Double) -> Box { Box(x: x, y: 0, width: 500, height: 800) }
+
+    // A reflow moves the content left by 300 and pushes the right column off the page.
+    let exit = TransitionPlan.glide(
+        targets: [1: box(0), 2: cornerRight], current: [1: box(300), 2: box(800)],
+        area: area, screen: area, dockOnRight: false, isParked: parked
+    )
+    let leaving = exit.steps.first { $0.id == 2 }
+    test.check(
+        leaving.flatMap(exitingSide) == .left && leaving?.limit == .lands(cornerRight, hiddenAtX: 1)
+            && leaving?.glideTo == Box(x: -499, y: 0, width: 500, height: 800)
+            && leaving?.written(Box(x: -499, y: 0, width: 500, height: 800)) == nil,
+        "reflow: a column pushed off the page leaves through the edge the content moves toward, parks on the far side while hidden, and reaches its hidden point although the content travels less"
+    )
+    test.check(
+        exit.steps.first { $0.id == 1 }?.from == box(300) && exit.steps.first { $0.id == 1 }?.glideTo == box(0),
+        "reflow: the surviving column slides to its slot"
+    )
+
+    // The same reflow brings a column back from the left park.
+    let enter = TransitionPlan.glide(
+        targets: [1: box(0), 3: box(500)], current: [1: box(300), 3: cornerLeft],
+        area: area, screen: area, dockOnRight: false, isParked: parked
+    )
+    let arriving = enter.steps.first { $0.id == 3 }
+    test.check(
+        arriving.flatMap(enteringSide) == .right && arriving?.from == Box(x: 1000, y: 0, width: 500, height: 800)
+            && enter.stages[3] == Box(x: 999, y: 0, width: 500, height: 800),
+        "reflow: a column arriving from the far park enters through the edge the content arrives from"
+    )
+}
+
+func newcomerStartRules(_ test: inout SelfTest) {
+    let area = Box(x: 0, y: 0, width: 1000, height: 800)
+    let parked: (Box) -> Bool = { frame in
+        frame.y >= area.y + area.height - 30
+            && (frame.x + frame.width <= area.x + 2 || frame.x >= area.x + area.width - 2)
+    }
+    func box(_ x: Double) -> Box { Box(x: x, y: 0, width: 500, height: 800) }
+    func plan(_ opened: Box, direction: Int, dockOnRight: Bool = false) -> PanSlidePlan {
+        TransitionPlan.glide(
+            targets: [7: box(500)], current: [7: opened], opening: [7],
+            area: area, screen: area, dockOnRight: dockOnRight, panDirection: direction, isParked: parked
+        )
+    }
+    let ride = plan(Box(x: 200, y: 100, width: 600, height: 700), direction: 1)
+    test.check(
+        ride.steps.first.map(isSliding) == true
+            && ride.steps.first?.from == Box(x: 200, y: 100, width: 600, height: 700)
+            && ride.stages.isEmpty && ride.snaps.isEmpty,
+        "newcomer: an opening frame that reaches its slot from the entry side is the glide's first frame; nothing is staged"
+    )
+    let join = plan(Box(x: 0, y: 0, width: 400, height: 800), direction: 1)
+    let step = join.steps.first { $0.id == 7 }
+    test.check(
+        step.flatMap(enteringSide) == .right && step?.from == Box(x: 1500, y: 0, width: 400, height: 800)
+            && join.stages[7] == Box(x: 999, y: 0, width: 400, height: 800)
+            && step?.limit == .waits(atX: 999, refitAt: 800) && step?.glideTo == box(500),
+        "newcomer: a frame past its slot on the leaving side joins at the entry edge, one pixel showing, and comes in with the camera"
+    )
+    let docked = plan(Box(x: 0, y: 0, width: 400, height: 800), direction: 1, dockOnRight: true)
+    test.check(
+        docked.snaps[7] == box(500) && docked.steps.isEmpty && docked.stages.isEmpty,
+        "newcomer: with the dock on the entry edge the window lands at its slot"
+    )
+    let straddle = plan(Box(x: 900, y: 0, width: 400, height: 800), direction: -1)
+    let offScreen = plan(Box(x: -450, y: 0, width: 400, height: 800), direction: -1)
+    test.check(
+        straddle.steps.first?.from == Box(x: 900, y: 0, width: 400, height: 800)
+            && offScreen.steps.first?.from == Box(x: -399, y: 0, width: 400, height: 800),
+        "newcomer: an opening frame beyond a display edge is pulled back until one pixel shows before it glides"
+    )
+}
+
+func recordedMotionRules(_ test: inout SelfTest) {
+    let fixture = recordedFixture()
+    let area = fixture.area
+    let screen = fixture.screen
+    let parked = fixture.parked
+    let box = fixture.box
+    let park = fixture.park()
+    let opened = Box(x: 340, y: 56, width: 843, height: 1_608)
+
+    // after-6: a window inserted after the first of three columns; the last column is pushed off the page.
+    let reflow = TransitionPlan.glide(
+        targets: [21_162: box(8), 21_283: box(859), 21_079: box(1_709), 21_224: park, 9_684: park],
+        current: [21_162: box(8), 21_079: box(859), 21_224: box(1_709), 9_684: park, 21_283: opened],
+        opening: [21_283], area: area, screen: screen, dockOnRight: false, isParked: parked
+    )
+    func step(_ plan: PanSlidePlan, _ id: WindowId) -> PanSlidePlan.Step? { plan.steps.first { $0.id == id } }
+    let exit = step(reflow, 21_224)
+    let newcomer = step(reflow, 21_283)
+    test.check(
+        step(reflow, 21_079)?.from == box(859) && step(reflow, 21_079)?.glideTo == box(1_709)
+            && newcomer.map(isSliding) == true && newcomer?.from == opened && newcomer?.glideTo == box(859),
+        "after-6: the surviving column and the new window glide right, the new one from its opening frame"
+    )
+    test.check(
+        exit.flatMap(exitingSide) == .right && exit?.glideTo == Box(x: 2_559, y: 65, width: 843, height: 1_591)
+            && exit?.limit == .lands(park, hiddenAtX: 2_559)
+            && exit?.written(Box(x: 2_559, y: 65, width: 843, height: 1_591)) == nil,
+        "after-6: the column pushed off the right end leaves through the right edge and parks bottom-left while hidden"
+    )
+    test.check(
+        reflow.snaps == [9_684: park] && reflow.stages.isEmpty
+            && reflow.steps.allSatisfy { $0.glideTo.x >= $0.from.x },
+        "after-6: nothing moves left while the page moves right"
+    )
+
+    // after-3: a window inserted at the end of a two-column page; the page shifts right by one slot.
+    let wide = { (x: Double) in Box(x: x, y: 65, width: 1_268, height: 1_591) }
+    let widePark = Box(x: -1_267, y: 1_636, width: 1_268, height: 1_591)
+    let shift = TransitionPlan.glide(
+        targets: [9_684: wide(8), 20_979: wide(1_284), 2_301: widePark, 20_978: Box(x: -1_267, y: 1_632, width: 1_268, height: 1_591)],
+        current: [2_301: wide(8), 9_684: wide(1_284), 20_978: Box(x: -1_267, y: 1_632, width: 1_268, height: 1_591), 20_979: opened],
+        opening: [20_979], area: area, screen: screen, dockOnRight: false, panDirection: 1, isParked: parked
+    )
+    let staged = step(shift, 20_979)
+    test.check(
+        step(shift, 9_684)?.from == wide(1_284) && step(shift, 9_684)?.glideTo == wide(8)
+            && step(shift, 2_301).flatMap(exitingSide) == .left
+            && step(shift, 2_301)?.glideTo == Box(x: -1_268, y: 65, width: 1_268, height: 1_591),
+        "after-3: the camera carries the visible column left and the left column out through the left edge"
+    )
+    test.check(
+        staged.flatMap(enteringSide) == .right && staged?.from == Box(x: 2_560, y: 65, width: 843, height: 1_608)
+            && shift.stages[20_979] == Box(x: 2_559, y: 65, width: 843, height: 1_608)
+            && staged?.limit == .waits(atX: 2_559, refitAt: 2_138.5) && staged?.glideTo == wide(1_284),
+        "after-3: the new window waits at the right edge and comes in with the camera instead of crossing the page"
+    )
+    test.check(
+        shift.steps.filter { $0.id != 20_979 }.allSatisfy { $0.glideTo.x <= $0.from.x }
+            && (staged?.glideTo.x ?? 0) <= (staged?.from.x ?? 0),
+        "after-3: nothing moves right while the page moves left"
+    )
+}
+
+func sharedEdgeRules(_ test: inout SelfTest) {
+    let monitor = MonitorInfo(id: 1, workArea: Box(x: 0, y: 0, width: 1000, height: 800), frame: Box(x: 0, y: 0, width: 1000, height: 800))
+    let right = MonitorInfo(id: 2, workArea: Box(x: 1000, y: -100, width: 1000, height: 900), frame: Box(x: 1000, y: -100, width: 1000, height: 900))
+    let left = MonitorInfo(id: 3, workArea: Box(x: -1000, y: 0, width: 1000, height: 800), frame: Box(x: -1000, y: 0, width: 1000, height: 800))
+    let corner = MonitorInfo(id: 4, workArea: Box(x: 1000, y: 800, width: 1000, height: 800), frame: Box(x: 1000, y: 800, width: 1000, height: 800))
+    test.check(
+        TransitionPlan.sharedEdges(of: monitor, among: [monitor, right]) == [.right]
+            && TransitionPlan.sharedEdges(of: right, among: [monitor, right]) == [.left],
+        "shared edges: a neighbour touching a side shares it, seen from both displays"
+    )
+    test.check(
+        TransitionPlan.sharedEdges(of: monitor, among: [monitor, left, right]) == [.left, .right]
+            && TransitionPlan.sharedEdges(of: monitor, among: [monitor, corner]).isEmpty,
+        "shared edges: both sides at once; a neighbour that only shares a corner shares no edge"
+    )
+
+    let fixture = recordedFixture()
+    let box = fixture.box
+    let park = fixture.park()
+    let opened = Box(x: 340, y: 56, width: 843, height: 1_608)
+    func step(_ plan: PanSlidePlan, _ id: WindowId) -> PanSlidePlan.Step? { plan.steps.first { $0.id == id } }
+    let reflow = TransitionPlan.glide(
+        targets: [21_162: box(8), 21_283: box(859), 21_079: box(1_709), 21_224: park, 9_684: park],
+        current: [21_162: box(8), 21_079: box(859), 21_224: box(1_709), 9_684: park, 21_283: opened],
+        opening: [21_283], area: fixture.area, screen: fixture.screen, dockOnRight: false,
+        shared: [.right], isParked: fixture.parked
+    )
+    test.check(
+        step(reflow, 21_224) == nil && reflow.covers[21_224] == [21_079] && reflow.snaps == [9_684: park]
+            && reflow.stages.isEmpty && step(reflow, 21_079)?.glideTo == box(1_709)
+            && step(reflow, 21_283)?.from == opened && reflow.steps.count == 3,
+        "after-6 with the right edge shared: the pushed-out column stays under the page and the neighbour slides over it"
+    )
+    let wide = { (x: Double) in Box(x: x, y: 65, width: 1_268, height: 1_591) }
+    let shift = TransitionPlan.glide(
+        targets: [9_684: wide(8), 20_979: wide(1_284), 2_301: Box(x: -1_267, y: 1_636, width: 1_268, height: 1_591), 20_978: Box(x: -1_267, y: 1_632, width: 1_268, height: 1_591)],
+        current: [2_301: wide(8), 9_684: wide(1_284), 20_978: Box(x: -1_267, y: 1_632, width: 1_268, height: 1_591), 20_979: opened],
+        opening: [20_979], area: fixture.area, screen: fixture.screen, dockOnRight: false, panDirection: 1,
+        shared: [.right], isParked: fixture.parked
+    )
+    test.check(
+        shift.snaps[20_979] == wide(1_284) && shift.covers[20_979] == [9_684] && step(shift, 20_979) == nil
+            && shift.stages.isEmpty && step(shift, 2_301).flatMap(exitingSide) == .left
+            && step(shift, 9_684)?.glideTo == wide(8),
+        "after-3 with the right edge shared: the new window lands at its slot under the page; the free left edge keeps its glide"
+    )
+
+    let area = Box(x: 0, y: 0, width: 1000, height: 800)
+    let parked: (Box) -> Bool = { frame in
+        frame.y >= area.y + area.height - 30
+            && (frame.x + frame.width <= area.x + 2 || frame.x >= area.x + area.width - 2)
+    }
+    let slot0 = Box(x: 0, y: 0, width: 500, height: 800)
+    let slot1 = Box(x: 500, y: 0, width: 500, height: 800)
+    let cornerLeft = Box(x: -499, y: 799, width: 500, height: 800)
+    let cornerRight = Box(x: 999, y: 799, width: 500, height: 800)
+    func pan(shared: Set<PanSlideSide>) -> PanSlidePlan {
+        TransitionPlan.glide(
+            targets: [1: cornerLeft, 2: slot0, 3: slot1], current: [1: slot0, 2: slot1, 3: cornerRight],
+            area: area, screen: area, dockOnRight: false, panDirection: 1, shared: shared, isParked: parked
+        )
+    }
+    let revealed = pan(shared: [.right])
+    test.check(
+        revealed.snaps[3] == slot1 && revealed.covers[3] == [2] && revealed.stages.isEmpty
+            && revealed.steps.map(\.id) == [2, 1] && step(revealed, 1)?.limit == .lands(cornerLeft, hiddenAtX: 1),
+        "a parked column entering through a shared edge lands at its slot beneath the page; the other edge keeps its exit"
+    )
+    let covered = pan(shared: [.left])
+    test.check(
+        covered.covers[1] == [2] && step(covered, 1) == nil && covered.stages[3] == Box(x: 999, y: 0, width: 500, height: 800)
+            && covered.steps.map(\.id) == [3, 2],
+        "a column leaving through a shared edge stays under the page; the free edge keeps its staged entry"
+    )
+    let newcomer = TransitionPlan.glide(
+        targets: [7: slot1], current: [7: Box(x: 0, y: 0, width: 400, height: 800)], opening: [7],
+        area: area, screen: area, dockOnRight: false, panDirection: 1, shared: [.right], isParked: parked
+    )
+    test.check(
+        newcomer.snaps[7] == slot1 && newcomer.covers[7] == [] && newcomer.steps.isEmpty && newcomer.stages.isEmpty,
+        "a new window joining through a shared edge lands at its slot beneath the page"
+    )
+}
+
+func sharedEdgeCoverRevealRules(_ test: inout SelfTest) {
+    let monitor = FakePluginHost.fixtureMonitor
+    let neighbour = MonitorInfo(id: 2, workArea: Box(x: 1000, y: 0, width: 800, height: 600), frame: Box(x: 1000, y: 0, width: 800, height: 600))
+    let slot0 = Box(x: 0, y: 0, width: 500, height: 800)
+    let slot1 = Box(x: 500, y: 0, width: 500, height: 800)
+    let cornerLeft = Box(x: -499, y: 799, width: 500, height: 800)
+    let cornerRight = Box(x: 999, y: 799, width: 500, height: 800)
+    let (host, controller) = sharedEdgeFixture()
+    host.monitors = [monitor, neighbour]
+    func publish(_ targets: [WindowId: Box], direction: Int) {
+        controller.publish(
+            TransitionPublication(
+                monitor: monitor, targets: targets, snap: [], direction: direction, area: monitor.frame,
+                dockOnRight: false, settled: { _ in }))
+    }
+    for (id, frame) in [(WindowId(1), slot0), (WindowId(2), slot1), (WindowId(3), cornerRight)] {
+        host.register(window: id, frame: frame)
+    }
+    publish([1: cornerLeft, 2: slot0, 3: slot1], direction: 1)
+    test.check(
+        host.raised.count == 1 && host.raised.first == [2]
+            && host.appliedFrames.last { $0.id == 3 }?.frame == slot1 && !host.dispatchedFrames.contains { $0.id == 3 }
+            && controller.inFlight(on: monitor.id),
+        "a column entering through the shared edge is put beneath the windows over its slot, then lands there at once"
+    )
+    controller.cancel(on: nil, except: [])
+
+    host.raised = []
+    host.register(window: 1, frame: slot0)
+    host.register(window: 2, frame: slot1)
+    let appliedBefore = host.appliedFrames.count
+    let dispatchedBefore = host.dispatchedFrames.count
+    publish([1: slot1, 2: cornerRight], direction: 0)
+    test.check(
+        host.raised.count == 1 && host.raised.first == [1]
+            && !host.appliedFrames[appliedBefore...].contains { $0.id == 2 }
+            && !host.dispatchedFrames[dispatchedBefore...].contains { $0.id == 2 }
+            && controller.inFlight(on: monitor.id),
+        "a column pushed toward the shared edge stays where it is under the page; nothing is written for it until the settle"
+    )
+    controller.cancel(on: nil, except: [])
 }
 
 private func deadlineRaceRules(_ test: inout SelfTest) {

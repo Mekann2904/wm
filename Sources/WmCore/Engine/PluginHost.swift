@@ -194,6 +194,10 @@ final class PluginHostHandle: PluginHost {
         engine.dispatchFrame(id: id, frame: frame, on: monitor, forceSize: forceSize)
     }
 
+    func raise(_ windows: [WindowId]) {
+        engine.raise(windows)
+    }
+
     func parkFrame(for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner?) -> Box {
         engine.parkFrame(for: record, monitor: monitor, corner: corner)
     }

@@ -15,10 +15,10 @@ public struct TransitionEntry {
 
 /// One relayout of a monitor's active workspace, as the engine resolved it.
 /// `targets` are the tiled frames, `snap` the windows that must land at once
-/// before the rest glide, `opening` the new windows that glide in from where
-/// their app opened them (a distance of their own, so they do not set how far
-/// the content travels), `direction` the way the content moves (+1 to the
-/// left, -1 to the right, from the viewport's change; 0 when unknown),
+/// before the rest glide, `opening` the new windows (they do not set how far
+/// the content travels), `direction` the way the viewport moved (+1 and the
+/// content moves left, -1 right; 0 when it did not, which leaves the slots
+/// free to shift),
 /// `area` the tiling area and `dockOnRight` whether the side panel reserves
 /// the right edge. `settled` runs once, with `true` when the motion was cut
 /// short.

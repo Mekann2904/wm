@@ -80,8 +80,15 @@ final class TransitionController: TransitionExtension {
             screen: screen,
             dockOnRight: publication.dockOnRight,
             panDirection: publication.direction,
+            shared: TransitionPlan.sharedEdges(of: publication.monitor, among: host.monitors),
             isParked: isParked
         )
+        for (id, windows) in plan.covers.sorted(by: { $0.key < $1.key }) {
+            host.raise(windows.sorted())
+        }
+        for (id, frame) in plan.snaps where !publication.snap.contains(id) {
+            host.applyFrame(id, frame, on: monitor, forceSize: false)
+        }
         for (id, frame) in plan.stages {
             host.dispatchFrame(id, frame, on: monitor, forceSize: false)
         }

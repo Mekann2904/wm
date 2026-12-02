@@ -101,7 +101,9 @@ final class ActiveBorderController {
     }
 
     private func receive(_ event: WindowDecorationEvent) {
-        if case .changed = event { wake() }
+        // Every note but hide needs a tick to show; the snapshot carries no
+        // app-side frame, so the fallback alone would miss an external one.
+        if case .hide = event {} else { wake() }
         switch event {
         case .hide:
             hide()

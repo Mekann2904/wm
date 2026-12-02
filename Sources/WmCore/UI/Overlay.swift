@@ -18,6 +18,8 @@ final class OverviewCoordinator: OverviewPresenting {
     }
     public var onOpennessChanged: ((Bool) -> Void)?
     public private(set) var selection: WindowId?
+    public private(set) var openedAt: CFAbsoluteTime?
+    public private(set) var lastReveal: OverviewStatus.Reveal?
 
     private var centeredWorkspaceID: [MonitorId: Int] = [:]
     private var overviewScrollLastStepAt: [MonitorId: CFAbsoluteTime] = [:]
@@ -76,6 +78,7 @@ final class OverviewCoordinator: OverviewPresenting {
         progress = 1
         transitionStart = nil
         stopDisplayLink()
+        openedAt = CFAbsoluteTimeGetCurrent()
         rebuildPanels(initialAlpha: 0)
         schedulePresentationTimeout()
         revealWhenContentReady(timedOut: false)
@@ -314,8 +317,9 @@ final class OverviewCoordinator: OverviewPresenting {
         guard isOpen, panels.values.contains(where: { $0.alphaValue == 0 }) else { return }
         let wanted = engine.capture.wanted
         let ready = engine.capture.firstFrameWindowIDs()
+        let gate = OverviewAppearance.revealGateWanted(all: wanted, activeWorkspace: presentedActiveWorkspace())
         guard OverviewAppearance.contentReadyToPresent(
-            wanted: wanted, ready: ready, timedOut: timedOut
+            wanted: gate, ready: ready, timedOut: timedOut
         ) else { return }
 
         presentationTimeout?.cancel()
@@ -326,6 +330,28 @@ final class OverviewCoordinator: OverviewPresenting {
             panel.alphaValue = 1
             panel.ignoresMouseEvents = false
         }
+        let reveal = OverviewStatus.Reveal(
+            monitor: openMonitorID ?? 0,
+            afterMs: openedAt.map { (CFAbsoluteTimeGetCurrent() - $0) * 1000.0 } ?? 0,
+            timedOut: timedOut,
+            activeReady: gate.intersection(ready).count,
+            activeTotal: gate.count,
+            ready: ready.count,
+            wanted: wanted.count
+        )
+        lastReveal = reveal
+        Trace.log(
+            "overview reveal monitor=\(reveal.monitor) after_ms=\(Int(reveal.afterMs)) "
+                + "timed_out=\(timedOut) active_ready=\(reveal.activeReady)/\(reveal.activeTotal) "
+                + "ready=\(reveal.ready)/\(reveal.wanted)"
+        )
+    }
+
+    private func presentedActiveWorkspace() -> Set<WindowId>? {
+        guard let monitor = openMonitorID,
+            let workspace = engine.store.activeWorkspace(for: monitor)
+        else { return nil }
+        return Set(workspace.state.columns.flatMap { $0 }).union(workspace.floating.keys)
     }
 
     private func animate(to target: Double) {

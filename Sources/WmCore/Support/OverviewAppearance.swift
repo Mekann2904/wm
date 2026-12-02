@@ -11,6 +11,16 @@ public enum OverviewAppearance {
         timedOut || wanted.isSubset(of: ready)
     }
 
+    /// The windows whose first thumbnails hold the overview back: the presented
+    /// monitor's active workspace, or every wanted window when there is none.
+    static func revealGateWanted(
+        all wanted: Set<WindowId>,
+        activeWorkspace: Set<WindowId>?
+    ) -> Set<WindowId> {
+        guard let activeWorkspace else { return wanted }
+        return wanted.intersection(activeWorkspace)
+    }
+
     static func backdropOpacity(progress _: Double) -> Double {
         1
     }

@@ -363,6 +363,7 @@ extension Engine {
         public var animationDurationMs: Double
         public var overviewOpen: Bool
         public var focusedWindow: WindowId?
+        public var overview: OverviewStatus?
         public var delivery: DeliveryStatus?
         public var panel: PanelStatus?
         public var configIssues: ConfigIssueReport?
@@ -457,6 +458,11 @@ extension Engine {
             animationDurationMs: config.animationDurationMs,
             overviewOpen: overlay?.isOpen ?? false,
             focusedWindow: focusedWindowID,
+            overview: OverviewStatus(
+                openMs: overviewStatusOpenMs(),
+                reveal: overlay?.lastReveal,
+                captures: capture.overviewCaptures()
+            ),
             delivery: deliveryStatus(),
             panel: panelEnabled
                 ? Status.PanelStatus(
@@ -483,4 +489,33 @@ extension Engine {
         guard let data = try? encoder.encode(status) else { return "{}" }
         return String(data: data, encoding: .utf8) ?? "{}"
     }
+
+    private func overviewStatusOpenMs() -> Double? {
+        guard overlay?.isOpen == true, let opened = overlay?.openedAt else { return nil }
+        return (CFAbsoluteTimeGetCurrent() - opened) * 1000.0
+    }
+}
+
+/// What `wm status` says about the overview: how long it has been open, how its last
+/// reveal went, and how many frames each capture has delivered.
+public struct OverviewStatus: Codable {
+    public struct Reveal: Codable {
+        public var monitor: MonitorId
+        public var afterMs: Double
+        public var timedOut: Bool
+        public var activeReady: Int
+        public var activeTotal: Int
+        public var ready: Int
+        public var wanted: Int
+    }
+
+    public struct Capture: Codable {
+        public var id: WindowId
+        public var frames: Int
+        public var firstFrameMs: Double?
+    }
+
+    public var openMs: Double?
+    public var reveal: Reveal?
+    public var captures: [Capture]
 }

@@ -16,6 +16,8 @@ public final class CaptureManager {
         fileprivate var tracedSurfaceSize: (width: Int, height: Int)?
         private let lock = NSLock()
         private var latestImage: CGImage?
+        private var frames = 0
+        private var firstFrameAt: CFAbsoluteTime?
 
         init(windowID: WindowId, pixelWidth: Int, pixelHeight: Int, streamWidth: Int, streamHeight: Int) {
             self.windowID = windowID
@@ -35,6 +37,23 @@ public final class CaptureManager {
             lock.lock()
             defer { lock.unlock() }
             return latestImage
+        }
+
+        func noteFrame(at time: CFAbsoluteTime) {
+            lock.lock()
+            frames += 1
+            if firstFrameAt == nil { firstFrameAt = time }
+            lock.unlock()
+        }
+
+        func status(since open: CFAbsoluteTime) -> OverviewStatus.Capture {
+            lock.lock()
+            defer { lock.unlock() }
+            return OverviewStatus.Capture(
+                id: windowID,
+                frames: frames,
+                firstFrameMs: firstFrameAt.map { ($0 - open) * 1000.0 }
+            )
         }
     }
 
@@ -92,6 +111,7 @@ public final class CaptureManager {
     private var activeInterval: CMTime
     private var idleInterval: CMTime
     private var overviewOpen = false
+    private(set) var openedAt: CFAbsoluteTime?
     public var onFrameArrival: ((WindowId) -> Void)?
     var seedSnapshot: ((WindowId) -> CGImage?)?
     private var seededIDs: Set<WindowId> = []
@@ -255,6 +275,7 @@ public final class CaptureManager {
         guard open != overviewOpen else { return }
         overviewOpen = open
         if open {
+            openedAt = CFAbsoluteTimeGetCurrent()
             seedFromSnapshotCache()
             enumerationSatisfied = false
             refresh()
@@ -326,6 +347,13 @@ public final class CaptureManager {
         outputs.removeAll()
         seededIDs.removeAll()
         for capture in existing { retireStream(in: capture) }
+    }
+
+    func overviewCaptures() -> [OverviewStatus.Capture] {
+        guard let openedAt else { return [] }
+        return captures.values
+            .sorted { $0.windowID < $1.windowID }
+            .map { $0.status(since: openedAt) }
     }
 
     private func retireStream(in capture: WindowCapture) {
@@ -455,8 +483,10 @@ public final class CaptureManager {
                 let capture = capture
             else { return }
 
+            let arrived = CFAbsoluteTimeGetCurrent()
             let image = CIImage(cvPixelBuffer: pixelBuffer)
             guard let cgImage = owner.thumbnail(from: image, for: capture) else { return }
+            capture.noteFrame(at: arrived)
             let surfaceWidth = Int(image.extent.width)
             let surfaceHeight = Int(image.extent.height)
             if capture.tracedSurfaceSize?.width != surfaceWidth
@@ -466,7 +496,7 @@ public final class CaptureManager {
                 Trace.log(
                     "capture frame id=\(capture.windowID) "
                         + "surface=\(surfaceWidth)x\(surfaceHeight) "
-                        + "stored=\(cgImage.width)x\(cgImage.height)"
+                        + "stored=\(cgImage.width)x\(cgImage.height) convert=\(Trace.ms(arrived))"
                 )
             }
             capture.store(cgImage)
@@ -492,7 +522,6 @@ public final class CaptureManager {
             stopAllStreams()
             return
         }
-
         let available = Dictionary(
             windows.map { (WindowId($0.windowID), $0) },
             uniquingKeysWith: { first, _ in first }

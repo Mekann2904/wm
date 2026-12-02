@@ -413,6 +413,22 @@ extension SelfTest {
             ),
             "overview timeout prevents an uncapturable window from blocking forever"
         )
+        check(
+            OverviewAppearance.revealGateWanted(all: [1, 2, 3], activeWorkspace: [1]) == [1],
+            "overview's reveal waits for the presented monitor's active workspace only"
+        )
+        check(
+            OverviewAppearance.revealGateWanted(all: [1, 2], activeWorkspace: [2, 9]) == [2],
+            "overview's reveal ignores active windows the capture does not want"
+        )
+        check(
+            OverviewAppearance.revealGateWanted(all: [1, 2, 3], activeWorkspace: []).isEmpty,
+            "overview's reveal waits for nothing when the active workspace is empty"
+        )
+        check(
+            OverviewAppearance.revealGateWanted(all: [1, 2, 3], activeWorkspace: nil) == [1, 2, 3],
+            "overview's reveal waits for every thumbnail when no monitor is presented"
+        )
 
         check(
             OverviewAppearance.borderWidth(size: 2, scale: 0.5) == 2,

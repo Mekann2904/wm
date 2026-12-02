@@ -220,8 +220,6 @@ final class Engine {
     private(set) var layoutGeneration: UInt = 0
     var frameEvidenceVersion: UInt = 0
     var followMouseMemo: (key: EngineFocusSupport.FollowMouseKey, context: EngineFocusSupport.FollowMouseContext)?
-    /// The pointer poll that found no window to focus, with the pointer and the
-    /// state it saw: the same pointer over the same state has nothing to follow.
     var followMouseProbe: (point: Point, key: EngineFocusSupport.FollowMouseKey)?
     private var lastLayoutBoxOwners: [MonitorId: Set<WindowId>] = [:]
 

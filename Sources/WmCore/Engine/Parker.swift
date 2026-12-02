@@ -47,9 +47,7 @@ struct Parker {
         return best?.0
     }
 
-    // The platform never places a window at the corner y: the window server keeps 32 points of a
-    // borderless window on screen and AppKit keeps a titled window's 28-point bar, so a window that
-    // was written to the corner is read back at bottom - 32 at the lowest.
+    // Covers the platform's clamps: 32 points of a borderless window, a titled window's 28-point bar.
     static let parkZoneBottomTolerance: Double = 40
 
     private static func cornerDistance(_ frame: Box, monitor: MonitorInfo) -> Double? {

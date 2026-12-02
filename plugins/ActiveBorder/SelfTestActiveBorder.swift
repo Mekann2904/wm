@@ -21,7 +21,50 @@ extension Feature: PluginSelfTests {
         { test in cornerMeasurementEstimates(&test) },
         { test in drawKeyRules(&test) },
         { test in ringClipRendering(&test) },
+        { test in pauseRules(&test) },
     ]
+}
+
+private func pauseRules(_ test: inout SelfTest) {
+    let now: CFAbsoluteTime = 1000
+    let a = WindowDecorationSnapshot(focusedWindowID: 7, layoutGeneration: 3, lastInputActivityAt: now)
+    test.check(ActiveBorderController.sameMoment(a, a), "the same snapshot is the same moment")
+    test.check(!ActiveBorderController.sameMoment(a, nil), "no earlier snapshot is a change")
+    test.check(
+        !ActiveBorderController.sameMoment(WindowDecorationSnapshot(focusedWindowID: 8, layoutGeneration: 3, lastInputActivityAt: now), a),
+        "a focus change is a change")
+    test.check(
+        !ActiveBorderController.sameMoment(WindowDecorationSnapshot(focusedWindowID: 7, layoutGeneration: 4, lastInputActivityAt: now), a),
+        "a published layout is a change")
+    test.check(
+        !ActiveBorderController.sameMoment(WindowDecorationSnapshot(focusedWindowID: 7, layoutGeneration: 3), a),
+        "input activity is a change")
+    test.check(
+        !ActiveBorderController.sameMoment(
+            WindowDecorationSnapshot(focusedWindowID: 7, overlayOpen: true, layoutGeneration: 3, lastInputActivityAt: now), a),
+        "the overview opening is a change")
+    test.check(
+        ActiveBorderController.sameMoment(
+            WindowDecorationSnapshot(
+                monitors: [MonitorInfo(id: 1, workArea: Box(x: 0, y: 0, width: 10, height: 10), frame: Box(x: 0, y: 0, width: 10, height: 10))],
+                focusedWindowID: 7, layoutGeneration: 3, lastInputActivityAt: now), a),
+        "monitors take no part: a display change publishes a layout, which announces itself")
+
+    var fired = 0
+    let ticker = ActiveBorderTicker()
+    ticker.setHandler { fired += 1 }
+    ticker.start()
+    test.check(!ticker.isPaused, "a started ticker runs")
+    ticker.pause()
+    test.check(ticker.isPaused, "pause pauses")
+    ticker.start()
+    test.check(ticker.isPaused, "start while paused stays paused")
+    ticker.resume()
+    test.check(!ticker.isPaused, "resume restarts")
+    ticker.pause()
+    ticker.stop()
+    test.check(!ticker.isPaused, "stop clears a pause")
+    _ = fired
 }
 
 private func drawKeyRules(_ test: inout SelfTest) {

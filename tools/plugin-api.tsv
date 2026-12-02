@@ -170,8 +170,9 @@ WmCore	Contract	plugin	type	TransitionPublication	public struct TransitionPublic
 WmCore	Contract	plugin	let	TransitionPublication.area	public let area: Box
 WmCore	Contract	plugin	let	TransitionPublication.direction	public let direction: Int
 WmCore	Contract	plugin	let	TransitionPublication.dockOnRight	public let dockOnRight: Bool
-WmCore	Contract	plugin	init	TransitionPublication.init	public init(monitor: MonitorInfo, targets: [WindowId: Box], snap: Set<WindowId>, direction: Int, area: Box, dockOnRight: Bool, settled: @escaping (_ cancelled: Bool) -> Void)
+WmCore	Contract	plugin	init	TransitionPublication.init	public init(monitor: MonitorInfo, targets: [WindowId: Box], snap: Set<WindowId>, opening: Set<WindowId> = [], direction: Int, area: Box, dockOnRight: Bool, settled: @escaping (_ cancelled: Bool) -> Void)
 WmCore	Contract	plugin	let	TransitionPublication.monitor	public let monitor: MonitorInfo
+WmCore	Contract	plugin	let	TransitionPublication.opening	public let opening: Set<WindowId>
 WmCore	Contract	plugin	let	TransitionPublication.settled	public let settled: (_ cancelled: Bool) -> Void
 WmCore	Contract	plugin	let	TransitionPublication.snap	public let snap: Set<WindowId>
 WmCore	Contract	plugin	let	TransitionPublication.targets	public let targets: [WindowId: Box]

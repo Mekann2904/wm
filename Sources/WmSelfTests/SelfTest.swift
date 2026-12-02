@@ -238,6 +238,7 @@ public struct SelfTest {
         test.createdAdoptionIdempotence()
         test.openReassertProbesBeforeRewriting()
         test.openReassertPageSwitchAndMissingProbeRules()
+        test.openingGlideFramesReachTheWindow()
         test.panCrossWaitsForFreshGesture()
         test.ghostFloatingCleanup()
         test.scanRemovalDisposesPerWindowState()

@@ -75,6 +75,7 @@ final class TransitionController: TransitionExtension {
         let plan = TransitionPlan.glide(
             targets: publication.targets,
             current: current,
+            opening: publication.opening,
             area: publication.area,
             screen: screen,
             dockOnRight: publication.dockOnRight,

@@ -128,6 +128,63 @@ extension SelfTest {
             "open: a missing observation at 0.6 s still writes the target (position \(missingAfter["position"] ?? 0), size \(missingAfter["size"] ?? 0), last write at \(String(format: "%.2f s", missingWriteAt)))"
         )
     }
+
+    /// The publication that admits a window glides it; the frames the transition
+    /// plugin streams for it must reach the window, as they do for its neighbours.
+    mutating func openingGlideFramesReachTheWindow() {
+        let probe = OpenReassertProbe()
+        let pid: pid_t = 993_711
+        let monitorID: MonitorId = 995
+        let residentID: WindowId = 993_701
+        let newcomerID: WindowId = 993_704
+        let engine = makeOpenReassertFixture(
+            probe: probe, monitorID: monitorID, x: 102_000, pid: pid, ids: [residentID]
+        )
+        defer {
+            engine.applier.forget(pid: pid)
+            AXKernel.retireLane(for: pid)
+            engine.applier.onWrite = nil
+        }
+        pumpOpenReassert(to: CFAbsoluteTimeGetCurrent() + 0.1, pids: [pid])
+        let monitor = engine.store.monitors[0]
+        let transitions = ScriptedTransitions()
+        engine.transitionExtension = transitions
+
+        openAdoptedWindow(engine, newcomerID, pid: pid)
+        pumpOpenReassert(to: CFAbsoluteTimeGetCurrent() + 0.1, pids: [pid])
+        let publication = transitions.published.last
+        check(
+            publication.map { $0.opening.contains(newcomerID) && !$0.snap.contains(newcomerID) } == true,
+            "open glide: the publication that admits the window glides it"
+        )
+        check(
+            probe.writes(newcomerID).isEmpty,
+            "open glide: nothing is written for the window before the plugin moves it"
+        )
+        guard let target = publication?.targets[newcomerID], let record = engine.catalog.records[newcomerID] else { return }
+        let opened = Box(x: monitor.frame.x + 200, y: 150, width: 400, height: 300)
+        let suppressed = engine.frameWriteSuppressed(record, to: monitor.id)
+        for step in 1...3 {
+            let t = Double(step) / 4
+            let frame = Box(
+                x: opened.x + (target.x - opened.x) * t, y: opened.y + (target.y - opened.y) * t,
+                width: opened.width + (target.width - opened.width) * t,
+                height: opened.height + (target.height - opened.height) * t
+            )
+            engine.dispatchFrame(id: newcomerID, frame: frame, on: monitor.id)
+            pumpOpenReassert(to: CFAbsoluteTimeGetCurrent() + 0.05, pids: [pid])
+        }
+        let during = probe.writes(newcomerID)
+        check(
+            during["position"] == 3 && during["size"] == 3,
+            "open glide: the frames the plugin streams for the window reach it (position \(during["position"] ?? 0), size \(during["size"] ?? 0), suppressed \(suppressed))"
+        )
+        engine.applyFrame(newcomerID, target, on: monitor.id)
+        pumpOpenReassert(to: CFAbsoluteTimeGetCurrent() + 0.1, pids: [pid]) {
+            probe.writtenFrame(newcomerID) == target
+        }
+        check(probe.writtenFrame(newcomerID) == target, "open glide: the landing writes the target")
+    }
 }
 
 private final class OpenReassertProbe {

@@ -48,6 +48,45 @@ extension SelfTest {
         transitions.instant = true
         check(!scripted.transitionsAnimate, "an instant extension makes every publication direct")
         transitions.instant = false
+
+        let a = Self.isolatedDisplay(901, x: 100_000)
+        let b = Self.isolatedDisplay(902, x: 101_000)
+        var animated = Config()
+        animated.animationDurationMs = 10_000
+        for destination in [a, b] {
+            let engine = Self.isolatedEngine(config: animated, monitors: [a, b])
+            engine.stateWriter = StateWriter { _ in true }
+            engine.activeSpaceID = 7
+            engine.spaceOfDisplay = [a.id: 7, b.id: 7]
+            let residentA = Self.isolatedRecord(998_201, on: a, space: 7)
+            let residentB = Self.isolatedRecord(998_202, on: b, space: 7)
+            for record in [residentA, residentB] {
+                record.offScreen = false
+                engine.catalog.register(record)
+            }
+            engine.store.activeWorkspace(for: a.id)!.state = WorkspaceState(columns: [[residentA.windowID]])
+            engine.store.activeWorkspace(for: b.id)!.state = WorkspaceState(columns: [[residentB.windowID]])
+            for monitor in [a, b] { engine.relayout(monitor: monitor, animated: false) }
+
+            let newcomer = Self.isolatedRecord(998_203, on: a, space: 7)
+            newcomer.offScreen = false
+            engine.catalog.register(newcomer)
+            engine.readPointerLocation = { Point(x: destination.frame.x + 500, y: 400) }
+            let published = Self.transitions(of: engine).published.count
+            engine.adoptCreatedWindow(newcomer)
+
+            let scenario = "spawned on \(a.id) with the pointer on \(destination.id)"
+            let publication = Self.transitions(of: engine).published.last
+            let neighbour = destination.id == a.id ? residentA.windowID : residentB.windowID
+            check(Self.transitions(of: engine).published.count == published + 1
+                    && publication.map { Set($0.targets.keys) == [neighbour, newcomer.windowID] } == true,
+                  "a newcomer opening beside a window shares its publication (\(scenario))")
+            check(publication.map {
+                $0.snap.contains(newcomer.windowID) == (destination.id != a.id)
+                    && $0.opening.contains(newcomer.windowID) == (destination.id == a.id)
+            } == true,
+                  "the newcomer glides on its own display and lands at once from another (\(scenario))")
+        }
     }
 
     mutating func deferredRevealRules() {

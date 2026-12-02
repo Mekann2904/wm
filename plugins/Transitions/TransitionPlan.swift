@@ -105,14 +105,18 @@ enum TransitionPlan {
         return frame.x + frame.width / 2 < area.x + area.width / 2 ? .left : .right
     }
 
-    /// How far the windows visible in both frames move, nil when none does.
+    /// How far the windows visible in both frames move, nil when none does. A window in
+    /// `opening` is new and glides in from where its app opened it: a distance of its own,
+    /// which says nothing about the content.
     static func contentTravel(
         targets: [WindowId: Box],
         current: [WindowId: Box],
+        opening: Set<WindowId>,
         isParked: (Box) -> Bool
     ) -> Double? {
         for (id, target) in targets {
-            guard let from = current[id], !isParked(from), !isParked(target), from.x != target.x else { continue }
+            guard !opening.contains(id),
+                let from = current[id], !isParked(from), !isParked(target), from.x != target.x else { continue }
             return abs(target.x - from.x)
         }
         return nil
@@ -161,6 +165,7 @@ enum TransitionPlan {
     static func glide(
         targets: [WindowId: Box],
         current: [WindowId: Box],
+        opening: Set<WindowId> = [],
         area: Box,
         screen: Box,
         dockOnRight: Bool,
@@ -171,7 +176,7 @@ enum TransitionPlan {
         var entering: [PanSlidePlan.Step] = []
         var sliding: [PanSlidePlan.Step] = []
         var exiting: [PanSlidePlan.Step] = []
-        let travel = contentTravel(targets: targets, current: current, isParked: isParked)
+        let travel = contentTravel(targets: targets, current: current, opening: opening, isParked: isParked)
         func side(entering: Bool, frame: Box) -> PanSlideSide {
             if panDirection > 0 { return entering ? .right : .left }
             if panDirection < 0 { return entering ? .left : .right }

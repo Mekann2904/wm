@@ -15,7 +15,9 @@ public struct TransitionEntry {
 
 /// One relayout of a monitor's active workspace, as the engine resolved it.
 /// `targets` are the tiled frames, `snap` the windows that must land at once
-/// before the rest glide, `direction` the way the content moves (+1 to the
+/// before the rest glide, `opening` the new windows that glide in from where
+/// their app opened them (a distance of their own, so they do not set how far
+/// the content travels), `direction` the way the content moves (+1 to the
 /// left, -1 to the right, from the viewport's change; 0 when unknown),
 /// `area` the tiling area and `dockOnRight` whether the side panel reserves
 /// the right edge. `settled` runs once, with `true` when the motion was cut
@@ -24,6 +26,7 @@ public struct TransitionPublication {
     public let monitor: MonitorInfo
     public let targets: [WindowId: Box]
     public let snap: Set<WindowId>
+    public let opening: Set<WindowId>
     public let direction: Int
     public let area: Box
     public let dockOnRight: Bool
@@ -33,6 +36,7 @@ public struct TransitionPublication {
         monitor: MonitorInfo,
         targets: [WindowId: Box],
         snap: Set<WindowId>,
+        opening: Set<WindowId> = [],
         direction: Int,
         area: Box,
         dockOnRight: Bool,
@@ -41,6 +45,7 @@ public struct TransitionPublication {
         self.monitor = monitor
         self.targets = targets
         self.snap = snap
+        self.opening = opening
         self.direction = direction
         self.area = area
         self.dockOnRight = dockOnRight

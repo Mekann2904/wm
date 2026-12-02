@@ -103,7 +103,7 @@ extension Engine {
         _ id: WindowId,
         at point: Point?,
         preferring preferred: MonitorInfo? = nil,
-        snapToTarget: Bool = false
+        arrival: Arrival = .fromItsFrame
     ) {
         guard let destination = Engine.insertionDestination(
             point: point,
@@ -114,7 +114,7 @@ extension Engine {
             let point,
             let workspace = store.activeWorkspace(for: destination.monitor.id)
         else {
-            applyInsertion(nil, for: id, monitor: destination.monitor, snapToTarget: snapToTarget)
+            applyInsertion(nil, for: id, monitor: destination.monitor, arrival: arrival)
             return
         }
         let context = dropPlanContext(
@@ -127,7 +127,7 @@ extension Engine {
             context.contentPoint(point),
             dropArea: context.dropArea
         )
-        applyInsertion(planned, for: id, monitor: destination.monitor, snapToTarget: snapToTarget)
+        applyInsertion(planned, for: id, monitor: destination.monitor, arrival: arrival)
     }
 
     static func insertionDestination(
@@ -151,7 +151,7 @@ extension Engine {
         for id: WindowId,
         monitor: MonitorInfo,
         workspaceIndex: Int? = nil,
-        snapToTarget: Bool = false
+        arrival: Arrival = .fromItsFrame
     ) {
         let index = workspaceIndex ?? store.activeWorkspaceIndex(for: monitor.id)
         guard let context = workspaceContext(monitorID: monitor.id, index: index) else { return }
@@ -179,7 +179,19 @@ extension Engine {
         relayout(
             monitor: monitor,
             animated: transitionsAnimate,
-            snap: snapToTarget ? [id] : []
+            snap: arrival == .atOnce ? [id] : [],
+            opening: arrival == .fromItsOpening ? [id] : []
         )
     }
+}
+
+/// How the relayout that takes a window into a layout moves it.
+enum Arrival {
+    /// From the frame it has: a window moved from another column, workspace or display.
+    case fromItsFrame
+    /// A new window placed at its target before the rest glide, because where its app
+    /// opened it is not on the display it lands on.
+    case atOnce
+    /// A new window gliding in from where its app opened it, with its neighbours.
+    case fromItsOpening
 }

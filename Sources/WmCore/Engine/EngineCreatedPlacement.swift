@@ -22,13 +22,18 @@ extension Engine {
             !pendingPanelDecision.contains(record.windowID), !catalog.floatingWindowIDs.contains(record.windowID),
             layoutExtension?.expectsNewcomer(record) != true, record.classification != .unmanaged else { return false }
         focusArbiter.cancelSelection()
-        let origin = observedWindowMonitor(record)?.frame ?? target.monitor.frame
+        let origin = observedWindowMonitor(record)
         prepareUserPlacement(record, target: target, from: nil)
         if record.isTiled {
-            insertWindow(record.windowID, at: pointerLocation(), preferring: target.monitor, snapToTarget: true)
+            // A window opened on the display it is placed on glides in with its
+            // neighbours. One arriving from another display lands at once: the
+            // window server drags a gliding frame onto the neighbour display.
+            insertWindow(record.windowID, at: pointerLocation(), preferring: target.monitor,
+                         arrival: origin?.id == target.monitor.id ? .fromItsOpening : .atOnce)
         } else {
-            let frame = Box(x: record.frame.x + target.monitor.frame.x - origin.x,
-                            y: record.frame.y + target.monitor.frame.y - origin.y,
+            let anchor = origin?.frame ?? target.monitor.frame
+            let frame = Box(x: record.frame.x + target.monitor.frame.x - anchor.x,
+                            y: record.frame.y + target.monitor.frame.y - anchor.y,
                             width: record.frame.width, height: record.frame.height)
                 .clamped(into: tilingArea(for: target.monitor))
             target.workspace.floating[record.windowID] = frame

@@ -45,6 +45,7 @@ extension Engine {
         monitor: MonitorInfo,
         animated: Bool,
         snap: Set<WindowId> = [],
+        opening: Set<WindowId> = [],
         panDirection: Int = 0
     ) -> [WindowId: Box] {
         guard !suspendedDisplays.contains(monitor.id) else { return [:] }
@@ -78,6 +79,7 @@ extension Engine {
                 monitor: monitor,
                 targets: boxes,
                 snap: Set(boxes.keys).intersection(snap),
+                opening: Set(boxes.keys).intersection(opening),
                 direction: direction,
                 area: tilingArea(for: monitor),
                 dockOnRight: panelReservesWidth(on: monitor),

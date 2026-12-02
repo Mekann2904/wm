@@ -636,11 +636,11 @@ final class Engine {
         refreshCaptureWanted()
     }
 
-    func relayout(monitor: MonitorInfo, animated: Bool, snap: Set<WindowId> = []) {
+    func relayout(monitor: MonitorInfo, animated: Bool, snap: Set<WindowId> = [], opening: Set<WindowId> = []) {
         let index = store.activeWorkspaceIndex(for: monitor.id)
         healModel(monitorID: monitor.id, workspaceIndex: index)
         selectFocusedPage(monitor: monitor, workspaceIndex: index)
-        _ = publishBoxes(monitor: monitor, animated: animated, snap: snap)
+        _ = publishBoxes(monitor: monitor, animated: animated, snap: snap, opening: opening)
         showPanelFrames(on: monitor)
         raiseReservedRegionAboveSolitaryPin()
     }

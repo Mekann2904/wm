@@ -13,6 +13,7 @@ extension Feature: PluginSelfTests {
         { test in sharedEdgeGlideRules(&test) },
         { test in landingRules(&test) },
         { test in freeEdgeStagingRule(&test) },
+        { test in openingTravelRules(&test) },
         { test in slideCacheEligibility(&test) },
         { test in deadlineRaceRules(&test) },
     ]
@@ -754,6 +755,39 @@ func freeEdgeStagingRule(_ test: inout SelfTest) {
         "an entering column waits with one pixel showing at a free edge too, unread"
     )
     controller.cancel(on: nil, except: [])
+}
+
+func openingTravelRules(_ test: inout SelfTest) {
+    let area = Box(x: 0, y: 0, width: 1000, height: 800)
+    let parked: (Box) -> Bool = { frame in
+        frame.y >= area.y + area.height - 30
+            && (frame.x + frame.width <= area.x + 2 || frame.x >= area.x + area.width - 2)
+    }
+    let slot0 = Box(x: 0, y: 0, width: 500, height: 800)
+    let slot1 = Box(x: 500, y: 0, width: 500, height: 800)
+    let cornerLeft = Box(x: -499, y: 799, width: 500, height: 800)
+    let opened = Box(x: 200, y: 100, width: 600, height: 700)
+    // A window opens at the end of a full row: the first column leaves and the second takes its slot.
+    // The leaving column travels as far as the content does (500), whatever the newcomer's own travel
+    // (300) and whatever order the plan visits the windows. Each family is a fresh set of ids.
+    for family in 0..<24 {
+        let base = WindowId(1_000 + family * 10)
+        let (leaving, staying, newcomer) = (base + 1, base + 2, base + 3)
+        let plan = TransitionPlan.glide(
+            targets: [leaving: cornerLeft, staying: slot0, newcomer: slot1],
+            current: [leaving: slot0, staying: slot1, newcomer: opened],
+            opening: [newcomer],
+            area: area, screen: area, dockOnRight: false, panDirection: 1, isParked: parked
+        )
+        test.check(
+            plan.steps.first { $0.id == leaving }?.glideTo == Box(x: -500, y: 0, width: 500, height: 800),
+            "a column leaving for a new window travels the content's distance, not the newcomer's (family \(family))"
+        )
+        test.check(
+            plan.steps.first { $0.id == newcomer }?.from == opened,
+            "the new window glides from where its app opened it (family \(family))"
+        )
+    }
 }
 
 private func deadlineRaceRules(_ test: inout SelfTest) {

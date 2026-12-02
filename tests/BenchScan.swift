@@ -22,12 +22,14 @@ enum BenchScan {
         copies.reserveCapacity(iterations)
         parses.reserveCapacity(iterations)
         var parsed = 0
+        var lastList: [AXKernel.CGWindowSnapshot] = []
         for _ in 0..<iterations {
             let start = CFAbsoluteTimeGetCurrent()
             let raw = CGWindowListCopyWindowInfo([], kCGNullWindowID)
             let afterCopy = CFAbsoluteTimeGetCurrent()
             let windows = raw.map { AXKernel.parseWindowList($0) }
             let afterParse = CFAbsoluteTimeGetCurrent()
+            lastList = windows ?? []
             total.append((afterParse - start) * 1000)
             copies.append((afterCopy - start) * 1000)
             parses.append((afterParse - afterCopy) * 1000)
@@ -51,6 +53,35 @@ enum BenchScan {
             String(
                 format: "scan-list p90 total=%.3fms copy=%.3fms parse=%.3fms",
                 p90(total), p90(copies), p90(parses)
+            )
+        )
+        let windows = lastList
+        guard !windows.isEmpty else { return 1 }
+        let known = Set(windows.map(\.id))
+        let frames = Dictionary(uniqueKeysWithValues: windows.compactMap { snapshot in
+            snapshot.bounds.map { (snapshot.id, $0) }
+        })
+        var intakeTime: [Double] = [], knownTime: [Double] = [], deltaTime: [Double] = []
+        for _ in 0..<iterations {
+            var start = CFAbsoluteTimeGetCurrent()
+            let intake = WindowCatalog.layoutSurfaceIntake(windows, ownPID: getpid())
+            intakeTime.append((CFAbsoluteTimeGetCurrent() - start) * 1000)
+            start = CFAbsoluteTimeGetCurrent()
+            for (_, entries) in intake.byPID {
+                _ = WindowCatalog.knownFrameUpdates(entries, known: known, frameSnapshot: frames)
+            }
+            knownTime.append((CFAbsoluteTimeGetCurrent() - start) * 1000)
+            start = CFAbsoluteTimeGetCurrent()
+            _ = WindowCatalog.surfaceDelta(
+                byPID: intake.byPID, listed: Set(intake.ownerPIDs.keys), known: known, remembered: [:],
+                now: CFAbsoluteTimeGetCurrent()
+            )
+            deltaTime.append((CFAbsoluteTimeGetCurrent() - start) * 1000)
+        }
+        print(
+            String(
+                format: "scan-parts intake=%.3fms known=%.3fms delta=%.3fms",
+                median(intakeTime), median(knownTime), median(deltaTime)
             )
         )
         return parsed > 0 ? 0 : 1

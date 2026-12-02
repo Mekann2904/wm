@@ -30,6 +30,11 @@ final class ActiveBorderController {
     private var hoverMemo: (key: HoverKey, target: WindowId?)?
     private(set) var hoverMemoHits = 0
     private(set) var hoverMemoMisses = 0
+    private var lastSnapshot: WindowDecorationSnapshot?
+    private var inputMonitor: Any?
+    private(set) var pauses = 0
+    private(set) var wakes = 0
+    static let pauseAfter: CFAbsoluteTime = 10
 
     init(
         observations: any WindowDecorationObservation,
@@ -50,10 +55,27 @@ final class ActiveBorderController {
             self?.tick()
         }
         ticker.start()
+        // Pointer motion is the one input that reaches the ring through no
+        // decoration event; while the display link runs this changes nothing.
+        inputMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) {
+            [weak self] _ in self?.wake()
+        }
+    }
+
+    func wake() {
+        guard !stopped, ticker.isPaused else { return }
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { [weak self] in self?.wake() }
+            return
+        }
+        wakes += 1
+        ticker.resume()
     }
 
     func stop() {
         stopped = true
+        if let inputMonitor { NSEvent.removeMonitor(inputMonitor) }
+        inputMonitor = nil
         ticker.stop()
         panel?.orderOut(nil)
         shownID = nil
@@ -73,7 +95,21 @@ final class ActiveBorderController {
         hide()
     }
 
+    /// Whether two snapshots ask for the same ring; monitors are left out
+    /// because a display change publishes a layout, which announces itself.
+    static func sameMoment(_ a: WindowDecorationSnapshot, _ b: WindowDecorationSnapshot?) -> Bool {
+        guard let b else { return false }
+        return a.focusedWindowID == b.focusedWindowID && a.pointer == b.pointer
+            && a.overlayOpen == b.overlayOpen && a.panelOpen == b.panelOpen
+            && a.panelSelectedWindow == b.panelSelectedWindow && a.panelMaximized == b.panelMaximized
+            && a.layoutGeneration == b.layoutGeneration && a.layoutBoxes == b.layoutBoxes
+            && a.workspaceRouting == b.workspaceRouting && a.writesInFlight == b.writesInFlight
+            && a.slideInFlight == b.slideInFlight && a.slideProxyActive == b.slideProxyActive
+            && a.dragActive == b.dragActive && a.lastInputActivityAt == b.lastInputActivityAt
+    }
+
     private func receive(_ event: WindowDecorationEvent) {
+        if case .changed = event { wake() }
         switch event {
         case .hide:
             hide()
@@ -82,6 +118,8 @@ final class ActiveBorderController {
             noteAppearanceChanged()
         case .externalFrameChange(let id):
             noteExternalFrameChange(id)
+        case .changed:
+            break
         }
     }
 
@@ -130,6 +168,35 @@ final class ActiveBorderController {
 
     private func tick() {
         let snapshot = observations.snapshot
+        let previous = lastSnapshot
+        if ticker.isPaused {
+            // The 1 Hz fallback: only a change no event announced gets here. The
+            // ring's cut is read by a stacking query on a cadence, so a paused
+            // look still runs the tick once that query is due.
+            let changed = !ActiveBorderController.sameMoment(snapshot, previous)
+            let stackingDue = ActiveBorderController.stackingQueryDue(
+                evidenceChanged: false,
+                since: stackingQueriedAt,
+                now: CFAbsoluteTimeGetCurrent(),
+                busy: snapshot.writesInFlight || snapshot.slideInFlight
+            )
+            guard changed || stackingDue else { return }
+            if changed {
+                wakes += 1
+                ticker.resume()
+            }
+        }
+        defer {
+            lastSnapshot = snapshot
+            if !stopped, !ticker.isPaused, stableTicks >= 600,
+                ActiveBorderController.sameMoment(snapshot, previous),
+                CFAbsoluteTimeGetCurrent() - lastChangeAt >= ActiveBorderController.pauseAfter,
+                !queryInFlight
+            {
+                pauses += 1
+                ticker.pause()
+            }
+        }
         guard config.border.size > 0 else {
             hide()
             return
@@ -408,13 +475,37 @@ final class ActiveBorderTicker {
     private let target = Target()
     private var link: CADisplayLink?
     private var timer: Timer?
+    private var fallback: Timer?
+    private(set) var isPaused = false
 
     func setHandler(_ handler: @escaping () -> Void) {
         target.handler = handler
     }
 
+    /// Stops the display link; a 1 Hz timer keeps calling the handler so the
+    /// tick can notice a change no event announced.
+    func pause() {
+        guard !isPaused else { return }
+        link?.invalidate()
+        link = nil
+        timer?.invalidate()
+        timer = nil
+        let fallback = Timer(timeInterval: 1, repeats: true) { [target] _ in target.fire() }
+        RunLoop.main.add(fallback, forMode: .common)
+        self.fallback = fallback
+        isPaused = true
+    }
+
+    func resume() {
+        guard isPaused else { return }
+        fallback?.invalidate()
+        fallback = nil
+        isPaused = false
+        start()
+    }
+
     func start() {
-        guard link == nil, timer == nil else { return }
+        guard link == nil, timer == nil, !isPaused else { return }
         if let screen = NSScreen.main {
             let link = screen.displayLink(target: target, selector: #selector(Target.fire))
             link.add(to: RunLoop.main, forMode: RunLoop.Mode.common)
@@ -437,5 +528,8 @@ final class ActiveBorderTicker {
         link = nil
         timer?.invalidate()
         timer = nil
+        fallback?.invalidate()
+        fallback = nil
+        isPaused = false
     }
 }

@@ -133,7 +133,9 @@ final class Engine {
 
     var readWindowServerFrames: (Set<WindowId>) -> [WindowId: Box] = AXKernel.windowServerFrames
 
-    public internal(set) var focusedWindowID: WindowId?
+    public internal(set) var focusedWindowID: WindowId? {
+        didSet { if oldValue != focusedWindowID { noteDecoration(.changed) } }
+    }
 
     public internal(set) var overviewOpenMonitorID: MonitorId?
 
@@ -244,11 +246,13 @@ final class Engine {
         }
         lastLayoutBoxOwners[monitor.id] = published
         layoutGeneration &+= 1
+        noteDecoration(.changed)
     }
 
     func discardPublishedBoxes(on monitor: MonitorId) {
         for id in lastLayoutBoxOwners.removeValue(forKey: monitor) ?? [] { lastLayoutBoxes[id] = nil }
         layoutGeneration &+= 1
+        noteDecoration(.changed)
     }
 
     var lastWanted: Set<WindowId> = []

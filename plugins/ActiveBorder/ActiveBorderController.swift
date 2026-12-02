@@ -31,7 +31,6 @@ final class ActiveBorderController {
     private(set) var hoverMemoHits = 0
     private(set) var hoverMemoMisses = 0
     private var lastSnapshot: WindowDecorationSnapshot?
-    private var inputMonitor: Any?
     private(set) var pauses = 0
     private(set) var wakes = 0
     static let pauseAfter: CFAbsoluteTime = 10
@@ -55,11 +54,6 @@ final class ActiveBorderController {
             self?.tick()
         }
         ticker.start()
-        // Pointer motion is the one input that reaches the ring through no
-        // decoration event; while the display link runs this changes nothing.
-        inputMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) {
-            [weak self] _ in self?.wake()
-        }
     }
 
     func wake() {
@@ -74,8 +68,6 @@ final class ActiveBorderController {
 
     func stop() {
         stopped = true
-        if let inputMonitor { NSEvent.removeMonitor(inputMonitor) }
-        inputMonitor = nil
         ticker.stop()
         panel?.orderOut(nil)
         shownID = nil

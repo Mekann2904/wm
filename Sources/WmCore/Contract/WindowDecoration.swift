@@ -95,8 +95,8 @@ public enum WindowDecorationEvent {
     case hide
     case appearanceChanged(Config)
     case externalFrameChange(WindowId)
-    /// A published layout or the focused window changed; an observer that
-    /// stopped polling looks again.
+    /// A published layout, the focused window or the pointer position changed;
+    /// an observer that stopped polling looks again.
     case changed
 }
 

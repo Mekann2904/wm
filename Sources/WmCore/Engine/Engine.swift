@@ -803,6 +803,7 @@ final class Engine {
 
     func notePointerEvent(_ point: Point) {
         pointerLocationSeen = point
+        noteDecoration(.changed)
     }
 
     func pointerLocation() -> Point? {

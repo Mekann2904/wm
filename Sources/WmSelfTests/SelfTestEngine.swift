@@ -2119,6 +2119,74 @@ extension SelfTest {
         )
     }
 
+    mutating func parkedWindowKeptByThePlatformIsNotDrift() {
+        let monitor = MonitorInfo(
+            id: 1,
+            workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+            frame: Box(x: 0, y: 0, width: 1000, height: 800)
+        )
+        var config = Config()
+        config.visibleColumns = 2
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor],
+                                         clock: { CFAbsoluteTimeGetCurrent() + 10 })
+        engine.activeSpaceID = 1
+        engine.spaceOfDisplay = [monitor.id: 1]
+        engine.stateWriter = StateWriter { _ in true }
+        var writes: [WindowId: Int] = [:]
+        engine.applier.onWrite = { id, _, _ in writes[id, default: 0] += 1; return true }
+        let workspace = engine.store.workspaces(for: monitor.id)[0]
+        let policy = LayoutPolicy(visibleColumns: 2)
+        let ids: Set<WindowId> = [1, 2, 3]
+        var updates: [WindowId: Box] = [:]
+        engine.catalog.readScan = { known, _ in
+            .init(knownAtScanStart: known, seen: ids, frameUpdates: updates,
+                  discovered: [], observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: ids)
+        }
+        for id in [WindowId(1), WindowId(2), WindowId(3)] {
+            Model.insert(&workspace.state, id, nil, policy: policy)
+            let record = Self.isolatedRecord(id, on: monitor, space: 1)
+            record.offScreen = false
+            engine.catalog.register(record)
+        }
+        engine.fullReconcile()
+        engine.applier.cancelPending(windowIDs: ids)
+        var settled: [WindowId: Box] = [:]
+        for id in ids {
+            let box = engine.lastApplied[id]!
+            engine.catalog.records[id]!.frame = box
+            settled[id] = box
+        }
+        guard let parked = ids.first(where: { (settled[$0]!.x + settled[$0]!.width) <= 1 }) else {
+            check(false, "the third column is parked with one point showing")
+            return
+        }
+        let target = settled[parked]!
+        func writesDuring(_ body: () -> Void) -> Int {
+            writes = [:]
+            body()
+            let deadline = CFAbsoluteTimeGetCurrent() + 0.3
+            while (writes[parked] ?? 0) == 0, CFAbsoluteTimeGetCurrent() < deadline {
+                Thread.sleep(forTimeInterval: 0.01)
+            }
+            engine.applier.cancelPending(windowIDs: ids)
+            return writes[parked] ?? 0
+        }
+        let kept = Box(x: target.x, y: 768, width: target.width, height: target.height)
+        let repeated = writesDuring {
+            updates = settled.merging([parked: kept]) { _, new in new }
+            engine.catalog.records[parked]!.frame = kept
+            engine.fullReconcile()
+        }
+        check(repeated == 0, "a parked window the platform kept 32 points of is not written again")
+        let stray = Box(x: target.x, y: 700, width: target.width, height: target.height)
+        let repaired = writesDuring {
+            updates = settled.merging([parked: stray]) { _, new in new }
+            engine.catalog.records[parked]!.frame = stray
+            engine.fullReconcile()
+        }
+        check(repaired > 0, "a parked window 100 points above the corner is written back")
+    }
+
     mutating func raiseOrderContract() {
         let area = Box(x: 0, y: 0, width: 1000, height: 800)
         let boxes: [WindowId: Box] = [

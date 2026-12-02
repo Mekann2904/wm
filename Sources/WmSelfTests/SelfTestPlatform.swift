@@ -782,6 +782,16 @@ extension SelfTest {
         check(rightFrame.y == 799, "right corner has a 1pt vertical intersection")
         check(parker.isParked(rightFrame, monitors: single), "AeroSpace right corner counts as parked")
         check(parker.parkedMonitor(of: frame, monitors: single) == 1, "single monitor: corner frame attributes to it")
+        let clamped = Box(x: frame.x, y: 768, width: 400, height: 300)
+        check(parker.parkedMonitor(of: clamped, monitors: single) == 1,
+              "a window the platform kept 32 points of is still parked")
+        let titled = Box(x: frame.x, y: 772, width: 400, height: 300)
+        check(parker.parkedMonitor(of: titled, monitors: single) == 1,
+              "a window whose title bar the platform kept is still parked")
+        check(
+            parker.parkedMonitor(of: Box(x: frame.x, y: 740, width: 400, height: 300), monitors: single) == nil,
+            "a window 60 points above the corner is not parked"
+        )
         check(
             parker.parkedMonitor(of: Box(x: 300, y: 300, width: 200, height: 150), monitors: single) == nil,
             "an ordinary on-screen frame attributes to no monitor"

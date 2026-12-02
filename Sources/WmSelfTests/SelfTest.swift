@@ -253,6 +253,7 @@ public struct SelfTest {
         test.dropJudgingFollowsCursor()
         test.followMouseMemoRebuildRules()
         test.pointerPollSkipsStillState()
+        test.parkedWindowKeptByThePlatformIsNotDrift()
         test.layoutPinToggleAndGeometry()
         test.layoutPinFocusLock()
         test.layoutPinOverviewBoxes()

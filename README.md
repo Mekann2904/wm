@@ -97,6 +97,7 @@ The table lists each key, the field the key writes, and the number of product fi
 | Key | Field | Files that read it |
 |---|---|---|
 | `animation.duration-ms` | `animationDurationMs` | 5 |
+| `animation.windows-move` | `windowsMove` | 1 |
 | `animation.workspace-switch` | `workspaceSwitch` | 1 |
 | `border.active-angle` | `border.activeAngle` | 1 |
 | `border.active-color` | `border.activeColor` | 2 |
@@ -128,7 +129,7 @@ The table lists each key, the field the key writes, and the number of product fi
 
 The sections are the root (before the first header), the core's `[layout]`, `[animation]`, `[overview]`, `[capture]`, `[border]`, `[border.corner-radius-overrides]`, `[panel]`, `[panel.app.<name>]` and `[binds]`, and each plugin's `[plugin.<name>]`.
 
-`animation.duration-ms = 0` (the default) makes switches instant, as AeroSpace does. Above 0 the horizontal pan follows a critically damped spring and ignores the duration; the workspace slide and layout changes keep it. A pan moves the real windows: an entering column waits at the display's edge until the camera reaches it, and a leaving one lands at its park once one pixel of it shows, so no window ever crosses into the display next door. Only a workspace switch slides snapshots, unless `animation.workspace-switch = "drain"` moves the real windows instead: the arriving workspace lands at once and the leaving one glides out to the parking corner, and the focus lands when the glide settles (about 360 ms with a column at the far edge, against 170-200 ms for the snapshot cut). `overview.sidebar-background` is the background color of the display column in the overview. Its default is `#141414`. A color is `#rrggbb` or `#rrggbbaa`.
+`animation.duration-ms = 0` (the default) makes switches instant, as AeroSpace does. Above 0 the horizontal pan follows a critically damped spring and ignores the duration; the workspace slide and layout changes keep it. `animation.windows-move = false` lands the pan and the layout changes at once while the workspace switch keeps its slide. A pan moves the real windows: an entering column waits at the display's edge until the camera reaches it, and a leaving one lands at its park once one pixel of it shows, so no window ever crosses into the display next door. Only a workspace switch slides snapshots, unless `animation.workspace-switch = "drain"` moves the real windows instead: the arriving workspace lands at once and the leaving one glides out to the parking corner, and the focus lands when the glide settles (about 360 ms with a column at the far edge, against 170-200 ms for the snapshot cut). `overview.sidebar-background` is the background color of the display column in the overview. Its default is `#141414`. A color is `#rrggbb` or `#rrggbbaa`.
 
 Parsing is lenient. A bad line, meaning one that does not parse, has an unknown key, a value of the wrong type, or a value out of range, resets only that key to its default and emits one issue of the form `line N, [section]: ...`. The other lines apply. The issues appear in `daemon.log` and in `configIssues` of `status`.
 

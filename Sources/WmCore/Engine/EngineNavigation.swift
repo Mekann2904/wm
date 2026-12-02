@@ -115,7 +115,7 @@ extension Engine {
         let previousIndex = selection.previous
         let targetIndex = selection.next
 
-        guard transitionsAnimate, !forceInstant, let transitions = transitionExtension else {
+        guard let transitions = transitionExtension, !transitions.slidesInstant, !forceInstant else {
             park(monitorID: monitorID, workspaceIndex: previousIndex)
             _ = publishBoxes(monitor: monitor, animated: false)
             pruneEmptyInactiveWorkspaces(on: monitorID)

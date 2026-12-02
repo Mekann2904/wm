@@ -44,10 +44,10 @@ extension SelfTest {
         scripted.stateWriter = StateWriter { _ in true }
         let transitions = ScriptedTransitions()
         scripted.transitionExtension = transitions
-        check(scripted.transitionsAnimate && !transitions.instant, "a claimed extension animates when it is not instant")
-        transitions.instant = true
-        check(!scripted.transitionsAnimate, "an instant extension makes every publication direct")
-        transitions.instant = false
+        check(scripted.transitionsAnimate && !transitions.glidesInstant, "a claimed extension animates when its glides do not land at once")
+        transitions.glidesInstant = true
+        check(!scripted.transitionsAnimate, "glides landing at once make every relayout direct")
+        transitions.glidesInstant = false
 
         let a = Self.isolatedDisplay(901, x: 100_000)
         let b = Self.isolatedDisplay(902, x: 101_000)
@@ -236,11 +236,18 @@ extension SelfTest {
         RunLoop.main.run(until: Date().addingTimeInterval(0.01))
         check(!engine.slideInFlight(on: monitor.id), "the superseded glide settles cancelled without a second publication")
 
+        transitions.glidesInstant = true
+        let direct = transitions.published.count
+        engine.relayout(monitor: monitor, animated: true)
+        check(!engine.slideInFlight(on: monitor.id) && transitions.published.count == direct,
+              "glides landing at once keep a relayout direct while a switch still moves")
+
         check(engine.switchWorkspace(monitorID: monitor.id, toIndex: 1) == .applied,
               "a switch with transitions applies")
         check(transitions.coverActive(on: monitor.id) && engine.coverGenerations[monitor.id] != nil
                 && engine.slideInFlight(on: monitor.id) && engine.decorationSnapshot().slideProxyActive,
               "the switch covers the monitor and holds the cover's publication generation")
+        transitions.glidesInstant = false
         check(engine.lastApplied[newcomer.windowID] == nil, "the real frames wait under the cover")
         engine.landCover(on: monitor.id)
         check(!transitions.coverActive(on: monitor.id) && engine.coverGenerations.isEmpty && !engine.slideInFlight(on: monitor.id),

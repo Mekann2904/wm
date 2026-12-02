@@ -9,7 +9,8 @@ final class ScriptedTransitions: TransitionExtension {
         let settled: (Bool) -> Void
     }
 
-    var instant: Bool
+    var glidesInstant: Bool
+    var slidesInstant: Bool
     var refusesCovers = false
     var snapshots: [WindowId: CGImage] = [:]
     private(set) var published: [TransitionPublication] = []
@@ -23,8 +24,9 @@ final class ScriptedTransitions: TransitionExtension {
     private var motions: [MonitorId: [Motion]] = [:]
     private var covers: [MonitorId: (reveal: () -> Void, settled: () -> Void)] = [:]
 
-    init(instant: Bool = false) {
-        self.instant = instant
+    init(glidesInstant: Bool = false, slidesInstant: Bool = false) {
+        self.glidesInstant = glidesInstant
+        self.slidesInstant = slidesInstant
     }
 
     func hold(_ ids: [WindowId], on monitor: MonitorId) {
@@ -78,7 +80,7 @@ final class ScriptedTransitions: TransitionExtension {
         reveal: @escaping () -> Void,
         settled: @escaping () -> Void
     ) -> Bool {
-        guard !instant, !refusesCovers, !entries.isEmpty, covers[monitor.id] == nil else { return false }
+        guard !slidesInstant, !refusesCovers, !entries.isEmpty, covers[monitor.id] == nil else { return false }
         covers[monitor.id] = (reveal, settled)
         return true
     }

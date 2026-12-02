@@ -10,7 +10,8 @@ public final class Feature: WmPlugin {
         controller = TransitionController(
             host: context.host,
             duration: context.config.animationDurationMs / 1000.0,
-            easing: context.config.bezier
+            easing: context.config.bezier,
+            windowsMove: context.config.windowsMove
         )
         _ = context.host.claim(transitionExtension: controller)
     }
@@ -29,7 +30,8 @@ public final class Feature: WmPlugin {
         monitors = context.host.monitors
         controller.reload(
             duration: context.config.animationDurationMs / 1000.0,
-            easing: context.config.bezier
+            easing: context.config.bezier,
+            windowsMove: context.config.windowsMove
         )
     }
 }

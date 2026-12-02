@@ -160,12 +160,13 @@ WmCore	Contract	plugin	func	TransitionExtension.cover	func cover(monitor: Monito
 WmCore	Contract	plugin	func	TransitionExtension.coverActive	func coverActive(on monitor: MonitorId?) -> Bool
 WmCore	Contract	plugin	func	TransitionExtension.displaysChanged	func displaysChanged(keeping monitors: Set<MonitorId>, prewarm monitors: [MonitorInfo])
 WmCore	Contract	plugin	func	TransitionExtension.finishGlides	func finishGlides(on monitor: MonitorId)
+WmCore	Contract	plugin	var	TransitionExtension.glidesInstant	var glidesInstant: Bool
 WmCore	Contract	plugin	func	TransitionExtension.inFlight	func inFlight(on monitor: MonitorId?) -> Bool
-WmCore	Contract	plugin	var	TransitionExtension.instant	var instant: Bool
 WmCore	Contract	plugin	func	TransitionExtension.landCover	func landCover(on monitor: MonitorId)
 WmCore	Contract	plugin	func	TransitionExtension.prewarmSnapshots	func prewarmSnapshots(of windows: [WindowId])
 WmCore	Contract	plugin	func	TransitionExtension.publish	func publish(_ publication: TransitionPublication)
 WmCore	Contract	plugin	func	TransitionExtension.slide	func slide(_ entries: [TransitionEntry], on monitor: MonitorId, settled: @escaping (_ cancelled: Bool) -> Void)
+WmCore	Contract	plugin	var	TransitionExtension.slidesInstant	var slidesInstant: Bool
 WmCore	Contract	plugin	func	TransitionExtension.snapshot	func snapshot(of window: WindowId) -> CGImage?
 WmCore	Contract	plugin	type	TransitionPublication	public struct TransitionPublication
 WmCore	Contract	plugin	let	TransitionPublication.area	public let area: Box
@@ -462,6 +463,7 @@ WmCore	Support	plugin	var	Config.panel	public var panel = PanelConfig()
 WmCore	Support	plugin	func	Config.parse	public static func parse(_ text: String) -> ConfigLoad
 WmCore	Support	plugin	func	Config.rgbaHex	public static func rgbaHex(_ string: String) -> (red: Double, green: Double, blue: Double, alpha: Double)?
 WmCore	Support	plugin	var	Config.visibleColumns	public var visibleColumns: Int = 2
+WmCore	Support	plugin	var	Config.windowsMove	public var windowsMove = true
 WmCore	Support	plugin	var	Config.workspaceSwitch	public var workspaceSwitch = WorkspaceSwitch.cover
 WmCore	Support	plugin	type	ConfigIssue	public struct ConfigIssue: Hashable, CustomStringConvertible
 WmCore	Support	plugin	var	ConfigIssue.description	public var description: String

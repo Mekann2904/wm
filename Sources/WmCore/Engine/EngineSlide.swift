@@ -1,7 +1,7 @@
 import Foundation
 
 extension Engine {
-    var transitionsAnimate: Bool { transitionExtension?.instant == false }
+    var transitionsAnimate: Bool { transitionExtension?.glidesInstant == false }
 
     var slideInFlight: Bool {
         transitionExtension?.inFlight(on: nil) == true || transitionExtension?.coverActive(on: nil) == true

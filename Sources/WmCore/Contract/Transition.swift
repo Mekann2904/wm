@@ -58,8 +58,10 @@ public struct TransitionPublication {
 /// publication generations, the settle and the parking that follow. Without
 /// a claim every publication is instant and nothing is ever in flight.
 public protocol TransitionExtension: AnyObject {
-    /// Whether every motion lands at once.
-    var instant: Bool { get }
+    /// Whether every pan and relayout lands at once.
+    var glidesInstant: Bool { get }
+    /// Whether a workspace switch lands at once.
+    var slidesInstant: Bool { get }
 
     /// Whether a glide or a slide is moving; nil asks for every monitor.
     func inFlight(on monitor: MonitorId?) -> Bool

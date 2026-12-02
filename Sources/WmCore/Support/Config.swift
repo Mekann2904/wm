@@ -49,6 +49,7 @@ public struct Config: Equatable {
     public var innerGap: Double = 8
     public var outerGap: Double = 8
     public var animationDurationMs: Double = 0
+    public var windowsMove = true
     public var workspaceSwitch = WorkspaceSwitch.cover
     public var overviewMaximumScale: Double = 0.9
     public var overviewSidebarBackground = "#141414"
@@ -203,6 +204,7 @@ public struct Config: Equatable {
             return true
         },
         key("animation", "duration-ms", \Config.animationDurationMs, doubleValue),
+        key("animation", "windows-move", \Config.windowsMove, boolValue),
         key("animation", "workspace-switch", \Config.workspaceSwitch, workspaceSwitchValue),
         key("overview", "maximum-scale", \Config.overviewMaximumScale, doubleValue),
         key("overview", "sidebar-background", \Config.overviewSidebarBackground, stringValue),

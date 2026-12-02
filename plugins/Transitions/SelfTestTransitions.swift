@@ -11,6 +11,7 @@ extension Feature: PluginSelfTests {
         { test in panSlidePlanRules(&test) },
         { test in edgeLimitRules(&test) },
         { test in sharedEdgeGlideRules(&test) },
+        { test in windowsMoveRules(&test) },
         { test in landingRules(&test) },
         { test in freeEdgeStagingRule(&test) },
         { test in openingTravelRules(&test) },
@@ -642,7 +643,7 @@ private func sharedEdgeFixture() -> (host: FakePluginHost, controller: Transitio
     ] {
         host.register(window: id, frame: frame)
     }
-    let controller = TransitionController(host: host, duration: 0.5, easing: .default())
+    let controller = TransitionController(host: host, duration: 0.5, easing: .default(), windowsMove: true)
     return (host, controller)
 }
 
@@ -683,6 +684,42 @@ func sharedEdgeGlideRules(_ test: inout SelfTest) {
         "an entering column is staged with one pixel showing and glides at once"
     )
     controller.cancel(on: nil, except: [])
+}
+
+func windowsMoveRules(_ test: inout SelfTest) {
+    let monitor = FakePluginHost.fixtureMonitor
+    let host = FakePluginHost()
+    host.monitors = [monitor]
+    let slot0 = Box(x: 0, y: 0, width: 500, height: 800)
+    let slot1 = Box(x: 500, y: 0, width: 500, height: 800)
+    let slot2 = Box(x: 1000, y: 0, width: 500, height: 800)
+    host.register(window: WindowId(1), frame: slot0)
+    host.register(window: WindowId(2), frame: slot1)
+    let controller = TransitionController(host: host, duration: 0.5, easing: .default(), windowsMove: false)
+    test.check(
+        controller.glidesInstant && !controller.slidesInstant,
+        "windows-move off lands the glides at once and keeps the switch's duration"
+    )
+    var settled: [Bool] = []
+    controller.publish(
+        TransitionPublication(
+            monitor: monitor, targets: [WindowId(1): slot1, WindowId(2): slot2], snap: [], direction: 1,
+            area: monitor.frame, dockOnRight: false, settled: { settled.append($0) }))
+    test.check(
+        Set(host.appliedFrames.map(\.id)) == [WindowId(1), WindowId(2)]
+            && host.appliedFrames.allSatisfy { $0.frame == ($0.id == WindowId(1) ? slot1 : slot2) }
+            && !controller.inFlight(on: monitor.id),
+        "a publication with windows-move off lands every target at once"
+    )
+    RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+    test.check(settled == [false], "the landed publication settles as committed")
+
+    controller.slide([TransitionEntry(id: WindowId(1), from: slot0, to: slot1)], on: monitor.id) { _ in }
+    test.check(controller.inFlight(on: monitor.id), "a switch still moves with windows-move off")
+    controller.cancel(on: nil, except: [])
+
+    controller.reload(duration: 0.5, easing: .default(), windowsMove: true)
+    test.check(!controller.glidesInstant && !controller.slidesInstant, "reload reads windows-move again")
 }
 
 func landingRules(_ test: inout SelfTest) {
@@ -743,7 +780,7 @@ func freeEdgeStagingRule(_ test: inout SelfTest) {
     for (id, frame) in [(WindowId(3), cornerRight)] {
         host.register(window: id, frame: frame)
     }
-    let controller = TransitionController(host: host, duration: 0.5, easing: .default())
+    let controller = TransitionController(host: host, duration: 0.5, easing: .default(), windowsMove: true)
     controller.publish(
         TransitionPublication(
             monitor: monitor,

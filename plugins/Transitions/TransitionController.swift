@@ -5,14 +5,16 @@ import WmCore
 final class TransitionController: TransitionExtension {
     private let host: any PluginHost
     private var animator: Animator
+    private var windowsMove: Bool
     private let proxy: WorkspaceSlideProxy
     private final class Refits {
         var monitors: [MonitorId: Set<WindowId>] = [:]
     }
     private let refits = Refits()
 
-    init(host: any PluginHost, duration: Double, easing: BezierCurve) {
+    init(host: any PluginHost, duration: Double, easing: BezierCurve, windowsMove: Bool) {
         self.host = host
+        self.windowsMove = windowsMove
         proxy = WorkspaceSlideProxy { [weak host] monitor in
             host.flatMap { Self.wallpaper(on: monitor.id, host: $0) }
         }
@@ -47,7 +49,9 @@ final class TransitionController: TransitionExtension {
         }
     }
 
-    var instant: Bool { animator.instant }
+    var glidesInstant: Bool { !windowsMove || animator.instant }
+
+    var slidesInstant: Bool { animator.instant }
 
     func inFlight(on monitor: MonitorId?) -> Bool {
         animator.inFlight(on: monitor)
@@ -59,6 +63,13 @@ final class TransitionController: TransitionExtension {
 
     func publish(_ publication: TransitionPublication) {
         let monitor = publication.monitor.id
+        if glidesInstant {
+            for (id, box) in publication.targets {
+                host.applyFrame(id, box, on: monitor, forceSize: false)
+            }
+            publication.settled(false)
+            return
+        }
         for id in publication.snap {
             if let box = publication.targets[id] {
                 host.applyFrame(id, box, on: monitor, forceSize: false)
@@ -146,8 +157,9 @@ final class TransitionController: TransitionExtension {
         WorkspaceSlide.cachedSnapshotImage(for: window)
     }
 
-    func reload(duration: Double, easing: BezierCurve) {
+    func reload(duration: Double, easing: BezierCurve, windowsMove: Bool) {
         animator.finishAllNow()
+        self.windowsMove = windowsMove
         animator = Self.makeAnimator(host: host, refits: refits, duration: duration, easing: easing)
     }
 }

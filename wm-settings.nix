@@ -38,6 +38,7 @@ lib.modules.evalModules {
                 type = types.submodule {
                   options = {
                     duration-ms = mkOption { type = types.number; default = 0.0; };
+                    windows-move = mkOption { type = types.bool; default = true; };
                     workspace-switch = mkOption { type = types.enum [ "cover" "drain" ]; default = "cover"; };
                   };
                 };

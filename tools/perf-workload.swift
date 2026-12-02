@@ -5,9 +5,11 @@ import Foundation
 // compile cost is paid once and every measurement starts from a running loop.
 //
 //   perf-workload watch-overlay PID MIN_AREA TIMEOUT_S   first line "START <uptime ns>",
-//                                                        second line "SEEN <uptime ns>" once an
+//                                                        then "SEEN <uptime ns>" once an
 //                                                        on-screen window of PID covers MIN_AREA
-//                                                        points, else "TIMEOUT"
+//                                                        points, then "VISIBLE <uptime ns>" once
+//                                                        that window's alpha is at least 0.5, else
+//                                                        "TIMEOUT"
 //   perf-workload warp X Y                               moves the pointer
 //   perf-workload pointer                                 prints "X Y"
 //   perf-workload now                                    prints the uptime clock in ns
@@ -47,6 +49,7 @@ case "watch-overlay":
     print("START \(uptimeNs())")
     fflush(stdout)
     let deadline = uptimeNs() + UInt64(timeout * 1_000_000_000)
+    var seen = false
     while uptimeNs() < deadline {
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else {
             usleep(2000)
@@ -57,8 +60,16 @@ case "watch-overlay":
                 let bounds = entry[kCGWindowBounds as String] as? [String: Any],
                 let width = bounds["Width"] as? Double, let height = bounds["Height"] as? Double,
                 width * height >= minArea else { continue }
-            print("SEEN \(uptimeNs())")
-            exit(0)
+            if !seen {
+                seen = true
+                print("SEEN \(uptimeNs())")
+                fflush(stdout)
+            }
+            let alpha = entry[kCGWindowAlpha as String] as? Double ?? 1.0
+            if alpha >= 0.5 {
+                print("VISIBLE \(uptimeNs())")
+                exit(0)
+            }
         }
         usleep(2000)
     }

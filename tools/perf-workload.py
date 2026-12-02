@@ -22,17 +22,24 @@ times and prints per phase the daemon CPU milliseconds, the wall seconds, the
 number of CLI calls and their p50. The CPU time comes from proc_pid_rusage of
 the daemon, so it counts the main thread, the AX lanes and the capture queue
 alike. The scratch phase opens kitty windows in a new workspace on the
-monitor, pans them and closes them again.
+monitor, pans them and closes them again. The overview-live phase opens and closes the
+overview on the windows that exist at the time and times each open from the CLI's
+spawn to the panel turning opaque. Each open is bracketed by an equally long closed
+sample, so the daemon's and WindowServer's CPU shares while open are reported as
+differences against closed.
 
     python3 tools/perf-workload.py --cli PATH --monitor ID --out DIR [--repeat N]
-        [--phases status,focus,workspace,columns,scratch,overview,idle] [--idle-secs S] [--self-test]"""
+        [--phases status,focus,workspace,columns,scratch,overview,overview-live,idle] [--idle-secs S] [--self-test]"""
 
 TOOLS_DIR = os.path.dirname(os.path.realpath(__file__))
 PACKAGE = os.path.dirname(TOOLS_DIR)
-ALL_PHASES = ["status", "focus", "workspace", "columns", "scratch", "overview", "idle"]
+ALL_PHASES = ["status", "focus", "workspace", "columns", "scratch", "overview", "overview-live", "idle"]
 TICK_COMMAND = 'while true; do printf "\\r%%s " "$(date +%%T.%%N | cut -c1-12)"; sleep %g; done'
 SETTLE = 0.6
 QUIET_BEFORE_IDLE = 10.0
+# The first frames of an open have all arrived by then, so the open sample sees the
+# same phase of the overview whichever reveal policy is in force.
+HOLD_START = 2.0
 
 
 class RUsageInfoV2(ctypes.Structure):
@@ -96,6 +103,46 @@ def percentile(values, fraction):
     low = int(position)
     high = min(low + 1, len(ordered) - 1)
     return ordered[low] + (ordered[high] - ordered[low]) * (position - low)
+
+
+def median(values):
+    return round(percentile(values, 0.5), 2) if values else -1.0
+
+
+def overview_notes(overview, reveal_ms):
+    """The daemon's own account of an open, as `wm status` reports it while open."""
+    reveal = (overview or {}).get("reveal") or {}
+    captures = (overview or {}).get("captures") or []
+    open_s = (overview or {}).get("openMs", 0) / 1000.0
+    frames = sum(capture.get("frames", 0) for capture in captures)
+    return {
+        "daemon_reveal_ms": reveal.get("afterMs", -1.0),
+        "active_ready": "%d/%d" % (reveal.get("activeReady", 0), reveal.get("activeTotal", 0)),
+        "ready": "%d/%d" % (reveal.get("ready", 0), reveal.get("wanted", 0)),
+        "timed_out": bool(reveal.get("timedOut")),
+        "frames_total": frames,
+        "frames_per_s": round(frames / open_s, 1) if open_s > 0 else -1.0,
+        "first_frames": sum(1 for capture in captures if capture.get("firstFrameMs") is not None),
+    }
+
+
+def ps_cpu_ms(pid):
+    """CPU time of any process, read with ps because proc_pid_rusage needs root for other users' processes."""
+    text = subprocess.run(["ps", "-o", "time=", "-p", str(pid)], stdout=subprocess.PIPE, text=True).stdout.strip()
+    return sum(float(part) * 1000.0 * 60.0 ** power for power, part in enumerate(reversed(text.split(":"))))
+
+
+def windowserver_pid():
+    listed = subprocess.run(["pgrep", "-x", "WindowServer"], stdout=subprocess.PIPE, text=True).stdout.split()
+    return int(listed[0]) if listed else 0
+
+
+def cpu_share(pid, server, seconds):
+    before, server_before, started = rusage(pid), ps_cpu_ms(server), time.monotonic()
+    time.sleep(seconds)
+    wall = (time.monotonic() - started) * 1000.0
+    return {"cpu_pct": round(100.0 * (cpu_ms(rusage(pid)) - cpu_ms(before)) / wall, 2),
+            "ws_cpu_pct": round(100.0 * (ps_cpu_ms(server) - server_before) / wall, 2)}
 
 
 def layout_summary(status):
@@ -281,6 +328,35 @@ class Workload:
             self.opened.append(int(text))
         return (time.monotonic() - started) * 1000.0, text
 
+    def reveal_timings(self, min_area):
+        """`overview on` from the CLI's spawn: its response, the panel on screen, the panel opaque."""
+        watcher = subprocess.Popen([self.helper, "watch-overlay", str(self.pid), str(min_area), "4"],
+                                   stdout=subprocess.PIPE, text=True)
+        start = watcher.stdout.readline().split()
+        if len(start) != 2 or start[0] != "START":
+            raise SystemExit("watch-overlay did not start: %r" % start)
+        offset = time.monotonic_ns() - int(start[1])
+        time.sleep(0.2)
+        spawned = time.monotonic_ns()
+        spawned_wall = time.time()
+        self.call("overview", "on")
+        responded = time.monotonic_ns()
+        events = {}
+        for _ in range(2):
+            line = watcher.stdout.readline().split()
+            if len(line) != 2:
+                break
+            events[line[0]] = (int(line[1]) + offset - spawned) / 1e6
+            if line[0] != "SEEN":
+                break
+        watcher.wait()
+        if "VISIBLE" not in events:
+            self.errors += 1
+        return {"on_rsp_ms": (responded - spawned) / 1e6,
+                "ordered_ms": events.get("SEEN", -1.0),
+                "reveal_ms": events.get("VISIBLE", -1.0),
+                "spawn_unix_s": spawned_wall}
+
     def phase_overview(self, hold, windows, hz):
         def body():
             _, monitor_status = self.monitor_of()
@@ -298,18 +374,8 @@ class Workload:
             saved = self.save()
             frame = monitor_status.get("frame") or saved["frame"]
             min_area = frame["width"] * frame["height"] * 0.5
-            watcher = subprocess.Popen([self.helper, "watch-overlay", str(self.pid), str(min_area), "4"],
-                                       stdout=subprocess.PIPE, text=True)
-            start = watcher.stdout.readline().split()
-            if len(start) != 2 or start[0] != "START":
-                raise SystemExit("watch-overlay did not start: %r" % start)
-            offset = time.monotonic_ns() - int(start[1])
-            time.sleep(0.2)
-            ms, _ = self.call("overview", "on")
-            sent = time.monotonic_ns() - offset
-            seen = watcher.stdout.readline().split()
-            watcher.wait()
-            first = (int(seen[1]) - sent) / 1e6 if len(seen) == 2 and seen[0] == "SEEN" else -1.0
+            timing = self.reveal_timings(min_area)
+            ms = timing["on_rsp_ms"]
             time.sleep(hold)
             before_hold = rusage(self.pid)
             hold_started = time.monotonic()
@@ -324,11 +390,67 @@ class Workload:
             self.opened = []
             time.sleep(1.0)
             self.call("workspace", active, "--monitor", self.monitor)
-            return [ms], {"first_visible_ms": round(first, 1), "off_p50_ms": round(off_ms, 2),
+            return [ms], {"ordered_ms": round(timing["ordered_ms"], 1), "reveal_ms": round(timing["reveal_ms"], 1),
+                          "off_p50_ms": round(off_ms, 2),
                           "hold_cpu_pct": round(100.0 * hold_cpu / (hold_wall * 1000.0), 2),
                           "hold_footprint_mb": round(after_hold.phys_footprint / 1048576.0, 1),
                           "opened": len(opens),
                           "open_p50_ms": round(percentile(opens, 0.5), 2) if opens else 0.0}
+        return body
+
+    def phase_overview_live(self, opens, hold):
+        def body():
+            status, monitor = self.monitor_of()
+            frame = monitor.get("frame") or monitor["workArea"]
+            min_area = frame["width"] * frame["height"] * 0.5
+            spaces = [space for other in status["monitors"] for space in other["workspaces"]]
+            windows = sum(len(column) for space in spaces for column in space["columns"])
+            windows += sum(len(space["floating"]) for space in spaces)
+            server = windowserver_pid()
+            rows = []
+            for _ in range(opens):
+                closed = cpu_share(self.pid, server, hold)
+                if self.status()["overviewOpen"]:
+                    self.errors += 1
+                    self.call("overview", "off")
+                    time.sleep(0.6)
+                before = rusage(self.pid)
+                row = self.reveal_timings(min_area)
+                row["cpu_until_reveal_ms"] = cpu_ms(rusage(self.pid)) - cpu_ms(before)
+                time.sleep(max(0.0, HOLD_START - row["reveal_ms"] / 1000.0))
+                opened = cpu_share(self.pid, server, hold)
+                overview = self.status().get("overview")
+                row.update({"cpu_delta": opened["cpu_pct"] - closed["cpu_pct"],
+                            "cpu_hold": opened["cpu_pct"], "cpu_closed": closed["cpu_pct"],
+                            "ws_delta": opened["ws_cpu_pct"] - closed["ws_cpu_pct"],
+                            "ws_hold": opened["ws_cpu_pct"], "ws_closed": closed["ws_cpu_pct"]})
+                row.update(overview_notes(overview, row["reveal_ms"]))
+                row["off_ms"] = self.call("overview", "off")[0]
+                time.sleep(0.3)
+                if self.status()["overviewOpen"]:
+                    self.errors += 1
+                rows.append(row)
+            names = {"on_rsp_ms": "on_rsp_p50_ms", "ordered_ms": "ordered_p50_ms", "reveal_ms": "reveal_p50_ms",
+                     "daemon_reveal_ms": "daemon_reveal_p50_ms", "cpu_until_reveal_ms": "cpu_until_reveal_p50_ms",
+                     "cpu_delta": "cpu_delta_p50_pct", "cpu_hold": "cpu_hold_p50_pct", "cpu_closed": "cpu_closed_p50_pct",
+                     "ws_delta": "ws_delta_p50_pct", "ws_hold": "ws_hold_p50_pct", "ws_closed": "ws_closed_p50_pct",
+                     "frames_per_s": "frames_per_s_p50"}
+            notes = {label: median([row[key] for row in rows if not (key.endswith("_ms") and row[key] < 0)])
+                     for key, label in names.items()}
+            notes.update({"opens": opens, "windows": windows, "hold_s": hold, "hold_start_s": HOLD_START,
+                          "spawn_unix_s": [round(row["spawn_unix_s"], 3) for row in rows],
+                          "ordered_ms_all": [round(row["ordered_ms"], 1) for row in rows],
+                          "ws_delta_pct_all": [row["ws_delta"] for row in rows],
+                          "reveal_ms_all": [round(row["reveal_ms"], 1) for row in rows],
+                          "active_ready_all": [row["active_ready"] for row in rows],
+                          "ready_all": [row["ready"] for row in rows],
+                          "frames_per_s_all": [row["frames_per_s"] for row in rows],
+                          "timed_out_all": [row["timed_out"] for row in rows]})
+            for row in rows:
+                ready, total = (int(part) for part in row["active_ready"].split("/"))
+                if total and ready < total:
+                    self.errors += 1
+            return [row["off_ms"] for row in rows], notes
         return body
 
     def phase_idle(self, seconds):
@@ -403,6 +525,8 @@ def main():
     parser.add_argument("--overview-windows", type=int, default=4)
     parser.add_argument("--overview-hz", type=float, default=10.0)
     parser.add_argument("--overview-hold", type=float, default=12.0)
+    parser.add_argument("--overview-opens", type=int, default=5)
+    parser.add_argument("--live-hold", type=float, default=3.0)
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
@@ -457,6 +581,8 @@ def run(cli, args, phases, helper, kitten):
                     body = workload.phase_scratch(4, 12)
                 elif name == "overview":
                     body = workload.phase_overview(args.overview_hold, args.overview_windows, args.overview_hz)
+                elif name == "overview-live":
+                    body = workload.phase_overview_live(args.overview_opens, args.live_hold)
                 else:
                     body = workload.phase_idle(args.idle_secs)
                 workload.phase(name, rep, body)

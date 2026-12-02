@@ -110,7 +110,7 @@ final class Engine {
         return result
     }
     var lastApplied: [WindowId: Box] = [:]
-    var lastGlideFrameAt: CFTimeInterval?
+    var lastGlideFrameAt: [MonitorId: CFTimeInterval] = [:]
 
     var gaveUpWrites: Set<WindowId> = []
 

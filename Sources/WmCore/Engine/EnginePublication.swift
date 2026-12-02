@@ -87,10 +87,10 @@ extension Engine {
         guard forceSize || Engine.frameIsVisiblyNew(lastApplied[id], frame) else { return true }
         lastApplied[id] = frame
         let now = CFAbsoluteTimeGetCurrent()
-        if let lastGlideFrameAt, now - lastGlideFrameAt > 0.03, now - lastGlideFrameAt < 1 {
-            Trace.log("glide frame gap \(Trace.ms(lastGlideFrameAt))")
+        if let last = lastGlideFrameAt[monitor], now - last > 0.03 {
+            Trace.log("glide frame gap \(Trace.ms(last))")
         }
-        lastGlideFrameAt = now
+        lastGlideFrameAt[monitor] = now
         applier.stream(record, frame: frame, anchoredRight: isPanelWindow(id), forceSize: forceSize)
         return true
     }
@@ -149,6 +149,7 @@ extension Engine {
 
     func settleAfterPublication(on monitorID: MonitorId) {
         defer { commit(at: .event) }
+        lastGlideFrameAt[monitorID] = nil
         guard let monitor = store.monitor(with: monitorID) else { return }
         parkPending(on: monitorID)
         pruneEmptyInactiveWorkspaces(on: monitorID)

@@ -758,32 +758,35 @@ func freeEdgeStagingRule(_ test: inout SelfTest) {
 
 private func deadlineRaceRules(_ test: inout SelfTest) {
     enum Failure: Error { case timeout }
-    func run(_ work: @escaping @Sendable () async throws -> Int, seconds: CFTimeInterval) -> (Int?, Error?) {
-        let done = DispatchSemaphore(value: 0)
+    final class Outcome: @unchecked Sendable {
         var value: Int?
         var failure: Error?
+        let done = DispatchSemaphore(value: 0)
+    }
+    func run(_ work: @escaping @Sendable () async throws -> Int, seconds: CFTimeInterval) -> Outcome {
+        let outcome = Outcome()
         Task.detached {
             do {
-                value = try await DeadlineRace<Int>().run(work, seconds: seconds, timeout: Failure.timeout)
+                outcome.value = try await DeadlineRace<Int>().run(work, seconds: seconds, timeout: Failure.timeout)
             } catch {
-                failure = error
+                outcome.failure = error
             }
-            done.signal()
+            outcome.done.signal()
         }
-        _ = done.wait(timeout: .now() + 5)
-        return (value, failure)
+        _ = outcome.done.wait(timeout: .now() + 5)
+        return outcome
     }
-    let (quick, quickError) = run({ 7 }, seconds: 1)
-    test.check(quick == 7 && quickError == nil, "an operation inside the deadline returns its value")
+    let quick = run({ 7 }, seconds: 1)
+    test.check(quick.value == 7 && quick.failure == nil, "an operation inside the deadline returns its value")
     let started = CFAbsoluteTimeGetCurrent()
-    let (slow, slowError) = run({
+    let slow = run({
         try await Task.sleep(nanoseconds: 600_000_000)
         return 1
     }, seconds: 0.05)
     let elapsed = CFAbsoluteTimeGetCurrent() - started
-    test.check(slow == nil && (slowError as? Failure) == .timeout,
+    test.check(slow.value == nil && (slow.failure as? Failure) == .timeout,
         "an operation past the deadline fails with the deadline error")
     test.check(elapsed < 0.4, "the deadline's error is out before the operation ends (\(elapsed * 1000) ms)")
-    let (thrown, thrownError) = run({ throw Failure.timeout }, seconds: 1)
-    test.check(thrown == nil && thrownError != nil, "an operation's own error is reported")
+    let thrown = run({ throw Failure.timeout }, seconds: 1)
+    test.check(thrown.value == nil && thrown.failure != nil, "an operation's own error is reported")
 }

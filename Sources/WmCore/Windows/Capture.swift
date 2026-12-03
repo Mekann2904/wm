@@ -182,9 +182,10 @@ public final class CaptureManager {
         let targetHeight = max(capture.pixelHeight, 1)
         let extent = image.extent
         guard extent.width > 0, extent.height > 0 else { return nil }
+        let colorSpace = image.colorSpace ?? CGColorSpaceCreateDeviceRGB()
         if abs(extent.width - CGFloat(targetWidth)) <= 1,
             abs(extent.height - CGFloat(targetHeight)) <= 1 {
-            return ciContext.createCGImage(image, from: extent)
+            return ciContext.createCGImage(image, from: extent, format: .BGRA8, colorSpace: colorSpace)
         }
         let translate = CGAffineTransform(
             translationX: -extent.minX, y: -extent.minY
@@ -196,7 +197,6 @@ public final class CaptureManager {
             .transformed(by: CGAffineTransform(scaleX: scaleX, y: scaleY))
         let target = CGRect(x: 0, y: 0, width: targetWidth, height: targetHeight)
         var buffer = [UInt8](repeating: 0, count: targetWidth * targetHeight * 4)
-        let colorSpace = image.colorSpace ?? CGColorSpaceCreateDeviceRGB()
         ciContext.render(
             scaled,
             toBitmap: &buffer,
@@ -213,10 +213,7 @@ public final class CaptureManager {
             bitsPerPixel: 32,
             bytesPerRow: targetWidth * 4,
             space: colorSpace,
-            bitmapInfo: CGBitmapInfo(
-                rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue
-                    | CGBitmapInfo.byteOrder32Little.rawValue
-            ),
+            bitmapInfo: Self.thumbnailLayout,
             provider: provider,
             decode: nil,
             shouldInterpolate: true,
@@ -397,6 +394,15 @@ public final class CaptureManager {
         slot ?? Size(width: 160, height: 200)
     }
 
+    /// The pixel layout of every bitmap a card shows: the stream frames, the first images and the
+    /// seeds. It is the layout of the card's layer backing store. A card that draws an image in
+    /// another layout makes CoreGraphics keep a converted copy of that image: with RGBA first
+    /// images the daemon held 150 MB eight seconds after the seventh close and was still growing,
+    /// in this layout 128 MB and flat.
+    static let thumbnailLayout = CGBitmapInfo(
+        rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+    )
+
     static func downscale(_ image: CGImage, toWidth width: Int, height: Int) -> CGImage {
         guard width > 0, height > 0, width != image.width || height != image.height else { return image }
         guard
@@ -407,7 +413,7 @@ public final class CaptureManager {
                 bitsPerComponent: 8,
                 bytesPerRow: 0,
                 space: image.colorSpace ?? CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                bitmapInfo: thumbnailLayout.rawValue
             )
         else { return image }
         bitmap.interpolationQuality = .high

@@ -498,7 +498,9 @@ public final class CaptureManager {
         configuration.pixelFormat = kCVPixelFormatType_32BGRA
         configuration.minimumFrameInterval = interval
         configuration.showsCursor = false
-        configuration.queueDepth = 1
+        // A queue of one buffer gets a stream no frame after its first (measured on macOS 26: a window
+        // redrawing at 30 Hz left its thumbnail at its first frame). Two let it follow the window.
+        configuration.queueDepth = 2
         configuration.scalesToFit = true
         configuration.preservesAspectRatio = true
         configuration.captureResolution = .best

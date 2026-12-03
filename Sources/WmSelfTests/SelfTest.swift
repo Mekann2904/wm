@@ -73,6 +73,7 @@ public struct SelfTest {
         test.minimizeBurstScansTwice()
         test.discardedReconcileScanStillFollowsUp()
         test.captureThumbnailBudget()
+        test.captureFillCompletionRule()
         test.overviewCaptureDrainWaitsForStopAcknowledgement()
         test.spaceSnapshotMemoRules()
         test.overviewSeedsSnapshotsAtOpen()

@@ -78,10 +78,16 @@ public final class CaptureManager {
 
         private var state: State = .starting
         private let activity: DispatchGroup
+        private let onFailedStart: () -> Void
         private let stop: (@escaping () -> Void) -> Void
 
-        init(activity: DispatchGroup, stop: @escaping (@escaping () -> Void) -> Void) {
+        init(
+            activity: DispatchGroup,
+            onFailedStart: @escaping () -> Void = {},
+            stop: @escaping (@escaping () -> Void) -> Void
+        ) {
             self.activity = activity
+            self.onFailedStart = onFailedStart
             self.stop = stop
             activity.enter()
         }
@@ -90,6 +96,7 @@ public final class CaptureManager {
             if !successfully {
                 state = .finished
                 activity.leave()
+                onFailedStart()
             } else if state == .retiring {
                 stopRunningStream()
             } else {
@@ -140,6 +147,7 @@ public final class CaptureManager {
     private var enumeratedSlots: [WindowId: Size] = [:]
     private var enumeratedNatives: [WindowId: Size] = [:]
     private var enumerationSatisfied = false
+    private var lastEnumerated: [SCWindow] = []
 
     static let maximumStreamDimension = 4096
 
@@ -286,6 +294,7 @@ public final class CaptureManager {
             openedAt = CFAbsoluteTimeGetCurrent()
             seedFromSnapshotCache()
             enumerationSatisfied = false
+            if !lastEnumerated.isEmpty { syncStreams(with: lastEnumerated) }
             refresh()
         } else {
             stopAllStreams()
@@ -456,6 +465,7 @@ public final class CaptureManager {
 
     private func finishEnumeration(with windows: [SCWindow]) {
         enumerationInFlight = false
+        lastEnumerated = windows
         enumerationSatisfied = wanted.isSubset(of: windows.map { WindowId($0.windowID) })
         let pending = enumerationPending
         enumerationPending = false
@@ -548,10 +558,6 @@ public final class CaptureManager {
                 slotHeight: slotPixelSizes[id]?.height
             )
             let streamSize = Self.streamDimensions(nativeWidth: nativeWidth, nativeHeight: nativeHeight)
-            Trace.log(
-                "capture stream id=\(id) native=\(nativeWidth)x\(nativeHeight) "
-                    + "stream=\(streamSize.width)x\(streamSize.height) stored=\(target.width)x\(target.height)"
-            )
 
             if let capture = captures[id], capture.stream != nil {
                 if capture.pixelWidth != target.width || capture.pixelHeight != target.height
@@ -602,10 +608,21 @@ public final class CaptureManager {
                 continue
             }
 
+            Trace.log(
+                "capture stream id=\(id) native=\(nativeWidth)x\(nativeHeight) "
+                    + "stream=\(streamSize.width)x\(streamSize.height) stored=\(target.width)x\(target.height)"
+            )
             captures[id] = capture
             outputs[id] = box
             capture.stream = stream
-            let lifetime = StreamLifetime(activity: streamActivity) { stopped in
+            let lifetime = StreamLifetime(
+                activity: streamActivity,
+                onFailedStart: { [weak self, weak capture] in
+                    guard let self, let capture else { return }
+                    self.outputs.removeValue(forKey: id)
+                    self.retireStream(in: capture)
+                }
+            ) { stopped in
                 stream.stopCapture { error in
                     if let error {
                         FileHandle.standardError.write(Data("[wm] stream stop failed for \(id): \(error)\n".utf8))

@@ -63,12 +63,6 @@ public final class CaptureManager {
             lock.unlock()
         }
 
-        var hasFirstFrame: Bool {
-            lock.lock()
-            defer { lock.unlock() }
-            return firstFrameAt != nil
-        }
-
         func status(since open: CFAbsoluteTime) -> CaptureStatus {
             lock.lock()
             defer { lock.unlock() }
@@ -146,8 +140,6 @@ public final class CaptureManager {
     private let ciContext = CIContext()
     private var activeInterval: CMTime
     private var idleInterval: CMTime
-    private var fillPending = false
-    private var fillTimeout: DispatchWorkItem?
     private var overviewOpen = false
     private(set) var openedAt: CFAbsoluteTime?
     public var onFrameArrival: ((WindowId) -> Void)?
@@ -251,16 +243,8 @@ public final class CaptureManager {
         idleInterval = Self.interval(milliseconds: idleMs)
         guard overviewOpen else { return }
         for capture in captures.values {
-            applyConfiguration(to: capture, interval: currentInterval)
+            applyConfiguration(to: capture, interval: activeInterval)
         }
-    }
-
-    private var currentInterval: CMTime {
-        fillPending ? idleInterval : activeInterval
-    }
-
-    static func fillIsComplete(streamedFirstFrames: [Bool]) -> Bool {
-        !streamedFirstFrames.isEmpty && streamedFirstFrames.allSatisfy { $0 }
     }
 
     private static func interval(milliseconds: Double) -> CMTime {
@@ -327,50 +311,11 @@ public final class CaptureManager {
             seedFromSnapshotCache()
             requestFirstImages()
             enumerationSatisfied = false
-            beginFill()
             if !lastEnumerated.isEmpty { syncStreams(with: lastEnumerated) }
             refresh()
         } else {
-            fillTimeout?.cancel()
-            fillTimeout = nil
-            fillPending = false
             stopAllStreams()
         }
-    }
-
-    private func beginFill() {
-        fillPending = true
-        fillTimeout?.cancel()
-        let open = openedAt
-        let timeout = DispatchWorkItem { [weak self] in
-            guard let self, self.overviewOpen, self.openedAt == open else { return }
-            self.completeFill()
-        }
-        fillTimeout = timeout
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: timeout)
-    }
-
-    func fillDidAdvance() {
-        guard fillPending else { return }
-        let streamed = captures.values.filter { $0.stream != nil }
-        if Self.fillIsComplete(streamedFirstFrames: streamed.map(\.hasFirstFrame)) {
-            completeFill()
-        }
-    }
-
-    private func completeFill() {
-        guard fillPending, let open = openedAt else { return }
-        fillPending = false
-        fillTimeout?.cancel()
-        fillTimeout = nil
-        let streamed = captures.values.filter { $0.stream != nil }
-        for capture in streamed {
-            applyConfiguration(to: capture, interval: activeInterval)
-        }
-        let ready = streamed.filter(\.hasFirstFrame).count
-        Trace.log(
-            "capture fill done streamed=\(streamed.count) ready=\(ready) after_ms=\(Trace.ms(open))"
-        )
     }
 
     private func seedFromSnapshotCache() {
@@ -677,7 +622,6 @@ public final class CaptureManager {
             capture.store(cgImage)
             DispatchQueue.main.async {
                 owner.onFrameArrival?(capture.windowID)
-                owner.fillDidAdvance()
             }
         }
 
@@ -727,14 +671,14 @@ public final class CaptureManager {
                     capture.streamHeight = streamSize.height
                     applyConfiguration(
                         to: capture,
-                        interval: currentInterval
+                        interval: activeInterval
                     )
                 }
                 continue
             }
 
             let configuration = streamConfiguration(
-                interval: currentInterval,
+                interval: activeInterval,
                 pixelWidth: streamSize.width,
                 pixelHeight: streamSize.height
             )

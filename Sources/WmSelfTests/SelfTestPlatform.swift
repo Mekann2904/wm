@@ -386,21 +386,6 @@ extension SelfTest {
         )
     }
 
-    mutating func captureFillCompletionRule() {
-        check(
-            !CaptureManager.fillIsComplete(streamedFirstFrames: []),
-            "an open with no stream has not filled anything"
-        )
-        check(
-            !CaptureManager.fillIsComplete(streamedFirstFrames: [true, false]),
-            "a stream without its first frame holds the fill open"
-        )
-        check(
-            CaptureManager.fillIsComplete(streamedFirstFrames: [true, true]),
-            "every streamed card with a first frame completes the fill"
-        )
-    }
-
     mutating func captureStreamOrder() {
         check(
             CaptureManager.streamOrder(

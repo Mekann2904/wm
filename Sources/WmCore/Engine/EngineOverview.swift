@@ -509,13 +509,7 @@ public struct OverviewStatus: Codable {
         public var wanted: Int
     }
 
-    public struct Capture: Codable {
-        public var id: WindowId
-        public var frames: Int
-        public var firstFrameMs: Double?
-    }
-
     public var openMs: Double?
     public var reveal: Reveal?
-    public var captures: [Capture]
+    public var captures: [CaptureStatus]
 }

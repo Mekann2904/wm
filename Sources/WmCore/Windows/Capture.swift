@@ -4,6 +4,14 @@ import CoreVideo
 import Foundation
 @preconcurrency import ScreenCaptureKit
 
+/// What `wm status` says about one window capture: how many frames it has
+/// delivered and when its first one arrived, in milliseconds since the open.
+public struct CaptureStatus: Codable {
+    public var id: WindowId
+    public var frames: Int
+    public var firstFrameMs: Double?
+}
+
 public final class CaptureManager {
     public final class WindowCapture {
         let windowID: WindowId
@@ -46,10 +54,10 @@ public final class CaptureManager {
             lock.unlock()
         }
 
-        func status(since open: CFAbsoluteTime) -> OverviewStatus.Capture {
+        func status(since open: CFAbsoluteTime) -> CaptureStatus {
             lock.lock()
             defer { lock.unlock() }
-            return OverviewStatus.Capture(
+            return CaptureStatus(
                 id: windowID,
                 frames: frames,
                 firstFrameMs: firstFrameAt.map { ($0 - open) * 1000.0 }
@@ -349,7 +357,7 @@ public final class CaptureManager {
         for capture in existing { retireStream(in: capture) }
     }
 
-    func overviewCaptures() -> [OverviewStatus.Capture] {
+    func overviewCaptures() -> [CaptureStatus] {
         guard let openedAt else { return [] }
         return captures.values
             .sorted { $0.windowID < $1.windowID }

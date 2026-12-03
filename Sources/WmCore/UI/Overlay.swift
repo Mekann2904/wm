@@ -404,6 +404,7 @@ final class OverviewCoordinator: OverviewPresenting {
             }
         } else if progress <= 0.0 && !isOpen {
             for panel in panels.values {
+                (panel.contentView as? OverlayView)?.forgetDrawing()
                 panel.orderOut(nil)
             }
             stopDisplayLink()
@@ -1113,6 +1114,7 @@ final class OverlayView: NSView {
     private let monitorID: MonitorId
     private var dragWindowID: WindowId?
     private var dragGesture = OverviewDragGesture()
+    private var drawingHeld = false
 
     init(coordinator: OverviewCoordinator, monitorID: MonitorId) {
         self.coordinator = coordinator
@@ -1132,11 +1134,22 @@ final class OverlayView: NSView {
         dragGesture.reset()
     }
 
+    /// CoreAnimation keeps what the view last drew, images included, until the view draws again:
+    /// nine seconds after a close the last thumbnails still held 7.8 MB and the draw ops 4 MB. One
+    /// empty draw right after the close lets them go; the panel is at alpha 0 and goes out at once.
+    func forgetDrawing() {
+        drawingHeld = true
+        needsDisplay = true
+        displayIfNeeded()
+        drawingHeld = false
+    }
+
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
     override var needsPanelToBecomeKey: Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
+        guard !drawingHeld else { return }
         guard let coordinator else { return }
         guard let context = NSGraphicsContext.current?.cgContext else { return }
 

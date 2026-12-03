@@ -74,6 +74,7 @@ public struct SelfTest {
         test.discardedReconcileScanStillFollowsUp()
         test.captureThumbnailBudget()
         test.captureFillCompletionRule()
+        test.captureStreamOrder()
         test.overviewCaptureDrainWaitsForStopAcknowledgement()
         test.spaceSnapshotMemoRules()
         test.overviewSeedsSnapshotsAtOpen()

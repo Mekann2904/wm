@@ -401,6 +401,51 @@ extension SelfTest {
         )
     }
 
+    mutating func captureStreamOrder() {
+        check(
+            CaptureManager.streamOrder(
+                startOrder: [5, 3, 5],
+                wanted: [3, 5, 9],
+                areas: [5: 60, 3: 50, 9: 100]
+            ) == [5, 3, 9],
+            "prioritized windows keep their order and duplicates are dropped"
+        )
+        check(
+            CaptureManager.streamOrder(
+                startOrder: [],
+                wanted: [1, 2, 3],
+                areas: [1: 10, 2: 30, 3: 20]
+            ) == [2, 3, 1],
+            "the remaining windows start largest first"
+        )
+        check(
+            CaptureManager.streamOrder(
+                startOrder: [],
+                wanted: [7, 4, 6, 8],
+                areas: [7: 10, 8: 10]
+            ) == [7, 8, 4, 6],
+            "ties and windows without a slot size fall back to ascending id"
+        )
+        check(
+            CaptureManager.streamOrder(
+                startOrder: [5, 99],
+                wanted: [5],
+                areas: [:]
+            ) == [5],
+            "windows that are not wanted are dropped"
+        )
+        let wanted: Set<WindowId> = [1, 2, 3, 4]
+        let ordered = CaptureManager.streamOrder(
+            startOrder: [4, 1],
+            wanted: wanted,
+            areas: [1: 50, 2: 80, 3: 20]
+        )
+        check(
+            Set(ordered) == wanted && ordered.count == wanted.count,
+            "the stream order is a permutation of the wanted windows"
+        )
+    }
+
     mutating func overviewAppearanceParity() {
         check(
             near(OverviewAppearance.backdropOpacity(progress: 1), 1),

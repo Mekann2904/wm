@@ -703,8 +703,36 @@ public final class CaptureManager {
     }
 
     private var orderedWantedIDs: [WindowId] {
-        let prioritized = startOrder.filter { wanted.contains($0) }
-        let rest = wanted.subtracting(prioritized)
-        return prioritized + rest.sorted { $0 < $1 }
+        Self.streamOrder(
+            startOrder: startOrder,
+            wanted: wanted,
+            areas: slotPixelSizes.mapValues { $0.width * $0.height }
+        )
+    }
+
+    static func streamOrder(
+        startOrder: [WindowId],
+        wanted: Set<WindowId>,
+        areas: [WindowId: Int]
+    ) -> [WindowId] {
+        var seen: Set<WindowId> = []
+        var ordered: [WindowId] = []
+        for id in startOrder where wanted.contains(id) && seen.insert(id).inserted {
+            ordered.append(id)
+        }
+        let remaining = wanted.subtracting(seen)
+        let byArea = remaining.sorted { left, right in
+            switch (areas[left], areas[right]) {
+            case let (leftArea?, rightArea?):
+                return leftArea == rightArea ? left < right : leftArea > rightArea
+            case (_?, nil):
+                return true
+            case (nil, _?):
+                return false
+            case (nil, nil):
+                return left < right
+            }
+        }
+        return ordered + byArea
     }
 }

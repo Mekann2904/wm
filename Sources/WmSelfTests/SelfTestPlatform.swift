@@ -446,6 +446,19 @@ extension SelfTest {
         )
     }
 
+    mutating func captureImageRequestSize() {
+        let slot = CaptureManager.Size(width: 436, height: 260)
+        check(
+            CaptureManager.imageRequestSize(slot: slot) == slot,
+            "an image requested before the streams stores at the card's slot size"
+        )
+        check(
+            CaptureManager.imageRequestSize(slot: nil)
+                == CaptureManager.Size(width: 160, height: 200),
+            "a card without a slot size stores its image at a plain default"
+        )
+    }
+
     mutating func overviewAppearanceParity() {
         check(
             near(OverviewAppearance.backdropOpacity(progress: 1), 1),

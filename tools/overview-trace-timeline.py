@@ -2,10 +2,11 @@
 """First-frame ramp of overview opens, read from the daemon's trace log.
 
 With `trace.enabled` in place, CaptureManager logs one `capture stream` line per
-stream it creates and one `capture frame` line per window and surface size, so once
-per open unless a window is resized. This groups those lines into opens and shows
-how long the last window's first frame took to arrive, which is what the reveal
-gate waits for.
+stream it creates, one `capture image` line per window whose image it asked for
+before the streams started, and one `capture frame` line per window and surface
+size, so once per open unless a window is resized. This groups the stream and frame
+lines into opens and shows how long the last window's first frame took to arrive,
+which is what the reveal gate waits for.
 
     python3 tools/overview-trace-timeline.py [TRACE_DIR] [--from CFATIME]
 

@@ -41,6 +41,15 @@ public final class CaptureManager {
             lock.unlock()
         }
 
+        /// A streamed frame is fresher than the image the open requested, so the stream wins.
+        func storeIfEmpty(_ image: CGImage) -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            guard latestImage == nil else { return false }
+            latestImage = image
+            return true
+        }
+
         public func image() -> CGImage? {
             lock.lock()
             defer { lock.unlock() }
@@ -128,6 +137,12 @@ public final class CaptureManager {
     private var captures: [WindowId: WindowCapture] = [:]
     private var outputs: [WindowId: StreamOutputBox] = [:]
     private let queue = DispatchQueue(label: "wm.capture", qos: .userInitiated)
+    private let imageQueue = DispatchQueue(
+        label: "wm.windowImage",
+        qos: .userInitiated,
+        attributes: .concurrent
+    )
+    private var requestedImages: Set<WindowId> = []
     private let ciContext = CIContext()
     private var activeInterval: CMTime
     private var idleInterval: CMTime
@@ -308,7 +323,9 @@ public final class CaptureManager {
         overviewOpen = open
         if open {
             openedAt = CFAbsoluteTimeGetCurrent()
+            requestedImages.removeAll()
             seedFromSnapshotCache()
+            requestFirstImages()
             enumerationSatisfied = false
             beginFill()
             if !lastEnumerated.isEmpty { syncStreams(with: lastEnumerated) }
@@ -380,19 +397,68 @@ public final class CaptureManager {
     }
 
     func installSeededSnapshots(_ seeded: [(WindowId, CGImage)]) {
-        for (id, image) in seeded where captures[id] == nil {
-            let capture = WindowCapture(
+        for (id, image) in seeded {
+            if let capture = captures[id] {
+                if capture.storeIfEmpty(image) { onFrameArrival?(id) }
+                continue
+            }
+            let created = WindowCapture(
                 windowID: id,
                 pixelWidth: image.width,
                 pixelHeight: image.height,
                 streamWidth: 0,
                 streamHeight: 0
             )
-            capture.store(image)
-            captures[id] = capture
+            created.store(image)
+            captures[id] = created
             onFrameArrival?(id)
         }
         seededIDs.formUnion(seeded.map(\.0))
+    }
+
+    /// ScreenCaptureKit starts the streams one after another, so the card that waits for one shows
+    /// nothing until then. Ask for every card's image before the first stream of this open, and let
+    /// a window that cannot be imaged keep today's path: its card waits for its stream.
+    private func requestFirstImages() {
+        let open = openedAt
+        for id in orderedWantedIDs {
+            let size = Self.imageRequestSize(slot: slotPixelSizes[id])
+            if captures[id] == nil {
+                captures[id] = WindowCapture(
+                    windowID: id,
+                    pixelWidth: size.width,
+                    pixelHeight: size.height,
+                    streamWidth: size.width,
+                    streamHeight: size.height
+                )
+            }
+            guard requestedImages.insert(id).inserted else { continue }
+            imageQueue.async { [weak self] in
+                let image = Self.windowImage(for: id, width: size.width, height: size.height)
+                DispatchQueue.main.async {
+                    self?.firstImageLanded(id, image: image, open: open)
+                }
+            }
+        }
+    }
+
+    private func firstImageLanded(_ id: WindowId, image: CGImage?, open: CFAbsoluteTime?) {
+        if overviewOpen, openedAt == open, let image, let capture = captures[id],
+            capture.storeIfEmpty(image)
+        {
+            onFrameArrival?(id)
+        }
+        let after = open.map { Trace.ms($0) } ?? "-"
+        Trace.log(
+            "capture image id=\(id) ok=\(image != nil) "
+                + "w=\(image?.width ?? 0) h=\(image?.height ?? 0) after_ms=\(after)"
+        )
+    }
+
+    /// The stored size of a card's first image: the card's slot, or a plain default before the
+    /// engine has laid the card out.
+    static func imageRequestSize(slot: Size?) -> Size {
+        slot ?? Size(width: 160, height: 200)
     }
 
     static func downscale(_ image: CGImage, toWidth width: Int, height: Int) -> CGImage {
@@ -411,6 +477,42 @@ public final class CaptureManager {
         bitmap.interpolationQuality = .high
         bitmap.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
         return bitmap.makeImage() ?? image
+    }
+
+    /// `CGWindowListCreateImage` is obsoleted in the SDK, so it is resolved by name at run time. A
+    /// system that drops the symbol keeps today's path: the cards wait for their streams.
+    private typealias WindowImageFunction =
+        @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+
+    private static let windowImageFunction: WindowImageFunction? = {
+        // `RTLD_DEFAULT` is `(void *) -2`; the SDK's macro does not import into Swift.
+        let searchAllImages = UnsafeMutableRawPointer(bitPattern: -2)
+        guard let symbol = dlsym(searchAllImages, "CGWindowListCreateImage") else {
+            FileHandle.standardError.write(
+                Data(
+                    "[wm] CGWindowListCreateImage is not available; the cards wait for their streams\n"
+                        .utf8
+                )
+            )
+            return nil
+        }
+        return unsafeBitCast(symbol, to: WindowImageFunction.self)
+    }()
+
+    /// The call captures the window at its native resolution. The card only shows the stored size,
+    /// and keeping the full one alive past the downscale costs tens of MB per window.
+    static func windowImage(for id: WindowId, width: Int, height: Int) -> CGImage? {
+        guard let windowImageFunction else { return nil }
+        guard
+            let raw = windowImageFunction(
+                .null,
+                CGWindowListOption.optionIncludingWindow.rawValue,
+                CGWindowID(truncatingIfNeeded: id),
+                CGWindowImageOption.boundsIgnoreFraming.rawValue
+                    | CGWindowImageOption.bestResolution.rawValue
+            )
+        else { return nil }
+        return downscale(raw.takeRetainedValue(), toWidth: width, height: height)
     }
 
     private func stopAllStreams() {

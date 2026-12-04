@@ -631,6 +631,10 @@ extension SelfTest {
             "border scales with the preview"
         )
         check(
+            OverviewAppearance.borderWidth(size: 0, scale: 4) == 0,
+            "a border of size 0 draws no ring at any scale"
+        )
+        check(
             OverviewAppearance.cornerRadius(radius: 10, scale: 0.5) == 5,
             "corner radius scales with the preview"
         )

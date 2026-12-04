@@ -30,8 +30,9 @@ public enum OverviewAppearance {
 
     static let drawsWorkspaceChrome = false
 
+    // A border of size 0 is no border; any other size keeps 2 px so a shrunken preview stays ringed.
     static func borderWidth(size: Double, scale: Double) -> CGFloat {
-        CGFloat(max(2, (size * scale).rounded()))
+        CGFloat(size == 0 ? 0 : max(2, (size * scale).rounded()))
     }
 
     static func cornerRadius(radius: Double, scale: Double) -> CGFloat {

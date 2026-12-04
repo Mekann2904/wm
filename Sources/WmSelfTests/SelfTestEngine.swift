@@ -2368,6 +2368,7 @@ extension SelfTest {
         check(engine.focusWindow(at: over62, surfaces: { [] }) == nil && engine.focusedWindowID == 62,
               "pointer poll: a pointer over the focused window has nothing to follow")
         engine.store.activeWorkspace(for: a.id)!.state.columns = [[61]]
+        engine.store.activeWorkspace(for: a.id)!.state.focused = 61
         engine.relayout(monitor: a, animated: false)
         engine.focusedWindowID = 61
         check(engine.focusWindow(at: over62, surfaces: { [] }) == nil && engine.focusedWindowID == 61,

@@ -184,6 +184,7 @@ extension SelfTest {
         let home = engine.store.activeWorkspace(for: monitor.id)!
         Model.remove(&home.state, leaving.windowID, policy: engine.modelPolicy())
         home.floating[leavingFloating.windowID] = nil
+        home.state.focused = nil
         let before = transitions.published.count
         check(engine.switchWorkspace(monitorID: monitor.id, toIndex: 1) == .applied,
               "a draining switch off an empty workspace applies")

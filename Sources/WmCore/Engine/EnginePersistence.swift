@@ -600,8 +600,13 @@ extension Engine {
             )
         }
 
-        for (id, where_) in floatingAssignments where where_.monitor == monitor.id {
-            let frame = (lastApplied[id] ?? catalog.records[id]?.frame ?? Box())
+        for (id, assignment) in floatingAssignments where assignment.monitor == monitor.id {
+            // A float parked with its workspace has the park frame in lastApplied; the frame
+            // it was parked from is the one its workspace keeps.
+            let kept = assignment.index >= 0 && workspaces.indices.contains(assignment.index)
+                ? workspaces[assignment.index].floating[id]
+                : workspaces.first { $0.floating[id] != nil }?.floating[id]
+            let frame = (kept ?? lastApplied[id] ?? catalog.records[id]?.frame ?? Box())
                 .clamped(into: area)
             applyFrame(id, frame)
         }

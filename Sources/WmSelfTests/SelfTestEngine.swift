@@ -2167,6 +2167,39 @@ extension SelfTest {
         )
     }
 
+    mutating func shutdownRestoresAParkedFloatToItsSavedFrame() {
+        let monitor = MonitorInfo(
+            id: 1,
+            workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+            frame: Box(x: 0, y: 0, width: 1000, height: 800)
+        )
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        engine.stateWriter = StateWriter { _ in true }
+        let saved = Box(x: 300, y: 200, width: 400, height: 300)
+        let element = AXUIElementCreateSystemWide()
+        let record = WindowRecord(
+            windowID: WindowId(30), pid: 111, element: element, appElement: element,
+            ownerName: "kitty", title: "", classification: .tiled, frame: saved)
+        record.tilingMode = .userFloating
+        engine.catalog.register(record)
+        _ = engine.store.ensureWorkspace(id: 2, for: monitor.id)
+        engine.store.workspaces(for: monitor.id)[1].floating[WindowId(30)] = saved
+        engine.applyFrame(WindowId(30), saved, on: monitor.id)
+        engine.park(monitorID: monitor.id, workspaceIndex: 1)
+        check(
+            engine.parker.isParked(engine.lastApplied[WindowId(30)] ?? Box(), monitors: engine.store.monitors),
+            "fixture: the float of the inactive workspace is parked"
+        )
+        engine.shutdownRestore()
+        let area = engine.tilingArea(for: monitor)
+        let restored = engine.lastApplied[WindowId(30)] ?? Box()
+        check(
+            restored == saved.clamped(into: area)
+                && !engine.parker.isParked(restored, monitors: engine.store.monitors),
+            "shutdown brings a parked float back to the frame its workspace saved, not to the park corner pushed into the area (got \(restored))"
+        )
+    }
+
     mutating func parkedWindowKeptByThePlatformIsNotDrift() {
         let monitor = MonitorInfo(
             id: 1,

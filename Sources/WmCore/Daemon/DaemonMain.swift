@@ -279,6 +279,13 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    // A display id a script kept goes stale when the display is unplugged and plugged back in;
+    // the engine would answer "unchanged", which reads as success.
+    private func staleDisplay(_ monitorID: MonitorId?, _ command: String) -> Ipc.Response? {
+        guard let monitorID, engine.store.monitor(with: monitorID) == nil else { return nil }
+        return .failure("\(command): display \(monitorID) is not connected; nothing changed")
+    }
+
     private func answer(_ outcome: Engine.MutationOutcome, _ command: String) -> Ipc.Response {
         switch outcome {
         case .applied, .unchanged: return .success()
@@ -314,6 +321,9 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
                 guard let id = UInt64(first) else {
                     return .failure("focus: unknown direction `\(first)`")
                 }
+                guard engine.catalog.records[id] != nil else {
+                    return .failure("focus: no window has id \(id)")
+                }
                 return answer(engine.focusWindow(id), request.command)
             }
 
@@ -330,6 +340,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
                 }
                 monitorID = parsed
             }
+            if let stale = staleDisplay(monitorID, request.command) { return stale }
             switch first {
             case "next":
                 return answer(engine.switchToWorkspace(target: .next, monitorID: monitorID), request.command)
@@ -402,6 +413,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
                 monitorID = parsed
                 targetArgs = Array(args[0..<flagIndex])
             }
+            if let stale = staleDisplay(monitorID, request.command) { return stale }
             guard let target = targetArgs.first else { return .failure("columns requires 2|3|4|next|prev") }
             switch target {
             case "next":

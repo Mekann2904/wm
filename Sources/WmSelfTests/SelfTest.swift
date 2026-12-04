@@ -407,6 +407,7 @@ public struct SelfTest {
         test.managedDisplaySnapshotDecoding()
         test.unknownTopologyPreservesModelsWithoutAuthorizingWork()
         test.suspendedCommandsAnswerFailure()
+        test.staleDisplayAndWindowIDsAnswerFailure()
         test.commandOutcomeMatchesWhatItWrote()
         test.topologyConfirmationKeepsItsDeadlineAndRejectsFlaps()
         test.selfTestEngineIgnoresTheSessionPointer()

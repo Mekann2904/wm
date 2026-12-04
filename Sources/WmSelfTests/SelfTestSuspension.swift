@@ -42,4 +42,32 @@ extension SelfTest {
         let resumed = delegate.perform(Ipc.Request(command: "pan", args: ["+1"]))
         check(resumed.ok, "the same command answers success once the display resumes")
     }
+
+    mutating func staleDisplayAndWindowIDsAnswerFailure() {
+        let a = Self.isolatedDisplay(931, x: 400_000)
+        let delegate = DaemonDelegate(load: ConfigLoad(), configPath: "", monitors: [a])
+        let engine = delegate.engine
+        engine.activeSpaceID = 5
+        engine.spaceOfDisplay = [a.id: 5]
+        engine.stateWriter = StateWriter { _ in true }
+        let stale = [
+            Ipc.Request(command: "workspace", args: ["2", "--monitor", "4242"]),
+            Ipc.Request(command: "workspace", args: ["next", "--monitor", "4242"]),
+            Ipc.Request(command: "columns", args: ["3", "--monitor", "4242"]),
+        ]
+        for request in stale {
+            let response = delegate.perform(request)
+            check(
+                !response.ok && response.error?.contains("4242") == true,
+                "\(request.command) addressed to a display that is not connected answers failure naming it"
+            )
+        }
+        let missing = delegate.perform(Ipc.Request(command: "focus", args: ["12345"]))
+        check(
+            !missing.ok && missing.error?.contains("12345") == true,
+            "focus with a window id no window has answers failure naming it"
+        )
+        let live = delegate.perform(Ipc.Request(command: "workspace", args: ["2", "--monitor", "931"]))
+        check(live.ok, "a command addressed to a connected display still succeeds")
+    }
 }

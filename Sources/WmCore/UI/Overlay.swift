@@ -317,7 +317,12 @@ final class OverviewCoordinator: OverviewPresenting {
         guard isOpen, panels.values.contains(where: { $0.alphaValue == 0 }) else { return }
         let wanted = engine.capture.wanted
         let ready = engine.capture.firstFrameWindowIDs()
-        let gate = OverviewAppearance.revealGateWanted(all: wanted, activeWorkspace: presentedActiveWorkspace())
+        let refused = engine.capture.imageRefused.intersection(wanted)
+        let gate = OverviewAppearance.revealGateWanted(
+            all: wanted,
+            activeWorkspace: presentedActiveWorkspace(),
+            imageRefused: refused
+        )
         guard OverviewAppearance.contentReadyToPresent(
             wanted: gate, ready: ready, timedOut: timedOut
         ) else { return }
@@ -343,7 +348,7 @@ final class OverviewCoordinator: OverviewPresenting {
         Trace.log(
             "overview reveal monitor=\(reveal.monitor) after_ms=\(Int(reveal.afterMs)) "
                 + "timed_out=\(timedOut) active_ready=\(reveal.activeReady)/\(reveal.activeTotal) "
-                + "ready=\(reveal.ready)/\(reveal.wanted)"
+                + "ready=\(reveal.ready)/\(reveal.wanted) refused=\(refused.count)"
         )
     }
 
@@ -485,6 +490,10 @@ final class OverviewCoordinator: OverviewPresenting {
             origin,
             progress
         )
+    }
+
+    func noteCaptureRefused() {
+        revealWhenContentReady(timedOut: false)
     }
 
     func noteCaptureFrame(id: WindowId) {

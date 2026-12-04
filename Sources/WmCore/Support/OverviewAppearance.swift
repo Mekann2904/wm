@@ -13,12 +13,15 @@ public enum OverviewAppearance {
 
     /// The windows whose first thumbnails hold the overview back: the presented
     /// monitor's active workspace, or every wanted window when there is none.
+    /// A card whose image request was refused cannot hold the reveal back: its stream may
+    /// still fill it after the reveal, or never come, as for a window on another Space.
     static func revealGateWanted(
         all wanted: Set<WindowId>,
-        activeWorkspace: Set<WindowId>?
+        activeWorkspace: Set<WindowId>?,
+        imageRefused: Set<WindowId> = []
     ) -> Set<WindowId> {
-        guard let activeWorkspace else { return wanted }
-        return wanted.intersection(activeWorkspace)
+        let gate = activeWorkspace.map { wanted.intersection($0) } ?? wanted
+        return gate.subtracting(imageRefused)
     }
 
     static func backdropOpacity(progress _: Double) -> Double {

@@ -75,6 +75,7 @@ public struct SelfTest {
         test.captureThumbnailBudget()
         test.captureStreamOrder()
         test.captureImageRequestSize()
+        test.captureRefusedImageLeavesTheRevealGate()
         test.overviewCaptureDrainWaitsForStopAcknowledgement()
         test.spaceSnapshotMemoRules()
         test.overviewSeedsSnapshotsAtOpen()

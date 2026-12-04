@@ -130,6 +130,10 @@ public final class CaptureManager {
         attributes: .concurrent
     )
     private var requestedImages: Set<WindowId> = []
+    /// The cards of this open whose first image was refused and that no seed or stream
+    /// frame has filled since. Main thread only.
+    private(set) var imageRefused: Set<WindowId> = []
+    var onImageRefused: (() -> Void)?
     private let ciContext = CIContext()
     private var activeInterval: CMTime
     private var idleInterval: CMTime
@@ -297,6 +301,7 @@ public final class CaptureManager {
         if open {
             openedAt = CFAbsoluteTimeGetCurrent()
             requestedImages.removeAll()
+            imageRefused.removeAll()
             seedFromSnapshotCache()
             requestFirstImages()
             enumerationSatisfied = false
@@ -332,7 +337,7 @@ public final class CaptureManager {
     func installSeededSnapshots(_ seeded: [(WindowId, CGImage)]) {
         for (id, image) in seeded {
             if let capture = captures[id] {
-                if capture.storeIfEmpty(image) { onFrameArrival?(id) }
+                if capture.storeIfEmpty(image) { imageArrived(id) }
                 continue
             }
             let created = WindowCapture(
@@ -344,15 +349,15 @@ public final class CaptureManager {
             )
             created.store(image)
             captures[id] = created
-            onFrameArrival?(id)
+            imageArrived(id)
         }
         seededIDs.formUnion(seeded.map(\.0))
     }
 
     /// ScreenCaptureKit starts the streams one after another, so the card that waits for one shows
-    /// nothing until then. Ask for every card's image before the first stream of this open, and let
-    /// a window that cannot be imaged keep today's path: its card waits for its stream.
-    private func requestFirstImages() {
+    /// nothing until then. Ask for every card's image before the first stream of this open. A card
+    /// whose image is refused leaves the reveal gate; its stream can still fill it after the reveal.
+    func requestFirstImages() {
         let open = openedAt
         for id in orderedWantedIDs {
             let size = Self.imageRequestSize(slot: slotPixelSizes[id])
@@ -376,16 +381,27 @@ public final class CaptureManager {
     }
 
     private func firstImageLanded(_ id: WindowId, image: CGImage?, open: CFAbsoluteTime?) {
-        if overviewOpen, openedAt == open, let image, let capture = captures[id],
-            capture.storeIfEmpty(image)
-        {
-            onFrameArrival?(id)
+        if overviewOpen, openedAt == open {
+            noteFirstImage(id, image)
         }
         let after = open.map { Trace.ms($0) } ?? "-"
         Trace.log(
-            "capture image id=\(id) ok=\(image != nil) "
+            "capture image id=\(id) ok=\(image != nil) refused=\(imageRefused.contains(id)) "
                 + "w=\(image?.width ?? 0) h=\(image?.height ?? 0) after_ms=\(after)"
         )
+    }
+
+    func noteFirstImage(_ id: WindowId, _ image: CGImage?) {
+        if let image {
+            if let capture = captures[id], capture.storeIfEmpty(image) { imageArrived(id) }
+        } else if captures[id]?.image() == nil, imageRefused.insert(id).inserted {
+            onImageRefused?()
+        }
+    }
+
+    func imageArrived(_ id: WindowId) {
+        imageRefused.remove(id)
+        onFrameArrival?(id)
     }
 
     /// The stored size of a card's first image: the card's slot, or a plain default before the
@@ -619,7 +635,7 @@ public final class CaptureManager {
             }
             capture.store(cgImage)
             DispatchQueue.main.async {
-                owner.onFrameArrival?(capture.windowID)
+                owner.imageArrived(capture.windowID)
             }
         }
 

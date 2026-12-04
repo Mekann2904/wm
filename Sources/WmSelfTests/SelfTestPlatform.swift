@@ -444,6 +444,46 @@ extension SelfTest {
         )
     }
 
+    mutating func captureRefusedImageLeavesTheRevealGate() {
+        let manager = CaptureManager(activeIntervalMs: 33, idleIntervalMs: 2000)
+        let refused = WindowId(991_083)
+        let imaged = WindowId(991_084)
+        var arrivals: [WindowId] = []
+        var refusals = 0
+        manager.onFrameArrival = { arrivals.append($0) }
+        manager.onImageRefused = { refusals += 1 }
+        manager.wanted = [refused, imaged]
+        manager.requestFirstImages()
+        manager.noteFirstImage(refused, nil)
+        check(manager.imageRefused == [refused] && refusals == 1,
+              "a refused first image is reported once for its open")
+        manager.noteFirstImage(refused, nil)
+        check(refusals == 1, "a second refusal of the same card is not news")
+        manager.noteFirstImage(imaged, Self.plainImage(width: 120, height: 80))
+        check(manager.firstFrameWindowIDs() == [imaged] && manager.imageRefused == [refused],
+              "an image that lands makes its card ready and leaves the refused card refused")
+        manager.capture(for: refused)?.store(Self.plainImage(width: 120, height: 80))
+        manager.imageArrived(refused)
+        check(manager.imageRefused.isEmpty && arrivals == [imaged, refused],
+              "a stream frame for a refused card puts it back in play")
+        manager.noteFirstImage(refused, nil)
+        check(manager.imageRefused.isEmpty, "a card that holds an image is never refused")
+
+        let wanted: Set<WindowId> = [refused, imaged]
+        let gate = OverviewAppearance.revealGateWanted(
+            all: wanted, activeWorkspace: wanted, imageRefused: [refused])
+        check(gate == [imaged], "the reveal gate leaves out the card whose image was refused")
+        check(
+            OverviewAppearance.contentReadyToPresent(wanted: gate, ready: [imaged], timedOut: false),
+            "the overview reveals without waiting for the refused card"
+        )
+        check(
+            OverviewAppearance.revealGateWanted(all: wanted, activeWorkspace: nil, imageRefused: [991_085])
+                == wanted,
+            "a refusal outside the wanted set changes nothing"
+        )
+    }
+
     mutating func overviewAppearanceParity() {
         check(
             near(OverviewAppearance.backdropOpacity(progress: 1), 1),

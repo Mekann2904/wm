@@ -130,6 +130,9 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         engine.capture.onFrameArrival = { [weak overlay] id in
             overlay?.noteCaptureFrame(id: id)
         }
+        engine.capture.onImageRefused = { [weak overlay] in
+            overlay?.noteCaptureRefused()
+        }
     }
 
     func noteConfigIssues(_ issues: [ConfigIssue]) {

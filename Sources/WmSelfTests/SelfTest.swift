@@ -200,6 +200,7 @@ public struct SelfTest {
         test.insertionDestinationRules()
         test.overviewZoneDecisions()
         test.capsLockKeyPolicy()
+        test.tapCallbackReturnsTheBorrowedEvent()
         test.capsOverlayReleaseUnpinsTheReleasedWindow()
         test.capsOverlayEngineGates()
         test.capsOverlayRetreatRules()

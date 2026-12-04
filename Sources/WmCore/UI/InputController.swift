@@ -155,11 +155,7 @@ final class InputController: InputExtensionClaiming {
             options: .defaultTap,
             eventsOfInterest: CGEventMask(mask),
             callback: { _, type, event, userInfo in
-                guard let userInfo else { return nil }
-                let controller = Unmanaged<InputController>
-                    .fromOpaque(userInfo)
-                    .takeUnretainedValue()
-                return controller.handle(type: type, event: event)
+                InputController.relay(type: type, event: event, userInfo: userInfo)
             },
             userInfo: refcon
         ) else {
@@ -248,7 +244,21 @@ final class InputController: InputExtensionClaiming {
         tap = nil
     }
 
-    private func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+    /// The tap lends the callback its event (+0). Returning it retained leaked one
+    /// CGEvent per key, click and pointer sample: 428,376 of them, 435 MB, in a daemon
+    /// that had run for a day.
+    static func relay(
+        type: CGEventType,
+        event: CGEvent,
+        userInfo: UnsafeMutableRawPointer?
+    ) -> Unmanaged<CGEvent>? {
+        guard let userInfo else { return nil }
+        let controller = Unmanaged<InputController>.fromOpaque(userInfo).takeUnretainedValue()
+        return controller.handle(type: type, event: event) ? Unmanaged.passUnretained(event) : nil
+    }
+
+    /// True passes the event on to the session; false swallows it.
+    private func handle(type: CGEventType, event: CGEvent) -> Bool {
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
             FileHandle.standardError.write(
@@ -258,11 +268,11 @@ final class InputController: InputExtensionClaiming {
             eisuPressedAt = nil
             eisuChordUsed = false
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
-            return Unmanaged.passRetained(event)
+            return true
         case .flagsChanged:
             if event.getIntegerValueField(.eventSourceUserData) == Self.capsResendTag {
                 handleOptionTap(event: event)
-                return Unmanaged.passRetained(event)
+                return true
             }
             if UInt16(event.getIntegerValueField(.keyboardEventKeycode)) == Self.capsLockKeyCode {
                 let chord = keyMap.request(keyCode: Self.capsLockKeyCode, modifiers: ChordModifiers(flags: event.flags))
@@ -274,10 +284,10 @@ final class InputController: InputExtensionClaiming {
                 if caps.toggle, event.flags.contains(.maskAlphaShift) || !Self.capsLatchResetWorks, let chord {
                     keyHandler?(chord)
                 }
-                if caps.consume { return nil }
+                if caps.consume { return false }
             }
             handleOptionTap(event: event)
-            return Unmanaged.passRetained(event)
+            return true
         case .keyUp:
             if let hold = holds.spec,
                 UInt16(event.getIntegerValueField(.keyboardEventKeycode)) == hold.keyCode,
@@ -292,7 +302,7 @@ final class InputController: InputExtensionClaiming {
                     Self.resendEisuTap(keyCode: hold.keyCode)
                 }
             }
-            return Unmanaged.passRetained(event)
+            return true
         case .keyDown:
             let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
             if event.flags.contains(.maskCommand), !event.flags.contains(.maskAlternate),
@@ -308,7 +318,7 @@ final class InputController: InputExtensionClaiming {
             if let hold = holds.spec, keyCode == hold.keyCode,
                 event.getIntegerValueField(.eventSourceUserData) == Self.eisuResendTag
             {
-                return Unmanaged.passRetained(event)
+                return true
             }
             let wasHeld = eisuHeld
             let eisu = Self.eisuDecision(
@@ -326,22 +336,22 @@ final class InputController: InputExtensionClaiming {
             if eisuHeld, keyCode != holds.spec?.keyCode { eisuChordUsed = true }
             if let request = eisu.request {
                 keyHandler?(request)
-                return nil
+                return false
             }
-            if eisu.consume { return nil }
+            if eisu.consume { return false }
             optionWatch.chordUsed()
             guard let request = keyMap.request(keyCode: keyCode, modifiers: ChordModifiers(flags: event.flags)) else {
-                return Unmanaged.passRetained(event)
+                return true
             }
             FileHandle.standardError.write(
                 Data("[wm] key chord: \(request.command) \(request.args.joined(separator: " "))\n".utf8)
             )
             keyHandler?(request)
-            return nil
+            return false
         case .scrollWheel:
             optionWatch.chordUsed()
             guard Self.wheelConsumes(pointers.spec, flags: event.flags) else {
-                return Unmanaged.passRetained(event)
+                return true
             }
             let step = Self.wheelStep(
                 dx: Int(event.getIntegerValueField(.scrollWheelEventDeltaAxis2)),
@@ -351,23 +361,23 @@ final class InputController: InputExtensionClaiming {
                 pendingSteps += step
                 scheduleFlush()
             }
-            return nil
+            return false
         case .leftMouseDown, .rightMouseDown:
             optionWatch.chordUsed()
             let point = Point(x: event.location.x, y: event.location.y)
             engine?.notePointerSelection(at: point, systemPicker: systemGestureOverlayActive)
             inputExtension?.releaseFocusHold()
             guard Self.clickConsumes(pointers.spec, flags: event.flags), let pointer = pointers.spec else {
-                return Unmanaged.passRetained(event)
+                return true
             }
             if let request = pointer.click(type == .rightMouseDown, event.flags.contains(.maskShift)) {
                 keyHandler?(request)
             }
-            return nil
+            return false
         case .leftMouseDragged:
-            return Unmanaged.passRetained(event)
+            return true
         case .leftMouseUp:
-            return Unmanaged.passRetained(event)
+            return true
         case .mouseMoved:
             let location = event.location
             let point = Point(x: location.x, y: location.y)
@@ -381,16 +391,16 @@ final class InputController: InputExtensionClaiming {
                 overviewZoneArmed = zone.armed
                 if zone.trigger {
                     keyHandler?(Ipc.Request(command: "overview", args: ["toggle"]))
-                    return Unmanaged.passRetained(event)
+                    return true
                 }
             }
             if systemGestureOverlayActive || inputExtension?.holdsFocus() == true {
-                return Unmanaged.passRetained(event)
+                return true
             }
             engine?.focusWindow(at: point)
-            return Unmanaged.passRetained(event)
+            return true
         default:
-            return Unmanaged.passRetained(event)
+            return true
         }
     }
 

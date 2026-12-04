@@ -56,7 +56,9 @@ extension Engine {
     func focusWindow(at point: Point, surfaces: () -> [AXKernel.ScreenSurface]) -> WindowId? {
         defer { commit(at: .command) }
         func bail(_ why: String) -> WindowId? {
-            Trace.log("follow-mouse bail \(why) point=(\(Int(point.x)),\(Int(point.y)))")
+            if followMouseBails.shouldLog(why, at: clock()) {
+                Trace.log("follow-mouse bail \(why) point=(\(Int(point.x)),\(Int(point.y)))")
+            }
             return nil
         }
         guard let monitor = store.monitor(at: point) else { return bail("no-monitor") }
@@ -134,8 +136,25 @@ extension Engine {
             return bail("popup-blocked")
         }
         Trace.log("follow-mouse focus id=\(target) point=(\(Int(point.x)),\(Int(point.y)))")
+        followMouseBails.reset()
         guard requestFocus(target).didApply else { return bail("rejected-focus") }
         return focusedWindowID
+    }
+
+    // The pointer poll and every mouseMoved event ask whether the window under the pointer takes
+    // focus; most of the time the answer is a bail for the same reason as a moment ago. One line
+    // per reason per second keeps a day of trace in the log instead of a morning.
+    struct FollowMouseBails {
+        static let interval: CFAbsoluteTime = 1
+        private var logged: [String: CFAbsoluteTime] = [:]
+
+        mutating func shouldLog(_ why: String, at now: CFAbsoluteTime) -> Bool {
+            if let last = logged[why], now - last < Self.interval { return false }
+            logged[why] = now
+            return true
+        }
+
+        mutating func reset() { logged = [:] }
     }
 
     enum EngineFocusSupport {

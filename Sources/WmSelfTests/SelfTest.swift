@@ -266,6 +266,7 @@ public struct SelfTest {
         test.shutdownUnparksThePanelWindows()
         test.shutdownUnparksTheWindowsOfOtherSpaces()
         test.shutdownUnparksAMinimizedMember()
+        test.repeatedFollowMouseBailIsOneTraceLinePerSecond()
         test.raiseOrderContract()
         test.dropJudgingFollowsCursor()
         test.followMouseMemoRebuildRules()

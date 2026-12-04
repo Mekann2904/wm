@@ -228,6 +228,7 @@ final class Engine {
     var frameEvidenceVersion: UInt = 0
     var followMouseMemo: (key: EngineFocusSupport.FollowMouseKey, context: EngineFocusSupport.FollowMouseContext)?
     var followMouseProbe: (point: Point, key: EngineFocusSupport.FollowMouseKey)?
+    var followMouseBails = FollowMouseBails()
     private var lastLayoutBoxOwners: [MonitorId: Set<WindowId>] = [:]
 
     func notePublishedBoxes(_ boxes: [WindowId: Box], for monitor: MonitorInfo) {

@@ -2332,6 +2332,43 @@ extension SelfTest {
         )
     }
 
+    mutating func repeatedFollowMouseBailIsOneTraceLinePerSecond() {
+        let monitor = MonitorInfo(
+            id: 1,
+            workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+            frame: Box(x: 0, y: 0, width: 1000, height: 800)
+        )
+        var config = Config()
+        config.panel.apps = []
+        var now: CFAbsoluteTime = 100
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor], clock: { now })
+        engine.stateWriter = StateWriter { _ in true }
+        guard let path = Trace.destinationOverride?.logPath else {
+            check(false, "fixture: the self-test trace has a fixture destination")
+            return
+        }
+        func traceText() -> String {
+            let attributed = try? FileManager.default.attributesOfItem(atPath: path)
+            guard (attributed?[.size] as? Int) ?? 0 > 0 else { return "" }
+            return (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
+        }
+        func bailLines(since start: Int) -> Int {
+            traceText().dropFirst(start).split(separator: "\n").filter { $0.contains("follow-mouse bail") }.count
+        }
+        let before = traceText().count
+        let gap = Point(x: monitor.frame.x + 10, y: monitor.frame.y + 10)
+        // A second of pointer travel through the gaps: ten polls and a mouseMoved between each.
+        for step in 0..<10 {
+            now = 100 + Double(step) / 10
+            engine.focusWindow(at: gap, surfaces: { [] })
+            engine.focusWindow(at: Point(x: gap.x + Double(step), y: gap.y), surfaces: { [] })
+        }
+        check(bailLines(since: before) == 1, "a bail for one reason is one trace line a second, however often the pointer asks (wrote \(bailLines(since: before)))")
+        now = 101
+        engine.focusWindow(at: gap, surfaces: { [] })
+        check(bailLines(since: before) == 2, "the same bail is logged again once a second has passed (wrote \(bailLines(since: before)))")
+    }
+
     mutating func parkedWindowKeptByThePlatformIsNotDrift() {
         let monitor = MonitorInfo(
             id: 1,

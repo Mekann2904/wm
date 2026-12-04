@@ -130,6 +130,22 @@ private func calendarItemRules(_ test: inout SelfTest) {
             && item.month == thisMonth,
         "a calendar body is 456 pt tall and its month arrows step one month while Today returns to this month"
     )
+
+    var rolling = CalendarItem(timeZone: utc)
+    rolling.frame = NSRect(x: 0, y: 0, width: 520, height: 500)
+    let newYear = Date(timeIntervalSince1970: 1_767_225_600)
+    rolling.refresh(now: newYear)
+    test.check(
+        rolling.month == BarCalendarSpec(year: 2026, month: 1),
+        "a calendar left open over a month boundary rolls to the new month (got \(rolling.month))"
+    )
+    rolling.press(.left, at: previous)
+    let chosen = rolling.month
+    rolling.refresh(now: newYear.addingTimeInterval(40 * 86_400))
+    test.check(
+        rolling.month == chosen,
+        "a month chosen with the arrows stays chosen across refreshes (got \(rolling.month), kept \(chosen))"
+    )
     test.check(
         CalendarItem().popupTitle == PopupTitle(symbol: "calendar.badge.clock", label: "Calendar"),
         "the calendar body titles the popup Calendar"

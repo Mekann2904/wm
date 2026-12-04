@@ -14,6 +14,8 @@ final class CalendarItem: NSView, BarItem {
     private(set) var month: BarCalendarSpec
     private var weeks: [[Int?]]
     private let timeZone: TimeZone
+    // True while the view shows today's month, which each tick may move; the arrows end it.
+    private var followsToday = true
 
     init(timeZone: TimeZone = .current) {
         month = Self.currentMonth(timeZone: timeZone)
@@ -24,7 +26,14 @@ final class CalendarItem: NSView, BarItem {
 
     required init?(coder: NSCoder) { fatalError("unsupported") }
 
-    func refresh() {
+    func refresh(now: Date = Date()) {
+        if followsToday {
+            let current = Self.currentMonth(timeZone: timeZone, now: now)
+            if current != month {
+                month = current
+                weeks = BarCalendar.monthGrid(month, timeZone: timeZone)
+            }
+        }
         needsDisplay = true
     }
 
@@ -211,10 +220,13 @@ final class CalendarItem: NSView, BarItem {
         guard button == .left else { return }
         if todayFrame.contains(point) {
             month = Self.currentMonth(timeZone: timeZone)
+            followsToday = true
         } else if previousFrame.contains(point) {
             month = BarCalendar.offset(month, byMonths: -1, timeZone: timeZone)
+            followsToday = false
         } else if nextFrame.contains(point) {
             month = BarCalendar.offset(month, byMonths: 1, timeZone: timeZone)
+            followsToday = false
         } else {
             return
         }

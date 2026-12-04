@@ -43,6 +43,9 @@ struct OptionTapWatch {
     }
 
     mutating func timerFired(at _: CFAbsoluteTime) -> Step {
+        // A press that began inside the window ends it: released quickly it is the next tap of
+        // the sequence, held it drops what came before, and either way the release decides.
+        guard !isPressed else { return .idle }
         let pending = count
         count = 0
         return pending == 0 ? .idle : .fire(pending)

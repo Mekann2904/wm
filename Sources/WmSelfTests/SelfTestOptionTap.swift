@@ -141,6 +141,18 @@ extension SelfTest {
                 + "fire 3 at 0.80 s"
         )
 
+        var straddling = OptionTapWatch()
+        straddling.optionPressed(at: 0)
+        _ = straddling.optionReleased(at: 0.1, awaitThird: false)
+        straddling.optionPressed(at: 0.35)
+        let windowEnd = straddling.timerFired(at: 0.4)
+        let secondTapLate = straddling.optionReleased(at: 0.45, awaitThird: false)
+        check(
+            windowEnd == .idle && secondTapLate == .fire(2),
+            "a second tap pressed inside the \(window) s window and released after it is still a double tap: "
+                + "the window's end at 0.40 s waits for the press from 0.35 s, which releases 2 at 0.45 s"
+        )
+
         var longPress = OptionTapWatch()
         longPress.optionPressed(at: 0)
         _ = longPress.optionReleased(at: 0.1, awaitThird: true)

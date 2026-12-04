@@ -2,6 +2,37 @@
 import Foundation
 
 extension SelfTest {
+    mutating func directionChordThatCannotMoveKeepsTheKeyboardFocus() {
+        let internalDisplay = MonitorInfo(
+            id: 901, workArea: Box(x: 100_000, y: 56, width: 2560, height: 1608),
+            frame: Box(x: 100_000, width: 2560, height: 1664)
+        )
+        let external = MonitorInfo(
+            id: 902, workArea: Box(x: 102_560, y: 552, width: 3840, height: 2103),
+            frame: Box(x: 102_560, y: 552, width: 3840, height: 2160)
+        )
+        let internalWindow = Self.isolatedRecord(997_111, on: internalDisplay, space: 3)
+        let externalWindow = Self.isolatedRecord(997_112, on: external, space: 1027)
+        let engine = Self.isolatedEngine(config: Config(), monitors: [internalDisplay, external])
+        engine.activeSpaceID = 3
+        engine.spaceOfDisplay = [internalDisplay.id: 3, external.id: 1027]
+        engine.readPointerLocation = { Point(x: external.workArea.x + 100, y: external.workArea.y + 100) }
+        engine.stateWriter = StateWriter { _ in true }
+        for record in [internalWindow, externalWindow] { engine.catalog.register(record) }
+        engine.store.activeWorkspace(for: internalDisplay.id)!.state =
+            WorkspaceState(columns: [[internalWindow.windowID]], focused: internalWindow.windowID)
+        engine.store.activeWorkspace(for: external.id)!.state =
+            WorkspaceState(columns: [[externalWindow.windowID]], focused: externalWindow.windowID)
+        engine.focusedWindowID = internalWindow.windowID
+
+        let outcome = engine.focus(direction: .up)
+        check(outcome == .unchanged, "fixture: nothing lies above the pointer display's single window")
+        check(
+            engine.focusedWindowID == internalWindow.windowID,
+            "a direction chord that cannot move leaves the focus model on the window the keyboard focused (got \(String(describing: engine.focusedWindowID)))"
+        )
+    }
+
     mutating func pointerRoutesWorkspaceCommandsToPointerDisplay() {
         let internalDisplay = MonitorInfo(
             id: 901, workArea: Box(x: 100_000, y: 56, width: 2560, height: 1608),

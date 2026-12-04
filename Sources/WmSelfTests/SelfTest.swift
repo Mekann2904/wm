@@ -384,6 +384,7 @@ public struct SelfTest {
         test.displayTransferRejectsUnavailableContexts()
         test.deferredCreationKeepsRequestedDisplay()
         test.pointerRoutesWorkspaceCommandsToPointerDisplay()
+        test.directionChordThatCannotMoveKeepsTheKeyboardFocus()
         test.parkingCornerAvoidsNeighbourDisplays()
         test.columnDensityIsPerDisplay()
         test.perDisplayOverridesFollowTheDisplay()

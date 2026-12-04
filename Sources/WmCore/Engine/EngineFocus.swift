@@ -190,40 +190,47 @@ extension Engine {
 
     @discardableResult
     public func focus(direction: FocusDirection) -> MutationOutcome {
+        // The pointer's display anchors the chord. A chord that then changes nothing must not
+        // leave the focus model on that display's window: the platform never focused it.
+        let before = focusedWindowID
+        let outcome = focusAligned(direction: direction)
+        if case .unchanged = outcome, let before, focusedWindowID != before { focusedWindowID = before }
+        return commit(outcome)
+    }
+
+    private func focusAligned(direction: FocusDirection) -> MutationOutcome {
         if store.monitors.contains(where: { monitor in
             store.workspaces(for: monitor.id).contains { $0.overlayRetreat }
         }) {
-            return commit(.unchanged)
+            return .unchanged
         }
         alignInputFocusToPointer()
         guard let focused = focusedWindowID,
             let location = assignments[focused],
             store.workspaces(for: location.monitor).indices.contains(location.index)
         else {
-            return commit(focusFirstAvailable())
+            return focusFirstAvailable()
         }
         if suspendedDisplays.contains(location.monitor) {
-            return commit(.refusedSuspended(location.monitor))
+            return .refusedSuspended(location.monitor)
         }
 
         if let pin = layoutPin(monitor: location.monitor, workspaceIndex: location.index)?.window {
-            guard pin != focused else { return commit(.unchanged) }
-            return commit(focusWindow(pin))
+            guard pin != focused else { return .unchanged }
+            return focusWindow(pin)
         }
 
         if let next = neighbor(of: focused, direction: direction, location: location) {
-            return commit(focusWindow(next))
+            return focusWindow(next)
         }
 
         if direction == .left || direction == .right {
-            return commit(
-                crossWorkspace(
-                    monitorID: location.monitor,
-                    direction: direction == .right ? 1 : -1
-                ) ? .applied : .unchanged
-            )
+            return crossWorkspace(
+                monitorID: location.monitor,
+                direction: direction == .right ? 1 : -1
+            ) ? .applied : .unchanged
         }
-        return commit(.unchanged)
+        return .unchanged
     }
 
     public func focusedMonitorID() -> MonitorId {

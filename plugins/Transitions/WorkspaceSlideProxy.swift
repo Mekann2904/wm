@@ -6,10 +6,14 @@ final class WorkspaceSlideProxy {
     typealias Entry = WorkspaceSlide.Entry
     private let desktopImage: (MonitorInfo) -> CGImage?
     private var slides: [MonitorId: WorkspaceSlide] = [:]
+    // The Accessibility observer and the write lanes ask about slides; main starts and ends them.
+    private let lock = NSLock()
 
     init(desktopImage: @escaping (MonitorInfo) -> CGImage?) { self.desktopImage = desktopImage }
 
     private func slide(on monitor: MonitorId) -> WorkspaceSlide {
+        lock.lock()
+        defer { lock.unlock() }
         if let existing = slides[monitor] { return existing }
         let slide = WorkspaceSlide(desktopImage: desktopImage)
         slides[monitor] = slide
@@ -17,7 +21,9 @@ final class WorkspaceSlideProxy {
     }
 
     func isActive(on monitor: MonitorId?) -> Bool {
-        monitor.map { slides[$0]?.isActive ?? false } ?? slides.values.contains { $0.isActive }
+        lock.lock()
+        defer { lock.unlock() }
+        return monitor.map { slides[$0]?.isActive ?? false } ?? slides.values.contains { $0.isActive }
     }
 
     @discardableResult
@@ -27,12 +33,18 @@ final class WorkspaceSlideProxy {
             duration: duration, applyRealFrames: applyRealFrames, completion: completion)
     }
 
+    private func slides(on monitor: MonitorId?) -> [(id: MonitorId, slide: WorkspaceSlide)] {
+        lock.lock()
+        defer { lock.unlock() }
+        return slides.filter { monitor == nil || monitor == $0.key }.map { (id: $0.key, slide: $0.value) }
+    }
+
     func finishNow(on monitor: MonitorId? = nil) {
-        for (id, slide) in Array(slides) where monitor == nil || monitor == id { slide.finishNow() }
+        for (_, slide) in slides(on: monitor) { slide.finishNow() }
     }
 
     func cancel(on monitor: MonitorId? = nil) {
-        for (id, slide) in Array(slides) where monitor == nil || monitor == id { slide.cancel() }
+        for (_, slide) in slides(on: monitor) { slide.cancel() }
     }
 
     func prewarm(monitors: [MonitorInfo]) {
@@ -40,10 +52,13 @@ final class WorkspaceSlideProxy {
     }
 
     func prune(keeping monitors: Set<MonitorId>) {
-        for (id, slide) in Array(slides) where !monitors.contains(id) {
+        let gone = slides(on: nil).filter { !monitors.contains($0.id) }
+        lock.lock()
+        for (id, _) in gone { slides[id] = nil }
+        lock.unlock()
+        for (_, slide) in gone {
             slide.cancel()
             slide.prune(keeping: [])
-            slides[id] = nil
         }
     }
 }

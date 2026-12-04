@@ -23,6 +23,7 @@ extension Feature: PluginSelfTests {
         { test in sharedEdgeCoverRevealRules(&test) },
         { test in slideCacheEligibility(&test) },
         { test in deadlineRaceRules(&test) },
+        { test in slideProxyRules(&test) },
     ]
 }
 
@@ -1180,6 +1181,35 @@ func sharedEdgeCoverRevealRules(_ test: inout SelfTest) {
         "a column pushed toward the shared edge stays where it is under the page; nothing is written for it until the settle"
     )
     controller.cancel(on: nil, except: [])
+}
+
+private func slideProxyRules(_ test: inout SelfTest) {
+    let proxy = WorkspaceSlideProxy(desktopImage: { _ in nil })
+    let monitor = MonitorInfo(
+        id: 1, workArea: Box(x: 0, y: 0, width: 1000, height: 800), frame: Box(x: 0, y: 0, width: 1000, height: 800)
+    )
+    let asks = DispatchQueue(label: "slide-proxy-asks", attributes: .concurrent)
+    let group = DispatchGroup()
+    // The Accessibility observer and the write lanes ask while main starts and ends slides.
+    for _ in 0..<4 {
+        group.enter()
+        asks.async {
+            for _ in 0..<20_000 {
+                _ = proxy.isActive(on: nil)
+                _ = proxy.isActive(on: monitor.id)
+            }
+            group.leave()
+        }
+    }
+    for _ in 0..<20_000 {
+        proxy.animate(
+            monitor: monitor, viewport: monitor.workArea, entries: [], duration: 0.2,
+            applyRealFrames: {}, completion: {}
+        )
+        proxy.prune(keeping: [])
+    }
+    group.wait()
+    test.check(!proxy.isActive(on: nil), "a slide that starts and ends while other threads ask leaves no slide behind")
 }
 
 private func deadlineRaceRules(_ test: inout SelfTest) {

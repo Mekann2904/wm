@@ -524,7 +524,8 @@ final class DeadlineRace<Value: Sendable>: @unchecked Sendable {
         try await withCheckedThrowingContinuation { continuation in
             lock.lock()
             self.continuation = continuation
-            lock.unlock()
+            // Stored under the same lock finish() reads it under: the task may reach finish()
+            // on another thread before this closure returns.
             operation = Task(priority: .userInitiated) { [self] in
                 do {
                     finish(.success(try await work()))
@@ -532,6 +533,7 @@ final class DeadlineRace<Value: Sendable>: @unchecked Sendable {
                     finish(.failure(error))
                 }
             }
+            lock.unlock()
             DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + seconds) { [self] in
                 finish(.failure(timeout))
             }

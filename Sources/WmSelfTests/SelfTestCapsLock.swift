@@ -52,4 +52,36 @@ extension SelfTest {
             )
         }
     }
+
+    mutating func heldToggleChordFiresOnce() {
+        let input = InputController()
+        var fired: [Ipc.Request] = []
+        input.keyHandler = { fired.append($0) }
+        input.keyMap = KeyMap(
+            user: [
+                Chord(modifiers: .command, keyCode: 48): Ipc.Request(command: "overview", args: ["toggle"]),
+                Chord(modifiers: .command, keyCode: 124): Ipc.Request(command: "focus", args: ["right"]),
+            ],
+            plugins: PluginChords()
+        )
+        let userInfo = Unmanaged.passUnretained(input).toOpaque()
+        func keyDown(_ keyCode: UInt16, repeat repeated: Bool) -> Unmanaged<CGEvent>? {
+            guard let event = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: true) else { return nil }
+            event.flags = .maskCommand
+            if repeated { event.setIntegerValueField(.keyboardEventAutorepeat, value: 1) }
+            return withExtendedLifetime(input) {
+                InputController.relay(type: .keyDown, event: event, userInfo: userInfo)
+            }
+        }
+        _ = keyDown(48, repeat: false)
+        _ = keyDown(48, repeat: true)
+        _ = keyDown(48, repeat: true)
+        _ = keyDown(124, repeat: false)
+        _ = keyDown(124, repeat: true)
+        let toggles = fired.filter { $0.command == "overview" }.count
+        let moves = fired.filter { $0.command == "focus" }.count
+        check(toggles == 1, "a held toggle chord fires once per press (fired \(toggles))")
+        check(moves == 2, "a held direction chord keeps firing while the key repeats (fired \(moves))")
+        check(keyDown(48, repeat: true) == nil, "the repeat of a toggle chord is swallowed, not passed to the app")
+    }
 }

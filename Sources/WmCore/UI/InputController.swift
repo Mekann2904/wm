@@ -24,7 +24,7 @@ final class InputController: InputExtensionClaiming {
     private var systemGestureOverlayActive = false
     private var activationObserver: NSObjectProtocol?
     private weak var engine: Engine?
-    private var keyHandler: ((Ipc.Request) -> Void)?
+    var keyHandler: ((Ipc.Request) -> Void)?
     var inputExtension: (any InputExtension)?
     var keyMap = KeyMap(plugins: PluginChords())
     var holds = PluginHolds()
@@ -247,6 +247,10 @@ final class InputController: InputExtensionClaiming {
     /// The tap lends the callback its event (+0). Returning it retained leaked one
     /// CGEvent per key, click and pointer sample: 428,376 of them, 435 MB, in a daemon
     /// that had run for a day.
+    static func repeatsWhileHeld(_ request: Ipc.Request) -> Bool {
+        request.args.first != "toggle"
+    }
+
     static func relay(
         type: CGEventType,
         event: CGEvent,
@@ -342,6 +346,11 @@ final class InputController: InputExtensionClaiming {
             optionWatch.chordUsed()
             guard let request = keyMap.request(keyCode: keyCode, modifiers: ChordModifiers(flags: event.flags)) else {
                 return true
+            }
+            // A held key repeats; a chord that toggles fires once per press, or the repeats would
+            // toggle it back. The repeat is swallowed like the press.
+            if event.getIntegerValueField(.keyboardEventAutorepeat) != 0, !Self.repeatsWhileHeld(request) {
+                return false
             }
             FileHandle.standardError.write(
                 Data("[wm] key chord: \(request.command) \(request.args.joined(separator: " "))\n".utf8)

@@ -26,6 +26,9 @@ final class FrameApplier {
         let lifetime: WriteTicket
         let record: WindowRecord
         let frame: Box
+        /// The record's frame when the write was queued, read on the queuing thread. Scans move
+        /// the record's frame on the main thread while a lane writes, so the lane never reads it.
+        let observed: Box
         let verifiable: Bool
         let anchoredRight: Bool
         let forceSize: Bool
@@ -78,6 +81,7 @@ final class FrameApplier {
                 // wrote it; the stronger write survives.
                 item = Item(
                     ticket: item.ticket, lifetime: item.lifetime, record: item.record, frame: item.frame,
+                    observed: item.observed,
                     verifiable: item.verifiable, anchoredRight: item.anchoredRight,
                     forceSize: item.forceSize || waiting.forceSize,
                     positionFirst: item.positionFirst || waiting.positionFirst, sizeWritten: item.sizeWritten
@@ -121,6 +125,7 @@ final class FrameApplier {
                 // before the lane wrote it; the newest frame carries it.
                 item = Item(
                     ticket: item.ticket, lifetime: item.lifetime, record: item.record, frame: item.frame,
+                    observed: item.observed,
                     verifiable: item.verifiable, anchoredRight: item.anchoredRight,
                     forceSize: true, positionFirst: item.positionFirst, sizeWritten: item.sizeWritten
                 )
@@ -159,9 +164,9 @@ final class FrameApplier {
                 let outcome = owner.applyFrame(
                     item.record,
                     item.frame,
-                    previous,
+                    previous ?? item.observed,
                     item.forceSize
-                        || (item.anchoredRight && FrameApplier.anchoredRightMovesFirst(reference: previous ?? item.record.frame, target: item.frame)),
+                        || (item.anchoredRight && FrameApplier.anchoredRightMovesFirst(reference: previous ?? item.observed, target: item.frame)),
                     item.forceSize,
                     false
                 )
@@ -258,11 +263,11 @@ final class FrameApplier {
                     let ok = owner?.applyFrame(
                         item.record,
                         item.frame,
-                        previous,
+                        previous ?? item.observed,
                         item.positionFirst
                             || (item.anchoredRight
                                 && FrameApplier.anchoredRightMovesFirst(
-                                    reference: previous ?? item.record.frame,
+                                    reference: previous ?? item.observed,
                                     target: item.frame
                                 )),
                         item.forceSize,
@@ -312,11 +317,11 @@ final class FrameApplier {
                 let outcome = owner?.applyFrame(
                     item.record,
                     item.frame,
-                    previous,
+                    previous ?? item.observed,
                     item.positionFirst
                             || (item.anchoredRight
                                 && FrameApplier.anchoredRightMovesFirst(
-                                    reference: previous ?? item.record.frame,
+                                    reference: previous ?? item.observed,
                                     target: item.frame
                                 )),
                     item.forceSize,
@@ -345,7 +350,7 @@ final class FrameApplier {
         }
 
         private func expectedAXCallCount(_ id: WindowId, item: Item) -> Int {
-            let reference = owner?.lastWrittenBox(id) ?? item.record.frame
+            let reference = owner?.lastWrittenBox(id) ?? item.observed
             let sizeChanges = reference.width != item.frame.width
                 || reference.height != item.frame.height
             let writesSize = item.forceSize || (sizeChanges && !item.sizeWritten)
@@ -355,7 +360,7 @@ final class FrameApplier {
         private func ordered(_ work: [WindowId: Item]) -> [(key: WindowId, value: Item)] {
             var hasRightwardMotion = false
             let horizontalRight = work.allSatisfy { id, item in
-                let from = owner?.lastWrittenBox(id) ?? item.record.frame
+                let from = owner?.lastWrittenBox(id) ?? item.observed
                 if item.frame.x > from.x { hasRightwardMotion = true }
                 return item.frame.x >= from.x
                     && item.frame.y == from.y
@@ -593,22 +598,24 @@ final class FrameApplier {
         injectedApplyFrame = applyFrame
     }
 
+    /// `reference` is the frame the window last wrote or was seen at when the write was
+    /// queued; the record's own frame belongs to the main thread.
     private func applyFrame(
         _ record: WindowRecord,
         _ frame: Box,
-        _ previous: Box?,
+        _ reference: Box,
         _ positionFirst: Bool,
         _ forceSize: Bool,
         _ sizeWritten: Bool
     ) -> ApplyOutcome {
         if let injectedApplyFrame {
             return ApplyOutcome(
-                applied: injectedApplyFrame(record, frame, previous, positionFirst, forceSize),
+                applied: injectedApplyFrame(record, frame, reference, positionFirst, forceSize),
                 sizeWritten: false
             )
         }
         return FrameApplier.applyStrike(
-            record, frame, previous: previous,
+            record, frame, reference: reference,
             positionFirst: positionFirst, forceSize: forceSize,
             sizeWritten: sizeWritten
         ) { element, attribute, value in
@@ -693,7 +700,7 @@ final class FrameApplier {
         cacheLock.unlock()
         registerEcho(record.windowID)
         writer.enqueue(
-            Item(ticket: ticket, lifetime: lifetime, record: record, frame: frame, verifiable: verifiable, anchoredRight: anchoredRight, forceSize: forceSize, positionFirst: positionFirst, sizeWritten: false)
+            Item(ticket: ticket, lifetime: lifetime, record: record, frame: frame, observed: record.frame, verifiable: verifiable, anchoredRight: anchoredRight, forceSize: forceSize, positionFirst: positionFirst, sizeWritten: false)
         )
     }
 
@@ -721,7 +728,7 @@ final class FrameApplier {
         registerEcho(record.windowID)
         writer.glide(id: record.windowID)
         writer.stream(
-            Item(ticket: lifetime, lifetime: lifetime, record: record, frame: frame, verifiable: false, anchoredRight: anchoredRight, forceSize: forceSize, positionFirst: false, sizeWritten: false)
+            Item(ticket: lifetime, lifetime: lifetime, record: record, frame: frame, observed: record.frame, verifiable: false, anchoredRight: anchoredRight, forceSize: forceSize, positionFirst: false, sizeWritten: false)
         )
     }
 
@@ -955,7 +962,7 @@ final class FrameApplier {
         setAttribute: (AXUIElement, CFString, CFTypeRef) -> AXError
     ) -> Bool {
         applyStrike(
-            record, frame, previous: previous,
+            record, frame, reference: previous ?? record.frame,
             positionFirst: positionFirst, forceSize: forceSize,
             setAttribute: setAttribute
         ).applied
@@ -964,13 +971,12 @@ final class FrameApplier {
     private static func applyStrike(
         _ record: WindowRecord,
         _ frame: Box,
-        previous: Box?,
+        reference: Box,
         positionFirst: Bool = false,
         forceSize: Bool = false,
         sizeWritten: Bool = false,
         setAttribute: (AXUIElement, CFString, CFTypeRef) -> AXError
     ) -> ApplyOutcome {
-        let reference = previous ?? record.frame
         let sizeChanges = reference.width != frame.width || reference.height != frame.height
         var size = CGSize(width: frame.width, height: frame.height)
         guard let sizeValue = AXValueCreate(.cgSize, &size) else {

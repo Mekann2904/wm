@@ -23,6 +23,8 @@ final class ScriptedTransitions: TransitionExtension {
     private(set) var exceptions: [(monitor: MonitorId?, windows: Set<WindowId>)] = []
     private var motions: [MonitorId: [Motion]] = [:]
     private var covers: [MonitorId: (reveal: () -> Void, settled: () -> Void)] = [:]
+    // The write lanes ask whether a cover holds their writes while main arms and lands covers.
+    private let coverLock = NSLock()
 
     init(glidesInstant: Bool = false, slidesInstant: Bool = false) {
         self.glidesInstant = glidesInstant
@@ -34,7 +36,9 @@ final class ScriptedTransitions: TransitionExtension {
     }
 
     func armCover(on monitor: MonitorId, reveal: @escaping () -> Void = {}, settled: @escaping () -> Void = {}) {
+        coverLock.lock()
         covers[monitor] = (reveal, settled)
+        coverLock.unlock()
     }
 
     func motionIDs(on monitor: MonitorId) -> Set<WindowId> {
@@ -46,7 +50,9 @@ final class ScriptedTransitions: TransitionExtension {
     }
 
     func coverActive(on monitor: MonitorId?) -> Bool {
-        monitor.map { covers[$0] != nil } ?? !covers.isEmpty
+        coverLock.lock()
+        defer { coverLock.unlock() }
+        return monitor.map { covers[$0] != nil } ?? !covers.isEmpty
     }
 
     func publish(_ publication: TransitionPublication) {
@@ -80,7 +86,10 @@ final class ScriptedTransitions: TransitionExtension {
         reveal: @escaping () -> Void,
         settled: @escaping () -> Void
     ) -> Bool {
-        guard !slidesInstant, !refusesCovers, !entries.isEmpty, covers[monitor.id] == nil else { return false }
+        guard !slidesInstant, !refusesCovers, !entries.isEmpty else { return false }
+        coverLock.lock()
+        defer { coverLock.unlock() }
+        guard covers[monitor.id] == nil else { return false }
         covers[monitor.id] = (reveal, settled)
         return true
     }
@@ -98,7 +107,10 @@ final class ScriptedTransitions: TransitionExtension {
     }
 
     func landCover(on monitor: MonitorId) {
-        guard let cover = covers.removeValue(forKey: monitor) else { return }
+        coverLock.lock()
+        let cover = covers.removeValue(forKey: monitor)
+        coverLock.unlock()
+        guard let cover else { return }
         landed.append(monitor)
         cover.reveal()
         cover.settled()
@@ -111,9 +123,11 @@ final class ScriptedTransitions: TransitionExtension {
     func cancel(on monitor: MonitorId?, except windows: Set<WindowId>) {
         cancelled.append(monitor)
         exceptions.append((monitor, windows))
+        coverLock.lock()
         for id in monitor.map({ [$0] }) ?? Array(covers.keys) {
             covers.removeValue(forKey: id)
         }
+        coverLock.unlock()
         finish(on: monitor, where: { _ in true })
     }
 

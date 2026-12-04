@@ -14,6 +14,7 @@ final class SelfTestRefreshCounter: OverviewPresenting {
 extension SelfTest {
     mutating func faultsEngine() {
         rollbackRestoresTheExactOriginWhenNothingElseMoved()
+        rollbackKeepsThePageSplitTheDragStartedFrom()
         dragRollbackKeepsAnotherWindowsMove()
         rollbackAfterACommittedMoveIsANoOp()
         overviewDropTargetsByIDAfterAPrune()
@@ -113,6 +114,39 @@ extension SelfTest {
         check(
             workspace.state.columns == [[944_801]],
             "H8: a floating drag never writes the tiled columns"
+        )
+    }
+
+    mutating func rollbackKeepsThePageSplitTheDragStartedFrom() {
+        let monitor = Self.isolatedDisplay(944, x: 970_000)
+        let engine = dragFixture(monitor, 944_801, 944_802, pid: 995_801)
+        let workspace = engine.store.ensureWorkspace(id: 2, for: monitor.id)!
+        let index = engine.store.index(ofWorkspace: 2, for: monitor.id)!
+
+        workspace.state = WorkspaceState(columns: [[944_801], [944_802]], nextGroupId: 2)
+        workspace.state.pageGroups = [
+            PageGroup(id: 1, firstColumn: 0, columnShares: [0.7, 0.3], rowShares: [[1], [1]])
+        ]
+        engine.focusedWindowID = 944_801
+        lift(engine, 944_801, on: monitor, workspace: index)
+        engine.changes.cancelContext(on: monitor.id)
+        check(
+            workspace.state.columns == [[944_801], [944_802]]
+                && workspace.state.pageGroups.map(\.columnShares) == [[0.7, 0.3]],
+            "H8: a cancelled drag gives the columns back the split it started with (got \(workspace.state.pageGroups.map(\.columnShares)))"
+        )
+
+        workspace.state = WorkspaceState(columns: [[944_801, 944_802]], nextGroupId: 2)
+        workspace.state.pageGroups = [
+            PageGroup(id: 1, firstColumn: 0, columnShares: [1], rowShares: [[0.7, 0.3]])
+        ]
+        engine.focusedWindowID = 944_802
+        lift(engine, 944_802, on: monitor, workspace: index)
+        engine.changes.cancelContext(on: monitor.id)
+        check(
+            workspace.state.columns == [[944_801, 944_802]]
+                && workspace.state.pageGroups.map(\.rowShares) == [[[0.7, 0.3]]],
+            "H8: a cancelled drag gives the rows back the split it started with (got \(workspace.state.pageGroups.map(\.rowShares)))"
         )
     }
 

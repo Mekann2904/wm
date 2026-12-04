@@ -12,6 +12,10 @@ final class WindowChangeInterpreter {
         var slot: SlotAddress
         var wasFloating: Bool
         var floatingBox: Box?
+        /// The page split and the pinned page as they were before the preview lifted the
+        /// window; the preview's model edits dissolve a group the lifted window belonged to.
+        var pageGroups: [PageGroup] = []
+        var displayedPage: DisplayedPage?
     }
     private var dragOriginState: [WindowId: DragOrigin] = [:]
     private struct ResizeOrigin {
@@ -256,6 +260,8 @@ final class WindowChangeInterpreter {
             }
             origin.floatingBox = context.workspace.floating[id]
             origin.wasFloating = origin.floatingBox != nil
+            origin.pageGroups = context.workspace.state.pageGroups
+            origin.displayedPage = context.workspace.state.displayedPage
         }
         dragOriginState[id] = origin
     }
@@ -342,12 +348,16 @@ final class WindowChangeInterpreter {
         if origin.wasFloating || !record.isTiled {
             if let box = origin.floatingBox { workspace.floating[id] = box }
         } else {
-            workspace.state = Model.planRestore(
+            var restored = Model.planRestore(
                 workspace.state,
                 id,
                 origin.slot,
                 policy: engine.modelPolicy(on: origin.monitor)
             )
+            restored.pageGroups = origin.pageGroups
+            restored.displayedPage = origin.displayedPage
+            Model.pruneGroups(&restored, policy: engine.modelPolicy(on: origin.monitor))
+            workspace.state = restored
         }
         engine.relayout(monitor: monitor, animated: false)
     }

@@ -303,11 +303,33 @@ public struct Config: Equatable {
         return owner.isEmpty ? "the root section" : "[\(owner)]"
     }
 
+    // A '#' ends the value unless it sits inside the value's own quotes or brackets.
     private static func stripComment(_ value: String) -> String {
-        if value.hasPrefix("\"") { return value }
-        if value.hasPrefix("[") { return value }
-        if let hash = value.firstIndex(of: "#") {
-            return String(value[..<hash]).trimmingCharacters(in: .whitespaces)
+        var depth = 0
+        var quote: Character?
+        var escaped = false
+        for index in value.indices {
+            let character = value[index]
+            if escaped {
+                escaped = false
+            } else if character == "\\", quote != nil {
+                escaped = true
+            } else if let open = quote {
+                if character == open { quote = nil }
+            } else {
+                switch character {
+                case "\"", "'":
+                    quote = character
+                case "[":
+                    depth += 1
+                case "]":
+                    depth = max(0, depth - 1)
+                case "#" where depth == 0:
+                    return String(value[..<index]).trimmingCharacters(in: .whitespaces)
+                default:
+                    break
+                }
+            }
         }
         return value
     }

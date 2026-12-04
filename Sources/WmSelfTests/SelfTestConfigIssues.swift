@@ -40,6 +40,7 @@ extension SelfTest {
     mutating func settingsOwnership() {
         configIssuesAreReportedPerLine()
         configHeaderCommentKeepsTheSection()
+        configCommentAfterAQuotedValueKeepsTheValue()
         unclaimedSectionsAreReportedOnce()
         fixtureConfigIsReportedLineByLine()
         statusCarriesTheConfigIssues()
@@ -142,6 +143,26 @@ extension SelfTest {
             legacy.issues.map(\.message) == ["[panel] takes only app subsections: [panel.app.<name>]"]
                 && legacy.config.panel.apps.map(\.bundleIdentifier) == ["y"],
             "a legacy [panel] app key is refused and the app subsection beside it is still accepted"
+        )
+    }
+
+    mutating func configCommentAfterAQuotedValueKeepsTheValue() {
+        let commented = Config.parse(
+            "[overview]\nsidebar-background = \"#1a2b3c\" # dark\n"
+                + "[binds]\ncmd+q = none # quit\n"
+        )
+        check(
+            commented.config.overviewSidebarBackground == "#1a2b3c" && commented.issues.isEmpty,
+            "a comment after a quoted value is not part of the value (\(commented.issues.map(\.message)))"
+        )
+        check(
+            commented.sections["binds"] == ["cmd+q": "none"],
+            "a comment after a binding's command is not part of the command (got \(commented.sections["binds"] ?? [:]))"
+        )
+        let hashed = Config.parse("[overview]\nsidebar-background = \"#1a2b3c\"\n")
+        check(
+            hashed.config.overviewSidebarBackground == "#1a2b3c" && hashed.issues.isEmpty,
+            "a '#' inside the quotes stays in the value"
         )
     }
 

@@ -262,6 +262,8 @@ public struct SelfTest {
         test.dragPreviewNeverWritesTheDraggedWindow()
         test.parkUsesEngineWrittenSizeNotScanStaleRecord()
         test.shutdownRestoresAParkedFloatToItsSavedFrame()
+        test.shutdownUnparksThePanelWindows()
+        test.shutdownUnparksTheWindowsOfOtherSpaces()
         test.raiseOrderContract()
         test.dropJudgingFollowsCursor()
         test.followMouseMemoRebuildRules()

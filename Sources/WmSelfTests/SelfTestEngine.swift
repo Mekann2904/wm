@@ -2200,6 +2200,100 @@ extension SelfTest {
         )
     }
 
+    mutating func shutdownUnparksThePanelWindows() {
+        let monitor = MonitorInfo(
+            id: 1,
+            workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+            frame: Box(x: 0, y: 0, width: 1000, height: 800)
+        )
+        var config = Config()
+        config.panel.apps = [
+            Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
+        ]
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        engine.stateWriter = StateWriter { _ in true }
+        let element = AXUIElementCreateSystemWide()
+        let dock = WindowRecord(
+            windowID: WindowId(996_001), pid: 111, element: element, appElement: element,
+            ownerName: "Vivaldi", title: "", classification: .tiled,
+            frame: Box(x: 742, y: 8, width: 250, height: 784)
+        )
+        engine.catalog.register(dock)
+        check(engine.adoptPanelWindowsIfVacant(), "fixture: the dock adopts its window")
+        _ = engine.setPanel(.off)
+        check(
+            engine.parker.isParked(engine.lastApplied[dock.windowID] ?? Box(), monitors: engine.store.monitors),
+            "fixture: the closed panel's window is parked"
+        )
+        engine.shutdownRestore()
+        let restored = engine.lastApplied[dock.windowID] ?? Box()
+        check(
+            !engine.parker.isParked(restored, monitors: engine.store.monitors)
+                && restored == restored.clamped(into: monitor.frame) && restored.width > 1,
+            "shutdown gives a closed panel's window its place on the display (got \(restored))"
+        )
+    }
+
+    mutating func shutdownUnparksTheWindowsOfOtherSpaces() {
+        let monitor = MonitorInfo(
+            id: 1,
+            workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+            frame: Box(x: 0, y: 0, width: 1000, height: 800)
+        )
+        var config = Config()
+        config.panel.apps = []
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [monitor.id: 7]
+        engine.stateWriter = StateWriter { _ in true }
+        let element = AXUIElementCreateSystemWide()
+        func record(_ id: Int, space: Int) -> WindowRecord {
+            let record = WindowRecord(
+                windowID: WindowId(id), pid: 111, element: element, appElement: element,
+                ownerName: "kitty", title: "", classification: .tiled,
+                frame: Box(x: 0, y: 0, width: 1000, height: 800)
+            )
+            record.spaceID = space
+            return record
+        }
+        let shown = record(31, space: 7)
+        let hidden = record(32, space: 7)
+        let float = record(33, space: 7)
+        engine.catalog.register(shown)
+        engine.catalog.register(hidden)
+        engine.catalog.register(float)
+        engine.store.activeWorkspace(for: monitor.id)!.state = WorkspaceState(columns: [[shown.windowID]], focused: shown.windowID)
+        _ = engine.store.ensureWorkspace(id: 2, for: monitor.id)
+        let parkedWorkspace = engine.store.workspaces(for: monitor.id)[1]
+        parkedWorkspace.state = WorkspaceState(columns: [[hidden.windowID]], focused: hidden.windowID)
+        let saved = Box(x: 300, y: 200, width: 400, height: 300)
+        parkedWorkspace.floating[float.windowID] = saved
+        engine.applyFrame(float.windowID, saved, on: monitor.id)
+        engine.park(monitorID: monitor.id, workspaceIndex: 1)
+        check(
+            engine.parker.isParked(engine.lastApplied[hidden.windowID] ?? Box(), monitors: engine.store.monitors),
+            "fixture: the window of the inactive workspace is parked"
+        )
+        engine.commitSpaceChange(to: 8)
+        check(
+            engine.spaceContexts[Engine.SpaceContextKey(monitor: monitor.id, space: 7)] != nil,
+            "fixture: the first Space's workspaces are boxed"
+        )
+        engine.shutdownRestore()
+        let restored = engine.lastApplied[hidden.windowID] ?? Box()
+        let area = engine.tilingArea(for: monitor)
+        let restoredFloat = engine.lastApplied[float.windowID] ?? Box()
+        check(
+            !engine.parker.isParked(restored, monitors: engine.store.monitors)
+                && restored == restored.clamped(into: area) && restored.width > 1,
+            "shutdown brings a window parked in another Space back onto its display (got \(restored))"
+        )
+        check(
+            restoredFloat == saved.clamped(into: area),
+            "shutdown gives a float of another Space the frame its workspace saved (got \(restoredFloat))"
+        )
+    }
+
     mutating func parkedWindowKeptByThePlatformIsNotDrift() {
         let monitor = MonitorInfo(
             id: 1,

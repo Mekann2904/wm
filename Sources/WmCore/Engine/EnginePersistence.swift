@@ -567,8 +567,53 @@ extension Engine {
     }
 
     func restoreMonitor(_ monitor: MonitorInfo) {
+        let area = tilingArea(for: monitor)
         let workspaces = store.workspaces(for: monitor.id)
-        let active = store.activeWorkspaceIndex(for: monitor.id)
+        restoreTiles(of: store.snapshotContext(for: monitor.id), on: monitor) { id, frame in
+            applyFrame(id, frame)
+        }
+
+        for (id, assignment) in floatingAssignments where assignment.monitor == monitor.id {
+            // A float parked with its workspace has the park frame in lastApplied; the frame
+            // it was parked from is the one its workspace keeps.
+            let kept = assignment.index >= 0 && workspaces.indices.contains(assignment.index)
+                ? workspaces[assignment.index].floating[id]
+                : workspaces.first { $0.floating[id] != nil }?.floating[id]
+            let frame = (kept ?? lastApplied[id] ?? catalog.records[id]?.frame ?? Box())
+                .clamped(into: area)
+            applyFrame(id, frame)
+        }
+
+        // The other Spaces' workspaces are boxed until their Space returns; their parked windows
+        // would outlive the daemon with nothing left to bring them back.
+        for (key, box) in spaceContexts where key.monitor == monitor.id {
+            restoreTiles(of: box.workspaces, on: monitor, write: restoreFrame)
+            for (id, frame) in box.workspaces.workspaces.flatMap({ Array($0.floating) }) {
+                restoreFrame(id, frame.clamped(into: area))
+            }
+        }
+
+        // A panel's hidden slots are parked too; without the daemon they take the panel's place.
+        if panelMonitorID == monitor.id {
+            let shown = panelShownFrame(for: monitor)
+            for id in panel.map({ Array($0.windows.values) }) ?? [] {
+                applyFrame(id, shown)
+            }
+            for id in spaceContexts.values.compactMap(\.panel).flatMap({ Array($0.windows.values) }) {
+                restoreFrame(id, shown)
+            }
+        }
+    }
+
+    // Every window of the Space's workspaces in one page, the active workspace's windows first.
+    // `write` is the engine's frame write for the Space at hand.
+    private func restoreTiles(
+        of context: WorkspaceStore.MonitorContext,
+        on monitor: MonitorInfo,
+        write: (WindowId, Box) -> Void
+    ) {
+        let workspaces = context.workspaces
+        let active = context.activeIndex
 
         var orderedWindows: [WindowId] = []
         for offset in 0..<max(workspaces.count, 1) {
@@ -594,21 +639,7 @@ extension Engine {
         let geometry = layoutGeometry(state, monitor: monitor)
         let area = tilingArea(for: monitor)
         for (id, box) in geometry.boxes {
-            applyFrame(
-                id,
-                Box(x: box.x + area.x, y: box.y + area.y, width: box.width, height: box.height)
-            )
-        }
-
-        for (id, assignment) in floatingAssignments where assignment.monitor == monitor.id {
-            // A float parked with its workspace has the park frame in lastApplied; the frame
-            // it was parked from is the one its workspace keeps.
-            let kept = assignment.index >= 0 && workspaces.indices.contains(assignment.index)
-                ? workspaces[assignment.index].floating[id]
-                : workspaces.first { $0.floating[id] != nil }?.floating[id]
-            let frame = (kept ?? lastApplied[id] ?? catalog.records[id]?.frame ?? Box())
-                .clamped(into: area)
-            applyFrame(id, frame)
+            write(id, Box(x: box.x + area.x, y: box.y + area.y, width: box.width, height: box.height))
         }
     }
 }

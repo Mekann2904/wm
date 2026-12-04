@@ -48,6 +48,16 @@ extension Engine {
         return lastApplied[id] ?? catalog.records[id]?.frame ?? monitor.workArea
     }
 
+    /// A shutdown restore writes a window wherever its Space is: with the daemon going away,
+    /// nothing would be left to bring a parked window back. The write is not verified, since a
+    /// window on another Space has no frame to read back that means anything here.
+    func restoreFrame(_ id: WindowId, _ frame: Box) {
+        guard let record = catalog.records[id], !record.offScreen, !record.isNativeFullscreen else { return }
+        if changes.isDragging(id) || changes.isResizing(id) { return }
+        lastApplied[id] = frame
+        applier.enqueue(record, frame: frame, verifiable: false)
+    }
+
     public func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId? = nil, forceSize: Bool = false) {
         guard let record = catalog.records[id] else { return }
         if frameWriteSuppressed(record, to: monitor) {

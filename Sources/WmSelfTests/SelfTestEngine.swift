@@ -2279,6 +2279,8 @@ extension SelfTest {
             engine.spaceContexts[Engine.SpaceContextKey(monitor: monitor.id, space: 7)] != nil,
             "fixture: the first Space's workspaces are boxed"
         )
+        // The scan after the switch reports the boxed windows off-screen: they are not on the shown Space.
+        for id in [shown.windowID, hidden.windowID, float.windowID] { engine.catalog.records[id]?.offScreen = true }
         engine.shutdownRestore()
         let restored = engine.lastApplied[hidden.windowID] ?? Box()
         let area = engine.tilingArea(for: monitor)
@@ -2291,6 +2293,42 @@ extension SelfTest {
         check(
             restoredFloat == saved.clamped(into: area),
             "shutdown gives a float of another Space the frame its workspace saved (got \(restoredFloat))"
+        )
+    }
+
+    mutating func shutdownUnparksAMinimizedMember() {
+        let monitor = MonitorInfo(
+            id: 1,
+            workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+            frame: Box(x: 0, y: 0, width: 1000, height: 800)
+        )
+        var config = Config()
+        config.panel.apps = []
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        engine.stateWriter = StateWriter { _ in true }
+        let element = AXUIElementCreateSystemWide()
+        func record(_ id: Int) -> WindowRecord {
+            WindowRecord(
+                windowID: WindowId(id), pid: 111, element: element, appElement: element,
+                ownerName: "kitty", title: "", classification: .tiled,
+                frame: Box(x: 0, y: 0, width: 1000, height: 800)
+            )
+        }
+        let shown = record(41)
+        let minimized = record(42)
+        engine.catalog.register(shown)
+        engine.catalog.register(minimized)
+        engine.store.activeWorkspace(for: monitor.id)!.state = WorkspaceState(columns: [[shown.windowID]], focused: shown.windowID)
+        _ = engine.store.ensureWorkspace(id: 2, for: monitor.id)
+        engine.store.workspaces(for: monitor.id)[1].state = WorkspaceState(columns: [[minimized.windowID]], focused: minimized.windowID)
+        engine.park(monitorID: monitor.id, workspaceIndex: 1)
+        // Minimized while parked: the listing reports it off-screen from then on.
+        minimized.offScreen = true
+        engine.shutdownRestore()
+        let restored = engine.lastApplied[minimized.windowID] ?? Box()
+        check(
+            !engine.parker.isParked(restored, monitors: engine.store.monitors) && restored.width > 1,
+            "shutdown gives a minimized member of a hidden workspace a frame on the display (got \(restored))"
         )
     }
 

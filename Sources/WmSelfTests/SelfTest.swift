@@ -264,6 +264,7 @@ public struct SelfTest {
         test.shutdownRestoresAParkedFloatToItsSavedFrame()
         test.shutdownUnparksThePanelWindows()
         test.shutdownUnparksTheWindowsOfOtherSpaces()
+        test.shutdownUnparksAMinimizedMember()
         test.raiseOrderContract()
         test.dropJudgingFollowsCursor()
         test.followMouseMemoRebuildRules()

@@ -569,9 +569,7 @@ extension Engine {
     func restoreMonitor(_ monitor: MonitorInfo) {
         let area = tilingArea(for: monitor)
         let workspaces = store.workspaces(for: monitor.id)
-        restoreTiles(of: store.snapshotContext(for: monitor.id), on: monitor) { id, frame in
-            applyFrame(id, frame)
-        }
+        restoreTiles(of: store.snapshotContext(for: monitor.id), on: monitor, write: restoreMember)
 
         for (id, assignment) in floatingAssignments where assignment.monitor == monitor.id {
             // A float parked with its workspace has the park frame in lastApplied; the frame
@@ -581,7 +579,7 @@ extension Engine {
                 : workspaces.first { $0.floating[id] != nil }?.floating[id]
             let frame = (kept ?? lastApplied[id] ?? catalog.records[id]?.frame ?? Box())
                 .clamped(into: area)
-            applyFrame(id, frame)
+            restoreMember(id, frame)
         }
 
         // The other Spaces' workspaces are boxed until their Space returns; their parked windows
@@ -597,11 +595,22 @@ extension Engine {
         if panelMonitorID == monitor.id {
             let shown = panelShownFrame(for: monitor)
             for id in panel.map({ Array($0.windows.values) }) ?? [] {
-                applyFrame(id, shown)
+                restoreMember(id, shown)
             }
             for id in spaceContexts.values.compactMap(\.panel).flatMap({ Array($0.windows.values) }) {
                 restoreFrame(id, shown)
             }
+        }
+    }
+
+    // A member the listing reports off-screen (minimized) is written like a window of another
+    // Space: the ordinary write refuses it, and it would stay parked with no daemon left.
+    // Any other member takes the ordinary, verified write.
+    private func restoreMember(_ id: WindowId, _ frame: Box) {
+        if catalog.records[id]?.offScreen == true {
+            restoreFrame(id, frame)
+        } else {
+            applyFrame(id, frame)
         }
     }
 

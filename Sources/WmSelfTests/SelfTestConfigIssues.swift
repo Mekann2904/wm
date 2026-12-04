@@ -39,6 +39,7 @@ extension SelfTest {
 
     mutating func settingsOwnership() {
         configIssuesAreReportedPerLine()
+        configHeaderCommentKeepsTheSection()
         unclaimedSectionsAreReportedOnce()
         fixtureConfigIsReportedLineByLine()
         statusCarriesTheConfigIssues()
@@ -141,6 +142,20 @@ extension SelfTest {
             legacy.issues.map(\.message) == ["[panel] takes only app subsections: [panel.app.<name>]"]
                 && legacy.config.panel.apps.map(\.bundleIdentifier) == ["y"],
             "a legacy [panel] app key is refused and the app subsection beside it is still accepted"
+        )
+    }
+
+    mutating func configHeaderCommentKeepsTheSection() {
+        let commented = Config.parse("[layout] # gaps\ninner-gap = 20\n")
+        check(
+            near(commented.config.innerGap, 20) && commented.issues.isEmpty,
+            "a comment after a section header leaves the section's keys in force"
+        )
+        let broken = Config.parse("[layout # gaps\ninner-gap = 20\n")
+        check(
+            near(broken.config.innerGap, Config().innerGap) && broken.issues.count == 1
+                && broken.issues[0].line == 1,
+            "a header that never closes is still reported on its line"
         )
     }
 

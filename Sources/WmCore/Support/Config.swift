@@ -83,7 +83,7 @@ public struct Config: Equatable {
             if line.isEmpty || line.hasPrefix("#") { continue }
 
             if line.hasPrefix("[") {
-                switch header(line) {
+                switch header(headerText(line)) {
                 case let .malformed(name, reason):
                     issues.append(ConfigIssue(line: number, section: name, message: reason))
                     skipping = true
@@ -228,6 +228,15 @@ public struct Config: Equatable {
         case panelApp(String)
         case stored(String)
         case malformed(String, String)
+    }
+
+    /// `[layout] # gaps` is the `[layout]` header with a comment after it; a line whose last
+    /// bracket is followed by anything else stays as written, so `[layout` is still malformed.
+    static func headerText(_ line: String) -> String {
+        guard let close = line.lastIndex(of: "]") else { return line }
+        let rest = line[line.index(after: close)...].trimmingCharacters(in: .whitespaces)
+        guard rest.hasPrefix("#") else { return line }
+        return String(line[...close])
     }
 
     private static func header(_ line: String) -> Header {

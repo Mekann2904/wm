@@ -132,6 +132,8 @@ extension SelfTest {
         massVanishingHoldsForThreeScansThenForgets()
         deadRowDiesAfterTheScanThatListsNothing()
         discoveredRecordNeedsTheListingToConfirmIt()
+        discoveredRecordOffScreenIsStoredOffScreen()
+        rebuildLeavesTheWindowsOfOtherSpacesAlone()
         destroyedThenCreatedForOneIdLeavesOneRow()
         displayDetachedInsideAScanAdoptsNothing()
     }
@@ -314,6 +316,63 @@ extension SelfTest {
         check(
             catalog.records[id] === record,
             "H2: a discovered record the same scan listed is stored"
+        )
+    }
+
+    mutating func discoveredRecordOffScreenIsStoredOffScreen() {
+        let monitor = Self.isolatedDisplay(925, x: 924_000)
+        let world = CatalogWorld(
+            monitor: monitor, live: [1_610_502], basePID: 1_604_000)
+        let id = WindowId(1_610_502)
+        let record = Self.catalogRecord(id, world, title: "title \(id)")
+        let catalog = WindowCatalog(windowList: { _ in [] })
+        catalog.readScan = { _, _ in
+            .init(
+                knownAtScanStart: [], seen: [id], frameUpdates: [:], discovered: [record],
+                observedAt: 1, offScreen: [id], listed: [id])
+        }
+        catalog.refresh()
+        check(
+            catalog.records[id] === record,
+            "a discovered record the same scan listed off-screen is stored"
+        )
+        check(
+            catalog.records[id]?.offScreen == true,
+            "a record the discovering scan reports off-screen is stored off-screen, not as a window of the shown Space"
+        )
+    }
+
+    mutating func rebuildLeavesTheWindowsOfOtherSpacesAlone() {
+        let monitor = Self.isolatedDisplay(927, x: 926_000)
+        let here = WindowId(1_610_701)
+        let elsewhere = WindowId(1_610_702)
+        let world = CatalogWorld(monitor: monitor, live: [here, elsewhere], basePID: 1_606_000)
+        var config = Config()
+        config.panel.apps = []
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [monitor.id: 7]
+        engine.stateWriter = StateWriter { _ in true }
+        let shown = Self.catalogRecord(here, world, title: "shown")
+        let hidden = Self.catalogRecord(elsewhere, world, title: "on another Space")
+        // First sighting: the listing says which windows are on the shown Space; neither is tagged yet.
+        shown.spaceID = nil
+        hidden.spaceID = nil
+        engine.catalog.readScan = { _, _ in
+            .init(
+                knownAtScanStart: [], seen: [here, elsewhere], frameUpdates: [:],
+                discovered: [shown, hidden], observedAt: 1, offScreen: [elsewhere], listed: [here, elsewhere])
+        }
+        engine.rebuildFromWindows()
+        check(
+            Self.catalogRows(engine, here) == 1 && shown.spaceID == 7,
+            "a window the listing reports on the shown Space is adopted by a rebuild "
+                + "(rows \(Self.catalogRows(engine, here)), space \(shown.spaceID.map(String.init) ?? "nil"))"
+        )
+        check(
+            Self.catalogRows(engine, elsewhere) == 0 && hidden.spaceID == nil && hidden.offScreen,
+            "a window the listing reports off-screen is neither adopted nor tagged by a rebuild "
+                + "(rows \(Self.catalogRows(engine, elsewhere)), space \(hidden.spaceID.map(String.init) ?? "nil"), off-screen \(hidden.offScreen))"
         )
     }
 

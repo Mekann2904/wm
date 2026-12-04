@@ -384,6 +384,15 @@ public final class WindowCatalog {
                 recycledIDs.insert(id)
             }
         }
+        // A record this scan discovered is stored before the scan's findings are applied, so
+        // that a window the listing reports off-screen (minimized, or on a Space that is not
+        // shown) is stored off-screen and is left for the Space that shows it to adopt.
+        if scan.listed != nil {
+            for record in scan.discovered
+            where scan.seen.contains(record.windowID) && records[record.windowID] == nil {
+                records[record.windowID] = record
+            }
+        }
         var restoredAny = false
         var minimizedAny = false
         for (id, frame) in scan.frameUpdates {
@@ -425,10 +434,6 @@ public final class WindowCatalog {
         verdictStreak = verdict.streak
         lastScanVerdict = verdict
         guard verdict.allowsRemoval else { return }
-        for record in scan.discovered
-        where scan.seen.contains(record.windowID) && records[record.windowID] == nil {
-            records[record.windowID] = record
-        }
         for id in missing {
             guard livenessProbe(id) == nil else { continue }
             records[id] = nil

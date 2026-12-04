@@ -16,7 +16,7 @@ final class CalendarItem: NSView, BarItem {
     private let timeZone: TimeZone
 
     init(timeZone: TimeZone = .current) {
-        month = Self.currentMonth()
+        month = Self.currentMonth(timeZone: timeZone)
         self.timeZone = timeZone
         weeks = BarCalendar.monthGrid(month, timeZone: timeZone)
         super.init(frame: .zero)
@@ -28,9 +28,9 @@ final class CalendarItem: NSView, BarItem {
         needsDisplay = true
     }
 
-    private static func currentMonth() -> BarCalendarSpec {
-        let components = Calendar.current.dateComponents([.year, .month], from: Date())
-        return BarCalendarSpec(year: components.year ?? 1970, month: components.month ?? 1)
+    // The grid, its title and its arrows are Gregorian; the system's calendar does not move them.
+    static func currentMonth(timeZone: TimeZone = .current, now: Date = Date()) -> BarCalendarSpec {
+        BarCalendar.month(containing: now, timeZone: timeZone)
     }
 
     private var titleBottom: CGFloat { bounds.height - ClockStyle.titleHeight }
@@ -210,7 +210,7 @@ final class CalendarItem: NSView, BarItem {
     func press(_ button: BarPress, at point: NSPoint) {
         guard button == .left else { return }
         if todayFrame.contains(point) {
-            month = Self.currentMonth()
+            month = Self.currentMonth(timeZone: timeZone)
         } else if previousFrame.contains(point) {
             month = BarCalendar.offset(month, byMonths: -1, timeZone: timeZone)
         } else if nextFrame.contains(point) {

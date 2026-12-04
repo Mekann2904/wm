@@ -44,6 +44,13 @@ enum BarCalendar {
         return stride(from: 0, to: days.count, by: 7).map { Array(days[$0..<min($0 + 7, days.count)]) }
     }
 
+    static func month(containing date: Date, timeZone: TimeZone) -> BarCalendarSpec {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let components = calendar.dateComponents([.year, .month], from: date)
+        return BarCalendarSpec(year: components.year ?? 1970, month: components.month ?? 1)
+    }
+
     static func offset(_ spec: BarCalendarSpec, byMonths delta: Int, timeZone: TimeZone) -> BarCalendarSpec {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone

@@ -106,6 +106,12 @@ private func clockStyleRules(_ test: inout SelfTest) {
 }
 
 private func calendarItemRules(_ test: inout SelfTest) {
+    let utc = TimeZone(identifier: "UTC")!
+    let december = Date(timeIntervalSince1970: 1_765_000_000)
+    test.check(
+        CalendarItem.currentMonth(timeZone: utc, now: december) == BarCalendarSpec(year: 2025, month: 12),
+        "the month view opens on the Gregorian month whatever calendar the system uses"
+    )
     let item = CalendarItem()
     item.frame = NSRect(x: 0, y: 0, width: 520, height: 500)
     let thisMonth = item.month

@@ -188,6 +188,7 @@ public struct SelfTest {
         test.movePlanning()
         test.enginePanAnchoringAndFloatingPreservation()
         test.overviewFloatingDropClampsIntoTheTilingArea()
+        test.overviewFloatingDropFollowsThePannedPage()
         test.overviewCommitSelectionSwitchesWorkspace()
         test.followMouseTargetsSurviveAcrossMonitors()
         test.overviewCardsAndEmptyWorkspaceLifecycle()

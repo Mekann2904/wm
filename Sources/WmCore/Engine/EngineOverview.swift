@@ -47,13 +47,17 @@ extension Engine {
         )
     }
 
+    /// The frame a floating drop stores, in the content coordinates the overview draws: the
+    /// anchor under the cursor, kept inside the workspace's pages.
     public func floatingDropContentBox(
         for record: WindowRecord,
         monitor: MonitorInfo,
-        contentPoint: Point
+        contentPoint: Point,
+        contentWidth: Double
     ) -> Box {
         let area = tilingArea(for: monitor)
-        let contentArea = Box(x: 0, y: 0, width: area.width, height: area.height)
+        let contentArea = Box(
+            x: 0, y: 0, width: max(contentWidth, area.width), height: area.height)
         return Box(
             x: contentPoint.x - Engine.floatingDropAnchor.x,
             y: contentPoint.y - Engine.floatingDropAnchor.y,
@@ -82,12 +86,8 @@ extension Engine {
             for (id, location) in floatingAssignments
             where location.monitor == monitorID && (location.index == storeIndex || location.index == -1) {
                 let frame = workspace.floating[id] ?? lastApplied[id] ?? catalog.records[id]?.frame ?? Box()
-                floating[id] = Box(
-                    x: frame.x - area.x,
-                    y: frame.y - area.y,
-                    width: frame.width,
-                    height: frame.height
-                )
+                floating[id] = Engine.contentBox(
+                    of: frame, in: area, viewport: workspace.state.viewport)
             }
             let pinned = pinnedFrame(monitor: monitorID, workspaceIndex: storeIndex)
             var boxes = tiled
@@ -163,11 +163,15 @@ extension Engine {
             let source = assignment(of: id)?.monitor
             prepareUserPlacement(record, target: placement, from: source)
             let area = tilingArea(for: monitor)
+            let geometry = layoutGeometry(workspace.state, monitor: monitor)
             let content = floatingDropContentBox(
-                for: record, monitor: monitor, contentPoint: contentPoint
+                for: record,
+                monitor: monitor,
+                contentPoint: contentPoint,
+                contentWidth: max(geometry.contentWidth, area.width)
             )
             let frame = Box(
-                x: area.x + content.x,
+                x: area.x + content.x - workspace.state.viewport,
                 y: area.y + content.y,
                 width: content.width,
                 height: content.height

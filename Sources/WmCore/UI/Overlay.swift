@@ -901,7 +901,10 @@ final class OverviewCoordinator: OverviewPresenting {
                 destinationWorkspaceIndex: destinationIndex,
                 destinationState: WorkspaceState(),
                 previewBox: engine.floatingDropContentBox(
-                    for: record, monitor: owner, contentPoint: contentPoint
+                    for: record,
+                    monitor: owner,
+                    contentPoint: contentPoint,
+                    contentWidth: destination.contentWidth
                 )
             )
         }

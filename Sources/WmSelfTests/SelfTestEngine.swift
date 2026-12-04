@@ -88,7 +88,8 @@ extension SelfTest {
             "a floating overview drop stores a frame inside the tiling area"
         )
         check(
-            engine.floatingDropContentBox(for: record, monitor: monitor, contentPoint: drop)
+            engine.floatingDropContentBox(
+                for: record, monitor: monitor, contentPoint: drop, contentWidth: area.width)
                 == Box(
                     x: saved.x - area.x, y: saved.y - area.y,
                     width: saved.width, height: saved.height
@@ -104,6 +105,53 @@ extension SelfTest {
         check(
             engine.lastApplied[id] == saved,
             "the dropped floating frame survives the next publication"
+        )
+        FocusController.cancelPendingFocus()
+    }
+
+    mutating func overviewFloatingDropFollowsThePannedPage() {
+        var config = Config()
+        config.visibleColumns = 1
+        let monitor = Self.isolatedDisplay(907, x: 0)
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [monitor.id: 7]
+        engine.stateWriter = StateWriter { _ in true }
+        let policy = LayoutPolicy(visibleColumns: 1)
+        let workspace = engine.store.activeWorkspace(for: monitor.id)!
+        Model.insert(&workspace.state, WindowId(997_621), nil, policy: policy)
+        Model.insert(&workspace.state, WindowId(997_623), nil, policy: policy)
+        let record = Self.isolatedRecord(997_622, on: monitor, space: 7)
+        record.offScreen = false
+        record.tilingMode = .userFloating
+        record.frame = Box(x: 500, y: 100, width: 300, height: 200)
+        engine.catalog.register(record)
+        let id = record.windowID
+        let area = engine.tilingArea(for: monitor)
+        workspace.floating[id] = record.frame
+        workspace.state.viewport = area.width
+        check(
+            engine.overviewWorkspaces(monitorID: monitor.id)!.workspaces[0].floatingBoxes[id]!.x
+                == record.frame.x - area.x + area.width,
+            "a floating window is drawn over the page it covers, not over the first page"
+        )
+        let contentWidth = engine.overviewWorkspaces(monitorID: monitor.id)!.workspaces[0].contentWidth
+        let content = engine.floatingDropContentBox(
+            for: record, monitor: monitor, contentPoint: Point(x: 1500, y: 100), contentWidth: contentWidth)
+        check(
+            content.x == 1460 && content.y == 80,
+            "a floating drop on a later page keeps the page's content point (got \(content))"
+        )
+        check(
+            engine.overviewDrop(
+                id: id, into: Self.workspaceAddress(engine, monitor.id, 0), contentPoint: Point(x: 1500, y: 100)),
+            "fixture: the floating overview drop is accepted"
+        )
+        let saved = workspace.floating[id] ?? Box()
+        check(
+            saved.x == area.x + 1460 - area.width && saved.y == area.y + 80
+                && engine.lastApplied[id] == saved,
+            "the dropped floating window lands under the cursor on the visible page (got \(saved))"
         )
         FocusController.cancelPendingFocus()
     }

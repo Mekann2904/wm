@@ -157,11 +157,29 @@ final class OverviewCoordinator: OverviewPresenting {
         guard isOpen else { return }
         ensurePanels()
         guard isOpen else { return }
+        let selectionMonitor = selection.flatMap { location(of: $0)?.monitor }
         rebuildPlans()
+        reanchorSelection(on: selectionMonitor)
         let signature = plansSignature()
         guard signature != lastPlansSignature else { return }
         lastPlansSignature = signature
         redrawAll()
+    }
+
+    /// The accent follows its window. One that left every plan, because it closed or sits on
+    /// another Space, hands the accent to the window its workspace focuses next, on the same
+    /// monitor when it still shows a card.
+    private func reanchorSelection(on monitor: MonitorId?) {
+        guard let current = selection, location(of: current) == nil else { return }
+        if let monitor, let focused = engine.store.activeWorkspace(for: monitor)?.state.focused,
+            location(of: focused) != nil
+        {
+            selection = focused
+        } else if let monitor, let first = allSelectableWindows(on: monitor).first {
+            selection = first.id
+        } else {
+            selection = firstWindow()
+        }
     }
 
     private func firstWindow() -> WindowId? {
@@ -674,9 +692,8 @@ final class OverviewCoordinator: OverviewPresenting {
                     : origin(frame) + extent(frame) <= origin(currentFrame) + 1
             }
             .sorted { left, right in
-                let leftFrame = frameInOverview(id: left.id) ?? Box()
-                let rightFrame = frameInOverview(id: right.id) ?? Box()
-                return origin(leftFrame) < origin(rightFrame)
+                Self.precedes(frameInOverview(id: left.id) ?? Box(), frameInOverview(id: right.id) ?? Box(),
+                              forward: forward, origin: origin, extent: extent)
             }
         if let nearest = candidates.first {
             selection = nearest.id
@@ -686,21 +703,31 @@ final class OverviewCoordinator: OverviewPresenting {
 
         guard let neighbor = adjacentMonitor(of: currentMonitor, horizontal: horizontal, vertical: vertical)
         else { return }
-        let neighborFrame = plans[neighbor]?.monitor.frame ?? Box()
-        let edge = forward ? origin(neighborFrame) : origin(neighborFrame) + extent(neighborFrame)
-
         let nearest = allSelectableWindows(on: neighbor)
-            .min { left, right in
-                let leftFrame = frameInOverview(id: left.id) ?? Box()
-                let rightFrame = frameInOverview(id: right.id) ?? Box()
-                let leftCenter = origin(leftFrame) + extent(leftFrame) / 2
-                let rightCenter = origin(rightFrame) + extent(rightFrame) / 2
-                return abs(leftCenter - edge) < abs(rightCenter - edge)
+            .sorted { left, right in
+                Self.precedes(frameInOverview(id: left.id) ?? Box(), frameInOverview(id: right.id) ?? Box(),
+                              forward: forward, origin: origin, extent: extent)
             }
+            .first
         if let nearest {
             selection = nearest.id
             redrawAll()
         }
+    }
+
+    /// Whether `left` comes before `right` along one axis, counted from where an arrow enters:
+    /// from the leading edge when the arrow moves forward, from the trailing edge when it moves
+    /// back, so the first candidate is the window next to the one the arrow leaves. A card that
+    /// ends before another begins is always the nearer one when moving back, whatever its size.
+    private static func precedes(
+        _ left: Box,
+        _ right: Box,
+        forward: Bool,
+        origin: (Box) -> Double,
+        extent: (Box) -> Double
+    ) -> Bool {
+        if forward { return origin(left) < origin(right) }
+        return origin(left) + extent(left) > origin(right) + extent(right)
     }
 
     private struct SelectableWindow {

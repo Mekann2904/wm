@@ -212,6 +212,100 @@ extension SelfTest {
         check(coordinator.openMonitorID == nil, "the closed overview carries no presenting monitor")
     }
 
+    /// An isolated engine whose every monitor shows one workspace with the given columns of
+    /// tiled windows, and an overview coordinator for it that is not open yet.
+    static func overviewSelectionFixture(
+        monitors: [(info: MonitorInfo, columns: [[WindowId]])], pointer: Point
+    ) -> (Engine, OverviewCoordinator) {
+        let engine = Self.isolatedEngine(config: Config(), monitors: monitors.map(\.info))
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = Dictionary(uniqueKeysWithValues: monitors.map { ($0.info.id, 7) })
+        engine.stateWriter = StateWriter { _ in true }
+        for entry in monitors {
+            let workspace = engine.store.activeWorkspace(for: entry.info.id)!
+            workspace.state = WorkspaceState(columns: entry.columns, nextGroupId: 1)
+            for id in entry.columns.flatMap({ $0 }) {
+                engine.catalog.register(Self.isolatedRecord(id, on: entry.info, space: 7))
+            }
+        }
+        engine.readPointerLocation = { pointer }
+        let coordinator = OverviewCoordinator(engine: engine)
+        engine.overlay = coordinator
+        return (engine, coordinator)
+    }
+
+    private static func named(_ id: WindowId?) -> String {
+        id.map(String.init) ?? "nil"
+    }
+
+    private static func display(_ id: MonitorId, x: Double) -> MonitorInfo {
+        MonitorInfo(
+            id: id, workArea: Box(x: x, y: 0, width: 1000, height: 800),
+            frame: Box(x: x, y: 0, width: 1000, height: 800)
+        )
+    }
+
+    mutating func overviewArrowsSelectTheNeighbouringWindow() {
+        let a = Self.display(811, x: 0)
+        let (engine, c) = Self.overviewSelectionFixture(
+            monitors: [(a, [[1], [2], [3]])], pointer: Point(x: 500, y: 400))
+        defer { withExtendedLifetime(engine) {} }
+        c.open()
+        check(c.isOpen && c.openMonitorID == a.id, "fixture: the overview opens on the only display")
+        c.select(3)
+        c.moveSelection(left: true)
+        check(c.selection == 3 - 1, "Left from the last column selects the column before it (got \(Self.named(c.selection)))")
+        c.moveSelection(left: true)
+        check(c.selection == 1, "Left again reaches the first column (got \(Self.named(c.selection)))")
+        c.moveSelection(left: false)
+        check(c.selection == 2, "Right from the first column selects the next one (got \(Self.named(c.selection)))")
+        c.close()
+        let (rowEngine, rows) = Self.overviewSelectionFixture(
+            monitors: [(a, [[1, 2, 3]])], pointer: Point(x: 500, y: 400))
+        defer { withExtendedLifetime(rowEngine) {} }
+        rows.open()
+        rows.select(3)
+        rows.moveSelection(up: true)
+        check(rows.selection == 2, "Up from the bottom row selects the row above (got \(Self.named(rows.selection)))")
+        rows.moveSelection(up: false)
+        check(rows.selection == 3, "Down from the middle row selects the row below (got \(Self.named(rows.selection)))")
+        rows.close()
+    }
+
+    mutating func overviewArrowsCrossDisplaysAtTheSharedEdge() {
+        let a = Self.display(812, x: 0)
+        let b = Self.display(813, x: 1000)
+        let (engine, c) = Self.overviewSelectionFixture(
+            monitors: [(a, [[10], [11]]), (b, [[20], [21]])], pointer: Point(x: 500, y: 400))
+        defer { withExtendedLifetime(engine) {} }
+        c.open()
+        check(c.openMonitorID == a.id, "fixture: the overview presents on the display under the pointer")
+        c.select(11)
+        c.moveSelection(left: false)
+        check(c.selection == 20, "Right into the next display selects its window nearest the shared edge (got \(Self.named(c.selection)))")
+        c.select(20)
+        c.moveSelection(left: true)
+        check(c.selection == 11, "Left back into the first display selects its window nearest the shared edge (got \(Self.named(c.selection)))")
+        c.close()
+    }
+
+    mutating func overviewSelectionReAnchorsWhenItsWindowCloses() {
+        let a = Self.display(814, x: 0)
+        let (engine, c) = Self.overviewSelectionFixture(
+            monitors: [(a, [[1], [2]])], pointer: Point(x: 500, y: 400))
+        defer { withExtendedLifetime(engine) {} }
+        c.open()
+        c.select(2)
+        let workspace = engine.store.activeWorkspace(for: a.id)!
+        Model.remove(&workspace.state, 2, policy: LayoutPolicy(visibleColumns: 2))
+        workspace.state.focused = 1
+        engine.catalog.forget(2)
+        c.refresh()
+        c.moveSelection(up: true)
+        check(c.selection == 1, "the accent moves to the window its workspace focuses once the selected one is gone (got \(Self.named(c.selection)))")
+        c.close()
+    }
+
     mutating func overviewCenteredSlotSurvivesPrune() {
         func card(_ id: Int, active: Bool = false) -> Engine.OverviewWorkspace {
             Engine.OverviewWorkspace(

@@ -140,6 +140,11 @@ func zenSettingsRules(_ test: inout SelfTest) {
                "0 keeps the default with the core's message")
     test.check(settings("1.5").0.widthFraction == ZenSettings.defaultWidthFraction && settings("1.5").1.count == 1,
                "above 1 keeps the default")
+    test.check(settings("1e19").0.widthFraction == ZenSettings.defaultWidthFraction
+               && settings("1e19").1.count == 1 && settings("1e19").1[0].contains("= 1e+19 is outside (0, 1]"),
+               "a fraction too large for an integer keeps the default and reports the value as written")
+    test.check(settings("-1e300").0.widthFraction == ZenSettings.defaultWidthFraction && settings("-1e300").1.count == 1,
+               "a huge negative fraction keeps the default")
     test.check(settings("wide").0.widthFraction == ZenSettings.defaultWidthFraction && settings("wide").1.count == 1,
                "a non-number is rejected by the cursor and keeps the default")
     let (defaults, issues) = { let cursor = PluginSettings.fixture([:], plugin: "zen"); return (ZenSettings(cursor), cursor.issues) }()

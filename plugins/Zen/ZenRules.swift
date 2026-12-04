@@ -23,7 +23,8 @@ enum ZenRules {
     }
 
     static func show(_ value: Double) -> String {
-        value == value.rounded() ? String(Int(value)) : String(value)
+        if value == value.rounded(), let whole = Int64(exactly: value) { return String(whole) }
+        return String(value)
     }
 }
 

@@ -33,6 +33,9 @@ final class WallpaperCache {
     }
 
     static let resolveInterval: TimeInterval = 1
+    /// Decoded pictures stay within this budget, the least recently used going first. A rotating
+    /// wallpaper otherwise keeps every picture it ever showed decoded.
+    static let byteLimit = 128 * 1024 * 1024
 
     /// One decode per picture and screen size: two displays sharing a picture
     /// keep an image each instead of decoding it again on every lookup.
@@ -51,6 +54,8 @@ final class WallpaperCache {
     private struct Entry {
         let modifiedAt: Date?
         let image: CGImage?
+        let bytes: Int
+        var used: UInt64
     }
 
     private struct Resolution {
@@ -60,16 +65,21 @@ final class WallpaperCache {
 
     private let decode: (URL, CGSize) -> CGImage?
     private let now: () -> Date
+    private let byteLimit: Int
     private var entries: [Key: Entry] = [:]
+    private var usedBytes = 0
+    private var uses: UInt64 = 0
     private var resolutions: [ScreenKey: Resolution] = [:]
     private let lock = NSLock()
 
     init(
         decode: @escaping (URL, CGSize) -> CGImage? = WallpaperCache.decode(url:pixelSize:),
-        now: @escaping () -> Date = Date.init
+        now: @escaping () -> Date = Date.init,
+        byteLimit: Int = WallpaperCache.byteLimit
     ) {
         self.decode = decode
         self.now = now
+        self.byteLimit = byteLimit
     }
 
     func request(for screen: NSScreen) -> Request? {
@@ -101,6 +111,8 @@ final class WallpaperCache {
         let key = Key(request)
         lock.lock()
         if let cached = entries[key], cached.modifiedAt == request.modifiedAt {
+            uses &+= 1
+            entries[key]?.used = uses
             lock.unlock()
             return cached.image
         }
@@ -110,9 +122,28 @@ final class WallpaperCache {
         let image = decode(request.url, request.pixelSize)
         Trace.log("wallpaper decoded \(Trace.ms(startedAt)) size=\(image.map { "\($0.width)x\($0.height)" } ?? "nil")")
         lock.lock()
-        entries[key] = Entry(modifiedAt: request.modifiedAt, image: image)
+        uses &+= 1
+        let entry = Entry(
+            modifiedAt: request.modifiedAt, image: image, bytes: Self.bytes(image), used: uses
+        )
+        if let replaced = entries[key] { usedBytes -= replaced.bytes }
+        entries[key] = entry
+        usedBytes += entry.bytes
+        evictOverBudget()
         lock.unlock()
         return image
+    }
+
+    private static func bytes(_ image: CGImage?) -> Int {
+        image.map { $0.bytesPerRow * $0.height } ?? 0
+    }
+
+    // Called with the lock held.
+    private func evictOverBudget() {
+        while usedBytes > byteLimit, let oldest = entries.min(by: { $0.value.used < $1.value.used }) {
+            entries[oldest.key] = nil
+            usedBytes -= oldest.value.bytes
+        }
     }
 
     private static func resolve(_ screen: NSScreen) -> Request? {

@@ -128,6 +128,25 @@ extension SelfTest {
             "decode failures cache like successes (no per-draw re-read of a broken file)"
         )
 
+        var budgetDecodes = 0
+        let pictureBytes = (marker?.bytesPerRow ?? 0) * (marker?.height ?? 0)
+        let budgeted = WallpaperCache(decode: { _, _ in
+            budgetDecodes += 1
+            return marker
+        }, byteLimit: pictureBytes * 3)
+        func rotation(_ index: Int) -> WallpaperCache.Request { request("rotation-\(index).png", nil, wide) }
+        check(pictureBytes > 0, "the probe image has a byte size (\(pictureBytes))")
+        _ = budgeted.image(for: rotation(1))
+        _ = budgeted.image(for: rotation(2))
+        _ = budgeted.image(for: rotation(3))
+        _ = budgeted.image(for: rotation(1))
+        _ = budgeted.image(for: rotation(4))
+        _ = budgeted.image(for: rotation(1))
+        _ = budgeted.image(for: rotation(3))
+        check(budgetDecodes == 4, "pictures in use and newer than the evicted one stay decoded (\(budgetDecodes) decodes)")
+        _ = budgeted.image(for: rotation(2))
+        check(budgetDecodes == 5, "the least recently used picture decodes again once the budget is passed (\(budgetDecodes) decodes)")
+
         var clock = Date(timeIntervalSince1970: 10_000)
         var lookups: [String] = []
         let desktop = WallpaperCache.ScreenKey(frame: CGRect(x: 0, y: 0, width: 2560, height: 1440), scale: 1)

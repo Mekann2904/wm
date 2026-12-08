@@ -923,7 +923,7 @@ extension SelfTest {
             engine.panel?.open != true && engine.panelContentSince == nil,
             "closing the dock clears the refill stamp the item waits on"
         )
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        Self.pumpRunLoop { engine.panelRefillWork == nil }
         check(
             engine.panelRefillWork == nil,
             "the queued refill item drains after the close"
@@ -3205,6 +3205,7 @@ extension SelfTest {
     mutating func panelFocusIsNotStolen() {
         FocusController.livenessCheck = { _ in true }
         defer {
+            AXKernel.queue.sync {}
             AXKernel.lane(for: 111).sync {}
             FocusController.livenessCheck = { NSRunningApplication(processIdentifier: $0) != nil }
         }

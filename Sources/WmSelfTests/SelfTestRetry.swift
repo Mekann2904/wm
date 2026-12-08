@@ -309,6 +309,7 @@ extension SelfTest {
             FrameApplierGlideFixture.mismatches
                 >= InteractionLatencyPolicy.frameVerificationRewrites + 1
         }
+        RunLoop.main.run(until: Date().addingTimeInterval(InteractionLatencyPolicy.frameVerificationDelay * 3))
         check(
             FrameApplierGlideFixture.mismatches == InteractionLatencyPolicy.frameVerificationRewrites + 1,
             "glide: the landing after the glide is verified again (mismatches \(FrameApplierGlideFixture.mismatches))"

@@ -1,6 +1,8 @@
 # TLA+ models
 
-Model-checked with `nix shell .#tla2tools -c sh -c 'tlc -config <cfg> -deadlock <Module>'` (run from this directory).
+Model-checked from the repository root with
+`nix-shell --run 'cd spec && tlc -config <cfg> -deadlock <Module>.tla'`. The `shell.nix` there
+supplies `tlc` from nixpkgs `tlaplus` (TLC 2.19, its own JDK), so the host needs no Java.
 
 ## Ring.tla
 

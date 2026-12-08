@@ -32,7 +32,11 @@ fi
 listing() {
   [[ -d "$1" ]] || return 0
   find "$1" -mindepth 1 | sort | while IFS= read -r path; do
-    printf '%s\t%s\n' "$(stat -f %z "$path")" "${path#"$1"/}"
+    if [[ -f "$path" ]]; then
+      printf '%s\t%s\n' "$(shasum -a 256 "$path" | awk '{print $1}')" "${path#"$1"/}"
+    else
+      printf 'dir\t%s\n' "${path#"$1"/}"
+    fi
   done
 }
 
@@ -95,6 +99,10 @@ if (( exit_code != 0 )); then
   echo "the --bench-overview run exited $exit_code" >&2
   exit 1
 fi
+if ! grep -q '^overview phase=open footprint_bytes=.* opened=1$' <<<"$overview_output"; then
+  echo "the overview bench never held an open panel" >&2
+  exit 1
+fi
 if ! grep -q '^overview phase=closed footprint_bytes=' <<<"$overview_output"; then
   echo "the binary did not run the overview bench" >&2
   exit 1
@@ -109,4 +117,4 @@ if [[ "$before" != "$after" ]]; then
   exit 1
 fi
 
-echo "bench left the daemon's directory unchanged: 1"
+echo "bench left the fake home's daemon directory content unchanged: 1"

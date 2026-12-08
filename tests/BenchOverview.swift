@@ -43,21 +43,24 @@ enum BenchOverview {
         app.setActivationPolicy(.accessory)
 
         phase("fixture", windows: ids.count, monitors: monitors.count)
+        phase("baseline", windows: ids.count, monitors: monitors.count)
         coordinator.prewarm()
         engine.prewarmWallpapers()
+        phase("prewarmed", windows: ids.count, monitors: monitors.count)
 
         let openAt = 4.6
         let closeAt = openAt + hold
         let secondOpenAt = closeAt + 1.5
         let secondCloseAt = secondOpenAt + hold
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-            phase("baseline", windows: ids.count, monitors: monitors.count)
-        }
+        let openSampleAt = openAt + min(1, hold / 2)
         DispatchQueue.main.asyncAfter(deadline: .now() + openAt) {
             open(tag: "1", hold: hold, coordinator)
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + openAt + 1) {
-            phase("open", windows: ids.count, monitors: monitors.count)
+        DispatchQueue.main.asyncAfter(deadline: .now() + openSampleAt) {
+            phase(
+                "open", windows: ids.count, monitors: monitors.count,
+                opened: coordinator.isOpen
+            )
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + closeAt) {
             reveal(tag: "1", coordinator)
@@ -78,8 +81,18 @@ enum BenchOverview {
         DispatchQueue.main.asyncAfter(deadline: .now() + secondCloseAt + 6) {
             exit(0)
         }
+        muteOverlayInput()
         app.run()
         return 0
+    }
+
+    // Reveal sets ignoresMouseEvents back to false, so the mute repeats until exit.
+    private static func muteOverlayInput() {
+        Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { _ in
+            for window in NSApplication.shared.windows where window is OverlayPanel {
+                window.ignoresMouseEvents = true
+            }
+        }
     }
 
     private static func open(tag: String, hold: Double, _ coordinator: OverviewCoordinator) {
@@ -100,15 +113,18 @@ enum BenchOverview {
     }
 
     private static func reveal(tag: String, _ coordinator: OverviewCoordinator) {
+        let muted = NSApplication.shared.windows.allSatisfy {
+            !($0 is OverlayPanel) || $0.ignoresMouseEvents
+        }
         guard let reveal = coordinator.lastReveal else {
-            print("overview reveal-bench tag=\(tag) reveal_ms=-")
+            print("overview reveal-bench tag=\(tag) reveal_ms=- muted=\(muted ? 1 : 0)")
             fflush(stdout)
             return
         }
         print(
             "overview reveal-bench tag=\(tag) reveal_ms=\(String(format: "%.1f", reveal.afterMs)) "
                 + "timed_out=\(reveal.timedOut) active_ready=\(reveal.activeReady)/\(reveal.activeTotal) "
-                + "ready=\(reveal.ready)/\(reveal.wanted)"
+                + "ready=\(reveal.ready)/\(reveal.wanted) muted=\(muted ? 1 : 0)"
         )
         fflush(stdout)
     }
@@ -117,8 +133,12 @@ enum BenchOverview {
         String(format: "%.2f", (to - from) * 1000)
     }
 
-    private static func phase(_ name: String, windows: Int, monitors: Int) {
-        print("overview phase=\(name) footprint_bytes=\(footprint()) windows=\(windows) monitors=\(monitors)")
+    private static func phase(
+        _ name: String, windows: Int, monitors: Int, opened: Bool? = nil
+    ) {
+        var line = "overview phase=\(name) footprint_bytes=\(footprint()) windows=\(windows) monitors=\(monitors)"
+        if let opened { line += " opened=\(opened ? 1 : 0)" }
+        print(line)
         fflush(stdout)
     }
 

@@ -167,27 +167,18 @@ The wrapper puts `--config` at the front of every command line. A changed settin
 
 ## Keyboard shortcuts
 
-The shortcuts map Hyprland's Super to Command on macOS. Option takes the place of Hyprland's Alt. Eisu (英数) is the Eisu key of a JIS keyboard.
+Most keys work while you hold Eisu (英数), the Eisu key of a JIS keyboard. The rest are ordinary chords.
 
 | Action | Chord |
 |---|---|
-| Focus | Command+H, J, K or L, or the Command+arrow keys |
 | Close the window | Command+Q. Closes the focused window only, not the whole app. |
-| Move the window | Command+Shift+H, J, K or L, or Command+Shift+arrows |
-| Move the window, home row | Hold Eisu and press Q, W, E or R (left, up, down, right). Autorepeat moves again while you hold. |
-| Pan, home row | Hold Eisu and press A (left) or F (right) |
-| Previous or next workspace, home row | Hold Eisu and press S (up, previous) or D (down, next) |
-| Previous or next workspace | Option+left arrow, Option+right arrow |
-| Move the window to the previous or next workspace, and follow | Option+Shift+left arrow, Option+Shift+right arrow |
-| Workspace 1 to 10 | Command+1 to 0, Option+1 to 0 (`0` is 10) |
-| Move the window to workspace 1 to 10 | Command+Control+1 to 0, Option+Control+1 to 0 |
-| Maximize | Option+F (Hyprland `ALT + F`, `fullscreen` mode 1) |
+| Move the window | Hold Eisu and press Q, W, E or R (left, up, down, right). Autorepeat moves again while you hold. |
+| Pan | Hold Eisu and press A (left) or F (right) |
+| Previous or next workspace | Hold Eisu and press S (up, previous) or D (down, next) |
+| Maximize | Option+F |
 | Zen | Option+Z |
-| Overview | Command+Tab |
-| Visible columns | Command+Option+2, 3 or 4 |
-| Pan | Option with the wheel or a two-finger scroll (axis 2 first) |
-| Switch workspace by click | Option+left click or Option+right click. Shift moves the window and follows. |
-| Move between the cards of the overview | The wheel or a two-finger scroll (up, down) while the overview shows |
+| Overview | Hold Eisu and press Tab |
+| Visible columns | Hold Eisu and press 2, 3 or 4 |
 
 The full default chord table is in the `input-profile` plugin, at `plugins/InputProfile/ProfileChords.swift`. Every chord can be replaced in `[binds]`. Without the plugin, none of them works.
 
@@ -210,7 +201,7 @@ Five plugins ship with the repository. The nix `plugins` argument selects them a
 |---|---|---|---|
 | `active-border` | daemon | Border, corner radius and glow of the focused window while tiling | `glow-color`, `glow-radius` |
 | `bar-clock` | bar | The clock of the strip and the calendar of the popup | none |
-| `input-profile` | daemon | The 67 default chords, the Eisu hold layer, Option+wheel and Option+click | none |
+| `input-profile` | daemon | The default chords and the Eisu hold layer | none |
 | `launcher` | daemon | Starts an app on Option taps | 6 keys, see [Launcher](#launcher) |
 | `wallpaper` | daemon | The wallpaper picker, the strip at the left edge | `directory` |
 

@@ -181,33 +181,6 @@ extension SelfTest {
             single.slices.isEmpty && single.main.width == 1_000,
             "sidebar: a single-monitor session has no sidebar"
         )
-
-        let withSlices = OverviewModel.sidebarLayout(
-            panelWidth: 1_000,
-            panelHeight: 800,
-            sidebarFraction: 0.3,
-            presented: a.id,
-            monitors: [a, b]
-        )
-        let miniCenter = withSlices.slices[0].mini
-        check(
-            OverviewCoordinator.scrollTargetMonitor(
-                at: Point(x: miniCenter.x + miniCenter.width / 2, y: miniCenter.y + miniCenter.height / 2),
-                in: withSlices.slices,
-                panel: a.id,
-                presenting: true
-            ) == b.id,
-            "sidebar: scrolling over a mini browses that display's stack"
-        )
-        check(
-            OverviewCoordinator.scrollTargetMonitor(
-                at: Point(x: 100, y: 100),
-                in: withSlices.slices,
-                panel: a.id,
-                presenting: true
-            ) == a.id,
-            "sidebar: scrolling over the main stack keeps the panel's stack"
-        )
     }
 
     mutating func overviewSingleMonitorRules() {

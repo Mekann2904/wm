@@ -6,7 +6,7 @@ sequenceDiagram
     participant Appl as FrameApplier
     participant Lane as AX lane (per PID)
     participant App
-    Tap->>Engine: chord, Option+wheel, Option+click
+    Tap->>Engine: chord, hold, Option tap
     Engine->>Model: planMove, planInsertion, pan
     Model-->>Engine: new WorkspaceState
     Engine->>Engine: resolveTargetBoxes (publication targets)

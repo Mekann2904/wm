@@ -22,9 +22,6 @@ final class OverviewCoordinator: OverviewPresenting {
     public private(set) var lastReveal: OverviewStatus.Reveal?
 
     private var centeredWorkspaceID: [MonitorId: Int] = [:]
-    private var overviewScrollLastStepAt: [MonitorId: CFAbsoluteTime] = [:]
-    private static let overviewScrollStepInterval: CFTimeInterval = 0.18
-    private static let overviewScrollDeltaThreshold = 0.05
 
     private func makeTicker() -> DisplayTicker {
         let ticker = DisplayTicker()
@@ -70,7 +67,6 @@ final class OverviewCoordinator: OverviewPresenting {
         } else {
             selection = firstWindow()
         }
-        overviewScrollLastStepAt.removeAll()
         centeredWorkspaceID.removeAll()
         engine.setOverview(open: true, monitorID: engine.inputMonitorID())
         prefetchDesktopBackgrounds()
@@ -120,7 +116,6 @@ final class OverviewCoordinator: OverviewPresenting {
         presentationTimeout = nil
         selection = nil
         centeredWorkspaceID.removeAll()
-        overviewScrollLastStepAt.removeAll()
         clearPlacementPreview()
 
         progress = 0
@@ -140,7 +135,6 @@ final class OverviewCoordinator: OverviewPresenting {
         }
         if let selection, engine.assignment(of: selection)?.monitor == monitor { self.selection = nil }
         centeredWorkspaceID[monitor] = nil
-        overviewScrollLastStepAt[monitor] = nil
     }
 
     public func workspaceChanged(monitorID: MonitorId) {
@@ -575,50 +569,6 @@ final class OverviewCoordinator: OverviewPresenting {
         for screen in NSScreen.screens {
             _ = desktopImage(for: screen)
         }
-    }
-
-    static func scrollTargetMonitor(
-        at point: Point,
-        in slices: [OverviewModel.SidebarLayout.Slice],
-        panel monitorID: MonitorId,
-        presenting: Bool
-    ) -> MonitorId {
-        guard presenting,
-            let slice = slices.first(where: { $0.frame.contains(point) })
-        else { return monitorID }
-        return slice.monitor.id
-    }
-
-    func scrollOverview(monitorID: MonitorId, deltaY: Double) {
-        guard isOpen, abs(deltaY) >= Self.overviewScrollDeltaThreshold else { return }
-        guard let plan = plans[monitorID] else { return }
-        guard placementPreview == nil else { return }
-        let now = CFAbsoluteTimeGetCurrent()
-        if let last = overviewScrollLastStepAt[monitorID],
-            now - last < Self.overviewScrollStepInterval {
-            return
-        }
-        let cards = plan.workspaces
-        guard !cards.isEmpty else { return }
-        let currentIndex = Self.centeredSlot(centeredWorkspaceID[monitorID], in: cards)
-        let next = currentIndex + (deltaY < 0 ? 1 : -1)
-        guard cards.indices.contains(next), next != currentIndex else { return }
-        overviewScrollLastStepAt[monitorID] = now
-
-        let current = cards[currentIndex]
-        let target = cards[next]
-        centeredWorkspaceID[monitorID] = target.workspaceID
-
-        if current.workspaceID == engine.store.activeWorkspace(for: monitorID)?.id,
-            current.tiledBoxes.isEmpty, current.floatingBoxes.isEmpty {
-            engine.switchToWorkspace(
-                target: .id(target.workspaceID),
-                monitorID: monitorID,
-                forceInstant: true
-            )
-            return
-        }
-        redrawAll()
     }
 
     static func centeredSlot(_ stored: Int?, in cards: [Engine.OverviewWorkspace]) -> Int {
@@ -1590,19 +1540,6 @@ final class OverlayView: NSView {
         }
         Trace.log("overview mouseup drop id=\(dragged) point=(\(Int(point.x)),\(Int(point.y)))")
         coordinator.drop(id: dragged, at: point, monitorID: monitorID)
-    }
-
-    override func scrollWheel(with event: NSEvent) {
-        guard let coordinator else { return }
-        let local = convert(event.locationInWindow, from: nil)
-        let point = Point(x: Double(local.x), y: Double(local.y))
-        let target = OverviewCoordinator.scrollTargetMonitor(
-            at: point,
-            in: coordinator.sidebarSlices(for: monitorID),
-            panel: monitorID,
-            presenting: true
-        )
-        coordinator.scrollOverview(monitorID: target, deltaY: event.deltaY)
     }
 
     override func keyDown(with event: NSEvent) {

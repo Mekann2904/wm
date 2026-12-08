@@ -2002,4 +2002,84 @@ extension SelfTest {
             "the host does not answer for a pinned placement"
         )
     }
+
+    /// A maximize on a free window writes the pin's frame, but the frame the window returns to
+    /// stays the one the workspace kept. An app that moves the window meanwhile does not
+    /// overwrite it.
+    mutating func anAppThatMovesThePinnedFreeWindowDoesNotLoseTheFrameItReturnsTo() {
+        let fixture = gridFixture(981, x: 981_000, windows: [978_030, 978_031, 978_032])
+        let engine = fixture.engine
+        let monitor = fixture.monitor
+        let workspace = fixture.workspace
+        let ids = fixture.records.map(\.windowID)
+        let area = engine.tilingArea(for: monitor)
+        check(
+            engine.setGrid(.off, monitorID: monitor.id) == .applied,
+            "fixture: the grid of the workspace is off"
+        )
+        let free = workspace.floating
+        let pins = StaticLayoutPins()
+        engine.pins.add(pins)
+        pins.fillsArea = true
+        pins.pin = LayoutPin(window: ids[1], solitary: false, releasedByPan: false)
+        engine.relayout(monitor: monitor, animated: false)
+        check(
+            engine.lastApplied[ids[1]] == area,
+            "fixture: the maximized free window fills the tiling area"
+        )
+
+        let moved = fixture.records[1]
+        moved.frame = Box(x: monitor.frame.x + 120, y: 90, width: 500, height: 360)
+        engine.saveFloatingFrame(moved)
+        check(
+            workspace.floating[ids[1]] == free[ids[1]],
+            "an app that moves the pinned free window leaves the frame it returns to"
+        )
+
+        pins.pin = nil
+        engine.relayout(monitor: monitor, animated: false)
+        check(
+            engine.lastApplied[ids[1]] == free[ids[1]],
+            "when the pin ends the window is written at that frame"
+        )
+    }
+
+    /// A solitary pin parks the other free windows. An app that moves a parked one does not
+    /// overwrite the frame it returns to either.
+    mutating func anAppThatMovesAParkedFreeWindowDoesNotLoseTheFrameItReturnsTo() {
+        let fixture = gridFixture(982, x: 982_000, windows: [978_040, 978_041, 978_042])
+        let engine = fixture.engine
+        let monitor = fixture.monitor
+        let workspace = fixture.workspace
+        let ids = fixture.records.map(\.windowID)
+        check(
+            engine.setGrid(.off, monitorID: monitor.id) == .applied,
+            "fixture: the grid of the workspace is off"
+        )
+        let free = workspace.floating
+        let pins = StaticLayoutPins()
+        engine.pins.add(pins)
+        pins.centeredFraction = 0.6
+        pins.pin = LayoutPin(window: ids[1], solitary: true, releasedByPan: true)
+        engine.relayout(monitor: monitor, animated: false)
+        check(
+            engine.lastApplied[ids[2]].map { engine.parker.isParked($0, monitors: [monitor]) } == true,
+            "fixture: the third free window is parked"
+        )
+
+        let moved = fixture.records[2]
+        moved.frame = Box(x: monitor.frame.x + 420, y: 200, width: 320, height: 240)
+        engine.saveFloatingFrame(moved)
+        check(
+            workspace.floating[ids[2]] == free[ids[2]],
+            "an app that moves a parked free window leaves the frame it returns to"
+        )
+
+        pins.pin = nil
+        engine.relayout(monitor: monitor, animated: false)
+        check(
+            engine.lastApplied[ids[2]] == free[ids[2]],
+            "when the pin ends the parked window is written at that frame"
+        )
+    }
 }

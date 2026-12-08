@@ -237,6 +237,8 @@ public struct SelfTest {
         test.anAppThatActivatesAParkedFreeWindowMakesItTheCentredWindow()
         test.aPluginFindsTheWorkspaceOfAFreeWindow()
         test.aPluginIsNotAnsweredForAFloatOfAWorkspaceWhoseGridIsOn()
+        test.anAppThatMovesThePinnedFreeWindowDoesNotLoseTheFrameItReturnsTo()
+        test.anAppThatMovesAParkedFreeWindowDoesNotLoseTheFrameItReturnsTo()
         test.aClickSetsTheFocusWhileTheGridIsOff()
         test.aWindowClosedWhileTheGridIsOffIsNotAColumnWhenTheGridComesBack()
         test.aGridCommandOnASuspendedDisplayIsRefused()

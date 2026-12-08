@@ -272,13 +272,19 @@ extension Engine {
     }
 
     /// An app that moves or resizes its own float off the grid is the user moving it: the observed
-    /// frame is what the window keeps, so it is stored and nothing is written back.
+    /// frame is what the window keeps, so it is stored and nothing is written back. A pin wrote
+    /// the frame the app moved, so a window a pin settles keeps the free frame it returns to.
     func saveFloatingFrame(_ record: WindowRecord) {
         let id = record.windowID
         guard let location = floatingAssignments[id], location.index >= 0,
             let context = workspaceContext(monitorID: location.monitor, index: location.index),
             case .off = context.workspace.grid
         else { return }
+        // A pin settles its own free windows: the pinned one takes the provider's frame and a
+        // solitary pin parks the rest. The app moved a frame the engine wrote, not the free frame
+        // the workspace keeps, and the reconcile writes the pin's frame back on the window.
+        let pin = layoutPin(monitor: location.monitor, workspaceIndex: location.index)
+        guard pin?.window != id, pin?.solitary != true else { return }
         context.workspace.floating[id] = record.frame
         lastApplied[id] = record.frame
     }

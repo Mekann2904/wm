@@ -51,7 +51,7 @@ _spec.loader.exec_module(layout)
 README = "README.md"
 DEVELOPMENT = os.path.join("docs", "development.md")
 BUDGETS = {README: 22528, DEVELOPMENT: 40960}
-DIRECTORY_HEADER = "| ディレクトリ | ファイルと役割 |"
+DIRECTORY_HEADER = "| Directory | Files and roles |"
 KEY_OPEN, KEY_CLOSE = "<!-- config-keys -->", "<!-- /config-keys -->"
 KEY_HEADER = "| Key | Field | Files that read it |"
 PATH = re.compile(r"`([^`]+\.swift)`")
@@ -329,7 +329,7 @@ FIXTURE_DEVELOPMENT = """# 開発
 
 ## 構成
 
-| ディレクトリ | ファイルと役割 |
+| Directory | Files and roles |
 |---|---|
 | `Low/` | `One.swift` one。 `Two.swift` two。 `TwoMore.swift` two more。 |
 | `Support/` | `Config.swift` config。 |

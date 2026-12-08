@@ -3,7 +3,7 @@
 `wm` is a tiling window manager for macOS. It implements the layout model of Hyprland's overflow-columns plugin on the Accessibility API, with virtual workspaces that park windows off-screen. It does not need SIP disabled.
 
 - Use: this README. Start at [Use with nix](#use-with-nix), then read [Commands](#commands), [Configuration keys](#configuration-keys) and [Keyboard shortcuts](#keyboard-shortcuts).
-- Build and change: [development](docs/development.md) (Japanese) covers the build, the tests, the gates, how to write a plugin, and the layout of the tree.
+- Build and change: [development](docs/development.md) covers the build, the tests, the gates, how to write a plugin, and the layout of the tree.
 - Understand: [design](docs/design.md), and the [comparison with AeroSpace, yabai, rift and yashiki](docs/other-window-managers.md).
 
 ## Use with nix

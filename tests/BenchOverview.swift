@@ -1,11 +1,15 @@
 import AppKit
 import Foundation
+import QuartzCore
 
 @testable import WmCore
 
 // Opens the real overview over the bench fixture and holds it, so the panel backings and the
 // wallpaper cache are visible to `vmmap` and `footprint` from outside the process. The fixture
 // reads no live window and writes no AX: `Bench.buildFixture` stubs the scan and the frame writes.
+// Each open prints the milliseconds from `open()` to the reveal the coordinator itself records
+// (`after_ms`, the number the live `overview reveal` line carries), to the return of `open()` and to
+// the Core Animation commit that hands the panel to the window server.
 enum BenchOverview {
     static func run(_ arguments: [String]) -> Int32 {
         var hold = 4.0
@@ -40,34 +44,77 @@ enum BenchOverview {
 
         phase("fixture", windows: ids.count, monitors: monitors.count)
         coordinator.prewarm()
+        engine.prewarmWallpapers()
 
         let openAt = 4.6
         let closeAt = openAt + hold
+        let secondOpenAt = closeAt + 1.5
+        let secondCloseAt = secondOpenAt + hold
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
             phase("baseline", windows: ids.count, monitors: monitors.count)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + openAt) {
-            coordinator.open()
-            Trace.log(
-                "overview bench open monitor=\(coordinator.openMonitorID ?? 0) "
-                    + "hold_ms=\(Int(hold * 1000)) owner=Bench fixture"
-            )
+            open(tag: "1", hold: hold, coordinator)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + openAt + 1) {
             phase("open", windows: ids.count, monitors: monitors.count)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + closeAt) {
+            reveal(tag: "1", coordinator)
             coordinator.close()
             Trace.log("overview bench close owner=Bench fixture")
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + closeAt + 2) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + secondOpenAt) {
+            open(tag: "2", hold: hold, coordinator)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + secondCloseAt) {
+            reveal(tag: "2", coordinator)
+            coordinator.close()
+            Trace.log("overview bench close owner=Bench fixture")
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + secondCloseAt + 2) {
             phase("closed", windows: ids.count, monitors: monitors.count)
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + closeAt + 6) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + secondCloseAt + 6) {
             exit(0)
         }
         app.run()
         return 0
+    }
+
+    private static func open(tag: String, hold: Double, _ coordinator: OverviewCoordinator) {
+        let startedAt = CFAbsoluteTimeGetCurrent()
+        coordinator.open()
+        let returnedAt = CFAbsoluteTimeGetCurrent()
+        CATransaction.flush()
+        let committedAt = CFAbsoluteTimeGetCurrent()
+        print(
+            "overview open tag=\(tag) open_ms=\(milliseconds(startedAt, returnedAt)) "
+                + "commit_ms=\(milliseconds(startedAt, committedAt))"
+        )
+        fflush(stdout)
+        Trace.log(
+            "overview bench open tag=\(tag) monitor=\(coordinator.openMonitorID ?? 0) "
+                + "hold_ms=\(Int(hold * 1000)) owner=Bench fixture"
+        )
+    }
+
+    private static func reveal(tag: String, _ coordinator: OverviewCoordinator) {
+        guard let reveal = coordinator.lastReveal else {
+            print("overview reveal-bench tag=\(tag) reveal_ms=-")
+            fflush(stdout)
+            return
+        }
+        print(
+            "overview reveal-bench tag=\(tag) reveal_ms=\(String(format: "%.1f", reveal.afterMs)) "
+                + "timed_out=\(reveal.timedOut) active_ready=\(reveal.activeReady)/\(reveal.activeTotal) "
+                + "ready=\(reveal.ready)/\(reveal.wanted)"
+        )
+        fflush(stdout)
+    }
+
+    private static func milliseconds(_ from: CFAbsoluteTime, _ to: CFAbsoluteTime) -> String {
+        String(format: "%.2f", (to - from) * 1000)
     }
 
     private static func phase(_ name: String, windows: Int, monitors: Int) {

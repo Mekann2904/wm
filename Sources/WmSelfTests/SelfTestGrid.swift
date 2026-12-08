@@ -3,107 +3,92 @@ import AppKit
 import Foundation
 
 extension SelfTest {
-    mutating func gridOffLandingFansTheParkedColumnsOnScreen() {
+    mutating func gridOffCascadeSizesEveryWindowAlikeAndStairsThemFromTheTopLeft() {
         let area = Box(x: 100, y: 50, width: 1000, height: 700)
-        let shown = Box(x: 100, y: 50, width: 496, height: 700)
-        let second = Box(x: 604, y: 50, width: 496, height: 700)
-        let landing = Engine.gridOffLanding(
-            columns: [[1], [2], [3], [4]],
-            onPage: [1: shown, 2: second],
-            offPage: [
-                3: Box(x: 1100, y: 50, width: 496, height: 700),
-                4: Box(x: 1604, y: 50, width: 496, height: 700),
-            ],
-            area: area
-        )
+        let columns: [[WindowId]] = [[1, 2], [3, 4], [5, 6]]
+        let landing = Engine.gridOffCascade(members: columns, focused: 4, area: area)
         check(
-            landing[1] == shown && landing[2] == second,
-            "a window of a column the page shows keeps the frame it was written at"
-        )
-        check(
-            landing[3]?.x == area.x + area.width - 496 - 32,
-            "the nearest parked column comes on screen 32 points in from the edge it was parked toward"
-        )
-        check(
-            landing[4]?.x == area.x + area.width - 496 - 64,
-            "each column further away comes one more step toward the centre"
-        )
-        check(
-            landing[3]?.y == 50 && landing[3]?.width == 496 && landing[3]?.height == 700,
-            "a landed window keeps the size and the vertical place its column gives it"
+            landing.count == 6
+                && landing.values.allSatisfy { $0.width == 600 && $0.height == 420 },
+            "every window of the cascade takes one size, 60% of the tiling area"
         )
 
-        let leftward = Engine.gridOffLanding(
-            columns: [[1], [2], [3], [4]],
-            onPage: [
-                3: Box(x: area.x, y: 50, width: 496, height: 700),
-                4: Box(x: area.x + 504, y: 50, width: 496, height: 700),
-            ],
-            offPage: [
-                1: Box(x: area.x - 992, y: 50, width: 496, height: 700),
-                2: Box(x: area.x - 496, y: 50, width: 496, height: 700),
-            ],
-            area: area
+        let order: [WindowId] = [1, 2, 3, 5, 6, 4]
+        check(
+            Engine.cascadeOrder(members: columns, focused: 4) == order,
+            "the stack follows the column order, each column top to bottom, with the focused window last"
+        )
+        func box(_ id: WindowId) -> Box { landing[id] ?? Box() }
+        check(
+            zip(order.dropFirst(), order).allSatisfy {
+                box($0).x - box($1).x == Engine.cascadeStep
+                    && box($0).y - box($1).y == Engine.cascadeStep
+            },
+            "each window sits 32 points right and down from the one before it"
         )
         check(
-            leftward[3]?.x == area.x && leftward[4]?.x == area.x + 504,
-            "a window of a column the page shows keeps its frame beside the columns parked before it"
+            box(4).x == landing.values.map(\.x).max()
+                && box(4).y == landing.values.map(\.y).max(),
+            "the focused window is the last of the stack, so it is on top and fully visible"
+        )
+
+        let left = landing.values.map(\.x).min() ?? 0
+        let right = landing.values.map { $0.x + $0.width }.max() ?? 0
+        let top = landing.values.map(\.y).min() ?? 0
+        let bottom = landing.values.map { $0.y + $0.height }.max() ?? 0
+        check(
+            left - area.x == area.x + area.width - right
+                && top - area.y == area.y + area.height - bottom,
+            "the whole stack is centred in the tiling area"
         )
         check(
-            leftward[2]?.x == area.x + Engine.fanStep,
-            "a column parked before the page comes on screen 32 points in from the left edge"
+            landing.values.allSatisfy {
+                $0.x >= area.x && $0.y >= area.y
+                    && $0.x + $0.width <= area.x + area.width
+                    && $0.y + $0.height <= area.y + area.height
+            },
+            "every frame of the cascade is inside the tiling area"
         )
         check(
-            leftward[1]?.x == area.x + 2 * Engine.fanStep,
-            "each column further from the page comes one more step toward the centre"
+            landing[1] == Box(x: 220, y: 110, width: 600, height: 420),
+            "the stack starts where the centring puts its first window (got \(String(describing: landing[1])))"
+        )
+
+        check(
+            Engine.gridOffCascade(members: [[9]], focused: 9, area: area)[9]
+                == Box(x: area.x + 200, y: area.y + 140, width: 600, height: 420),
+            "a single window sits centred in the tiling area"
         )
         check(
-            Engine.gridOffLanding(
-                columns: [[1], [2]],
-                onPage: [:],
-                offPage: [
-                    1: Box(x: 2000, y: 50, width: 496, height: 700),
-                    2: Box(x: 2500, y: 50, width: 496, height: 700),
-                ],
-                area: area
-            ).values.allSatisfy { $0.x >= area.x && $0.x + $0.width <= area.x + area.width },
-            "a workspace whose page shows nothing keeps every column inside the tiling area"
+            Engine.gridOffCascade(members: [], focused: nil, area: area).isEmpty,
+            "a workspace with no member stacks nothing"
         )
         check(
-            Engine.gridOffLanding(
-                columns: [[1]],
-                onPage: [:],
-                offPage: [1: Box(x: 2000, y: 50, width: 1400, height: 700)],
-                area: area
-            )[1] == Box(x: area.x, y: 50, width: 1400, height: 700),
-            "a column wider than the tiling area is as far inside as it can be"
-        )
-        check(
-            Engine.gridOffLanding(columns: [[1], [2]], onPage: [1: shown], offPage: [:], area: area)
-                == [1: shown],
-            "a layout the page shows entirely lands where it is"
+            Engine.cascadeOrder(members: columns, focused: 99) == [1, 2, 3, 4, 5, 6],
+            "a focus on a window that is no column leaves the column order as it is"
         )
     }
 
-    mutating func theColumnNearestThePageIsRaisedLast() {
+    mutating func gridOffCascadeShrinksItsStepWhenTheStackWouldNotFit() {
         let area = Box(x: 100, y: 50, width: 1000, height: 700)
-        let landing = [
-            WindowId(1): Box(x: area.x + 2 * Engine.fanStep, y: 50, width: 496, height: 700),
-            WindowId(2): Box(x: area.x + Engine.fanStep, y: 50, width: 496, height: 700),
-            WindowId(3): Box(x: area.x + area.width - 496 - Engine.fanStep, y: 50, width: 496, height: 700),
-            WindowId(4): Box(x: area.x + area.width - 496 - 2 * Engine.fanStep, y: 50, width: 496, height: 700),
-        ]
+        let columns = (1...40).map { [WindowId($0)] }
+        let landing = Engine.gridOffCascade(members: columns, focused: 40, area: area)
+        check(landing.count == 40, "every one of forty windows lands in the cascade")
+        let xs = landing.values.map(\.x).sorted()
+        let step = xs[1] - xs[0]
         check(
-            Engine.landedRaiseOrder(landing, area: area) == [1, 4, 2, 3],
-            "the column furthest from the page is raised first and the nearest one last, on either side"
+            step == 7,
+            "forty windows close the step to 7 points, the largest whole number at which the stack fits (got \(step))"
+        )
+        let ys = landing.values.map(\.y).sorted()
+        check(
+            Set(zip(xs.dropFirst(), xs).map { $0 - $1 }) == [step]
+                && Set(zip(ys.dropFirst(), ys).map { $0 - $1 }) == [step],
+            "every window keeps that one step right and down from the one before it"
         )
         check(
-            Engine.landedRaiseOrder([3: landing[3]!], area: area) == [3],
-            "one landed window is raised without a neighbour to order it against"
-        )
-        check(
-            Engine.landedRaiseOrder([:], area: area).isEmpty,
-            "a landing that brought nothing on screen raises nothing"
+            xs.last! + 600 <= area.x + area.width && ys.last! + 420 <= area.y + area.height,
+            "the last window of the stack is inside the tiling area"
         )
     }
 
@@ -244,7 +229,6 @@ extension SelfTest {
         let workspace = fixture.workspace
         let ids = fixture.records.map(\.windowID)
         let area = engine.tilingArea(for: monitor)
-        let shown = engine.lastApplied
         let kept = workspace.state
 
         check(
@@ -284,26 +268,26 @@ extension SelfTest {
         )
         check(Set(workspace.floating.keys) == Set(ids), "every window of the workspace is a float")
         check(
-            workspace.floating[ids[0]] == shown[ids[0]] && workspace.floating[ids[1]] == shown[ids[1]],
-            "a window of a column the page showed keeps the frame it was written at"
+            kept.columns.count > engine.visibleColumns(on: monitor.id),
+            "fixture: the layout has columns the page parks, so the cascade covers them too"
         )
-        let third = workspace.floating[ids[2]]!
-        let fourth = workspace.floating[ids[3]]!
+        let size = (width: (area.width * Engine.cascadeFraction).rounded(),
+                    height: (area.height * Engine.cascadeFraction).rounded())
         check(
-            third.x == area.x + area.width - third.width - Engine.fanStep,
-            "the nearest parked column comes on screen 32 points in from the edge it was parked toward"
+            workspace.floating.values.allSatisfy {
+                $0.width == size.width && $0.height == size.height
+            },
+            "every window of the workspace takes one size, 60% of the tiling area"
         )
+        let top = workspace.floating[kept.focused ?? ids[0]]!
         check(
-            fourth.x == area.x + area.width - fourth.width - 2 * Engine.fanStep,
-            "the column after it comes one more step toward the centre, so both keep a strip to grab"
+            workspace.floating.values.allSatisfy { $0.x <= top.x && $0.y <= top.y },
+            "the focused window is last of the cascade, so it is on top and fully visible"
         )
+        let xs = workspace.floating.values.map(\.x).sorted()
         check(
-            third.y == area.y && third.height == area.height,
-            "a column that comes on screen keeps the height the page gives it"
-        )
-        check(
-            third.width == shown[ids[2]]?.width && fourth.width == shown[ids[3]]?.width,
-            "coming on screen does not resize a window"
+            Set(zip(xs.dropFirst(), xs).map { $0 - $1 }) == [Engine.cascadeStep],
+            "the windows stair from the top-left 32 points apart, every title bar visible"
         )
         check(
             workspace.floating.values.allSatisfy {
@@ -311,7 +295,7 @@ extension SelfTest {
                     && $0.x + $0.width <= area.x + area.width
                     && $0.y + $0.height <= area.y + area.height
             },
-            "every window that comes on screen lands inside the tiling area"
+            "every window of the cascade lands inside the tiling area"
         )
 
         check(
@@ -343,6 +327,65 @@ extension SelfTest {
         check(
             pinned.engine.setGrid(.on, monitorID: pinned.monitor.id) == .applied && pin.pin == nil,
             "the pin does not come back with the grid"
+        )
+    }
+
+    /// A refused frame write is one more failed write. Three in a row demote a tiled window to a
+    /// write-failure float, so a cascade member must keep the reason its grid gave it.
+    mutating func aWindowThatCannotBeResizedStillReturnsToItsColumn() {
+        let fixture = gridFixture(972, x: 972_000, windows: [972_001, 972_002])
+        let engine = fixture.engine
+        let monitor = fixture.monitor
+        let workspace = fixture.workspace
+        let area = engine.tilingArea(for: monitor)
+        let kept = workspace.state
+        let refused = fixture.records[1]
+        engine.applier.onWrite = { id, _, _ in id != refused.windowID }
+        defer { engine.applier.forget(pid: refused.pid) }
+        refused.writeFailures = FrameApplier.FailurePolicy.consecutiveFailureLimit - 1
+        check(
+            engine.setGrid(.off, monitorID: monitor.id) == .applied,
+            "fixture: the grid of the workspace is off"
+        )
+        guard let landed = workspace.floating[refused.windowID] else {
+            check(false, "the window that refuses the resize keeps the cascade frame in the model")
+            return
+        }
+        check(
+            landed.width == (area.width * Engine.cascadeFraction).rounded()
+                && landed.height == (area.height * Engine.cascadeFraction).rounded(),
+            "the window that refuses the resize carries the cascade size in the model"
+        )
+
+        // The report of three refused writes is the limit that demotes a tiled window. Driving
+        // the report here skips the three retry ladders the applier would walk first.
+        for _ in 0..<FrameApplier.FailurePolicy.consecutiveFailureLimit {
+            engine.applier.onWriteResults?([], [refused])
+        }
+        AXKernel.lane(for: refused.pid).sync {}
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+
+        check(
+            refused.writeFailures >= FrameApplier.FailurePolicy.consecutiveFailureLimit,
+            "the refused writes reached the limit that demotes a tiled window (got \(refused.writeFailures))"
+        )
+        check(
+            refused.tilingMode == .gridOffFloating,
+            "a window that refuses the resize still floats because its grid is off (got \(refused.tilingMode))"
+        )
+        check(
+            workspace.floating[refused.windowID] == landed
+                && engine.lastApplied[refused.windowID] == landed,
+            "and the cascade frame stays the one the engine writes for it"
+        )
+
+        check(
+            engine.setGrid(.on, monitorID: monitor.id) == .applied,
+            "the grid comes back after the refused write"
+        )
+        check(
+            workspace.state == kept && refused.tilingMode == .tiled,
+            "the window that refused the resize is a column of its layout again"
         )
     }
 

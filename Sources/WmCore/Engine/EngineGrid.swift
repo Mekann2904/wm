@@ -52,26 +52,33 @@ extension Engine {
     ) -> [WindowId: Box] {
         let centre = area.x + area.width / 2
         var landing: [WindowId: Box] = [:]
-        var fromLeft = 0
-        var fromRight = 0
+        var parked: [(boxes: [(id: WindowId, box: Box)], leftward: Bool)] = []
         for column in columns {
             for id in column {
                 if let kept = onPage[id] { landing[id] = kept }
             }
-            let parked = column.compactMap { id in offPage[id].map { (id: id, box: $0) } }
-            guard let nearest = parked.first else { continue }
-            let leftward = nearest.box.x + nearest.box.width / 2 < centre
+            let boxes = column.compactMap { id in offPage[id].map { (id: id, box: $0) } }
+            guard let nearest = boxes.first else { continue }
+            parked.append((boxes, nearest.box.x + nearest.box.width / 2 < centre))
+        }
+        // A column is ranked by how near the page it is, not by where it sits in column
+        // order: the ones before the page are numbered from it outward, so the last of them
+        // is the nearest.
+        let leftwardCount = parked.filter { $0.leftward }.count
+        var fromLeft = 0
+        var fromRight = 0
+        for column in parked {
             let rank: Int
-            if leftward {
+            if column.leftward {
                 fromLeft += 1
-                rank = fromLeft
+                rank = leftwardCount - fromLeft + 1
             } else {
                 fromRight += 1
                 rank = fromRight
             }
             let step = fanStep * Double(rank)
-            for entry in parked {
-                let x = leftward
+            for entry in column.boxes {
+                let x = column.leftward
                     ? area.x + step
                     : area.x + area.width - entry.box.width - step
                 landing[entry.id] = Box(
@@ -167,20 +174,30 @@ extension Engine {
         raiseLanded(members.filter { offPage[$0] != nil }, landing: landing, area: area)
     }
 
+    /// The order to raise the windows a landing brought on screen, back to front: the column
+    /// nearest the page last, so it is on top, each column further away below it. How far a
+    /// frame sits from the edge of the tiling area it landed against is how near the page its
+    /// column is, on either side. Pure.
+    static func landedRaiseOrder(_ landing: [WindowId: Box], area: Box) -> [WindowId] {
+        let centre = area.x + area.width / 2
+        func inset(_ box: Box) -> Double {
+            box.x + box.width / 2 < centre
+                ? box.x - area.x
+                : area.x + area.width - box.x - box.width
+        }
+        return landing.sorted { left, right in
+            let leftInset = inset(left.value)
+            let rightInset = inset(right.value)
+            return leftInset == rightInset ? left.key < right.key : leftInset > rightInset
+        }.map(\.key)
+    }
+
     /// Raises the windows that came on screen back to front, so the nearest column is on top.
     private func raiseLanded(_ ids: [WindowId], landing: [WindowId: Box], area: Box) {
-        let centre = area.x + area.width / 2
-        func distance(_ id: WindowId) -> Double {
-            guard let box = landing[id] else { return 0 }
-            return abs(box.x + box.width / 2 - centre)
-        }
+        let cameOnScreen = Set(ids)
         raise(
-            ids.filter { landing[$0] != nil }
-                .sorted { left, right in
-                    let leftDistance = distance(left)
-                    let rightDistance = distance(right)
-                    return leftDistance == rightDistance ? left < right : leftDistance > rightDistance
-                }
+            Engine.landedRaiseOrder(
+                landing.filter { cameOnScreen.contains($0.key) }, area: area)
         )
     }
 

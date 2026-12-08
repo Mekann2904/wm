@@ -686,6 +686,11 @@ final class Engine {
             workspace.floating[id] = nil
             if case .off(var kept) = workspace.grid {
                 Model.remove(&kept, id, policy: modelPolicy(on: location.monitor))
+                // Model.remove does not touch the focus: the kept layout would hold a window
+                // that is gone, and the grid would come back with no focus at all.
+                if kept.focused == id {
+                    kept.focused = kept.columns.first?.first
+                }
                 workspace.grid = .off(kept: kept)
             }
             if workspace.state.focused == id {

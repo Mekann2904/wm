@@ -33,18 +33,29 @@ extension SelfTest {
             "a landed window keeps the size and the vertical place its column gives it"
         )
 
-        let mirrored = Engine.gridOffLanding(
-            columns: [[1], [2], [3]],
-            onPage: [1: shown],
+        let leftward = Engine.gridOffLanding(
+            columns: [[1], [2], [3], [4]],
+            onPage: [
+                3: Box(x: area.x, y: 50, width: 496, height: 700),
+                4: Box(x: area.x + 504, y: 50, width: 496, height: 700),
+            ],
             offPage: [
-                2: Box(x: area.x - 496 + 1, y: 50, width: 496, height: 700),
-                3: Box(x: area.x - 496 + 1, y: 50, width: 496, height: 700),
+                1: Box(x: area.x - 992, y: 50, width: 496, height: 700),
+                2: Box(x: area.x - 496, y: 50, width: 496, height: 700),
             ],
             area: area
         )
         check(
-            mirrored[2]?.x == area.x + 32 && mirrored[3]?.x == area.x + 64,
-            "a column parked toward the left edge lands mirrored, the nearest one 32 points in"
+            leftward[3]?.x == area.x && leftward[4]?.x == area.x + 504,
+            "a window of a column the page shows keeps its frame beside the columns parked before it"
+        )
+        check(
+            leftward[2]?.x == area.x + Engine.fanStep,
+            "a column parked before the page comes on screen 32 points in from the left edge"
+        )
+        check(
+            leftward[1]?.x == area.x + 2 * Engine.fanStep,
+            "each column further from the page comes one more step toward the centre"
         )
         check(
             Engine.gridOffLanding(
@@ -71,6 +82,28 @@ extension SelfTest {
             Engine.gridOffLanding(columns: [[1], [2]], onPage: [1: shown], offPage: [:], area: area)
                 == [1: shown],
             "a layout the page shows entirely lands where it is"
+        )
+    }
+
+    mutating func theColumnNearestThePageIsRaisedLast() {
+        let area = Box(x: 100, y: 50, width: 1000, height: 700)
+        let landing = [
+            WindowId(1): Box(x: area.x + 2 * Engine.fanStep, y: 50, width: 496, height: 700),
+            WindowId(2): Box(x: area.x + Engine.fanStep, y: 50, width: 496, height: 700),
+            WindowId(3): Box(x: area.x + area.width - 496 - Engine.fanStep, y: 50, width: 496, height: 700),
+            WindowId(4): Box(x: area.x + area.width - 496 - 2 * Engine.fanStep, y: 50, width: 496, height: 700),
+        ]
+        check(
+            Engine.landedRaiseOrder(landing, area: area) == [1, 4, 2, 3],
+            "the column furthest from the page is raised first and the nearest one last, on either side"
+        )
+        check(
+            Engine.landedRaiseOrder([3: landing[3]!], area: area) == [3],
+            "one landed window is raised without a neighbour to order it against"
+        )
+        check(
+            Engine.landedRaiseOrder([:], area: area).isEmpty,
+            "a landing that brought nothing on screen raises nothing"
         )
     }
 
@@ -445,6 +478,36 @@ extension SelfTest {
         check(engine.focusedWindowID == 965_001, "off the grid the focus stays where the user put it")
     }
 
+    mutating func theSidePanelKeepsItsHoverSelectionWhileTheGridIsOff() {
+        let fixture = gridFixture(968, x: 968_000, windows: [968_001, 968_002])
+        let engine = fixture.engine
+        let monitor = fixture.monitor
+        let docked = Self.isolatedRecord(968_003, on: monitor, space: 0)
+        docked.offScreen = false
+        engine.catalog.register(docked)
+        engine.panel = Engine.PanelState(windows: [0: docked.windowID], selected: 0, open: true)
+        engine.relayout(monitor: monitor, animated: false)
+        let overDock = Point(
+            x: engine.panelFrame(for: monitor).x + engine.panelFrame(for: monitor).width / 2,
+            y: 400)
+        _ = engine.requestFocus(968_001)
+        check(
+            engine.focusWindow(at: overDock, surfaces: { [] }) == nil
+                && engine.focusedWindowID == docked.windowID,
+            "on the grid the pointer over the side panel focuses the window the panel shows"
+        )
+        check(
+            engine.setGrid(.off, monitorID: monitor.id) == .applied,
+            "fixture: the grid of the workspace is off"
+        )
+        _ = engine.requestFocus(968_001)
+        check(
+            engine.focusWindow(at: overDock, surfaces: { [] }) == nil
+                && engine.focusedWindowID == docked.windowID,
+            "while the grid is off the pointer over the side panel still focuses the window it shows"
+        )
+    }
+
     mutating func switchingIntoAnOffWorkspaceAnchorsOnOneOfItsFloats() {
         let monitor = Self.isolatedDisplay(966, x: 966_000)
         let engine = Self.engineFixture(monitors: [monitor])
@@ -487,6 +550,272 @@ extension SelfTest {
         check(
             engine.focusedWindowID == second.windowID,
             "the member that anchored it is one of its floats, so the workspace has a focus"
+        )
+    }
+
+    mutating func theGridCommandAnswersOnlyWhenItChangesTheGrid() {
+        let fixture = gridFixture(970, x: 970_000, windows: [970_001, 970_002], focus: 970_002)
+        let engine = fixture.engine
+        let monitor = fixture.monitor
+        let workspace = fixture.workspace
+        let kept = workspace.state
+        check(
+            engine.setGrid(.off, monitorID: monitor.id) == .applied,
+            "fixture: the grid of the workspace turns off"
+        )
+        check(
+            engine.setGrid(.off, monitorID: monitor.id) == .unchanged,
+            "wm grid off on a workspace that is already off changes nothing"
+        )
+        check(
+            engine.setGrid(.on, monitorID: monitor.id) == .applied
+                && engine.setGrid(.on, monitorID: monitor.id) == .unchanged,
+            "wm grid on applies once and then answers unchanged"
+        )
+        check(workspace.state == kept, "the layout is the one it started with")
+        check(
+            engine.setGrid(.toggle, monitorID: monitor.id) == .applied
+                && engine.setGrid(.toggle, monitorID: monitor.id) == .applied,
+            "two toggles both apply"
+        )
+        check(
+            workspace.grid.isOn && workspace.state == kept,
+            "toggling twice returns the layout byte for byte"
+        )
+    }
+
+    mutating func aClickSetsTheFocusWhileTheGridIsOff() {
+        let fixture = gridFixture(971, x: 971_000, windows: [971_001, 971_002])
+        let engine = fixture.engine
+        let monitor = fixture.monitor
+        let workspace = fixture.workspace
+        _ = engine.setGrid(.off, monitorID: monitor.id)
+        check(
+            engine.setGrid(.off, monitorID: monitor.id) == .unchanged,
+            "fixture: the grid of the workspace is off, and off again changes nothing"
+        )
+        engine.focusedWindowID = 971_001
+        workspace.state.focused = 971_001
+        engine.acknowledgeFocusReport(971_002, acknowledgeWorkspace: true, reveal: false)
+        check(engine.focusedWindowID == 971_002, "a click focuses the window under it while the grid is off")
+        check(
+            workspace.state.focused == 971_002,
+            "a click's focus report still sets the focus of a workspace whose grid is off"
+        )
+        check(
+            workspace.state.columns.isEmpty && Set(workspace.floating.keys) == [971_001, 971_002],
+            "the click takes no window into a column"
+        )
+    }
+
+    mutating func aWindowClosedWhileTheGridIsOffIsNotAColumnWhenTheGridComesBack() {
+        let fixture = gridFixture(972, x: 972_000, windows: [972_001, 972_002, 972_003], focus: 972_002)
+        let engine = fixture.engine
+        let monitor = fixture.monitor
+        let workspace = fixture.workspace
+        check(
+            engine.setGrid(.off, monitorID: monitor.id) == .applied,
+            "fixture: the grid of the workspace is off"
+        )
+        engine.windowDestroyedNow(972_002)
+        check(
+            workspace.grid.kept?.columns == [[972_001], [972_003]],
+            "a window closed while the grid is off leaves no hole in the layout the grid returns with"
+        )
+        check(
+            workspace.grid.kept?.focused == 972_001,
+            "the kept focus moves off the window that closed"
+        )
+        check(
+            engine.setGrid(.on, monitorID: monitor.id) == .applied,
+            "the grid comes back after the close"
+        )
+        check(
+            workspace.state.columns == [[972_001], [972_003]],
+            "the window closed while the grid was off is no column when the grid comes back"
+        )
+        check(
+            workspace.state.focused == 972_001 && workspace.floating.isEmpty,
+            "the returned layout focuses a window that is there and leaves nothing floating"
+        )
+    }
+
+    mutating func aGridCommandOnASuspendedDisplayIsRefused() {
+        let fixture = gridFixture(973, x: 973_000, windows: [973_001])
+        let engine = fixture.engine
+        let monitor = fixture.monitor
+        engine.suspendedDisplays = [monitor.id]
+        check(
+            engine.setGrid(.off, monitorID: monitor.id) == .refusedSuspended(monitor.id),
+            "a suspended display refuses the grid command"
+        )
+        check(fixture.workspace.grid.isOn, "the refused command changes nothing")
+    }
+
+    mutating func aGridCommandDuringAGestureChangesNothing() {
+        let fixture = gridFixture(974, x: 974_000, windows: [974_001, 974_002])
+        let engine = fixture.engine
+        let monitor = fixture.monitor
+        let workspace = fixture.workspace
+        let kept = workspace.state
+        engine.changes.beginDrag(974_002)
+        check(
+            engine.setGrid(.off, monitorID: monitor.id) == .unchanged,
+            "a drag in flight refuses the grid command"
+        )
+        engine.changes.windowRemoved(974_002)
+        engine.changes.beginResize(974_001)
+        check(
+            engine.setGrid(.off, monitorID: monitor.id) == .unchanged,
+            "a resize in flight refuses the grid command"
+        )
+        engine.changes.windowRemoved(974_001)
+        check(
+            workspace.grid.isOn && workspace.state == kept && workspace.floating.isEmpty,
+            "a refused grid command changes no window"
+        )
+        check(
+            engine.setGrid(.off, monitorID: monitor.id) == .applied,
+            "the command applies once the gesture is over"
+        )
+    }
+
+    mutating func aWindowThatFloatedBeforeTheToggleKeepsItsFrameAcrossTheRoundTrip() {
+        let fixture = gridFixture(975, x: 975_000, windows: [975_001, 975_002])
+        let engine = fixture.engine
+        let monitor = fixture.monitor
+        let workspace = fixture.workspace
+        let kept = Self.isolatedRecord(975_003, on: monitor, space: 0)
+        kept.offScreen = false
+        kept.tilingMode = .userFloating
+        kept.frame = Box(x: monitor.frame.x + 200, y: 120, width: 320, height: 240)
+        engine.catalog.register(kept)
+        workspace.floating[kept.windowID] = kept.frame
+        engine.relayout(monitor: monitor, animated: false)
+        let frame = workspace.floating[kept.windowID]
+        check(
+            engine.setGrid(.off, monitorID: monitor.id) == .applied,
+            "fixture: the grid of the workspace is off"
+        )
+        check(
+            workspace.floating[kept.windowID] == frame && kept.tilingMode == .userFloating,
+            "a window that floated before the toggle keeps its frame and its reason while off"
+        )
+        check(
+            engine.setGrid(.on, monitorID: monitor.id) == .applied,
+            "the grid comes back"
+        )
+        check(
+            workspace.floating[kept.windowID] == frame && kept.tilingMode == .userFloating,
+            "and it floats at the same frame after the round trip"
+        )
+        check(
+            !workspace.state.columns.contains(where: { $0.contains(kept.windowID) }),
+            "it is no column of the layout the grid returned with"
+        )
+    }
+
+    mutating func theFreeFramesOfAnOffWorkspaceSurviveASwitchAwayAndBack() {
+        let fixture = gridFixture(976, x: 976_000, windows: [976_001, 976_002])
+        let engine = fixture.engine
+        let monitor = fixture.monitor
+        let workspace = fixture.workspace
+        check(
+            engine.setGrid(.off, monitorID: monitor.id) == .applied,
+            "fixture: the grid of the workspace is off"
+        )
+        let hanging = Box(
+            x: monitor.frame.x + monitor.frame.width - Engine.floatingDragStrip,
+            y: 120, width: 400, height: 300)
+        workspace.floating[976_002] = hanging
+        engine.relayout(monitor: monitor, animated: false)
+        check(
+            engine.lastApplied[976_002] == hanging,
+            "a free window hangs past the edge of the display while a 24-point strip stays on it"
+        )
+        let frames = workspace.floating
+        check(
+            engine.store.ensureWorkspace(id: 2, for: monitor.id) != nil,
+            "fixture: the display has a second workspace"
+        )
+        check(
+            engine.switchWorkspace(monitorID: monitor.id, toIndex: 1) == .applied,
+            "the display shows the other workspace"
+        )
+        check(
+            engine.switchWorkspace(monitorID: monitor.id, toIndex: 0) == .applied,
+            "the display shows the off workspace again"
+        )
+        check(
+            workspace.floating == frames,
+            "the free frames of the workspace come back as they were stored"
+        )
+        check(
+            frames.allSatisfy { engine.lastApplied[$0.key] == $0.value },
+            "every free window is shown at its frame again, the one hanging past the edge too"
+        )
+    }
+
+    mutating func aToggleLeavesTheOtherWorkspaceOfTheDisplayAlone() {
+        let fixture = gridFixture(977, x: 977_000, windows: [977_001])
+        let engine = fixture.engine
+        let monitor = fixture.monitor
+        guard let other = engine.store.ensureWorkspace(id: 2, for: monitor.id) else { return }
+        let neighbour = Self.isolatedRecord(977_002, on: monitor, space: 0)
+        neighbour.offScreen = false
+        engine.catalog.register(neighbour)
+        Model.insert(
+            &other.state, neighbour.windowID, nil, policy: engine.modelPolicy(on: monitor.id))
+        other.state.focused = neighbour.windowID
+        let state = other.state
+        check(
+            engine.setGrid(.toggle, monitorID: monitor.id) == .applied
+                && engine.setGrid(.toggle, monitorID: monitor.id) == .applied,
+            "fixture: the grid of the first workspace turns off and on"
+        )
+        check(
+            other.grid.isOn && other.state == state && other.floating.isEmpty,
+            "the other workspace of the display keeps its layout and its grid"
+        )
+        check(
+            neighbour.tilingMode == .tiled,
+            "and the window of the other workspace stays a column"
+        )
+    }
+
+    mutating func theGridCommandTakesItsArgumentsThroughTheDaemon() {
+        let monitor = Self.isolatedDisplay(978, x: 978_000)
+        let delegate = DaemonDelegate(load: ConfigLoad(), configPath: "", monitors: [monitor])
+        let engine = delegate.engine
+        engine.stateWriter = StateWriter { _ in true }
+        engine.applier.onWrite = { _, _, _ in true }
+        engine.readPointerLocation = { Point(x: monitor.frame.x + 500, y: 400) }
+        guard let workspace = engine.store.activeWorkspace(for: monitor.id) else { return }
+        workspace.state = WorkspaceState(
+            columns: [[978_001]], focused: 978_001)
+        check(
+            delegate.perform(Ipc.Request(command: "grid", args: ["sideways"])).error
+                == "grid: expected on|off|toggle",
+            "grid sideways fails with the words the command accepts"
+        )
+        check(
+            delegate.perform(Ipc.Request(command: "grid", args: ["--monitor", "99"])).error
+                == "grid: display 99 is not connected; nothing changed",
+            "a display that is not connected fails instead of answering unchanged"
+        )
+        check(
+            delegate.perform(Ipc.Request(command: "grid", args: [])).ok && !workspace.grid.isOn,
+            "grid alone toggles the grid of the workspace off"
+        )
+        check(
+            delegate.perform(Ipc.Request(command: "grid", args: ["on"])).ok && workspace.grid.isOn,
+            "grid on brings the layout back"
+        )
+        check(
+            delegate.perform(
+                Ipc.Request(command: "grid", args: ["off", "--monitor", "\(monitor.id)"])
+            ).ok && !workspace.grid.isOn,
+            "grid takes the display it is addressed to"
         )
     }
 }

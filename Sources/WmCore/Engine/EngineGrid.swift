@@ -161,7 +161,15 @@ extension Engine {
         let landing = Engine.gridOffLanding(
             columns: columns, onPage: onPage, offPage: offPage, area: area)
         for id in members {
-            catalog.records[id]?.tilingMode = .gridOffFloating
+            guard let record = catalog.records[id] else {
+                // The file restored this window as a column and its record has not arrived. The
+                // reason waits in both tables: one floats the late record, the other places the
+                // window in the file this workspace saves before it does.
+                deferred.tilingModeRestores[id] = .gridOffFloating
+                deferred.floatingRestores[id] = .gridOffFloating
+                continue
+            }
+            record.tilingMode = .gridOffFloating
         }
         var floated = WorkspaceState()
         floated.focused = workspace.state.focused
@@ -209,7 +217,11 @@ extension Engine {
         let keptSet = Set(keptIds)
         let returning = keptIds.filter { floats[$0] != nil }
         let newcomers = floats.keys
-            .filter { !keptSet.contains($0) && catalog.records[$0]?.tilingMode == .gridOffFloating }
+            .filter { id in
+                guard !keptSet.contains(id) else { return false }
+                let reason = deferred.tilingModeRestores[id] ?? catalog.records[id]?.tilingMode
+                return reason == .gridOffFloating
+            }
             .sorted { left, right in
                 let leftBox = floats[left] ?? Box()
                 let rightBox = floats[right] ?? Box()
@@ -232,7 +244,11 @@ extension Engine {
         restored.focused = candidate.flatMap { columns.contains($0) ? $0 : nil }
             ?? restored.columns.first?.first
         for id in returning + newcomers {
+            // A column of the returned layout is no longer a restored float, so no record that
+            // arrives late may be floated by the file that named it one.
             catalog.records[id]?.tilingMode = .tiled
+            deferred.tilingModeRestores[id] = nil
+            deferred.floatingRestores[id] = nil
             workspace.floating[id] = nil
         }
         workspace.state = restored

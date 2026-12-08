@@ -252,6 +252,8 @@ public struct SelfTest {
         test.aFileThatFloatsAWindowBecauseOfAGridThatIsOnIsRefused()
         test.anOffWorkspaceParkedWithItsSpaceComesBackOffTheGrid()
         test.aWindowThatDiedWhileTheGridWasOffLeavesTheKeptLayout()
+        test.theGridComesBackWhileASavedFreeWindowIsNotCataloguedYet()
+        test.theGridTurnsOffWhileAColumnWindowIsNotCataloguedYet()
         test.afterARestartAnOffWorkspaceComesBackWithItsGridOnWhenTheFileCouldNotBeRead()
         test.aFreeWindowInFocusStillLetsAnOffWorkspaceSaveItsFile()
         test.requestInitializesOutsideTheKit()

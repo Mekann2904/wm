@@ -1409,4 +1409,186 @@ extension SelfTest {
             "the returned layout is complete and holds only windows that are there"
         )
     }
+
+    /// A restart asks the file for a workspace whose grid is off, and the windows the file
+    /// floats are not in the catalog until the Accessibility API hands their records over. The
+    /// grid comes back while one of them still waits, so its reason for floating has to come
+    /// from the file too.
+    mutating func theGridComesBackWhileASavedFreeWindowIsNotCataloguedYet() {
+        let monitor = Self.isolatedDisplay(998, x: 998_000)
+        let before = gridRestartEngine(monitor)
+        let kept = Self.isolatedRecord(998_901, on: monitor, space: 0)
+        kept.offScreen = false
+        before.catalog.register(kept)
+        let workspace = before.store.activeWorkspace(for: monitor.id)!
+        Model.insert(&workspace.state, kept.windowID, nil, policy: before.modelPolicy(on: monitor.id))
+        workspace.state.focused = kept.windowID
+        before.focusedWindowID = kept.windowID
+        before.relayout(monitor: monitor, animated: false)
+        let layout = workspace.state
+        check(
+            before.setGrid(.off, monitorID: monitor.id) == .applied,
+            "fixture: the workspace is off the grid with one column waiting to return"
+        )
+        let free = Self.isolatedRecord(998_902, on: monitor, space: 0)
+        free.offScreen = false
+        free.frame = Box(x: monitor.frame.x + 520, y: 140, width: 320, height: 240)
+        before.catalog.register(free)
+        before.applyInsertion(nil, for: free.windowID, monitor: monitor)
+        let snapshot = before.snapshotForPersistence()
+        guard
+            let saved = snapshot.monitors.first?.workspaces.first,
+            let savedFree = saved.floating.first(where: { $0.id == free.windowID }),
+            saved.keptGrid == layout
+        else {
+            check(false, "fixture: the file floats the window that arrived while the grid was off")
+            return
+        }
+        check(
+            savedFree.disposition == .gridOffFloating
+                && StatePersistence.rejection(of: snapshot) == nil,
+            "fixture: the file names the grid as the reason that window floats"
+        )
+
+        let after = gridRestartEngine(monitor)
+        after.catalog.readScan = gridRestartScan(
+            [kept.windowID, free.windowID],
+            records: [Self.isolatedRecord(kept.windowID, on: monitor, space: 0)])
+        check(
+            after.restore(from: snapshot),
+            "a restart restores the off workspace while one of its windows has no record"
+        )
+        guard let restored = after.store.activeWorkspace(for: monitor.id) else { return }
+        check(
+            after.catalog.records[free.windowID] == nil
+                && after.deferred.tilingModeRestores[free.windowID] == .gridOffFloating,
+            "fixture: the window the file floats waits for a record, with the file's reason"
+        )
+
+        check(
+            after.setGrid(.on, monitorID: monitor.id) == .applied,
+            "the grid comes back before that window's record has arrived"
+        )
+        check(
+            restored.grid.isOn && restored.state.columns == layout.columns + [[free.windowID]],
+            "the window is a column of the layout that came back"
+        )
+        check(
+            restored.floating.isEmpty
+                && after.deferred.tilingModeRestores[free.windowID] == nil
+                && after.deferred.floatingRestores[free.windowID] == nil,
+            "nothing waits to float it once its record arrives"
+        )
+        check(
+            StatePersistence.rejection(of: after.snapshotForPersistence()) == nil,
+            "the snapshot the returned grid writes is accepted"
+        )
+        check(after.audit().isEmpty, "the returned layout audits clean before the record arrives")
+
+        let late = Self.isolatedRecord(free.windowID, on: monitor, space: 0)
+        late.offScreen = false
+        after.catalog.readScan = gridRestartScan(
+            [kept.windowID, free.windowID], records: [late])
+        after.fullReconcile()
+        check(
+            after.catalog.records[free.windowID]?.tilingMode == .tiled,
+            "the record that arrives late is a column"
+        )
+        check(after.audit().isEmpty, "and the engine audits clean once it is there")
+
+        check(
+            after.setGrid(.off, monitorID: monitor.id) == .applied,
+            "a second toggle still turns the grid off"
+        )
+        check(
+            after.setGrid(.on, monitorID: monitor.id) == .applied && after.audit().isEmpty,
+            "and on again, with the late record a column and no finding"
+        )
+    }
+
+    /// The mirror: a layout restored from a file carries a column whose record has not arrived,
+    /// and the grid turns off before it does. The file the workspace then saves has to place the
+    /// window it cannot name yet, or the window leaves the state.
+    mutating func theGridTurnsOffWhileAColumnWindowIsNotCataloguedYet() {
+        let monitor = Self.isolatedDisplay(997, x: 997_000)
+        let before = gridRestartEngine(monitor)
+        let first = Self.isolatedRecord(997_911, on: monitor, space: 0)
+        let second = Self.isolatedRecord(997_912, on: monitor, space: 0)
+        first.offScreen = false
+        second.offScreen = false
+        for record in [first, second] { before.catalog.register(record) }
+        let workspace = before.store.activeWorkspace(for: monitor.id)!
+        for record in [first, second] {
+            Model.insert(
+                &workspace.state, record.windowID, nil, policy: before.modelPolicy(on: monitor.id))
+        }
+        workspace.state.focused = first.windowID
+        before.focusedWindowID = first.windowID
+        before.relayout(monitor: monitor, animated: false)
+        let columns = workspace.state.columns
+        let snapshot = before.snapshotForPersistence()
+        check(
+            columns == [[first.windowID], [second.windowID]]
+                && StatePersistence.rejection(of: snapshot) == nil,
+            "fixture: the file lays out two columns"
+        )
+
+        let after = gridRestartEngine(monitor)
+        after.catalog.readScan = gridRestartScan(
+            [first.windowID, second.windowID],
+            records: [Self.isolatedRecord(first.windowID, on: monitor, space: 0)])
+        check(
+            after.restore(from: snapshot),
+            "a restart restores the layout while one of its columns has no record"
+        )
+        guard let restored = after.store.activeWorkspace(for: monitor.id) else { return }
+        check(
+            restored.state.columns == columns && after.catalog.records[second.windowID] == nil,
+            "fixture: the layout comes back with both columns and one record still missing"
+        )
+
+        check(
+            after.setGrid(.off, monitorID: monitor.id) == .applied,
+            "the grid turns off before that column's record has arrived"
+        )
+        guard let landed = restored.floating[second.windowID] else {
+            check(false, "the column without a record becomes a free window")
+            return
+        }
+        let saved = after.snapshotForPersistence()
+        check(
+            StatePersistence.rejection(of: saved) == nil,
+            "the workspace saves while one of its free windows has no record"
+        )
+        let placement = saved.monitors.first?.workspaces.first?.floating.first {
+            $0.id == second.windowID
+        }
+        check(
+            placement?.disposition == .gridOffFloating && placement?.frame == landed,
+            "the file places that window where it landed, and floats it for the grid's reason"
+        )
+        check(
+            saved.monitors.first?.workspaces.first?.keptGrid?.columns == columns,
+            "and keeps its column in the layout the grid returns with"
+        )
+
+        let late = Self.isolatedRecord(second.windowID, on: monitor, space: 0)
+        late.offScreen = false
+        after.catalog.readScan = gridRestartScan([first.windowID, second.windowID], records: [late])
+        after.fullReconcile()
+        check(
+            after.catalog.records[second.windowID]?.tilingMode == .gridOffFloating,
+            "the record that arrives late floats because the grid is off"
+        )
+        check(after.audit().isEmpty, "and the engine audits clean once it is there")
+
+        check(
+            after.setGrid(.on, monitorID: monitor.id) == .applied,
+            "a second toggle brings the grid back"
+        )
+        check(
+            restored.floating.isEmpty && restored.state.columns == columns && after.audit().isEmpty,
+            "the layout returns with both columns and no finding"
+        )
+    }
 }

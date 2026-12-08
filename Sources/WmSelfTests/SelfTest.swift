@@ -270,6 +270,7 @@ public struct SelfTest {
         test.raiseOrderContract()
         test.dropJudgingFollowsCursor()
         test.followMouseMemoRebuildRules()
+        test.followMouseTakesFocusBackFromAnotherApp()
         test.pointerPollSkipsStillState()
         test.parkedWindowKeptByThePlatformIsNotDrift()
         test.layoutPinToggleAndGeometry()

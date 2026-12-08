@@ -38,6 +38,7 @@ extension SelfTest {
             appIsRunning: { _ in false }
         )
         engine.readPointerLocation = { nil }
+        engine.readFrontmostPid = { nil }
         if config.animationDurationMs > 0 {
             engine.transitionExtension = ScriptedTransitions()
         }

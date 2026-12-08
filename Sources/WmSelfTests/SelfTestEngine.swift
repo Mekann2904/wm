@@ -2583,6 +2583,47 @@ extension SelfTest {
         check(engine.followMouseProbe?.key != built?.key, "follow memo: a workspace routing change rebuilds")
     }
 
+    mutating func followMouseTakesFocusBackFromAnotherApp() {
+        let a = MonitorInfo(id: 971, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+                            frame: Box(x: 0, y: 0, width: 1000, height: 800))
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a])
+        engine.activeSpaceID = 1
+        engine.spaceOfDisplay = [a.id: 1]
+        engine.stateWriter = StateWriter { _ in true }
+        let element = AXUIElementCreateApplication(995_001)
+        let record = WindowRecord(windowID: 55, pid: 995_001, element: element, appElement: element,
+                                  ownerName: "front", title: "", classification: .tiled,
+                                  frame: Box(x: 20, y: 60, width: 200, height: 160))
+        record.spaceID = 1
+        record.offScreen = true
+        engine.catalog.register(record)
+        engine.focusedWindowID = 55
+        let seen: Set<WindowId> = [55]
+        engine.catalog.readScan = { known, _ in
+            WindowCatalog.Scan(knownAtScanStart: known, seen: seen, frameUpdates: [:],
+                 discovered: [], observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: seen)
+        }
+        engine.fullReconcile()
+        engine.relayout(monitor: a, animated: false)
+        let inside = Point(x: 120, y: 140)
+
+        check(
+            engine.focusWindow(at: inside, surfaces: { [] }, frontmostPid: { 995_002 }) == 55,
+            "follow mouse: a model-focused window takes the focus back when another app is frontmost")
+        engine.followMouseProbe = nil
+        check(
+            engine.focusWindow(at: inside, surfaces: { [] }, frontmostPid: { 995_001 }) == nil,
+            "follow mouse: a still pointer over the frontmost app's window sends no focus")
+        engine.followMouseProbe = nil
+        check(
+            engine.focusWindow(at: inside, surfaces: { [] }, frontmostPid: { nil }) == nil,
+            "follow mouse: an unknown frontmost app keeps the no-op")
+        engine.followMouseProbe = nil
+        check(
+            engine.focusWindow(at: inside, surfaces: { [] }, frontmostPid: { getpid() }) == nil,
+            "follow mouse: the daemon's own panel keeps the focus it has")
+    }
+
     mutating func pointerPollSkipsStillState() {
         let a = MonitorInfo(id: 771, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
                             frame: Box(x: 0, y: 0, width: 1000, height: 800))

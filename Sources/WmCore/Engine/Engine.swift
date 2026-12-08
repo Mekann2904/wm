@@ -769,7 +769,13 @@ final class Engine {
     }
 
     var readPointerLocation: (() -> Point?)?
+    var readFrontmostPid: (() -> pid_t?)?
     var readTitle: (AXUIElement, String) -> String? = AXKernel.stringValue
+
+    func currentFrontmostPid() -> pid_t? {
+        if let readFrontmostPid { return readFrontmostPid() }
+        return NSWorkspace.shared.frontmostApplication?.processIdentifier
+    }
 
     func pointerLocation() -> Point? {
         if let readPointerLocation { return readPointerLocation() }

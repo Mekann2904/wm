@@ -53,7 +53,11 @@ extension Engine {
     }
 
     @discardableResult
-    func focusWindow(at point: Point, surfaces: () -> [AXKernel.ScreenSurface]) -> WindowId? {
+    func focusWindow(
+        at point: Point,
+        surfaces: () -> [AXKernel.ScreenSurface],
+        frontmostPid: (() -> pid_t?)? = nil
+    ) -> WindowId? {
         defer { commit(at: .command) }
         func bail(_ why: String) -> WindowId? {
             if followMouseBails.shouldLog(why, at: clock()) {
@@ -117,12 +121,24 @@ extension Engine {
             )
             followMouseMemo = (key, context)
         }
+        let frontPid: pid_t?
+        if let frontmostPid {
+            frontPid = frontmostPid()
+        } else {
+            frontPid = currentFrontmostPid()
+        }
         guard let target = Engine.window(
                 at: point,
                 context: context
             ),
-            target != focusedWindowID,
-            catalog.records[target] != nil
+            let record = catalog.records[target],
+            EngineFocusSupport.hoverNeedsFocus(
+                target: target,
+                targetPid: record.pid,
+                focused: focusedWindowID,
+                frontmostPid: frontPid,
+                ownPid: getpid()
+            )
         else {
             followMouseProbe = (point, key)
             return bail(context.boxes.isEmpty ? "no-boxes" : "no-target")
@@ -168,6 +184,18 @@ extension Engine {
             var panelMaximized: Bool
             var panelLaunchPending: Bool
             var panelRecoveryInFlight: Bool
+        }
+
+        static func hoverNeedsFocus(
+            target: WindowId,
+            targetPid: pid_t,
+            focused: WindowId?,
+            frontmostPid: pid_t?,
+            ownPid: pid_t
+        ) -> Bool {
+            if target != focused { return true }
+            guard let frontmostPid, frontmostPid != ownPid else { return false }
+            return targetPid != frontmostPid
         }
 
         struct FollowMouseContext {

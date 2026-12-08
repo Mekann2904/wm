@@ -1239,34 +1239,14 @@ final class OverlayView: NSView {
     }
 
     private func drawDesktopBackground(context: CGContext, progress: Double) {
-        context.setFillColor(
-            NSColor.black.withAlphaComponent(
-                CGFloat(OverviewAppearance.backdropOpacity(progress: progress))
-            ).cgColor
+        let image = window?.screen.flatMap { coordinator?.desktopImage(for: $0) }
+        OverviewAppearance.drawBackdrop(
+            image,
+            in: bounds,
+            backingScale: window?.backingScaleFactor ?? 1,
+            progress: progress,
+            context: context
         )
-        context.fill(bounds)
-
-        guard let coordinator,
-            let screen = window?.screen,
-            let image = coordinator.desktopImage(for: screen),
-            image.width > 0, image.height > 0
-        else { return }
-
-        // The cache decodes at cover size, so the common draw is a 1:1 blit centered on the
-        // screen; anything smaller than the screen still aspect-fills with resampling.
-        let backing = window?.backingScaleFactor ?? 1
-        let covers = CGFloat(image.width) >= bounds.width * backing && CGFloat(image.height) >= bounds.height * backing
-        let scale = covers ? 1 / backing : max(bounds.width / CGFloat(image.width), bounds.height / CGFloat(image.height))
-        let size = CGSize(width: CGFloat(image.width) * scale, height: CGFloat(image.height) * scale)
-        let originX = ((bounds.midX - size.width / 2) * backing).rounded() / backing
-        let originY = ((bounds.midY - size.height / 2) * backing).rounded() / backing
-        context.saveGState()
-        context.translateBy(x: originX, y: originY + size.height)
-        context.scaleBy(x: 1, y: -1)
-        context.setBlendMode(.copy)
-        context.interpolationQuality = covers ? .none : .high
-        context.draw(image, in: CGRect(origin: .zero, size: size))
-        context.restoreGState()
     }
 
     private func drawSidebarSlice(

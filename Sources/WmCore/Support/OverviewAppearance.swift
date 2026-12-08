@@ -103,4 +103,41 @@ public enum OverviewAppearance {
         }
         context.restoreGState()
     }
+
+    /// Fills the backdrop dark, then centres `image` on the backing grid, aspect-filling `bounds`
+    /// (the longer axis is cropped, never letterboxed).
+    static func drawBackdrop(
+        _ image: CGImage?,
+        in bounds: CGRect,
+        backingScale: CGFloat,
+        progress: Double,
+        context: CGContext
+    ) {
+        context.setFillColor(
+            NSColor.black.withAlphaComponent(
+                CGFloat(backdropOpacity(progress: progress))
+            ).cgColor
+        )
+        context.fill(bounds)
+        guard let image, image.width > 0, image.height > 0, bounds.width > 0, bounds.height > 0
+        else { return }
+        let source = CGSize(width: image.width, height: image.height)
+        let scale = max(bounds.width / source.width, bounds.height / source.height)
+        let size = CGSize(width: source.width * scale, height: source.height * scale)
+        let backing = max(backingScale, 1)
+        let originX = ((bounds.midX - size.width / 2) * backing).rounded() / backing
+        let originY = ((bounds.midY - size.height / 2) * backing).rounded() / backing
+        context.saveGState()
+        context.translateBy(x: originX, y: originY + size.height)
+        context.scaleBy(x: 1, y: -1)
+        context.setBlendMode(.copy)
+        context.interpolationQuality = backdropInterpolation(scale: scale, backingScale: backing)
+        context.draw(image, in: CGRect(origin: .zero, size: size))
+        context.restoreGState()
+    }
+
+    /// Nearest-neighbour only when one picture pixel is one backing pixel; anything else resamples.
+    static func backdropInterpolation(scale: CGFloat, backingScale: CGFloat) -> CGInterpolationQuality {
+        scale == 1 / max(backingScale, 1) ? .none : .high
+    }
 }

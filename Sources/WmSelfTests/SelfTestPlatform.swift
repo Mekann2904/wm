@@ -661,6 +661,188 @@ extension SelfTest {
         )
     }
 
+    mutating func overviewBackdropDrawRules() {
+        check(
+            OverviewAppearance.backdropInterpolation(scale: 1, backingScale: 1) == .none,
+            "a one-to-one backdrop blit does not resample"
+        )
+        check(
+            OverviewAppearance.backdropInterpolation(scale: 0.5, backingScale: 2) == .none,
+            "one picture pixel per backing pixel does not resample"
+        )
+        check(
+            OverviewAppearance.backdropInterpolation(scale: 0.5, backingScale: 1) == .high,
+            "a downscaled backdrop resamples"
+        )
+        check(
+            OverviewAppearance.backdropInterpolation(scale: 2, backingScale: 1) == .high,
+            "an upscaled backdrop resamples"
+        )
+
+        let side = 64
+        let pixels = UnsafeMutablePointer<UInt8>.allocate(capacity: side * side * 4)
+        pixels.initialize(repeating: 0, count: side * side * 4)
+        defer { pixels.deallocate() }
+        guard
+            let canvas = CGContext(
+                data: pixels,
+                width: side,
+                height: side,
+                bitsPerComponent: 8,
+                bytesPerRow: side * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )
+        else {
+            check(false, "the backdrop bitmap context builds")
+            return
+        }
+        let bounds = CGRect(x: 0, y: 0, width: side, height: side)
+        /// A bitmap context's row 0 is its bottom row, so `yFromTop` counts down from the top.
+        func sample(_ x: Int, _ yFromTop: Int) -> (red: UInt8, green: UInt8, blue: UInt8, alpha: UInt8) {
+            let index = ((side - 1 - yFromTop) * side + x) * 4
+            return (pixels[index], pixels[index + 1], pixels[index + 2], pixels[index + 3])
+        }
+        func matches(
+            _ pixel: (red: UInt8, green: UInt8, blue: UInt8, alpha: UInt8),
+            _ colour: (UInt8, UInt8, UInt8)
+        ) -> Bool {
+            abs(Int(pixel.red) - Int(colour.0)) <= 2
+                && abs(Int(pixel.green) - Int(colour.1)) <= 2
+                && abs(Int(pixel.blue) - Int(colour.2)) <= 2
+        }
+        func opaqueEverywhere() -> Bool {
+            (0..<(side * side)).allSatisfy { pixels[$0 * 4 + 3] == 255 }
+        }
+        func blackEverywhere() -> Bool {
+            (0..<(side * side)).allSatisfy {
+                pixels[$0 * 4] == 0 && pixels[$0 * 4 + 1] == 0 && pixels[$0 * 4 + 2] == 0
+                    && pixels[$0 * 4 + 3] == 255
+            }
+        }
+        func quadrantCorners() -> Bool {
+            matches(sample(1, 1), (255, 0, 0)) && matches(sample(side - 2, 1), (0, 255, 0))
+                && matches(sample(1, side - 2), (0, 0, 255))
+                && matches(sample(side - 2, side - 2), (255, 255, 0))
+        }
+
+        OverviewAppearance.drawBackdrop(nil, in: bounds, backingScale: 1, progress: 1, context: canvas)
+        check(blackEverywhere(), "a backdrop with no picture fills the bounds black")
+
+        if let quadrants = Self.backdropQuadrants(width: side, height: side) {
+            OverviewAppearance.drawBackdrop(
+                quadrants, in: bounds, backingScale: 1, progress: 1, context: canvas
+            )
+            check(quadrantCorners(), "a one-to-one backdrop puts each quadrant in its corner, upright")
+            check(opaqueEverywhere(), "a one-to-one backdrop covers the whole bounds")
+        } else {
+            check(false, "the quadrant image builds")
+        }
+
+        if let small = Self.backdropQuadrants(width: 32, height: 32) {
+            OverviewAppearance.drawBackdrop(
+                small, in: bounds, backingScale: 1, progress: 1, context: canvas
+            )
+            check(
+                quadrantCorners(),
+                "a picture smaller than the bounds is upscaled to fill, not letterboxed"
+            )
+            check(opaqueEverywhere(), "a smaller picture's upscale leaves no bar")
+            let left = sample(31, 16)
+            let right = sample(32, 16)
+            check(
+                (left.red > 8 && left.green > 8) || (right.red > 8 && right.green > 8),
+                "an upscaled backdrop blends across a picture pixel boundary (left \(left.red),\(left.green), right \(right.red),\(right.green))"
+            )
+        } else {
+            check(false, "the small quadrant image builds")
+        }
+
+        if let panorama = Self.backdropPanorama(width: 64, height: 16) {
+            OverviewAppearance.drawBackdrop(
+                panorama, in: bounds, backingScale: 1, progress: 1, context: canvas
+            )
+            check(
+                quadrantCorners(),
+                "a picture cropped to the cover keeps its own corner colours"
+            )
+            check(opaqueEverywhere(), "the cover fills the bounds, so no bar shows")
+            var markers = 0
+            for y in 0..<side {
+                for x in 0..<side {
+                    let pixel = sample(x, y)
+                    if matches(pixel, (255, 0, 255)) || matches(pixel, (0, 255, 255)) {
+                        markers += 1
+                    }
+                }
+            }
+            check(
+                markers == 0,
+                "a picture wider than the bounds is cropped on that axis, not letterboxed (\(markers) marker pixels)"
+            )
+        } else {
+            check(false, "the panorama image builds")
+        }
+    }
+
+    static func backdropQuadrants(width: Int, height: Int) -> CGImage? {
+        guard
+            let context = CGContext(
+                data: nil,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )
+        else { return nil }
+        let halfWidth = width / 2
+        let halfHeight = height / 2
+        let fills: [(CGRect, (CGFloat, CGFloat, CGFloat))] = [
+            (CGRect(x: 0, y: halfHeight, width: halfWidth, height: height - halfHeight), (1, 0, 0)),
+            (CGRect(x: halfWidth, y: halfHeight, width: width - halfWidth, height: height - halfHeight), (0, 1, 0)),
+            (CGRect(x: 0, y: 0, width: halfWidth, height: halfHeight), (0, 0, 1)),
+            (CGRect(x: halfWidth, y: 0, width: width - halfWidth, height: halfHeight), (1, 1, 0)),
+        ]
+        for (rect, colour) in fills {
+            context.setFillColor(red: colour.0, green: colour.1, blue: colour.2, alpha: 1)
+            context.fill(rect)
+        }
+        return context.makeImage()
+    }
+
+    /// Four quadrants with magenta and cyan margins on the short axis, so a crop keeps the quadrants and a letterbox shows the margins.
+    static func backdropPanorama(width: Int, height: Int) -> CGImage? {
+        guard
+            let context = CGContext(
+                data: nil,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )
+        else { return nil }
+        let halfWidth = width / 2
+        let halfHeight = height / 2
+        let margin = width / 8
+        let fills: [(CGRect, (CGFloat, CGFloat, CGFloat))] = [
+            (CGRect(x: 0, y: 0, width: margin, height: height), (1, 0, 1)),
+            (CGRect(x: width - margin, y: 0, width: margin, height: height), (0, 1, 1)),
+            (CGRect(x: margin, y: halfHeight, width: halfWidth - margin, height: height - halfHeight), (1, 0, 0)),
+            (CGRect(x: halfWidth, y: halfHeight, width: width - margin - halfWidth, height: height - halfHeight), (0, 1, 0)),
+            (CGRect(x: margin, y: 0, width: halfWidth - margin, height: halfHeight), (0, 0, 1)),
+            (CGRect(x: halfWidth, y: 0, width: width - margin - halfWidth, height: halfHeight), (1, 1, 0)),
+        ]
+        for (rect, colour) in fills {
+            context.setFillColor(red: colour.0, green: colour.1, blue: colour.2, alpha: 1)
+            context.fill(rect)
+        }
+        return context.makeImage()
+    }
+
     mutating func overviewDragGestureDecision() {
         var gesture = OverviewDragGesture()
         gesture.begin(at: Point(x: 100, y: 100))

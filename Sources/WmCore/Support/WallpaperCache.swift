@@ -37,22 +37,19 @@ final class WallpaperCache {
     /// wallpaper otherwise keeps every picture it ever showed decoded.
     static let byteLimit = 128 * 1024 * 1024
 
-    /// One decode per picture and screen size: two displays sharing a picture
-    /// keep an image each instead of decoding it again on every lookup.
+    /// One decode per picture, until a screen asks for more than the cached image covers: two
+    /// displays sharing a picture otherwise keep a full-screen bitmap of it each.
     private struct Key: Hashable {
         let path: String
-        let width: Double
-        let height: Double
 
         init(_ request: Request) {
             path = request.url.path
-            width = request.pixelSize.width
-            height = request.pixelSize.height
         }
     }
 
     private struct Entry {
         let modifiedAt: Date?
+        let extent: CGSize
         let image: CGImage?
         let bytes: Int
         var used: UInt64
@@ -110,21 +107,36 @@ final class WallpaperCache {
     func image(for request: Request) -> CGImage? {
         let key = Key(request)
         lock.lock()
-        if let cached = entries[key], cached.modifiedAt == request.modifiedAt {
+        if let cached = entries[key], cached.modifiedAt == request.modifiedAt,
+            covers(request.pixelSize, cached)
+        {
             uses &+= 1
             entries[key]?.used = uses
             lock.unlock()
             return cached.image
         }
+        let extent = Self.extent(
+            request.pixelSize,
+            covering: entries[key].flatMap { $0.modifiedAt == request.modifiedAt ? $0.extent : nil }
+        )
         lock.unlock()
 
         let startedAt = CFAbsoluteTimeGetCurrent()
-        let image = decode(request.url, request.pixelSize)
+        let image = decode(request.url, extent)
         Trace.log("wallpaper decoded \(Trace.ms(startedAt)) size=\(image.map { "\($0.width)x\($0.height)" } ?? "nil")")
         lock.lock()
         uses &+= 1
+        // Two screens prewarm at once, so the other decode may already cover this one.
+        if let cached = entries[key], cached.modifiedAt == request.modifiedAt,
+            covers(extent, cached)
+        {
+            entries[key]?.used = uses
+            lock.unlock()
+            return cached.image
+        }
         let entry = Entry(
-            modifiedAt: request.modifiedAt, image: image, bytes: Self.bytes(image), used: uses
+            modifiedAt: request.modifiedAt, extent: extent, image: image, bytes: Self.bytes(image),
+            used: uses
         )
         if let replaced = entries[key] { usedBytes -= replaced.bytes }
         entries[key] = entry
@@ -136,6 +148,19 @@ final class WallpaperCache {
 
     private static func bytes(_ image: CGImage?) -> Int {
         image.map { $0.bytesPerRow * $0.height } ?? 0
+    }
+
+    private func covers(_ extent: CGSize, _ entry: Entry) -> Bool {
+        entry.extent.width >= extent.width && entry.extent.height >= extent.height
+    }
+
+    /// The extent a decode serves grows to cover every screen that has asked for the picture, so a
+    /// second display reuses the first one's image instead of decoding its own.
+    private static func extent(_ requested: CGSize, covering cached: CGSize?) -> CGSize {
+        guard let cached else { return requested }
+        return CGSize(
+            width: max(requested.width, cached.width), height: max(requested.height, cached.height)
+        )
     }
 
     // Called with the lock held.
@@ -162,7 +187,7 @@ final class WallpaperCache {
 
     static func decode(url: URL, pixelSize: CGSize) -> CGImage? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-        let properties = CGImageSourceCopyProperties(source, nil) as? [CFString: Any]
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
         let sourceWidth = (properties?[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0
         let sourceHeight = (properties?[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 0
         let bound = coverBound(sourceWidth: sourceWidth, sourceHeight: sourceHeight, screen: pixelSize)
@@ -175,11 +200,14 @@ final class WallpaperCache {
         return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     }
 
+    /// The bound a screen's cover asks for, capped at the picture's own longest side, where a decode
+    /// stops adding detail.
     static func coverBound(sourceWidth: Int, sourceHeight: Int, screen: CGSize) -> CGFloat {
         let fallback = max(screen.width, screen.height).rounded(.up)
         guard sourceWidth > 0, sourceHeight > 0 else { return max(fallback, 1) }
+        let native = CGFloat(max(sourceWidth, sourceHeight))
         let scale = max(screen.width / CGFloat(sourceWidth), screen.height / CGFloat(sourceHeight))
-        return max((CGFloat(max(sourceWidth, sourceHeight)) * scale).rounded(.up), 1)
+        return max(min((native * scale).rounded(.up), native), 1)
     }
 
     static func pixelSize(width: Double, height: Double, backingScale: Double) -> CGSize {

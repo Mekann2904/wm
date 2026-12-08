@@ -111,8 +111,8 @@ extension SelfTest {
         _ = cache.image(for: request("desk.png", Date(timeIntervalSince1970: 2000), wide))
         _ = cache.image(for: request("desk.png", Date(timeIntervalSince1970: 2000), tall))
         check(
-            calls.count == 5,
-            "two displays sharing a picture each keep their decode (calls \(calls.count))"
+            calls.count == 4,
+            "the picture the taller display decoded serves the wider one (calls \(calls.count))"
         )
 
         var failedCalls = 0
@@ -182,27 +182,126 @@ extension SelfTest {
             "the interval over, the screen asks again"
         )
 
-        let bigPath = directory + "/big.png"
-        wallpaperCacheProbeWritePNG(path: bigPath, width: 4000, height: 2000)
-        if let big = WallpaperCache.decode(url: URL(fileURLWithPath: bigPath), pixelSize: CGSize(width: 512, height: 256)) {
-            check(
-                big.width == 512 && big.height == 256,
-                "oversized sources decode directly at the bound, aspect preserved"
-            )
-        } else {
-            check(false, "bounded decode produced an image")
-        }
         let smallPath = directory + "/small.png"
         wallpaperCacheProbeWritePNG(path: smallPath, width: 64, height: 32)
         if let small = WallpaperCache.decode(url: URL(fileURLWithPath: smallPath), pixelSize: CGSize(width: 512, height: 256)) {
             check(
                 small.width == 64 && small.height == 32,
-                "sources within the bound decode at native size (no upscale)"
+                "a picture within the bound decodes at native size (no upscale)"
             )
         } else {
             check(false, "small decode produced an image")
         }
     }
+
+    mutating func wallpaperCacheSmallPictureStaysNative() {
+        let directory = wallpaperCacheProbeDirectory()
+        defer { try? FileManager.default.removeItem(atPath: directory) }
+        let panoramaPath = directory + "/panorama.png"
+        wallpaperCacheProbeWritePNG(path: panoramaPath, width: 640, height: 140)
+        if let panorama = WallpaperCache.decode(
+            url: URL(fileURLWithPath: panoramaPath), pixelSize: CGSize(width: 2560, height: 1664)
+        ) {
+            check(
+                panorama.width == 640 && panorama.height == 140,
+                "a panorama smaller than its cover decodes at its own pixels (\(panorama.width)x\(panorama.height))"
+            )
+        } else {
+            check(false, "the panorama decodes")
+        }
+        check(
+            WallpaperCache.coverBound(
+                sourceWidth: 640, sourceHeight: 140, screen: CGSize(width: 2560, height: 1664)
+            ) == 640,
+            "a picture smaller than its cover is asked for no more than its longest side"
+        )
+        let overPath = directory + "/over.png"
+        wallpaperCacheProbeWritePNG(path: overPath, width: 5000, height: 140)
+        if let over = WallpaperCache.decode(
+            url: URL(fileURLWithPath: overPath), pixelSize: CGSize(width: 2560, height: 1664)
+        ) {
+            check(
+                over.width == 5000 && over.height == 140,
+                "a picture short in one axis only still decodes at its own pixels (\(over.width)x\(over.height))"
+            )
+        } else {
+            check(false, "the one-axis-short picture decodes")
+        }
+    }
+
+    mutating func wallpaperCacheOneEntryServesTwoScreens() {
+        var decodes: [String] = []
+        let marker = wallpaperCacheProbeImage()
+        let cache = WallpaperCache { _, pixels in
+            decodes.append("\(Int(pixels.width))x\(Int(pixels.height))")
+            return marker
+        }
+        func request(_ width: Double, _ height: Double) -> WallpaperCache.Request {
+            WallpaperCache.Request(
+                url: URL(fileURLWithPath: "/none/shared.png"),
+                modifiedAt: nil,
+                pixelSize: CGSize(width: width, height: height)
+            )
+        }
+        let tall = cache.image(for: request(2560, 1664))
+        let wide = cache.image(for: request(2560, 1440))
+        check(
+            decodes == ["2560x1664"],
+            "two screens of different sizes sharing a picture decode it once (\(decodes))"
+        )
+        check(
+            tall === wide && tall === marker,
+            "the wider screen draws the taller screen's one entry"
+        )
+        _ = cache.image(for: request(1920, 1080))
+        check(decodes == ["2560x1664"], "a screen the entry covers decodes nothing")
+        _ = cache.image(for: request(2560, 1665))
+        check(
+            decodes == ["2560x1664", "2560x1665"],
+            "a screen taller than the entry grows the one entry (\(decodes))"
+        )
+    }
+
+    mutating func wallpaperCacheLargePictureDecodesAtTheCover() {
+        let directory = wallpaperCacheProbeDirectory()
+        defer { try? FileManager.default.removeItem(atPath: directory) }
+        let bigPath = directory + "/big.png"
+        wallpaperCacheProbeWritePNG(path: bigPath, width: 4000, height: 2000)
+        if let big = WallpaperCache.decode(
+            url: URL(fileURLWithPath: bigPath), pixelSize: CGSize(width: 512, height: 256)
+        ) {
+            check(
+                big.width == 512 && big.height == 256,
+                "a 2:1 picture larger than its cover decodes at the screen's cover, not at native"
+            )
+        } else {
+            check(false, "the big decode produced an image")
+        }
+        let widePath = directory + "/wide.png"
+        wallpaperCacheProbeWritePNG(path: widePath, width: 4000, height: 1000)
+        if let wide = WallpaperCache.decode(
+            url: URL(fileURLWithPath: widePath), pixelSize: CGSize(width: 512, height: 256)
+        ) {
+            check(
+                wide.width == 1024 && wide.height == 256,
+                "a 4:1 picture larger than its cover decodes at the cover its aspect asks for"
+            )
+        } else {
+            check(false, "the wide decode produced an image")
+        }
+        check(
+            WallpaperCache.coverBound(
+                sourceWidth: 4000, sourceHeight: 1000, screen: CGSize(width: 512, height: 256)
+            ) == 1024,
+            "the cover of a picture with the detail stays below its native size"
+        )
+    }
+}
+
+private func wallpaperCacheProbeDirectory() -> String {
+    let path = NSTemporaryDirectory() + "/wallpaper-cache-probe-\(UUID().uuidString)"
+    try? FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
+    return path
 }
 
 private func wallpaperCacheProbeImage(width: Int = 1, height: Int = 1) -> CGImage? {

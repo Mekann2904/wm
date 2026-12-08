@@ -46,6 +46,16 @@ extension Engine {
                     tiled.formUnion(column)
                 }
                 floating.formUnion(workspace.floating.keys)
+                if workspace.grid.isOn {
+                    let members = workspace.state.columns.flatMap { $0 }
+                        + Array(workspace.floating.keys)
+                    for window in members where catalog.records[window]?.tilingMode == .gridOffFloating {
+                        report.append(
+                            AuditFinding(
+                                .gridOffFloatOnTheGrid, monitor: monitor.id, workspaceID: workspace.id,
+                                window: window))
+                    }
+                }
                 for provider in pins.providers where !SessionSight.blind {
                     if let pin = provider.pin(in: workspace, monitor: monitor), !tiled.contains(pin.window) {
                         report.append(AuditFinding(.pinNotMember, monitor: monitor.id, workspaceID: workspace.id, window: pin.window))

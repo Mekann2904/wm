@@ -28,11 +28,14 @@ extension Engine {
     }
 
     func applyFloating(for monitor: MonitorInfo, workspaceIndex: Int) {
+        guard let context = workspaceContext(monitorID: monitor.id, index: workspaceIndex) else { return }
+        let workspace = context.workspace
         for (id, where_) in floatingAssignments
         where where_.monitor == monitor.id && (where_.index == workspaceIndex || where_.index == -1) {
             guard catalog.records[id] != nil else { continue }
             if pinnedPlacements[id] != nil { continue }
-            let frame = workspaceFloatingFrame(id: id, monitor: monitor).clamped(into: tilingArea(for: monitor))
+            let frame = floatLanding(
+                workspaceFloatingFrame(id: id, monitor: monitor), of: workspace, on: monitor)
             applyFrame(id, frame, on: monitor.id)
         }
     }

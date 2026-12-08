@@ -68,6 +68,7 @@ extension Engine {
         guard let monitor = store.monitor(at: point) else { return bail("no-monitor") }
         guard !overviewOpen(on: monitor.id) else { return bail("overview") }
         guard !slideInFlight(on: monitor.id) else { return bail("slide") }
+        guard store.activeWorkspace(for: monitor.id)?.grid.isOn == true else { return bail("grid-off") }
         if panelContains(point) {
             if let id = panelSelectedWindow(),
                 id != focusedWindowID,

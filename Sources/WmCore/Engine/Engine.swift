@@ -684,6 +684,10 @@ final class Engine {
         {
             let workspace = context.workspace
             workspace.floating[id] = nil
+            if case .off(var kept) = workspace.grid {
+                Model.remove(&kept, id, policy: modelPolicy(on: location.monitor))
+                workspace.grid = .off(kept: kept)
+            }
             if workspace.state.focused == id {
                 workspace.state.focused = workspace.state.columns.first?.first ?? workspace.floating.keys.min()
             }

@@ -124,7 +124,13 @@ extension SelfTest {
         check(Ipc.coreCommandNames == [
             "status", "reload-config", "prepare-restart", "close",
             "panel", "focus", "workspace", "move", "pan", "columns", "overview", "move-node-to-workspace",
-        ], "the core command names are the twelve core commands")
+            "grid",
+        ], "the core command names are the thirteen core commands")
+        check(
+            Ipc.parseArguments(["grid"])?.args == [] && Ipc.parseArguments(["grid", "off", "--monitor", "7"])
+                == Ipc.Request(command: "grid", args: ["off", "--monitor", "7"]),
+            "grid parses with no argument and passes the arguments it is given"
+        )
         check(Ipc.movedCommandNames == ["fullscreen", "measure-corners", "zen"],
               "the names a core feature moved out of the daemon keeps are fullscreen, measure-corners and zen")
         check(namespaceRefusal(

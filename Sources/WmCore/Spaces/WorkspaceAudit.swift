@@ -26,6 +26,17 @@ extension Workspace {
         where !box.width.isFinite || !box.height.isFinite || box.width < 0 || box.height < 0 {
             report.append(AuditFinding(.floatingFrameInvalid, workspaceID: id, window: window))
         }
+        if case .off(let kept) = grid {
+            if !state.columns.isEmpty || state.displayedPage != nil || !state.pageGroups.isEmpty {
+                report.append(AuditFinding(.gridOffTilesWorkspace, workspaceID: id))
+            }
+            for (column, windows) in kept.columns.enumerated() {
+                for window in windows where self.floating[window] == nil {
+                    report.append(
+                        AuditFinding(.keptColumnNotFloating, workspaceID: id, window: window, column: column))
+                }
+            }
+        }
         return report
     }
 }

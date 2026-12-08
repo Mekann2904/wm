@@ -25,6 +25,9 @@ public enum Invariant: String, CaseIterable, Equatable {
     case focusedNotMember
     case pinNotMember
     case floatingFrameInvalid
+    case gridOffTilesWorkspace
+    case keptColumnNotFloating
+    case gridOffFloatOnTheGrid
     case noWorkspace
     case workspaceIdInvalid
     case workspaceIdsNotUnique

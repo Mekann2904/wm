@@ -26,8 +26,12 @@ extension Engine {
     }
 
     func applyUserResize(id: WindowId, live: Bool) {
-        guard let record = catalog.records[id], record.isTiled,
-            let location = assignments[id]
+        guard let record = catalog.records[id] else { return }
+        guard record.isTiled else {
+            if !live { saveFloatingFrame(record) }
+            return
+        }
+        guard let location = assignments[id]
         else { return }
         guard let context = workspaceContext(monitorID: location.monitor, index: location.index)
         else { return }

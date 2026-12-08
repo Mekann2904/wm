@@ -293,6 +293,7 @@ extension Engine {
             public var applications: [String]
             public var focused: WindowId?
             public var pinned: WindowId?
+            public var grid: String
         }
 
         public struct MonitorStatus: Codable {
@@ -440,7 +441,8 @@ extension Engine {
                     floating: Array(workspace.floating.keys),
                     applications: applications,
                     focused: workspace.state.focused,
-                    pinned: layoutPin(monitor: monitor.id, workspaceIndex: index)?.window
+                    pinned: layoutPin(monitor: monitor.id, workspaceIndex: index)?.window,
+                    grid: workspace.grid.isOn ? "on" : "off"
                 )
             }
             monitors.append(

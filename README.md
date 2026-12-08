@@ -69,6 +69,7 @@ The bundle identifier and the signature of the broker app are separate from the 
 | `move-node-to-workspace <N\|next\|prev> [--follow]` | Move the window to another workspace |
 | `pan <+N\|-N>` | Pan sideways |
 | `columns <2\|3\|4\|next\|prev> [--monitor DISPLAY_ID]` | Change the number of visible columns |
+| `grid [toggle\|on\|off] [--monitor DISPLAY_ID]` | Stop tiling the workspace, or start again. Off, every window sits where it is put |
 | `fullscreen [toggle\|on\|off]` | Maximize. A `Maximize` plugin command that keeps its core name |
 | `overview <toggle\|on\|off>` | The overview |
 | `close` | Close the focused window |

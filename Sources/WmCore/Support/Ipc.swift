@@ -267,7 +267,7 @@ public enum Ipc {
     static let coreCommandNames: Set<String> = [
         "status", "reload-config", "prepare-restart", "close",
         "panel", "focus", "workspace", "move", "pan", "columns", "overview",
-        "move-node-to-workspace",
+        "move-node-to-workspace", "grid",
     ]
 
     /// Names the product CLI keeps while a plugin implements them: a core feature
@@ -287,7 +287,8 @@ public enum Ipc {
             return Request(command: command, args: [])
         case "panel":
             return Request(command: command, args: [args.first ?? "toggle"])
-        case "focus", "workspace", "move", "pan", "columns", "overview", "move-node-to-workspace":
+        case "focus", "workspace", "move", "pan", "columns", "overview", "move-node-to-workspace",
+            "grid":
             return Request(command: command, args: args)
         default:
             return pluginCommands.contains(command) ? Request(command: command, args: args) : nil

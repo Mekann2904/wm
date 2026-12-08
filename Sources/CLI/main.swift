@@ -47,6 +47,7 @@ guard let request = Ipc.parseArguments(arguments, pluginCommands: pluginCommandN
               move-node-to-workspace <N|next|prev> [--follow]
               pan <+N|-N>
               columns <2|3|4|next|prev> [--monitor DISPLAY_ID]
+              grid [toggle|on|off] [--monitor DISPLAY_ID]
               overview <toggle|on|off>
               panel <toggle|on|off|next|prev>
               prepare-restart

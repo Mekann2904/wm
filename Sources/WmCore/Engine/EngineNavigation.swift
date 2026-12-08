@@ -138,7 +138,8 @@ extension Engine {
         if config.workspaceSwitch == .drain {
             return drainSwitch(
                 monitor: monitor, transitions: transitions, incoming: incoming, outgoing: outgoing,
-                floating: (incomingWorkspace.floating, outgoingWorkspace.floating), focusRequest: focusRequest
+                floating: (incomingWorkspace.floating, outgoingWorkspace.floating),
+                workspace: incomingWorkspace, focusRequest: focusRequest
             )
         }
         let offsets = Engine.workspaceSlideOffsets(
@@ -180,7 +181,7 @@ extension Engine {
 
         for (id, saved) in incomingWorkspace.floating {
             guard let record = catalog.records[id] else { continue }
-            let frame = saved.clamped(into: tilingArea(for: monitor))
+            let frame = floatLanding(saved, of: incomingWorkspace, on: monitor)
             let parked = lastApplied[id] ?? record.frame
             entries.append(TransitionEntry(id: id, from: parked, to: frame))
         }
@@ -198,7 +199,7 @@ extension Engine {
             let epoch = contextEpoch(on: monitorID)
             var realIncoming = incoming
             for (id, saved) in incomingWorkspace.floating {
-                realIncoming[id] = saved.clamped(into: tilingArea(for: monitor))
+                realIncoming[id] = floatLanding(saved, of: incomingWorkspace, on: monitor)
             }
             if transitions.cover(
                 monitor: monitor,
@@ -259,6 +260,7 @@ extension Engine {
         incoming: [WindowId: Box],
         outgoing: [WindowId: Box],
         floating: (incoming: [WindowId: Box], outgoing: [WindowId: Box]),
+        workspace: Workspace,
         focusRequest: FocusRequest?
     ) -> MutationOutcome {
         let monitorID = monitor.id
@@ -266,7 +268,7 @@ extension Engine {
         var targets = incoming
         var snap = Set(incoming.keys)
         for (id, saved) in floating.incoming where catalog.records[id] != nil {
-            targets[id] = saved.clamped(into: tilingArea(for: monitor))
+            targets[id] = floatLanding(saved, of: workspace, on: monitor)
             snap.insert(id)
         }
         for id in Set(outgoing.keys).union(floating.outgoing.keys) {
@@ -330,12 +332,19 @@ extension Engine {
     private func visibleAnchor(monitor: MonitorInfo, workspace: Workspace) -> WindowId? {
         let geometry = layoutGeometry(workspace.state, monitor: monitor)
         let area = tilingArea(for: monitor)
+        let floats = workspace.grid.isOn
+            ? []
+            : workspace.floating.keys.sorted().map { id -> (id: WindowId, frame: Box, pinned: Bool) in
+                let frame = workspace.floating[id] ?? Box()
+                return (id, Box(x: frame.x - area.x, y: frame.y - area.y,
+                                width: frame.width, height: frame.height), false)
+            }
         return Engine.raiseOrder(
             columns: workspace.state.columns,
             boxes: geometry.boxes,
             viewport: workspace.state.viewport,
             area: Box(x: 0, y: 0, width: area.width, height: area.height),
-            floating: [],
+            floating: floats,
             focused: nil
         ).first
     }
@@ -441,7 +450,7 @@ extension Engine {
         return commit(.applied)
     }
 
-    private func flushPanSettle(on monitorID: MonitorId, direction: Int = 0) {
+    func flushPanSettle(on monitorID: MonitorId, direction: Int = 0) {
         let panState = work(on: monitorID).pan
         panState.timer?.invalidate()
         panState.timer = nil

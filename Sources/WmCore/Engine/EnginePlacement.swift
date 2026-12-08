@@ -156,6 +156,12 @@ extension Engine {
         let index = workspaceIndex ?? store.activeWorkspaceIndex(for: monitor.id)
         guard let context = workspaceContext(monitorID: monitor.id, index: index) else { return }
         let workspace = context.workspace
+        guard workspace.grid.isOn else {
+            guard let record = catalog.records[id] else { return }
+            acceptFloatingArrival(
+                record, to: monitor, workspace: workspace, frame: arrivedFrame(record, on: monitor))
+            return
+        }
         let columnsBefore = workspace.state.columns.count
         Model.insert(&workspace.state, id, insertion, policy: modelPolicy(on: monitor.id))
         if workspace.state.columns.count > columnsBefore,

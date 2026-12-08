@@ -427,6 +427,22 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
                 return answer(engine.setColumns(.count(count), monitorID: monitorID), request.command)
             }
 
+        case "grid":
+            var monitorID: MonitorId?
+            var targetArgs = args
+            if let flagIndex = args.firstIndex(of: "--monitor") {
+                guard args.count == flagIndex + 2, let parsed = MonitorId(args[flagIndex + 1]) else {
+                    return .failure("grid: expected [--monitor DISPLAY_ID]")
+                }
+                monitorID = parsed
+                targetArgs = Array(args[0..<flagIndex])
+            }
+            if let stale = staleDisplay(monitorID, request.command) { return stale }
+            guard let target = Engine.GridTarget.parse(targetArgs) else {
+                return .failure("grid: expected on|off|toggle")
+            }
+            return answer(engine.setGrid(target, monitorID: monitorID), request.command)
+
         case "panel":
             let action = args.first ?? "toggle"
             switch action {

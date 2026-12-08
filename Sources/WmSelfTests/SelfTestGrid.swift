@@ -175,3 +175,318 @@ extension SelfTest {
         )
     }
 }
+
+extension SelfTest {
+    private func gridFixture(
+        _ id: MonitorId,
+        x: Double,
+        windows: [WindowId],
+        focus: WindowId? = nil
+    ) -> (engine: Engine, monitor: MonitorInfo, workspace: Workspace, records: [WindowRecord]) {
+        let monitor = Self.isolatedDisplay(id, x: x)
+        let engine = Self.engineFixture(monitors: [monitor])
+        engine.applier.onWrite = { _, _, _ in true }
+        var records: [WindowRecord] = []
+        for window in windows {
+            let record = Self.isolatedRecord(window, on: monitor, space: 0)
+            record.offScreen = false
+            engine.catalog.register(record)
+            records.append(record)
+        }
+        let workspace = engine.store.activeWorkspace(for: monitor.id)!
+        let policy = engine.modelPolicy(on: monitor.id)
+        for window in windows {
+            Model.insert(&workspace.state, window, nil, policy: policy)
+        }
+        workspace.state.focused = focus ?? windows.first
+        engine.focusedWindowID = focus ?? windows.first
+        engine.relayout(monitor: monitor, animated: false)
+        return (engine, monitor, workspace, records)
+    }
+
+    mutating func gridOffStopsTilingAndTheSecondPressBringsItBack() {
+        let fixture = gridFixture(960, x: 960_000, windows: [960_001, 960_002, 960_003, 960_004])
+        let engine = fixture.engine
+        let monitor = fixture.monitor
+        let workspace = fixture.workspace
+        let ids = fixture.records.map(\.windowID)
+        let area = engine.tilingArea(for: monitor)
+        let shown = engine.lastApplied
+        let kept = workspace.state
+
+        check(
+            engine.setGrid(.off, monitorID: monitor.id) == .applied,
+            "wm grid turns the grid of the workspace off"
+        )
+        check(!workspace.grid.isOn && workspace.grid.kept == kept, "the workspace is off and keeps the layout it returns with")
+        check(
+            workspace.state.columns.isEmpty && workspace.state.displayedPage == nil
+                && workspace.state.pageGroups.isEmpty,
+            "an off workspace lays out no column and shows no page"
+        )
+        check(workspace.state.focused == ids[0], "turning the grid off does not move the focus")
+        check(
+            engine.statusJSON().contains("\"grid\" : \"off\""),
+            "status reports the grid of the workspace as off"
+        )
+        check(
+            fixture.records.allSatisfy { $0.tilingMode == .gridOffFloating },
+            "every window of the workspace now floats because the grid is off"
+        )
+        let snapshot = engine.snapshotForPersistence()
+        check(
+            StatePersistence.rejection(of: snapshot) == nil,
+            "a workspace whose grid is off still saves"
+        )
+        check(
+            snapshot.monitors.first?.workspaces.first?.floating.count == ids.count
+                && snapshot.monitors.first?.workspaces.first?.floating.allSatisfy {
+                    $0.disposition == .userFloating
+                } == true,
+            "a window that floated because its grid was off is a user float in a file that carries no grid"
+        )
+        check(Set(workspace.floating.keys) == Set(ids), "every window of the workspace is a float")
+        check(
+            workspace.floating[ids[0]] == shown[ids[0]] && workspace.floating[ids[1]] == shown[ids[1]],
+            "a window of a column the page showed keeps the frame it was written at"
+        )
+        let third = workspace.floating[ids[2]]!
+        let fourth = workspace.floating[ids[3]]!
+        check(
+            third.x == area.x + area.width - third.width - Engine.fanStep,
+            "the nearest parked column comes on screen 32 points in from the edge it was parked toward"
+        )
+        check(
+            fourth.x == area.x + area.width - fourth.width - 2 * Engine.fanStep,
+            "the column after it comes one more step toward the centre, so both keep a strip to grab"
+        )
+        check(
+            third.y == area.y && third.height == area.height,
+            "a column that comes on screen keeps the height the page gives it"
+        )
+        check(
+            third.width == shown[ids[2]]?.width && fourth.width == shown[ids[3]]?.width,
+            "coming on screen does not resize a window"
+        )
+        check(
+            workspace.floating.values.allSatisfy {
+                $0.x >= area.x && $0.y >= area.y
+                    && $0.x + $0.width <= area.x + area.width
+                    && $0.y + $0.height <= area.y + area.height
+            },
+            "every window that comes on screen lands inside the tiling area"
+        )
+
+        check(
+            engine.setGrid(.on, monitorID: monitor.id) == .applied,
+            "the next press brings the grid back"
+        )
+        check(workspace.grid.isOn && workspace.grid.kept == nil, "a workspace on the grid carries no layout")
+        check(
+            engine.statusJSON().contains("\"grid\" : \"on\""),
+            "status reports the grid of the workspace as on"
+        )
+        check(workspace.state == kept, "a workspace with nothing opened returns byte for byte")
+        check(workspace.floating.isEmpty, "no window is left floating")
+        check(
+            fixture.records.allSatisfy { $0.tilingMode == .tiled },
+            "every window is a column of the layout again"
+        )
+
+        let pinned = gridFixture(961, x: 961_000, windows: [961_001, 961_002])
+        let pin = StaticLayoutPins()
+        pinned.engine.pins.add(pin)
+        pin.pin = LayoutPin(window: 961_001, solitary: true, releasedByPan: true)
+        pinned.engine.relayout(monitor: pinned.monitor, animated: false)
+        check(
+            pinned.engine.setGrid(.off, monitorID: pinned.monitor.id) == .applied
+                && pin.released == [961_001],
+            "zen and maximize pins are released when the grid turns off"
+        )
+        check(
+            pinned.engine.setGrid(.on, monitorID: pinned.monitor.id) == .applied && pin.pin == nil,
+            "the pin does not come back with the grid"
+        )
+    }
+
+    mutating func aWindowOpenedWhileTheGridIsOffFloatsWhereItsAppOpenedIt() {
+        let monitor = Self.isolatedDisplay(962, x: 962_000)
+        let other = Self.isolatedDisplay(963, x: 963_000)
+        let engine = Self.engineFixture(monitors: [monitor, other])
+        engine.applier.onWrite = { _, _, _ in true }
+        let first = Self.isolatedRecord(962_001, on: monitor, space: 0)
+        first.offScreen = false
+        engine.catalog.register(first)
+        let workspace = engine.store.activeWorkspace(for: monitor.id)!
+        Model.insert(&workspace.state, first.windowID, nil, policy: engine.modelPolicy(on: monitor.id))
+        check(
+            engine.setGrid(.off, monitorID: monitor.id) == .applied,
+            "fixture: the grid of the workspace is off"
+        )
+
+        let arrival = Self.isolatedRecord(962_002, on: monitor, space: 0)
+        arrival.offScreen = false
+        arrival.frame = Box(x: monitor.frame.x + 120, y: 90, width: 300, height: 200)
+        engine.catalog.register(arrival)
+        engine.applyInsertion(nil, for: arrival.windowID, monitor: monitor)
+        check(arrival.tilingMode == .gridOffFloating, "a window that arrives while the grid is off floats")
+        check(workspace.floating[arrival.windowID] == arrival.frame, "it keeps the frame its app opened it on")
+        check(
+            workspace.state.columns.isEmpty,
+            "no column takes it, so the layout the workspace returns with is untouched"
+        )
+        check(engine.lastApplied[arrival.windowID] == arrival.frame, "the engine writes it where it floats")
+
+        let carried = Self.isolatedRecord(962_003, on: other, space: 0)
+        carried.offScreen = false
+        carried.frame = Box(x: other.frame.x + 200, y: 100, width: 300, height: 200)
+        engine.catalog.register(carried)
+        engine.applyInsertion(nil, for: carried.windowID, monitor: monitor)
+        check(
+            workspace.floating[carried.windowID] == Box(x: monitor.frame.x + 200, y: 100, width: 300, height: 200),
+            "a window its app opened on another display floats on the display of the pointer"
+        )
+
+        let moved = Self.isolatedRecord(962_004, on: monitor, space: 0)
+        moved.offScreen = false
+        moved.frame = Box(x: monitor.frame.x + 300, y: 300, width: 320, height: 240)
+        engine.catalog.register(moved)
+        engine.applyInsertion(nil, for: moved.windowID, monitor: monitor)
+        engine.lastApplied[moved.windowID] = moved.frame
+        moved.frame = Box(x: monitor.frame.x + 420, y: 260, width: 400, height: 300)
+        engine.saveFloatingFrame(moved)
+        engine.relayout(monitor: monitor, animated: false)
+        check(
+            engine.lastApplied[moved.windowID] == moved.frame,
+            "an app that moves its own float off the grid is left where it put it"
+        )
+        moved.frame = Box(x: monitor.frame.x + 460, y: 280, width: 500, height: 360)
+        engine.applyUserResize(id: moved.windowID, live: false)
+        engine.relayout(monitor: monitor, animated: false)
+        check(
+            engine.lastApplied[moved.windowID] == moved.frame,
+            "the frame the user left a resize at is kept, without a write of its own"
+        )
+        workspace.floating[moved.windowID] = Box(x: monitor.frame.x + 1400, y: 300, width: 320, height: 240)
+        engine.relayout(monitor: monitor, animated: false)
+        check(
+            engine.lastApplied[moved.windowID]?.x
+                == monitor.frame.x + monitor.frame.width - Engine.floatingDragStrip,
+            "a free window may hang past the edge of the display while a 24-point strip stays on it"
+        )
+    }
+
+    mutating func theGridReturnsWithTheNewcomersAtTheEndOfItsColumns() {
+        let fixture = gridFixture(964, x: 964_000, windows: [964_001, 964_002], focus: 964_002)
+        let engine = fixture.engine
+        let monitor = fixture.monitor
+        let workspace = fixture.workspace
+        let policy = engine.modelPolicy(on: monitor.id)
+        check(
+            engine.setGrid(.off, monitorID: monitor.id) == .applied,
+            "fixture: the grid of the workspace is off"
+        )
+        let right = Self.isolatedRecord(964_003, on: monitor, space: 0)
+        right.offScreen = false
+        right.frame = Box(x: monitor.frame.x + 600, y: 80, width: 300, height: 260)
+        let left = Self.isolatedRecord(964_004, on: monitor, space: 0)
+        left.offScreen = false
+        left.frame = Box(x: monitor.frame.x + 40, y: 120, width: 320, height: 240)
+        for record in [right, left] {
+            engine.catalog.register(record)
+            engine.applyInsertion(nil, for: record.windowID, monitor: monitor)
+        }
+
+        check(
+            engine.setGrid(.on, monitorID: monitor.id) == .applied,
+            "the grid comes back with windows opened while it was off"
+        )
+        check(
+            workspace.state.columns == [[964_001], [964_002], [964_004], [964_003]],
+            "the newcomers become columns at the end, in the order they sit on the screen"
+        )
+        check(
+            workspace.state.focused == left.windowID,
+            "the focus lands on the first newcomer when the user focused none of them"
+        )
+        check(engine.focusedWindowID == left.windowID, "the newcomer has the keyboard focus")
+        check(engine.focusReportIsVisible(left.windowID), "the page shows the newcomer")
+        check(
+            workspace.floating[right.windowID] == nil && workspace.floating[left.windowID] == nil
+                && right.tilingMode == .tiled && left.tilingMode == .tiled,
+            "a newcomer leaves the floats and becomes a column"
+        )
+        check(
+            Model.reconcile(&workspace.state, workspace.state.columns.flatMap { $0 }, policy: policy).isEmpty,
+            "the layout the grid returned with is complete and stale-free"
+        )
+    }
+
+    mutating func followMouseDoesNotFocusWhileTheGridIsOff() {
+        let fixture = gridFixture(965, x: 965_000, windows: [965_001, 965_002])
+        let engine = fixture.engine
+        let monitor = fixture.monitor
+        let second = engine.lastApplied[965_002]!
+        let overSecond = Point(x: second.x + second.width / 2, y: second.y + second.height / 2)
+        _ = engine.requestFocus(965_001)
+        check(
+            engine.focusWindow(at: overSecond, surfaces: { [] }) == 965_002,
+            "on the grid the pointer over a window focuses it"
+        )
+        check(
+            engine.setGrid(.off, monitorID: monitor.id) == .applied,
+            "fixture: the grid of the workspace is off"
+        )
+        _ = engine.requestFocus(965_001)
+        check(
+            engine.focusWindow(at: overSecond, surfaces: { [] }) == nil,
+            "off the grid the pointer over a window does not focus it"
+        )
+        check(engine.focusedWindowID == 965_001, "off the grid the focus stays where the user put it")
+    }
+
+    mutating func switchingIntoAnOffWorkspaceAnchorsOnOneOfItsFloats() {
+        let monitor = Self.isolatedDisplay(966, x: 966_000)
+        let engine = Self.engineFixture(monitors: [monitor])
+        engine.applier.onWrite = { _, _, _ in true }
+        _ = engine.store.ensureWorkspace(id: 2, for: monitor.id)
+        let first = Self.isolatedRecord(966_001, on: monitor, space: 0)
+        first.offScreen = false
+        let second = Self.isolatedRecord(966_002, on: monitor, space: 0)
+        second.offScreen = false
+        for record in [first, second] { engine.catalog.register(record) }
+        let home = engine.store.activeWorkspace(for: monitor.id)!
+        Model.insert(&home.state, first.windowID, nil, policy: engine.modelPolicy(on: monitor.id))
+        home.state.focused = first.windowID
+        engine.focusedWindowID = first.windowID
+        engine.relayout(monitor: monitor, animated: false)
+        check(
+            engine.switchWorkspace(monitorID: monitor.id, toIndex: 1) == .applied,
+            "fixture: the second workspace is shown"
+        )
+        let away = engine.store.activeWorkspace(for: monitor.id)!
+        Model.insert(&away.state, second.windowID, nil, policy: engine.modelPolicy(on: monitor.id))
+        away.state.focused = second.windowID
+        engine.focusedWindowID = second.windowID
+        engine.relayout(monitor: monitor, animated: false)
+        check(
+            engine.setGrid(.off, monitorID: monitor.id) == .applied
+                && !away.grid.isOn && away.floating[second.windowID] != nil,
+            "fixture: the second workspace is off and its window floats"
+        )
+        check(
+            engine.switchWorkspace(monitorID: monitor.id, toIndex: 0) == .applied,
+            "fixture: the first workspace is shown again"
+        )
+        away.state.focused = nil
+        engine.focusedWindowID = first.windowID
+        check(
+            engine.switchWorkspace(monitorID: monitor.id, toIndex: 1) == .applied,
+            "a workspace whose grid is off is switched into"
+        )
+        check(
+            engine.focusedWindowID == second.windowID,
+            "the member that anchored it is one of its floats, so the workspace has a focus"
+        )
+    }
+}

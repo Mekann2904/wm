@@ -229,6 +229,7 @@ final class WindowChangeInterpreter {
         } else if engine.isPanelWindow(id) {
             engine.snapPanelBackToDock()
         } else {
+            engine.saveFloatingFrame(record)
             scheduleReassertIfEligible(id)
         }
     }
@@ -463,7 +464,7 @@ final class WindowChangeInterpreter {
             if record.isTiled {
                 engine.insertWindow(id, at: point, preferring: monitor)
             } else {
-                let frame = record.frame.clamped(into: engine.tilingArea(for: monitor))
+                let frame = engine.floatLanding(record.frame, of: target.workspace, on: monitor)
                 if pinned { engine.pinnedPlacements[id] = Engine.PinnedPlacement(monitor: monitor.id, frame: frame) }
                 else { target.workspace.floating[id] = frame }
                 engine.applyFrame(id, frame, on: monitor.id)

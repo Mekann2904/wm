@@ -37,6 +37,9 @@ extension Engine {
     /// edge it was parked toward, each column further away one more step toward the centre.
     static let fanStep: Double = 32
 
+    /// How much of a free window off the grid stays on the display, so it can be dragged back.
+    static let floatingDragStrip: Double = 24
+
     /// Where every member of a layout sits once its grid turns off. A window of a column the page
     /// shows keeps the frame it was written at. A window of a column the page parks comes on screen
     /// from the edge its column was parked toward, keeping the size and the vertical place its
@@ -82,15 +85,151 @@ extension Engine {
     /// `wm grid`. Turns the grid of the active workspace on a display off or on.
     @discardableResult
     public func setGrid(_ target: GridTarget, monitorID: MonitorId?) -> MutationOutcome {
-        fatalError("not implemented")
+        validateTopologyBeforeMutation()
+        let id = monitorID ?? inputMonitorID()
+        guard !suspendedDisplays.contains(id) else { return commit(.refusedSuspended(id)) }
+        guard let monitor = store.monitor(with: id),
+            let workspace = store.activeWorkspace(for: id)
+        else { return commit(.unchanged) }
+        let turningOff: Bool
+        switch target {
+        case .toggle: turningOff = workspace.grid.isOn
+        case .on: turningOff = false
+        case .off: turningOff = true
+        }
+        let alreadyTurned = turningOff ? !workspace.grid.isOn : workspace.grid.isOn
+        guard !alreadyTurned else { return commit(.unchanged) }
+        guard !gestureInFlight(in: workspace) else { return commit(.unchanged) }
+        transitionExtension?.landCover(on: id)
+        let panState = work(on: id).pan
+        if panState.pending { flushPanSettle(on: id) }
+        guard !slideInFlight(on: id) else { return commit(.unchanged) }
+        if workspace.overlayRetreat {
+            layoutExtension?.overlayDismissed()
+            workspace.overlayRetreat = false
+        }
+        noteInput(on: id)
+        if turningOff {
+            turnGridOff(monitor: monitor, workspace: workspace)
+        } else {
+            turnGridOn(monitor: monitor, workspace: workspace)
+        }
+        return commit(.applied)
+    }
+
+    func gestureInFlight(in workspace: Workspace) -> Bool {
+        let members = workspace.state.columns.flatMap { $0 }
+            + Array(workspace.floating.keys)
+            + (workspace.grid.kept?.columns.flatMap { $0 } ?? [])
+        return members.contains { changes.isDragging($0) || changes.isResizing($0) }
     }
 
     func turnGridOff(monitor: MonitorInfo, workspace: Workspace) {
-        fatalError("not implemented")
+        guard workspace.grid.isOn,
+            let index = store.index(ofWorkspace: workspace.id, for: monitor.id)
+        else { return }
+        releaseLayoutPins(monitor: monitor.id, workspaceIndex: index)
+        let area = tilingArea(for: monitor)
+        let resolved = resolveTargets(monitor: monitor, workspaceIndex: index)
+        let geometry = layoutGeometry(workspace.state, monitor: monitor)
+        let columns = workspace.state.columns
+        let members = columns.flatMap { $0 }
+        var onPage: [WindowId: Box] = [:]
+        var offPage: [WindowId: Box] = [:]
+        for id in members {
+            guard let box = resolved.boxes[id] else { continue }
+            if resolved.parked.contains(id), let columnBox = geometry.boxes[id] {
+                offPage[id] = Engine.alignBoxPreservingSize(
+                    Box(
+                        x: columnBox.x + area.x - workspace.state.viewport,
+                        y: columnBox.y + area.y,
+                        width: columnBox.width,
+                        height: columnBox.height
+                    )
+                )
+            } else {
+                onPage[id] = box
+            }
+        }
+        let landing = Engine.gridOffLanding(
+            columns: columns, onPage: onPage, offPage: offPage, area: area)
+        for id in members {
+            catalog.records[id]?.tilingMode = .gridOffFloating
+        }
+        var floated = WorkspaceState()
+        floated.focused = workspace.state.focused
+        workspace.grid = .off(kept: workspace.state)
+        workspace.state = floated
+        for (id, box) in landing {
+            workspace.floating[id] = box
+        }
+        relayout(monitor: monitor, animated: false)
+        raiseLanded(members.filter { offPage[$0] != nil }, landing: landing, area: area)
+    }
+
+    /// Raises the windows that came on screen back to front, so the nearest column is on top.
+    private func raiseLanded(_ ids: [WindowId], landing: [WindowId: Box], area: Box) {
+        let centre = area.x + area.width / 2
+        func distance(_ id: WindowId) -> Double {
+            guard let box = landing[id] else { return 0 }
+            return abs(box.x + box.width / 2 - centre)
+        }
+        raise(
+            ids.filter { landing[$0] != nil }
+                .sorted { left, right in
+                    let leftDistance = distance(left)
+                    let rightDistance = distance(right)
+                    return leftDistance == rightDistance ? left < right : leftDistance > rightDistance
+                }
+        )
     }
 
     func turnGridOn(monitor: MonitorInfo, workspace: Workspace) {
-        fatalError("not implemented")
+        guard case .off(let kept) = workspace.grid else { return }
+        let policy = modelPolicy(on: monitor.id)
+        let floats = workspace.floating
+        let keptIds = kept.columns.flatMap { $0 }
+        let keptSet = Set(keptIds)
+        let returning = keptIds.filter { floats[$0] != nil }
+        let newcomers = floats.keys
+            .filter { !keptSet.contains($0) && catalog.records[$0]?.tilingMode == .gridOffFloating }
+            .sorted { left, right in
+                let leftBox = floats[left] ?? Box()
+                let rightBox = floats[right] ?? Box()
+                if abs(leftBox.x - rightBox.x) > 0.5 { return leftBox.x < rightBox.x }
+                if abs(leftBox.y - rightBox.y) > 0.5 { return leftBox.y < rightBox.y }
+                return left < right
+            }
+        var restored = kept
+        _ = Model.reconcile(&restored, returning + newcomers, policy: policy)
+        let columns = Set(restored.columns.flatMap { $0 })
+        let candidate: WindowId?
+        if newcomers.isEmpty {
+            candidate = focusedWindowID.flatMap { returning.contains($0) ? $0 : nil } ?? kept.focused
+        } else {
+            candidate = workspace.state.focused.flatMap { newcomers.contains($0) ? $0 : nil }
+                ?? newcomers.first
+        }
+        restored.focused = candidate.flatMap { columns.contains($0) ? $0 : nil }
+        for id in returning + newcomers {
+            catalog.records[id]?.tilingMode = .tiled
+            workspace.floating[id] = nil
+        }
+        workspace.state = restored
+        workspace.grid = .on
+        if !newcomers.isEmpty, let shown = restored.focused,
+            let column = restored.columns.firstIndex(where: { $0.contains(shown) }),
+            let page = Model.pageForColumn(restored, policy: policy, column: column, direction: 1),
+            let target = selectPage(page, workspace: workspace, monitor: monitor)
+        {
+            let geometry = layoutGeometry(workspace.state, monitor: monitor)
+            workspace.state.viewport = Model.clampViewport(
+                target, geometry.contentWidth, tilingArea(for: monitor).width)
+        }
+        if !newcomers.isEmpty, let shown = restored.focused, focusedWindowID != shown {
+            _ = requestFocus(shown)
+        }
+        relayout(monitor: monitor, animated: false)
     }
 
     /// The one way a window joins a workspace whose grid is off: the frame is stored, the record
@@ -101,11 +240,38 @@ extension Engine {
         workspace: Workspace,
         frame: Box
     ) {
-        fatalError("not implemented")
+        let landed = floatLanding(frame, of: workspace, on: monitor)
+        record.tilingMode = .gridOffFloating
+        workspace.floating[record.windowID] = landed
+        applyFrame(record.windowID, landed, on: monitor.id)
+    }
+
+    /// The frame a window arrives with, moved from the display it was observed on to `monitor`.
+    func arrivedFrame(_ record: WindowRecord, on monitor: MonitorInfo) -> Box {
+        let origin = observedWindowMonitor(record)?.frame ?? monitor.frame
+        return Box(
+            x: record.frame.x + monitor.frame.x - origin.x,
+            y: record.frame.y + monitor.frame.y - origin.y,
+            width: record.frame.width,
+            height: record.frame.height
+        )
     }
 
     /// Where a floating window of `workspace` may sit on `monitor`.
     func floatLanding(_ frame: Box, of workspace: Workspace, on monitor: MonitorInfo) -> Box {
-        fatalError("not implemented")
+        guard !workspace.grid.isOn else { return frame.clamped(into: tilingArea(for: monitor)) }
+        return frame.hangingInside(monitor.frame, strip: Engine.floatingDragStrip)
+    }
+
+    /// An app that moves or resizes its own float off the grid is the user moving it: the observed
+    /// frame is what the window keeps, so it is stored and nothing is written back.
+    func saveFloatingFrame(_ record: WindowRecord) {
+        let id = record.windowID
+        guard let location = floatingAssignments[id], location.index >= 0,
+            let context = workspaceContext(monitorID: location.monitor, index: location.index),
+            case .off = context.workspace.grid
+        else { return }
+        context.workspace.floating[id] = record.frame
+        lastApplied[id] = record.frame
     }
 }

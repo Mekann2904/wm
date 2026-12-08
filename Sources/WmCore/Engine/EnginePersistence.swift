@@ -92,19 +92,23 @@ extension Engine {
     public func snapshotForPersistence() -> StatePersistence.Snapshot {
         func floatingPlacement(id: WindowId, frame: Box,
                                savedDisposition: StatePersistence.FloatingDisposition? = nil) -> StatePersistence.FloatingPlacement? {
-            if let disposition = savedDisposition ?? deferred.floatingRestores[id] {
-                return .init(id: id, disposition: disposition, frame: frame)
-            }
-            guard let record = catalog.records[id] else { return nil }
-            let disposition: StatePersistence.FloatingDisposition
-            if record.classification == .tiled {
-                guard let mode = StatePersistence.FloatingDisposition(tilingMode: record.tilingMode) else {
-                    return nil
-                }
-                disposition = mode
+            var disposition: StatePersistence.FloatingDisposition
+            if let saved = savedDisposition ?? deferred.floatingRestores[id] {
+                disposition = saved
             } else {
-                disposition = .naturallyFloating
+                guard let record = catalog.records[id] else { return nil }
+                if record.classification == .tiled {
+                    guard let mode = StatePersistence.FloatingDisposition(tilingMode: record.tilingMode) else {
+                        return nil
+                    }
+                    disposition = mode
+                } else {
+                    disposition = .naturallyFloating
+                }
             }
+            // state.json carries no grid mode yet, so a window that floats because its grid was
+            // off comes back as a user float, on the grid its workspace returns with.
+            if disposition == .gridOffFloating { disposition = .userFloating }
             return StatePersistence.FloatingPlacement(id: id, disposition: disposition, frame: frame)
         }
 

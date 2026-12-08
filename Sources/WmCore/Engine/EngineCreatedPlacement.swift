@@ -32,10 +32,11 @@ extension Engine {
                          arrival: origin?.id == target.monitor.id ? .fromItsOpening : .atOnce)
         } else {
             let anchor = origin?.frame ?? target.monitor.frame
-            let frame = Box(x: record.frame.x + target.monitor.frame.x - anchor.x,
-                            y: record.frame.y + target.monitor.frame.y - anchor.y,
-                            width: record.frame.width, height: record.frame.height)
-                .clamped(into: tilingArea(for: target.monitor))
+            let frame = floatLanding(
+                Box(x: record.frame.x + target.monitor.frame.x - anchor.x,
+                    y: record.frame.y + target.monitor.frame.y - anchor.y,
+                    width: record.frame.width, height: record.frame.height),
+                of: target.workspace, on: target.monitor)
             target.workspace.floating[record.windowID] = frame
             applyFrame(record.windowID, frame, on: target.monitor.id)
         }

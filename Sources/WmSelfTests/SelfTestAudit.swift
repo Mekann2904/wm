@@ -68,6 +68,13 @@ extension SelfTest {
         workspace.state.columns = [[7]]
         workspace.floating = [9: Box(x: 0, y: 0, width: -1, height: 10)]
         witness(.floatingFrameInvalid, workspace.audit(LayoutPolicy()), &fired)
+        workspace = Workspace(id: 1)
+        workspace.state.columns = [[7]]
+        workspace.grid = .off(kept: WorkspaceState())
+        witness(.gridOffTilesWorkspace, workspace.audit(LayoutPolicy()), &fired)
+        workspace = Workspace(id: 1)
+        workspace.grid = .off(kept: WorkspaceState(columns: [[7]]))
+        witness(.keptColumnNotFloating, workspace.audit(LayoutPolicy()), &fired)
 
         let monitor = Self.isolatedDisplay(941, x: 940_000)
         let emptyStore = WorkspaceStore(monitors: [monitor])
@@ -145,6 +152,12 @@ extension SelfTest {
         decision.store.activeWorkspace(for: monitor.id)!.state.columns = [[7]]
         decision.pendingPanelDecision = [7]
         witness(.panelDecisionInStore, decision.audit(), &fired)
+        let gridOff = Self.engineFixture(monitors: [monitor])
+        let gridOffRecord = Self.isolatedRecord(993_950, on: monitor, space: 0)
+        gridOffRecord.tilingMode = .gridOffFloating
+        gridOff.catalog.register(gridOffRecord)
+        gridOff.store.activeWorkspace(for: monitor.id)!.state.columns = [[gridOffRecord.windowID]]
+        witness(.gridOffFloatOnTheGrid, gridOff.audit(), &fired)
 
         for invariant in Invariant.allCases {
             check(

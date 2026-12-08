@@ -2382,8 +2382,14 @@ extension SelfTest {
         engine.activeSpaceID = 1
         engine.spaceOfDisplay = [monitor.id: 1]
         engine.stateWriter = StateWriter { _ in true }
+        let writeLock = NSLock()
         var writes: [WindowId: Int] = [:]
-        engine.applier.onWrite = { id, _, _ in writes[id, default: 0] += 1; return true }
+        engine.applier.onWrite = { id, _, _ in
+            writeLock.lock()
+            writes[id, default: 0] += 1
+            writeLock.unlock()
+            return true
+        }
         let workspace = engine.store.workspaces(for: monitor.id)[0]
         let policy = LayoutPolicy(visibleColumns: 2)
         let ids: Set<WindowId> = [1, 2, 3]
@@ -2411,15 +2417,22 @@ extension SelfTest {
             return
         }
         let target = settled[parked]!
+        func writtenCount(_ id: WindowId) -> Int {
+            writeLock.lock()
+            defer { writeLock.unlock() }
+            return writes[id] ?? 0
+        }
         func writesDuring(_ body: () -> Void) -> Int {
+            writeLock.lock()
             writes = [:]
+            writeLock.unlock()
             body()
             let deadline = CFAbsoluteTimeGetCurrent() + 0.3
-            while (writes[parked] ?? 0) == 0, CFAbsoluteTimeGetCurrent() < deadline {
+            while writtenCount(parked) == 0, CFAbsoluteTimeGetCurrent() < deadline {
                 Thread.sleep(forTimeInterval: 0.01)
             }
             engine.applier.cancelPending(windowIDs: ids)
-            return writes[parked] ?? 0
+            return writtenCount(parked)
         }
         let kept = Box(x: target.x, y: 768, width: target.width, height: target.height)
         let repeated = writesDuring {

@@ -450,9 +450,9 @@ extension SelfTest {
             columns: [[first.windowID], [second.windowID]], focused: first.windowID)
         engine.focusedWindowID = first.windowID
         let seen: Set<WindowId> = [first.windowID, second.windowID]
-        var scans = 0
+        let scans = SelfTestCounter()
         engine.catalog.readScan = { known, _ in
-            scans += 1
+            _ = scans.next()
             return .init(knownAtScanStart: known, seen: seen, frameUpdates: [:], discovered: [],
                          observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: seen)
         }
@@ -482,12 +482,12 @@ extension SelfTest {
         workspace.state.focused = second.windowID
         engine.focusedWindowID = second.windowID
         engine.reconcileQuietTicks = 4
-        let scansBeforeSkippedTick = scans
+        let scansBeforeSkippedTick = scans.value
         engine.reconcileScanTick()
         let focusAfterSkippedTick = awaitSavedFocus(second.windowID, seconds: 3)
-        check(scans == scansBeforeSkippedTick,
+        check(scans.value == scansBeforeSkippedTick,
               "a quiet tick off the scan rung runs no scan;"
-                  + " scansBefore=\(scansBeforeSkippedTick), scansAfter=\(scans)")
+                  + " scansBefore=\(scansBeforeSkippedTick), scansAfter=\(scans.value)")
         check(focusAfterSkippedTick == second.windowID,
               "the skipped tick still saves the focus change (at most 2 s old);"
                   + " saved=\(String(describing: focusAfterSkippedTick)),"

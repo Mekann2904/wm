@@ -3204,7 +3204,10 @@ extension SelfTest {
 
     mutating func panelFocusIsNotStolen() {
         FocusController.livenessCheck = { _ in true }
-        defer { FocusController.livenessCheck = { NSRunningApplication(processIdentifier: $0) != nil } }
+        defer {
+            AXKernel.lane(for: 111).sync {}
+            FocusController.livenessCheck = { NSRunningApplication(processIdentifier: $0) != nil }
+        }
         let monitor = MonitorInfo(
             id: 1,
             workArea: Box(x: 0, y: 0, width: 1000, height: 800),

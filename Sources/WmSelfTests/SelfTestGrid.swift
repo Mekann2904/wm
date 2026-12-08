@@ -340,6 +340,7 @@ extension SelfTest {
         let area = engine.tilingArea(for: monitor)
         let kept = workspace.state
         let refused = fixture.records[1]
+        AXKernel.lane(for: refused.pid).sync {}
         engine.applier.onWrite = { id, _, _ in id != refused.windowID }
         defer { engine.applier.forget(pid: refused.pid) }
         refused.writeFailures = FrameApplier.FailurePolicy.consecutiveFailureLimit - 1

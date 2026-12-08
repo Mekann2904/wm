@@ -87,5 +87,40 @@ extension SelfTest {
                 && restartLines.contains { $0.contains("trace restart line") },
             "the fresh trace.log holds the new line and the rotation note"
         )
+
+        func descriptors(on path: String) -> [Int32] {
+            var target = stat()
+            guard stat(path, &target) == 0 else { return [] }
+            return (0..<1024).compactMap { descriptor in
+                var open = stat()
+                let fd = Int32(descriptor)
+                guard fstat(fd, &open) == 0, open.st_ino == target.st_ino, open.st_dev == target.st_dev
+                else { return nil }
+                return fd
+            }
+        }
+        let refusedDirectory = NSTemporaryDirectory() + "mac-overflow-trace-refused-\(UUID().uuidString)"
+        let refused = Trace.Destination(
+            directory: refusedDirectory, byteCap: 1, generations: 2, isFixture: true
+        )
+        defer { try? manager.removeItem(atPath: refusedDirectory) }
+        Trace.destinationOverride = refused
+        try? manager.createDirectory(atPath: refusedDirectory, withIntermediateDirectories: true)
+        Trace.log("trace refused line one")
+        let open = descriptors(on: refused.logPath)
+        check(!open.isEmpty, "the trace holds its file open between lines")
+        check(
+            open.allSatisfy { fcntl($0, F_GETFD) & FD_CLOEXEC != 0 },
+            "the trace descriptor does not survive an exec")
+        try? manager.setAttributes([.posixPermissions: 0o555], ofItemAtPath: refusedDirectory)
+        Trace.log("trace refused line two")
+        try? manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: refusedDirectory)
+        check(
+            ((try? String(contentsOfFile: refused.logPath, encoding: .utf8)) ?? "")
+                .contains("trace rotation failed"),
+            "a refused rotation says so in the log")
+        check(
+            descriptors(on: refused.logPath).isEmpty,
+            "a refused rotation leaves no descriptor on the trace file")
     }
 }

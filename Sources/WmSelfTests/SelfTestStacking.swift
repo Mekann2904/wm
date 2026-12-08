@@ -181,6 +181,16 @@ extension SelfTest {
         check(
             raised == [[10: frame], [10: wider]],
             "a repeat request on one window costs one raise, with the frame of its latest request")
+
+        passes = []
+        request(12, at: 60.000)
+        request(12, at: 60.010)
+        request(12, at: 60.070)
+        land(at: 60.090)
+        waitOut(at: 60.200)
+        check(
+            passes == [60.000, 60.070],
+            "a request that runs after the window does not keep the queued flag for a third pass")
     }
 
     /// A grid cascade lands its windows in one stack, so the engine raises the windows in the

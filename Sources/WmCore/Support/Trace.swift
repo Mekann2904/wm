@@ -16,7 +16,9 @@ enum Trace {
     private static let live = Destination(
         directory: NSHomeDirectory() + "/Library/Application Support/mac-overflow-overview"
     )
-    static var destinationOverride: Destination?
+    static var destinationOverride: Destination? {
+        didSet { rotationBlocked = false }
+    }
     private static var destination: Destination { destinationOverride ?? live }
 
     private static let ioLock = NSLock()
@@ -66,7 +68,7 @@ enum Trace {
 
     private static func openLog(_ destination: Destination) -> Bool {
         closeLog()
-        let fd = open(destination.logPath, O_WRONLY | O_CREAT | O_APPEND, 0o644)
+        let fd = open(destination.logPath, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0o644)
         guard fd >= 0 else { return false }
         logFD = fd
         logFDPath = destination.logPath
@@ -115,6 +117,7 @@ enum Trace {
                 if openLog(destination) {
                     var note = "[wm-trace] trace rotation failed; stopping\n"
                     note.withUTF8 { _ = write(logFD, $0.baseAddress, $0.count) }
+                    closeLog()
                 }
                 return false
             }

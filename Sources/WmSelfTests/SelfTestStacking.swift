@@ -27,6 +27,39 @@ extension SelfTest {
             StackingPass.raises([surface(1, tiled: true), surface(2, tiled: nil)], raised: 1).isEmpty,
             "tiled windows and strangers are left alone"
         )
+        let displays = [
+            Box(x: 0, y: 0, width: 2560, height: 1440), Box(x: 2560, y: 0, width: 2560, height: 1440),
+        ]
+        let onLeft = Box(x: 200, y: 100, width: 600, height: 400)
+        let onRight = Box(x: 3000, y: 100, width: 600, height: 400)
+        check(
+            !StackingPass.sharesDisplay(onLeft, with: onRight, monitors: displays),
+            "a window on another display is not put back above a raise it never met"
+        )
+        check(
+            StackingPass.sharesDisplay(
+                onRight, with: Box(x: 2700, y: 300, width: 600, height: 400), monitors: displays),
+            "a window on the same display is put back above the raise"
+        )
+        check(
+            StackingPass.sharesDisplay(
+                Box(x: 2400, y: 100, width: 300, height: 400), with: onRight, monitors: displays),
+            "a window hanging past the shared edge reaches the display of the raise"
+        )
+        check(
+            !StackingPass.sharesDisplay(
+                Box(x: 2000, y: 100, width: 560, height: 400), with: onRight, monitors: displays),
+            "a window that stops at the shared edge is left where it is"
+        )
+        check(
+            StackingPass.sharesDisplay(Box(x: 0, y: 0, width: 0, height: 0), with: onRight, monitors: displays),
+            "a frame with no size puts the window back"
+        )
+        check(
+            StackingPass.sharesDisplay(nil, with: onRight, monitors: displays)
+                && StackingPass.sharesDisplay(onLeft, with: onRight, monitors: []),
+            "a missing frame, or no display at all, puts the window back"
+        )
         check(
             WindowCatalog.systemPromptBundleIdentifiers.contains("com.apple.accessibility.universalAccessAuthWarn"),
             "the Accessibility prompt's agent is a system prompt owner"

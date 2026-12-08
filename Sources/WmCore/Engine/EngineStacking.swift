@@ -17,6 +17,17 @@ enum StackingPass {
         }.reversed()
     }
 
+    /// Whether a raise of `raised` can have put `other` behind it. Two windows
+    /// compare only where both show, so a window that reaches none of the displays
+    /// `raised` reaches keeps its order. A missing frame or an empty display list
+    /// counts as reachable, so nothing is left below by a missing number. Pure.
+    static func sharesDisplay(_ other: Box?, with raised: Box, monitors: [Box]) -> Bool {
+        guard let other, other.width > 0, other.height > 0, raised.width > 0, raised.height > 0,
+            !monitors.isEmpty
+        else { return true }
+        return monitors.contains { $0.overlaps(other) && $0.overlaps(raised) }
+    }
+
     /// The pass that raises the given windows in the order given, back to front, for a caller
     /// whose order is the one it stacked: a window the window server does not show is skipped.
     /// Pure.
@@ -55,10 +66,13 @@ extension Engine {
         guard let snapshots = AXKernel.windowList([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
         else { return }
 
+        let raisedFrame = snapshots.first { $0.id == record.windowID }?.bounds ?? record.frame
+        let monitors = store.monitors.map(\.frame)
         var elements: [WindowId: AXUIElement] = [:]
         var frontToBack: [StackingPass.Surface] = []
         for snapshot in snapshots {
-            guard snapshot.onScreen, snapshot.layer == 0, snapshot.pid > 0, snapshot.pid != getpid()
+            guard snapshot.onScreen, snapshot.layer == 0, snapshot.pid > 0, snapshot.pid != getpid(),
+                StackingPass.sharesDisplay(snapshot.bounds, with: raisedFrame, monitors: monitors)
             else { continue }
             let known = catalog.records[snapshot.id]
             elements[snapshot.id] = known?.element

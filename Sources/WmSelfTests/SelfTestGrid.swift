@@ -818,4 +818,279 @@ extension SelfTest {
             "grid takes the display it is addressed to"
         )
     }
+
+    mutating func aWindowMovedToAWorkspaceWhoseGridIsOffFloatsAtItsFrame() {
+        for follow in [false, true] {
+            let fixture = gridFixture(980, x: 980_000, windows: [980_001, 980_002], focus: 980_002)
+            let engine = fixture.engine
+            let monitor = fixture.monitor
+            let source = fixture.workspace
+            guard let destination = engine.store.ensureWorkspace(id: 2, for: monitor.id) else { return }
+            destination.grid = .off(kept: WorkspaceState())
+            let frame = engine.lastApplied[980_002]
+            check(
+                engine.moveNodeToWorkspace(target: .id(2), follow: follow) == .applied,
+                "a window moves to a workspace whose grid is off (follow=\(follow))"
+            )
+            check(
+                destination.floating[980_002] == frame,
+                "it floats at the frame it had (follow=\(follow))"
+            )
+            check(
+                fixture.records[1].tilingMode == .gridOffFloating,
+                "it says it floats because the grid of where it landed is off (follow=\(follow))"
+            )
+            check(
+                destination.state.columns.isEmpty && source.floating[980_002] == nil,
+                "no column takes it and it is no float of the workspace it left (follow=\(follow))"
+            )
+            if follow {
+                check(
+                    engine.lastApplied[980_002] == frame,
+                    "a followed window is written at the frame it arrived with"
+                )
+            }
+        }
+    }
+
+    mutating func aWindowOpenedWhileTheGridWasOffBecomesAColumnWhenMovedToAWorkspaceWhoseGridIsOn() {
+        let fixture = gridFixture(981, x: 981_000, windows: [981_001])
+        let engine = fixture.engine
+        let monitor = fixture.monitor
+        let source = fixture.workspace
+        check(
+            engine.setGrid(.off, monitorID: monitor.id) == .applied,
+            "fixture: the grid of the workspace is off"
+        )
+        let arrival = Self.isolatedRecord(981_002, on: monitor, space: 0)
+        arrival.offScreen = false
+        arrival.frame = Box(x: monitor.frame.x + 120, y: 90, width: 300, height: 200)
+        engine.catalog.register(arrival)
+        engine.applyInsertion(nil, for: arrival.windowID, monitor: monitor)
+        check(
+            arrival.tilingMode == .gridOffFloating && source.state.columns.isEmpty,
+            "fixture: a window opened while the grid was off floats"
+        )
+        guard let destination = engine.store.ensureWorkspace(id: 2, for: monitor.id) else { return }
+        engine.focusedWindowID = arrival.windowID
+        source.state.focused = arrival.windowID
+        check(
+            engine.moveNodeToWorkspace(target: .id(2), follow: false) == .applied,
+            "the window opened while the grid was off moves to a workspace whose grid is on"
+        )
+        check(
+            destination.state.columns == [[arrival.windowID]],
+            "it is a column of the workspace whose grid is on, as a tiled window is"
+        )
+        check(
+            arrival.tilingMode == .tiled && destination.floating[arrival.windowID] == nil,
+            "it stops floating because of a grid it left"
+        )
+        check(source.floating[arrival.windowID] == nil, "and is no float of the workspace it left")
+    }
+
+    mutating func aTiledWindowDroppedOnADisplayWhoseGridIsOffFloatsWhereItWasDropped() {
+        let a = Self.isolatedDisplay(982, x: 982_000)
+        let b = Self.isolatedDisplay(983, x: 983_000)
+        let engine = Self.engineFixture(monitors: [a, b])
+        engine.applier.onWrite = { _, _, _ in true }
+        let record = Self.isolatedRecord(982_001, on: a, space: 0)
+        record.offScreen = false
+        engine.catalog.register(record)
+        let source = engine.store.activeWorkspace(for: a.id)!
+        Model.insert(&source.state, record.windowID, nil, policy: engine.modelPolicy(on: a.id))
+        source.state.focused = record.windowID
+        engine.focusedWindowID = record.windowID
+        engine.relayout(monitor: a, animated: false)
+        let destination = engine.store.activeWorkspace(for: b.id)!
+        destination.grid = .off(kept: WorkspaceState())
+        engine.readPointerLocation = { Point(x: b.frame.x + 300, y: 300) }
+        engine.changes.beginDrag(record.windowID)
+        record.frame = Box(x: b.frame.x + 240, y: 180, width: 420, height: 320)
+        engine.changes.interpretUserDrag(record.windowID)
+        check(
+            destination.floating[record.windowID] == record.frame,
+            "a tiled window dropped on a display whose grid is off floats where it was dropped"
+        )
+        check(
+            record.tilingMode == .gridOffFloating && destination.state.columns.isEmpty,
+            "the display it landed on says why it floats and takes no column"
+        )
+        check(
+            source.state.columns.isEmpty && source.floating[record.windowID] == nil,
+            "it leaves no column and no float behind on the display it came from"
+        )
+    }
+
+    mutating func aFreeWindowDroppedOnADisplayWhoseGridIsOnBecomesAColumn() {
+        let a = Self.isolatedDisplay(984, x: 984_000)
+        let b = Self.isolatedDisplay(985, x: 985_000)
+        let engine = Self.engineFixture(monitors: [a, b])
+        engine.applier.onWrite = { _, _, _ in true }
+        let source = engine.store.activeWorkspace(for: a.id)!
+        let record = Self.isolatedRecord(984_001, on: a, space: 0)
+        record.offScreen = false
+        record.frame = Box(x: a.frame.x + 200, y: 120, width: 360, height: 280)
+        engine.catalog.register(record)
+        source.grid = .off(kept: WorkspaceState())
+        engine.catalog.records[record.windowID]?.tilingMode = .gridOffFloating
+        source.floating[record.windowID] = record.frame
+        source.state.focused = record.windowID
+        engine.focusedWindowID = record.windowID
+        engine.relayout(monitor: a, animated: false)
+        guard let destination = engine.store.activeWorkspace(for: b.id) else { return }
+        check(destination.grid.isOn, "fixture: the display the window is dropped on is on the grid")
+        engine.readPointerLocation = { Point(x: b.frame.x + 300, y: 300) }
+        engine.changes.beginDrag(record.windowID)
+        record.frame = Box(x: b.frame.x + 260, y: 160, width: 360, height: 280)
+        engine.changes.interpretUserDrag(record.windowID)
+        check(
+            destination.state.columns == [[record.windowID]],
+            "a window that floated because its grid was off becomes a column on the grid"
+        )
+        check(
+            record.tilingMode == .tiled && destination.floating[record.windowID] == nil,
+            "it stops floating because of the grid it reached"
+        )
+        check(
+            source.floating[record.windowID] == nil && source.grid.kept?.columns.isEmpty == true,
+            "it is no float of the workspace it left"
+        )
+    }
+
+    mutating func aFreeWindowDroppedInsideItsOwnWorkspaceStaysFree() {
+        let monitor = Self.isolatedDisplay(986, x: 986_000)
+        let engine = Self.engineFixture(monitors: [monitor])
+        engine.applier.onWrite = { _, _, _ in true }
+        let record = Self.isolatedRecord(986_001, on: monitor, space: 0)
+        record.offScreen = false
+        record.frame = Box(x: monitor.frame.x + 120, y: 90, width: 300, height: 200)
+        engine.catalog.register(record)
+        let workspace = engine.store.activeWorkspace(for: monitor.id)!
+        workspace.grid = .off(kept: WorkspaceState())
+        record.tilingMode = .gridOffFloating
+        workspace.floating[record.windowID] = record.frame
+        workspace.state.focused = record.windowID
+        engine.focusedWindowID = record.windowID
+        engine.relayout(monitor: monitor, animated: false)
+        engine.readPointerLocation = { Point(x: monitor.frame.x + 400, y: 400) }
+        engine.changes.beginDrag(record.windowID)
+        let dragged = Box(x: monitor.frame.x + 460, y: 240, width: 300, height: 200)
+        record.frame = dragged
+        engine.changes.interpretUserDrag(record.windowID)
+        check(
+            workspace.floating[record.windowID] == dragged && engine.lastApplied[record.windowID] == dragged,
+            "a free window dropped inside its own workspace stays at the frame the user left"
+        )
+        check(
+            workspace.state.columns.isEmpty && record.tilingMode == .gridOffFloating,
+            "it never joins a column and stays a free window of the off grid"
+        )
+    }
+
+    mutating func aWindowDroppedFromTheOverviewOntoAFreeWorkspaceFloats() {
+        let monitor = Self.isolatedDisplay(987, x: 987_000)
+        let engine = Self.engineFixture(monitors: [monitor])
+        engine.applier.onWrite = { _, _, _ in true }
+        let record = Self.isolatedRecord(987_001, on: monitor, space: 0)
+        record.offScreen = false
+        engine.catalog.register(record)
+        let source = engine.store.activeWorkspace(for: monitor.id)!
+        Model.insert(&source.state, record.windowID, nil, policy: engine.modelPolicy(on: monitor.id))
+        source.state.focused = record.windowID
+        engine.focusedWindowID = record.windowID
+        engine.relayout(monitor: monitor, animated: false)
+        guard let destination = engine.store.ensureWorkspace(id: 2, for: monitor.id) else { return }
+        destination.grid = .off(kept: WorkspaceState())
+        let area = engine.tilingArea(for: monitor)
+        check(
+            engine.overviewDrop(
+                id: record.windowID,
+                into: WorkspaceAddress(monitor: monitor.id, workspaceID: 2),
+                contentPoint: Point(x: 100, y: 100)
+            ),
+            "a window is dropped from the overview onto a workspace whose grid is off"
+        )
+        guard let frame = destination.floating[record.windowID] else {
+            check(false, "the window it dropped is a float of the workspace it landed on")
+            return
+        }
+        check(
+            frame.x == area.x + 100 - Engine.floatingDropAnchor.x
+                && frame.y == area.y + 100 - Engine.floatingDropAnchor.y,
+            "it floats where the drop put it"
+        )
+        check(
+            record.tilingMode == .gridOffFloating && destination.state.columns.isEmpty,
+            "the off workspace says why it floats and takes no column"
+        )
+        check(
+            source.state.columns.isEmpty && source.floating[record.windowID] == nil,
+            "it leaves no column and no float behind"
+        )
+    }
+
+    mutating func anOrphanRecoveredIntoAFreeWorkspaceFloatsAtItsOwnFrame() {
+        let monitor = Self.isolatedDisplay(988, x: 988_000)
+        let engine = Self.engineFixture(monitors: [monitor])
+        engine.applier.onWrite = { _, _, _ in true }
+        let record = Self.isolatedRecord(988_001, on: monitor, space: 0)
+        record.frame = Box(x: monitor.frame.x + 140, y: 120, width: 340, height: 260)
+        engine.catalog.register(record)
+        let workspace = engine.store.activeWorkspace(for: monitor.id)!
+        workspace.grid = .off(kept: WorkspaceState())
+        check(
+            engine.recoverUnassignedWindows().contains(monitor.id),
+            "reconcile recovery finds an orphan of a display whose grid is off"
+        )
+        check(
+            workspace.floating[record.windowID] == record.frame,
+            "an orphan recovered into a workspace whose grid is off floats at its own frame"
+        )
+        check(
+            record.tilingMode == .gridOffFloating && workspace.state.columns.isEmpty,
+            "no reconstructed column is built for an off workspace"
+        )
+
+        let grounded = Self.isolatedDisplay(989, x: 989_000)
+        let onGrid = Self.engineFixture(monitors: [grounded])
+        onGrid.applier.onWrite = { _, _, _ in true }
+        let gridOffRecord = Self.isolatedRecord(989_001, on: grounded, space: 0)
+        gridOffRecord.tilingMode = .gridOffFloating
+        onGrid.catalog.register(gridOffRecord)
+        _ = onGrid.recoverUnassignedWindows()
+        let target = onGrid.store.activeWorkspace(for: grounded.id)!
+        check(
+            target.state.columns == [[gridOffRecord.windowID]] && gridOffRecord.tilingMode == .tiled,
+            "an orphan that floated off a grid becomes a column on a workspace whose grid is on"
+        )
+    }
+
+    mutating func aWindowMovedOutOfAFreeWorkspaceLeavesNoHoleInItsKeptLayout() {
+        let fixture = gridFixture(990, x: 990_000, windows: [990_001, 990_002], focus: 990_002)
+        let engine = fixture.engine
+        let monitor = fixture.monitor
+        let source = fixture.workspace
+        check(
+            engine.setGrid(.off, monitorID: monitor.id) == .applied,
+            "fixture: the grid of the workspace is off"
+        )
+        guard let destination = engine.store.ensureWorkspace(id: 2, for: monitor.id) else { return }
+        check(
+            engine.moveNodeToWorkspace(target: .id(2), follow: false) == .applied,
+            "the focused window moves out of a workspace whose grid is off"
+        )
+        check(
+            source.grid.kept?.columns == [[990_001]],
+            "the kept layout of the workspace it left has no hole where it was"
+        )
+        check(
+            source.grid.kept?.focused != 990_002 && source.floating[990_002] == nil,
+            "and the layout it would return with does not focus or hold the window that left"
+        )
+        check(
+            destination.state.columns == [[990_002]],
+            "the window is a column of the grid-on workspace it reached"
+        )
+    }
 }

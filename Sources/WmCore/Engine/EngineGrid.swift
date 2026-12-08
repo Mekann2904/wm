@@ -257,10 +257,31 @@ extension Engine {
         workspace: Workspace,
         frame: Box
     ) {
-        let landed = floatLanding(frame, of: workspace, on: monitor)
-        record.tilingMode = .gridOffFloating
-        workspace.floating[record.windowID] = landed
+        let landed = landFree(record, in: workspace, on: monitor, frame: frame)
         applyFrame(record.windowID, landed, on: monitor.id)
+    }
+
+    /// A window that joins `workspace` as a free window: it keeps the reason it floated, unless
+    /// it was a column until now, and it sits where `floatLanding` lets it. Nothing is written:
+    /// an arrival into a workspace that is not showing waits for the publication of it.
+    @discardableResult
+    func landFree(
+        _ record: WindowRecord,
+        in workspace: Workspace,
+        on monitor: MonitorInfo,
+        frame: Box
+    ) -> Box {
+        record.tilingMode = Engine.floatingMode(for: record)
+        let landed = floatLanding(frame, of: workspace, on: monitor)
+        workspace.floating[record.windowID] = landed
+        return landed
+    }
+
+    /// The reason a window floats after it becomes a free window: its own, if it already had one
+    /// (its class, a user's choice, a write failure), else the grid it landed in. Pure.
+    static func floatingMode(for record: WindowRecord) -> TilingMode {
+        record.classification == .tiled && record.tilingMode == .tiled
+            ? .gridOffFloating : record.tilingMode
     }
 
     /// The frame a window arrives with, moved from the display it was observed on to `monitor`.

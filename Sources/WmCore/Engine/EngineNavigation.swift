@@ -574,14 +574,24 @@ extension Engine {
         else { return commit(.unchanged) }
         let carried = layoutOverridePin(in: sourceContext)
         let floatingFrame = sourceContext.workspace.floating[focused]
+        let frame = floatingFrame ?? lastApplied[focused] ?? record.frame
+        let seat = Engine.seat(for: record, in: destination.workspace)
         cancelWindowTransferWork(id: focused, from: sourceLocation.monitor)
         removeWindow(id: focused)
-        if let floatingFrame {
-            destination.workspace.floating[focused] = floatingFrame
-        } else {
+        if seat == .column {
+            // A window that floated because its grid was off is a column of a workspace whose
+            // grid is on, as a tiled window is.
+            record.tilingMode = .tiled
             Model.insert(&destination.workspace.state, focused, nil, policy: modelPolicy(on: destination.monitor.id))
+        } else if destination.workspace.grid.isOn {
+            // A window that floats for its own reason floats in every workspace.
+            destination.workspace.floating[focused] = frame
+        } else {
+            // The destination decides: its grid is off, so the window joins it as a free window
+            // at the frame it had.
+            landFree(record, in: destination.workspace, on: destination.monitor, frame: frame)
         }
-        if let carried, carried.pin.window == focused, floatingFrame == nil {
+        if let carried, carried.pin.window == focused, seat == .column {
             carried.provider.carry(carried.pin, from: sourceContext.workspace, to: destination.workspace, monitor: destination.monitor)
         }
 

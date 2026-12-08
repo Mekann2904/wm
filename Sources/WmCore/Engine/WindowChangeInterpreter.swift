@@ -461,9 +461,14 @@ final class WindowChangeInterpreter {
             }
             let pinned = engine.pinnedPlacements[id] != nil
             engine.prepareUserPlacement(record, target: target, from: source.monitor)
-            if record.isTiled {
+            if Engine.seat(for: record, in: target.workspace) == .column {
+                // A window that floated because its grid was off is a column of a workspace
+                // whose grid is on.
+                record.tilingMode = .tiled
                 engine.insertWindow(id, at: point, preferring: monitor)
             } else {
+                // A column dropped where the grid is off floats where it was dropped.
+                record.tilingMode = Engine.floatingMode(for: record)
                 let frame = engine.floatLanding(record.frame, of: target.workspace, on: monitor)
                 if pinned { engine.pinnedPlacements[id] = Engine.PinnedPlacement(monitor: monitor.id, frame: frame) }
                 else { target.workspace.floating[id] = frame }

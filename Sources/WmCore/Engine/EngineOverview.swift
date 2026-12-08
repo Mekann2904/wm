@@ -159,7 +159,7 @@ extension Engine {
             let placement = userPlacementTarget(for: record, to: monitor, workspace: address)
         else { return false }
 
-        if !record.isTiled {
+        if Engine.seat(for: record, in: workspace) == .floating {
             let source = assignment(of: id)?.monitor
             prepareUserPlacement(record, target: placement, from: source)
             let area = tilingArea(for: monitor)
@@ -177,6 +177,7 @@ extension Engine {
                 height: content.height
             )
             workspace.floating[id] = frame
+            record.tilingMode = Engine.floatingMode(for: record)
             let target = store.activeWorkspaceIndex(for: monitorID) == workspaceIndex
                 ? frame : parkFrame(for: record, monitor: monitor)
             applyFrame(id, target, on: monitorID)
@@ -206,6 +207,9 @@ extension Engine {
         }
         prepareUserPlacement(record, target: placement, from: source?.monitor)
         workspace.state = planned
+        // The destination's grid is on and its layout takes the window, so it is a column
+        // again, whatever grid it floated on.
+        record.tilingMode = .tiled
         if let carried {
             carried.provider.carry(carried.pin, from: source.flatMap { workspaceContext(monitorID: $0.monitor, index: $0.index)?.workspace } ?? workspace,
                                    to: workspace, monitor: monitor)

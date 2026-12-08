@@ -21,11 +21,16 @@ extension Engine {
             let id = record.windowID
             guard let target = admissionTarget(for: record, locations: locations) else { continue }
             stampAdmission(record, target: target)
-            if record.isTiled {
+            if Engine.seat(for: record, in: target.workspace) == .column {
+                record.tilingMode = .tiled
                 if tiles[target.monitor.id] == nil { tiles[target.monitor.id] = (target, []) }
                 tiles[target.monitor.id]?.records.append(record)
-            } else if record.isFloating {
+            } else if target.workspace.grid.isOn {
                 target.workspace.floating[id] = record.frame
+            } else {
+                // The target's grid is off, so the orphan lands as a free window at its own
+                // frame, and Model.reconstruct runs for the grid-on targets only.
+                landFree(record, in: target.workspace, on: target.monitor, frame: record.frame)
             }
             touched.insert(target.monitor.id)
         }

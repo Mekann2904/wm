@@ -8,6 +8,12 @@ import WmSelfTests
 @main
 enum Diagnostics {
     static func main() {
+        // Without these the bench traces into the daemon's live directory, and a bench
+        // that saved state would write the live state.json.
+        let benchDirectory = NSTemporaryDirectory()
+            + "mac-overflow-diagnostics-\(ProcessInfo.processInfo.globallyUniqueString)"
+        Trace.destinationOverride = Trace.Destination(directory: benchDirectory)
+        StatePersistence.testPathOverride = benchDirectory + "/state.json"
         let arguments = Array(CommandLine.arguments.dropFirst())
         if arguments.contains("--self-test") {
             let failures = SelfTest.run(pluginSuites: InstalledPluginSuites.selfTestSuites)

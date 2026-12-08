@@ -36,6 +36,9 @@ struct Options {
     var out = ""
     var postDrag = false
     var speed = 700.0
+    var direction = 1.0
+    var frontmost = false
+    var dump = ""
 }
 
 func fail(_ message: String) -> Never {
@@ -59,6 +62,9 @@ func parse() -> Options {
         case "--out": options.out = value()
         case "--post-drag": options.postDrag = true
         case "--speed": options.speed = Double(value()) ?? options.speed
+        case "--direction": options.direction = value() == "left" ? -1 : 1
+        case "--frontmost": options.frontmost = true
+        case "--dump": options.dump = value()
         default: fail("unknown flag \(flag)")
         }
     }
@@ -80,7 +86,7 @@ func onScreen() -> [Rect] {
     }
 }
 
-func postDrag(from origin: CGPoint, speed: Double, seconds: Double) {
+func postDrag(from origin: CGPoint, speed: Double, seconds: Double, direction: Double) {
     let steps = max(Int(seconds * 60), 2)
     let step = speed / 60.0
     guard let down = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown,
@@ -88,7 +94,7 @@ func postDrag(from origin: CGPoint, speed: Double, seconds: Double) {
     down.post(tap: .cghidEventTap)
     var point = origin
     for _ in 0..<steps {
-        point.x += step
+        point.x += step * direction
         guard let move = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDragged,
                                  mouseCursorPosition: point, mouseButton: .left) else { return }
         move.post(tap: .cghidEventTap)
@@ -127,21 +133,69 @@ func wrapping(panel: Rect, window: Rect) -> Bool {
         && abs(i.right) <= slack && abs(i.bottom) <= slack
 }
 
+func displayFrames() -> [CGRect] {
+    var count: UInt32 = 0
+    guard CGGetActiveDisplayList(0, nil, &count) == .success else { return [] }
+    var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
+    guard CGGetActiveDisplayList(count, &ids, &count) == .success else { return [] }
+    return ids.map { CGDisplayBounds($0) }
+}
+
+// A drag starts on a title bar that is on a display. A window pushed against the
+// top edge keeps part of its bar over no display at all, and a click there hits
+// nothing, so the point is the middle of the largest bar-and-display overlap.
+func dragPoint(in window: Rect) -> CGPoint {
+    let bar = CGRect(x: window.origin.x, y: window.origin.y,
+                     width: window.size.width, height: min(30, window.size.height))
+    var best: (area: Double, rect: CGRect)?
+    for display in displayFrames() {
+        let overlap = bar.intersection(display)
+        guard !overlap.isNull, overlap.width > 20, overlap.height > 4 else { continue }
+        let area = Double(overlap.width * overlap.height)
+        if best == nil || area > best!.area { best = (area, overlap) }
+    }
+    guard let rect = best?.rect else {
+        fail("window \(window.id) has no title bar on a display; move it into view first")
+    }
+    return CGPoint(x: rect.midX, y: rect.midY)
+}
+
 let options = parse()
-guard options.ringPid > 0 else { fail("--ring-pid is required; the wrapper resolves it from the daemon") }
 
 if options.postDrag {
     guard AXIsProcessTrusted() else {
         fail("--post-drag needs Accessibility for this process; drag by hand instead")
     }
-    guard options.dragged != 0,
-        let target = onScreen().first(where: { $0.id == options.dragged })
-    else { fail("--post-drag needs --window ID of a window that is on screen") }
-    postDrag(from: CGPoint(x: target.origin.x + target.size.width / 2,
-                           y: target.origin.y + 12),
-             speed: options.speed, seconds: options.seconds)
+    let windows = onScreen()
+    // A window the pointer cannot reach is not a window that moves. The list runs
+    // front to back, so the first normal window is the one a click at its own
+    // title bar lands on.
+    let normal = windows.filter {
+        $0.layer == 0 && $0.pid != options.ringPid && $0.size.width > 200 && $0.size.height > 150
+    }
+    let target: Rect
+    if options.frontmost {
+        guard let first = normal.first else { fail("no normal window on screen") }
+        target = first
+    } else {
+        guard options.dragged != 0,
+            let named = windows.first(where: { $0.id == options.dragged })
+        else { fail("--post-drag needs --window ID of a window that is on screen") }
+        target = named
+    }
+    let point = dragPoint(in: target)
+    if let hit = windows.first(where: { window in
+        window.layer == 0 && window.pid != options.ringPid
+            && point.x >= window.origin.x && point.x <= window.maxX
+            && point.y >= window.origin.y && point.y <= window.maxY
+    }), hit.id != target.id {
+        fail("window \(target.id) is under \(hit.id) at the drag point; drag \(hit.id) or raise it")
+    }
+    postDrag(from: point, speed: options.speed, seconds: options.seconds, direction: options.direction)
     exit(0)
 }
+
+guard options.ringPid > 0 else { fail("--ring-pid is required; the wrapper resolves it from the daemon") }
 
 var frames: [Frame] = []
 let deadline = Date().addingTimeInterval(options.seconds)
@@ -272,6 +326,19 @@ let report = [
     "lag_curve \(curveText)",
 ].joined(separator: "\n")
 print(report)
+// The raw pairs, so the daemon's own trace can be held against the window server
+// at the same instant. A ring placed from a stale read looks the same as a ring
+// placed late until the two sources are compared.
+if !options.dump.isEmpty {
+    var rows = "t\twindow_x\tpanel_x\n"
+    for index in matched {
+        guard let panel = frames[index].windows.first(where: { $0.pid == options.ringPid && $0.layer != 0 }),
+            let window = lookup(frames[index], dragged)
+        else { continue }
+        rows += "\(String(format: "%.6f", frames[index].t))\t\(window.origin.x)\t\(panel.origin.x)\n"
+    }
+    try? rows.write(toFile: options.dump, atomically: true, encoding: .utf8)
+}
 if !options.out.isEmpty {
     try? report.write(toFile: options.out, atomically: true, encoding: .utf8)
 }

@@ -17,11 +17,13 @@ locked=$(swift -e 'import CoreGraphics; print((CGSessionCopyCurrentDictionary() 
 seconds=6
 window_id=
 hand=0
+direction=right
 while [[ $# -gt 0 ]]; do
   case $1 in
     --seconds) seconds=${2:-}; shift 2 ;;
     --window) window_id=${2:-}; shift 2 ;;
     --hand) hand=1; shift ;;
+    --direction) direction=${2:-}; shift 2 ;;
     *) echo "usage: $0 [--seconds N] [--window ID] [--hand]" >&2; exit 2 ;;
   esac
 done
@@ -56,6 +58,6 @@ else
   swift "$root/tests/ring-drag-capture.swift" --seconds "$((seconds + 1))" --ring-pid "$ring_pid" --window "$window_id" --out "$out" &
   sampler=$!
   sleep 1
-  swift "$root/tests/ring-drag-capture.swift" --post-drag --window "$window_id" --seconds "$seconds"
+  swift "$root/tests/ring-drag-capture.swift" --post-drag --window "$window_id" --seconds "$seconds" --direction "$direction"
   wait "$sampler"
 fi

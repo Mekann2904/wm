@@ -298,16 +298,30 @@ final class ActiveBorderController {
             stackingQueriedAt = now
             stackingEvidence = evidence
         }
-        trace("ring query target=\(target)")
+        let source = snapshot.dragActive ? "cg" : "ax"
+        trace("ring query target=\(target) source=\(source)")
         let observations = self.observations
         Self.queryQueue.async { [weak self, target, observations] in
-            let bounds = observations.windowFrame(target)
+            let bounds =
+                source == "cg"
+                ? (ActiveBorderController.observedFrame(target) ?? observations.windowFrame(target))
+                : observations.windowFrame(target)
             let covering = stackingDue ? ActiveBorderController.coveringWindows(above: target) : nil
             DispatchQueue.main.async {
                 self?.queryInFlight = false
                 self?.apply(id: target, frame: bounds, covering: covering)
             }
         }
+    }
+
+    // During a drag the app answers an AX read with a frame it has not caught up
+    // to: measured 11 pt behind the window server at the median and 18 pt at p90,
+    // with the reply itself under a millisecond. The ring is drawn from the window
+    // server's geometry, so it reads the same source while a window is armed.
+    static func observedFrame(_ id: WindowId) -> Box? {
+        guard let raw = CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(id))
+        else { return nil }
+        return AXKernel.parseWindowList(raw).first(where: { $0.id == id })?.bounds
     }
 
     private func apply(id: WindowId, frame queriedFrame: Box?, covering: [CoveringWindow]?) {

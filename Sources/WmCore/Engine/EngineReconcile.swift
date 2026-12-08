@@ -158,7 +158,7 @@ extension Engine {
                         id: id,
                         currentFocus: self.focusedWindowID,
                         known: self.catalog.records[id] != nil,
-                        assigned: self.assignments[id] != nil,
+                        assigned: self.tiledAssignment(of: id) != nil,
                         isPanel: self.isPanelWindow(id)
                     )
                 else { return }
@@ -225,7 +225,7 @@ extension Engine {
         let quiet = Engine.scanTickIsQuiet(
             scanReportedChange: catalog.lastScanReportedChange,
             repairAttention: repairAttentionRequired,
-            driftForced: ProcessInfo.processInfo.environment["BENCH_FORCE_DRIFT"] != nil,
+            driftForced: benchForceDrift,
             externalActivity: Engine.externalActivityIsFresh(lastExternalActivityAt, now: now),
             spaceSwitchPending: pendingSpaceSnapshot != nil
                 || spaceChangeConfirmTimer?.isValid == true,
@@ -334,7 +334,7 @@ extension Engine {
         let known = Set(catalog.records.keys).union(catalog.windowServerIDs ?? [])
         var touchedMonitors = rehostedDisplays
         var driftDetected = false
-        let scanQuiet = ProcessInfo.processInfo.environment["BENCH_FORCE_DRIFT"] == nil
+        let scanQuiet = !benchForceDrift
             && !catalog.lastScanReportedChange && !repairAttentionRequired
 
         if removalsAllowed(known: known, locations: locations) {
@@ -428,7 +428,7 @@ extension Engine {
                 if index == activeIndex { ordered.append(contentsOf: ids) }
             }
         }
-        wanted.formUnion(floatingAssignments.keys)
+        wanted.formUnion(floatingPlacements().keys)
         let changed = wanted != lastWanted
         if changed { lastWanted = wanted }
         var natives: [WindowId: CaptureManager.Size] = [:]

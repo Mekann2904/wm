@@ -121,6 +121,28 @@ public final class WorkspaceStore {
         return nil
     }
 
+    func tiledLocation(of id: WindowId) -> (monitor: MonitorId, index: Int)? {
+        var found: (monitor: MonitorId, index: Int)?
+        for monitor in monitors {
+            for (index, workspace) in workspaces(for: monitor.id).enumerated() {
+                if workspace.state.columns.contains(where: { $0.contains(id) }) {
+                    found = (monitor.id, index)
+                }
+            }
+        }
+        return found
+    }
+
+    func floatingLocation(of id: WindowId) -> (monitor: MonitorId, index: Int)? {
+        var found: (monitor: MonitorId, index: Int)?
+        for monitor in monitors {
+            for (index, workspace) in workspaces(for: monitor.id).enumerated() {
+                if workspace.floating[id] != nil { found = (monitor.id, index) }
+            }
+        }
+        return found
+    }
+
     func contains(_ workspace: Workspace, on monitor: MonitorId) -> Bool {
         workspaces(for: monitor).contains { $0 === workspace }
     }

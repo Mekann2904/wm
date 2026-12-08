@@ -105,10 +105,10 @@ extension SelfTest {
         wallpaper.claimFloatingWindow(pinned.windowID)
         engine.catalog.register(pinned)
         engine.adoptCreatedWindow(pinned)
-        let claimedByTwo = engine.assignments[pinned.windowID] == nil
+        let claimedByTwo = engine.tiledAssignment(of: pinned.windowID) == nil
         caps.releaseFloatingWindow(pinned.windowID)
         engine.adoptCreatedWindow(pinned)
-        let claimedByOne = engine.assignments[pinned.windowID] == nil
+        let claimedByOne = engine.tiledAssignment(of: pinned.windowID) == nil
         check(
             claimedByTwo && claimedByOne,
             "a window claimed by two owners and then by one stays out of the tiling: adoption reads the union"
@@ -116,7 +116,7 @@ extension SelfTest {
         wallpaper.releaseFloatingWindow(pinned.windowID)
         engine.adoptCreatedWindow(pinned)
         check(
-            engine.assignments[pinned.windowID] != nil,
+            engine.tiledAssignment(of: pinned.windowID) != nil,
             "the window tiles again once the last owner has released it"
         )
     }

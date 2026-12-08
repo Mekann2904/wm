@@ -526,7 +526,7 @@ extension Engine {
         defer { commit(at: .command) }
         alignInputFocusToPointer()
         let moveStart = CFAbsoluteTimeGetCurrent()
-        guard let focused = focusedWindowID, let location = assignments[focused],
+        guard let focused = focusedWindowID, let location = tiledAssignment(of: focused),
             store.workspaces(for: location.monitor).indices.contains(location.index)
         else { return }
 

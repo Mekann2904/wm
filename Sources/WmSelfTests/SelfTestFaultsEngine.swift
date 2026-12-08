@@ -165,7 +165,7 @@ extension SelfTest {
             "H8: a rollback never resurrects a window another move already took away"
         )
         check(
-            engine.assignments[945_802]?.index == engine.store.index(ofWorkspace: 4, for: monitor.id),
+            engine.tiledAssignment(of: 945_802)?.index == engine.store.index(ofWorkspace: 4, for: monitor.id),
             "H8: the interleaved move keeps its destination"
         )
         check(
@@ -195,7 +195,7 @@ extension SelfTest {
             "H8: a rollback after the dragged window's own move is committed changes nothing"
         )
         check(
-            engine.assignments[946_801]?.index == engine.store.index(ofWorkspace: 4, for: monitor.id),
+            engine.tiledAssignment(of: 946_801)?.index == engine.store.index(ofWorkspace: 4, for: monitor.id),
             "H8: the committed destination survives the rollback"
         )
         check(
@@ -476,7 +476,7 @@ extension SelfTest {
             "H17: a late write completion cannot demote a recreated record"
         )
         check(
-            engine.assignments[fresh.windowID] != nil,
+            engine.tiledAssignment(of: fresh.windowID) != nil,
             "H17: a late write completion cannot take the recreated record's row away"
         )
         check(

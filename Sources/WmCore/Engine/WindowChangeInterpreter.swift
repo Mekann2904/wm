@@ -60,7 +60,7 @@ final class WindowChangeInterpreter {
             WindowChangeInterpreter.shouldScheduleReassert(
                 id: id,
                 isTiled: record.isTiled,
-                assigned: engine.assignments[id] != nil,
+                assigned: engine.tiledAssignment(of: id) != nil,
                 windowAge: CFAbsoluteTimeGetCurrent() - record.createdAt,
                 dragging: engine.changes.isDragging(id)
             )
@@ -198,7 +198,7 @@ final class WindowChangeInterpreter {
                             at: WorkspaceAddress(
                                 monitor: origin.monitor, workspaceID: context.workspace.id)
                         )
-                    } else if let location = engine.assignments[id],
+                    } else if let location = engine.tiledAssignment(of: id),
                         let context = engine.workspaceContext(
                             monitorID: location.monitor, index: location.index)
                     {
@@ -373,7 +373,7 @@ final class WindowChangeInterpreter {
             )
             return
         }
-        guard let location = engine.assignments[id],
+        guard let location = engine.tiledAssignment(of: id),
             let monitor = engine.store.monitor(with: location.monitor),
             let context = engine.workspaceContext(monitorID: location.monitor, index: location.index)
         else { return }
@@ -480,7 +480,7 @@ final class WindowChangeInterpreter {
         }
 
         if !record.isTiled {
-            if let location = engine.floatingAssignments[id],
+            if let location = engine.floatingAssignment(of: id),
                 let context = engine.workspaceContext(monitorID: location.monitor, index: location.index)
             {
                 context.workspace.floating[id] = record.frame
@@ -509,7 +509,7 @@ final class WindowChangeInterpreter {
         }
 
         let dropLocation = WindowChangeInterpreter.dropLocation(
-            assigned: engine.assignments[id],
+            assigned: engine.tiledAssignment(of: id),
             origin: origin.flatMap { origin in
                 engine.store.index(ofWorkspace: origin.workspaceID, for: origin.monitor)
                     .flatMap { index in

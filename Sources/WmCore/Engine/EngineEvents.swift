@@ -286,7 +286,7 @@ extension Engine {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
             guard let self, self.isCurrent(epoch) else { return }
             guard !self.slideInFlight(on: epoch.monitor),
-                let location = self.assignments[adoptedID], location.monitor == epoch.monitor,
+                let location = self.tiledAssignment(of: adoptedID), location.monitor == epoch.monitor,
                 location.index == self.store.activeWorkspaceIndex(for: location.monitor),
                 let context = self.workspaceContext(monitorID: location.monitor, index: location.index),
                 context.workspace.id == target.workspace.id,
@@ -349,7 +349,7 @@ extension Engine {
 
     func reassertExternalDrift(_ id: WindowId) {
         guard !changes.isDragging(id),
-            let location = assignments[id], !slideInFlight(on: location.monitor),
+            let location = tiledAssignment(of: id), !slideInFlight(on: location.monitor),
             let context = workspaceContext(monitorID: location.monitor, index: location.index),
             let record = catalog.records[id],
             record.isTiled,
@@ -374,7 +374,7 @@ extension Engine {
         }
         let heldFocus = focusedWindowID == id
         if heldFocus { focusArbiter.beginClose(id) }
-        let location = assignments[id] ?? floatingAssignments[id]
+        let location = tiledAssignment(of: id) ?? floatingAssignment(of: id)
         forgetWindow(id)
         if focusedWindowID == id {
             focusedWindowID = nil

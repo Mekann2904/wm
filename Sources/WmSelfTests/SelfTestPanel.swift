@@ -137,7 +137,7 @@ extension SelfTest {
         engine.panelLaunchPending = true
         engine.adoptCreatedWindow(launched)
         check(
-            engine.assignments[launched.windowID] == nil
+            engine.tiledAssignment(of: launched.windowID) == nil
                 && engine.pendingPanelDecision.contains(launched.windowID),
             "a panel window that reports its title after mapping waits instead of tiling as a column"
         )
@@ -145,7 +145,7 @@ extension SelfTest {
         engine.panelTitleCompleted(launched.windowID)
         check(
             engine.panelSelectedWindow() == launched.windowID
-                && engine.assignments[launched.windowID] == nil,
+                && engine.tiledAssignment(of: launched.windowID) == nil,
             "the late title marker docks the panel window outside every column"
         )
 
@@ -163,7 +163,7 @@ extension SelfTest {
         RunLoop.main.run(until: Date().addingTimeInterval(Engine.panelTitleGraceSeconds + 0.2))
         check(
             !silentEngine.pendingPanelDecision.contains(silent.windowID)
-                && silentEngine.assignments[silent.windowID] != nil,
+                && silentEngine.tiledAssignment(of: silent.windowID) != nil,
             "a title that never arrives falls back to a normal column after the grace deadline"
         )
     }
@@ -2144,7 +2144,7 @@ extension SelfTest {
             "a vacant-slot switch does not dock the user's fresh window"
         )
         check(
-            fresh.isTiled && switcher.assignments[fresh.windowID] == nil,
+            fresh.isTiled && switcher.tiledAssignment(of: fresh.windowID) == nil,
             "the fresh window keeps its tiling disposition and stays unassigned"
         )
         check(

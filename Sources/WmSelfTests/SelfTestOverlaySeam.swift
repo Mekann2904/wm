@@ -69,7 +69,7 @@ extension SelfTest {
         engine.catalog.register(recycled)
         engine.adoptCreatedWindow(recycled)
         check(
-            engine.assignments[releasedID] == nil,
+            engine.tiledAssignment(of: releasedID) == nil,
             "a window that takes a still-pinned id stays out of the tiling"
         )
         engine.releaseOwnedWindow(releasedID)
@@ -80,7 +80,7 @@ extension SelfTest {
         )
         engine.adoptCreatedWindow(recycled)
         check(
-            engine.assignments[releasedID] != nil,
+            engine.tiledAssignment(of: releasedID) != nil,
             "a window that takes the released id tiles again"
         )
     }
@@ -134,10 +134,10 @@ extension SelfTest {
         engine.catalog.register(newcomer)
         engine.layoutExtension = NewcomerGateFixture(windowID: WindowId(8))
         engine.adoptCreatedWindow(newcomer)
-        check(engine.assignments[WindowId(8)] == nil, "a summon-flight newcomer stays unassigned")
+        check(engine.tiledAssignment(of: WindowId(8)) == nil, "a summon-flight newcomer stays unassigned")
         engine.layoutExtension = nil
         engine.adoptCreatedWindow(newcomer)
-        check(engine.assignments[WindowId(8)] != nil, "after the flight the newcomer tiles")
+        check(engine.tiledAssignment(of: WindowId(8)) != nil, "after the flight the newcomer tiles")
     }
 
     mutating func capsOverlayRetreatRules() {

@@ -625,7 +625,7 @@ extension Engine {
         let workspaces = store.workspaces(for: monitor.id)
         restoreTiles(of: store.snapshotContext(for: monitor.id), on: monitor, write: restoreMember)
 
-        for (id, assignment) in floatingAssignments where assignment.monitor == monitor.id {
+        for (id, assignment) in floatingPlacements() where assignment.monitor == monitor.id {
             // A float parked with its workspace has the park frame in lastApplied; the frame
             // it was parked from is the one its workspace keeps.
             let assigned = workspaces.indices.contains(assignment.index)

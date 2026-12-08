@@ -54,7 +54,7 @@ extension SelfTest {
         )
         switchEngine.switchWorkspace(monitorID: monitor.id, toIndex: 1)
         check(
-            switchEngine.floatingAssignments[77]?.index == 0,
+            switchEngine.floatingAssignment(of: 77)?.index == 0,
             "floating windows keep their workspace across a switch"
         )
     }
@@ -1357,16 +1357,16 @@ extension SelfTest {
 
         func demoted(_ record: WindowRecord) -> Bool {
             let deadline = Date().addingTimeInterval(1)
-            while Date() < deadline, engine.assignments[record.windowID] != nil {
+            while Date() < deadline, engine.tiledAssignment(of: record.windowID) != nil {
                 RunLoop.main.run(until: Date().addingTimeInterval(0.005))
             }
-            return engine.assignments[record.windowID] == nil
+            return engine.tiledAssignment(of: record.windowID) == nil
         }
 
         failedPublication(failing, x: 300_110)
         failedPublication(failing, x: 300_120)
         check(
-            engine.assignments[failing.windowID] != nil,
+            engine.tiledAssignment(of: failing.windowID) != nil,
             "write failures: one exhausted ladder per publication leaves the window tiled below the limit"
         )
         failedPublication(failing, x: 300_130)
@@ -1394,7 +1394,7 @@ extension SelfTest {
         failedPublication(recovering, x: 300_630)
         failedPublication(recovering, x: 300_640)
         check(
-            engine.assignments[recovering.windowID] != nil,
+            engine.tiledAssignment(of: recovering.windowID) != nil,
             "write failures: a successful write restarts the consecutive run"
         )
         failedPublication(recovering, x: 300_650)
@@ -1652,22 +1652,22 @@ extension SelfTest {
         workspace.floating[WindowId(20)] = Box(x: 100, y: 100, width: 300, height: 200)
 
         engine.removeWindow(id: WindowId(20))
-        check(engine.floatingAssignments[WindowId(20)] == nil, "ghost cleanup: floating assignment cleared")
+        check(engine.floatingAssignment(of: WindowId(20)) == nil, "ghost cleanup: floating assignment cleared")
         check(workspace.floating[WindowId(20)] == nil, "ghost cleanup: saved floating frame cleared")
 
-        check(engine.assignments[WindowId(10)] != nil, "ghost cleanup: tiled location derives from columns")
+        check(engine.tiledAssignment(of: WindowId(10)) != nil, "ghost cleanup: tiled location derives from columns")
         check(workspace.state.columns == [[WindowId(10)]], "ghost cleanup: columns untouched")
 
         engine.pinnedPlacements[30] = Engine.PinnedPlacement(
             monitor: monitor.id,
             frame: Box(x: 5, y: 5, width: 50, height: 50)
         )
-        check(engine.floatingAssignments[30]?.index == -1, "pinned location derives from typed placement")
+        check(engine.floatingAssignment(of: 30)?.index == -1, "pinned location derives from typed placement")
         engine.removeWindow(id: 30)
-        check(engine.floatingAssignments[30] == nil, "remove clears pinned placement")
+        check(engine.floatingAssignment(of: 30) == nil, "remove clears pinned placement")
 
         engine.removeWindow(id: WindowId(10))
-        check(engine.assignments[WindowId(10)] == nil, "ghost cleanup: tiled assignment cleared")
+        check(engine.tiledAssignment(of: WindowId(10)) == nil, "ghost cleanup: tiled assignment cleared")
         check(workspace.state.columns.isEmpty, "ghost cleanup: column removed from model")
     }
 
@@ -1737,7 +1737,7 @@ extension SelfTest {
             engine.fullReconcile()
         }
         check(
-            engine.assignments[gone] == nil && engine.floatingAssignments[gone] == nil,
+            engine.tiledAssignment(of: gone) == nil && engine.floatingAssignment(of: gone) == nil,
             "scan removal: no tiled, floating or pinned membership survives"
         )
         check(

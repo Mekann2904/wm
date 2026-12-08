@@ -276,7 +276,7 @@ extension Engine {
     /// the frame the app moved, so a window a pin settles keeps the free frame it returns to.
     func saveFloatingFrame(_ record: WindowRecord) {
         let id = record.windowID
-        guard let location = floatingAssignments[id], location.index >= 0,
+        guard let location = floatingAssignment(of: id), location.index >= 0,
             let context = workspaceContext(monitorID: location.monitor, index: location.index),
             case .off = context.workspace.grid
         else { return }

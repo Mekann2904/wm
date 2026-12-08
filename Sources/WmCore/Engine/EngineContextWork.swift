@@ -70,8 +70,8 @@ extension Engine {
     }
 
     func contextWindowIDs(on monitor: MonitorId, space: Int) -> Set<WindowId> {
-        let tiled = assignments
-        let floating = floatingAssignments
+        let tiled = tiledPlacements()
+        let floating = floatingPlacements()
         var ids = Set(tiled.filter { $0.value.monitor == monitor }.keys)
             .union(floating.filter { $0.value.monitor == monitor }.keys)
         ids.formUnion(changes.windowIDs(on: monitor))

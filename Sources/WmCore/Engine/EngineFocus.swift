@@ -256,7 +256,7 @@ extension Engine {
         }
         alignInputFocusToPointer()
         guard let focused = focusedWindowID,
-            let location = assignments[focused],
+            let location = tiledAssignment(of: focused),
             store.workspaces(for: location.monitor).indices.contains(location.index)
         else {
             return focusFirstAvailable()
@@ -285,7 +285,7 @@ extension Engine {
 
     public func focusedMonitorID() -> MonitorId {
         if let focused = focusedWindowID,
-            let location = assignments[focused] ?? floatingAssignments[focused]
+            let location = tiledAssignment(of: focused) ?? floatingAssignment(of: focused)
         {
             return location.monitor
         }
@@ -436,7 +436,7 @@ extension Engine {
     }
 
     func activeFloating(in monitor: MonitorInfo, index: Int) -> [(id: WindowId, frame: Box)] {
-        floatingAssignments
+        floatingPlacements()
             .filter { $0.value.monitor == monitor.id && ($0.value.index == index || $0.value.index == -1) }
             .compactMap { entry in
                 guard let record = catalog.records[entry.key] else { return nil }
@@ -516,7 +516,7 @@ extension Engine {
         guard let context = workspaceContext(monitorID: monitor.id, index: workspaceIndex) else { return }
         let workspace = context.workspace
         guard let focused = focusedWindowID,
-            let location = assignments[focused],
+            let location = tiledAssignment(of: focused),
             location.monitor == monitor.id, location.index == workspaceIndex
         else { return }
         guard focused != workspace.state.focused else { return }

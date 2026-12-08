@@ -177,7 +177,7 @@ extension SelfTest {
             "H1: the unlisted record keeps its tiling mode, space and title"
         )
         check(
-            engine.assignments[ids[2]] != nil,
+            engine.tiledAssignment(of: ids[2]) != nil,
             "H1: the unlisted window keeps its row"
         )
         check(engine.audit().isEmpty, "H1: a partial listing leaves a valid engine")
@@ -219,7 +219,7 @@ extension SelfTest {
             probed.contains(ids[1]),
             "H1: the forget candidate is probed before it is dropped"
         )
-        check(engine.assignments[ids[1]] != nil, "H1: the live window keeps its row")
+        check(engine.tiledAssignment(of: ids[1]) != nil, "H1: the live window keeps its row")
         check(engine.audit().isEmpty, "H1: a live omission leaves a valid engine")
     }
 
@@ -268,12 +268,12 @@ extension SelfTest {
         workspace.state = WorkspaceState(columns: [[id]], focused: id)
         engine.focusedWindowID = id
         engine.fullReconcile()
-        check(engine.assignments[id] != nil, "H20: the adopted window starts with a row")
+        check(engine.tiledAssignment(of: id) != nil, "H20: the adopted window starts with a row")
 
         world.kill([id])
         engine.relayout(monitor: monitor, animated: false)
         check(
-            engine.assignments[id] != nil,
+            engine.tiledAssignment(of: id) != nil,
             "H20: a dead window keeps its row for one relayout, until the listing moves"
         )
 
@@ -284,7 +284,7 @@ extension SelfTest {
             "H20: the scan that no longer lists the id drops its record"
         )
         check(
-            engine.assignments[id] == nil,
+            engine.tiledAssignment(of: id) == nil,
             "H20: the same scan drops its row"
         )
         check(engine.audit().isEmpty, "H20: the dead row leaves a valid engine")
@@ -416,7 +416,7 @@ extension SelfTest {
             engine.catalog.records[id] == nil,
             "H24: the probe-dead destroy forgets the record"
         )
-        check(engine.assignments[id] == nil, "H24: the probe-dead destroy drops the row")
+        check(engine.tiledAssignment(of: id) == nil, "H24: the probe-dead destroy drops the row")
 
         world.live.insert(id)
         world.dead.remove(id)
@@ -471,11 +471,11 @@ extension SelfTest {
             "H30 fence: a display detached inside the scan leaves one monitor"
         )
         check(
-            engine.assignments.allSatisfy { $0.value.monitor == a.id },
+            engine.tiledPlacements().allSatisfy { $0.value.monitor == a.id },
             "H30 fence: no tiled entry references the detached monitor"
         )
         check(
-            engine.floatingAssignments.allSatisfy { $0.value.monitor == a.id },
+            engine.floatingPlacements().allSatisfy { $0.value.monitor == a.id },
             "H30 fence: no floating entry references the detached monitor"
         )
         check(
@@ -500,7 +500,7 @@ extension SelfTest {
             "H30 fence: the next scan tick keeps one monitor"
         )
         check(
-            engine.catalog.records[id] != nil && engine.assignments[id] != nil,
+            engine.catalog.records[id] != nil && engine.tiledAssignment(of: id) != nil,
             "H30 fence: the next scan tick keeps the window"
         )
         check(

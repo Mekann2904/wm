@@ -76,7 +76,7 @@ extension SelfTest {
 
         let box = engine.snapshotSpaceContext(for: monitor.id)
         engine.installSpaceContext(nil, for: monitor.id)
-        check(engine.assignments.isEmpty, "fresh context carries no assignments")
+        check(engine.tiledPlacements().isEmpty, "fresh context carries no assignments")
         check(engine.focusedWindowID == nil, "fresh context carries no focus")
         check(
             engine.store.workspaces(for: monitor.id).count == 1,
@@ -85,7 +85,7 @@ extension SelfTest {
 
         engine.installSpaceContext(box, for: monitor.id)
         check(
-            engine.assignments[WindowId(1)] != nil && engine.assignments[WindowId(2)] != nil,
+            engine.tiledAssignment(of: WindowId(1)) != nil && engine.tiledAssignment(of: WindowId(2)) != nil,
             "box reinstall restores assignments"
         )
         check(engine.focusedWindowID == WindowId(2), "box reinstall restores focus")
@@ -175,11 +175,11 @@ extension SelfTest {
 
         engine.pruneForeignWindows()
         check(
-            engine.assignments[WindowId(1)] != nil,
+            engine.tiledAssignment(of: WindowId(1)) != nil,
             "active-Space window keeps its membership"
         )
         check(
-            engine.assignments[WindowId(2)] == nil,
+            engine.tiledAssignment(of: WindowId(2)) == nil,
             "foreign-Space window loses its membership"
         )
         check(engine.focusedWindowID == nil, "foreign focus clears on prune")

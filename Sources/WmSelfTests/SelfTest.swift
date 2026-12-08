@@ -142,6 +142,7 @@ public struct SelfTest {
         test.focusSelectionsAreScopedAndSingleUse()
         test.focusRequestIsScopedToItsDisplay()
         test.focusRequestStampsTheFocusModelsDisplay()
+        test.decorationCarriesTheNewestInputTime()
         test.reconcilePreservesExistingLayout()
         test.reconcileRecoversUnownedDispositions()
         test.reconcileRepairsEscapedParking()

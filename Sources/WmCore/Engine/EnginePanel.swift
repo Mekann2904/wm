@@ -308,7 +308,7 @@ extension Engine {
     func panelWantsTitleDecision(_ record: WindowRecord, titleKnown: Bool) -> Bool {
         guard !titleKnown || record.title.isEmpty else { return false }
         guard panelEnabled, record.isTiled,
-            assignments[record.windowID] == nil,
+            tiledAssignment(of: record.windowID) == nil,
             !isPanelWindow(record.windowID),
             admissionTarget(for: record, to: panelDisplay(for: record) ?? panelMonitor()) != nil
         else { return false }
@@ -336,7 +336,7 @@ extension Engine {
         guard pendingPanelDecision.contains(id) else { return }
         pendingPanelDecision.remove(id)
         guard let record = catalog.records[id], record.isTiled,
-            assignments[id] == nil
+            tiledAssignment(of: id) == nil
         else { return }
         let dock = canBackgroundAdoptPanel(record)
         let monitor = dock ? panelMonitor()?.id : createdPlacementTarget(for: record)?.monitor.id

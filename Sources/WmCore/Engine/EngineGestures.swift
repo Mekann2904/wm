@@ -31,7 +31,7 @@ extension Engine {
             if !live { saveFloatingFrame(record) }
             return
         }
-        guard let location = assignments[id]
+        guard let location = tiledAssignment(of: id)
         else { return }
         guard let context = workspaceContext(monitorID: location.monitor, index: location.index)
         else { return }

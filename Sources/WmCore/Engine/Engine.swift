@@ -94,28 +94,6 @@ final class Engine {
     var pluginBeingServed: String?
     var layoutExtension: (any LayoutExtension)?
 
-    var assignments: [WindowId: (monitor: MonitorId, index: Int)] {
-        var result: [WindowId: (monitor: MonitorId, index: Int)] = [:]
-        for monitor in store.monitors {
-            for (index, workspace) in store.workspaces(for: monitor.id).enumerated() {
-                for id in workspace.state.columns.flatMap({ $0 }) {
-                    result[id] = (monitor.id, index)
-                }
-            }
-        }
-        return result
-    }
-
-    var floatingAssignments: [WindowId: (monitor: MonitorId, index: Int)] {
-        var result: [WindowId: (monitor: MonitorId, index: Int)] = [:]
-        for monitor in store.monitors {
-            for (index, workspace) in store.workspaces(for: monitor.id).enumerated() {
-                for id in workspace.floating.keys { result[id] = (monitor.id, index) }
-            }
-        }
-        for (id, placement) in pinnedPlacements { result[id] = (placement.monitor, -1) }
-        return result
-    }
     var lastApplied: [WindowId: Box] = [:]
     var lastGlideFrameAt: [MonitorId: CFTimeInterval] = [:]
 
@@ -216,7 +194,14 @@ final class Engine {
     private let publicationSequence = LayoutGenerationSequence()
     var publicationCoordinator: LayoutPublicationCoordinator!
 
-    var lastInputActivityAt: CFAbsoluteTime? { displayWork.values.compactMap(\.lastInputActivityAt).max() }
+    var lastInputActivityAt: CFAbsoluteTime? {
+        var newest: CFAbsoluteTime?
+        for work in displayWork.values {
+            guard let at = work.lastInputActivityAt else { continue }
+            newest = max(newest ?? at, at)
+        }
+        return newest
+    }
     private(set) var inputSerial: UInt64 = 0
 
     func noteFocusInput(on monitor: MonitorId) {
@@ -284,6 +269,9 @@ final class Engine {
     var repairAttentionRequired = true
 
     var reconcileQuietTicks = 0
+    // Nothing in this process sets its environment after start, and each read rebuilds the
+    // whole dictionary.
+    let benchForceDrift = ProcessInfo.processInfo.environment["BENCH_FORCE_DRIFT"] != nil
     var lastExternalActivityAt: CFAbsoluteTime?
     var sessionSuspended = false
 
@@ -678,7 +666,7 @@ final class Engine {
     }
 
     func removeWindow(id: WindowId) {
-        if let location = assignments[id],
+        if let location = tiledAssignment(of: id),
             let context = workspaceContext(monitorID: location.monitor, index: location.index)
         {
             let workspace = context.workspace
@@ -688,7 +676,7 @@ final class Engine {
             }
             releaseStaleLayoutPins(in: context)
         }
-        if let location = floatingAssignments[id], location.index >= 0,
+        if let location = floatingAssignment(of: id), location.index >= 0,
             let context = workspaceContext(monitorID: location.monitor, index: location.index)
         {
             let workspace = context.workspace

@@ -4,7 +4,7 @@ extension Engine {
     func demoteToFloating(_ record: WindowRecord) {
         guard record.classification == .tiled,
             record.tilingMode == .tiled,
-            let location = assignments[record.windowID],
+            let location = tiledAssignment(of: record.windowID),
             moveToFloating(record, at: location, frame: record.frame, mode: .writeFailureFloating)
         else { return }
 
@@ -21,12 +21,14 @@ extension Engine {
     }
 
     public func detachOwnedWindow(_ record: WindowRecord) {
-        guard assignments[record.windowID] != nil || floatingAssignments[record.windowID] != nil
+        let tiled = tiledAssignment(of: record.windowID)
+        let floating = floatingAssignment(of: record.windowID)
+        guard tiled != nil || floating != nil
         else {
             record.tilingMode = .userFloating
             return
         }
-        let monitorID = (assignments[record.windowID] ?? floatingAssignments[record.windowID])?.monitor
+        let monitorID = (tiled ?? floating)?.monitor
         removeWindow(id: record.windowID)
         record.tilingMode = .userFloating
         FileHandle.standardError.write(
@@ -65,8 +67,38 @@ extension Engine {
 
     typealias WindowLocations = [WindowId: (monitor: MonitorId, index: Int)]
 
+    func tiledAssignment(of id: WindowId) -> (monitor: MonitorId, index: Int)? {
+        store.tiledLocation(of: id)
+    }
+
+    func floatingAssignment(of id: WindowId) -> (monitor: MonitorId, index: Int)? {
+        if let placement = pinnedPlacements[id] { return (placement.monitor, -1) }
+        return store.floatingLocation(of: id)
+    }
+
+    func tiledPlacements() -> WindowLocations {
+        var result: WindowLocations = [:]
+        for monitor in store.monitors {
+            for (index, workspace) in store.workspaces(for: monitor.id).enumerated() {
+                for id in workspace.state.columns.flatMap({ $0 }) { result[id] = (monitor.id, index) }
+            }
+        }
+        return result
+    }
+
+    func floatingPlacements() -> WindowLocations {
+        var result: WindowLocations = [:]
+        for monitor in store.monitors {
+            for (index, workspace) in store.workspaces(for: monitor.id).enumerated() {
+                for id in workspace.floating.keys { result[id] = (monitor.id, index) }
+            }
+        }
+        for (id, placement) in pinnedPlacements { result[id] = (placement.monitor, -1) }
+        return result
+    }
+
     func placementSnapshot() -> WindowLocations {
-        assignments.merging(floatingAssignments) { tiled, _ in tiled }
+        tiledPlacements().merging(floatingPlacements()) { tiled, _ in tiled }
     }
 
     public func assignment(of id: WindowId) -> (monitor: MonitorId, index: Int)? {
@@ -87,7 +119,7 @@ extension Engine {
         mode: TilingMode
     ) -> Bool {
         guard mode != .tiled,
-            let assigned = assignments[record.windowID],
+            let assigned = tiledAssignment(of: record.windowID),
             assigned.monitor == location.monitor,
             assigned.index == location.index,
             let context = workspaceContext(monitorID: location.monitor, index: location.index)

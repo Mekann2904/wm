@@ -64,7 +64,7 @@ extension SelfTest {
         let secondKey = Engine.SpaceContextKey(monitor: monitor.id, space: 8)
         check(engine.spaceContexts[firstKey]?.workspaces.workspaces.contains { $0 === originalWorkspace } == true, "outgoing display context retains its exact workspaces")
         check(engine.spaceContexts[secondKey] == nil, "incoming context is not replaced by the outgoing context")
-        check(engine.store === originalStore && engine.assignments.isEmpty && engine.store.activeWorkspace(for: monitor.id) !== originalWorkspace, "first visit installs a fresh display list, not a second global store")
+        check(engine.store === originalStore && engine.tiledPlacements().isEmpty && engine.store.activeWorkspace(for: monitor.id) !== originalWorkspace, "first visit installs a fresh display list, not a second global store")
         check(engine.focusedWindowID == nil, "first visit does not retain outgoing focus")
         check(!engine.work(on: monitor.id).pan.pending && engine.work(on: monitor.id).pan.monitorID == nil && engine.deferred.parks.isEmpty, "outgoing pan and parking work cannot settle into the incoming context")
         check(engine.publicationCoordinator.complete(outgoingGeneration, .committed) == .ignore, "outgoing publication completion is invalid after a native Space switch")
@@ -81,7 +81,7 @@ extension SelfTest {
         engine.commitSpaceChange(to: 7)
         check(engine.store.activeWorkspace(for: monitor.id) === originalWorkspace, "return restores the exact original workspace object")
         check(engine.store.activeWorkspace(for: monitor.id)?.id == 9, "return restores the original virtual workspace")
-        check(engine.assignments[first.windowID] != nil && engine.assignments[second.windowID] == nil, "contexts never mix their window membership")
+        check(engine.tiledAssignment(of: first.windowID) != nil && engine.tiledAssignment(of: second.windowID) == nil, "contexts never mix their window membership")
         check(engine.focusedWindowID == first.windowID, "return restores original focus")
         check(engine.layoutPin(monitor: monitor.id, workspaceIndex: engine.store.activeWorkspaceIndex(for: monitor.id))?.solitary == true,
               "return preserves a pin the provider keys by the workspace object")
@@ -89,7 +89,7 @@ extension SelfTest {
         check(engine.spaceContexts[secondKey]?.workspaces.workspaces.contains { $0 === secondWorkspace } == true, "return hibernates the second display context under its owning key")
 
         engine.commitSpaceChange(to: 8)
-        check(engine.store.activeWorkspace(for: monitor.id) === secondWorkspace && engine.assignments[second.windowID] != nil, "subsequent visits restore the second context too")
+        check(engine.store.activeWorkspace(for: monitor.id) === secondWorkspace && engine.tiledAssignment(of: second.windowID) != nil, "subsequent visits restore the second context too")
         check(engine.focusedWindowID == second.windowID, "subsequent visits restore incoming focus, not just its membership")
     }
 
@@ -247,7 +247,7 @@ extension SelfTest {
         engine.store.activeWorkspace(for: secondary.id)!.state.columns = [[retreated.windowID]]
         check(engine.belongsToActiveSpace(retreated), "publication-only retreat retains model-owned display attribution")
         engine.pruneForeignWindows()
-        check(engine.assignments[retreated.windowID]?.monitor == secondary.id, "foreign prune does not remove a visible secondary display's retreated tile")
+        check(engine.tiledAssignment(of: retreated.windowID)?.monitor == secondary.id, "foreign prune does not remove a visible secondary display's retreated tile")
     }
 
     mutating func createdAndFloatingWindowsRespectDisplaySpaces() {
@@ -271,19 +271,19 @@ extension SelfTest {
             engine.catalog.register(created)
             engine.adoptCreatedWindow(created)
             check(created.spaceID == 8, "created window is tagged with its own display's native Space")
-            check(engine.assignments[created.windowID]?.monitor == secondary.id, "created window on the non-focused visible display is adopted on that display")
+            check(engine.tiledAssignment(of: created.windowID)?.monitor == secondary.id, "created window on the non-focused visible display is adopted on that display")
         }
 
         let foreign = Self.lifecycleRecord(991_033, frame: frame, space: 9, classification: .floatingTracked)
         engine.catalog.register(foreign)
         engine.anchorFloatingWindow(foreign)
-        check(engine.floatingAssignments[foreign.windowID] == nil, "floating intake cannot bypass the foreign-Space gate")
+        check(engine.floatingAssignment(of: foreign.windowID) == nil, "floating intake cannot bypass the foreign-Space gate")
 
         let floating = Self.lifecycleRecord(991_034, frame: frame, classification: .floatingTracked)
         engine.catalog.register(floating)
         engine.anchorFloatingWindow(floating)
         check(floating.spaceID == 8, "floating intake stamps its owning display's native Space")
-        check(engine.floatingAssignments[floating.windowID]?.monitor == secondary.id, "visible secondary-display floating window is anchored there")
+        check(engine.floatingAssignment(of: floating.windowID)?.monitor == secondary.id, "visible secondary-display floating window is anchored there")
 
         for (offset, classification) in [WindowClass.tiled, .floatingTracked].enumerated() {
             let unseen = Self.lifecycleRecord(WindowId(991_035 + offset), frame: frame, classification: classification)

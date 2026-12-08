@@ -35,7 +35,7 @@ extension Engine {
         // solitary pin parks the rest, so the engine wrote both. The free frames stay stored, and
         // the publication after the pin ends writes them back.
         let parkedByPin = pin?.solitary == true ? Set(workspace.floating.keys) : []
-        for (id, where_) in floatingAssignments
+        for (id, where_) in floatingPlacements()
         where where_.monitor == monitor.id && (where_.index == workspaceIndex || where_.index == -1) {
             guard catalog.records[id] != nil else { continue }
             if pinnedPlacements[id] != nil { continue }

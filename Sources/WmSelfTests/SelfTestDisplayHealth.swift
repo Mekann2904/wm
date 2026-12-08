@@ -192,6 +192,29 @@ extension SelfTest {
         FocusController.cancelPendingFocus()
     }
 
+    mutating func decorationCarriesTheNewestInputTime() {
+        let a = Self.isolatedDisplay(901, x: 100_000)
+        let b = Self.isolatedDisplay(902, x: 101_000)
+        var now = CFAbsoluteTime(1_000)
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a, b], clock: { now })
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [a.id: 7, b.id: 8]
+
+        now = 1_010
+        engine.noteInput(on: a.id)
+        now = 1_020
+        engine.noteInput(on: b.id)
+        check(
+            engine.decorationSnapshot().lastInputActivityAt == 1_020,
+            "the decoration carries the newest input time across displays")
+
+        now = 1_030
+        engine.noteInput(on: a.id)
+        check(
+            engine.decorationSnapshot().lastInputActivityAt == 1_030,
+            "input on either display moves the decoration's input time forward")
+    }
+
     mutating func focusRequestStampsTheFocusModelsDisplay() {
         let a = Self.isolatedDisplay(901, x: 100_000)
         let b = Self.isolatedDisplay(902, x: 101_000)

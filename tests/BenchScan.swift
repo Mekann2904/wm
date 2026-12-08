@@ -123,7 +123,7 @@ enum BenchScan {
             _ = engine.focusWindow(at: point, surfaces: { [] })
             tick.append(micros(start))
             start = now()
-            _ = engine.assignments[probe]
+            _ = engine.tiledPlacements()[probe]
             map.append(micros(start))
             start = now()
             _ = engine.store.location(of: probe)

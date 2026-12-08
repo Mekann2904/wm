@@ -83,7 +83,7 @@ extension Engine {
             let geometry = layoutGeometry(workspace.state, monitor: monitor)
             let tiled: [WindowId: Box] = geometry.boxes
             var floating: [WindowId: Box] = [:]
-            for (id, location) in floatingAssignments
+            for (id, location) in floatingPlacements()
             where location.monitor == monitorID && (location.index == storeIndex || location.index == -1) {
                 let frame = workspace.floating[id] ?? lastApplied[id] ?? catalog.records[id]?.frame ?? Box()
                 floating[id] = Engine.contentBox(
@@ -198,7 +198,7 @@ extension Engine {
             contentPoint: contentPoint
         ) else { return false }
 
-        let source = assignments[id]
+        let source = tiledAssignment(of: id)
         let carried = source.flatMap { location -> (provider: any LayoutOverride, pin: LayoutPin)? in
             guard let context = workspaceContext(monitorID: location.monitor, index: location.index),
                 let effective = layoutOverridePin(in: context), effective.pin.window == id

@@ -1634,4 +1634,327 @@ extension SelfTest {
             "the layout returns with both columns and no finding"
         )
     }
+
+    /// `opt+f` on a free window fills the tiling area, and the other free windows keep the
+    /// frames the workspace holds for them. The pin ends and the window comes back.
+    mutating func maximizeFillsAFreeWindowWhileTheGridIsOff() {
+        let fixture = gridFixture(978, x: 978_000, windows: [978_001, 978_002, 978_003])
+        let engine = fixture.engine
+        let monitor = fixture.monitor
+        let workspace = fixture.workspace
+        let ids = fixture.records.map(\.windowID)
+        let area = engine.tilingArea(for: monitor)
+        check(
+            engine.setGrid(.off, monitorID: monitor.id) == .applied,
+            "fixture: the grid of the workspace is off"
+        )
+        let free = workspace.floating
+        check(free.count == ids.count, "fixture: every window of the workspace is a free window")
+        let pins = StaticLayoutPins()
+        engine.pins.add(pins)
+        pins.fillsArea = true
+        pins.pin = LayoutPin(window: ids[1], solitary: false, releasedByPan: false)
+        engine.relayout(monitor: monitor, animated: false)
+
+        check(
+            engine.lastApplied[ids[1]] == area,
+            "a maximized free window is written at the tiling area"
+        )
+        check(
+            engine.lastApplied[ids[0]] == free[ids[0]] && engine.lastApplied[ids[2]] == free[ids[2]],
+            "the other free windows are written at the frames the workspace holds for them"
+        )
+        check(
+            workspace.floating[ids[1]] == free[ids[1]],
+            "the pinned window keeps the free frame it returns to"
+        )
+        check(engine.audit().isEmpty, "a pin on a free window of an off workspace is no finding")
+
+        pins.pin = nil
+        engine.relayout(monitor: monitor, animated: false)
+        check(
+            engine.lastApplied[ids[1]] == free[ids[1]],
+            "when the pin ends the window is written at its free frame again"
+        )
+        check(
+            engine.lastApplied[ids[0]] == free[ids[0]] && engine.lastApplied[ids[2]] == free[ids[2]],
+            "and the other free windows stay where they were"
+        )
+        check(engine.audit().isEmpty, "the audit is clean once the pin ends")
+    }
+
+    /// `opt+z` on a free window centres it alone and parks the others, and the second press
+    /// writes every free frame back.
+    mutating func zenCentresAFreeWindowAndParksTheOthersWhileTheGridIsOff() {
+        let fixture = gridFixture(978, x: 979_000, windows: [978_004, 978_005, 978_006])
+        let engine = fixture.engine
+        let monitor = fixture.monitor
+        let workspace = fixture.workspace
+        let ids = fixture.records.map(\.windowID)
+        let area = engine.tilingArea(for: monitor)
+        check(
+            engine.setGrid(.off, monitorID: monitor.id) == .applied,
+            "fixture: the grid of the workspace is off"
+        )
+        let free = workspace.floating
+        check(free.count == ids.count, "fixture: every window of the workspace is a free window")
+        let pins = StaticLayoutPins()
+        engine.pins.add(pins)
+        pins.centeredFraction = 0.6
+        pins.pin = LayoutPin(window: ids[1], solitary: true, releasedByPan: true)
+        engine.relayout(monitor: monitor, animated: false)
+
+        let width = (area.width * 0.6).rounded()
+        let centred = Box(
+            x: (area.x + (area.width - width) / 2).rounded(),
+            y: area.y.rounded(),
+            width: width,
+            height: area.height.rounded()
+        )
+        check(
+            engine.lastApplied[ids[1]] == centred,
+            "a free window held alone by a solitary pin is written at the centred box"
+        )
+        let others = [ids[0], ids[2]].compactMap { engine.lastApplied[$0] }
+        check(
+            others.count == 2 && others.allSatisfy { engine.parker.isParked($0, monitors: [monitor]) },
+            "the other free windows are parked off the display"
+        )
+        check(engine.audit().isEmpty, "a solitary pin on a free window of an off workspace is no finding")
+
+        pins.pin = nil
+        engine.relayout(monitor: monitor, animated: false)
+        check(
+            ids.allSatisfy { engine.lastApplied[$0] == free[$0] },
+            "when the pin ends every free window is written at its free frame again"
+        )
+        check(engine.audit().isEmpty, "the audit is clean once the solitary pin ends")
+    }
+
+    /// A window opened while a free window is held alone is an ordinary free arrival: it lands
+    /// at the frame its app opened it on, and the window the pin holds keeps its box.
+    mutating func aWindowOpenedWhileZenHoldsAFreeWindowLandsWhereItsAppOpenedIt() {
+        let fixture = gridFixture(978, x: 966_000, windows: [978_007, 978_008])
+        let engine = fixture.engine
+        let monitor = fixture.monitor
+        let workspace = fixture.workspace
+        let ids = fixture.records.map(\.windowID)
+        let area = engine.tilingArea(for: monitor)
+        check(
+            engine.setGrid(.off, monitorID: monitor.id) == .applied,
+            "fixture: the grid of the workspace is off"
+        )
+        let pins = StaticLayoutPins()
+        engine.pins.add(pins)
+        pins.centeredFraction = 0.6
+        pins.pin = LayoutPin(window: ids[0], solitary: true, releasedByPan: true)
+        engine.relayout(monitor: monitor, animated: false)
+        let width = (area.width * 0.6).rounded()
+        let centred = Box(
+            x: (area.x + (area.width - width) / 2).rounded(),
+            y: area.y.rounded(),
+            width: width,
+            height: area.height.rounded()
+        )
+        check(
+            engine.layoutPin(monitor: monitor.id, workspaceIndex: 0)?.window == ids[0],
+            "fixture: the solitary pin holds a free window"
+        )
+
+        let arrival = Self.isolatedRecord(978_009, on: monitor, space: 0)
+        arrival.offScreen = false
+        arrival.frame = Box(x: monitor.frame.x + 120, y: 90, width: 300, height: 200)
+        engine.catalog.register(arrival)
+        engine.applyInsertion(nil, for: arrival.windowID, monitor: monitor)
+
+        check(
+            arrival.tilingMode == .gridOffFloating,
+            "a window that arrives while a free window is held alone floats"
+        )
+        check(
+            workspace.floating[arrival.windowID] == arrival.frame,
+            "it lands at the frame its app opened it on"
+        )
+        check(
+            engine.lastApplied[arrival.windowID] == arrival.frame
+                && arrival.frame.overlaps(monitor.frame),
+            "and the engine writes it there, on the display where its app showed it"
+        )
+        check(
+            engine.lastApplied[ids[0]] == centred,
+            "the window the pin holds keeps the centred box the arrival did not touch"
+        )
+        check(
+            engine.lastApplied[ids[1]].map { engine.parker.isParked($0, monitors: [monitor]) } == true,
+            "and the free window it parks stays parked"
+        )
+        check(engine.audit().isEmpty, "the arrival leaves the audit clean")
+    }
+
+    /// `wm grid on` ends the pin of a free window before it brings the columns back, so the
+    /// layout returns as it was and no pin outlives the mode that let it name a float.
+    mutating func theGridReturnReleasesThePinsOfFreeWindows() {
+        let fixture = gridFixture(978, x: 967_000, windows: [978_010, 978_011, 978_012])
+        let engine = fixture.engine
+        let monitor = fixture.monitor
+        let workspace = fixture.workspace
+        let ids = fixture.records.map(\.windowID)
+        let kept = workspace.state
+        check(
+            engine.setGrid(.off, monitorID: monitor.id) == .applied,
+            "fixture: the grid of the workspace is off"
+        )
+        let pins = StaticLayoutPins()
+        engine.pins.add(pins)
+        pins.centeredFraction = 0.6
+        pins.pin = LayoutPin(window: ids[1], solitary: true, releasedByPan: true)
+        engine.relayout(monitor: monitor, animated: false)
+        check(
+            engine.layoutPin(monitor: monitor.id, workspaceIndex: 0)?.window == ids[1],
+            "fixture: the solitary pin holds a free window"
+        )
+
+        check(
+            engine.setGrid(.on, monitorID: monitor.id) == .applied,
+            "wm grid on brings the layout back"
+        )
+        check(workspace.state == kept, "the layout comes back byte for byte")
+        check(
+            pins.pin == nil && pins.released == [ids[1]],
+            "the return releases the pin of the free window"
+        )
+        check(
+            engine.layoutPin(monitor: monitor.id, workspaceIndex: 0) == nil,
+            "no pin is left on the workspace"
+        )
+        check(workspace.floating.isEmpty, "no window is left floating")
+        check(
+            fixture.records.allSatisfy { $0.tilingMode == .tiled },
+            "every window is a column of the returned layout"
+        )
+        check(engine.audit().isEmpty, "the audit is clean after the return")
+    }
+
+    /// A workspace switch parks the free windows of the workspace. The frame the pinned one
+    /// returns to stays the free frame it had, not the frame the pin wrote for it.
+    mutating func aFreeWindowKeepsItsFreeFrameAcrossASwitchWhileZenHoldsIt() {
+        let fixture = gridFixture(978, x: 983_000, windows: [978_018, 978_019])
+        let engine = fixture.engine
+        let monitor = fixture.monitor
+        let workspace = fixture.workspace
+        let ids = fixture.records.map(\.windowID)
+        check(
+            engine.setGrid(.off, monitorID: monitor.id) == .applied,
+            "fixture: the grid of the workspace is off"
+        )
+        let free = workspace.floating
+        let pins = StaticLayoutPins()
+        engine.pins.add(pins)
+        pins.centeredFraction = 0.6
+        pins.pin = LayoutPin(window: ids[0], solitary: true, releasedByPan: true)
+        engine.relayout(monitor: monitor, animated: false)
+        check(
+            engine.store.ensureWorkspace(id: 2, for: monitor.id) != nil,
+            "fixture: the display has a second workspace"
+        )
+        check(
+            engine.switchWorkspace(monitorID: monitor.id, toIndex: 1) == .applied,
+            "the display shows the other workspace"
+        )
+        check(
+            engine.switchWorkspace(monitorID: monitor.id, toIndex: 0) == .applied,
+            "the display shows the off workspace again"
+        )
+        check(
+            workspace.floating == free,
+            "the free frame of the pinned window is the one the workspace kept, not the pin's"
+        )
+
+        pins.pin = nil
+        engine.relayout(monitor: monitor, animated: false)
+        check(
+            ids.allSatisfy { engine.lastApplied[$0] == free[$0] },
+            "when the pin ends every free window is written at the frame the workspace kept"
+        )
+    }
+
+    /// An app that activates a parked free window gets the same answer a parked column gets:
+    /// the report alone does not take the focus, and a selection of it becomes the held window.
+    mutating func anAppThatActivatesAParkedFreeWindowMakesItTheCentredWindow() {
+        let fixture = gridFixture(978, x: 969_000, windows: [978_013, 978_014, 978_015])
+        let engine = fixture.engine
+        let monitor = fixture.monitor
+        let ids = fixture.records.map(\.windowID)
+        let area = engine.tilingArea(for: monitor)
+        check(
+            engine.setGrid(.off, monitorID: monitor.id) == .applied,
+            "fixture: the grid of the workspace is off"
+        )
+        let pins = StaticLayoutPins()
+        engine.pins.add(pins)
+        pins.centeredFraction = 0.6
+        pins.pin = LayoutPin(window: ids[0], solitary: true, releasedByPan: true)
+        engine.relayout(monitor: monitor, animated: false)
+        let parked = ids[2]
+        check(
+            engine.lastApplied[parked].map { engine.parker.isParked($0, monitors: [monitor]) } == true,
+            "fixture: the third free window is parked"
+        )
+
+        engine.acknowledgeFocusReport(parked, acknowledgeWorkspace: true, reveal: false)
+        check(
+            engine.focusedWindowID == ids[0],
+            "a focus report alone leaves the focus on the window the pin holds"
+        )
+
+        engine.focusArbiter.noteUserInteraction(selection: .window(parked))
+        engine.acknowledgeFocusReport(parked, acknowledgeWorkspace: true, reveal: false)
+        check(
+            engine.layoutPin(monitor: monitor.id, workspaceIndex: 0)?.window == parked,
+            "the selected free window becomes the one the pin holds"
+        )
+        let width = (area.width * 0.6).rounded()
+        let centred = Box(
+            x: (area.x + (area.width - width) / 2).rounded(),
+            y: area.y.rounded(),
+            width: width,
+            height: area.height.rounded()
+        )
+        check(
+            engine.lastApplied[parked] == centred,
+            "and it is written at the centred box"
+        )
+        check(
+            engine.lastApplied[ids[0]].map { engine.parker.isParked($0, monitors: [monitor]) } == true,
+            "the window it replaces is parked"
+        )
+        check(engine.audit().isEmpty, "the selection leaves the audit clean")
+    }
+
+    /// A plugin asks the host where a window lives, and off the grid a free window answers its
+    /// workspace. A window no workspace holds answers nil.
+    mutating func aPluginFindsTheWorkspaceOfAFreeWindow() {
+        let fixture = gridFixture(978, x: 978_500, windows: [978_016, 978_017])
+        let engine = fixture.engine
+        let monitor = fixture.monitor
+        let ids = fixture.records.map(\.windowID)
+        check(
+            engine.setGrid(.off, monitorID: monitor.id) == .applied,
+            "fixture: the grid of the workspace is off"
+        )
+        let host = PluginHostHandle(engine: engine, owner: "self-test")
+
+        guard let location = host.assignment(of: ids[1]) else {
+            check(false, "the host answers the workspace of a free window of an off workspace")
+            return
+        }
+        check(
+            location.monitor == monitor.id && location.index == 0,
+            "the host answers the workspace of a free window of an off workspace"
+        )
+        check(
+            host.assignment(of: 978_999) == nil,
+            "a window no workspace holds answers nil"
+        )
+    }
 }

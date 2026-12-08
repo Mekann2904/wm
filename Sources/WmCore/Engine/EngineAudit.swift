@@ -57,7 +57,9 @@ extension Engine {
                     }
                 }
                 for provider in pins.providers where !SessionSight.blind {
-                    if let pin = provider.pin(in: workspace, monitor: monitor), !tiled.contains(pin.window) {
+                    if let pin = provider.pin(in: workspace, monitor: monitor),
+                        !isLayoutMember(pin.window, of: workspace)
+                    {
                         report.append(AuditFinding(.pinNotMember, monitor: monitor.id, workspaceID: workspace.id, window: pin.window))
                     }
                 }

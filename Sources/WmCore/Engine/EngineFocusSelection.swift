@@ -8,8 +8,14 @@ extension Engine {
         guard location.index == store.activeWorkspaceIndex(for: location.monitor),
             let context = workspaceContext(monitorID: location.monitor, index: location.index) else { return false }
         let workspace = context.workspace
-        if workspace.floating[id] != nil { return true }
-        if let pin = layoutPin(monitor: location.monitor, workspaceIndex: location.index) { return pin.window == id }
+        let pin = layoutPin(monitor: location.monitor, workspaceIndex: location.index)
+        if workspace.floating[id] != nil {
+            // A solitary pin parks the other free windows of a workspace whose grid is off, as it
+            // parks the other columns, so only the pinned one is a visible window.
+            if !workspace.grid.isOn, let pin, pin.solitary { return pin.window == id }
+            return true
+        }
+        if let pin { return pin.window == id }
         if workspace.overlayRetreat { return false }
         let area = tilingArea(for: context.monitor)
         guard let box = layoutGeometry(workspace.state, monitor: context.monitor).boxes[id] else { return false }

@@ -131,7 +131,7 @@ final class PluginHostHandle: PluginHost {
     }
 
     func assignment(of window: WindowId) -> (monitor: MonitorId, index: Int)? {
-        engine.assignments[window]
+        engine.assignment(of: window)
     }
 
     func spaceID(for monitor: MonitorId) -> Int? {

@@ -156,7 +156,12 @@ extension Engine {
     }
 
     func turnGridOn(monitor: MonitorInfo, workspace: Workspace) {
-        guard case .off(let kept) = workspace.grid else { return }
+        guard case .off(let kept) = workspace.grid,
+            let index = store.index(ofWorkspace: workspace.id, for: monitor.id)
+        else { return }
+        // A pinned free window is a returning window: the pin ends before the columns come back,
+        // so the returned layout publishes whole and the free frame waits for the next toggle.
+        releaseLayoutPins(monitor: monitor.id, workspaceIndex: index)
         let policy = modelPolicy(on: monitor.id)
         let floats = workspace.floating
         let keptIds = kept.columns.flatMap { $0 }

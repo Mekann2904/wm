@@ -551,14 +551,17 @@ final class Engine {
                 park(id, (screenBox.width, screenBox.height))
             }
         }
+        // A pinned window takes the provider's frame. On the grid it is one of the columns the
+        // page lays out; off the grid it is one of the floats, and a solitary pin parks the rest
+        // of them as it parks the other columns.
+        let layoutMembers: [WindowId: Box] = workspace.grid.isOn ? result : workspace.floating
         if let pinned = pinnedFrame(monitor: monitor.id, workspaceIndex: workspaceIndex),
-            result[pinned.pin.window] != nil
+            layoutMembers[pinned.pin.window] != nil
         {
             result[pinned.pin.window] = pinned.frame
             parked.remove(pinned.pin.window)
             if pinned.pin.solitary {
-                let others = result.filter { $0.key != pinned.pin.window }
-                for (id, box) in others {
+                for (id, box) in layoutMembers where id != pinned.pin.window {
                     park(id, (box.width, box.height))
                 }
             }
@@ -696,6 +699,7 @@ final class Engine {
             if workspace.state.focused == id {
                 workspace.state.focused = workspace.state.columns.first?.first ?? workspace.floating.keys.min()
             }
+            releaseStaleLayoutPins(in: context)
         }
         deferred.tilingModeRestores[id] = nil
         deferred.floatingRestores[id] = nil

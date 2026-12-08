@@ -30,10 +30,16 @@ extension Engine {
     func applyFloating(for monitor: MonitorInfo, workspaceIndex: Int) {
         guard let context = workspaceContext(monitorID: monitor.id, index: workspaceIndex) else { return }
         let workspace = context.workspace
+        let pin = layoutPin(monitor: monitor.id, workspaceIndex: workspaceIndex)
+        // A pin settles its own free windows here: the pinned one takes the provider's frame and a
+        // solitary pin parks the rest, so the engine wrote both. The free frames stay stored, and
+        // the publication after the pin ends writes them back.
+        let parkedByPin = pin?.solitary == true ? Set(workspace.floating.keys) : []
         for (id, where_) in floatingAssignments
         where where_.monitor == monitor.id && (where_.index == workspaceIndex || where_.index == -1) {
             guard catalog.records[id] != nil else { continue }
             if pinnedPlacements[id] != nil { continue }
+            if id == pin?.window || parkedByPin.contains(id) { continue }
             let frame = floatLanding(
                 workspaceFloatingFrame(id: id, monitor: monitor), of: workspace, on: monitor)
             applyFrame(id, frame, on: monitor.id)
@@ -270,6 +276,7 @@ extension Engine {
         guard let context = workspaceContext(monitorID: monitorID, index: workspaceIndex) else { return }
         let monitor = context.monitor
         let workspace = context.workspace
+        let pinned = layoutPin(monitor: monitor.id, workspaceIndex: workspaceIndex)?.window
         for id in workspace.state.columns.flatMap({ $0 }) {
             guard let record = catalog.records[id] else { continue }
             applyFrame(id, parkFrame(for: record, monitor: monitor), on: monitor.id)
@@ -277,7 +284,9 @@ extension Engine {
         for id in Array(workspace.floating.keys) {
             guard let record = catalog.records[id] else { continue }
             let current = lastApplied[id] ?? record.frame
-            if !parker.isParked(current, monitors: store.monitors) {
+            // A pinned free window is written at the pin's frame, not at the one it keeps. Its
+            // stored frame is the one the workspace gives back when the pin ends.
+            if !parker.isParked(current, monitors: store.monitors), id != pinned {
                 workspace.floating[id] = current
             }
             applyFrame(id, parkFrame(for: record, monitor: monitor), on: monitor.id)

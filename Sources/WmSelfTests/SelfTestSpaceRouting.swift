@@ -282,6 +282,7 @@ extension SelfTest {
         original.state = WorkspaceState(columns: [[stayed.windowID], [tiled.windowID]], focused: tiled.windowID)
         original.floating[floating.windowID] = floating.frame
         let pins = StaticLayoutPins(precedence: 0)
+        pins.workspace = original
         engine.pins.add(pins)
         pins.pin = LayoutPin(window: tiled.windowID, solitary: false, releasedByPan: false)
         engine.pinnedPlacements[pinned.windowID] = Engine.PinnedPlacement(monitor: first.id, frame: pinned.frame)

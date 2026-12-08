@@ -440,7 +440,7 @@ final class WindowChangeInterpreter {
             return
         }
 
-        if engine.isLayoutPin(id), let location = engine.assignments[id],
+        if engine.isLayoutPin(id), let location = engine.assignment(of: id),
             let context = engine.workspaceContext(monitorID: location.monitor, index: location.index)
         {
             engine.relayout(monitor: context.monitor, animated: false)

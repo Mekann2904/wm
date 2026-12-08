@@ -29,15 +29,17 @@ extension Engine {
         return true
     }
 
-    func isTiledMember(_ window: WindowId, of workspace: Workspace) -> Bool {
+    /// A workspace's layout members are its columns, and while its grid is off, its floats.
+    func isLayoutMember(_ window: WindowId, of workspace: Workspace) -> Bool {
         workspace.state.columns.contains { $0.contains(window) }
+            || (!workspace.grid.isOn && workspace.floating[window] != nil)
     }
 
-    /// Releases every pin whose window is no longer a live tiled member of the workspace.
+    /// Releases every pin whose window is no longer a live layout member of the workspace.
     func releaseStaleLayoutPins(in context: (monitor: MonitorInfo, workspace: Workspace)) {
         for provider in pins.providers {
             if let pin = provider.pin(in: context.workspace, monitor: context.monitor),
-                !isTiledMember(pin.window, of: context.workspace)
+                !isLayoutMember(pin.window, of: context.workspace)
             {
                 provider.release(pin, in: context.workspace, monitor: context.monitor)
             }
@@ -45,7 +47,7 @@ extension Engine {
     }
 
     /// The effective pin and its provider: the first one whose window is still
-    /// a tiled member, by precedence, after telling the providers below it to
+    /// a layout member, by precedence, after telling the providers below it to
     /// release theirs.
     func layoutOverridePin(
         in context: (monitor: MonitorInfo, workspace: Workspace)
@@ -53,7 +55,7 @@ extension Engine {
         let providers = pins.providers
         for (index, provider) in providers.enumerated() {
             guard let pin = provider.pin(in: context.workspace, monitor: context.monitor) else { continue }
-            guard isTiledMember(pin.window, of: context.workspace) else {
+            guard isLayoutMember(pin.window, of: context.workspace) else {
                 provider.release(pin, in: context.workspace, monitor: context.monitor)
                 continue
             }

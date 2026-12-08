@@ -44,7 +44,10 @@ enum Diagnostics {
         if arguments.contains("--bench-trace") {
             exit(BenchScan.runTrace(arguments))
         }
-        FileHandle.standardError.write(Data("usage: wm-diagnostics [--self-test | --bench | --bench-scan [--iterations N] | --bench-probe | --bench-tick | --bench-status [--iterations N] | --bench-decoration [--iterations N] | --bench-trace [--iterations N]]\n".utf8))
+        if arguments.contains("--bench-overview") {
+            exit(BenchOverview.run(arguments))
+        }
+        FileHandle.standardError.write(Data("usage: wm-diagnostics [--self-test | --bench | --bench-scan [--iterations N] | --bench-probe | --bench-tick | --bench-status [--iterations N] | --bench-decoration [--iterations N] | --bench-trace [--iterations N] | --bench-overview [hold seconds]]\n".utf8))
         exit(2)
     }
 }

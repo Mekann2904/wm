@@ -88,6 +88,18 @@ if ! grep -q '^tick windows=' <<<"$tick_output"; then
   exit 1
 fi
 
+exit_code=0
+overview_output=$(CFFIXED_USER_HOME="$home" "$binary" --bench-overview 1 2>&1) || exit_code=$?
+printf '%s\n' "$overview_output"
+if (( exit_code != 0 )); then
+  echo "the --bench-overview run exited $exit_code" >&2
+  exit 1
+fi
+if ! grep -q '^overview phase=closed footprint_bytes=' <<<"$overview_output"; then
+  echo "the binary did not run the overview bench" >&2
+  exit 1
+fi
+
 after=$(listing "$support")
 
 if [[ "$before" != "$after" ]]; then

@@ -91,6 +91,9 @@ enum StatePersistence {
         public var id: Int
         public var state: WorkspaceState
         public var floating: [FloatingPlacement]
+        /// The layout a workspace whose grid is off returns with. Nil while the grid is on, so a
+        /// file from before the grid restores with every workspace on it.
+        public var keptGrid: WorkspaceState?
         public var graftedFrom: String?
         public var graftedOriginID: Int?
         public var wasActiveOnOrigin: Bool?
@@ -99,6 +102,7 @@ enum StatePersistence {
             id: Int,
             state: WorkspaceState,
             floating: [FloatingPlacement] = [],
+            keptGrid: WorkspaceState? = nil,
             graftedFrom: String? = nil,
             graftedOriginID: Int? = nil,
             wasActiveOnOrigin: Bool? = nil
@@ -106,6 +110,7 @@ enum StatePersistence {
             self.id = id
             self.state = state
             self.floating = floating
+            self.keptGrid = keptGrid
             self.graftedFrom = graftedFrom
             self.graftedOriginID = graftedOriginID
             self.wasActiveOnOrigin = wasActiveOnOrigin
@@ -214,6 +219,34 @@ enum StatePersistence {
                 for placement in workspace.floating where !windowIDs.insert(placement.id).inserted {
                     return "window \(placement.id) is placed in two workspaces"
                 }
+                if let kept = workspace.keptGrid {
+                    guard columns.isEmpty else {
+                        return "workspace \(workspace.id) has a column while its grid is off"
+                    }
+                    guard
+                        Model.layoutShape(kept).allSatisfy({
+                            $0.invariant == .windowIdZero || $0.invariant == .groupIdZero
+                        })
+                    else {
+                        return "workspace \(workspace.id) keeps an empty column or a zero id"
+                    }
+                    let floated = Set(workspace.floating.map(\.id))
+                    let keptWindows = kept.columns.flatMap { $0 }
+                    if let orphaned = keptWindows.first(where: { !floated.contains($0) }) {
+                        return
+                            "workspace \(workspace.id) keeps the column window \(orphaned) that does not float"
+                    }
+                    if let focused = kept.focused, !keptWindows.contains(focused) {
+                        return
+                            "workspace \(workspace.id) keeps its focus on the window \(focused) outside the kept columns"
+                    }
+                    if let displayed = kept.displayedPage,
+                        !keptWindows.contains(displayed.anchorWindow)
+                    {
+                        return
+                            "workspace \(workspace.id) keeps a page anchored on the window \(displayed.anchorWindow) outside the kept columns"
+                    }
+                }
                 if let focused = workspace.state.focused,
                     !tiled.contains(focused), !workspace.floating.contains(where: { $0.id == focused })
                 { return "workspace \(workspace.id) focuses the absent window \(focused)" }
@@ -242,36 +275,40 @@ enum StatePersistence {
 
     public static func liveFiltered(_ snapshot: Snapshot, liveIds: Set<WindowId>) -> Snapshot {
         var filtered = snapshot
+        func filteredState(_ state: WorkspaceState) -> WorkspaceState {
+            var updated = state
+            let filteredColumns = state.columns.map { column in
+                column.filter { liveIds.contains($0) }
+            }
+            var newIndex: [Int: Int] = [:]
+            var surviving: [[WindowId]] = []
+            for (old, column) in filteredColumns.enumerated() where !column.isEmpty {
+                newIndex[old] = surviving.count
+                surviving.append(column)
+            }
+            updated.columns = surviving
+            updated.pageGroups = state.pageGroups.compactMap { group in
+                let span = group.firstColumn..<(group.firstColumn + group.columnShares.count)
+                guard span.allSatisfy({ newIndex[$0] != nil }), let first = newIndex[group.firstColumn]
+                else { return nil }
+                var shifted = group
+                shifted.firstColumn = first
+                return shifted
+            }
+            if let focused = updated.focused, !liveIds.contains(focused) {
+                updated.focused = updated.columns.first?.first
+            }
+            if let displayed = updated.displayedPage, !liveIds.contains(displayed.anchorWindow) {
+                updated.displayedPage = nil
+            }
+            return updated
+        }
         func filterMonitor(_ monitor: MonitorSnapshot) -> MonitorSnapshot {
             var updated = monitor
             updated.workspaces = monitor.workspaces.map { workspace in
                 var updated = workspace
-                let filtered = workspace.state.columns.map { column in
-                    column.filter { liveIds.contains($0) }
-                }
-                var newIndex: [Int: Int] = [:]
-                var surviving: [[WindowId]] = []
-                for (old, column) in filtered.enumerated() where !column.isEmpty {
-                    newIndex[old] = surviving.count
-                    surviving.append(column)
-                }
-                updated.state.columns = surviving
-                updated.state.pageGroups = workspace.state.pageGroups.compactMap { group in
-                    let span = group.firstColumn..<(group.firstColumn + group.columnShares.count)
-                    guard span.allSatisfy({ newIndex[$0] != nil }), let first = newIndex[group.firstColumn]
-                    else { return nil }
-                    var shifted = group
-                    shifted.firstColumn = first
-                    return shifted
-                }
-                if let focused = updated.state.focused, !liveIds.contains(focused) {
-                    updated.state.focused = updated.state.columns.first?.first
-                }
-                if let displayed = updated.state.displayedPage,
-                    !liveIds.contains(displayed.anchorWindow)
-                {
-                    updated.state.displayedPage = nil
-                }
+                updated.state = filteredState(workspace.state)
+                updated.keptGrid = workspace.keptGrid.map(filteredState)
                 updated.floating = workspace.floating.filter { liveIds.contains($0.id) }
                 return updated
             }

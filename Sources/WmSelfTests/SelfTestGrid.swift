@@ -274,9 +274,13 @@ extension SelfTest {
         check(
             snapshot.monitors.first?.workspaces.first?.floating.count == ids.count
                 && snapshot.monitors.first?.workspaces.first?.floating.allSatisfy {
-                    $0.disposition == .userFloating
+                    $0.disposition == .gridOffFloating
                 } == true,
-            "a window that floated because its grid was off is a user float in a file that carries no grid"
+            "a window that floated because its grid was off saves with that reason"
+        )
+        check(
+            snapshot.monitors.first?.workspaces.first?.keptGrid == kept,
+            "the file carries the layout the workspace returns with"
         )
         check(Set(workspace.floating.keys) == Set(ids), "every window of the workspace is a float")
         check(
@@ -1091,6 +1095,237 @@ extension SelfTest {
         check(
             destination.state.columns == [[990_002]],
             "the window is a column of the grid-on workspace it reached"
+        )
+    }
+}
+
+extension SelfTest {
+    /// An engine a restart starts from: no native Space, so the file's monitor is matched by id.
+    private func gridRestartEngine(_ monitor: MonitorInfo) -> Engine {
+        let engine = Self.engineFixture(monitors: [monitor])
+        engine.nativeSpaceSession = nil
+        engine.activeSpaceID = nil
+        engine.spaceOfDisplay = [:]
+        engine.applier.onWrite = { _, _, _ in true }
+        return engine
+    }
+
+    private func gridRestartScan(
+        _ ids: [WindowId],
+        records: [WindowRecord]
+    ) -> (Set<WindowId>, Set<WindowId>) -> WindowCatalog.Scan {
+        { known, _ in
+            WindowCatalog.Scan(
+                knownAtScanStart: known,
+                seen: Set(ids),
+                frameUpdates: [:],
+                discovered: records,
+                observedAt: CFAbsoluteTimeGetCurrent(),
+                offScreen: [],
+                listed: Set(ids)
+            )
+        }
+    }
+
+    private func gridOffRestartFixture(
+        _ id: MonitorId,
+        x: Double,
+        windows: [WindowId]
+    ) -> (
+        monitor: MonitorInfo, kept: WorkspaceState, frames: [WindowId: Box],
+        snapshot: StatePersistence.Snapshot, records: [WindowRecord]
+    )? {
+        let monitor = Self.isolatedDisplay(id, x: x)
+        let before = gridRestartEngine(monitor)
+        let records = windows.map { Self.isolatedRecord($0, on: monitor, space: 0) }
+        for record in records { before.catalog.register(record) }
+        let workspace = before.store.activeWorkspace(for: monitor.id)!
+        Model.insert(&workspace.state, windows[0], nil, policy: before.modelPolicy(on: monitor.id))
+        for window in windows.dropFirst() {
+            Model.insert(&workspace.state, window, nil, policy: before.modelPolicy(on: monitor.id))
+        }
+        workspace.state.focused = windows[windows.count / 2]
+        before.focusedWindowID = windows[windows.count / 2]
+        before.relayout(monitor: monitor, animated: false)
+        let kept = workspace.state
+        guard before.setGrid(.off, monitorID: monitor.id) == .applied else { return nil }
+        let hanging = Box(
+            x: monitor.frame.x + monitor.frame.width - Engine.floatingDragStrip,
+            y: 120, width: 420, height: 300)
+        workspace.floating[windows[windows.count - 1]] = hanging
+        before.relayout(monitor: monitor, animated: false)
+        return (monitor, kept, workspace.floating, before.snapshotForPersistence(), records)
+    }
+
+    mutating func theGridModeItsLayoutAndTheFreeFramesSurviveARestart() {
+        let ids: [WindowId] = [992_001, 992_002, 992_003, 992_004]
+        guard
+            let fixture = gridOffRestartFixture(992, x: 992_000, windows: ids),
+            let savedWorkspace = fixture.snapshot.monitors.first?.workspaces.first
+        else {
+            check(false, "fixture: a workspace whose grid is off produces a snapshot")
+            return
+        }
+        check(
+            savedWorkspace.id == 1 && savedWorkspace.keptGrid == fixture.kept,
+            "the file carries the layout and its order that the grid turned off"
+        )
+        check(
+            savedWorkspace.floating.count == ids.count
+                && savedWorkspace.floating.allSatisfy { $0.disposition == .gridOffFloating },
+            "every free window saves with the reason it floats"
+        )
+        check(
+            fixture.snapshot.monitors.first?.activeWorkspaceID == 1,
+            "the off workspace is the active one in the file"
+        )
+        let path = NSTemporaryDirectory() + "wm-grid-restart-\(UUID().uuidString).json"
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        check(StatePersistence.save(fixture.snapshot, to: path), "the off workspace lands in state.json")
+        guard let loaded = StatePersistence.load(from: path) else {
+            check(false, "state.json with a kept layout decodes")
+            return
+        }
+        check(
+            loaded.monitors.first?.workspaces.first?.keptGrid == fixture.kept,
+            "state.json keeps the layout byte for byte across the file boundary"
+        )
+        let text = (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
+        check(
+            text.contains("\"keptGrid\"") && text.contains("\"gridOffFloating\""),
+            "state.json writes the kept layout and the reason a window floats in words"
+        )
+
+        let monitor = Self.isolatedDisplay(992, x: 992_000)
+        let after = gridRestartEngine(monitor)
+        let fresh = ids.map { Self.isolatedRecord($0, on: monitor, space: 0) }
+        after.catalog.readScan = gridRestartScan(ids, records: fresh)
+        check(after.restore(from: loaded), "a daemon restart restores the workspace whose grid was off")
+        guard let workspace = after.store.activeWorkspace(for: monitor.id) else { return }
+        check(
+            !workspace.grid.isOn && workspace.grid.kept == fixture.kept,
+            "the workspace comes back off the grid with the layout it returns with"
+        )
+        check(
+            Set(workspace.floating.keys) == Set(ids),
+            "every free window comes back to the workspace"
+        )
+        check(
+            workspace.floating[ids[3]] == fixture.frames[ids[3]],
+            "the free frame that hung past the display edge comes back as it was stored"
+        )
+        check(
+            fresh.allSatisfy { $0.tilingMode == .gridOffFloating },
+            "every restored window says it floats because the grid is off"
+        )
+        check(workspace.state.columns.isEmpty, "an off workspace restores with no live column")
+        check(
+            after.lastApplied[ids[3]] == fixture.frames[ids[3]],
+            "the hanging frame is written back to the window after the restart"
+        )
+        check(
+            after.statusJSON().contains("\"grid\" : \"off\""),
+            "status reports the restored workspace as off the grid"
+        )
+
+        check(after.setGrid(.on, monitorID: monitor.id) == .applied, "the first press after the restart brings the grid back")
+        check(
+            workspace.state == fixture.kept,
+            "the layout, its order and its focus come back byte for byte"
+        )
+        check(workspace.floating.isEmpty && fresh.allSatisfy { $0.tilingMode == .tiled },
+              "no window is left floating and every window is a column again")
+    }
+
+    mutating func anOffWorkspaceParkedWithItsSpaceComesBackOffTheGrid() {
+        let monitor = Self.isolatedDisplay(995, x: 995_000)
+        let engine = Self.engineFixture(monitors: [monitor])
+        engine.applier.onWrite = { _, _, _ in true }
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [monitor.id: 7]
+        let first = Self.isolatedRecord(995_001, on: monitor, space: 7)
+        let second = Self.isolatedRecord(995_002, on: monitor, space: 7)
+        first.offScreen = false
+        second.offScreen = false
+        for record in [first, second] { engine.catalog.register(record) }
+        let workspace = engine.store.activeWorkspace(for: monitor.id)!
+        for record in [first, second] {
+            Model.insert(
+                &workspace.state, record.windowID, nil,
+                policy: engine.modelPolicy(on: monitor.id))
+        }
+        workspace.state.focused = second.windowID
+        engine.focusedWindowID = second.windowID
+        engine.relayout(monitor: monitor, animated: false)
+        let kept = workspace.state
+        check(
+            engine.setGrid(.off, monitorID: monitor.id) == .applied,
+            "fixture: the grid of the workspace is off"
+        )
+        let frames = workspace.floating
+        let parked = engine.snapshotSpaceContext(for: monitor.id)
+        engine.store.installContext(nil, for: monitor.id)
+        engine.installSpaceContext(parked, for: monitor.id)
+        guard let restored = engine.store.activeWorkspace(for: monitor.id) else { return }
+        check(restored === workspace, "the parked workspace itself comes back")
+        check(
+            !restored.grid.isOn && restored.grid.kept == kept,
+            "a workspace parked with its Space comes back off the grid with its kept layout"
+        )
+        check(
+            restored.floating == frames,
+            "and with the free frames it was parked with"
+        )
+        check(
+            engine.catalog.records[second.windowID]?.tilingMode == .gridOffFloating,
+            "its windows still say they float because the grid is off"
+        )
+    }
+
+    mutating func aWindowThatDiedWhileTheGridWasOffLeavesTheKeptLayout() {
+        let ids: [WindowId] = [992_101, 992_102, 992_103, 992_104]
+        guard
+            let fixture = gridOffRestartFixture(993, x: 993_000, windows: ids),
+            let saved = fixture.snapshot.monitors.first?.workspaces.first
+        else {
+            check(false, "fixture: a workspace whose grid is off produces a snapshot")
+            return
+        }
+        let live: [WindowId] = [ids[0], ids[2], ids[3]]
+        let trimmed = StatePersistence.liveFiltered(fixture.snapshot, liveIds: Set(live))
+        check(
+            trimmed.monitors.first?.workspaces.first?.keptGrid?.columns
+                == [[ids[0]], [ids[2]], [ids[3]]],
+            "live filtering drops a dead window from the kept columns as it does from the live ones"
+        )
+        check(
+            trimmed.monitors.first?.workspaces.first?.keptGrid?.focused == ids[2]
+                && StatePersistence.isValid(trimmed),
+            "the kept layout still focuses a window it holds"
+        )
+
+        let monitor = Self.isolatedDisplay(993, x: 993_000)
+        let after = gridRestartEngine(monitor)
+        let fresh = live.map { Self.isolatedRecord($0, on: monitor, space: 0) }
+        after.catalog.readScan = gridRestartScan(live, records: fresh)
+        check(after.restore(from: fixture.snapshot), "a restart whose file names a window that died restores")
+        guard let workspace = after.store.activeWorkspace(for: monitor.id) else { return }
+        check(
+            workspace.grid.kept?.columns == [[ids[0]], [ids[2]], [ids[3]]],
+            "the window that died while the grid was off leaves the kept columns no hole"
+        )
+        check(
+            workspace.floating[ids[1]] == nil && Set(workspace.floating.keys) == Set(live),
+            "and it is no free window of the workspace"
+        )
+        check(
+            !workspace.grid.isOn && saved.keptGrid != nil,
+            "the workspace still comes back off the grid"
+        )
+        check(after.setGrid(.on, monitorID: monitor.id) == .applied, "the grid comes back after the death")
+        check(
+            workspace.state.columns == [[ids[0]], [ids[2]], [ids[3]]] && workspace.floating.isEmpty,
+            "the returned layout is complete and holds only windows that are there"
         )
     }
 }

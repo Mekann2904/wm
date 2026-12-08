@@ -285,6 +285,18 @@ extension Engine {
             }.mapValues(translated)
             let members = Set(allowed).union(workspace.floating.keys)
             if let id = workspace.state.focused, !members.contains(id) { workspace.state.focused = allowed.first }
+            if case .off(var kept) = workspace.grid {
+                let floated = Set(workspace.floating.keys)
+                _ = Model.reconcile(
+                    &kept,
+                    kept.columns.flatMap { $0 }.filter { floated.contains($0) },
+                    policy: modelPolicy(on: monitor)
+                )
+                if let focused = kept.focused, !floated.contains(focused) {
+                    kept.focused = kept.columns.first?.first
+                }
+                workspace.grid = .off(kept: kept)
+            }
             if let info = store.monitor(with: monitor) {
                 releaseStaleLayoutPins(in: (info, workspace))
             }

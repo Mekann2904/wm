@@ -1315,7 +1315,7 @@ extension SelfTest {
         )
         var second = WorkspaceState()
         second.columns = [[20]]
-        check(store.install(workspaces: [(1, WorkspaceState(), [:]), (2, second, [:])], activeID: 2, for: 1))
+        check(store.install(workspaces: [(1, WorkspaceState(), [:], nil), (2, second, [:], nil)], activeID: 2, for: 1))
         store.replaceMonitorsPreservingContexts([])
         check(store.monitors.map(\.id) == [1], "an empty monitor list is a transient, not a removal")
         check(store.workspaceIDs(for: 1) == [1, 2], "the transient keeps workspaces")

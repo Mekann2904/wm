@@ -62,16 +62,47 @@ extension Engine {
     private func workspaceSnapshot(
         _ workspace: Workspace,
         state: WorkspaceState,
-        floating: [StatePersistence.FloatingPlacement]
+        floating: [StatePersistence.FloatingPlacement],
+        keptGrid: WorkspaceState?
     ) -> StatePersistence.WorkspaceSnapshot {
         StatePersistence.WorkspaceSnapshot(
             id: workspace.id,
             state: state,
             floating: floating,
+            keptGrid: keptGrid,
             graftedFrom: workspace.graftedFrom,
             graftedOriginID: workspace.graftedOriginID,
             wasActiveOnOrigin: workspace.wasActiveOnOrigin ? true : nil
         )
+    }
+
+    /// The layout an off workspace returns with, as the file keeps it. A column window the
+    /// workspace does not float is a hole the return cannot fill, so it is dropped; the kept
+    /// focus and page then name a window the kept columns still hold, as the file's rules ask.
+    private func keptGridSnapshot(
+        of workspace: Workspace,
+        floating: [StatePersistence.FloatingPlacement],
+        on monitor: MonitorId
+    ) -> WorkspaceState? {
+        guard case .off(let kept) = workspace.grid else { return nil }
+        var reconciled = kept
+        let floated = Set(floating.map(\.id))
+        _ = Model.reconcile(
+            &reconciled,
+            reconciled.columns.flatMap { $0 }.filter { floated.contains($0) },
+            policy: modelPolicy(on: monitor)
+        )
+        if let focused = reconciled.focused,
+            !reconciled.columns.contains(where: { $0.contains(focused) })
+        {
+            reconciled.focused = reconciled.columns.first?.first
+        }
+        if let displayed = reconciled.displayedPage,
+            !reconciled.columns.contains(where: { $0.contains(displayed.anchorWindow) })
+        {
+            reconciled.displayedPage = nil
+        }
+        return reconciled
     }
 
     private static func reinstateGraftMarkers(
@@ -106,9 +137,6 @@ extension Engine {
                     disposition = .naturallyFloating
                 }
             }
-            // state.json carries no grid mode yet, so a window that floats because its grid was
-            // off comes back as a user float, on the grid its workspace returns with.
-            if disposition == .gridOffFloating { disposition = .userFloating }
             return StatePersistence.FloatingPlacement(id: id, disposition: disposition, frame: frame)
         }
 
@@ -123,12 +151,15 @@ extension Engine {
                 index == active || !workspace.state.columns.isEmpty || !workspace.floating.isEmpty
             }
             let workspaces = kept.map { index, workspace in
-                workspaceSnapshot(
+                let floating = workspace.floating.compactMap { id, frame in
+                    floatingPlacement(id: id, frame: frame)
+                }.sorted { $0.id < $1.id }
+                return workspaceSnapshot(
                     workspace,
                     state: workspace.state,
-                    floating: workspace.floating.compactMap { id, frame in
-                        floatingPlacement(id: id, frame: frame)
-                    }.sorted { $0.id < $1.id }
+                    floating: floating,
+                    keptGrid: keptGridSnapshot(
+                        of: workspace, floating: floating, on: monitor.id)
                 )
             }
             let pinned = pinnedPlacements.compactMap { id, placement -> StatePersistence.FloatingPlacement? in
@@ -178,7 +209,9 @@ extension Engine {
                     return workspaceSnapshot(
                         workspace,
                         state: state,
-                        floating: floating
+                        floating: floating,
+                        keptGrid: keptGridSnapshot(
+                            of: workspace, floating: floating, on: key.monitor)
                     )
                 }
                 let pinned = box.pinnedPlacements.compactMap { id, placement -> StatePersistence.FloatingPlacement? in
@@ -297,6 +330,22 @@ extension Engine {
             if let focused = updated.state.focused, !surviving.contains(focused) {
                 updated.state.focused = updated.state.columns.first?.first
             }
+            if let kept = workspace.keptGrid {
+                var filtered = kept
+                filtered.columns = kept.columns
+                    .map { $0.filter(columnSurvives) }
+                    .filter { !$0.isEmpty }
+                let floated = Set(updated.floating.map(\.id))
+                _ = Model.reconcile(
+                    &filtered,
+                    filtered.columns.flatMap { $0 }.filter { floated.contains($0) },
+                    policy: policy
+                )
+                if let focused = filtered.focused, !floated.contains(focused) {
+                    filtered.focused = filtered.columns.first?.first
+                }
+                updated.keptGrid = filtered
+            }
             for placement in updated.floating {
                 deferredModes[placement.id] = placement.disposition.tilingMode
             }
@@ -335,7 +384,7 @@ extension Engine {
         let frame = saved.monitorFrame
         let store = WorkspaceStore(monitors: [MonitorInfo(id: saved.monitorID, workArea: frame ?? Box(), frame: frame ?? Box(), uuid: saved.displayUUID)])
         guard store.install(workspaces: saved.workspaces.map {
-            ($0.id, $0.state, $0.floatingFrames)
+            ($0.id, $0.state, $0.floatingFrames, $0.keptGrid)
         }, activeID: saved.activeWorkspaceID, for: saved.monitorID) else { return false }
         Self.reinstateGraftMarkers(from: saved, in: store, for: saved.monitorID)
         let placements = saved.workspaces.flatMap(\.floating) + saved.pinned
@@ -487,7 +536,8 @@ extension Engine {
                 workspaces: plan.workspaces.map { (
                     $0.id,
                     $0.state,
-                    $0.floatingFrames.mapValues(translated)
+                    $0.floatingFrames.mapValues(translated),
+                    $0.keptGrid
                 ) },
                 activeID: monitorSnapshot.activeWorkspaceID,
                 for: monitor.id

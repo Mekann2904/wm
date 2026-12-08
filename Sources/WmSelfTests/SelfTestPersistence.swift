@@ -491,8 +491,8 @@ extension SelfTest {
         check(
             store.install(
                 workspaces: [
-                    (1, WorkspaceState(), [:]),
-                    (1, WorkspaceState(), [:])
+                    (1, WorkspaceState(), [:], nil),
+                    (1, WorkspaceState(), [:], nil)
                 ],
                 activeID: 1,
                 for: 7
@@ -502,8 +502,8 @@ extension SelfTest {
         check(
             store.install(
                 workspaces: [
-                    (1, WorkspaceState(), [:]),
-                    (4, WorkspaceState(), [:])
+                    (1, WorkspaceState(), [:], nil),
+                    (4, WorkspaceState(), [:], nil)
                 ],
                 activeID: 4,
                 for: 7
@@ -518,8 +518,8 @@ extension SelfTest {
         check(
             store.install(
                 workspaces: [
-                    (2, second, [30: Box(x: 1, y: 2, width: 3, height: 4)]),
-                    (3, third, [:])
+                    (2, second, [30: Box(x: 1, y: 2, width: 3, height: 4)], nil),
+                    (3, third, [:], nil)
                 ],
                 activeID: 2,
                 for: 7
@@ -533,6 +533,23 @@ extension SelfTest {
             "reinstall restores floating frames"
         )
         check(store.activeWorkspace(for: 7)?.id == 2, "reinstall restores active workspace")
+
+        let kept = WorkspaceState(columns: [[40]], focused: 40)
+        check(
+            store.install(
+                workspaces: [
+                    (6, WorkspaceState(focused: 40), [40: Box(x: 5, y: 6, width: 7, height: 8)], kept)
+                ],
+                activeID: 6,
+                for: 7
+            ) == true,
+            "install accepts a workspace whose grid is off"
+        )
+        check(
+            !store.workspaces(for: 7)[0].grid.isOn
+                && store.workspaces(for: 7)[0].grid.kept == kept,
+            "install carries the grid and the layout it returns with"
+        )
     }
 
     mutating func restorePlanRules() {
@@ -650,7 +667,7 @@ extension SelfTest {
             guard
                 store.install(
                     workspaces: plan.workspaces.map {
-                        ($0.id, $0.state, $0.floatingFrames)
+                        ($0.id, $0.state, $0.floatingFrames, $0.keptGrid)
                     },
                     activeID: monitorSnapshot.activeWorkspaceID,
                     for: monitor.id)
@@ -713,6 +730,221 @@ extension SelfTest {
         check(
             blind.states.first?.pageGroups.map(\.firstColumn) == [1],
             "a blind restore keeps the page group whose columns it cannot see"
+        )
+    }
+
+    /// A state.json the build before the grid wrote: version 10, no `keptGrid`, and no
+    /// `gridOffFloating` value anywhere.
+    mutating func aStateFileFromBeforeTheGridModeRestoresWithTheGridOn() {
+        let fixture = #"{"focusedWindowID":11,"lastApplied":[{"box":{"height":750,"width":497,"x":0,"y":0},"id":10}],"monitors":[{"activeWorkspaceID":1,"monitorID":7,"pinned":[],"workspaces":[{"floating":[],"id":1,"state":{"columns":[[10],[11]],"focused":11,"nextGroupId":1,"pageGroups":[],"viewport":0}}]}],"savedAt":1,"version":10}"#
+        guard let data = fixture.data(using: .utf8),
+            let decoded = StatePersistenceMigration.decode(data)
+        else {
+            check(false, "a version 10 file from before the grid decodes")
+            return
+        }
+        check(StatePersistence.isValid(decoded), "the pre-grid file is a valid snapshot")
+        check(
+            decoded.monitors[0].workspaces.allSatisfy { $0.keptGrid == nil },
+            "a file that carries no kept layout decodes with every workspace on the grid"
+        )
+
+        let monitor = Self.isolatedDisplay(7, x: 0)
+        let engine = Self.engineFixture(monitors: [monitor])
+        engine.nativeSpaceSession = nil
+        engine.activeSpaceID = nil
+        engine.spaceOfDisplay = [:]
+        engine.applier.onWrite = { _, _, _ in true }
+        let first = Self.isolatedRecord(10, on: monitor, space: 0)
+        let second = Self.isolatedRecord(11, on: monitor, space: 0)
+        engine.catalog.readScan = { known, _ in
+            WindowCatalog.Scan(
+                knownAtScanStart: known, seen: [10, 11], frameUpdates: [:],
+                discovered: [first, second], observedAt: CFAbsoluteTimeGetCurrent(),
+                offScreen: [], listed: [10, 11])
+        }
+        check(engine.restore(from: decoded), "the pre-grid file restores into the daemon")
+        guard let workspace = engine.store.activeWorkspace(for: monitor.id) else { return }
+        check(
+            workspace.grid.isOn && workspace.state.columns == [[10], [11]],
+            "the workspace comes back on the grid with its columns and its focus"
+        )
+        check(workspace.state.focused == 11, "the focus the file saved comes back")
+        check(
+            workspace.floating.isEmpty && first.tilingMode == .tiled && second.tilingMode == .tiled,
+            "no window comes back floating because of a grid the file never had"
+        )
+    }
+
+    mutating func aKeptLayoutThatDisagreesWithItsFloatsIsRejected() {
+        func good() -> StatePersistence.Snapshot {
+            let workspace = StatePersistence.WorkspaceSnapshot(
+                id: 1,
+                state: WorkspaceState(focused: 10),
+                floating: [
+                    .init(
+                        id: 10, disposition: .gridOffFloating,
+                        frame: Box(x: 0, y: 0, width: 100, height: 100)),
+                    .init(
+                        id: 11, disposition: .gridOffFloating,
+                        frame: Box(x: 100, y: 0, width: 100, height: 100)),
+                    .init(
+                        id: 12, disposition: .gridOffFloating,
+                        frame: Box(x: 200, y: 0, width: 100, height: 100)),
+                ],
+                keptGrid: WorkspaceState(columns: [[10], [11]], focused: 11)
+            )
+            return StatePersistence.Snapshot(
+                monitors: [.init(monitorID: 7, activeWorkspaceID: 1, workspaces: [workspace])],
+                focusedWindowID: 11)
+        }
+        let valid = good()
+        check(
+            StatePersistence.rejection(of: valid) == nil,
+            "a kept layout that agrees with its floats is accepted")
+
+        var offGridColumn = valid
+        offGridColumn.monitors[0].workspaces[0].state.columns = [[99]]
+        check(
+            StatePersistence.rejection(of: offGridColumn) != nil,
+            "a workspace whose grid is off cannot lay out a live column")
+
+        var noFloat = valid
+        noFloat.monitors[0].workspaces[0].floating.removeAll { $0.id == 11 }
+        check(
+            StatePersistence.rejection(of: noFloat)?.contains("11") == true,
+            "a kept column whose window does not float is rejected")
+
+        var keptFocus = valid
+        keptFocus.monitors[0].workspaces[0].keptGrid?.focused = 12
+        check(
+            StatePersistence.rejection(of: keptFocus) != nil,
+            "a kept focus on a window outside the kept columns is rejected")
+
+        var keptPage = valid
+        keptPage.monitors[0].workspaces[0].keptGrid?.displayedPage =
+            DisplayedPage(anchorWindow: 12, columnCount: 1)
+        check(
+            StatePersistence.rejection(of: keptPage) != nil,
+            "a kept page anchored outside the kept columns is rejected")
+
+        var emptyColumn = valid
+        emptyColumn.monitors[0].workspaces[0].keptGrid?.columns.append([])
+        check(
+            StatePersistence.rejection(of: emptyColumn) != nil,
+            "a kept layout with an empty column is rejected")
+
+        let path = NSTemporaryDirectory() + "wm-grid-kept-\(UUID().uuidString).json"
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        check(StatePersistence.save(valid, to: path), "the agreeing kept layout lands in state.json")
+        let cases: [(String, StatePersistence.Snapshot)] = [
+            ("live column", offGridColumn), ("unfloated column", noFloat),
+            ("focus", keptFocus), ("page", keptPage), ("empty column", emptyColumn),
+        ]
+        for (name, snapshot) in cases {
+            check(!StatePersistence.save(snapshot, to: path), "a kept \(name) disagreement is never written")
+            guard let data = try? JSONEncoder().encode(snapshot) else {
+                check(false, "the kept \(name) fixture encodes")
+                continue
+            }
+            try? data.write(to: URL(fileURLWithPath: path))
+            check(
+                StatePersistence.load(from: path) == nil,
+                "a state.json whose kept \(name) disagrees is not restored")
+        }
+    }
+
+    /// A click on a free window is the workspace's focus, and the grid can turn off while it is
+    /// there. The kept layout has no column for it, so the file keeps the focus on a window its
+    /// columns do hold rather than refuse the whole snapshot.
+    mutating func aFreeWindowInFocusStillLetsAnOffWorkspaceSaveItsFile() {
+        let monitor = Self.isolatedDisplay(994, x: 994_000)
+        let engine = Self.engineFixture(monitors: [monitor])
+        engine.applier.onWrite = { _, _, _ in true }
+        let tiled = Self.isolatedRecord(994_001, on: monitor, space: 0)
+        let free = Self.isolatedRecord(994_002, on: monitor, space: 0)
+        free.tilingMode = .userFloating
+        free.frame = Box(x: monitor.frame.x + 300, y: 120, width: 320, height: 240)
+        for record in [tiled, free] { engine.catalog.register(record) }
+        let workspace = engine.store.activeWorkspace(for: monitor.id)!
+        Model.insert(&workspace.state, tiled.windowID, nil, policy: engine.modelPolicy(on: monitor.id))
+        workspace.floating[free.windowID] = free.frame
+        check(engine.requestFocus(free.windowID).didApply, "fixture: a free window takes the focus")
+        defer { FocusController.cancelPendingFocus() }
+        check(
+            workspace.state.focused == free.windowID,
+            "fixture: the workspace remembers the free window it focuses"
+        )
+        check(
+            engine.setGrid(.off, monitorID: monitor.id) == .applied,
+            "fixture: the grid of the workspace turns off with a free window in focus"
+        )
+        check(
+            workspace.state.focused == free.windowID,
+            "turning the grid off keeps the focus on the free window"
+        )
+        let snapshot = engine.snapshotForPersistence()
+        check(
+            StatePersistence.rejection(of: snapshot) == nil,
+            "an off workspace focused on a free window is still a valid snapshot"
+        )
+        check(
+            snapshot.monitors.first?.workspaces.first?.keptGrid?.focused == tiled.windowID,
+            "the file keeps the kept focus on a window the kept columns hold"
+        )
+        let path = NSTemporaryDirectory() + "wm-grid-free-focus-\(UUID().uuidString).json"
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        check(
+            StatePersistence.save(snapshot, to: path),
+            "and the file lands, so the mode is not lost to a refused save"
+        )
+    }
+
+    /// A daemon whose state.json cannot be read rebuilds from the windows, and a rebuild knows
+    /// no grid: every window is a column of a workspace that is on it.
+    mutating func afterARestartAnOffWorkspaceComesBackWithItsGridOnWhenTheFileCouldNotBeRead() {
+        let monitor = Self.isolatedDisplay(909, x: 103_000)
+        let ids: [WindowId] = [909_001, 909_002]
+        let records = ids.map { Self.isolatedRecord($0, on: monitor, space: 0) }
+        let previous = StatePersistence.testPathOverride
+        let path = NSTemporaryDirectory() + "wm-grid-corrupt-\(UUID().uuidString).json"
+        StatePersistence.testPathOverride = path
+        defer {
+            StatePersistence.testPathOverride = previous
+            try? FileManager.default.removeItem(atPath: path)
+        }
+        try? Data("{ not a snapshot".utf8).write(to: URL(fileURLWithPath: path))
+        check(StatePersistence.load() == nil, "a state file that does not decode is not restored")
+
+        let engine = Self.engineFixture(monitors: [monitor])
+        engine.nativeSpaceSession = nil
+        engine.activeSpaceID = nil
+        engine.spaceOfDisplay = [:]
+        engine.applier.onWrite = { _, _, _ in true }
+        engine.catalog.readScan = { known, _ in
+            WindowCatalog.Scan(
+                knownAtScanStart: known, seen: Set(ids), frameUpdates: [:],
+                discovered: records, observedAt: CFAbsoluteTimeGetCurrent(),
+                offScreen: [], listed: Set(ids))
+        }
+        check(
+            engine.restoreOrRebuild() == false,
+            "a daemon with an unreadable state file rebuilds from the windows")
+        guard let workspace = engine.store.activeWorkspace(for: monitor.id) else { return }
+        check(
+            workspace.grid.isOn,
+            "the rebuilt workspace is on the grid, since the file that said off is gone")
+        check(
+            workspace.state.columns.count == 1 && Set(workspace.state.columns[0]) == Set(ids),
+            "the windows come back as columns of the layout"
+        )
+        check(
+            workspace.floating.isEmpty && records.allSatisfy { $0.tilingMode == .tiled },
+            "no rebuilt window says it floated or waits free"
+        )
+        check(
+            engine.snapshotForPersistence().monitors.first?.workspaces.first?.keptGrid == nil,
+            "the rebuilt state saves on the grid, with no kept layout"
         )
     }
 }

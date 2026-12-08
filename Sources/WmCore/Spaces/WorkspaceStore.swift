@@ -176,9 +176,11 @@ public final class WorkspaceStore {
         return list.last { $0.id < id }?.id
     }
 
+    /// Installs a workspace list whole. A workspace whose `keptGrid` is set is off the grid and
+    /// carries the layout it returns with; nil installs it on the grid.
     @discardableResult
     public func install(
-        workspaces entries: [(id: Int, state: WorkspaceState, floating: [WindowId: Box])],
+        workspaces entries: [(id: Int, state: WorkspaceState, floating: [WindowId: Box], keptGrid: WorkspaceState?)],
         activeID: Int,
         for monitor: MonitorId
     ) -> Bool {
@@ -193,6 +195,7 @@ public final class WorkspaceStore {
                 let workspace = Workspace(id: entry.id)
                 workspace.state = entry.state
                 workspace.floating = entry.floating
+                workspace.grid = entry.keptGrid.map { .off(kept: $0) } ?? .on
                 return workspace
             }
         workspacesByMonitor[monitor] = installed

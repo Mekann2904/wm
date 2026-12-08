@@ -433,7 +433,7 @@ WmCore	Spaces	plugin	func	WorkspaceStore.audit	public func audit() -> AuditRepor
 WmCore	Spaces	plugin	func	WorkspaceStore.ensureWorkspace	@discardableResult public func ensureWorkspace(id: Int, for monitor: MonitorId) -> Workspace?
 WmCore	Spaces	plugin	func	WorkspaceStore.index	public func index(ofWorkspace id: Int, for monitor: MonitorId) -> Int?
 WmCore	Spaces	plugin	init	WorkspaceStore.init	public init(monitors: [MonitorInfo])
-WmCore	Spaces	plugin	func	WorkspaceStore.install	@discardableResult public func install(workspaces entries: [(id: Int, state: WorkspaceState, floating: [WindowId: Box])], activeID: Int, for monitor: MonitorId) -> Bool
+WmCore	Spaces	plugin	func	WorkspaceStore.install	@discardableResult public func install(workspaces entries: [(id: Int, state: WorkspaceState, floating: [WindowId: Box], keptGrid: WorkspaceState?)], activeID: Int, for monitor: MonitorId) -> Bool
 WmCore	Spaces	plugin	func	WorkspaceStore.monitor	public func monitor(at point: Point, inFrame frames: Bool = false) -> MonitorInfo?
 WmCore	Spaces	plugin	func	WorkspaceStore.monitor	public func monitor(with id: MonitorId) -> MonitorInfo?
 WmCore	Spaces	plugin	var	WorkspaceStore.monitors	public private(set) var monitors: [MonitorInfo]

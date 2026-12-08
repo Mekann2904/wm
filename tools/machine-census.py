@@ -7,9 +7,10 @@ USAGE = """machine-census.py: one row of machine code per function, with its cal
 
 The input is the text of `xcrun otool -tvV <binary>` piped through `xcrun
 swift-demangle`, so every label and every call target carries its Swift name. It
-is read from a file or from stdin. A label is a line that ends with a colon and
-does not start with a slash; an instruction is a line that starts with the
-address otool prints, a tab, and the disassembly.
+is read from a file or from stdin. The first line otool prints is the binary's
+path and is skipped. A label is a line that ends with a colon and does not start
+with a slash; an instruction is a line that starts with the address otool
+prints, a tab, and the disassembly.
 
 A call site is an instruction that transfers control out of its own function:
 `bl`, `blr`, `br`, and the unconditional `b` whose target lies outside the
@@ -150,9 +151,14 @@ def branch(body):
 def parse(text):
     functions = []
     current = None
+    header = True
     for raw in text.splitlines():
         if not raw.strip() or SECTION.match(raw):
             continue
+        if header:
+            header = False
+            if raw.endswith(":") and not SECTION.match(raw):
+                continue
         m = INSTRUCTION.match(raw)
         if m:
             if current is not None:
@@ -164,7 +170,7 @@ def parse(text):
     return functions
 
 
-def measure(function, rules):
+def measure(function, rules, tally):
     counts = {name: 0 for name in CLASSES}
     branches = {name: 0 for name in BRANCHES}
     targets = {}
@@ -191,6 +197,7 @@ def measure(function, rules):
         counts[classify(name, rules)] += 1
         if name:
             targets[name] = targets.get(name, 0) + 1
+            tally[name] = tally.get(name, 0) + 1
     row = {"name": function["name"], "instructions": len(code), "calls": calls,
            "tail": tail}
     row.update(counts)
@@ -227,7 +234,7 @@ def census(text, own):
     rows = []
     tally = {}
     for function in functions:
-        row = measure(function, rules)
+        row = measure(function, rules, tally)
         if row is None:
             rows.append({"name": function["name"], "instructions": 0, "calls": 0,
                          "tail": 0, **{name: 0 for name in CLASSES},
@@ -235,9 +242,6 @@ def census(text, own):
                          **{name + "_per_1k": 0.0 for name in CLASSES}})
             continue
         row["targets"] = top_targets(function, 12)
-        for entry in row["targets"]:
-            total, name = entry.split("x", 1)
-            tally[name] = tally.get(name, 0) + int(total)
         rows.append(row)
     return rows, sorted(tally.items(), key=lambda item: (-item[1], item[0]))
 
@@ -360,6 +364,13 @@ _main:
 """
 
 
+WIDE = """wide:
+(__TEXT,__text) section
+Wide.many() -> ():
+""" + "".join("00000001000%05x\tbl\t0x100000200 ; symbol stub for: Swift.T%d.f() -> ()\n" % (index * 4, index)
+             for index in range(14)) + "0000000100000038\tret\n"
+
+
 def self_test():
     checks = []
 
@@ -437,6 +448,11 @@ def self_test():
     check("summary totals sum the rows",
           [totals(rows)[name] for name in ("functions", "instructions", "calls", "arc")],
           [2, 19, 13, 2])
+    wide_rows, wide_tally = census(WIDE, own)
+    check("the twelve-target list of a function stops at twelve",
+          [wide_rows[0]["targets"].__len__(), wide_rows[0]["calls"]], [12, 14])
+    check("the whole-binary tally keeps the targets below a function's twelve",
+          [sum(sites for _name, sites in wide_tally), len(wide_tally)], [14, 14])
     check("the whole-binary targets are the per-function ones added up",
           [tally[0], tally[1]], [("_swift_bridgeObjectRelease", 2),
                                  ("Foundation.URL.standardized", 1)])

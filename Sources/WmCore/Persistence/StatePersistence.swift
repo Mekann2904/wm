@@ -247,6 +247,14 @@ enum StatePersistence {
                             "workspace \(workspace.id) keeps a page anchored on the window \(displayed.anchorWindow) outside the kept columns"
                     }
                 }
+                if workspace.keptGrid == nil,
+                    let floating = workspace.floating.first(where: {
+                        $0.disposition == .gridOffFloating
+                    })
+                {
+                    return
+                        "workspace \(workspace.id) floats the window \(floating.id) because of a grid that is on"
+                }
                 if let focused = workspace.state.focused,
                     !tiled.contains(focused), !workspace.floating.contains(where: { $0.id == focused })
                 { return "workspace \(workspace.id) focuses the absent window \(focused)" }

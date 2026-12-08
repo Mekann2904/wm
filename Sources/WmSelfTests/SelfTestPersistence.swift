@@ -854,6 +854,41 @@ extension SelfTest {
         }
     }
 
+    /// A window floats because a grid is off, so a file that says a window floats for that
+    /// reason on a workspace whose grid is on asks the restore for a state the engine forbids.
+    mutating func aFileThatFloatsAWindowBecauseOfAGridThatIsOnIsRefused() {
+        let onTheGrid = StatePersistence.WorkspaceSnapshot(
+            id: 1,
+            state: WorkspaceState(columns: [[10]], focused: 10),
+            floating: [
+                .init(
+                    id: 11, disposition: .gridOffFloating,
+                    frame: Box(x: 100, y: 0, width: 100, height: 100))
+            ]
+        )
+        let snapshot = StatePersistence.Snapshot(
+            monitors: [.init(monitorID: 7, activeWorkspaceID: 1, workspaces: [onTheGrid])],
+            focusedWindowID: 10)
+        let rejection = StatePersistence.rejection(of: snapshot)
+        check(
+            rejection?.contains("workspace 1") == true && rejection?.contains("window 11") == true,
+            "a file that floats a window because of a grid that is on is refused, naming the window"
+        )
+
+        var offTheGrid = onTheGrid
+        offTheGrid.state = WorkspaceState(focused: 11)
+        offTheGrid.keptGrid = WorkspaceState(columns: [[11]])
+        check(
+            StatePersistence.rejection(
+                of: StatePersistence.Snapshot(
+                    monitors: [
+                        .init(monitorID: 7, activeWorkspaceID: 1, workspaces: [offTheGrid])
+                    ],
+                    focusedWindowID: 11)) == nil,
+            "the same window on a workspace whose grid is off, with its kept layout and no live column, is accepted"
+        )
+    }
+
     /// A click on a free window is the workspace's focus, and the grid can turn off while it is
     /// there. The kept layout has no column for it, so the file keeps the focus on a window its
     /// columns do hold rather than refuse the whole snapshot.

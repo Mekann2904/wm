@@ -248,6 +248,7 @@ public struct SelfTest {
         test.theGridModeItsLayoutAndTheFreeFramesSurviveARestart()
         test.aStateFileFromBeforeTheGridModeRestoresWithTheGridOn()
         test.aKeptLayoutThatDisagreesWithItsFloatsIsRejected()
+        test.aFileThatFloatsAWindowBecauseOfAGridThatIsOnIsRefused()
         test.anOffWorkspaceParkedWithItsSpaceComesBackOffTheGrid()
         test.aWindowThatDiedWhileTheGridWasOffLeavesTheKeptLayout()
         test.afterARestartAnOffWorkspaceComesBackWithItsGridOnWhenTheFileCouldNotBeRead()

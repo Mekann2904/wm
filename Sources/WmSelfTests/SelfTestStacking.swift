@@ -36,6 +36,34 @@ extension SelfTest {
             "an app is never a system prompt owner"
         )
     }
+
+    /// A grid cascade lands its windows in one stack, so the engine raises the windows in the
+    /// order it stacked them rather than in the order the window server happens to show them.
+    mutating func theCascadeRaisesItsStackInSlotOrder() {
+        let onScreen: [WindowId: pid_t] = [1: 10, 2: 11, 3: 12, 4: 13]
+        let order: [WindowId] = [4, 1, 3]
+        let pass = StackingPass.inOrder(order, onScreen: onScreen)
+        check(
+            pass.map(\.id) == order,
+            "the cascade raise keeps the slot order it is given, not the window server's"
+        )
+        check(
+            pass.map(\.pid) == [13, 10, 12],
+            "every window of the pass names the process that owns it"
+        )
+        check(
+            pass.allSatisfy { $0.tiled == nil && !$0.systemPrompt },
+            "a cascade raise claims nothing about a window being tiled or a system prompt"
+        )
+        check(
+            StackingPass.inOrder([4, 9, 1], onScreen: onScreen).map(\.id) == [4, 1],
+            "a window the window server does not show is skipped"
+        )
+        check(
+            StackingPass.inOrder([], onScreen: onScreen).isEmpty,
+            "an empty stack raises nothing"
+        )
+    }
 }
 
 extension SelfTest {

@@ -365,6 +365,7 @@ public struct SelfTest {
         test.wallpaperPrewarmRules()
         test.permissionBrokerRules()
         test.stackingPassRules()
+        test.theCascadeRaisesItsStackInSlotOrder()
         test.viewportDirectionRules()
         test.panelMultiSlotCycle()
         test.panelReloadReconcilesSlots()

@@ -152,7 +152,7 @@ extension Engine {
             workspace.floating[id] = box
         }
         relayout(monitor: monitor, animated: false)
-        raise(order)
+        raiseInOrder(order)
     }
 
     func turnGridOn(monitor: MonitorInfo, workspace: Workspace) {

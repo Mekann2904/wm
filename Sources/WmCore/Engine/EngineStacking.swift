@@ -16,6 +16,16 @@ enum StackingPass {
             return surface.systemPrompt
         }.reversed()
     }
+
+    /// The pass that raises the given windows in the order given, back to front, for a caller
+    /// whose order is the one it stacked: a window the window server does not show is skipped.
+    /// Pure.
+    static func inOrder(_ order: [WindowId], onScreen: [WindowId: pid_t]) -> [Surface] {
+        order.compactMap { id in
+            guard let pid = onScreen[id] else { return nil }
+            return Surface(id: id, pid: pid, tiled: nil, systemPrompt: false)
+        }
+    }
 }
 
 extension Engine {
@@ -82,6 +92,24 @@ extension Engine {
             frontToBack.append(.init(id: snapshot.id, pid: snapshot.pid, tiled: nil, systemPrompt: false))
         }
         raise(frontToBack.reversed(), elements: elements, caller: "edge")
+    }
+
+    /// Raises the given windows in the order given, back to front, so the last one ends on top
+    /// even where the window server had an earlier one above it. The grid cascade stacks the same
+    /// windows in the same order, so each one keeps the title bar it was given.
+    func raiseInOrder(_ windows: [WindowId]) {
+        guard !windows.isEmpty,
+            let snapshots = AXKernel.windowList([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+        else { return }
+        var elements: [WindowId: AXUIElement] = [:]
+        var onScreen: [WindowId: pid_t] = [:]
+        for snapshot in snapshots {
+            guard snapshot.onScreen, snapshot.layer == 0, snapshot.pid > 0, snapshot.pid != getpid()
+            else { continue }
+            elements[snapshot.id] = catalog.records[snapshot.id]?.element
+            onScreen[snapshot.id] = snapshot.pid
+        }
+        raise(StackingPass.inOrder(windows, onScreen: onScreen), elements: elements, caller: "cascade")
     }
 
     private func raise(

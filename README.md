@@ -82,6 +82,13 @@ Plugin commands are `<plugin>:<verb>`, as in `wallpaper:toggle` and `launcher:do
 
 Every command takes `--config PATH` as its first two arguments. Only `daemon` and `bar` read `PATH`. `--config` is read only at the front. `--config` without `PATH` prints the usage line to stderr and exits with 2.
 
+`wm grid` turns tiling off for the workspace of the display under the pointer. Every window then floats where you put it, as on a plain Mac, and the layout waits in `state.json` with its order. The next `wm grid` brings that layout back, and a window opened while the grid was off becomes a column at the end. Off the grid a window may hang past any display edge, as long as a 24-point strip of it stays on the display. Bind it to Caps Lock in `[binds]`:
+
+```toml
+[binds]
+caps-lock = "grid toggle"
+```
+
 The daemon uses `~/Library/Application Support/mac-overflow-overview/`:
 
 - `ipc.sock`: the socket of the CLI

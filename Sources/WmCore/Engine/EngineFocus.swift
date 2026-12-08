@@ -130,7 +130,11 @@ extension Engine {
         // takes it back, so a fresh target never pays for the Launch Services read.
         let frontPid: pid_t?
         if let target, target == focusedWindowID {
-            frontPid = frontmostPid?() ?? currentFrontmostPid()
+            if let frontmostPid {
+                frontPid = frontmostPid()
+            } else {
+                frontPid = currentFrontmostPid()
+            }
         } else {
             frontPid = nil
         }

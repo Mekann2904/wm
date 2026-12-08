@@ -2689,6 +2689,10 @@ extension SelfTest {
         engine.readFrontmostPid = { reads += 1; return 995_001 }
         check(engine.focusWindow(at: heldPoint, surfaces: { [] }) == nil && reads == 2,
               "follow mouse: the held window whose app is frontmost is left alone")
+        engine.followMouseProbe = nil
+        check(engine.focusWindow(at: heldPoint, surfaces: { [] }, frontmostPid: { nil }) == nil
+                && reads == 2,
+              "follow mouse: a frontmost read that answers nil keeps the no-op without the live read")
     }
 
     mutating func pointerPollSkipsStillState() {

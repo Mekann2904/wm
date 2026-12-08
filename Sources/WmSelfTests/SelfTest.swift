@@ -414,6 +414,7 @@ public struct SelfTest {
         test.workspaceGhostLandingPrune()
         test.foreignPruneDestroysTheEmptiedInactiveWorkspace()
         test.spacePruneRules()
+        test.workspacePlacementTakesTheLastOwner()
         test.spaceFlipClassificationRules()
         test.nativeSpaceSwitchRoundTrip()
         test.nativeSpaceWithoutASavedWidthRestoresTheConfiguredDockWidth()

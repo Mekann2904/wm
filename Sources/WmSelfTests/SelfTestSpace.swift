@@ -100,6 +100,25 @@ extension SelfTest {
         )
     }
 
+    mutating func workspacePlacementTakesTheLastOwner() {
+        let monitor = MonitorInfo(
+            id: 1,
+            workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+            frame: Box(x: 0, y: 0, width: 1000, height: 800)
+        )
+        let store = WorkspaceStore(monitors: [monitor])
+        store.ensureWorkspace(id: 2, for: monitor.id)
+        for index in 0...1 {
+            let workspace = store.workspaces(for: monitor.id)[index]
+            workspace.state.columns = [[7]]
+            workspace.floating[7] = Box(x: 0, y: 0, width: 100, height: 100)
+        }
+        check(
+            store.tiledLocation(of: 7)?.index == 1 && store.floatingLocation(of: 7)?.index == 1,
+            "placement: the last workspace that holds a window answers its placement"
+        )
+    }
+
     mutating func spaceFlipClassificationRules() {
         let map: [MonitorId: Int] = [1: 3, 11: 334]
         check(

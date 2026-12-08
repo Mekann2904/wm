@@ -233,6 +233,7 @@ public struct SelfTest {
         test.aGridCommandOnASuspendedDisplayIsRefused()
         test.aGridCommandDuringAGestureChangesNothing()
         test.aWindowThatFloatedBeforeTheToggleKeepsItsFrameAcrossTheRoundTrip()
+        test.aReturnedLayoutFocusesAColumnWhenAFreeWindowHeldTheFocus()
         test.theFreeFramesOfAnOffWorkspaceSurviveASwitchAwayAndBack()
         test.shutdownLeavesAFreeWindowWhereItHangsWhileTheGridIsOff()
         test.aToggleLeavesTheOtherWorkspaceOfTheDisplayAlone()

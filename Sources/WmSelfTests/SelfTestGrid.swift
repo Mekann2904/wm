@@ -719,6 +719,44 @@ extension SelfTest {
         )
     }
 
+    /// The focus can sit on a free window when the grid turns off, so the kept layout names a
+    /// window beyond its columns. The layout that comes back still focuses a column, and the
+    /// keyboard focus stays on the free window because nothing asks to move it.
+    mutating func aReturnedLayoutFocusesAColumnWhenAFreeWindowHeldTheFocus() {
+        let fixture = gridFixture(971, x: 971_000, windows: [971_001, 971_002])
+        let engine = fixture.engine
+        let monitor = fixture.monitor
+        let workspace = fixture.workspace
+        let free = Self.isolatedRecord(971_003, on: monitor, space: 0)
+        free.tilingMode = .userFloating
+        let frame = Box(x: monitor.frame.x + 300, y: 120, width: 320, height: 240)
+        free.frame = frame
+        engine.catalog.register(free)
+        workspace.floating[free.windowID] = frame
+        check(engine.requestFocus(free.windowID).didApply, "fixture: a free window takes the focus")
+        defer { FocusController.cancelPendingFocus() }
+        check(
+            workspace.state.focused == free.windowID,
+            "fixture: the workspace remembers the free window it focuses")
+        check(
+            engine.setGrid(.off, monitorID: monitor.id) == .applied,
+            "fixture: the grid of the workspace turns off with a free window in focus")
+        check(
+            engine.setGrid(.on, monitorID: monitor.id) == .applied,
+            "the grid comes back with nothing opened meanwhile")
+        check(
+            workspace.state.focused == 971_001,
+            "the returned layout focuses the first window of its first column, not a free window (got \(workspace.state.focused.map(String.init) ?? "nil"))"
+        )
+        check(
+            workspace.state.columns.first?.first == 971_001
+                && workspace.floating[free.windowID] == frame,
+            "the free window is no column and still floats at its frame")
+        check(
+            engine.focusedWindowID == free.windowID,
+            "the keyboard focus stays on the free window, since no newcomer asks for it")
+    }
+
     mutating func theFreeFramesOfAnOffWorkspaceSurviveASwitchAwayAndBack() {
         let fixture = gridFixture(976, x: 976_000, windows: [976_001, 976_002])
         let engine = fixture.engine

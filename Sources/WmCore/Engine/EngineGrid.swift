@@ -227,7 +227,10 @@ extension Engine {
             candidate = workspace.state.focused.flatMap { newcomers.contains($0) ? $0 : nil }
                 ?? newcomers.first
         }
+        // The focus can be on a free window the toggle never made a column. The returned layout
+        // then focuses its first column, as every other repair of a layout does.
         restored.focused = candidate.flatMap { columns.contains($0) ? $0 : nil }
+            ?? restored.columns.first?.first
         for id in returning + newcomers {
             catalog.records[id]?.tilingMode = .tiled
             workspace.floating[id] = nil

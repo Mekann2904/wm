@@ -1,0 +1,255 @@
+import ApplicationServices
+import CoreGraphics
+import Foundation
+
+// Measures the active-border ring during one drag, from the window server's
+// committed geometry. Sample with `tests/runtime-ring-drag.sh`.
+//
+// Three failures look alike on screen and need different fixes, so the report
+// separates them:
+//   - wrong target: the ring sits around a window other than the dragged one
+//   - late: the ring is on the right window and trails it in time
+//   - starved: the ring steps instead of sliding, so no shift explains the offset
+// A ring that leaves the dragged window and comes back is the first kind, and no
+// amount of drawing or polling speed fixes it.
+
+struct Rect {
+    let id: Int
+    let pid: Int
+    let layer: Int
+    let origin: CGPoint
+    let size: CGSize
+
+    var maxX: Double { Double(origin.x) + Double(size.width) }
+    var maxY: Double { Double(origin.y) + Double(size.height) }
+}
+
+struct Frame {
+    let t: Double
+    let windows: [Rect]
+}
+
+struct Options {
+    var seconds = 6.0
+    var ringPid: Int = 0
+    var dragged = 0
+    var out = ""
+    var postDrag = false
+    var speed = 700.0
+}
+
+func fail(_ message: String) -> Never {
+    FileHandle.standardError.write(Data((message + "\n").utf8))
+    exit(2)
+}
+
+func parse() -> Options {
+    var options = Options()
+    var arguments = Array(CommandLine.arguments.dropFirst())
+    while !arguments.isEmpty {
+        let flag = arguments.removeFirst()
+        func value() -> String {
+            guard !arguments.isEmpty else { fail("\(flag) needs a value") }
+            return arguments.removeFirst()
+        }
+        switch flag {
+        case "--seconds": options.seconds = Double(value()) ?? options.seconds
+        case "--ring-pid": options.ringPid = Int(value()) ?? 0
+        case "--window": options.dragged = Int(value()) ?? 0
+        case "--out": options.out = value()
+        case "--post-drag": options.postDrag = true
+        case "--speed": options.speed = Double(value()) ?? options.speed
+        default: fail("unknown flag \(flag)")
+        }
+    }
+    return options
+}
+
+func onScreen() -> [Rect] {
+    guard let raw = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else {
+        return []
+    }
+    return raw.compactMap { info in
+        guard let id = info[kCGWindowNumber as String] as? Int,
+            let pid = info[kCGWindowOwnerPID as String] as? Int,
+            let dictionary = info[kCGWindowBounds as String] as? NSDictionary,
+            let rect = CGRect(dictionaryRepresentation: dictionary as CFDictionary)
+        else { return nil }
+        return Rect(id: id, pid: pid, layer: info[kCGWindowLayer as String] as? Int ?? 0,
+                    origin: rect.origin, size: rect.size)
+    }
+}
+
+func postDrag(from origin: CGPoint, speed: Double, seconds: Double) {
+    let steps = max(Int(seconds * 60), 2)
+    let step = speed / 60.0
+    guard let down = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown,
+                             mouseCursorPosition: origin, mouseButton: .left) else { return }
+    down.post(tap: .cghidEventTap)
+    var point = origin
+    for _ in 0..<steps {
+        point.x += step
+        guard let move = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDragged,
+                                 mouseCursorPosition: point, mouseButton: .left) else { return }
+        move.post(tap: .cghidEventTap)
+        Thread.sleep(forTimeInterval: 1.0 / 60.0)
+    }
+    guard let up = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp,
+                           mouseCursorPosition: point, mouseButton: .left) else { return }
+    up.post(tap: .cghidEventTap)
+}
+
+func median(_ values: [Double]) -> Double {
+    guard !values.isEmpty else { return 0 }
+    return values.sorted()[values.count / 2]
+}
+
+func percentile(_ values: [Double], _ share: Double) -> Double {
+    guard !values.isEmpty else { return 0 }
+    let ordered = values.sorted()
+    return ordered[min(ordered.count - 1, Int(Double(ordered.count) * share))]
+}
+
+// A ring is a daemon panel that wraps a window by at most the border and glow,
+// which defaults to 3 pt and stays under 40.
+func wrapping(panel: Rect, window: Rect) -> Bool {
+    let left = Double(window.origin.x - panel.origin.x)
+    let top = Double(window.origin.y - panel.origin.y)
+    let right = panel.maxX - window.maxX
+    let bottom = panel.maxY - window.maxY
+    let slack: Double = 40
+    return left >= 0 && left <= slack && top >= 0 && top <= slack
+        && right >= 0 && right <= slack && bottom >= 0 && bottom <= slack
+        && abs(left - right) <= slack && abs(top - bottom) <= slack
+}
+
+let options = parse()
+guard options.ringPid > 0 else { fail("--ring-pid is required; the wrapper resolves it from the daemon") }
+
+if options.postDrag {
+    guard AXIsProcessTrusted() else {
+        fail("--post-drag needs Accessibility for this process; drag by hand instead")
+    }
+    guard options.dragged != 0,
+        let target = onScreen().first(where: { $0.id == options.dragged })
+    else { fail("--post-drag needs --window ID of a window that is on screen") }
+    postDrag(from: CGPoint(x: target.origin.x + target.size.width / 2,
+                           y: target.origin.y + 12),
+             speed: options.speed, seconds: options.seconds)
+    exit(0)
+}
+
+var frames: [Frame] = []
+let deadline = Date().addingTimeInterval(options.seconds)
+let tap: Double = 1.0 / 120.0
+FileHandle.standardError.write(Data("drag the ringed window now, \(Int(options.seconds)) s\n".utf8))
+while Date() < deadline {
+    let started = CFAbsoluteTimeGetCurrent()
+    frames.append(Frame(t: started, windows: onScreen()))
+    let spent = CFAbsoluteTimeGetCurrent() - started
+    if spent < tap { Thread.sleep(forTimeInterval: tap - spent) }
+}
+guard frames.count > 8 else { fail("\(frames.count) samples; is the daemon running?") }
+
+let duration = frames.last!.t - frames.first!.t
+func lookup(_ frame: Frame, _ id: Int) -> Rect? { frame.windows.first { $0.id == id } }
+
+// The dragged window is the layer-0 window whose origin travels furthest, so the
+// tool does not need to be told which window the hand picked.
+var travel: [Int: Double] = [:]
+var seen: [Int: Int] = [:]
+for index in frames.indices {
+    for window in frames[index].windows where window.layer == 0 && window.pid != options.ringPid {
+        seen[window.id, default: 0] += 1
+        guard index > 0, let before = lookup(frames[index - 1], window.id) else { continue }
+        travel[window.id, default: 0] += Double(abs(window.origin.x - before.origin.x))
+            + Double(abs(window.origin.y - before.origin.y))
+    }
+}
+let dragged: Int
+if options.dragged != 0 {
+    dragged = options.dragged
+} else {
+    guard let best = travel.max(by: { $0.value < $1.value }), best.value > 8,
+        let count = seen[best.key], count * 2 > frames.count
+    else { fail("no window moved during the capture; drag the ringed window") }
+    dragged = best.key
+}
+
+// Which window the ring is around, sample by sample. The panel is a daemon
+// window that is not layer 0 and wraps something by the border size.
+var ringed: [Int?] = []
+for frame in frames {
+    var best: (id: Int, error: Double)?
+    for panel in frame.windows where panel.pid == options.ringPid && panel.layer != 0 {
+        for window in frame.windows where window.layer == 0 && window.pid != options.ringPid {
+            guard wrapping(panel: panel, window: window) else { continue }
+            let left = Double(window.origin.x - panel.origin.x)
+            let top = Double(window.origin.y - panel.origin.y)
+            let error = abs(left - 3) + abs(top - 3)
+            if best == nil || error < best!.error { best = (window.id, error) }
+        }
+    }
+    ringed.append(best?.id)
+}
+
+let matched = frames.indices.filter { ringed[$0] == dragged }
+let matchedShare = Double(matched.count) / Double(frames.count)
+var offTarget: [Int: Int] = [:]
+for id in ringed {
+    guard let id, id != dragged else { continue }
+    offTarget[id, default: 0] += 1
+}
+let worst = offTarget.max(by: { $0.value < $1.value })
+
+// The ring is drawn outside the window by the border size, so the difference of
+// their origins is constant with no lag. Take that constant out, and what is
+// left is the offset in points. Restrict to the samples where the ring is on the
+// dragged window, since a ring on another window has a different constant.
+var windowXs: [Double] = []
+var ringXs: [Double] = []
+for index in matched {
+    guard let panel = frames[index].windows.first(where: { $0.pid == options.ringPid && $0.layer != 0 }),
+        let window = lookup(frames[index], dragged)
+    else { continue }
+    windowXs.append(Double(window.origin.x))
+    ringXs.append(Double(panel.origin.x))
+}
+let differences = zip(ringXs, windowXs).map { $0 - $1 }
+let base = median(differences)
+let magnitudes = differences.map { abs($0 - base) }
+
+// Which shift, in samples, best lines the ring up with the window. A delivery
+// delay peaks here. A starved ring does not peak sharply, because it steps.
+var bestLag = 0
+var bestError = Double.infinity
+var curve: [(Int, Double)] = []
+if ringXs.count > 8 {
+    for lag in 0..<min(40, ringXs.count / 2) {
+        var total = 0.0
+        var count = 0
+        for index in lag..<ringXs.count {
+            total += abs(ringXs[index] - windowXs[index - lag])
+            count += 1
+        }
+        let error = total / Double(count)
+        curve.append((lag, error))
+        if error < bestError { bestError = error; bestLag = lag }
+    }
+}
+
+let stale = magnitudes.filter { $0 > 1 }.count
+let lagMs = Double(bestLag) * 1000.0 * duration / Double(max(frames.count - 1, 1))
+let curveText = curve.prefix(20).map { "\($0.0):\(String(format: "%.1f", $0.1))" }.joined(separator: " ")
+let report = [
+    "samples=\(frames.count) seconds=\(String(format: "%.2f", duration)) dragged_window=\(dragged) travel=\(String(format: "%.0f", travel[dragged] ?? 0))pt",
+    "ring_on_dragged_share=\(String(format: "%.0f", matchedShare * 100))% correct_samples=\(matched.count)",
+    worst.map { "ring_on_other_window=\($0.key) samples=\($0.value) distinct=\(offTarget.count)" } ?? "ring_on_other_window=none",
+    "offset_points p50=\(String(format: "%.1f", median(magnitudes))) p95=\(String(format: "%.1f", percentile(magnitudes, 0.95))) max=\(String(format: "%.1f", magnitudes.max() ?? 0)) stale_share=\(String(format: "%.0f", magnitudes.isEmpty ? 0 : 100.0 * Double(stale) / Double(magnitudes.count)))%",
+    "best_lag_ms=\(String(format: "%.1f", lagMs)) residual_at_best=\(String(format: "%.1f", bestError))pt",
+    "lag_curve \(curveText)",
+].joined(separator: "\n")
+print(report)
+if !options.out.isEmpty {
+    try? report.write(toFile: options.out, atomically: true, encoding: .utf8)
+}

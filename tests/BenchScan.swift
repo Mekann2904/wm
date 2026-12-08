@@ -1,3 +1,4 @@
+import ActiveBorder
 import AppKit
 import CoreGraphics
 import Foundation
@@ -136,6 +137,43 @@ enum BenchScan {
             )
         )
         return 0
+    }
+
+    // Ring replay: the shipped poll gates against a synthetic drag, so the frame
+    // age can be attributed to the notification cadence, the AX round trip, or the
+    // display frame without a live drag.
+    static func runRing(_ arguments: [String]) -> Int32 {
+        var options = RingReplay.Options()
+        if let value = flag(arguments, "--refresh").flatMap(Int.init), value > 0 {
+            options.refresh = value
+        }
+        if let value = flag(arguments, "--notify-ms").flatMap(Double.init) { options.notifyMS = value }
+        if let value = flag(arguments, "--notify-jitter").flatMap(Double.init) {
+            options.notifyJitterMS = value
+        }
+        if let value = flag(arguments, "--ax-ms").flatMap(Double.init) { options.axMS = value }
+        if let value = flag(arguments, "--ax-jitter").flatMap(Double.init) { options.axJitterMS = value }
+        if let value = flag(arguments, "--seconds").flatMap(Double.init) { options.seconds = value }
+        if let value = flag(arguments, "--seed").flatMap(UInt64.init) { options.seed = value }
+        let result = RingReplay.run(options)
+        print(
+            String(
+                format: "ring refresh=%d notify-ms=%.1f notify-jitter-ms=%.1f ax-ms=%.1f ax-jitter-ms=%.1f seconds=%.1f seed=%llu ticks=%d frames=%d age-p50=%.0fms age-p90=%.0fms age-p99=%.0fms age-max=%.0fms query-rate=%.3f stride-reject=%.3f placements=%d redraws=%d",
+                options.refresh, options.notifyMS, options.notifyJitterMS, options.axMS,
+                options.axJitterMS, options.seconds, options.seed, result.ticks,
+                result.agesMS.count, result.percentileMS(50), result.percentileMS(90),
+                result.percentileMS(99), result.maxMS, result.queryRate,
+                result.strideRejectRate, result.placements, result.redraws
+            )
+        )
+        return result.agesMS.isEmpty ? 1 : 0
+    }
+
+    private static func flag(_ arguments: [String], _ name: String) -> String? {
+        guard let index = arguments.firstIndex(of: name), arguments.count > index + 1 else {
+            return nil
+        }
+        return arguments[index + 1]
     }
 
     // Settle probes read a handful of frames back from the window server after a

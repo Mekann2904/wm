@@ -15,6 +15,10 @@ public struct WindowDecorationSnapshot {
     public let slideInFlight: Bool
     public let slideProxyActive: Bool
     public let dragActive: Bool
+    /// The window a drag or a resize is armed on. Reading it needs no hit test:
+    /// a dragged window leaves the workspace state for the length of the drag,
+    /// so a layout hit test cannot reach it.
+    public let draggingWindow: WindowId?
     public let lastInputActivityAt: CFAbsoluteTime?
 
     public init(
@@ -32,6 +36,7 @@ public struct WindowDecorationSnapshot {
         slideInFlight: Bool = false,
         slideProxyActive: Bool = false,
         dragActive: Bool = false,
+        draggingWindow: WindowId? = nil,
         lastInputActivityAt: CFAbsoluteTime? = nil
     ) {
         self.monitors = monitors
@@ -48,6 +53,7 @@ public struct WindowDecorationSnapshot {
         self.slideInFlight = slideInFlight
         self.slideProxyActive = slideProxyActive
         self.dragActive = dragActive
+        self.draggingWindow = draggingWindow
         self.lastInputActivityAt = lastInputActivityAt
     }
 }

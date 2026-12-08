@@ -47,7 +47,7 @@ let package = Package(
             name: "wm-diagnostics",
             dependencies: ["WmCore", "WmSelfTests"] + plugins.map { .target(name: $0) },
             path: "tests",
-            exclude: ["WmCoreTests", "RuntimeLatencyMonitor.swift", "pan-bleed.swift", "grid-off-focus.swift"]
+            exclude: ["WmCoreTests", "RuntimeLatencyMonitor.swift", "pan-bleed.swift", "grid-off-focus.swift", "ring-drag-capture.swift"]
         ),
     ] + pluginTargets
 )

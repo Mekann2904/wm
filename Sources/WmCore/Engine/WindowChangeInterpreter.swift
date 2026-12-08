@@ -36,6 +36,14 @@ final class WindowChangeInterpreter {
         !dragArmed.isEmpty || !resizeArmed.isEmpty
     }
 
+    /// The window the pointer is moving. A resize counts, because it moves the
+    /// frame the ring wraps without moving the window. `mayArmDrag` holds at
+    /// most one of the two sets non-empty, so the order between them is a
+    /// formality.
+    var armedWindow: WindowId? {
+        dragArmed.first ?? resizeArmed.first
+    }
+
     func isDragging(_ id: WindowId) -> Bool {
         dragArmed.contains(id)
     }

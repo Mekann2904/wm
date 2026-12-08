@@ -169,6 +169,21 @@ final class ActiveBorderController {
         return target
     }
 
+    /// The window the ring should ring. While a drag or a resize is armed the
+    /// interpreter names it, so the layout walk is skipped: during a drag that
+    /// walk cannot reach the window, and its memo never hits because
+    /// `frameEvidenceVersion` moves on every notification.
+    func resolvedTarget(snapshot: WindowDecorationSnapshot) -> WindowId? {
+        let dragging = snapshot.draggingWindow
+        return ActiveBorderController.ringTarget(
+            dragging: dragging,
+            hovered: dragging == nil
+                ? hoverTarget(at: snapshot.pointer, snapshot: snapshot)
+                : nil,
+            focused: snapshot.focusedWindowID
+        )
+    }
+
     private func tick() {
         let snapshot = observations.snapshot
         let previous = lastSnapshot
@@ -204,12 +219,9 @@ final class ActiveBorderController {
             hide()
             return
         }
-        let target = ActiveBorderController.ringTarget(
-            hovered: hoverTarget(at: snapshot.pointer, snapshot: snapshot),
-            focused: snapshot.focusedWindowID
-        )
+        let target = resolvedTarget(snapshot: snapshot)
         let facts = observations.facts(for: target)
-        if let target, facts.overlayRetreated {
+        if target != nil, facts.overlayRetreated {
             hide()
             return
         }
@@ -244,25 +256,31 @@ final class ActiveBorderController {
             now: now,
             busy: snapshot.writesInFlight || snapshot.slideInFlight
         )
+        let observedChange = now - lastChangeAt < ActiveBorderController.changeHold
+        let inputChange = snapshot.lastInputActivityAt.map {
+            now - $0 < ActiveBorderController.changeHold
+        } == true
+        let freshEvidence = ActiveBorderController.evidenceIsFresh(
+            notedAt: target.flatMap { frameEvidenceAt[$0] },
+            now: now
+        )
         let fast = ActiveBorderController.fastPoll(
             targetChanged: targetChanged,
             slideInFlight: snapshot.slideInFlight,
             applierBusy: snapshot.writesInFlight,
             dragActive: snapshot.dragActive,
-            recentObservedChange: now - lastChangeAt < ActiveBorderController.changeHold,
-            recentInput: snapshot.lastInputActivityAt.map {
-                now - $0 < ActiveBorderController.changeHold
-            } == true,
-            freshFrameEvidence: ActiveBorderController.evidenceIsFresh(
-                notedAt: target.flatMap { frameEvidenceAt[$0] },
-                now: now
-            )
+            recentObservedChange: observedChange,
+            recentInput: inputChange,
+            freshFrameEvidence: freshEvidence
         )
         stableTicks = ActiveBorderController.nextStableTicks(current: stableTicks, fast: fast)
-        guard fast || stackingDue || stableTicks % ActiveBorderController.pollStride(stableTicks: stableTicks) == 0
-        else {
-            return
-        }
+        let polls = fast || stackingDue || stableTicks % ActiveBorderController.pollStride(stableTicks: stableTicks) == 0
+        guard polls else { return }
+        // A gated tick stays silent, so a trace at rest shows the polls and not the
+        // display refresh.
+        Trace.log(
+            "ring tick target=\(target.map { String($0) } ?? "none") fast=\(fast ? 1 : 0) cause=\(fastCause(targetChanged: targetChanged, slideInFlight: snapshot.slideInFlight, applierBusy: snapshot.writesInFlight, dragActive: snapshot.dragActive, observedChange: observedChange, inputChange: inputChange, freshEvidence: freshEvidence)) stable=\(stableTicks) inflight=\(queryInFlight ? 1 : 0)"
+        )
         guard !queryInFlight, let target else { return }
 
         if let applied = facts.inFlightAppliedFrame {
@@ -275,6 +293,7 @@ final class ActiveBorderController {
             stackingQueriedAt = now
             stackingEvidence = evidence
         }
+        Trace.log("ring query target=\(target)")
         let observations = self.observations
         Self.queryQueue.async { [weak self, target, observations] in
             let bounds = observations.windowFrame(target)
@@ -287,22 +306,26 @@ final class ActiveBorderController {
     }
 
     private func apply(id: WindowId, frame queriedFrame: Box?, covering: [CoveringWindow]?) {
+        Trace.log(
+            "ring reply target=\(id) queried=\(queriedFrame.map { traceBox($0.x, $0.y, $0.width, $0.height) } ?? "none")"
+        )
         let snapshot = observations.snapshot
         let facts = observations.facts(for: id)
-        let hovered = hoverTarget(at: snapshot.pointer, snapshot: snapshot)
+        let targetIsCurrent = resolvedTarget(snapshot: snapshot) == id
+        let trackable = ActiveBorderController.shouldTrack(
+            focused: id,
+            facts: facts,
+            snapshot: snapshot,
+            borderSize: config.border.size
+        )
         guard ActiveBorderController.replyPlacesRing(
             stopped: stopped,
-            targetIsCurrent: ActiveBorderController.ringTarget(
-                hovered: hovered,
-                focused: snapshot.focusedWindowID
-            ) == id,
-            trackable: ActiveBorderController.shouldTrack(
-                focused: id,
-                facts: facts,
-                snapshot: snapshot,
-                borderSize: config.border.size
-            )
+            targetIsCurrent: targetIsCurrent,
+            trackable: trackable
         ) else {
+            Trace.log(
+                "ring apply target=\(id) rejected=\(stopped ? "stopped" : (targetIsCurrent ? "untrackable" : "stale-target"))"
+            )
             hide()
             return
         }
@@ -314,6 +337,7 @@ final class ActiveBorderController {
             layout: facts.layoutBox
         )
         guard let frame else {
+            Trace.log("ring apply target=\(id) rejected=no-frame")
             hide()
             return
         }
@@ -331,10 +355,12 @@ final class ActiveBorderController {
             monitors: monitors,
             isParked: { [observations] frame in observations.isParked(frame) }
         ) != nil else {
+            Trace.log("ring place target=\(id) rejected=offscreen")
             hide()
             return
         }
         if let overlayFrame = observations.interactionFrame(), overlayFrame.overlaps(frame) {
+            Trace.log("ring place target=\(id) rejected=overlay")
             hide()
             return
         }
@@ -382,8 +408,8 @@ final class ActiveBorderController {
             view.glow = glowPadding
             view.occluders = occluders
         }
-        let appearance = ActiveBorderController.DrawKey(
-            rect: rect, radius: radius, glow: glowPadding, glowColor: settings.glowColor,
+        let appearance = ActiveBorderController.drawKey(
+            screenRect: rect, radius: radius, glow: glowPadding, glowColor: settings.glowColor,
             border: config.border, occluders: occluders
         )
 
@@ -397,10 +423,15 @@ final class ActiveBorderController {
             shownID = id
         }
         if changedTarget { lastChangeAt = CFAbsoluteTimeGetCurrent() }
-        if ActiveBorderController.redrawNeeded(drawn: drawn, now: appearance) {
+        let redraw = ActiveBorderController.redrawNeeded(drawn: drawn, now: appearance)
+        if redraw {
             panel.contentView?.needsDisplay = true
             drawn = appearance
         }
+        Trace.log(
+            "ring place target=\(id) panel=\(traceBox(rect.minX, rect.minY, rect.width, rect.height))"
+        )
+        Trace.log("ring redraw target=\(id) state=\(redraw ? "taken" : "skipped")")
     }
 
     private func hide() {
@@ -549,4 +580,28 @@ final class ActiveBorderTicker {
         fallback = nil
         isPaused = false
     }
+}
+
+/// The first input `fastPoll` would have stopped at, named for the trace line.
+private func fastCause(
+    targetChanged: Bool,
+    slideInFlight: Bool,
+    applierBusy: Bool,
+    dragActive: Bool,
+    observedChange: Bool,
+    inputChange: Bool,
+    freshEvidence: Bool
+) -> String {
+    if targetChanged { return "target" }
+    if slideInFlight { return "slide" }
+    if applierBusy { return "busy" }
+    if dragActive { return "drag" }
+    if observedChange { return "observed" }
+    if inputChange { return "input" }
+    if freshEvidence { return "evidence" }
+    return "none"
+}
+
+private func traceBox(_ x: Double, _ y: Double, _ width: Double, _ height: Double) -> String {
+    String(format: "%.1f,%.1f,%.1f,%.1f", x, y, width, height)
 }

@@ -1,6 +1,6 @@
 import Foundation
 
-enum Trace {
+public enum Trace {
     struct Destination {
         var directory: String
         var byteCap: Int = 8 << 20
@@ -77,7 +77,7 @@ enum Trace {
 
     /// The file stays open across lines: opening it per line cost two syscalls a
     /// line, and a pointer event traces one line.
-    static func log(_ message: @autoclosure () -> String) {
+    public static func log(_ message: @autoclosure () -> String) {
         ioLock.lock()
         defer { ioLock.unlock() }
         let destination = Self.destination

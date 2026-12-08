@@ -24,6 +24,7 @@ extension Feature: PluginSelfTests {
         { test in ringClipRendering(&test) },
         { test in maskChainRules(&test) },
         { test in pauseRules(&test) },
+        { test in ringReplayRules(&test) },
     ]
 
     public static let benches: [PluginBench] = [
@@ -77,34 +78,47 @@ private func pauseRules(_ test: inout SelfTest) {
 }
 
 private func drawKeyRules(_ test: inout SelfTest) {
-    let rect = NSRect(x: 8, y: 100, width: 843, height: 1591)
-    let key = ActiveBorderController.DrawKey(
-        rect: rect, radius: 10, glow: 10, glowColor: "", border: Config.BorderConfig()
-    )
-    test.check(!ActiveBorderController.redrawNeeded(drawn: key, now: key),
-        "the ring on another window of the same shape and radius draws nothing")
-    test.check(ActiveBorderController.redrawNeeded(drawn: nil, now: key),
+    let at = NSRect(x: 8, y: 100, width: 843, height: 1591)
+    func key(_ rect: NSRect, radius: Double = 10, color: String = "") -> ActiveBorderController.DrawKey {
+        ActiveBorderController.drawKey(
+            screenRect: rect, radius: radius, glow: 10, glowColor: color,
+            border: Config.BorderConfig()
+        )
+    }
+    let drawn = key(at)
+    test.check(!ActiveBorderController.redrawNeeded(drawn: drawn, now: drawn),
+        "the ring that has not moved draws nothing")
+    test.check(ActiveBorderController.redrawNeeded(drawn: nil, now: drawn),
         "a ring not drawn yet draws")
+    test.check(!ActiveBorderController.redrawNeeded(
+        drawn: drawn, now: key(at.offsetBy(dx: 137, dy: -64))),
+        "a ring that only moved draws nothing")
     test.check(ActiveBorderController.redrawNeeded(
-        drawn: key, now: .init(rect: rect.offsetBy(dx: 10, dy: 0), radius: 10, glow: 10, glowColor: "", border: Config.BorderConfig())),
-        "a ring at another size draws")
+        drawn: drawn, now: key(NSRect(x: 8, y: 100, width: 851, height: 1591))),
+        "a ring that got wider draws")
     test.check(ActiveBorderController.redrawNeeded(
-        drawn: key, now: .init(rect: rect, radius: 12, glow: 10, glowColor: "", border: Config.BorderConfig())),
+        drawn: drawn, now: key(NSRect(x: 8, y: 100, width: 843, height: 1600))),
+        "a ring that got taller draws")
+    test.check(ActiveBorderController.redrawNeeded(
+        drawn: drawn, now: key(at, radius: 12)),
         "a ring of another corner radius draws")
     var border = Config.BorderConfig()
     border.activeColor = "#ff0000"
     test.check(ActiveBorderController.redrawNeeded(
-        drawn: key, now: .init(rect: rect, radius: 10, glow: 10, glowColor: "", border: border)),
+        drawn: drawn,
+        now: .init(size: at.size, radius: 10, glow: 10, glowColor: "", border: border)),
         "a ring of another colour draws")
     test.check(ActiveBorderController.redrawNeeded(
-        drawn: key,
+        drawn: drawn, now: key(at, color: "#00ff00")),
+        "a ring of another glow colour draws")
+    test.check(ActiveBorderController.redrawNeeded(
+        drawn: drawn,
         now: .init(
-            rect: rect, radius: 10, glow: 10, glowColor: "", border: Config.BorderConfig(),
+            size: at.size, radius: 10, glow: 10, glowColor: "", border: Config.BorderConfig(),
             occluders: [Box(x: 0, y: 0, width: 40, height: 40)]
         )),
         "a ring whose occluders changed draws even though it did not move")
 }
-
 private func occluderRules(_ test: inout SelfTest) {
     let ringLevel = ActiveBorderController.ringWindowLevel.rawValue
     let below = Box(x: 10, y: 20, width: 300, height: 200)
@@ -781,16 +795,44 @@ private func hoverMemoRules(_ test: inout SelfTest) {
 
 private func ringDecisionRules(_ test: inout SelfTest) {
     test.check(
-        ActiveBorderController.ringTarget(hovered: 5, focused: 9) == 5,
+        ActiveBorderController.ringTarget(dragging: nil, hovered: 5, focused: 9) == 5,
         "ring target: the hovered window outranks the focused window"
     )
     test.check(
-        ActiveBorderController.ringTarget(hovered: nil, focused: 9) == 9,
+        ActiveBorderController.ringTarget(dragging: nil, hovered: nil, focused: 9) == 9,
         "ring target: no hover falls back to AX focus (pointer on empty desktop)"
     )
     test.check(
-        ActiveBorderController.ringTarget(hovered: nil, focused: nil) == nil,
+        ActiveBorderController.ringTarget(dragging: nil, hovered: nil, focused: nil) == nil,
         "ring target: nothing to track means no ring"
+    )
+    test.check(
+        ActiveBorderController.ringTarget(dragging: 7, hovered: 5, focused: 9) == 7,
+        "ring target: the dragged window outranks the window under the pointer"
+    )
+    test.check(
+        ActiveBorderController.ringTarget(dragging: 7, hovered: nil, focused: nil) == 7,
+        "ring target: a dragged window rings with no hover and no AX focus"
+    )
+
+    let idle = FixtureDecorations()
+    idle.snapshotValue = WindowDecorationSnapshot(focusedWindowID: 9)
+    idle.hovered = 5
+    let idleController = fixtureController(idle)
+    test.check(
+        idleController.resolvedTarget(snapshot: idle.snapshot) == 5
+            && idle.hoverCalls == 1,
+        "ring target: an idle pointer hit tests the window under it"
+    )
+
+    let moving = FixtureDecorations()
+    moving.snapshotValue = WindowDecorationSnapshot(focusedWindowID: 9, draggingWindow: 7)
+    moving.hovered = 5
+    let movingController = fixtureController(moving)
+    test.check(
+        movingController.resolvedTarget(snapshot: moving.snapshot) == 7
+            && moving.hoverCalls == 0,
+        "ring target: an armed drag rings the dragged window and never hit tests"
     )
 }
 
@@ -1037,6 +1079,261 @@ private func ringFrameRules(_ test: inout SelfTest) {
         ActiveBorderController.ringFrame(mostlyOn, monitors: monitors, isParked: { _ in false }) != nil,
         "a frame substantially on-screen still rings"
     )
+}
+
+/// Deterministic replay of the ring's poll loop for `--bench-ring`. Every gate it
+/// consults is the shipped one from ActiveBorderRules.swift; only the environment
+/// around them is synthetic: display refresh, notification cadence, AX round trip,
+/// pointer motion, and the drag signals.
+public enum RingReplay {
+    public struct Options {
+        public var refresh: Int = 60
+        public var notifyMS: Double = 115
+        public var notifyJitterMS: Double = 0
+        public var axMS: Double = 5
+        public var axJitterMS: Double = 0
+        public var seconds: Double = 4
+        public var seed: UInt64 = 1
+        public init() {}
+    }
+
+    public struct Result {
+        /// Age of the shown frame in ms, one entry per display tick that had a ring.
+        public var agesMS: [Double] = []
+        public var ticks = 0
+        public var queries = 0
+        public var strideRejects = 0
+        public var placements = 0
+        public var redraws = 0
+        public init() {}
+
+        /// Nearest rank, the convention the other benches print.
+        public func percentileMS(_ percent: Int) -> Double {
+            guard !agesMS.isEmpty else { return 0 }
+            let ordered = agesMS.sorted()
+            return ordered[min(ordered.count - 1, ordered.count * percent / 100)]
+        }
+
+        public var maxMS: Double { agesMS.max() ?? 0 }
+        public var queryRate: Double { ticks == 0 ? 0 : Double(queries) / Double(ticks) }
+        public var strideRejectRate: Double { ticks == 0 ? 0 : Double(strideRejects) / Double(ticks) }
+    }
+
+    /// The window advances one point every 8 ms, so a point of position error is
+    /// 8 ms of age.
+    static let motionStep: CFAbsoluteTime = 0.008
+    static let windowWidth = 800.0
+    static let windowHeight = 600.0
+
+    public static func run(_ options: Options) -> Result {
+        var result = Result()
+        let frame = 1.0 / Double(max(options.refresh, 1))
+        let end = max(options.seconds, 0)
+        var random = RingReplayRandom(seed: options.seed)
+
+        func position(at time: CFAbsoluteTime) -> Double {
+            (time / motionStep).rounded(.down)
+        }
+        func asSeconds(_ milliseconds: Double) -> CFAbsoluteTime { milliseconds / 1000 }
+
+        var time: CFAbsoluteTime = 0
+        var nextNotifyAt: CFAbsoluteTime = 0
+        var evidenceAt: CFAbsoluteTime?
+        var lastInputAt: CFAbsoluteTime?
+        var dragActive = false
+        var lastChangeAt = -CFAbsoluteTime.greatestFiniteMagnitude
+        var stableTicks = 0
+        var queryInFlight = false
+        var reply: (arrival: CFAbsoluteTime, sample: Double)?
+        var shown: Box?
+        var drawn: ActiveBorderController.DrawKey?
+
+        while time < end {
+            result.ticks += 1
+            while nextNotifyAt <= time {
+                evidenceAt = nextNotifyAt
+                dragActive = true
+                nextNotifyAt += max(
+                    0.0001,
+                    asSeconds(options.notifyMS + random.symmetric(options.notifyJitterMS))
+                )
+            }
+            // The pointer travels with the window, so input stays fresh while the drag is armed.
+            if dragActive { lastInputAt = position(at: time) * motionStep }
+
+            if let pending = reply, pending.arrival <= time {
+                reply = nil
+                queryInFlight = false
+                let placed = ActiveBorderController.placementFrame(
+                    queried: Box(
+                        x: pending.sample,
+                        y: 0,
+                        width: windowWidth,
+                        height: windowHeight
+                    ),
+                    engineOwnsMotion: false,
+                    engineFrame: nil,
+                    targetChanged: shown == nil,
+                    layout: nil
+                )
+                if let placed {
+                    if shown?.x != placed.x { lastChangeAt = time }
+                    shown = placed
+                    result.placements += 1
+                    let key = ActiveBorderController.drawKey(
+                        screenRect: NSRect(
+                            x: placed.x, y: 0, width: placed.width, height: placed.height),
+                        radius: 10,
+                        glow: 0,
+                        glowColor: "",
+                        border: Config.BorderConfig()
+                    )
+                    if ActiveBorderController.redrawNeeded(drawn: drawn, now: key) {
+                        drawn = key
+                        result.redraws += 1
+                    }
+                }
+            }
+
+            if let shown {
+                result.agesMS.append((position(at: time) - shown.x) * motionStep * 1000)
+            }
+
+            let fast = ActiveBorderController.fastPoll(
+                targetChanged: result.ticks == 1,
+                slideInFlight: false,
+                applierBusy: false,
+                dragActive: dragActive,
+                recentObservedChange: time - lastChangeAt < ActiveBorderController.changeHold,
+                recentInput: lastInputAt.map { time - $0 < ActiveBorderController.changeHold } == true,
+                freshFrameEvidence: ActiveBorderController.evidenceIsFresh(
+                    notedAt: evidenceAt,
+                    now: time
+                )
+            )
+            stableTicks = ActiveBorderController.nextStableTicks(current: stableTicks, fast: fast)
+            guard fast || stableTicks % ActiveBorderController.pollStride(stableTicks: stableTicks) == 0
+            else {
+                result.strideRejects += 1
+                time += frame
+                continue
+            }
+            guard !queryInFlight else {
+                time += frame
+                continue
+            }
+            result.queries += 1
+            queryInFlight = true
+            reply = (
+                arrival: time + max(0, asSeconds(options.axMS + random.symmetric(options.axJitterMS))),
+                sample: position(at: time)
+            )
+            time += frame
+        }
+        return result
+    }
+}
+
+/// SplitMix64. A seed replays one timeline, so a change in the numbers is a change
+/// in the gates and not in the environment.
+struct RingReplayRandom {
+    private var state: UInt64
+
+    init(seed: UInt64) {
+        state = seed
+    }
+
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+
+    mutating func symmetric(_ magnitude: Double) -> Double {
+        guard magnitude > 0 else { return 0 }
+        let unit = Double(next() >> 11) / Double(1 << 53)
+        return (unit * 2 - 1) * magnitude
+    }
+}
+
+private func ringReplayRules(_ test: inout SelfTest) {
+    func replay(
+        refresh: Int = 60,
+        notifyMS: Double = 115,
+        axMS: Double = 5,
+        axJitterMS: Double = 0,
+        seconds: Double = 2,
+        seed: UInt64 = 7
+    ) -> RingReplay.Result {
+        var options = RingReplay.Options()
+        options.refresh = refresh
+        options.notifyMS = notifyMS
+        options.axMS = axMS
+        options.axJitterMS = axJitterMS
+        options.seconds = seconds
+        options.seed = seed
+        return RingReplay.run(options)
+    }
+
+    let quickFrame = replay(refresh: 120, axMS: 5)
+    let slowFrame = replay(refresh: 60, axMS: 5)
+    test.check(
+        quickFrame.percentileMS(50) < slowFrame.percentileMS(50),
+        "a faster display lowers the frame age (120 Hz p50 \(quickFrame.percentileMS(50))ms vs 60 Hz p50 \(slowFrame.percentileMS(50))ms)"
+    )
+
+    let farAX = replay(refresh: 60, axMS: 40)
+    test.check(
+        farAX.percentileMS(50) > slowFrame.percentileMS(50),
+        "a slower AX reply raises the frame age (ax 40 p50 \(farAX.percentileMS(50))ms vs ax 5 p50 \(slowFrame.percentileMS(50))ms)"
+    )
+
+    let denseNotify = replay(refresh: 60, notifyMS: 8, axMS: 5)
+    let sparseNotify = replay(refresh: 60, notifyMS: 500, axMS: 5)
+    test.check(
+        sparseNotify.percentileMS(50) == denseNotify.percentileMS(50),
+        "the notification cadence does not move the age while the armed drag keeps the gate open (8 ms p50 \(denseNotify.percentileMS(50))ms vs 500 ms p50 \(sparseNotify.percentileMS(50))ms)"
+    )
+
+    test.check(
+        denseNotify.strideRejects == 0,
+        "an armed drag never falls to the stride rung"
+    )
+
+    // The replay drags one window of a fixed shape, so the ring's bitmap is
+    // rasterized once and every later placement moves it.
+    test.check(
+        slowFrame.redraws == 1,
+        "a drag that never resizes the ring repaints it once (repaints \(slowFrame.redraws) over \(slowFrame.placements) placements)"
+    )
+
+    // The cap allows one extra query: the first tick queries at once, and a reply
+    // lands on the next display frame rather than the moment it arrives.
+    let flightAXMS = 40.0
+    let flight = replay(refresh: 240, notifyMS: 8, axMS: flightAXMS, seconds: 4)
+    test.check(
+        Double(flight.queries) <= 4 * 1000 / flightAXMS + 1,
+        "single flight caps queries at one per AX round trip (ax 40 issued \(flight.queries) queries in 4 s)"
+    )
+    let quickerFlight = replay(refresh: 240, notifyMS: 8, axMS: flightAXMS / 2, seconds: 4)
+    test.check(
+        quickerFlight.queries > flight.queries,
+        "halving the AX round trip raises the query rate (\(quickerFlight.queries) vs \(flight.queries) in 4 s)"
+    )
+
+    let instantReply = replay(refresh: 60, notifyMS: 8, axMS: 0, seconds: 2)
+    test.check(
+        instantReply.percentileMS(50) >= 16 && instantReply.percentileMS(50) <= 24,
+        "a reply that arrives at once still shows a frame one display refresh old (p50 \(instantReply.percentileMS(50))ms)"
+    )
+
+    let seeded = replay(refresh: 60, axMS: 40, axJitterMS: 15, seconds: 2, seed: 3)
+    let seededAgain = replay(refresh: 60, axMS: 40, axJitterMS: 15, seconds: 2, seed: 3)
+    let otherSeed = replay(refresh: 60, axMS: 40, axJitterMS: 15, seconds: 2, seed: 4)
+    test.check(seeded.agesMS == seededAgain.agesMS, "the same seed replays the same timeline")
+    test.check(seeded.agesMS != otherSeed.agesMS, "another seed jitters the timeline")
 }
 
 private func cornerBitmap(width: Int, height: Int, radius: Double) -> CornerScanBitmap {

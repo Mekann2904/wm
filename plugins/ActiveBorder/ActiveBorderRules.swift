@@ -3,10 +3,11 @@ import Foundation
 import WmCore
 
 extension ActiveBorderController {
-    /// What the ring's bitmap depends on. Moving the ring to another window of
-    /// the same shape and radius draws nothing: the bitmap is already on screen.
+    /// What the ring's bitmap depends on: its shape and look, never its place
+    /// on screen. The panel is a window the window server moves for free, so a
+    /// move with an unchanged shape redraws nothing and a resize redraws.
     struct DrawKey: Equatable {
-        var rect: NSRect
+        var size: NSSize
         var radius: Double
         var glow: Double
         var glowColor: String
@@ -16,6 +17,22 @@ extension ActiveBorderController {
 
     static func redrawNeeded(drawn: DrawKey?, now: DrawKey) -> Bool {
         drawn != now
+    }
+
+    /// The single place that turns the panel's rect into a repaint decision, so
+    /// `show` and the self test share one rule and the origin cannot creep back in.
+    static func drawKey(
+        screenRect: NSRect,
+        radius: Double,
+        glow: Double,
+        glowColor: String,
+        border: Config.BorderConfig,
+        occluders: [Box] = []
+    ) -> DrawKey {
+        DrawKey(
+            size: screenRect.size, radius: radius, glow: glow, glowColor: glowColor,
+            border: border, occluders: occluders
+        )
     }
 
     static func shouldTrack(
@@ -66,8 +83,12 @@ extension ActiveBorderController {
         return queried ?? (targetChanged ? layout : nil)
     }
 
-    static func ringTarget(hovered: WindowId?, focused: WindowId?) -> WindowId? {
-        hovered ?? focused
+    static func ringTarget(
+        dragging: WindowId?,
+        hovered: WindowId?,
+        focused: WindowId?
+    ) -> WindowId? {
+        dragging ?? hovered ?? focused
     }
 
     struct HoverKey: Equatable {

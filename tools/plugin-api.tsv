@@ -197,8 +197,9 @@ WmCore	Contract	plugin	var	WindowDecorationObservation.snapshot	var snapshot: Wi
 WmCore	Contract	plugin	func	WindowDecorationObservation.windowFrame	func windowFrame(_ id: WindowId) -> Box?
 WmCore	Contract	plugin	type	WindowDecorationSnapshot	public struct WindowDecorationSnapshot
 WmCore	Contract	plugin	let	WindowDecorationSnapshot.dragActive	public let dragActive: Bool
+WmCore	Contract	plugin	let	WindowDecorationSnapshot.draggingWindow	public let draggingWindow: WindowId?
 WmCore	Contract	plugin	let	WindowDecorationSnapshot.focusedWindowID	public let focusedWindowID: WindowId?
-WmCore	Contract	plugin	init	WindowDecorationSnapshot.init	public init(monitors: [MonitorInfo] = [], focusedWindowID: WindowId? = nil, pointer: Point? = nil, overlayOpen: Bool = false, panelOpen: Bool = false, panelSelectedWindow: WindowId? = nil, panelMaximized: Bool = false, layoutGeneration: UInt = 0, layoutBoxes: [WindowId: Box] = [:], workspaceRouting: Int = 0, writesInFlight: Bool = false, slideInFlight: Bool = false, slideProxyActive: Bool = false, dragActive: Bool = false, lastInputActivityAt: CFAbsoluteTime? = nil)
+WmCore	Contract	plugin	init	WindowDecorationSnapshot.init	public init(monitors: [MonitorInfo] = [], focusedWindowID: WindowId? = nil, pointer: Point? = nil, overlayOpen: Bool = false, panelOpen: Bool = false, panelSelectedWindow: WindowId? = nil, panelMaximized: Bool = false, layoutGeneration: UInt = 0, layoutBoxes: [WindowId: Box] = [:], workspaceRouting: Int = 0, writesInFlight: Bool = false, slideInFlight: Bool = false, slideProxyActive: Bool = false, dragActive: Bool = false, draggingWindow: WindowId? = nil, lastInputActivityAt: CFAbsoluteTime? = nil)
 WmCore	Contract	plugin	let	WindowDecorationSnapshot.lastInputActivityAt	public let lastInputActivityAt: CFAbsoluteTime?
 WmCore	Contract	plugin	let	WindowDecorationSnapshot.layoutBoxes	public let layoutBoxes: [WindowId: Box]
 WmCore	Contract	plugin	let	WindowDecorationSnapshot.layoutGeneration	public let layoutGeneration: UInt
@@ -561,6 +562,8 @@ WmCore	Support	plugin	init	PluginState.init	public init(directory: URL)
 WmCore	Support	plugin	func	PluginState.read	public func read<Value: Decodable>(_ type: Value.Type) -> Value?
 WmCore	Support	plugin	func	PluginState.remove	public func remove()
 WmCore	Support	plugin	func	PluginState.write	@discardableResult public func write<Value: Encodable>(_ value: Value) -> Bool
+WmCore	Support	plugin	type	Trace	public enum Trace
+WmCore	Support	plugin	func	Trace.log	public static func log(_ message: @autoclosure () -> String)
 WmCore	Support	plugin	type	WorkspaceSwitch	public enum WorkspaceSwitch: String, Equatable
 WmCore	UI	plugin	type	SidePanelButtonController	public final class SidePanelButtonController
 WmCore	UI	plugin	var	SidePanelButtonController.hitFrame	public var hitFrame: NSRect?

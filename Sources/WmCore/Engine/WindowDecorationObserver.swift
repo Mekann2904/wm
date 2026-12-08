@@ -68,6 +68,7 @@ extension Engine {
             slideInFlight: slideInFlight,
             slideProxyActive: transitionExtension?.coverActive(on: nil) == true,
             dragActive: changes.hasActiveDrags,
+            draggingWindow: changes.armedWindow,
             lastInputActivityAt: lastInputActivityAt
         )
     }

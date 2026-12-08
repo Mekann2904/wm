@@ -124,17 +124,17 @@ extension Engine {
             )
             followMouseMemo = (key, context)
         }
+        let target = Engine.window(at: point, context: context)
+        let record = target.flatMap { catalog.records[$0] }
+        // Who is frontmost only decides whether the window that already holds the focus
+        // takes it back, so a fresh target never pays for the Launch Services read.
         let frontPid: pid_t?
-        if let frontmostPid {
-            frontPid = frontmostPid()
+        if let target, target == focusedWindowID {
+            frontPid = frontmostPid?() ?? currentFrontmostPid()
         } else {
-            frontPid = currentFrontmostPid()
+            frontPid = nil
         }
-        guard let target = Engine.window(
-                at: point,
-                context: context
-            ),
-            let record = catalog.records[target],
+        guard let target, let record,
             EngineFocusSupport.hoverNeedsFocus(
                 target: target,
                 targetPid: record.pid,

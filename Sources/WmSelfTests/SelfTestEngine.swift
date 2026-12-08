@@ -2624,6 +2624,60 @@ extension SelfTest {
             "follow mouse: the daemon's own panel keeps the focus it has")
     }
 
+    mutating func followMouseAsksForTheFrontmostAppOnlyForTheHeldWindow() {
+        let a = MonitorInfo(id: 981, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+                            frame: Box(x: 0, y: 0, width: 1000, height: 800))
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a])
+        engine.activeSpaceID = 1
+        engine.spaceOfDisplay = [a.id: 1]
+        engine.stateWriter = StateWriter { _ in true }
+        func tile(_ id: WindowId, pid: pid_t) {
+            let element = AXUIElementCreateApplication(pid)
+            let record = WindowRecord(windowID: id, pid: pid, element: element, appElement: element,
+                                      ownerName: "frontmost", title: "", classification: .tiled,
+                                      frame: Box(x: 20, y: 60, width: 200, height: 160))
+            record.spaceID = 1
+            record.offScreen = true
+            engine.catalog.register(record)
+        }
+        tile(55, pid: 995_001)
+        tile(56, pid: 995_002)
+        engine.store.activeWorkspace(for: a.id)!.state.columns = [[55], [56]]
+        engine.focusedWindowID = 55
+        let seen: Set<WindowId> = [55, 56]
+        engine.catalog.readScan = { known, _ in
+            WindowCatalog.Scan(knownAtScanStart: known, seen: seen, frameUpdates: [:],
+                 discovered: [], observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: seen)
+        }
+        engine.fullReconcile()
+        engine.relayout(monitor: a, animated: false)
+        guard let held = engine.lastLayoutBoxes[55], let other = engine.lastLayoutBoxes[56],
+            other.x > held.x + held.width
+        else {
+            check(false, "fixture: two columns lay out side by side with a gap")
+            return
+        }
+        let heldPoint = Point(x: held.x + held.width / 2, y: held.y + held.height / 2)
+        let otherPoint = Point(x: other.x + other.width / 2, y: other.y + other.height / 2)
+        let gapPoint = Point(x: (held.x + held.width + other.x) / 2, y: heldPoint.y)
+        var reads = 0
+        engine.readFrontmostPid = { reads += 1; return 995_002 }
+
+        check(engine.focusWindow(at: gapPoint, surfaces: { [] }) == nil && reads == 0,
+              "follow mouse: a pointer over no window does not ask who is frontmost")
+        engine.followMouseProbe = nil
+        check(engine.focusWindow(at: otherPoint, surfaces: { [] }) == 56 && reads == 0,
+              "follow mouse: a pointer over another window takes the focus without that read")
+        engine.focusedWindowID = 55
+        engine.followMouseProbe = nil
+        check(engine.focusWindow(at: heldPoint, surfaces: { [] }) == 55 && reads == 1,
+              "follow mouse: the held window takes the focus back and asks who is frontmost")
+        engine.followMouseProbe = nil
+        engine.readFrontmostPid = { reads += 1; return 995_001 }
+        check(engine.focusWindow(at: heldPoint, surfaces: { [] }) == nil && reads == 2,
+              "follow mouse: the held window whose app is frontmost is left alone")
+    }
+
     mutating func pointerPollSkipsStillState() {
         let a = MonitorInfo(id: 771, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
                             frame: Box(x: 0, y: 0, width: 1000, height: 800))

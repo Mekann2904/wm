@@ -41,13 +41,16 @@ enum Diagnostics {
         if arguments.contains("--bench-decoration") {
             exit(BenchScan.runDecoration(arguments))
         }
+        if arguments.contains("--bench-frontmost") {
+            exit(BenchScan.runFrontmost(arguments))
+        }
         if arguments.contains("--bench-trace") {
             exit(BenchScan.runTrace(arguments))
         }
         if arguments.contains("--bench-overview") {
             exit(BenchOverview.run(arguments))
         }
-        FileHandle.standardError.write(Data("usage: wm-diagnostics [--self-test | --bench | --bench-scan [--iterations N] | --bench-probe | --bench-tick | --bench-status [--iterations N] | --bench-decoration [--iterations N] | --bench-trace [--iterations N] | --bench-overview [hold seconds]]\n".utf8))
+        FileHandle.standardError.write(Data("usage: wm-diagnostics [--self-test | --bench | --bench-scan [--iterations N] | --bench-probe | --bench-tick | --bench-status [--iterations N] | --bench-decoration [--iterations N] | --bench-frontmost [--iterations N] | --bench-trace [--iterations N] | --bench-overview [hold seconds]]\n".utf8))
         exit(2)
     }
 }

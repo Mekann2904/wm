@@ -264,6 +264,60 @@ enum BenchScan {
         return 0
     }
 
+    static func runFrontmost(_ arguments: [String]) -> Int32 {
+        var iterations = 200
+        if let flag = arguments.firstIndex(of: "--iterations"), arguments.count > flag + 1,
+            let value = Int(arguments[flag + 1]), value > 0
+        {
+            iterations = value
+        }
+        let (engine, _, _, _) = Bench.buildFixture(windows: 1)
+        func now() -> UInt64 { DispatchTime.now().uptimeNanoseconds }
+        var engineTimes: [Double] = []
+        var rawTimes: [Double] = []
+        var objectTimes: [Double] = []
+        engineTimes.reserveCapacity(iterations)
+        rawTimes.reserveCapacity(iterations)
+        objectTimes.reserveCapacity(iterations)
+        var misses = 0
+        var first: NSRunningApplication?
+        var sameInstance = true
+        var cold = 0.0
+        var coldStart = now()
+        _ = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        cold = Double(now() - coldStart) / 1_000
+        for _ in 0..<iterations {
+            var start = now()
+            if engine.currentFrontmostPid() == nil { misses += 1 }
+            engineTimes.append(Double(now() - start) / 1_000)
+            start = now()
+            if NSWorkspace.shared.frontmostApplication?.processIdentifier == nil { misses += 1 }
+            rawTimes.append(Double(now() - start) / 1_000)
+            start = now()
+            let app = NSWorkspace.shared.frontmostApplication
+            objectTimes.append(Double(now() - start) / 1_000)
+            if let first, let app, first !== app { sameInstance = false }
+            if first == nil { first = app }
+        }
+        func stats(_ values: [Double]) -> (Double, Double, Double) {
+            let ordered = values.sorted()
+            let mean = ordered.reduce(0, +) / Double(ordered.count)
+            return (ordered[ordered.count / 2], ordered[min(ordered.count - 1, ordered.count * 99 / 100)], mean)
+        }
+        let (e50, e99, emean) = stats(engineTimes)
+        let (r50, r99, rmean) = stats(rawTimes)
+        let (o50, o99, omean) = stats(objectTimes)
+        let over = engineTimes.filter { $0 > 1 }.count
+        print(
+            String(
+                format: "frontmost iterations=%d engine p50=%.3f p99=%.3f mean=%.3f max=%.3f over1ms=%d ms raw p50=%.3f p99=%.3f mean=%.3fms object p50=%.3f p99=%.3f mean=%.3fms cold=%.3fms same-instance=%@ nil=%d",
+                iterations, e50, e99, emean, engineTimes.max() ?? 0, over, r50, r99, rmean, o50, o99, omean,
+                cold, sameInstance ? "yes" : "no", misses
+            )
+        )
+        return 0
+    }
+
     static func runTrace(_ arguments: [String]) -> Int32 {
         var iterations = 2000
         if let flag = arguments.firstIndex(of: "--iterations"), arguments.count > flag + 1,

@@ -14,8 +14,12 @@ extension Feature: PluginSelfTests {
         { test in outsideFrameRules(&test) },
         { test in glowRules(&test) },
         { test in ringFrameRules(&test) },
+        { test in occluderRules(&test) },
+        { test in occlusionClipRules(&test) },
+        { test in stackingDueRules(&test) },
         { test in cornerMeasurementEstimates(&test) },
         { test in drawKeyRules(&test) },
+        { test in ringClipRendering(&test) },
     ]
 }
 
@@ -39,6 +43,204 @@ private func drawKeyRules(_ test: inout SelfTest) {
     test.check(ActiveBorderController.redrawNeeded(
         drawn: key, now: .init(rect: rect, radius: 10, glow: 10, glowColor: "", border: border)),
         "a ring of another colour draws")
+    test.check(ActiveBorderController.redrawNeeded(
+        drawn: key,
+        now: .init(
+            rect: rect, radius: 10, glow: 10, glowColor: "", border: Config.BorderConfig(),
+            occluders: [Box(x: 0, y: 0, width: 40, height: 40)]
+        )),
+        "a ring whose occluders changed draws even though it did not move")
+}
+
+private func occluderRules(_ test: inout SelfTest) {
+    let ringLevel = ActiveBorderController.ringWindowLevel.rawValue
+    let below = Box(x: 10, y: 20, width: 300, height: 200)
+    let belowAgain = Box(x: 0, y: 0, width: 50, height: 50)
+
+    test.check(
+        ActiveBorderController.occluders(
+            above: [
+                .init(layer: 0, alpha: 1, frame: below),
+                .init(layer: ringLevel - 1, alpha: 0.4, frame: belowAgain),
+            ],
+            ringLevel: ringLevel
+        ) == [below, belowAgain],
+        "every window below the ring's level is kept, in the order the list gave"
+    )
+    test.check(
+        ActiveBorderController.occluders(
+            above: [.init(layer: ringLevel, alpha: 1, frame: below)],
+            ringLevel: ringLevel
+        ).isEmpty,
+        "a window at the ring's level already hides the ring, so it clips nothing"
+    )
+    test.check(
+        ActiveBorderController.occluders(
+            above: [.init(layer: ringLevel + 1, alpha: 1, frame: below)],
+            ringLevel: ringLevel
+        ).isEmpty,
+        "a window above the ring's level already hides the ring, so it clips nothing"
+    )
+    test.check(
+        ActiveBorderController.occluders(
+            above: [.init(layer: 0, alpha: 0, frame: below)],
+            ringLevel: ringLevel
+        ).isEmpty,
+        "a fully transparent window hides nothing"
+    )
+    test.check(
+        ActiveBorderController.occluders(
+            above: [.init(layer: 0, alpha: 1, frame: nil)],
+            ringLevel: ringLevel
+        ).isEmpty,
+        "a window whose frame the list omits clips nothing"
+    )
+}
+
+private func occlusionClipRules(_ test: inout SelfTest) {
+    let ring = Box(x: 100, y: 100, width: 200, height: 120)
+
+    test.check(
+        ActiveBorderController.occlusionClip(
+            [Box(x: 200, y: 0, width: 300, height: 400)], in: ring
+        ) == [Box(x: 100, y: 0, width: 100, height: 120)],
+        "an occluder half inside the ring is cut to the overlap, in the ring's coordinates"
+    )
+    test.check(
+        ActiveBorderController.occlusionClip(
+            [Box(x: 0, y: 0, width: 100, height: 100)], in: ring
+        ).isEmpty,
+        "an occluder that only touches the ring is dropped"
+    )
+    test.check(
+        ActiveBorderController.occlusionClip(
+            [Box(x: 0, y: 0, width: 1_000, height: 1_000)], in: ring
+        ) == [Box(x: 0, y: 0, width: 200, height: 120)],
+        "an occluder that holds the whole ring is the whole ring"
+    )
+    test.check(
+        ActiveBorderController.occlusionClip(
+            [Box(x: 0, y: 0, width: 300, height: 300), Box(x: 250, y: 260, width: 100, height: 2)],
+            in: ring
+        ) == [Box(x: 0, y: 0, width: 200, height: 120)],
+        "a second occluder with no area inside the ring is dropped, one per window"
+    )
+}
+
+private func stackingDueRules(_ test: inout SelfTest) {
+    test.check(
+        !ActiveBorderController.stackingQueryDue(
+            evidenceChanged: true, since: nil, now: 100, busy: true
+        ),
+        "no stacking query runs while a frame write or a slide is in flight"
+    )
+    test.check(
+        !ActiveBorderController.stackingQueryDue(
+            evidenceChanged: true, since: 100, now: 100.05, busy: false
+        ),
+        "a query younger than the floor is not due again"
+    )
+    test.check(
+        ActiveBorderController.stackingQueryDue(
+            evidenceChanged: true, since: 100, now: 100.5, busy: false
+        ),
+        "changed evidence makes the query due before the refresh falls due"
+    )
+    test.check(
+        ActiveBorderController.stackingQueryDue(
+            evidenceChanged: false, since: nil, now: 100, busy: false
+        ),
+        "a tick with no last query asks for one"
+    )
+    test.check(
+        ActiveBorderController.stackingQueryDue(
+            evidenceChanged: false, since: 100, now: 101, busy: false
+        ),
+        "a second without a change asks for a refresh"
+    )
+    test.check(
+        !ActiveBorderController.stackingQueryDue(
+            evidenceChanged: false, since: 100, now: 100.5, busy: false
+        ),
+        "half a second without a change asks for nothing"
+    )
+}
+
+private func ringClipRendering(_ test: inout SelfTest) {
+    func render(_ occluders: [Box]) -> NSBitmapImageRep? {
+        guard
+            let rep = NSBitmapImageRep(
+                bitmapDataPlanes: nil,
+                pixelsWide: 200,
+                pixelsHigh: 120,
+                bitsPerSample: 8,
+                samplesPerPixel: 4,
+                hasAlpha: true,
+                isPlanar: false,
+                colorSpaceName: .deviceRGB,
+                bytesPerRow: 0,
+                bitsPerPixel: 0
+            ),
+            let context = NSGraphicsContext(bitmapImageRep: rep)
+        else { return nil }
+        rep.size = NSSize(width: 200, height: 120)
+        var border = Config.BorderConfig()
+        border.activeColor = "#ffffff"
+        border.activeColorSecondary = "#ffffff"
+        let view = ActiveBorderView(frame: NSRect(x: 0, y: 0, width: 200, height: 120))
+        view.border = border
+        view.glowColor = ""
+        view.glow = 0
+        view.occluders = occluders
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        view.draw(view.bounds)
+        NSGraphicsContext.restoreGraphicsState()
+        return rep
+    }
+    func painted(_ rep: NSBitmapImageRep, x: Int, y: Int = 60) -> Bool {
+        (rep.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0
+    }
+
+    guard
+        let clear = render([]),
+        let covered = render([Box(x: 100, y: 0, width: 100, height: 120)]),
+        let overlapping = render([
+            Box(x: 100, y: 0, width: 60, height: 120),
+            Box(x: 140, y: 0, width: 60, height: 120),
+        ])
+    else {
+        test.check(false, "the ring renders into a bitmap")
+        return
+    }
+    test.check(
+        painted(clear, x: 1) && painted(clear, x: 198),
+        "with nothing above the target, both edges of the ring are painted"
+    )
+    test.check(
+        painted(covered, x: 1),
+        "a window over the right half leaves the left edge painted"
+    )
+    test.check(
+        !painted(covered, x: 198),
+        "the right edge is not painted where a window covers it"
+    )
+    test.check(
+        painted(overlapping, x: 1),
+        "two windows over the right half leave the left edge painted"
+    )
+    test.check(
+        !painted(overlapping, x: 120, y: 1),
+        "the edge under the first of two windows alone is not painted"
+    )
+    test.check(
+        !painted(overlapping, x: 150, y: 1),
+        "the edge where two windows overlap is not painted"
+    )
+    test.check(
+        !painted(overlapping, x: 190, y: 1),
+        "the edge under the second of two windows alone is not painted"
+    )
 }
 
 private final class FixtureDecorations: WindowDecorationObservation {

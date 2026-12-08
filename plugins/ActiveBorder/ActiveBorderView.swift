@@ -7,6 +7,7 @@ final class ActiveBorderView: NSView {
     var radius: Double = 10
     var glowColor = ""
     var glow: Double = 0
+    var occluders: [Box] = []
 
     override var isFlipped: Bool { true }
 

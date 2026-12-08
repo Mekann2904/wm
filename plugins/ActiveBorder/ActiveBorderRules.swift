@@ -11,6 +11,7 @@ extension ActiveBorderController {
         var glow: Double
         var glowColor: String
         var border: Config.BorderConfig
+        var occluders: [Box] = []
     }
 
     static func redrawNeeded(drawn: DrawKey?, now: DrawKey) -> Bool {
@@ -135,6 +136,65 @@ extension ActiveBorderController {
     static func glowRadius(_ settings: ActiveBorderSettings) -> Double {
         settings.glowColor.isEmpty ? 0.0 : max(0.0, settings.glowRadius)
     }
+
+    /// One window the window server lists above the ring's target.
+    struct CoveringWindow: Equatable {
+        var layer: Int
+        var alpha: Double
+        var frame: Box?
+    }
+
+    /// The level of the ring's own panel.
+    static let ringWindowLevel = NSWindow.Level.floating
+
+    /// The windows above the target that hide the target and not the ring: one
+    /// at the ring's level or above already hides the ring by itself.
+    static func occluders(above windows: [CoveringWindow], ringLevel: Int) -> [Box] {
+        windows.compactMap { window in
+            guard window.layer < ringLevel, window.alpha > 0, let frame = window.frame
+            else { return nil }
+            return frame
+        }
+    }
+
+    /// Each occluder's overlap with the ring, in coordinates whose origin is the
+    /// ring's top-left corner, as the flipped view places it.
+    static func occlusionClip(_ occluders: [Box], in ring: Box) -> [Box] {
+        occluders.compactMap { occluder in
+            let left = max(occluder.x, ring.x)
+            let top = max(occluder.y, ring.y)
+            let right = min(occluder.x + occluder.width, ring.x + ring.width)
+            let bottom = min(occluder.y + occluder.height, ring.y + ring.height)
+            guard right > left, bottom > top else { return nil }
+            return Box(
+                x: left - ring.x,
+                y: top - ring.y,
+                width: right - left,
+                height: bottom - top
+            )
+        }
+    }
+
+    struct StackingEvidence: Equatable {
+        var frameEvidence: UInt
+        var layoutGeneration: UInt
+        var panelOpen: Bool
+    }
+
+    static func stackingQueryDue(
+        evidenceChanged: Bool,
+        since last: CFAbsoluteTime?,
+        now: CFAbsoluteTime,
+        busy: Bool
+    ) -> Bool {
+        if busy { return false }
+        guard let last else { return true }
+        if now - last < stackingMinInterval { return false }
+        return evidenceChanged || now - last >= stackingRefreshInterval
+    }
+
+    static let stackingMinInterval: CFAbsoluteTime = 0.1
+    static let stackingRefreshInterval: CFAbsoluteTime = 1
 
     static let minimumVisibleEdge: Double = 24
 

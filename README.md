@@ -143,7 +143,7 @@ Parsing is lenient. A bad line, meaning one that does not parse, has an unknown 
 
 `[plugin.<name>]` is read only by that plugin. A key the plugin did not read becomes ``key `x` was not read``. A section for a plugin that is not installed becomes `section [...] belongs to no installed plugin`. `[bar]` belongs to no plugin, so it gets the same report.
 
-`[plugin.active-border]` configures the plugin that draws the border of the focused window while tiling. `glow-color` defaults to empty, which turns the glow off. `glow-radius` defaults to 10. Drop the plugin from `plugins` and no border is drawn. These two keys used to live in `[border]`. To migrate, move the two lines to `[plugin.active-border]`. The defaults and the look do not change.
+`[plugin.active-border]` configures the plugin that draws the border of the focused window while tiling, and of a free window while the grid of its workspace is off. `glow-color` defaults to empty, which turns the glow off. `glow-radius` defaults to 10. Drop the plugin from `plugins` and no border is drawn. A window that lies over the window of the ring covers the ring too, so the ring is cut where they overlap. These two keys used to live in `[border]`. To migrate, move the two lines to `[plugin.active-border]`. The defaults and the look do not change.
 
 ### `[binds]`
 
@@ -207,7 +207,7 @@ Five plugins ship with the repository. The nix `plugins` argument selects them a
 
 | Public name | Half | What it does | Keys |
 |---|---|---|---|
-| `active-border` | daemon | Border, corner radius and glow of the focused window while tiling | `glow-color`, `glow-radius` |
+| `active-border` | daemon | Border, corner radius and glow of the focused window, tiled or free | `glow-color`, `glow-radius` |
 | `bar-clock` | bar | The clock of the strip and the calendar of the popup | none |
 | `input-profile` | daemon | The default chords and the Eisu hold layer | none |
 | `launcher` | daemon | Starts an app on Option taps | 6 keys, see [Launcher](#launcher) |

@@ -1,4 +1,5 @@
 import AppKit
+import CoreGraphics
 import Foundation
 import WmCore
 
@@ -19,6 +20,9 @@ final class ActiveBorderController {
     private var shownID: WindowId?
     private var shownRect: NSRect = .zero
     private var drawn: ActiveBorderController.DrawKey?
+    private var clip: ActiveBorderController.Clip?
+    private var stackingQueriedAt: CFAbsoluteTime?
+    private var stackingEvidence: ActiveBorderController.StackingEvidence?
     private var lastChangeAt: CFAbsoluteTime = 0
     private var stableTicks = 0
     private var frameEvidenceAt: [WindowId: CFAbsoluteTime] = [:]
@@ -154,10 +158,22 @@ final class ActiveBorderController {
         }
 
         if targetChanged, let target, let layout = snapshot.layoutBoxes[target] {
-            place(id: target, frame: layout, monitors: snapshot.monitors)
+            place(id: target, frame: layout, monitors: snapshot.monitors, covering: nil)
         }
 
         let now = CFAbsoluteTimeGetCurrent()
+        let evidence = ActiveBorderController.StackingEvidence(
+            target: target,
+            frameEvidence: frameEvidenceVersion,
+            layoutGeneration: snapshot.layoutGeneration,
+            panelOpen: snapshot.panelOpen
+        )
+        let stackingDue = ActiveBorderController.stackingQueryDue(
+            evidenceChanged: evidence != stackingEvidence,
+            since: stackingQueriedAt,
+            now: now,
+            busy: snapshot.writesInFlight || snapshot.slideInFlight
+        )
         let fast = ActiveBorderController.fastPoll(
             targetChanged: targetChanged,
             slideInFlight: snapshot.slideInFlight,
@@ -173,28 +189,34 @@ final class ActiveBorderController {
             )
         )
         stableTicks = ActiveBorderController.nextStableTicks(current: stableTicks, fast: fast)
-        guard fast || stableTicks % ActiveBorderController.pollStride(stableTicks: stableTicks) == 0 else {
+        guard fast || stackingDue || stableTicks % ActiveBorderController.pollStride(stableTicks: stableTicks) == 0
+        else {
             return
         }
         guard !queryInFlight, let target else { return }
 
         if let applied = facts.inFlightAppliedFrame {
-            apply(id: target, frame: applied)
+            apply(id: target, frame: applied, covering: nil)
             return
         }
 
         queryInFlight = true
+        if stackingDue {
+            stackingQueriedAt = now
+            stackingEvidence = evidence
+        }
         let observations = self.observations
         Self.queryQueue.async { [weak self, target, observations] in
             let bounds = observations.windowFrame(target)
+            let covering = stackingDue ? ActiveBorderController.coveringWindows(above: target) : nil
             DispatchQueue.main.async {
                 self?.queryInFlight = false
-                self?.apply(id: target, frame: bounds)
+                self?.apply(id: target, frame: bounds, covering: covering)
             }
         }
     }
 
-    private func apply(id: WindowId, frame queriedFrame: Box?) {
+    private func apply(id: WindowId, frame queriedFrame: Box?, covering: [CoveringWindow]?) {
         let snapshot = observations.snapshot
         let facts = observations.facts(for: id)
         let hovered = hoverTarget(at: snapshot.pointer, snapshot: snapshot)
@@ -225,10 +247,15 @@ final class ActiveBorderController {
             hide()
             return
         }
-        place(id: id, frame: frame, monitors: snapshot.monitors)
+        place(id: id, frame: frame, monitors: snapshot.monitors, covering: covering)
     }
 
-    private func place(id: WindowId, frame: Box, monitors: [MonitorInfo]) {
+    private func place(
+        id: WindowId,
+        frame: Box,
+        monitors: [MonitorInfo],
+        covering: [CoveringWindow]?
+    ) {
         guard ActiveBorderController.ringFrame(
             frame,
             monitors: monitors,
@@ -241,10 +268,10 @@ final class ActiveBorderController {
             hide()
             return
         }
-        show(id: id, frame: frame)
+        show(id: id, frame: frame, covering: covering)
     }
 
-    private func show(id: WindowId, frame: Box) {
+    private func show(id: WindowId, frame: Box, covering: [CoveringWindow]?) {
         guard let primaryMaxY = NSScreen.screens.first?.frame.maxY else { return }
         let glowPadding = ActiveBorderController.glowRadius(settings)
         let borderFrame = ActiveBorderController.outsideBorderFrame(
@@ -260,15 +287,29 @@ final class ActiveBorderController {
         )
         let panel = self.panel ?? makePanel()
         self.panel = panel
+        if let covering {
+            clip = ActiveBorderController.Clip(
+                target: id,
+                boxes: ActiveBorderController.occlusionClip(
+                    ActiveBorderController.occluders(
+                        above: covering,
+                        ringLevel: ActiveBorderController.ringWindowLevel.rawValue
+                    ),
+                    in: borderFrame
+                )
+            )
+        }
+        let occluders = ActiveBorderController.occluders(of: clip, for: id)
         let radius = observations.facts(for: id).cornerRadius
         if let view = panel.contentView as? ActiveBorderView {
             view.radius = radius
             view.glowColor = settings.glowColor
             view.glow = glowPadding
+            view.occluders = occluders
         }
         let appearance = ActiveBorderController.DrawKey(
             rect: rect, radius: radius, glow: glowPadding, glowColor: settings.glowColor,
-            border: config.border
+            border: config.border, occluders: occluders
         )
 
         let changedTarget = shownID != id || rect != shownRect
@@ -302,7 +343,7 @@ final class ActiveBorderController {
         )
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.level = .floating
+        panel.level = ActiveBorderController.ringWindowLevel
         panel.ignoresMouseEvents = true
         panel.hasShadow = false
         panel.hidesOnDeactivate = false
@@ -313,6 +354,46 @@ final class ActiveBorderController {
         view.glow = ActiveBorderController.glowRadius(settings)
         panel.contentView = view
         return panel
+    }
+
+    /// The window server's front-to-back list of the windows above `id`, which
+    /// is the front-to-back prefix of its full list. The query makes the window
+    /// server commit what is pending first, 25-50 ms while a glide or a slide
+    /// streams its frames, so it runs where that wait cannot hold up the main
+    /// thread that streams them.
+    private static func coveringWindows(above id: WindowId) -> [CoveringWindow]? {
+        guard
+            let raw = CGWindowListCopyWindowInfo(
+                [.optionOnScreenAboveWindow], CGWindowID(truncatingIfNeeded: id)
+            )
+        else { return nil }
+        var windows: [CoveringWindow] = []
+        for case let entry as NSDictionary in (raw as NSArray) {
+            let bounds: Box?
+            if let rect = entry.object(forKey: kCGWindowBounds) as? NSDictionary,
+                let x = rect.object(forKey: "X") as? NSNumber,
+                let y = rect.object(forKey: "Y") as? NSNumber,
+                let width = rect.object(forKey: "Width") as? NSNumber,
+                let height = rect.object(forKey: "Height") as? NSNumber
+            {
+                bounds = Box(
+                    x: x.doubleValue,
+                    y: y.doubleValue,
+                    width: width.doubleValue,
+                    height: height.doubleValue
+                )
+            } else {
+                bounds = nil
+            }
+            windows.append(
+                CoveringWindow(
+                    layer: (entry.object(forKey: kCGWindowLayer) as? NSNumber)?.intValue ?? 0,
+                    alpha: (entry.object(forKey: kCGWindowAlpha) as? NSNumber)?.doubleValue ?? 1,
+                    frame: bounds
+                )
+            )
+        }
+        return windows
     }
 }
 

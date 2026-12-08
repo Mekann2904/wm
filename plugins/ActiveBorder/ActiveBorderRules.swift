@@ -147,8 +147,9 @@ extension ActiveBorderController {
     /// The level of the ring's own panel.
     static let ringWindowLevel = NSWindow.Level.floating
 
-    /// The windows above the target that hide the target and not the ring: one
-    /// at the ring's level or above already hides the ring by itself.
+    /// The windows above the target that hide the target and not the ring. One
+    /// above the ring's level hides the ring by itself and one at its level is
+    /// the window server's to order, so neither is cut out.
     static func occluders(above windows: [CoveringWindow], ringLevel: Int) -> [Box] {
         windows.compactMap { window in
             guard window.layer < ringLevel, window.alpha > 0, let frame = window.frame
@@ -175,7 +176,21 @@ extension ActiveBorderController {
         }
     }
 
+    /// The occluders the ring of one target was cut with.
+    struct Clip: Equatable {
+        var target: WindowId
+        var boxes: [Box]
+    }
+
+    /// The occluders the ring of `id` is drawn with: none when the clip was read
+    /// for another target.
+    static func occluders(of clip: Clip?, for id: WindowId) -> [Box] {
+        guard let clip, clip.target == id else { return [] }
+        return clip.boxes
+    }
+
     struct StackingEvidence: Equatable {
+        var target: WindowId?
         var frameEvidence: UInt
         var layoutGeneration: UInt
         var panelOpen: Bool

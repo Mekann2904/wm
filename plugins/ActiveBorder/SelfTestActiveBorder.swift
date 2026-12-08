@@ -16,6 +16,7 @@ extension Feature: PluginSelfTests {
         { test in ringFrameRules(&test) },
         { test in occluderRules(&test) },
         { test in occlusionClipRules(&test) },
+        { test in clipTargetRules(&test) },
         { test in stackingDueRules(&test) },
         { test in cornerMeasurementEstimates(&test) },
         { test in drawKeyRules(&test) },
@@ -127,7 +128,32 @@ private func occlusionClipRules(_ test: inout SelfTest) {
     )
 }
 
+private func clipTargetRules(_ test: inout SelfTest) {
+    let boxes = [Box(x: 10, y: 0, width: 20, height: 30)]
+    let clip = ActiveBorderController.Clip(target: 7, boxes: boxes)
+    test.check(
+        ActiveBorderController.occluders(of: clip, for: 7) == boxes,
+        "the ring of the target a clip was read for is cut by its boxes"
+    )
+    test.check(
+        ActiveBorderController.occluders(of: clip, for: 8).isEmpty,
+        "the ring of another target is cut by nothing"
+    )
+    test.check(
+        ActiveBorderController.occluders(of: nil, for: 7).isEmpty,
+        "a target whose clip was never read is cut by nothing"
+    )
+}
+
 private func stackingDueRules(_ test: inout SelfTest) {
+    test.check(
+        ActiveBorderController.StackingEvidence(
+            target: 8, frameEvidence: 3, layoutGeneration: 5, panelOpen: false
+        ) != ActiveBorderController.StackingEvidence(
+            target: 7, frameEvidence: 3, layoutGeneration: 5, panelOpen: false
+        ),
+        "another target makes the evidence differ, so its query stays due until one leaves"
+    )
     test.check(
         !ActiveBorderController.stackingQueryDue(
             evidenceChanged: true, since: nil, now: 100, busy: true

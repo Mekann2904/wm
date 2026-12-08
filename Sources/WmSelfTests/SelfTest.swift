@@ -21,6 +21,15 @@ public struct SelfTest {
         abs(left - right) < 0.0001
     }
 
+    static func pumpRunLoop(
+        _ timeout: TimeInterval = 2, until condition: () -> Bool
+    ) {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition(), Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.005))
+        }
+    }
+
     public static func run(pluginSuites: [SelfTestSuite] = []) -> Int {
         let statePath = NSTemporaryDirectory() + "mac-overflow-self-test-\(UUID().uuidString).json"
         StatePersistence.testPathOverride = statePath

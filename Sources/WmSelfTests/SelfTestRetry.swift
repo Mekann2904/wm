@@ -262,8 +262,7 @@ extension SelfTest {
 
     mutating func glideDropsThePendingVerification() {
         let applier = FrameApplier(applyFrame: { _, frame, _, _, _ in
-            FrameApplierGlideFixture.server = frame
-            FrameApplierGlideFixture.writes.append(frame)
+            FrameApplierGlideFixture.land(frame)
             return true
         })
         let pid: pid_t = 998_960
@@ -278,7 +277,7 @@ extension SelfTest {
         let glide = Box(x: -600, y: 100, width: 400, height: 300)
         FrameApplierGlideFixture.reset()
         applier.probeFrames = { _ in [id: FrameApplierGlideFixture.server] }
-        applier.onFrameMismatch = { _, _, _ in FrameApplierGlideFixture.mismatches += 1 }
+        applier.onFrameMismatch = { _, _, _ in FrameApplierGlideFixture.noteMismatch() }
         defer {
             applier.onFrameMismatch = nil
             applier.probeFrames = AXKernel.windowServerFrames
@@ -287,9 +286,9 @@ extension SelfTest {
         }
 
         applier.enqueue(record, frame: stage)
-        awaitFrameApplier { FrameApplierGlideFixture.server == stage && !applier.hasPendingWork }
+        Self.pumpRunLoop { FrameApplierGlideFixture.server == stage && !applier.hasPendingWork }
         applier.stream(record, frame: glide)
-        awaitFrameApplier { FrameApplierGlideFixture.server == glide && !applier.hasPendingWork }
+        Self.pumpRunLoop { FrameApplierGlideFixture.server == glide && !applier.hasPendingWork }
         RunLoop.main.run(until: Date().addingTimeInterval(InteractionLatencyPolicy.frameVerificationDelay * 6))
         RunLoop.main.run(until: Date().addingTimeInterval(0.02))
 
@@ -304,10 +303,12 @@ extension SelfTest {
 
         let landing = Box(x: 100, y: 100, width: 400, height: 300)
         applier.enqueue(record, frame: landing)
-        awaitFrameApplier { FrameApplierGlideFixture.server == landing }
+        Self.pumpRunLoop { FrameApplierGlideFixture.server == landing }
         FrameApplierGlideFixture.server = Box(x: 130, y: 100, width: 400, height: 300)
-        RunLoop.main.run(until: Date().addingTimeInterval(InteractionLatencyPolicy.frameVerificationDelay * 6))
-        RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        Self.pumpRunLoop {
+            FrameApplierGlideFixture.mismatches
+                >= InteractionLatencyPolicy.frameVerificationRewrites + 1
+        }
         check(
             FrameApplierGlideFixture.mismatches == InteractionLatencyPolicy.frameVerificationRewrites + 1,
             "glide: the landing after the glide is verified again (mismatches \(FrameApplierGlideFixture.mismatches))"
@@ -315,21 +316,55 @@ extension SelfTest {
     }
 }
 
-private func awaitFrameApplier(_ condition: () -> Bool) {
-    let deadline = Date().addingTimeInterval(2)
-    while !condition(), Date() < deadline {
-        RunLoop.main.run(until: Date().addingTimeInterval(0.005))
-    }
-}
-
 private enum FrameApplierGlideFixture {
-    static var server = Box(x: 0, y: 0, width: 0, height: 0)
-    static var writes: [Box] = []
-    static var mismatches = 0
+    private static let lock = NSLock()
+    private static var serverBox = Box(x: 0, y: 0, width: 0, height: 0)
+    private static var written: [Box] = []
+    private static var mismatchCount = 0
+
+    static var server: Box {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return serverBox
+        }
+        set {
+            lock.lock()
+            defer { lock.unlock() }
+            serverBox = newValue
+        }
+    }
+
+    static var writes: [Box] {
+        lock.lock()
+        defer { lock.unlock() }
+        return written
+    }
+
+    static var mismatches: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return mismatchCount
+    }
+
+    static func land(_ frame: Box) {
+        lock.lock()
+        defer { lock.unlock() }
+        serverBox = frame
+        written.append(frame)
+    }
+
+    static func noteMismatch() {
+        lock.lock()
+        defer { lock.unlock() }
+        mismatchCount += 1
+    }
 
     static func reset() {
-        server = Box(x: 0, y: 0, width: 0, height: 0)
-        writes = []
-        mismatches = 0
+        lock.lock()
+        defer { lock.unlock() }
+        serverBox = Box(x: 0, y: 0, width: 0, height: 0)
+        written = []
+        mismatchCount = 0
     }
 }

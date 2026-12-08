@@ -265,7 +265,7 @@ extension SelfTest {
         check(engine.slideInFlight(on: monitor.id) && !engine.slideInFlight(on: 1_000_000), "the slide is in flight on its monitor alone")
         engine.stopTransitions()
         check(!engine.slideInFlight(on: monitor.id), "stopTransitions ends the slide at once")
-        RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        Self.pumpRunLoop { transitions.slideSettlements.count == 1 }
         check(transitions.slideSettlements == [true], "the stopped slide settles as cancelled")
 
         let image = CGContext(

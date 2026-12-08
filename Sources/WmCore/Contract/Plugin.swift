@@ -98,7 +98,8 @@ public protocol PluginHost: AnyObject {
     @discardableResult func displaceLayoutPins(monitor: MonitorId, workspaceIndex: Int) -> Bool
     /// Ends every pin in the workspace, whoever owns it.
     @discardableResult func releaseLayoutPins(monitor: MonitorId, workspaceIndex: Int) -> Bool
-    /// Where the engine placed `window`: its monitor and workspace index, nil when no workspace holds it.
+    /// The monitor and workspace index when a workspace holds `window` as a layout member, a column
+    /// or, while its grid is off, a float; nil otherwise.
     func assignment(of window: WindowId) -> (monitor: MonitorId, index: Int)?
     /// The native Space the monitor shows, nil when the session has none.
     func spaceID(for monitor: MonitorId) -> Int?

@@ -131,7 +131,12 @@ final class PluginHostHandle: PluginHost {
     }
 
     func assignment(of window: WindowId) -> (monitor: MonitorId, index: Int)? {
-        engine.assignment(of: window)
+        guard let location = engine.assignment(of: window),
+            let context = engine.workspaceContext(
+                monitorID: location.monitor, index: location.index),
+            engine.isLayoutMember(window, of: context.workspace)
+        else { return nil }
+        return location
     }
 
     func spaceID(for monitor: MonitorId) -> Int? {

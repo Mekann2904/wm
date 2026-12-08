@@ -1957,4 +1957,49 @@ extension SelfTest {
             "a window no workspace holds answers nil"
         )
     }
+
+    /// A float of a workspace whose grid is on is no layout member, so the plugin host does not
+    /// answer a plugin for it. A pinned placement was never an answer and stays none.
+    mutating func aPluginIsNotAnsweredForAFloatOfAWorkspaceWhoseGridIsOn() {
+        let fixture = gridFixture(980, x: 980_500, windows: [978_020, 978_021])
+        let engine = fixture.engine
+        let monitor = fixture.monitor
+        let workspace = fixture.workspace
+        let floated = Self.isolatedRecord(978_022, on: monitor, space: 0)
+        floated.offScreen = false
+        floated.tilingMode = .userFloating
+        floated.frame = Box(x: monitor.frame.x + 300, y: 120, width: 320, height: 240)
+        engine.catalog.register(floated)
+        workspace.floating[floated.windowID] = floated.frame
+        engine.relayout(monitor: monitor, animated: false)
+        check(
+            workspace.grid.isOn && workspace.floating[floated.windowID] != nil
+                && !workspace.state.columns.contains(where: { $0.contains(floated.windowID) }),
+            "fixture: the workspace is on the grid and holds a free window"
+        )
+        check(
+            engine.assignment(of: floated.windowID).map {
+                $0.monitor == monitor.id && $0.index == 0
+            } == true,
+            "fixture: the engine places the float in the workspace"
+        )
+        let host = PluginHostHandle(engine: engine, owner: "self-test")
+        check(
+            host.assignment(of: floated.windowID) == nil,
+            "the host does not answer for a float of a workspace whose grid is on"
+        )
+
+        engine.pinnedPlacements[978_023] = Engine.PinnedPlacement(
+            monitor: monitor.id,
+            frame: Box(x: monitor.frame.x + 40, y: 40, width: 200, height: 150)
+        )
+        check(
+            engine.assignment(of: 978_023)?.index == -1,
+            "fixture: the engine places a pinned window with no workspace index"
+        )
+        check(
+            host.assignment(of: 978_023) == nil,
+            "the host does not answer for a pinned placement"
+        )
+    }
 }

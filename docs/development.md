@@ -58,6 +58,8 @@ result/bin/wm usage
 
 `tools/concurrency-warnings.py --out DIR` splits `-strict-concurrency=complete` SIL diagnostics per line, file and summary (`-typecheck` skips the isolation checks). `@MainActor` is not yet complete.
 
+`python3 tools/machine-census.py DISASSEMBLY` reads the text of `xcrun otool -tvV` piped through `xcrun swift-demangle` and gives one row per function: its instruction count, its call sites by class (ARC, exclusivity, allocation, witness table, bridging, Objective-C and CoreFoundation, AppKit and SkyLight, own, other system, indirect) and its twelve most-called targets. `--summary` gives the whole-binary totals, `--functions REGEX` selects by demangled name, `--top` with `--sort` ranks, `--tsv` writes the rows, and `--self-test` checks every class and one row's arithmetic on a fixture.
+
 ## Gates
 
 `checkPhase` runs:

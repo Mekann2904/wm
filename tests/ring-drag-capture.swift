@@ -112,15 +112,19 @@ func percentile(_ values: [Double], _ share: Double) -> Double {
 
 // A ring is a daemon panel that wraps a window by at most the border and glow,
 // which defaults to 3 pt and stays under 40.
+func insets(panel: Rect, window: Rect) -> (left: Double, top: Double, right: Double, bottom: Double) {
+    (Double(window.origin.x - panel.origin.x), Double(window.origin.y - panel.origin.y),
+     panel.maxX - window.maxX, panel.maxY - window.maxY)
+}
+
+// The ring wraps a still window with the border on every side. A lagging ring is
+// displaced by at most the distance the window travels in the lag, in any
+// direction, so the test is a band on each inset rather than a sign.
 func wrapping(panel: Rect, window: Rect) -> Bool {
-    let left = Double(window.origin.x - panel.origin.x)
-    let top = Double(window.origin.y - panel.origin.y)
-    let right = panel.maxX - window.maxX
-    let bottom = panel.maxY - window.maxY
+    let i = insets(panel: panel, window: window)
     let slack: Double = 40
-    return left >= 0 && left <= slack && top >= 0 && top <= slack
-        && right >= 0 && right <= slack && bottom >= 0 && bottom <= slack
-        && abs(left - right) <= slack && abs(top - bottom) <= slack
+    return abs(i.left) <= slack && abs(i.top) <= slack
+        && abs(i.right) <= slack && abs(i.bottom) <= slack
 }
 
 let options = parse()
@@ -184,9 +188,8 @@ for frame in frames {
     for panel in frame.windows where panel.pid == options.ringPid && panel.layer != 0 {
         for window in frame.windows where window.layer == 0 && window.pid != options.ringPid {
             guard wrapping(panel: panel, window: window) else { continue }
-            let left = Double(window.origin.x - panel.origin.x)
-            let top = Double(window.origin.y - panel.origin.y)
-            let error = abs(left - 3) + abs(top - 3)
+            let i = insets(panel: panel, window: window)
+            let error = abs(i.left - 3) + abs(i.top - 3) + abs(i.right - 3) + abs(i.bottom - 3)
             if best == nil || error < best!.error { best = (window.id, error) }
         }
     }
@@ -219,8 +222,24 @@ let differences = zip(ringXs, windowXs).map { $0 - $1 }
 let base = median(differences)
 let magnitudes = differences.map { abs($0 - base) }
 
-// Which shift, in samples, best lines the ring up with the window. A delivery
-// delay peaks here. A starved ring does not peak sharply, because it steps.
+// Which shift, in samples, best lines the ring up with the window. A still
+// window scores the same at every shift, so only the samples where it moved
+// carry an answer; a curve over all samples is flat and its minimum is noise.
+let moved: [Bool] = ringXs.indices.map { index in
+    guard index > 0 else { return false }
+    return abs(windowXs[index] - windowXs[index - 1]) >= 1
+}
+let moving = moved.filter { $0 }.count
+
+// The signed trail in points. The panel sits the border outside the window, so
+// what remains is how far the ring is behind along x; positive on a rightward
+// drag, negative on a leftward one, which is why the curve decides and this only
+// says how large the effect is.
+var trail: [Double] = []
+for index in ringXs.indices where moved[index] {
+    trail.append(windowXs[index] - ringXs[index] - 3)
+}
+
 var bestLag = 0
 var bestError = Double.infinity
 var curve: [(Int, Double)] = []
@@ -228,10 +247,11 @@ if ringXs.count > 8 {
     for lag in 0..<min(40, ringXs.count / 2) {
         var total = 0.0
         var count = 0
-        for index in lag..<ringXs.count {
+        for index in lag..<ringXs.count where moved[index] {
             total += abs(ringXs[index] - windowXs[index - lag])
             count += 1
         }
+        guard count > 0 else { continue }
         let error = total / Double(count)
         curve.append((lag, error))
         if error < bestError { bestError = error; bestLag = lag }
@@ -241,12 +261,14 @@ if ringXs.count > 8 {
 let stale = magnitudes.filter { $0 > 1 }.count
 let lagMs = Double(bestLag) * 1000.0 * duration / Double(max(frames.count - 1, 1))
 let curveText = curve.prefix(20).map { "\($0.0):\(String(format: "%.1f", $0.1))" }.joined(separator: " ")
+let lagText = curve.isEmpty ? "n/a" : String(format: "%.1f", lagMs)
 let report = [
     "samples=\(frames.count) seconds=\(String(format: "%.2f", duration)) dragged_window=\(dragged) travel=\(String(format: "%.0f", travel[dragged] ?? 0))pt",
     "ring_on_dragged_share=\(String(format: "%.0f", matchedShare * 100))% correct_samples=\(matched.count)",
     worst.map { "ring_on_other_window=\($0.key) samples=\($0.value) distinct=\(offTarget.count)" } ?? "ring_on_other_window=none",
-    "offset_points p50=\(String(format: "%.1f", median(magnitudes))) p95=\(String(format: "%.1f", percentile(magnitudes, 0.95))) max=\(String(format: "%.1f", magnitudes.max() ?? 0)) stale_share=\(String(format: "%.0f", magnitudes.isEmpty ? 0 : 100.0 * Double(stale) / Double(magnitudes.count)))%",
-    "best_lag_ms=\(String(format: "%.1f", lagMs)) residual_at_best=\(String(format: "%.1f", bestError))pt",
+    "jitter_points p50=\(String(format: "%.1f", median(magnitudes))) p95=\(String(format: "%.1f", percentile(magnitudes, 0.95))) max=\(String(format: "%.1f", magnitudes.max() ?? 0)) stale_share=\(String(format: "%.0f", magnitudes.isEmpty ? 0 : 100.0 * Double(stale) / Double(magnitudes.count)))%",
+    "trail_points p50=\(String(format: "%.1f", median(trail))) p95=\(String(format: "%.1f", percentile(trail, 0.95))) moving_samples=\(moving)",
+    "best_lag_ms=\(lagText) residual_at_best=\(curve.isEmpty ? "n/a" : String(format: "%.1f", bestError))pt",
     "lag_curve \(curveText)",
 ].joined(separator: "\n")
 print(report)

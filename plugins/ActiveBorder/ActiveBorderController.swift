@@ -25,6 +25,10 @@ final class ActiveBorderController {
     private var stackingEvidence: ActiveBorderController.StackingEvidence?
     private var lastChangeAt: CFAbsoluteTime = 0
     private var stableTicks = 0
+    // The stage trace follows a drag or a change and never the display refresh:
+    // fresh evidence keeps a still ring at 60 Hz, and five lines a tick rotates
+    // the 8 MB log every few minutes while the user works.
+    private var traceStages = false
     private var frameEvidenceAt: [WindowId: CFAbsoluteTime] = [:]
     private var frameEvidenceVersion: UInt = 0
     private var hoverMemo: (key: HoverKey, target: WindowId?)?
@@ -227,6 +231,7 @@ final class ActiveBorderController {
         }
         let targetChanged = target != lastObservedTarget
         lastObservedTarget = target
+        traceStages = snapshot.dragActive || targetChanged
 
         let tracking = ActiveBorderController.shouldTrack(
             focused: target,
@@ -278,7 +283,7 @@ final class ActiveBorderController {
         guard polls else { return }
         // A gated tick stays silent, so a trace at rest shows the polls and not the
         // display refresh.
-        Trace.log(
+        trace(
             "ring tick target=\(target.map { String($0) } ?? "none") fast=\(fast ? 1 : 0) cause=\(fastCause(targetChanged: targetChanged, slideInFlight: snapshot.slideInFlight, applierBusy: snapshot.writesInFlight, dragActive: snapshot.dragActive, observedChange: observedChange, inputChange: inputChange, freshEvidence: freshEvidence)) stable=\(stableTicks) inflight=\(queryInFlight ? 1 : 0)"
         )
         guard !queryInFlight, let target else { return }
@@ -293,7 +298,7 @@ final class ActiveBorderController {
             stackingQueriedAt = now
             stackingEvidence = evidence
         }
-        Trace.log("ring query target=\(target)")
+        trace("ring query target=\(target)")
         let observations = self.observations
         Self.queryQueue.async { [weak self, target, observations] in
             let bounds = observations.windowFrame(target)
@@ -306,7 +311,7 @@ final class ActiveBorderController {
     }
 
     private func apply(id: WindowId, frame queriedFrame: Box?, covering: [CoveringWindow]?) {
-        Trace.log(
+        trace(
             "ring reply target=\(id) queried=\(queriedFrame.map { traceBox($0.x, $0.y, $0.width, $0.height) } ?? "none")"
         )
         let snapshot = observations.snapshot
@@ -323,7 +328,7 @@ final class ActiveBorderController {
             targetIsCurrent: targetIsCurrent,
             trackable: trackable
         ) else {
-            Trace.log(
+            trace(
                 "ring apply target=\(id) rejected=\(stopped ? "stopped" : (targetIsCurrent ? "untrackable" : "stale-target"))"
             )
             hide()
@@ -337,7 +342,7 @@ final class ActiveBorderController {
             layout: facts.layoutBox
         )
         guard let frame else {
-            Trace.log("ring apply target=\(id) rejected=no-frame")
+            trace("ring apply target=\(id) rejected=no-frame")
             hide()
             return
         }
@@ -355,12 +360,12 @@ final class ActiveBorderController {
             monitors: monitors,
             isParked: { [observations] frame in observations.isParked(frame) }
         ) != nil else {
-            Trace.log("ring place target=\(id) rejected=offscreen")
+            trace("ring place target=\(id) rejected=offscreen")
             hide()
             return
         }
         if let overlayFrame = observations.interactionFrame(), overlayFrame.overlaps(frame) {
-            Trace.log("ring place target=\(id) rejected=overlay")
+            trace("ring place target=\(id) rejected=overlay")
             hide()
             return
         }
@@ -428,16 +433,21 @@ final class ActiveBorderController {
             panel.contentView?.needsDisplay = true
             drawn = appearance
         }
-        Trace.log(
+        trace(
             "ring place target=\(id) panel=\(traceBox(rect.minX, rect.minY, rect.width, rect.height))"
         )
-        Trace.log("ring redraw target=\(id) state=\(redraw ? "taken" : "skipped")")
+        trace("ring redraw target=\(id) state=\(redraw ? "taken" : "skipped")")
     }
 
     private func hide() {
         guard shownID != nil else { return }
         panel?.orderOut(nil)
         shownID = nil
+    }
+
+    private func trace(_ message: @autoclosure () -> String) {
+        guard traceStages else { return }
+        Trace.log(message())
     }
 
     private func makePanel() -> NSPanel {

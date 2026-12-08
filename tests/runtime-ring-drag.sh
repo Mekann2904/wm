@@ -37,15 +37,21 @@ ring_pid=$(pgrep -f 'wm daemon$' | head -1 || true)
 [[ -n "$ring_pid" ]] || ring_pid=$(pgrep -f "$daemon_path" | head -1 || true)
 [[ -n "$ring_pid" ]] || { echo "cannot find the daemon process for $daemon_path" >&2; exit 2; }
 
-[[ -n "$window_id" ]] || window_id=$("$cli" status | python3 -c 'import json,sys; print(json.load(sys.stdin).get("focusedWindow",""))')
-[[ -n "$window_id" ]] || { echo "no focused window to drag; pass --window ID" >&2; exit 2; }
-
 trusted=$(swift -e 'import ApplicationServices; print(AXIsProcessTrusted())' 2>/dev/null || echo false)
 
-echo "ring pid $ring_pid, window $window_id, ${seconds}s, capturing to $out"
+# A hand picks its own window, so it is left unpinned: the tool reports the window
+# whose origin travelled furthest. A synthetic drag needs the id it starts on.
+if [[ -z "$window_id" ]] && { (( ! hand )) && [[ "$trusted" == "true" ]]; }; then
+  window_id=$("$cli" status | python3 -c 'import json,sys; print(json.load(sys.stdin).get("focusedWindow",""))')
+  [[ -n "$window_id" ]] || { echo "no focused window to drag; pass --window ID" >&2; exit 2; }
+fi
+
+echo "ring pid $ring_pid, window ${window_id:-any}, ${seconds}s, capturing to $out"
 if (( hand )) || [[ "$trusted" != "true" ]]; then
-  echo "drag the focused window by hand for the whole window"
-  swift "$root/tests/ring-drag-capture.swift" --seconds "$seconds" --ring-pid "$ring_pid" --window "$window_id" --out "$out"
+  echo "drag a window by hand for the whole window"
+  args=(--seconds "$seconds" --ring-pid "$ring_pid" --out "$out")
+  [[ -n "$window_id" ]] && args+=(--window "$window_id")
+  swift "$root/tests/ring-drag-capture.swift" "${args[@]}"
 else
   swift "$root/tests/ring-drag-capture.swift" --seconds "$((seconds + 1))" --ring-pid "$ring_pid" --window "$window_id" --out "$out" &
   sampler=$!

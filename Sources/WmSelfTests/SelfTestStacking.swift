@@ -73,18 +73,114 @@ extension SelfTest {
 
     private mutating func coalescerRules() {
         var coalescer = StackingPass.Coalescer()
-        check(coalescer.admit(now: 1.000), "the first request runs at once")
-        check(!coalescer.admit(now: 1.030), "a request inside the window waits")
+        let frame = Box(x: 0, y: 0, width: 600, height: 400)
+        let wider = Box(x: 0, y: 0, width: 900, height: 400)
         check(
-            coalescer.settled(now: 1.040) == .wait(until: 1.060),
-            "a pass that lands before the window closes waits for it")
-        check(coalescer.settled(now: 1.060) == .run, "one more pass runs when the window closes")
-        check(!coalescer.admit(now: 1.070), "the window opens again with that pass")
-        check(coalescer.settled(now: 1.080) == .wait(until: 1.120), "and a request inside it waits again")
-        check(coalescer.settled(now: 1.120) == .run, "and runs once at its close")
+            coalescer.admit(1, fallback: frame, now: 1.000) == .run,
+            "the first request runs at once")
+        check(Set(coalescer.take().keys) == [1], "the pass raises the request that started it")
+        check(
+            coalescer.admit(2, fallback: frame, now: 1.030) == .wait(until: 1.060),
+            "a request inside the window asks for a pass at its end")
+        check(
+            coalescer.settled(now: 1.040) == .none,
+            "a landing with the wait already armed asks for nothing more")
+        check(coalescer.waited(now: 1.060) == .run, "one more pass runs when the window closes")
+        check(Set(coalescer.take().keys) == [2], "that pass raises the request that waited")
+        check(
+            coalescer.admit(3, fallback: frame, now: 1.070) == .wait(until: 1.120),
+            "the window opens again with that pass")
+        check(coalescer.waited(now: 1.120) == .run, "and a request inside it runs once at its close")
+        check(Set(coalescer.take().keys) == [3], "with nothing left behind")
         check(coalescer.settled(now: 1.200) == .none, "no request, no pass")
-        check(coalescer.admit(now: 1.200), "a request after the window runs at once")
+        check(coalescer.take().isEmpty, "a settle with nothing queued takes nothing")
+        check(
+            coalescer.admit(4, fallback: frame, now: 1.200) == .run,
+            "a request after the window runs at once")
+        check(Set(coalescer.take().keys) == [4], "and its own pass raises it")
         check(coalescer.settled(now: 1.210) == .none, "a lone request is served by its own pass")
+
+        var live = StackingPass.Coalescer()
+        var now: CFAbsoluteTime = 0
+        var armed: CFAbsoluteTime?
+        var passes: [CFAbsoluteTime] = []
+        var raised: [[WindowId: Box]] = []
+
+        func serve(_ decision: StackingPass.Coalescer.Decision) {
+            switch decision {
+            case .run:
+                raised.append(live.take())
+                passes.append(now)
+            case .wait(let until):
+                armed = armed ?? until
+            case .none:
+                break
+            }
+        }
+        func request(_ id: WindowId, fallback: Box = frame, at time: CFAbsoluteTime) {
+            now = time
+            serve(live.admit(id, fallback: fallback, now: time))
+        }
+        func land(at time: CFAbsoluteTime) {
+            now = time
+            serve(live.settled(now: time))
+        }
+        func waitOut(at time: CFAbsoluteTime) {
+            now = time
+            guard let until = armed, until <= time else { return }
+            armed = nil
+            serve(live.waited(now: time))
+        }
+
+        request(5, at: 10.000)
+        land(at: 10.020)
+        request(5, at: 10.030)
+        check(armed == 10.060, "a request after the pass landed asks for a pass at the window's end")
+        waitOut(at: 10.060)
+        check(
+            passes == [10.000, 10.060],
+            "that request is raised once more, at the window's end and not before")
+        land(at: 10.080)
+        check(passes.count == 2, "the trailing pass leaves no request for a third")
+
+        passes = []
+        raised = []
+        request(6, at: 20.000)
+        request(7, at: 20.010)
+        request(8, at: 20.020)
+        land(at: 20.030)
+        check(
+            passes == [20.000] && armed == 20.060,
+            "three windows inside one window cost one pass and one wait")
+        waitOut(at: 20.060)
+        check(
+            passes == [20.000, 20.060] && raised == [[6: frame], [7: frame, 8: frame]],
+            "the trailing pass raises every window that queued, with no window lost")
+        land(at: 20.080)
+        check(passes.count == 2, "and nothing stays queued behind it")
+
+        request(9, at: 20.200)
+        check(passes.last == 20.200, "a request after the window runs at once")
+
+        passes = []
+        raised = []
+        request(11, at: 40.000)
+        request(11, at: 40.005)
+        land(at: 40.020)
+        request(11, at: 40.030)
+        waitOut(at: 40.060)
+        land(at: 40.080)
+        check(
+            passes == [40.000, 40.060] && raised == [[11: frame], [11: frame]],
+            "a burst of four requests across one landing costs two passes, not four")
+
+        raised = []
+        request(10, at: 50.000)
+        request(10, fallback: wider, at: 50.010)
+        waitOut(at: 50.060)
+        check(
+            raised == [[10: frame], [10: wider]],
+            "a repeat request on one window costs one raise, with the frame of its latest request")
     }
 
     /// A grid cascade lands its windows in one stack, so the engine raises the windows in the

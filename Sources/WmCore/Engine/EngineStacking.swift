@@ -46,8 +46,10 @@ enum StackingPass {
     /// Requests to raise the floaters come in bursts: one focus change asks once
     /// from its apply and once more for each focus report the app sends, and
     /// every pass is a window list query. One pass serves a burst; a request
-    /// that lands within `window` of the pass that serves it is answered by one
-    /// more pass when the window closes, so the last raise still lands last.
+    /// that lands within `window` of the pass that serves it waits for the
+    /// window to close, so the last raise still lands last. Requests are queued
+    /// by window, so a burst on one window costs one raise and the pass that
+    /// takes the queue raises every window waiting in it.
     struct Coalescer {
         static let window: CFAbsoluteTime = 0.06
 
@@ -59,24 +61,45 @@ enum StackingPass {
 
         private var windowEnd: CFAbsoluteTime = 0
         private var again = false
+        private var waiting = false
+        private var pending: [WindowId: Box] = [:]
 
-        mutating func admit(now: CFAbsoluteTime) -> Bool {
-            if now < windowEnd {
+        mutating func admit(_ raised: WindowId, fallback: Box, now: CFAbsoluteTime) -> Decision {
+            pending[raised] = fallback
+            guard now >= windowEnd else {
                 again = true
-                return false
+                guard !waiting else { return .none }
+                waiting = true
+                return .wait(until: windowEnd)
             }
-            windowEnd = now + Self.window
-            return true
-        }
-
-        /// Called when a pass has finished, or when a wait for the window to
-        /// close is over.
-        mutating func settled(now: CFAbsoluteTime) -> Decision {
-            guard again else { return .none }
-            guard now >= windowEnd else { return .wait(until: windowEnd) }
             again = false
             windowEnd = now + Self.window
             return .run
+        }
+
+        /// Called when a pass has finished.
+        mutating func settled(now: CFAbsoluteTime) -> Decision {
+            guard again else { return .none }
+            guard now >= windowEnd else {
+                guard !waiting else { return .none }
+                waiting = true
+                return .wait(until: windowEnd)
+            }
+            again = false
+            waiting = false
+            windowEnd = now + Self.window
+            return .run
+        }
+
+        /// Called when the wait `settled` armed has fired.
+        mutating func waited(now: CFAbsoluteTime) -> Decision {
+            waiting = false
+            return settled(now: now)
+        }
+
+        mutating func take() -> [WindowId: Box] {
+            defer { pending.removeAll() }
+            return pending
         }
     }
 }
@@ -91,7 +114,7 @@ extension Engine {
             deferred.floaterRaises.insert(record.windowID)
             return
         }
-        raiseFloaters(record)
+        raiseFloaters(record.windowID, fallback: record.frame)
     }
 
     func raiseDeferredFloaters(on monitor: MonitorId) {
@@ -100,41 +123,43 @@ extension Engine {
         }
         deferred.floaterRaises.subtract(ids)
         for id in ids {
-            if let record = catalog.records[id] { raiseFloaters(record) }
+            if let record = catalog.records[id] { raiseFloaters(id, fallback: record.frame) }
         }
     }
 
-    private func raiseFloaters(_ record: WindowRecord) {
-        floaterRaiseLatest = record
-        guard floaterRaiseCoalescer.admit(now: CFAbsoluteTimeGetCurrent()) else { return }
-        runFloaterRaise(record)
+    private func raiseFloaters(_ raised: WindowId, fallback: Box) {
+        serveFloaterRaise(floaterRaiseCoalescer.admit(raised, fallback: fallback, now: clock()))
     }
 
-    private func runFloaterRaise(_ record: WindowRecord) {
-        let raised = record.windowID
-        let fallback = record.frame
+    private func runFloaterRaise() {
+        let raised = floaterRaiseCoalescer.take()
+        guard !raised.isEmpty else { return }
         StackingPass.queryQueue.async { [weak self] in
             let snapshots = AXKernel.windowList(
                 [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID, caller: "raiseFloaters"
             ) ?? []
-            DispatchQueue.main.async { self?.floaterRaiseLanded(snapshots, raised: raised, fallback: fallback) }
+            DispatchQueue.main.async { self?.floaterRaiseLanded(snapshots, raised: raised) }
         }
     }
 
-    private func floaterRaiseLanded(_ snapshots: [AXKernel.CGWindowSnapshot], raised: WindowId, fallback: Box) {
-        if !snapshots.isEmpty { raiseFloaters(snapshots, raised: raised, fallback: fallback) }
-        floaterRaiseSettled()
+    private func floaterRaiseLanded(_ snapshots: [AXKernel.CGWindowSnapshot], raised: [WindowId: Box]) {
+        if !snapshots.isEmpty {
+            for (id, fallback) in raised { raiseFloaters(snapshots, raised: id, fallback: fallback) }
+        }
+        serveFloaterRaise(floaterRaiseCoalescer.settled(now: clock()))
     }
 
-    private func floaterRaiseSettled() {
-        switch floaterRaiseCoalescer.settled(now: CFAbsoluteTimeGetCurrent()) {
+    private func serveFloaterRaise(_ decision: StackingPass.Coalescer.Decision) {
+        switch decision {
+        case .run:
+            runFloaterRaise()
+        case .wait(let until):
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(0, until - clock())) { [weak self] in
+                guard let self else { return }
+                self.serveFloaterRaise(self.floaterRaiseCoalescer.waited(now: self.clock()))
+            }
         case .none:
             break
-        case .run:
-            if let record = floaterRaiseLatest { runFloaterRaise(record) }
-        case .wait(let until):
-            let delay = max(0, until - CFAbsoluteTimeGetCurrent())
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.floaterRaiseSettled() }
         }
     }
 

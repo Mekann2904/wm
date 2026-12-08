@@ -234,6 +234,7 @@ public struct SelfTest {
         test.aGridCommandDuringAGestureChangesNothing()
         test.aWindowThatFloatedBeforeTheToggleKeepsItsFrameAcrossTheRoundTrip()
         test.theFreeFramesOfAnOffWorkspaceSurviveASwitchAwayAndBack()
+        test.shutdownLeavesAFreeWindowWhereItHangsWhileTheGridIsOff()
         test.aToggleLeavesTheOtherWorkspaceOfTheDisplayAlone()
         test.theGridCommandTakesItsArgumentsThroughTheDaemon()
         test.aWindowMovedToAWorkspaceWhoseGridIsOffFloatsAtItsFrame()

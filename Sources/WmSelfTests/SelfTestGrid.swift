@@ -760,6 +760,49 @@ extension SelfTest {
         )
     }
 
+    /// A free window may hang past the tiling area while the grid is off. Shutdown pulls every
+    /// parked window back on screen, and nothing is left afterwards to push a pulled-in float
+    /// back out, so the frame the user left has to survive the stop.
+    mutating func shutdownLeavesAFreeWindowWhereItHangsWhileTheGridIsOff() {
+        let monitor = Self.isolatedDisplay(970, x: 970_000)
+        let hanging = Box(
+            x: monitor.frame.x + monitor.frame.width - Engine.floatingDragStrip,
+            y: 120, width: 420, height: 300)
+        func stopped(gridOff: Bool) -> Engine {
+            let engine = Self.engineFixture(monitors: [monitor])
+            let column = Self.isolatedRecord(970_001, on: monitor, space: 0)
+            let free = Self.isolatedRecord(970_002, on: monitor, space: 0)
+            free.tilingMode = .userFloating
+            free.frame = Box(x: monitor.frame.x + 300, y: 120, width: 320, height: 240)
+            for record in [column, free] { engine.catalog.register(record) }
+            let workspace = engine.store.activeWorkspace(for: monitor.id)!
+            Model.insert(
+                &workspace.state, column.windowID, nil,
+                policy: engine.modelPolicy(on: monitor.id))
+            workspace.floating[free.windowID] = hanging
+            workspace.state.focused = free.windowID
+            engine.focusedWindowID = free.windowID
+            if gridOff {
+                check(
+                    engine.setGrid(.off, monitorID: monitor.id) == .applied,
+                    "fixture: the grid of the workspace is off")
+            }
+            engine.relayout(monitor: monitor, animated: false)
+            engine.shutdownRestore()
+            return engine
+        }
+        let off = stopped(gridOff: true)
+        check(
+            off.lastApplied[970_002] == hanging,
+            "shutdown leaves a free window off the grid where it hung past the tiling area (got \(off.lastApplied[970_002] ?? Box()))"
+        )
+        let on = stopped(gridOff: false)
+        check(
+            on.lastApplied[970_002] == hanging.clamped(into: on.tilingArea(for: monitor)),
+            "with the grid on, shutdown clamps a free window into the tiling area as before (got \(on.lastApplied[970_002] ?? Box()))"
+        )
+    }
+
     mutating func aToggleLeavesTheOtherWorkspaceOfTheDisplayAlone() {
         let fixture = gridFixture(977, x: 977_000, windows: [977_001])
         let engine = fixture.engine

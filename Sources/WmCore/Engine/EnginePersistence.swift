@@ -628,11 +628,13 @@ extension Engine {
         for (id, assignment) in floatingAssignments where assignment.monitor == monitor.id {
             // A float parked with its workspace has the park frame in lastApplied; the frame
             // it was parked from is the one its workspace keeps.
-            let kept = assignment.index >= 0 && workspaces.indices.contains(assignment.index)
-                ? workspaces[assignment.index].floating[id]
-                : workspaces.first { $0.floating[id] != nil }?.floating[id]
-            let frame = (kept ?? lastApplied[id] ?? catalog.records[id]?.frame ?? Box())
-                .clamped(into: area)
+            let assigned = workspaces.indices.contains(assignment.index)
+                ? workspaces[assignment.index] : nil
+            let holder = assigned?.floating[id] != nil
+                ? assigned : workspaces.first { $0.floating[id] != nil }
+            let kept = holder?.floating[id] ?? lastApplied[id] ?? catalog.records[id]?.frame ?? Box()
+            let frame = holder.map { floatLanding(kept, of: $0, on: monitor) }
+                ?? kept.clamped(into: area)
             restoreMember(id, frame)
         }
 
@@ -640,8 +642,10 @@ extension Engine {
         // would outlive the daemon with nothing left to bring them back.
         for (key, box) in spaceContexts where key.monitor == monitor.id {
             restoreTiles(of: box.workspaces, on: monitor, write: restoreFrame)
-            for (id, frame) in box.workspaces.workspaces.flatMap({ Array($0.floating) }) {
-                restoreFrame(id, frame.clamped(into: area))
+            for workspace in box.workspaces.workspaces {
+                for (id, frame) in workspace.floating {
+                    restoreFrame(id, floatLanding(frame, of: workspace, on: monitor))
+                }
             }
         }
 

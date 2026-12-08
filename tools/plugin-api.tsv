@@ -259,6 +259,7 @@ WmCore	Model	plugin	func	BezierCurve.value	public func value(_ x: Double) -> Dou
 WmCore	Model	plugin	type	Box	public struct Box: Equatable, Codable
 WmCore	Model	plugin	func	Box.clamped	public func clamped(into area: Box) -> Box
 WmCore	Model	plugin	func	Box.contains	public func contains(_ point: Point) -> Bool
+WmCore	Model	plugin	func	Box.hangingInside	public func hangingInside(_ area: Box, strip: Double) -> Box
 WmCore	Model	plugin	var	Box.height	public var height: Double = 0
 WmCore	Model	plugin	init	Box.init	public init(x: Double = 0, y: Double = 0, width: Double = 0, height: Double = 0)
 WmCore	Model	plugin	func	Box.insetBy	public func insetBy(_ amount: Double) -> Box
@@ -414,11 +415,15 @@ WmCore	Spaces	plugin	func	Workspace.audit	public func audit(_ policy: LayoutPoli
 WmCore	Spaces	plugin	var	Workspace.floating	public var floating: [WindowId: Box] = [:]
 WmCore	Spaces	plugin	var	Workspace.graftedFrom	public internal(set) var graftedFrom: String?
 WmCore	Spaces	plugin	var	Workspace.graftedOriginID	public internal(set) var graftedOriginID: Int?
+WmCore	Spaces	plugin	var	Workspace.grid	public internal(set) var grid: WorkspaceGrid = .on
 WmCore	Spaces	plugin	var	Workspace.id	public internal(set) var id: Int
 WmCore	Spaces	plugin	init	Workspace.init	public init(id: Int)
 WmCore	Spaces	plugin	var	Workspace.overlayRetreat	public var overlayRetreat = false
 WmCore	Spaces	plugin	var	Workspace.state	public var state = WorkspaceState()
 WmCore	Spaces	plugin	var	Workspace.wasActiveOnOrigin	public internal(set) var wasActiveOnOrigin = false
+WmCore	Spaces	plugin	type	WorkspaceGrid	public enum WorkspaceGrid: Equatable
+WmCore	Spaces	plugin	var	WorkspaceGrid.isOn	public var isOn: Bool
+WmCore	Spaces	plugin	var	WorkspaceGrid.kept	public var kept: WorkspaceState?
 WmCore	Spaces	plugin	type	WorkspaceStore	public final class WorkspaceStore
 WmCore	Spaces	plugin	func	WorkspaceStore.activeWorkspace	public func activeWorkspace(for monitor: MonitorId) -> Workspace?
 WmCore	Spaces	plugin	func	WorkspaceStore.activeWorkspaceIndex	public func activeWorkspaceIndex(for monitor: MonitorId) -> Int

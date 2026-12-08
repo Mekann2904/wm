@@ -147,7 +147,7 @@ enum StatePersistenceMigration {
                 switch modesByID[entry.id] {
                 case .userFloating?: disposition = .userFloating
                 case .writeFailureFloating?: disposition = .writeFailureFloating
-                case .tiled?, nil: disposition = .naturallyFloating
+                case .tiled?, .gridOffFloating?, nil: disposition = .naturallyFloating
                 }
             case 3:
                 guard let stored = entry.disposition, stored != .tiled else { return nil }

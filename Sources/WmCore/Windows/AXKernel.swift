@@ -7,6 +7,9 @@ public enum TilingMode: String, Codable {
     case tiled
     case userFloating
     case writeFailureFloating
+    /// Floating because its workspace's grid is off. It is a column again when the grid comes
+    /// back, and when it reaches a workspace whose grid is on.
+    case gridOffFloating
 }
 
 public enum WindowClass {

@@ -120,12 +120,14 @@ enum StatePersistence {
         case naturallyFloating
         case userFloating
         case writeFailureFloating
+        case gridOffFloating
 
         public init?(tilingMode: TilingMode) {
             switch tilingMode {
             case .tiled: return nil
             case .userFloating: self = .userFloating
             case .writeFailureFloating: self = .writeFailureFloating
+            case .gridOffFloating: self = .gridOffFloating
             }
         }
 
@@ -134,6 +136,7 @@ enum StatePersistence {
             case .naturallyFloating: nil
             case .userFloating: .userFloating
             case .writeFailureFloating: .writeFailureFloating
+            case .gridOffFloating: .gridOffFloating
             }
         }
     }

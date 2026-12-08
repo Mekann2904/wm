@@ -54,4 +54,16 @@ extension Box {
             height: height
         )
     }
+
+    /// The same frame, moved so that a strip of `strip` points stays inside `area` on every edge it
+    /// hangs past. A frame narrower or shorter than the strip stays inside in that axis.
+    public func hangingInside(_ area: Box, strip: Double) -> Box {
+        let strip = max(strip, 0)
+        return Box(
+            x: min(max(x, area.x + strip - width), area.x + area.width - strip),
+            y: min(max(y, area.y + strip - height), area.y + area.height - strip),
+            width: width,
+            height: height
+        )
+    }
 }

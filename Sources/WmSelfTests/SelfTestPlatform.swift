@@ -839,7 +839,7 @@ extension SelfTest {
                 && defaults.border.inactiveColor == "#292e42",
             "default border palette matches Hyprland col.active_border/col.inactive_border"
         )
-        check(near(defaults.animationDurationMs, 0), "default duration is 0 (AeroSpace-style instant)")
+        check(near(defaults.animationDurationMs, 0), "default duration is 0 (instant switches)")
         check(near(defaults.overviewMaximumScale, 0.9), "default overview scale is 0.9")
     }
 
@@ -1007,16 +1007,16 @@ extension SelfTest {
         ]
         let parker = Parker()
         let frame = parker.parkedFrame(windowSize: (400, 300), monitor: single[0])
-        check(frame.x == -399, "AeroSpace left-corner x retains exactly one point")
-        check(frame.y == 799, "AeroSpace corner y retains exactly one point")
+        check(frame.x == -399, "left-corner x retains exactly one point")
+        check(frame.y == 799, "corner y retains exactly one point")
         check(frame.x + frame.width == 1, "left corner has a 1pt horizontal intersection")
         check(frame.y == single[0].workArea.y + single[0].workArea.height - 1, "left corner has a 1pt vertical intersection")
-        check(parker.isParked(frame, monitors: single), "AeroSpace left corner counts as parked")
+        check(parker.isParked(frame, monitors: single), "left corner counts as parked")
 
         let rightFrame = parker.parkedFrame(windowSize: (400, 300), monitor: single[0], corner: .bottomRight)
-        check(rightFrame.x == 999, "AeroSpace right-corner x retains exactly one point")
+        check(rightFrame.x == 999, "right-corner x retains exactly one point")
         check(rightFrame.y == 799, "right corner has a 1pt vertical intersection")
-        check(parker.isParked(rightFrame, monitors: single), "AeroSpace right corner counts as parked")
+        check(parker.isParked(rightFrame, monitors: single), "right corner counts as parked")
         check(parker.parkedMonitor(of: frame, monitors: single) == 1, "single monitor: corner frame attributes to it")
         let clamped = Box(x: frame.x, y: 768, width: 400, height: 300)
         check(parker.parkedMonitor(of: clamped, monitors: single) == 1,

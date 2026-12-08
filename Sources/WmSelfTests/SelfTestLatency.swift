@@ -880,7 +880,7 @@ extension SelfTest {
         )
         check(
             near(InteractionLatencyPolicy.maximumAnimationDurationMs, 100),
-            "animation glide cap matches the Hyprland plugin's 100 ms windowsMove/slidevert"
+            "animation glide cap is 100 ms"
         )
         let late = BezierCurve.default().value(0.6)
         check(late > 0.95, "default bezier is front-loaded (60% of time covers >95% of distance)")

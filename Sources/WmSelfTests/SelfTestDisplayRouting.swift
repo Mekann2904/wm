@@ -136,7 +136,7 @@ extension SelfTest {
         check(ParkCorner.parkingCorner(for: external, monitors: [internalDisplay, external]) == .bottomRight,
               "a display whose left neighbour reaches below its bottom parks bottom-right")
         check(ParkCorner.parkingCorner(for: internalDisplay, monitors: [internalDisplay]) == .bottomLeft,
-              "single-display setups keep the AeroSpace default corner")
+              "single-display setups keep the bottom-left corner")
 
         let leftNeighbour = MonitorInfo(
             id: 903, workArea: Box(x: -1300, y: 1600, width: 2600, height: 1400),

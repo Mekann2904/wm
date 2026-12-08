@@ -4,7 +4,7 @@ This document explains how `wm` is designed: what the current code does, why it 
 
 ## Overview
 
-`wm` is a window manager for macOS. It reproduces the layout model of the Hyprland `overflow-columns` plugin (columns laid out sideways, workspaces parked off-screen, pan) with the Accessibility API (AX) and off-screen parking. It does not disable SIP and it cannot own a compositor, so it moves the windows of other apps through AX and fills in the visuals with its own panels.
+`wm` is a window manager for macOS. It gives windows an overflow-columns layout (columns laid out sideways, workspaces parked off-screen, pan) with the Accessibility API (AX) and off-screen parking. It does not disable SIP and it cannot own a compositor, so it moves the windows of other apps through AX and fills in the visuals with its own panels.
 
 The daemon owns one model (monitors, workspaces, window membership) and that model is the only source of truth. The real position of a window is the result of a race between what the daemon writes and what the app asserts, so every write is verified and reconcile brings the model and the screen back together. Features that are not core window placement live in `plugins/` as plugins and the nix build selects them.
 

@@ -1,7 +1,9 @@
+// A suite file by its PluginSelfTests token: the nix build links these benches into wm-diagnostics
+// alone, so a build without ActiveBorder has neither the module nor the benches.
 import AppKit
 import QuartzCore
-import ActiveBorder
 import WmCore
+import WmSelfTests
 
 // Shows the ring twice in one process: drawn the way ActiveBorderView drew it until 2026-12-09
 // (a view's draw) and as the layer tree it builds now. `vmmap` on this process then sees the
@@ -164,11 +166,11 @@ enum BenchRing {
         }
         fflush(stdout)
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-            print("ring phase=shown footprint_bytes=\(BenchOverview.footprint()) pid=\(getpid())")
+            print("ring phase=shown footprint_bytes=\(Footprint.now()) pid=\(getpid())")
             fflush(stdout)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + hold) {
-            print("ring phase=end footprint_bytes=\(BenchOverview.footprint())")
+            print("ring phase=end footprint_bytes=\(Footprint.now())")
             fflush(stdout)
             exit(0)
         }

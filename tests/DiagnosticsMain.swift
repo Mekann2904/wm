@@ -53,17 +53,8 @@ enum Diagnostics {
         if arguments.contains("--bench-capture") || arguments.contains("--bench-capture-fixture") {
             exit(BenchCapture.run(arguments))
         }
-        if arguments.contains("--bench-ring-edge") {
-            exit(BenchRing.run(arguments))
-        }
-        if arguments.contains("--bench-ring-grow") {
-            exit(BenchRing.run(arguments))
-        }
-        if arguments.contains("--bench-ring-layers-bitmap") {
-            exit(BenchRing.run(arguments))
-        }
-        if arguments.contains("--bench-ring-layers") {
-            exit(BenchRing.run(arguments))
+        for bench in InstalledPluginSuites.benches where arguments.contains(bench.argument) {
+            exit(bench.run(arguments))
         }
         FileHandle.standardError.write(Data("usage: wm-diagnostics [--self-test | --bench | --bench-scan [--iterations N] | --bench-probe | --bench-tick | --bench-status [--iterations N] | --bench-decoration [--iterations N] | --bench-frontmost [--iterations N] | --bench-trace [--iterations N] | --bench-overview [hold seconds: a screen-saver panel covers the primary display for the hold] | --bench-capture WINDOWS HOLD [--native WxH] [--slot WxH] [--active-ms N] [--idle-ms N] [--static]: the capture path over floating panels | --bench-ring-layers [hold seconds: the ring drawn and layered, side by side] | --bench-ring-layers-bitmap PREFIX | --bench-ring-edge: the controller's ring at a screen's edges and under a covering window]]\n".utf8))
         exit(2)

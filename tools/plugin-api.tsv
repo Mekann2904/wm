@@ -759,7 +759,15 @@ WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.workspaces	public func worksp
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.workspacesByMonitor	public var workspacesByMonitor: [MonitorId: [Workspace]] = [:]
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.zenArea	public func zenArea(for monitor: MonitorInfo) -> Box
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.zenRequests	public var zenRequests: [Bool] = []
+WmSelfTests	WmSelfTests	plugin	type	Footprint	public enum Footprint
+WmSelfTests	WmSelfTests	plugin	func	Footprint.now	public static func now() -> UInt64
+WmSelfTests	WmSelfTests	plugin	type	PluginBench	public struct PluginBench
+WmSelfTests	WmSelfTests	plugin	let	PluginBench.argument	public let argument: String
+WmSelfTests	WmSelfTests	plugin	init	PluginBench.init	public init(_ argument: String, _ run: @escaping ([String]) -> Int32)
+WmSelfTests	WmSelfTests	plugin	let	PluginBench.run	public let run: ([String]) -> Int32
+WmSelfTests	WmSelfTests	plugin	extension	PluginSelfTests	public extension PluginSelfTests
 WmSelfTests	WmSelfTests	plugin	type	PluginSelfTests	public protocol PluginSelfTests
+WmSelfTests	WmSelfTests	plugin	var	PluginSelfTests.benches	static var benches: [PluginBench]
 WmSelfTests	WmSelfTests	plugin	var	PluginSelfTests.selfTests	static var selfTests: [SelfTestSuite]
 WmSelfTests	WmSelfTests	plugin	type	SelfTest	public struct SelfTest
 WmSelfTests	WmSelfTests	plugin	func	SelfTest.check	public mutating func check(_ expression: Bool, _ message: @autoclosure () -> String = "", line: Int = #line)

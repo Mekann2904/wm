@@ -18,4 +18,13 @@ enum InstalledPluginSuites {
         Transitions.Feature.selfTests +
         Wallpaper.Feature.selfTests +
         Zen.Feature.selfTests
+    static let benches: [PluginBench] =
+        ActiveBorder.Feature.benches +
+        BarClock.Feature.benches +
+        InputProfile.Feature.benches +
+        Launcher.Feature.benches +
+        Maximize.Feature.benches +
+        Transitions.Feature.benches +
+        Wallpaper.Feature.benches +
+        Zen.Feature.benches
 }

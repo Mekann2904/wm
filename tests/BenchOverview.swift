@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import QuartzCore
+import WmSelfTests
 
 @testable import WmCore
 
@@ -136,22 +137,9 @@ enum BenchOverview {
     private static func phase(
         _ name: String, windows: Int, monitors: Int, opened: Bool? = nil
     ) {
-        var line = "overview phase=\(name) footprint_bytes=\(footprint()) windows=\(windows) monitors=\(monitors)"
+        var line = "overview phase=\(name) footprint_bytes=\(Footprint.now()) windows=\(windows) monitors=\(monitors)"
         if let opened { line += " opened=\(opened ? 1 : 0)" }
         print(line)
         fflush(stdout)
-    }
-
-    static func footprint() -> UInt64 {
-        var info = task_vm_info_data_t()
-        var count = mach_msg_type_number_t(
-            MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size
-        )
-        let result = withUnsafeMutablePointer(to: &info) {
-            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
-            }
-        }
-        return result == KERN_SUCCESS ? info.phys_footprint : 0
     }
 }

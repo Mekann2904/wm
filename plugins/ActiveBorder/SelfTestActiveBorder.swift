@@ -25,6 +25,13 @@ extension Feature: PluginSelfTests {
         { test in maskChainRules(&test) },
         { test in pauseRules(&test) },
     ]
+
+    public static let benches: [PluginBench] = [
+        PluginBench("--bench-ring-edge", BenchRing.run),
+        PluginBench("--bench-ring-grow", BenchRing.run),
+        PluginBench("--bench-ring-layers-bitmap", BenchRing.run),
+        PluginBench("--bench-ring-layers", BenchRing.run),
+    ]
 }
 
 private func pauseRules(_ test: inout SelfTest) {

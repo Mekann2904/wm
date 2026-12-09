@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import WmSelfTests
 
 @testable import WmCore
 
@@ -198,7 +199,7 @@ enum BenchCapture {
             lock.unlock()
             let millis = Int((CFAbsoluteTimeGetCurrent() - open) * 1000)
             print(
-                "capture phase=\(name) t_ms=\(millis) footprint_bytes=\(BenchOverview.footprint()) frames=\(count)"
+                "capture phase=\(name) t_ms=\(millis) footprint_bytes=\(Footprint.now()) frames=\(count)"
             )
             fflush(stdout)
         }

@@ -91,7 +91,7 @@ if (( missing )); then
 fi
 sizes=""
 for name in bare full external; do
-  size=$(stat -f %z "${!name}/bin/$program")
+  size=$(wc -c < "${!name}/bin/$program")
   sizes+=" $name=$size"
 done
 echo "minimal core matrix: PASS (7 features out of the plugin-free binary and into the default one; fullscreen, zen and measure-corners refused by the plugin-free binary and listed once by the default one; the external plugin listed only by its build; the bar program listed only with a plugin; no shipped binary carries the self-test module;$sizes B)"

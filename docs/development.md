@@ -54,7 +54,7 @@ nix-build -E 'with import <nixpkgs> {}; callPackage ./default.nix { pluginSource
 result/bin/wm usage
 ```
 
-`plugins = []` builds the core alone, without the status-bar host; `plugins = [ "Tabs" ]` builds one external plugin; and both in one list build too. Send `prepare-restart` before switching generations: parked windows come back through `shutdownRestore`, even on SIGTERM.
+`plugins = []` builds the core alone, without the status-bar host; `plugins = [ "Tabs" ]` builds one external plugin; and both in one list build too. `verify.nix` holds the verification matrix as derivations: `minimal`, `default`, `fixture` (`plugins = [ "Fixture" ]` from `tests/fixture-plugin`), `personal` (the built-ins plus `pluginSources`) and `matrix`, the probe over the first three. A configuration that deploys `wm` requires `matrix` and `personal` in its build (home-manager: `home.checks`), so a red cell blocks the switch, and nix reuses a cell's output while the pinned revision stands. Send `prepare-restart` before switching generations: parked windows come back through `shutdownRestore`, even on SIGTERM.
 
 `tools/concurrency-warnings.py --out DIR` splits `-strict-concurrency=complete` SIL diagnostics per line, file and summary (`-typecheck` skips the isolation checks). `@MainActor` is not yet complete.
 
@@ -80,7 +80,7 @@ These gates are local, and `checkPhase` does not run them:
 - `python3 tools/window-managers.py --check` builds the tables and five diagrams of `docs/other-window-managers.md` from three TSVs (`--write`). `--verify-source <project>=<dir>` checks a `path:line` in that commit.
 - `python3 tools/diagrams.py --check --pele PATH` checks each `docs/diagrams/*.mmd` against its committed SVG, and that no SVG lacks a source or a `docs/*.md` that shows it. `--write` redraws (pele is `tools/pele.nix`).
 - `bash tests/bench-isolation.sh` runs each bench mode under a fake home that carries the trace marker, requires `--bench-overview` to hold an open panel, and fails when the content hash of the daemon's directory under that home changes. It builds a release `wm-diagnostics` unless you pass the binary as its argument.
-- `bash tests/nix-minimal-core.sh` checks the minimal-core matrix over three builds (`plugins = []`, the default, and `plugins = []` with `tests/fixture-plugin` as an external plugin; three output paths skip the builds). The seven features moved out of the core (active border, bar, transitions, input profile, `measure-corners`, maximize, zen) must have no symbol in the plugin-free binary and one in the default; `fullscreen`, `zen` and `measure-corners` must exit 2 there and appear once in the default `usage`; `fixture:ping` must appear only in the external build; no build may link the self-test module. It prints the three binary sizes.
+- `bash tests/nix-minimal-core.sh` checks the minimal-core matrix over three builds (`plugins = []`, the default, and `plugins = [ "Fixture" ]` with `tests/fixture-plugin` as an external plugin; three output paths skip the builds, which is how `verify.nix` runs it as the `matrix` derivation). The seven features moved out of the core (active border, bar, transitions, input profile, `measure-corners`, maximize, zen) must have no symbol in the plugin-free binary and one in the default; `fullscreen`, `zen` and `measure-corners` must exit 2 there and appear once in the default `usage`; `fixture:ping` must appear only in the external build; no build may link the self-test module. It prints the three binary sizes.
 
 ## Writing a plugin
 
@@ -153,7 +153,7 @@ A plugin's self-test is a free function in its directory (`func name(_ test: ino
 2. Run `swift package purge-cache`: SwiftPM's manifest cache is keyed on `Package.swift` and does not see a new directory (a nix build re-evaluates, so it needs nothing).
 3. Regenerate and commit `Sources/CLI/InstalledPlugins.swift` with `python3 tools/plugin-list.py --emit-swift > Sources/CLI/InstalledPlugins.swift` (no selection, so every directory under `plugins/`).
 4. Check with `python3 tools/layer-gate.py` (the `Plugins` rank: no plugin uses another), `python3 tools/plugin-list.py --check` and `swift build`.
-5. Build with both `plugins = []` and `plugins = [ "<Name>" ]`.
+5. Build the matrix: `nix-build -E 'with import <nixpkgs> {}; callPackage ./verify.nix {}' -A matrix`, and with `pluginSources.<Name> = ./path` for `-A personal` when the plugin is outside this repository.
 
 ## Layout
 

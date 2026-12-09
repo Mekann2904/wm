@@ -98,6 +98,9 @@ final class OverviewCoordinator: OverviewPresenting {
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.prewarmFrameDuration) { [weak self] in
             guard let self, !self.isOpen else { return }
             for panel in self.panels.values {
+                // The reveal raises the alpha before CoreAnimation lands its redraw, so a
+                // backing that still holds the warm frame shows it as the first open's first frame.
+                (panel.contentView as? OverlayView)?.forgetDrawing()
                 panel.orderOut(nil)
                 panel.ignoresMouseEvents = false
                 panel.alphaValue = 1

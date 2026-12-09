@@ -22,16 +22,20 @@ enum Bench {
         var updates: [WindowId: Box] = [:]
     }
 
-    static func buildFixture(windows: Int, monitors: [MonitorInfo]? = nil) -> (engine: Engine, script: ScanScript, all: [WindowId], nudge: WindowRecord) {
-        buildEngine(windows: windows, monitors: monitors)
+    static func buildFixture(
+        windows: Int, monitors: [MonitorInfo]? = nil, wallpaperCache: WallpaperCache = WallpaperCache()
+    ) -> (engine: Engine, script: ScanScript, all: [WindowId], nudge: WindowRecord) {
+        buildEngine(windows: windows, monitors: monitors, wallpaperCache: wallpaperCache)
     }
 
-    private static func buildEngine(windows: Int, monitors: [MonitorInfo]? = nil) -> (engine: Engine, script: ScanScript, all: [WindowId], nudge: WindowRecord) {
+    private static func buildEngine(
+        windows: Int, monitors: [MonitorInfo]? = nil, wallpaperCache: WallpaperCache = WallpaperCache()
+    ) -> (engine: Engine, script: ScanScript, all: [WindowId], nudge: WindowRecord) {
         let a = monitors?.first ?? MonitorInfo(id: 901, workArea: Box(x: 100_000, y: 0, width: 1000, height: 800),
                             frame: Box(x: 100_000, y: 0, width: 1000, height: 800))
         let b = monitors.flatMap { $0.count > 1 ? $0[1] : nil } ?? MonitorInfo(id: 902, workArea: Box(x: 101_000, y: 0, width: 1000, height: 800),
                             frame: Box(x: 101_000, y: 0, width: 1000, height: 800))
-        let engine = Engine(config: Config(), monitors: [a, b])
+        let engine = Engine(config: Config(), monitors: [a, b], wallpaperCache: wallpaperCache)
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [a.id: 7, b.id: 8]
         engine.stateWriter = StateWriter { _ in true }

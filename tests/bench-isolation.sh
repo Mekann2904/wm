@@ -107,6 +107,12 @@ if ! grep -q '^overview phase=closed footprint_bytes=' <<<"$overview_output"; th
   echo "the binary did not run the overview bench" >&2
   exit 1
 fi
+# The overview's prewarm draws its panels at alpha 0, which decodes the desktop pictures; a
+# first open without that would pay each decode (240-326 ms against 11 ms, 2026-12-10).
+if ! grep -q '^overview phase=prewarmed .*wallpaper_decodes=[1-9]' <<<"$overview_output"; then
+  echo "the overview prewarm decoded no desktop picture" >&2
+  exit 1
+fi
 
 after=$(listing "$support")
 

@@ -15,7 +15,7 @@ Sources/WmCore/Contract/Pointer.swift	API		yes	pointer registration values	-
 Sources/WmCore/Contract/Transition.swift	API		yes	transition port: the operation's frame scope, publication, slide, cover	-
 Sources/WmCore/Contract/WindowDecoration.swift	API		yes	decoration provider protocol and its values	-
 Sources/WmCore/Daemon/App.swift	L5		no	entry that names the daemon delegate	-
-Sources/WmCore/Daemon/DaemonMain.swift	L5	L4	no	keep composition, registration and start; split the start decisions of features (prewarm, strip, wallpapers)	U4
+Sources/WmCore/Daemon/DaemonMain.swift	L5	L4	no	keep composition, registration and start; split the start decisions of features (strip, side panel)	U8
 Sources/WmCore/Daemon/Invocation.swift	L5		no	how the daemon was invoked	-
 Sources/WmCore/Engine/CornerRadius.swift	L3		no	corner-radius policy of the theme	-
 Sources/WmCore/Engine/DropIndicator.swift	L2		no	drop indicator renderer	U5
@@ -87,7 +87,7 @@ Sources/WmCore/Support/PluginState.swift	API		yes	state values shared with the C
 Sources/WmCore/Support/SettingsDocument.swift	API		yes	the loaded settings and their issues, handed to the composition and to plugins	-
 Sources/WmCore/Support/SingleInstance.swift	L5		no	single-instance lock of the daemon	-
 Sources/WmCore/Support/Trace.swift	L1		no	trace recording	-
-Sources/WmCore/Support/WallpaperCache.swift	L2		no	wallpaper cache component	U4
+Sources/WmCore/Support/WallpaperCache.swift	L2		no	wallpaper cache component	-
 Sources/WmCore/UI/DisplayTicker.swift	L0		no	display refresh ticker	-
 Sources/WmCore/UI/InputController.swift	L0	L5	no	keep input acquisition and normalization; split the mapping of input to operations	later
 Sources/WmCore/UI/KeyMap.swift	L0		no	key-code mapping	-

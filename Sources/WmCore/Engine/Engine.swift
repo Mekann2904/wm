@@ -24,14 +24,8 @@ final class Engine {
     var pendingSpaceSnapshot: SpaceSight.Snapshot?
     var suspendedDisplays = SuspendedDisplays()
     let parker = Parker()
-    let wallpaperCache = WallpaperCache()
-
-    func prewarmWallpapers() {
-        for screen in NSScreen.screens {
-            guard let request = wallpaperCache.request(for: screen) else { continue }
-            wallpaperCache.prewarm(for: request)
-        }
-    }
+    /// The desktop pictures, decoded for the overview and for the plugins that ask the host.
+    let wallpaperCache: WallpaperCache
     public internal(set) var config: Config
     var transitionExtension: (any TransitionExtension)?
     public let capture: CaptureManager
@@ -297,6 +291,7 @@ final class Engine {
          clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent,
          uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
          deadlines: DeadlineScheduler = .mainLoop,
+         wallpaperCache: WallpaperCache = WallpaperCache(),
          windowList: @escaping (Set<WindowId>) -> [AXKernel.CGWindowSnapshot]? = { _ in
              AXKernel.windowList()
          },
@@ -304,6 +299,7 @@ final class Engine {
         self.clock = clock
         self.uptime = uptime
         self.deadlines = deadlines
+        self.wallpaperCache = wallpaperCache
         catalog = WindowCatalog(windowList: windowList)
         panelAppIsRunning = appIsRunning
         self.readSpaceSnapshot = SpaceSight.snapshot

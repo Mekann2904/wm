@@ -208,7 +208,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
             guard let self, !self.shuttingDown else { return }
             self.overlay.prewarm()
-            self.engine.prewarmWallpapers()
             self.plugins.forEach { $0.plugin.prewarm() }
         }
 

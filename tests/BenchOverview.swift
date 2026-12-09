@@ -29,7 +29,15 @@ enum BenchOverview {
             print("overview: no display")
             return 1
         }
-        let (engine, _, ids, _) = Bench.buildFixture(windows: 30, monitors: monitors)
+        // A picture that takes 150 ms to decode, as a large photograph does: a first open that
+        // had to decode it could not stay under that.
+        let decodes = Counter()
+        let cache = WallpaperCache(decode: { url, pixels in
+            decodes.add(onMain: Thread.isMainThread)
+            Thread.sleep(forTimeInterval: 0.15)
+            return WallpaperCache.decode(url: url, pixelSize: pixels)
+        })
+        let (engine, _, ids, _) = Bench.buildFixture(windows: 30, monitors: monitors, wallpaperCache: cache)
         engine.readPointerLocation = {
             Point(
                 x: presented.frame.x + presented.frame.width / 2,
@@ -46,8 +54,7 @@ enum BenchOverview {
         phase("fixture", windows: ids.count, monitors: monitors.count)
         phase("baseline", windows: ids.count, monitors: monitors.count)
         coordinator.prewarm()
-        engine.prewarmWallpapers()
-        phase("prewarmed", windows: ids.count, monitors: monitors.count)
+        phase("prewarmed", windows: ids.count, monitors: monitors.count, decodes: decodes.text)
 
         let openAt = 4.6
         let closeAt = openAt + hold
@@ -60,7 +67,7 @@ enum BenchOverview {
         DispatchQueue.main.asyncAfter(deadline: .now() + openSampleAt) {
             phase(
                 "open", windows: ids.count, monitors: monitors.count,
-                opened: coordinator.isOpen
+                decodes: decodes.text, opened: coordinator.isOpen
             )
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + closeAt) {
@@ -77,7 +84,7 @@ enum BenchOverview {
             Trace.log("overview bench close owner=Bench fixture")
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + secondCloseAt + 2) {
-            phase("closed", windows: ids.count, monitors: monitors.count)
+            phase("closed", windows: ids.count, monitors: monitors.count, decodes: decodes.text)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + secondCloseAt + 6) {
             exit(0)
@@ -85,6 +92,26 @@ enum BenchOverview {
         muteOverlayInput()
         app.run()
         return 0
+    }
+
+    /// Decodes run on more than one thread and the phases read on main.
+    private final class Counter {
+        private let lock = NSLock()
+        private var value = 0
+        private var onMain = 0
+
+        func add(onMain main: Bool) {
+            lock.lock()
+            value += 1
+            if main { onMain += 1 }
+            lock.unlock()
+        }
+
+        var text: String {
+            lock.lock()
+            defer { lock.unlock() }
+            return "\(value) on_main=\(onMain)"
+        }
     }
 
     // Reveal sets ignoresMouseEvents back to false, so the mute repeats until exit.
@@ -135,9 +162,10 @@ enum BenchOverview {
     }
 
     private static func phase(
-        _ name: String, windows: Int, monitors: Int, opened: Bool? = nil
+        _ name: String, windows: Int, monitors: Int, decodes: String? = nil, opened: Bool? = nil
     ) {
         var line = "overview phase=\(name) footprint_bytes=\(Footprint.now()) windows=\(windows) monitors=\(monitors)"
+        if let decodes { line += " wallpaper_decodes=\(decodes)" }
         if let opened { line += " opened=\(opened ? 1 : 0)" }
         print(line)
         fflush(stdout)

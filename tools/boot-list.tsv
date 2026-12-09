@@ -1,7 +1,6 @@
 call	starts	unit
 engine.cyclePanel	the side panel's selection, scrolled on its edge button	U8
 engine.panelChanged	the side panel button's refresh when the panel changes	U8
-engine.prewarmWallpapers	the decode of every screen's desktop picture ahead of the first overview open	U4
 engine.setPanel	the side panel's toggle from its edge button	U8
 overlay.isOpen	the overview's refresh timer while it is open	U8
 overlay.onOpennessChanged	the overview's refresh timer while it is open	U8

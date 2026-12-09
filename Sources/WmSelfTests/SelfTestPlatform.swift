@@ -468,14 +468,54 @@ extension SelfTest {
             "capture slot pixels floor degenerate boxes at 1 px"
         )
 
-        let nativeStream = CaptureManager.streamDimensions(nativeWidth: 2992, nativeHeight: 1932)
-        check(
-            nativeStream.width == 2992 && nativeStream.height == 1932,
-            "stream sizing keeps the window's native resolution"
+        let cardStream = CaptureManager.streamDimensions(
+            nativeWidth: 2992,
+            nativeHeight: 1932,
+            slotWidth: 640,
+            slotHeight: 400
         )
-        let cappedStream = CaptureManager.streamDimensions(nativeWidth: 6016, nativeHeight: 3384)
+        check(
+            cardStream.width == 640 && cardStream.height == 400,
+            "a stream comes at its card's size, not at the window's"
+        )
+        let unsizedStream = CaptureManager.streamDimensions(
+            nativeWidth: 2992,
+            nativeHeight: 1932,
+            slotWidth: nil,
+            slotHeight: nil
+        )
+        check(
+            unsizedStream.width == 2992 && unsizedStream.height == 1932,
+            "a card without a slot streams at the window's native resolution"
+        )
+        let smallWindowStream = CaptureManager.streamDimensions(
+            nativeWidth: 1000,
+            nativeHeight: 600,
+            slotWidth: 2000,
+            slotHeight: 1500
+        )
+        check(
+            smallWindowStream.width == 1000 && smallWindowStream.height == 750,
+            "a stream never upscales a window smaller than its card"
+        )
+        let cappedStream = CaptureManager.streamDimensions(
+            nativeWidth: 6016,
+            nativeHeight: 3384,
+            slotWidth: 8000,
+            slotHeight: 6000
+        )
         check(
             max(cappedStream.width, cappedStream.height) == CaptureManager.maximumStreamDimension,
+            "stream sizing caps a card larger than the cap on the longest side"
+        )
+        let cappedNative = CaptureManager.streamDimensions(
+            nativeWidth: 6016,
+            nativeHeight: 3384,
+            slotWidth: nil,
+            slotHeight: nil
+        )
+        check(
+            max(cappedNative.width, cappedNative.height) == CaptureManager.maximumStreamDimension,
             "stream sizing caps pathological native sizes on the longest side"
         )
     }

@@ -301,15 +301,31 @@ public final class CaptureManager {
         return outputDimensions(nativeWidth: nativeWidth, nativeHeight: nativeHeight)
     }
 
+    /// A stream is configured at its card's size, and never larger than its window: the window
+    /// server scales the frame, so a frame arrives at the size it is stored at. The daemon
+    /// scales only what the window server could not, which is nothing while the stream keeps
+    /// its configuration.
     static func streamDimensions(
         nativeWidth: Int,
         nativeHeight: Int,
+        slotWidth: Int?,
+        slotHeight: Int?,
         maximumDimension: Int = maximumStreamDimension
     ) -> (width: Int, height: Int) {
-        outputDimensions(
-            nativeWidth: nativeWidth,
-            nativeHeight: nativeHeight,
-            maximumDimension: maximumDimension
+        let target: (width: Int, height: Int)
+        if let slotWidth, let slotHeight, slotWidth > 0, slotHeight > 0 {
+            target = outputDimensions(
+                nativeWidth: nativeWidth, nativeHeight: nativeHeight,
+                slotWidth: slotWidth, slotHeight: slotHeight
+            )
+        } else {
+            target = outputDimensions(
+                nativeWidth: nativeWidth, nativeHeight: nativeHeight, maximumDimension: maximumDimension
+            )
+        }
+        guard max(target.width, target.height) > maximumDimension else { return target }
+        return outputDimensions(
+            nativeWidth: target.width, nativeHeight: target.height, maximumDimension: maximumDimension
         )
     }
 
@@ -691,7 +707,12 @@ public final class CaptureManager {
                 slotWidth: slotPixelSizes[id]?.width,
                 slotHeight: slotPixelSizes[id]?.height
             )
-            let streamSize = Self.streamDimensions(nativeWidth: nativeWidth, nativeHeight: nativeHeight)
+            let streamSize = Self.streamDimensions(
+                nativeWidth: nativeWidth,
+                nativeHeight: nativeHeight,
+                slotWidth: slotPixelSizes[id]?.width,
+                slotHeight: slotPixelSizes[id]?.height
+            )
 
             if let capture = captures[id], capture.stream != nil {
                 if capture.pixelWidth != target.width || capture.pixelHeight != target.height

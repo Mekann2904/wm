@@ -322,6 +322,7 @@ public struct SelfTest {
         test.workspaceSlideFlowsBothWorkspaces()
         test.transitionPortRules()
         test.transitionClaimRules()
+        test.transitionOperationRules()
         test.drainSwitchRules()
         test.deferredRevealRules()
         test.dragPreviewNeverWritesTheDraggedWindow()

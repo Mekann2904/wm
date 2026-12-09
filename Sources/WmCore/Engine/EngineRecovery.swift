@@ -44,7 +44,7 @@ extension Engine {
 
     func repairInactiveParking(on monitor: MonitorInfo, sessionUnavailable: Bool = SessionSight.blind) {
         guard !sessionUnavailable, !suspendedDisplays.contains(monitor.id),
-            !slideInFlight(on: monitor.id), !work(on: monitor.id).pan.pending else { return }
+            !hasActiveTransition(on: monitor.id), !work(on: monitor.id).pan.pending else { return }
         let active = store.activeWorkspaceIndex(for: monitor.id)
         var occlusionSuspects: [(WindowRecord, Int)] = []
         for (index, workspace) in store.workspaces(for: monitor.id).enumerated() where index != active {

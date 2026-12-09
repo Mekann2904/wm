@@ -110,7 +110,7 @@ extension Engine {
     /// streams its frames, on the main thread; a glide in flight defers the pass
     /// to its settle.
     func raiseFloatersAboveTiled(after record: WindowRecord) {
-        if slideInFlight(forWindow: record.windowID) {
+        if hasActiveTransition(forWindow: record.windowID) {
             deferred.floaterRaises.insert(record.windowID)
             return
         }

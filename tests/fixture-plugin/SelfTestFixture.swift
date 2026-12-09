@@ -1,3 +1,4 @@
+import Foundation
 import WmCore
 import WmSelfTests
 
@@ -5,6 +6,7 @@ extension Feature: PluginSelfTests {
     public static let selfTests: [SelfTestSuite] = [
         { test in fixturePingCommand(&test) },
         { test in fixtureBarHalf(&test) },
+        { test in fixtureProviderReplacesTheShippedOne(&test) },
     ]
 }
 
@@ -21,4 +23,75 @@ func fixtureBarHalf(_ test: inout SelfTest) {
         [BarSlot.leading, .heading, .section].allSatisfy { plugin.makeItem(for: $0) == nil },
         "the fixture's bar half constructs and has nothing to show in any slot"
     )
+}
+
+/// The provider of this plugin runs a real engine in place of the shipped one: the
+/// kernel hands it the operations, ends them, lands the layout and keeps its deadline,
+/// whatever the provider answers about what is in flight.
+func fixtureProviderReplacesTheShippedOne(_ test: inout SelfTest) {
+    let kernel = TransitionKernelFixture()
+    let provider = FixtureTransitions()
+    test.check(kernel.claim(provider), "a provider outside plugins/Transitions takes the transition slot")
+    test.check(!kernel.claim(FixtureTransitions()), "the slot keeps its first owner")
+
+    kernel.stir()
+    test.check(provider.publications.count == 1 && provider.operations.count == 1,
+               "the relayout reaches the provider as one publication")
+    test.check(provider.publications.first == kernel.layoutTargets(),
+               "the publication carries the layout's resolved frames")
+    test.check(kernel.layoutLanded, "the frames the provider asks of its operation are the layout")
+    test.check(provider.liveOperation?.isLive == false, "the kernel ended the operation its provider settled")
+    test.check(!kernel.hasActiveTransition, "no transition is live once the provider settled")
+    test.check(provider.cancellations == 0 && provider.refused.isEmpty,
+               "a publication the provider settled is neither cancelled nor refused")
+    test.check(kernel.deadlineArms == 1 && kernel.deadlineCancellations == 1,
+               "the kernel armed one deadline for the operation and cancelled it at the end")
+
+    kernel.switchWorkspace(toIndex: 1)
+    test.check(provider.covers == 1, "a workspace switch reaches the provider as one cover")
+    test.check(kernel.hasActiveTransition, "the kernel holds the switch while the cover stands, though the provider reports nothing in flight")
+    kernel.pump { !kernel.hasActiveTransition }
+    test.check(!kernel.hasActiveTransition && provider.liveOperation?.isLive == false,
+               "the cover's settle ends the operation")
+    test.check(kernel.layoutLanded, "the frames of the switched-to workspace landed under the cover")
+    test.check(provider.cancellations == 0, "a cover that settled is not cancelled")
+
+    kernel.switchWorkspace(toIndex: 0)
+    let stopped = provider.liveOperation
+    kernel.stopTransitions()
+    test.check(stopped?.isLive == false && !kernel.hasActiveTransition, "the kernel's stop ends the operation")
+    test.check(provider.cancellations == 1, "and tells the provider to cancel afterwards")
+    test.check(kernel.layoutLanded, "the kernel lands the layout of the switch it stopped")
+    let stray = Box(x: -9_000, y: 100, width: 400, height: 400)
+    stopped?.applyFrame(kernel.windows[0], stray)
+    test.check(!kernel.frames().values.contains(stray), "the kernel refuses a landing of an ended operation")
+    test.check(stopped?.dispatchFrame(kernel.windows[0], stray) == false,
+               "and answers false to a motion frame of an ended operation")
+    var turned = false
+    DispatchQueue.main.async { turned = true }
+    kernel.pump { turned }
+    test.check(!kernel.hasActiveTransition && kernel.layoutLanded && provider.cancellations == 1,
+               "the stopped cover's late reveal and settle change nothing")
+
+    provider.neverSettles = true
+    kernel.switchWorkspace(toIndex: 1)
+    let expired = provider.liveOperation
+    test.check(provider.covers == 3 && kernel.hasActiveTransition,
+               "a cover whose provider never settles stays live until the kernel ends it")
+    kernel.passDeadlines()
+    test.check(expired?.isLive == false && !kernel.hasActiveTransition,
+               "the kernel's deadline ends an operation its provider never settles")
+    test.check(provider.cancellations == 2, "and tells the provider to cancel")
+    test.check(kernel.layoutLanded, "and lands the layout itself")
+    test.check(kernel.deadlineArms == 4 && kernel.deadlineCancellations == 4,
+               "every operation so far armed one deadline and cancelled exactly one")
+
+    provider.coversNothing = true
+    kernel.switchWorkspace(toIndex: 0)
+    test.check(provider.slides == 1 && provider.covers == 3, "a switch the provider does not cover reaches it as one slide")
+    test.check(kernel.layoutLanded && !kernel.hasActiveTransition, "the slide lands through its operation and the kernel ends it")
+    test.check(provider.liveOperation?.isLive == false && provider.cancellations == 2,
+               "the cover the provider refused is released without a cancellation")
+    test.check(kernel.deadlineArms == 6 && kernel.deadlineCancellations == 6,
+               "the refused cover and the slide each armed one deadline and cancelled it")
 }

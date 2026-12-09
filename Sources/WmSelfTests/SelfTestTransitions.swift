@@ -36,7 +36,7 @@ extension SelfTest {
         let target = bare.store.activeWorkspaceIndex(for: monitor.id) == 0 ? 1 : 0
         check(bare.switchWorkspace(monitorID: monitor.id, toIndex: target) == .applied
                 && bare.store.activeWorkspaceIndex(for: monitor.id) == target && !bare.slideInFlight(on: monitor.id)
-                && bare.coverGenerations.isEmpty,
+                && bare.activeTransitions().isEmpty,
               "a switch without transitions lands at once and arms no cover")
         bare.stopTransitions()
 
@@ -245,13 +245,13 @@ extension SelfTest {
 
         check(engine.switchWorkspace(monitorID: monitor.id, toIndex: 1) == .applied,
               "a switch with transitions applies")
-        check(transitions.coverActive(on: monitor.id) && engine.coverGenerations[monitor.id] != nil
+        check(transitions.coverActive(on: monitor.id) && engine.activeTransitions(kind: .cover, on: monitor.id).count == 1
                 && engine.slideInFlight(on: monitor.id) && engine.decorationSnapshot().slideProxyActive,
               "the switch covers the monitor and holds the cover's publication generation")
         transitions.glidesInstant = false
         check(engine.lastApplied[newcomer.windowID] == nil, "the real frames wait under the cover")
         engine.landCover(on: monitor.id)
-        check(!transitions.coverActive(on: monitor.id) && engine.coverGenerations.isEmpty && !engine.slideInFlight(on: monitor.id),
+        check(!transitions.coverActive(on: monitor.id) && engine.activeTransitions().isEmpty && !engine.slideInFlight(on: monitor.id),
               "landing the cover completes its generation")
         let incoming = engine.resolveTargetBoxes(monitor: monitor, workspaceIndex: 1)
         check(engine.lastApplied[newcomer.windowID] == incoming[newcomer.windowID],
@@ -276,11 +276,260 @@ extension SelfTest {
         check(engine.capture.seedSnapshot?(resident.windowID) === image, "the overview's snapshot seed asks the extension")
     }
 
+    /// The kernel ends a transition itself: by the provider's settle, by a newer operation,
+    /// by its own stop or at the deadline, each once. What the provider asks of the
+    /// operation afterwards is refused, at the call and when a queued frame is about to be
+    /// written, and nothing the provider reports keeps the kernel from its next step.
+    mutating func transitionOperationRules() {
+        let monitor = Self.isolatedDisplay(903, x: 102_000)
+        var config = Config()
+        config.animationDurationMs = 300
+        let time = Uptime()
+        let deadlines = RecordingDeadlines()
+        let engine = Self.isolatedEngine(
+            config: config, monitors: [monitor], uptime: { time.now }, deadlines: deadlines.scheduler)
+        engine.stateWriter = StateWriter { _ in true }
+        let transitions = Self.transitions(of: engine)
+        struct End: Equatable {
+            let kind: TransitionKind
+            let termination: TransitionTermination
+        }
+        var ends: [End] = []
+        engine.transitionEndObserver = { kind, termination in ends.append(End(kind: kind, termination: termination)) }
+        func lastEnd(_ kind: TransitionKind, _ termination: TransitionTermination) -> Bool {
+            ends.last == End(kind: kind, termination: termination)
+        }
+        let ids: [WindowId] = [998_301, 998_302, 998_303]
+        for id in ids {
+            let record = Self.isolatedRecord(id, on: monitor, space: 7)
+            record.offScreen = false
+            engine.catalog.register(record)
+        }
+        let workspace = engine.store.activeWorkspace(for: monitor.id)!
+        for id in ids { Model.insert(&workspace.state, id, nil, policy: engine.modelPolicy()) }
+        let other = Self.isolatedRecord(998_304, on: monitor, space: 7)
+        other.offScreen = false
+        engine.catalog.register(other)
+        _ = engine.store.ensureWorkspace(id: 2, for: monitor.id)
+        Model.insert(
+            &engine.store.workspace(id: 2, for: monitor.id)!.state, other.windowID, nil, policy: engine.modelPolicy())
+        engine.relayout(monitor: monitor, animated: false)
+        let deadline = LayoutPublicationCoordinator.transitionDeadline
+        let home = Array(ids.prefix(2))
+        // A window of no workspace, on a pid of its own: the kernel never writes it and no
+        // other engine shares its lane, so a frame of it reaches the lane only through the
+        // operation.
+        let probeRecord = Self.isolatedRecord(998_390, on: monitor, space: 7, classification: .unmanaged, pid: 993_905)
+        probeRecord.offScreen = false
+        engine.catalog.register(probeRecord)
+        func frames(_ windows: [WindowId]) -> [WindowId: Box] {
+            windows.reduce(into: [:]) { $0[$1] = engine.lastApplied[$1] }
+        }
+        func stir() -> TransitionPublication {
+            let before = transitions.published.count
+            engine.setColumns(.next, monitorID: monitor.id)
+            check(transitions.published.count == before + 1, "a relayout that moves windows hands the provider one publication")
+            return transitions.published.last!
+        }
+        func held(_ publication: TransitionPublication, _ name: String) -> any TransitionOperation {
+            let operation = publication.operation
+            let live = engine.activeTransitions(kind: .glide, on: monitor.id)
+            check(operation.isLive && operation.monitor == monitor.id && live.count == 1 && live[0] === operation,
+                  "\(name): the kernel holds the publication's operation on its monitor")
+            return operation
+        }
+
+        // The settle ends the operation once, and its handling lands the layout.
+        let first = stir()
+        let firstOperation = held(first, "a glide")
+        check(first.targets == engine.resolveTargetBoxes(monitor: monitor, workspaceIndex: 0),
+              "the publication carries the resolved targets")
+        check(engine.nextTransitionDeadline() == time.now + deadline && deadlines.armed.count == 1
+                && deadlines.armed[0].delay == deadline,
+              "the deadline is fixed when the operation begins, and one timer is armed for it")
+        let midway = Box(x: monitor.frame.x + 250, y: 100, width: 400, height: 400)
+        check(firstOperation.dispatchFrame(home[0], midway) && engine.lastApplied[home[0]] == midway,
+              "a live operation's motion frame is queued")
+        transitions.commitGlides(on: monitor.id)
+        check(!firstOperation.isLive && engine.activeTransitions().isEmpty && ends == [End(kind: .glide, termination: .completed)],
+              "the provider's settle ends the operation as completed, once")
+        check(frames(home) == first.targets.filter { home.contains($0.key) }, "the settle's handling lands the layout")
+
+        // A second settle has nothing left to end.
+        first.settled(false)
+        check(ends == [End(kind: .glide, termination: .completed)] && engine.activeTransitions().isEmpty, "a second settle is ignored")
+
+        // A provider that never settles: the deadline ends the operation, and the kernel
+        // lands the layout.
+        transitions.neverSettles = true
+        let second = stir()
+        let secondOperation = held(second, "an unresponsive glide")
+        time.now += deadline - 0.001
+        engine.expireTransitions()
+        check(secondOperation.isLive && ends.count == 1, "before the deadline nothing expires")
+        time.now += 0.001
+        engine.expireTransitions()
+        check(!secondOperation.isLive && lastEnd(.glide, .expired),
+              "at the deadline the kernel ends the operation as expired")
+        check(frames(home) == second.targets.filter { home.contains($0.key) },
+              "the expired operation's handling lands the layout itself")
+        check(transitions.cancelled.last == monitor.id, "the provider is told to stop once the kernel released the operation")
+        second.settled(false)
+        check(ends.count == 2 && engine.activeTransitions().isEmpty, "a settle after the deadline is ignored")
+        transitions.neverSettles = false
+
+        // Frames and raises asked of an ended operation are refused.
+        let third = stir()
+        let thirdOperation = held(third, "a stopped glide")
+        let control = Box(x: monitor.frame.x + 10, y: 10, width: 300, height: 300)
+        thirdOperation.applyFrame(home[1], control)
+        check(engine.lastApplied[home[1]] == control, "while live, the operation writes")
+        engine.stopTransitions()
+        check(!thirdOperation.isLive && lastEnd(.glide, .cancelled), "the kernel's stop ends the operation as cancelled")
+        let landed = frames(home)
+        thirdOperation.applyFrame(home[1], control)
+        let dispatched = thirdOperation.dispatchFrame(home[0], midway)
+        thirdOperation.raise([home[0]])
+        check(!dispatched && frames(home) == landed, "a frame or raise asked of an ended operation is refused")
+
+        // A frame queued while live is refused when the lane is about to write it, a motion
+        // frame and a landing alike: the kernel's terminal step alone stops it, with no
+        // handling and no later landing to displace it. The same frame of a live operation
+        // is written.
+        func queuedFrameScenario(endedFirst: Bool, landing: Bool, frame: Box) {
+            let publication = stir()
+            let operation = held(
+                publication,
+                landing ? "a landing queued before its operation ends" : "a motion frame queued before its operation ends")
+            let probe = probeRecord.windowID
+            let lane = AXKernel.lane(for: probeRecord.pid)
+            let entered = DispatchSemaphore(value: 0)
+            let release = DispatchSemaphore(value: 0)
+            lane.async { entered.signal(); release.wait() }
+            check(entered.wait(timeout: .now() + 2) == .success, "the fixture holds the app lane")
+            if landing {
+                operation.applyFrame(probe, frame)
+                check(engine.lastApplied[probe] == frame, "the landing is queued for the lane")
+            } else {
+                check(operation.dispatchFrame(probe, frame), "the motion frame is queued for the lane")
+            }
+            if endedFirst {
+                check(engine.transitionRevoked(operation, .cancelled), "the kernel ends the operation without handling")
+            }
+            let written = LaneWrites()
+            engine.applier.onWrite = { id, _, frame in written.append(id, frame); return true }
+            defer { engine.applier.onWrite = nil }
+            var drained = false
+            lane.async { DispatchQueue.main.async { drained = true } }
+            release.signal()
+            Self.pumpRunLoop { drained }
+            check(written.contains(probe, frame) == !endedFirst,
+                  endedFirst ? "a frame queued before the kernel ended the operation is not written"
+                             : "a frame of a live operation is written")
+            if !endedFirst { engine.stopTransitions() }
+        }
+        for landing in [false, true] {
+            for (index, endedFirst) in [false, true].enumerated() {
+                queuedFrameScenario(
+                    endedFirst: endedFirst, landing: landing,
+                    frame: Box(x: monitor.frame.x + 700 + Double(index) * 10 + (landing ? 100 : 0), y: 100, width: 400, height: 400))
+            }
+        }
+
+        // A superseded operation applies no layout of its own.
+        let fourth = stir()
+        let fourthOperation = held(fourth, "a superseded glide")
+        let endsBefore = ends.count
+        check(engine.switchWorkspace(monitorID: monitor.id, toIndex: 1, forceInstant: true) == .applied,
+              "an instant switch supersedes the glide")
+        check(!fourthOperation.isLive && ends.count == endsBefore + 1 && lastEnd(.glide, .superseded),
+              "the newer publication supersedes the operation without its handling")
+        let afterSwitch = frames(home + [other.windowID])
+        check(engine.lastApplied[other.windowID] == engine.resolveTargetBoxes(monitor: monitor, workspaceIndex: 1)[other.windowID],
+              "the instant switch wrote the new workspace")
+        fourthOperation.applyFrame(home[0], fourth.targets[home[0]]!)
+        fourth.settled(false)
+        check(frames(home + [other.windowID]) == afterSwitch && ends.count == endsBefore + 1,
+              "the superseded operation's frames and settle change nothing")
+
+        // A provider that ignores the cancel and keeps reporting motion: the kernel is done
+        // regardless, and its next operation succeeds.
+        transitions.ignoresCancel = true
+        let endsBeforeStop = ends.count
+        let stubborn = stir()
+        let stubbornOperation = held(stubborn, "a glide the provider will not drop")
+        engine.stopTransitions()
+        check(!stubbornOperation.isLive && ends.count == endsBeforeStop + 1 && lastEnd(.glide, .cancelled)
+                && transitions.inFlight(on: monitor.id) && engine.slideInFlight(on: monitor.id),
+              "the kernel's stop ends the operation while the provider still reports motion")
+        check(frames(Array(stubborn.targets.keys)) == stubborn.targets, "the kernel lands the layout itself")
+        check(engine.switchWorkspace(monitorID: monitor.id, toIndex: 0, forceInstant: true) == .applied
+                && engine.store.activeWorkspaceIndex(for: monitor.id) == 0 && !engine.hasActiveTransition(),
+              "a basic operation succeeds while the provider still reports motion")
+        transitions.ignoresCancel = false
+        transitions.commitGlides(on: monitor.id)
+
+        // A settle reported from inside the cancel finds nothing live.
+        transitions.settlesOnCancelSynchronously = true
+        let endsBeforeReentrant = ends.count
+        _ = stir()
+        engine.stopTransitions()
+        check(ends.count == endsBeforeReentrant + 1 && lastEnd(.glide, .cancelled) && !engine.hasActiveTransition(),
+              "a settle the provider reports inside cancel is ignored")
+        transitions.settlesOnCancelSynchronously = false
+        check(deadlines.armed.count == ends.count && deadlines.cancelled.count == ends.count
+                && engine.transitionDeadlineTimer == nil,
+              "each operation armed one timer and each end cancelled it: none is left (armed \(deadlines.armed.count), cancelled \(deadlines.cancelled.count), ends \(ends.count))")
+
+        // Without a provider the kernel holds no operation and arms nothing; with the
+        // daemon's scheduler it arms a timer and invalidates it at the end.
+        let bareDeadlines = RecordingDeadlines()
+        let bare = Self.isolatedEngine(config: Config(), monitors: [monitor], deadlines: bareDeadlines.scheduler)
+        bare.stateWriter = StateWriter { _ in true }
+        bare.relayout(monitor: monitor, animated: true)
+        check(!bare.hasActiveTransition() && !bare.slideInFlight && bareDeadlines.armed.isEmpty,
+              "without a transition provider the kernel holds no operation and arms no timer")
+        let live = Self.isolatedEngine(config: config, monitors: [monitor], deadlines: .mainLoop)
+        live.stateWriter = StateWriter { _ in true }
+        for id in home {
+            let record = Self.isolatedRecord(id, on: monitor, space: 7)
+            record.offScreen = false
+            live.catalog.register(record)
+        }
+        for id in home {
+            Model.insert(&live.store.activeWorkspace(for: monitor.id)!.state, id, nil, policy: live.modelPolicy())
+        }
+        live.relayout(monitor: monitor, animated: false)
+        live.setColumns(.next, monitorID: monitor.id)
+        let timer = live.transitionDeadlineTimer as? Timer
+        check(timer?.isValid == true && live.hasActiveTransition(), "the daemon's scheduler arms one timer for the deadline")
+        live.stopTransitions()
+        check(live.transitionDeadlineTimer == nil && timer?.isValid == false, "ending the operation invalidates its timer")
+    }
+
     private func engineFrames(_ engine: Engine, _ ids: [WindowId]) -> [WindowId: Box] {
         var frames: [WindowId: Box] = [:]
         for id in ids {
             frames[id] = engine.lastApplied[id]
         }
         return frames
+    }
+}
+
+/// What the write lanes asked of the window server: one test must not miss a frame.
+private final class LaneWrites {
+    private let lock = NSLock()
+    private var frames: [WindowId: [Box]] = [:]
+
+    func append(_ id: WindowId, _ frame: Box) {
+        lock.lock()
+        frames[id, default: []].append(frame)
+        lock.unlock()
+    }
+
+    func contains(_ id: WindowId, _ frame: Box) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return frames[id]?.contains(frame) ?? false
     }
 }

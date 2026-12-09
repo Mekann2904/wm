@@ -67,7 +67,7 @@ extension Engine {
         }
         guard let monitor = store.monitor(at: point) else { return bail("no-monitor") }
         guard !overviewOpen(on: monitor.id) else { return bail("overview") }
-        guard !slideInFlight(on: monitor.id) else { return bail("slide") }
+        guard !hasActiveTransition(on: monitor.id) else { return bail("slide") }
         // The side panel's hover selection is not follow-mouse over a window: it keeps working
         // while the grid is off, as a click does.
         if panelContains(point) {
@@ -560,7 +560,7 @@ extension Engine {
     }
 
     func revealFocused(monitorID: MonitorId) {
-        guard !slideInFlight(on: monitorID) else {
+        guard !hasActiveTransition(on: monitorID) else {
             deferred.reveals.insert(monitorID)
             return
         }

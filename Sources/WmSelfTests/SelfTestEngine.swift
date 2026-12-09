@@ -1525,7 +1525,7 @@ extension SelfTest {
             "the mid-burst cross left the workspace alone"
         )
 
-        Self.transitions(of: engine).hold([61], on: monitor.id)
+        Self.holdTransition([61], on: monitor.id, in: engine)
         crossed = engine.crossWorkspace(monitorID: monitor.id, direction: 1, wheelGap: 0.5)
         check(!crossed, "a cross waits while the previous slide is still in flight")
         engine.stopTransitions()

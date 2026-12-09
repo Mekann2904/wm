@@ -340,7 +340,7 @@ extension Engine {
         else { return }
         let dock = canBackgroundAdoptPanel(record)
         let monitor = dock ? panelMonitor()?.id : createdPlacementTarget(for: record)?.monitor.id
-        if let monitor, slideInFlight(on: monitor) {
+        if let monitor, hasActiveTransition(on: monitor) {
             if dock {
                 pendingPanelAdoption = id
             } else {

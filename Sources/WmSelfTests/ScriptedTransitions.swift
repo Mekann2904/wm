@@ -2,16 +2,28 @@
 import CoreGraphics
 import Foundation
 
+/// The fixture's transition provider: it records what the kernel asks and ends nothing
+/// until the test says so. The fault knobs model a provider that misbehaves.
 final class ScriptedTransitions: TransitionExtension {
     struct Motion {
         let ids: Set<WindowId>
         let glide: Bool
+        let operation: any TransitionOperation
         let settled: (Bool) -> Void
     }
 
     var glidesInstant: Bool
     var slidesInstant: Bool
     var refusesCovers = false
+    /// Never reports a settle: the kernel's deadline is the only end.
+    var neverSettles = false
+    /// Reports each settle twice.
+    var settlesTwice = false
+    /// Ignores a cancel: motions and covers stay, and so do `inFlight` and `coverActive`.
+    var ignoresCancel = false
+    /// Settles a cancelled motion inside the cancel call, as a provider might, instead of on
+    /// the next turn of the main queue.
+    var settlesOnCancelSynchronously = false
     var snapshots: [WindowId: CGImage] = [:]
     private(set) var published: [TransitionPublication] = []
     private(set) var displayChanges: [(keeping: Set<MonitorId>, prewarm: [MonitorInfo])] = []
@@ -32,7 +44,7 @@ final class ScriptedTransitions: TransitionExtension {
     }
 
     func hold(_ ids: [WindowId], on monitor: MonitorId) {
-        motions[monitor, default: []].append(Motion(ids: Set(ids), glide: true, settled: { _ in }))
+        motions[monitor, default: []].append(Motion(ids: Set(ids), glide: true, operation: Placeholder(), settled: { _ in }))
     }
 
     func armCover(on monitor: MonitorId, reveal: @escaping () -> Void = {}, settled: @escaping () -> Void = {}) {
@@ -57,21 +69,27 @@ final class ScriptedTransitions: TransitionExtension {
 
     func publish(_ publication: TransitionPublication) {
         published.append(publication)
+        guard !neverSettles else { return }
         motions[publication.monitor.id, default: []].append(
-            Motion(ids: Set(publication.targets.keys), glide: true, settled: publication.settled)
+            Motion(ids: Set(publication.targets.keys), glide: true, operation: publication.operation, settled: publication.settled)
         )
     }
 
-    func slide(_ entries: [TransitionEntry], on monitor: MonitorId, settled: @escaping (Bool) -> Void) {
+    func slide(
+        _ entries: [TransitionEntry], operation: any TransitionOperation, settled: @escaping (Bool) -> Void
+    ) {
         slides.append(entries)
         if entries.isEmpty {
             DispatchQueue.main.async { [weak self] in
                 self?.slideSettlements.append(false)
                 settled(false)
             }
+        } else if neverSettles {
+            motions[operation.monitor, default: []].append(
+                Motion(ids: Set(entries.map(\.id)), glide: false, operation: operation, settled: settled))
         } else {
-            motions[monitor, default: []].append(
-                Motion(ids: Set(entries.map(\.id)), glide: false, settled: { [weak self] cancelled in
+            motions[operation.monitor, default: []].append(
+                Motion(ids: Set(entries.map(\.id)), glide: false, operation: operation, settled: { [weak self] cancelled in
                     self?.slideSettlements.append(cancelled)
                     settled(cancelled)
                 })
@@ -83,6 +101,7 @@ final class ScriptedTransitions: TransitionExtension {
         monitor: MonitorInfo,
         viewport: Box,
         entries: [TransitionEntry],
+        operation: any TransitionOperation,
         reveal: @escaping () -> Void,
         settled: @escaping () -> Void
     ) -> Bool {
@@ -123,6 +142,7 @@ final class ScriptedTransitions: TransitionExtension {
     func cancel(on monitor: MonitorId?, except windows: Set<WindowId>) {
         cancelled.append(monitor)
         exceptions.append((monitor, windows))
+        guard !ignoresCancel else { return }
         coverLock.lock()
         for id in monitor.map({ [$0] }) ?? Array(covers.keys) {
             covers.removeValue(forKey: id)
@@ -136,7 +156,11 @@ final class ScriptedTransitions: TransitionExtension {
             let (ended, kept) = (motions[id] ?? []).partitioned(by: ending)
             motions[id] = kept.isEmpty ? nil : kept
             for motion in ended {
-                DispatchQueue.main.async { motion.settled(true) }
+                if settlesOnCancelSynchronously {
+                    motion.settled(true)
+                } else {
+                    DispatchQueue.main.async { motion.settled(true) }
+                }
             }
         }
     }
@@ -154,6 +178,57 @@ final class ScriptedTransitions: TransitionExtension {
     }
 }
 
+/// The monotonic clock of a fixture engine, moved by hand.
+final class Uptime {
+    var now: TimeInterval = 0
+}
+
+/// A deadline scheduler for the tests: it records what the kernel arms, fires nothing by
+/// itself, and hands a test the fire closure of each timer.
+final class RecordingDeadlines {
+    private(set) var armed: [(delay: TimeInterval, token: AnyObject, fire: () -> Void)] = []
+    private(set) var cancelled: [ObjectIdentifier] = []
+
+    var scheduler: DeadlineScheduler {
+        DeadlineScheduler(
+            schedule: { [weak self] delay, fire in
+                let token = NSObject()
+                self?.armed.append((delay, token, fire))
+                return token
+            },
+            cancel: { [weak self] token in self?.cancelled.append(ObjectIdentifier(token)) }
+        )
+    }
+}
+
+/// The operation of a motion the fixture holds without a kernel transition.
+private final class Placeholder: TransitionOperation {
+    let id: UInt64 = 0
+    let monitor: MonitorId = 0
+    var isLive: Bool { true }
+    func applyFrame(_ window: WindowId, _ frame: Box, forceSize: Bool) {}
+    func dispatchFrame(_ window: WindowId, _ frame: Box, forceSize: Bool) -> Bool { false }
+    func raise(_ windows: [WindowId]) {}
+}
+
+/// A transition operation of the fixture that no kernel holds: it stands in where a test
+/// arms the fixture provider by hand.
+final class FixtureTransitionOperation: TransitionOperation {
+    let id: UInt64
+    let monitor: MonitorId
+
+    init(id: UInt64 = 0, monitor: MonitorId = 0) {
+        self.id = id
+        self.monitor = monitor
+    }
+
+    var isLive: Bool { true }
+
+    func applyFrame(_ window: WindowId, _ frame: Box, forceSize: Bool) {}
+    func dispatchFrame(_ window: WindowId, _ frame: Box, forceSize: Bool) -> Bool { false }
+    func raise(_ windows: [WindowId]) {}
+}
+
 extension Array {
     func partitioned(by predicate: (Element) -> Bool) -> (matching: [Element], rest: [Element]) {
         var matching: [Element] = []
@@ -166,6 +241,17 @@ extension Array {
 }
 
 extension SelfTest {
+    /// A transition the kernel holds open on `monitor` while the fake provider reports motion
+    /// of `ids`. `onEnd` is the kernel's handling of its end.
+    @discardableResult
+    static func holdTransition(
+        _ ids: [WindowId], on monitor: MonitorId, in engine: Engine, kind: TransitionKind = .glide,
+        onEnd: @escaping (TransitionTermination) -> Void = { _ in }
+    ) -> TransitionOperation {
+        transitions(of: engine).hold(ids, on: monitor)
+        return engine.beginTransition(kind: kind, on: monitor, onEnd: onEnd)
+    }
+
     static func transitions(of engine: Engine) -> ScriptedTransitions {
         guard let scripted = engine.transitionExtension as? ScriptedTransitions else {
             fatalError("the fixture engine carries no scripted transitions")

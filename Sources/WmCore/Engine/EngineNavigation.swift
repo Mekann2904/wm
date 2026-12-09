@@ -30,7 +30,7 @@ extension Engine {
         }
         if let wheelGap {
             guard wheelGap >= PanSettle.crossGestureGap else { return false }
-            guard !slideInFlight(on: monitorID) else { return false }
+            guard !hasActiveTransition(on: monitorID) else { return false }
         }
         guard let adjacent = store.adjacentWorkspace(for: monitorID, direction: direction) else {
             return false
@@ -195,47 +195,47 @@ extension Engine {
 
         overlay?.workspaceChanged(monitorID: monitorID)
         if !entries.isEmpty {
-            let generation = publicationCoordinator.begin(on: monitorID)
-            let epoch = contextEpoch(on: monitorID)
             var realIncoming = incoming
             for (id, saved) in incomingWorkspace.floating {
                 realIncoming[id] = floatLanding(saved, of: incomingWorkspace, on: monitor)
+            }
+            let writeRealFrames = { [weak self] in
+                guard let self else { return }
+                for (id, frame) in realIncoming { self.applyFrame(id, frame, on: monitorID) }
+                self.parkPending(on: monitorID)
+            }
+            let operation = beginTransition(kind: .cover, on: monitorID) { [weak self] termination in
+                guard let self else { return }
+                if termination == .expired { writeRealFrames() }
+                self.coverEnded(focusMonitor: monitorID, focusRequest: focusRequest)
             }
             if transitions.cover(
                 monitor: monitor,
                 viewport: slideCoverRegion(for: monitor),
                 entries: entries,
-                reveal: { [weak self] in
-                    guard let self, self.isCurrent(epoch),
-                        self.publicationCoordinator.latest(on: monitorID) == generation else { return }
-                    for (id, frame) in realIncoming { self.applyFrame(id, frame, on: monitorID) }
-                    self.parkPending(on: monitorID)
+                operation: operation,
+                reveal: {
+                    guard operation.isLive else { return }
+                    writeRealFrames()
                 },
-                settled: { [weak self] in
-                    guard let self, self.isCurrent(epoch),
-                        self.coverGenerations[monitorID] == generation else { return }
-                    self.coverGenerations[monitorID] = nil
-                    self.completeCover(
-                        generation: generation,
-                        focusMonitor: monitorID,
-                        focusRequest: focusRequest
-                    )
-                }
+                settled: { [weak self] in self?.transitionSettled(operation, cancelled: false) }
             ) {
-                coverGenerations[monitorID] = generation
                 deferred.prunes.insert(monitorID)
                 notePublishedBoxes(incoming, for: monitor)
                 return commit(.applied)
             }
-            _ = publicationCoordinator.complete(generation, .cancelled)
+            transitionRevoked(operation, .cancelled)
         }
-        let generation = publicationCoordinator.begin(on: monitorID)
         let landing: (() -> Void)? = forward || entries.isEmpty ? nil : { [weak self] in
             guard let self, self.mayLandPublicationFocus(on: monitorID, request: focusRequest) else { return }
             self.focusSwitchedWorkspaceAnchor(monitorID: monitorID)
         }
-        transitions.slide(entries, on: monitorID) { [weak self] cancelled in
-            self?.animationDidComplete(generation: generation, cancelled: cancelled, on: monitorID, landing: landing)
+        let operation = beginTransition(kind: .slide, on: monitorID) { [weak self] _ in
+            self?.settleAfterPublication(on: monitorID)
+            landing?()
+        }
+        transitions.slide(entries, operation: operation) { [weak self] cancelled in
+            self?.transitionSettled(operation, cancelled: cancelled)
         }
         if entries.isEmpty {
             parkPending(on: monitorID)
@@ -275,10 +275,16 @@ extension Engine {
             guard let record = catalog.records[id] else { continue }
             targets[id] = parkFrame(for: record, monitor: monitor)
         }
-        let generation = publicationCoordinator.begin(on: monitorID)
-        let epoch = contextEpoch(on: monitorID)
+        let operation = beginTransition(kind: .glide, on: monitorID) { [weak self] _ in
+            guard let self else { return }
+            self.settleAfterPublication(on: monitorID)
+            if self.mayLandPublicationFocus(on: monitorID, request: focusRequest) {
+                self.focusSwitchedWorkspaceAnchor(monitorID: monitorID)
+            }
+        }
         transitions.publish(
             TransitionPublication(
+                operation: operation,
                 monitor: monitor,
                 targets: targets,
                 snap: snap,
@@ -286,11 +292,7 @@ extension Engine {
                 area: tilingArea(for: monitor),
                 dockOnRight: panelReservesWidth(on: monitor),
                 settled: { [weak self] cancelled in
-                    guard let self, self.isCurrent(epoch) else { return }
-                    self.animationDidComplete(generation: generation, cancelled: cancelled, on: monitorID) { [weak self] in
-                        guard let self, self.mayLandPublicationFocus(on: monitorID, request: focusRequest) else { return }
-                        self.focusSwitchedWorkspaceAnchor(monitorID: monitorID)
-                    }
+                    self?.transitionSettled(operation, cancelled: cancelled)
                 }
             )
         )

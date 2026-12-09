@@ -32,7 +32,6 @@ final class Engine {
             wallpaperCache.prewarm(for: request)
         }
     }
-    var coverGenerations: [MonitorId: PublicationGeneration] = [:]
     public internal(set) var config: Config
     var transitionExtension: (any TransitionExtension)?
     public let capture: CaptureManager
@@ -262,6 +261,12 @@ final class Engine {
     #endif
 
     let clock: () -> CFAbsoluteTime
+    /// Monotonic time for the transition deadlines: the wall clock can jump.
+    let uptime: () -> TimeInterval
+    let deadlines: DeadlineScheduler
+    var transitionDeadlineTimer: AnyObject?
+    /// A test seam: told of every end the kernel decides for a live transition, by reason.
+    var transitionEndObserver: ((TransitionKind, TransitionTermination) -> Void)?
     var readSpaceSnapshot: ([MonitorInfo]) -> SpaceSight.Snapshot?
     var nativeSpaceSession: String? = NativeSpaceSession.current
 
@@ -274,13 +279,31 @@ final class Engine {
     var lastExternalActivityAt: CFAbsoluteTime?
     var sessionSuspended = false
 
-    public init(config: Config, monitors: [MonitorInfo] = MonitorInfo.all(),
-                clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent,
-                windowList: @escaping (Set<WindowId>) -> [AXKernel.CGWindowSnapshot]? = { _ in
-                    AXKernel.windowList()
-                },
-                appIsRunning: @escaping (String) -> Bool = Engine.panelAppRunning) {
+    public convenience init(config: Config, monitors: [MonitorInfo] = MonitorInfo.all(),
+                            clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent,
+                            windowList: @escaping (Set<WindowId>) -> [AXKernel.CGWindowSnapshot]? = { _ in
+                                AXKernel.windowList()
+                            },
+                            appIsRunning: @escaping (String) -> Bool = Engine.panelAppRunning) {
+        self.init(
+            config: config, monitors: monitors, clock: clock,
+            uptime: { ProcessInfo.processInfo.systemUptime }, deadlines: .mainLoop,
+            windowList: windowList, appIsRunning: appIsRunning)
+    }
+
+    /// `uptime` and `deadlines` are the clock and the timer of the transition deadlines;
+    /// a suite moves the first by hand and records the second.
+    init(config: Config, monitors: [MonitorInfo] = MonitorInfo.all(),
+         clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent,
+         uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+         deadlines: DeadlineScheduler = .mainLoop,
+         windowList: @escaping (Set<WindowId>) -> [AXKernel.CGWindowSnapshot]? = { _ in
+             AXKernel.windowList()
+         },
+         appIsRunning: @escaping (String) -> Bool = Engine.panelAppRunning) {
         self.clock = clock
+        self.uptime = uptime
+        self.deadlines = deadlines
         catalog = WindowCatalog(windowList: windowList)
         panelAppIsRunning = appIsRunning
         self.readSpaceSnapshot = SpaceSight.snapshot
@@ -373,15 +396,21 @@ final class Engine {
         return true
     }
 
-    func stopTransitions(on monitor: MonitorId? = nil, except windows: Set<WindowId> = []) {
-        for (id, generation) in Array(coverGenerations) where monitor == nil || monitor == id {
-            coverGenerations[id] = nil
-            _ = publicationCoordinator.complete(generation, .cancelled)
-            if deferred.prunes.remove(id) != nil {
-                pruneEmptyInactiveWorkspaces(on: id)
+    /// Ends the monitor's operations (nil: every monitor) as cancelled, then asks the
+    /// provider to cancel: the kernel releases its state first, so a settle the provider
+    /// reports from inside cancel finds nothing live. With `settle` the kernel runs each
+    /// operation's handling at once, so nothing waits for the provider; shutdown passes
+    /// false because it restores every window anyway.
+    func stopTransitions(on monitor: MonitorId? = nil, except windows: Set<WindowId> = [], settle: Bool = true) {
+        for operation in publicationCoordinator.live(on: monitor).map(\.operation) {
+            if settle {
+                transitionEnded(operation, .cancelled)
+            } else {
+                transitionRevoked(operation, .cancelled)
             }
         }
         transitionExtension?.cancel(on: monitor, except: windows)
+        armTransitionDeadline()
     }
 
     public func shutdownRestore() {
@@ -390,7 +419,7 @@ final class Engine {
         for work in displayWork.values { work.pan.cancel() }
         changes.stopTracking()
         overlay?.close(immediate: true)
-        stopTransitions()
+        stopTransitions(settle: false)
 
         for monitor in store.monitors {
             restoreMonitor(monitor)

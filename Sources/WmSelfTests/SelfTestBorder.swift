@@ -50,7 +50,7 @@ extension SelfTest {
             engine.inFlightAppliedFrame(71) == nil,
             "no in-flight frame while nothing is moving"
         )
-        Self.transitions(of: engine).hold([71], on: monitor.id)
+        Self.holdTransition([71], on: monitor.id, in: engine)
         check(
             engine.inFlightAppliedFrame(71) == Box(x: 200, y: 10, width: 400, height: 700),
             "the in-flight frame reads while a glide runs"

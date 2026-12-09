@@ -37,6 +37,11 @@ final class FrameApplier {
         /// the position.
         let positionFirst: Bool
         var sizeWritten: Bool
+        /// The transition the frame belongs to, when a provider asked for it during one.
+        var operation: (any TransitionOperation)? = nil
+        /// Whether the write may still run: the ticket was not cancelled and the
+        /// transition the frame belongs to, if any, is still live.
+        var isLive: Bool { ticket.isValid && operation?.isLive != false }
     }
 
     private final class ApplicationWriter {
@@ -74,7 +79,7 @@ final class FrameApplier {
                 stateLock.unlock()
                 return
             }
-            guard item.ticket.isValid else { stateLock.unlock(); return }
+            guard item.isLive else { stateLock.unlock(); return }
             var item = item
             if let waiting = desired[id], waiting.frame == item.frame {
                 // The settle of a glide repeats a landing's frame before the lane
@@ -84,7 +89,8 @@ final class FrameApplier {
                     observed: item.observed,
                     verifiable: item.verifiable, anchoredRight: item.anchoredRight,
                     forceSize: item.forceSize || waiting.forceSize,
-                    positionFirst: item.positionFirst || waiting.positionFirst, sizeWritten: item.sizeWritten
+                    positionFirst: item.positionFirst || waiting.positionFirst, sizeWritten: item.sizeWritten,
+                    operation: item.operation
                 )
             }
             if item.verifiable {
@@ -127,7 +133,8 @@ final class FrameApplier {
                     ticket: item.ticket, lifetime: item.lifetime, record: item.record, frame: item.frame,
                     observed: item.observed,
                     verifiable: item.verifiable, anchoredRight: item.anchoredRight,
-                    forceSize: true, positionFirst: item.positionFirst, sizeWritten: item.sizeWritten
+                    forceSize: true, positionFirst: item.positionFirst, sizeWritten: item.sizeWritten,
+                    operation: item.operation
                 )
             }
             streaming[id] = (item, landings[id, default: 0])
@@ -148,7 +155,10 @@ final class FrameApplier {
             let landed = landings
             stateLock.unlock()
             guard !isStopped else { return }
-            let work = queued.filter { $0.value.item.lifetime.isValid && $0.value.landing == landed[$0.key, default: 0] }
+            let queuedLive = queued.filter { $0.value.item.lifetime.isValid && $0.value.landing == landed[$0.key, default: 0] }
+            let refused = queuedLive.filter { !$0.value.item.isLive }.count
+            if refused > 0 { Trace.log("transition refused motion frames=\(refused): not live") }
+            let work = queuedLive.filter { $0.value.item.isLive }
             let drainStartedAt = CFAbsoluteTimeGetCurrent()
             defer {
                 if CFAbsoluteTimeGetCurrent() - drainStartedAt > 0.03 {
@@ -257,7 +267,7 @@ final class FrameApplier {
                 stateLock.unlock()
 
                 for (id, item) in ordered(pending) {
-                    guard item.ticket.isValid else { continue }
+                    guard item.isLive else { continue }
                     AXKernel.applyMessagingTimeout(item.record.element)
                     let previous = owner?.lastWrittenBox(id)
                     let ok = owner?.applyFrame(
@@ -306,6 +316,11 @@ final class FrameApplier {
             let startedAt = CFAbsoluteTimeGetCurrent()
             for (id, item) in orderedWork {
                 guard item.lifetime.isValid else { continue }
+                guard item.isLive else {
+                    Trace.log("transition op=\(item.operation?.id ?? 0) refused landing window=\(id): not live")
+                    owner?.clearPending(id, ticket: item.ticket)
+                    continue
+                }
                 if let previous = owner?.lastWrittenBox(id), FrameApplier.boxesEqual(previous, item.frame) {
                     complete(id, item: item, result: nil)
                     continue
@@ -383,12 +398,12 @@ final class FrameApplier {
             stateLock.lock()
             defer { stateLock.unlock() }
             guard !stopped, let current = latest[id] else { return false }
-            return current.ticket === item.ticket && item.ticket.isValid
+            return current.ticket === item.ticket && item.isLive
         }
 
         private func complete(_ id: WindowId, item: Item, result: WriteResult?) {
             stateLock.lock()
-            let current = latest[id]?.ticket === item.ticket && item.ticket.isValid
+            let current = latest[id]?.ticket === item.ticket && item.isLive
             if current { retryCounts[id] = 0 }
             let stillPending = desired[id] != nil || pendingRetries[id] != nil
             stateLock.unlock()
@@ -403,7 +418,7 @@ final class FrameApplier {
             writeStartedAt: CFAbsoluteTime
         ) {
             stateLock.lock()
-            guard !stopped, latest[id]?.ticket === item.ticket, item.ticket.isValid else {
+            guard !stopped, latest[id]?.ticket === item.ticket, item.isLive else {
                 stateLock.unlock()
                 return
             }
@@ -414,7 +429,7 @@ final class FrameApplier {
             guard let delay = InteractionLatencyPolicy.frameRetryDelay(count: count) else {
                 Trace.log("write FAILED id=\(id) pid=\(lane.pid) \(Trace.ms(writeStartedAt))")
                 stateLock.lock()
-                if !stopped, latest[id]?.ticket === item.ticket, item.ticket.isValid {
+                if !stopped, latest[id]?.ticket === item.ticket, item.isLive {
                     owner?.invalidate(id)
                 }
                 stateLock.unlock()
@@ -424,7 +439,7 @@ final class FrameApplier {
 
             Trace.log("write busy-retry id=\(id) pid=\(lane.pid) lane=\(delay)s \(Trace.ms(writeStartedAt))")
             stateLock.lock()
-            guard !stopped, latest[id]?.ticket === item.ticket, item.ticket.isValid else {
+            guard !stopped, latest[id]?.ticket === item.ticket, item.isLive else {
                 stateLock.unlock()
                 return
             }
@@ -502,7 +517,7 @@ final class FrameApplier {
             for (id, deadline) in verifyAt where deadline <= now {
                 verifyAt[id] = nil
                 let item = latest[id]
-                guard let item, item.ticket.isValid, desired[id] == nil, pendingRetries[id] == nil else {
+                guard let item, item.isLive, desired[id] == nil, pendingRetries[id] == nil else {
                     verifyAt[id] = now + InteractionLatencyPolicy.frameVerificationDelay
                     continue
                 }
@@ -516,7 +531,7 @@ final class FrameApplier {
             var mismatches: [(WindowId, Item, Box)] = []
             stateLock.lock()
             for (id, item) in comparable {
-                guard item.ticket.isValid, latest[id]?.ticket === item.ticket,
+                guard item.isLive, latest[id]?.ticket === item.ticket,
                     let frame = observed[id]
                 else { continue }
                 let target = item.frame
@@ -548,7 +563,7 @@ final class FrameApplier {
             let due = pendingRetries.filter { $0.value.deadline.uptimeNanoseconds <= now }
             for (id, pending) in due {
                 pendingRetries[id] = nil
-                if !stopped, latest[id]?.ticket === pending.item.ticket, pending.item.ticket.isValid {
+                if !stopped, latest[id]?.ticket === pending.item.ticket, pending.item.isLive {
                     desired[id] = pending.item
                 }
             }
@@ -664,7 +679,8 @@ final class FrameApplier {
         verifiable: Bool = true,
         anchoredRight: Bool = false,
         forceSize: Bool = false,
-        positionFirst: Bool = false
+        positionFirst: Bool = false,
+        operation: TransitionOperation? = nil
     ) {
         lanesLock.lock()
         guard acceptingWrites else {
@@ -700,12 +716,15 @@ final class FrameApplier {
         cacheLock.unlock()
         registerEcho(record.windowID)
         writer.enqueue(
-            Item(ticket: ticket, lifetime: lifetime, record: record, frame: frame, observed: record.frame, verifiable: verifiable, anchoredRight: anchoredRight, forceSize: forceSize, positionFirst: positionFirst, sizeWritten: false)
+            Item(ticket: ticket, lifetime: lifetime, record: record, frame: frame, observed: record.frame, verifiable: verifiable, anchoredRight: anchoredRight, forceSize: forceSize, positionFirst: positionFirst, sizeWritten: false, operation: operation)
         )
     }
 
     /// A glide's frame: written once, newest first, never read back.
-    func stream(_ record: WindowRecord, frame: Box, anchoredRight: Bool = false, forceSize: Bool = false) {
+    func stream(
+        _ record: WindowRecord, frame: Box, anchoredRight: Bool = false, forceSize: Bool = false,
+        operation: TransitionOperation? = nil
+    ) {
         lanesLock.lock()
         guard acceptingWrites else {
             lanesLock.unlock()
@@ -728,7 +747,7 @@ final class FrameApplier {
         registerEcho(record.windowID)
         writer.glide(id: record.windowID)
         writer.stream(
-            Item(ticket: lifetime, lifetime: lifetime, record: record, frame: frame, observed: record.frame, verifiable: false, anchoredRight: anchoredRight, forceSize: forceSize, positionFirst: false, sizeWritten: false)
+            Item(ticket: lifetime, lifetime: lifetime, record: record, frame: frame, observed: record.frame, verifiable: false, anchoredRight: anchoredRight, forceSize: forceSize, positionFirst: false, sizeWritten: false, operation: operation)
         )
     }
 

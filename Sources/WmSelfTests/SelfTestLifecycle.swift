@@ -52,7 +52,7 @@ extension SelfTest {
         engine.pins.add(pins)
         engine.focusedWindowID = first.windowID
         engine.panelWidthsByDisplay[monitor.display] = 300
-        let outgoingGeneration = engine.publicationCoordinator.begin(on: monitor.id)
+        let outgoing = engine.beginTransition(kind: .cover, on: monitor.id) { _ in }
         engine.work(on: monitor.id).pan.pending = true
         engine.work(on: monitor.id).pan.monitorID = monitor.id
         engine.deferred.parks = [(monitor.id, workspaceID: 9)]
@@ -67,7 +67,7 @@ extension SelfTest {
         check(engine.store === originalStore && engine.tiledPlacements().isEmpty && engine.store.activeWorkspace(for: monitor.id) !== originalWorkspace, "first visit installs a fresh display list, not a second global store")
         check(engine.focusedWindowID == nil, "first visit does not retain outgoing focus")
         check(!engine.work(on: monitor.id).pan.pending && engine.work(on: monitor.id).pan.monitorID == nil && engine.deferred.parks.isEmpty, "outgoing pan and parking work cannot settle into the incoming context")
-        check(engine.publicationCoordinator.complete(outgoingGeneration, .committed) == .ignore, "outgoing publication completion is invalid after a native Space switch")
+        check(engine.transitionSettled(outgoing, cancelled: false) == .ignore, "outgoing publication completion is invalid after a native Space switch")
 
         let secondStore = engine.store
         let second = Self.lifecycleRecord(991_002, frame: Box(x: 0, y: 0, width: 400, height: 600), space: 8)
@@ -319,8 +319,10 @@ extension SelfTest {
         engine.store.selectWorkspace(id: 2, for: monitor.id)
         engine.store.workspace(id: 1, for: monitor.id)!.state.columns = [[below.windowID]]
         engine.store.workspace(id: 3, for: monitor.id)!.state.columns = [[above.windowID]]
-        let generation = engine.publicationCoordinator.begin(on: monitor.id)
-        engine.completeCover(generation: generation, focusMonitor: monitor.id)
+        let cover = engine.beginTransition(kind: .cover, on: monitor.id) { _ in
+            engine.coverEnded(focusMonitor: monitor.id, focusRequest: nil)
+        }
+        check(engine.transitionSettled(cover, cancelled: false) == .commit, "the cover's settle runs its handling")
         check(Set(Self.transitions(of: engine).prewarmed) == [below.windowID, above.windowID],
               "a settled slide captures the neighboring workspaces' windows for the next switch")
         FocusController.cancelPendingFocus()
@@ -369,6 +371,7 @@ extension SelfTest {
                     to: Box(x: 500, y: 0, width: 490, height: 800)
                 )
             ],
+            operation: FixtureTransitionOperation(),
             reveal: {},
             settled: {}
         )
@@ -409,6 +412,7 @@ extension SelfTest {
             monitor: monitor,
             viewport: monitor.workArea,
             entries: [TransitionEntry(id: WindowId(11), from: parked, to: parked)],
+            operation: FixtureTransitionOperation(),
             reveal: {},
             settled: {}
         )
@@ -424,6 +428,7 @@ extension SelfTest {
             monitor: monitor,
             viewport: monitor.workArea,
             entries: [TransitionEntry(id: WindowId(11), from: parked, to: parked)],
+            operation: FixtureTransitionOperation(),
             reveal: {},
             settled: {}
         )
@@ -437,6 +442,7 @@ extension SelfTest {
                     to: Box(x: 100_500, y: 0, width: 490, height: 800)
                 )
             ],
+            operation: FixtureTransitionOperation(),
             reveal: {},
             settled: {}
         )
@@ -503,6 +509,7 @@ extension SelfTest {
                         to: Box(x: 500, y: 0, width: 490, height: 800)
                     )
                 ],
+                operation: FixtureTransitionOperation(),
                 reveal: {},
                 settled: {}
             )
@@ -559,6 +566,7 @@ extension SelfTest {
                     to: Box(x: 100_500, y: 0, width: 490, height: 800)
                 )
             ],
+            operation: FixtureTransitionOperation(),
             reveal: {},
             settled: {}
         )
@@ -682,6 +690,7 @@ extension SelfTest {
                     to: Box(x: 500, y: 0, width: 490, height: 800)
                 )
             ],
+            operation: FixtureTransitionOperation(),
             reveal: { realFramesRan = true },
             settled: { landed = true }
         )
@@ -752,6 +761,7 @@ extension SelfTest {
                     to: Box(x: 500, y: 0, width: 490, height: 800)
                 )
             ],
+            operation: FixtureTransitionOperation(),
             reveal: { realFramesRan = true },
             settled: { landed = true }
         )
@@ -791,8 +801,10 @@ extension SelfTest {
         foreign.offScreen = true
         engine.catalog.register(foreign)
         engine.deferred.adoptions = [foreign.windowID]
-        let generation = engine.publicationCoordinator.begin(on: monitor.id)
-        engine.completeCover(generation: generation, focusMonitor: monitor.id)
+        let cover = engine.beginTransition(kind: .cover, on: monitor.id) { _ in
+            engine.coverEnded(focusMonitor: monitor.id, focusRequest: nil)
+        }
+        engine.transitionSettled(cover, cancelled: false)
         check(engine.assignment(of: foreign.windowID) == nil, "publication settle rechecks native Space membership before adopting a queued window")
         check(engine.catalog.records[foreign.windowID] != nil, "rejected deferred adoption retains the foreign window's catalog record")
     }

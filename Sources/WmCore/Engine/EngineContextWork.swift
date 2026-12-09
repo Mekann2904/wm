@@ -84,6 +84,9 @@ extension Engine {
         return ids
     }
 
+    /// A window is about to leave `monitor` by the user's hand: the kernel ends the monitor's
+    /// transitions and lands their layout itself, and the provider is asked to cancel all but
+    /// that window's motion.
     func cancelWindowTransferWork(id: WindowId, from monitor: MonitorId?) {
         applier.cancelPending(windowIDs: [id])
         guard let monitor else { return }
@@ -102,8 +105,7 @@ extension Engine {
         focusArbiter.discardIntent(on: monitor)
         FocusController.cancelPendingFocus(windowIDs: windowIDs)
         overlay?.contextWillChange(on: monitor)
-        stopTransitions(on: monitor, except: windowIDs)
-        publicationCoordinator.reset(on: monitor)
+        dropTransitions(on: monitor, except: windowIDs)
         work(on: monitor).pan.cancel()
         deferred.parks.removeAll { $0.0 == monitor }
         deferred.adoptions.removeAll { windowIDs.contains($0) }

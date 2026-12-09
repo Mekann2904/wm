@@ -152,7 +152,7 @@ WmCore	Contract	plugin	init	TransitionEntry.init	public init(id: WindowId, from:
 WmCore	Contract	plugin	let	TransitionEntry.to	public let to: Box
 WmCore	Contract	plugin	type	TransitionExtension	public protocol TransitionExtension: AnyObject
 WmCore	Contract	plugin	func	TransitionExtension.cancel	func cancel(on monitor: MonitorId?, except windows: Set<WindowId>)
-WmCore	Contract	plugin	func	TransitionExtension.cover	func cover(monitor: MonitorInfo, viewport: Box, entries: [TransitionEntry], reveal: @escaping () -> Void, settled: @escaping () -> Void) -> Bool
+WmCore	Contract	plugin	func	TransitionExtension.cover	func cover(monitor: MonitorInfo, viewport: Box, entries: [TransitionEntry], operation: TransitionOperation, reveal: @escaping () -> Void, settled: @escaping () -> Void) -> Bool
 WmCore	Contract	plugin	func	TransitionExtension.coverActive	func coverActive(on monitor: MonitorId?) -> Bool
 WmCore	Contract	plugin	func	TransitionExtension.displaysChanged	func displaysChanged(keeping monitors: Set<MonitorId>, prewarm monitors: [MonitorInfo])
 WmCore	Contract	plugin	func	TransitionExtension.finishGlides	func finishGlides(on monitor: MonitorId)
@@ -161,16 +161,27 @@ WmCore	Contract	plugin	func	TransitionExtension.inFlight	func inFlight(on monito
 WmCore	Contract	plugin	func	TransitionExtension.landCover	func landCover(on monitor: MonitorId)
 WmCore	Contract	plugin	func	TransitionExtension.prewarmSnapshots	func prewarmSnapshots(of windows: [WindowId])
 WmCore	Contract	plugin	func	TransitionExtension.publish	func publish(_ publication: TransitionPublication)
-WmCore	Contract	plugin	func	TransitionExtension.slide	func slide(_ entries: [TransitionEntry], on monitor: MonitorId, settled: @escaping (_ cancelled: Bool) -> Void)
+WmCore	Contract	plugin	func	TransitionExtension.slide	func slide(_ entries: [TransitionEntry], operation: TransitionOperation, settled: @escaping (_ cancelled: Bool) -> Void)
 WmCore	Contract	plugin	var	TransitionExtension.slidesInstant	var slidesInstant: Bool
 WmCore	Contract	plugin	func	TransitionExtension.snapshot	func snapshot(of window: WindowId) -> CGImage?
+WmCore	Contract	plugin	extension	TransitionOperation	public extension TransitionOperation
+WmCore	Contract	plugin	type	TransitionOperation	public protocol TransitionOperation: AnyObject
+WmCore	Contract	plugin	func	TransitionOperation.applyFrame	func applyFrame(_ window: WindowId, _ frame: Box)
+WmCore	Contract	plugin	func	TransitionOperation.applyFrame	func applyFrame(_ window: WindowId, _ frame: Box, forceSize: Bool)
+WmCore	Contract	plugin	func	TransitionOperation.dispatchFrame	@discardableResult func dispatchFrame(_ window: WindowId, _ frame: Box) -> Bool
+WmCore	Contract	plugin	func	TransitionOperation.dispatchFrame	func dispatchFrame(_ window: WindowId, _ frame: Box, forceSize: Bool) -> Bool
+WmCore	Contract	plugin	var	TransitionOperation.id	var id: UInt64
+WmCore	Contract	plugin	var	TransitionOperation.isLive	var isLive: Bool
+WmCore	Contract	plugin	var	TransitionOperation.monitor	var monitor: MonitorId
+WmCore	Contract	plugin	func	TransitionOperation.raise	func raise(_ windows: [WindowId])
 WmCore	Contract	plugin	type	TransitionPublication	public struct TransitionPublication
 WmCore	Contract	plugin	let	TransitionPublication.area	public let area: Box
 WmCore	Contract	plugin	let	TransitionPublication.direction	public let direction: Int
 WmCore	Contract	plugin	let	TransitionPublication.dockOnRight	public let dockOnRight: Bool
-WmCore	Contract	plugin	init	TransitionPublication.init	public init(monitor: MonitorInfo, targets: [WindowId: Box], snap: Set<WindowId>, opening: Set<WindowId> = [], direction: Int, area: Box, dockOnRight: Bool, settled: @escaping (_ cancelled: Bool) -> Void)
+WmCore	Contract	plugin	init	TransitionPublication.init	public init(operation: TransitionOperation, monitor: MonitorInfo, targets: [WindowId: Box], snap: Set<WindowId>, opening: Set<WindowId> = [], direction: Int, area: Box, dockOnRight: Bool, settled: @escaping (_ cancelled: Bool) -> Void)
 WmCore	Contract	plugin	let	TransitionPublication.monitor	public let monitor: MonitorInfo
 WmCore	Contract	plugin	let	TransitionPublication.opening	public let opening: Set<WindowId>
+WmCore	Contract	plugin	let	TransitionPublication.operation	public let operation: TransitionOperation
 WmCore	Contract	plugin	let	TransitionPublication.settled	public let settled: (_ cancelled: Bool) -> Void
 WmCore	Contract	plugin	let	TransitionPublication.snap	public let snap: Set<WindowId>
 WmCore	Contract	plugin	let	TransitionPublication.targets	public let targets: [WindowId: Box]
@@ -768,3 +779,20 @@ WmSelfTests	WmSelfTests	plugin	func	SelfTest.check	public mutating func check(_ 
 WmSelfTests	WmSelfTests	plugin	func	SelfTest.near	public func near(_ left: Double, _ right: Double) -> Bool
 WmSelfTests	WmSelfTests	plugin	func	SelfTest.run	public static func run(pluginSuites: [SelfTestSuite] = []) -> Int
 WmSelfTests	WmSelfTests	plugin	typealias	SelfTestSuite	public typealias SelfTestSuite = (inout SelfTest) -> Void
+WmSelfTests	WmSelfTests	plugin	type	TransitionKernelFixture	public final class TransitionKernelFixture
+WmSelfTests	WmSelfTests	plugin	func	TransitionKernelFixture.claim	@discardableResult public func claim(_ provider: any TransitionExtension) -> Bool
+WmSelfTests	WmSelfTests	plugin	var	TransitionKernelFixture.deadlineArms	public var deadlineArms: Int
+WmSelfTests	WmSelfTests	plugin	var	TransitionKernelFixture.deadlineCancellations	public var deadlineCancellations: Int
+WmSelfTests	WmSelfTests	plugin	func	TransitionKernelFixture.frames	public func frames() -> [WindowId: Box]
+WmSelfTests	WmSelfTests	plugin	var	TransitionKernelFixture.hasActiveTransition	public var hasActiveTransition: Bool
+WmSelfTests	WmSelfTests	plugin	let	TransitionKernelFixture.host	public let host: any PluginHost
+WmSelfTests	WmSelfTests	plugin	init	TransitionKernelFixture.init	public init(windows count: Int = 3)
+WmSelfTests	WmSelfTests	plugin	var	TransitionKernelFixture.layoutLanded	public var layoutLanded: Bool
+WmSelfTests	WmSelfTests	plugin	func	TransitionKernelFixture.layoutTargets	public func layoutTargets() -> [WindowId: Box]
+WmSelfTests	WmSelfTests	plugin	let	TransitionKernelFixture.monitor	public let monitor: MonitorInfo
+WmSelfTests	WmSelfTests	plugin	func	TransitionKernelFixture.passDeadlines	public func passDeadlines()
+WmSelfTests	WmSelfTests	plugin	func	TransitionKernelFixture.pump	public func pump(until condition: @escaping () -> Bool)
+WmSelfTests	WmSelfTests	plugin	func	TransitionKernelFixture.stir	public func stir()
+WmSelfTests	WmSelfTests	plugin	func	TransitionKernelFixture.stopTransitions	public func stopTransitions()
+WmSelfTests	WmSelfTests	plugin	func	TransitionKernelFixture.switchWorkspace	@discardableResult public func switchWorkspace(toIndex: Int, forceInstant: Bool = false) -> Engine.MutationOutcome
+WmSelfTests	WmSelfTests	plugin	let	TransitionKernelFixture.windows	public let windows: [WindowId]

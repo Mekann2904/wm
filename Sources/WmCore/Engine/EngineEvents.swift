@@ -77,7 +77,7 @@ extension Engine {
             guard catalog.records[id] != nil else { break }
             acknowledgeFocusReport(
                 id,
-                acknowledgeWorkspace: !slideInFlight(forWindow: id),
+                acknowledgeWorkspace: !hasActiveTransition(forWindow: id),
                 reveal: false
             )
         case .moved(let id):
@@ -235,7 +235,7 @@ extension Engine {
             )
         }
         if canBackgroundAdoptPanel(record) {
-            if slideInFlight(on: panelMonitor()?.id ?? target.monitor.id) {
+            if hasActiveTransition(on: panelMonitor()?.id ?? target.monitor.id) {
                 pendingPanelAdoption = record.windowID
             } else {
                 adoptPanel(record)
@@ -251,7 +251,7 @@ extension Engine {
             refreshCaptureWanted()
             return
         }
-        if slideInFlight(on: target.monitor.id) {
+        if hasActiveTransition(on: target.monitor.id) {
             if !deferred.adoptions.contains(record.windowID) {
                 deferred.adoptions.append(record.windowID)
             }
@@ -273,7 +273,7 @@ extension Engine {
                         self.focusedWindowID == nil || self.focusedWindowID == adoptedWindowID,
                         let live = self.catalog.records[adoptedWindowID],
                         self.belongsToActiveSpace(live),
-                        !self.slideInFlight(on: epoch.monitor)
+                        !self.hasActiveTransition(on: epoch.monitor)
                     else { return }
                     self.acceptFocusObservation(adoptedWindowID, request: focusRequest, reveal: true)
                 }
@@ -285,7 +285,7 @@ extension Engine {
         let adoptedID = record.windowID
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
             guard let self, self.isCurrent(epoch) else { return }
-            guard !self.slideInFlight(on: epoch.monitor),
+            guard !self.hasActiveTransition(on: epoch.monitor),
                 let location = self.tiledAssignment(of: adoptedID), location.monitor == epoch.monitor,
                 location.index == self.store.activeWorkspaceIndex(for: location.monitor),
                 let context = self.workspaceContext(monitorID: location.monitor, index: location.index),
@@ -349,7 +349,7 @@ extension Engine {
 
     func reassertExternalDrift(_ id: WindowId) {
         guard !changes.isDragging(id),
-            let location = tiledAssignment(of: id), !slideInFlight(on: location.monitor),
+            let location = tiledAssignment(of: id), !hasActiveTransition(on: location.monitor),
             let context = workspaceContext(monitorID: location.monitor, index: location.index),
             let record = catalog.records[id],
             record.isTiled,

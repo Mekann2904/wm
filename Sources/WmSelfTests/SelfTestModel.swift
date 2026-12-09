@@ -6,50 +6,46 @@ extension SelfTest {
     mutating func publicationCoordination() {
         let sequence = LayoutGenerationSequence()
         let coordinator = LayoutPublicationCoordinator(sequence: sequence)
-        let first = coordinator.begin()
-        let second = coordinator.begin()
-        check(first != second, "generations are distinct")
-        check(coordinator.latest() == second, "latest tracks the newest publication")
+        let writes = HeldTransition.Writes(apply: { _, _, _, _ in }, dispatch: { _, _, _, _ in true }, raise: { _, _ in })
+        var ended: [TransitionTermination] = []
+        func begin(
+            _ kind: TransitionKind, on monitor: MonitorId, now: TimeInterval,
+            deadline: TimeInterval = LayoutPublicationCoordinator.transitionDeadline
+        ) -> LayoutPublicationCoordinator.Registration {
+            coordinator.begin(kind: kind, on: monitor, now: now, deadline: deadline, writes: writes) { ended.append($0) }
+                .registration
+        }
+        let first = begin(.glide, on: 7, now: 0)
+        let second = begin(.slide, on: 7, now: 1)
+        check(first.operation.id != second.operation.id, "generations are distinct")
+        check(!first.operation.isLive && second.operation.isLive, "a newer operation on a monitor supersedes the live one")
+        let liveOn7 = coordinator.live(on: 7)
+        check(liveOn7.count == 1 && liveOn7[0].operation === second.operation, "one operation is live per monitor")
+        check(coordinator.terminate(first.operation, .cancelled) == nil, "the end of a superseded operation is ignored")
+        check(ended.isEmpty, "a superseded operation runs no handling")
+        let cancelled = coordinator.terminate(second.operation, .cancelled)
+        check(cancelled != nil && !second.operation.isLive, "the registry lets go of a live operation and revokes its frames")
+        check(ended.isEmpty, "the terminal step itself runs no handling: the kernel runs it once its timer is reclaimed")
+        cancelled?.onEnd(.cancelled)
+        check(ended == [.cancelled], "the kernel's handling runs once, for the end")
+        check(coordinator.terminate(second.operation, .completed) == nil, "a second end is ignored")
 
-        check(
-            coordinator.complete(first, .cancelled) == .ignore,
-            "cancelled stale publication is ignored"
-        )
-        check(coordinator.latest() == second, "ignoring a stale completion keeps latest")
+        let other = begin(.cover, on: 8, now: 2)
+        check(coordinator.live(on: 8).count == 1 && coordinator.live(on: 7).isEmpty, "monitors hold their operations apart")
 
-        check(
-            coordinator.complete(second, .cancelled) == .fallback,
-            "cancelling the latest publication falls back"
-        )
-        check(coordinator.latest() == nil, "fallback clears latest")
+        let otherCoordinator = LayoutPublicationCoordinator(sequence: sequence)
+        let abandoned = otherCoordinator.begin(kind: .glide, on: 9, now: 0, writes: writes) { ended.append($0) }.registration
+        check(abandoned.operation.id != other.operation.id, "sequences are shared across coordinators")
+        for registration in otherCoordinator.live(on: nil) { _ = otherCoordinator.terminate(registration.operation, .superseded) }
+        check(otherCoordinator.live(on: nil).isEmpty && !abandoned.operation.isLive, "ending every operation empties a registry")
+        check(otherCoordinator.terminate(abandoned.operation, .cancelled) == nil && ended == [.cancelled],
+              "an end after that is ignored")
 
-        let publishing = coordinator.begin()
-        let deferred = coordinator.begin()
-        check(
-            coordinator.complete(publishing, .committed) == .ignore,
-            "committed stale publication cannot settle newer work"
-        )
-        check(coordinator.latest() == deferred, "commit of a non-latest keeps latest")
-        check(
-            coordinator.complete(deferred, .cancelled) == .fallback,
-            "cancelling the latest deferred publication falls back"
-        )
-        check(coordinator.latest() == nil, "second fallback clears latest")
-
-        check(
-            coordinator.complete(deferred, .committed) == .ignore,
-            "double completion is ignored"
-        )
-
-        let otherWorkspace = LayoutPublicationCoordinator(sequence: sequence)
-        let abandoned = otherWorkspace.begin()
-        check(abandoned != coordinator.begin(), "sequences are shared across coordinators")
-        otherWorkspace.reset()
-        check(otherWorkspace.latest() == nil, "reset clears latest")
-        check(
-            otherWorkspace.complete(abandoned, .cancelled) == .ignore,
-            "completion after reset is ignored"
-        )
+        coordinator.terminate(other.operation, .completed)?.onEnd(.completed)
+        check(ended == [.cancelled, .completed], "a completed operation runs its handling as completed")
+        let timed = begin(.glide, on: 9, now: 10, deadline: 2)
+        check(coordinator.nextDeadline()?.operation === timed.operation && timed.expiresAt == 12,
+              "the deadline is fixed at the start, and the earliest one comes first")
     }
 
     mutating func insertionAndRemoval() {

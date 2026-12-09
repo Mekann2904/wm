@@ -135,6 +135,7 @@ extension SelfTest {
                     to: Box(x: 102_010, y: 10, width: 300, height: 200)
                 )
             ],
+            operation: FixtureTransitionOperation(),
             reveal: {},
             settled: {}
         )

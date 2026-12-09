@@ -1,7 +1,9 @@
 import WmCore
 
 public final class Feature: WmPlugin, BarPlugin {
-    public init(context: PluginContext) {}
+    public init(context: PluginContext) {
+        _ = context.host.claim(transitionExtension: FixtureTransitions())
+    }
 
     init() {}
 

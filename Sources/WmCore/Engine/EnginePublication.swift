@@ -69,6 +69,15 @@ extension Engine {
     }
 
     public func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId? = nil, forceSize: Bool = false) {
+        writeFrame(id, frame, on: monitor, forceSize: forceSize)
+    }
+
+    /// A landing; one written for a transition carries its operation, so the write lane
+    /// refuses the frame when the kernel ended the transition meanwhile.
+    func writeFrame(
+        _ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool = false,
+        operation: (any TransitionOperation)? = nil
+    ) {
         guard let record = catalog.records[id] else { return }
         if frameWriteSuppressed(record, to: monitor) {
             return
@@ -85,7 +94,8 @@ extension Engine {
             verifiable: !parked,
             anchoredRight: isPanelWindow(id),
             forceSize: forceSize,
-            positionFirst: forceSize && parked
+            positionFirst: forceSize && parked,
+            operation: operation
         )
     }
 
@@ -99,7 +109,9 @@ extension Engine {
 
     /// A glide's frame: newest first, written once, never read back. The
     /// landing is an `applyFrame`, which is verified.
-    func dispatchFrame(id: WindowId, frame: Box, on monitor: MonitorId, forceSize: Bool = false) -> Bool {
+    func dispatchFrame(
+        id: WindowId, frame: Box, on monitor: MonitorId, forceSize: Bool = false, operation: (any TransitionOperation)? = nil
+    ) -> Bool {
         guard let record = catalog.records[id] else { return false }
         if frameWriteSuppressed(record, to: monitor) {
             return true
@@ -111,40 +123,17 @@ extension Engine {
             Trace.log("glide frame gap \(Trace.ms(last))")
         }
         lastGlideFrameAt[monitor] = now
-        applier.stream(record, frame: frame, anchoredRight: isPanelWindow(id), forceSize: forceSize)
+        applier.stream(record, frame: frame, anchoredRight: isPanelWindow(id), forceSize: forceSize, operation: operation)
         return true
     }
 
-    func animationDidComplete(
-        generation: PublicationGeneration,
-        cancelled: Bool,
-        on monitor: MonitorId,
-        landing: (() -> Void)? = nil
-    ) {
-        let outcome: PublicationOutcome = cancelled ? .cancelled : .committed
-        switch publicationCoordinator.complete(generation, outcome) {
-        case .commit, .fallback:
-            if slideInFlight(on: monitor) {
-                break
-            }
-            settleAfterPublication(on: monitor)
-            landing?()
-        case .ignore:
-            break
-        }
-    }
-
-    func completeCover(
-        generation: PublicationGeneration,
-        focusMonitor: MonitorId,
-        focusRequest: FocusRequest? = nil
-    ) {
-        guard publicationCoordinator.complete(generation, .committed) == .commit else { return }
-        if slideInFlight(on: focusMonitor) {
-            return
-        }
+    /// The kernel's handling of an ended cover: the switch settles, the focus lands when it
+    /// may, and the neighbours of the new workspace warm their snapshots.
+    func coverEnded(focusMonitor: MonitorId, focusRequest: FocusRequest?) {
         settleAfterPublication(on: focusMonitor)
-        if mayLandPublicationFocus(on: focusMonitor, request: focusRequest) { focusSwitchedWorkspaceAnchor(monitorID: focusMonitor) }
+        if mayLandPublicationFocus(on: focusMonitor, request: focusRequest) {
+            focusSwitchedWorkspaceAnchor(monitorID: focusMonitor)
+        }
         prewarmAdjacentWorkspaceSlides(on: focusMonitor)
     }
 

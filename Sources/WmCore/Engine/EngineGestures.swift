@@ -7,7 +7,7 @@ extension Engine {
             let workspaceIndex = store.index(ofWorkspace: address.workspaceID, for: monitorID),
             let context = workspaceContext(monitorID: monitorID, index: workspaceIndex)
         else { return }
-        guard !slideInFlight(on: monitorID) else { return }
+        guard !hasActiveTransition(on: monitorID) else { return }
         if isLayoutPin(id) { return }
         let monitor = context.monitor
         let workspace = context.workspace

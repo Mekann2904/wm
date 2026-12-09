@@ -347,7 +347,7 @@ extension SelfTest {
             engine.catalog.register(record)
             if deferral == "slide" {
                 engine.transitionExtension = ScriptedTransitions()
-                Self.transitions(of: engine).hold([996_122], on: b.id)
+                Self.holdTransition([996_122], on: b.id, in: engine)
             }
             engine.adoptCreatedWindow(record, titleKnown: deferral != "title")
             check(engine.assignment(of: record.windowID) == nil && engine.deferred.createdPlacements[record.windowID]?.monitor == b.id,

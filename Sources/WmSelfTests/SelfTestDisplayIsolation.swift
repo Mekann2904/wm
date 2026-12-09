@@ -30,10 +30,12 @@ extension SelfTest {
 
     static func isolatedEngine(config: Config, monitors: [MonitorInfo] = MonitorInfo.all(),
                                clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent,
+                               uptime: @escaping () -> TimeInterval = { 0 },
                                windowList: @escaping (Set<WindowId>) -> [AXKernel.CGWindowSnapshot]?
-                                   = Self.fixtureWindowList) -> Engine {
+                                   = Self.fixtureWindowList,
+                               deadlines: DeadlineScheduler = .never) -> Engine {
         let engine = Engine(
-            config: config, monitors: monitors, clock: clock,
+            config: config, monitors: monitors, clock: clock, uptime: uptime, deadlines: deadlines,
             windowList: windowList,
             appIsRunning: { _ in false }
         )
@@ -138,15 +140,14 @@ extension SelfTest {
         engine.commitSpaceChange(to: 9, on: a.id)
         let sleeping = engine.store.activeWorkspace(for: a.id)!
         engine.commitSpaceChange(to: 7, on: a.id)
-        let publication = engine.publicationCoordinator.begin(on: b.id)
-        Self.transitions(of: engine).hold([record.windowID], on: b.id)
+        let publication = Self.holdTransition([record.windowID], on: b.id, in: engine)
         let epoch = engine.contextEpoch(on: b.id)
         let movedA = MonitorInfo(id: 903, workArea: a.workArea, frame: a.frame, uuid: uuidA)
         let affected = engine.updateDisplayContexts(to: [movedA, b])
         check(affected == [movedA.id], "display reconfiguration affects only changed display identities/geometry")
         check(engine.isCurrent(epoch) && engine.slideInFlight(on: b.id),
               "A reconnect preserves B epoch and in-flight animation")
-        check(engine.publicationCoordinator.complete(publication, .committed) == .commit,
+        check(engine.transitionSettled(publication, cancelled: false) == .commit,
               "A reconnect preserves B completion authority")
         check(engine.store.activeWorkspace(for: b.id) === neighbour && neighbour.state.viewport == 123,
               "A reconnect preserves B model and viewport")
@@ -214,7 +215,7 @@ extension SelfTest {
             let created = Self.isolatedRecord(993_420, on: b, space: 8, classification: classification)
             for record in [moving, created] { engine.catalog.register(record) }
             engine.store.activeWorkspace(for: a.id)!.state.columns = [[moving.windowID]]
-            Self.transitions(of: engine).hold([moving.windowID], on: a.id)
+            Self.holdTransition([moving.windowID], on: a.id, in: engine)
             engine.adoptCreatedWindow(created)
             check(engine.assignment(of: created.windowID)?.monitor == b.id,
                   "B newcomer is admitted while only A animates (\(classification))")
@@ -260,12 +261,11 @@ extension SelfTest {
             let neighbour = engine.store.activeWorkspace(for: b.id)!
             neighbour.state = WorkspaceState(columns: [[record.windowID]])
             engine.store.ensureWorkspace(id: 7, for: b.id)
-            let publication = engine.publicationCoordinator.begin(on: b.id)
-            Self.transitions(of: engine).hold([record.windowID], on: b.id)
+            let publication = Self.holdTransition([record.windowID], on: b.id, in: engine)
             if native { engine.commitSpaceChange(to: 9, on: a.id) }
             else { engine.switchToWorkspace(target: .id(2), monitorID: a.id, forceInstant: true) }
             check(engine.slideInFlight, "switching A preserves B animation (native=\(native))")
-            check(engine.publicationCoordinator.complete(publication, .committed) == .commit,
+            check(engine.transitionSettled(publication, cancelled: false) == .commit,
                   "switching A preserves B publication completion")
             check(engine.store.activeWorkspace(for: b.id) === neighbour && engine.store.workspaceIDs(for: b.id) == [1, 7],
                   "switching A does not prune or replace B workspace list")
@@ -336,7 +336,7 @@ extension SelfTest {
             engine.spaceOfDisplay[b.id] = 7
             if !floating {
                 engine.transitionExtension = ScriptedTransitions()
-                Self.transitions(of: engine).hold([record.windowID], on: a.id)
+                Self.holdTransition([record.windowID], on: a.id, in: engine)
             }
             check(engine.overviewDrop(id: record.windowID, into: Self.workspaceAddress(engine, b.id, 0),
                                       contentPoint: Point(x: 100, y: 100)),
@@ -491,7 +491,7 @@ extension SelfTest {
             source.state = WorkspaceState(columns: [[moved.windowID], [stayed.windowID]], focused: moved.windowID)
             engine.focusedWindowID = moved.windowID
             engine.transitionExtension = ScriptedTransitions()
-            Self.transitions(of: engine).hold([moved.windowID], on: a.id)
+            Self.holdTransition([moved.windowID], on: a.id, in: engine)
             engine.moveNodeToWorkspace(target: .id(3), follow: follow)
             let destination = engine.store.workspaces(for: a.id).first { $0.id == 3 }
             check(destination?.state.columns == [[moved.windowID]] && source.state.columns == [[stayed.windowID]],

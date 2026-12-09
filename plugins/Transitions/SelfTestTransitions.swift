@@ -47,6 +47,38 @@ private func exitingSide(_ step: PanSlidePlan.Step) -> PanSlideSide? {
     return nil
 }
 
+/// A transition operation for the fixture host: it asks the host for its frames, as the
+/// kernel's operation asks the engine, and stays live until the test ends it.
+private final class FixtureOperation: TransitionOperation {
+    private static var nextID: UInt64 = 1
+    let id: UInt64
+    let monitor: MonitorId
+    var isLive = true
+    private weak var host: FakePluginHost?
+
+    init(_ host: FakePluginHost) {
+        self.host = host
+        id = FixtureOperation.nextID
+        FixtureOperation.nextID += 1
+        monitor = FakePluginHost.fixtureMonitor.id
+    }
+
+    func applyFrame(_ window: WindowId, _ frame: Box, forceSize: Bool) {
+        guard isLive else { return }
+        host?.applyFrame(window, frame, on: monitor, forceSize: forceSize)
+    }
+
+    func dispatchFrame(_ window: WindowId, _ frame: Box, forceSize: Bool) -> Bool {
+        guard isLive else { return false }
+        return host?.dispatchFrame(window, frame, on: monitor, forceSize: forceSize) ?? false
+    }
+
+    func raise(_ windows: [WindowId]) {
+        guard isLive else { return }
+        host?.raise(windows)
+    }
+}
+
 private final class Applied {
     var frames: [(WindowId, Box)] = []
 }
@@ -658,6 +690,7 @@ func sharedEdgeGlideRules(_ test: inout SelfTest) {
     func publish(_ targets: [WindowId: Box], direction: Int) {
         controller.publish(
             TransitionPublication(
+                operation: FixtureOperation(host),
                 monitor: monitor, targets: targets, snap: [], direction: direction, area: monitor.frame,
                 dockOnRight: false, settled: { _ in }))
     }
@@ -704,6 +737,7 @@ func windowsMoveRules(_ test: inout SelfTest) {
     var settled: [Bool] = []
     controller.publish(
         TransitionPublication(
+            operation: FixtureOperation(host),
             monitor: monitor, targets: [WindowId(1): slot1, WindowId(2): slot2], snap: [], direction: 1,
             area: monitor.frame, dockOnRight: false, settled: { settled.append($0) }))
     test.check(
@@ -715,7 +749,9 @@ func windowsMoveRules(_ test: inout SelfTest) {
     RunLoop.main.run(until: Date().addingTimeInterval(0.01))
     test.check(settled == [false], "the landed publication settles as committed")
 
-    controller.slide([TransitionEntry(id: WindowId(1), from: slot0, to: slot1)], on: monitor.id) { _ in }
+    controller.slide(
+        [TransitionEntry(id: WindowId(1), from: slot0, to: slot1)], operation: FixtureOperation(host)
+    ) { _ in }
     test.check(controller.inFlight(on: monitor.id), "a switch still moves with windows-move off")
     controller.cancel(on: nil, except: [])
 
@@ -784,6 +820,7 @@ func freeEdgeStagingRule(_ test: inout SelfTest) {
     let controller = TransitionController(host: host, duration: 0.5, easing: .default(), windowsMove: true)
     controller.publish(
         TransitionPublication(
+            operation: FixtureOperation(host),
             monitor: monitor,
             targets: [3: slot1],
             snap: [],
@@ -1152,6 +1189,7 @@ func sharedEdgeCoverRevealRules(_ test: inout SelfTest) {
     func publish(_ targets: [WindowId: Box], direction: Int) {
         controller.publish(
             TransitionPublication(
+                operation: FixtureOperation(host),
                 monitor: monitor, targets: targets, snap: [], direction: direction, area: monitor.frame,
                 dockOnRight: false, settled: { _ in }))
     }

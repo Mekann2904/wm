@@ -103,7 +103,7 @@ extension Engine {
         transitionExtension?.landCover(on: id)
         let panState = work(on: id).pan
         if panState.pending { flushPanSettle(on: id) }
-        guard !slideInFlight(on: id) else { return commit(.unchanged) }
+        guard !hasActiveTransition(on: id) else { return commit(.unchanged) }
         if workspace.overlayRetreat {
             layoutExtension?.overlayDismissed()
             workspace.overlayRetreat = false

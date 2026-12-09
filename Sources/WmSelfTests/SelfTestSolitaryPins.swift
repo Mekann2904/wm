@@ -253,12 +253,17 @@ extension SelfTest {
                 && written.allSatisfy { $0.x >= cover.x && $0.x + $0.width <= cover.x + cover.width },
             "no written frame for B lands beyond the cover's edge"
         )
-        engine.stopTransitions()
         let aWrites = [WindowId(1), WindowId(6)].filter { engine.lastApplied[$0] != framesBefore[$0] }
         check(
             aWrites.isEmpty,
             "the monitor whose target sat only on an inactive workspace publishes no frame "
                 + "(wrote \(aWrites.map(String.init)))"
+        )
+        engine.stopTransitions()
+        check(
+            !engine.hasActiveTransition() && !engine.parker.isParked(engine.lastApplied[WindowId(1)]!, monitors: engine.store.monitors)
+                && engine.parker.isParked(engine.lastApplied[WindowId(6)]!, monitors: engine.store.monitors),
+            "the kernel's own stop lands the switch it still held: window 1 shown, window 6 parked"
         )
         check(onB.pin == nil && onA.pin == nil, "both targets are cleared")
     }

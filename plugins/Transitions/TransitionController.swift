@@ -10,7 +10,14 @@ final class TransitionController: TransitionExtension {
     private final class Refits {
         var monitors: [MonitorId: Set<WindowId>] = [:]
     }
+    /// The operation every frame written on a monitor goes through: the newest transition's.
+    /// The frames that land the motion a new transition supersedes go through it as well,
+    /// because the kernel already refuses the superseded operation's own frames.
+    private final class Operations {
+        var current: [MonitorId: any TransitionOperation] = [:]
+    }
     private let refits = Refits()
+    private let operations = Operations()
 
     init(host: any PluginHost, duration: Double, easing: BezierCurve, windowsMove: Bool) {
         self.host = host
@@ -18,7 +25,7 @@ final class TransitionController: TransitionExtension {
         proxy = WorkspaceSlideProxy { [weak host] monitor in
             host.flatMap { Self.wallpaper(on: monitor.id, host: $0) }
         }
-        animator = Self.makeAnimator(host: host, refits: refits, duration: duration, easing: easing)
+        animator = Self.makeAnimator(operations: operations, refits: refits, duration: duration, easing: easing)
     }
 
     private static func wallpaper(on display: MonitorId, host: any PluginHost) -> CGImage? {
@@ -32,20 +39,20 @@ final class TransitionController: TransitionExtension {
     /// neighbour display while more than half of it lies there and keeps that
     /// height, so the size is written again once a gliding window has most of
     /// it back on its own display, and when a leaving window lands at its park.
+    /// Every frame goes through the monitor's transition operation; the engine
+    /// refuses it once it ended that transition.
     private static func makeAnimator(
-        host: any PluginHost, refits: Refits, duration: Double, easing: BezierCurve
+        operations: Operations, refits: Refits, duration: Double, easing: BezierCurve
     ) -> Animator {
-        Animator(duration: duration, easing: easing) { [weak host] entry, frame, monitor in
-            guard let host else { return false }
+        Animator(duration: duration, easing: easing) { [operations, refits] entry, frame, monitor in
+            guard let operation = operations.current[monitor] else { return false }
             let again = entry.needsSize?(frame) == true
+            let refit = again && refits.monitors[monitor, default: []].insert(entry.id).inserted
             if frame == entry.to {
-                let forceSize = entry.landsAtPark
-                    || (again && refits.monitors[monitor, default: []].insert(entry.id).inserted)
-                host.applyFrame(entry.id, frame, on: monitor, forceSize: forceSize)
+                operation.applyFrame(entry.id, frame, forceSize: entry.landsAtPark || refit)
                 return true
             }
-            let forceSize = again && refits.monitors[monitor, default: []].insert(entry.id).inserted
-            return host.dispatchFrame(entry.id, frame, on: monitor, forceSize: forceSize)
+            return operation.dispatchFrame(entry.id, frame, forceSize: refit)
         }
     }
 
@@ -63,16 +70,18 @@ final class TransitionController: TransitionExtension {
 
     func publish(_ publication: TransitionPublication) {
         let monitor = publication.monitor.id
+        let operation = publication.operation
+        operations.current[monitor] = operation
         if glidesInstant {
             for (id, box) in publication.targets {
-                host.applyFrame(id, box, on: monitor, forceSize: false)
+                operation.applyFrame(id, box)
             }
             publication.settled(false)
             return
         }
         for id in publication.snap {
             if let box = publication.targets[id] {
-                host.applyFrame(id, box, on: monitor, forceSize: false)
+                operation.applyFrame(id, box)
             }
         }
         animator.finishOtherKinds(than: .glide, on: monitor)
@@ -95,13 +104,13 @@ final class TransitionController: TransitionExtension {
             isParked: isParked
         )
         for (id, windows) in plan.covers.sorted(by: { $0.key < $1.key }) {
-            host.raise(windows.sorted())
+            operation.raise(windows.sorted())
         }
         for (id, frame) in plan.snaps where !publication.snap.contains(id) {
-            host.applyFrame(id, frame, on: monitor, forceSize: false)
+            operation.applyFrame(id, frame)
         }
         for (id, frame) in plan.stages {
-            host.dispatchFrame(id, frame, on: monitor, forceSize: false)
+            operation.dispatchFrame(id, frame)
         }
         let entries = plan.steps.filter { host.records[$0.id] != nil }.map(Animator.Entry.init)
         animator.animate(entries: entries, kind: .glide, on: monitor, timing: .spring) { cancelled in
@@ -109,7 +118,11 @@ final class TransitionController: TransitionExtension {
         }
     }
 
-    func slide(_ entries: [TransitionEntry], on monitor: MonitorId, settled: @escaping (Bool) -> Void) {
+    func slide(
+        _ entries: [TransitionEntry], operation: any TransitionOperation, settled: @escaping (Bool) -> Void
+    ) {
+        let monitor = operation.monitor
+        operations.current[monitor] = operation
         animator.animate(
             entries: entries.map(Animator.Entry.init), kind: .workspaceSlide, on: monitor, settled: settled)
     }
@@ -118,6 +131,7 @@ final class TransitionController: TransitionExtension {
         monitor: MonitorInfo,
         viewport: Box,
         entries: [TransitionEntry],
+        operation: any TransitionOperation,
         reveal: @escaping () -> Void,
         settled: @escaping () -> Void
     ) -> Bool {
@@ -160,6 +174,6 @@ final class TransitionController: TransitionExtension {
     func reload(duration: Double, easing: BezierCurve, windowsMove: Bool) {
         animator.finishAllNow()
         self.windowsMove = windowsMove
-        animator = Self.makeAnimator(host: host, refits: refits, duration: duration, easing: easing)
+        animator = Self.makeAnimator(operations: operations, refits: refits, duration: duration, easing: easing)
     }
 }

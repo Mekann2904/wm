@@ -3,6 +3,29 @@ import Foundation
 extension Engine {
     var transitionsAnimate: Bool { transitionExtension?.glidesInstant == false }
 
+    /// Whether the kernel holds a live transition operation, on one monitor or on any. The
+    /// kernel owns this state: the provider's own answer only says what it is drawing.
+    func hasActiveTransition(on monitor: MonitorId? = nil) -> Bool {
+        !publicationCoordinator.live(on: monitor).isEmpty
+    }
+
+    /// The live operations, by kind and monitor.
+    func activeTransitions(kind: TransitionKind? = nil, on monitor: MonitorId? = nil) -> [any TransitionOperation] {
+        publicationCoordinator.live(on: monitor).filter { kind == nil || $0.kind == kind }.map(\.operation)
+    }
+
+    /// When the live operation that expires first is due, on the monotonic clock.
+    func nextTransitionDeadline() -> TimeInterval? {
+        publicationCoordinator.nextDeadline()?.expiresAt
+    }
+
+    func hasActiveTransition(forWindow id: WindowId) -> Bool {
+        guard let record = catalog.records[id], let monitor = spaceMonitor(for: record)?.id else { return false }
+        return hasActiveTransition(on: monitor)
+    }
+
+    /// What the provider says it is still drawing: motion or a cover. A visual answer, for
+    /// snapshots and the frames on screen; it never decides an operation's end.
     var slideInFlight: Bool {
         transitionExtension?.inFlight(on: nil) == true || transitionExtension?.coverActive(on: nil) == true
     }
@@ -26,8 +49,9 @@ extension Engine {
     }
 
     private func supersedePublication(on monitor: MonitorId) {
-        publicationCoordinator.reset(on: monitor)
-        if slideInFlight(on: monitor) { stopTransitions(on: monitor) }
+        if hasActiveTransition(on: monitor) || slideInFlight(on: monitor) {
+            dropTransitions(on: monitor, except: [])
+        }
     }
 
     func landCover(on monitor: MonitorId) {
@@ -39,6 +63,155 @@ extension Engine {
     static func viewportDirection(from old: Double?, to new: Double) -> Int {
         guard let old, abs(new - old) > 0.5 else { return 0 }
         return new > old ? 1 : -1
+    }
+
+    /// The frame operations a transition provider gets with its operation. Each is refused
+    /// once the kernel ended the operation, and a queued motion frame is refused again when
+    /// the write lane is about to write it.
+    private var transitionWrites: HeldTransition.Writes {
+        HeldTransition.Writes(
+            apply: { [weak self] operation, window, frame, forceSize in
+                guard let self else { return }
+                self.transitionApply(operation, window, frame, forceSize)
+            },
+            dispatch: { [weak self] operation, window, frame, forceSize in
+                guard let self else { return false }
+                return self.transitionDispatch(operation, window, frame, forceSize)
+            },
+            raise: { [weak self] operation, windows in
+                guard let self else { return }
+                self.transitionRaise(operation, windows)
+            }
+        )
+    }
+
+    private func transitionApply(_ operation: HeldTransition, _ id: WindowId, _ frame: Box, _ forceSize: Bool) {
+        guard operation.isLive else {
+            Trace.log("transition op=\(operation.id) refused apply window=\(id): not live")
+            return
+        }
+        writeFrame(id, frame, on: operation.monitor, forceSize: forceSize, operation: operation)
+    }
+
+    private func transitionDispatch(
+        _ operation: HeldTransition, _ id: WindowId, _ frame: Box, _ forceSize: Bool
+    ) -> Bool {
+        guard operation.isLive else {
+            Trace.log("transition op=\(operation.id) refused dispatch window=\(id): not live")
+            return false
+        }
+        return dispatchFrame(id: id, frame: frame, on: operation.monitor, forceSize: forceSize, operation: operation)
+    }
+
+    private func transitionRaise(_ operation: HeldTransition, _ windows: [WindowId]) {
+        guard operation.isLive else {
+            Trace.log("transition op=\(operation.id) refused raise windows=\(windows.count): not live")
+            return
+        }
+        raise(windows)
+    }
+
+    /// Registers a transition of `kind` on `monitor`. `onEnd` is the kernel's handling of a
+    /// completed, cancelled or expired end; it never runs for a superseded or dropped
+    /// operation. A newer operation supersedes the monitor's live one.
+    func beginTransition(
+        kind: TransitionKind,
+        on monitor: MonitorId,
+        onEnd: @escaping (TransitionTermination) -> Void
+    ) -> any TransitionOperation {
+        let begun = publicationCoordinator.begin(
+            kind: kind, on: monitor, now: uptime(), writes: transitionWrites, onEnd: onEnd)
+        if let superseded = begun.superseded {
+            Trace.log("transition op=\(superseded.operation.id) revoked superseded by=\(begun.registration.operation.id) kind=\(superseded.kind) monitor=\(monitor) age=\(Trace.ms(superseded.startedAt, uptime()))")
+        }
+        Trace.log("transition op=\(begun.registration.operation.id) begin kind=\(kind) monitor=\(monitor) deadline=\(LayoutPublicationCoordinator.transitionDeadline)")
+        armTransitionDeadline()
+        return begun.registration.operation
+    }
+
+    /// The provider's word that `operation` ended.
+    @discardableResult
+    func transitionSettled(_ operation: any TransitionOperation, cancelled: Bool) -> CompletionAction {
+        transitionEnded(operation, cancelled ? .cancelled : .completed)
+    }
+
+    /// The terminal sequence of a live operation: the registry lets go of it and revokes
+    /// its frames, the deadline timer is reclaimed, then the kernel's handling runs by
+    /// reason. A second or late call is ignored.
+    @discardableResult
+    func transitionEnded(_ operation: any TransitionOperation, _ termination: TransitionTermination) -> CompletionAction {
+        guard let registration = publicationCoordinator.terminate(operation, termination) else {
+            Trace.log("transition op=\(operation.id) ignored \(termination) monitor=\(operation.monitor): not live")
+            return .ignore
+        }
+        traceEnded(registration, "ended \(termination)")
+        armTransitionDeadline()
+        transitionEndObserver?(registration.kind, termination)
+        registration.onEnd(termination)
+        return termination == .completed ? .commit : .fallback
+    }
+
+    /// Ends a live operation without its handling: an instant publication lands in its
+    /// place, the context closes, or the daemon restores every window. False when it was
+    /// not live.
+    @discardableResult
+    func transitionRevoked(_ operation: any TransitionOperation, _ termination: TransitionTermination) -> Bool {
+        guard let registration = publicationCoordinator.terminate(operation, termination) else { return false }
+        traceEnded(registration, "revoked \(termination)")
+        armTransitionDeadline()
+        transitionEndObserver?(registration.kind, termination)
+        return true
+    }
+
+    /// Ends the monitor's operations without their handling, a cover's deferred prune still
+    /// running, and asks the provider to cancel. A settle that comes later is ignored.
+    func dropTransitions(on monitor: MonitorId?, except windows: Set<WindowId>) {
+        let live = publicationCoordinator.live(on: monitor)
+        for registration in live { _ = transitionRevoked(registration.operation, .superseded) }
+        for registration in live where registration.kind == .cover {
+            if deferred.prunes.remove(registration.operation.monitor) != nil {
+                pruneEmptyInactiveWorkspaces(on: registration.operation.monitor)
+            }
+        }
+        transitionExtension?.cancel(on: monitor, except: windows)
+    }
+
+    /// Ends every operation past its deadline. The deadline timer calls this; a test moves
+    /// the clock and calls it by hand. A provider still drawing an expired transition is
+    /// told to stop, after the kernel released it.
+    func expireTransitions() {
+        // Taken from a snapshot, so the pass ends however the registry answers.
+        let due = publicationCoordinator.live(on: nil).filter { $0.expiresAt <= uptime() }
+        let expired = due.compactMap { publicationCoordinator.terminate($0.operation, .expired) }
+        guard !expired.isEmpty else { return }
+        for registration in expired {
+            traceEnded(registration, "ended expired")
+            transitionEndObserver?(registration.kind, .expired)
+        }
+        armTransitionDeadline()
+        for registration in expired {
+            registration.onEnd(.expired)
+            transitionExtension?.cancel(on: registration.operation.monitor, except: [])
+        }
+    }
+
+    private func traceEnded(_ registration: LayoutPublicationCoordinator.Registration, _ event: String) {
+        Trace.log("transition op=\(registration.operation.id) \(event) kind=\(registration.kind) monitor=\(registration.operation.monitor) age=\(Trace.ms(registration.startedAt, uptime()))")
+    }
+
+    /// One one-shot timer for the earliest deadline among the live operations, and none
+    /// without one.
+    func armTransitionDeadline() {
+        if let timer = transitionDeadlineTimer {
+            deadlines.cancel(timer)
+            transitionDeadlineTimer = nil
+        }
+        guard let next = publicationCoordinator.nextDeadline() else { return }
+        transitionDeadlineTimer = deadlines.schedule(max(0, next.expiresAt - uptime())) { [weak self] in
+            guard let self else { return }
+            transitionDeadlineTimer = nil
+            expireTransitions()
+        }
     }
 
     func publishBoxes(
@@ -73,9 +246,12 @@ extension Engine {
             return boxes
         }
         let boxes = resolveTargetBoxes(monitor: monitor, workspaceIndex: index)
-        let generation = publicationCoordinator.begin(on: monitor.id)
+        let operation = beginTransition(kind: .glide, on: monitor.id) { [weak self] _ in
+            self?.settleAfterPublication(on: monitor.id)
+        }
         transitions.publish(
             TransitionPublication(
+                operation: operation,
                 monitor: monitor,
                 targets: boxes,
                 snap: Set(boxes.keys).intersection(snap),
@@ -84,7 +260,7 @@ extension Engine {
                 area: tilingArea(for: monitor),
                 dockOnRight: panelReservesWidth(on: monitor),
                 settled: { [weak self] cancelled in
-                    self?.animationDidComplete(generation: generation, cancelled: cancelled, on: monitor.id)
+                    self?.transitionSettled(operation, cancelled: cancelled)
                 }
             ))
         applyFloating(for: monitor, workspaceIndex: index)

@@ -203,6 +203,8 @@ PROBES
     echo "fixture compiled as an external plugin against modules/api alone: 1"
     python3 tools/plugin-api.py --self-test
     python3 tools/plugin-api.py --check
+    python3 tools/transition-scope.py --self-test
+    python3 tools/transition-scope.py --check
     symbols() {
       local binary=$1 tool
       for tool in "xcrun nm" "llvm-nm" "nm"; do

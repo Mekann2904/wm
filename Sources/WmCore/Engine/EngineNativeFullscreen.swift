@@ -89,7 +89,7 @@ extension Engine {
         guard let record = catalog.records[id],
             !record.isNativeFullscreen,
             let monitor = store.monitor(with: monitorID),
-            !slideInFlight(on: monitorID)
+            !hasActiveTransition(on: monitorID)
         else { return }
         relayout(monitor: monitor, animated: false)
     }

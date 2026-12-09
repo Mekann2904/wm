@@ -12,7 +12,7 @@ Sources/WmCore/Contract/LayoutOverride.swift	API		yes	layout override provider p
 Sources/WmCore/Contract/Parking.swift	API		yes	parked-window values	-
 Sources/WmCore/Contract/Plugin.swift	API		yes	plugin lifecycle protocols, claims, decoration hooks	-
 Sources/WmCore/Contract/Pointer.swift	API		yes	pointer registration values	-
-Sources/WmCore/Contract/Transition.swift	API		yes	transition provider protocol and the settled obligation	U3
+Sources/WmCore/Contract/Transition.swift	API		yes	transition port: the operation's frame scope, publication, slide, cover	-
 Sources/WmCore/Contract/WindowDecoration.swift	API		yes	decoration provider protocol and its values	-
 Sources/WmCore/Daemon/App.swift	L5		no	entry that names the daemon delegate	-
 Sources/WmCore/Daemon/DaemonMain.swift	L5	L4	no	keep composition, registration and start; split the start decisions of features (prewarm, strip, wallpapers)	U4
@@ -42,18 +42,18 @@ Sources/WmCore/Engine/EnginePublication.swift	L1		no	publishing frames and layou
 Sources/WmCore/Engine/EngineReconcile.swift	L1	L4	no	keep state comparison and recovery; split the exceptions of features	U8
 Sources/WmCore/Engine/EngineRecovery.swift	L1		no	recovery of lost state	-
 Sources/WmCore/Engine/EngineSelection.swift	L1	L3	no	keep selection state consistency; split the selection target choice	U6
-Sources/WmCore/Engine/EngineSlide.swift	L1		no	slide operation lifecycle	U3
+Sources/WmCore/Engine/EngineSlide.swift	L1		no	transition operation lifecycle: begin, end, deadline, stop	-
 Sources/WmCore/Engine/EngineSpace.swift	L1		no	space and workspace state	-
 Sources/WmCore/Engine/EngineStacking.swift	L1		no	stacking order consistency	-
 Sources/WmCore/Engine/EngineWindowTransfer.swift	L1		no	window transfer between monitors	U6
 Sources/WmCore/Engine/FocusArbiter.swift	L1		no	arbitration of focus changes	-
 Sources/WmCore/Engine/FrameApplier.swift	L1		no	applying frames with transaction discipline	-
 Sources/WmCore/Engine/KeyBindings.swift	L5		no	command to key resolution from settings	-
-Sources/WmCore/Engine/LayoutPublication.swift	L1		no	publishing the layout	-
+Sources/WmCore/Engine/LayoutPublication.swift	L1		no	layout generations and the registry of live transition operations	-
 Sources/WmCore/Engine/Parker.swift	L2		no	parking component	-
 Sources/WmCore/Engine/PluginChords.swift	L1		no	kernel registry of plugin chords	-
 Sources/WmCore/Engine/PluginHolds.swift	L1		no	kernel registry of plugin holds	-
-Sources/WmCore/Engine/PluginHost.swift	L1		no	kernel implementation of the plugin host	U3
+Sources/WmCore/Engine/PluginHost.swift	L1		no	kernel implementation of the plugin host	-
 Sources/WmCore/Engine/PluginPointers.swift	L1		no	kernel registry of plugin pointers	-
 Sources/WmCore/Engine/PluginTaps.swift	L1		no	kernel registry of plugin taps	-
 Sources/WmCore/Engine/SuspendedDisplays.swift	L1		no	state of suspended displays	-

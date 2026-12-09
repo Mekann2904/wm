@@ -28,6 +28,7 @@ extension Feature: PluginSelfTests {
     ]
 
     public static let benches: [PluginBench] = [
+        PluginBench("--bench-ring", BenchRing.run),
         PluginBench("--bench-ring-edge", BenchRing.run),
         PluginBench("--bench-ring-grow", BenchRing.run),
         PluginBench("--bench-ring-layers-bitmap", BenchRing.run),

@@ -532,7 +532,19 @@ WmCore	Support	plugin	type	ObserversOf	public final class ObserversOf<Value>
 WmCore	Support	plugin	func	ObserversOf.add	public func add(_ body: @escaping (Value) -> Void)
 WmCore	Support	plugin	init	ObserversOf.init	public init()
 WmCore	Support	plugin	type	OverviewAppearance	public enum OverviewAppearance
+WmCore	Support	plugin	type	OverviewAppearance.BorderBand	public struct BorderBand: Equatable
+WmCore	Support	plugin	var	OverviewAppearance.BorderBand.end	public var end: CGPoint
+WmCore	Support	plugin	func	OverviewAppearance.BorderBand.gradientEnds	public func gradientEnds(in bounds: CGRect) -> (start: CGPoint, end: CGPoint)
+WmCore	Support	plugin	var	OverviewAppearance.BorderBand.inner	public var inner: CGRect
+WmCore	Support	plugin	var	OverviewAppearance.BorderBand.innerRadius	public var innerRadius: CGFloat
+WmCore	Support	plugin	func	OverviewAppearance.BorderBand.of	public static func of(_ border: Config.BorderConfig, radius: Double, scale: Double, rect: CGRect) -> BorderBand?
+WmCore	Support	plugin	var	OverviewAppearance.BorderBand.outer	public var outer: CGRect
+WmCore	Support	plugin	var	OverviewAppearance.BorderBand.outerRadius	public var outerRadius: CGFloat
+WmCore	Support	plugin	func	OverviewAppearance.BorderBand.path	public func path() -> CGPath
+WmCore	Support	plugin	var	OverviewAppearance.BorderBand.start	public var start: CGPoint
+WmCore	Support	plugin	func	OverviewAppearance.color	public static func color(_ hex: String) -> NSColor?
 WmCore	Support	plugin	func	OverviewAppearance.drawBorder	public static func drawBorder(_ border: Config.BorderConfig, active: Bool, radius: Double, scale: Double, in context: CGContext, rect: CGRect)
+WmCore	Support	plugin	func	OverviewAppearance.gradientStops	public static func gradientStops(from first: NSColor, to second: NSColor, count: Int) -> [(color: CGColor, location: CGFloat)]
 WmCore	Support	plugin	type	PluginSettings	public final class PluginSettings
 WmCore	Support	plugin	func	PluginSettings.bool	public func bool(_ key: String, default fallback: Bool) -> Bool
 WmCore	Support	plugin	func	PluginSettings.double	public func double(_ key: String, default fallback: Double) -> Double

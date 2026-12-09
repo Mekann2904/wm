@@ -50,7 +50,13 @@ enum Diagnostics {
         if arguments.contains("--bench-overview") {
             exit(BenchOverview.run(arguments))
         }
-        FileHandle.standardError.write(Data("usage: wm-diagnostics [--self-test | --bench | --bench-scan [--iterations N] | --bench-probe | --bench-tick | --bench-status [--iterations N] | --bench-decoration [--iterations N] | --bench-frontmost [--iterations N] | --bench-trace [--iterations N] | --bench-overview [hold seconds: a screen-saver panel covers the primary display for the hold]]\n".utf8))
+        if arguments.contains("--bench-ring-layers-bitmap") {
+            exit(BenchRing.run(arguments))
+        }
+        if arguments.contains("--bench-ring-layers") {
+            exit(BenchRing.run(arguments))
+        }
+        FileHandle.standardError.write(Data("usage: wm-diagnostics [--self-test | --bench | --bench-scan [--iterations N] | --bench-probe | --bench-tick | --bench-status [--iterations N] | --bench-decoration [--iterations N] | --bench-frontmost [--iterations N] | --bench-trace [--iterations N] | --bench-overview [hold seconds: a screen-saver panel covers the primary display for the hold] | --bench-ring-layers [hold seconds: the ring drawn and layered, side by side] | --bench-ring-layers-bitmap PREFIX]]\n".utf8))
         exit(2)
     }
 }

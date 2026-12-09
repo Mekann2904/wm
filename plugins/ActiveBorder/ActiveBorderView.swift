@@ -1,7 +1,12 @@
 import AppKit
 import Foundation
+import QuartzCore
 import WmCore
 
+/// The ring as a layer tree: a gradient masked to the band between the window's edge and its
+/// inner edge, masked again once per window that covers it. Core Animation composites those
+/// without a bitmap. A view that drew the same gradient got a drawable of the window's size in
+/// 16-bit floats for as long as the ring showed (33 MB around a 1920x2176 window); this gets none.
 final class ActiveBorderView: NSView {
     var border = Config.BorderConfig()
     var radius: Double = 10
@@ -11,49 +16,93 @@ final class ActiveBorderView: NSView {
     var occluders: [Box] = []
 
     override var isFlipped: Bool { true }
+    override var wantsUpdateLayer: Bool { true }
 
-    override func draw(_ dirtyRect: NSRect) {
-        guard let context = NSGraphicsContext.current?.cgContext else { return }
-        let ringRect = bounds.insetBy(dx: glow, dy: glow)
-        guard !ringRect.isEmpty else { return }
-        context.saveGState()
-        defer { context.restoreGState() }
-        // One path per occluder. The even-odd rule cancels a hole that a second
-        // hole covers, and each clip intersects the ones before it, so the holes
-        // add up as their union however the windows overlap.
+    private let fill = CAGradientLayer()
+    private let band = CAShapeLayer()
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        fill.mask = band
+        layer?.addSublayer(fill)
+    }
+
+    required init?(coder: NSCoder) {
+        nil
+    }
+
+    override func updateLayer() {
+        layOut()
+    }
+
+    /// Paints the ring into a bitmap context, for checks that run without a window. Core
+    /// Animation's bitmap rendering leaves the glow out.
+    func render(into context: CGContext) {
+        layOut()
+        fill.render(in: context)
+    }
+
+    private func layOut() {
+        guard
+            let ring = OverviewAppearance.BorderBand.of(
+                border,
+                radius: radius + border.size,
+                scale: 1,
+                rect: bounds.insetBy(dx: glow, dy: glow)
+            )
+        else {
+            fill.isHidden = true
+            return
+        }
+        // A mask is placed in the space of the layer it masks, so every layer here starts
+        // where the view does and every path is in view coordinates.
+        fill.isHidden = false
+        fill.frame = bounds
+        band.frame = bounds
+        band.path = ring.path()
+        band.fillRule = .evenOdd
+        band.fillColor = NSColor.white.cgColor
+
+        if let first = OverviewAppearance.color(border.activeColor) {
+            let second = OverviewAppearance.color(border.activeColorSecondary) ?? first
+            let stops = OverviewAppearance.gradientStops(from: first, to: second, count: 9)
+            fill.colors = stops.map { $0.color }
+            fill.locations = stops.map { NSNumber(value: Double($0.location)) }
+        }
+        (fill.startPoint, fill.endPoint) = ring.gradientEnds(in: bounds)
+
+        // One mask per occluder, each inside the one before. Every mask is the whole view minus
+        // its window, and masks compose by intersection, so overlapping windows still leave the
+        // ring cut once where either covers it.
+        var inner: CAShapeLayer = band
         for occluder in occluders {
+            let cover = CAShapeLayer()
             let covered = CGMutablePath()
             covered.addRect(bounds)
             covered.addRect(
-                CGRect(
-                    x: occluder.x,
-                    y: occluder.y,
-                    width: occluder.width,
-                    height: occluder.height
-                )
+                CGRect(x: occluder.x, y: occluder.y, width: occluder.width, height: occluder.height)
             )
-            context.addPath(covered)
-            context.clip(using: .evenOdd)
+            cover.frame = bounds
+            cover.path = covered
+            cover.fillRule = .evenOdd
+            cover.fillColor = NSColor.white.cgColor
+            inner.mask = cover
+            inner = cover
         }
+
         if glow > 0, let components = Config.rgbaHex(glowColor) {
-            context.setShadow(
-                offset: .zero,
-                blur: glow,
-                color: CGColor(
-                    srgbRed: CGFloat(components.red),
-                    green: CGFloat(components.green),
-                    blue: CGFloat(components.blue),
-                    alpha: CGFloat(components.alpha)
-                )
+            fill.shadowColor = CGColor(
+                srgbRed: CGFloat(components.red),
+                green: CGFloat(components.green),
+                blue: CGFloat(components.blue),
+                alpha: 1
             )
+            fill.shadowOpacity = Float(components.alpha)
+            fill.shadowRadius = CGFloat(glow)
+            fill.shadowOffset = .zero
+        } else {
+            fill.shadowOpacity = 0
         }
-        OverviewAppearance.drawBorder(
-            border,
-            active: true,
-            radius: radius + border.size,
-            scale: 1,
-            in: context,
-            rect: ringRect
-        )
     }
 }

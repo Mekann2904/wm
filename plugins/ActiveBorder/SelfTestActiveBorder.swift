@@ -236,7 +236,9 @@ private func stackingDueRules(_ test: inout SelfTest) {
 }
 
 private func ringClipRendering(_ test: inout SelfTest) {
-    func render(_ occluders: [Box]) -> NSBitmapImageRep? {
+    func render(
+        _ occluders: [Box], colors: (String, String) = ("#ffffff", "#ffffff"), glow: Double = 0
+    ) -> NSBitmapImageRep? {
         guard
             let rep = NSBitmapImageRep(
                 bitmapDataPlanes: nil,
@@ -254,17 +256,15 @@ private func ringClipRendering(_ test: inout SelfTest) {
         else { return nil }
         rep.size = NSSize(width: 200, height: 120)
         var border = Config.BorderConfig()
-        border.activeColor = "#ffffff"
-        border.activeColorSecondary = "#ffffff"
+        border.activeColor = colors.0
+        border.activeColorSecondary = colors.1
+        border.activeAngle = 0
         let view = ActiveBorderView(frame: NSRect(x: 0, y: 0, width: 200, height: 120))
         view.border = border
-        view.glowColor = ""
-        view.glow = 0
+        view.glowColor = glow > 0 ? "#ffffff" : ""
+        view.glow = glow
         view.occluders = occluders
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = context
-        view.draw(view.bounds)
-        NSGraphicsContext.restoreGraphicsState()
+        view.render(into: context.cgContext)
         return rep
     }
     func painted(_ rep: NSBitmapImageRep, x: Int, y: Int = 60) -> Bool {
@@ -309,6 +309,68 @@ private func ringClipRendering(_ test: inout SelfTest) {
     test.check(
         !painted(overlapping, x: 190, y: 1),
         "the edge under the second of two windows alone is not painted"
+    )
+
+    guard
+        let shaded = render([], colors: ("#ff0000", "#0000ff")),
+        let left = shaded.colorAt(x: 1, y: 60),
+        let right = shaded.colorAt(x: 198, y: 60)
+    else {
+        test.check(false, "the gradient ring renders into a bitmap")
+        return
+    }
+    test.check(
+        left.redComponent - left.blueComponent > 0.5,
+        "the gradient begins at its first colour on the left edge"
+    )
+    test.check(
+        right.blueComponent - right.redComponent > 0.5,
+        "and ends at its second colour on the right edge"
+    )
+
+    let stops = OverviewAppearance.gradientStops(
+        from: OverviewAppearance.color("#7aa2f7")!, to: OverviewAppearance.color("#bb9af7")!, count: 5
+    )
+    if let middle = stops[2].color.components, stops.count == 5 {
+        test.check(
+            abs(stops[2].location - 0.5) < 0.001 && abs(middle[0] - (122 + 187) / 510) < 0.004,
+            "the middle stop of a nine-point blend is the midpoint the drawing shows"
+        )
+    } else {
+        test.check(false, "the gradient stops carry colour components")
+    }
+
+    // The blend a layer draws from these ends reads, at any pixel, where the drawing's does.
+    if let band = OverviewAppearance.BorderBand.of(
+        Config.BorderConfig(), radius: 10, scale: 1,
+        rect: CGRect(x: 14, y: 14, width: 1250, height: 540)
+    ) {
+        let layer = CGRect(x: 0, y: 0, width: 1278, height: 568)
+        let ends = band.gradientEnds(in: layer)
+        let axis = CGPoint(x: band.end.x - band.start.x, y: band.end.y - band.start.y)
+        let layerAxis = CGPoint(x: ends.end.x - ends.start.x, y: ends.end.y - ends.start.y)
+        var worst: CGFloat = 0
+        for x in stride(from: CGFloat(14), through: 1264, by: 125) {
+            for y in stride(from: CGFloat(14), through: 554, by: 90) {
+                let drawn = ((x - band.start.x) * axis.x + (y - band.start.y) * axis.y)
+                    / (axis.x * axis.x + axis.y * axis.y)
+                let unit = CGPoint(x: x / 1278 - ends.start.x, y: y / 568 - ends.start.y)
+                let layered = (unit.x * layerAxis.x + unit.y * layerAxis.y)
+                    / (layerAxis.x * layerAxis.x + layerAxis.y * layerAxis.y)
+                worst = max(worst, abs(drawn - layered))
+            }
+        }
+        test.check(worst < 1e-6, "a layer's blend sits where the drawing's does on a wide ring")
+    }
+
+    guard let inset = render([], glow: 14) else {
+        test.check(false, "the ring with a glow renders into a bitmap")
+        return
+    }
+    test.check(
+        !painted(inset, x: 10) && painted(inset, x: 15) && painted(inset, x: 185)
+            && !painted(inset, x: 190),
+        "with a glow the ring sits glow pixels inside the view's edge"
     )
 }
 
@@ -926,5 +988,48 @@ private func cornerMeasurementEstimates(_ test: inout SelfTest) {
     test.check(points != nil, "retina bitmap yields an estimate")
     if let points {
         test.check(abs(points - 40) <= 1.5, "retina estimate converts px to points (got \(points))")
+    }
+}
+
+// The diagnostics bench that sets the layered ring beside a drawn one reaches the view through
+// these: the nix build compiles plugins without testing, so a bench cannot import one for it.
+extension Feature {
+    /// A panel that shows the ring the way the daemon does, around a target the size of the panel.
+    public static func ringLayersPanel(
+        border: Config.BorderConfig, radius: Double, glowColor: String, glow: Double, occluders: [Box]
+    ) -> NSPanel {
+        let view = ActiveBorderView(frame: .zero)
+        view.border = border
+        view.radius = radius
+        view.glowColor = glowColor
+        view.glow = glow
+        view.occluders = occluders
+        let panel = NSPanel(
+            contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
+            defer: false
+        )
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.level = ActiveBorderController.ringWindowLevel
+        panel.ignoresMouseEvents = true
+        panel.hasShadow = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        panel.contentView = view
+        return panel
+    }
+
+    /// Paints the layered ring into a bitmap context. Core Animation's bitmap path leaves the
+    /// glow out.
+    public static func paintRingLayers(
+        into context: CGContext, bounds: CGRect, border: Config.BorderConfig, radius: Double,
+        glowColor: String, glow: Double, occluders: [Box]
+    ) {
+        let view = ActiveBorderView(frame: bounds)
+        view.border = border
+        view.radius = radius
+        view.glowColor = glowColor
+        view.glow = glow
+        view.occluders = occluders
+        view.render(into: context)
     }
 }

@@ -388,6 +388,7 @@ public struct SelfTest {
         test.wallpaperCacheOneEntryServesTwoScreens()
         test.wallpaperCacheLargePictureDecodesAtTheCover()
         test.wallpaperPrewarmRules()
+        test.wallpaperPrewarmDecodesOnce()
         test.permissionBrokerRules()
         test.stackingPassRules()
         test.decorationEventRules()

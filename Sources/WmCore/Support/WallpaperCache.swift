@@ -67,6 +67,9 @@ final class WallpaperCache {
     private var usedBytes = 0
     private var uses: UInt64 = 0
     private var resolutions: [ScreenKey: Resolution] = [:]
+    /// The decodes running, one per picture. A caller that finds one waits for its entry instead
+    /// of decoding the same pixels again beside it, which at start cost each picture two decodes.
+    private var decoding: [Key: DispatchSemaphore] = [:]
     private let lock = NSLock()
 
     init(
@@ -106,44 +109,48 @@ final class WallpaperCache {
 
     func image(for request: Request) -> CGImage? {
         let key = Key(request)
-        lock.lock()
-        if let cached = entries[key], cached.modifiedAt == request.modifiedAt,
-            covers(request.pixelSize, cached)
-        {
-            uses &+= 1
-            entries[key]?.used = uses
+        while true {
+            lock.lock()
+            if let cached = entries[key], cached.modifiedAt == request.modifiedAt,
+                covers(request.pixelSize, cached)
+            {
+                uses &+= 1
+                entries[key]?.used = uses
+                lock.unlock()
+                return cached.image
+            }
+            let extent = Self.extent(
+                request.pixelSize,
+                covering: entries[key].flatMap { $0.modifiedAt == request.modifiedAt ? $0.extent : nil }
+            )
+            if let running = decoding[key] {
+                lock.unlock()
+                // A decode that never ends must not hold the caller: past the deadline it decodes too.
+                if running.wait(timeout: .now() + 5) == .success { continue }
+                lock.lock()
+            }
+            let done = DispatchSemaphore(value: 0)
+            decoding[key] = done
             lock.unlock()
-            return cached.image
-        }
-        let extent = Self.extent(
-            request.pixelSize,
-            covering: entries[key].flatMap { $0.modifiedAt == request.modifiedAt ? $0.extent : nil }
-        )
-        lock.unlock()
 
-        let startedAt = CFAbsoluteTimeGetCurrent()
-        let image = decode(request.url, extent)
-        Trace.log("wallpaper decoded \(Trace.ms(startedAt)) size=\(image.map { "\($0.width)x\($0.height)" } ?? "nil")")
-        lock.lock()
-        uses &+= 1
-        // Two screens prewarm at once, so the other decode may already cover this one.
-        if let cached = entries[key], cached.modifiedAt == request.modifiedAt,
-            covers(extent, cached)
-        {
-            entries[key]?.used = uses
+            let startedAt = CFAbsoluteTimeGetCurrent()
+            let image = decode(request.url, extent)
+            Trace.log("wallpaper decoded \(Trace.ms(startedAt)) size=\(image.map { "\($0.width)x\($0.height)" } ?? "nil")")
+            lock.lock()
+            uses &+= 1
+            let entry = Entry(
+                modifiedAt: request.modifiedAt, extent: extent, image: image, bytes: Self.bytes(image),
+                used: uses
+            )
+            if let replaced = entries[key] { usedBytes -= replaced.bytes }
+            entries[key] = entry
+            usedBytes += entry.bytes
+            evictOverBudget()
+            decoding[key] = nil
             lock.unlock()
-            return cached.image
+            done.signal()
+            return image
         }
-        let entry = Entry(
-            modifiedAt: request.modifiedAt, extent: extent, image: image, bytes: Self.bytes(image),
-            used: uses
-        )
-        if let replaced = entries[key] { usedBytes -= replaced.bytes }
-        entries[key] = entry
-        usedBytes += entry.bytes
-        evictOverBudget()
-        lock.unlock()
-        return image
     }
 
     private static func bytes(_ image: CGImage?) -> Int {

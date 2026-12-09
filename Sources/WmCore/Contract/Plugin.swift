@@ -82,7 +82,6 @@ public protocol PluginHost: AnyObject {
     var focusedWindowID: WindowId? { get }
     var records: [WindowId: WindowRecord] { get }
     func workspaces(for monitor: MonitorId) -> [Workspace]
-    func activeWorkspace(for monitor: MonitorId) -> Workspace?
     func claim(layoutExtension: any LayoutExtension) -> Bool
     func claim(inputExtension: any InputExtension) -> Bool
     func claim(transitionExtension: any TransitionExtension) -> Bool
@@ -90,8 +89,6 @@ public protocol PluginHost: AnyObject {
     @discardableResult func add(layoutOverride: any LayoutOverride) -> Bool
     /// The effective pin of the workspace at `index` on `monitor`, nil when the columns rule alone.
     func layoutPin(monitor: MonitorId, workspaceIndex: Int) -> LayoutPin?
-    /// The frame the effective pin of the workspace takes on screen.
-    func layoutPinFrame(monitor: MonitorId, workspaceIndex: Int) -> Box?
     /// `fullscreen` reached the effective pin of the workspace; false when there is none.
     @discardableResult func setLayoutPinFill(_ action: FillAction, monitor: MonitorId, workspaceIndex: Int) -> Bool
     /// Ends every pin in the workspace except the caller's own (a plugin taking the workspace over).
@@ -144,9 +141,7 @@ public protocol PluginHost: AnyObject {
     func desktopImage(for screen: NSScreen) -> CGImage?
     @discardableResult func claimFloatingWindow(_ id: WindowId) -> Bool
     func releaseFloatingWindow(_ id: WindowId)
-    func isFloatingWindow(_ id: WindowId) -> Bool
     func detachOwnedWindow(_ record: WindowRecord)
-    func releaseOwnedWindow(_ id: WindowId)
     func setOverlayRetreat(on: Bool, monitorID: MonitorId)
 }
 

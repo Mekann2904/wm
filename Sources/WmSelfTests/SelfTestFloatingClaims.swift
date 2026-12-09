@@ -71,8 +71,8 @@ extension SelfTest {
         caps.releaseFloatingWindow(window)
         check(
             engine.catalog.floatingOwners == [window: ["wallpaper"], other: ["wallpaper"]]
-                && caps.isFloatingWindow(window) && caps.isFloatingWindow(other),
-            "a handle releases under its own name only and answers isFloatingWindow from the union"
+                && engine.isFloatingWindow(window) && engine.isFloatingWindow(other),
+            "a handle releases under its own name only; the union still holds both windows"
         )
 
         var ended: PluginHostHandle? = PluginHostHandle(engine: engine, owner: "controller-mode")

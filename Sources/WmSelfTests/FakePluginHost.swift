@@ -50,7 +50,6 @@ public class FakePluginHost: PluginHost {
     public var floatingClaims: [WindowId] = []
     public var releasedFloating: [WindowId] = []
     public var detached: [WindowRecord] = []
-    public var releasedOwned: [WindowId] = []
     public var zenRequests: [Bool] = []
     public var overlayRetreats: [(on: Bool, monitor: MonitorId)] = []
     public var refusals: [String] = []
@@ -94,7 +93,6 @@ public class FakePluginHost: PluginHost {
     }
 
     public func dismissReservedRegion(on monitor: MonitorId) { dismissedRegions.append(monitor) }
-    public func activeWorkspace(for monitor: MonitorId) -> Workspace? { workspaces(for: monitor).first }
 
     public func claim(layoutExtension: any LayoutExtension) -> Bool {
         guard acceptedLayoutExtensions.isEmpty else { return false }
@@ -130,8 +128,6 @@ public class FakePluginHost: PluginHost {
         }
         return nil
     }
-
-    public func layoutPinFrame(monitor: MonitorId, workspaceIndex: Int) -> Box? { nil }
 
     @discardableResult public func setLayoutPinFill(_ action: FillAction, monitor: MonitorId, workspaceIndex: Int) -> Bool {
         let list = workspaces(for: monitor)
@@ -241,9 +237,7 @@ public class FakePluginHost: PluginHost {
     }
 
     public func releaseFloatingWindow(_ id: WindowId) { releasedFloating.append(id) }
-    public func isFloatingWindow(_ id: WindowId) -> Bool { floatingClaims.contains(id) }
     public func detachOwnedWindow(_ record: WindowRecord) { detached.append(record) }
-    public func releaseOwnedWindow(_ id: WindowId) { releasedOwned.append(id) }
 
     @discardableResult public func setZen(on: Bool) -> Bool {
         zenRequests.append(on)

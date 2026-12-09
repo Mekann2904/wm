@@ -88,10 +88,6 @@ final class PluginHostHandle: PluginHost {
         engine.store.workspaces(for: monitor)
     }
 
-    func activeWorkspace(for monitor: MonitorId) -> Workspace? {
-        engine.store.activeWorkspace(for: monitor)
-    }
-
     func claim(layoutExtension entry: any LayoutExtension) -> Bool {
         engine.claim(layoutExtension: entry)
     }
@@ -112,10 +108,6 @@ final class PluginHostHandle: PluginHost {
 
     func layoutPin(monitor: MonitorId, workspaceIndex: Int) -> LayoutPin? {
         engine.layoutPin(monitor: monitor, workspaceIndex: workspaceIndex)
-    }
-
-    func layoutPinFrame(monitor: MonitorId, workspaceIndex: Int) -> Box? {
-        engine.pinnedFrame(monitor: monitor, workspaceIndex: workspaceIndex)?.frame
     }
 
     @discardableResult func setLayoutPinFill(_ action: FillAction, monitor: MonitorId, workspaceIndex: Int) -> Bool {
@@ -250,16 +242,8 @@ final class PluginHostHandle: PluginHost {
         engine.releaseFloatingWindow(id, owner: owner)
     }
 
-    func isFloatingWindow(_ id: WindowId) -> Bool {
-        engine.isFloatingWindow(id)
-    }
-
     func detachOwnedWindow(_ record: WindowRecord) {
         engine.detachOwnedWindow(record)
-    }
-
-    func releaseOwnedWindow(_ id: WindowId) {
-        engine.releaseOwnedWindow(id)
     }
 
     func setOverlayRetreat(on: Bool, monitorID: MonitorId) {

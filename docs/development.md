@@ -125,7 +125,7 @@ Holds, pointers and Option taps use one registry each. `add(hold: PluginHoldSpec
 
 The extension points (`LayoutExtension`, `InputExtension`, `TransitionExtension`) have one owner: `claim(layoutExtension:)`, `claim(inputExtension:)` and `claim(transitionExtension:)` return `Bool`, and the second claimant is refused with its type name on stderr.
 
-A floating window is a claim per owner: `claimFloatingWindow(_:)` and `releaseFloatingWindow(_:)` set and drop this plugin's claim. A claim outlives `stop()` and `start()`, so only the plugin's own release, or `releaseOwnedWindow(_:)`, which drops every owner's, clears it.
+A floating window is a claim per owner: `claimFloatingWindow(_:)` and `releaseFloatingWindow(_:)` set and drop this plugin's claim. A claim outlives `stop()` and `start()`, so only the plugin's own release clears it.
 
 ### Showing a plugin in the bar
 

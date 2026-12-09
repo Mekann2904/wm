@@ -88,7 +88,6 @@ WmCore	Contract	plugin	let	PluginHoldSpec.keyCode	public let keyCode: UInt16
 WmCore	Contract	plugin	let	PluginHoldSpec.request	public let request: (UInt16) -> Ipc.Request?
 WmCore	Contract	plugin	let	PluginHoldSpec.window	public let window: Double
 WmCore	Contract	plugin	type	PluginHost	public protocol PluginHost: AnyObject
-WmCore	Contract	plugin	func	PluginHost.activeWorkspace	func activeWorkspace(for monitor: MonitorId) -> Workspace?
 WmCore	Contract	plugin	func	PluginHost.activeWorkspaceIndex	func activeWorkspaceIndex(for monitor: MonitorId) -> Int?
 WmCore	Contract	plugin	func	PluginHost.add	@discardableResult func add(chord: PluginChordSpec) -> Bool
 WmCore	Contract	plugin	func	PluginHost.add	@discardableResult func add(hold: PluginHoldSpec) -> Bool
@@ -109,10 +108,8 @@ WmCore	Contract	plugin	func	PluginHost.dispatchFrame	func dispatchFrame(_ id: Wi
 WmCore	Contract	plugin	func	PluginHost.displaceLayoutPins	@discardableResult func displaceLayoutPins(monitor: MonitorId, workspaceIndex: Int) -> Bool
 WmCore	Contract	plugin	func	PluginHost.focusedMonitor	func focusedMonitor() -> MonitorId?
 WmCore	Contract	plugin	var	PluginHost.focusedWindowID	var focusedWindowID: WindowId?
-WmCore	Contract	plugin	func	PluginHost.isFloatingWindow	func isFloatingWindow(_ id: WindowId) -> Bool
 WmCore	Contract	plugin	func	PluginHost.isPanelWindow	func isPanelWindow(_ id: WindowId) -> Bool
 WmCore	Contract	plugin	func	PluginHost.layoutPin	func layoutPin(monitor: MonitorId, workspaceIndex: Int) -> LayoutPin?
-WmCore	Contract	plugin	func	PluginHost.layoutPinFrame	func layoutPinFrame(monitor: MonitorId, workspaceIndex: Int) -> Box?
 WmCore	Contract	plugin	var	PluginHost.monitors	var monitors: [MonitorInfo]
 WmCore	Contract	plugin	func	PluginHost.parkFrame	func parkFrame(for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner?) -> Box
 WmCore	Contract	plugin	func	PluginHost.parkFrame	func parkFrame(windowSize: (width: Double, height: Double), monitor: MonitorInfo, corner: ParkCorner?) -> Box
@@ -122,7 +119,6 @@ WmCore	Contract	plugin	var	PluginHost.records	var records: [WindowId: WindowReco
 WmCore	Contract	plugin	func	PluginHost.relayout	func relayout(monitor: MonitorId)
 WmCore	Contract	plugin	func	PluginHost.releaseFloatingWindow	func releaseFloatingWindow(_ id: WindowId)
 WmCore	Contract	plugin	func	PluginHost.releaseLayoutPins	@discardableResult func releaseLayoutPins(monitor: MonitorId, workspaceIndex: Int) -> Bool
-WmCore	Contract	plugin	func	PluginHost.releaseOwnedWindow	func releaseOwnedWindow(_ id: WindowId)
 WmCore	Contract	plugin	func	PluginHost.releaseSolitaryLayoutPins	@discardableResult func releaseSolitaryLayoutPins() -> Bool
 WmCore	Contract	plugin	func	PluginHost.requestFocus	@discardableResult func requestFocus(_ window: WindowId) -> Bool
 WmCore	Contract	plugin	func	PluginHost.reservedRegionMonitor	func reservedRegionMonitor(window: WindowId?, at point: Point?) -> MonitorId?
@@ -677,7 +673,6 @@ WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.acceptedInputExtensions	public
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.acceptedLayoutExtensions	public var acceptedLayoutExtensions: [any LayoutExtension] = []
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.acceptedTransitionExtensions	public var acceptedTransitionExtensions: [any TransitionExtension] = []
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.activeIndices	public var activeIndices: [MonitorId: Int] = [:]
-WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.activeWorkspace	public func activeWorkspace(for monitor: MonitorId) -> Workspace?
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.activeWorkspaceIndex	public func activeWorkspaceIndex(for monitor: MonitorId) -> Int?
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.add	@discardableResult public func add(chord: PluginChordSpec) -> Bool
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.add	@discardableResult public func add(hold: PluginHoldSpec) -> Bool
@@ -715,11 +710,9 @@ WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.focusedMonitor	public func fo
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.focusedWindowID	public var focusedWindowID: WindowId?
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.holds	public var holds: [PluginHoldSpec] = []
 WmSelfTests	WmSelfTests	plugin	init	FakePluginHost.init	public init()
-WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.isFloatingWindow	public func isFloatingWindow(_ id: WindowId) -> Bool
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.isPanelWindow	public func isPanelWindow(_ id: WindowId) -> Bool
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.layoutOverrides	public var layoutOverrides: [any LayoutOverride] = []
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.layoutPin	public func layoutPin(monitor: MonitorId, workspaceIndex: Int) -> LayoutPin?
-WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.layoutPinFrame	public func layoutPinFrame(monitor: MonitorId, workspaceIndex: Int) -> Box?
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.monitors	public var monitors: [MonitorInfo] = []
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.optionTaps	public var optionTaps: [PluginTapSpec] = []
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.overlayRetreats	public var overlayRetreats: [(on: Bool, monitor: MonitorId)] = []
@@ -737,11 +730,9 @@ WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.relayout	public func relayout
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.relayouts	public var relayouts: [MonitorId] = []
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.releaseFloatingWindow	public func releaseFloatingWindow(_ id: WindowId)
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.releaseLayoutPins	@discardableResult public func releaseLayoutPins(monitor: MonitorId, workspaceIndex: Int) -> Bool
-WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.releaseOwnedWindow	public func releaseOwnedWindow(_ id: WindowId)
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.releaseSolitaryLayoutPins	@discardableResult public func releaseSolitaryLayoutPins() -> Bool
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.released	public var released: [(monitor: MonitorId, index: Int)] = []
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.releasedFloating	public var releasedFloating: [WindowId] = []
-WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.releasedOwned	public var releasedOwned: [WindowId] = []
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.requestFocus	@discardableResult public func requestFocus(_ window: WindowId) -> Bool
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.reservedFills	public var reservedFills: [(action: FillAction, monitor: MonitorId)] = []
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.reservedRegionMonitor	public func reservedRegionMonitor(window: WindowId?, at point: Point?) -> MonitorId?

@@ -254,6 +254,27 @@ enum RingEdge {
         }
     }
 
+    /// The process that owns the frontmost window at a point, read from the window list. A bench
+    /// window on another space is not in this list, so the check also says the bench cannot run.
+    static func owner(at point: Point) -> Int? {
+        guard
+            let raw = CGWindowListCopyWindowInfo(
+                [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID
+            ) as? [[String: Any]]
+        else { return nil }
+        for entry in raw {
+            guard let layer = entry[kCGWindowLayer as String] as? Int, layer < 1000,
+                let b = entry[kCGWindowBounds as String] as? [String: Any],
+                let x = b["X"] as? Double, let y = b["Y"] as? Double,
+                let w = b["Width"] as? Double, let h = b["Height"] as? Double
+            else { continue }
+            if Box(x: x, y: y, width: w, height: h).contains(point) {
+                return entry[kCGWindowOwnerPID as String] as? Int
+            }
+        }
+        return nil
+    }
+
     struct Capture {
         var pixels: [UInt8]
         var width: Int
@@ -376,9 +397,18 @@ enum RingEdge {
         fixture.start()
 
         var failures = 0
+        var skipped = 0
         var index = 0
 
         func look(_ name: String, target targetBox: Box, cover coverBox: Box?, glow: Double) {
+            // A window of another space keeps the bench's window off this space: nothing to see.
+            let middle = Point(x: targetBox.x + targetBox.width / 2, y: targetBox.y + targetBox.height / 2)
+            if owner(at: middle) != Int(getpid()) {
+                print("ring-edge case=\(name) skipped=the bench's window is not on the visible space")
+                fflush(stdout)
+                skipped += 1
+                return
+            }
             let expected = expectedRing(targetBox, screens: screens)
             let wanted = expectedPanel(expected, screens: screens, glow: glow)
             let area: Box
@@ -464,9 +494,9 @@ enum RingEdge {
             guard index < cases.count else {
                 fixture.stop()
                 try? FileManager.default.removeItem(atPath: scratch)
-                print("ring-edge summary failed=\(failures)")
+                print("ring-edge summary failed=\(failures) skipped=\(skipped)")
                 fflush(stdout)
-                exit(failures == 0 ? 0 : 1)
+                exit(failures == 0 ? (skipped < 9 ? 0 : 2) : 1)
             }
             let c = cases[index]
             fixture.setGlow(c.glow)

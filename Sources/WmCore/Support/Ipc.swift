@@ -1,6 +1,6 @@
 import Foundation
 
-public enum Ipc {
+extension Ipc {
     public static var socketPath: String {
         let support = NSHomeDirectory() + "/Library/Application Support/mac-overflow-overview"
         return support + "/ipc.sock"
@@ -11,30 +11,6 @@ public enum Ipc {
             atPath: (socketPath as NSString).deletingLastPathComponent,
             withIntermediateDirectories: true
         )
-    }
-
-    public struct Request: Codable, Equatable {
-        public var command: String
-        public var args: [String] = []
-
-        public init(command: String, args: [String] = []) {
-            self.command = command
-            self.args = args
-        }
-    }
-
-    public struct Response: Codable {
-        public var ok: Bool
-        public var error: String?
-        public var result: String?
-
-        public static func success(_ result: String? = nil) -> Response {
-            Response(ok: true, error: nil, result: result)
-        }
-
-        public static func failure(_ message: String) -> Response {
-            Response(ok: false, error: message, result: nil)
-        }
     }
 
     private static func configureWrites(_ fd: Int32) {

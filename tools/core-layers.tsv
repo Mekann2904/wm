@@ -78,12 +78,13 @@ Sources/WmCore/Spaces/WorkspaceStore.swift	L1		no	workspace store	-
 Sources/WmCore/Spaces/WorkspaceStoreAudit.swift	L1		no	audit helper of the workspace store	-
 Sources/WmCore/Support/Config.swift	API	L5	yes	settings value types; the file loader and parser are composition	later
 Sources/WmCore/Support/InteractionLatencyPolicy.swift	L1		no	latency policy of interaction	-
-Sources/WmCore/Support/Ipc.swift	L5		no	request protocol of the CLI and the command names	-
+Sources/WmCore/Support/Ipc.swift	L5		no	the IPC socket, server and command names	-
+Sources/WmCore/Support/IpcMessage.swift	API		yes	the IPC name, its request and its answer	-
 Sources/WmCore/Support/Observers.swift	L1		no	observer tokens	-
 Sources/WmCore/Support/OverviewAppearance.swift	L2		no	appearance values of the overview	U7
 Sources/WmCore/Support/PluginSettings.swift	API		yes	settings of one plugin	-
 Sources/WmCore/Support/PluginState.swift	API		yes	state values shared with the CLI	-
-Sources/WmCore/Support/SettingsDocument.swift	L5		no	the settings document handed to plugins	-
+Sources/WmCore/Support/SettingsDocument.swift	API		yes	the loaded settings and their issues, handed to the composition and to plugins	-
 Sources/WmCore/Support/SingleInstance.swift	L5		no	single-instance lock of the daemon	-
 Sources/WmCore/Support/Trace.swift	L1		no	trace recording	-
 Sources/WmCore/Support/WallpaperCache.swift	L2		no	wallpaper cache component	U4

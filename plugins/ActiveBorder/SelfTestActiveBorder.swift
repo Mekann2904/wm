@@ -1146,6 +1146,39 @@ extension Feature {
             decorations.frames = frames
         }
 
+        /// What Core Animation says about the ring's two layers right now: the paths they hold,
+        /// the paths they show, and the animations in flight. A ring that appears progressively
+        /// is a `path` animation between the two.
+        public struct LayerState {
+            public var layer: String
+            public var model: String
+            public var shown: String
+            public var animations: [String]
+        }
+
+        public func layerStates() -> [LayerState] {
+            guard let view = controller.panelContent as? ActiveBorderView else { return [] }
+            var states: [LayerState] = []
+            for (name, layer) in [("band", view.band as CALayer), ("fill", view.fill as CALayer)] {
+                let model = (layer as? CAShapeLayer)?.path.map(describe) ?? "-"
+                let shown = (layer.presentation() as? CAShapeLayer)?.path.map(describe) ?? "-"
+                states.append(
+                    LayerState(
+                        layer: name, model: model, shown: shown,
+                        animations: (layer.animationKeys() ?? []).sorted()
+                    )
+                )
+            }
+            return states
+        }
+
+        private func describe(_ path: CGPath) -> String {
+            let box = path.boundingBoxOfPath
+            return String(
+                format: "%.0f,%.0f %.0fx%.0f", box.minX, box.minY, box.width, box.height
+            )
+        }
+
         /// The glow the ring is drawn with, as a reload from the settings file would set it.
         public func setGlow(_ radius: Double) {
             controller.reload(

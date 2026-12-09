@@ -56,6 +56,9 @@ enum Diagnostics {
         if arguments.contains("--bench-ring-edge") {
             exit(BenchRing.run(arguments))
         }
+        if arguments.contains("--bench-ring-grow") {
+            exit(BenchRing.run(arguments))
+        }
         if arguments.contains("--bench-ring-layers-bitmap") {
             exit(BenchRing.run(arguments))
         }

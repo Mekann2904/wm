@@ -18,8 +18,8 @@ final class ActiveBorderView: NSView {
     override var isFlipped: Bool { true }
     override var wantsUpdateLayer: Bool { true }
 
-    private let fill = CAGradientLayer()
-    private let band = CAShapeLayer()
+    let fill = CAGradientLayer()
+    let band = CAShapeLayer()
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -55,6 +55,12 @@ final class ActiveBorderView: NSView {
     }
 
     private func layOut() {
+        // Every property here is set from the window's current frame, so Core Animation's default
+        // 0.25 s animations have nothing to say: a resized panel animated the band's bounds and the
+        // gradient's ends, which on screen is a ring that grows around the window frame by frame.
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
         guard
             let ring = OverviewAppearance.BorderBand.of(
                 border,

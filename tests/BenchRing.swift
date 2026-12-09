@@ -100,6 +100,7 @@ enum BenchRing {
 
     static func run(_ arguments: [String]) -> Int32 {
         if arguments.contains("--bench-ring-edge") { return RingEdge.run(arguments) }
+        if arguments.contains("--bench-ring-grow") { return RingGrow.run(arguments) }
         var hold = 10.0
         if let flag = arguments.firstIndex(of: "--bench-ring-layers"), arguments.count > flag + 1 {
             guard let value = Double(arguments[flag + 1]), value >= 2 else { return 2 }
@@ -505,6 +506,91 @@ enum RingEdge {
             print("ring-edge error=timeout")
             exit(3)
         }
+        app.run()
+        return 0
+    }
+}
+
+
+/// What happens to the ring when the window it wraps changes size: the panel is resized and the
+/// view redraws, so Core Animation may animate the band's path from the old one to the new one,
+/// which on screen is a ring that grows around the window. Reads the model and presented paths of
+/// both layers for 400 ms after the resize, and the panel's frame.
+enum RingGrow {
+    static func run(_ arguments: [String]) -> Int32 {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        guard let screen = NSScreen.screens.first else { return 1 }
+        let primaryMaxY = screen.frame.maxY
+        let start = Box(x: 900, y: 600, width: 400, height: 300)
+        let grown = Box(x: 900, y: 600, width: 900, height: 300)
+        let panel = NSPanel(
+            contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
+            defer: false
+        )
+        panel.isOpaque = true
+        panel.backgroundColor = NSColor(white: 0.12, alpha: 1)
+        panel.level = NSWindow.Level(rawValue: 1)
+        panel.ignoresMouseEvents = true
+        panel.hasShadow = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        panel.setFrame(
+            NSRect(x: start.x, y: primaryMaxY - (start.y + start.height), width: start.width, height: start.height),
+            display: false
+        )
+        panel.orderFrontRegardless()
+        let fixture = ActiveBorder.Feature.RingFixture(window: UInt64(panel.windowNumber), frame: start)
+        fixture.start()
+
+        var samples = 0
+        var resizedAt = 0
+        var animated = 0
+        var lastSize = ""
+        func report(_ tag: String) {
+            samples += 1
+            let stateList = fixture.layerStates()
+            let states = stateList
+                .map { "\($0.layer)[model=\($0.model) shown=\($0.shown) anim=\($0.animations.joined(separator: ","))]" }
+                .joined(separator: " ")
+            let frame = fixture.panelFrame().map { "\(Int($0.width))x\(Int($0.height))" } ?? "none"
+            if tag == "before" { resizedAt = samples }
+            if tag == "frame", samples > resizedAt, stateList.contains(where: { !$0.animations.isEmpty }) {
+                animated += 1
+            }
+            if tag == "frame" { lastSize = frame }
+            if ProcessInfo.processInfo.environment["RING_GROW_VERBOSE"] != nil {
+                print("ring-grow \(tag) t=\(samples) panel=\(frame) \(states)")
+            }
+            fflush(stdout)
+        }
+
+        var tick = 0
+        Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { timer in
+            tick += 1
+            if tick == 60 {
+                panel.setFrame(
+                    NSRect(
+                        x: grown.x, y: primaryMaxY - (grown.y + grown.height),
+                        width: grown.width, height: grown.height
+                    ),
+                    display: false
+                )
+                fixture.move(grown)
+                report("before")
+            }
+            if tick > 60, tick <= 84 { report("frame") }
+            if tick == 90 {
+                timer.invalidate()
+                fixture.stop()
+                let ok = animated == 0 && lastSize == "906x306"
+                print(
+                    "ring-grow resize_at=\(resizedAt) frames=\(samples) panel=\(lastSize) animated_frames=\(animated) result=\(ok ? "PASS" : "FAIL")"
+                )
+                fflush(stdout)
+                exit(ok ? 0 : 1)
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { exit(3) }
         app.run()
         return 0
     }

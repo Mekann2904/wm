@@ -93,6 +93,9 @@ final class ActiveBorderController {
         panel.flatMap { $0.isVisible ? $0.frame : nil }
     }
 
+    /// The view the ring is drawn by, for a bench that reads what Core Animation does with it.
+    var panelContent: NSView? { panel?.contentView }
+
     /// Whether two snapshots ask for the same ring; monitors are left out
     /// because a display change publishes a layout, which announces itself.
     static func sameMoment(_ a: WindowDecorationSnapshot, _ b: WindowDecorationSnapshot?) -> Bool {

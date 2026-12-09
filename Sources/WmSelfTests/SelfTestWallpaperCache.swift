@@ -32,27 +32,35 @@ extension SelfTest {
     }
 
     mutating func wallpaperPrewarmDecodesOnce() {
-        do {
-            let tally = DecodeTally()
-            let cache = WallpaperCache { _, _ in
-                tally.count += 1
-                Thread.sleep(forTimeInterval: 0.15)
-                return wallpaperCacheProbeImage()
-            }
-            let request = WallpaperCache.Request(
-                url: URL(fileURLWithPath: "/none/desk.png"),
-                modifiedAt: nil,
-                pixelSize: CGSize(width: 10, height: 10)
-            )
-            cache.prewarm(for: request)
-            Thread.sleep(forTimeInterval: 0.03)
-            let startedAt = CFAbsoluteTimeGetCurrent()
-            _ = cache.image(for: request)
-            let waited = CFAbsoluteTimeGetCurrent() - startedAt
-            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
-            check(tally.count == 1, "a picture asked for while its prewarm decodes is decoded once (\(tally.count))")
-            check(waited > 0.1, "the caller waits for the running decode instead of racing it")
+        let started = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        let returned = DispatchSemaphore(value: 0)
+        let tally = DecodeTally()
+        let cache = WallpaperCache { _, _ in
+            tally.count += 1
+            started.signal()
+            release.wait()
+            return wallpaperCacheProbeImage()
         }
+        let request = WallpaperCache.Request(
+            url: URL(fileURLWithPath: "/none/desk.png"),
+            modifiedAt: nil,
+            pixelSize: CGSize(width: 10, height: 10)
+        )
+        cache.prewarm(for: request)
+        check(started.wait(timeout: .now() + 5) == .success, "the prewarm's decode starts")
+        DispatchQueue.global().async {
+            _ = cache.image(for: request)
+            returned.signal()
+        }
+        check(
+            returned.wait(timeout: .now() + 0.2) == .timedOut,
+            "a caller waits for the running decode instead of racing it"
+        )
+        release.signal()
+        check(returned.wait(timeout: .now() + 5) == .success, "the caller returns once the decode is done")
+        _ = cache.image(for: request)
+        check(tally.count == 1, "a picture asked for while its prewarm decodes is decoded once (\(tally.count))")
     }
 
     mutating func wallpaperCacheRules() {

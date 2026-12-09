@@ -25,7 +25,7 @@ Sources/WmCore/Engine/EngineSpace.swift	L4	1
 Sources/WmCore/Engine/FocusArbiter.swift	L3	2
 Sources/WmCore/Engine/PluginHost.swift	L5	2
 Sources/WmCore/Engine/WindowChangeInterpreter.swift	L3	11
-Sources/WmCore/Engine/WindowDecorationObserver.swift	L1	45
+Sources/WmCore/Engine/WindowDecorationObserver.swift	L1	47
 Sources/WmCore/Engine/WindowDecorationObserver.swift	L3	1
 Sources/WmCore/Engine/WindowDecorationObserver.swift	L4	3
 Sources/WmCore/Support/Config.swift	L1	4

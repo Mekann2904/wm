@@ -25,6 +25,7 @@ extension Engine {
         updateDropIndicator(id: id, monitor: monitor)
     }
 
+
     func applyUserResize(id: WindowId, live: Bool) {
         guard let record = catalog.records[id] else { return }
         guard record.isTiled else {
@@ -169,13 +170,13 @@ extension Engine {
         monitor: MonitorInfo
     ) {
         guard let point = dropJudgingPoint(id: id) else {
-            dropIndicator.hide()
+            clearDropTarget()
             return
         }
         guard let record = catalog.records[id],
             let destination = store.monitor(at: point),
             let target = userPlacementTarget(for: record, to: destination, from: monitor.id) else {
-            dropIndicator.hide()
+            clearDropTarget()
             return
         }
         let monitor = target.monitor
@@ -194,12 +195,12 @@ extension Engine {
             policy: modelPolicy(on: monitor.id)
         ) else {
             Trace.log("indicator id=\(id) judged=(\(point.x),\(point.y)) → invalid (hidden)")
-            dropIndicator.hide()
+            clearDropTarget()
             return
         }
         let geometry = layoutGeometry(planned, monitor: monitor)
         guard let slot = geometry.boxes[id] else {
-            dropIndicator.hide()
+            clearDropTarget()
             return
         }
         let viewport = focusedWindowID == id
@@ -224,7 +225,7 @@ extension Engine {
         Trace.log(
             "indicator id=\(id) judged=(\(point.x),\(point.y)) slot=(\(screenSlot.x),\(screenSlot.y),\(screenSlot.width)x\(screenSlot.height)) viewport=\(viewport)"
         )
-        dropIndicator.show(box: screenSlot)
+        reportDropTarget(DropTarget(window: id, monitor: monitor.id, slot: screenSlot))
     }
 
     static func projectedDropViewport(

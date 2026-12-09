@@ -1,6 +1,25 @@
 import AppKit
 import Foundation
+import WmCore
 
+/// When the kernel's drop reports become feedback: a started feature outlines the slot a
+/// report names and hides on a report without one; a stopped feature shows nothing.
+struct DropFeedbackPolicy {
+    private(set) var started = false
+
+    mutating func start() { started = true }
+
+    mutating func stop() { started = false }
+
+    /// The slot to outline for `target`; nil hides.
+    func slot(for target: DropTarget?) -> Box? {
+        guard started, let target else { return nil }
+        return target.slot
+    }
+}
+
+/// The outline: one floating panel, made on first use, at a slot given in the engine's
+/// screen coordinates.
 final class DropIndicator {
     private var panel: NSPanel?
 
@@ -51,5 +70,35 @@ private final class DropIndicatorView: NSView {
         context.setStrokeColor(NSColor.controlAccentColor.withAlphaComponent(0.85).cgColor)
         context.setLineWidth(2)
         context.stroke(inset)
+    }
+}
+
+/// The outline where a dragged window will land.
+public final class Feature: WmPlugin {
+    private let indicator = DropIndicator()
+    private let host: any PluginHost
+    private var policy = DropFeedbackPolicy()
+
+    public init(context: PluginContext) {
+        host = context.host
+    }
+
+    public func start() {
+        guard !policy.started else { return }
+        policy.start()
+        host.observeDropTargets { [weak self] target in self?.report(target) }
+    }
+
+    public func stop() {
+        policy.stop()
+        indicator.hide()
+    }
+
+    private func report(_ target: DropTarget?) {
+        if let slot = policy.slot(for: target) {
+            indicator.show(box: slot)
+        } else {
+            indicator.hide()
+        }
     }
 }

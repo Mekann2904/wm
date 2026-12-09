@@ -234,6 +234,10 @@ final class PluginHostHandle: PluginHost {
         return engine.wallpaperCache.image(for: request)
     }
 
+    func observeDropTargets(_ body: @escaping (DropTarget?) -> Void) {
+        engine.dropTargets.add(body)
+    }
+
     @discardableResult func claimFloatingWindow(_ id: WindowId) -> Bool {
         engine.claimFloatingWindow(id, owner: owner)
     }

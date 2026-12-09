@@ -35,6 +35,11 @@ WmCore	Contract	plugin	init	ChordModifiers.init	public init(flags: CGEventFlags)
 WmCore	Contract	plugin	init	ChordModifiers.init	public init(rawValue: Int)
 WmCore	Contract	plugin	let	ChordModifiers.rawValue	public let rawValue: Int
 WmCore	Contract	plugin	let	ChordModifiers.shift	public static let shift = ChordModifiers(rawValue: 1)
+WmCore	Contract	plugin	type	DropTarget	public struct DropTarget: Equatable
+WmCore	Contract	plugin	init	DropTarget.init	public init(window: WindowId, monitor: MonitorId, slot: Box)
+WmCore	Contract	plugin	let	DropTarget.monitor	public let monitor: MonitorId
+WmCore	Contract	plugin	let	DropTarget.slot	public let slot: Box
+WmCore	Contract	plugin	let	DropTarget.window	public let window: WindowId
 WmCore	Contract	plugin	type	FillAction	public enum FillAction
 WmCore	Contract	plugin	type	InputExtension	public protocol InputExtension: AnyObject
 WmCore	Contract	plugin	func	InputExtension.holdsFocus	func holdsFocus() -> Bool
@@ -111,6 +116,7 @@ WmCore	Contract	plugin	var	PluginHost.focusedWindowID	var focusedWindowID: Windo
 WmCore	Contract	plugin	func	PluginHost.isPanelWindow	func isPanelWindow(_ id: WindowId) -> Bool
 WmCore	Contract	plugin	func	PluginHost.layoutPin	func layoutPin(monitor: MonitorId, workspaceIndex: Int) -> LayoutPin?
 WmCore	Contract	plugin	var	PluginHost.monitors	var monitors: [MonitorInfo]
+WmCore	Contract	plugin	func	PluginHost.observeDropTargets	func observeDropTargets(_ body: @escaping (DropTarget?) -> Void)
 WmCore	Contract	plugin	func	PluginHost.parkFrame	func parkFrame(for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner?) -> Box
 WmCore	Contract	plugin	func	PluginHost.parkFrame	func parkFrame(windowSize: (width: Double, height: Double), monitor: MonitorInfo, corner: ParkCorner?) -> Box
 WmCore	Contract	plugin	func	PluginHost.pointerLocation	func pointerLocation() -> Point?
@@ -673,6 +679,19 @@ WmCore	Windows	plugin	var	WindowRecord.tilingMode	public var tilingMode: TilingM
 WmCore	Windows	plugin	var	WindowRecord.title	public var title: String
 WmCore	Windows	plugin	let	WindowRecord.windowID	public let windowID: WindowId
 WmCore	Windows	plugin	var	WindowRecord.writeFailures	public var writeFailures: Int = 0
+WmSelfTests	WmSelfTests	plugin	type	DropTargetKernelFixture	public final class DropTargetKernelFixture
+WmSelfTests	WmSelfTests	plugin	func	DropTargetKernelFixture.cancel	public func cancel()
+WmSelfTests	WmSelfTests	plugin	func	DropTargetKernelFixture.drag	public func drag(_ window: WindowId)
+WmSelfTests	WmSelfTests	plugin	func	DropTargetKernelFixture.drop	public func drop(_ window: WindowId)
+WmSelfTests	WmSelfTests	plugin	func	DropTargetKernelFixture.frames	public func frames() -> [WindowId: Box]
+WmSelfTests	WmSelfTests	plugin	let	DropTargetKernelFixture.host	public let host: any PluginHost
+WmSelfTests	WmSelfTests	plugin	init	DropTargetKernelFixture.init	public init()
+WmSelfTests	WmSelfTests	plugin	func	DropTargetKernelFixture.layout	public func layout(_ columns: [[WindowId]])
+WmSelfTests	WmSelfTests	plugin	let	DropTargetKernelFixture.monitor	public let monitor: MonitorInfo
+WmSelfTests	WmSelfTests	plugin	func	DropTargetKernelFixture.movePointer	public func movePointer(to point: Point?)
+WmSelfTests	WmSelfTests	plugin	var	DropTargetKernelFixture.offScreen	public var offScreen: Point
+WmSelfTests	WmSelfTests	plugin	func	DropTargetKernelFixture.point	public func point(at window: WindowId) -> Point
+WmSelfTests	WmSelfTests	plugin	let	DropTargetKernelFixture.windows	public let windows: [WindowId]
 WmSelfTests	WmSelfTests	plugin	type	FakePluginHost	public class FakePluginHost: PluginHost
 WmSelfTests	WmSelfTests	plugin	type	FakePluginHost.Decorations	public final class Decorations: WindowDecorationObservation
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.Decorations.facts	public func facts(for id: WindowId?) -> WindowDecorationFacts
@@ -714,6 +733,7 @@ WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.dispatchFrame	public func dis
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.dispatchedFrames	public var dispatchedFrames: [(id: WindowId, frame: Box, monitor: MonitorId, forceSize: Bool)] = []
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.displaceLayoutPins	@discardableResult public func displaceLayoutPins(monitor: MonitorId, workspaceIndex: Int) -> Bool
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.displaced	public var displaced: [(monitor: MonitorId, index: Int)] = []
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.dropTargetObservers	public var dropTargetObservers: [(DropTarget?) -> Void] = []
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.exempt	public var exempt: (any LayoutOverride)?
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.fills	public var fills: [(action: FillAction, monitor: MonitorId, index: Int)] = []
 WmSelfTests	WmSelfTests	plugin	let	FakePluginHost.fixtureMonitor	public static let fixtureMonitor = MonitorInfo(id: 1, workArea: Box(x: 0, y: 0, width: 1000, height: 800), frame: Box(x: 0, y: 0, width: 1000, height: 800))
@@ -728,6 +748,7 @@ WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.isPanelWindow	public func isP
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.layoutOverrides	public var layoutOverrides: [any LayoutOverride] = []
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.layoutPin	public func layoutPin(monitor: MonitorId, workspaceIndex: Int) -> LayoutPin?
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.monitors	public var monitors: [MonitorInfo] = []
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.observeDropTargets	public func observeDropTargets(_ body: @escaping (DropTarget?) -> Void)
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.optionTaps	public var optionTaps: [PluginTapSpec] = []
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.overlayRetreats	public var overlayRetreats: [(on: Bool, monitor: MonitorId)] = []
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.parkFrame	public func parkFrame(for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner?) -> Box

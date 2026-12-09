@@ -1,7 +1,11 @@
 import WmCore
 
 public final class Feature: WmPlugin, BarPlugin {
+    private let feedback = FixtureDropFeedback()
+    private weak var host: (any PluginHost)?
+
     public init(context: PluginContext) {
+        host = context.host
         _ = context.host.claim(transitionExtension: FixtureTransitions())
     }
 
@@ -11,7 +15,9 @@ public final class Feature: WmPlugin, BarPlugin {
         Feature.make("fixture:ping", on: Feature.self) { _, _ in .success("pong") }
     ]
 
-    public func start() {}
+    public func start() {
+        if let host { feedback.observe(host) }
+    }
 
     public func stop() {}
 }

@@ -106,6 +106,12 @@ lib.modules.evalModules {
                 };
                 default = { };
               };
+              drop-indicator = mkOption {
+                type = types.submodule {
+                  options = { };
+                };
+                default = { };
+              };
               input-profile = mkOption {
                 type = types.submodule {
                   options = { };

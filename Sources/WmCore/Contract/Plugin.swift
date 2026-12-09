@@ -138,6 +138,10 @@ public protocol PluginHost: AnyObject {
     /// Closes the reserved region on the monitor (the side panel's dock).
     func dismissReservedRegion(on monitor: MonitorId)
     func isPanelWindow(_ id: WindowId) -> Bool
+    /// Adds a body the kernel calls with every change of a dragged window's landing slot,
+    /// and with nil when the pointer judges none or the drag is over. A plugin that draws
+    /// feedback adds its body in `start`.
+    func observeDropTargets(_ body: @escaping (DropTarget?) -> Void)
     func desktopImage(for screen: NSScreen) -> CGImage?
     @discardableResult func claimFloatingWindow(_ id: WindowId) -> Bool
     func releaseFloatingWindow(_ id: WindowId)

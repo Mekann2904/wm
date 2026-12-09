@@ -287,7 +287,7 @@ final class WindowChangeInterpreter {
             restoreResizeOrigin(id)
             windowRemoved(id)
         }
-        engine.dropIndicator.hide()
+        engine.clearDropTarget()
         stopTrackingIfIdle()
         for id in Array(reassertTimers.keys) {
             if engine.assignment(of: id)?.monitor == monitor { cancelReassert(id) }
@@ -340,7 +340,6 @@ final class WindowChangeInterpreter {
         guard let origin = dragOriginState[id] else { return }
         dragOriginState[id] = nil
         lastPreviewAt[id] = nil
-        engine.dropIndicator.hide()
         guard let monitor = engine.store.monitor(with: origin.monitor),
             let index = engine.store.index(ofWorkspace: origin.workspaceID, for: origin.monitor),
             let context = engine.workspaceContext(monitorID: origin.monitor, index: index)
@@ -439,7 +438,7 @@ final class WindowChangeInterpreter {
             dragOriginState[id] = nil
             lastPreviewAt[id] = nil
             cancelReassert(id)
-            engine.dropIndicator.hide()
+            engine.clearDropTarget()
         }
         guard let record = engine.catalog.records[id] else { return }
 

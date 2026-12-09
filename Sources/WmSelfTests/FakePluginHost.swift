@@ -45,6 +45,7 @@ public class FakePluginHost: PluginHost {
     public var optionTaps: [PluginTapSpec] = []
     public var holds: [PluginHoldSpec] = []
     public var pointers: [PluginPointerSpec] = []
+    public var dropTargetObservers: [(DropTarget?) -> Void] = []
     public var appliedFrames: [(id: WindowId, frame: Box, monitor: MonitorId?, forceSize: Bool)] = []
     public var dispatchedFrames: [(id: WindowId, frame: Box, monitor: MonitorId, forceSize: Bool)] = []
     public var floatingClaims: [WindowId] = []
@@ -193,6 +194,10 @@ public class FakePluginHost: PluginHost {
     @discardableResult public func add(optionTap: PluginTapSpec) -> Bool { optionTaps.append(optionTap); return true }
     @discardableResult public func add(hold: PluginHoldSpec) -> Bool { holds.append(hold); return true }
     @discardableResult public func add(pointer: PluginPointerSpec) -> Bool { pointers.append(pointer); return true }
+
+    public func observeDropTargets(_ body: @escaping (DropTarget?) -> Void) {
+        dropTargetObservers.append(body)
+    }
 
     public func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool) {
         appliedFrames.append((id, frame, monitor, forceSize))

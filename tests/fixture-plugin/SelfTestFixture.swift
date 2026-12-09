@@ -7,6 +7,7 @@ extension Feature: PluginSelfTests {
         { test in fixturePingCommand(&test) },
         { test in fixtureBarHalf(&test) },
         { test in fixtureProviderReplacesTheShippedOne(&test) },
+        { test in fixtureHearsTheDropTargets(&test) },
     ]
 }
 
@@ -23,6 +24,50 @@ func fixtureBarHalf(_ test: inout SelfTest) {
         [BarSlot.leading, .heading, .section].allSatisfy { plugin.makeItem(for: $0) == nil },
         "the fixture's bar half constructs and has nothing to show in any slot"
     )
+}
+
+/// The kernel's drop reports reach a plugin through the host alone: a second user of the
+/// hook hears where a drag would land, and hears the drag end.
+func fixtureHearsTheDropTargets(_ test: inout SelfTest) {
+    let kernel = DropTargetKernelFixture()
+    let feedback = FixtureDropFeedback()
+    feedback.observe(kernel.host)
+    let dragged = kernel.windows[0]
+
+    kernel.movePointer(to: kernel.point(at: kernel.windows[2]))
+    kernel.drag(dragged)
+    let target = feedback.last
+    test.check(target?.window == dragged && target?.monitor == kernel.monitor.id,
+               "the plugin hears the dragged window and its monitor through the host")
+    test.check(feedback.reports.count == 1, "one preview, one report")
+    let hovered = kernel.frames()[kernel.windows[2]]!
+    test.check(target?.slot.x == hovered.x && target?.slot.width == hovered.width,
+               "the reported slot lies in the column the pointer is over")
+
+    kernel.movePointer(to: kernel.offScreen)
+    kernel.drag(dragged)
+    test.check(feedback.last == nil, "a pointer no display holds clears the target")
+
+    kernel.movePointer(to: kernel.point(at: kernel.windows[2]))
+    kernel.drag(dragged)
+    let beforeDrop = feedback.last
+    kernel.drop(dragged)
+    test.check(feedback.last == nil, "the drop clears the target")
+    let landed = kernel.frames()[dragged]
+    test.check(landed.map { abs($0.x - beforeDrop!.slot.x) < 0.01 && abs($0.y - beforeDrop!.slot.y) < 0.01
+        && abs($0.width - beforeDrop!.slot.width) < 0.01 && abs($0.height - beforeDrop!.slot.height) < 0.01 } == true,
+        "the slot the plugin heard is the frame the kernel lands the window in")
+
+    kernel.layout([[dragged], [kernel.windows[1]], [kernel.windows[2]]])
+    let second = kernel.frames()[kernel.windows[1]]!
+    kernel.movePointer(to: Point(x: second.x + second.width - 12, y: second.y + second.height - 12))
+    kernel.drag(dragged)
+    let turned = feedback.last
+    kernel.drop(dragged)
+    let afterTurn = kernel.frames()[dragged]
+    test.check(turned != nil && afterTurn.map { kernel.monitor.workArea.contains(Point(x: $0.x + 1, y: $0.y + 1)) } == true
+        && turned.map { abs($0.slot.x - afterTurn!.x) < 0.01 && abs($0.slot.y - afterTurn!.y) < 0.01 } == true,
+        "a drop that turns the page is reported where it will stand, on the display")
 }
 
 /// The provider of this plugin runs a real engine in place of the shipped one: the

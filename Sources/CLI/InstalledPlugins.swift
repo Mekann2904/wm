@@ -1,5 +1,6 @@
 import ActiveBorder
 import BarClock
+import DropIndicator
 import InputProfile
 import Launcher
 import Maximize
@@ -12,6 +13,7 @@ enum InstalledPlugins {
     static let plugins: [(name: String, daemon: (any WmPlugin.Type)?, bar: (any BarPlugin.Type)?)] = [
         (name: "active-border", daemon: ActiveBorder.Feature.self, bar: nil),
         (name: "bar-clock", daemon: nil, bar: BarClock.Feature.self),
+        (name: "drop-indicator", daemon: DropIndicator.Feature.self, bar: nil),
         (name: "input-profile", daemon: InputProfile.Feature.self, bar: nil),
         (name: "launcher", daemon: Launcher.Feature.self, bar: nil),
         (name: "maximize", daemon: Maximize.Feature.self, bar: nil),

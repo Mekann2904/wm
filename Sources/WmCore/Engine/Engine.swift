@@ -35,7 +35,10 @@ final class Engine {
 
     lazy var focusArbiter = FocusArbiter(engine: self)
     lazy var changes = WindowChangeInterpreter(engine: self)
-    let dropIndicator = DropIndicator()
+    /// Where a dragged window would land, for the plugins that asked to hear it.
+    let dropTargets = ObserversOf<DropTarget?>()
+    /// A body that re-enters the preview path must not report inside its own report.
+    var reportingDropTarget = false
     lazy var stateWriter = StateWriter()
 
     struct PinnedPlacement {

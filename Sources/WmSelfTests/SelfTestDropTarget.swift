@@ -1,0 +1,110 @@
+import Foundation
+@testable import WmCore
+
+/// The kernel's drop reports: what a plugin that asked to hear them gets for a drag, and
+/// what the kernel does when a body misbehaves.
+extension SelfTest {
+    /// The last report, with the optional-of-optional flattened.
+    private func last(_ reports: [DropTarget?]) -> DropTarget? { reports.last ?? nil }
+
+    mutating func dropTargetRules() {
+        let kernel = DropTargetKernelFixture()
+        let engine = kernel.engine
+        let windows = kernel.windows
+        let monitor = kernel.monitor
+        var reports: [DropTarget?] = []
+        engine.dropTargets.add { reports.append($0) }
+
+        kernel.movePointer(to: kernel.point(at: windows[2]))
+        kernel.drag(windows[0])
+        let target = last(reports)
+        check(target?.window == windows[0] && target?.monitor == monitor.id,
+              "a preview reports the dragged window on its monitor")
+        check(reports.count == 1, "one preview, one report")
+        let hovered = kernel.frames()[windows[2]]!
+        check(target?.slot.x == hovered.x && target?.slot.width == hovered.width,
+              "the reported slot lies in the column the pointer is over")
+
+        kernel.movePointer(to: nil)
+        kernel.drag(windows[0])
+        check(reports.count == 2 && last(reports) == nil, "a pointer that cannot be read reports no target")
+
+        kernel.movePointer(to: kernel.offScreen)
+        kernel.drag(windows[0])
+        check(reports.count == 3 && last(reports) == nil, "a pointer no display holds reports no target")
+
+        kernel.movePointer(to: kernel.point(at: windows[2]))
+        kernel.drag(windows[0])
+        let beforeDrop = last(reports)
+        check(beforeDrop != nil, "a pointer back over a slot reports a target again")
+        kernel.drop(windows[0])
+        check(last(reports) == nil, "the drop itself reports no target")
+        let landed = kernel.frames()[windows[0]]
+        check(landed != nil && beforeDrop.map { abs($0.slot.x - landed!.x) < 0.01 && abs($0.slot.y - landed!.y) < 0.01
+            && abs($0.slot.width - landed!.width) < 0.01 && abs($0.slot.height - landed!.height) < 0.01 } == true,
+              "the slot reported before the drop is the frame the drop gives, to within a rounding step")
+
+        kernel.movePointer(to: kernel.point(at: windows[1]))
+        kernel.drag(windows[0])
+        check(last(reports)?.window == windows[0], "another drag reports its own window")
+        kernel.cancel()
+        check(last(reports) == nil, "a cancelled drag reports no target")
+
+        kernel.layout([[windows[0]], [windows[1]], [windows[2]]])
+        let second = kernel.frames()[windows[1]]!
+        kernel.movePointer(to: Point(x: second.x + second.width - 12, y: second.y + second.height - 12))
+        kernel.drag(windows[0])
+        let turned = last(reports)
+        kernel.drop(windows[0])
+        let afterTurn = kernel.frames()[windows[0]]
+        let workspace = engine.store.activeWorkspace(for: monitor.id)!
+        check(turned != nil && afterTurn.map { monitor.workArea.contains(Point(x: $0.x + 1, y: $0.y + 1)) } == true
+            && turned.map { abs($0.slot.x - afterTurn!.x) < 0.01 && abs($0.slot.y - afterTurn!.y) < 0.01 } == true,
+            "a drop that turns the page is reported where it will stand, on the display (got reported \(String(describing: turned?.slot)), landed \(String(describing: afterTurn)), columns \(workspace.state.columns), viewport \(workspace.state.viewport), focused \(String(describing: engine.focusedWindowID)))")
+
+        dropTargetBodiesCannotReenterTheReport()
+        aBodyAddedDuringAReportWaitsForTheNext()
+    }
+
+    /// A body that starts a drag inside its own report must not report inside that report.
+    private mutating func dropTargetBodiesCannotReenterTheReport() {
+        let kernel = DropTargetKernelFixture()
+        let engine = kernel.engine
+        let windows = kernel.windows
+        var reports: [DropTarget?] = []
+        var nested = 0
+        engine.dropTargets.add { reports.append($0) }
+        engine.dropTargets.add { _ in
+            nested += 1
+            kernel.drag(windows[1])
+        }
+        kernel.movePointer(to: kernel.point(at: windows[2]))
+        kernel.drag(windows[0])
+        check(nested == 1, "the body ran once: the drag it started inside its report did not reach it")
+        check(reports.count == 1 && last(reports)?.window == windows[0],
+              "the nested preview reported nothing; the outer one reported once")
+        kernel.cancel()
+    }
+
+    /// The kernel iterates the bodies it had when the report began.
+    private mutating func aBodyAddedDuringAReportWaitsForTheNext() {
+        let kernel = DropTargetKernelFixture()
+        let engine = kernel.engine
+        let windows = kernel.windows
+        var late = 0
+        var added = false
+        var reports = 0
+        engine.dropTargets.add { _ in reports += 1 }
+        engine.dropTargets.add { _ in
+            guard !added else { return }
+            added = true
+            engine.dropTargets.add { _ in late += 1 }
+        }
+        kernel.movePointer(to: kernel.point(at: windows[2]))
+        kernel.drag(windows[0])
+        check(added && reports == 1 && late == 0, "a body added during a report is not called by it")
+        kernel.drag(windows[0])
+        check(reports == 2 && late == 1, "the next report calls it once")
+        kernel.cancel()
+    }
+}

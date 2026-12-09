@@ -38,6 +38,7 @@ done
 # feature<TAB>demangled symbol regex<TAB>command it kept under its moved core name, or -
 features=$'active-border\tActiveBorder\\.(ActiveBorderController|ActiveBorderView)\t-\n'
 features+=$'bar\tBarController\t-\n'
+features+=$'drop-indicator\tDropIndicator\\.Feature\t-\n'
 features+=$'transitions\tTransitions\\.(TransitionController|WorkspaceSlideProxy|Animator)\t-\n'
 features+=$'input-profile\tInputProfile\t-\n'
 features+=$'measure-corners\tCornerMeasurement\tmeasure-corners\n'
@@ -94,5 +95,5 @@ for name in bare full external; do
   size=$(wc -c < "${!name}/bin/$program")
   sizes+=" $name=$size"
 done
-echo "minimal core matrix: PASS (7 features out of the plugin-free binary and into the default one; fullscreen, zen and measure-corners refused by the plugin-free binary and listed once by the default one; the external plugin listed only by its build; the bar program listed only with a plugin; no shipped binary carries the self-test module;$sizes B)"
+echo "minimal core matrix: PASS (8 features out of the plugin-free binary and into the default one; fullscreen, zen and measure-corners refused by the plugin-free binary and listed once by the default one; the external plugin listed only by its build; the bar program listed only with a plugin; no shipped binary carries the self-test module;$sizes B)"
 exit 0

@@ -176,17 +176,47 @@ extension ActiveBorderController {
         }
     }
 
-    /// The occluders the ring of one target was cut with.
+    /// The windows above the target that the ring was last cut with, each where it is on
+    /// screen, and the ring's frame at the read. The boxes are not kept relative to the ring:
+    /// a covering window does not move with the ring, so a moved ring cuts with the whole ring
+    /// until the next read instead of a hole where nothing covers it.
     struct Clip: Equatable {
         var target: WindowId
         var boxes: [Box]
+        var frame: Box
     }
 
-    /// The occluders the ring of `id` is drawn with: none when the clip was read
-    /// for another target.
-    static func occluders(of clip: Clip?, for id: WindowId) -> [Box] {
-        guard let clip, clip.target == id else { return [] }
+    /// The ring's frame kept on the screen that holds most of it. A window that touches a screen
+    /// edge would have that side of its ring off the screen; there the ring runs just inside the
+    /// window's edge instead. `inset` is the glow around the ring, which may leave the screen.
+    static func onScreen(_ ring: Box, screens: [Box], inset: Double) -> Box {
+        guard let screen = screens.max(by: { overlap($0, ring) < overlap($1, ring) }),
+            overlap(screen, ring) > 0
+        else { return ring }
+        let left = max(ring.x, screen.x - inset)
+        let top = max(ring.y, screen.y - inset)
+        let right = min(ring.x + ring.width, screen.x + screen.width + inset)
+        let bottom = min(ring.y + ring.height, screen.y + screen.height + inset)
+        guard right > left, bottom > top else { return ring }
+        return Box(x: left, y: top, width: right - left, height: bottom - top)
+    }
+
+    private static func overlap(_ a: Box, _ b: Box) -> Double {
+        let width = min(a.x + a.width, b.x + b.width) - max(a.x, b.x)
+        let height = min(a.y + a.height, b.y + b.height) - max(a.y, b.y)
+        return width > 0 && height > 0 ? width * height : 0
+    }
+
+    /// The occluders the ring of `id` is drawn with: none when the clip was read for
+    /// another target or another frame.
+    static func occluders(of clip: Clip?, for id: WindowId, frame: Box) -> [Box] {
+        guard let clip, clip.target == id, sameFrame(clip.frame, frame) else { return [] }
         return clip.boxes
+    }
+
+    private static func sameFrame(_ a: Box, _ b: Box) -> Bool {
+        func close(_ x: Double, _ y: Double) -> Bool { abs(x - y) <= 0.5 }
+        return close(a.x, b.x) && close(a.y, b.y) && close(a.width, b.width) && close(a.height, b.height)
     }
 
     struct StackingEvidence: Equatable {

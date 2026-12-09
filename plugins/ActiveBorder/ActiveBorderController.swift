@@ -87,6 +87,12 @@ final class ActiveBorderController {
         hide()
     }
 
+    /// The frame the window server holds the ring's panel at while it shows. A bench compares it
+    /// with the frame the controller asked for.
+    var shownPanelFrame: NSRect? {
+        panel.flatMap { $0.isVisible ? $0.frame : nil }
+    }
+
     /// Whether two snapshots ask for the same ring; monitors are left out
     /// because a display change publishes a layout, which announces itself.
     static func sameMoment(_ a: WindowDecorationSnapshot, _ b: WindowDecorationSnapshot?) -> Bool {
@@ -329,16 +335,20 @@ final class ActiveBorderController {
             hide()
             return
         }
-        show(id: id, frame: frame, covering: covering)
+        show(id: id, frame: frame, monitors: monitors, covering: covering)
     }
 
-    private func show(id: WindowId, frame: Box, covering: [CoveringWindow]?) {
+    private func show(id: WindowId, frame: Box, monitors: [MonitorInfo], covering: [CoveringWindow]?) {
         guard let primaryMaxY = NSScreen.screens.first?.frame.maxY else { return }
         let glowPadding = ActiveBorderController.glowRadius(settings)
-        let borderFrame = ActiveBorderController.outsideBorderFrame(
-            window: frame,
-            borderSize: config.border.size,
-            glowRadius: glowPadding
+        let borderFrame = ActiveBorderController.onScreen(
+            ActiveBorderController.outsideBorderFrame(
+                window: frame,
+                borderSize: config.border.size,
+                glowRadius: glowPadding
+            ),
+            screens: monitors.map(\.frame),
+            inset: glowPadding
         )
         let rect = NSRect(
             x: borderFrame.x,
@@ -357,10 +367,11 @@ final class ActiveBorderController {
                         ringLevel: ActiveBorderController.ringWindowLevel.rawValue
                     ),
                     in: borderFrame
-                )
+                ),
+                frame: borderFrame
             )
         }
-        let occluders = ActiveBorderController.occluders(of: clip, for: id)
+        let occluders = ActiveBorderController.occluders(of: clip, for: id, frame: borderFrame)
         let radius = observations.facts(for: id).cornerRadius
         if let view = panel.contentView as? ActiveBorderView {
             view.radius = radius
@@ -396,7 +407,7 @@ final class ActiveBorderController {
     }
 
     private func makePanel() -> NSPanel {
-        let panel = NSPanel(
+        let panel = ActiveBorderPanel(
             contentRect: .zero,
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
@@ -455,6 +466,15 @@ final class ActiveBorderController {
             )
         }
         return windows
+    }
+}
+
+/// The ring's panel keeps the frame it is given. AppKit moves a window whose top reaches into
+/// the menu bar's room back below it, which pushed the ring of a window at the top of a screen
+/// down: its top lay over the window and the side rings lost their upper ends.
+final class ActiveBorderPanel: NSPanel {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        frameRect
     }
 }
 

@@ -12,6 +12,7 @@ extension Feature: PluginSelfTests {
         { test in replyGateRules(&test) },
         { test in placementFrameRules(&test) },
         { test in outsideFrameRules(&test) },
+        { test in onScreenRules(&test) },
         { test in glowRules(&test) },
         { test in ringFrameRules(&test) },
         { test in occluderRules(&test) },
@@ -21,6 +22,7 @@ extension Feature: PluginSelfTests {
         { test in cornerMeasurementEstimates(&test) },
         { test in drawKeyRules(&test) },
         { test in ringClipRendering(&test) },
+        { test in maskChainRules(&test) },
         { test in pauseRules(&test) },
     ]
 }
@@ -173,18 +175,29 @@ private func occlusionClipRules(_ test: inout SelfTest) {
 
 private func clipTargetRules(_ test: inout SelfTest) {
     let boxes = [Box(x: 10, y: 0, width: 20, height: 30)]
-    let clip = ActiveBorderController.Clip(target: 7, boxes: boxes)
+    let frame = Box(x: 97, y: 97, width: 806, height: 606)
+    let clip = ActiveBorderController.Clip(target: 7, boxes: boxes, frame: frame)
     test.check(
-        ActiveBorderController.occluders(of: clip, for: 7) == boxes,
+        ActiveBorderController.occluders(of: clip, for: 7, frame: frame) == boxes,
         "the ring of the target a clip was read for is cut by its boxes"
     )
     test.check(
-        ActiveBorderController.occluders(of: clip, for: 8).isEmpty,
+        ActiveBorderController.occluders(of: clip, for: 8, frame: frame).isEmpty,
         "the ring of another target is cut by nothing"
     )
     test.check(
-        ActiveBorderController.occluders(of: nil, for: 7).isEmpty,
+        ActiveBorderController.occluders(of: nil, for: 7, frame: frame).isEmpty,
         "a target whose clip was never read is cut by nothing"
+    )
+    test.check(
+        ActiveBorderController.occluders(of: clip, for: 7, frame: Box(x: 197, y: 97, width: 806, height: 606)).isEmpty,
+        "a ring that moved since the read is cut by nothing, so it has no hole where nothing covers it"
+    )
+    test.check(
+        ActiveBorderController.occluders(
+            of: clip, for: 7, frame: Box(x: 97.4, y: 97, width: 806, height: 606)
+        ) == boxes,
+        "a ring placed within half a point of the read keeps its cut"
     )
 }
 
@@ -232,6 +245,34 @@ private func stackingDueRules(_ test: inout SelfTest) {
             evidenceChanged: false, since: 100, now: 100.5, busy: false
         ),
         "half a second without a change asks for nothing"
+    )
+}
+
+private func maskChainRules(_ test: inout SelfTest) {
+    guard let rep = NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: 200, pixelsHigh: 120, bitsPerSample: 8,
+        samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+        bytesPerRow: 0, bitsPerPixel: 0
+    ), let context = NSGraphicsContext(bitmapImageRep: rep) else {
+        test.check(false, "the ring renders into a bitmap")
+        return
+    }
+    rep.size = NSSize(width: 200, height: 120)
+    let view = ActiveBorderView(frame: NSRect(x: 0, y: 0, width: 200, height: 120))
+    view.occluders = [
+        Box(x: 100, y: 0, width: 60, height: 120),
+        Box(x: 140, y: 0, width: 60, height: 120),
+    ]
+    view.render(into: context.cgContext)
+    test.check(view.maskDepth == 2, "a ring two windows cover sits under two masks")
+    view.occluders = [Box(x: 140, y: 0, width: 60, height: 120)]
+    view.render(into: context.cgContext)
+    test.check(view.maskDepth == 1, "a window that moved away leaves one mask")
+    view.occluders = []
+    view.render(into: context.cgContext)
+    test.check(
+        view.maskDepth == 0,
+        "a ring with nothing above it is under no mask, so no part of it stays hidden"
     )
 }
 
@@ -864,6 +905,53 @@ private func outsideFrameRules(_ test: inout SelfTest) {
     )
 }
 
+private func onScreenRules(_ test: inout SelfTest) {
+    let main = Box(x: 0, y: 0, width: 2560, height: 1664)
+    let above = Box(x: 2560, y: -496, width: 2560, height: 1440)
+    let screens = [main, above]
+
+    let free = Box(x: 997, y: 602, width: 406, height: 306)
+    test.check(
+        ActiveBorderController.onScreen(free, screens: screens, inset: 0) == free,
+        "a ring that lies inside the screens keeps its frame"
+    )
+    test.check(
+        ActiveBorderController.onScreen(Box(x: -3, y: 200, width: 406, height: 306), screens: screens, inset: 0)
+            == Box(x: 0, y: 200, width: 403, height: 306),
+        "a window flush with the screen's left edge has its ring inside that edge"
+    )
+    test.check(
+        ActiveBorderController.onScreen(Box(x: 100, y: -3, width: 406, height: 306), screens: screens, inset: 0)
+            == Box(x: 100, y: 0, width: 406, height: 303),
+        "a window flush with the screen's top edge has its ring inside that edge"
+    )
+    test.check(
+        ActiveBorderController.onScreen(Box(x: 2157, y: 1357, width: 406, height: 310), screens: screens, inset: 0)
+            == Box(x: 2157, y: 1357, width: 403, height: 307),
+        "a window flush with the screen's right and bottom edges has its ring inside both"
+    )
+    test.check(
+        ActiveBorderController.onScreen(Box(x: 2557, y: -499, width: 406, height: 306), screens: screens, inset: 0)
+            == Box(x: 2560, y: -496, width: 403, height: 303),
+        "a window at the corner of a second screen has its ring inside that screen's edges"
+    )
+    test.check(
+        ActiveBorderController.onScreen(Box(x: -13, y: 217, width: 426, height: 326), screens: screens, inset: 10)
+            == Box(x: -10, y: 217, width: 423, height: 326),
+        "with a glow the ring's edge is the window's edge and only the glow leaves the screen"
+    )
+    test.check(
+        ActiveBorderController.onScreen(Box(x: -3, y: -3, width: 2566, height: 1670), screens: screens, inset: 0)
+            == main,
+        "a window larger than the screen has its ring along the screen's edges"
+    )
+    let off = Box(x: -500, y: 200, width: 100, height: 100)
+    test.check(
+        ActiveBorderController.onScreen(off, screens: screens, inset: 0) == off,
+        "a ring on no screen keeps its frame"
+    )
+}
+
 private func glowRules(_ test: inout SelfTest) {
     let defaults = fixtureSettings()
     test.check(defaults.glowColor.isEmpty, "glow is off by default (empty color)")
@@ -1016,6 +1104,60 @@ extension Feature {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         panel.contentView = view
         return panel
+    }
+
+    /// The ring as the controller places it around a window the caller shows, for a bench that
+    /// looks at it on screen. The controller asks this fixture what it would ask the engine; the
+    /// windows above the target it reads from the window server, by `window`.
+    public final class RingFixture {
+        private let decorations: FixtureDecorations
+        private let controller: ActiveBorderController
+
+        /// `glow` is the blur radius the panel reserves around the ring; the ring itself does not
+        /// move with it.
+        public init(window: WindowId, frame: Box, glow: Double = 0) {
+            let decorations = FixtureDecorations()
+            decorations.snapshotValue = WindowDecorationSnapshot(
+                monitors: MonitorInfo.all(),
+                focusedWindowID: window,
+                layoutGeneration: 1,
+                layoutBoxes: [window: frame]
+            )
+            decorations.factsValue = WindowDecorationFacts(
+                isManaged: true, cornerRadius: 10, layoutBox: frame
+            )
+            decorations.frames = [window: frame]
+            self.decorations = decorations
+            controller = ActiveBorderController(
+                observations: decorations, config: Config(),
+                settings: glow > 0
+                    ? fixtureSettings(["glow-color": "\"#7aa2f7aa\"", "glow-radius": String(glow)])
+                    : fixtureSettings()
+            )
+        }
+
+        public func start() { controller.start() }
+        public func stop() { controller.stop() }
+
+        /// Moves the target. The controller reads the new frame at its next poll.
+        public func move(_ frame: Box) {
+            var frames = decorations.frames
+            frames[decorations.snapshotValue.focusedWindowID ?? 0] = frame
+            decorations.frames = frames
+        }
+
+        /// The glow the ring is drawn with, as a reload from the settings file would set it.
+        public func setGlow(_ radius: Double) {
+            controller.reload(
+                config: Config(),
+                settings: radius > 0
+                    ? fixtureSettings(["glow-color": "\"#7aa2f7aa\"", "glow-radius": String(radius)])
+                    : fixtureSettings()
+            )
+        }
+
+        /// The ring's panel on screen, in AppKit's coordinates; nil while the ring is hidden.
+        public func panelFrame() -> NSRect? { controller.shownPanelFrame }
     }
 
     /// Paints the layered ring into a bitmap context. Core Animation's bitmap path leaves the

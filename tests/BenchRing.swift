@@ -99,6 +99,7 @@ enum BenchRing {
     }
 
     static func run(_ arguments: [String]) -> Int32 {
+        if arguments.contains("--bench-ring-edge") { return RingEdge.run(arguments) }
         var hold = 10.0
         if let flag = arguments.firstIndex(of: "--bench-ring-layers"), arguments.count > flag + 1 {
             guard let value = Double(arguments[flag + 1]), value >= 2 else { return 2 }
@@ -169,6 +170,340 @@ enum BenchRing {
             print("ring phase=end footprint_bytes=\(BenchOverview.footprint())")
             fflush(stdout)
             exit(0)
+        }
+        app.run()
+        return 0
+    }
+}
+
+/// The controller's own ring, around a window the bench shows flush with a screen's edge or
+/// under a window that covers part of it, looked at through a screen capture. The expectation is
+/// computed here and not by the plugin: the ring is the target grown by the border on every side
+/// the screen has room for, and cut where a window above the target meets it. Needs the screen
+/// recording grant, so it runs through `tools/launch-trusted.sh`.
+enum RingEdge {
+    static let border = 3.0
+    static let screensPath = "/usr/sbin/screencapture"
+
+    struct Case {
+        var name: String
+        var target: Box
+        var cover: Box?
+        var afterMove: Box?
+        var glow: Double = 0
+    }
+
+    static func appKit(_ box: Box, primaryMaxY: CGFloat) -> NSRect {
+        NSRect(
+            x: box.x, y: primaryMaxY - (box.y + box.height), width: box.width, height: box.height
+        )
+    }
+
+    static func screenCG(_ screen: NSScreen, primaryMaxY: CGFloat) -> Box {
+        Box(
+            x: screen.frame.minX, y: primaryMaxY - screen.frame.maxY,
+            width: screen.frame.width, height: screen.frame.height
+        )
+    }
+
+    /// What the ring should be: the target grown by the border, kept to the screen holding the
+    /// target except for the glow, which is off here.
+    /// The panel the ring sits in: the ring grown by the glow, kept to the screen with only the
+    /// glow allowed past its edge.
+    static func expectedPanel(_ ring: Box, screens: [Box], glow: Double) -> Box {
+        guard glow > 0, let screen = screens.first(where: { $0.overlaps(ring) }) else { return ring }
+        let left = max(ring.x - glow, screen.x - glow)
+        let top = max(ring.y - glow, screen.y - glow)
+        let right = min(ring.x + ring.width + glow, screen.x + screen.width + glow)
+        let bottom = min(ring.y + ring.height + glow, screen.y + screen.height + glow)
+        return Box(x: left, y: top, width: right - left, height: bottom - top)
+    }
+
+    static func expectedRing(_ target: Box, screens: [Box]) -> Box {
+        let ring = Box(
+            x: target.x - border, y: target.y - border,
+            width: target.width + 2 * border, height: target.height + 2 * border
+        )
+        guard let screen = screens.first(where: { $0.overlaps(target) }) else { return ring }
+        let left = max(ring.x, screen.x), top = max(ring.y, screen.y)
+        let right = min(ring.x + ring.width, screen.x + screen.width)
+        let bottom = min(ring.y + ring.height, screen.y + screen.height)
+        return Box(x: left, y: top, width: right - left, height: bottom - top)
+    }
+
+    final class Window: NSPanel {
+        convenience init(_ box: Box, primaryMaxY: CGFloat, color: NSColor) {
+            self.init(
+                contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered,
+                defer: false
+            )
+            isOpaque = true
+            backgroundColor = color
+            // Above every normal window, so whatever is frontmost on the machine does not cover
+            // the bench; below the ring's floating level, so the ring is cut by the cover.
+            level = NSWindow.Level(rawValue: 1)
+            ignoresMouseEvents = true
+            hasShadow = false
+            collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+            setFrame(RingEdge.appKit(box, primaryMaxY: primaryMaxY), display: false)
+        }
+
+        func place(_ box: Box, primaryMaxY: CGFloat) {
+            setFrame(RingEdge.appKit(box, primaryMaxY: primaryMaxY), display: false)
+        }
+    }
+
+    struct Capture {
+        var pixels: [UInt8]
+        var width: Int
+        var height: Int
+        var scale: Double
+        var origin: CGPoint
+    }
+
+    static func capture(_ rect: CGRect, to file: URL) -> Capture? {
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: screensPath)
+        task.arguments = [
+            "-x", "-R", String(format: "%.0f,%.0f,%.0f,%.0f", rect.minX, rect.minY, rect.width, rect.height),
+            file.path,
+        ]
+        guard (try? task.run()) != nil else { return nil }
+        task.waitUntilExit()
+        guard task.terminationStatus == 0, let src = CGImageSourceCreateWithURL(file as CFURL, nil),
+            let image = CGImageSourceCreateImageAtIndex(src, 0, nil)
+        else { return nil }
+        let w = image.width, h = image.height
+        var pixels = [UInt8](repeating: 0, count: w * h * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buf -> Bool in
+            guard let ctx = CGContext(
+                data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return false }
+            ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        guard drawn else { return nil }
+        return Capture(pixels: pixels, width: w, height: h, scale: Double(w) / rect.width, origin: rect.origin)
+    }
+
+    /// A ring colour's distance from the line between the gradient's two ends.
+    static func residual(_ r: Double, _ g: Double, _ b: Double) -> Double {
+        let c1 = (122.0, 162.0, 247.0), c2 = (187.0, 154.0, 247.0)
+        let dx = c2.0 - c1.0, dy = c2.1 - c1.1, dz = c2.2 - c1.2
+        let len2 = dx * dx + dy * dy + dz * dz
+        let t = max(0, min(1, ((r - c1.0) * dx + (g - c1.1) * dy + (b - c1.2) * dz) / len2))
+        let ex = c1.0 + t * dx - r, ey = c1.1 + t * dy - g, ez = c1.2 + t * dz - b
+        return (ex * ex + ey * ey + ez * ez).squareRoot()
+    }
+
+    /// The points of the ring's four straight sides a point inside `cover` is left out of. Each
+    /// side is its middle line, away from the corners.
+    static func probes(_ ring: Box, cover: Box?) -> [(side: String, point: Point, covered: Bool)] {
+        let skip = 21.0
+        var points: [(String, Point)] = []
+        var x = ring.x + skip
+        while x <= ring.x + ring.width - skip {
+            points.append(("top", Point(x: x, y: ring.y + 1.5)))
+            points.append(("bottom", Point(x: x, y: ring.y + ring.height - 1.5)))
+            x += 1
+        }
+        var y = ring.y + skip
+        while y <= ring.y + ring.height - skip {
+            points.append(("left", Point(x: ring.x + 1.5, y: y)))
+            points.append(("right", Point(x: ring.x + ring.width - 1.5, y: y)))
+            y += 1
+        }
+        return points.map { side, point in
+            (side, point, cover.map { box in box.contains(point) } ?? false)
+        }
+    }
+
+    static func run(_ arguments: [String]) -> Int32 {
+        guard let screen = NSScreen.screens.first else { return 1 }
+        let primaryMaxY = screen.frame.maxY
+        let screens = NSScreen.screens.map { screenCG($0, primaryMaxY: primaryMaxY) }
+        let main = screens[0]
+        let scratch = NSTemporaryDirectory() + "mac-overflow-ring-edge-\(getpid()).png"
+        let free = Box(x: 1000, y: 600, width: 400, height: 300)
+        var cases = [
+            Case(name: "free", target: free, cover: nil, afterMove: nil),
+            Case(
+                name: "main top-left", target: Box(x: main.x, y: main.y, width: 400, height: 300),
+                cover: nil, afterMove: nil
+            ),
+            Case(
+                name: "main bottom-right",
+                target: Box(x: main.x + main.width - 400, y: main.y + main.height - 300, width: 400, height: 300),
+                cover: nil, afterMove: nil
+            ),
+        ]
+        if screens.count > 1 {
+            let other = screens[1]
+            cases.append(
+                Case(
+                    name: "second top-left",
+                    target: Box(x: other.x, y: other.y, width: 400, height: 300), cover: nil, afterMove: nil
+                ))
+        }
+        cases.append(
+            Case(
+                name: "glow at the top-left", target: Box(x: main.x, y: main.y, width: 400, height: 300),
+                cover: nil, afterMove: nil, glow: 10
+            ))
+        cases.append(
+            Case(
+                name: "glow in a corner", target: Box(x: main.x + main.width - 400, y: main.y + main.height - 300, width: 400, height: 300),
+                cover: nil, afterMove: nil, glow: 10
+            ))
+        cases.append(
+            Case(
+                name: "covered", target: free, cover: Box(x: 1250, y: 650, width: 300, height: 200),
+                afterMove: Box(x: 900, y: 700, width: 400, height: 300)
+            ))
+
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        let target = Window(cases[0].target, primaryMaxY: primaryMaxY, color: NSColor(white: 0.12, alpha: 1))
+        let cover = Window(
+            Box(x: 0, y: 0, width: 10, height: 10), primaryMaxY: primaryMaxY, color: NSColor(white: 0.3, alpha: 1)
+        )
+        target.orderFrontRegardless()
+        let fixture = ActiveBorder.Feature.RingFixture(
+            window: UInt64(target.windowNumber), frame: cases[0].target, glow: cases[0].glow
+        )
+        fixture.start()
+
+        var failures = 0
+        var index = 0
+
+        func look(_ name: String, target targetBox: Box, cover coverBox: Box?, glow: Double) {
+            let expected = expectedRing(targetBox, screens: screens)
+            let wanted = expectedPanel(expected, screens: screens, glow: glow)
+            let area: Box
+            if let coverBox {
+                let left = min(targetBox.x, coverBox.x), top = min(targetBox.y, coverBox.y)
+                let right = max(targetBox.x + targetBox.width, coverBox.x + coverBox.width)
+                let bottom = max(targetBox.y + targetBox.height, coverBox.y + coverBox.height)
+                area = Box(x: left, y: top, width: right - left, height: bottom - top)
+            } else {
+                area = targetBox
+            }
+            let rect = CGRect(
+                x: area.x - 8, y: area.y - 8, width: area.width + 16, height: area.height + 16
+            )
+            // screencapture drops what lies outside the screens, so the image starts where the
+            // screen holding the ring does. Probes outside the image are skipped.
+            func overlapArea(_ box: CGRect) -> Double {
+                let shared = box.intersection(rect)
+                return shared.isNull ? 0 : Double(shared.width * shared.height)
+            }
+            let onScreen = screens.max { overlapArea(CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height))
+                < overlapArea(CGRect(x: $1.x, y: $1.y, width: $1.width, height: $1.height)) }
+            var visible = rect
+            if let onScreen {
+                visible = rect.intersection(
+                    CGRect(x: onScreen.x, y: onScreen.y, width: onScreen.width, height: onScreen.height)
+                )
+            }
+            guard let cap = capture(visible, to: URL(fileURLWithPath: scratch)) else {
+                print("ring-edge case=\(name) error=capture")
+                failures += 1
+                return
+            }
+
+            var lit: [String: (expected: Int, lit: Int, coveredLit: Int)] = [:]
+            for probe in probes(expected, cover: coverBox) {
+                var s = lit[probe.side] ?? (0, 0, 0)
+                let px = Int((probe.point.x - cap.origin.x) * cap.scale)
+                let py = Int((probe.point.y - cap.origin.y) * cap.scale)
+                guard px >= 0, py >= 0, px < cap.width, py < cap.height else { continue }
+                let o = (py * cap.width + px) * 4
+                let isLit = residual(Double(cap.pixels[o]), Double(cap.pixels[o + 1]), Double(cap.pixels[o + 2])) < 45
+                if probe.covered {
+                    if isLit { s.2 += 1 }
+                } else {
+                    s.0 += 1
+                    if isLit { s.1 += 1 }
+                }
+                lit[probe.side] = s
+            }
+            let panel = fixture.panelFrame().map { box in
+                Box(
+                    x: box.minX, y: primaryMaxY - (box.minY + box.height), width: box.width, height: box.height
+                )
+            }
+            let sides = ["top", "left", "right", "bottom"].map { side -> String in
+                guard let s = lit[side] else { return "\(side)=none" }
+                return "\(side)=\(s.1)/\(s.expected)" + (s.coveredLit > 0 ? " over-cover=\(s.coveredLit)" : "")
+            }.joined(separator: " ")
+            var ok = true
+            for (_, s) in lit {
+                if s.expected > 0, Double(s.expected - s.lit) / Double(s.expected) > 0.03 { ok = false }
+                if s.coveredLit > 0, Double(s.coveredLit) / Double(s.expected + s.coveredLit) > 0.03 { ok = false }
+            }
+            if let panel, abs(panel.x - wanted.x) > 0.6 || abs(panel.y - wanted.y) > 0.6
+                || abs(panel.width - wanted.width) > 0.6 || abs(panel.height - wanted.height) > 0.6
+            {
+                ok = false
+            }
+            if panel == nil { ok = false }
+            if !ok { failures += 1 }
+            let shown = panel.map { box -> String in
+                "\(Int(box.x)),\(Int(box.y)),\(Int(box.width)),\(Int(box.height))"
+            } ?? "none"
+            let verdict = ok ? "PASS" : "FAIL"
+            print(
+                "ring-edge case=\(name) target=\(Int(targetBox.x)),\(Int(targetBox.y)),\(Int(targetBox.width)),\(Int(targetBox.height)) panel=\(shown) ring=\(Int(expected.x)),\(Int(expected.y)),\(Int(expected.width)),\(Int(expected.height)) panel-wanted=\(Int(wanted.x)),\(Int(wanted.y)),\(Int(wanted.width)),\(Int(wanted.height)) \(sides) result=\(verdict)"
+            )
+            fflush(stdout)
+        }
+
+        func step() {
+            guard index < cases.count else {
+                fixture.stop()
+                try? FileManager.default.removeItem(atPath: scratch)
+                print("ring-edge summary failed=\(failures)")
+                fflush(stdout)
+                exit(failures == 0 ? 0 : 1)
+            }
+            let c = cases[index]
+            fixture.setGlow(c.glow)
+            if let coverBox = c.cover {
+                cover.place(coverBox, primaryMaxY: primaryMaxY)
+                target.place(c.target, primaryMaxY: primaryMaxY)
+            } else {
+                target.place(c.target, primaryMaxY: primaryMaxY)
+                cover.orderOut(nil)
+            }
+            target.orderFront(nil)
+            if c.cover != nil { cover.orderFrontRegardless() }
+            fixture.move(c.target)
+            // A window newly above the target is read by the stacking refresh, once a second.
+            DispatchQueue.main.asyncAfter(deadline: .now() + (c.cover == nil ? 0.6 : 1.4)) {
+                look(c.name, target: c.target, cover: c.cover, glow: c.glow)
+                if let after = c.afterMove {
+                    target.place(after, primaryMaxY: primaryMaxY)
+                    fixture.move(after)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                        look("moved, just after", target: after, cover: nil, glow: c.glow)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
+                            look("moved, cut again", target: after, cover: c.cover, glow: c.glow)
+                            index += 1
+                            step()
+                        }
+                    }
+                    return
+                } else {
+                    index += 1
+                    step()
+                }
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { step() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60) {
+            print("ring-edge error=timeout")
+            exit(3)
         }
         app.run()
         return 0

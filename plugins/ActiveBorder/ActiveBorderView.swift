@@ -36,6 +36,17 @@ final class ActiveBorderView: NSView {
         layOut()
     }
 
+    /// How many masks the band is under, from the cover layers; 0 when no window covers the ring.
+    var maskDepth: Int {
+        var depth = 0
+        var layer: CALayer? = band.mask
+        while let next = layer {
+            depth += 1
+            layer = next.mask
+        }
+        return depth
+    }
+
     /// Paints the ring into a bitmap context, for checks that run without a window. Core
     /// Animation's bitmap rendering leaves the glow out.
     func render(into context: CGContext) {
@@ -75,6 +86,9 @@ final class ActiveBorderView: NSView {
         // One mask per occluder, each inside the one before. Every mask is the whole view minus
         // its window, and masks compose by intersection, so overlapping windows still leave the
         // ring cut once where either covers it.
+        // A mask left from the last layout would stay in force: an empty occluder list must clear
+        // the chain, not leave the band masked by a window that moved or closed.
+        band.mask = nil
         var inner: CAShapeLayer = band
         for occluder in occluders {
             let cover = CAShapeLayer()

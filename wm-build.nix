@@ -122,7 +122,7 @@ stdenv.mkDerivation (finalAttrs: {
       ${frameworks} \
       -o wm
     swiftc -O -module-name WmDiagnostics -I modules/api -I modules/suites \
-      tests/DiagnosticsMain.swift tests/Bench.swift tests/BenchScan.swift tests/BenchOverview.swift tests/BenchRing.swift tests/InstalledPluginSuites.swift \
+      tests/DiagnosticsMain.swift tests/Bench.swift tests/BenchScan.swift tests/BenchOverview.swift tests/BenchCapture.swift tests/BenchRing.swift tests/InstalledPluginSuites.swift \
       WmCore.o WmSelfTests.o ''${suite_objects[@]} \
       -framework Cocoa \
       -framework CoreVideo \

@@ -186,6 +186,10 @@ The left cell names a directory; each file is written by its name inside it.
 | `plugins/Zen/` | `Plugin.swift` entry; daemon half; `zen`; zen pin. `SelfTestZen.swift` self-test. `ZenRules.swift` zen area and border; `[plugin.zen]`. |
 | `tests/` | `RuntimeLatencyMonitor.swift` frame cluster measurement over CGWindowList. `Bench.swift` development `Bench`; fixtures never write AX. `BenchScan.swift` window list, settle probe and idle tick measurement. `BenchOverview.swift` overview panel over the bench fixture, footprint per phase. `BenchCapture.swift` the capture path over redrawing floating panels. `DiagnosticsMain.swift` entry of the diagnostics binary that is not installed. `InstalledPluginSuites.swift` generated composition root of the plugin suites. `pan-bleed.swift` poller counting windows that bleed onto the next display. `grid-off-focus.swift` pointer probe; `runtime-grid-off-focus.sh` is the verdict. |
 
+### Layers of the core
+
+`tools/core-layers.tsv` gives every file of `Sources/WmCore/` one row: its primary layer, the layers mixed into it, whether it is a contract, its responsibility, and the unit that will split it. The layers are L0 Platform (AX, spaces, capture, input), L1 Kernel (state and operations), L2 Component (a mechanism without a user of its own), L3 Policy (a decision), L4 Feature (overview, panel, bar host) and L5 Composition (what the daemon starts and with which settings). A contract file is a cross-cutting boundary: every layer may name it and it names no implementation. `python3 tools/layer-matrix.py` runs `tools/xref.py`, counts the references between the layers, and fails on a violation that `tools/layer-matrix-baseline.tsv` does not hold, on a count above the baseline, and on a count below it (then lower the baseline with `--write-baseline`). A mixed file counts under its primary layer, so the baseline holds today's mixed files as facts, never as an allowlist. The gate needs sourcekit-lsp, so it runs outside the nix build; `--self-test` checks it on a fixture.
+
 ## Delivery state in `status`
 
 `status`'s `delivery` comes from the state the engine keeps of frame writes.

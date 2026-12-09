@@ -1212,20 +1212,21 @@ final class OverlayView: NSView {
                 width: size.width,
                 height: size.height
             )
-            if let capture = coordinator.engine.capture.capture(for: dragWindowID),
-                let image = capture.image()
-            {
-                context.saveGState()
-                context.clip(to: ghostRect)
-                context.translateBy(x: ghostRect.minX, y: ghostRect.maxY)
-                context.scaleBy(x: 1, y: -1)
-                context.setAlpha(0.7)
-                context.interpolationQuality = .high
-                context.draw(
-                    image,
-                    in: CGRect(x: 0, y: 0, width: ghostRect.width, height: ghostRect.height)
-                )
-                context.restoreGState()
+            let dragged = coordinator.engine.capture.capture(for: dragWindowID)
+            if let dragged, dragged.image() != nil {
+                dragged.withImage { image in
+                    context.saveGState()
+                    context.clip(to: ghostRect)
+                    context.translateBy(x: ghostRect.minX, y: ghostRect.maxY)
+                    context.scaleBy(x: 1, y: -1)
+                    context.setAlpha(0.7)
+                    context.interpolationQuality = .high
+                    context.draw(
+                        image,
+                        in: CGRect(x: 0, y: 0, width: ghostRect.width, height: ghostRect.height)
+                    )
+                    context.restoreGState()
+                }
             } else {
                 context.setFillColor(NSColor.white.withAlphaComponent(0.2).cgColor)
                 context.fill(ghostRect)
@@ -1344,17 +1345,20 @@ final class OverlayView: NSView {
             let mapped = OverviewModel.mapContentBox(card, height, contentWidth, logical)
             let rect = CGRect(x: mapped.x, y: mapped.y, width: mapped.width, height: mapped.height)
 
-            if let capture = coordinator.engine.capture.capture(for: id), let image = capture.image() {
-                context.saveGState()
-                context.clip(to: rect)
-                context.translateBy(x: rect.minX, y: rect.maxY)
-                context.scaleBy(x: 1, y: -1)
-                context.interpolationQuality = .high
-                context.draw(
-                    image,
-                    in: CGRect(x: 0, y: 0, width: rect.width, height: rect.height)
-                )
-                context.restoreGState()
+            let capture = coordinator.engine.capture.capture(for: id)
+            if let capture, capture.image() != nil {
+                capture.withImage { image in
+                    context.saveGState()
+                    context.clip(to: rect)
+                    context.translateBy(x: rect.minX, y: rect.maxY)
+                    context.scaleBy(x: 1, y: -1)
+                    context.interpolationQuality = .high
+                    context.draw(
+                        image,
+                        in: CGRect(x: 0, y: 0, width: rect.width, height: rect.height)
+                    )
+                    context.restoreGState()
+                }
             } else {
                 context.setFillColor(NSColor(calibratedWhite: 0.75, alpha: 0.15).cgColor)
                 context.fill(rect)

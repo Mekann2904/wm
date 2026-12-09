@@ -82,6 +82,7 @@ public struct SelfTest {
         test.minimizeBurstScansTwice()
         test.discardedReconcileScanStillFollowsUp()
         test.captureThumbnailBudget()
+        test.captureFramePixels()
         test.captureStreamOrder()
         test.captureImageRequestSize()
         test.captureRefusedImageLeavesTheRevealGate()

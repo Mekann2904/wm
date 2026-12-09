@@ -4,6 +4,78 @@ import CoreVideo
 import Foundation
 @preconcurrency import ScreenCaptureKit
 
+/// The pixels of one card's thumbnail, in the card's size. A frame is copied into them and the
+/// image handed out refers to them, so a frame costs no allocation once the buffer exists. The
+/// card holds its lock from the copy to the draw, so a draw never sees two frames at once.
+final class ThumbnailPixels {
+    let width: Int
+    let height: Int
+    private let bytes: UnsafeMutableRawPointer
+    private var rowBytes: Int { width * 4 }
+
+    init?(width: Int, height: Int) {
+        guard width > 0, height > 0, width <= Int(Int32.max) / 4, height <= Int(Int32.max) / 4 else {
+            return nil
+        }
+        self.width = width
+        self.height = height
+        bytes = .allocate(byteCount: width * 4 * height, alignment: 64)
+    }
+
+    deinit {
+        bytes.deallocate()
+    }
+
+    /// Copies BGRA rows in. A frame's rows may be wider than its pixels.
+    func copy(rows source: UnsafeRawPointer, rowBytes sourceRowBytes: Int) -> CGImage {
+        if sourceRowBytes == rowBytes {
+            bytes.copyMemory(from: source, byteCount: rowBytes * height)
+        } else {
+            for row in 0..<height {
+                bytes.advanced(by: row * rowBytes).copyMemory(
+                    from: source.advanced(by: row * sourceRowBytes), byteCount: min(rowBytes, sourceRowBytes)
+                )
+            }
+        }
+        return image
+    }
+
+    /// Draws an image of another size into the pixels: the rare frame a stream delivers before
+    /// its new configuration lands.
+    func draw(_ image: CGImage) -> CGImage {
+        guard let context = CGContext(
+            data: bytes, width: width, height: height, bitsPerComponent: 8, bytesPerRow: rowBytes,
+            space: CaptureManager.thumbnailColorSpace, bitmapInfo: CaptureManager.thumbnailLayout.rawValue
+        ) else { return image }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return self.image
+    }
+
+    var image: CGImage {
+        let provider = CGDataProvider(
+            dataInfo: Unmanaged.passRetained(self).toOpaque(),
+            data: UnsafeRawPointer(bytes),
+            size: rowBytes * height
+        ) { info, _, _ in
+            if let info { Unmanaged<ThumbnailPixels>.fromOpaque(info).release() }
+        }!
+        return CGImage(
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bitsPerPixel: 32,
+            bytesPerRow: rowBytes,
+            space: CaptureManager.thumbnailColorSpace,
+            bitmapInfo: CaptureManager.thumbnailLayout,
+            provider: provider,
+            decode: nil,
+            shouldInterpolate: true,
+            intent: .defaultIntent
+        )!
+    }
+}
+
 /// What `wm status` says about one window capture: how many frames it has
 /// delivered and when its first one arrived, in milliseconds since the open.
 public struct CaptureStatus: Codable {
@@ -24,6 +96,7 @@ public final class CaptureManager {
         fileprivate var tracedSurfaceSize: (width: Int, height: Int)?
         private let lock = NSLock()
         private var latestImage: CGImage?
+        private var pixels: ThumbnailPixels?
         private var frames = 0
         private var firstFrameAt: CFAbsoluteTime?
 
@@ -39,6 +112,43 @@ public final class CaptureManager {
             lock.lock()
             latestImage = image
             lock.unlock()
+        }
+
+        /// Copies a frame into the card's pixels, or scales it when it came in another size, and
+        /// hands out the image over them. A stream is configured at the card's size, so the
+        /// copy is the common case.
+        func store(_ frame: CVPixelBuffer) {
+            lock.lock()
+            defer { lock.unlock() }
+            if pixels?.width != pixelWidth || pixels?.height != pixelHeight {
+                pixels = ThumbnailPixels(width: pixelWidth, height: pixelHeight)
+            }
+            guard let pixels else { return }
+            CVPixelBufferLockBaseAddress(frame, .readOnly)
+            defer { CVPixelBufferUnlockBaseAddress(frame, .readOnly) }
+            guard let base = CVPixelBufferGetBaseAddress(frame) else { return }
+            let rowBytes = CVPixelBufferGetBytesPerRow(frame)
+            let width = CVPixelBufferGetWidth(frame)
+            let height = CVPixelBufferGetHeight(frame)
+            if width == pixels.width, height == pixels.height {
+                latestImage = pixels.copy(rows: base, rowBytes: rowBytes)
+            } else if let provider = CGDataProvider(
+                dataInfo: nil, data: base, size: rowBytes * height, releaseData: { _, _, _ in }
+            ), let source = CGImage(
+                width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: rowBytes,
+                space: CaptureManager.thumbnailColorSpace, bitmapInfo: CaptureManager.thumbnailLayout,
+                provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent
+            ) {
+                latestImage = pixels.draw(source)
+            }
+        }
+
+        /// Runs `body` with the current image while the next frame waits to be copied in.
+        @discardableResult
+        func withImage<T>(_ body: (CGImage) -> T) -> T? {
+            lock.lock()
+            defer { lock.unlock() }
+            return latestImage.map(body)
         }
 
         /// A streamed frame is fresher than the image the open requested, so the stream wins.
@@ -152,7 +262,6 @@ public final class CaptureManager {
     /// frame has filled since. Main thread only.
     private(set) var imageRefused: Set<WindowId> = []
     var onImageRefused: (() -> Void)?
-    private let ciContext = CIContext()
     private var activeInterval: CMTime
     private var idleInterval: CMTime
     private var overviewOpen = false
@@ -197,50 +306,6 @@ public final class CaptureManager {
 
     public func capture(for id: WindowId) -> WindowCapture? {
         captures[id]
-    }
-
-    func thumbnail(from image: CIImage, for capture: WindowCapture) -> CGImage? {
-        let targetWidth = max(capture.pixelWidth, 1)
-        let targetHeight = max(capture.pixelHeight, 1)
-        let extent = image.extent
-        guard extent.width > 0, extent.height > 0 else { return nil }
-        let colorSpace = image.colorSpace ?? CGColorSpaceCreateDeviceRGB()
-        if abs(extent.width - CGFloat(targetWidth)) <= 1,
-            abs(extent.height - CGFloat(targetHeight)) <= 1 {
-            return ciContext.createCGImage(image, from: extent, format: .BGRA8, colorSpace: colorSpace)
-        }
-        let translate = CGAffineTransform(
-            translationX: -extent.minX, y: -extent.minY
-        )
-        let scaleX = CGFloat(targetWidth) / extent.width
-        let scaleY = CGFloat(targetHeight) / extent.height
-        let scaled = image
-            .transformed(by: translate)
-            .transformed(by: CGAffineTransform(scaleX: scaleX, y: scaleY))
-        let target = CGRect(x: 0, y: 0, width: targetWidth, height: targetHeight)
-        var buffer = [UInt8](repeating: 0, count: targetWidth * targetHeight * 4)
-        ciContext.render(
-            scaled,
-            toBitmap: &buffer,
-            rowBytes: targetWidth * 4,
-            bounds: target,
-            format: .BGRA8,
-            colorSpace: colorSpace
-        )
-        guard let provider = CGDataProvider(data: Data(buffer) as CFData) else { return nil }
-        return CGImage(
-            width: targetWidth,
-            height: targetHeight,
-            bitsPerComponent: 8,
-            bitsPerPixel: 32,
-            bytesPerRow: targetWidth * 4,
-            space: colorSpace,
-            bitmapInfo: Self.thumbnailLayout,
-            provider: provider,
-            decode: nil,
-            shouldInterpolate: true,
-            intent: .defaultIntent
-        )
     }
 
     func firstFrameWindowIDs() -> Set<WindowId> {
@@ -452,6 +517,7 @@ public final class CaptureManager {
     static let thumbnailLayout = CGBitmapInfo(
         rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
     )
+    static let thumbnailColorSpace = CGColorSpaceCreateDeviceRGB()
 
     static func downscale(_ image: CGImage, toWidth width: Int, height: Int) -> CGImage {
         guard width > 0, height > 0, width != image.width || height != image.height else { return image }
@@ -652,11 +718,10 @@ public final class CaptureManager {
             else { return }
 
             let arrived = CFAbsoluteTimeGetCurrent()
-            let image = CIImage(cvPixelBuffer: pixelBuffer)
-            guard let cgImage = owner.thumbnail(from: image, for: capture) else { return }
+            capture.store(pixelBuffer)
             capture.noteFrame(at: arrived)
-            let surfaceWidth = Int(image.extent.width)
-            let surfaceHeight = Int(image.extent.height)
+            let surfaceWidth = CVPixelBufferGetWidth(pixelBuffer)
+            let surfaceHeight = CVPixelBufferGetHeight(pixelBuffer)
             if capture.tracedSurfaceSize?.width != surfaceWidth
                 || capture.tracedSurfaceSize?.height != surfaceHeight
             {
@@ -664,10 +729,9 @@ public final class CaptureManager {
                 Trace.log(
                     "capture frame id=\(capture.windowID) "
                         + "surface=\(surfaceWidth)x\(surfaceHeight) "
-                        + "stored=\(cgImage.width)x\(cgImage.height) convert=\(Trace.ms(arrived))"
+                        + "stored=\(capture.pixelWidth)x\(capture.pixelHeight) convert=\(Trace.ms(arrived))"
                 )
             }
-            capture.store(cgImage)
             DispatchQueue.main.async {
                 owner.imageArrived(capture.windowID)
             }

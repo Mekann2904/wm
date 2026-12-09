@@ -1,5 +1,6 @@
 @testable import WmCore
 import AppKit
+import CoreVideo
 import Foundation
 
 extension SelfTest {
@@ -518,6 +519,69 @@ extension SelfTest {
             max(cappedNative.width, cappedNative.height) == CaptureManager.maximumStreamDimension,
             "stream sizing caps pathological native sizes on the longest side"
         )
+    }
+
+    mutating func captureFramePixels() {
+        func frame(width: Int, height: Int, fill: UInt8, rowAlignment: Int = 1) -> CVPixelBuffer {
+            var buffer: CVPixelBuffer?
+            let attributes: [CFString: Any] = [
+                kCVPixelBufferIOSurfacePropertiesKey: [:],
+                kCVPixelBufferBytesPerRowAlignmentKey: rowAlignment,
+            ]
+            CVPixelBufferCreate(
+                nil, width, height, kCVPixelFormatType_32BGRA, attributes as CFDictionary, &buffer
+            )
+            let pixelBuffer = buffer!
+            CVPixelBufferLockBaseAddress(pixelBuffer, [])
+            let base = CVPixelBufferGetBaseAddress(pixelBuffer)!.assumingMemoryBound(to: UInt8.self)
+            let rowBytes = CVPixelBufferGetBytesPerRow(pixelBuffer)
+            for row in 0..<height {
+                for column in 0..<width {
+                    let at = base + row * rowBytes + column * 4
+                    for component in 0..<3 { at[component] = fill }
+                    at[3] = 255
+                }
+            }
+            CVPixelBufferUnlockBaseAddress(pixelBuffer, [])
+            return pixelBuffer
+        }
+        func pixel(_ image: CGImage, x: Int, y: Int) -> [UInt8] {
+            var data = [UInt8](repeating: 0, count: image.width * image.height * 4)
+            let context = CGContext(
+                data: &data, width: image.width, height: image.height, bitsPerComponent: 8,
+                bytesPerRow: image.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+            )!
+            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            let at = (y * image.width + x) * 4
+            return Array(data[at..<(at + 4)])
+        }
+
+        let card = CaptureManager.WindowCapture(
+            windowID: 77, pixelWidth: 4, pixelHeight: 2, streamWidth: 4, streamHeight: 2
+        )
+        check(card.withImage { $0.width } == nil, "a card without a frame has no image")
+        card.store(frame(width: 4, height: 2, fill: 200))
+        guard let first = card.image() else {
+            check(false, "a frame gives the card an image")
+            return
+        }
+        check(first.width == 4 && first.height == 2, "a frame is stored at the card's size")
+        check(pixel(first, x: 1, y: 1) == [200, 200, 200, 255], "the image shows the frame's pixels")
+        card.store(frame(width: 4, height: 2, fill: 40, rowAlignment: 64))
+        check(
+            pixel(first, x: 3, y: 0) == [40, 40, 40, 255],
+            "the card keeps one buffer: the next frame fills it, rows wider than its pixels included"
+        )
+        check(card.withImage { $0.width } == 4, "a draw under the card's lock sees the image")
+        card.store(frame(width: 8, height: 4, fill: 90))
+        let scaled = card.image()
+        check(scaled?.width == 4 && scaled?.height == 2, "a frame of another size is scaled to the card")
+        if let scaled, let component = pixel(scaled, x: 2, y: 1).first {
+            check(abs(Int(component) - 90) <= 1, "the scaled frame keeps its colour")
+        }
+        card.store(Self.plainImage(width: 4, height: 2))
+        check(card.image()?.width == 4, "a seed or first image still stores as its own image")
     }
 
     mutating func captureStreamOrder() {

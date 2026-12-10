@@ -1,0 +1,181 @@
+// A kernel for a bench: the bench fixture of tests/Bench.swift as a public fixture, so a
+// plugin's bench builds the same kernel on the public API alone.
+import ApplicationServices
+import Foundation
+@testable import WmCore
+
+public final class BenchKernel {
+    public final class ScanScript {
+        public var ids: Set<WindowId> = []
+        public var updates: [WindowId: Box] = [:]
+    }
+
+    public let engine: Engine
+    public let script = ScanScript()
+    public let all: [WindowId]
+    public let nudge: WindowRecord
+    /// The host handle a plugin's feature gets.
+    public let host: any PluginHost
+    private let decodeCounter: DecodeCounter
+
+    /// `windows` windows, tiled and floating, on `monitors` or two isolated displays; the
+    /// catalog reads no live scan (it sees `script.ids`), and the applier writes no frame. The
+    /// wallpaper cache decodes through `wallpaperDecode`; `wallpaperDecodes` counts the calls.
+    public init(
+        windows: Int, monitors: [MonitorInfo]? = nil,
+        wallpaperDecode: @escaping (URL, CGSize) -> CGImage?
+    ) {
+        let counter = DecodeCounter()
+        let wallpaperCache = WallpaperCache(decode: { url, pixels in
+            counter.add(onMain: Thread.isMainThread)
+            return wallpaperDecode(url, pixels)
+        })
+        let a = monitors?.first ?? MonitorInfo(id: 901, workArea: Box(x: 100_000, y: 0, width: 1000, height: 800),
+                            frame: Box(x: 100_000, y: 0, width: 1000, height: 800))
+        let b = monitors.flatMap { $0.count > 1 ? $0[1] : nil } ?? MonitorInfo(id: 902, workArea: Box(x: 101_000, y: 0, width: 1000, height: 800),
+                            frame: Box(x: 101_000, y: 0, width: 1000, height: 800))
+        let engine = SelfTest.isolatedEngine(config: Config(), monitors: [a, b], wallpaperCache: wallpaperCache)
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [a.id: 7, b.id: 8]
+        engine.stateWriter = StateWriter { _ in true }
+        // The fixture's pid does not exist: without this the applier would spend
+        // ~1 ms per write in bootstrap_look_up2 on the ax lane, and that noise
+        // would reach the main thread's timings through the applier's locks.
+        engine.applier.onWrite = { _, _, _ in true }
+
+        let tiledA: Int
+        let floatingA: Int
+        let tiledA2: Int
+        let tiledB: Int
+        if windows >= 30 {
+            (tiledA, floatingA, tiledA2, tiledB) = (12, 4, 6, 8)
+        } else {
+            (tiledA, floatingA, tiledA2, tiledB) = (3, 0, 1, 1)
+        }
+        _ = engine.store.ensureWorkspace(id: 2, for: a.id)
+        let wsA1 = engine.store.activeWorkspace(for: a.id)!
+        let wsA2 = engine.store.workspace(id: 2, for: a.id)!
+        let wsB1 = engine.store.activeWorkspace(for: b.id)!
+
+        func record(_ id: WindowId, on monitor: MonitorInfo, space: Int, classification: WindowClass) -> WindowRecord {
+            let element = AXUIElementCreateApplication(993_001)
+            let frame = Box(x: monitor.frame.x + 20 + Double(id % 4) * 220, y: 60 + Double(id % 3) * 180,
+                            width: 200, height: 160)
+            let record = WindowRecord(windowID: id, pid: 993_001, element: element, appElement: element,
+                                      ownerName: "Bench fixture", title: "", classification: classification,
+                                      frame: frame)
+            record.spaceID = space
+            record.offScreen = true
+            engine.catalog.register(record)
+            return record
+        }
+
+        var next: WindowId = 996_000
+        var ids: [WindowId] = []
+        func seed(_ count: Int, on monitor: MonitorInfo, space: Int, into columns: inout [[WindowId]], floating: inout [WindowId: Box], classification: WindowClass = .tiled) {
+            for _ in 0..<count {
+                let rec = record(next, on: monitor, space: space, classification: classification)
+                ids.append(rec.windowID)
+                if classification == .tiled {
+                    if columns.isEmpty || columns[columns.count - 1].count >= 3 { columns.append([]) }
+                    columns[columns.count - 1].append(rec.windowID)
+                } else {
+                    engine.catalog.claimFloating(rec.windowID, owner: "bench")
+                    floating[rec.windowID] = rec.frame
+                }
+                next += 1
+            }
+        }
+
+        var c1: [[WindowId]] = []
+        var f1: [WindowId: Box] = [:]
+        seed(tiledA, on: a, space: 7, into: &c1, floating: &f1)
+        seed(floatingA, on: a, space: 7, into: &c1, floating: &f1, classification: .floatingTracked)
+        wsA1.state.columns = c1
+        wsA1.state.focused = c1.first?.first
+        wsA1.floating = f1
+        var c2: [[WindowId]] = []
+        var f2: [WindowId: Box] = [:]
+        seed(tiledA2, on: a, space: 7, into: &c2, floating: &f2)
+        wsA2.state.columns = c2
+        var cb: [[WindowId]] = []
+        var fb: [WindowId: Box] = [:]
+        seed(tiledB, on: b, space: 8, into: &cb, floating: &fb)
+        wsB1.state.columns = cb
+        wsB1.state.focused = cb.first?.first
+        engine.focusedWindowID = wsA1.state.focused ?? wsB1.state.focused
+
+        let script = self.script
+        script.ids = Set(ids)
+        engine.catalog.readScan = { known, _ in
+            WindowCatalog.Scan(knownAtScanStart: known, seen: script.ids, frameUpdates: script.updates,
+                 discovered: [], observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: script.ids)
+        }
+
+        nudge = engine.catalog.records[ids[0]]!
+        all = ids
+        self.engine = engine
+        host = PluginHostHandle(engine: engine, owner: "bench")
+        decodeCounter = counter
+    }
+
+    /// The same kernel, decoding the desktop picture as the daemon does.
+    public convenience init(windows: Int, monitors: [MonitorInfo]? = nil) {
+        self.init(windows: windows, monitors: monitors, wallpaperDecode: { url, pixels in
+            WallpaperCache.decode(url: url, pixelSize: pixels)
+        })
+    }
+
+    /// The same kernel with a wallpaper cache whose every decode takes `seconds`, as a large
+    /// photograph's does.
+    public convenience init(
+        windows: Int, monitors: [MonitorInfo]? = nil, slowWallpaperDecodeSeconds seconds: Double
+    ) {
+        self.init(windows: windows, monitors: monitors, wallpaperDecode: { url, pixels in
+            Thread.sleep(forTimeInterval: seconds)
+            return WallpaperCache.decode(url: url, pixelSize: pixels)
+        })
+    }
+
+    /// The kernel's configuration.
+    public var configuration: Config { engine.config }
+
+    /// The pointer sits at `point` from now on.
+    public func pointer(at point: Point) {
+        engine.readPointerLocation = { point }
+    }
+
+    /// The kernel's first full pass over its windows, as the daemon's after it started.
+    public func reconcile() {
+        engine.fullReconcile()
+    }
+
+    /// How many wallpaper decodes ran, and how many of them on the main thread.
+    public var wallpaperDecodes: String { decodeCounter.text }
+
+    /// Decodes run on more than one thread and the bench reads on main.
+    private final class DecodeCounter {
+        private let lock = NSLock()
+        private var value = 0
+        private var onMain = 0
+
+        func add(onMain main: Bool) {
+            lock.lock()
+            value += 1
+            if main { onMain += 1 }
+            lock.unlock()
+        }
+
+        var count: (Int, Int) {
+            lock.lock()
+            defer { lock.unlock() }
+            return (value, onMain)
+        }
+
+        var text: String {
+            let (value, onMain) = count
+            return "\(value) on_main=\(onMain)"
+        }
+    }
+
+}

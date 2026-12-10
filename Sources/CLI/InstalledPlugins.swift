@@ -4,6 +4,7 @@ import DropIndicator
 import InputProfile
 import Launcher
 import Maximize
+import Overview
 import Transitions
 import Wallpaper
 import Zen
@@ -17,6 +18,7 @@ enum InstalledPlugins {
         (name: "input-profile", daemon: InputProfile.Feature.self, bar: nil),
         (name: "launcher", daemon: Launcher.Feature.self, bar: nil),
         (name: "maximize", daemon: Maximize.Feature.self, bar: nil),
+        (name: "overview", daemon: Overview.Feature.self, bar: nil),
         (name: "transitions", daemon: Transitions.Feature.self, bar: nil),
         (name: "wallpaper", daemon: Wallpaper.Feature.self, bar: nil),
         (name: "zen", daemon: Zen.Feature.self, bar: nil),

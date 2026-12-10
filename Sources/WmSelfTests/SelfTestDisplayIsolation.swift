@@ -28,24 +28,16 @@ extension SelfTest {
         }
     }
 
-    /// The stock overview over a fixture engine, claimed the way the daemon claims it.
-    static func overviewCoordinator(for engine: Engine) -> OverviewCoordinator {
-        let coordinator = OverviewCoordinator(
-            source: engine, host: PluginHostHandle(engine: engine, owner: "self-test"), readConfig: { engine.config }
-        )
-        _ = engine.claim(overview: coordinator)
-        return coordinator
-    }
-
     static func isolatedEngine(config: Config, monitors: [MonitorInfo] = MonitorInfo.all(),
                                clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent,
                                uptime: @escaping () -> TimeInterval = { 0 },
                                windowList: @escaping (Set<WindowId>) -> [AXKernel.CGWindowSnapshot]?
                                    = Self.fixtureWindowList,
-                               deadlines: DeadlineScheduler = .never) -> Engine {
+                               deadlines: DeadlineScheduler = .never,
+                               wallpaperCache: WallpaperCache = WallpaperCache()) -> Engine {
         let engine = Engine(
             config: config, monitors: monitors, clock: clock, uptime: uptime, deadlines: deadlines,
-            windowList: windowList,
+            wallpaperCache: wallpaperCache, windowList: windowList,
             appIsRunning: { _ in false }
         )
         engine.readPointerLocation = { nil }

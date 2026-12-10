@@ -1,47 +1,93 @@
 import Foundation
 @testable import WmCore
 
-/// A kernel for a plugin suite: one isolated display with a workspace of a tiled and a
-/// floating window and a second workspace of a tiled one, and the host handle a plugin gets,
-/// so that a replacement
-/// overview claims the role and runs against the real engine on the public API alone. The
-/// engine itself is not exposed: a suite sees what a plugin sees, and the methods below are
-/// the kernel's own asks, made the way the engine makes them.
+/// A kernel for a plugin suite: isolated displays, each showing a workspace of tiled windows,
+/// and the host handle a plugin gets, so that an overview claims the role and runs against
+/// the real engine on the public API alone. The engine itself is not exposed: a suite sees
+/// what a plugin sees, and the methods below are the kernel's own changes, made the way the
+/// daemon makes them.
 public final class OverviewKernelFixture {
     public let host: any PluginHost
+    /// The first display.
     public let monitor: MonitorInfo
-    public let windows: [WindowId]
+    public let monitors: [MonitorInfo]
+    public private(set) var windows: [WindowId]
 
     let engine: Engine
 
-    public init() {
+    /// One display with a workspace of a tiled and a floating window and a second workspace
+    /// of a tiled one: enough for a replacement overview to read the store and hear the asks.
+    public convenience init() {
         let monitor = SelfTest.isolatedDisplay(929, x: 107_000)
-        let engine = SelfTest.engineFixture(monitors: [monitor])
-        engine.activeSpaceID = 8
-        engine.spaceOfDisplay = [monitor.id: 8]
-        engine.applier.onWrite = { _, _, _ in true }
-        let windows = (0..<3).map { WindowId(999_601 + UInt64($0)) }
-        for id in windows {
+        self.init(displays: [(monitor, [[999_601]])], pointer: Point(x: 100, y: 100))
+        let extra = [WindowId(999_602), WindowId(999_603)]
+        for id in extra {
             let record = SelfTest.isolatedRecord(id, on: monitor, space: 8, pid: 999_601)
             record.offScreen = false
             engine.catalog.register(record)
         }
-        let workspace = engine.store.activeWorkspace(for: monitor.id)!
-        workspace.state = WorkspaceState(columns: [[windows[0]]], focused: windows[0])
-        engine.focusedWindowID = windows[0]
-        engine.store.ensureWorkspace(id: 2, for: monitor.id)!.state = WorkspaceState(columns: [[windows[2]]])
+        engine.store.ensureWorkspace(id: 2, for: monitor.id)!.state = WorkspaceState(columns: [[extra[1]]])
+        engine.store.activeWorkspace(for: monitor.id)!.state.focused = 999_601
+        engine.focusedWindowID = 999_601
         engine.relayout(monitor: monitor, animated: false)
-        engine.catalog.records[windows[1]]!.tilingMode = .userFloating
-        engine.anchorFloatingWindow(engine.catalog.records[windows[1]]!)
+        engine.catalog.records[extra[0]]!.tilingMode = .userFloating
+        engine.anchorFloatingWindow(engine.catalog.records[extra[0]]!)
+        windows += extra
+    }
+
+    /// A display per entry, each showing one workspace with the given columns of tiled
+    /// windows, and the pointer at `pointer`.
+    public init(displays: [(info: MonitorInfo, columns: [[WindowId]])], pointer: Point) {
+        let engine = SelfTest.isolatedEngine(config: Config(), monitors: displays.map(\.info))
+        engine.stateWriter = StateWriter { _ in true }
+        engine.activeSpaceID = 8
+        engine.spaceOfDisplay = Dictionary(uniqueKeysWithValues: displays.map { ($0.info.id, 8) })
+        for entry in displays {
+            let workspace = engine.store.activeWorkspace(for: entry.info.id)!
+            workspace.state = WorkspaceState(columns: entry.columns, nextGroupId: 1)
+            for id in entry.columns.flatMap({ $0 }) {
+                let record = SelfTest.isolatedRecord(id, on: entry.info, space: 8, pid: 999_650)
+                record.offScreen = false
+                engine.catalog.register(record)
+            }
+        }
+        engine.readPointerLocation = { pointer }
+        engine.applier.onWrite = { _, _, _ in true }
         self.engine = engine
         host = PluginHostHandle(engine: engine, owner: "fixture")
-        self.monitor = monitor
-        self.windows = windows
+        monitor = displays[0].info
+        monitors = displays.map(\.info)
+        windows = displays.flatMap { $0.columns.flatMap { $0 } }
     }
 
     /// Claims the overview for `outlet` the way a plugin's `init` does.
     @discardableResult public func claim(_ outlet: any OverviewPresenting) -> (any OverviewSource)? {
         host.claim(overview: outlet)
+    }
+
+    /// The kernel's configuration as it is now.
+    public var configuration: Config { engine.config }
+
+    /// A display left the session, as a detach: the kernel rebuilds its display contexts.
+    public func detach(_ display: MonitorInfo) {
+        engine.updateDisplayContexts(to: monitors.filter { $0.id != display.id })
+    }
+
+    /// A tiled window closed: it leaves its display's columns, which then focus `focus`, and
+    /// the kernel forgets it.
+    public func closeTiled(_ window: WindowId, focusing focus: WindowId?) {
+        for display in monitors {
+            let workspace = engine.store.activeWorkspace(for: display.id)!
+            guard workspace.state.columns.flatMap({ $0 }).contains(window) else { continue }
+            Model.remove(&workspace.state, window, policy: LayoutPolicy(visibleColumns: 2))
+            workspace.state.focused = focus
+        }
+        engine.catalog.forget(window)
+    }
+
+    /// The configuration changed, as a reload of it does.
+    public func reload(_ config: Config) {
+        engine.reloadConfig(config)
     }
 
     /// The id of the display's active workspace.

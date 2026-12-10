@@ -35,7 +35,7 @@ public struct OverviewReveal: Codable {
     public var ready: Int
     public var wanted: Int
 
-    init(
+    public init(
         monitor: MonitorId, afterMs: Double, timedOut: Bool,
         activeReady: Int, activeTotal: Int, ready: Int, wanted: Int
     ) {

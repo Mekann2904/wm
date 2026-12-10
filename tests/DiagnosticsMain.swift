@@ -47,9 +47,6 @@ enum Diagnostics {
         if arguments.contains("--bench-trace") {
             exit(BenchScan.runTrace(arguments))
         }
-        if arguments.contains("--bench-overview") {
-            exit(BenchOverview.run(arguments))
-        }
         if arguments.contains("--bench-capture") || arguments.contains("--bench-capture-fixture") {
             exit(BenchCapture.run(arguments))
         }

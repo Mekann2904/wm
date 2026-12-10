@@ -62,7 +62,7 @@ final class ActiveBorderView: NSView {
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
         guard
-            let ring = OverviewAppearance.BorderBand.of(
+            let ring = BorderDrawing.BorderBand.of(
                 border,
                 radius: radius + border.size,
                 scale: 1,
@@ -81,9 +81,9 @@ final class ActiveBorderView: NSView {
         band.fillRule = .evenOdd
         band.fillColor = NSColor.white.cgColor
 
-        if let first = OverviewAppearance.color(border.activeColor) {
-            let second = OverviewAppearance.color(border.activeColorSecondary) ?? first
-            let stops = OverviewAppearance.gradientStops(from: first, to: second, count: 9)
+        if let first = BorderDrawing.color(border.activeColor) {
+            let second = BorderDrawing.color(border.activeColorSecondary) ?? first
+            let stops = BorderDrawing.gradientStops(from: first, to: second, count: 9)
             fill.colors = stops.map { $0.color }
             fill.locations = stops.map { NSNumber(value: Double($0.location)) }
         }

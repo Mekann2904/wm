@@ -1,9 +1,10 @@
+// A suite file by its PluginSelfTests token: the nix build links this bench into
+// wm-diagnostics, never into the installed binary.
 import AppKit
 import Foundation
 import QuartzCore
+import WmCore
 import WmSelfTests
-
-@testable import WmCore
 
 // Opens the real overview over the bench fixture and holds it, so the panel backings and the
 // wallpaper cache are visible to `vmmap` and `footprint` from outside the process. The fixture
@@ -31,32 +32,30 @@ enum BenchOverview {
         }
         // A picture that takes 150 ms to decode, as a large photograph does: a first open that
         // had to decode it could not stay under that.
-        let decodes = Counter()
-        let cache = WallpaperCache(decode: { url, pixels in
-            decodes.add(onMain: Thread.isMainThread)
-            Thread.sleep(forTimeInterval: 0.15)
-            return WallpaperCache.decode(url: url, pixelSize: pixels)
-        })
-        let (engine, _, ids, _) = Bench.buildFixture(windows: 30, monitors: monitors, wallpaperCache: cache)
-        engine.readPointerLocation = {
-            Point(
-                x: presented.frame.x + presented.frame.width / 2,
-                y: presented.frame.y + presented.frame.height / 2
-            )
+        let kernel = BenchKernel(windows: 30, monitors: monitors, slowWallpaperDecodeSeconds: 0.15)
+        kernel.pointer(at: Point(
+            x: presented.frame.x + presented.frame.width / 2,
+            y: presented.frame.y + presented.frame.height / 2
+        ))
+        // The feature as the daemon builds it: it claims the overview and owns the coordinator.
+        let feature = Feature(context: PluginContext(
+            config: kernel.configuration, host: kernel.host,
+            settings: PluginSettings.fixture([:], plugin: "overview"),
+            stateDirectory: URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+        ))
+        guard let coordinator = feature.coordinator else {
+            print("overview: the feature did not claim the overview")
+            return 1
         }
-        let coordinator = OverviewCoordinator(
-            source: engine, host: PluginHostHandle(engine: engine, owner: "bench"), readConfig: { engine.config }
-        )
-        _ = engine.claim(overview: coordinator)
-        engine.fullReconcile()
+        kernel.reconcile()
 
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
 
-        phase("fixture", windows: ids.count, monitors: monitors.count)
-        phase("baseline", windows: ids.count, monitors: monitors.count)
+        phase("fixture", windows: kernel.all.count, monitors: monitors.count)
+        phase("baseline", windows: kernel.all.count, monitors: monitors.count)
         coordinator.prewarm()
-        phase("prewarmed", windows: ids.count, monitors: monitors.count, decodes: decodes.text)
+        phase("prewarmed", windows: kernel.all.count, monitors: monitors.count, decodes: kernel.wallpaperDecodes)
 
         let openAt = 4.6
         let closeAt = openAt + hold
@@ -68,8 +67,8 @@ enum BenchOverview {
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + openSampleAt) {
             phase(
-                "open", windows: ids.count, monitors: monitors.count,
-                decodes: decodes.text, opened: coordinator.isOpen
+                "open", windows: kernel.all.count, monitors: monitors.count,
+                decodes: kernel.wallpaperDecodes, opened: coordinator.isOpen
             )
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + closeAt) {
@@ -86,7 +85,7 @@ enum BenchOverview {
             Trace.log("overview bench close owner=Bench fixture")
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + secondCloseAt + 2) {
-            phase("closed", windows: ids.count, monitors: monitors.count, decodes: decodes.text)
+            phase("closed", windows: kernel.all.count, monitors: monitors.count, decodes: kernel.wallpaperDecodes)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + secondCloseAt + 6) {
             exit(0)
@@ -94,26 +93,6 @@ enum BenchOverview {
         muteOverlayInput()
         app.run()
         return 0
-    }
-
-    /// Decodes run on more than one thread and the phases read on main.
-    private final class Counter {
-        private let lock = NSLock()
-        private var value = 0
-        private var onMain = 0
-
-        func add(onMain main: Bool) {
-            lock.lock()
-            value += 1
-            if main { onMain += 1 }
-            lock.unlock()
-        }
-
-        var text: String {
-            lock.lock()
-            defer { lock.unlock() }
-            return "\(value) on_main=\(onMain)"
-        }
     }
 
     // Reveal sets ignoresMouseEvents back to false, so the mute repeats until exit.

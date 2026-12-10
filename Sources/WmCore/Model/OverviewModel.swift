@@ -349,7 +349,7 @@ public enum OverviewModel {
 extension OverviewModel {
     /// A screen frame inside the tiling area, in the content coordinates the overview draws
     /// (the viewport offset applied, the area's origin removed).
-    static func contentBox(of frame: Box, in area: Box, viewport: Double) -> Box {
+    public static func contentBox(of frame: Box, in area: Box, viewport: Double) -> Box {
         Box(
             x: frame.x - area.x + viewport,
             y: frame.y - area.y,

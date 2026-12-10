@@ -242,14 +242,14 @@ extension Ipc {
 
     static let coreCommandNames: Set<String> = [
         "status", "reload-config", "prepare-restart", "close",
-        "panel", "focus", "workspace", "move", "pan", "columns", "overview",
+        "panel", "focus", "workspace", "move", "pan", "columns",
         "move-node-to-workspace", "grid",
     ]
 
     /// Names the product CLI keeps while a plugin implements them: a core feature
     /// that moved out of the daemon keeps its command name, and one plugin owns it.
     public static let movedCommandNames: Set<String> = [
-        "fullscreen", "measure-corners", "zen",
+        "fullscreen", "measure-corners", "zen", "overview",
     ]
 
     public static func parseArguments(
@@ -263,7 +263,7 @@ extension Ipc {
             return Request(command: command, args: [])
         case "panel":
             return Request(command: command, args: [args.first ?? "toggle"])
-        case "focus", "workspace", "move", "pan", "columns", "overview", "move-node-to-workspace",
+        case "focus", "workspace", "move", "pan", "columns", "move-node-to-workspace",
             "grid":
             return Request(command: command, args: args)
         default:

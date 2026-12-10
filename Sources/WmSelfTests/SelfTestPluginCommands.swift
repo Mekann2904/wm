@@ -123,16 +123,16 @@ extension SelfTest {
         check(registry.command(named: "wallpaper:toggle")?.owner == "wallpaper", "a registered command remembers its owner")
         check(Ipc.coreCommandNames == [
             "status", "reload-config", "prepare-restart", "close",
-            "panel", "focus", "workspace", "move", "pan", "columns", "overview", "move-node-to-workspace",
+            "panel", "focus", "workspace", "move", "pan", "columns", "move-node-to-workspace",
             "grid",
-        ], "the core command names are the thirteen core commands")
+        ], "the core command names are the twelve core commands")
         check(
             Ipc.parseArguments(["grid"])?.args == [] && Ipc.parseArguments(["grid", "off", "--monitor", "7"])
                 == Ipc.Request(command: "grid", args: ["off", "--monitor", "7"]),
             "grid parses with no argument and passes the arguments it is given"
         )
-        check(Ipc.movedCommandNames == ["fullscreen", "measure-corners", "zen"],
-              "the names a core feature moved out of the daemon keeps are fullscreen, measure-corners and zen")
+        check(Ipc.movedCommandNames == ["fullscreen", "measure-corners", "zen", "overview"],
+              "the names a core feature moved out of the daemon keeps are fullscreen, measure-corners, zen and overview")
         check(namespaceRefusal(
                 PluginCommandSpec(usage: "measure-corners") { _, _ in .success() },
                 owner: "active-border", in: PluginCommands()

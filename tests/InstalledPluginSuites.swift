@@ -4,6 +4,7 @@ import DropIndicator
 import InputProfile
 import Launcher
 import Maximize
+import Overview
 import Transitions
 import Wallpaper
 import Zen
@@ -17,6 +18,7 @@ enum InstalledPluginSuites {
         InputProfile.Feature.selfTests +
         Launcher.Feature.selfTests +
         Maximize.Feature.selfTests +
+        Overview.Feature.selfTests +
         Transitions.Feature.selfTests +
         Wallpaper.Feature.selfTests +
         Zen.Feature.selfTests
@@ -27,6 +29,7 @@ enum InstalledPluginSuites {
         InputProfile.Feature.benches +
         Launcher.Feature.benches +
         Maximize.Feature.benches +
+        Overview.Feature.benches +
         Transitions.Feature.benches +
         Wallpaper.Feature.benches +
         Zen.Feature.benches

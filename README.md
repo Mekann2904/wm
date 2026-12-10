@@ -29,7 +29,7 @@ wm = pkgs.callPackage ./wm {
 | `extraFrameworks` | Each name is added as `-framework <name>` to the compile line and the link line of every plugin. There is no other escape hatch. |
 | `settings` | The nix [`settings` argument](#the-nix-settings-argument). `null` returns the build output unchanged. |
 
-- `pluginSources.<Name>` is the directory that holds the plugin's Swift files, or a derivation whose `$out` is that directory. The name is the attribute name, not the end of the store path. It must be a Swift identifier (`[A-Za-z_][A-Za-z0-9_]*`). It cannot be a core unit name (`Model`, `Engine`), a reserved name (`WmCore`, `WmSelfTests`, `wm`), or a directory of this repository's `plugins/` (`ActiveBorder`, `BarClock`, `DropIndicator`, `InputProfile`, `Launcher`, `Maximize`, `Transitions`, `Wallpaper`, `Zen`).
+- `pluginSources.<Name>` is the directory that holds the plugin's Swift files, or a derivation whose `$out` is that directory. The name is the attribute name, not the end of the store path. It must be a Swift identifier (`[A-Za-z_][A-Za-z0-9_]*`). It cannot be a core unit name (`Model`, `Engine`), a reserved name (`WmCore`, `WmSelfTests`, `wm`), or a directory of this repository's `plugins/` (`ActiveBorder`, `BarClock`, `DropIndicator`, `InputProfile`, `Launcher`, `Maximize`, `Overview`, `Transitions`, `Wallpaper`, `Zen`).
 
 With `settings`, `bin/wm` in the output is a wrapper that starts the binary with `--config <the store path of config.toml>` first. A settings change rebuilds only that wrapper and `config.toml`.
 

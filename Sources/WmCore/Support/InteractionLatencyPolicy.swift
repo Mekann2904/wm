@@ -15,7 +15,6 @@ enum InteractionLatencyPolicy {
         - framePublicationBudgetSeconds - schedulerSlackSeconds
     static let panProgressInterval = panTrailingDelay
     static let maximumAnimationDurationMs: Double = 100
-    static let overviewRefreshInterval: CFTimeInterval = 0.05
     static let interactionRetryDelay: CFTimeInterval = 0.02
     static let recoveryRetryDelay: CFTimeInterval = 0.1
     static let interactionRetryLimit = 3

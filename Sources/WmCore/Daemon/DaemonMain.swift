@@ -61,7 +61,6 @@ enum DaemonMain {
 
 final class DaemonDelegate: NSObject, NSApplicationDelegate {
     let engine: Engine
-    let overlay: OverviewCoordinator
     let sidePanelButton = SidePanelButtonController()
     let server: Ipc.Server
     var plugins: [(name: String, plugin: any WmPlugin, settings: PluginSettings, host: PluginHostHandle)]
@@ -73,7 +72,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
     let configPath: String
     let pluginNames: [String]
     let input = InputController()
-    var liveTimer: Timer?
     var handoverRequested = false
     private var shuttingDown = false
 
@@ -93,10 +91,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         let engine = Engine(config: config, monitors: monitors)
         self.engine = engine
         engine.input = input
-        overlay = OverviewCoordinator(
-            source: engine, host: PluginHostHandle(engine: engine, owner: "overview"),
-            readConfig: { engine.config }
-        )
         self.configPath = configPath
         let box = handlerBox
         server = Ipc.Server { request, respond in
@@ -129,8 +123,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         noteConfigIssues(
             load.issues + load.unclaimedSections(plugins: halves.names) + settingsReports + binds.issues
         )
-        engine.claim(overview: overlay)
-        input.overviewLinked = true
+        input.overviewLinked = engine.overlay != nil
     }
 
     func noteConfigIssues(_ issues: [ConfigIssue]) {
@@ -173,23 +166,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
             installed.plugin.start()
         }
 
-        overlay.onOpennessChanged = { [weak self] open in
-            guard let self else { return }
-            if open, self.liveTimer == nil {
-                self.liveTimer = Timer.scheduledTimer(
-                    withTimeInterval: InteractionLatencyPolicy.overviewRefreshInterval,
-                    repeats: true
-                ) { [weak self] _ in
-                    guard let self, self.overlay.isOpen else { return }
-                    self.overlay.refresh()
-                }
-                RunLoop.main.add(self.liveTimer!, forMode: .common)
-            } else if !open, self.liveTimer != nil {
-                self.liveTimer?.invalidate()
-                self.liveTimer = nil
-            }
-        }
-
         sidePanelButton.start(
             onToggle: { [weak self] in
                 _ = self?.engine.setPanel(.toggle)
@@ -205,7 +181,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
             guard let self, !self.shuttingDown else { return }
-            self.overlay.prewarm()
             self.plugins.forEach { $0.plugin.prewarm() }
         }
 
@@ -234,7 +209,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func stopServices() {
-        liveTimer?.invalidate()
         input.stop()
         server.stop()
         sidePanelButton.stop()
@@ -455,28 +429,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
                 engine.cyclePanel(-1)
             default:
                 return .failure("panel: expected toggle|on|off|next|prev, got `\(action)`")
-            }
-            return .success()
-
-        case "overview":
-            let action = args.first ?? "toggle"
-            let opening = action == "on" || (action == "toggle" && !overlay.isOpen)
-            if opening, !CaptureManager.requestAuthorization() {
-                PermissionBroker.presentGrantFlow(for: .screenRecording)
-                return .failure(
-                    "overview requires Screen Recording permission; \(PermissionBroker.line(for: .screenRecording))"
-                        + " (the pane and the app are open in Finder); retry once it is on"
-                )
-            }
-            switch action {
-            case "on":
-                overlay.open()
-            case "off":
-                overlay.close()
-            case "toggle":
-                overlay.toggle()
-            default:
-                return .failure("overview: expected toggle|on|off, got `\(action)`")
             }
             return .success()
 

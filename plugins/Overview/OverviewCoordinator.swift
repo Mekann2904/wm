@@ -1,0 +1,471 @@
+import WmCore
+import AppKit
+import CoreGraphics
+
+import Foundation
+
+final class OverviewCoordinator: OverviewPresenting {
+    let source: any OverviewSource
+    let host: any PluginHost
+    /// The configuration as it is now, so that a reload reaches the next draw.
+    let readConfig: () -> Config
+    var config: Config { readConfig() }
+    var panels: [MonitorId: OverlayPanel] = [:]
+    private var prewarmedMonitors: Set<MonitorId> = []
+    private var displayLink: DisplayTicker?
+    private var transitionStart: CFAbsoluteTime?
+    private var transitionFrom: Double = 0
+    private var transitionTo: Double = 0
+    private var presentationTimeout: DispatchWorkItem?
+    private(set) var progress: Double = 0
+    public private(set) var isOpen = false {
+        didSet { if isOpen != oldValue { onOpennessChanged?(isOpen) } }
+    }
+    public var onOpennessChanged: ((Bool) -> Void)?
+    public internal(set) var selection: WindowId?
+    public private(set) var openedAt: CFAbsoluteTime?
+    public private(set) var lastReveal: OverviewReveal?
+
+    var centeredWorkspaceID: [MonitorId: Int] = [:]
+
+    struct MonitorPlan {
+        let monitor: MonitorInfo
+        let workspaces: [OverviewWorkspace]
+        let outputWidth: Double
+        var finalPlan: OverviewPlan
+    }
+
+    var plans: [MonitorId: MonitorPlan] = [:]
+    var sidebarLayout = OverviewModel.SidebarLayout(main: Box(), slices: [])
+
+    struct PlacementPreview {
+        let draggedID: WindowId
+        let tiledDrag: Bool
+        let sourceMonitor: MonitorId
+        let sourceWorkspaceIndex: Int
+        let sourceState: WorkspaceState
+        let destinationMonitor: MonitorId
+        let destinationWorkspaceIndex: Int
+        let destinationState: WorkspaceState
+        let previewBox: Box
+    }
+
+    var placementPreview: PlacementPreview?
+
+    private func makeTicker() -> DisplayTicker {
+        let ticker = DisplayTicker()
+        ticker.setHandler { [weak self] in
+            self?.transitionTick()
+        }
+        return ticker
+    }
+
+    private var duration: Double { config.animationDurationMs / 1000.0 }
+    private var easing: BezierCurve { config.bezier }
+    var maximumScale: Double { config.overviewMaximumScale }
+
+    public init(source: any OverviewSource, host: any PluginHost, readConfig: @escaping () -> Config) {
+        self.source = source
+        self.host = host
+        self.readConfig = readConfig
+    }
+
+    var monitors: [MonitorInfo] { host.monitors }
+
+    func monitor(with id: MonitorId) -> MonitorInfo? {
+        monitors.first { $0.id == id }
+    }
+
+
+    public func toggle() {
+        isOpen ? close() : open()
+    }
+
+    private(set) var openMonitorID: MonitorId?
+
+    public func open() {
+        guard !isOpen else { return }
+        FileHandle.standardError.write(
+            Data("[wm] overview: open\n".utf8)
+        )
+        isOpen = true
+        openMonitorID = Self.presentedMonitor(
+            trigger: source.inputMonitorID(),
+            available: monitors.map(\.id)
+        )
+        if let focused = host.focusedWindowID,
+            host.assignment(of: focused)?.monitor == openMonitorID
+        {
+            selection = focused
+        } else if let presented = openMonitorID,
+            let workspace = source.activeWorkspace(on: presented),
+            let anchor = workspace.state.focused ?? workspace.state.columns.first?.first
+        {
+            selection = anchor
+        } else {
+            selection = firstWindow()
+        }
+        centeredWorkspaceID.removeAll()
+        source.setOverview(open: true, monitorID: source.inputMonitorID())
+        prefetchDesktopBackgrounds()
+
+        progress = 1
+        transitionStart = nil
+        stopDisplayLink()
+        openedAt = CFAbsoluteTimeGetCurrent()
+        rebuildPanels(initialAlpha: 0)
+        schedulePresentationTimeout()
+        revealWhenContentReady(timedOut: false)
+    }
+
+    public func prewarm() {
+        guard !isOpen else { return }
+        ensurePanels()
+        guard panels.keys.contains(where: { !prewarmedMonitors.contains($0) }) else { return }
+        rebuildPlans()
+        for panel in panels.values {
+            panel.alphaValue = 0
+            panel.ignoresMouseEvents = true
+            panel.orderFrontRegardless()
+            if let view = panel.contentView {
+                view.needsDisplay = true
+                view.displayIfNeeded()
+            }
+        }
+        prewarmedMonitors.formUnion(panels.keys)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.prewarmFrameDuration) { [weak self] in
+            guard let self, !self.isOpen else { return }
+            for panel in self.panels.values {
+                // The reveal raises the alpha before CoreAnimation lands its redraw, so a
+                // backing that still holds the warm frame shows it as the first open's first frame.
+                (panel.contentView as? OverlayView)?.forgetDrawing()
+                panel.orderOut(nil)
+                panel.ignoresMouseEvents = false
+                panel.alphaValue = 1
+            }
+        }
+    }
+
+    public func close(immediate _: Bool = false) {
+        guard isOpen || progress > 0 else { return }
+        FileHandle.standardError.write(
+            Data("[wm] overview: close\n".utf8)
+        )
+        isOpen = false
+        openMonitorID = nil
+        presentationTimeout?.cancel()
+        presentationTimeout = nil
+        selection = nil
+        centeredWorkspaceID.removeAll()
+        clearPlacementPreview()
+
+        progress = 0
+        transitionStart = nil
+        stopDisplayLink()
+        finishTransition()
+        source.setOverview(open: false, monitorID: nil)
+    }
+
+    func contextWillChange(on monitor: MonitorId) {
+        guard isOpen else { return }
+        panels[monitor]?.resetTransientState()
+        if let preview = placementPreview,
+            preview.sourceMonitor == monitor || preview.destinationMonitor == monitor {
+            panels[preview.sourceMonitor]?.resetTransientState()
+            clearPlacementPreview()
+        }
+        if let selection, host.assignment(of: selection)?.monitor == monitor { self.selection = nil }
+        centeredWorkspaceID[monitor] = nil
+    }
+
+    public func workspaceChanged(monitorID: MonitorId) {
+        guard isOpen else { return }
+        rebuildPlans()
+        if let focused = host.focusedWindowID, host.records[focused] != nil,
+            selection == nil || host.assignment(of: focused)?.monitor == monitorID {
+            selection = focused
+        }
+        redrawAll()
+    }
+
+    public func refresh() {
+        guard isOpen else { return }
+        ensurePanels()
+        guard isOpen else { return }
+        let selectionMonitor = selection.flatMap { location(of: $0)?.monitor }
+        rebuildPlans()
+        reanchorSelection(on: selectionMonitor)
+        let signature = plansSignature()
+        guard signature != lastPlansSignature else { return }
+        lastPlansSignature = signature
+        redrawAll()
+    }
+
+    /// The accent follows its window. One that left every plan, because it closed or sits on
+    /// another Space, hands the accent to the window its workspace focuses next, on the same
+    /// monitor when it still shows a card.
+    private func reanchorSelection(on monitor: MonitorId?) {
+        guard let current = selection, location(of: current) == nil else { return }
+        if let monitor, let focused = source.activeWorkspace(on: monitor)?.state.focused,
+            location(of: focused) != nil
+        {
+            selection = focused
+        } else if let monitor, let first = allSelectableWindows(on: monitor).first {
+            selection = first.id
+        } else {
+            selection = firstWindow()
+        }
+    }
+
+    private func firstWindow() -> WindowId? {
+        for monitor in monitors {
+            if let workspace = source.activeWorkspace(on: monitor.id),
+                let id = workspace.state.focused ?? workspace.state.columns.first?.first
+            {
+                return id
+            }
+        }
+        return nil
+    }
+
+    private static let prewarmFrameDuration: TimeInterval = 0.05
+
+    func closeIfPresentingDisplayGone(alive: Set<MonitorId>) {
+        guard isOpen, let id = openMonitorID, !alive.contains(id) else { return }
+        close()
+    }
+
+    private func ensurePanels() {
+        let monitors = monitors
+        let alive = Set(monitors.map(\.id))
+        // Monitor frames are global-top coordinates with the primary display at the origin, so
+        // its height converts them to AppKit's bottom-left space without asking AppKit.
+        let primaryHeight = monitors.first { $0.frame.x == 0 && $0.frame.y == 0 }?.frame.height
+            ?? NSScreen.screens.first?.frame.height ?? 0
+
+        closeIfPresentingDisplayGone(alive: alive)
+
+        for (id, panel) in panels where !alive.contains(id) {
+            panel.orderOut(nil)
+            panels[id] = nil
+            prewarmedMonitors.remove(id)
+        }
+        for monitor in monitors {
+            let frame = monitor.frame
+            let screenFrame = NSRect(
+                x: frame.x,
+                y: primaryHeight - (frame.y + frame.height),
+                width: frame.width,
+                height: frame.height
+            )
+            if let existing = panels[monitor.id] {
+                // Called 20 times per second while open; AppKit's setFrame costs half a
+                // millisecond even for an unchanged frame.
+                if existing.frame != screenFrame {
+                    existing.setFrame(screenFrame, display: false)
+                }
+            } else {
+                let panel = OverlayPanel(coordinator: self, monitorID: monitor.id)
+                panel.setFrame(screenFrame, display: false)
+                panels[monitor.id] = panel
+            }
+        }
+    }
+
+    private func rebuildPanels(initialAlpha: CGFloat) {
+        ensurePanels()
+
+        rebuildPlans()
+        for (id, panel) in panels {
+            guard id == openMonitorID else {
+                panel.orderOut(nil)
+                panel.ignoresMouseEvents = false
+                panel.alphaValue = 1
+                continue
+            }
+            panel.alphaValue = initialAlpha
+            panel.ignoresMouseEvents = initialAlpha == 0
+            panel.orderFrontRegardless()
+        }
+        if let id = openMonitorID {
+            panels[id]?.makeKey()
+        } else {
+            panels.values.first?.makeKey()
+        }
+    }
+
+    func redrawAll() {
+        for panel in panels.values {
+            panel.contentView?.needsDisplay = true
+        }
+    }
+
+    private var lastPlansSignature: PlansSignature?
+
+    struct Placement: Equatable {
+        let id: WindowId
+        let box: Box
+    }
+
+    struct WorkspaceSignature: Equatable {
+        let active: Bool
+        let workspaceID: Int
+        let contentWidth: Double
+        let pinned: WindowId?
+        let tiled: [Placement]
+        let floating: [Placement]
+    }
+
+    struct MonitorSignature: Equatable {
+        let monitor: MonitorId
+        let outputWidth: Double
+        let workspaces: [WorkspaceSignature]
+    }
+
+    struct PlansSignature: Equatable {
+        let presented: MonitorId?
+        let monitors: [MonitorSignature]
+    }
+
+    func plansSignature() -> PlansSignature {
+        func placed(_ boxes: [WindowId: Box]) -> [Placement] {
+            boxes.map { Placement(id: $0.key, box: $0.value) }.sorted { $0.id < $1.id }
+        }
+        return PlansSignature(
+            presented: openMonitorID,
+            monitors: plans.sorted { $0.key < $1.key }.map { monitorID, monitorPlan in
+                MonitorSignature(
+                    monitor: monitorID,
+                    outputWidth: monitorPlan.outputWidth,
+                    workspaces: monitorPlan.workspaces.map { workspace in
+                        WorkspaceSignature(
+                            active: workspace.active,
+                            workspaceID: workspace.workspaceID,
+                            contentWidth: workspace.contentWidth,
+                            pinned: workspace.pinned,
+                            tiled: placed(workspace.tiledBoxes),
+                            floating: placed(workspace.floatingBoxes)
+                        )
+                    }
+                )
+            }
+        )
+    }
+
+    private static let contentPresentationTimeout: TimeInterval = 0.75
+
+    private func schedulePresentationTimeout() {
+        presentationTimeout?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            self?.revealWhenContentReady(timedOut: true)
+        }
+        presentationTimeout = work
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + Self.contentPresentationTimeout,
+            execute: work
+        )
+    }
+
+    func revealWhenContentReady(timedOut: Bool) {
+        guard isOpen, panels.values.contains(where: { $0.alphaValue == 0 }) else { return }
+        let wanted = source.captureWanted
+        let ready = source.captureReady()
+        let refused = source.captureRefused.intersection(wanted)
+        let gate = OverviewAppearance.revealGateWanted(
+            all: wanted,
+            activeWorkspace: presentedActiveWorkspace(),
+            imageRefused: refused
+        )
+        guard OverviewAppearance.contentReadyToPresent(
+            wanted: gate, ready: ready, timedOut: timedOut
+        ) else { return }
+
+        presentationTimeout?.cancel()
+        presentationTimeout = nil
+        for panel in panels.values {
+            panel.contentView?.needsDisplay = true
+            panel.contentView?.displayIfNeeded()
+            panel.alphaValue = 1
+            panel.ignoresMouseEvents = false
+        }
+        let reveal = OverviewReveal(
+            monitor: openMonitorID ?? 0,
+            afterMs: openedAt.map { (CFAbsoluteTimeGetCurrent() - $0) * 1000.0 } ?? 0,
+            timedOut: timedOut,
+            activeReady: gate.intersection(ready).count,
+            activeTotal: gate.count,
+            ready: ready.count,
+            wanted: wanted.count
+        )
+        lastReveal = reveal
+        Trace.log(
+            "overview reveal monitor=\(reveal.monitor) after_ms=\(Int(reveal.afterMs)) "
+                + "timed_out=\(timedOut) active_ready=\(reveal.activeReady)/\(reveal.activeTotal) "
+                + "ready=\(reveal.ready)/\(reveal.wanted) refused=\(refused.count)"
+        )
+    }
+
+    private func presentedActiveWorkspace() -> Set<WindowId>? {
+        guard let monitor = openMonitorID,
+            let workspace = source.activeWorkspace(on: monitor)
+        else { return nil }
+        return Set(workspace.state.columns.flatMap { $0 }).union(workspace.floating.keys)
+    }
+
+    private func animate(to target: Double) {
+        if duration <= 0 {
+            progress = target
+            transitionStart = nil
+            stopDisplayLink()
+            finishTransition()
+            return
+        }
+        transitionFrom = progress
+        transitionTo = target
+        transitionStart = CFAbsoluteTimeGetCurrent()
+        startDisplayLink()
+    }
+
+    private func startDisplayLink() {
+        guard displayLink == nil else { return }
+        let ticker = makeTicker()
+        ticker.start()
+        displayLink = ticker
+    }
+
+    private func stopDisplayLink() {
+        displayLink?.stop()
+        displayLink = nil
+    }
+
+    fileprivate func transitionTick() {
+        guard let start = transitionStart else {
+            stopDisplayLink()
+            return
+        }
+        let raw = duration > 0 ? (CFAbsoluteTimeGetCurrent() - start) / duration : 1.0
+        if raw >= 1.0 {
+            progress = transitionTo
+            transitionStart = nil
+            finishTransition()
+            stopDisplayLink()
+        } else {
+            progress = Interpolation.lerp(transitionFrom, transitionTo, easing.value(raw))
+        }
+        redrawAll()
+    }
+
+    private func finishTransition() {
+        if progress >= 1.0 && isOpen {
+            for panel in panels.values {
+                panel.contentView?.needsDisplay = true
+            }
+        } else if progress <= 0.0 && !isOpen {
+            for panel in panels.values {
+                (panel.contentView as? OverlayView)?.forgetDrawing()
+                panel.orderOut(nil)
+            }
+            stopDisplayLink()
+        }
+    }
+}

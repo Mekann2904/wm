@@ -80,6 +80,7 @@ WmCore	Contract	plugin	type	OverviewReveal	public struct OverviewReveal: Codable
 WmCore	Contract	plugin	var	OverviewReveal.activeReady	public var activeReady: Int
 WmCore	Contract	plugin	var	OverviewReveal.activeTotal	public var activeTotal: Int
 WmCore	Contract	plugin	var	OverviewReveal.afterMs	public var afterMs: Double
+WmCore	Contract	plugin	init	OverviewReveal.init	public init(monitor: MonitorId, afterMs: Double, timedOut: Bool, activeReady: Int, activeTotal: Int, ready: Int, wanted: Int)
 WmCore	Contract	plugin	var	OverviewReveal.monitor	public var monitor: MonitorId
 WmCore	Contract	plugin	var	OverviewReveal.ready	public var ready: Int
 WmCore	Contract	plugin	var	OverviewReveal.timedOut	public var timedOut: Bool
@@ -419,6 +420,7 @@ WmCore	Model	plugin	let	OverviewModel.SidebarLayout.Slice.scale	public let scale
 WmCore	Model	plugin	init	OverviewModel.SidebarLayout.init	public init(main: Box, slices: [Slice])
 WmCore	Model	plugin	let	OverviewModel.SidebarLayout.main	public let main: Box
 WmCore	Model	plugin	let	OverviewModel.SidebarLayout.slices	public let slices: [Slice]
+WmCore	Model	plugin	func	OverviewModel.contentBox	public static func contentBox(of frame: Box, in area: Box, viewport: Double) -> Box
 WmCore	Model	plugin	func	OverviewModel.contentCard	public static func contentCard(_ workspaceCard: Box, _ workspaceHeight: Double, _ contentWidth: Double, _ insets: ContentInsets) -> Box
 WmCore	Model	plugin	let	OverviewModel.defaultSidebarFraction	public static let defaultSidebarFraction: Double = 0.3
 WmCore	Model	plugin	func	OverviewModel.fitContent	public static func fitContent(_ workspaceCard: Box, _ workspaceHeight: Double, _ contentWidth: Double) -> ContentTransform
@@ -506,6 +508,22 @@ WmCore	Spaces	plugin	func	WorkspaceStore.setActiveWorkspace	public func setActiv
 WmCore	Spaces	plugin	func	WorkspaceStore.workspace	public func workspace(id: Int, for monitor: MonitorId) -> Workspace?
 WmCore	Spaces	plugin	func	WorkspaceStore.workspaceIDs	public func workspaceIDs(for monitor: MonitorId) -> [Int]
 WmCore	Spaces	plugin	func	WorkspaceStore.workspaces	public func workspaces(for monitor: MonitorId) -> [Workspace]
+WmCore	Support	plugin	type	BorderDrawing	public enum BorderDrawing
+WmCore	Support	plugin	type	BorderDrawing.BorderBand	public struct BorderBand: Equatable
+WmCore	Support	plugin	var	BorderDrawing.BorderBand.end	public var end: CGPoint
+WmCore	Support	plugin	func	BorderDrawing.BorderBand.gradientEnds	public func gradientEnds(in bounds: CGRect) -> (start: CGPoint, end: CGPoint)
+WmCore	Support	plugin	var	BorderDrawing.BorderBand.inner	public var inner: CGRect
+WmCore	Support	plugin	var	BorderDrawing.BorderBand.innerRadius	public var innerRadius: CGFloat
+WmCore	Support	plugin	func	BorderDrawing.BorderBand.of	public static func of(_ border: Config.BorderConfig, radius: Double, scale: Double, rect: CGRect) -> BorderBand?
+WmCore	Support	plugin	var	BorderDrawing.BorderBand.outer	public var outer: CGRect
+WmCore	Support	plugin	var	BorderDrawing.BorderBand.outerRadius	public var outerRadius: CGFloat
+WmCore	Support	plugin	func	BorderDrawing.BorderBand.path	public func path() -> CGPath
+WmCore	Support	plugin	var	BorderDrawing.BorderBand.start	public var start: CGPoint
+WmCore	Support	plugin	func	BorderDrawing.borderWidth	public static func borderWidth(size: Double, scale: Double) -> CGFloat
+WmCore	Support	plugin	func	BorderDrawing.color	public static func color(_ hex: String) -> NSColor?
+WmCore	Support	plugin	func	BorderDrawing.cornerRadius	public static func cornerRadius(radius: Double, scale: Double) -> CGFloat
+WmCore	Support	plugin	func	BorderDrawing.drawBorder	public static func drawBorder(_ border: Config.BorderConfig, active: Bool, radius: Double, scale: Double, in context: CGContext, rect: CGRect)
+WmCore	Support	plugin	func	BorderDrawing.gradientStops	public static func gradientStops(from first: NSColor, to second: NSColor, count: Int) -> [(color: CGColor, location: CGFloat)]
 WmCore	Support	plugin	type	Config	public struct Config: Equatable
 WmCore	Support	plugin	type	Config.BorderConfig	public struct BorderConfig: Equatable
 WmCore	Support	plugin	var	Config.BorderConfig.activeAngle	public var activeAngle: Double = 45
@@ -583,7 +601,7 @@ WmCore	Support	plugin	init	Ipc.Server.init	public init(handler: @escaping (Reque
 WmCore	Support	plugin	func	Ipc.Server.start	public func start() -> Bool
 WmCore	Support	plugin	func	Ipc.Server.stop	public func stop()
 WmCore	Support	plugin	func	Ipc.ensureDirectory	public static func ensureDirectory()
-WmCore	Support	plugin	let	Ipc.movedCommandNames	public static let movedCommandNames: Set<String> = [ "fullscreen", "measure-corners", "zen", ]
+WmCore	Support	plugin	let	Ipc.movedCommandNames	public static let movedCommandNames: Set<String> = [ "fullscreen", "measure-corners", "zen", "overview", ]
 WmCore	Support	plugin	func	Ipc.parseArguments	public static func parseArguments(_ arguments: [String], pluginCommands: Set<String> = []) -> Request?
 WmCore	Support	plugin	func	Ipc.send	public static func send(_ request: Request, timeout: Double = 2.0) throws -> Response
 WmCore	Support	plugin	var	Ipc.socketPath	public static var socketPath: String
@@ -593,20 +611,6 @@ WmCore	Support	plugin	init	Observers.init	public init()
 WmCore	Support	plugin	type	ObserversOf	public final class ObserversOf<Value>
 WmCore	Support	plugin	func	ObserversOf.add	public func add(_ body: @escaping (Value) -> Void)
 WmCore	Support	plugin	init	ObserversOf.init	public init()
-WmCore	Support	plugin	type	OverviewAppearance	public enum OverviewAppearance
-WmCore	Support	plugin	type	OverviewAppearance.BorderBand	public struct BorderBand: Equatable
-WmCore	Support	plugin	var	OverviewAppearance.BorderBand.end	public var end: CGPoint
-WmCore	Support	plugin	func	OverviewAppearance.BorderBand.gradientEnds	public func gradientEnds(in bounds: CGRect) -> (start: CGPoint, end: CGPoint)
-WmCore	Support	plugin	var	OverviewAppearance.BorderBand.inner	public var inner: CGRect
-WmCore	Support	plugin	var	OverviewAppearance.BorderBand.innerRadius	public var innerRadius: CGFloat
-WmCore	Support	plugin	func	OverviewAppearance.BorderBand.of	public static func of(_ border: Config.BorderConfig, radius: Double, scale: Double, rect: CGRect) -> BorderBand?
-WmCore	Support	plugin	var	OverviewAppearance.BorderBand.outer	public var outer: CGRect
-WmCore	Support	plugin	var	OverviewAppearance.BorderBand.outerRadius	public var outerRadius: CGFloat
-WmCore	Support	plugin	func	OverviewAppearance.BorderBand.path	public func path() -> CGPath
-WmCore	Support	plugin	var	OverviewAppearance.BorderBand.start	public var start: CGPoint
-WmCore	Support	plugin	func	OverviewAppearance.color	public static func color(_ hex: String) -> NSColor?
-WmCore	Support	plugin	func	OverviewAppearance.drawBorder	public static func drawBorder(_ border: Config.BorderConfig, active: Bool, radius: Double, scale: Double, in context: CGContext, rect: CGRect)
-WmCore	Support	plugin	func	OverviewAppearance.gradientStops	public static func gradientStops(from first: NSColor, to second: NSColor, count: Int) -> [(color: CGColor, location: CGFloat)]
 WmCore	Support	plugin	type	PluginSettings	public final class PluginSettings
 WmCore	Support	plugin	func	PluginSettings.bool	public func bool(_ key: String, default fallback: Bool) -> Bool
 WmCore	Support	plugin	func	PluginSettings.double	public func double(_ key: String, default fallback: Double) -> Double
@@ -686,6 +690,10 @@ WmCore	Windows	plugin	let	NewWindowDraft.windowID	public let windowID: WindowId
 WmCore	Windows	plugin	type	OverviewCapture	public protocol OverviewCapture: AnyObject
 WmCore	Windows	plugin	func	OverviewCapture.image	func image() -> CGImage?
 WmCore	Windows	plugin	func	OverviewCapture.withImage	func withImage<T>(_ body: (CGImage) -> T) -> T?
+WmCore	Windows	plugin	type	PermissionBroker	public enum PermissionBroker
+WmCore	Windows	plugin	type	PermissionBroker.Permission	public enum Permission: String, Codable, CaseIterable
+WmCore	Windows	plugin	func	PermissionBroker.line	public static func line(for permission: Permission) -> String
+WmCore	Windows	plugin	func	PermissionBroker.presentGrantFlow	public static func presentGrantFlow(for permission: Permission)
 WmCore	Windows	plugin	type	SessionEvent	public enum SessionEvent
 WmCore	Windows	plugin	type	TilingMode	public enum TilingMode: String, Codable
 WmCore	Windows	plugin	type	WindowCatalog	public final class WindowCatalog
@@ -731,6 +739,22 @@ WmCore	Windows	plugin	var	WindowRecord.tilingMode	public var tilingMode: TilingM
 WmCore	Windows	plugin	var	WindowRecord.title	public var title: String
 WmCore	Windows	plugin	let	WindowRecord.windowID	public let windowID: WindowId
 WmCore	Windows	plugin	var	WindowRecord.writeFailures	public var writeFailures: Int = 0
+WmSelfTests	WmSelfTests	plugin	type	BenchKernel	public final class BenchKernel
+WmSelfTests	WmSelfTests	plugin	type	BenchKernel.ScanScript	public final class ScanScript
+WmSelfTests	WmSelfTests	plugin	var	BenchKernel.ScanScript.ids	public var ids: Set<WindowId> = []
+WmSelfTests	WmSelfTests	plugin	var	BenchKernel.ScanScript.updates	public var updates: [WindowId: Box] = [:]
+WmSelfTests	WmSelfTests	plugin	let	BenchKernel.all	public let all: [WindowId]
+WmSelfTests	WmSelfTests	plugin	var	BenchKernel.configuration	public var configuration: Config
+WmSelfTests	WmSelfTests	plugin	let	BenchKernel.engine	public let engine: Engine
+WmSelfTests	WmSelfTests	plugin	let	BenchKernel.host	public let host: any PluginHost
+WmSelfTests	WmSelfTests	plugin	init	BenchKernel.init	public convenience init(windows: Int, monitors: [MonitorInfo]? = nil)
+WmSelfTests	WmSelfTests	plugin	init	BenchKernel.init	public convenience init(windows: Int, monitors: [MonitorInfo]? = nil, slowWallpaperDecodeSeconds seconds: Double)
+WmSelfTests	WmSelfTests	plugin	init	BenchKernel.init	public init(windows: Int, monitors: [MonitorInfo]? = nil, wallpaperDecode: @escaping (URL, CGSize) -> CGImage?)
+WmSelfTests	WmSelfTests	plugin	let	BenchKernel.nudge	public let nudge: WindowRecord
+WmSelfTests	WmSelfTests	plugin	func	BenchKernel.pointer	public func pointer(at point: Point)
+WmSelfTests	WmSelfTests	plugin	func	BenchKernel.reconcile	public func reconcile()
+WmSelfTests	WmSelfTests	plugin	let	BenchKernel.script	public let script = ScanScript()
+WmSelfTests	WmSelfTests	plugin	var	BenchKernel.wallpaperDecodes	public var wallpaperDecodes: String
 WmSelfTests	WmSelfTests	plugin	type	DropTargetKernelFixture	public final class DropTargetKernelFixture
 WmSelfTests	WmSelfTests	plugin	func	DropTargetKernelFixture.cancel	public func cancel()
 WmSelfTests	WmSelfTests	plugin	func	DropTargetKernelFixture.drag	public func drag(_ window: WindowId)
@@ -846,15 +870,21 @@ WmSelfTests	WmSelfTests	plugin	type	OverviewKernelFixture	public final class Ove
 WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.activeWorkspaceID	public func activeWorkspaceID() -> Int
 WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.captureFrameArrives	public func captureFrameArrives(_ id: WindowId)
 WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.claim	@discardableResult public func claim(_ outlet: any OverviewPresenting) -> (any OverviewSource)?
+WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.closeTiled	public func closeTiled(_ window: WindowId, focusing focus: WindowId?)
+WmSelfTests	WmSelfTests	plugin	var	OverviewKernelFixture.configuration	public var configuration: Config
+WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.detach	public func detach(_ display: MonitorInfo)
 WmSelfTests	WmSelfTests	plugin	let	OverviewKernelFixture.host	public let host: any PluginHost
-WmSelfTests	WmSelfTests	plugin	init	OverviewKernelFixture.init	public init()
+WmSelfTests	WmSelfTests	plugin	init	OverviewKernelFixture.init	public convenience init()
+WmSelfTests	WmSelfTests	plugin	init	OverviewKernelFixture.init	public init(displays: [(info: MonitorInfo, columns: [[WindowId]])], pointer: Point)
 WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.lose	public func lose(_ window: WindowId)
 WmSelfTests	WmSelfTests	plugin	let	OverviewKernelFixture.monitor	public let monitor: MonitorInfo
+WmSelfTests	WmSelfTests	plugin	let	OverviewKernelFixture.monitors	public let monitors: [MonitorInfo]
 WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.rebuildContext	public func rebuildContext()
+WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.reload	public func reload(_ config: Config)
 WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.reloadConfiguration	public func reloadConfiguration()
 WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.restore	public func restore()
 WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.switchWorkspace	public func switchWorkspace(to id: Int)
-WmSelfTests	WmSelfTests	plugin	let	OverviewKernelFixture.windows	public let windows: [WindowId]
+WmSelfTests	WmSelfTests	plugin	var	OverviewKernelFixture.windows	public private(set) var windows: [WindowId]
 WmSelfTests	WmSelfTests	plugin	type	PluginBench	public struct PluginBench
 WmSelfTests	WmSelfTests	plugin	let	PluginBench.argument	public let argument: String
 WmSelfTests	WmSelfTests	plugin	init	PluginBench.init	public init(_ argument: String, _ run: @escaping ([String]) -> Int32)

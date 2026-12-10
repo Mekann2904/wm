@@ -391,8 +391,8 @@ private func ringClipRendering(_ test: inout SelfTest) {
         "and ends at its second colour on the right edge"
     )
 
-    let stops = OverviewAppearance.gradientStops(
-        from: OverviewAppearance.color("#7aa2f7")!, to: OverviewAppearance.color("#bb9af7")!, count: 5
+    let stops = BorderDrawing.gradientStops(
+        from: BorderDrawing.color("#7aa2f7")!, to: BorderDrawing.color("#bb9af7")!, count: 5
     )
     if let middle = stops[2].color.components, stops.count == 5 {
         test.check(
@@ -404,7 +404,7 @@ private func ringClipRendering(_ test: inout SelfTest) {
     }
 
     // The blend a layer draws from these ends reads, at any pixel, where the drawing's does.
-    if let band = OverviewAppearance.BorderBand.of(
+    if let band = BorderDrawing.BorderBand.of(
         Config.BorderConfig(), radius: 10, scale: 1,
         rect: CGRect(x: 14, y: 14, width: 1250, height: 540)
     ) {

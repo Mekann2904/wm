@@ -43,6 +43,7 @@ features+=$'transitions\tTransitions\\.(TransitionController|WorkspaceSlideProxy
 features+=$'input-profile\tInputProfile\t-\n'
 features+=$'measure-corners\tCornerMeasurement\tmeasure-corners\n'
 features+=$'maximize\tMaximize\\.(MaximizePins|Feature)\tfullscreen\n'
+features+=$'overview\tOverview\\.(OverviewCoordinator|OverlayPanel)\toverview\n'
 features+=$'zen\tZen\\.(ZenPins|ZenRules|Feature)\tzen'
 missing=0
 while IFS=$'\t' read -r name symbols command; do
@@ -92,8 +93,21 @@ if (( missing )); then
 fi
 sizes=""
 for name in bare full external; do
-  size=$(wc -c < "${!name}/bin/$program")
+  size=$(( $(wc -c < "${!name}/bin/$program") ))
   sizes+=" $name=$size"
 done
-echo "minimal core matrix: PASS (8 features out of the plugin-free binary and into the default one; fullscreen, zen and measure-corners refused by the plugin-free binary and listed once by the default one; the external plugin listed only by its build; the bar program listed only with a plugin; no shipped binary carries the self-test module;$sizes B)"
+feature_count=$(grep -c . <<< "$features")
+moved=()
+while IFS=$'\t' read -r _name _symbols command; do
+  [[ "$command" != - ]] && moved+=("$command")
+done <<< "$features"
+listed=
+for command in "${moved[@]}"; do
+  listed+="${listed:+, }$command"
+done
+if (( ${#moved[@]} > 1 )); then
+  last=${moved[-1]}
+  listed="${listed%, "$last"} and $last"
+fi
+echo "minimal core matrix: PASS ($feature_count features out of the plugin-free binary and into the default one; $listed refused by the plugin-free binary and listed once by the default one; the external plugin listed only by its build; the bar program listed only with a plugin; no shipped binary carries the self-test module;$sizes B)"
 exit 0

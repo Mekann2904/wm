@@ -56,7 +56,79 @@ private final class StaysOpenOutlet: OverviewPresenting {
     func workspaceChanged(monitorID: MonitorId) { workspaceChanges.append(monitorID) }
 }
 
+/// A plugin that may claim the overview and records what the daemon routes to it.
+private final class ClaimantPlugin: WmPlugin, OverviewPresenting {
+    static var claimsOverview = true
+    static let commands = [PluginCommandSpec(usage: "overview <toggle|on|off>") { plugin, arguments in
+        guard let plugin = plugin as? ClaimantPlugin else { return .failure("overview: plugin mismatch") }
+        plugin.performed.append(arguments)
+        return .success()
+    }]
+
+    var performed: [[String]] = []
+    var closes = 0
+
+    init(context: PluginContext) {
+        if Self.claimsOverview { _ = context.host.claim(overview: self) }
+    }
+
+    func start() {}
+
+    func stop() { close(immediate: true) }
+
+    var isOpen: Bool { false }
+
+    func close(immediate _: Bool) { closes += 1 }
+
+    func refresh() {}
+
+    func contextWillChange(on _: MonitorId) {}
+
+    func workspaceChanged(monitorID _: MonitorId) {}
+}
+
 extension SelfTest {
+    /// The kernel has no overview of its own: the daemon links the top-edge zone to whoever
+    /// claims the role and routes `overview` there, and a build without a claimant has neither.
+    mutating func overviewRoleIsTheDaemonsToLink() {
+        let monitor = Self.isolatedDisplay(940, x: 109_000)
+        let bare = DaemonDelegate(load: ConfigLoad(), configPath: "", monitors: [monitor])
+        check(bare.engine.overlay == nil && !bare.input.overviewLinked,
+              "a daemon with no claimant holds no overview and links no zone")
+        let refused = bare.perform(Ipc.Request(command: "overview", args: ["toggle"]))
+        check(!refused.ok && refused.error?.contains("unknown command") == true,
+              "and `overview` is no command of its own")
+        ClaimantPlugin.claimsOverview = false
+        let silent = DaemonDelegate(
+            load: ConfigLoad(), configPath: "", plugins: [("claimant", ClaimantPlugin.self, nil)],
+            monitors: [monitor])
+        check(silent.engine.overlay == nil && !silent.input.overviewLinked,
+              "a plugin that does not claim links nothing")
+        ClaimantPlugin.claimsOverview = true
+        let linked = DaemonDelegate(
+            load: ConfigLoad(), configPath: "", plugins: [("claimant", ClaimantPlugin.self, nil)],
+            monitors: [monitor])
+        guard let claimant = linked.plugins.first?.plugin as? ClaimantPlugin else {
+            return check(false, "the daemon builds the plugin")
+        }
+        check(linked.engine.overlay === claimant && linked.input.overviewLinked,
+              "the claimant is the kernel's outlet and the zone is linked")
+        let routed = linked.perform(Ipc.Request(command: "overview", args: ["toggle"]))
+        check(routed.ok && claimant.performed == [["toggle"]], "`overview` reaches the claimant's command")
+        linked.engine.shutdownRestore()
+        check(claimant.closes == 1, "the kernel's restore closes the outlet once, through the claimant")
+        var second: DaemonDelegate?
+        let lines = capturedStderr {
+            second = DaemonDelegate(
+                load: ConfigLoad(), configPath: "",
+                plugins: [("first", ClaimantPlugin.self, nil), ("second", ClaimantPlugin.self, nil)],
+                monitors: [monitor])
+        }
+        let holders = second?.plugins.compactMap { $0.plugin as? ClaimantPlugin } ?? []
+        check(holders.count == 2 && second?.engine.overlay === holders.first && lines.contains {
+            $0.contains("ClaimantPlugin") && $0.contains("cannot claim the overview")
+        }, "a second claimant in one build is refused by type name on stderr and the first keeps the role")
+    }
     /// The `overview` object of a status JSON.
     private static func statusOverview(_ json: String) -> [String: Any]? {
         guard let data = json.data(using: .utf8),

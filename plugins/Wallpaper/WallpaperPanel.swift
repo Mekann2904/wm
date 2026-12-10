@@ -539,7 +539,7 @@ final class WallpaperPanelView: NSView {
                 )
                 context.fillPath()
             }
-            OverviewAppearance.drawBorder(
+            BorderDrawing.drawBorder(
                 border,
                 active: current,
                 radius: 8,

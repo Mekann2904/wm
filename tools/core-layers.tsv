@@ -10,17 +10,17 @@ Sources/WmCore/Contract/Extension.swift	API		yes	plugin entry protocol and the h
 Sources/WmCore/Contract/Hold.swift	API		yes	hold registration values	-
 Sources/WmCore/Contract/KeyNames.swift	API		yes	key-code names	-
 Sources/WmCore/Contract/LayoutOverride.swift	API		yes	layout override provider protocol and its pins	-
-Sources/WmCore/Contract/Overview.swift	API		yes	the overview's seam: the outlet the kernel calls, the status values, the source the overview reads	U8
+Sources/WmCore/Contract/Overview.swift	API		yes	the overview's seam: the outlet the kernel calls, the status values, the source the overview reads	-
 Sources/WmCore/Contract/Parking.swift	API		yes	parked-window values	-
 Sources/WmCore/Contract/Plugin.swift	API		yes	plugin lifecycle protocols, claims, decoration hooks	-
 Sources/WmCore/Contract/Pointer.swift	API		yes	pointer registration values	-
 Sources/WmCore/Contract/Transition.swift	API		yes	transition port: the operation's frame scope, publication, slide, cover	-
 Sources/WmCore/Contract/WindowDecoration.swift	API		yes	decoration provider protocol and its values	-
 Sources/WmCore/Daemon/App.swift	L5		no	entry that names the daemon delegate	-
-Sources/WmCore/Daemon/DaemonMain.swift	L5	L4	no	keep composition, registration and start; split the start decisions of features (strip, side panel)	U8
+Sources/WmCore/Daemon/DaemonMain.swift	L5	L4	no	keep composition, registration and start; split the start decisions of features (strip, side panel)	later
 Sources/WmCore/Daemon/Invocation.swift	L5		no	how the daemon was invoked	-
 Sources/WmCore/Engine/CornerRadius.swift	L3		no	corner-radius policy of the theme	-
-Sources/WmCore/Engine/Engine.swift	L1	L4	no	keep state and operation arbitration; split the start and control of features	U8
+Sources/WmCore/Engine/Engine.swift	L1	L4	no	keep state and operation arbitration; split the start and control of features	later
 Sources/WmCore/Engine/EngineAdmission.swift	L1		no	which windows the layout admits	-
 Sources/WmCore/Engine/EngineAudit.swift	L1		no	audit findings of the engine state	-
 Sources/WmCore/Engine/EngineContextWork.swift	L1		no	work scoped to a workspace context	-
@@ -36,12 +36,12 @@ Sources/WmCore/Engine/EngineMutation.swift	L1		no	mutation entry points	-
 Sources/WmCore/Engine/EngineNativeFullscreen.swift	L1		no	native fullscreen consistency	-
 Sources/WmCore/Engine/EngineNavigation.swift	L1	L3	no	keep workspace operations; split the choice of the move target	later
 Sources/WmCore/Engine/EngineOverview.swift	L4		no	overview feature in the engine: the snapshot, the drops, the selection, the answer to the overview's reads	-
-Sources/WmCore/Engine/EnginePanel.swift	L1	L4	no	keep window ownership and consistency; split the panel behavior	U8
+Sources/WmCore/Engine/EnginePanel.swift	L1	L4	no	keep window ownership and consistency; split the panel behavior	later
 Sources/WmCore/Engine/EnginePersistence.swift	L1		no	state persistence consistency	-
 Sources/WmCore/Engine/EnginePins.swift	L1	L3	no	keep pin ownership and state consistency; split the decision to apply a pin	U6
 Sources/WmCore/Engine/EnginePlacement.swift	L1		no	placement of a window into the layout	-
 Sources/WmCore/Engine/EnginePublication.swift	L1		no	publishing frames and layout state	-
-Sources/WmCore/Engine/EngineReconcile.swift	L1	L4	no	keep state comparison and recovery; split the exceptions of features	U8
+Sources/WmCore/Engine/EngineReconcile.swift	L1	L4	no	keep state comparison and recovery; split the exceptions of features	later
 Sources/WmCore/Engine/EngineRecovery.swift	L1		no	recovery of lost state	-
 Sources/WmCore/Engine/EngineSelection.swift	L1	L3	no	keep selection state consistency; split the selection target choice	U6
 Sources/WmCore/Engine/EngineSlide.swift	L1		no	transition operation lifecycle: begin, end, deadline, stop	-
@@ -82,22 +82,20 @@ Sources/WmCore/Support/InteractionLatencyPolicy.swift	L1		no	latency policy of i
 Sources/WmCore/Support/Ipc.swift	L5		no	the IPC socket, server and command names	-
 Sources/WmCore/Support/IpcMessage.swift	API		yes	the IPC name, its request and its answer	-
 Sources/WmCore/Support/Observers.swift	L1		no	observer tokens	-
-Sources/WmCore/Support/OverviewAppearance.swift	L2		no	appearance values of the overview	U7
+Sources/WmCore/Support/BorderDrawing.swift	L2		no	the border two plugins draw around a preview	-
 Sources/WmCore/Support/PluginSettings.swift	API		yes	settings of one plugin	-
 Sources/WmCore/Support/PluginState.swift	API		yes	state values shared with the CLI	-
 Sources/WmCore/Support/SettingsDocument.swift	API		yes	the loaded settings and their issues, handed to the composition and to plugins	-
 Sources/WmCore/Support/SingleInstance.swift	L5		no	single-instance lock of the daemon	-
 Sources/WmCore/Support/Trace.swift	L1		no	trace recording	-
 Sources/WmCore/Support/WallpaperCache.swift	L2		no	wallpaper cache component	-
-Sources/WmCore/UI/DisplayTicker.swift	L0		no	display refresh ticker	-
 Sources/WmCore/UI/InputController.swift	L0	L5	no	keep input acquisition and normalization; split the mapping of input to operations	later
 Sources/WmCore/UI/KeyMap.swift	L0		no	key-code mapping	-
 Sources/WmCore/UI/OptionTapWatch.swift	L0		no	option-tap watch	-
-Sources/WmCore/UI/Overlay.swift	L2	L1	no	the overview's panels and drawing	U8
-Sources/WmCore/UI/SidePanelButton.swift	L2		no	side-panel strip button component	U8
+Sources/WmCore/UI/SidePanelButton.swift	L2		no	side-panel strip button component	later
 Sources/WmCore/Windows/AXKernel.swift	L0	L1	no	keep AX operations and observation; split the WM state judgment	later
 Sources/WmCore/Windows/Capture.swift	L0		no	window capture	-
-Sources/WmCore/Windows/OverviewCapture.swift	API		yes	a window's picture stream, as the overview draws it	U8
+Sources/WmCore/Windows/OverviewCapture.swift	API		yes	a window's picture stream, as the overview draws it	-
 Sources/WmCore/Windows/PermissionBroker.swift	L0		no	permission requests	-
 Sources/WmCore/Windows/WindowCatalog.swift	L1		no	window catalog and ownership	U6
 Sources/WmCore/Windows/WindowObserver.swift	L0		no	window observation	-

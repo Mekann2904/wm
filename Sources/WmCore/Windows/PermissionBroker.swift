@@ -2,8 +2,8 @@ import AppKit
 import Darwin
 import Foundation
 
-enum PermissionBroker {
-    enum Permission: String, Codable, CaseIterable {
+public enum PermissionBroker {
+    public enum Permission: String, Codable, CaseIterable {
         case accessibility
         case screenRecording
 
@@ -58,7 +58,7 @@ enum PermissionBroker {
         Permission.allCases.filter { !granted($0) }.map(line)
     }
 
-    static func line(for permission: Permission) -> String {
+    public static func line(for permission: Permission) -> String {
         let pane = "System Settings > Privacy & Security > \(permission.paneTitle)"
         guard let host = current else {
             return "\(permission.rawValue) is missing: this daemon runs without a broker app, so allow it"
@@ -70,7 +70,7 @@ enum PermissionBroker {
 
     private static var presented: Set<Permission> = []
 
-    static func presentGrantFlow(for permission: Permission) {
+    public static func presentGrantFlow(for permission: Permission) {
         guard presented.insert(permission).inserted else { return }
         if let url = permission.paneURL {
             NSWorkspace.shared.open(url)

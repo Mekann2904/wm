@@ -137,6 +137,12 @@ lib.modules.evalModules {
                 };
                 default = { };
               };
+              overview = mkOption {
+                type = types.submodule {
+                  options = { };
+                };
+                default = { };
+              };
               transitions = mkOption {
                 type = types.submodule {
                   options = { };

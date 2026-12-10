@@ -1,0 +1,519 @@
+import AppKit
+import CoreGraphics
+import Foundation
+
+import WmCore
+
+
+final class OverlayPanel: NSPanel {
+    private weak var coordinator: OverviewCoordinator?
+    private let monitorID: MonitorId
+
+    init(coordinator: OverviewCoordinator, monitorID: MonitorId) {
+        self.coordinator = coordinator
+        self.monitorID = monitorID
+
+        super.init(
+            contentRect: .zero,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+
+        isOpaque = false
+        backgroundColor = .clear
+        level = .screenSaver
+        ignoresMouseEvents = false
+        hasShadow = false
+        hidesOnDeactivate = false
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        // The overlay shows SDR content only; an extended-range backing store on the built-in
+        // display would cost 16 MB per panel and run every draw through the RGBAf16 paths.
+        colorSpace = .sRGB
+
+        let view = OverlayView(coordinator: coordinator, monitorID: monitorID)
+        contentView = view
+    }
+
+    override var canBecomeKey: Bool { true }
+
+    func resetTransientState() {
+        (contentView as? OverlayView)?.resetInteraction()
+    }
+}
+
+struct OverviewDragGesture {
+    private(set) var startPoint: Point?
+    private(set) var currentPoint: Point?
+
+    mutating func begin(at point: Point) {
+        startPoint = point
+        currentPoint = point
+    }
+
+    mutating func move(to point: Point) {
+        currentPoint = point
+    }
+
+    mutating func reset() {
+        startPoint = nil
+        currentPoint = nil
+    }
+
+    func shouldDrop(at releasePoint: Point, threshold: Double = 4) -> Bool {
+        guard let startPoint else { return false }
+        return abs(startPoint.x - releasePoint.x) > threshold
+            || abs(startPoint.y - releasePoint.y) > threshold
+    }
+}
+
+final class OverlayView: NSView {
+    private weak var coordinator: OverviewCoordinator?
+    private let monitorID: MonitorId
+    private var dragWindowID: WindowId?
+    private var dragGesture = OverviewDragGesture()
+    private var drawingHeld = false
+
+    init(coordinator: OverviewCoordinator, monitorID: MonitorId) {
+        self.coordinator = coordinator
+        self.monitorID = monitorID
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.contentsFormat = .RGBA8Uint
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("OverlayView is created programmatically")
+    }
+
+    func resetInteraction() {
+        dragWindowID = nil
+        dragGesture.reset()
+    }
+
+    /// CoreAnimation keeps what the view last drew, images included, until the view draws again:
+    /// nine seconds after a close the last thumbnails still held 7.8 MB and the draw ops 4 MB. One
+    /// empty draw right after the close lets them go; the panel is at alpha 0 and goes out at once.
+    func forgetDrawing() {
+        drawingHeld = true
+        needsDisplay = true
+        displayIfNeeded()
+        drawingHeld = false
+    }
+
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+    override var needsPanelToBecomeKey: Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard !drawingHeld else { return }
+        guard let coordinator else { return }
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+
+        drawDesktopBackground(context: context, progress: coordinator.progress)
+
+        guard let plan = coordinator.plan(for: monitorID) else { return }
+        guard let currentPlan = coordinator.currentPlan(for: monitorID) else { return }
+
+        let progress = CGFloat(coordinator.progress)
+        let centeredIndex = coordinator.centeredCardIndex(for: monitorID, in: plan.workspaces)
+
+        for (index, workspace) in plan.workspaces.enumerated() {
+            guard currentPlan.workspaceCards.indices.contains(index) else { continue }
+            let card = currentPlan.workspaceCards[index]
+            guard needsToDraw(CGRect(x: card.x, y: card.y, width: card.width, height: card.height)) else {
+                continue
+            }
+
+            drawWindows(workspace: workspace, index: index, card: card, plan: plan, context: context)
+        }
+
+        for slice in coordinator.sidebarSlices(for: monitorID) {
+            let frame = slice.frame
+            guard needsToDraw(CGRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height)) else {
+                continue
+            }
+            drawSidebarSlice(slice, context: context)
+        }
+
+        if let centeredIndex,
+            currentPlan.workspaceCards.indices.contains(centeredIndex) {
+            let card = currentPlan.workspaceCards[centeredIndex]
+            let cardRect = CGRect(x: card.x, y: card.y, width: card.width, height: card.height)
+            let radius = min(12, card.width * 0.03, card.height * 0.03)
+            let path = CGPath(
+                roundedRect: cardRect,
+                cornerWidth: radius,
+                cornerHeight: radius,
+                transform: nil
+            )
+            context.setStrokeColor(
+                NSColor.controlAccentColor.withAlphaComponent(0.45 * progress).cgColor
+            )
+            context.setLineWidth(2)
+            context.addPath(path)
+            context.strokePath()
+        }
+
+        if let selection = coordinator.selection, dragWindowID == nil,
+            let frame = coordinator.frameInOverview(id: selection)
+        {
+            BorderDrawing.drawBorder(
+                coordinator.config.border,
+                active: true,
+                radius: coordinator.source.cornerRadius(for: selection),
+                scale: coordinator.overviewScale(for: selection),
+                in: context,
+                rect: CGRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height)
+            )
+        }
+        if let dragWindowID, let dragPoint = dragGesture.currentPoint,
+            coordinator.placementPreview == nil
+        {
+            let size = coordinator.frameInOverview(id: dragWindowID) ?? Box(width: 120, height: 80)
+            let ghostRect = CGRect(
+                x: dragPoint.x - size.width / 2,
+                y: dragPoint.y - size.height / 2,
+                width: size.width,
+                height: size.height
+            )
+            let dragged = coordinator.source.capture(of: dragWindowID)
+            if let dragged, dragged.image() != nil {
+                dragged.withImage { image in
+                    context.saveGState()
+                    context.clip(to: ghostRect)
+                    context.translateBy(x: ghostRect.minX, y: ghostRect.maxY)
+                    context.scaleBy(x: 1, y: -1)
+                    context.setAlpha(0.7)
+                    context.interpolationQuality = .high
+                    context.draw(
+                        image,
+                        in: CGRect(x: 0, y: 0, width: ghostRect.width, height: ghostRect.height)
+                    )
+                    context.restoreGState()
+                }
+            } else {
+                context.setFillColor(NSColor.white.withAlphaComponent(0.2).cgColor)
+                context.fill(ghostRect)
+            }
+            BorderDrawing.drawBorder(
+                coordinator.config.border,
+                active: true,
+                radius: coordinator.source.cornerRadius(for: dragWindowID),
+                scale: coordinator.overviewScale(for: dragWindowID),
+                in: context,
+                rect: ghostRect
+            )
+        }
+    }
+
+    private func drawDesktopBackground(context: CGContext, progress: Double) {
+        let image = window?.screen.flatMap { coordinator?.desktopImage(for: $0) }
+        OverviewAppearance.drawBackdrop(
+            image,
+            in: bounds,
+            backingScale: window?.backingScaleFactor ?? 1,
+            progress: progress,
+            context: context
+        )
+    }
+
+    private func drawSidebarSlice(
+        _ slice: OverviewModel.SidebarLayout.Slice,
+        context: CGContext
+    ) {
+        guard let coordinator else { return }
+        let frame = CGRect(
+            x: slice.frame.x, y: slice.frame.y,
+            width: slice.frame.width, height: slice.frame.height
+        )
+        let path = CGPath(roundedRect: frame, cornerWidth: 10, cornerHeight: 10, transform: nil)
+        let fill: NSColor
+        if let c = Config.rgbaHex(coordinator.config.overviewSidebarBackground) {
+            fill = NSColor(
+                srgbRed: CGFloat(c.red),
+                green: CGFloat(c.green),
+                blue: CGFloat(c.blue),
+                alpha: 0.92
+            )
+        } else {
+            fill = NSColor.black.withAlphaComponent(0.85)
+        }
+        context.saveGState()
+        context.addPath(path)
+        context.clip()
+        context.setFillColor(fill.cgColor)
+        context.fill(frame)
+        context.restoreGState()
+        context.setStrokeColor(NSColor.white.withAlphaComponent(0.12).cgColor)
+        context.setLineWidth(1)
+        context.addPath(path)
+        context.strokePath()
+
+        let ordinal = (coordinator.host.monitors.firstIndex { $0.id == slice.monitor.id } ?? 0) + 1
+        let label = "Display \(ordinal)" as NSString
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
+            .foregroundColor: NSColor.labelColor.withAlphaComponent(0.85),
+        ]
+        let size = label.size(withAttributes: attributes)
+        label.draw(
+            at: NSPoint(
+                x: frame.midX - size.width / 2,
+                y: slice.frame.y + (20 - size.height) / 2
+            ),
+            withAttributes: attributes
+        )
+
+        guard let plan = coordinator.plan(for: slice.monitor.id),
+            let current = coordinator.currentPlan(for: slice.monitor.id)
+        else { return }
+        for (index, card) in current.workspaceCards.enumerated() {
+            guard plan.workspaces.indices.contains(index) else { continue }
+            let miniCard = OverviewModel.sidebarRectFromLocal(card, slice: slice)
+            drawWindows(
+                workspace: plan.workspaces[index],
+                index: index,
+                card: miniCard,
+                plan: plan,
+                context: context
+            )
+        }
+        if let centered = coordinator.centeredCardIndex(for: slice.monitor.id, in: plan.workspaces),
+            current.workspaceCards.indices.contains(centered)
+        {
+            let card = OverviewModel.sidebarRectFromLocal(current.workspaceCards[centered], slice: slice)
+            let cardRect = CGRect(x: card.x, y: card.y, width: card.width, height: card.height)
+            let radius = min(12, card.width * 0.03, card.height * 0.03)
+            let highlight = CGPath(roundedRect: cardRect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+            context.setStrokeColor(NSColor.controlAccentColor.withAlphaComponent(0.45).cgColor)
+            context.setLineWidth(1.5)
+            context.addPath(highlight)
+            context.strokePath()
+        }
+    }
+
+    private func drawWindows(
+        workspace: OverviewWorkspace,
+        index: Int,
+        card: Box,
+        plan: OverviewCoordinator.MonitorPlan,
+        context: CGContext
+    ) {
+        guard let coordinator else { return }
+        let height = coordinator.source.tilingArea(for: plan.monitor).height
+        let plannedContentWidth = { (geometry: Geometry) -> Double in
+            max(geometry.contentWidth, coordinator.source.tilingArea(for: plan.monitor).width)
+        }
+
+        func drawBox(_ logical: Box, id: WindowId, contentWidth: Double) {
+            let mapped = OverviewModel.mapContentBox(card, height, contentWidth, logical)
+            let rect = CGRect(x: mapped.x, y: mapped.y, width: mapped.width, height: mapped.height)
+
+            let capture = coordinator.source.capture(of: id)
+            if let capture, capture.image() != nil {
+                capture.withImage { image in
+                    context.saveGState()
+                    context.clip(to: rect)
+                    context.translateBy(x: rect.minX, y: rect.maxY)
+                    context.scaleBy(x: 1, y: -1)
+                    context.interpolationQuality = .high
+                    context.draw(
+                        image,
+                        in: CGRect(x: 0, y: 0, width: rect.width, height: rect.height)
+                    )
+                    context.restoreGState()
+                }
+            } else {
+                context.setFillColor(NSColor(calibratedWhite: 0.75, alpha: 0.15).cgColor)
+                context.fill(rect)
+            }
+            BorderDrawing.drawBorder(
+                coordinator.config.border,
+                active: coordinator.activePreviewID(for: plan.monitor.id) == id,
+                radius: coordinator.source.cornerRadius(for: id),
+                scale: logical.width > 0 ? mapped.width / logical.width : 1,
+                in: context,
+                rect: rect
+            )
+        }
+
+        func drawPreviewFrame(_ logical: Box, contentWidth: Double) {
+            let mapped = OverviewModel.mapContentBox(card, height, contentWidth, logical)
+            let rect = CGRect(x: mapped.x, y: mapped.y, width: mapped.width, height: mapped.height)
+            let accent = BorderDrawing.color(coordinator.config.border.activeColor)
+                ?? .controlAccentColor
+            context.setFillColor(accent.withAlphaComponent(0.16).cgColor)
+            context.fill(rect)
+            context.setStrokeColor(accent.withAlphaComponent(0.95).cgColor)
+            context.setLineWidth(4)
+            context.stroke(rect)
+        }
+
+        func drawFloating(excluding excluded: WindowId?) {
+            for (id, box) in workspace.floatingBoxes where id != excluded {
+                drawBox(box, id: id, contentWidth: workspace.contentWidth)
+            }
+        }
+
+        func drawMaximized(excluding excluded: WindowId?) {
+            guard let pinned = workspace.pinned,
+                pinned != excluded,
+                let box = workspace.tiledBoxes[pinned]
+            else { return }
+            drawBox(box, id: pinned, contentWidth: workspace.contentWidth)
+        }
+
+        func drawPlannedMaximized(
+            monitor: MonitorInfo,
+            workspaceIndex: Int,
+            viewport: Double,
+            excluding excluded: WindowId?,
+            contentWidth: Double
+        ) {
+            guard let pinned = coordinator.source.pinnedFrame(monitor: monitor.id, workspaceIndex: workspaceIndex),
+                pinned.pin.window != excluded
+            else { return }
+            let box = OverviewModel.contentBox(
+                of: pinned.frame, in: coordinator.source.tilingArea(for: monitor), viewport: viewport)
+            drawBox(box, id: pinned.pin.window, contentWidth: contentWidth)
+        }
+
+        if let preview = coordinator.placementPreview {
+            let isDestination = preview.destinationMonitor == plan.monitor.id
+                && preview.destinationWorkspaceIndex == workspace.workspaceIndex
+            let isSource = preview.sourceMonitor == plan.monitor.id
+                && preview.sourceWorkspaceIndex == workspace.workspaceIndex
+            let source = coordinator.source
+
+            if isDestination, preview.tiledDrag {
+                let geometry = source.layoutGeometry(preview.destinationState, monitor: plan.monitor)
+                let contentWidth = plannedContentWidth(geometry)
+                let destinationPinned = coordinator.host.layoutPin(
+                    monitor: plan.monitor.id,
+                    workspaceIndex: workspace.workspaceIndex
+                )?.window
+                for (id, box) in geometry.boxes
+                where id != preview.draggedID && id != destinationPinned {
+                    drawBox(box, id: id, contentWidth: contentWidth)
+                }
+                drawPlannedMaximized(
+                    monitor: plan.monitor,
+                    workspaceIndex: workspace.workspaceIndex,
+                    viewport: preview.destinationState.viewport,
+                    excluding: preview.draggedID,
+                    contentWidth: contentWidth
+                )
+                drawFloating(excluding: preview.draggedID)
+                drawPreviewFrame(preview.previewBox, contentWidth: contentWidth)
+                return
+            }
+            if isDestination, !preview.tiledDrag {
+                for (id, box) in workspace.tiledBoxes where id != workspace.pinned {
+                    drawBox(box, id: id, contentWidth: workspace.contentWidth)
+                }
+                drawMaximized(excluding: preview.draggedID)
+                drawFloating(excluding: preview.draggedID)
+                drawPreviewFrame(preview.previewBox, contentWidth: workspace.contentWidth)
+                return
+            }
+            if isSource, preview.tiledDrag {
+                let geometry = source.layoutGeometry(preview.sourceState, monitor: plan.monitor)
+                let contentWidth = plannedContentWidth(geometry)
+                let sourcePinned = coordinator.host.layoutPin(
+                    monitor: plan.monitor.id,
+                    workspaceIndex: workspace.workspaceIndex
+                )?.window
+                for (id, box) in geometry.boxes where id != sourcePinned {
+                    drawBox(box, id: id, contentWidth: contentWidth)
+                }
+                drawPlannedMaximized(
+                    monitor: plan.monitor,
+                    workspaceIndex: workspace.workspaceIndex,
+                    viewport: preview.sourceState.viewport,
+                    excluding: preview.draggedID,
+                    contentWidth: contentWidth
+                )
+                drawFloating(excluding: nil)
+                return
+            }
+        }
+
+        for (id, box) in workspace.tiledBoxes where id != workspace.pinned {
+            drawBox(box, id: id, contentWidth: workspace.contentWidth)
+        }
+        drawMaximized(excluding: nil)
+        drawFloating(excluding: nil)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let coordinator else { return }
+        window?.makeKey()
+        let local = convert(event.locationInWindow, from: nil)
+        let point = Point(x: Double(local.x), y: Double(local.y))
+
+        if let id = coordinator.window(at: point, monitorID: monitorID) {
+            dragWindowID = id
+            dragGesture.begin(at: point)
+            Trace.log("overview drag begin id=\(id) point=(\(Int(point.x)),\(Int(point.y)))")
+            coordinator.updatePlacementPreview(id: id, at: point, monitorID: monitorID)
+        } else {
+            Trace.log("overview mousedown miss point=(\(Int(point.x)),\(Int(point.y)))")
+            coordinator.clickCard(at: point, monitorID: monitorID)
+        }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let coordinator, let dragWindowID else { return }
+        let local = convert(event.locationInWindow, from: nil)
+        let point = Point(x: Double(local.x), y: Double(local.y))
+        dragGesture.move(to: point)
+        coordinator.updatePlacementPreview(id: dragWindowID, at: point, monitorID: monitorID)
+        needsDisplay = true
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard let coordinator else { return }
+        let local = convert(event.locationInWindow, from: nil)
+        let point = Point(x: Double(local.x), y: Double(local.y))
+
+        let shouldDrop = dragGesture.shouldDrop(at: point)
+        let dragged = dragWindowID
+        dragWindowID = nil
+        dragGesture.reset()
+        coordinator.clearPlacementPreview()
+
+        guard let dragged else { return }
+        guard shouldDrop else {
+            Trace.log("overview click-select id=\(dragged)")
+            coordinator.select(dragged)
+            coordinator.commitSelection()
+            return
+        }
+        Trace.log("overview mouseup drop id=\(dragged) point=(\(Int(point.x)),\(Int(point.y)))")
+        coordinator.drop(id: dragged, at: point, monitorID: monitorID)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard let coordinator else { return }
+        if event.keyCode == 53 {
+            coordinator.close()
+            return
+        }
+        switch event.specialKey {
+        case .leftArrow:
+            coordinator.moveSelection(left: true)
+        case .rightArrow:
+            coordinator.moveSelection(left: false)
+        case .upArrow:
+            coordinator.moveSelection(up: true)
+        case .downArrow:
+            coordinator.moveSelection(up: false)
+        case .carriageReturn, .enter, .tab:
+            coordinator.commitSelection()
+        default:
+            super.keyDown(with: event)
+        }
+    }
+}

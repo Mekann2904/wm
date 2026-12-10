@@ -221,44 +221,6 @@ extension SelfTest {
             "overview: closing clears the presentation"
         )
 
-        check(
-            OverviewCoordinator.presentedMonitor(trigger: b.id, available: [a.id, b.id]) == b.id,
-            "overview: the trigger monitor is the presenter"
-        )
-        check(
-            OverviewCoordinator.presentedMonitor(trigger: nil, available: [a.id, b.id]) == a.id,
-            "overview: an unresolved trigger falls back to the first monitor"
-        )
-        check(
-            OverviewCoordinator.presentedMonitor(trigger: 999, available: [a.id, b.id]) == a.id,
-            "overview: a detached trigger monitor falls back instead of vanishing"
-        )
     }
 
-    mutating func overviewActivePreviewRules() {
-        check(
-            OverviewCoordinator.activePreviewDecision(
-                pointerOnMonitor: true, hovered: 7, monitorActiveFocused: 9, globalFocused: 10
-            ) == 7,
-            "overview: the pointed monitor lights the hovered preview, not the global focus"
-        )
-        check(
-            OverviewCoordinator.activePreviewDecision(
-                pointerOnMonitor: true, hovered: nil, monitorActiveFocused: 9, globalFocused: 10
-            ) == 9,
-            "overview: pointer over the card background falls back to the monitor's own focus"
-        )
-        check(
-            OverviewCoordinator.activePreviewDecision(
-                pointerOnMonitor: false, hovered: nil, monitorActiveFocused: 9, globalFocused: 10
-            ) == 9,
-            "overview: a monitor without the pointer lights its own focus — never another monitor's window"
-        )
-        check(
-            OverviewCoordinator.activePreviewDecision(
-                pointerOnMonitor: false, hovered: nil, monitorActiveFocused: nil, globalFocused: 10
-            ) == nil,
-            "overview: an empty active workspace lights nothing"
-        )
-    }
 }

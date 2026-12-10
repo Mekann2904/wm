@@ -45,7 +45,7 @@ final class DrawnRingView: NSView {
                 )
             )
         }
-        OverviewAppearance.drawBorder(
+        BorderDrawing.drawBorder(
             border, active: true, radius: radius + border.size, scale: 1, in: context, rect: ringRect
         )
     }

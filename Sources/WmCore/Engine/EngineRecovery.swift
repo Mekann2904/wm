@@ -10,7 +10,7 @@ extension Engine {
         for record in catalog.records.values {
             let id = record.windowID
             guard locations[id] == nil, record.classification != .unmanaged,
-                !isPanelWindow(id), !catalog.floatingWindowIDs.contains(id),
+                !isOwned(id),
                 !pendingPanelDecision.contains(id), !heldFromAdoption.contains(id),
                 pendingPanelAdoption != id,
                 layoutExtension?.expectsNewcomer(record) != true,

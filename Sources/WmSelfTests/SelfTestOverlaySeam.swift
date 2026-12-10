@@ -72,7 +72,7 @@ extension SelfTest {
             engine.tiledAssignment(of: releasedID) == nil,
             "a window that takes a still-pinned id stays out of the tiling"
         )
-        engine.releaseOwnedWindow(releasedID)
+        engine.releaseFloatingWindow(releasedID, owner: "overlay")
 
         check(
             !engine.catalog.floatingWindowIDs.contains(releasedID),

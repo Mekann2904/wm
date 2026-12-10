@@ -151,6 +151,12 @@ extension Engine {
         panel?.windows.values.contains(id) ?? false
     }
 
+    /// A window an owner holds out of the kernel's placement: the panel's, or one a plugin
+    /// claimed. Adoption, anchoring, recovery and a user's placement take a window nobody holds.
+    func isOwned(_ id: WindowId) -> Bool {
+        isPanelWindow(id) || catalog.floatingWindowIDs.contains(id)
+    }
+
     /// The side panel's dock is the build's reserved region: the monitor that
     /// shows it when it is the one asked for.
     func reservedRegionMonitor(on monitor: MonitorId) -> MonitorId? {
@@ -207,9 +213,8 @@ extension Engine {
 
     func canAdoptPanel(_ record: WindowRecord, locations: WindowLocations? = nil) -> Bool {
         panelEnabled && record.isTiled
-            && !catalog.floatingWindowIDs.contains(record.windowID)
+            && !isOwned(record.windowID)
             && assignment(of: record.windowID, in: locations) == nil
-            && !isPanelWindow(record.windowID)
             && panelSlot(for: record) != nil
             && admissionTarget(
                 for: record,

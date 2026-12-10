@@ -226,6 +226,7 @@ public struct SelfTest {
         test.capsOverlayClaimsRefuseASecondOwner()
         test.inputExtensionClaimsAreSingleOwner()
         test.floatingClaims()
+        test.ownershipRules()
         test.parkFrameAgreesForARecordAndASize()
         test.gridOffCascadeSizesEveryWindowAlikeAndStairsThemFromTheTopLeft()
         test.gridOffCascadeShrinksItsStepWhenTheStackWouldNotFit()

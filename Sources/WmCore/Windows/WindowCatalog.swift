@@ -77,10 +77,6 @@ public final class WindowCatalog {
         }
     }
 
-    func releaseFloating(_ id: WindowId) {
-        floatingOwners[id] = nil
-    }
-
     var readScan: ((Set<WindowId>, Set<WindowId>) -> Scan)?
     private(set) var windowServerIDs: Set<WindowId>?
     private(set) var recycledIDs: Set<WindowId> = []

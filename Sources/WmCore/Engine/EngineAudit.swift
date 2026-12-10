@@ -90,6 +90,10 @@ extension Engine {
         where tiled.contains(window) || floating.contains(window) {
             report.append(AuditFinding(.panelOverlapsTiled, window: window))
         }
+        for window in catalog.floatingOwners.keys
+        where tiled.contains(window) || floating.contains(window) {
+            report.append(AuditFinding(.claimedOverlapsTiled, window: window))
+        }
         for (key, context) in spaceContexts {
             let live = Set(
                 store.workspaces(for: key.monitor).flatMap {

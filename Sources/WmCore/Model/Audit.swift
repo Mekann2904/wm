@@ -38,6 +38,7 @@ public enum Invariant: String, CaseIterable, Equatable {
     case focusedWindowNotMember
     case pinnedOverlapsTiled
     case panelOverlapsTiled
+    case claimedOverlapsTiled
     case hibernatedAlsoLive
     case archivedDuplicate
     case panelDecisionInStore

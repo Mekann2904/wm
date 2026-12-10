@@ -43,13 +43,8 @@ extension SelfTest {
             engine.catalog.floatingOwners == [other: ["caps-overlay"]],
             "a release by an owner that never claimed the window, or of a window nobody claimed, changes nothing"
         )
-        engine.claimFloatingWindow(other, owner: "wallpaper")
-        engine.releaseOwnedWindow(other)
-        check(
-            engine.catalog.floatingOwners.isEmpty && !engine.isFloatingWindow(other),
-            "the release of an owned window drops every owner's claim on it"
-        )
-
+        engine.releaseFloatingWindow(other, owner: "caps-overlay")
+        check(engine.catalog.floatingOwners.isEmpty, "the last owner's release leaves no claim")
         var accepted = true
         let lines = capturedStderr { accepted = engine.claimFloatingWindow(window, owner: "") }
         check(

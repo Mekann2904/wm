@@ -137,6 +137,10 @@ extension SelfTest {
         panel.store.activeWorkspace(for: monitor.id)!.state.columns = [[7]]
         panel.panel = Engine.PanelState(windows: [0: 7], selected: 0, open: true)
         witness(.panelOverlapsTiled, panel.audit(), &fired)
+        let claimed = Self.engineFixture(monitors: [monitor])
+        claimed.store.activeWorkspace(for: monitor.id)!.state.columns = [[7]]
+        claimed.catalog.claimFloating(7, owner: "caps-overlay")
+        witness(.claimedOverlapsTiled, claimed.audit(), &fired)
         let hibernated = Self.engineFixture(monitors: [monitor])
         hibernated.store.activeWorkspace(for: monitor.id)!.state.columns = [[7]]
         hibernated.spaceContexts[Engine.SpaceContextKey(monitor: monitor.id, space: 9)] =

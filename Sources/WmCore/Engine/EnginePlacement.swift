@@ -39,10 +39,6 @@ extension Engine {
         }
     }
 
-    public func releaseOwnedWindow(_ id: WindowId) {
-        catalog.releaseFloating(id)
-    }
-
     func demoteUnlessMinimized(_ record: WindowRecord) {
         let id = record.windowID
         let element = record.element

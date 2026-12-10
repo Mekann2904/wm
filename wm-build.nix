@@ -3,6 +3,7 @@
   stdenv,
   swift,
   python3,
+  git,
   apple-sdk_14,
   plugins ? null,
   pluginSources ? { },
@@ -18,6 +19,13 @@ let
   selected = if plugins == null then builtInPlugins ++ external else plugins;
   barEnabled = selected != [ ];
   frameworks = concatStringsSep " " (map (name: "-framework ${escapeShellArg name}") extraFrameworks);
+  # What a tool writes beside the sources is not input: a checkout that ran Python, an
+  # editor's backup and the Finder's folder picture give the same src as a Git pin.
+  junk = file:
+    file.name == "__pycache__" || file.name == ".DS_Store"
+    || lib.hasSuffix ".pyc" file.name || lib.hasSuffix ".pyo" file.name
+    || lib.hasSuffix ".swp" file.name || lib.hasSuffix "~" file.name;
+  tracked = entry: lib.fileset.fileFilter (file: !junk file) (./. + "/${entry}");
 in
 assert builtins.all identifier external
   || throw "pluginSources name '${first (name: !identifier name)}' is not a Swift identifier";
@@ -32,7 +40,7 @@ stdenv.mkDerivation (finalAttrs: {
   version = "0.1.0";
   src = lib.fileset.toSource {
     root = ./.;
-    fileset = lib.fileset.unions (map (entry: ./. + "/${entry}") [
+    fileset = lib.fileset.unions (map tracked [
       "Sources"
       "plugins"
       "tools"
@@ -45,7 +53,7 @@ stdenv.mkDerivation (finalAttrs: {
     ]);
   };
 
-  nativeBuildInputs = [ swift python3 ];
+  nativeBuildInputs = [ swift python3 git ];
   buildInputs = [ apple-sdk_14 ];
   settingsSchema = ./wm-settings.nix;
 
@@ -146,6 +154,7 @@ stdenv.mkDerivation (finalAttrs: {
     python3 tools/readme-tables.py --check
     python3 tools/readme-tables.py --self-test
     python3 tools/contract-snapshot.py --self-test
+    python3 tools/nix-input-check.py --self-test
     python3 tools/nix-settings.py --check --schema "$settingsSchema"
     python3 tools/apple-api.py --check
     python3 tools/apple-api.py --self-test

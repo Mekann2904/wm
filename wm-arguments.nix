@@ -6,7 +6,6 @@
 let
   inherit (lib) attrNames elem filter filterAttrs findFirst head length;
   identifier = name: builtins.match "[A-Za-z_][A-Za-z0-9_]*" name != null;
-  framework = name: builtins.match "[A-Za-z0-9_+.]+" name != null;
   typeName =
     value:
     if value == null then "null"
@@ -27,7 +26,6 @@ in
   check =
     { plugins ? null
     , pluginSources ? { }
-    , extraFrameworks ? [ ]
     , settings ? null
     }:
     let
@@ -41,7 +39,6 @@ in
       unknown = filter (name: builtins.isString name && !elem name builtInPlugins && !elem name external) chosen;
       unselected = filter (name: !elem name chosen) external;
       colliding = filter (name: elem name builtInPlugins) external;
-      badFramework = firstIndex extraFrameworks (name: !builtins.isString name || !framework name);
     in
     assert plugins == null || builtins.isList plugins
       || throw "plugins is ${typeName plugins}; it is null for every plugin, or a list of plugin names";
@@ -60,20 +57,12 @@ in
       || throw "plugin ${head colliding} exists as both a built-in and an external source";
     assert plugins == null || unselected == [ ]
       || throw "pluginSources names ${head unselected}, which is not in plugins";
-    assert builtins.isList extraFrameworks
-      || throw "extraFrameworks is ${typeName extraFrameworks}; it is a list of framework names";
-    assert badFramework == null
-      || throw "extraFrameworks[${toString badFramework}] is ${
-        let named = builtins.elemAt extraFrameworks badFramework; in
-        if builtins.isString named then "'${named}'; a framework is one name"
-        else "${typeName named}; a framework is named by a string"}";
     assert settings == null || builtins.isAttrs settings
       || throw "settings is ${typeName settings}; it is an attribute set of core, binds and plugin, or null for no configuration";
     # What the build and the renderer consume: forcing any of it runs the checks above.
     {
       inherit external selected;
       sources = pluginSources;
-      frameworks = extraFrameworks;
       inherit settings;
     };
 }

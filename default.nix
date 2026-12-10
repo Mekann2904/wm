@@ -6,10 +6,9 @@
 { callPackage
 , plugins ? null
 , pluginSources ? { }
-, extraFrameworks ? [ ]
 , settings ? null
 }:
 let
-  profile = (callPackage ./wm-profile.nix { }).mkProfile { inherit plugins pluginSources extraFrameworks settings; };
+  profile = (callPackage ./wm-profile.nix { }).mkProfile { inherit plugins pluginSources settings; };
 in
 profile.package

@@ -4,9 +4,9 @@
 A plugin is a directory. Its product sources are the Swift files outside `Tests/`,
 its suite is the Swift files under `Tests/`, its resources live in `Assets/` and
 its integrations in `integrations/`. `plugin.json` names the entry type of each
-half, and the frameworks the plugin needs:
+half:
 
-    {"entry": {"daemon": "Feature", "bar": null}, "frameworks": []}
+    {"entry": {"daemon": "Feature", "bar": null}}
 
 The generated composition root names the entry types in a typed position, so the
 compiler checks the declaration against the real conformance. A plugin without
@@ -16,8 +16,7 @@ file and the place that documents the move.
 
     python3 tools/plugin_manifest.py --product DIR     one path per line
     python3 tools/plugin_manifest.py --suite DIR       one path per line
-    python3 tools/plugin_manifest.py --frameworks DIR  one name per line
-    python3 tools/plugin_manifest.py --lists DIR OUT   the three lists as OUT.product, OUT.suite, OUT.frameworks
+    python3 tools/plugin_manifest.py --lists DIR OUT   the two lists as OUT.product and OUT.suite
     python3 tools/plugin_manifest.py --self-test
 """
 from __future__ import annotations
@@ -31,10 +30,9 @@ import tempfile
 
 MANIFEST = "plugin.json"
 SUITE_DIRECTORY = "Tests"
-KEYS = ("entry", "frameworks")
+KEYS = ("entry",)
 IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*$")
-FRAMEWORK = re.compile(r"[A-Za-z0-9_.+-]+$")
-MISSING = ("%s has no %s; a plugin names the entry type of each half and its frameworks there "
+MISSING = ("%s has no %s; a plugin names the entry type of each half there "
            "(docs/development.md, Writing a plugin)")
 
 
@@ -58,7 +56,7 @@ def swift_files(base):
 
 
 def manifest(directory):
-    """The manifest of `directory`: {"daemon": type or None, "bar": type or None, "frameworks": [names]}."""
+    """The manifest of `directory`: {"daemon": type or None, "bar": type or None}."""
     path = os.path.join(directory, MANIFEST)
     label = place(directory, MANIFEST)
     if not os.path.exists(path):
@@ -81,13 +79,9 @@ def manifest(directory):
             raise SystemExit("%s: entry.%s is %r; it is a type name or null" % (label, half, value))
     if entry.get("daemon") is None and entry.get("bar") is None:
         raise SystemExit("%s: entry declares no half; a plugin has a daemon half, a bar half or both" % label)
-    frameworks = document.get("frameworks", [])
-    if not isinstance(frameworks, list) or any(not isinstance(name, str) or not FRAMEWORK.match(name) for name in frameworks):
-        raise SystemExit("%s: frameworks is a list of framework names" % label)
     return {
         "daemon": entry.get("daemon"),
         "bar": entry.get("bar"),
-        "frameworks": list(frameworks),
     }
 
 
@@ -120,10 +114,6 @@ def entry(directory):
     """(daemon, bar): the entry type name of each half, or None for a half the plugin does not have."""
     declared = manifest(directory)
     return declared["daemon"], declared["bar"]
-
-
-def frameworks(directory):
-    return manifest(directory)["frameworks"]
 
 
 def self_test():
@@ -166,24 +156,20 @@ def self_test():
               "New has no plugin.json" in refuses(lambda: manifest(new))
               and "(docs/development.md, Writing a plugin)" in refuses(lambda: manifest(new)))
 
-        manifest_of({"entry": {"daemon": "Feature", "bar": None}, "frameworks": []})
+        manifest_of({"entry": {"daemon": "Feature", "bar": None}})
         check("product files are the Swift files outside Tests/",
               [os.path.basename(p) for p in product_files(new)] == ["Other.swift", "Plugin.swift"])
         check("suite files are the Swift files under Tests/",
               [os.path.basename(p) for p in suite_files(new)] == ["BenchNew.swift", "SelfTestNew.swift"])
         check("the entry comes from the manifest, not from the text", entry(new) == ("Feature", None))
-        check("frameworks come from the manifest", frameworks(new) == [])
         check("an unknown key is refused by name, as a path under the plugin's root",
-              "/New/plugin.json names legacy" in refuses(lambda: manifest_of({"entry": {}, "legacy": 1})))
+              "/New/plugin.json names frameworks" in refuses(lambda: manifest_of({"entry": {}, "frameworks": []})))
         check("a manifest with no half is refused", "declares no half" in refuses(lambda: manifest_of({"entry": {"daemon": None, "bar": None}})))
         check("an entry that is not a type name is refused", "entry.daemon is" in refuses(lambda: manifest_of({"entry": {"daemon": "Not A Type", "bar": None}})))
-        check("a framework name with a space is refused", "frameworks is a list" in refuses(
-            lambda: manifest_of({"entry": {"daemon": "Feature"}, "frameworks": ["Core Image"]})))
         check("a file that is not JSON is refused", "is not JSON" in refuses(lambda: write(MANIFEST, "{") or manifest(new)))
-        manifest_of({"entry": {"daemon": "Main", "bar": "Strip"}, "frameworks": ["CoreImage"]})
-        check("the entry type names are the manifest's, both halves and a framework are read",
-              entry(new) == ("Main", "Strip") and frameworks(new) == ["CoreImage"])
-        manifest_of({"entry": {"daemon": "Feature", "bar": None}, "frameworks": []})
+        manifest_of({"entry": {"daemon": "Main", "bar": "Strip"}})
+        check("the entry type names are the manifest's", entry(new) == ("Main", "Strip"))
+        manifest_of({"entry": {"daemon": "Feature", "bar": None}})
         with open(os.path.join(new, SUITE_DIRECTORY, "SelfTestNew.swift"), "w", encoding="utf-8") as source:
             source.write("// a comment, not a conformance\n")
         check("a comment in a suite file changes nothing", [os.path.basename(p) for p in suite_files(new)] == ["BenchNew.swift", "SelfTestNew.swift"])
@@ -214,10 +200,9 @@ def self_test():
             listed = source.read().split("\n")
         with open(out + ".suite", encoding="utf-8") as source:
             no_suite = source.read()
-        with open(out + ".frameworks", encoding="utf-8") as source:
-            no_framework = source.read()
-        check("--lists writes the three lists for mapfile, a path with a space on one line",
-              listed == [os.path.join(spaced, "A File.swift"), ""] and no_suite == "" and no_framework == "")
+        check("--lists writes the two lists for mapfile, a path with a space on one line",
+              listed == [os.path.join(spaced, "A File.swift"), ""] and no_suite == ""
+              and not os.path.exists(out + ".frameworks"))
     finally:
         shutil.rmtree(base, ignore_errors=True)
     failed = checks.count(False)
@@ -234,18 +219,18 @@ def main(arguments):
             raise SystemExit("plugin manifest: %s is not a directory" % directory)
         # One path per line in a file each, so that a shell reads them with mapfile and a path with
         # a space stays one path.
-        for suffix, listed in (("product", product_files), ("suite", suite_files), ("frameworks", frameworks)):
+        for suffix, listed in (("product", product_files), ("suite", suite_files)):
             with open("%s.%s" % (out, suffix), "w", encoding="utf-8") as target:
                 for line in listed(directory):
                     target.write(line + "\n")
         return 0
-    if len(arguments) != 2 or arguments[0] not in ("--product", "--suite", "--frameworks"):
+    if len(arguments) != 2 or arguments[0] not in ("--product", "--suite"):
         print(__doc__, file=sys.stderr)
         return 2
     option, directory = arguments
     if not os.path.isdir(directory):
         raise SystemExit("plugin manifest: %s is not a directory" % directory)
-    lines = {"--product": product_files, "--suite": suite_files, "--frameworks": frameworks}[option](directory)
+    lines = {"--product": product_files, "--suite": suite_files}[option](directory)
     for line in lines:
         print(line)
     return 0

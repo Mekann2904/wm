@@ -59,7 +59,7 @@ Swift file under plugins/ and external/ carries no @testable and
 no @_spi, except @testable import <Name> on the first line of a file under
 the plugin's Tests/ (its own module, nothing else), and names no declaration
 whose tools/plugin-api.tsv row has the audience cli (the declaration followed
-by a dot). The halves, the suite and the frameworks of a plugin come from
+by a dot). The halves and the suite of a plugin come from
 tools/plugin_manifest.py, the one reader of plugin.json and of the four
 places (root, Tests/, Assets/, integrations/); a directory without plugin.json
 is refused, and the emitted files name the entry types the manifest names.
@@ -418,14 +418,14 @@ def write_fixture(base):
     write(os.path.join(root, "plugins", "Alpha", "Plugin.swift"),
           "import WmCore\n\npublic final class Feature: WmPlugin {\n"
           "    public init(context: PluginContext) {}\n    public func start() {}\n}\n")
-    write(os.path.join(root, "plugins", "Alpha", "plugin.json"), '{"entry": {"daemon": "Feature", "bar": null}, "frameworks": []}\n')
+    write(os.path.join(root, "plugins", "Alpha", "plugin.json"), '{"entry": {"daemon": "Feature", "bar": null}}\n')
     write(os.path.join(root, "plugins", "Alpha", "Tests", "SelfTestAlpha.swift"),
           "@testable import Alpha\nimport WmCore\nimport WmSelfTests\n\nextension Feature: PluginSelfTests {\n"
           "    public static let selfTests: [SelfTestSuite] = []\n}\n")
     write(os.path.join(root, "plugins", "Beta", "Plugin.swift"),
           "import WmCore\n\n" + ENTRY_SOURCE + "\nextension Feature {\n"
           "    static var corner: ParkCorner { ParkCorner.parkingCorner(for: AppDelegate.shared.monitor, monitors: []) }\n}\n")
-    write(os.path.join(root, "plugins", "Beta", "plugin.json"), '{"entry": {"daemon": "Feature", "bar": null}, "frameworks": []}\n')
+    write(os.path.join(root, "plugins", "Beta", "plugin.json"), '{"entry": {"daemon": "Feature", "bar": null}}\n')
     write(os.path.join(root, "Package.swift"),
           '// swift-tools-version:5.9\n'
           'import Foundation\nimport PackageDescription\n'
@@ -493,7 +493,7 @@ def self_test():
         path = os.path.join(root, root_name, name)
         os.makedirs(path)
         write(os.path.join(path, "Plugin.swift"), ENTRY_SOURCE)
-        write(os.path.join(path, "plugin.json"), '{"entry": {"daemon": "Feature", "bar": null}, "frameworks": []}\n')
+        write(os.path.join(path, "plugin.json"), '{"entry": {"daemon": "Feature", "bar": null}}\n')
         if root_name == layout.BUILT_IN_ROOT:
             sync_readme()
         return path
@@ -647,7 +647,7 @@ def self_test():
                       and '        (name: "solo", daemon: nil, bar: Solo.Feature.self),\n' in solo_emitted
                       and "daemon: (any WmPlugin.Type)?" in solo_emitted)
     twin = plugin("Twin")
-    write(os.path.join(twin, "plugin.json"), '{"entry": {"daemon": "Main", "bar": "Strip"}, "frameworks": []}\n')
+    write(os.path.join(twin, "plugin.json"), '{"entry": {"daemon": "Main", "bar": "Strip"}}\n')
     halves = [entry(root, "Twin")]
     twin_emitted = composition(root, ["Twin"])
     gone(twin)
@@ -662,7 +662,7 @@ def self_test():
     check_list.append(code is None and refusal == "plugins/Nothing/plugin.json: entry declares no half; "
                       "a plugin has a daemon half, a bar half or both"
                       and code_gone is None and refusal_gone == "plugins/Nothing has no plugin.json; a plugin names the entry "
-                      "type of each half and its frameworks there (docs/development.md, Writing a plugin)")
+                      "type of each half there (docs/development.md, Writing a plugin)")
     external = plugin("Gamma", "external")
     os.makedirs(os.path.join(external, "Tests"))
     write(os.path.join(external, "Tests", "SelfTestGamma.swift"),

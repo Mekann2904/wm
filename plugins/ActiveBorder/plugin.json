@@ -2,6 +2,5 @@
   "entry": {
     "daemon": "Feature",
     "bar": null
-  },
-  "frameworks": []
+  }
 }

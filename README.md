@@ -14,7 +14,6 @@ The repository root is one profile. `pkgs.callPackage ./wm { … }` returns the 
 wm = pkgs.callPackage "${wmSrc}/lib.nix" { };
 profile = wm.mkProfile {
 	pluginSources.Tabs = ./wm-plugins/Tabs;
-	extraFrameworks = [ "CoreImage" ];
 	settings = {
 		core.visible-columns = 3;
 		core.panel.apps = [ { bundle-identifier = "com.vivaldi.Vivaldi"; launch-argument = "--app=panel"; } ];
@@ -38,10 +37,9 @@ home.checks = [ profile.checks.matrix profile.checks.deployment ];
 | Argument | Content |
 |---|---|
 | `plugins` | The plugins to link, in this order. When unset, links every directory of `plugins/` and every name of `pluginSources`, each in sort order. `plugins = [ "Wallpaper" "ActiveBorder" ]` selects in that order, and then every name of `pluginSources` must be in the list. `plugins = []` builds the core alone, without the status bar host. |
-| `extraFrameworks` | Each name is added as `-framework <name>` to the compile line and the link line of every plugin. A plugin's own frameworks are the `frameworks` of its `plugin.json`. |
 | `settings` | The nix [`settings` argument](#the-nix-settings-argument). |
 
-- `pluginSources.<Name>` is the directory that holds the plugin, laid out as [Writing a plugin](docs/development.md#writing-a-plugin) says, or a derivation whose `$out` is that directory. The name is the attribute name, not the end of the store path. It must be a Swift identifier (`[A-Za-z_][A-Za-z0-9_]*`). It cannot be a directory of this repository's `plugins/` (`ActiveBorder`, `BarClock`, `DropIndicator`, `InputProfile`, `Launcher`, `Maximize`, `Overview`, `Transitions`, `Wallpaper`, `Zen`).
+- `pluginSources.<Name>` is the directory that holds the plugin, laid out as [Writing a plugin](docs/development.md#writing-a-plugin) says, or a derivation whose `$out` is that directory. A framework the plugin imports is linked through its import; there is no framework list. The name is the attribute name, not the end of the store path. It must be a Swift identifier (`[A-Za-z_][A-Za-z0-9_]*`). It cannot be a directory of this repository's `plugins/` (`ActiveBorder`, `BarClock`, `DropIndicator`, `InputProfile`, `Launcher`, `Maximize`, `Overview`, `Transitions`, `Wallpaper`, `Zen`).
 
 `verify.nix` shows the same profile under five attributes: `minimal`, `default` and `fixture` are the three cells, `matrix` is their comparison, and `personal` is the package of `pluginSources` and `settings` passed to it.
 
@@ -57,7 +55,6 @@ pluginSources name '9Tabs' is not a Swift identifier
 pluginSources names Tabs, which is not in plugins
 plugin Overview exists as both a built-in and an external source
 pluginSources.Tabs is neither a path nor a derivation
-extraFrameworks[0] is 'Core Image'; a framework is one name
 settings is a list; it is an attribute set of core, binds and plugin, or null for no configuration
 ```
 

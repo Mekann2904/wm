@@ -42,7 +42,6 @@ let
   extended = mk {
     plugins = [ "Fixture" "Overview" ];
     pluginSources.Fixture = fixture;
-    extraFrameworks = [ "CoreImage" ];
     settings = three;
   };
   asset = mk { settings = { plugin.wallpaper.directory = fixture; }; };
@@ -61,7 +60,7 @@ in {
   "the package is the deployment check: no settings" = plain.package == plain.checks.deployment;
   "the package is the deployment check: empty settings" = empty.package == empty.checks.deployment;
   "the package is the deployment check: a partial selection" = first.package == first.checks.deployment;
-  "the package is the deployment check: external, framework, settings" = extended.package == extended.checks.deployment;
+  "the package is the deployment check: external, settings" = extended.package == extended.checks.deployment;
   "without settings the package is the build and nothing is rendered" =
     plain.package == plain.bare && plain.config == null;
   "empty settings render a configuration and wrap the build" =
@@ -70,7 +69,7 @@ in {
     withThree.bare == plain.bare && withFour.bare == plain.bare && withThree.package != withFour.package
     && withThree.package != plain.package;
   "a selection keeps its order" = drv first != drv second && first.plugins == [ "Overview" "Wallpaper" ];
-  "an external plugin with a framework is another build" =
+  "an external plugin with settings is another build" =
     drv extended != drv plain && extended.plugins == [ "Fixture" "Overview" ];
   "the matrix is one derivation whatever the profile says" =
     withThree.checks.matrix == plain.checks.matrix && extended.checks.matrix == plain.checks.matrix
@@ -116,9 +115,6 @@ NEGATIVE = [
     ("pluginSources = { Fixture = 42; };", "pluginSources.Fixture is neither a path nor a derivation"),
     ("pluginSources = { Overview = ./tests/fixture-plugin; };",
      "plugin Overview exists as both a built-in and an external source"),
-    ("extraFrameworks = \"CoreImage\";", "extraFrameworks is a string; it is a list of framework names"),
-    ("extraFrameworks = [ 7 ];", "extraFrameworks[0] is an integer; a framework is named by a string"),
-    ("extraFrameworks = [ \"CoreImage\" \"Core Image\" ];", "extraFrameworks[1] is 'Core Image'; a framework is one name"),
     ("settings = [ ];", "settings is a list; it is an attribute set of core, binds and plugin, or null"),
     ("settings = { core.visible-columns = 9; };", "core.visible-columns"),
     ("settings = { plugin.wallpaper.directory = [ ./tests/fixture-plugin ]; };", "is not of type"),

@@ -7,17 +7,15 @@
   apple-sdk_14,
   plugins ? null,
   pluginSources ? { },
-  extraFrameworks ? [ ],
 }:
 
 let
   inherit (lib) concatStringsSep escapeShellArg escapeShellArgs mapAttrsToList;
-  checked = (import ./wm-arguments.nix { inherit lib; }).check { inherit plugins pluginSources extraFrameworks; };
+  checked = (import ./wm-arguments.nix { inherit lib; }).check { inherit plugins pluginSources; };
   external = checked.external;
   selected = checked.selected;
   sources = checked.sources;
   barEnabled = selected != [ ];
-  frameworks = concatStringsSep " " (map (name: "-framework ${escapeShellArg name}") checked.frameworks);
   # What a tool writes beside the sources is not input: a checkout that ran Python, an
   # editor's backup and the Finder's folder picture give the same src as a Git pin.
   junk = file:
@@ -77,9 +75,10 @@ stdenv.mkDerivation (finalAttrs: {
       -emit-module -emit-module-path modules/api/WmSelfTests.swiftmodule \
       -emit-object -o WmSelfTests.o \
       ''${selftests[@]}
-    # A plugin's product, suite and frameworks are three lists from one reader of its manifest, one path
-    # per line in a file each: mapfile keeps a path with a space one path. The product is built with
+    # A plugin's product and suite are two lists from one reader of its manifest, one path per
+    # line in a file each: mapfile keeps a path with a space one path. The product is built with
     # testing enabled, so that its suite, the module <name>Tests, reaches the plugin's internals.
+    # A framework a plugin imports is linked through its import; the core's are named below.
     suite_objects=()
     : > suite-names
     printf '%s\n' "''${plugins[@]}" > selected
@@ -89,7 +88,6 @@ stdenv.mkDerivation (finalAttrs: {
       python3 tools/plugin_manifest.py --lists "$dir" "lists/$name"
       mapfile -t product < "lists/$name.product"
       mapfile -t suite < "lists/$name.suite"
-      mapfile -t own < "lists/$name.frameworks"
       if [ ''${#product[@]} -eq 0 ]; then
         echo "plugin $name has no Swift file outside $dir/Tests"
         exit 1
@@ -97,13 +95,11 @@ stdenv.mkDerivation (finalAttrs: {
       swiftc -O -wmo -enable-testing -parse-as-library -module-name "$name" -I modules/api \
         -emit-module -emit-module-path "modules/plugins/$name.swiftmodule" \
         -emit-object -o "$name.o" \
-        ${frameworks} ''${own[@]/#/-framework } \
         "''${product[@]}"
       if [ ''${#suite[@]} -gt 0 ]; then
         swiftc -O -wmo -parse-as-library -module-name "''${name}Tests" -I modules/api -I modules/plugins \
           -emit-module -emit-module-path "modules/plugins/''${name}Tests.swiftmodule" \
           -emit-object -o "$name-tests.o" \
-          ${frameworks} ''${own[@]/#/-framework } \
           "''${suite[@]}"
         suite_objects+=( "$name-tests.o" )
         echo "$name" >> suite-names
@@ -120,7 +116,6 @@ stdenv.mkDerivation (finalAttrs: {
       -framework ScreenCaptureKit \
       -framework AudioToolbox \
       -framework IOKit \
-      ${frameworks} \
       -o wm
     swiftc -O -module-name WmDiagnostics -I modules/api -I modules/plugins \
       tests/DiagnosticsMain.swift tests/Bench.swift tests/BenchScan.swift tests/BenchCapture.swift tests/InstalledPluginSuites.swift \
@@ -130,7 +125,6 @@ stdenv.mkDerivation (finalAttrs: {
       -framework ScreenCaptureKit \
       -framework AudioToolbox \
       -framework IOKit \
-      ${frameworks} \
       -o wm-diagnostics
     runHook postBuild
   '';

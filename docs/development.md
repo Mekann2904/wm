@@ -54,7 +54,7 @@ nix-build -E 'with import <nixpkgs> {}; callPackage ./default.nix { pluginSource
 result/bin/wm usage
 ```
 
-`plugins = []` builds the core alone, without the status-bar host; `plugins = [ "Tabs" ]` builds one external plugin; and both in one list build too. `verify.nix` holds the verification matrix as derivations: `minimal`, `default`, `fixture` (`plugins = [ "Fixture" ]` from `tests/fixture-plugin`; the plugin claims a second transition provider and a replacement overview, and its suite runs both on a real engine), `personal` (the built-ins plus `pluginSources` and `settings`) and `matrix`, the probe over the first three. Each is a profile (`wm-profile.nix`): `mkProfile` takes `plugins`, `pluginSources`, `extraFrameworks` and `settings`, and returns `package` (what a deployment installs), `bare` (the compiled build, one derivation for every `settings`), `config` (the store file `settings` render to) and `checks`; `checks.deployment` is `package` itself. `lib.nix` exposes `mkProfile`, and `default.nix` returns `profile.package`. A deployment requires `checks.matrix` and `checks.deployment` in its build (home-manager: `home.checks`): a red cell blocks the switch, and nix reuses a cell's output while the pin stands. Send `prepare-restart` before switching generations: parked windows come back through `shutdownRestore`, even on SIGTERM.
+`plugins = []` builds the core alone, without the status-bar host; `plugins = [ "Tabs" ]` builds one external plugin; and both in one list build too. `verify.nix` holds the verification matrix as derivations: `minimal`, `default`, `fixture` (`plugins = [ "Fixture" ]` from `tests/fixture-plugin`; the plugin claims a second transition provider and a replacement overview, and its suite runs both on a real engine), `personal` (the built-ins plus `pluginSources` and `settings`) and `matrix`, the probe over the first three. Each is a profile (`wm-profile.nix`): `mkProfile` takes `plugins`, `pluginSources` and `settings`, and returns `package` (what a deployment installs), `bare` (the compiled build, one derivation for every `settings`), `config` (the store file `settings` render to) and `checks`; `checks.deployment` is `package` itself. `lib.nix` exposes `mkProfile`, and `default.nix` returns `profile.package`. A deployment requires `checks.matrix` and `checks.deployment` in its build (home-manager: `home.checks`): a red cell blocks the switch, and nix reuses a cell's output while the pin stands. Send `prepare-restart` before switching generations: parked windows come back through `shutdownRestore`, even on SIGTERM.
 
 `tools/concurrency-warnings.py --out DIR` splits `-strict-concurrency=complete` SIL diagnostics per line, file and summary (`-typecheck` skips the isolation checks). `@MainActor` is not yet complete.
 
@@ -98,13 +98,13 @@ A plugin is one directory and the Swift modules it makes (the directory name is 
 | `Assets/` | images; `python3 embed-svg.py --write` embeds them into `EmbeddedBarAssets.swift` at the root |
 | `integrations/` | files the package installs at `share/wm/<Name>/integrations/` |
 
-`plugin.json` names the entry type of each half and the frameworks the product links:
+`plugin.json` names the entry type of each half:
 
 ```json
-{"entry": {"daemon": "Feature", "bar": null}, "frameworks": []}
+{"entry": {"daemon": "Feature", "bar": null}}
 ```
 
-A half the plugin does not have is `null`; the other is the type name in the product that conforms to it (`Feature` in every plugin here). `tools/plugin_manifest.py` is the one reader of the manifest and of the four places (`--product`, `--suite`, `--entry`, `--frameworks`, `--lists DIR OUT`); `Package.swift`, the nix build and `tools/plugin-list.py` take their file lists from it, so a file moves from the product to the suite only by moving. The bar is core, in `Sources/WmCore/Bar/`, present only in a build with at least one plugin; it is not a plugin. The generated composition root names each half's type in a typed position, so a type that lacks a half the manifest claims does not compile. State belongs to `Feature` and engine operations go through `PluginContext.host` (`PluginHost`), a handle the daemon hands a plugin in `init(context:)` and `reload(context:)`. The smallest example is `tests/fixture-plugin/`.
+A half the plugin does not have is `null`; the other is the type name in the product that conforms to it (`Feature` in every plugin here). `tools/plugin_manifest.py` is the one reader of the manifest and of the four places (`--product`, `--suite`, `--lists DIR OUT`); `Package.swift`, the nix build and `tools/plugin-list.py` take their file lists from it, so a file moves from the product to the suite only by moving. The bar is core, in `Sources/WmCore/Bar/`, present only in a build with at least one plugin; it is not a plugin. The generated composition root names each half's type in a typed position, so a type that lacks a half the manifest claims does not compile. State belongs to `Feature` and engine operations go through `PluginContext.host` (`PluginHost`), a handle the daemon hands a plugin in `init(context:)` and `reload(context:)`. The smallest example is `tests/fixture-plugin/`.
 
 ```swift
 import WmCore
@@ -127,7 +127,7 @@ A plugin written before `plugin.json` kept its suite beside its product. The sma
 | Before | After |
 |---|---|
 | `SelfTest<Name>.swift` and `Bench<Name>.swift` beside `Plugin.swift`, told apart by a `PluginSelfTests` mention | `Tests/SelfTest<Name>.swift` and `Tests/Bench<Name>.swift`, each starting with `@testable import <Name>` |
-| the halves read from the `Feature` declaration | `plugin.json`, for example `{"entry": {"daemon": "Feature", "bar": null}, "frameworks": []}` |
+| the halves read from the `Feature` declaration | `plugin.json`, for example `{"entry": {"daemon": "Feature", "bar": null}}` |
 | `Assets/` and `integrations/` | the same |
 
 A directory without `plugin.json` is refused with the file and this section's name.
@@ -138,7 +138,9 @@ Plugin modules compile against `modules/api` (`WmCore`, `WmSelfTests`) alone, an
 
 `tools/plugin-list.py --check` closes what only text can, on every Swift file of both roots:
 
-- no `plugin.json`, an unknown key, a half that is not a type name, no half at all, or frameworks that are not names is refused with the file. The compiler holds the declaration to the manifest.
+- no `plugin.json`, an unknown key, a half that is not a type name or no half at all is refused with the file. The compiler holds the declaration to the manifest.
+
+A framework a plugin imports is linked through its import in both builds (measured: an external plugin that imports `CoreImage` builds with no framework flag); the nix profile takes no framework list.
 - no `@testable` and no `@_spi` (`WmCore` compiles with `-enable-testing` for `WmSelfTests`), except `@testable import <Name>` on the first line of a file under `Tests/`, which reaches the plugin's own internals and nothing else.
 - no declaration of `audience` `cli` (`App` and its members), the CLI entry the compiler would otherwise show a plugin.
 

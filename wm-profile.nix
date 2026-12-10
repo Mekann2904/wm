@@ -29,15 +29,13 @@ rec {
   mkProfile =
     { plugins ? null
     , pluginSources ? { }
-    , extraFrameworks ? [ ]
     , settings ? null
     }:
     let
-      checked = arguments.check { inherit plugins pluginSources extraFrameworks settings; };
+      checked = arguments.check { inherit plugins pluginSources settings; };
       bare = callPackage ./wm-build.nix {
         inherit plugins;
         pluginSources = checked.sources;
-        extraFrameworks = checked.frameworks;
       };
       config =
         if settings == null then null

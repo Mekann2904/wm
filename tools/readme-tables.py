@@ -9,10 +9,10 @@ import shutil
 import sys
 import tempfile
 
-USAGE = """Keep docs/development.md's structure table and README.md's generated block in
-step with the tree, and check the links and the size of both files.
+USAGE = """Keep docs/files.md's structure table and README.md's generated block in
+step with the tree, and check the links and the size of three files.
 
-The structure table of docs/development.md has one row per directory, as a
+The structure table of docs/files.md has one row per directory, as a
 backticked directory whose last components name one directory the tree holds:
 Model/, Sources/CLI/, plugins/<Name>/, tests/. The other cell of the row names
 every Swift file of that directory once, as a backticked name followed by a role
@@ -22,7 +22,8 @@ names no directory or names one twice, when a file appears twice, when a role is
 empty or over the limit, when the configuration table of README.md disagrees with
 the keys of Sources/WmCore/Support/Config.swift and of the PluginSettings
 accessor calls under plugins/, when a link does not resolve, or when a file is
-over its budget: README.md 22528 bytes and docs/development.md 40960 bytes.
+over its budget: README.md 22528 bytes, docs/development.md 40960 bytes and docs/files.md
+32768 bytes.
 The tree is this repository's: Sources/, plugins/ and the Swift files directly
 under tests/ (layout.REPO_ROOTS). external/, where the nix build copies the
 plugin sources the operator passed in, is not read, so the tables do not change
@@ -32,13 +33,14 @@ One block is generated, and it lives in README.md. The configuration table lists
 every key with the fields its key table entry writes, or the plugin settings
 property a plugin's accessor call is assigned to, and the number of product files
 that read those fields; --write --config DIR fills it from tools/config-usage.py
-output, --write alone leaves it, and --write never writes docs/development.md.
+output, --write alone leaves it, and --write never writes docs/development.md
+or docs/files.md.
 --list KEY prints the files of one key. --check compares only the key names with
 Config.swift and the accessor calls, so it runs in the nix sandbox where xref
 cannot.
 
 The link check holds each anchor against the headings of its own file. A link
-that names the other file of the package, as docs/development.md#anchor in
+that names another file of the package, as docs/development.md#anchor in
 README.md does, is held against that file's headings. A heading is slugged the
 way GitHub slugs it: lowercase, spaces to hyphens, other punctuation dropped.
 
@@ -50,7 +52,9 @@ layout = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(layout)
 README = "README.md"
 DEVELOPMENT = os.path.join("docs", "development.md")
-BUDGETS = {README: 22528, DEVELOPMENT: 40960}
+FILES = os.path.join("docs", "files.md")
+DOCUMENTS = (README, DEVELOPMENT, FILES)
+BUDGETS = {README: 22528, DEVELOPMENT: 40960, FILES: 32768}
 DIRECTORY_HEADER = "| Directory | Files and roles |"
 KEY_OPEN, KEY_CLOSE = "<!-- config-keys -->", "<!-- /config-keys -->"
 KEY_HEADER = "| Key | Field | Files that read it |"
@@ -109,36 +113,36 @@ def row_directory(label, directories):
     return sorted(found)
 
 
-def structure(text, root):
+def structure(text, root, name=FILES):
     files = source_files(root)
     directories = {os.path.dirname(place) for place in files.values()}
     lines = text.split("\n")
     start = next((index for index, line in enumerate(lines) if line.strip() == DIRECTORY_HEADER), None)
     if start is None:
-        raise SystemExit("%s has no structure table (%s)" % (DEVELOPMENT, DIRECTORY_HEADER))
+        raise SystemExit("%s has no structure table (%s)" % (name, DIRECTORY_HEADER))
     problems, listed = [], []
     index = start + 2
     while index < len(lines) and lines[index].startswith("|"):
         cells = lines[index].split("|")
         index += 1
         if len(cells) < 3:
-            problems.append("%s's structure table has a row without a directory and a file cell" % DEVELOPMENT)
+            problems.append("%s's structure table has a row without a directory and a file cell" % name)
             continue
         label = cells[1].strip()
         found = re.match(r"^`([^`]+)`$", label)
         if not found:
-            problems.append("%s's structure table row %s has no backticked directory" % (DEVELOPMENT, label))
+            problems.append("%s's structure table row %s has no backticked directory" % (name, label))
             continue
         directory = found.group(1)
         matches = row_directory(directory, directories)
         if len(matches) != 1:
             problems.append("%s's structure table row `%s` names %s of the tree" % (
-                DEVELOPMENT, directory, "no directory" if not matches else "more than one directory"))
+                name, directory, "no directory" if not matches else "more than one directory"))
             continue
         body = cells[2]
         spans = [(found.start(), found.end(), found.group(1)) for found in PATH.finditer(body)]
         if not spans:
-            problems.append("%s's structure table row `%s` names no Swift file" % (DEVELOPMENT, directory))
+            problems.append("%s's structure table row `%s` names no Swift file" % (name, directory))
         for position, (begin, end, name) in enumerate(spans):
             role = body[end:spans[position + 1][0] if position + 1 < len(spans) else len(body)].strip()
             path = os.path.join(matches[0], name)
@@ -147,13 +151,13 @@ def structure(text, root):
                 path, layout.directory(None, path)).replace(os.sep, "/")
             listed.append(key)
             if not os.path.exists(os.path.join(root, path)):
-                problems.append("%s's structure table names `%s`, which no file has" % (DEVELOPMENT, key))
+                problems.append("%s's structure table names `%s`, which no file has" % (name, key))
                 continue
             if not role:
-                problems.append("%s's structure table gives `%s` no role" % (DEVELOPMENT, key))
+                problems.append("%s's structure table gives `%s` no role" % (name, key))
             elif len(role) > ROLE_LIMIT:
                 problems.append("%s's structure table gives `%s` a role of %d characters; the limit is %d" % (
-                    DEVELOPMENT, key, len(role), ROLE_LIMIT))
+                    name, key, len(role), ROLE_LIMIT))
     missing = sorted(set(files) - set(listed))
     stale = sorted({path for path in listed if path not in files})
     repeated = sorted({path for path in listed if listed.count(path) > 1})
@@ -249,15 +253,15 @@ def table_keys(text):
 
 
 def check(root):
-    texts = {name: read(os.path.join(root, name)) for name in (README, DEVELOPMENT)}
+    texts = {name: read(os.path.join(root, name)) for name in DOCUMENTS}
     documents = {name: gloss(text) for name, text in texts.items()}
     problems = []
-    files, missing, stale, repeated, rows = structure(texts[DEVELOPMENT], root)
+    files, missing, stale, repeated, rows = structure(texts[FILES], root)
     problems += rows
     if missing:
-        problems.append("%s's structure table does not list: %s" % (DEVELOPMENT, ", ".join(missing)))
+        problems.append("%s's structure table does not list: %s" % (FILES, ", ".join(missing)))
     if repeated:
-        problems.append("%s's structure table names files twice: %s" % (DEVELOPMENT, ", ".join(repeated)))
+        problems.append("%s's structure table names files twice: %s" % (FILES, ", ".join(repeated)))
     if KEY_OPEN not in texts[README] or KEY_CLOSE not in texts[README]:
         problems.append("%s has no %s block" % (README, KEY_OPEN))
     else:
@@ -266,7 +270,7 @@ def check(root):
         if documented != known:
             problems.append("%s's configuration table and Config.swift disagree: only in README %s, only in Config.swift %s" % (
                 README, sorted(set(documented) - set(known)), sorted(set(known) - set(documented))))
-    for name in (README, DEVELOPMENT):
+    for name in DOCUMENTS:
         links = link_problems(texts[name], name, os.path.dirname(name), documents)
         print("links of %s: %d of %d anchors resolve" % (
             name, len(LINK.findall(texts[name])) + len(CROSS.findall(texts[name])) - len(links),
@@ -277,7 +281,7 @@ def check(root):
         len(files), len(missing), len(stale), len(repeated)))
     print("configuration table: %d keys" % (len(table_keys(texts[README])) if KEY_OPEN in texts[README] else 0))
     print("size: %s" % ", ".join("%s %d bytes (budget %d)" % (
-        name, len(texts[name].encode("utf-8")), BUDGETS[name]) for name in (README, DEVELOPMENT)))
+        name, len(texts[name].encode("utf-8")), BUDGETS[name]) for name in DOCUMENTS))
     if problems:
         for problem in problems:
             print("FAIL " + problem)
@@ -320,12 +324,17 @@ FIXTURE_README = """# probe
 
 ## 入力
 
-[設定](#入力)、[開発](docs/development.md#pluginを書く)、[構成](docs/development.md#構成)。
+[設定](#入力)、[開発](docs/development.md#pluginを書く)、[構成](docs/files.md#構成)。
 """
 
 FIXTURE_DEVELOPMENT = """# 開発
 
 ## pluginを書く
+
+[README](../README.md#入力)、[構成](files.md#構成)。
+"""
+
+FIXTURE_FILES = """# ファイル
 
 ## 構成
 
@@ -339,7 +348,7 @@ FIXTURE_DEVELOPMENT = """# 開発
 | `plugins/Alpha/` | `Plugin.swift` plugin。 `Deep/Extra.swift` plugin deep。 |
 | `tests/` | `Probe.swift` tests。 |
 
-[README](../README.md#入力)、[構成](#構成)。
+[README](../README.md#入力)、[開発](development.md#pluginを書く)。
 """
 
 FIXTURE_CONFIG = r"""public struct Config {
@@ -396,6 +405,7 @@ def self_test():
         os.makedirs(os.path.join(root, "docs"))
         write_text(os.path.join(root, "config", "config-usage.tsv"), FIXTURE_USAGE)
         write_text(os.path.join(root, "docs", "development.md"), FIXTURE_DEVELOPMENT)
+        write_text(os.path.join(root, "docs", "files.md"), FIXTURE_FILES)
         write_text(os.path.join(root, README), FIXTURE_README)
         checks = []
         checks.append(write(root, os.path.join(root, "config")) == 0 and check(root) == 0)
@@ -405,15 +415,16 @@ def self_test():
                       and "| `plugin.alpha.width` | `AlphaSettings.width` | 1 |" in block)
         os.rename(os.path.join(root, "config", "config-usage.tsv"), os.path.join(root, "config", "moved.tsv"))
         checks.append(write(root) == 0 and check(root) == 0 and readme_keys(root) == block
-                      and read(os.path.join(root, DEVELOPMENT)) == FIXTURE_DEVELOPMENT)
+                      and read(os.path.join(root, DEVELOPMENT)) == FIXTURE_DEVELOPMENT
+                      and read(os.path.join(root, FILES)) == FIXTURE_FILES)
         os.rename(os.path.join(root, "config", "moved.tsv"), os.path.join(root, "config", "config-usage.tsv"))
-        files, missing, stale, repeated, rows = structure(FIXTURE_DEVELOPMENT, root)
+        files, missing, stale, repeated, rows = structure(FIXTURE_FILES, root)
         checks.append(sorted(files) == ["Alpha/Deep/Extra.swift", "Alpha/Plugin.swift", "CLI/main.swift", "Engine/KeyBindings.swift",
                                         "Low/One.swift", "Low/Two.swift", "Low/TwoMore.swift", "Support/Config.swift",
                                         "WmSelfTests/ProbeTests.swift", "tests/Probe.swift"]
                       and missing == [] and stale == [] and repeated == [] and rows == [])
-        checks.append(structure(FIXTURE_DEVELOPMENT.replace("| `CLI/` | `main.swift` entry。 |\n", ""), root)[1] == ["CLI/main.swift"])
-        checks.append(structure(FIXTURE_DEVELOPMENT.replace("`TwoMore.swift` two more。", ""), root)[1] == ["Low/TwoMore.swift"])
+        checks.append(structure(FIXTURE_FILES.replace("| `CLI/` | `main.swift` entry。 |\n", ""), root)[1] == ["CLI/main.swift"])
+        checks.append(structure(FIXTURE_FILES.replace("`TwoMore.swift` two more。", ""), root)[1] == ["Low/TwoMore.swift"])
         checks.append(key_cases(root)[0] == ["layout.inner-gap", "panel.bundle-identifier", "plugin.alpha.width"])
         os.makedirs(os.path.join(root, "external", "Beta"))
         write_text(os.path.join(root, "external", "Beta", "Plugin.swift"), "enum Beta {}\n")
@@ -438,19 +449,20 @@ def self_test():
         def restore():
             write_text(os.path.join(root, README), FIXTURE_README)
             write_text(os.path.join(root, DEVELOPMENT), FIXTURE_DEVELOPMENT)
+            write_text(os.path.join(root, FILES), FIXTURE_FILES)
 
-        checks.append(rewrite(DEVELOPMENT, "`TwoMore.swift`", "`Gone.swift`"))
+        checks.append(rewrite(FILES, "`TwoMore.swift`", "`Gone.swift`"))
         restore()
-        checks.append(rewrite(DEVELOPMENT, "| `CLI/` | `main.swift` entry。 |\n", "")
-                      and structure(FIXTURE_DEVELOPMENT.replace("| `CLI/` | `main.swift` entry。 |\n", ""), root)[1] == ["CLI/main.swift"])
+        checks.append(rewrite(FILES, "| `CLI/` | `main.swift` entry。 |\n", "")
+                      and structure(FIXTURE_FILES.replace("| `CLI/` | `main.swift` entry。 |\n", ""), root)[1] == ["CLI/main.swift"])
         restore()
-        checks.append(rewrite(DEVELOPMENT, "| `CLI/` | `main.swift` entry。 |", "| `main.swift` | entry。 |"))
+        checks.append(rewrite(FILES, "| `CLI/` | `main.swift` entry。 |", "| `main.swift` | entry。 |"))
         restore()
-        checks.append(rewrite(DEVELOPMENT, "`One.swift` one。 ", "`One.swift` " + "あ" * 61 + "。"))
+        checks.append(rewrite(FILES, "`One.swift` one。 ", "`One.swift` " + "あ" * 61 + "。"))
         restore()
-        checks.append(rewrite(DEVELOPMENT, "`One.swift` one。 ", "`One.swift` "))
+        checks.append(rewrite(FILES, "`One.swift` one。 ", "`One.swift` "))
         restore()
-        checks.append(rewrite(DEVELOPMENT, "`Plugin.swift` plugin。", "`Plugin.swift` plugin。 `Plugin.swift` plugin。"))
+        checks.append(rewrite(FILES, "`Plugin.swift` plugin。", "`Plugin.swift` plugin。 `Plugin.swift` plugin。"))
         restore()
         checks.append(rewrite(README, "| `layout.inner-gap` | `innerGap` | 2 |\n", ""))
         restore()
@@ -462,24 +474,30 @@ def self_test():
 
         checks.append([slug("nixの`settings`引数"), slug("nix で使う"), slug("Status bar (`bar`コマンド)")]
                       == ["nixのsettings引数", "nix-で使う", "status-bar-barコマンド"])
-        documents = {name: gloss(read(os.path.join(root, name))) for name in (README, DEVELOPMENT)}
+        documents = {name: gloss(read(os.path.join(root, name))) for name in DOCUMENTS}
         checks.append(link_problems(FIXTURE_README, README, "", documents) == []
-                      and link_problems(FIXTURE_DEVELOPMENT, DEVELOPMENT, "docs", documents) == [])
+                      and link_problems(FIXTURE_DEVELOPMENT, DEVELOPMENT, "docs", documents) == []
+                      and link_problems(FIXTURE_FILES, FILES, "docs", documents) == [])
         checks.append(rewrite(README, "](#入力)", "](#入力x)")
                       and link_problems(read(os.path.join(root, README)), README, "", documents)
                       == ["README.md links to #入力x, which no heading of that file slugs to"])
         restore()
-        checks.append(rewrite(README, "docs/development.md#構成", "docs/development.md#構成x")
+        checks.append(rewrite(README, "docs/files.md#構成", "docs/files.md#構成x")
                       and link_problems(read(os.path.join(root, README)), README, "", documents)
-                      == ["README.md links to docs/development.md#構成x, which no heading of docs/development.md slugs to"])
+                      == ["README.md links to docs/files.md#構成x, which no heading of docs/files.md slugs to"])
         restore()
         checks.append(rewrite(DEVELOPMENT, "../README.md#入力", "../README.md#入力x")
                       and link_problems(read(os.path.join(root, DEVELOPMENT)), DEVELOPMENT, "docs", documents)
                       == ["docs/development.md links to ../README.md#入力x, which no heading of README.md slugs to"])
         restore()
+        checks.append(rewrite(FILES, "development.md#pluginを書く", "development.md#pluginを書くx")
+                      and link_problems(read(os.path.join(root, FILES)), FILES, "docs", documents)
+                      == ["docs/files.md links to development.md#pluginを書くx, which no heading of docs/development.md slugs to"])
+        restore()
 
         write(root, os.path.join(root, "config"))
         clean_readme, clean_development = read(os.path.join(root, README)), read(os.path.join(root, DEVELOPMENT))
+        clean_files = read(os.path.join(root, FILES))
 
         def pad(name, clean, extra):
             size = len(clean.encode("utf-8"))
@@ -499,24 +517,32 @@ def self_test():
                       and budget_problems(DEVELOPMENT, read(os.path.join(root, DEVELOPMENT)))
                       == ["docs/development.md is %d bytes; the budget is %d" % (BUDGETS[DEVELOPMENT] + 1, BUDGETS[DEVELOPMENT])])
         write_text(os.path.join(root, DEVELOPMENT), clean_development)
+        pad(FILES, clean_files, 0)
+        checks.append(check(root) == 0 and budget_problems(FILES, read(os.path.join(root, FILES))) == [])
+        pad(FILES, clean_files, 1)
+        checks.append(check(root) == 1
+                      and budget_problems(FILES, read(os.path.join(root, FILES)))
+                      == ["docs/files.md is %d bytes; the budget is %d" % (BUDGETS[FILES] + 1, BUDGETS[FILES])])
+        write_text(os.path.join(root, FILES), clean_files)
 
         write_text(os.path.join(root, FIXTURE_CORE, "Low", "Three.swift"), "enum Three {}\n")
         checks.append(check(root) == 1)
-        checks.append(rewrite(DEVELOPMENT, "`TwoMore.swift` two more。", "`TwoMore.swift` two more。 `Three.swift` three。") is False
+        checks.append(rewrite(FILES, "`TwoMore.swift` two more。", "`TwoMore.swift` two more。 `Three.swift` three。") is False
                       and check(root) == 0)
         checks.append(write(root, os.path.join(root, "config")) == 0 and check(root) == 0)
         if not all(checks):
-            print("SELF-TEST FAILED: %s" % checks)
+            print("SELF-TEST FAILED: check(s) %s of %d" % (
+                [index for index, held in enumerate(checks) if not held], len(checks)))
             return 1
         print("SELF-TEST PASSED: %d checks; a file without a row fails, a stale name fails, a row without a directory "
               "fails, a role over 60 characters fails, a file without a role fails, a key without a row fails, "
               "a plugin file, the CLI and a file of the tests unit are listed under the name of their unit, "
               "a plugin under external/ adds no file and no row, a plugin's accessor call is a key of the table "
               "with the property it is assigned to as its field, --write leaves the key table alone without "
-              "--config and never writes docs/development.md, an anchor resolves to a heading slugged the GitHub "
+              "--config and never writes docs/development.md or docs/files.md, an anchor resolves to a heading slugged the GitHub "
               "way in its own file, a link that names the other file resolves against that file's headings and "
               "fails with its anchor, a README of exactly 22528 bytes passes and one byte more fails with its "
-              "size, and the same for docs/development.md at 40960" % len(checks))
+              "size, and the same for docs/development.md at 40960 and docs/files.md at 32768" % len(checks))
         return 0
 
 

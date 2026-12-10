@@ -27,10 +27,8 @@ private struct ZenFixture {
         )
         let host = FakePluginHost()
         host.monitors = [monitor]
-        let first = Workspace(id: 1)
-        first.state = WorkspaceState(columns: [[1, 2], [3]], focused: 1)
-        let second = Workspace(id: 2)
-        second.state = WorkspaceState(columns: [[4, 5]], focused: 4)
+        let first = fixtureWorkspace(id: 1, state: WorkspaceState(columns: [[1, 2], [3]], focused: 1))
+        let second = fixtureWorkspace(id: 2, state: WorkspaceState(columns: [[4, 5]], focused: 4))
         host.workspacesByMonitor = [monitor.id: [first, second]]
         host.assignments = [1: (monitor.id, 0), 2: (monitor.id, 0), 3: (monitor.id, 0), 4: (monitor.id, 1), 5: (monitor.id, 1)]
         host.spaceIDs = [monitor.id: 5]

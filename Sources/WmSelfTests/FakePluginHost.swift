@@ -263,3 +263,11 @@ public class FakePluginHost: PluginHost {
         id: 1, workArea: Box(x: 0, y: 0, width: 1000, height: 800), frame: Box(x: 0, y: 0, width: 1000, height: 800)
     )
 }
+
+/// A workspace in the state a suite reads it in. The setters of `Workspace` are the kernel's,
+/// so a suite builds its fixture here, in the kit, and never through the product module.
+public func fixtureWorkspace(id: Int, state: WorkspaceState) -> Workspace {
+    let workspace = Workspace(id: id)
+    workspace.state = state
+    return workspace
+}

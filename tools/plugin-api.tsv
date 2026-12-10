@@ -468,14 +468,14 @@ WmCore	Model	plugin	var	WorkspaceState.pageGroups	public var pageGroups: [PageGr
 WmCore	Model	plugin	var	WorkspaceState.viewport	public var viewport: Double = 0
 WmCore	Spaces	plugin	type	Workspace	public final class Workspace
 WmCore	Spaces	plugin	func	Workspace.audit	public func audit(_ policy: LayoutPolicy = LayoutPolicy()) -> AuditReport
-WmCore	Spaces	plugin	var	Workspace.floating	public var floating: [WindowId: Box] = [:]
+WmCore	Spaces	plugin	var	Workspace.floating	public internal(set) var floating: [WindowId: Box] = [:]
 WmCore	Spaces	plugin	var	Workspace.graftedFrom	public internal(set) var graftedFrom: String?
 WmCore	Spaces	plugin	var	Workspace.graftedOriginID	public internal(set) var graftedOriginID: Int?
 WmCore	Spaces	plugin	var	Workspace.grid	public internal(set) var grid: WorkspaceGrid = .on
 WmCore	Spaces	plugin	var	Workspace.id	public internal(set) var id: Int
 WmCore	Spaces	plugin	init	Workspace.init	public init(id: Int)
-WmCore	Spaces	plugin	var	Workspace.overlayRetreat	public var overlayRetreat = false
-WmCore	Spaces	plugin	var	Workspace.state	public var state = WorkspaceState()
+WmCore	Spaces	plugin	var	Workspace.overlayRetreat	public internal(set) var overlayRetreat = false
+WmCore	Spaces	plugin	var	Workspace.state	public internal(set) var state = WorkspaceState()
 WmCore	Spaces	plugin	var	Workspace.wasActiveOnOrigin	public internal(set) var wasActiveOnOrigin = false
 WmCore	Spaces	plugin	type	WorkspaceGrid	public enum WorkspaceGrid: Equatable
 WmCore	Spaces	plugin	var	WorkspaceGrid.isOn	public var isOn: Bool
@@ -715,21 +715,21 @@ WmCore	Windows	plugin	let	WindowRecord.appElement	public let appElement: AXUIEle
 WmCore	Windows	plugin	let	WindowRecord.classification	public let classification: WindowClass
 WmCore	Windows	plugin	let	WindowRecord.createdAt	public let createdAt: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()
 WmCore	Windows	plugin	let	WindowRecord.element	public let element: AXUIElement
-WmCore	Windows	plugin	var	WindowRecord.frame	public var frame: Box
-WmCore	Windows	plugin	var	WindowRecord.frameObservedAt	public var frameObservedAt: CFAbsoluteTime
+WmCore	Windows	plugin	var	WindowRecord.frame	public internal(set) var frame: Box
+WmCore	Windows	plugin	var	WindowRecord.frameObservedAt	public internal(set) var frameObservedAt: CFAbsoluteTime
 WmCore	Windows	plugin	var	WindowRecord.isFloating	public var isFloating: Bool
-WmCore	Windows	plugin	var	WindowRecord.isNativeFullscreen	public var isNativeFullscreen = false
+WmCore	Windows	plugin	var	WindowRecord.isNativeFullscreen	public internal(set) var isNativeFullscreen = false
 WmCore	Windows	plugin	var	WindowRecord.isTiled	public var isTiled: Bool
-WmCore	Windows	plugin	var	WindowRecord.offScreen	public var offScreen = false
-WmCore	Windows	plugin	var	WindowRecord.ownerName	public var ownerName: String
+WmCore	Windows	plugin	var	WindowRecord.offScreen	public internal(set) var offScreen = false
+WmCore	Windows	plugin	var	WindowRecord.ownerName	public internal(set) var ownerName: String
 WmCore	Windows	plugin	let	WindowRecord.pid	public let pid: pid_t
 WmCore	Windows	plugin	func	WindowRecord.resolvedBundleIdentifier	public func resolvedBundleIdentifier() -> String?
 WmCore	Windows	plugin	func	WindowRecord.serverCornerRadius	public func serverCornerRadius() -> Double?
-WmCore	Windows	plugin	var	WindowRecord.spaceID	public var spaceID: Int?
-WmCore	Windows	plugin	var	WindowRecord.tilingMode	public var tilingMode: TilingMode = .tiled
-WmCore	Windows	plugin	var	WindowRecord.title	public var title: String
+WmCore	Windows	plugin	var	WindowRecord.spaceID	public internal(set) var spaceID: Int?
+WmCore	Windows	plugin	var	WindowRecord.tilingMode	public internal(set) var tilingMode: TilingMode = .tiled
+WmCore	Windows	plugin	var	WindowRecord.title	public internal(set) var title: String
 WmCore	Windows	plugin	let	WindowRecord.windowID	public let windowID: WindowId
-WmCore	Windows	plugin	var	WindowRecord.writeFailures	public var writeFailures: Int = 0
+WmCore	Windows	plugin	var	WindowRecord.writeFailures	public internal(set) var writeFailures: Int = 0
 WmSelfTests	WmSelfTests	plugin	type	BenchKernel	public final class BenchKernel
 WmSelfTests	WmSelfTests	plugin	type	BenchKernel.ScanScript	public final class ScanScript
 WmSelfTests	WmSelfTests	plugin	var	BenchKernel.ScanScript.ids	public var ids: Set<WindowId> = []
@@ -905,3 +905,4 @@ WmSelfTests	WmSelfTests	plugin	func	TransitionKernelFixture.stopTransitions	publ
 WmSelfTests	WmSelfTests	plugin	func	TransitionKernelFixture.switchWorkspace	@discardableResult public func switchWorkspace(toIndex: Int, forceInstant: Bool = false) -> Engine.MutationOutcome
 WmSelfTests	WmSelfTests	plugin	let	TransitionKernelFixture.windows	public let windows: [WindowId]
 WmSelfTests	WmSelfTests	plugin	func	commandParser	public func commandParser(accepting names: [String]) -> ([String]) -> Ipc.Request?
+WmSelfTests	WmSelfTests	plugin	func	fixtureWorkspace	public func fixtureWorkspace(id: Int, state: WorkspaceState) -> Workspace

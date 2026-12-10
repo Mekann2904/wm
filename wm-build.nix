@@ -176,6 +176,13 @@ stdenv.mkDerivation (finalAttrs: {
     printf 'import Launcher\n' > boundary-probe/LauncherProbe.swift
     printf 'import Foundation\nimport WmCore\nfunc probe(_ observers: Observers) { observers.send() }\n' > boundary-probe/SendProbe.swift
     printf 'import WmCore\nfunc probe(_ style: BarStyle) {}\n' > boundary-probe/BarStyleProbe.swift
+    # A plugin reads the kernel's model and changes it through the host's operations. Every write
+    # form a second module has is refused by access control, each under the message named below.
+    printf 'import WmCore\nfunc probe(_ host: any PluginHost, _ m: MonitorId) { host.workspaces(for: m).first?.overlayRetreat = true }\n' > boundary-probe/OverlayRetreatProbe.swift
+    printf 'import WmCore\nfunc probe(_ host: any PluginHost, _ id: WindowId) { host.records[id]?.writeFailures = 0 }\n' > boundary-probe/WriteFailuresProbe.swift
+    printf 'import WmCore\nfunc probe(_ host: any PluginHost, _ id: WindowId) { host.records[id]?.frame.x = 0 }\n' > boundary-probe/RecordFrameProbe.swift
+    printf 'import WmCore\nfunc probe(_ host: any PluginHost, _ m: MonitorId, _ id: WindowId) { host.workspaces(for: m).first?.floating[id] = Box() }\n' > boundary-probe/FloatingProbe.swift
+    printf 'import WmCore\nfunc probe(_ ws: Workspace, _ f: (inout WorkspaceState) -> Void) { f(&ws.state) }\n' > boundary-probe/StateInoutProbe.swift
     while read -r probe want; do
       log="boundary-probe/$probe.log"
       if swiftc -typecheck -parse-as-library -sdk "$sdk" -target "$target" -I modules/api "boundary-probe/$probe""Probe.swift" < /dev/null > "$log" 2>&1; then
@@ -193,6 +200,11 @@ Engine cannot find type 'Engine' in scope
 DaemonMain cannot find type 'DaemonMain' in scope
 Launcher no such module 'Launcher'
 Send 'send' is inaccessible
+OverlayRetreat cannot assign to property: 'overlayRetreat' setter is inaccessible
+WriteFailures cannot assign to property: 'writeFailures' setter is inaccessible
+RecordFrame cannot assign to property: 'frame' setter is inaccessible
+Floating cannot assign through subscript: 'floating' setter is inaccessible
+StateInout cannot pass immutable value as inout argument: 'state' setter is inaccessible
 BarStyle cannot find type 'BarStyle' in scope
 PROBES
     mkdir -p fixture-probe

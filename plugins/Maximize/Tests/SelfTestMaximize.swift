@@ -17,8 +17,7 @@ private func fixture(
     var monitor = FakePluginHost.fixtureMonitor
     if let uuid { monitor = MonitorInfo(id: monitor.id, workArea: monitor.workArea, frame: monitor.frame, uuid: uuid) }
     host.monitors = [monitor]
-    let workspace = Workspace(id: 1)
-    workspace.state = WorkspaceState(columns: columns, focused: columns.first?.first)
+    let workspace = fixtureWorkspace(id: 1, state: WorkspaceState(columns: columns, focused: columns.first?.first))
     host.workspacesByMonitor = [monitor.id: [workspace]]
     host.assignments = [1: (monitor.id, 0), 2: (monitor.id, 0), 3: (monitor.id, 0)]
     host.focusedWindowID = 1

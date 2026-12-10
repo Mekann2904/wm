@@ -26,9 +26,9 @@ public enum WorkspaceGrid: Equatable {
 public final class Workspace {
     public internal(set) var id: Int
     public internal(set) var grid: WorkspaceGrid = .on
-    public var state = WorkspaceState()
-    public var floating: [WindowId: Box] = [:]
-    public var overlayRetreat = false
+    public internal(set) var state = WorkspaceState()
+    public internal(set) var floating: [WindowId: Box] = [:]
+    public internal(set) var overlayRetreat = false
     public internal(set) var graftedFrom: String?
     public internal(set) var graftedOriginID: Int?
     public internal(set) var wasActiveOnOrigin = false

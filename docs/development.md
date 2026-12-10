@@ -144,6 +144,8 @@ A framework a plugin imports is linked through its import in both builds (measur
 - no `@testable` and no `@_spi` (`WmCore` compiles with `-enable-testing` for `WmSelfTests`), except `@testable import <Name>` on the first line of a file under `Tests/`, which reaches the plugin's own internals and nothing else.
 - no declaration of `audience` `cli` (`App` and its members), the CLI entry the compiler would otherwise show a plugin.
 
+The model a plugin reads is the kernel's to change. `host.records` and `host.workspaces(for:)` hand out the kernel's own objects, and every stored property of `WindowRecord` and `Workspace` is `internal(set)`. A plugin reads them and writes through the host's operations (`applyFrame`, `claimFloatingWindow`, `releaseFloatingWindow`, `detachOwnedWindow`, `setOverlayRetreat`, the layout pin operations). `checkPhase` typechecks each write form a second module has against `modules/api` and requires its refusal, among them `cannot assign to property: 'overlayRetreat' setter is inaccessible` and `cannot pass immutable value as inout argument: 'state' setter is inaccessible`. A suite builds the state it reads with `fixtureWorkspace(id:state:)` from `WmSelfTests`.
+
 A plugin sees the rows of `tools/plugin-api.tsv` whose `audience` is `plugin`: one row per public declaration and member of the two modules, so the diff between two versions is the migration cost. In a build tree, `plugin-list.py --check` resolves each name under `plugins/<Name>` and `external/<Name>`, and a plugin left out is linked nowhere, so its commands appear in neither `usage` nor dispatch.
 
 ### The order the daemon calls

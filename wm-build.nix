@@ -258,6 +258,24 @@ PROBES
       fi
       echo "the plugin-free binary has no status-bar host: 1"
     fi
+    ./wm usage > usage-probe.log 2>&1
+    if [ "$?" != 0 ] || ! head -n 1 usage-probe.log | grep -qF 'usage: wm [--config PATH]'; then
+      echo "wm usage does not print the usage on stdout and exit 0"
+      cat usage-probe.log
+      exit 1
+    fi
+    for probe in "status extra|status takes no argument" "panel on off|panel takes one argument" \
+                 "no-such-command|unknown command: no-such-command"; do
+      arguments=''${probe%%|*}
+      expected=''${probe#*|}
+      status=0
+      ./wm $arguments > command-probe.log 2>&1 || status=$?
+      if [ "$status" != 2 ] || ! grep -qF "$expected" command-probe.log; then
+        echo "wm $arguments is not refused with 2 and: $expected"
+        cat command-probe.log
+        exit 1
+      fi
+    done
     printf '[plugin.nobody]\nwidth = 3\n' > check-config-probe.toml
     status=0
     ./wm --config check-config-probe.toml check-config > check-config-probe.log 2>&1 || status=$?

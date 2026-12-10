@@ -9,54 +9,6 @@ protocol InputExtensionClaiming: AnyObject {
     func claim(inputExtension: any InputExtension) -> Bool
 }
 
-final class PluginCommands {
-    let reserved = Set(Ipc.coreCommandNames)
-    private var entries: [String: (spec: PluginCommandSpec, owner: String)] = [:]
-
-    @discardableResult func add(_ command: PluginCommandSpec, owner: String) -> Bool {
-        guard let rule = refusal(of: command.name, owner: owner, taken: entries[command.name] != nil) else {
-            entries[command.name] = (command, owner)
-            return true
-        }
-        refusePluginRegistration("plugin \(owner): command \"\(command.usage)\" refused: \(rule)")
-        return false
-    }
-
-    func command(named name: String) -> (spec: PluginCommandSpec, owner: String)? {
-        entries[name]
-    }
-
-    var names: Set<String> {
-        Set(entries.keys)
-    }
-
-    private func refusal(of name: String, owner: String, taken: Bool) -> String? {
-        if reserved.contains(name) {
-            return "\(name) is a core command name"
-        }
-        if Ipc.movedCommandNames.contains(name) {
-            return taken ? "the command name is declared twice" : nil
-        }
-        let parts = name.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
-        guard parts.count == 2 else {
-            return "a command name is <plugin>:<verb>"
-        }
-        guard parts[0] == owner else {
-            return "a command name starts with the plugin's own name"
-        }
-        guard !parts[1].isEmpty else {
-            return "a command name has a verb after the colon"
-        }
-        guard parts[1].range(of: "^[a-z0-9-]+$", options: .regularExpression) != nil else {
-            return "a verb is lowercase letters, digits and hyphens"
-        }
-        guard !taken else {
-            return "the command name is declared twice"
-        }
-        return nil
-    }
-}
-
 final class PluginHostHandle: PluginHost {
     private let engine: Engine
     private let owner: String
@@ -290,10 +242,6 @@ extension Engine {
         }
         transitionExtension = entry
         return true
-    }
-
-    @discardableResult func add(command: PluginCommandSpec, owner: String) -> Bool {
-        commands.add(command, owner: owner)
     }
 
     func serving<T>(_ owner: String, _ body: () throws -> T) rethrows -> T {

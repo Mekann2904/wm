@@ -7,7 +7,7 @@ import Foundation
 /// plugin has run. The exit status is 1 with an issue, so a build that renders a
 /// configuration can refuse one the daemon would complain about. A missing file is an issue
 /// here where the daemon would start on its defaults.
-func checkConfig(path: String) -> Int32 {
+func checkConfig(path: String, registry: CommandRegistry) -> Int32 {
     guard FileManager.default.fileExists(atPath: path) else {
         FileHandle.standardError.write(Data("[wm] config: there is no file at \(path)\n".utf8))
         return 1
@@ -21,9 +21,8 @@ func checkConfig(path: String) -> Int32 {
         ])
     }
     let linked = InstalledPlugins.plugins.map(\.name)
-    let commands = Set(InstalledPlugins.plugins.flatMap { $0.daemon?.commands ?? [] }.map(\.name))
     let report = ConfigIssueReport(
-        ConfigurationReview.review(load, linked: linked, settings: [], commands: commands).issues
+        ConfigurationReview.review(load, linked: linked, settings: [], registry: registry).issues
     )
     for issue in report.lines {
         FileHandle.standardError.write(Data("[wm] config: \(issue)\n".utf8))

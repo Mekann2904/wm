@@ -111,7 +111,7 @@ extension SelfTest {
             cmd+y = none extra
             """
         )
-        let resolved = KeyBindings.resolve(load.binds, pluginCommands: ["caps-overlay:toggle", "fullscreen", "wallpaper:toggle"])
+        let resolved = KeyBindings.resolve(load.binds, registry: CommandRegistry(accepting: ["caps-overlay:toggle", "fullscreen", "wallpaper:toggle"]))
         check(
             resolved.table == [
                 Chord(modifiers: [.command, .shift], keyCode: 4): Ipc.Request(command: "move", args: ["left"]),
@@ -138,7 +138,7 @@ extension SelfTest {
                 && map.request(keyCode: 13, modifiers: .command) == Ipc.Request(command: "wallpaper:toggle"),
             "a dropped line leaves its chord unbound because core binds nothing of its own, and a bound plugin command answers from the user table"
         )
-        let empty = KeyBindings.resolve(Config.parse("visible-columns = 3").binds, pluginCommands: [])
+        let empty = KeyBindings.resolve(Config.parse("visible-columns = 3").binds, registry: CommandRegistry())
         check(empty.table.isEmpty && empty.issues.isEmpty, "no [binds] lines resolve to no user bindings and no issue")
     }
 
@@ -150,7 +150,7 @@ extension SelfTest {
             PluginChordSpec(keyCode: 57, modifiers: [], request: toggle, isEnabled: { enabled }), owner: "caps-overlay"
         )
         let binds = KeyBindings.resolve(
-            Config.parse("[binds]\ncmd+h = \"move left\"\ncmd+q = none").binds, pluginCommands: []
+            Config.parse("[binds]\ncmd+h = \"move left\"\ncmd+q = none").binds, registry: CommandRegistry()
         ).table
         let map = KeyMap(user: binds, plugins: plugins)
         check(
@@ -167,13 +167,13 @@ extension SelfTest {
         enabled = false
         check(map.request(keyCode: 57, modifiers: []) == nil, "a plugin's chord whose plugin is disabled answers nothing")
         enabled = true
-        let silenced = KeyBindings.resolve(Config.parse("[binds]\ncaps-lock = none").binds, pluginCommands: []).table
+        let silenced = KeyBindings.resolve(Config.parse("[binds]\ncaps-lock = none").binds, registry: CommandRegistry()).table
         check(
             KeyMap(user: silenced, plugins: plugins).request(keyCode: 57, modifiers: []) == nil,
             "a user binding of none silences a plugin's chord too"
         )
         let rebound = KeyBindings.resolve(
-            Config.parse("[binds]\ncaps-lock = \"focus left\"").binds, pluginCommands: []
+            Config.parse("[binds]\ncaps-lock = \"focus left\"").binds, registry: CommandRegistry()
         ).table
         check(
             KeyMap(user: rebound, plugins: plugins).request(keyCode: 57, modifiers: [])

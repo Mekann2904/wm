@@ -79,6 +79,7 @@ The bundle identifier and the signature of the broker app are separate from the 
 | Command | Content |
 |---|---|
 | `daemon`, `bar` | The daemon and the status bar. They are separate processes. `bar` exists only in a build that links at least one plugin. |
+| `usage` | Every command this build answers, with the usage of each, on stdout. Exit 0. |
 | `check-config` | What the configuration's file says without a daemon, a bar or a plugin running: an unknown key, a section no installed plugin claims, a bind that names no command. Exit status 1 with an issue, so a build can refuse a configuration. |
 | `status` | Connection, permissions, configuration issues, frame writes |
 | `focus <left\|right\|up\|down\|window-id>` | Move the focus |
@@ -95,6 +96,8 @@ The bundle identifier and the signature of the broker app are separate from the 
 | `zen <toggle\|on\|off\|swap window-id>` | Zen mode. A `Zen` plugin command that keeps its core name |
 | `reload-config` | Read the configuration again |
 | `prepare-restart` | Put the parked windows back before a restart |
+
+One table holds the commands of a build: the core commands, and the commands the linked plugins declare. The CLI, `check-config`, the binds and the daemon's dispatch read it, so a command one of them refuses, all of them refuse. A command that takes no word refuses one: `wm status extra` prints the reason with the usage and exits 2. A command of a plugin the build does not link is an unknown command, and exits 2 the same way.
 
 Plugin commands are `<plugin>:<verb>`, as in `wallpaper:toggle` and `launcher:double-tap`. Core command names contain no `:`. `fullscreen`, `zen` and `measure-corners` moved from the core to plugins and keep their names without `:`. Drop the plugin from `plugins`, and its command becomes `unknown command`.
 

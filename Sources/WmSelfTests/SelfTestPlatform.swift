@@ -1016,18 +1016,18 @@ extension SelfTest {
     }
 
     mutating func ipcParsing() {
-        check(Ipc.parseArguments(["status"])?.command == "status", "status parses")
-        check(Ipc.parseArguments(["focus", "left"])?.args == ["left"], "focus parses args")
-        check(Ipc.parseArguments(["pan", "+1"])?.args == ["+1"], "pan parses args")
+        let empty = CommandRegistry()
+        check(empty.parse(["status"])?.command == "status", "status parses")
+        check(empty.parse(["focus", "left"])?.args == ["left"], "focus parses args")
+        check(empty.parse(["pan", "+1"])?.args == ["+1"], "pan parses args")
         check(
-            Ipc.parseArguments(["overview"], pluginCommands: ["overview"])
-                == Ipc.Request(command: "overview", args: []),
+            CommandRegistry(accepting: ["overview"]).parse(["overview"]) == Ipc.Request(command: "overview", args: []),
             "a moved command name forwards for its plugin's per-command error"
         )
-        check(Ipc.parseArguments(["overview"]) == nil, "without a plugin that owns it, a moved name is no command")
-        check(Ipc.parseArguments([]) == nil, "empty command line is invalid")
-        check(Ipc.parseArguments(["bogus"]) == nil, "unknown commands are rejected")
-        check(Ipc.parseArguments(["prepare-restart"])?.command == "prepare-restart", "prepare-restart parses")
+        check(empty.parse(["overview"]) == nil, "without a plugin that owns it, a moved name is no command")
+        check(empty.parse([]) == nil, "empty command line is invalid")
+        check(empty.parse(["bogus"]) == nil, "unknown commands are rejected")
+        check(empty.parse(["prepare-restart"])?.command == "prepare-restart", "prepare-restart parses")
     }
 
     mutating func sessionSightRules() {

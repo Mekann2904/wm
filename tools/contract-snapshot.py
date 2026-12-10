@@ -3,8 +3,9 @@
 
 For each `LABEL=PATH` (the wm of one build, bare or behind the settings wrapper)
 the snapshot holds the usage text, the exit status and the answer of every
-command name any given build lists (and `usage` itself), and the answers of the
-`check-config` forms. No daemon is needed and none is reached: every probe runs
+command name any given build lists (and `usage` itself), the exit status the
+build gives a command of the default build it does not have, the refusal of a
+surplus word, and the answers of the `check-config` forms. No daemon is needed and none is reached: every probe runs
 under a temporary home, and a preflight `status` must fail on that home's
 socket, or the tool stops before it sends anything. `daemon` and `bar` are never
 run. The first section digests tools/plugin-api.tsv, the surface a plugin
@@ -40,11 +41,17 @@ CHECKS = [
     ("--config MISSING check-config", ["--config", "$MISSING", "check-config"]),
     ("check-config --config MISSING", ["check-config", "--config", "$MISSING"]),
     ("--config", ["--config"]),
+    ("status extra", ["status", "extra"]),
+    ("panel on off", ["panel", "on", "off"]),
 ]
+# Commands of the default build, asked of every build: a build without the plugin that owns
+# one answers 2, not the daemon's connection error.
+FOREIGN = sorted(["fullscreen", "launcher:double-tap", "measure-corners", "overview", "wallpaper:toggle", "zen"])
 FAKE = r"""#!/bin/bash
 echo "$*" >> "$MARKER"
 case "$1" in
-  status) if [ -n "$REACHABLE" ]; then echo '{"ok":true}'; exit 0; fi
+  status) if [ "$#" -gt 1 ]; then echo "usage: wm [daemon | bar | <command> ...]"; exit 2; fi
+          if [ -n "$REACHABLE" ]; then echo '{"ok":true}'; exit 0; fi
           echo "cannot connect to $CFFIXED_USER_HOME/Library/Application Support/mac-overflow-overview/ipc.sock"; exit 1;;
   usage) echo "usage: wm [daemon | bar | <command> ...]" >&2
          echo "commands:" >&2; echo "  status" >&2; echo "  $EXTRA  close <x>" >&2; echo "  daemon" >&2; echo "  bar" >&2; exit 2;;
@@ -145,6 +152,11 @@ def snapshot(builds, record=RECORD, environment=None):
                 code, output = run(real, [name], home, environment)
                 lines.append("%s\t%d\t%s" % (
                     name, code, normalize(output, real, home, paths).splitlines()[0]))
+            lines.append("commands of other builds:")
+            for name in FOREIGN:
+                code, output = run(real, [name], home, environment)
+                lines.append("%s\t%d\t%s" % (
+                    name, code, normalize(output, real, home, paths).splitlines()[0]))
             lines.append("check-config:")
             for title, arguments in CHECKS:
                 code, output = run(real, arguments, home, environment)
@@ -176,7 +188,9 @@ def self_test():
                        and "\nclose\t0\tclosed \n" in text and "\nstatus\t1\tcannot connect to $HOME/Library" in text
                        and "\nusage\t2\tusage: wm [daemon | bar | <command> ...]\n" in text
                        and "check-config\t0\tconfig: no issues (2 plugins linked)" in text
-                       and "--config MISSING check-config\t2\tusage: wm" in text))
+                       and "--config MISSING check-config\t2\tusage: wm" in text
+                       and "\ncommands of other builds:\nfullscreen\t2\tusage: wm [daemon | bar | <command> ...]\n" in text
+                       and "status extra\t2\tusage: wm" in text and "panel on off\t2\tusage: wm" in text))
         checks.append(("daemon and bar are never run", "daemon" not in calls and "bar" not in calls
                        and "status" in calls and "close" in calls))
         base, _ = take(["one=" + fake])

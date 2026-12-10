@@ -89,11 +89,10 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         }
         let halves = DaemonMain.halves(installed)
         pluginNames = halves.names
-        for entry in halves.daemon {
-            for command in entry.type.commands {
-                engine.add(command: command, owner: entry.name)
-            }
-        }
+        engine.commands = CommandRegistry(
+            halves.daemon.map { (name: $0.name, daemon: $0.type) },
+            report: { refusePluginRegistration($0.line) }
+        )
         plugins = halves.daemon.map { entry in
             let host = PluginHostHandle(engine: engine, owner: entry.name)
             let context = PluginContext(
@@ -108,7 +107,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
             self?.handle(request, respond: respond) ?? respond(.failure("daemon gone"))
         }
         let review = ConfigurationReview.review(
-            load, linked: halves.names, settings: plugins.map(\.settings), commands: engine.commands.names
+            load, linked: halves.names, settings: plugins.map(\.settings), registry: engine.commands
         )
         input.keyMap = KeyMap(user: review.binds.table, plugins: engine.chords)
         input.holds = engine.holds
@@ -263,11 +262,14 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
             }
             return command.spec.run(plugin.plugin, args)
         }
-        switch request.command {
-        case "status":
+        if let refusal = engine.commands.refusal(for: [request.command] + args) {
+            return .failure("\(request.command) \(refusal)")
+        }
+        switch CoreCommand(rawValue: request.command) {
+        case .status:
             return .success(engine.statusJSON(configIssues: configIssues))
 
-        case "focus":
+        case .focus:
             guard let first = args.first else { return .failure("focus requires a direction or window id") }
             switch first {
             case "left":
@@ -288,11 +290,11 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
                 return answer(engine.focusWindow(id), request.command)
             }
 
-        case "close":
+        case .close:
             engine.closeFocusedWindow()
             return .success()
 
-        case "workspace":
+        case .workspace:
             guard let first = args.first else { return .failure("workspace requires next|prev|N") }
             var monitorID: MonitorId?
             if args.count > 1 {
@@ -314,7 +316,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
                 return answer(engine.switchToWorkspace(target: .id(id), monitorID: monitorID), request.command)
             }
 
-        case "move":
+        case .move:
             guard let first = args.first else { return .failure("move requires a direction") }
             switch first {
             case "left":
@@ -330,7 +332,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
             }
             return .success()
 
-        case "move-node-to-workspace":
+        case .moveNodeToWorkspace:
             guard let first = args.first else {
                 return .failure("move-node-to-workspace requires N|next|prev")
             }
@@ -347,7 +349,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
                 return answer(engine.moveNodeToWorkspace(target: .id(id), follow: follow), request.command)
             }
 
-        case "pan":
+        case .pan:
             guard let first = args.first else { return .failure("pan requires +N or -N") }
             guard (first.hasPrefix("+") || first.hasPrefix("-")),
                 let steps = Int(first.dropFirst()), steps > 0
@@ -363,7 +365,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
                 ),
                 request.command
             )
-        case "columns":
+        case .columns:
             guard !args.isEmpty else { return .failure("columns requires 2|3|4|next|prev") }
             var monitorID: MonitorId?
             var targetArgs = args
@@ -388,7 +390,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
                 return answer(engine.setColumns(.count(count), monitorID: monitorID), request.command)
             }
 
-        case "grid":
+        case .grid:
             var monitorID: MonitorId?
             var targetArgs = args
             if let flagIndex = args.firstIndex(of: "--monitor") {
@@ -404,7 +406,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
             }
             return answer(engine.setGrid(target, monitorID: monitorID), request.command)
 
-        case "panel":
+        case .panel:
             let action = args.first ?? "toggle"
             switch action {
             case "on":
@@ -422,13 +424,13 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
             }
             return .success()
 
-        case "prepare-restart":
+        case .prepareRestart:
             handoverRequested = engine.prepareHandover()
             return handoverRequested
                 ? .success("state on disk; handing over")
                 : .failure("prepare-restart: could not persist state")
 
-        case "reload-config":
+        case .reloadConfig:
             let load: ConfigLoad
             do {
                 load = try Config.load(path: configPath)
@@ -447,14 +449,14 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
                 plugins[index].settings = settings
             }
             let review = ConfigurationReview.review(
-                load, linked: pluginNames, settings: plugins.map(\.settings), commands: engine.commands.names
+                load, linked: pluginNames, settings: plugins.map(\.settings), registry: engine.commands
             )
             input.keyMap = KeyMap(user: review.binds.table, plugins: engine.chords)
             noteConfigIssues(review.issues)
             refreshSidePanelButton()
             return .success()
 
-        default:
+        case nil:
             return .failure("unknown command `\(request.command)`")
         }
     }

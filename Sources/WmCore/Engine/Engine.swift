@@ -83,7 +83,8 @@ final class Engine {
     var panelMaximized = false
     var pendingPanelAdoption: WindowId?
     let panelChanged = Observers()
-    let commands = PluginCommands()
+    /// Every command a request may name; the daemon fills it once from the installed plugins.
+    var commands = CommandRegistry()
     let chords = PluginChords()
     let pins = LayoutPins()
     let optionTaps = PluginTaps()

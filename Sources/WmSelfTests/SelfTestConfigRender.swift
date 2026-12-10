@@ -118,7 +118,7 @@ extension SelfTest {
                 && border.issues.isEmpty,
             "the active-border plugin's moved glow keys render from nix"
         )
-        let binds = KeyBindings.resolve(load.binds, pluginCommands: [])
+        let binds = KeyBindings.resolve(load.binds, registry: CommandRegistry())
         check(
             binds.issues.isEmpty
                 && binds.table == [
@@ -149,9 +149,8 @@ extension SelfTest {
         let late = Invocation.parse(["status", "--config", "/x"], defaultConfigPath: "/default")
         check(
             late == Invocation(configPath: "/default", arguments: ["status", "--config", "/x"])
-                && Ipc.parseArguments(late?.arguments ?? [], pluginCommands: [])
-                    == Ipc.Request(command: "status", args: []),
-            "--config is read in first position only: later it is an ordinary argument, so the status command still parses"
+                && CommandRegistry().parse(late?.arguments ?? []) == nil,
+            "--config is read in first position only: later it stays an ordinary word, which a command that takes no word refuses"
         )
     }
 }

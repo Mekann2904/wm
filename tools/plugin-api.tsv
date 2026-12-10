@@ -594,8 +594,6 @@ WmCore	Support	plugin	init	Ipc.Server.init	public init(handler: @escaping (Reque
 WmCore	Support	plugin	func	Ipc.Server.start	public func start() -> Bool
 WmCore	Support	plugin	func	Ipc.Server.stop	public func stop()
 WmCore	Support	plugin	func	Ipc.ensureDirectory	public static func ensureDirectory()
-WmCore	Support	plugin	let	Ipc.movedCommandNames	public static let movedCommandNames: Set<String> = [ "fullscreen", "measure-corners", "zen", "overview", ]
-WmCore	Support	plugin	func	Ipc.parseArguments	public static func parseArguments(_ arguments: [String], pluginCommands: Set<String> = []) -> Request?
 WmCore	Support	plugin	func	Ipc.send	public static func send(_ request: Request, timeout: Double = 2.0) throws -> Response
 WmCore	Support	plugin	var	Ipc.socketPath	public static var socketPath: String
 WmCore	Support	plugin	type	Observers	public final class Observers
@@ -906,3 +904,4 @@ WmSelfTests	WmSelfTests	plugin	func	TransitionKernelFixture.stir	public func sti
 WmSelfTests	WmSelfTests	plugin	func	TransitionKernelFixture.stopTransitions	public func stopTransitions()
 WmSelfTests	WmSelfTests	plugin	func	TransitionKernelFixture.switchWorkspace	@discardableResult public func switchWorkspace(toIndex: Int, forceInstant: Bool = false) -> Engine.MutationOutcome
 WmSelfTests	WmSelfTests	plugin	let	TransitionKernelFixture.windows	public let windows: [WindowId]
+WmSelfTests	WmSelfTests	plugin	func	commandParser	public func commandParser(accepting names: [String]) -> ([String]) -> Ipc.Request?

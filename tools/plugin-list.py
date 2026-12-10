@@ -50,7 +50,7 @@ pluginSources.<Name> lists the directories under plugins/ in parentheses; the
 list equals the sorted directory names, so a new plugin directory is named
 there too. Every Feature.make("usage", ...) of a plugin's
 Swift files declares a usage whose first word starts with the plugin's name and
-a colon, or keeps a core command name that Ipc.movedCommandNames lists. Every
+a colon, or keeps a core command name that CommandRegistry.movedNames lists. Every
 Swift file under plugins/ and external/ carries no @testable and
 no @_spi, and names no declaration whose tools/plugin-api.tsv row has the
 audience cli (the declaration followed by a dot).
@@ -243,12 +243,12 @@ def name_problems(places, core):
     return problems
 
 
-MOVED_NAMES = re.compile(r"movedCommandNames: Set<String> = \[(.*?)\]", re.S)
+MOVED_NAMES = re.compile(r"movedNames: Set<String> = \[(.*?)\]", re.S)
 
 
 def moved_command_names(root):
-    """The core command names a plugin may keep: `Ipc.movedCommandNames`."""
-    path = os.path.join(root, layout.CORE, "Support", "Ipc.swift")
+    """The core command names a plugin may keep: `CommandRegistry.movedNames`."""
+    path = os.path.join(root, layout.CORE, "Contract", "CommandRegistry.swift")
     if not os.path.exists(path):
         return set()
     match = MOVED_NAMES.search(read(path))
@@ -681,9 +681,9 @@ def self_test():
     check_list.append(accepted == 0 and code == 1 and refusal is None
                       and said == 'plugins/Beta/Plugin.swift:%d: command usage "ping" does not start with the plugin name beta '
                       'nor keep a moved core name ():\n' % line)
-    ipc_path = os.path.join(root, layout.CORE, "Support", "Ipc.swift")
+    ipc_path = os.path.join(root, layout.CORE, "Contract", "CommandRegistry.swift")
     os.makedirs(os.path.dirname(ipc_path), exist_ok=True)
-    write(ipc_path, "enum Ipc { static let movedCommandNames: Set<String> = [\n        \"ping\", \"measure-corners\",\n    ] }\n")
+    write(ipc_path, "struct CommandRegistry { static let movedNames: Set<String> = [\n        \"ping\", \"measure-corners\",\n    ] }\n")
     write(beta, commands % '        Feature.make("ping", on: Feature.self) { _, _ in .success() }\n')
     code, refusal, said = outcome(lambda: check(root, listed, "declared"))
     write(beta, commands % '        Feature.make("ping off", on: Feature.self) { _, _ in .success() }\n')
@@ -761,7 +761,7 @@ def self_test():
            "README's list of the plugins/ directory names is compared with the directories, and a list that misses " \
            "one name or adds an extra name is refused with its line; a command " \
            "usage is read from both roots, and one that does not start with the plugin name and a colon, or is not a " \
-           "string literal, is refused with its file and line, while one keeping a name in Ipc.movedCommandNames passes" \
+           "string literal, is refused with its file and line, while one keeping a name in CommandRegistry.movedNames passes" \
            % len(check_list)
 
 

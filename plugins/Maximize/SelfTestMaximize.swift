@@ -30,10 +30,11 @@ private func fixture(
 }
 
 func fullscreenCommandRules(_ test: inout SelfTest) {
-    test.check(Ipc.parseArguments(["fullscreen"]) == nil, "fullscreen is no longer a core command")
-    test.check(Ipc.parseArguments(["fullscreen"], pluginCommands: ["fullscreen"]) == Ipc.Request(command: "fullscreen", args: []),
+    let installed = commandParser(accepting: ["fullscreen"])
+    test.check(commandParser(accepting: [])(["fullscreen"]) == nil, "fullscreen is no longer a core command")
+    test.check(installed(["fullscreen"]) == Ipc.Request(command: "fullscreen", args: []),
                "fullscreen parses like a plugin command once installed, keeping its arguments raw")
-    test.check(Ipc.parseArguments(["fullscreen", "off"], pluginCommands: ["fullscreen"]) == Ipc.Request(command: "fullscreen", args: ["off"]),
+    test.check(installed(["fullscreen", "off"]) == Ipc.Request(command: "fullscreen", args: ["off"]),
                "fullscreen keeps an explicit action")
     test.check(Feature.commands.map(\.name) == ["fullscreen"], "fullscreen is the plugin's one command, under its moved core name")
 

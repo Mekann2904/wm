@@ -4,14 +4,30 @@ import Foundation
 
 private let configPath = NSHomeDirectory() + "/.config/mac-overflow-overview/config.toml"
 private let lockPath = NSHomeDirectory() + "/Library/Application Support/mac-overflow-overview/primary.lock"
-private let usage = "usage: wm [--config PATH] [daemon" + (InstalledBar.host == nil ? "" : " | bar") + " | check-config | <command> ...]\n"
+private let hasBar = InstalledBar.host != nil
 
-let pluginUsage = InstalledPlugins.plugins.flatMap { entry in (entry.daemon?.commands ?? []).map(\.usage) }
-let pluginCommandNames = Set(pluginUsage.compactMap { $0.split(separator: " ").first.map(String.init) })
+/// The commands this build answers, from the same table the daemon dispatches on. A plugin
+/// that declares a command the rules refuse is reported here as the daemon reports it.
+private let registry = CommandRegistry(
+    InstalledPlugins.plugins.map { (name: $0.name, daemon: $0.daemon) },
+    report: { refusal in FileHandle.standardError.write(Data("[wm] \(refusal.line)\n".utf8)) }
+)
+
+private var usageLine: String { registry.usageLines(bar: hasBar)[0] }
+
+/// The lines under `commands:`: every core command, then every plugin command in link order.
+private var commandLines: String {
+    registry.usageLines(bar: hasBar).dropFirst().map { "  \($0)" }.joined(separator: "\n")
+}
+
+private func refuse(_ line: String) -> Never {
+    FileHandle.standardError.write(Data("\(usageLine)\n\(line)\n\ncommands:\n\(commandLines)\n".utf8))
+    exit(2)
+}
 
 let invocation = Invocation.parse(Array(CommandLine.arguments.dropFirst()), defaultConfigPath: configPath)
 guard let invocation = invocation else {
-    FileHandle.standardError.write(Data(usage.utf8))
+    FileHandle.standardError.write(Data(usageLine.utf8))
     exit(2)
 }
 let arguments = invocation.arguments
@@ -27,40 +43,21 @@ if arguments.first == "bar", let host = InstalledBar.host {
 }
 
 if arguments.first == "check-config" {
-    exit(checkConfig(path: invocation.configPath))
+    exit(checkConfig(path: invocation.configPath, registry: registry))
 }
 
-guard arguments.first == nil || arguments.first?.hasPrefix("-") == false else {
-    FileHandle.standardError.write(Data(usage.utf8))
-    exit(2)
+if arguments == ["usage"] {
+    print("\(usageLine)\n\ncommands:\n\(commandLines)")
+    exit(0)
 }
 
-guard let request = Ipc.parseArguments(arguments, pluginCommands: pluginCommandNames) else {
-    FileHandle.standardError.write(
-        Data(
-            """
-            \(usage)
-            unknown command: \(arguments.joined(separator: " "))
-
-            commands:
-              status
-              focus <left|right|up|down|window-id>
-              close
-              workspace <next|prev|N> [--monitor DISPLAY_ID]
-              move <left|right|up|down>
-              move-node-to-workspace <N|next|prev> [--follow]
-              pan <+N|-N>
-              columns <2|3|4|next|prev> [--monitor DISPLAY_ID]
-              grid [toggle|on|off] [--monitor DISPLAY_ID]
-              panel <toggle|on|off|next|prev>
-              prepare-restart
-              reload-config
-            \(pluginUsage.map { "  \($0)" }.joined(separator: "\n"))
-
-            """.utf8
-        )
+guard let request = registry.parse(arguments) else {
+    let words = arguments.joined(separator: " ")
+    let refusal = registry.refusal(for: arguments) ?? "is an unknown command"
+    refuse(
+        refusal == "is an unknown command" || refusal == "spells no command"
+            ? "unknown command: \(words)" : "\(arguments.first ?? "") \(refusal)"
     )
-    exit(2)
 }
 
 do {

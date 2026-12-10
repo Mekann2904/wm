@@ -9,13 +9,13 @@ enum ConfigurationReview {
     }
 
     /// `linked` names every plugin of the build, which decides the sections that are claimed;
-    /// `settings` are the cursors whose reports to include; `commands` are the plugin commands
-    /// a bind may name. The order is the daemon's: the file's own issues, the sections no
+    /// `settings` are the cursors whose reports to include; `registry` holds the commands
+    /// a bind may name, the same table the daemon dispatches on. The order is the daemon's: the file's own issues, the sections no
     /// linked plugin claims, the settings reports, the binds that name no command.
     static func review(
-        _ load: ConfigLoad, linked: [String], settings: [PluginSettings], commands: Set<String>
+        _ load: ConfigLoad, linked: [String], settings: [PluginSettings], registry: CommandRegistry
     ) -> Review {
-        let binds = KeyBindings.resolve(load.binds, pluginCommands: commands)
+        let binds = KeyBindings.resolve(load.binds, registry: registry)
         return Review(issues: load.issuesWithPlugins(linked: linked, settings: settings) + binds.issues, binds: binds)
     }
 }

@@ -23,7 +23,7 @@ enum KeyBindings {
         return Chord(modifiers: modifiers, keyCode: keyCode)
     }
 
-    static func resolve(_ binds: [ConfigLoad.BindLine], pluginCommands: Set<String>) -> Resolved {
+    static func resolve(_ binds: [ConfigLoad.BindLine], registry: CommandRegistry) -> Resolved {
         var resolved = Resolved()
         var firstLines: [Chord: Int] = [:]
         for bind in binds {
@@ -41,10 +41,9 @@ enum KeyBindings {
             if command == "none" {
                 request = nil
             } else {
-                guard let parsed = Ipc.parseArguments(
-                    command.split(separator: " ").map(String.init), pluginCommands: pluginCommands
-                ) else {
-                    drop("`\(command)` is an unknown command; the line is skipped")
+                let words = command.split(separator: " ").map(String.init)
+                guard let parsed = registry.parse(words) else {
+                    drop("`\(command)` \(registry.refusal(for: words) ?? "is an unknown command"); the line is skipped")
                     continue
                 }
                 request = parsed

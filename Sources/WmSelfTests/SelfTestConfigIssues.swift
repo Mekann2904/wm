@@ -48,12 +48,19 @@ extension SelfTest {
         configurationReviewIsOneList()
     }
 
+    /// A registry that accepted one command for `owner`.
+    private func registryDeclaring(_ usage: String, owner: String) -> CommandRegistry {
+        var registry = CommandRegistry()
+        registry.declare(PluginCommandSpec(usage: usage) { _, _ in .success() }, owner: owner)
+        return registry
+    }
+
     mutating func configurationReviewIsOneList() {
         let text = "bogus = 1\n\n[plugin.ghost]\n[binds]\ncmd+q = \"focus\"\ncmd+w = \"tabs:toggle\"\n\n[plugin.wallpaper]\nunknown = \"x\"\n"
         let load = Config.parse(text)
         let fileIssue = "line 1, [root]: unknown key `bogus` in [root]"
         let ghost = "line 3, [plugin.ghost]: section [plugin.ghost] belongs to no installed plugin"
-        let bare = ConfigurationReview.review(load, linked: [], settings: [], commands: [])
+        let bare = ConfigurationReview.review(load, linked: [], settings: [], registry: CommandRegistry())
         check(
             bare.issues.map(\.description) == [
                 fileIssue, ghost,
@@ -63,7 +70,7 @@ extension SelfTest {
             "the review lists the file's issue, the sections no linked plugin claims and each bind that names no command, and keeps the binds that stand"
         )
         let wallpaper = [load.settings(for: "wallpaper")]
-        let linked = ConfigurationReview.review(load, linked: ["wallpaper"], settings: wallpaper, commands: ["tabs:toggle"])
+        let linked = ConfigurationReview.review(load, linked: ["wallpaper"], settings: wallpaper, registry: registryDeclaring("tabs:toggle", owner: "tabs"))
         check(
             linked.issues.map(\.description) == [
                 fileIssue, ghost, "line 9, [plugin.wallpaper]: key `unknown` was not read",
@@ -76,7 +83,7 @@ extension SelfTest {
             "the bar's report is the review without the binds"
         )
         check(
-            ConfigurationReview.review(Config.parse("visible-columns = 3"), linked: [], settings: [], commands: []).issues.isEmpty,
+            ConfigurationReview.review(Config.parse("visible-columns = 3"), linked: [], settings: [], registry: CommandRegistry()).issues.isEmpty,
             "a clean configuration reviews to nothing"
         )
         let delegate = DaemonDelegate(load: load, configPath: "", plugins: [], monitors: [])

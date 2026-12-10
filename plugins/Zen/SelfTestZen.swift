@@ -59,10 +59,11 @@ private final class LowerPins: LayoutOverride {
 }
 
 func zenCommandRules(_ test: inout SelfTest) {
-    test.check(Ipc.parseArguments(["zen"]) == nil, "zen is no longer a core command")
-    test.check(Ipc.parseArguments(["zen"], pluginCommands: ["zen"]) == Ipc.Request(command: "zen", args: []),
+    let installed = commandParser(accepting: ["zen"])
+    test.check(commandParser(accepting: [])(["zen"]) == nil, "zen is no longer a core command")
+    test.check(installed(["zen"]) == Ipc.Request(command: "zen", args: []),
                "zen parses like a plugin command once installed, keeping its arguments raw")
-    test.check(Ipc.parseArguments(["zen", "swap", "5"], pluginCommands: ["zen"]) == Ipc.Request(command: "zen", args: ["swap", "5"]),
+    test.check(installed(["zen", "swap", "5"]) == Ipc.Request(command: "zen", args: ["swap", "5"]),
                "zen swap keeps its window id")
     test.check(Feature.commands.map(\.name) == ["zen"], "zen is the plugin's one command, under its moved core name")
 

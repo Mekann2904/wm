@@ -1,3 +1,4 @@
+@testable import Transitions
 import CoreGraphics
 import Foundation
 import WmCore

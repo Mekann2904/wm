@@ -1,3 +1,4 @@
+@testable import BarClock
 import AppKit
 import Foundation
 import WmCore

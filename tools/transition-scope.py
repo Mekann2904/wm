@@ -16,12 +16,16 @@ each name once.
     python3 tools/transition-scope.py --self-test [--root DIR]
 """
 import argparse
+import importlib.util
 import os
 import re
 import shutil
 import sys
 
 TOOLS_DIR = os.path.dirname(os.path.realpath(__file__))
+_spec = importlib.util.spec_from_file_location("plugin_manifest", os.path.join(TOOLS_DIR, "plugin_manifest.py"))
+plugin_manifest = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(plugin_manifest)
 PACKAGE_DIR = os.path.dirname(TOOLS_DIR)
 PLUGINS_DIR = os.path.join(PACKAGE_DIR, "plugins")
 
@@ -35,16 +39,9 @@ FRAME_OPERATION = re.compile(
 ALLOWED_RECEIVER = "operation"
 
 
-def is_self_test(name):
-    return os.path.basename(name).startswith("SelfTest")
-
-
 def plugin_sources(plugin_dir):
-    sources = []
-    for directory, _, files in sorted(os.walk(plugin_dir)):
-        if directory == plugin_dir:
-            sources += [os.path.join(directory, name) for name in sorted(files) if name.endswith(".swift")]
-    return sources
+    """The product of a plugin: its Swift files outside Tests/, as its manifest places them."""
+    return plugin_manifest.product_files(plugin_dir)
 
 
 def implements_transition(text):
@@ -81,8 +78,8 @@ def plugin_directories(root):
 
 def scan(root):
     """Returns (implementers, violations): the transition providers among the plugin
-    directories, and every unscoped frame operation in their sources outside the
-    self-tests as (relative path, line, call). A plugin name is read once, from the first
+    directories, and every unscoped frame operation in their product sources as
+    (relative path, line, call). A plugin name is read once, from the first
     directory that holds it."""
     implementers, violations = [], []
     seen = set()
@@ -91,12 +88,10 @@ def scan(root):
             continue
         seen.add(name)
         sources = plugin_sources(plugin_dir)
-        if not any(implements_transition(read(path)) for path in sources if not is_self_test(path)):
+        if not any(implements_transition(read(path)) for path in sources):
             continue
         implementers.append(name)
         for path in sources:
-            if is_self_test(path):
-                continue
             for number, call in violations_in(read(path)):
                 violations.append((os.path.relpath(path, root), number, call))
     return implementers, violations
@@ -154,7 +149,8 @@ def self_test(root):
               "        operation.applyFrame(1, .zero)\n"
               "        host.raise([1])\n"
               "    }\n}\n")
-        write(os.path.join(scratch, "plugins", "Transitions", "SelfTestTransitions.swift"),
+        write(os.path.join(scratch, "plugins", "Transitions", "plugin.json"), '{"entry": {"daemon": "Controller"}}\n')
+        write(os.path.join(scratch, "plugins", "Transitions", "Tests", "SelfTestTransitions.swift"),
               "func rule(_ host: any PluginHost) { host.raise([2]) }\n")
         write(os.path.join(scratch, "plugins", "Maximize", "Main.swift"),
               "final class Feature: WmPlugin, BarPlugin {\n"
@@ -173,7 +169,8 @@ def self_test(root):
         write(os.path.join(scratch, "tests", "fixture-plugin", "Provider.swift"),
               "final class Provider: TransitionExtension {\n"
               "    func f(host: any PluginHost) { host.applyFrame(5, .zero, on: 1, forceSize: false) }\n}\n")
-        write(os.path.join(scratch, "tests", "fixture-plugin", "SelfTestProvider.swift"),
+        write(os.path.join(scratch, "tests", "fixture-plugin", "plugin.json"), '{"entry": {"daemon": "Provider"}}\n')
+        write(os.path.join(scratch, "tests", "fixture-plugin", "Tests", "SelfTestProvider.swift"),
               "func rule(_ host: any PluginHost) { host.raise([5]) }\n")
         write(os.path.join(scratch, "external", "Fixture", "Provider.swift"),
               "final class Provider: TransitionExtension {\n"

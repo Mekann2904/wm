@@ -21,7 +21,7 @@ listed. Then every PluginSettings accessor call under plugins/ (settings.bool,
 int, double, string, stringArray) is a row under plugin.<name>, with the name
 tools/layout.py derives from the module; the field is the property the call is
 assigned to inside the plugin's type, and a call nothing assigns to is a row
-without a field. A plugin's SelfTest*.swift file counts as a test file.
+without a field. A file under a plugin's Tests/ counts as a test file.
 
     python3 tools/config-usage.py --xref DIR --out DIR [--package DIR] [--self-test]"""
 
@@ -136,7 +136,8 @@ def readers(path_field, types, owners, rows, config_file):
 
 
 def is_test(path):
-    return TESTS in path or os.path.basename(path).startswith("SelfTest")
+    # Membership is location: a plugin's suite is the directory Tests/ (docs/development.md, Writing a plugin).
+    return TESTS in path or "/Tests/" in path.replace(os.sep, "/")
 
 
 def key_rows(name, wildcard, fields, types, owners, rows, config_file):
@@ -234,7 +235,7 @@ struct WallpaperSettings {
 '''
 
 PROBE_XREF = """file\tline\tkind\tsymbol\trefs\tfiles\tused_in
-plugins/Wallpaper/WallpaperSettings.swift\t4\tproperty\tdirectory\t3\t2\tplugins/Wallpaper/Plugin.swift,plugins/Wallpaper/SelfTestWallpaperPanel.swift
+plugins/Wallpaper/WallpaperSettings.swift\t4\tproperty\tdirectory\t3\t2\tplugins/Wallpaper/Plugin.swift,plugins/Wallpaper/Tests/SelfTestWallpaperPanel.swift
 Sources/WmCore/Support/Config.swift\t5\tstruct\tBorderConfig\t0\t0\t
 Sources/WmCore/Support/Config.swift\t6\tproperty\tsize\t9\t2\tSources/WmCore/UI/Draw.swift,Sources/WmSelfTests/SelfTestA.swift
 Sources/WmCore/Support/Config.swift\t7\tproperty\tactiveGlowRadius\t3\t1\tSources/WmCore/UI/Draw.swift

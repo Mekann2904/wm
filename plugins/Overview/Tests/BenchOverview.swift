@@ -1,5 +1,6 @@
-// A suite file by its PluginSelfTests token: the nix build links this bench into
-// wm-diagnostics, never into the installed binary.
+// A bench of the suite: its file sits under Tests/, so both builds link it into wm-diagnostics,
+// never into the installed binary.
+@testable import Overview
 import AppKit
 import Foundation
 import QuartzCore

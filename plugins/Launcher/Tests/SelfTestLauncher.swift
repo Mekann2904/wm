@@ -1,3 +1,4 @@
+@testable import Launcher
 import Foundation
 import WmCore
 import WmSelfTests

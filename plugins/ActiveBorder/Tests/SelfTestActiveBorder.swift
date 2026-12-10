@@ -1,3 +1,4 @@
+@testable import ActiveBorder
 import AppKit
 import Foundation
 import WmCore

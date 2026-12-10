@@ -1,3 +1,4 @@
+@testable import DropIndicator
 import Foundation
 import WmCore
 import WmSelfTests

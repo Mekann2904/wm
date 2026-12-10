@@ -1,3 +1,4 @@
+@testable import Wallpaper
 import CoreGraphics
 import Foundation
 import WmCore

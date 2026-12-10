@@ -1,5 +1,6 @@
-// A suite file by its PluginSelfTests token: the nix build links these benches into wm-diagnostics
-// alone, so a build without ActiveBorder has neither the module nor the benches.
+// A bench of the suite: its file sits under Tests/, so both builds link it into wm-diagnostics
+// alone, and a build without ActiveBorder has neither the module nor the benches.
+@testable import ActiveBorder
 import AppKit
 import QuartzCore
 import WmCore

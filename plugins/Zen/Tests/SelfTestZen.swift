@@ -1,3 +1,4 @@
+@testable import Zen
 import Foundation
 import WmCore
 import WmSelfTests

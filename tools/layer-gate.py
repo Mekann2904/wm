@@ -61,6 +61,7 @@ SYMBOL = re.compile(r"\$s[0-9A-Za-z_]+")
 BLOCK = re.compile(r"(?m)^(?=sil(?!_stage\b)[_a-z]* )")
 FILE_PRIVATE = re.compile(r"swift_[0-9A-Za-z]+$")
 TARGET = re.compile(r"\.(target|executableTarget|testTarget|macro|plugin)\s*\(")
+IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 MEMBER = re.compile(r"#([A-Z][A-Za-z0-9_]*)\.[A-Za-z_!]")
 STRING = re.compile(r'"(?:\\.|[^"\\\n])*"')
 COMMENT = re.compile(r"//[^\n]*")
@@ -214,8 +215,8 @@ def package_targets(root, plugins=()):
         body = text[match.end():index - 1]
         name = re.search(r"\bname:\s*\"([^\"]+)\"", body)
         path = re.search(r"\bpath:\s*\"([^\"]+)\"", body)
-        if not name:
-            continue
+        if not name or not IDENTIFIER.fullmatch(name.group(1)):
+            continue  # a target Package.swift computes from plugins/ is added below
         targets.append({"name": name.group(1), "path": path.group(1) if path else os.path.join(layout.SOURCES, name.group(1)),
                         "kind": match.group(1),
                         "exclude": listed("exclude", body), "dependencies": listed("dependencies", body)})
@@ -223,9 +224,15 @@ def package_targets(root, plugins=()):
         raise SystemExit("no target found in the Package.swift under %s" % root)
     directories = layout.repo_plugins(root)
     plugins = tuple(plugins) or sorted(directories)
-    for plugin in plugins:
-        targets.append({"name": plugin, "path": layout.plugins(root).get(plugin, os.path.join(layout.PLUGIN_ROOTS[0], plugin)), "kind": "target",
-                        "exclude": [], "dependencies": ["WmCore", "WmSelfTests"]})
+    # Package.swift lists no plugin by name: it computes two targets per directory. The product excludes
+    # Tests/ and depends on the core alone; the suite is the target <Name>Tests.
+    computed = [(plugin, layout.plugins(root).get(plugin, os.path.join(layout.PLUGIN_ROOTS[0], plugin))) for plugin in plugins]
+    for name, path in computed:
+        targets.append({"name": name, "path": path, "kind": "target", "exclude": ["Tests"], "dependencies": ["WmCore"]})
+        suite = os.path.join(path, "Tests")
+        if any(name.endswith(".swift") for _, _, names in os.walk(os.path.join(root, suite)) for name in names):
+            targets.append({"name": name + "Tests", "path": suite, "kind": "target", "exclude": [],
+                            "dependencies": [name, "WmSelfTests"]})
     for target in targets:
         if target["name"] == "WmCore":
             target["exclude"] += [plugin for plugin in plugins if plugin not in target["exclude"]]
@@ -292,17 +299,21 @@ def sil_edges(text, owner, kinds, module, known=None, plugins=()):
         if root is not None:
             roots[mangled] = root
     plugin_modules = set(plugins)
+    # The suite of a plugin is compiled as the module <Name>Tests and belongs to the plugin.
+    home = module if module in plugin_modules else (module[:-5] if module.endswith("Tests") and module[:-5] in plugin_modules else None)
 
     def directory(root):
         name, declaration = root
         if name in plugin_modules:
             return name
+        if name == module and home is not None:
+            return home
         return owner.get(declaration)
 
     def named_directory(name):
         found = owner.get(name)
-        if module in plugin_modules and found in plugin_modules:
-            return module
+        if home is not None and found in plugin_modules:
+            return home
         return found
 
     edges, unattributed = Counter(), set()

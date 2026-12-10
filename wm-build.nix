@@ -54,12 +54,6 @@ stdenv.mkDerivation (finalAttrs: {
 
     install -d external
     ${concatStringsSep "\n" (mapAttrsToList (name: source: "cp -R -L ${source} external/${name}") sources)}
-    for name in ${escapeShellArgs external}; do
-      if [ -z "$(find "external/$name" -name '*.swift' | head -n 1)" ]; then
-        echo "plugin $name has no Swift file under external/$name"
-        exit 1
-      fi
-    done
     plugins=( ${escapeShellArgs selected} )
     export WM_PLUGINS="''${plugins[*]}"
     export WM_BAR=${if barEnabled then "1" else "0"}
@@ -73,7 +67,7 @@ stdenv.mkDerivation (finalAttrs: {
       kit=( $(printf '%s\n' "''${kit[@]}" | grep -v '^Sources/WmCore/Bar/') )
       selftests=( $(printf '%s\n' "''${selftests[@]}" | grep -v '^Sources/WmSelfTests/Bar/') )
     ''}
-    mkdir -p modules/api modules/plugins modules/suites
+    mkdir -p modules/api modules/plugins lists
     swiftc -O -wmo -enable-testing -parse-as-library -module-name WmCore \
       -emit-module -emit-module-path modules/api/WmCore.swiftmodule \
       -emit-object -o WmCore.o \
@@ -83,33 +77,36 @@ stdenv.mkDerivation (finalAttrs: {
       -emit-module -emit-module-path modules/api/WmSelfTests.swiftmodule \
       -emit-object -o WmSelfTests.o \
       ''${selftests[@]}
+    # A plugin's product, suite and frameworks are three lists from one reader of its manifest, one path
+    # per line in a file each: mapfile keeps a path with a space one path. The product is built with
+    # testing enabled, so that its suite, the module <name>Tests, reaches the plugin's internals.
     suite_objects=()
+    : > suite-names
+    printf '%s\n' "''${plugins[@]}" > selected
     for name in ''${plugins[@]}; do
       dir=plugins/$name
       [ -d "$dir" ] || dir=external/$name
-      files=( $(find "$dir" -name '*.swift' | sort) )
-      if [ ''${#files[@]} -eq 0 ]; then
-        echo "plugin $name has no Swift file under $dir"
-        exit 1
-      fi
-      product=( $(grep -L 'PluginSelfTests' "''${files[@]}" || true) )
+      python3 tools/plugin_manifest.py --lists "$dir" "lists/$name"
+      mapfile -t product < "lists/$name.product"
+      mapfile -t suite < "lists/$name.suite"
+      mapfile -t own < "lists/$name.frameworks"
       if [ ''${#product[@]} -eq 0 ]; then
-        echo "plugin $name has no Swift file outside its self-tests"
+        echo "plugin $name has no Swift file outside $dir/Tests"
         exit 1
       fi
-      swiftc -O -wmo -parse-as-library -module-name "$name" -I modules/api \
+      swiftc -O -wmo -enable-testing -parse-as-library -module-name "$name" -I modules/api \
         -emit-module -emit-module-path "modules/plugins/$name.swiftmodule" \
         -emit-object -o "$name.o" \
-        ${frameworks} \
-        ''${product[@]}
-      suites=( $(grep -l 'PluginSelfTests' "''${files[@]}" || true) )
-      if [ ''${#suites[@]} -gt 0 ]; then
-        swiftc -O -wmo -parse-as-library -module-name "$name" -I modules/api \
-          -emit-module -emit-module-path "modules/suites/$name.swiftmodule" \
+        ${frameworks} ''${own[@]/#/-framework } \
+        "''${product[@]}"
+      if [ ''${#suite[@]} -gt 0 ]; then
+        swiftc -O -wmo -parse-as-library -module-name "''${name}Tests" -I modules/api -I modules/plugins \
+          -emit-module -emit-module-path "modules/plugins/''${name}Tests.swiftmodule" \
           -emit-object -o "$name-tests.o" \
-          ${frameworks} \
-          ''${files[@]}
+          ${frameworks} ''${own[@]/#/-framework } \
+          "''${suite[@]}"
         suite_objects+=( "$name-tests.o" )
+        echo "$name" >> suite-names
       fi
     done
     plugin_objects=( ''${plugins[@]/%/.o} )
@@ -125,9 +122,9 @@ stdenv.mkDerivation (finalAttrs: {
       -framework IOKit \
       ${frameworks} \
       -o wm
-    swiftc -O -module-name WmDiagnostics -I modules/api -I modules/suites \
+    swiftc -O -module-name WmDiagnostics -I modules/api -I modules/plugins \
       tests/DiagnosticsMain.swift tests/Bench.swift tests/BenchScan.swift tests/BenchCapture.swift tests/InstalledPluginSuites.swift \
-      WmCore.o WmSelfTests.o ''${suite_objects[@]} \
+      WmCore.o WmSelfTests.o ''${plugin_objects[@]} ''${suite_objects[@]} \
       -framework Cocoa \
       -framework CoreVideo \
       -framework ScreenCaptureKit \
@@ -205,9 +202,20 @@ Send 'send' is inaccessible
 BarStyle cannot find type 'BarStyle' in scope
 PROBES
     mkdir -p fixture-probe
-    swiftc -O -wmo -parse-as-library -module-name Fixture -I modules/api -emit-object -o fixture-probe/Fixture.o \
-      tests/fixture-plugin/*.swift
-    echo "fixture compiled as an external plugin against modules/api alone: 1"
+    python3 tools/plugin_manifest.py --lists tests/fixture-plugin lists/fixture
+    mapfile -t fixture_product < lists/fixture.product
+    mapfile -t fixture_suite < lists/fixture.suite
+    if [ ''${#fixture_suite[@]} -eq 0 ]; then
+      echo "the fixture has no suite under tests/fixture-plugin/Tests"
+      exit 1
+    fi
+    swiftc -O -wmo -enable-testing -parse-as-library -module-name Fixture -I modules/api \
+      -emit-module -emit-module-path fixture-probe/Fixture.swiftmodule -emit-object -o fixture-probe/Fixture.o \
+      "''${fixture_product[@]}"
+    swiftc -O -wmo -parse-as-library -module-name FixtureTests -I modules/api -I fixture-probe \
+      -emit-object -o fixture-probe/FixtureTests.o \
+      "''${fixture_suite[@]}"
+    echo "fixture compiled as an external plugin and its suite against modules/api alone: 1"
     python3 tools/plugin-api.py --self-test
     python3 tools/plugin-api.py --check
     python3 tools/transition-scope.py --self-test
@@ -234,10 +242,23 @@ PROBES
       echo "the diagnostics binary does not link the self-test module"
       exit 1
     fi
-    if [ ''${#plugins[@]} -gt 0 ] && ! grep -q '9selfTests' wm-diagnostics.symbols; then
-      echo "the diagnostics binary links no plugin suite"
-      exit 1
-    fi
+    while read -r name; do
+      suite="''${name}Tests"
+      if grep -q "''${#suite}''${suite}" wm.symbols; then
+        echo "the installed binary links the suite of $name"
+        exit 1
+      fi
+      if ! grep -q "''${#suite}''${suite}" wm-diagnostics.symbols; then
+        echo "the diagnostics binary does not link the suite of $name"
+        exit 1
+      fi
+    done < suite-names
+    for name in $(ls plugins); do
+      if ! grep -qxF "$name" selected && grep -q "[$]s''${#name}''${name}" wm.symbols; then
+        echo "the installed binary links $name, which the selection does not name"
+        exit 1
+      fi
+    done
     strings wm > wm.strings
     if [ ''${#plugins[@]} -eq 0 ] && grep -q 'BarController' wm.strings; then
       echo "the plugin-free binary links the status-bar host"

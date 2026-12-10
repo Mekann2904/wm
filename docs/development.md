@@ -89,7 +89,22 @@ These gates are local, and `checkPhase` does not run them:
 
 ## Writing a plugin
 
-A plugin is one directory and the one Swift module it makes (the directory name is the module name). The bar is core, in `Sources/WmCore/Bar/`, present only in a build with at least one plugin; it is not a plugin. The entry is the single `public final class Feature` in `Plugin.swift`, conforming to `WmPlugin` (daemon half), `BarPlugin` (bar half) or both, as `tools/plugin-list.py` requires. State belongs to `Feature` and engine operations go through `PluginContext.host` (`PluginHost`), a handle the daemon hands a plugin in `init(context:)` and `reload(context:)`. The smallest example is `tests/fixture-plugin/`.
+A plugin is one directory and the Swift modules it makes (the directory name is the module name). Where a file sits says what it is:
+
+| Place | What builds there |
+|---|---|
+| the root | the product, the module `<Name>`: the files `wm` links |
+| `Tests/` | the suite, the module `<Name>Tests`: self-tests and benches, linked into `wm-diagnostics` alone; optional |
+| `Assets/` | images; `python3 embed-svg.py --write` embeds them into `EmbeddedBarAssets.swift` at the root |
+| `integrations/` | files the package installs at `share/wm/<Name>/integrations/` |
+
+`plugin.json` names the entry type of each half and the frameworks the product links:
+
+```json
+{"entry": {"daemon": "Feature", "bar": null}, "frameworks": []}
+```
+
+A half the plugin does not have is `null`; the other is the type name in the product that conforms to it (`Feature` in every plugin here). `tools/plugin_manifest.py` is the one reader of the manifest and of the four places (`--product`, `--suite`, `--entry`, `--frameworks`, `--lists DIR OUT`); `Package.swift`, the nix build and `tools/plugin-list.py` take their file lists from it, so a file moves from the product to the suite only by moving. The bar is core, in `Sources/WmCore/Bar/`, present only in a build with at least one plugin; it is not a plugin. The generated composition root names each half's type in a typed position, so a type that lacks a half the manifest claims does not compile. State belongs to `Feature` and engine operations go through `PluginContext.host` (`PluginHost`), a handle the daemon hands a plugin in `init(context:)` and `reload(context:)`. The smallest example is `tests/fixture-plugin/`.
 
 ```swift
 import WmCore
@@ -105,14 +120,26 @@ public final class Feature: WmPlugin {
 }
 ```
 
+### From the layout before the manifest
+
+A plugin written before `plugin.json` kept its suite beside its product. The smallest move:
+
+| Before | After |
+|---|---|
+| `SelfTest<Name>.swift` and `Bench<Name>.swift` beside `Plugin.swift`, told apart by a `PluginSelfTests` mention | `Tests/SelfTest<Name>.swift` and `Tests/Bench<Name>.swift`, each starting with `@testable import <Name>` |
+| the halves read from the `Feature` declaration | `plugin.json`, for example `{"entry": {"daemon": "Feature", "bar": null}, "frameworks": []}` |
+| `Assets/` and `integrations/` | the same |
+
+A directory without `plugin.json` is refused with the file and this section's name.
+
 ### What the compiler refuses
 
-Plugin modules compile against `modules/api` (`WmCore`, `WmSelfTests`) alone, and other plugins land in `modules/plugins/`, so kit internals such as `Engine` do not exist after `import WmCore` (`cannot find type 'Engine' in scope`) and a plugin cannot import another (`no such module 'Launcher'`). `checkPhase` checks both, and that `tests/fixture-plugin/` compiles against `modules/api` alone.
+Plugin modules compile against `modules/api` (`WmCore`, `WmSelfTests`) alone, and other plugins land in `modules/plugins/`, so kit internals such as `Engine` do not exist after `import WmCore` (`cannot find type 'Engine' in scope`) and a plugin cannot import another (`no such module 'Launcher'`). `checkPhase` checks both, and that `tests/fixture-plugin/` and its suite compile against `modules/api` alone.
 
 `tools/plugin-list.py --check` closes what only text can, on every Swift file of both roots:
 
-- exactly one `public final class Feature` in `Plugin.swift`, conforming to `WmPlugin`, `BarPlugin` or both; one conforming to neither is refused with file and line.
-- no `@testable` and no `@_spi` (`WmCore` compiles with `-enable-testing` for `WmSelfTests`).
+- no `plugin.json`, an unknown key, a half that is not a type name, no half at all, or frameworks that are not names is refused with the file. The compiler holds the declaration to the manifest.
+- no `@testable` and no `@_spi` (`WmCore` compiles with `-enable-testing` for `WmSelfTests`), except `@testable import <Name>` on the first line of a file under `Tests/`, which reaches the plugin's own internals and nothing else.
 - no declaration of `audience` `cli` (`App` and its members), the CLI entry the compiler would otherwise show a plugin.
 
 A plugin sees the rows of `tools/plugin-api.tsv` whose `audience` is `plugin`: one row per public declaration and member of the two modules, so the diff between two versions is the migration cost. In a build tree, `plugin-list.py --check` resolves each name under `plugins/<Name>` and `external/<Name>`, and a plugin left out is linked nowhere, so its commands appear in neither `usage` nor dispatch.
@@ -147,15 +174,15 @@ Commands run in the daemon, so a `BarPlugin`-only plugin cannot have them. Witho
 
 ### A bar plugin outside this repository
 
-`pluginSources.<Name>` takes a bar plugin from outside the repository. The directory holds what `plugins/<Name>/` does: `public final class Feature: BarPlugin` in `Plugin.swift`, its `BarItem`s (which slot each takes is `makeItem(for:)`'s choice) and a generated `EmbeddedBarAssets.swift`. `python3 embed-svg.py --write` writes only under `plugins/`, so an outside plugin commits its own; `--check` reads `external/<Name>` when `plugins/<Name>` is not a directory, and a plugin dropped from `plugins/` drops its line from `TARGETS`. The install rule of [Use with nix](../README.md#use-with-nix) copies `external/<Name>/integrations/` to `share/wm/<Name>/integrations/`.
+`pluginSources.<Name>` takes a bar plugin from outside the repository. The directory holds what `plugins/<Name>/` does: `plugin.json` with `"bar": "Feature"`, `public final class Feature: BarPlugin` in `Plugin.swift`, its `BarItem`s (which slot each takes is `makeItem(for:)`'s choice) and a generated `EmbeddedBarAssets.swift`. `python3 embed-svg.py --write` writes only under `plugins/`, so an outside plugin commits its own; `--check` reads `external/<Name>` when `plugins/<Name>` is not a directory, and a plugin dropped from `plugins/` drops its line from `TARGETS`. The install rule of [Use with nix](../README.md#use-with-nix) copies `external/<Name>/integrations/` to `share/wm/<Name>/integrations/`.
 
 ### self-tests for a plugin
 
-A plugin's self-test is a free function in its directory (`func name(_ test: inout SelfTest)`) listed in `extension Feature: PluginSelfTests { static let selfTests: [SelfTestSuite] }`. `wm-diagnostics --self-test` runs them after the core suites (`SelfTest.run(pluginSuites:)`), and they build as a suite-only module that never enters the product module. Put a suite on the side that owns the policy: the shipped chords and the Eisu hold keys are in `plugins/InputProfile/SelfTestInputProfile.swift`, while the core `SelfTestKeyBindings.swift` and `SelfTestEngine.swift` hold only `[binds]` resolution and the pass-through when no spec exists. An `extension SelfTest` in a plugin directory belongs to `WmSelfTests`, so naming a plugin type there fails the layer gate as `WmSelfTests uses <Name>`.
+A plugin's self-test is a free function (`func name(_ test: inout SelfTest)`) in a file under `Tests/`, listed in `extension Feature: PluginSelfTests { static let selfTests: [SelfTestSuite] }` on the daemon entry type (the bar entry type of a bar-only plugin). `wm-diagnostics --self-test` runs them after the core suites (`SelfTest.run(pluginSuites:)`). The suite is the module `<Name>Tests` in both builds and never enters the product: `Package.swift` gives `WmCLI` the product targets alone and `wm-diagnostics` the suites, and the nix build links the same way, then refuses a binary that links a suite outside `wm-diagnostics`. Put a suite on the side that owns the policy: the shipped chords and the Eisu hold keys are in `plugins/InputProfile/Tests/SelfTestInputProfile.swift`, while the core `SelfTestKeyBindings.swift` and `SelfTestEngine.swift` hold only `[binds]` resolution and the pass-through when no spec exists. An `extension SelfTest` in a plugin directory belongs to `WmSelfTests`, so naming a plugin type there fails the layer gate as `WmSelfTests uses <Name>`.
 
 ### Adding a plugin to this repository
 
-1. Make `plugins/<Name>/` with `public final class Feature: WmPlugin` in `Plugin.swift` (plus `BarPlugin` for a bar item, both for both).
+1. Make `plugins/<Name>/` with `plugin.json` (the halves `Feature` conforms to) and `public final class Feature: WmPlugin` in `Plugin.swift` (plus `BarPlugin` for a bar item, both for both). A suite goes under `Tests/`.
 2. Run `swift package purge-cache`: SwiftPM's manifest cache is keyed on `Package.swift` and does not see a new directory (a nix build re-evaluates, so it needs nothing).
 3. Regenerate and commit `Sources/CLI/InstalledPlugins.swift` with `python3 tools/plugin-list.py --emit-swift > Sources/CLI/InstalledPlugins.swift` (no selection, so every directory under `plugins/`).
 4. Check with `python3 tools/layer-gate.py` (the `Plugins` rank: no plugin uses another), `python3 tools/plugin-list.py --check` and `swift build`.
@@ -163,7 +190,7 @@ A plugin's self-test is a free function in its directory (`func name(_ test: ino
 
 ## Layout
 
-`Sources/WmCore/` is one folder per feature. Self-tests are in `Sources/WmSelfTests/`, the CLI in `Sources/CLI/`, and a plugin is a folder under `plugins/` that nix's `plugins` argument selects at build time (an outside plugin is copied to `external/<Name>/`). The modules are `WmCore`, `WmSelfTests` and one per plugin. `Package.swift` scans `plugins/` for its plugin targets, and the nix build compiles only the selected plugins into one binary. `WmSelfTests` reaches internals with `@testable import WmCore`, and `CLI/` depends on both and on the selected plugins.
+`Sources/WmCore/` is one folder per feature. Self-tests are in `Sources/WmSelfTests/`, the CLI in `Sources/CLI/`, and a plugin is a folder under `plugins/` that nix's `plugins` argument selects at build time (an outside plugin is copied to `external/<Name>/`). The modules are `WmCore`, `WmSelfTests` and, per plugin, its product and its suite. `Package.swift` scans `plugins/` for its plugin targets, and the nix build compiles only the selected plugins into one binary. `WmSelfTests` reaches internals with `@testable import WmCore`; `CLI/` depends on `WmCore` and on the product target of each plugin, and only `wm-diagnostics` links the test kit and the suites.
 
 The table of every directory, its Swift files and each file's role is [files.md](files.md#directory-files-and-roles).
 

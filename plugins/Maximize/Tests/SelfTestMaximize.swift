@@ -1,3 +1,4 @@
+@testable import Maximize
 import Foundation
 import WmCore
 import WmSelfTests

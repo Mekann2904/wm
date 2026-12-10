@@ -13,6 +13,10 @@ TOOLS = os.path.dirname(os.path.realpath(__file__))
 _spec = importlib.util.spec_from_file_location("layout", os.path.join(TOOLS, "layout.py"))
 layout = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(layout)
+_manifest = importlib.util.spec_from_file_location("plugin_manifest", os.path.join(TOOLS, "plugin_manifest.py"))
+plugin_manifest = importlib.util.module_from_spec(_manifest)
+_manifest.loader.exec_module(plugin_manifest)
+OWN_TESTABLE = re.compile(r"^@testable import ([A-Za-z_][A-Za-z0-9_]*)\s*$")
 
 USAGE = """plugin-list.py: keep the plugin selection and its generated files in agreement
 
@@ -52,8 +56,13 @@ there too. Every Feature.make("usage", ...) of a plugin's
 Swift files declares a usage whose first word starts with the plugin's name and
 a colon, or keeps a core command name that CommandRegistry.movedNames lists. Every
 Swift file under plugins/ and external/ carries no @testable and
-no @_spi, and names no declaration whose tools/plugin-api.tsv row has the
-audience cli (the declaration followed by a dot).
+no @_spi, except @testable import <Name> on the first line of a file under
+the plugin's Tests/ (its own module, nothing else), and names no declaration
+whose tools/plugin-api.tsv row has the audience cli (the declaration followed
+by a dot). The halves, the suite and the frameworks of a plugin come from
+tools/plugin_manifest.py, the one reader of plugin.json and of the four
+places (root, Tests/, Assets/, integrations/); a directory without plugin.json
+is refused, and the emitted files name the entry types the manifest names.
 
   --plugins "A B"   select these plugins (space or comma separated) instead of WM_PLUGINS
   --emit-swift      print Sources/CLI/InstalledPlugins.swift for the selection
@@ -63,14 +72,8 @@ audience cli (the declaration followed by a dot).
   --self-test       check the tool on a fixture tree
 """
 
-ENTRY = re.compile(
-    r"^public final class Feature\s*:\s*([A-Za-z0-9_, ]+?)\s*\{",
-    re.MULTILINE)
 IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 TARGET = re.compile(r"\.(target|executableTarget|testTarget)\s*\(")
-TESTS = re.compile(r"extension\s+Feature\s*:\s*[A-Za-z0-9_, ]*PluginSelfTests")
-DAEMON_PROTOCOL = "WmPlugin"
-BAR_PROTOCOL = "BarPlugin"
 ENTRY_SOURCE = ("public final class Feature: WmPlugin {\n"
                    "    public init(context: PluginContext) {}\n    public func start() {}\n}\n")
 BAR_ENTRY_SOURCE = ("public final class Feature: BarPlugin {\n"
@@ -81,7 +84,6 @@ BANNED = re.compile(r"@\s*(?:testable|_spi)\b")
 RECORD = os.path.join("tools", "plugin-api.tsv")
 NO_TESTABLE = "a plugin file does not contain @testable or @_spi"
 PUBLIC_NAME = re.compile(r"[a-z][a-z0-9-]*")
-MAKE_CALL = re.compile(r"\bFeature\.make\(")
 USAGE_LITERAL = re.compile(r'\s*"((?:[^"\\]|\\.)*)"\s*,')
 PLUGIN_TYPE = "[(name: String, daemon: (any WmPlugin.Type)?, bar: (any BarPlugin.Type)?)]"
 ROOT = "Sources/CLI/InstalledPlugins.swift"
@@ -156,32 +158,24 @@ def readme_problems(root):
     return ["%s:%d %s" % (README, number, " and ".join(pieces))]
 
 
+def plugin_base(root, directory):
+    return os.path.join(root, layout.plugins(root)[directory])
+
+
 def plugin_files(root, directory):
-    base = os.path.join(root, layout.plugins(root)[directory])
-    for directory, _, names in os.walk(base):
-        for name in sorted(names):
-            if name.endswith(".swift"):
-                yield os.path.join(directory, name)
+    return plugin_manifest.swift_files(plugin_base(root, directory))
+
+
+def suite_paths(root, module):
+    """The suite files of the plugin directory `module`, wherever it lives."""
+    for directory, place in layout.plugins(root).items():
+        if os.path.basename(place.rstrip("/")) == module:
+            return set(plugin_manifest.suite_files(os.path.join(root, place)))
+    return set()
 
 
 def entry(root, directory):
-    place = layout.plugins(root)[directory]
-    path = os.path.join(root, place, "Plugin.swift")
-    if not os.path.exists(path):
-        raise SystemExit("%s has no Plugin.swift; a plugin needs one entry file" % place)
-    text = read(path)
-    found = list(ENTRY.finditer(text))
-    lines = [text.count("\n", 0, match.start()) + 1 for match in found]
-    if len(lines) != 1:
-        raise SystemExit("%s/Plugin.swift declares `public final class Feature: WmPlugin` %s; "
-                         "a plugin needs exactly one entry"
-                         % (place, "at " + ", ".join("line %d" % number for number in lines) if lines else "nowhere"))
-    protocols = names_of(found[0].group(1))
-    if DAEMON_PROTOCOL not in protocols and BAR_PROTOCOL not in protocols:
-        raise SystemExit("%s/Plugin.swift:%d: `public final class Feature` conforms to neither %s nor %s; "
-                         "a plugin needs at least one protocol"
-                         % (place, lines[0], DAEMON_PROTOCOL, BAR_PROTOCOL))
-    return DAEMON_PROTOCOL in protocols, BAR_PROTOCOL in protocols
+    return plugin_manifest.entry(plugin_base(root, directory))
 
 
 def cli_declarations(root):
@@ -211,6 +205,9 @@ def boundary_problems(root):
                 place = os.path.relpath(path, root)
                 for number, line in enumerate(read(path).split("\n"), 1):
                     if BANNED.search(line):
+                        own = OWN_TESTABLE.match(line)
+                        if own and os.path.normpath(path) in suite_paths(root, own.group(1)):
+                            continue
                         problems.append("%s:%d: %s" % (place, number, NO_TESTABLE))
                     found = cli.search(line) if cli else None
                     if found:
@@ -260,9 +257,13 @@ def usage_problems(root):
     moved = moved_command_names(root)
     for module in sorted(layout.plugins(root)):
         name = layout.plugin_name(module)
+        daemon, _ = entry(root, module)
+        if not daemon:
+            continue  # commands run in the daemon; a bar-only plugin has none to check
+        make = re.compile(r"\b%s\.make\(" % re.escape(daemon))
         for path in sorted(plugin_files(root, module)):
             text = read(path)
-            for call in MAKE_CALL.finditer(text):
+            for call in make.finditer(text):
                 prefix = "%s:%d: " % (os.path.relpath(path, root), text.count("\n", 0, call.start()) + 1)
                 literal = USAGE_LITERAL.match(text, call.end())
                 if not literal:
@@ -276,7 +277,7 @@ def usage_problems(root):
 
 
 def has_self_tests(root, directory):
-    return any(TESTS.search(read(path)) for path in plugin_files(root, directory))
+    return plugin_manifest.has_suite(plugin_base(root, directory))
 
 
 def bar_hosted(environ):
@@ -292,8 +293,8 @@ def composition(root, names, bar=True):
         daemon, bar_plugin = entry(root, name)
         entries.append('        (name: "%s", daemon: %s, bar: %s)' % (
             layout.plugin_name(name),
-            "%s.Feature.self" % name if daemon else "nil",
-            "%s.Feature.self" % name if bar_plugin else "nil"))
+            "%s.%s.self" % (name, daemon) if daemon else "nil",
+            "%s.%s.self" % (name, bar_plugin) if bar_plugin else "nil"))
     lines = ["import %s" % name for name in names]
     lines += ["import WmCore", "", "enum InstalledPlugins {"]
     if entries:
@@ -319,13 +320,18 @@ def optional_suites(bar=True):
 
 def suite_composition(root, names):
     tested = [name for name in names if has_self_tests(root, name)]
-    lines = ["import %s" % name for name in tested]
+    # A suite is the module <Name>Tests. Its selfTests stand on the entry type the manifest names,
+    # the daemon's, or the bar's for a bar-only plugin.
+    def declared(name):
+        daemon, bar_plugin = entry(root, name)
+        return "%s.%s" % (name, daemon or bar_plugin)
+    lines = ["import %s%s" % (name, suffix) for name in tested for suffix in ("", "Tests")]
     lines += ["import WmSelfTests", "", "enum InstalledPluginSuites {"]
     if tested:
         lines.append("    static let selfTestSuites: [SelfTestSuite] =")
-        lines.append("        " + " +\n        ".join("%s.Feature.selfTests" % name for name in tested))
+        lines.append("        " + " +\n        ".join("%s.selfTests" % declared(name) for name in tested))
         lines.append("    static let benches: [PluginBench] =")
-        lines.append("        " + " +\n        ".join("%s.Feature.benches" % name for name in tested))
+        lines.append("        " + " +\n        ".join("%s.benches" % declared(name) for name in tested))
     else:
         lines.append("    static let selfTestSuites: [SelfTestSuite] = []")
         lines.append("    static let benches: [PluginBench] = []")
@@ -353,8 +359,13 @@ def package_globs(root):
     if 'appendingPathComponent("plugins")' not in text:
         raise SystemExit("Package.swift does not list the plugins/ directory")
     tool = bodies.get("WmCLI")
-    if not tool or not re.search(r"dependencies:\s*\[[^\]]*\]\s*\+\s*plugins", tool):
-        raise SystemExit("Package.swift does not make the executable depend on the plugin glob")
+    if (not tool or "WmSelfTests" in tool
+            or not re.search(r'dependencies:\s*\["WmCore"\]\s*\+\s*plugins\.map \{ \.target\(name: \$0\) \}', tool)):
+        raise SystemExit('Package.swift does not make the executable depend on the product targets alone: '
+                         'dependencies: ["WmCore"] + plugins.map { .target(name: $0) }, and no suite')
+    diagnostics = bodies.get("wm-diagnostics")
+    if not diagnostics or 'plugins.flatMap { name in [.target(name: name), .target(name: "\\(name)Tests")] }' not in diagnostics:
+        raise SystemExit("Package.swift does not link every plugin and its suite into wm-diagnostics")
 
 
 def check(root, names, mode):
@@ -400,17 +411,21 @@ def write(path, text):
 
 def write_fixture(base):
     root = base
-    for directory in ["plugins/Alpha", "plugins/Beta", "Sources/WmCore/Core", layout.CLI, layout.TESTS, "tools", "tests"]:
+    for directory in ["plugins/Alpha", "plugins/Alpha/Tests", "plugins/Beta", "Sources/WmCore/Core", layout.CLI, layout.TESTS,
+                      "tools", "tests"]:
         os.makedirs(os.path.join(root, directory), exist_ok=True)
     write(os.path.join(root, layout.CORE, "Core", "One.swift"), "enum One {}\n")
     write(os.path.join(root, "plugins", "Alpha", "Plugin.swift"),
           "import WmCore\n\npublic final class Feature: WmPlugin {\n"
           "    public init(context: PluginContext) {}\n    public func start() {}\n}\n")
-    write(os.path.join(root, "plugins", "Alpha", "SelfTest.swift"),
-          "extension Feature: PluginSelfTests {\n    public static var selfTests: [SelfTestSuite] { [] }\n}\n")
+    write(os.path.join(root, "plugins", "Alpha", "plugin.json"), '{"entry": {"daemon": "Feature", "bar": null}, "frameworks": []}\n')
+    write(os.path.join(root, "plugins", "Alpha", "Tests", "SelfTestAlpha.swift"),
+          "@testable import Alpha\nimport WmCore\nimport WmSelfTests\n\nextension Feature: PluginSelfTests {\n"
+          "    public static let selfTests: [SelfTestSuite] = []\n}\n")
     write(os.path.join(root, "plugins", "Beta", "Plugin.swift"),
           "import WmCore\n\n" + ENTRY_SOURCE + "\nextension Feature {\n"
           "    static var corner: ParkCorner { ParkCorner.parkingCorner(for: AppDelegate.shared.monitor, monitors: []) }\n}\n")
+    write(os.path.join(root, "plugins", "Beta", "plugin.json"), '{"entry": {"daemon": "Feature", "bar": null}, "frameworks": []}\n')
     write(os.path.join(root, "Package.swift"),
           '// swift-tools-version:5.9\n'
           'import Foundation\nimport PackageDescription\n'
@@ -419,7 +434,9 @@ def write_fixture(base):
           '    .sorted()\n'
           'let package = Package(targets: [\n'
           '    .target(name: "WmCore", swiftSettings: [.unsafeFlags(["-enable-testing"])]),\n'
-          '    .executableTarget(name: "WmCLI", dependencies: ["WmCore"] + plugins, path: "Sources/CLI"),\n'
+          '    .executableTarget(name: "WmCLI", dependencies: ["WmCore"] + plugins.map { .target(name: $0) }, path: "Sources/CLI"),\n'
+          '    .executableTarget(name: "wm-diagnostics", dependencies: ["WmCore", "WmSelfTests"]\n'
+          '        + plugins.flatMap { name in [.target(name: name), .target(name: "\\(name)Tests")] }, path: "tests"),\n'
           '])\n')
     write(os.path.join(root, RECORD),
           "module\tunit\taudience\tkind\tname\tsignature\n"
@@ -476,6 +493,7 @@ def self_test():
         path = os.path.join(root, root_name, name)
         os.makedirs(path)
         write(os.path.join(path, "Plugin.swift"), ENTRY_SOURCE)
+        write(os.path.join(path, "plugin.json"), '{"entry": {"daemon": "Feature", "bar": null}, "frameworks": []}\n')
         if root_name == layout.BUILT_IN_ROOT:
             sync_readme()
         return path
@@ -576,6 +594,14 @@ def self_test():
     gone(reserved)
     commit_text(committed)
     check_list.append(code == 1 and refusal is None and said == "WmCore is a reserved name\n")
+    # @testable import <Name> on the first line of a file under Tests/ passes; the same line in a product file is refused.
+    alpha = os.path.join(root, "plugins", "Alpha")
+    alpha_entry = read(os.path.join(alpha, "Plugin.swift"))
+    write(os.path.join(alpha, "Plugin.swift"), "@testable import Alpha\n" + alpha_entry)
+    code_own, refusal_own, said = outcome(lambda: check(root, listed, "declared"))
+    write(os.path.join(alpha, "Plugin.swift"), alpha_entry)
+    check_list.append(code_own == 1 and refusal_own is None
+                      and said == "plugins/Alpha/Plugin.swift:1: %s\n" % NO_TESTABLE)
     twin = plugin("Beta", "external")
     code, refusal, said = outcome(lambda: check(root, listed, "declared"))
     gone(twin)
@@ -613,39 +639,42 @@ def self_test():
                                            '        (name: "httpserver", daemon: HTTPServer.Feature.self, bar: nil),\n    ]\n'))
     solo = plugin("Solo")
     write(os.path.join(solo, "Plugin.swift"), BAR_ENTRY_SOURCE)
+    write(os.path.join(solo, "plugin.json"), '{"entry": {"daemon": null, "bar": "Feature"}}\n')
     solo_entry = entry(root, "Solo")
     solo_emitted = composition(root, ["Solo"])
     gone(solo)
-    check_list.append(solo_entry == (False, True)
+    check_list.append(solo_entry == (None, "Feature")
                       and '        (name: "solo", daemon: nil, bar: Solo.Feature.self),\n' in solo_emitted
                       and "daemon: (any WmPlugin.Type)?" in solo_emitted)
     twin = plugin("Twin")
-    twin_entry = os.path.join(twin, "Plugin.swift")
-    halves = []
-    for order in ("BarPlugin, WmPlugin", "WmPlugin, BarPlugin"):
-        write(twin_entry, ENTRY_SOURCE.replace("Feature: WmPlugin", "Feature: " + order))
-        halves.append(entry(root, "Twin"))
+    write(os.path.join(twin, "plugin.json"), '{"entry": {"daemon": "Main", "bar": "Strip"}, "frameworks": []}\n')
+    halves = [entry(root, "Twin")]
     twin_emitted = composition(root, ["Twin"])
     gone(twin)
-    check_list.append(halves == [(True, True), (True, True)]
-                      and '        (name: "twin", daemon: Twin.Feature.self, bar: Twin.Feature.self),\n' in twin_emitted)
+    check_list.append(halves == [("Main", "Strip")]
+                      and '        (name: "twin", daemon: Twin.Main.self, bar: Twin.Strip.self),\n' in twin_emitted)
     nothing = plugin("Nothing")
-    write(os.path.join(nothing, "Plugin.swift"), ENTRY_SOURCE.replace("Feature: WmPlugin", "Feature: NSObject"))
+    write(os.path.join(nothing, "plugin.json"), '{"entry": {"daemon": null, "bar": null}}\n')
     code, refusal, said = outcome(lambda: check(root, listed, "declared"))
+    os.remove(os.path.join(nothing, "plugin.json"))
+    code_gone, refusal_gone, said = outcome(lambda: check(root, listed, "declared"))
     gone(nothing)
-    check_list.append(code is None and refusal ==
-                      "plugins/Nothing/Plugin.swift:1: `public final class Feature` conforms to neither WmPlugin "
-                      "nor BarPlugin; a plugin needs at least one protocol")
+    check_list.append(code is None and refusal == "plugins/Nothing/plugin.json: entry declares no half; "
+                      "a plugin has a daemon half, a bar half or both"
+                      and code_gone is None and refusal_gone == "plugins/Nothing has no plugin.json; a plugin names the entry "
+                      "type of each half and its frameworks there (docs/development.md, Writing a plugin)")
     external = plugin("Gamma", "external")
-    write(os.path.join(external, "SelfTest.swift"),
-          "extension Feature: PluginSelfTests {\n    public static var selfTests: [SelfTestSuite] { [] }\n}\n")
+    os.makedirs(os.path.join(external, "Tests"))
+    write(os.path.join(external, "Tests", "SelfTestGamma.swift"),
+          "@testable import Gamma\nimport WmSelfTests\n\nextension Feature: PluginSelfTests {\n"
+          "    public static let selfTests: [SelfTestSuite] = []\n}\n")
     emitted = composition(root, ["Beta", "Gamma"])
     emitted_suites = suite_composition(root, ["Beta", "Gamma"])
     check_list.append(plugin_directories(root) == ["Alpha", "Beta", "Gamma"]
                       and emitted.startswith("import Beta\nimport Gamma\nimport WmCore\n\n")
                       and '        (name: "gamma", daemon: Gamma.Feature.self, bar: nil),\n' in emitted
                       and "selfTestSuites" not in emitted
-                      and emitted_suites.startswith("import Gamma\nimport WmSelfTests\n\n")
+                      and emitted_suites.startswith("import Gamma\nimport GammaTests\nimport WmSelfTests\n\n")
                       and "Beta.Feature.selfTests" not in emitted_suites and "Beta.Feature.benches" not in emitted_suites
                       and emitted_suites.endswith("        Gamma.Feature.benches\n}\n"))
     check_list.append(check(root, ["Beta", "Gamma"], "selection") == 0 and check(root, listed, "declared") == 0)
@@ -655,11 +684,19 @@ def self_test():
     check_list.append(code == 1 and refusal is None
                       and said == disagrees(listed) + DISAGREES_SUITES % (listed or []) + "\n")
     entry_path = os.path.join(external, "Plugin.swift")
-    write(entry_path, ENTRY_SOURCE + ENTRY_SOURCE)
+    gamma_manifest = os.path.join(external, "plugin.json")
+    good_manifest = read(gamma_manifest)
+    write(gamma_manifest, '{"entry": {"daemon": "Not A Type"}}\n')
     code, refusal, said = outcome(lambda: check(root, ["Gamma"], "selection"))
+    write(gamma_manifest, '{"entry": {"daemon": "Main", "bar": "Feature"}}\n')
+    renamed = composition(root, ["Gamma"])
+    renamed_suites = suite_composition(root, ["Gamma"])
+    write(gamma_manifest, good_manifest)
     check_list.append(code is None and refusal ==
-                      "external/Gamma/Plugin.swift declares `public final class Feature: WmPlugin` at line 1, line 5; "
-                      "a plugin needs exactly one entry")
+                      "external/Gamma/plugin.json: entry.daemon is 'Not A Type'; it is a type name or null"
+                      and '        (name: "gamma", daemon: Gamma.Main.self, bar: Gamma.Feature.self),\n' in renamed
+                      and renamed_suites.endswith("        Gamma.Main.selfTests\n    static let benches: [PluginBench] =\n"
+                                                 "        Gamma.Main.benches\n}\n"))
     write(entry_path, "@testable import WmCore\n" + ENTRY_SOURCE)
     code, refusal, said = outcome(lambda: check(root, ["Gamma"], "selection"))
     check_list.append(code == 1 and refusal is None and said == "external/Gamma/Plugin.swift:1: %s\n" % NO_TESTABLE)
@@ -735,10 +772,19 @@ def self_test():
     good = read(manifest)
     write(manifest, good.replace('appendingPathComponent("plugins")', 'appendingPathComponent("Sources")'))
     code, refusal, said = outcome(lambda: check(root, listed, "declared"))
-    write(manifest, good.replace('dependencies: ["WmCore"] + plugins', 'dependencies: ["WmCore"]'))
+    alone = ('Package.swift does not make the executable depend on the product targets alone: '
+             'dependencies: ["WmCore"] + plugins.map { .target(name: $0) }, and no suite')
+    write(manifest, good.replace('dependencies: ["WmCore"] + plugins.map', 'dependencies: ["WmCore"]'))
     code_tool, refusal_tool, said = outcome(lambda: check(root, listed, "declared"))
+    write(manifest, good.replace('dependencies: ["WmCore"] + plugins.map', 'dependencies: ["WmCore", "WmSelfTests"] + plugins.map'))
+    code_kit, refusal_kit, said = outcome(lambda: check(root, listed, "declared"))
+    write(manifest, good.replace('.target(name: "\\(name)Tests")', '.target(name: "\\(name)Suite")'))
+    code_suites, refusal_suites, said = outcome(lambda: check(root, listed, "declared"))
+    write(manifest, good)
     check_list.append(code is None and refusal == "Package.swift does not list the plugins/ directory"
-                     and code_tool is None and refusal_tool == "Package.swift does not make the executable depend on the plugin glob")
+                     and code_tool is None and refusal_tool == alone and code_kit is None and refusal_kit == alone
+                     and code_suites is None
+                     and refusal_suites == "Package.swift does not link every plugin and its suite into wm-diagnostics")
     if not all(check_list):
         raise SystemExit("SELF-TEST FAILED: %s" % check_list)
     return "SELF-TEST PASSED: %d checks; the repository's own plugins pass with their committed composition root, " \
@@ -750,11 +796,16 @@ def self_test():
            "in both modes whatever the selection is; a file in the plugin root and a core unit are not plugins, " \
            "a directory that is not an identifier, a plugin named like a core unit or a reserved module name, " \
            "a name in two roots and a manifest without plugins/ are refused; a plugin under external/ is listed, emitted " \
-           "and checked with one entry and no @testable or @_spi; a plugin file with @testable, @_spi or a cli-audience " \
+           "and checked with one entry and no @testable or @_spi; a suite under Tests/ is the module <Name>Tests, emitted " \
+           "with both imports, and @testable import <Name> on its first line passes where the same line in a product " \
+           "file is refused; Package.swift gives the executable the product targets alone and wm-diagnostics every " \
+           "suite, and a manifest that gives the executable the test kit or drops the suites from wm-diagnostics is " \
+           "refused; a plugin file with @testable, @_spi or a cli-audience " \
            "declaration is refused with its file, line and rule, a missing plugin-api.tsv is refused, and a word that " \
-           "merely contains App or a declaration of audience plugin passes; an entry that conforms only to BarPlugin is " \
-           "emitted with daemon: nil and its bar half, one that conforms to both protocols in either order keeps both " \
-           "halves, and one that conforms to neither is refused with its file, line and rule; a module derives its " \
+           "merely contains App or a declaration of audience plugin passes; the entry type names are " \
+           "the manifest's: a bar-only manifest is emitted with daemon: nil and its bar type, two names as written, and a " \
+           "manifest with no half, an entry that is not a type name or no manifest at all is refused with its file; " \
+           "a module derives its " \
            "kebab-case name, " \
            "which stands beside the type in the emitted file, and two modules that derive one name, a name that is a " \
            "core unit name or a reserved name in lowercase and a name with another character are refused; the " \

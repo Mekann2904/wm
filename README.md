@@ -38,10 +38,10 @@ home.checks = [ profile.checks.matrix profile.checks.deployment ];
 | Argument | Content |
 |---|---|
 | `plugins` | The plugins to link, in this order. When unset, links every directory of `plugins/` and every name of `pluginSources`, each in sort order. `plugins = [ "Wallpaper" "ActiveBorder" ]` selects in that order, and then every name of `pluginSources` must be in the list. `plugins = []` builds the core alone, without the status bar host. |
-| `extraFrameworks` | Each name is added as `-framework <name>` to the compile line and the link line of every plugin. There is no other escape hatch. |
+| `extraFrameworks` | Each name is added as `-framework <name>` to the compile line and the link line of every plugin. A plugin's own frameworks are the `frameworks` of its `plugin.json`. |
 | `settings` | The nix [`settings` argument](#the-nix-settings-argument). |
 
-- `pluginSources.<Name>` is the directory that holds the plugin's Swift files, or a derivation whose `$out` is that directory. The name is the attribute name, not the end of the store path. It must be a Swift identifier (`[A-Za-z_][A-Za-z0-9_]*`). It cannot be a directory of this repository's `plugins/` (`ActiveBorder`, `BarClock`, `DropIndicator`, `InputProfile`, `Launcher`, `Maximize`, `Overview`, `Transitions`, `Wallpaper`, `Zen`).
+- `pluginSources.<Name>` is the directory that holds the plugin, laid out as [Writing a plugin](docs/development.md#writing-a-plugin) says, or a derivation whose `$out` is that directory. The name is the attribute name, not the end of the store path. It must be a Swift identifier (`[A-Za-z_][A-Za-z0-9_]*`). It cannot be a directory of this repository's `plugins/` (`ActiveBorder`, `BarClock`, `DropIndicator`, `InputProfile`, `Launcher`, `Maximize`, `Overview`, `Transitions`, `Wallpaper`, `Zen`).
 
 `verify.nix` shows the same profile under five attributes: `minimal`, `default` and `fixture` are the three cells, `matrix` is their comparison, and `personal` is the package of `pluginSources` and `settings` passed to it.
 

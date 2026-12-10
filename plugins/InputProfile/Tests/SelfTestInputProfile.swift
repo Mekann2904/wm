@@ -1,3 +1,4 @@
+@testable import InputProfile
 import CoreGraphics
 import Foundation
 import WmCore

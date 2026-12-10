@@ -6,8 +6,10 @@
 #   nix-build -E '... callPackage ./verify.nix {}' -A minimal | -A default | -A fixture
 #   nix-build -E '... callPackage ./verify.nix { pluginSources = {...}; }' -A personal
 # A configuration that requires the matrix adds cells to its build, for
-# example home-manager's home.checks = [ matrix personal ].
-{ callPackage, stdenv, swift, apple-sdk_14, pluginSources ? { } }:
+# example home-manager's home.checks = [ matrix personal ]. The personal cell takes the
+# settings a deployment passes too, so it is the store path that deployment installs when
+# both come from one callPackage.
+{ callPackage, stdenv, swift, apple-sdk_14, pluginSources ? { }, settings ? null }:
 let
   minimal = callPackage ./default.nix { plugins = [ ]; };
   default = callPackage ./default.nix { };
@@ -15,7 +17,7 @@ let
 in
 {
   inherit minimal default fixture;
-  personal = callPackage ./default.nix { inherit pluginSources; };
+  personal = callPackage ./default.nix { inherit pluginSources settings; };
   # The probe needs the toolchain the package's check phase has: nm, strings,
   # xcrun and swift-demangle come with swift and the SDK.
   matrix = stdenv.mkDerivation {

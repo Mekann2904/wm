@@ -732,12 +732,10 @@ final class PopupView: NSView {
 }
 
 public enum BarMain: BarHost {
-    static func configIssues(
-        load: ConfigLoad,
-        plugins: PluginTable,
-        settings: [PluginSettings]
-    ) -> [ConfigIssue] {
-        load.issues + load.unclaimedSections(plugins: plugins.map(\.name)) + settings.flatMap(\.report)
+    /// The bar's report: every linked plugin claims its section, and the bar halves' cursors
+    /// report. The bar binds no key.
+    static func report(load: ConfigLoad, plugins: PluginTable, settings: [PluginSettings]) -> [ConfigIssue] {
+        load.issuesWithPlugins(linked: plugins.map(\.name), settings: settings)
     }
 
     public static func run(configPath: String, plugins: PluginTable) {
@@ -750,20 +748,14 @@ public enum BarMain: BarHost {
             exit(0)
         }
 
-        var load = ConfigLoad()
-        do {
-            load = try Config.load(path: configPath)
-        } catch {
-            let issue = ConfigIssue(line: 0, section: "root", message: "cannot read the config file: \(error); using defaults")
-            load = ConfigLoad(issues: [issue])
-        }
+        let load = ConfigLoad.open(configPath)
         let barPlugins = plugins.compactMap { entry -> (name: String, plugin: any BarPlugin, settings: PluginSettings)? in
             guard let type = entry.bar else { return nil }
             let settings = load.settings(for: entry.name)
             return (entry.name, type.init(context: BarContext(settings: settings)), settings)
         }
         let issues = ConfigIssueReport.ordered(
-            configIssues(load: load, plugins: plugins, settings: barPlugins.map(\.settings))
+            report(load: load, plugins: plugins, settings: barPlugins.map(\.settings))
         )
         for issue in issues {
             FileHandle.standardError.write(Data("[wm] bar config: \(issue)\n".utf8))

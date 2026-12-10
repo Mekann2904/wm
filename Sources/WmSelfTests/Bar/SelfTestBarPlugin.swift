@@ -150,7 +150,7 @@ extension SelfTest {
 
     private mutating func barPluginConfigReport() {
         let load = Config.parse("[plugin.ghost]\n[plugin.solo]\n")
-        let issues = BarMain.configIssues(
+        let issues = BarMain.report(
             load: load,
             plugins: [("solo", daemon: nil, bar: BarOnlyModule.Feature.self)],
             settings: [load.settings(for: "solo")]
@@ -159,6 +159,14 @@ extension SelfTest {
             issues.map(\.section) == ["plugin.ghost"]
                 && issues.first?.message == "section [plugin.ghost] belongs to no installed plugin",
             "the bar reports a section no installed plugin names as unclaimed and leaves a bar-only plugin's section claimed"
+        )
+        let unread = Config.parse("[plugin.solo]\ncolour = \"red\"\n")
+        check(
+            BarMain.report(
+                load: unread, plugins: [("solo", daemon: nil, bar: BarOnlyModule.Feature.self)],
+                settings: [unread.settings(for: "solo")]
+            ).map(\.message) == ["key `colour` was not read"],
+            "the bar reports the keys a bar plugin did not read"
         )
     }
 }

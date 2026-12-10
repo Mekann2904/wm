@@ -583,6 +583,7 @@ WmCore	Support	plugin	let	ConfigLoad.BindLine.line	public let line: Int
 WmCore	Support	plugin	let	ConfigLoad.binds	public let binds: [BindLine]
 WmCore	Support	plugin	let	ConfigLoad.config	public let config: Config
 WmCore	Support	plugin	let	ConfigLoad.issues	public let issues: [ConfigIssue]
+WmCore	Support	plugin	func	ConfigLoad.open	public static func open(_ path: String) -> ConfigLoad
 WmCore	Support	plugin	let	ConfigLoad.sections	public let sections: [String: [String: String]]
 WmCore	Support	plugin	func	ConfigLoad.unclaimedSections	public func unclaimedSections(plugins: [String]) -> [ConfigIssue]
 WmCore	Support	plugin	type	Ipc	public enum Ipc

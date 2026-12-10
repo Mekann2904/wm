@@ -4,7 +4,7 @@ import Foundation
 
 private let configPath = NSHomeDirectory() + "/.config/mac-overflow-overview/config.toml"
 private let lockPath = NSHomeDirectory() + "/Library/Application Support/mac-overflow-overview/primary.lock"
-private let usage = "usage: wm [--config PATH] [daemon" + (InstalledBar.host == nil ? "" : " | bar") + " | <command> ...]\n"
+private let usage = "usage: wm [--config PATH] [daemon" + (InstalledBar.host == nil ? "" : " | bar") + " | check-config | <command> ...]\n"
 
 let pluginUsage = InstalledPlugins.plugins.flatMap { entry in (entry.daemon?.commands ?? []).map(\.usage) }
 let pluginCommandNames = Set(pluginUsage.compactMap { $0.split(separator: " ").first.map(String.init) })
@@ -24,6 +24,10 @@ if arguments.first == "daemon" {
 if arguments.first == "bar", let host = InstalledBar.host {
     host.run(configPath: invocation.configPath, plugins: InstalledPlugins.plugins)
     exit(0)
+}
+
+if arguments.first == "check-config" {
+    exit(checkConfig(path: invocation.configPath))
 }
 
 guard arguments.first == nil || arguments.first?.hasPrefix("-") == false else {

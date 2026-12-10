@@ -33,6 +33,8 @@ wm = pkgs.callPackage ./wm {
 
 With `settings`, `bin/wm` in the output is a wrapper that starts the binary with `--config <the store path of config.toml>` first. A settings change rebuilds only that wrapper and `config.toml`.
 
+Three profiles are the cells of the verification matrix (`verify.nix`): Minimal is `plugins = []`, Default is every built-in, and Personal is the built-ins with your `pluginSources` and your `settings`. The matrix builds Personal from the same arguments, so a configuration that takes the package and the matrix from one `callPackage` installs the store path the matrix judged.
+
 A plugin with an `integrations/` directory gets it installed at `share/wm/<Name>/integrations/`.
 
 Nix refuses the following at evaluation time, before the build:
@@ -62,6 +64,7 @@ The bundle identifier and the signature of the broker app are separate from the 
 | Command | Content |
 |---|---|
 | `daemon`, `bar` | The daemon and the status bar. They are separate processes. `bar` exists only in a build that links at least one plugin. |
+| `check-config` | What the configuration's file says without a daemon, a bar or a plugin running: an unknown key, a section no installed plugin claims, a bind that names no command. Exit status 1 with an issue, so a build can refuse a configuration. |
 | `status` | Connection, permissions, configuration issues, frame writes |
 | `focus <left\|right\|up\|down\|window-id>` | Move the focus |
 | `move <left\|right\|up\|down>` | Move the window |
@@ -80,7 +83,7 @@ The bundle identifier and the signature of the broker app are separate from the 
 
 Plugin commands are `<plugin>:<verb>`, as in `wallpaper:toggle` and `launcher:double-tap`. Core command names contain no `:`. `fullscreen`, `zen` and `measure-corners` moved from the core to plugins and keep their names without `:`. Drop the plugin from `plugins`, and its command becomes `unknown command`.
 
-Every command takes `--config PATH` as its first two arguments. Only `daemon` and `bar` read `PATH`. `--config` is read only at the front. `--config` without `PATH` prints the usage line to stderr and exits with 2.
+Every command takes `--config PATH` as its first two arguments. Only `daemon`, `bar` and `check-config` read `PATH`. `--config` is read only at the front. `--config` without `PATH` prints the usage line to stderr and exits with 2.
 
 `wm grid` turns tiling off for the workspace of the display under the pointer. Every window of the layout takes one size and stacks in a cascade from the top-left, so the switch is visible; after that each window floats where you put it, as on a plain Mac, and the layout waits in `state.json` with its order. The next `wm grid` brings that layout back, and a window opened while the grid was off becomes a column at the end. Off the grid a window may hang past any display edge, as long as a 24-point strip of it stays on the display. `fullscreen` and `zen` work on a free window as they do on a column, and either chord again brings the free frames back. Bind it to Caps Lock in `[binds]`:
 
@@ -170,6 +173,8 @@ The lookup checks the user's `[binds]` first, then the chords of `input-profile`
 Write each value in a form that `Config.parse` accepts: `true` or `false` for a boolean, the string nix prints for a number, `"` around a string or a path, and `["a", "b"]` for a list. Quote the key names and chords that a bare TOML key cannot hold, as `cmd+shift+h` and `com.apple.Safari`.
 
 Nix evaluates every option before the build. An unknown key fails with ``The option `core.visible-column' does not exist``. A value of the wrong type fails with ``A definition for option `core.visible-columns' is not of type `integer between 2 and 4 (both inclusive)'``. Both errors carry the path of the key.
+
+The build of a `settings` package runs `wm check-config` on the rendered `config.toml`. A `binds` entry that names a command the build does not have (a plugin missing from `plugins`), or a `plugin.<name>` section of a plugin that is not linked, fails the build.
 
 The wrapper puts `--config` at the front of every command line. A changed setting applies from the next daemon start. A running daemon keeps the `config.toml` it read at start, so a switch means a restart.
 

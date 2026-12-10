@@ -17,13 +17,7 @@ enum DaemonMain {
             exit(0)
         }
 
-        var load = ConfigLoad()
-        do {
-            load = try Config.load(path: configPath)
-        } catch {
-            let issue = ConfigIssue(line: 0, section: "root", message: "cannot read the config file: \(error); using defaults")
-            load = ConfigLoad(issues: [issue])
-        }
+        let load = ConfigLoad.open(configPath)
 
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
@@ -66,9 +60,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
     var plugins: [(name: String, plugin: any WmPlugin, settings: PluginSettings, host: PluginHostHandle)]
     var configIssues = ConfigIssueReport()
 
-    private var settingsReports: [ConfigIssue] {
-        plugins.flatMap { $0.settings.report }
-    }
     let configPath: String
     let pluginNames: [String]
     let input = InputController()
@@ -116,13 +107,13 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         handlerBox.handler = { [weak self] request, respond in
             self?.handle(request, respond: respond) ?? respond(.failure("daemon gone"))
         }
-        let binds = KeyBindings.resolve(load.binds, pluginCommands: engine.commands.names)
-        input.keyMap = KeyMap(user: binds.table, plugins: engine.chords)
+        let review = ConfigurationReview.review(
+            load, linked: halves.names, settings: plugins.map(\.settings), commands: engine.commands.names
+        )
+        input.keyMap = KeyMap(user: review.binds.table, plugins: engine.chords)
         input.holds = engine.holds
         input.pointers = engine.pointers
-        noteConfigIssues(
-            load.issues + load.unclaimedSections(plugins: halves.names) + settingsReports + binds.issues
-        )
+        noteConfigIssues(review.issues)
         input.overviewLinked = engine.overlay != nil
     }
 
@@ -446,8 +437,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
                 return .failure("reload-config: \(error)")
             }
             engine.reloadConfig(load.config)
-            let binds = KeyBindings.resolve(load.binds, pluginCommands: engine.commands.names)
-            input.keyMap = KeyMap(user: binds.table, plugins: engine.chords)
             for index in plugins.indices {
                 let settings = load.settings(for: plugins[index].name)
                 plugins[index].plugin.reload(
@@ -458,9 +447,11 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
                 )
                 plugins[index].settings = settings
             }
-            noteConfigIssues(
-                load.issues + load.unclaimedSections(plugins: pluginNames) + settingsReports + binds.issues
+            let review = ConfigurationReview.review(
+                load, linked: pluginNames, settings: plugins.map(\.settings), commands: engine.commands.names
             )
+            input.keyMap = KeyMap(user: review.binds.table, plugins: engine.chords)
+            noteConfigIssues(review.issues)
             refreshSidePanelButton()
             return .success()
 

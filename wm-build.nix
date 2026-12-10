@@ -113,7 +113,7 @@ stdenv.mkDerivation (finalAttrs: {
     done
     plugin_objects=( ''${plugins[@]/%/.o} )
     swiftc -O -module-name WmCLI -I modules/api -I modules/plugins \
-      Sources/CLI/main.swift Sources/CLI/InstalledPlugins.swift WmCore.o ''${plugin_objects[@]} \
+      Sources/CLI/main.swift Sources/CLI/CheckConfig.swift Sources/CLI/InstalledPlugins.swift WmCore.o ''${plugin_objects[@]} \
       -framework Cocoa \
       -framework CoreVideo \
       -framework ScreenCaptureKit \
@@ -244,13 +244,55 @@ PROBES
       status=0
       ./wm bar > bar-probe.log 2>&1 || status=$?
       if [ "$status" != 2 ] || ! grep -q 'unknown command: bar' bar-probe.log \
-        || ! grep -qF 'usage: wm [--config PATH] [daemon | <command> ...]' bar-probe.log; then
+        || ! grep -qF 'usage: wm [--config PATH] [daemon | check-config | <command> ...]' bar-probe.log; then
         echo "the plugin-free binary does not refuse bar as an unknown command under a usage that names no bar"
         cat bar-probe.log
         exit 1
       fi
       echo "the plugin-free binary has no status-bar host: 1"
     fi
+    printf '[plugin.nobody]\nwidth = 3\n' > check-config-probe.toml
+    status=0
+    ./wm --config check-config-probe.toml check-config > check-config-probe.log 2>&1 || status=$?
+    if [ "$status" != 1 ] || ! grep -qF 'section [plugin.nobody] belongs to no installed plugin' check-config-probe.log; then
+      echo "wm check-config does not report a section no installed plugin claims"
+      cat check-config-probe.log
+      exit 1
+    fi
+    : > check-config-clean.toml
+    if ! ./wm --config check-config-clean.toml check-config > check-config-clean.log 2>&1; then
+      echo "wm check-config refuses an empty configuration"
+      cat check-config-clean.log
+      exit 1
+    fi
+    if ./wm --config "$PWD/no-such-config.toml" check-config > check-config-missing.log 2>&1; then
+      echo "wm check-config accepts a missing file"
+      exit 1
+    fi
+    case " ''${plugins[*]} " in
+      *" Wallpaper "*)
+        printf '[binds]\ncmd+w = "wallpaper:toggle"\n' > check-config-plugin-bind.toml
+        if ./wm --config check-config-plugin-bind.toml check-config > check-config-plugin-bind.log 2>&1; then
+          echo "wm check-config knows the plugin commands of this build: 1"
+        else
+          echo "wm check-config does not know a plugin command of this build"
+          cat check-config-plugin-bind.log
+          exit 1
+        fi
+        ;;
+    esac
+    if [ ''${#plugins[@]} -gt 0 ]; then
+      first="$(grep -o 'name: "[a-z0-9-]*"' Sources/CLI/InstalledPlugins.swift | head -1 | cut -d'"' -f2)"
+      printf '[plugin.%s]\nunread = 1\n' "$first" > check-config-keys.toml
+      if ./wm --config check-config-keys.toml check-config > check-config-keys.log 2>&1; then
+        echo "wm check-config leaves the keys of a claimed section to the running plugin: $first"
+      else
+        echo "wm check-config judges the keys of a claimed section"
+        cat check-config-keys.log
+        exit 1
+      fi
+    fi
+    echo "wm check-config reports an unclaimed section and a missing file, and accepts an empty configuration: 1"
     ./wm-diagnostics --self-test
     swiftc -O tests/RuntimeLatencyMonitor.swift -framework CoreGraphics -o runtime-latency-monitor
     ./runtime-latency-monitor --self-test

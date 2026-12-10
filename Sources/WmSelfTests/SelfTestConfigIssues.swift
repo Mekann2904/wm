@@ -45,6 +45,71 @@ extension SelfTest {
         fixtureConfigIsReportedLineByLine()
         statusCarriesTheConfigIssues()
         pluginSettingsAreReadThroughTheCursor()
+        configurationReviewIsOneList()
+    }
+
+    mutating func configurationReviewIsOneList() {
+        let text = "bogus = 1\n\n[plugin.ghost]\n[binds]\ncmd+q = \"focus\"\ncmd+w = \"tabs:toggle\"\n\n[plugin.wallpaper]\nunknown = \"x\"\n"
+        let load = Config.parse(text)
+        let fileIssue = "line 1, [root]: unknown key `bogus` in [root]"
+        let ghost = "line 3, [plugin.ghost]: section [plugin.ghost] belongs to no installed plugin"
+        let bare = ConfigurationReview.review(load, linked: [], settings: [], commands: [])
+        check(
+            bare.issues.map(\.description) == [
+                fileIssue, ghost,
+                "line 8, [plugin.wallpaper]: section [plugin.wallpaper] belongs to no installed plugin",
+                "line 6, [binds]: `tabs:toggle` is an unknown command; the line is skipped",
+            ] && bare.binds.table.count == 1,
+            "the review lists the file's issue, the sections no linked plugin claims and each bind that names no command, and keeps the binds that stand"
+        )
+        let wallpaper = [load.settings(for: "wallpaper")]
+        let linked = ConfigurationReview.review(load, linked: ["wallpaper"], settings: wallpaper, commands: ["tabs:toggle"])
+        check(
+            linked.issues.map(\.description) == [
+                fileIssue, ghost, "line 9, [plugin.wallpaper]: key `unknown` was not read",
+            ] && linked.binds.table.count == 2 && linked.binds.issues.isEmpty,
+            "a linked plugin claims its section, reports the keys it did not read, and a command of the build binds"
+        )
+        check(
+            load.issuesWithPlugins(linked: ["wallpaper"], settings: wallpaper).map(\.description)
+                == [fileIssue, ghost, "line 9, [plugin.wallpaper]: key `unknown` was not read"],
+            "the bar's report is the review without the binds"
+        )
+        check(
+            ConfigurationReview.review(Config.parse("visible-columns = 3"), linked: [], settings: [], commands: []).issues.isEmpty,
+            "a clean configuration reviews to nothing"
+        )
+        let delegate = DaemonDelegate(load: load, configPath: "", plugins: [], monitors: [])
+        check(
+            delegate.configIssues == ConfigIssueReport(bare.issues),
+            "the daemon notes the review's issues at start"
+        )
+        let solo: PluginTable = [("solo", daemon: DaemonOnlyModule.Feature.self, bar: nil)]
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("wm-review-\(UUID().uuidString).toml")
+        try? "[plugin.solo]\ncolour = \"blue\"\n".write(to: file, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let soloDaemon = DaemonDelegate(
+            load: Config.parse("[plugin.solo]\ncolour = \"red\"\n"), configPath: file.path, plugins: solo, monitors: []
+        )
+        let chord = soloDaemon.input.keyMap.request(keyCode: 40, modifiers: [.command, .alternate])
+        check(
+            soloDaemon.configIssues.lines == ["line 2, [plugin.solo]: key `colour` was not read"] && chord == nil,
+            "the daemon notes at start the keys a linked plugin did not read"
+        )
+        try? "bogus = 1\n[plugin.solo]\ncolour = \"blue\"\n\n[binds]\ncmd+opt+k = \"focus left\"\n"
+            .write(to: file, atomically: true, encoding: .utf8)
+        _ = soloDaemon.perform(Ipc.Request(command: "reload-config", args: []))
+        check(
+            soloDaemon.configIssues.lines == [
+                "line 1, [root]: unknown key `bogus` in [root]", "line 3, [plugin.solo]: key `colour` was not read",
+            ],
+            "the daemon notes the review's issues after a reload, over the settings the plugins read again"
+        )
+        check(
+            soloDaemon.input.keyMap.request(keyCode: 40, modifiers: [.command, .alternate])
+                == Ipc.Request(command: "focus", args: ["left"]),
+            "the daemon binds the keys of the reloaded configuration"
+        )
     }
 
     mutating func workspaceSwitchParsing() {
@@ -137,6 +202,16 @@ extension SelfTest {
             missing?.config == Config() && missing?.sections.isEmpty == true && missing?.issues.isEmpty == true,
             "a missing file is every default, no section and no issue"
         )
+        let unreadable = ConfigLoad.open("/tmp")
+        check(
+            unreadable.config == Config() && unreadable.issues.count == 1
+                && unreadable.issues[0].message.hasPrefix("cannot read the config file: ")
+                && unreadable.issues[0].message.hasSuffix("; using defaults"),
+            "a file that cannot be read is the defaults with the reason as the file's one issue"
+        )
+        let absent = ConfigLoad.open("/tmp/u9-missing-\(UUID().uuidString)/config.toml")
+        check(absent.config == Config() && absent.issues.isEmpty && absent.sections.isEmpty,
+              "a missing file opens as the defaults")
 
         let legacy = Config.parse("[panel]\nbundle-identifier = \"x\"\n\n[panel.app.extra]\nbundle-identifier = \"y\"")
         check(

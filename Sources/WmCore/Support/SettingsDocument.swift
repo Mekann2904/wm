@@ -48,6 +48,19 @@ public struct ConfigLoad {
         self.lines = lines
         self.issues = issues
     }
+
+    /// The file at `path`, a missing file being the defaults, or, for a file that cannot be
+    /// read, the defaults with the reason as the file's one issue: what the daemon and the bar
+    /// start on.
+    public static func open(_ path: String) -> ConfigLoad {
+        do {
+            return try Config.load(path: path)
+        } catch {
+            return ConfigLoad(issues: [
+                ConfigIssue(line: 0, section: "root", message: "cannot read the config file: \(error); using defaults")
+            ])
+        }
+    }
 }
 
 public struct ConfigIssueReport: Codable, Equatable {
@@ -72,6 +85,13 @@ public struct ConfigIssueReport: Codable, Equatable {
 }
 
 extension ConfigLoad {
+    /// The issues a configuration and its plugins carry, in the order they are noted: the
+    /// file's own, the sections no linked plugin claims, and each settings cursor's report.
+    /// A process that binds keys adds its binds' issues itself.
+    func issuesWithPlugins(linked: [String], settings: [PluginSettings]) -> [ConfigIssue] {
+        issues + unclaimedSections(plugins: linked) + settings.flatMap(\.report)
+    }
+
     public func unclaimedSections(plugins: [String]) -> [ConfigIssue] {
         let claimed = Config.coreSections.union(["binds"]).union(plugins.map { "plugin.\($0)" })
         return sections.keys.filter { !claimed.contains($0) }.sorted { left, right in

@@ -55,4 +55,8 @@ else
           ln -s "$file" "$out/bin/$name"
         fi
       done
+      # The configuration's report without a plugin running, at build time: a settings
+      # set that names a section no linked plugin claims, or a bind to a command this
+      # build does not have, does not build.
+      "$out/bin/${program}" check-config
     ''

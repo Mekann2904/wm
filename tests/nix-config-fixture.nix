@@ -3,18 +3,26 @@
     core = {
       visible-columns = 3;
       overview.sidebar-background = "#1a2b3c";
+      overview.maximum-scale = 0.12345678901234568;
       layout = {
         inner-gap = 6;
-        outer-gap = 12;
+        outer-gap = 0.0000004;
       };
       "border.corner-radius-overrides" = {
         "com.apple.Safari" = 12;
+        "com.a\"b\\c" = 12.5;
       };
       panel = {
         width = 420;
         apps = [
           { bundle-identifier = "com.vivaldi.Vivaldi"; launch-argument = "--app=panel"; }
           { owner-name = "Slack Helper"; title-contains = "huddle"; }
+          {
+            bundle-identifier = "日本.app";
+            owner-name = "A\nB";
+            title-contains = "x\"y\\z\t#]";
+            launch-argument = "a=b c";
+          }
         ];
       };
     };
@@ -27,9 +35,9 @@
         glow-color = "#7aa2f7";
         glow-radius = 12.0;
       };
-      "agent-monitor".remote-hosts = [ "buildbox" "user@desktop" ];
+      "agent-monitor".remote-hosts = [ "buildbox" "user@desktop" "a\"b" "c\\d" "e#f" "g]h" "line\nbreak" "日本" ];
       zen.width-fraction = 0.55;
-      wallpaper.directory = "~/Pictures/Wall Papers";
+      wallpaper.directory = "~/Pictures/Wall Papers \"quoted\" #tag\\slash";
       "caps-overlay" = {
         enabled = true;
         bundle-identifier = "com.vivaldi.Vivaldi";

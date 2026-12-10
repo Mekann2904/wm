@@ -2,21 +2,26 @@
 let
   inherit (lib) concatLists concatStringsSep imap0 mapAttrsToList;
   schema = import ./wm-settings.nix { inherit lib; };
-  inherit (lib.strings) escape;
   parts = [ "core" "binds" "plugin" ];
-  quote = text: "\"" + escape [ "\\" "\"" ] text + "\"";
-  key = name: if builtins.match "[A-Za-z0-9_-]+" name != null then name else quote name;
   typeName = (import ./wm-arguments.nix { inherit lib; }).typeName;
+  # The grammar of the file is a line per `key = value`, a section header per name, and
+  # values as JSON: a string, a number, a boolean or an array of strings. The daemon's
+  # parser (Config.swift) decodes strings and arrays as JSON, so a newline, a quote, a
+  # backslash, a tab and a `#` inside a string survive the trip. nix prints a float through
+  # toJSON in its shortest form that reads back as the same double; toString would cut
+  # 0.0000004 to 0.000000. A string keeps the store references it carries.
+  json = builtins.toJSON;
+  key = name: if builtins.match "[A-Za-z0-9_-]+" name != null then name else json name;
   value =
     path: value:
-    if builtins.isBool value then if value then "true" else "false"
-    else if builtins.isInt value || builtins.isFloat value then toString value
-    else if builtins.isString value then quote value
-    else if builtins.isPath value then quote (toString value)
+    if builtins.isBool value || builtins.isInt value || builtins.isFloat value || builtins.isString value then json value
+    # A path goes into the store and the file names it there, so the asset is read without
+    # the checkout and stays in the package's closure. A plain string is copied nowhere.
+    else if builtins.isPath value then json "${value}"
     else if builtins.isList value then
       "[" + concatStringsSep ", " (imap0 (
         index: item:
-        if builtins.isString item then quote item
+        if builtins.isString item then json item
         else throw "${path}[${toString index}] is ${typeName item}; a list holds strings"
       ) value) + "]"
     else throw "${path} is ${typeName value}; a value is a boolean, a number, a string, a path or a list of strings";
@@ -69,7 +74,7 @@ let
     if builtins.isAttrs binds then
       optBlock "[binds]\n" (mapAttrsToList (
         chord: command:
-        if builtins.isString command then "${key chord} = ${quote command}"
+        if builtins.isString command then "${key chord} = ${json command}"
         else throw "${path}.${key chord} is ${typeName command}; the command of a binding is a string"
       ) binds)
     else throw "${path} is ${typeName binds}; binds is an attribute set of chord text to command text";

@@ -45,6 +45,15 @@ let
     extraFrameworks = [ "CoreImage" ];
     settings = three;
   };
+  asset = mk { settings = { plugin.wallpaper.directory = fixture; }; };
+  named = mk { settings = { plugin.wallpaper.directory = "/Users/nobody/Pictures"; }; };
+  render = (import ./wm-config.nix { inherit (pkgs) lib; }).toConfigText;
+  assetText = render { plugin.wallpaper.directory = fixture; };
+  # The dependency itself is proven by a build in judge.sh (stage `asset`): a derivation's
+  # inputs are not visible to nix-instantiate --eval.
+  source = builtins.head (builtins.attrNames (builtins.getContext assetText));
+  store = builtins.match ".+-fixture-plugin" source != null
+    && builtins.match ".*directory = \"${source}\".*" assetText != null;
   root = args: pkgs.callPackage ./default.nix args;
   verify = args: pkgs.callPackage ./verify.nix args;
   lib = pkgs.callPackage ./lib.nix { };
@@ -79,6 +88,13 @@ in {
   "nothing in a package's passthru reaches a profile" =
     builtins.attrNames plain.package.passthru == [ "bare" "config" ]
     && builtins.attrNames plain.checks.matrix.passthru == [ "cells" ];
+  "a path value goes into the store and the file names it there with its store reference kept" =
+    asset.config != null && store;
+  "a string value is copied nowhere" =
+    builtins.attrNames (builtins.getContext (render { plugin.wallpaper.directory = "/Users/nobody/Pictures"; })) == [ ]
+    && named.config != asset.config;
+  "a float is written in its shortest form, not cut to six decimals" =
+    builtins.match ".*outer-gap = 4e-07.*" (render { core.layout.outer-gap = 0.0000004; }) != null;
   "verify.nix shows the profile: personal is its package, the cells and the matrix are its own" =
     (verify { settings = three; }).personal == withThree.package
     && (verify { }).minimal == (mk { plugins = [ ]; }).package && (verify { }).default == plain.package
@@ -105,6 +121,7 @@ NEGATIVE = [
     ("extraFrameworks = [ \"CoreImage\" \"Core Image\" ];", "extraFrameworks[1] is 'Core Image'; a framework is one name"),
     ("settings = [ ];", "settings is a list; it is an attribute set of core, binds and plugin, or null"),
     ("settings = { core.visible-columns = 9; };", "core.visible-columns"),
+    ("settings = { plugin.wallpaper.directory = [ ./tests/fixture-plugin ]; };", "is not of type"),
 ]
 
 

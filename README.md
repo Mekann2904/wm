@@ -159,6 +159,8 @@ The sections are the root (before the first header), the core's `[layout]`, `[an
 
 Parsing is lenient. A bad line, meaning one that does not parse, has an unknown key, a value of the wrong type, or a value out of range, resets only that key to its default and emits one issue of the form `line N, [section]: ...`. The other lines apply. The issues appear in `daemon.log` and in `configIssues` of `status`.
 
+The file is not all of TOML. It holds section headers `[name]`, lines of `key = value`, and a comment that starts at a `#` outside quotes and brackets. A value is a number, `true` or `false`, a JSON string or a JSON array of strings. A bare key has letters, digits, `-` and `_`; any other key is a JSON string, as `"com.apple.Safari"`. The nix renderer writes this grammar and nothing else.
+
 `[plugin.<name>]` is read only by that plugin. A key the plugin did not read becomes ``key `x` was not read``. A section for a plugin that is not installed becomes `section [...] belongs to no installed plugin`. `[bar]` belongs to no plugin, so it gets the same report.
 
 `[plugin.active-border]` configures the plugin that draws the border of the focused window while tiling, and of a free window while the grid of its workspace is off. `glow-color` defaults to empty, which turns the glow off. `glow-radius` defaults to 10. Drop the plugin from `plugins` and no border is drawn. A window that lies over the window of the ring covers the ring too, so the ring is cut where they overlap. These two keys used to live in `[border]`. To migrate, move the two lines to `[plugin.active-border]`. The defaults and the look do not change.
@@ -185,11 +187,11 @@ The lookup checks the user's `[binds]` first, then the chords of `input-profile`
 - `binds` is an attribute set from chord text to command text.
 - `plugin` is an attribute set from plugin name to the keys of that plugin. The schema validates the keys of the plugins in this repository. A section of an external plugin renders as it is, if it is an attribute set.
 
-Write each value in a form that `Config.parse` accepts: `true` or `false` for a boolean, the string nix prints for a number, `"` around a string or a path, and `["a", "b"]` for a list. Quote the key names and chords that a bare TOML key cannot hold, as `cmd+shift+h` and `com.apple.Safari`.
+A value is a boolean, a number, a string, a path or a list of strings. The file writes it as JSON, which `Config.parse` reads back as written: a string keeps a newline, a quote, a backslash and non-ASCII text, a float keeps its digits (`0.0000004` is written `4e-07`, not cut to `0.000000`), and a key or a chord that a bare TOML key cannot hold is quoted, as `cmd+shift+h` and `com.apple.Safari`. A path is copied into the Nix store and the file names it there, so an asset is read without the checkout and stays in the package's closure. A plain string is copied nowhere. Everything in the store is readable by every user of the machine: the store is not a place for secrets.
 
 Nix evaluates every option before the build. An unknown key fails with ``The option `core.visible-column' does not exist``. A value of the wrong type fails with ``A definition for option `core.visible-columns' is not of type `integer between 2 and 4 (both inclusive)'``. Both errors carry the path of the key.
 
-The build of a `settings` package runs `wm check-config` on the rendered `config.toml`. A `binds` entry that names a command the build does not have (a plugin missing from `plugins`), or a `plugin.<name>` section of a plugin that is not linked, fails the build.
+The build of a `settings` package runs `wm check-config` on the rendered `config.toml`. A `binds` entry that names a command the build does not have (a plugin missing from `plugins`), or a `plugin.<name>` section of a plugin that is not linked, fails the build. `check-config` judges the core keys, the binds and which plugin sections exist. It does not judge the keys inside `[plugin.<name>]`: a plugin reads them itself at start and reports the ones it did not read.
 
 The wrapper puts `--config` at the front of every command line. A changed setting applies from the next daemon start. A running daemon keeps the `config.toml` it read at start, so a switch means a restart.
 

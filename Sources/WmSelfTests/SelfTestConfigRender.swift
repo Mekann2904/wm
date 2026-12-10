@@ -7,13 +7,15 @@ enum ConfigRenderFixture {
 visible-columns = 3
 
 [border.corner-radius-overrides]
+"com.a\"b\\c" = 12.5
 "com.apple.Safari" = 12
 
 [layout]
 inner-gap = 6
-outer-gap = 12
+outer-gap = 4e-07
 
 [overview]
+maximum-scale = 0.12345678901234568
 sidebar-background = "#1a2b3c"
 
 [panel]
@@ -27,16 +29,22 @@ launch-argument = "--app=panel"
 owner-name = "Slack Helper"
 title-contains = "huddle"
 
+[panel.app.3]
+bundle-identifier = "日本.app"
+launch-argument = "a=b c"
+owner-name = "A\nB"
+title-contains = "x\"y\\z\t#]"
+
 [binds]
 "cmd+q" = "none"
 "cmd+shift+h" = "move left"
 
 [plugin.active-border]
 glow-color = "#7aa2f7"
-glow-radius = 12.000000
+glow-radius = 12.0
 
 [plugin.agent-monitor]
-remote-hosts = ["buildbox", "user@desktop"]
+remote-hosts = ["buildbox", "user@desktop", "a\"b", "c\\d", "e#f", "g]h", "line\nbreak", "日本"]
 
 [plugin.caps-overlay]
 bundle-identifier = "com.vivaldi.Vivaldi"
@@ -44,10 +52,10 @@ enabled = true
 launch-argument = "--app=panel"
 
 [plugin.wallpaper]
-directory = "~/Pictures/Wall Papers"
+directory = "~/Pictures/Wall Papers \"quoted\" #tag\\slash"
 
 [plugin.zen]
-width-fraction = 0.550000
+width-fraction = 0.55
 """#
 }
 
@@ -60,14 +68,21 @@ extension SelfTest {
             "the fixture rendered from nix parses with no issue: \(load.issues.map(\.description).joined(separator: "; "))"
         )
         check(config.visibleColumns == 3, "the root key parses")
-        check(near(config.innerGap, 6) && near(config.outerGap, 12), "the keys of an ordinary section parse")
+        check(
+            config.innerGap == 6 && config.outerGap == 0.0000004 && config.overviewMaximumScale == 0.12345678901234568,
+            "a double reads back as the same double: 0.0000004 is not cut to 0 and 0.12345678901234568 keeps its digits"
+        )
         check(near(load.settings(for: "zen").double("width-fraction", default: 0), 0.55),
               "a plugin's fraction is written as nix prints it and reads back through its settings cursor")
         check(config.overviewSidebarBackground == "#1a2b3c", "a colour string of a section parses")
-        check(config.border.cornerRadiusOverrides == ["com.apple.Safari": 12], "a dotted section renders its quoted key")
         check(
-            load.settings(for: "agent-monitor").stringArray("remote-hosts", default: []) == ["buildbox", "user@desktop"],
-            "a list is written as the quoted string array the key table parses"
+            config.border.cornerRadiusOverrides == ["com.apple.Safari": 12, "com.a\"b\\c": 12.5],
+            "a dotted section renders its quoted key, and a quote and a backslash in a key read back as written"
+        )
+        check(
+            load.settings(for: "agent-monitor").stringArray("remote-hosts", default: [])
+                == ["buildbox", "user@desktop", "a\"b", "c\\d", "e#f", "g]h", "line\nbreak", "日本"],
+            "a list is written as the quoted string array the key table parses: a quote, a backslash, a `#`, a bracket, a newline and non-ASCII text survive"
         )
         check(
             config.panel.width == 420
@@ -78,8 +93,11 @@ extension SelfTest {
                     Config.PanelAppConfig(
                         bundleIdentifier: "", ownerName: "Slack Helper", titleContains: "huddle", launchArgument: ""
                     ),
+                    Config.PanelAppConfig(
+                        bundleIdentifier: "日本.app", ownerName: "A\nB", titleContains: "x\"y\\z\t#]", launchArgument: "a=b c"
+                    ),
                 ],
-            "panel.apps renders one [panel.app.<n>] slot per element, in list order, with its keys under the section"
+            "panel.apps renders one [panel.app.<n>] slot per element, in list order with the values in that order, and a newline, a quote, a backslash, a tab, a `#` and non-ASCII text in a slot read back as written"
         )
         let caps = load.settings(for: "caps-overlay")
         check(
@@ -90,8 +108,8 @@ extension SelfTest {
             "a plugin section renders its keys: a boolean as true and strings quoted"
         )
         check(
-            load.settings(for: "wallpaper").string("directory", default: "") == "~/Pictures/Wall Papers",
-            "a quoted string keeps its space"
+            load.settings(for: "wallpaper").string("directory", default: "") == "~/Pictures/Wall Papers \"quoted\" #tag\\slash",
+            "a quoted string keeps its space, a quote, a `#` and a backslash"
         )
         let border = load.settings(for: "active-border")
         check(

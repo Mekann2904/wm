@@ -6,18 +6,7 @@ let
   parts = [ "core" "binds" "plugin" ];
   quote = text: "\"" + escape [ "\\" "\"" ] text + "\"";
   key = name: if builtins.match "[A-Za-z0-9_-]+" name != null then name else quote name;
-  typeName =
-    value:
-    if value == null then "null"
-    else if builtins.isFunction value then "a function"
-    else if builtins.isBool value then "a boolean"
-    else if builtins.isInt value then "an integer"
-    else if builtins.isFloat value then "a float"
-    else if builtins.isString value then "a string"
-    else if builtins.isPath value then "a path"
-    else if builtins.isList value then "a list"
-    else if builtins.isAttrs value then "an attribute set"
-    else "a value of another nix type";
+  typeName = (import ./wm-arguments.nix { inherit lib; }).typeName;
   value =
     path: value:
     if builtins.isBool value then if value then "true" else "false"
@@ -100,6 +89,7 @@ let
   };
 in
 {
+  inherit typeName;
   toConfigText = settings:
     if !builtins.isAttrs settings then
       throw "settings is ${typeName settings}; it is an attribute set of core, binds and plugin"

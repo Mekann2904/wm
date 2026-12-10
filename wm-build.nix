@@ -11,14 +11,13 @@
 }:
 
 let
-  inherit (lib) attrNames concatStringsSep escapeShellArg escapeShellArgs filterAttrs isDerivation isPath mapAttrsToList;
-  identifier = name: builtins.match "[A-Za-z_][A-Za-z0-9_]*" name != null;
-  first = predicate: lib.head (lib.filter predicate (attrNames pluginSources));
-  external = attrNames pluginSources;
-  builtInPlugins = attrNames (filterAttrs (_: kind: kind == "directory") (builtins.readDir ./plugins));
-  selected = if plugins == null then builtInPlugins ++ external else plugins;
+  inherit (lib) concatStringsSep escapeShellArg escapeShellArgs mapAttrsToList;
+  checked = (import ./wm-arguments.nix { inherit lib; }).check { inherit plugins pluginSources extraFrameworks; };
+  external = checked.external;
+  selected = checked.selected;
+  sources = checked.sources;
   barEnabled = selected != [ ];
-  frameworks = concatStringsSep " " (map (name: "-framework ${escapeShellArg name}") extraFrameworks);
+  frameworks = concatStringsSep " " (map (name: "-framework ${escapeShellArg name}") checked.frameworks);
   # What a tool writes beside the sources is not input: a checkout that ran Python, an
   # editor's backup and the Finder's folder picture give the same src as a Git pin.
   junk = file:
@@ -27,14 +26,6 @@ let
     || lib.hasSuffix ".swp" file.name || lib.hasSuffix "~" file.name;
   tracked = entry: lib.fileset.fileFilter (file: !junk file) (./. + "/${entry}");
 in
-assert builtins.all identifier external
-  || throw "pluginSources name '${first (name: !identifier name)}' is not a Swift identifier";
-assert plugins == null || builtins.all (name: builtins.elem name plugins) external
-  || throw "pluginSources names ${first (name: !builtins.elem name plugins)}, which is not in plugins";
-assert builtins.all (name: !builtins.elem name builtInPlugins) external
-  || throw "plugin ${first (name: builtins.elem name builtInPlugins)} exists as both a built-in and an external source";
-assert builtins.all (source: isPath source || isDerivation source) (lib.attrValues pluginSources)
-  || throw "pluginSources.${first (name: !isPath pluginSources.${name} && !isDerivation pluginSources.${name})} is neither a path nor a derivation";
 stdenv.mkDerivation (finalAttrs: {
   pname = "wm";
   version = "0.1.0";
@@ -56,12 +47,13 @@ stdenv.mkDerivation (finalAttrs: {
   nativeBuildInputs = [ swift python3 git ];
   buildInputs = [ apple-sdk_14 ];
   settingsSchema = ./wm-settings.nix;
+  plugins = selected;
 
   buildPhase = ''
     runHook preBuild
 
     install -d external
-    ${concatStringsSep "\n" (mapAttrsToList (name: source: "cp -R -L ${source} external/${name}") pluginSources)}
+    ${concatStringsSep "\n" (mapAttrsToList (name: source: "cp -R -L ${source} external/${name}") sources)}
     for name in ${escapeShellArgs external}; do
       if [ -z "$(find "external/$name" -name '*.swift' | head -n 1)" ]; then
         echo "plugin $name has no Swift file under external/$name"
@@ -155,6 +147,7 @@ stdenv.mkDerivation (finalAttrs: {
     python3 tools/readme-tables.py --self-test
     python3 tools/contract-snapshot.py --self-test
     python3 tools/nix-input-check.py --self-test
+    python3 tools/nix-profile-check.py --self-test
     python3 tools/nix-settings.py --check --schema "$settingsSchema"
     python3 tools/apple-api.py --check
     python3 tools/apple-api.py --self-test

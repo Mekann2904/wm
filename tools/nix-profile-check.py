@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""nix-profile-check.py: one profile value, one package, by evaluation
+
+Evaluates wm-profile.nix, default.nix, lib.nix and verify.nix with the nixpkgs of
+NIX_PATH and no build, and holds the profile to its rules: the package is the
+deployment check for every argument, settings render apart from the Swift build
+and never rebuild it, the order of a selection is kept, the matrix is the same
+derivation whatever the profile says, and the three entries return that one
+package. Then it passes each bad argument and requires the evaluation to stop
+with a message that names the argument.
+
+    python3 tools/nix-profile-check.py
+    python3 tools/nix-profile-check.py --self-test
+
+Exit status is 0 when every rule holds, and 1 with the broken rules named.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+
+TOOLS = os.path.dirname(os.path.realpath(__file__))
+PACKAGE = os.path.dirname(TOOLS)
+
+POSITIVE = r'''
+let
+  pkgs = import <nixpkgs> {};
+  mk = (pkgs.callPackage ./wm-profile.nix { }).mkProfile;
+  drv = profile: profile.package.drvPath;
+  three = { core.visible-columns = 3; };
+  four = { core.visible-columns = 4; };
+  fixture = ./tests/fixture-plugin;
+  plain = mk { };
+  empty = mk { settings = { }; };
+  withThree = mk { settings = three; };
+  withFour = mk { settings = four; };
+  first = mk { plugins = [ "Overview" "Wallpaper" ]; };
+  second = mk { plugins = [ "Wallpaper" "Overview" ]; };
+  extended = mk {
+    plugins = [ "Fixture" "Overview" ];
+    pluginSources.Fixture = fixture;
+    extraFrameworks = [ "CoreImage" ];
+    settings = three;
+  };
+  root = args: pkgs.callPackage ./default.nix args;
+  verify = args: pkgs.callPackage ./verify.nix args;
+  lib = pkgs.callPackage ./lib.nix { };
+in {
+  "the package is the deployment check: no settings" = plain.package == plain.checks.deployment;
+  "the package is the deployment check: empty settings" = empty.package == empty.checks.deployment;
+  "the package is the deployment check: a partial selection" = first.package == first.checks.deployment;
+  "the package is the deployment check: external, framework, settings" = extended.package == extended.checks.deployment;
+  "without settings the package is the build and nothing is rendered" =
+    plain.package == plain.bare && plain.config == null;
+  "empty settings render a configuration and wrap the build" =
+    empty.config != null && empty.package != empty.bare && empty.package.name == "wm-config";
+  "settings do not rebuild the Swift product, and do change the package" =
+    withThree.bare == plain.bare && withFour.bare == plain.bare && withThree.package != withFour.package
+    && withThree.package != plain.package;
+  "a selection keeps its order" = drv first != drv second && first.plugins == [ "Overview" "Wallpaper" ];
+  "an external plugin with a framework is another build" =
+    drv extended != drv plain && extended.plugins == [ "Fixture" "Overview" ];
+  "the matrix is one derivation whatever the profile says" =
+    withThree.checks.matrix == plain.checks.matrix && extended.checks.matrix == plain.checks.matrix
+    && extended.checks.matrix == first.checks.matrix;
+  "default.nix returns the package, and its passthru the build and the configuration" =
+    (root { }).drvPath == plain.package.drvPath && (root { }).passthru.bare == plain.bare
+    && (root { }).passthru.config == null
+    && (root { settings = three; }).drvPath == withThree.package.drvPath
+    && (root { settings = three; }).passthru.config == withThree.config;
+  "lib.nix is the other entry to the same profile" =
+    (lib.mkProfile { settings = three; }).package.drvPath == withThree.package.drvPath
+    && (lib.mkProfile { }).bare == plain.bare;
+  "two evaluations of one profile compare equal, and end" = (mk { }).package == plain.package
+    && (mk { settings = three; }).package == withThree.package;
+  "nothing in a package's passthru reaches a profile" =
+    builtins.attrNames plain.package.passthru == [ "bare" "config" ]
+    && builtins.attrNames plain.checks.matrix.passthru == [ "cells" ];
+  "verify.nix shows the profile: personal is its package, the cells and the matrix are its own" =
+    (verify { settings = three; }).personal == withThree.package
+    && (verify { }).minimal == (mk { plugins = [ ]; }).package && (verify { }).default == plain.package
+    && (verify { }).fixture == (mk { plugins = [ "Fixture" ]; pluginSources.Fixture = fixture; }).package
+    && (verify { }).matrix == plain.checks.matrix;
+}
+'''
+
+NEGATIVE = [
+    ("plugins = \"Overview\";", "plugins is a string; it is null for every plugin, or a list of plugin names"),
+    ("plugins = [ 7 ];", "plugins[0] is an integer; a plugin is named by a string"),
+    ("plugins = [ \"Overview\" 7 ];", "plugins[1] is an integer; a plugin is named by a string"),
+    ("plugins = [ \"Nope\" ];", "plugins names Nope, which is neither a directory of plugins/ nor a name of pluginSources"),
+    ("plugins = [ \"Overview\" \"Overview\" ];", "plugins names Overview twice"),
+    ("plugins = [ \"Overview\" ]; pluginSources.Fixture = ./tests/fixture-plugin;",
+     "pluginSources names Fixture, which is not in plugins"),
+    ("pluginSources = [ ];", "pluginSources is a list; it is an attribute set of plugin name to directory"),
+    ("pluginSources = { \"9bad\" = ./tests/fixture-plugin; };", "pluginSources name '9bad' is not a Swift identifier"),
+    ("pluginSources = { Fixture = 42; };", "pluginSources.Fixture is neither a path nor a derivation"),
+    ("pluginSources = { Overview = ./tests/fixture-plugin; };",
+     "plugin Overview exists as both a built-in and an external source"),
+    ("extraFrameworks = \"CoreImage\";", "extraFrameworks is a string; it is a list of framework names"),
+    ("extraFrameworks = [ 7 ];", "extraFrameworks[0] is an integer; a framework is named by a string"),
+    ("extraFrameworks = [ \"CoreImage\" \"Core Image\" ];", "extraFrameworks[1] is 'Core Image'; a framework is one name"),
+    ("settings = [ ];", "settings is a list; it is an attribute set of core, binds and plugin, or null"),
+    ("settings = { core.visible-columns = 9; };", "core.visible-columns"),
+]
+
+
+def nix(expression):
+    try:
+        done = subprocess.run(["nix-instantiate", "--eval", "--strict", "--json", "-E", expression], cwd=PACKAGE,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=120)
+    except subprocess.TimeoutExpired:
+        return 3, "", "error: the evaluation did not end within 120 s"
+    return done.returncode, done.stdout, done.stderr
+
+
+def evaluate_facts():
+    code, out, err = nix(POSITIVE)
+    if code != 0:
+        raise RuntimeError("the positive evaluation failed: %s" % err.strip()[-600:])
+    facts = json.loads(out)
+    return [(name, facts[name]) for name in sorted(facts)]
+
+
+def refusal(arguments):
+    expression = ("let pkgs = import <nixpkgs> {}; mk = (pkgs.callPackage ./wm-profile.nix { }).mkProfile;\n"
+                  "in (mk { %s }).package.drvPath" % arguments)
+    code, out, err = nix(expression)
+    return code, err
+
+
+def verdict(facts):
+    return ["%s: false" % name for name, held in facts if not held]
+
+
+def refused(outcome, expected):
+    """One problem line when the evaluation did not stop with `expected` in its message."""
+    code, err = outcome
+    if code == 0:
+        return "evaluated; the rule that stops it is gone"
+    if expected not in err:
+        return "stopped with another message: %s" % " ".join(err.strip().split()[-16:])
+    return None
+
+
+def run(evaluate=evaluate_facts, refuse=refusal):
+    facts = evaluate()
+    problems = verdict(facts)
+    for arguments, expected in NEGATIVE:
+        problem = refused(refuse(arguments), expected)
+        if problem:
+            problems.append("%s: %s" % (expected.split(";")[0], problem))
+    return len(facts), problems
+
+
+def self_test():
+    checks = []
+    facts = [("a rule", True), ("another rule", False)]
+    checks.append(("a false rule is named and a true one is not", verdict(facts) == ["another rule: false"]
+                   and verdict([("a rule", True)]) == []))
+    checks.append(("an argument that evaluates is a lost rule",
+                   refused((0, ""), "plugins is a string") == "evaluated; the rule that stops it is gone"))
+    checks.append(("a message without the argument's name does not count",
+                   refused((1, "error: something else\n"), "plugins is a string").startswith("stopped with another message")))
+    checks.append(("the expected message in a failed evaluation passes",
+                   refused((1, "error: plugins is a string; it is null\n"), "plugins is a string") is None))
+    calls = []
+
+    def fake_refuse(arguments):
+        calls.append(arguments)
+        return (1, "error: " + dict(NEGATIVE)[arguments]) if arguments != NEGATIVE[0][0] else (0, "")
+
+    count, problems = run(evaluate=lambda: [("r", True)], refuse=fake_refuse)
+    checks.append(("every bad argument is asked for, and a lost one is reported with its rule",
+                   count == 1 and len(calls) == len(NEGATIVE)
+                   and problems == ["plugins is a string: evaluated; the rule that stops it is gone"]))
+    failed = [name for name, held in checks if not held]
+    if failed:
+        print("SELF-TEST FAILED: %s" % "; ".join(failed))
+        return 1
+    print("SELF-TEST PASSED: %d checks" % len(checks))
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description="the nix profile by evaluation: one value, one package")
+    parser.add_argument("--self-test", action="store_true")
+    arguments = parser.parse_args()
+    if arguments.self_test:
+        return self_test()
+    try:
+        rules, problems = run()
+    except RuntimeError as error:
+        print("profile FAIL: %s" % error)
+        return 1
+    for problem in problems:
+        print("profile FAIL: %s" % problem)
+    if not problems:
+        print("profile PASS: %d rules hold and %d bad arguments are refused by name" % (rules, len(NEGATIVE)))
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

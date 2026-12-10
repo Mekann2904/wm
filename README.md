@@ -8,10 +8,11 @@
 
 ## Use with nix
 
-`default.nix` is the entry point. The repository root is the package, so pass the directory to `callPackage`, as `./wm`. Keep your own plugins in your repository and pass each plugin directory as one `pluginSources` attribute.
+The repository root is one profile. `pkgs.callPackage ./wm { … }` returns the package a deployment installs. `pkgs.callPackage ./wm/lib.nix { }` returns `mkProfile`, the same call with the checks beside the package:
 
 ```nix
-wm = pkgs.callPackage ./wm {
+wm = pkgs.callPackage "${wmSrc}/lib.nix" { };
+profile = wm.mkProfile {
 	pluginSources.Tabs = ./wm-plugins/Tabs;
 	extraFrameworks = [ "CoreImage" ];
 	settings = {
@@ -21,29 +22,43 @@ wm = pkgs.callPackage ./wm {
 		plugin.wallpaper.directory = "~/Pictures";
 	};
 };
+home.packages = [ profile.package ];
+home.checks = [ profile.checks.matrix profile.checks.deployment ];
 ```
+
+| Profile | Content |
+|---|---|
+| `package` | What a deployment installs. Without `settings` it is the build output. With `settings` it is an output that carries `share/wm/config.toml`, whose `bin/wm` is a wrapper that starts the binary with `--config <the store path of config.toml>` first, and whose build runs `wm check-config` on that file. Its `passthru` holds `bare` and `config`. |
+| `bare` | The compiled build output. One derivation for every `settings`: a settings change rebuilds `config` and `package`, never the Swift build. |
+| `config` | The store file `settings` render to, or `null`. `settings = null` installs no configuration; `settings = { }` installs an empty one and checks it. |
+| `checks.deployment` | `package` itself. Built from one value, the installed package and the checked package are one derivation. |
+| `checks.matrix` | The verification matrix (`verify.nix`): the plugin-free, the default and the fixture-plugin build with the probe that compares them. Your arguments do not reach it. |
+| `cells` | Those three cells as profiles. |
 
 | Argument | Content |
 |---|---|
-| `plugins` | The plugins to link. When unset, links every directory of `plugins/` and every name of `pluginSources`, each in sort order. `plugins = [ "Wallpaper" "ActiveBorder" ]` selects in that order, and then every name of `pluginSources` must be in the list. `plugins = []` builds the core alone, without the status bar host. |
+| `plugins` | The plugins to link, in this order. When unset, links every directory of `plugins/` and every name of `pluginSources`, each in sort order. `plugins = [ "Wallpaper" "ActiveBorder" ]` selects in that order, and then every name of `pluginSources` must be in the list. `plugins = []` builds the core alone, without the status bar host. |
 | `extraFrameworks` | Each name is added as `-framework <name>` to the compile line and the link line of every plugin. There is no other escape hatch. |
-| `settings` | The nix [`settings` argument](#the-nix-settings-argument). `null` returns the build output unchanged. |
+| `settings` | The nix [`settings` argument](#the-nix-settings-argument). |
 
-- `pluginSources.<Name>` is the directory that holds the plugin's Swift files, or a derivation whose `$out` is that directory. The name is the attribute name, not the end of the store path. It must be a Swift identifier (`[A-Za-z_][A-Za-z0-9_]*`). It cannot be a core unit name (`Model`, `Engine`), a reserved name (`WmCore`, `WmSelfTests`, `wm`), or a directory of this repository's `plugins/` (`ActiveBorder`, `BarClock`, `DropIndicator`, `InputProfile`, `Launcher`, `Maximize`, `Overview`, `Transitions`, `Wallpaper`, `Zen`).
+- `pluginSources.<Name>` is the directory that holds the plugin's Swift files, or a derivation whose `$out` is that directory. The name is the attribute name, not the end of the store path. It must be a Swift identifier (`[A-Za-z_][A-Za-z0-9_]*`). It cannot be a directory of this repository's `plugins/` (`ActiveBorder`, `BarClock`, `DropIndicator`, `InputProfile`, `Launcher`, `Maximize`, `Overview`, `Transitions`, `Wallpaper`, `Zen`).
 
-With `settings`, `bin/wm` in the output is a wrapper that starts the binary with `--config <the store path of config.toml>` first. A settings change rebuilds only that wrapper and `config.toml`.
-
-Three profiles are the cells of the verification matrix (`verify.nix`): Minimal is `plugins = []`, Default is every built-in, and Personal is the built-ins with your `pluginSources` and your `settings`. The matrix builds Personal from the same arguments, so a configuration that takes the package and the matrix from one `callPackage` installs the store path the matrix judged.
+`verify.nix` shows the same profile under five attributes: `minimal`, `default` and `fixture` are the three cells, `matrix` is their comparison, and `personal` is the package of `pluginSources` and `settings` passed to it.
 
 A plugin with an `integrations/` directory gets it installed at `share/wm/<Name>/integrations/`.
 
 Nix refuses the following at evaluation time, before the build:
 
 ```text
+plugins[1] is an integer; a plugin is named by a string
+plugins names Nope, which is neither a directory of plugins/ nor a name of pluginSources
+plugins names Overview twice
 pluginSources name '9Tabs' is not a Swift identifier
 pluginSources names Tabs, which is not in plugins
-plugin Launcher exists as both a built-in and an external source
+plugin Overview exists as both a built-in and an external source
 pluginSources.Tabs is neither a path nor a derivation
+extraFrameworks[0] is 'Core Image'; a framework is one name
+settings is a list; it is an attribute set of core, binds and plugin, or null for no configuration
 ```
 
 ### Enable it

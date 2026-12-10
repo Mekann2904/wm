@@ -7,6 +7,7 @@ import json
 import os
 import queue
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -36,9 +37,19 @@ inside them are attributed to them.
 
 --skip DIR keeps the files under DIR closed. They are still scanned and the
 references written inside them still count through the index store, but their
-symbols get no query. SourceKit crashes on some files of another target that
-reach a lazy or internal member through @testable import (measured on Xcode 27.2
-with a crash report in SynthesizeAccessorRequest), so such a directory stays closed.
+symbols get no query.
+
+SourceKit crashes on some files of another target that reach a lazy or internal
+member through @testable import (measured on Xcode 27.2 with a crash report in
+SynthesizeAccessorRequest). A request that crashes the service gets a new server
+and one more try; a file that crashes it again is asked no further. Its failure is
+tolerated like a file that is not part of any target: the exit status stays 0, and
+what the file names still counts, through the index store, when those names are
+queried at their declarations.
+
+The index store under .build/index-build is built from nothing on every run: a
+store left by an interrupted index build answers some references with silence,
+the same every run, and nothing else shows it.
 
 --sources defaults to this repository's roots, Sources/ and plugins/, and tests/.
 external/, where the nix build copies the plugin sources the operator passed in,
@@ -51,31 +62,49 @@ KIND_NAMES = {5: "class", 6: "method", 7: "property", 8: "field", 9: "init", 10:
               12: "function", 13: "variable", 14: "let", 22: "case", 23: "struct", 26: "typealias"}
 IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 ERROR_LINE = re.compile(r"^.*? (?=(?:/|<)[^ ]*?(?::\d+:\d+)?: error: )")
+# What a request answers when the SourceKit service behind the server crashed on it.
+# A failure the run tolerates: the exit status is 0 while every failure is one of these.
+TOLERATED = re.compile(r"not part of any target|crashes SourceKit")
+CRASHED = re.compile(r"connectionInterrupted|requestFailed|Failed to find snapshot")
 DECL_KEYWORD = re.compile(r"(class|struct|enum|protocol|typealias|actor)\s+$")
 EXTENSION_KEYWORD = re.compile(r"extension\s+$")
 
 
 class LanguageServer:
     def __init__(self, root, log_path):
-        self.log = open(log_path, "ab")
-        self.process = subprocess.Popen(["sourcekit-lsp"], cwd=root, stdin=subprocess.PIPE,
+        self.root = root
+        self.log_path = log_path
+        self.start()
+
+    def start(self):
+        self.log = open(self.log_path, "ab")
+        self.process = subprocess.Popen(["sourcekit-lsp"], cwd=self.root, stdin=subprocess.PIPE,
                                         stdout=subprocess.PIPE, stderr=self.log)
         self.messages = queue.Queue()
+        threading.Thread(target=self.read, args=(self.messages, self.process.stdout), daemon=True).start()
         self.next_id = 0
-        threading.Thread(target=self.read, daemon=True).start()
         self.request("initialize", {
             "processId": os.getpid(),
-            "rootUri": "file://" + root,
+            "rootUri": "file://" + self.root,
             "capabilities": {"textDocument": {"documentSymbol": {"hierarchicalDocumentSymbolSupport": True}}},
-            "workspaceFolders": [{"uri": "file://" + root, "name": "root"}],
+            "workspaceFolders": [{"uri": "file://" + self.root, "name": "root"}],
         })
         self.notify("initialized", {})
 
-    def read(self):
+    def restart(self):
+        """A new server. SourceKit crashes on some requests; the server that saw it answers
+        everything after with requestFailed, so the rest of the run needs a new one."""
+        self.process.kill()
+        self.process.wait()
+        self.log.close()
+        self.start()
+
+    @staticmethod
+    def read(messages, output):
         while True:
             headers = {}
             while True:
-                line = self.process.stdout.readline()
+                line = output.readline()
                 if not line:
                     return
                 line = line.decode("utf-8").strip()
@@ -83,7 +112,7 @@ class LanguageServer:
                     break
                 key, value = line.split(":", 1)
                 headers[key.lower()] = value.strip()
-            self.messages.put(json.loads(self.process.stdout.read(int(headers["content-length"]))))
+            messages.put(json.loads(output.read(int(headers["content-length"]))))
 
     def send(self, message):
         body = json.dumps(message).encode("utf-8")
@@ -177,6 +206,11 @@ def name_key(name):
 
 
 def build_index(root, report):
+    # The index store is built from nothing. A store left by an interrupted index build
+    # answers the references of the files it did not finish with silence, and the next
+    # build keeps it because its own record says the units are up to date (measured
+    # 2026-12-10: four references of the core missing for eight hours, the same every run).
+    shutil.rmtree(os.path.join(root, ".build", "index-build"), ignore_errors=True)
     log_path = os.path.join(report, "sourcekit-lsp.index.log")
     with open(log_path, "ab") as log:
         started = time.time()
@@ -204,18 +238,37 @@ def collect(root, files, report, skip=()):
             len(index_errors), index_errors[0]))
     server = LanguageServer(root, os.path.join(report, "sourcekit-lsp.stderr.log"))
     declarations, edges, failures, unhandled, headers, local, unqueried = [], [], [], [], [], [], []
+    restarts = 0
+
+    def ask(path, request):
+        """One request for the open document `path`. A crashed SourceKit service gets a new
+        server, the document again and one more try; None and the failure otherwise."""
+        nonlocal restarts
+        try:
+            return request(), None
+        except RuntimeError as error:
+            first = str(error)
+            if not CRASHED.search(first):
+                return None, first
+        restarts += 1
+        server.restart()
+        server.open(path)
+        try:
+            return request(), None
+        except RuntimeError as error:
+            second = str(error)
+            return None, "crashes SourceKit: " + (first if CRASHED.search(first) else second)
+
     started = time.time()
     for done, path in enumerate([f for f in files if not under(f, root, skip)], 1):
         others = set().union(*(identifiers[o] for o in files if o != path)) if len(files) > 1 else set()
         server.open(path)
-        symbols = None
-        try:
-            symbols = server.symbols(path)
-        except RuntimeError as error:
-            if "No language service" in str(error):
+        symbols, failure = ask(path, lambda: server.symbols(path))
+        if failure is not None:
+            if "No language service" in failure:
                 unhandled.append(path)
             else:
-                failures.append((path, str(error)))
+                failures.append((path, failure))
         if symbols is not None:
             for _, symbol, inside_function, parent in flatten(symbols):
                 if inside_function:
@@ -230,10 +283,16 @@ def collect(root, files, report, skip=()):
                                       symbol["name"], parent, span["start"]["line"], span["end"]["line"]))
                     continue
                 start = symbol["selectionRange"]["start"]
-                try:
-                    references = server.references(path, {"line": start["line"], "character": start["character"]})
-                except RuntimeError as error:
-                    failures.append((path, symbol["name"] + ": " + str(error)))
+                references, failure = ask(path, lambda: server.references(
+                    path, {"line": start["line"], "character": start["character"]}))
+                if failure is not None:
+                    failures.append((path, symbol["name"] + ": " + failure))
+                    # Every request that crashes the service waits for the crash to be noticed
+                    # (about five seconds); a file that crashes once is not asked again. What it
+                    # names still counts, through the index store, when the names are queried.
+                    if failure.startswith("crashes SourceKit"):
+                        failures.append((path, "the rest of the file is not asked: it crashes SourceKit"))
+                        break
                     continue
                 uses = Counter()
                 locations = []
@@ -254,7 +313,7 @@ def collect(root, files, report, skip=()):
                 done, len(files), len(declarations), len(edges), time.time() - started), file=sys.stderr, flush=True)
     server.close()
     return (declarations, edges, failures + [(p, "not part of any target") for p in unhandled], headers, local,
-            unqueried, time.time() - started)
+            unqueried, time.time() - started, restarts)
 
 
 def directory_of(root, path):
@@ -465,7 +524,7 @@ def analyze(root, files, declarations, edges, headers, local, unqueried, out):
         sorted((d, fan_out[d], fan_in[d]) for d in dirs))
 
 
-def write_report(out, root, files, declarations, edges, headers, failures, seconds, skip=()):
+def write_report(out, root, files, declarations, edges, headers, failures, seconds, skip=(), restarts=0):
     by_file = Counter(p for p, *_ in declarations)
     with open(os.path.join(out, "xref-summary.txt"), "w", encoding="utf-8") as handle:
         handle.write("package: %s\n" % root)
@@ -481,7 +540,9 @@ def write_report(out, root, files, declarations, edges, headers, failures, secon
         with open(os.path.join(out, "xref-cycle-edges.tsv"), encoding="utf-8") as edges_file:
             cycle_edges = sum(1 for _ in edges_file) - 1
         handle.write("cross-directory file edges on a cycle: %d\n" % cycle_edges)
-        handle.write("failures: %d\n" % len(failures))
+        handle.write("failures: %d in %d files (a file that is not part of any target, or that crashes SourceKit, is known)\n" % (
+            len(failures), len({f[0] for f in failures})))
+        handle.write("server restarts after a SourceKit crash: %d\n" % restarts)
         for failure in failures[:50]:
             handle.write("  %s: %s\n" % (os.path.relpath(failure[0], root), failure[1]))
         handle.write("reference queries took %.0fs\n" % seconds)
@@ -494,12 +555,12 @@ def run(args):
     files = swift_files(root, args.sources)
     if not files:
         sys.exit("no swift files under %s" % root)
-    declarations, edges, failures, headers, local, unqueried, seconds = collect(root, files, out, args.skip)
+    declarations, edges, failures, headers, local, unqueried, seconds, restarts = collect(root, files, out, args.skip)
     analyze(root, files, declarations, edges, headers, local, unqueried, out)
-    write_report(out, root, files, declarations, edges, headers, failures, seconds, args.skip)
-    print("xref: %d files, %d symbols queried, %d file edges, failures %d -> %s" % (
-        len(files), len(declarations), len({(a, b) for a, b, _ in edges}), len(failures), out))
-    return 1 if any("not part of any target" not in f[1] for f in failures) else 0
+    write_report(out, root, files, declarations, edges, headers, failures, seconds, args.skip, restarts)
+    print("xref: %d files, %d symbols queried, %d file edges, failures %d, restarts %d -> %s" % (
+        len(files), len(declarations), len({(a, b) for a, b, _ in edges}), len(failures), restarts, out))
+    return 1 if any(not TOLERATED.search(f[1]) for f in failures) else 0
 
 
 SELF_TEST_PACKAGE = """// swift-tools-version:5.9
@@ -550,7 +611,7 @@ def self_test():
         write_probe(root, SELF_TEST_SOURCES)
         files = swift_files(root, ["Sources", "Tests"])
         out = tempfile.mkdtemp(prefix="xref-probe-out-")
-        declarations, edges, failures, headers, local, unqueried, _ = collect(root, files, out)
+        declarations, edges, failures, headers, local, unqueried, _, _ = collect(root, files, out)
         got = {(os.path.relpath(a, root), os.path.relpath(b, root)) for a, b, _ in edges}
         print("probe edges: %s" % sorted(got))
         print("probe failures: %s" % failures)
@@ -563,7 +624,7 @@ def self_test():
             return 1
         print("probe 1 passed: %d edges exactly as declared; the ignored file adds no edge; the extension header adds no edge to Middle; "
               "the matrix header prints ProbeTests in full" % len(got))
-        declarations, edges, failures, _headers, _local, _unqueried, _ = collect(
+        declarations, edges, failures, _headers, _local, _unqueried, _, _ = collect(
             root, files, tempfile.mkdtemp(prefix="xref-probe-out-"), ["Sources/Middle"])
         got = {(os.path.relpath(a, root), os.path.relpath(b, root)) for a, b, _ in edges}
         names = {d[3] for d in declarations}

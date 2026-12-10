@@ -112,8 +112,11 @@ stdenv.mkDerivation (finalAttrs: {
       fi
     done
     plugin_objects=( ''${plugins[@]/%/.o} )
+    # The CLI's files are its directory's, as Package.swift has the target: a file added
+    # under Sources/CLI is compiled without a second list to keep.
+    cli=( $(find Sources/CLI -name '*.swift' | sort) )
     swiftc -O -module-name WmCLI -I modules/api -I modules/plugins \
-      Sources/CLI/main.swift Sources/CLI/CheckConfig.swift Sources/CLI/InstalledPlugins.swift WmCore.o ''${plugin_objects[@]} \
+      ''${cli[@]} WmCore.o ''${plugin_objects[@]} \
       -framework Cocoa \
       -framework CoreVideo \
       -framework ScreenCaptureKit \

@@ -182,10 +182,6 @@ final class PluginHostHandle: PluginHost {
         engine.add(hold: hold)
     }
 
-    @discardableResult func add(pointer: PluginPointerSpec) -> Bool {
-        engine.add(pointer: pointer)
-    }
-
     func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool) {
         engine.applyFrame(id, frame, on: monitor, forceSize: forceSize)
     }
@@ -336,16 +332,6 @@ extension Engine {
             return false
         }
         return holds.add(hold, owner: owner)
-    }
-
-    @discardableResult public func add(pointer: PluginPointerSpec) -> Bool {
-        guard let owner = pluginBeingServed else {
-            refusePluginRegistration(
-                "pointer refused: a plugin registers its pointer profile while it is constructed"
-            )
-            return false
-        }
-        return pointers.add(pointer, owner: owner)
     }
 
     @discardableResult func claimFloatingWindow(_ id: WindowId, owner: String) -> Bool {

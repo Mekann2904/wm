@@ -88,7 +88,6 @@ final class Engine {
     let pins = LayoutPins()
     let optionTaps = PluginTaps()
     let holds = PluginHolds()
-    let pointers = PluginPointers()
     var pluginBeingServed: String?
     var layoutExtension: (any LayoutExtension)?
 

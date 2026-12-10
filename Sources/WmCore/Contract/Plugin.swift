@@ -119,7 +119,6 @@ public protocol PluginHost: AnyObject {
     @discardableResult func add(chord: PluginChordSpec) -> Bool
     @discardableResult func add(optionTap: PluginTapSpec) -> Bool
     @discardableResult func add(hold: PluginHoldSpec) -> Bool
-    @discardableResult func add(pointer: PluginPointerSpec) -> Bool
     func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool)
     /// Queues one frame of a glide: the newest frame of the window wins, nothing
     /// is read back; the landing is an `applyFrame`. `forceSize` writes the size

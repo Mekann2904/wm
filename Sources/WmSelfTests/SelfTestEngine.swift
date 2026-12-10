@@ -805,42 +805,6 @@ extension SelfTest {
                 && InputController.eisuResendDecision(duration: 0.25, chordUsed: false, window: hold.window),
             "a hold released inside its window with no key used re-posts the tap, and the window boundary itself counts as a tap"
         )
-
-        let alt = CGEventFlags.maskAlternate
-        let altShift: CGEventFlags = [.maskAlternate, .maskShift]
-        let altCmd: CGEventFlags = [.maskAlternate, .maskCommand]
-        let cmd = CGEventFlags.maskCommand
-        let bare = CGEventFlags()
-        let pointer = PluginPointerSpec(
-            modifiers: [.alternate],
-            wheelAllowsShift: false,
-            clickAllowsShift: true,
-            wheel: { _ in nil },
-            click: { _, _ in nil }
-        )
-        check(
-            !InputController.wheelConsumes(nil, flags: alt) && !InputController.clickConsumes(nil, flags: alt),
-            "a pointer with no spec passes every wheel event and every click through"
-        )
-        check(
-            InputController.wheelConsumes(pointer, flags: alt) && InputController.clickConsumes(pointer, flags: alt)
-                && !InputController.wheelConsumes(pointer, flags: altShift)
-                && InputController.clickConsumes(pointer, flags: altShift),
-            "the pointer consumes exactly its modifiers: Shift is not the wheel chord but Shift+click still moves a window"
-        )
-        check(
-            !InputController.clickConsumes(pointer, flags: altCmd)
-                && !InputController.wheelConsumes(pointer, flags: cmd)
-                && !InputController.wheelConsumes(pointer, flags: bare)
-                && !InputController.clickConsumes(pointer, flags: cmd)
-                && !InputController.clickConsumes(pointer, flags: bare),
-            "an extra modifier and a bare pointer pass through"
-        )
-        check(
-            InputController.wheelStep(dx: -3, dy: 0) == 1 && InputController.wheelStep(dx: 0, dy: 4) == -1
-                && InputController.wheelStep(dx: 2, dy: 9) == -1 && InputController.wheelStep(dx: 0, dy: 0) == 0,
-            "the wheel's axis 2 wins when both are set, a negative delta steps forward and a zero delta sends nothing"
-        )
     }
 
     mutating func activationEchoRules() {

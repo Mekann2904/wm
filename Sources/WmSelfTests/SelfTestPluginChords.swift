@@ -131,51 +131,23 @@ extension SelfTest {
             "that refusal names the owner, the key and the first owner"
         )
 
-        let pointer = PluginPointerSpec(
-            modifiers: [.alternate],
-            wheelAllowsShift: false,
-            clickAllowsShift: true,
-            wheel: { _ in nil },
-            click: { _, _ in nil }
-        )
-        let pointers = PluginPointers()
-        var tookPointer = true
-        let pointerLines = capturedStderr { tookPointer = pointers.add(pointer, owner: "caps-overlay") }
-        check(
-            tookPointer && pointerLines.isEmpty && pointers.spec?.modifiers == .alternate,
-            "a plugin registers one pointer profile under its name without a line"
-        )
-        var secondPointer = true
-        let secondPointerLines = capturedStderr { secondPointer = pointers.add(pointer, owner: "wallpaper") }
-        check(
-            !secondPointer && secondPointerLines == [
-                "[wm] plugin wallpaper: pointer refused: plugin caps-overlay registered it first",
-            ],
-            "a second owner of the pointer profile is refused and the first owner keeps it"
-        )
-
         let engine = Self.isolatedEngine(config: Config(), monitors: [])
         var outsideHold = true
         let outsideHoldLines = capturedStderr { outsideHold = engine.add(hold: hold) }
-        var outsidePointer = true
-        let outsidePointerLines = capturedStderr { outsidePointer = engine.add(pointer: pointer) }
         check(
-            !outsideHold && !outsidePointer
+            !outsideHold
                 && outsideHoldLines == ["[wm] hold g refused: a plugin registers its hold while it is constructed"]
-                && outsidePointerLines == [
-                    "[wm] pointer refused: a plugin registers its pointer profile while it is constructed",
-                ]
-                && engine.holds.spec == nil && engine.pointers.spec == nil,
-            "a hold or a pointer added outside the plugin's construction is refused with one line"
+                && engine.holds.spec == nil,
+            "a hold added outside the plugin's construction is refused with one line"
         )
         var inside = false
         _ = engine.serving("caps-overlay") { () -> Bool in
-            inside = engine.add(hold: hold) && engine.add(pointer: pointer)
+            inside = engine.add(hold: hold)
             return inside
         }
         check(
-            inside && engine.holds.spec?.keyCode == 5 && engine.pointers.spec?.modifiers == .alternate,
-            "inside engine.serving both are registered for that plugin"
+            inside && engine.holds.spec?.keyCode == 5,
+            "inside engine.serving the hold is registered for that plugin"
         )
     }
 }

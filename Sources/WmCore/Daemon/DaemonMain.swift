@@ -112,7 +112,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         )
         input.keyMap = KeyMap(user: review.binds.table, plugins: engine.chords)
         input.holds = engine.holds
-        input.pointers = engine.pointers
         noteConfigIssues(review.issues)
         input.overviewLinked = engine.overlay != nil
     }

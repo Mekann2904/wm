@@ -154,7 +154,6 @@ WmCore	Contract	plugin	func	PluginHost.add	@discardableResult func add(chord: Pl
 WmCore	Contract	plugin	func	PluginHost.add	@discardableResult func add(hold: PluginHoldSpec) -> Bool
 WmCore	Contract	plugin	func	PluginHost.add	@discardableResult func add(layoutOverride: any LayoutOverride) -> Bool
 WmCore	Contract	plugin	func	PluginHost.add	@discardableResult func add(optionTap: PluginTapSpec) -> Bool
-WmCore	Contract	plugin	func	PluginHost.add	@discardableResult func add(pointer: PluginPointerSpec) -> Bool
 WmCore	Contract	plugin	func	PluginHost.alignInputFocusToPointer	func alignInputFocusToPointer()
 WmCore	Contract	plugin	func	PluginHost.applyFrame	func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool)
 WmCore	Contract	plugin	func	PluginHost.assignment	func assignment(of window: WindowId) -> (monitor: MonitorId, index: Int)?
@@ -191,13 +190,6 @@ WmCore	Contract	plugin	func	PluginHost.setReservedRegionFill	func setReservedReg
 WmCore	Contract	plugin	func	PluginHost.spaceID	func spaceID(for monitor: MonitorId) -> Int?
 WmCore	Contract	plugin	var	PluginHost.windowDecorations	var windowDecorations: any WindowDecorationObservation
 WmCore	Contract	plugin	func	PluginHost.workspaces	func workspaces(for monitor: MonitorId) -> [Workspace]
-WmCore	Contract	plugin	type	PluginPointerSpec	public struct PluginPointerSpec
-WmCore	Contract	plugin	let	PluginPointerSpec.click	public let click: (_ right: Bool, _ shift: Bool) -> Ipc.Request?
-WmCore	Contract	plugin	let	PluginPointerSpec.clickAllowsShift	public let clickAllowsShift: Bool
-WmCore	Contract	plugin	init	PluginPointerSpec.init	public init(modifiers: ChordModifiers, wheelAllowsShift: Bool, clickAllowsShift: Bool, wheel: @escaping (Int) -> Ipc.Request?, click: @escaping (_ right: Bool, _ shift: Bool) -> Ipc.Request?)
-WmCore	Contract	plugin	let	PluginPointerSpec.modifiers	public let modifiers: ChordModifiers
-WmCore	Contract	plugin	let	PluginPointerSpec.wheel	public let wheel: (Int) -> Ipc.Request?
-WmCore	Contract	plugin	let	PluginPointerSpec.wheelAllowsShift	public let wheelAllowsShift: Bool
 WmCore	Contract	plugin	typealias	PluginTable	public typealias PluginTable = [(name: String, daemon: (any WmPlugin.Type)?, bar: (any BarPlugin.Type)?)]
 WmCore	Contract	plugin	type	PluginTapSpec	public struct PluginTapSpec
 WmCore	Contract	plugin	let	PluginTapSpec.count	public let count: Int
@@ -789,7 +781,6 @@ WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.add	@discardableResult public
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.add	@discardableResult public func add(hold: PluginHoldSpec) -> Bool
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.add	@discardableResult public func add(layoutOverride provider: any LayoutOverride) -> Bool
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.add	@discardableResult public func add(optionTap: PluginTapSpec) -> Bool
-WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.add	@discardableResult public func add(pointer: PluginPointerSpec) -> Bool
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.alignInputFocusToPointer	public func alignInputFocusToPointer()
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.alignedInputFocus	public var alignedInputFocus = false
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.appliedFrames	public var appliedFrames: [(id: WindowId, frame: Box, monitor: MonitorId?, forceSize: Bool)] = []
@@ -835,7 +826,6 @@ WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.parkFrame	public func parkFra
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.parkFrame	public func parkFrame(windowSize: (width: Double, height: Double), monitor: MonitorInfo, corner: ParkCorner?) -> Box
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.pointer	public var pointer: Point?
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.pointerLocation	public func pointerLocation() -> Point?
-WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.pointers	public var pointers: [PluginPointerSpec] = []
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.raise	public func raise(_ windows: [WindowId])
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.raised	public var raised: [[WindowId]] = []
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.records	public var records: [WindowId: WindowRecord] = [:]

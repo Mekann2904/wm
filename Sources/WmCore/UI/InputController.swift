@@ -12,9 +12,7 @@ private func ioHIDSetModifierLockState(
 final class InputController: InputExtensionClaiming {
     private var tap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
-    private var pendingSteps = 0
     private var pointerTimer: Timer?
-    private var flushTimer: Timer?
     private var optionTapTimer: Timer?
     private var optionWatch = OptionTapWatch()
     private var eisuHeld = false
@@ -31,7 +29,6 @@ final class InputController: InputExtensionClaiming {
     var inputExtension: (any InputExtension)?
     var keyMap = KeyMap(plugins: PluginChords())
     var holds = PluginHolds()
-    var pointers = PluginPointers()
 
     public init() {}
 
@@ -90,30 +87,6 @@ final class InputController: InputExtensionClaiming {
 
     public static func capsLockDecision(chord: Ipc.Request?) -> (toggle: Bool, consume: Bool) {
         chord != nil ? (true, true) : (false, false)
-    }
-
-    public static func wheelStep(dx: Int, dy: Int) -> Int {
-        let delta = dx != 0 ? dx : dy
-        if delta == 0 { return 0 }
-        return delta < 0 ? 1 : -1
-    }
-
-    static func modifiersMatch(_ flags: CGEventFlags, _ modifiers: ChordModifiers, allowShift: Bool) -> Bool {
-        guard !flags.contains(.maskSecondaryFn) else { return false }
-        let active = ChordModifiers(flags: flags)
-        guard active.intersection(modifiers) == modifiers else { return false }
-        let extra = active.subtracting(modifiers)
-        return extra.isEmpty || (allowShift && extra == .shift)
-    }
-
-    static func wheelConsumes(_ spec: PluginPointerSpec?, flags: CGEventFlags) -> Bool {
-        guard let spec else { return false }
-        return modifiersMatch(flags, spec.modifiers, allowShift: spec.wheelAllowsShift)
-    }
-
-    static func clickConsumes(_ spec: PluginPointerSpec?, flags: CGEventFlags) -> Bool {
-        guard let spec else { return false }
-        return modifiersMatch(flags, spec.modifiers, allowShift: spec.clickAllowsShift)
     }
 
     static func overviewZoneTransition(
@@ -227,12 +200,9 @@ final class InputController: InputExtensionClaiming {
     public func stop() {
         pointerTimer?.invalidate()
         pointerTimer = nil
-        flushTimer?.invalidate()
-        flushTimer = nil
         optionTapTimer?.invalidate()
         optionTapTimer = nil
         optionWatch = OptionTapWatch()
-        pendingSteps = 0
         eisuHeld = false
         eisuPressedAt = nil
         eisuChordUsed = false
@@ -373,31 +343,14 @@ final class InputController: InputExtensionClaiming {
             return false
         case .scrollWheel:
             optionWatch.chordUsed()
-            guard Self.wheelConsumes(pointers.spec, flags: event.flags) else {
-                return true
-            }
-            let step = Self.wheelStep(
-                dx: Int(event.getIntegerValueField(.scrollWheelEventDeltaAxis2)),
-                dy: Int(event.getIntegerValueField(.scrollWheelEventDeltaAxis1))
-            )
-            if step != 0 {
-                pendingSteps += step
-                scheduleFlush()
-            }
-            return false
+            return true
         case .leftMouseDown, .rightMouseDown:
             optionWatch.chordUsed()
             let point = Point(x: event.location.x, y: event.location.y)
             engine?.notePointerEvent(point)
             engine?.notePointerSelection(at: point, systemPicker: systemGestureOverlayActive)
             inputExtension?.releaseFocusHold()
-            guard Self.clickConsumes(pointers.spec, flags: event.flags), let pointer = pointers.spec else {
-                return true
-            }
-            if let request = pointer.click(type == .rightMouseDown, event.flags.contains(.maskShift)) {
-                keyHandler?(request)
-            }
-            return false
+            return true
         case .leftMouseDragged:
             let dragged = event.location
             engine?.notePointerEvent(Point(x: dragged.x, y: dragged.y))
@@ -521,19 +474,4 @@ final class InputController: InputExtensionClaiming {
         }
     }
 
-    private func scheduleFlush() {
-        guard flushTimer == nil else { return }
-        flushTimer = Timer.scheduledTimer(
-            withTimeInterval: InteractionLatencyPolicy.inputBatchInterval,
-            repeats: false
-        ) { [weak self] _ in
-            guard let self else { return }
-            self.flushTimer = nil
-            let steps = self.pendingSteps
-            self.pendingSteps = 0
-            guard steps != 0, let request = self.pointers.spec?.wheel(steps) else { return }
-            self.keyHandler?(request)
-        }
-        RunLoop.main.add(flushTimer!, forMode: .common)
-    }
 }

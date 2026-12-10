@@ -199,7 +199,7 @@ extension Engine {
             _ = store.pruneEmptyInactive(for: monitor.id)
             if store.workspaces(for: monitor.id).count != before { pruned = true }
         }
-        if pruned { overlay?.refresh() }
+        if pruned { askOverlay { $0.refresh() } }
     }
 
     static func raiseOrder(

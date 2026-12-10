@@ -203,8 +203,7 @@ extension SelfTest {
                             frame: Box(x: 1000, y: 0, width: 1000, height: 800))
         let engine = Self.isolatedEngine(config: Config(), monitors: [a, b])
         engine.readPointerLocation = { Point(x: 500, y: 400) }
-        let coordinator = OverviewCoordinator(source: engine)
-        engine.overlay = coordinator
+        let coordinator = SelfTest.overviewCoordinator(for: engine)
         coordinator.open()
         check(coordinator.isOpen && coordinator.openMonitorID == a.id, "fixture opens the overview presenting on the primary")
         _ = engine.updateDisplayContexts(to: [b])
@@ -230,8 +229,7 @@ extension SelfTest {
             }
         }
         engine.readPointerLocation = { pointer }
-        let coordinator = OverviewCoordinator(source: engine)
-        engine.overlay = coordinator
+        let coordinator = SelfTest.overviewCoordinator(for: engine)
         return (engine, coordinator)
     }
 
@@ -305,6 +303,25 @@ extension SelfTest {
         c.moveSelection(up: true)
         check(c.selection == 1, "the accent moves to the window its workspace focuses once the selected one is gone (got \(Self.named(c.selection)))")
         c.close()
+    }
+
+    /// The overview draws with the configuration as it is now: a reload reaches it without a
+    /// restart.
+    mutating func overviewFollowsTheConfiguration() {
+        let a = Self.display(815, x: 0)
+        let (engine, c) = Self.overviewSelectionFixture(
+            monitors: [(a, [[1]])], pointer: Point(x: 500, y: 400))
+        defer { withExtendedLifetime(engine) {} }
+        check(c.config.overviewMaximumScale == engine.config.overviewMaximumScale,
+              "the overview starts from the engine's configuration")
+        var reloaded = engine.config
+        reloaded.overviewMaximumScale = 0.5
+        reloaded.overviewSidebarBackground = "#101010"
+        reloaded.animationDurationMs = 140
+        engine.reloadConfig(reloaded)
+        check(c.config.overviewMaximumScale == 0.5 && c.config.overviewSidebarBackground == "#101010"
+            && c.config.animationDurationMs == 140,
+              "after a reload the overview reads the reloaded configuration")
     }
 
     mutating func overviewCenteredSlotSurvivesPrune() {

@@ -21,6 +21,9 @@ final class InputController: InputExtensionClaiming {
     private var eisuPressedAt: CFAbsoluteTime?
     private var eisuChordUsed = false
     private var overviewZoneArmed = true
+    /// The top-edge zone toggles the overview only while the kernel has an outlet to one; the
+    /// daemon says so before the tap starts.
+    var overviewLinked = false
     private var systemGestureOverlayActive = false
     private var activationObserver: NSObjectProtocol?
     private weak var engine: Engine?
@@ -132,6 +135,12 @@ final class InputController: InputExtensionClaiming {
         if armed && inside { return (false, true) }
         if !inside { return (true, false) }
         return (false, false)
+    }
+
+    /// Whether the zone's trigger reaches the overview: only while the kernel has an outlet
+    /// to one. The zone arms the same either way.
+    static func overviewZoneAsk(_ zone: (armed: Bool, trigger: Bool), overviewLinked: Bool) -> (armed: Bool, ask: Bool) {
+        (zone.armed, zone.trigger && overviewLinked)
     }
 
     @discardableResult
@@ -406,8 +415,9 @@ final class InputController: InputExtensionClaiming {
                     armed: overviewZoneArmed,
                     active: !systemGestureOverlayActive
                 )
-                overviewZoneArmed = zone.armed
-                if zone.trigger {
+                let ask = Self.overviewZoneAsk(zone, overviewLinked: overviewLinked)
+                overviewZoneArmed = ask.armed
+                if ask.ask {
                     keyHandler?(Ipc.Request(command: "overview", args: ["toggle"]))
                     return true
                 }

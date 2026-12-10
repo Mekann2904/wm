@@ -31,6 +31,9 @@ public class FakePluginHost: PluginHost {
     public var acceptedLayoutExtensions: [any LayoutExtension] = []
     public var acceptedInputExtensions: [any InputExtension] = []
     public var acceptedTransitionExtensions: [any TransitionExtension] = []
+    public var acceptedOverviews: [any OverviewPresenting] = []
+    /// The source a claim of the overview answers; nil refuses every claim.
+    public var overviewSource: (any OverviewSource)?
     public var layoutOverrides: [any LayoutOverride] = []
     public var fills: [(action: FillAction, monitor: MonitorId, index: Int)] = []
     public var displaced: [(monitor: MonitorId, index: Int)] = []
@@ -111,6 +114,12 @@ public class FakePluginHost: PluginHost {
         guard acceptedTransitionExtensions.isEmpty else { return false }
         acceptedTransitionExtensions.append(transitionExtension)
         return true
+    }
+
+    public func claim(overview outlet: any OverviewPresenting) -> (any OverviewSource)? {
+        guard let source = overviewSource, acceptedOverviews.isEmpty else { return nil }
+        acceptedOverviews.append(outlet)
+        return source
     }
 
     @discardableResult public func add(layoutOverride provider: any LayoutOverride) -> Bool {

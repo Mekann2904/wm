@@ -731,6 +731,12 @@ extension SelfTest {
             !suppressed.trigger && suppressed.armed,
             "hot zone: a system gesture overlay (Mission Control) suppresses the zone but stays armed"
         )
+        let linked = InputController.overviewZoneAsk(entered, overviewLinked: true)
+        check(linked.ask && !linked.armed, "hot zone: with an overview linked, the entry asks for a toggle")
+        let unlinked = InputController.overviewZoneAsk(entered, overviewLinked: false)
+        check(!unlinked.ask && !unlinked.armed, "hot zone: with no overview linked, the entry asks nobody and still disarms")
+        let rearmed = InputController.overviewZoneAsk(left, overviewLinked: false)
+        check(!rearmed.ask && rearmed.armed, "hot zone: leaving rearms with no overview linked too")
     }
 
     mutating func holdAndPointerMechanism() {

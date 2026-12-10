@@ -8,6 +8,7 @@ extension Feature: PluginSelfTests {
         { test in fixtureBarHalf(&test) },
         { test in fixtureProviderReplacesTheShippedOne(&test) },
         { test in fixtureHearsTheDropTargets(&test) },
+        { test in fixtureReplacesTheOverview(&test) },
     ]
 }
 
@@ -68,6 +69,43 @@ func fixtureHearsTheDropTargets(_ test: inout SelfTest) {
     test.check(turned != nil && afterTurn.map { kernel.monitor.workArea.contains(Point(x: $0.x + 1, y: $0.y + 1)) } == true
         && turned.map { abs($0.slot.x - afterTurn!.x) < 0.01 && abs($0.slot.y - afterTurn!.y) < 0.01 } == true,
         "a drop that turns the page is reported where it will stand, on the display")
+}
+
+/// The overview is a role a plugin claims: a second outlet takes it when no feature holds
+/// it, hears every ask the kernel makes, and reads the kernel through the claim alone.
+func fixtureReplacesTheOverview(_ test: inout SelfTest) {
+    let kernel = OverviewKernelFixture()
+    let overview = FixtureOverview()
+    test.check(overview.claim(kernel.host), "the fixture claims the overview of a kernel that has none")
+    test.check(!FixtureOverview().claim(kernel.host), "the role keeps its first owner")
+    let cards = overview.cards(on: kernel.monitor.id)
+    test.check(cards?.workspaces == 2 && cards?.active == 0, "the source gives the monitor's two workspaces and the active one")
+    test.check(cards.map { $0.area.width > 0 && $0.area.height > 0 } == true, "and the area the cards are laid out in")
+    test.check(overview.reads(kernel.monitor.id) == FixtureOverview.OverviewReads(
+        activeID: kernel.activeWorkspaceID(), floats: [kernel.windows[1]],
+        first: [[kernel.windows[0]]], second: [[kernel.windows[2]]]
+    ), "the store as the overview reads it: the active workspace's floats and each workspace's own layout")
+
+    overview.open()
+    test.check(overview.isOpen && overview.openedAt != nil, "an open asks the kernel and keeps its own state")
+
+    kernel.switchWorkspace(to: 2)
+    test.check(overview.asks.workspaceChanges == [kernel.monitor.id], "a workspace switch reaches the outlet")
+    kernel.rebuildContext()
+    test.check(overview.asks.contextChanges == [kernel.monitor.id], "a rebuild of the display's context reaches the outlet")
+    kernel.reloadConfiguration()
+    test.check(overview.asks.closes == [false] && overview.asks.refreshes == 0,
+               "a reload of the configuration closes the overview")
+    kernel.switchWorkspace(to: 1)
+    kernel.lose(kernel.windows[2])
+    test.check(overview.asks.refreshes == 1, "a window that goes, and prunes its inactive workspace, asks for one redraw")
+    test.check(overview.cards(on: kernel.monitor.id)?.workspaces == 1, "the source gives the pruned store")
+    kernel.captureFrameArrives(kernel.windows[1])
+    test.check(overview.asks.frames == [kernel.windows[1]], "a capture frame reaches the outlet through the kernel")
+    kernel.restore()
+    test.check(overview.asks.closes == [false, true] && !overview.isOpen, "a restore closes the outlet at once")
+    kernel.switchWorkspace(to: 2)
+    test.check(overview.asks.workspaceChanges.count == 3, "the role is held for the daemon's life: the kernel keeps asking")
 }
 
 /// The provider of this plugin runs a real engine in place of the shipped one: the

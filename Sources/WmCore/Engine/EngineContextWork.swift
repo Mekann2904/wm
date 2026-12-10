@@ -104,7 +104,7 @@ extension Engine {
         changes.cancelContext(on: monitor, windowIDs: windowIDs)
         focusArbiter.discardIntent(on: monitor)
         FocusController.cancelPendingFocus(windowIDs: windowIDs)
-        overlay?.contextWillChange(on: monitor)
+        askOverlay { $0.contextWillChange(on: monitor) }
         dropTransitions(on: monitor, except: windowIDs)
         work(on: monitor).pan.cancel()
         deferred.parks.removeAll { $0.0 == monitor }

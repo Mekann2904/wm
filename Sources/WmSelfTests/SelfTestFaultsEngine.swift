@@ -275,7 +275,7 @@ extension SelfTest {
         engine.activeSpaceID = 3
         engine.spaceOfDisplay = [monitor.id: 3]
         let counter = SelfTestRefreshCounter()
-        engine.overlay = counter
+        _ = engine.claim(overview: counter)
         let middle = Self.isolatedRecord(948_801, on: monitor, space: 3, pid: 995_807)
         let keeper = Self.isolatedRecord(948_802, on: monitor, space: 3, pid: 995_808)
         for record in [middle, keeper] {

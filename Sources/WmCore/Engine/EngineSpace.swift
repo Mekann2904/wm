@@ -219,7 +219,7 @@ extension Engine {
             _ = store.pruneEmptyInactive(for: monitor.id)
             relayout(monitor: monitor, animated: false)
         }
-        overlay?.workspaceChanged(monitorID: monitor.id)
+        askOverlay { $0.workspaceChanged(monitorID: monitor.id) }
     }
 
     private func finishSpaceChanges() {

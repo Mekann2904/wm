@@ -119,7 +119,7 @@ extension Engine {
             park(monitorID: monitorID, workspaceIndex: previousIndex)
             _ = publishBoxes(monitor: monitor, animated: false)
             pruneEmptyInactiveWorkspaces(on: monitorID)
-            overlay?.workspaceChanged(monitorID: monitorID)
+            askOverlay { $0.workspaceChanged(monitorID: monitorID) }
             focusSwitchedWorkspaceAnchor(monitorID: monitorID)
             return commit(.applied)
         }
@@ -193,7 +193,7 @@ extension Engine {
             )
         }
 
-        overlay?.workspaceChanged(monitorID: monitorID)
+        askOverlay { $0.workspaceChanged(monitorID: monitorID) }
         if !entries.isEmpty {
             var realIncoming = incoming
             for (id, saved) in incomingWorkspace.floating {
@@ -264,7 +264,7 @@ extension Engine {
         focusRequest: FocusRequest?
     ) -> MutationOutcome {
         let monitorID = monitor.id
-        overlay?.workspaceChanged(monitorID: monitorID)
+        askOverlay { $0.workspaceChanged(monitorID: monitorID) }
         var targets = incoming
         var snap = Set(incoming.keys)
         for (id, saved) in floating.incoming where catalog.records[id] != nil {

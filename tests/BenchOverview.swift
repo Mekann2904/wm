@@ -44,8 +44,10 @@ enum BenchOverview {
                 y: presented.frame.y + presented.frame.height / 2
             )
         }
-        let coordinator = OverviewCoordinator(source: engine)
-        engine.overlay = coordinator
+        let coordinator = OverviewCoordinator(
+            source: engine, host: PluginHostHandle(engine: engine, owner: "bench"), readConfig: { engine.config }
+        )
+        _ = engine.claim(overview: coordinator)
         engine.fullReconcile()
 
         let app = NSApplication.shared

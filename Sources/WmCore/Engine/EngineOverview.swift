@@ -479,12 +479,7 @@ public struct OverviewStatus: Codable {
     public var captures: [CaptureStatus]
 }
 
-/// The engine answers the overview's reads and asks itself; the UI names the protocol alone.
 extension Engine: OverviewSource {
-    func monitor(with id: MonitorId) -> MonitorInfo? {
-        store.monitor(with: id)
-    }
-
     func activeWorkspace(on monitor: MonitorId) -> OverviewWorkspaceState? {
         store.activeWorkspace(for: monitor).map {
             OverviewWorkspaceState(id: $0.id, state: $0.state, floating: $0.floating)
@@ -494,14 +489,6 @@ extension Engine: OverviewSource {
     func workspaceState(monitor: MonitorId, index: Int) -> WorkspaceState? {
         let workspaces = store.workspaces(for: monitor)
         return workspaces.indices.contains(index) ? workspaces[index].state : nil
-    }
-
-    func hasWindow(_ id: WindowId) -> Bool {
-        catalog.records[id] != nil
-    }
-
-    func isTiled(_ id: WindowId) -> Bool {
-        catalog.records[id]?.isTiled ?? false
     }
 
     func isPinned(_ id: WindowId) -> Bool {
@@ -516,18 +503,6 @@ extension Engine: OverviewSource {
         }
     }
 
-    var animationDuration: TimeInterval {
-        config.animationDurationMs / 1000.0
-    }
-
-    var easing: BezierCurve { config.bezier }
-
-    var maximumScale: Double { config.overviewMaximumScale }
-
-    var border: Config.BorderConfig { config.border }
-
-    var sidebarBackground: String { config.overviewSidebarBackground }
-
     var captureWanted: Set<WindowId> { capture.wanted }
 
     var captureRefused: Set<WindowId> { capture.imageRefused }
@@ -538,11 +513,6 @@ extension Engine: OverviewSource {
 
     func capture(of id: WindowId) -> (any OverviewCapture)? {
         capture.capture(for: id)
-    }
-
-    func desktopImage(for screen: NSScreen) -> CGImage? {
-        guard let request = wallpaperCache.request(for: screen) else { return nil }
-        return wallpaperCache.image(for: request)
     }
 
     func switchToWorkspace(id: Int, monitorID: MonitorId?) {

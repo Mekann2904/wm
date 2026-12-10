@@ -2,20 +2,27 @@ import AppKit
 import CoreGraphics
 import Foundation
 
-/// The kernel's outlet to the overview, whichever feature shows it.
-protocol OverviewPresenting: AnyObject {
+/// The kernel's outlet to the overview, whichever feature shows it. The kernel asks; an ask
+/// nested in an ask (an outlet that calls the kernel back from inside one) is dropped.
+public protocol OverviewPresenting: AnyObject {
     var isOpen: Bool { get }
     var openedAt: CFAbsoluteTime? { get }
     var lastReveal: OverviewReveal? { get }
     func close(immediate: Bool)
+    /// The windows, the workspaces or the capture slots changed while open.
     func refresh()
     func contextWillChange(on monitor: MonitorId)
     func workspaceChanged(monitorID: MonitorId)
+    /// A frame of `id`'s capture arrived; a frame the image gate refused was requested.
+    func captureFrameArrived(id: WindowId)
+    func captureImageRefused()
 }
 
-extension OverviewPresenting {
+public extension OverviewPresenting {
     var openedAt: CFAbsoluteTime? { nil }
     var lastReveal: OverviewReveal? { nil }
+    func captureFrameArrived(id: WindowId) {}
+    func captureImageRefused() {}
 }
 
 /// How one reveal of the overview went.
@@ -77,33 +84,33 @@ public struct OverviewWorkspace {
 }
 
 /// One workspace of the store as the overview reads it: its id, its layout and its floats.
-struct OverviewWorkspaceState {
-    let id: Int
-    let state: WorkspaceState
-    let floating: [WindowId: Box]
+public struct OverviewWorkspaceState {
+    public let id: Int
+    public let state: WorkspaceState
+    public let floating: [WindowId: Box]
+
+    public init(id: Int, state: WorkspaceState, floating: [WindowId: Box]) {
+        self.id = id
+        self.state = state
+        self.floating = floating
+    }
 }
 
-/// What the overview reads of the kernel and asks of it. The coordinator and its panels name
-/// nothing else of the engine: an adapter answers, today the engine itself.
-protocol OverviewSource: AnyObject {
+/// What only an overview reads of the kernel and asks of it. Everything another plugin
+/// reads too it reads through its host: the monitors, the records, the pointer, the
+/// assignment, the effective pin, the desktop picture, and the config.
+public protocol OverviewSource: AnyObject {
     // Topology
-    var monitors: [MonitorInfo] { get }
-    func monitor(with id: MonitorId) -> MonitorInfo?
     func activeWorkspace(on monitor: MonitorId) -> OverviewWorkspaceState?
     func workspaceState(monitor: MonitorId, index: Int) -> WorkspaceState?
     func tilingArea(for monitor: MonitorInfo) -> Box
     func overviewWorkspaces(monitorID: MonitorId) -> (monitor: MonitorInfo, workspaces: [OverviewWorkspace])?
 
-    // Focus and pointer
-    var focusedWindowID: WindowId? { get }
+    // Focus
     func inputMonitorID() -> MonitorId
-    func pointerLocation() -> Point?
 
     // Windows
-    func hasWindow(_ id: WindowId) -> Bool
-    func isTiled(_ id: WindowId) -> Bool
     func isPinned(_ id: WindowId) -> Bool
-    func assignment(of id: WindowId) -> (monitor: MonitorId, index: Int)?
     func modelPolicy(on monitor: MonitorId?) -> LayoutPolicy
     func cornerRadius(for id: WindowId?) -> Double
 
@@ -114,23 +121,19 @@ protocol OverviewSource: AnyObject {
     func planOverviewDrop(id: WindowId, into address: WorkspaceAddress, contentPoint: Point) -> WorkspaceState?
     func layoutGeometry(_ state: WorkspaceState, monitor: MonitorInfo) -> Geometry
     func pinnedFrame(monitor: MonitorId, workspaceIndex: Int) -> (pin: LayoutPin, frame: Box)?
-    func layoutPin(monitor: MonitorId, workspaceIndex: Int) -> LayoutPin?
-
-    // Appearance
-    var animationDuration: TimeInterval { get }
-    var easing: BezierCurve { get }
-    var maximumScale: Double { get }
-    var border: Config.BorderConfig { get }
-    var sidebarBackground: String { get }
 
     // Pictures
+    /// The windows the kernel wants a capture of while the overview is open.
     var captureWanted: Set<WindowId> { get }
+    /// The windows whose picture the image gate refused.
     var captureRefused: Set<WindowId> { get }
+    /// The windows whose capture has delivered a frame.
     func captureReady() -> Set<WindowId>
     func capture(of id: WindowId) -> (any OverviewCapture)?
-    func desktopImage(for screen: NSScreen) -> CGImage?
 
     // Asks
+    /// Opens or closes the kernel's overview state for the monitor; the kernel starts and
+    /// stops the captures.
     func setOverview(open: Bool, monitorID: MonitorId?)
     func commitOverviewSelection(_ id: WindowId)
     /// Switches the monitor to the workspace of that id, as a click on its card does.

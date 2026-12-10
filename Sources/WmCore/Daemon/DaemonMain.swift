@@ -93,7 +93,10 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         let engine = Engine(config: config, monitors: monitors)
         self.engine = engine
         engine.input = input
-        overlay = OverviewCoordinator(source: engine)
+        overlay = OverviewCoordinator(
+            source: engine, host: PluginHostHandle(engine: engine, owner: "overview"),
+            readConfig: { engine.config }
+        )
         self.configPath = configPath
         let box = handlerBox
         server = Ipc.Server { request, respond in
@@ -126,13 +129,8 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         noteConfigIssues(
             load.issues + load.unclaimedSections(plugins: halves.names) + settingsReports + binds.issues
         )
-        engine.overlay = overlay
-        engine.capture.onFrameArrival = { [weak overlay] id in
-            overlay?.noteCaptureFrame(id: id)
-        }
-        engine.capture.onImageRefused = { [weak overlay] in
-            overlay?.noteCaptureRefused()
-        }
+        engine.claim(overview: overlay)
+        input.overviewLinked = true
     }
 
     func noteConfigIssues(_ issues: [ConfigIssue]) {

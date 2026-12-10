@@ -603,7 +603,7 @@ extension Engine {
     @discardableResult
     public func prepareHandover() -> Bool {
         defer { commit(at: .command) }
-        overlay?.close(immediate: true)
+        askOverlay { $0.close(immediate: true) }
         guard !SessionSight.blind, !catalog.lastScanFailed,
             !suspendedDisplays.hasUnknownTopology
         else { return true }

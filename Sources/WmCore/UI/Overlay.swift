@@ -5,6 +5,10 @@ import Foundation
 
 final class OverviewCoordinator: OverviewPresenting {
     let source: any OverviewSource
+    let host: any PluginHost
+    /// The configuration as it is now, so that a reload reaches the next draw.
+    let readConfig: () -> Config
+    var config: Config { readConfig() }
     private var panels: [MonitorId: OverlayPanel] = [:]
     private var prewarmedMonitors: Set<MonitorId> = []
     private var displayLink: DisplayTicker?
@@ -31,13 +35,22 @@ final class OverviewCoordinator: OverviewPresenting {
         return ticker
     }
 
-    private var duration: Double { source.animationDuration }
-    private var easing: BezierCurve { source.easing }
-    private var maximumScale: Double { source.maximumScale }
+    private var duration: Double { config.animationDurationMs / 1000.0 }
+    private var easing: BezierCurve { config.bezier }
+    private var maximumScale: Double { config.overviewMaximumScale }
 
-    public init(source: any OverviewSource) {
+    public init(source: any OverviewSource, host: any PluginHost, readConfig: @escaping () -> Config) {
         self.source = source
+        self.host = host
+        self.readConfig = readConfig
     }
+
+    private var monitors: [MonitorInfo] { host.monitors }
+
+    private func monitor(with id: MonitorId) -> MonitorInfo? {
+        monitors.first { $0.id == id }
+    }
+
 
     public func toggle() {
         isOpen ? close() : open()
@@ -53,10 +66,10 @@ final class OverviewCoordinator: OverviewPresenting {
         isOpen = true
         openMonitorID = Self.presentedMonitor(
             trigger: source.inputMonitorID(),
-            available: source.monitors.map(\.id)
+            available: monitors.map(\.id)
         )
-        if let focused = source.focusedWindowID,
-            source.assignment(of: focused)?.monitor == openMonitorID
+        if let focused = host.focusedWindowID,
+            host.assignment(of: focused)?.monitor == openMonitorID
         {
             selection = focused
         } else if let presented = openMonitorID,
@@ -136,15 +149,15 @@ final class OverviewCoordinator: OverviewPresenting {
             panels[preview.sourceMonitor]?.resetTransientState()
             clearPlacementPreview()
         }
-        if let selection, source.assignment(of: selection)?.monitor == monitor { self.selection = nil }
+        if let selection, host.assignment(of: selection)?.monitor == monitor { self.selection = nil }
         centeredWorkspaceID[monitor] = nil
     }
 
     public func workspaceChanged(monitorID: MonitorId) {
         guard isOpen else { return }
         rebuildPlans()
-        if let focused = source.focusedWindowID, source.hasWindow(focused),
-            selection == nil || source.assignment(of: focused)?.monitor == monitorID {
+        if let focused = host.focusedWindowID, host.records[focused] != nil,
+            selection == nil || host.assignment(of: focused)?.monitor == monitorID {
             selection = focused
         }
         redrawAll()
@@ -180,7 +193,7 @@ final class OverviewCoordinator: OverviewPresenting {
     }
 
     private func firstWindow() -> WindowId? {
-        for monitor in source.monitors {
+        for monitor in monitors {
             if let workspace = source.activeWorkspace(on: monitor.id),
                 let id = workspace.state.focused ?? workspace.state.columns.first?.first
             {
@@ -198,7 +211,7 @@ final class OverviewCoordinator: OverviewPresenting {
     }
 
     private func ensurePanels() {
-        let monitors = source.monitors
+        let monitors = monitors
         let alive = Set(monitors.map(\.id))
         // Monitor frames are global-top coordinates with the primary display at the origin, so
         // its height converts them to AppKit's bottom-left space without asking AppKit.
@@ -449,17 +462,17 @@ final class OverviewCoordinator: OverviewPresenting {
         plans.removeAll()
         let presented = openMonitorID
         sidebarLayout = presented.flatMap { id in
-            source.monitor(with: id).map { monitor in
+            monitor(with: id).map { monitor in
                 OverviewModel.sidebarLayout(
                     panelWidth: monitor.frame.width,
                     panelHeight: monitor.frame.height,
                     sidebarFraction: OverviewModel.defaultSidebarFraction,
                     presented: id,
-                    monitors: source.monitors
+                    monitors: monitors
                 )
             }
         } ?? OverviewModel.SidebarLayout(main: Box(), slices: [])
-        for monitor in source.monitors {
+        for monitor in monitors {
             guard let snapshot = source.overviewWorkspaces(monitorID: monitor.id) else { continue }
             let outputWidth = monitor.id == presented
                 ? sidebarLayout.main.width
@@ -494,7 +507,7 @@ final class OverviewCoordinator: OverviewPresenting {
     }
 
     func currentPlan(for monitorID: MonitorId) -> OverviewPlan? {
-        guard let base = plans[monitorID], let monitor = source.monitor(with: monitorID) else {
+        guard let base = plans[monitorID], let monitor = monitor(with: monitorID) else {
             return nil
         }
         let origin = Self.centeredSlot(centeredWorkspaceID[monitorID], in: base.workspaces)
@@ -507,11 +520,11 @@ final class OverviewCoordinator: OverviewPresenting {
         )
     }
 
-    func noteCaptureRefused() {
+    func captureImageRefused() {
         revealWhenContentReady(timedOut: false)
     }
 
-    func noteCaptureFrame(id: WindowId) {
+    func captureFrameArrived(id: WindowId) {
         guard isOpen else { return }
         var marked = false
         for (monitorID, panel) in panels {
@@ -564,7 +577,7 @@ final class OverviewCoordinator: OverviewPresenting {
     }
 
     func desktopImage(for screen: NSScreen) -> CGImage? {
-        source.desktopImage(for: screen)
+        host.desktopImage(for: screen)
     }
 
     private func prefetchDesktopBackgrounds() {
@@ -702,7 +715,7 @@ final class OverviewCoordinator: OverviewPresenting {
     }
 
     private func isSelectableFloating(_ id: WindowId) -> Bool {
-        source.hasWindow(id) && !source.isPinned(id)
+        host.records[id] != nil && !source.isPinned(id)
     }
 
     private func location(of id: WindowId) -> (monitor: MonitorId, frame: Box)? {
@@ -770,10 +783,10 @@ final class OverviewCoordinator: OverviewPresenting {
     }
 
     private func adjacentMonitor(of monitorID: MonitorId, horizontal: Int, vertical: Int) -> MonitorId? {
-        guard let origin = source.monitor(with: monitorID) else { return nil }
+        guard let origin = monitor(with: monitorID) else { return nil }
 
         var best: (MonitorId, Double)?
-        for candidate in source.monitors where candidate.id != monitorID {
+        for candidate in monitors where candidate.id != monitorID {
             let verticallyAligned = origin.frame.y < candidate.frame.y + candidate.frame.height
                 && candidate.frame.y < origin.frame.y + origin.frame.height
             let horizontallyAligned = origin.frame.x < candidate.frame.x + candidate.frame.width
@@ -847,15 +860,15 @@ final class OverviewCoordinator: OverviewPresenting {
         at point: Point,
         monitorID: MonitorId
     ) -> PlacementPreview? {
-        guard source.hasWindow(id), let origin = source.assignment(of: id) else { return nil }
+        guard host.records[id] != nil, let origin = host.assignment(of: id) else { return nil }
         guard let slot = resolveSlot(at: point, monitorID: monitorID) else { return nil }
         let ownerID = slot.owner
-        guard let owner = source.monitor(with: ownerID),
+        guard let owner = monitor(with: ownerID),
             let destination = plans[ownerID]?.workspaces.first(where: { $0.address == slot.address })
         else { return nil }
         let destinationIndex = destination.workspaceIndex
         let contentPoint = slot.contentPoint
-        let tiled = source.isTiled(id)
+        let tiled = (host.records[id]?.isTiled ?? false)
 
         var sourceState = WorkspaceState()
         if tiled, let originState = source.workspaceState(monitor: origin.monitor, index: origin.index) {
@@ -920,15 +933,15 @@ final class OverviewCoordinator: OverviewPresenting {
 
     func activePreviewID(for monitorID: MonitorId) -> WindowId? {
         let monitorActiveFocused = source.activeWorkspace(on: monitorID)?.state.focused
-        guard let monitor = source.monitor(with: monitorID),
-            let pointer = source.pointerLocation(),
+        guard let monitor = monitor(with: monitorID),
+            let pointer = host.pointerLocation(),
             monitor.frame.contains(pointer)
         else {
             return Self.activePreviewDecision(
                 pointerOnMonitor: false,
                 hovered: nil,
                 monitorActiveFocused: monitorActiveFocused,
-                globalFocused: source.focusedWindowID
+                globalFocused: host.focusedWindowID
             )
         }
         let local = Point(x: pointer.x - monitor.frame.x, y: pointer.y - monitor.frame.y)
@@ -947,7 +960,7 @@ final class OverviewCoordinator: OverviewPresenting {
             pointerOnMonitor: true,
             hovered: hovered,
             monitorActiveFocused: fallback,
-            globalFocused: source.focusedWindowID
+            globalFocused: host.focusedWindowID
         )
     }
 
@@ -1188,7 +1201,7 @@ final class OverlayView: NSView {
             let frame = coordinator.frameInOverview(id: selection)
         {
             OverviewAppearance.drawBorder(
-                coordinator.source.border,
+                coordinator.config.border,
                 active: true,
                 radius: coordinator.source.cornerRadius(for: selection),
                 scale: coordinator.overviewScale(for: selection),
@@ -1226,7 +1239,7 @@ final class OverlayView: NSView {
                 context.fill(ghostRect)
             }
             OverviewAppearance.drawBorder(
-                coordinator.source.border,
+                coordinator.config.border,
                 active: true,
                 radius: coordinator.source.cornerRadius(for: dragWindowID),
                 scale: coordinator.overviewScale(for: dragWindowID),
@@ -1258,7 +1271,7 @@ final class OverlayView: NSView {
         )
         let path = CGPath(roundedRect: frame, cornerWidth: 10, cornerHeight: 10, transform: nil)
         let fill: NSColor
-        if let c = Config.rgbaHex(coordinator.source.sidebarBackground) {
+        if let c = Config.rgbaHex(coordinator.config.overviewSidebarBackground) {
             fill = NSColor(
                 srgbRed: CGFloat(c.red),
                 green: CGFloat(c.green),
@@ -1279,7 +1292,7 @@ final class OverlayView: NSView {
         context.addPath(path)
         context.strokePath()
 
-        let ordinal = (coordinator.source.monitors.firstIndex { $0.id == slice.monitor.id } ?? 0) + 1
+        let ordinal = (coordinator.host.monitors.firstIndex { $0.id == slice.monitor.id } ?? 0) + 1
         let label = "Display \(ordinal)" as NSString
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
@@ -1358,7 +1371,7 @@ final class OverlayView: NSView {
                 context.fill(rect)
             }
             OverviewAppearance.drawBorder(
-                coordinator.source.border,
+                coordinator.config.border,
                 active: coordinator.activePreviewID(for: plan.monitor.id) == id,
                 radius: coordinator.source.cornerRadius(for: id),
                 scale: logical.width > 0 ? mapped.width / logical.width : 1,
@@ -1370,7 +1383,7 @@ final class OverlayView: NSView {
         func drawPreviewFrame(_ logical: Box, contentWidth: Double) {
             let mapped = OverviewModel.mapContentBox(card, height, contentWidth, logical)
             let rect = CGRect(x: mapped.x, y: mapped.y, width: mapped.width, height: mapped.height)
-            let accent = OverviewAppearance.color(coordinator.source.border.activeColor)
+            let accent = OverviewAppearance.color(coordinator.config.border.activeColor)
                 ?? .controlAccentColor
             context.setFillColor(accent.withAlphaComponent(0.16).cgColor)
             context.fill(rect)
@@ -1418,7 +1431,7 @@ final class OverlayView: NSView {
             if isDestination, preview.tiledDrag {
                 let geometry = source.layoutGeometry(preview.destinationState, monitor: plan.monitor)
                 let contentWidth = plannedContentWidth(geometry)
-                let destinationPinned = source.layoutPin(
+                let destinationPinned = coordinator.host.layoutPin(
                     monitor: plan.monitor.id,
                     workspaceIndex: workspace.workspaceIndex
                 )?.window
@@ -1449,7 +1462,7 @@ final class OverlayView: NSView {
             if isSource, preview.tiledDrag {
                 let geometry = source.layoutGeometry(preview.sourceState, monitor: plan.monitor)
                 let contentWidth = plannedContentWidth(geometry)
-                let sourcePinned = source.layoutPin(
+                let sourcePinned = coordinator.host.layoutPin(
                     monitor: plan.monitor.id,
                     workspaceIndex: workspace.workspaceIndex
                 )?.window

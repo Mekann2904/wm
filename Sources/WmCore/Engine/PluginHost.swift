@@ -100,6 +100,10 @@ final class PluginHostHandle: PluginHost {
         engine.claim(transitionExtension: entry)
     }
 
+    func claim(overview outlet: any OverviewPresenting) -> (any OverviewSource)? {
+        engine.claim(overview: outlet)
+    }
+
     @discardableResult func add(layoutOverride provider: any LayoutOverride) -> Bool {
         guard engine.add(layoutOverride: provider) else { return false }
         layoutOverride = provider

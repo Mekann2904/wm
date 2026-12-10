@@ -145,7 +145,7 @@ public final class CaptureManager {
 
         /// Runs `body` with the current image while the next frame waits to be copied in.
         @discardableResult
-        func withImage<T>(_ body: (CGImage) -> T) -> T? {
+        public func withImage<T>(_ body: (CGImage) -> T) -> T? {
             lock.lock()
             defer { lock.unlock() }
             return latestImage.map(body)

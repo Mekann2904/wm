@@ -29,7 +29,9 @@ final class Engine {
     public internal(set) var config: Config
     var transitionExtension: (any TransitionExtension)?
     public let capture: CaptureManager
-    var overlay: (any OverviewPresenting)?
+    /// The overview's outlet, held by `claim(overview:)` alone.
+    fileprivate(set) var overlay: (any OverviewPresenting)?
+    private var askingOverlay = false
     var decorationPorts: [WindowDecorationObserver] = []
     weak var input: (any InputExtensionClaiming)?
 
@@ -314,6 +316,12 @@ final class Engine {
             idleIntervalMs: config.captureIdleFrameIntervalMs
         )
         capture.seedSnapshot = { [weak self] id in self?.transitionExtension?.snapshot(of: id) }
+        capture.onFrameArrival = { [weak self] id in
+            self?.askOverlay { $0.captureFrameArrived(id: id) }
+        }
+        capture.onImageRefused = { [weak self] in
+            self?.askOverlay { $0.captureImageRefused() }
+        }
         applier.onWriteResults = { [weak self] succeeded, failed in
             guard let self else { return }
             defer { self.commit(at: .event) }
@@ -417,7 +425,7 @@ final class Engine {
         reconcileTimer?.invalidate()
         for work in displayWork.values { work.pan.cancel() }
         changes.stopTracking()
-        overlay?.close(immediate: true)
+        askOverlay { $0.close(immediate: true) }
         stopTransitions(settle: false)
 
         for monitor in store.monitors {
@@ -745,10 +753,37 @@ final class Engine {
             }
             relayout(monitor: monitor, animated: false)
         }
-        overlay?.refresh()
+        askOverlay { $0.refresh() }
         refreshCaptureWanted()
         fullReconcileAsync()
         persistState()
+    }
+
+    /// Claims the overview for `outlet` and answers the source its panels read through; nil
+    /// when another feature holds the overview (for the daemon's life, like the other
+    /// extension claims).
+    public func claim(overview outlet: any OverviewPresenting) -> (any OverviewSource)? {
+        guard overlay == nil else {
+            FileHandle.standardError.write(
+                Data("[wm] \(type(of: outlet)) cannot claim the overview; it has an owner\n".utf8)
+            )
+            return nil
+        }
+        overlay = outlet
+        return self
+    }
+
+    /// Asks the outlet. An ask nested in an ask is dropped: an outlet that calls the kernel
+    /// back from inside an ask would ask itself without end.
+    func askOverlay(_ ask: (any OverviewPresenting) -> Void) {
+        guard let overlay else { return }
+        guard !askingOverlay else {
+            Trace.log("overview ask dropped: an outlet re-entered the kernel")
+            return
+        }
+        askingOverlay = true
+        defer { askingOverlay = false }
+        ask(overlay)
     }
 
     public func reloadConfig(_ newConfig: Config) {
@@ -762,7 +797,7 @@ final class Engine {
             reconcilePanelSlots()
         }
         panelChanged.send()
-        overlay?.close(immediate: false)
+        askOverlay { $0.close(immediate: false) }
         stopTransitions()
         noteDecoration(.appearanceChanged(config))
         capture.updateIntervals(

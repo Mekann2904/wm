@@ -65,6 +65,17 @@ WmCore	Contract	plugin	init	LayoutPin.init	public init(window: WindowId, solitar
 WmCore	Contract	plugin	let	LayoutPin.releasedByPan	public let releasedByPan: Bool
 WmCore	Contract	plugin	let	LayoutPin.solitary	public let solitary: Bool
 WmCore	Contract	plugin	let	LayoutPin.window	public let window: WindowId
+WmCore	Contract	plugin	extension	OverviewPresenting	public extension OverviewPresenting
+WmCore	Contract	plugin	type	OverviewPresenting	public protocol OverviewPresenting: AnyObject
+WmCore	Contract	plugin	func	OverviewPresenting.captureFrameArrived	func captureFrameArrived(id: WindowId)
+WmCore	Contract	plugin	func	OverviewPresenting.captureImageRefused	func captureImageRefused()
+WmCore	Contract	plugin	func	OverviewPresenting.close	func close(immediate: Bool)
+WmCore	Contract	plugin	func	OverviewPresenting.contextWillChange	func contextWillChange(on monitor: MonitorId)
+WmCore	Contract	plugin	var	OverviewPresenting.isOpen	var isOpen: Bool
+WmCore	Contract	plugin	var	OverviewPresenting.lastReveal	var lastReveal: OverviewReveal?
+WmCore	Contract	plugin	var	OverviewPresenting.openedAt	var openedAt: CFAbsoluteTime?
+WmCore	Contract	plugin	func	OverviewPresenting.refresh	func refresh()
+WmCore	Contract	plugin	func	OverviewPresenting.workspaceChanged	func workspaceChanged(monitorID: MonitorId)
 WmCore	Contract	plugin	type	OverviewReveal	public struct OverviewReveal: Codable
 WmCore	Contract	plugin	var	OverviewReveal.activeReady	public var activeReady: Int
 WmCore	Contract	plugin	var	OverviewReveal.activeTotal	public var activeTotal: Int
@@ -73,6 +84,27 @@ WmCore	Contract	plugin	var	OverviewReveal.monitor	public var monitor: MonitorId
 WmCore	Contract	plugin	var	OverviewReveal.ready	public var ready: Int
 WmCore	Contract	plugin	var	OverviewReveal.timedOut	public var timedOut: Bool
 WmCore	Contract	plugin	var	OverviewReveal.wanted	public var wanted: Int
+WmCore	Contract	plugin	type	OverviewSource	public protocol OverviewSource: AnyObject
+WmCore	Contract	plugin	func	OverviewSource.activeWorkspace	func activeWorkspace(on monitor: MonitorId) -> OverviewWorkspaceState?
+WmCore	Contract	plugin	func	OverviewSource.capture	func capture(of id: WindowId) -> (any OverviewCapture)?
+WmCore	Contract	plugin	func	OverviewSource.captureReady	func captureReady() -> Set<WindowId>
+WmCore	Contract	plugin	var	OverviewSource.captureRefused	var captureRefused: Set<WindowId>
+WmCore	Contract	plugin	var	OverviewSource.captureWanted	var captureWanted: Set<WindowId>
+WmCore	Contract	plugin	func	OverviewSource.commitOverviewSelection	func commitOverviewSelection(_ id: WindowId)
+WmCore	Contract	plugin	func	OverviewSource.cornerRadius	func cornerRadius(for id: WindowId?) -> Double
+WmCore	Contract	plugin	func	OverviewSource.floatingDropContentBox	func floatingDropContentBox(of id: WindowId, monitor: MonitorInfo, contentPoint: Point, contentWidth: Double) -> Box?
+WmCore	Contract	plugin	func	OverviewSource.inputMonitorID	func inputMonitorID() -> MonitorId
+WmCore	Contract	plugin	func	OverviewSource.isPinned	func isPinned(_ id: WindowId) -> Bool
+WmCore	Contract	plugin	func	OverviewSource.layoutGeometry	func layoutGeometry(_ state: WorkspaceState, monitor: MonitorInfo) -> Geometry
+WmCore	Contract	plugin	func	OverviewSource.modelPolicy	func modelPolicy(on monitor: MonitorId?) -> LayoutPolicy
+WmCore	Contract	plugin	func	OverviewSource.overviewDrop	@discardableResult func overviewDrop(id: WindowId, into address: WorkspaceAddress, contentPoint: Point) -> Bool
+WmCore	Contract	plugin	func	OverviewSource.overviewWorkspaces	func overviewWorkspaces(monitorID: MonitorId) -> (monitor: MonitorInfo, workspaces: [OverviewWorkspace])?
+WmCore	Contract	plugin	func	OverviewSource.pinnedFrame	func pinnedFrame(monitor: MonitorId, workspaceIndex: Int) -> (pin: LayoutPin, frame: Box)?
+WmCore	Contract	plugin	func	OverviewSource.planOverviewDrop	func planOverviewDrop(id: WindowId, into address: WorkspaceAddress, contentPoint: Point) -> WorkspaceState?
+WmCore	Contract	plugin	func	OverviewSource.setOverview	func setOverview(open: Bool, monitorID: MonitorId?)
+WmCore	Contract	plugin	func	OverviewSource.switchToWorkspace	func switchToWorkspace(id: Int, monitorID: MonitorId?)
+WmCore	Contract	plugin	func	OverviewSource.tilingArea	func tilingArea(for monitor: MonitorInfo) -> Box
+WmCore	Contract	plugin	func	OverviewSource.workspaceState	func workspaceState(monitor: MonitorId, index: Int) -> WorkspaceState?
 WmCore	Contract	plugin	type	OverviewWorkspace	public struct OverviewWorkspace
 WmCore	Contract	plugin	let	OverviewWorkspace.active	public let active: Bool
 WmCore	Contract	plugin	let	OverviewWorkspace.address	public let address: WorkspaceAddress
@@ -83,6 +115,11 @@ WmCore	Contract	plugin	let	OverviewWorkspace.pinned	public let pinned: WindowId?
 WmCore	Contract	plugin	let	OverviewWorkspace.tiledBoxes	public let tiledBoxes: [WindowId: Box]
 WmCore	Contract	plugin	let	OverviewWorkspace.workspaceID	public let workspaceID: Int
 WmCore	Contract	plugin	let	OverviewWorkspace.workspaceIndex	public let workspaceIndex: Int
+WmCore	Contract	plugin	type	OverviewWorkspaceState	public struct OverviewWorkspaceState
+WmCore	Contract	plugin	let	OverviewWorkspaceState.floating	public let floating: [WindowId: Box]
+WmCore	Contract	plugin	let	OverviewWorkspaceState.id	public let id: Int
+WmCore	Contract	plugin	init	OverviewWorkspaceState.init	public init(id: Int, state: WorkspaceState, floating: [WindowId: Box])
+WmCore	Contract	plugin	let	OverviewWorkspaceState.state	public let state: WorkspaceState
 WmCore	Contract	plugin	type	ParkCorner	public enum ParkCorner
 WmCore	Contract	plugin	func	ParkCorner.parkingCorner	public static func parkingCorner(for monitor: MonitorInfo, monitors: [MonitorInfo]) -> ParkCorner
 WmCore	Contract	plugin	type	PluginChordSpec	public struct PluginChordSpec
@@ -122,6 +159,7 @@ WmCore	Contract	plugin	func	PluginHost.applyFrame	func applyFrame(_ id: WindowId
 WmCore	Contract	plugin	func	PluginHost.assignment	func assignment(of window: WindowId) -> (monitor: MonitorId, index: Int)?
 WmCore	Contract	plugin	func	PluginHost.claim	func claim(inputExtension: any InputExtension) -> Bool
 WmCore	Contract	plugin	func	PluginHost.claim	func claim(layoutExtension: any LayoutExtension) -> Bool
+WmCore	Contract	plugin	func	PluginHost.claim	func claim(overview outlet: any OverviewPresenting) -> (any OverviewSource)?
 WmCore	Contract	plugin	func	PluginHost.claim	func claim(transitionExtension: any TransitionExtension) -> Bool
 WmCore	Contract	plugin	func	PluginHost.claimFloatingWindow	@discardableResult func claimFloatingWindow(_ id: WindowId) -> Bool
 WmCore	Contract	plugin	func	PluginHost.desktopImage	func desktopImage(for screen: NSScreen) -> CGImage?
@@ -621,6 +659,7 @@ WmCore	Windows	plugin	func	AXKernel.windowList	public static func windowList() -
 WmCore	Windows	plugin	type	CaptureManager	public final class CaptureManager
 WmCore	Windows	plugin	type	CaptureManager.WindowCapture	public final class WindowCapture: OverviewCapture
 WmCore	Windows	plugin	func	CaptureManager.WindowCapture.image	public func image() -> CGImage?
+WmCore	Windows	plugin	func	CaptureManager.WindowCapture.withImage	@discardableResult public func withImage<T>(_ body: (CGImage) -> T) -> T?
 WmCore	Windows	plugin	var	CaptureManager.authorized	public static var authorized: Bool
 WmCore	Windows	plugin	func	CaptureManager.capture	public func capture(for id: WindowId) -> WindowCapture?
 WmCore	Windows	plugin	init	CaptureManager.init	public init(activeIntervalMs: Double, idleIntervalMs: Double)
@@ -644,6 +683,9 @@ WmCore	Windows	plugin	let	NewWindowDraft.ownerName	public let ownerName: String
 WmCore	Windows	plugin	let	NewWindowDraft.pid	public let pid: pid_t
 WmCore	Windows	plugin	let	NewWindowDraft.title	public let title: String?
 WmCore	Windows	plugin	let	NewWindowDraft.windowID	public let windowID: WindowId
+WmCore	Windows	plugin	type	OverviewCapture	public protocol OverviewCapture: AnyObject
+WmCore	Windows	plugin	func	OverviewCapture.image	func image() -> CGImage?
+WmCore	Windows	plugin	func	OverviewCapture.withImage	func withImage<T>(_ body: (CGImage) -> T) -> T?
 WmCore	Windows	plugin	type	SessionEvent	public enum SessionEvent
 WmCore	Windows	plugin	type	TilingMode	public enum TilingMode: String, Codable
 WmCore	Windows	plugin	type	WindowCatalog	public final class WindowCatalog
@@ -714,6 +756,7 @@ WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.Decorations.snapshot	public va
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.Decorations.windowFrame	public func windowFrame(_ id: WindowId) -> Box?
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.acceptedInputExtensions	public var acceptedInputExtensions: [any InputExtension] = []
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.acceptedLayoutExtensions	public var acceptedLayoutExtensions: [any LayoutExtension] = []
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.acceptedOverviews	public var acceptedOverviews: [any OverviewPresenting] = []
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.acceptedTransitionExtensions	public var acceptedTransitionExtensions: [any TransitionExtension] = []
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.activeIndices	public var activeIndices: [MonitorId: Int] = [:]
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.activeWorkspaceIndex	public func activeWorkspaceIndex(for monitor: MonitorId) -> Int?
@@ -731,6 +774,7 @@ WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.assignments	public var assignm
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.chords	public var chords: [PluginChordSpec] = []
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.claim	public func claim(inputExtension: any InputExtension) -> Bool
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.claim	public func claim(layoutExtension: any LayoutExtension) -> Bool
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.claim	public func claim(overview outlet: any OverviewPresenting) -> (any OverviewSource)?
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.claim	public func claim(transitionExtension: any TransitionExtension) -> Bool
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.claimFloatingWindow	@discardableResult public func claimFloatingWindow(_ id: WindowId) -> Bool
 WmSelfTests	WmSelfTests	plugin	let	FakePluginHost.decorations	public let decorations = Decorations()
@@ -761,6 +805,7 @@ WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.monitors	public var monitors: 
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.observeDropTargets	public func observeDropTargets(_ body: @escaping (DropTarget?) -> Void)
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.optionTaps	public var optionTaps: [PluginTapSpec] = []
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.overlayRetreats	public var overlayRetreats: [(on: Bool, monitor: MonitorId)] = []
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.overviewSource	public var overviewSource: (any OverviewSource)?
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.parkFrame	public func parkFrame(for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner?) -> Box
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.parkFrame	public func parkFrame(windowSize: (width: Double, height: Double), monitor: MonitorInfo, corner: ParkCorner?) -> Box
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.pointer	public var pointer: Point?
@@ -797,6 +842,19 @@ WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.zenArea	public func zenArea(f
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.zenRequests	public var zenRequests: [Bool] = []
 WmSelfTests	WmSelfTests	plugin	type	Footprint	public enum Footprint
 WmSelfTests	WmSelfTests	plugin	func	Footprint.now	public static func now() -> UInt64
+WmSelfTests	WmSelfTests	plugin	type	OverviewKernelFixture	public final class OverviewKernelFixture
+WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.activeWorkspaceID	public func activeWorkspaceID() -> Int
+WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.captureFrameArrives	public func captureFrameArrives(_ id: WindowId)
+WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.claim	@discardableResult public func claim(_ outlet: any OverviewPresenting) -> (any OverviewSource)?
+WmSelfTests	WmSelfTests	plugin	let	OverviewKernelFixture.host	public let host: any PluginHost
+WmSelfTests	WmSelfTests	plugin	init	OverviewKernelFixture.init	public init()
+WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.lose	public func lose(_ window: WindowId)
+WmSelfTests	WmSelfTests	plugin	let	OverviewKernelFixture.monitor	public let monitor: MonitorInfo
+WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.rebuildContext	public func rebuildContext()
+WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.reloadConfiguration	public func reloadConfiguration()
+WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.restore	public func restore()
+WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.switchWorkspace	public func switchWorkspace(to id: Int)
+WmSelfTests	WmSelfTests	plugin	let	OverviewKernelFixture.windows	public let windows: [WindowId]
 WmSelfTests	WmSelfTests	plugin	type	PluginBench	public struct PluginBench
 WmSelfTests	WmSelfTests	plugin	let	PluginBench.argument	public let argument: String
 WmSelfTests	WmSelfTests	plugin	init	PluginBench.init	public init(_ argument: String, _ run: @escaping ([String]) -> Int32)

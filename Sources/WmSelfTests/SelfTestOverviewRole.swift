@@ -1,0 +1,184 @@
+import Foundation
+@testable import WmCore
+
+/// The overview's role: the kernel asks one outlet, held by a claim; an outlet that calls the
+/// kernel back from inside an ask, one that stays open after the kernel closed it, and no
+/// outlet at all leave the engine whole.
+final class RecordingOutlet: OverviewPresenting {
+    struct Asks {
+        var refreshes = 0
+        var closes: [Bool] = []
+        var contextChanges: [MonitorId] = []
+        var workspaceChanges: [MonitorId] = []
+        var frames: [WindowId] = []
+        var refusals = 0
+    }
+
+    var asks = Asks()
+    var isOpen = false
+    var openedAt: CFAbsoluteTime?
+    var lastReveal: OverviewReveal?
+    /// What the outlet does from inside `workspaceChanged`, as a panel that reacts to a switch.
+    var onWorkspaceChanged: ((MonitorId) -> Void)?
+
+    func close(immediate: Bool) {
+        asks.closes.append(immediate)
+        isOpen = false
+    }
+
+    func refresh() { asks.refreshes += 1 }
+
+    func contextWillChange(on monitor: MonitorId) { asks.contextChanges.append(monitor) }
+
+    func workspaceChanged(monitorID: MonitorId) {
+        asks.workspaceChanges.append(monitorID)
+        onWorkspaceChanged?(monitorID)
+    }
+
+    func captureFrameArrived(id: WindowId) { asks.frames.append(id) }
+
+    func captureImageRefused() { asks.refusals += 1 }
+}
+
+/// An outlet that reports itself open whatever the kernel asked of it.
+private final class StaysOpenOutlet: OverviewPresenting {
+    var isOpen = true
+    var openedAt: CFAbsoluteTime? = CFAbsoluteTimeGetCurrent()
+    var closes = 0
+    var workspaceChanges: [MonitorId] = []
+
+    func close(immediate _: Bool) { closes += 1 }
+
+    func refresh() {}
+
+    func contextWillChange(on _: MonitorId) {}
+
+    func workspaceChanged(monitorID: MonitorId) { workspaceChanges.append(monitorID) }
+}
+
+extension SelfTest {
+    /// The `overview` object of a status JSON.
+    private static func statusOverview(_ json: String) -> [String: Any]? {
+        guard let data = json.data(using: .utf8),
+              let status = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return nil }
+        return status["overview"] as? [String: Any]
+    }
+
+    /// One display with two workspaces: a tiled and a floating window on the first, a window
+    /// on the second.
+    private static func overviewRoleEngine() -> (engine: Engine, monitor: MonitorInfo, first: WindowId, second: WindowId) {
+        let monitor = Self.isolatedDisplay(929, x: 107_000)
+        let engine = Self.engineFixture(monitors: [monitor])
+        engine.applier.onWrite = { _, _, _ in true }
+        engine.activeSpaceID = 8
+        engine.spaceOfDisplay = [monitor.id: 8]
+        let first = Self.isolatedRecord(999_701, on: monitor, space: 8, pid: 999_701)
+        let second = Self.isolatedRecord(999_702, on: monitor, space: 8, pid: 999_701)
+        let float = Self.isolatedRecord(999_703, on: monitor, space: 8, pid: 999_701)
+        for record in [first, second, float] {
+            record.offScreen = false
+            engine.catalog.register(record)
+        }
+        engine.store.activeWorkspace(for: monitor.id)!.state = WorkspaceState(columns: [[first.windowID]], focused: first.windowID)
+        engine.store.ensureWorkspace(id: 2, for: monitor.id)!.state = WorkspaceState(columns: [[second.windowID]])
+        engine.focusedWindowID = first.windowID
+        engine.relayout(monitor: monitor, animated: false)
+        float.tilingMode = .userFloating
+        engine.anchorFloatingWindow(float)
+        return (engine, monitor, first.windowID, second.windowID)
+    }
+
+    mutating func overviewRoleRules() {
+        do {
+            let (engine, monitor, _, _) = Self.overviewRoleEngine()
+            check(Self.statusOverview(engine.statusJSON())?["openMs"] == nil,
+                  "a kernel without an outlet reports no open overview")
+            engine.switchToWorkspace(target: .next, monitorID: monitor.id)
+            engine.reloadConfig(engine.config)
+            engine.shutdownRestore()
+            engine.capture.onFrameArrival?(1)
+            check(engine.overlay == nil, "no outlet: every kernel ask went to nobody")
+        }
+
+        let (engine, monitor, first, second) = Self.overviewRoleEngine()
+        let outlet = RecordingOutlet()
+        guard let source = engine.claim(overview: outlet) else {
+            check(false, "the first claim takes the role")
+            return
+        }
+        check(source === engine, "the claim answers the kernel as the source")
+        let active = source.activeWorkspace(on: monitor.id)
+        let activeID = engine.store.activeWorkspace(for: monitor.id)!.id
+        check(active?.id == activeID && active?.floating.isEmpty == false,
+              "the active workspace as the overview reads it carries its floats")
+        check(source.workspaceState(monitor: monitor.id, index: 0)?.columns == [[first]]
+            && source.workspaceState(monitor: monitor.id, index: 1)?.columns == [[second]],
+              "each workspace's layout is its own")
+        check(source.workspaceState(monitor: monitor.id, index: 2) == nil, "no workspace, no layout")
+        check(engine.claim(overview: RecordingOutlet()) == nil, "the role keeps its first owner")
+        check(engine.overlay === outlet, "the refused claim leaves the outlet alone")
+
+        outlet.isOpen = true
+        outlet.openedAt = CFAbsoluteTimeGetCurrent() - 1
+        let openMs = Self.statusOverview(engine.statusJSON())?["openMs"] as? Double
+        check(openMs.map { $0 > 900 } == true, "the status reports the outlet's open state")
+        engine.switchToWorkspace(target: .next, monitorID: monitor.id)
+        check(outlet.asks.workspaceChanges == [monitor.id], "a workspace switch reaches the outlet")
+        engine.closeContextWork(on: monitor.id, windowIDs: [first])
+        check(outlet.asks.contextChanges == [monitor.id], "a context rebuild reaches the outlet")
+        engine.reloadConfig(engine.config)
+        check(outlet.asks.refreshes == 0 && outlet.asks.closes == [false], "a reload closes the overview")
+        engine.capture.onFrameArrival?(second)
+        engine.capture.onImageRefused?()
+        check(outlet.asks.frames == [second] && outlet.asks.refusals == 1,
+              "the capture manager's callbacks reach the outlet")
+        engine.switchToWorkspace(target: .previous, monitorID: monitor.id)
+        check(outlet.asks.workspaceChanges == [monitor.id, monitor.id], "the switch back reaches the outlet")
+        engine.windowDestroyedNow(second)
+        check(outlet.asks.refreshes == 1, "a window that goes, and prunes its inactive workspace, asks for one redraw")
+        engine.shutdownRestore()
+        check(outlet.asks.closes == [false, true] && !outlet.isOpen, "a restore closes the outlet at once")
+    }
+
+    /// An outlet that asks the kernel back from inside an ask: the nested ask is dropped, the
+    /// engine is whole, and the next ask goes through.
+    mutating func overviewOutletReEntryRules() {
+        let (engine, monitor, first, _) = Self.overviewRoleEngine()
+        let outlet = RecordingOutlet()
+        _ = engine.claim(overview: outlet)
+        // A panel that follows its selection back: told the display switched away from the
+        // workspace its window is on, it commits that window, which switches back.
+        var asksFromInside = 0
+        outlet.onWorkspaceChanged = { [weak engine] changed in
+            guard let engine, changed == monitor.id, asksFromInside == 0 else { return }
+            asksFromInside += 1
+            engine.commitOverviewSelection(first)
+        }
+        engine.switchToWorkspace(target: .next, monitorID: monitor.id)
+        check(asksFromInside == 1, "the outlet's ask ran once, from inside the kernel's")
+        check(outlet.asks.workspaceChanges == [monitor.id],
+              "the ask that ask made is dropped, not nested")
+        check(engine.store.activeWorkspaceIndex(for: monitor.id) == 0,
+              "the kernel is on the workspace the outlet committed to")
+        engine.switchToWorkspace(target: .next, monitorID: monitor.id)
+        check(outlet.asks.workspaceChanges.count == 2, "the next ask goes through")
+        check(engine.audit().isEmpty, "the engine audits clean after the re-entry")
+    }
+
+    /// An outlet that stays open after the kernel closed it: the kernel asks once, believes it
+    /// in its status, and goes on; nothing asks again.
+    mutating func overviewOutletStaysOpenRules() {
+        let (engine, monitor, _, _) = Self.overviewRoleEngine()
+        let outlet = StaysOpenOutlet()
+        _ = engine.claim(overview: outlet)
+        engine.reloadConfig(engine.config)
+        check(outlet.closes == 1, "the kernel asked once")
+        let openMs = Self.statusOverview(engine.statusJSON())?["openMs"] as? Double
+        check(openMs.map { $0 >= 0 } == true, "the status says what the outlet says: open")
+        engine.fullReconcile()
+        engine.switchToWorkspace(target: .next, monitorID: monitor.id)
+        check(outlet.closes == 1 && outlet.workspaceChanges == [monitor.id],
+              "a reconcile and a switch neither close it again nor loop")
+    }
+}

@@ -85,6 +85,10 @@ public protocol PluginHost: AnyObject {
     func claim(layoutExtension: any LayoutExtension) -> Bool
     func claim(inputExtension: any InputExtension) -> Bool
     func claim(transitionExtension: any TransitionExtension) -> Bool
+    /// Claims the overview for the plugin: the kernel asks `outlet` from then on, and the
+    /// plugin reads and asks the kernel through the source the claim answers. Nil when another
+    /// plugin holds the overview.
+    func claim(overview outlet: any OverviewPresenting) -> (any OverviewSource)?
     /// Registers a layout override provider for the plugin; false outside the plugin's construction.
     @discardableResult func add(layoutOverride: any LayoutOverride) -> Bool
     /// The effective pin of the workspace at `index` on `monitor`, nil when the columns rule alone.

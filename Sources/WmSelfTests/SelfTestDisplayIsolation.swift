@@ -28,6 +28,15 @@ extension SelfTest {
         }
     }
 
+    /// The stock overview over a fixture engine, claimed the way the daemon claims it.
+    static func overviewCoordinator(for engine: Engine) -> OverviewCoordinator {
+        let coordinator = OverviewCoordinator(
+            source: engine, host: PluginHostHandle(engine: engine, owner: "self-test"), readConfig: { engine.config }
+        )
+        _ = engine.claim(overview: coordinator)
+        return coordinator
+    }
+
     static func isolatedEngine(config: Config, monitors: [MonitorInfo] = MonitorInfo.all(),
                                clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent,
                                uptime: @escaping () -> TimeInterval = { 0 },

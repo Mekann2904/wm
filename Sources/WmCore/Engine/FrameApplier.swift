@@ -293,6 +293,25 @@ final class FrameApplier {
             }
         }
 
+        /// A write that a newer one superseded after the lane took it, before the lane wrote
+        /// it, hands the newer one its forced size and its order when both write one frame:
+        /// the strength of a write lasts until a write of that frame has happened. The lane is
+        /// the only one that drains, so the newer write still waits in `desired`.
+        private func handOver(_ id: WindowId, _ item: Item) {
+            stateLock.lock()
+            defer { stateLock.unlock() }
+            guard var newer = desired[id], FrameApplier.boxesEqual(newer.frame, item.frame) else { return }
+            newer = Item(
+                ticket: newer.ticket, lifetime: newer.lifetime, record: newer.record, frame: newer.frame,
+                observed: newer.observed,
+                verifiable: newer.verifiable, anchoredRight: newer.anchoredRight,
+                forceSize: newer.forceSize || item.forceSize,
+                positionFirst: newer.positionFirst || item.positionFirst, sizeWritten: newer.sizeWritten,
+                operation: newer.operation
+            )
+            desired[id] = newer
+        }
+
         private func drain() {
             stateLock.lock()
             let work = desired
@@ -318,6 +337,7 @@ final class FrameApplier {
                 guard item.lifetime.isValid else { continue }
                 guard item.isLive else {
                     Trace.log("transition op=\(item.operation?.id ?? 0) refused landing window=\(id): not live")
+                    handOver(id, item)
                     owner?.clearPending(id, ticket: item.ticket)
                     continue
                 }

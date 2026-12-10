@@ -740,6 +740,42 @@ extension SelfTest {
         repeatedApplier.forget(pid: repeatedPid)
         AXKernel.retireLane(for: repeatedPid)
 
+        // The lane takes both writes, then holds on the first: the second write of `handed` that
+        // follows cancels the first before the lane checks it. The one that supersedes it writes
+        // the same frame and carries the forced size and the order.
+        let handedPid: pid_t = 446
+        let holderFrame = Box(x: 40, y: 40, width: 400, height: 300)
+        let handedFrame = Box(x: 60, y: 60, width: 500, height: 400)
+        let laneHeld = DispatchSemaphore(value: 0)
+        let laneGo = DispatchSemaphore(value: 0)
+        let handedLock = NSLock()
+        var handedFlags: [(forced: Bool, positionFirst: Bool)] = []
+        let handedApplier = FrameApplier { _, frame, _, positionFirst, forced in
+            if frame == holderFrame {
+                laneHeld.signal()
+                _ = laneGo.wait(timeout: .now() + 5)
+            } else {
+                handedLock.lock(); handedFlags.append((forced, positionFirst)); handedLock.unlock()
+            }
+            return true
+        }
+        handedApplier.enqueue(record(WindowId(4_410), pid: handedPid), frame: holderFrame)
+        handedApplier.enqueue(
+            record(WindowId(4_411), pid: handedPid), frame: handedFrame, forceSize: true, positionFirst: true
+        )
+        let held = laneHeld.wait(timeout: .now() + 5) == .success
+        handedApplier.enqueue(record(WindowId(4_411), pid: handedPid), frame: handedFrame)
+        laneGo.signal()
+        handedApplier.flushAndWait()
+        handedLock.lock(); let handedWrites = handedFlags; handedLock.unlock()
+        check(
+            held && handedWrites.count == 1 && handedWrites.first?.forced == true
+                && handedWrites.first?.positionFirst == true,
+            "verification: a write superseded after the lane took it hands its forced size and order to the write that supersedes it (lane held: \(held), \(handedWrites.count) writes)"
+        )
+        handedApplier.forget(pid: handedPid)
+        AXKernel.retireLane(for: handedPid)
+
         let glidingPid: pid_t = 445
         let glidingID: WindowId = 4_405
         let glideLock = NSLock()

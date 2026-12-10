@@ -1,0 +1,139 @@
+import AppKit
+import CoreGraphics
+import Foundation
+
+/// The kernel's outlet to the overview, whichever feature shows it.
+protocol OverviewPresenting: AnyObject {
+    var isOpen: Bool { get }
+    var openedAt: CFAbsoluteTime? { get }
+    var lastReveal: OverviewReveal? { get }
+    func close(immediate: Bool)
+    func refresh()
+    func contextWillChange(on monitor: MonitorId)
+    func workspaceChanged(monitorID: MonitorId)
+}
+
+extension OverviewPresenting {
+    var openedAt: CFAbsoluteTime? { nil }
+    var lastReveal: OverviewReveal? { nil }
+}
+
+/// How one reveal of the overview went.
+public struct OverviewReveal: Codable {
+    public var monitor: MonitorId
+    public var afterMs: Double
+    public var timedOut: Bool
+    public var activeReady: Int
+    public var activeTotal: Int
+    public var ready: Int
+    public var wanted: Int
+
+    init(
+        monitor: MonitorId, afterMs: Double, timedOut: Bool,
+        activeReady: Int, activeTotal: Int, ready: Int, wanted: Int
+    ) {
+        self.monitor = monitor
+        self.afterMs = afterMs
+        self.timedOut = timedOut
+        self.activeReady = activeReady
+        self.activeTotal = activeTotal
+        self.ready = ready
+        self.wanted = wanted
+    }
+}
+
+/// One workspace as the overview shows it: the kernel's snapshot of its card.
+public struct OverviewWorkspace {
+    public let workspaceIndex: Int
+    public let address: WorkspaceAddress
+    public let workspaceID: Int
+    public let active: Bool
+    /// The window a layout override pins out of the columns, at its pinned frame in `tiledBoxes`.
+    public let pinned: WindowId?
+    public let tiledBoxes: [WindowId: Box]
+    public let floatingBoxes: [WindowId: Box]
+    public let contentWidth: Double
+
+    public init(
+        workspaceIndex: Int,
+        address: WorkspaceAddress? = nil,
+        workspaceID: Int,
+        active: Bool,
+        pinned: WindowId?,
+        tiledBoxes: [WindowId: Box],
+        floatingBoxes: [WindowId: Box],
+        contentWidth: Double
+    ) {
+        self.workspaceIndex = workspaceIndex
+        self.address = address
+            ?? WorkspaceAddress(monitor: 0, workspaceID: workspaceID)
+        self.workspaceID = workspaceID
+        self.active = active
+        self.pinned = pinned
+        self.tiledBoxes = tiledBoxes
+        self.floatingBoxes = floatingBoxes
+        self.contentWidth = contentWidth
+    }
+}
+
+/// One workspace of the store as the overview reads it: its id, its layout and its floats.
+struct OverviewWorkspaceState {
+    let id: Int
+    let state: WorkspaceState
+    let floating: [WindowId: Box]
+}
+
+/// What the overview reads of the kernel and asks of it. The coordinator and its panels name
+/// nothing else of the engine: an adapter answers, today the engine itself.
+protocol OverviewSource: AnyObject {
+    // Topology
+    var monitors: [MonitorInfo] { get }
+    func monitor(with id: MonitorId) -> MonitorInfo?
+    func activeWorkspace(on monitor: MonitorId) -> OverviewWorkspaceState?
+    func workspaceState(monitor: MonitorId, index: Int) -> WorkspaceState?
+    func tilingArea(for monitor: MonitorInfo) -> Box
+    func overviewWorkspaces(monitorID: MonitorId) -> (monitor: MonitorInfo, workspaces: [OverviewWorkspace])?
+
+    // Focus and pointer
+    var focusedWindowID: WindowId? { get }
+    func inputMonitorID() -> MonitorId
+    func pointerLocation() -> Point?
+
+    // Windows
+    func hasWindow(_ id: WindowId) -> Bool
+    func isTiled(_ id: WindowId) -> Bool
+    func isPinned(_ id: WindowId) -> Bool
+    func assignment(of id: WindowId) -> (monitor: MonitorId, index: Int)?
+    func modelPolicy(on monitor: MonitorId?) -> LayoutPolicy
+    func cornerRadius(for id: WindowId?) -> Double
+
+    // Placement
+    func floatingDropContentBox(
+        of id: WindowId, monitor: MonitorInfo, contentPoint: Point, contentWidth: Double
+    ) -> Box?
+    func planOverviewDrop(id: WindowId, into address: WorkspaceAddress, contentPoint: Point) -> WorkspaceState?
+    func layoutGeometry(_ state: WorkspaceState, monitor: MonitorInfo) -> Geometry
+    func pinnedFrame(monitor: MonitorId, workspaceIndex: Int) -> (pin: LayoutPin, frame: Box)?
+    func layoutPin(monitor: MonitorId, workspaceIndex: Int) -> LayoutPin?
+
+    // Appearance
+    var animationDuration: TimeInterval { get }
+    var easing: BezierCurve { get }
+    var maximumScale: Double { get }
+    var border: Config.BorderConfig { get }
+    var sidebarBackground: String { get }
+
+    // Pictures
+    var captureWanted: Set<WindowId> { get }
+    var captureRefused: Set<WindowId> { get }
+    func captureReady() -> Set<WindowId>
+    func capture(of id: WindowId) -> (any OverviewCapture)?
+    func desktopImage(for screen: NSScreen) -> CGImage?
+
+    // Asks
+    func setOverview(open: Bool, monitorID: MonitorId?)
+    func commitOverviewSelection(_ id: WindowId)
+    /// Switches the monitor to the workspace of that id, as a click on its card does.
+    func switchToWorkspace(id: Int, monitorID: MonitorId?)
+    @discardableResult func overviewDrop(id: WindowId, into address: WorkspaceAddress, contentPoint: Point) -> Bool
+}

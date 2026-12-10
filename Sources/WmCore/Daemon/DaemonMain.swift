@@ -93,7 +93,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         let engine = Engine(config: config, monitors: monitors)
         self.engine = engine
         engine.input = input
-        overlay = OverviewCoordinator(engine: engine)
+        overlay = OverviewCoordinator(source: engine)
         self.configPath = configPath
         let box = handlerBox
         server = Ipc.Server { request, respond in

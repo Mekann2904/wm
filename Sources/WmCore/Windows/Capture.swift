@@ -85,7 +85,7 @@ public struct CaptureStatus: Codable {
 }
 
 public final class CaptureManager {
-    public final class WindowCapture {
+    public final class WindowCapture: OverviewCapture {
         let windowID: WindowId
         fileprivate var stream: SCStream?
         fileprivate var streamLifetime: StreamLifetime?

@@ -44,7 +44,7 @@ enum BenchOverview {
                 y: presented.frame.y + presented.frame.height / 2
             )
         }
-        let coordinator = OverviewCoordinator(engine: engine)
+        let coordinator = OverviewCoordinator(source: engine)
         engine.overlay = coordinator
         engine.fullReconcile()
 

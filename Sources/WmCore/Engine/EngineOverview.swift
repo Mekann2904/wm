@@ -1,51 +1,8 @@
+import AppKit
 import Foundation
 
 extension Engine {
-    public struct OverviewWorkspace {
-        public let workspaceIndex: Int
-        public let address: WorkspaceAddress
-        public let workspaceID: Int
-        public let active: Bool
-        /// The window a layout override pins out of the columns, at its pinned frame in `tiledBoxes`.
-        public let pinned: WindowId?
-        public let tiledBoxes: [WindowId: Box]
-        public let floatingBoxes: [WindowId: Box]
-        public let contentWidth: Double
-
-        public init(
-            workspaceIndex: Int,
-            address: WorkspaceAddress? = nil,
-            workspaceID: Int,
-            active: Bool,
-            pinned: WindowId?,
-            tiledBoxes: [WindowId: Box],
-            floatingBoxes: [WindowId: Box],
-            contentWidth: Double
-        ) {
-            self.workspaceIndex = workspaceIndex
-            self.address = address
-                ?? WorkspaceAddress(monitor: 0, workspaceID: workspaceID)
-            self.workspaceID = workspaceID
-            self.active = active
-            self.pinned = pinned
-            self.tiledBoxes = tiledBoxes
-            self.floatingBoxes = floatingBoxes
-            self.contentWidth = contentWidth
-        }
-    }
-
     public static let floatingDropAnchor = (x: 40.0, y: 20.0)
-
-    /// A screen frame inside the tiling area, in the content coordinates the
-    /// overview draws (the viewport offset applied, the area's origin removed).
-    static func contentBox(of frame: Box, in area: Box, viewport: Double) -> Box {
-        Box(
-            x: frame.x - area.x + viewport,
-            y: frame.y - area.y,
-            width: frame.width,
-            height: frame.height
-        )
-    }
 
     /// The frame a floating drop stores, in the content coordinates the overview draws: the
     /// anchor under the cursor, kept inside the workspace's pages.
@@ -86,13 +43,13 @@ extension Engine {
             for (id, location) in floatingPlacements()
             where location.monitor == monitorID && (location.index == storeIndex || location.index == -1) {
                 let frame = workspace.floating[id] ?? lastApplied[id] ?? catalog.records[id]?.frame ?? Box()
-                floating[id] = Engine.contentBox(
+                floating[id] = OverviewModel.contentBox(
                     of: frame, in: area, viewport: workspace.state.viewport)
             }
             let pinned = pinnedFrame(monitor: monitorID, workspaceIndex: storeIndex)
             var boxes = tiled
             if let pinned {
-                boxes[pinned.pin.window] = Engine.contentBox(of: pinned.frame, in: area, viewport: workspace.state.viewport)
+                boxes[pinned.pin.window] = OverviewModel.contentBox(of: pinned.frame, in: area, viewport: workspace.state.viewport)
             }
             result.append(
                 OverviewWorkspace(
@@ -517,17 +474,78 @@ extension Engine {
 /// What `wm status` says about the overview: how long it has been open, how its last
 /// reveal went, and how many frames each capture has delivered.
 public struct OverviewStatus: Codable {
-    public struct Reveal: Codable {
-        public var monitor: MonitorId
-        public var afterMs: Double
-        public var timedOut: Bool
-        public var activeReady: Int
-        public var activeTotal: Int
-        public var ready: Int
-        public var wanted: Int
+    public var openMs: Double?
+    public var reveal: OverviewReveal?
+    public var captures: [CaptureStatus]
+}
+
+/// The engine answers the overview's reads and asks itself; the UI names the protocol alone.
+extension Engine: OverviewSource {
+    func monitor(with id: MonitorId) -> MonitorInfo? {
+        store.monitor(with: id)
     }
 
-    public var openMs: Double?
-    public var reveal: Reveal?
-    public var captures: [CaptureStatus]
+    func activeWorkspace(on monitor: MonitorId) -> OverviewWorkspaceState? {
+        store.activeWorkspace(for: monitor).map {
+            OverviewWorkspaceState(id: $0.id, state: $0.state, floating: $0.floating)
+        }
+    }
+
+    func workspaceState(monitor: MonitorId, index: Int) -> WorkspaceState? {
+        let workspaces = store.workspaces(for: monitor)
+        return workspaces.indices.contains(index) ? workspaces[index].state : nil
+    }
+
+    func hasWindow(_ id: WindowId) -> Bool {
+        catalog.records[id] != nil
+    }
+
+    func isTiled(_ id: WindowId) -> Bool {
+        catalog.records[id]?.isTiled ?? false
+    }
+
+    func isPinned(_ id: WindowId) -> Bool {
+        pinnedPlacements[id] != nil
+    }
+
+    func floatingDropContentBox(
+        of id: WindowId, monitor: MonitorInfo, contentPoint: Point, contentWidth: Double
+    ) -> Box? {
+        catalog.records[id].map {
+            floatingDropContentBox(for: $0, monitor: monitor, contentPoint: contentPoint, contentWidth: contentWidth)
+        }
+    }
+
+    var animationDuration: TimeInterval {
+        config.animationDurationMs / 1000.0
+    }
+
+    var easing: BezierCurve { config.bezier }
+
+    var maximumScale: Double { config.overviewMaximumScale }
+
+    var border: Config.BorderConfig { config.border }
+
+    var sidebarBackground: String { config.overviewSidebarBackground }
+
+    var captureWanted: Set<WindowId> { capture.wanted }
+
+    var captureRefused: Set<WindowId> { capture.imageRefused }
+
+    func captureReady() -> Set<WindowId> {
+        capture.firstFrameWindowIDs()
+    }
+
+    func capture(of id: WindowId) -> (any OverviewCapture)? {
+        capture.capture(for: id)
+    }
+
+    func desktopImage(for screen: NSScreen) -> CGImage? {
+        guard let request = wallpaperCache.request(for: screen) else { return nil }
+        return wallpaperCache.image(for: request)
+    }
+
+    func switchToWorkspace(id: Int, monitorID: MonitorId?) {
+        switchToWorkspace(target: .id(id), monitorID: monitorID)
+    }
 }

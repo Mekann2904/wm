@@ -4,7 +4,7 @@ import CoreGraphics
 import Foundation
 
 final class OverviewCoordinator: OverviewPresenting {
-    unowned let engine: Engine
+    let source: any OverviewSource
     private var panels: [MonitorId: OverlayPanel] = [:]
     private var prewarmedMonitors: Set<MonitorId> = []
     private var displayLink: DisplayTicker?
@@ -19,7 +19,7 @@ final class OverviewCoordinator: OverviewPresenting {
     public var onOpennessChanged: ((Bool) -> Void)?
     public private(set) var selection: WindowId?
     public private(set) var openedAt: CFAbsoluteTime?
-    public private(set) var lastReveal: OverviewStatus.Reveal?
+    public private(set) var lastReveal: OverviewReveal?
 
     private var centeredWorkspaceID: [MonitorId: Int] = [:]
 
@@ -31,12 +31,12 @@ final class OverviewCoordinator: OverviewPresenting {
         return ticker
     }
 
-    private var duration: Double { engine.config.animationDurationMs / 1000.0 }
-    private var easing: BezierCurve { engine.config.bezier }
-    private var maximumScale: Double { engine.config.overviewMaximumScale }
+    private var duration: Double { source.animationDuration }
+    private var easing: BezierCurve { source.easing }
+    private var maximumScale: Double { source.maximumScale }
 
-    public init(engine: Engine) {
-        self.engine = engine
+    public init(source: any OverviewSource) {
+        self.source = source
     }
 
     public func toggle() {
@@ -52,15 +52,15 @@ final class OverviewCoordinator: OverviewPresenting {
         )
         isOpen = true
         openMonitorID = Self.presentedMonitor(
-            trigger: engine.inputMonitorID(),
-            available: engine.store.monitors.map(\.id)
+            trigger: source.inputMonitorID(),
+            available: source.monitors.map(\.id)
         )
-        if let focused = engine.focusedWindowID,
-            engine.assignment(of: focused)?.monitor == openMonitorID
+        if let focused = source.focusedWindowID,
+            source.assignment(of: focused)?.monitor == openMonitorID
         {
             selection = focused
         } else if let presented = openMonitorID,
-            let workspace = engine.store.activeWorkspace(for: presented),
+            let workspace = source.activeWorkspace(on: presented),
             let anchor = workspace.state.focused ?? workspace.state.columns.first?.first
         {
             selection = anchor
@@ -68,7 +68,7 @@ final class OverviewCoordinator: OverviewPresenting {
             selection = firstWindow()
         }
         centeredWorkspaceID.removeAll()
-        engine.setOverview(open: true, monitorID: engine.inputMonitorID())
+        source.setOverview(open: true, monitorID: source.inputMonitorID())
         prefetchDesktopBackgrounds()
 
         progress = 1
@@ -125,7 +125,7 @@ final class OverviewCoordinator: OverviewPresenting {
         transitionStart = nil
         stopDisplayLink()
         finishTransition()
-        engine.setOverview(open: false, monitorID: nil)
+        source.setOverview(open: false, monitorID: nil)
     }
 
     func contextWillChange(on monitor: MonitorId) {
@@ -136,15 +136,15 @@ final class OverviewCoordinator: OverviewPresenting {
             panels[preview.sourceMonitor]?.resetTransientState()
             clearPlacementPreview()
         }
-        if let selection, engine.assignment(of: selection)?.monitor == monitor { self.selection = nil }
+        if let selection, source.assignment(of: selection)?.monitor == monitor { self.selection = nil }
         centeredWorkspaceID[monitor] = nil
     }
 
     public func workspaceChanged(monitorID: MonitorId) {
         guard isOpen else { return }
         rebuildPlans()
-        if let focused = engine.focusedWindowID, engine.catalog.records[focused] != nil,
-            selection == nil || engine.assignment(of: focused)?.monitor == monitorID {
+        if let focused = source.focusedWindowID, source.hasWindow(focused),
+            selection == nil || source.assignment(of: focused)?.monitor == monitorID {
             selection = focused
         }
         redrawAll()
@@ -168,7 +168,7 @@ final class OverviewCoordinator: OverviewPresenting {
     /// monitor when it still shows a card.
     private func reanchorSelection(on monitor: MonitorId?) {
         guard let current = selection, location(of: current) == nil else { return }
-        if let monitor, let focused = engine.store.activeWorkspace(for: monitor)?.state.focused,
+        if let monitor, let focused = source.activeWorkspace(on: monitor)?.state.focused,
             location(of: focused) != nil
         {
             selection = focused
@@ -180,8 +180,8 @@ final class OverviewCoordinator: OverviewPresenting {
     }
 
     private func firstWindow() -> WindowId? {
-        for monitor in engine.store.monitors {
-            if let workspace = engine.store.activeWorkspace(for: monitor.id),
+        for monitor in source.monitors {
+            if let workspace = source.activeWorkspace(on: monitor.id),
                 let id = workspace.state.focused ?? workspace.state.columns.first?.first
             {
                 return id
@@ -198,7 +198,7 @@ final class OverviewCoordinator: OverviewPresenting {
     }
 
     private func ensurePanels() {
-        let monitors = engine.store.monitors
+        let monitors = source.monitors
         let alive = Set(monitors.map(\.id))
         // Monitor frames are global-top coordinates with the primary display at the origin, so
         // its height converts them to AppKit's bottom-left space without asking AppKit.
@@ -330,9 +330,9 @@ final class OverviewCoordinator: OverviewPresenting {
 
     private func revealWhenContentReady(timedOut: Bool) {
         guard isOpen, panels.values.contains(where: { $0.alphaValue == 0 }) else { return }
-        let wanted = engine.capture.wanted
-        let ready = engine.capture.firstFrameWindowIDs()
-        let refused = engine.capture.imageRefused.intersection(wanted)
+        let wanted = source.captureWanted
+        let ready = source.captureReady()
+        let refused = source.captureRefused.intersection(wanted)
         let gate = OverviewAppearance.revealGateWanted(
             all: wanted,
             activeWorkspace: presentedActiveWorkspace(),
@@ -350,7 +350,7 @@ final class OverviewCoordinator: OverviewPresenting {
             panel.alphaValue = 1
             panel.ignoresMouseEvents = false
         }
-        let reveal = OverviewStatus.Reveal(
+        let reveal = OverviewReveal(
             monitor: openMonitorID ?? 0,
             afterMs: openedAt.map { (CFAbsoluteTimeGetCurrent() - $0) * 1000.0 } ?? 0,
             timedOut: timedOut,
@@ -369,7 +369,7 @@ final class OverviewCoordinator: OverviewPresenting {
 
     private func presentedActiveWorkspace() -> Set<WindowId>? {
         guard let monitor = openMonitorID,
-            let workspace = engine.store.activeWorkspace(for: monitor)
+            let workspace = source.activeWorkspace(on: monitor)
         else { return nil }
         return Set(workspace.state.columns.flatMap { $0 }).union(workspace.floating.keys)
     }
@@ -433,7 +433,7 @@ final class OverviewCoordinator: OverviewPresenting {
 
     struct MonitorPlan {
         let monitor: MonitorInfo
-        let workspaces: [Engine.OverviewWorkspace]
+        let workspaces: [OverviewWorkspace]
         let outputWidth: Double
         var finalPlan: OverviewPlan
     }
@@ -449,18 +449,18 @@ final class OverviewCoordinator: OverviewPresenting {
         plans.removeAll()
         let presented = openMonitorID
         sidebarLayout = presented.flatMap { id in
-            engine.store.monitor(with: id).map { monitor in
+            source.monitor(with: id).map { monitor in
                 OverviewModel.sidebarLayout(
                     panelWidth: monitor.frame.width,
                     panelHeight: monitor.frame.height,
                     sidebarFraction: OverviewModel.defaultSidebarFraction,
                     presented: id,
-                    monitors: engine.store.monitors
+                    monitors: source.monitors
                 )
             }
         } ?? OverviewModel.SidebarLayout(main: Box(), slices: [])
-        for monitor in engine.store.monitors {
-            guard let snapshot = engine.overviewWorkspaces(monitorID: monitor.id) else { continue }
+        for monitor in source.monitors {
+            guard let snapshot = source.overviewWorkspaces(monitorID: monitor.id) else { continue }
             let outputWidth = monitor.id == presented
                 ? sidebarLayout.main.width
                 : monitor.frame.width
@@ -469,7 +469,7 @@ final class OverviewCoordinator: OverviewPresenting {
                     x: 0,
                     y: 0,
                     width: workspace.contentWidth,
-                    height: engine.tilingArea(for: monitor).height
+                    height: source.tilingArea(for: monitor).height
                 )
             }
             let active = snapshot.workspaces.firstIndex { $0.active } ?? 0
@@ -494,7 +494,7 @@ final class OverviewCoordinator: OverviewPresenting {
     }
 
     func currentPlan(for monitorID: MonitorId) -> OverviewPlan? {
-        guard let base = plans[monitorID], let monitor = engine.store.monitor(with: monitorID) else {
+        guard let base = plans[monitorID], let monitor = source.monitor(with: monitorID) else {
             return nil
         }
         let origin = Self.centeredSlot(centeredWorkspaceID[monitorID], in: base.workspaces)
@@ -549,7 +549,7 @@ final class OverviewCoordinator: OverviewPresenting {
             guard let logical = workspace.tiledBoxes[id] ?? workspace.floatingBoxes[id] else { continue }
             let mapped = OverviewModel.mapContentBox(
                 card,
-                engine.tilingArea(for: monitorPlan.monitor).height,
+                source.tilingArea(for: monitorPlan.monitor).height,
                 workspace.contentWidth,
                 logical
             )
@@ -564,8 +564,7 @@ final class OverviewCoordinator: OverviewPresenting {
     }
 
     func desktopImage(for screen: NSScreen) -> CGImage? {
-        guard let request = engine.wallpaperCache.request(for: screen) else { return nil }
-        return engine.wallpaperCache.image(for: request)
+        source.desktopImage(for: screen)
     }
 
     private func prefetchDesktopBackgrounds() {
@@ -574,14 +573,14 @@ final class OverviewCoordinator: OverviewPresenting {
         }
     }
 
-    static func centeredSlot(_ stored: Int?, in cards: [Engine.OverviewWorkspace]) -> Int {
+    static func centeredSlot(_ stored: Int?, in cards: [OverviewWorkspace]) -> Int {
         if let stored, let index = cards.firstIndex(where: { $0.workspaceID == stored }) {
             return index
         }
         return cards.firstIndex { $0.active } ?? 0
     }
 
-    func centeredCardIndex(for monitorID: MonitorId, in cards: [Engine.OverviewWorkspace]) -> Int? {
+    func centeredCardIndex(for monitorID: MonitorId, in cards: [OverviewWorkspace]) -> Int? {
         let index = Self.centeredSlot(centeredWorkspaceID[monitorID], in: cards)
         return cards.isEmpty ? nil : index
     }
@@ -596,7 +595,7 @@ final class OverviewCoordinator: OverviewPresenting {
             close()
             return
         }
-        engine.commitOverviewSelection(id)
+        source.commitOverviewSelection(id)
         close()
     }
 
@@ -608,8 +607,8 @@ final class OverviewCoordinator: OverviewPresenting {
             close()
             return
         }
-        if card.workspaceID != engine.store.activeWorkspace(for: slot.owner)?.id {
-            engine.switchToWorkspace(target: .id(card.workspaceID), monitorID: slot.owner)
+        if card.workspaceID != source.activeWorkspace(on: slot.owner)?.id {
+            source.switchToWorkspace(id: card.workspaceID, monitorID: slot.owner)
         }
         close()
     }
@@ -703,7 +702,7 @@ final class OverviewCoordinator: OverviewPresenting {
     }
 
     private func isSelectableFloating(_ id: WindowId) -> Bool {
-        engine.catalog.records[id] != nil && engine.pinnedPlacements[id] == nil
+        source.hasWindow(id) && !source.isPinned(id)
     }
 
     private func location(of id: WindowId) -> (monitor: MonitorId, frame: Box)? {
@@ -763,7 +762,7 @@ final class OverviewCoordinator: OverviewPresenting {
             return ContentMapping(
                 card: card,
                 logical: logical,
-                height: engine.tilingArea(for: monitorPlan.monitor).height,
+                height: source.tilingArea(for: monitorPlan.monitor).height,
                 contentWidth: workspace.contentWidth
             )
         }
@@ -771,32 +770,32 @@ final class OverviewCoordinator: OverviewPresenting {
     }
 
     private func adjacentMonitor(of monitorID: MonitorId, horizontal: Int, vertical: Int) -> MonitorId? {
-        guard let source = engine.store.monitor(with: monitorID) else { return nil }
+        guard let origin = source.monitor(with: monitorID) else { return nil }
 
         var best: (MonitorId, Double)?
-        for candidate in engine.store.monitors where candidate.id != monitorID {
-            let verticallyAligned = source.frame.y < candidate.frame.y + candidate.frame.height
-                && candidate.frame.y < source.frame.y + source.frame.height
-            let horizontallyAligned = source.frame.x < candidate.frame.x + candidate.frame.width
-                && candidate.frame.x < source.frame.x + source.frame.width
+        for candidate in source.monitors where candidate.id != monitorID {
+            let verticallyAligned = origin.frame.y < candidate.frame.y + candidate.frame.height
+                && candidate.frame.y < origin.frame.y + origin.frame.height
+            let horizontallyAligned = origin.frame.x < candidate.frame.x + candidate.frame.width
+                && candidate.frame.x < origin.frame.x + origin.frame.width
 
-            if horizontal > 0, verticallyAligned, candidate.frame.x >= source.frame.x + source.frame.width - 1 {
-                let distance = candidate.frame.x - source.frame.x
+            if horizontal > 0, verticallyAligned, candidate.frame.x >= origin.frame.x + origin.frame.width - 1 {
+                let distance = candidate.frame.x - origin.frame.x
                 if best == nil || distance < best!.1 {
                     best = (candidate.id, distance)
                 }
-            } else if horizontal < 0, verticallyAligned, candidate.frame.x + candidate.frame.width <= source.frame.x + 1 {
-                let distance = source.frame.x - candidate.frame.x
+            } else if horizontal < 0, verticallyAligned, candidate.frame.x + candidate.frame.width <= origin.frame.x + 1 {
+                let distance = origin.frame.x - candidate.frame.x
                 if best == nil || distance < best!.1 {
                     best = (candidate.id, distance)
                 }
-            } else if vertical > 0, horizontallyAligned, candidate.frame.y >= source.frame.y + source.frame.height - 1 {
-                let distance = candidate.frame.y - source.frame.y
+            } else if vertical > 0, horizontallyAligned, candidate.frame.y >= origin.frame.y + origin.frame.height - 1 {
+                let distance = candidate.frame.y - origin.frame.y
                 if best == nil || distance < best!.1 {
                     best = (candidate.id, distance)
                 }
-            } else if vertical < 0, horizontallyAligned, candidate.frame.y + candidate.frame.height <= source.frame.y + 1 {
-                let distance = source.frame.y - candidate.frame.y
+            } else if vertical < 0, horizontallyAligned, candidate.frame.y + candidate.frame.height <= origin.frame.y + 1 {
+                let distance = origin.frame.y - candidate.frame.y
                 if best == nil || distance < best!.1 {
                     best = (candidate.id, distance)
                 }
@@ -848,60 +847,55 @@ final class OverviewCoordinator: OverviewPresenting {
         at point: Point,
         monitorID: MonitorId
     ) -> PlacementPreview? {
-        guard let record = engine.catalog.records[id] else { return nil }
-        guard let source = engine.assignment(of: id) else { return nil }
+        guard source.hasWindow(id), let origin = source.assignment(of: id) else { return nil }
         guard let slot = resolveSlot(at: point, monitorID: monitorID) else { return nil }
         let ownerID = slot.owner
-        guard let owner = engine.store.monitor(with: ownerID),
+        guard let owner = source.monitor(with: ownerID),
             let destination = plans[ownerID]?.workspaces.first(where: { $0.address == slot.address })
         else { return nil }
         let destinationIndex = destination.workspaceIndex
         let contentPoint = slot.contentPoint
-        let tiled = record.isTiled
+        let tiled = source.isTiled(id)
 
         var sourceState = WorkspaceState()
-        if tiled,
-            engine.store.workspaces(for: source.monitor).indices.contains(source.index)
-        {
+        if tiled, let originState = source.workspaceState(monitor: origin.monitor, index: origin.index) {
             sourceState = Model.planRemoval(
-                engine.store.workspaces(for: source.monitor)[source.index].state,
+                originState,
                 id,
-                policy: engine.modelPolicy(on: source.monitor)
+                policy: source.modelPolicy(on: origin.monitor)
             )
         }
 
         if !tiled {
+            guard let previewBox = source.floatingDropContentBox(
+                of: id, monitor: owner, contentPoint: contentPoint, contentWidth: destination.contentWidth
+            ) else { return nil }
             return PlacementPreview(
                 draggedID: id,
                 tiledDrag: false,
-                sourceMonitor: source.monitor,
-                sourceWorkspaceIndex: source.index,
+                sourceMonitor: origin.monitor,
+                sourceWorkspaceIndex: origin.index,
                 sourceState: sourceState,
                 destinationMonitor: ownerID,
                 destinationWorkspaceIndex: destinationIndex,
                 destinationState: WorkspaceState(),
-                previewBox: engine.floatingDropContentBox(
-                    for: record,
-                    monitor: owner,
-                    contentPoint: contentPoint,
-                    contentWidth: destination.contentWidth
-                )
+                previewBox: previewBox
             )
         }
 
-        guard let plannedState = engine.planOverviewDrop(
+        guard let plannedState = source.planOverviewDrop(
             id: id,
             into: slot.address,
             contentPoint: contentPoint
         ) else { return nil }
-        let geometry = engine.layoutGeometry(plannedState, monitor: owner)
+        let geometry = source.layoutGeometry(plannedState, monitor: owner)
         guard let previewBox = geometry.boxes[id] else { return nil }
 
         return PlacementPreview(
             draggedID: id,
             tiledDrag: true,
-            sourceMonitor: source.monitor,
-            sourceWorkspaceIndex: source.index,
+            sourceMonitor: origin.monitor,
+            sourceWorkspaceIndex: origin.index,
             sourceState: sourceState,
             destinationMonitor: ownerID,
             destinationWorkspaceIndex: destinationIndex,
@@ -925,16 +919,16 @@ final class OverviewCoordinator: OverviewPresenting {
     }
 
     func activePreviewID(for monitorID: MonitorId) -> WindowId? {
-        let monitorActiveFocused = engine.store.activeWorkspace(for: monitorID)?.state.focused
-        guard let monitor = engine.store.monitor(with: monitorID),
-            let pointer = engine.pointerLocation(),
+        let monitorActiveFocused = source.activeWorkspace(on: monitorID)?.state.focused
+        guard let monitor = source.monitor(with: monitorID),
+            let pointer = source.pointerLocation(),
             monitor.frame.contains(pointer)
         else {
             return Self.activePreviewDecision(
                 pointerOnMonitor: false,
                 hovered: nil,
                 monitorActiveFocused: monitorActiveFocused,
-                globalFocused: engine.focusedWindowID
+                globalFocused: source.focusedWindowID
             )
         }
         let local = Point(x: pointer.x - monitor.frame.x, y: pointer.y - monitor.frame.y)
@@ -947,13 +941,13 @@ final class OverviewCoordinator: OverviewPresenting {
             hoveredOwner = slot.owner
             hovered = windowInWorkspace(at: slot.contentPoint, workspace: workspace)
         }
-        let fallback = hoveredOwner.flatMap { engine.store.activeWorkspace(for: $0)?.state.focused }
+        let fallback = hoveredOwner.flatMap { source.activeWorkspace(on: $0)?.state.focused }
             ?? monitorActiveFocused
         return Self.activePreviewDecision(
             pointerOnMonitor: true,
             hovered: hovered,
             monitorActiveFocused: fallback,
-            globalFocused: engine.focusedWindowID
+            globalFocused: source.focusedWindowID
         )
     }
 
@@ -992,7 +986,7 @@ final class OverviewCoordinator: OverviewPresenting {
             if card.contains(point) {
                 if let content = OverviewModel.unmapContentPoint(
                     card,
-                    engine.tilingArea(for: monitorPlan.monitor).height,
+                    source.tilingArea(for: monitorPlan.monitor).height,
                     workspace.contentWidth,
                     point
                 ) {
@@ -1004,7 +998,7 @@ final class OverviewCoordinator: OverviewPresenting {
         return nil
     }
 
-    func windowInWorkspace(at content: Point, workspace: Engine.OverviewWorkspace) -> WindowId? {
+    func windowInWorkspace(at content: Point, workspace: OverviewWorkspace) -> WindowId? {
         for (id, box) in workspace.floatingBoxes where isSelectableFloating(id) {
             if box.contains(content) { return id }
         }
@@ -1032,7 +1026,7 @@ final class OverviewCoordinator: OverviewPresenting {
         Trace.log("overview drop begin id=\(id) point=(\(Int(point.x)),\(Int(point.y)))")
         clearPlacementPreview()
         guard let slot = resolveSlot(at: point, monitorID: monitorID) else { return }
-        engine.overviewDrop(id: id, into: slot.address, contentPoint: slot.contentPoint)
+        source.overviewDrop(id: id, into: slot.address, contentPoint: slot.contentPoint)
         rebuildPlans()
         redrawAll()
         Trace.log("overview drop end id=\(id)")
@@ -1194,9 +1188,9 @@ final class OverlayView: NSView {
             let frame = coordinator.frameInOverview(id: selection)
         {
             OverviewAppearance.drawBorder(
-                coordinator.engine.config.border,
+                coordinator.source.border,
                 active: true,
-                radius: coordinator.engine.cornerRadius(for: selection),
+                radius: coordinator.source.cornerRadius(for: selection),
                 scale: coordinator.overviewScale(for: selection),
                 in: context,
                 rect: CGRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height)
@@ -1212,7 +1206,7 @@ final class OverlayView: NSView {
                 width: size.width,
                 height: size.height
             )
-            let dragged = coordinator.engine.capture.capture(for: dragWindowID)
+            let dragged = coordinator.source.capture(of: dragWindowID)
             if let dragged, dragged.image() != nil {
                 dragged.withImage { image in
                     context.saveGState()
@@ -1232,9 +1226,9 @@ final class OverlayView: NSView {
                 context.fill(ghostRect)
             }
             OverviewAppearance.drawBorder(
-                coordinator.engine.config.border,
+                coordinator.source.border,
                 active: true,
-                radius: coordinator.engine.cornerRadius(for: dragWindowID),
+                radius: coordinator.source.cornerRadius(for: dragWindowID),
                 scale: coordinator.overviewScale(for: dragWindowID),
                 in: context,
                 rect: ghostRect
@@ -1264,7 +1258,7 @@ final class OverlayView: NSView {
         )
         let path = CGPath(roundedRect: frame, cornerWidth: 10, cornerHeight: 10, transform: nil)
         let fill: NSColor
-        if let c = Config.rgbaHex(coordinator.engine.config.overviewSidebarBackground) {
+        if let c = Config.rgbaHex(coordinator.source.sidebarBackground) {
             fill = NSColor(
                 srgbRed: CGFloat(c.red),
                 green: CGFloat(c.green),
@@ -1285,7 +1279,7 @@ final class OverlayView: NSView {
         context.addPath(path)
         context.strokePath()
 
-        let ordinal = (coordinator.engine.store.monitors.firstIndex { $0.id == slice.monitor.id } ?? 0) + 1
+        let ordinal = (coordinator.source.monitors.firstIndex { $0.id == slice.monitor.id } ?? 0) + 1
         let label = "Display \(ordinal)" as NSString
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
@@ -1329,23 +1323,23 @@ final class OverlayView: NSView {
     }
 
     private func drawWindows(
-        workspace: Engine.OverviewWorkspace,
+        workspace: OverviewWorkspace,
         index: Int,
         card: Box,
         plan: OverviewCoordinator.MonitorPlan,
         context: CGContext
     ) {
         guard let coordinator else { return }
-        let height = coordinator.engine.tilingArea(for: plan.monitor).height
+        let height = coordinator.source.tilingArea(for: plan.monitor).height
         let plannedContentWidth = { (geometry: Geometry) -> Double in
-            max(geometry.contentWidth, coordinator.engine.tilingArea(for: plan.monitor).width)
+            max(geometry.contentWidth, coordinator.source.tilingArea(for: plan.monitor).width)
         }
 
         func drawBox(_ logical: Box, id: WindowId, contentWidth: Double) {
             let mapped = OverviewModel.mapContentBox(card, height, contentWidth, logical)
             let rect = CGRect(x: mapped.x, y: mapped.y, width: mapped.width, height: mapped.height)
 
-            let capture = coordinator.engine.capture.capture(for: id)
+            let capture = coordinator.source.capture(of: id)
             if let capture, capture.image() != nil {
                 capture.withImage { image in
                     context.saveGState()
@@ -1364,9 +1358,9 @@ final class OverlayView: NSView {
                 context.fill(rect)
             }
             OverviewAppearance.drawBorder(
-                coordinator.engine.config.border,
+                coordinator.source.border,
                 active: coordinator.activePreviewID(for: plan.monitor.id) == id,
-                radius: coordinator.engine.cornerRadius(for: id),
+                radius: coordinator.source.cornerRadius(for: id),
                 scale: logical.width > 0 ? mapped.width / logical.width : 1,
                 in: context,
                 rect: rect
@@ -1376,7 +1370,7 @@ final class OverlayView: NSView {
         func drawPreviewFrame(_ logical: Box, contentWidth: Double) {
             let mapped = OverviewModel.mapContentBox(card, height, contentWidth, logical)
             let rect = CGRect(x: mapped.x, y: mapped.y, width: mapped.width, height: mapped.height)
-            let accent = OverviewAppearance.color(coordinator.engine.config.border.activeColor)
+            let accent = OverviewAppearance.color(coordinator.source.border.activeColor)
                 ?? .controlAccentColor
             context.setFillColor(accent.withAlphaComponent(0.16).cgColor)
             context.fill(rect)
@@ -1406,11 +1400,11 @@ final class OverlayView: NSView {
             excluding excluded: WindowId?,
             contentWidth: Double
         ) {
-            guard let pinned = coordinator.engine.pinnedFrame(monitor: monitor.id, workspaceIndex: workspaceIndex),
+            guard let pinned = coordinator.source.pinnedFrame(monitor: monitor.id, workspaceIndex: workspaceIndex),
                 pinned.pin.window != excluded
             else { return }
-            let box = Engine.contentBox(
-                of: pinned.frame, in: coordinator.engine.tilingArea(for: monitor), viewport: viewport)
+            let box = OverviewModel.contentBox(
+                of: pinned.frame, in: coordinator.source.tilingArea(for: monitor), viewport: viewport)
             drawBox(box, id: pinned.pin.window, contentWidth: contentWidth)
         }
 
@@ -1419,12 +1413,12 @@ final class OverlayView: NSView {
                 && preview.destinationWorkspaceIndex == workspace.workspaceIndex
             let isSource = preview.sourceMonitor == plan.monitor.id
                 && preview.sourceWorkspaceIndex == workspace.workspaceIndex
-            let engine = coordinator.engine
+            let source = coordinator.source
 
             if isDestination, preview.tiledDrag {
-                let geometry = engine.layoutGeometry(preview.destinationState, monitor: plan.monitor)
+                let geometry = source.layoutGeometry(preview.destinationState, monitor: plan.monitor)
                 let contentWidth = plannedContentWidth(geometry)
-                let destinationPinned = engine.layoutPin(
+                let destinationPinned = source.layoutPin(
                     monitor: plan.monitor.id,
                     workspaceIndex: workspace.workspaceIndex
                 )?.window
@@ -1453,9 +1447,9 @@ final class OverlayView: NSView {
                 return
             }
             if isSource, preview.tiledDrag {
-                let geometry = engine.layoutGeometry(preview.sourceState, monitor: plan.monitor)
+                let geometry = source.layoutGeometry(preview.sourceState, monitor: plan.monitor)
                 let contentWidth = plannedContentWidth(geometry)
-                let sourcePinned = engine.layoutPin(
+                let sourcePinned = source.layoutPin(
                     monitor: plan.monitor.id,
                     workspaceIndex: workspace.workspaceIndex
                 )?.window

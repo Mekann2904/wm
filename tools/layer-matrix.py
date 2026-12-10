@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import importlib.util
+import io
 import os
 import shutil
 import subprocess
@@ -38,12 +39,14 @@ No file of the core names a plugin.
 
 The gate fails on a core file without a row, on a violation the baseline does
 not hold, on a count above the baseline, and on a count below the baseline
-(lower it with --write-baseline). --write-baseline writes the current counts.
+(lower it with --write-baseline). --write-baseline lowers the held counts to the current
+ones and drops the lines that no longer violate; it refuses to hold a new or a grown
+violation: that is a decision, recorded as a line written by hand with its reason.
 
   --xref DIR          read xref-symbol-edges.tsv from this directory
   --table FILE        the layer table (default tools/core-layers.tsv)
   --baseline FILE     the held violations (default tools/layer-matrix-baseline.tsv)
-  --write-baseline    write the baseline from the current counts
+  --write-baseline    lower the baseline to the current counts; never holds a new violation
   --self-test         check the gate on a fixture table and edges
 
 Exit status is 0 when the gate passes and 1 when it rejects.
@@ -153,6 +156,22 @@ def write_baseline(path, violations):
             handle.write("%s\t%s\t%d\n" % (from_file, to_layer, count))
 
 
+def lower_baseline(out, path, violations, held, table):
+    """Writes the current counts, unless one of them is a violation the baseline does not hold
+    or holds smaller: the ratchet only ever tightens by a write."""
+    refused = [problem for problem in compare(violations, held, table)
+               if problem.startswith(("new violation", "grew"))]
+    if refused:
+        for problem in refused:
+            out.write(problem + "\n")
+        out.write("baseline not written: hold a new or grown violation by hand, with its reason; "
+                  "then lower the rest\n")
+        return 1
+    write_baseline(path, violations)
+    out.write("baseline written: %s\n" % os.path.relpath(path, os.path.dirname(TOOLS) or "."))
+    return 0
+
+
 def compare(violations, held, table):
     problems = []
     for key in sorted(set(violations) | set(held)):
@@ -194,9 +213,7 @@ def gate(out, root, table_path, baseline_path, xref, write):
     out.write(render(matrix, table, described))
     out.write("violations: %d files-layers, %d refs\n" % (len(violations), sum(violations.values())))
     if write:
-        write_baseline(baseline_path, violations)
-        out.write("baseline written: %s\n" % os.path.relpath(baseline_path, root))
-        return 0
+        return lower_baseline(out, baseline_path, violations, load_baseline(baseline_path), table)
     problems = compare(violations, load_baseline(baseline_path), table)
     for problem in problems:
         out.write(problem + "\n")
@@ -284,6 +301,21 @@ def self_test(root):
     shrank = dict(held)
     shrank[("Sources/WmCore/Kernel.swift", "L4")] = 41
     expect("a drop asks for a lower baseline", any("shrank" in problem for problem in compare(violations, shrank, table)))
+    report = io.StringIO()
+    before = open(baseline_path, encoding="utf-8").read()
+    expect("a write beside a new violation is refused", lower_baseline(report, baseline_path, violations, load_baseline(baseline_path), table) == 1
+           and "not written" in report.getvalue()
+           and open(baseline_path, encoding="utf-8").read() == before)
+    lowered = {**held, ("Sources/WmCore/Kernel.swift", "L4"): 41, ("Sources/WmCore/Gone.swift", "L4"): 1}
+    lower_path = write("lower.tsv", "from_file\tto_layer\tcount\n" + "".join(
+        "%s\t%s\t%d\n" % (k[0], k[1], v) for k, v in sorted(lowered.items())))
+    report = io.StringIO()
+    after = lower_baseline(report, lower_path, violations, lowered, table)
+    written = load_baseline(lower_path)
+    expect("a write lowers the held counts and drops a line that no longer violates", after == 0
+           and written[("Sources/WmCore/Kernel.swift", "L4")] == 40
+           and written[("Sources/WmCore/Feature.swift", "L5")] == 1
+           and ("Sources/WmCore/Gone.swift", "L4") not in written)
     stale = dict(held)
     stale[("Sources/WmCore/Gone.swift", "L4")] = 1
     expect("a row of a file outside the table is refused", any("Gone" in problem for problem in compare(violations, stale, table)))

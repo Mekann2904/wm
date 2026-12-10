@@ -65,6 +65,24 @@ WmCore	Contract	plugin	init	LayoutPin.init	public init(window: WindowId, solitar
 WmCore	Contract	plugin	let	LayoutPin.releasedByPan	public let releasedByPan: Bool
 WmCore	Contract	plugin	let	LayoutPin.solitary	public let solitary: Bool
 WmCore	Contract	plugin	let	LayoutPin.window	public let window: WindowId
+WmCore	Contract	plugin	type	OverviewReveal	public struct OverviewReveal: Codable
+WmCore	Contract	plugin	var	OverviewReveal.activeReady	public var activeReady: Int
+WmCore	Contract	plugin	var	OverviewReveal.activeTotal	public var activeTotal: Int
+WmCore	Contract	plugin	var	OverviewReveal.afterMs	public var afterMs: Double
+WmCore	Contract	plugin	var	OverviewReveal.monitor	public var monitor: MonitorId
+WmCore	Contract	plugin	var	OverviewReveal.ready	public var ready: Int
+WmCore	Contract	plugin	var	OverviewReveal.timedOut	public var timedOut: Bool
+WmCore	Contract	plugin	var	OverviewReveal.wanted	public var wanted: Int
+WmCore	Contract	plugin	type	OverviewWorkspace	public struct OverviewWorkspace
+WmCore	Contract	plugin	let	OverviewWorkspace.active	public let active: Bool
+WmCore	Contract	plugin	let	OverviewWorkspace.address	public let address: WorkspaceAddress
+WmCore	Contract	plugin	let	OverviewWorkspace.contentWidth	public let contentWidth: Double
+WmCore	Contract	plugin	let	OverviewWorkspace.floatingBoxes	public let floatingBoxes: [WindowId: Box]
+WmCore	Contract	plugin	init	OverviewWorkspace.init	public init(workspaceIndex: Int, address: WorkspaceAddress? = nil, workspaceID: Int, active: Bool, pinned: WindowId?, tiledBoxes: [WindowId: Box], floatingBoxes: [WindowId: Box], contentWidth: Double)
+WmCore	Contract	plugin	let	OverviewWorkspace.pinned	public let pinned: WindowId?
+WmCore	Contract	plugin	let	OverviewWorkspace.tiledBoxes	public let tiledBoxes: [WindowId: Box]
+WmCore	Contract	plugin	let	OverviewWorkspace.workspaceID	public let workspaceID: Int
+WmCore	Contract	plugin	let	OverviewWorkspace.workspaceIndex	public let workspaceIndex: Int
 WmCore	Contract	plugin	type	ParkCorner	public enum ParkCorner
 WmCore	Contract	plugin	func	ParkCorner.parkingCorner	public static func parkingCorner(for monitor: MonitorInfo, monitors: [MonitorInfo]) -> ParkCorner
 WmCore	Contract	plugin	type	PluginChordSpec	public struct PluginChordSpec
@@ -242,17 +260,9 @@ WmCore	Contract	plugin	func	WmPlugin.stop	func stop()
 WmCore	Daemon	cli	type	App	public enum App
 WmCore	Daemon	cli	func	App.runDaemon	public static func runDaemon(configPath: String, lockPath: String, plugins: PluginTable)
 WmCore	Engine	plugin	type	OverviewStatus	public struct OverviewStatus: Codable
-WmCore	Engine	plugin	type	OverviewStatus.Reveal	public struct Reveal: Codable
-WmCore	Engine	plugin	var	OverviewStatus.Reveal.activeReady	public var activeReady: Int
-WmCore	Engine	plugin	var	OverviewStatus.Reveal.activeTotal	public var activeTotal: Int
-WmCore	Engine	plugin	var	OverviewStatus.Reveal.afterMs	public var afterMs: Double
-WmCore	Engine	plugin	var	OverviewStatus.Reveal.monitor	public var monitor: MonitorId
-WmCore	Engine	plugin	var	OverviewStatus.Reveal.ready	public var ready: Int
-WmCore	Engine	plugin	var	OverviewStatus.Reveal.timedOut	public var timedOut: Bool
-WmCore	Engine	plugin	var	OverviewStatus.Reveal.wanted	public var wanted: Int
 WmCore	Engine	plugin	var	OverviewStatus.captures	public var captures: [CaptureStatus]
 WmCore	Engine	plugin	var	OverviewStatus.openMs	public var openMs: Double?
-WmCore	Engine	plugin	var	OverviewStatus.reveal	public var reveal: Reveal?
+WmCore	Engine	plugin	var	OverviewStatus.reveal	public var reveal: OverviewReveal?
 WmCore	Model	plugin	type	AuditFinding	public struct AuditFinding: Equatable, CustomStringConvertible
 WmCore	Model	plugin	let	AuditFinding.column	public let column: Int?
 WmCore	Model	plugin	var	AuditFinding.description	public var description: String
@@ -609,7 +619,7 @@ WmCore	Windows	plugin	func	AXKernel.windowID	public static func windowID(of elem
 WmCore	Windows	plugin	func	AXKernel.windowIDIfWindow	public static func windowIDIfWindow(_ element: AXUIElement) -> WindowId?
 WmCore	Windows	plugin	func	AXKernel.windowList	public static func windowList() -> [CGWindowSnapshot]?
 WmCore	Windows	plugin	type	CaptureManager	public final class CaptureManager
-WmCore	Windows	plugin	type	CaptureManager.WindowCapture	public final class WindowCapture
+WmCore	Windows	plugin	type	CaptureManager.WindowCapture	public final class WindowCapture: OverviewCapture
 WmCore	Windows	plugin	func	CaptureManager.WindowCapture.image	public func image() -> CGImage?
 WmCore	Windows	plugin	var	CaptureManager.authorized	public static var authorized: Bool
 WmCore	Windows	plugin	func	CaptureManager.capture	public func capture(for id: WindowId) -> WindowCapture?

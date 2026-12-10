@@ -203,7 +203,7 @@ extension SelfTest {
                             frame: Box(x: 1000, y: 0, width: 1000, height: 800))
         let engine = Self.isolatedEngine(config: Config(), monitors: [a, b])
         engine.readPointerLocation = { Point(x: 500, y: 400) }
-        let coordinator = OverviewCoordinator(engine: engine)
+        let coordinator = OverviewCoordinator(source: engine)
         engine.overlay = coordinator
         coordinator.open()
         check(coordinator.isOpen && coordinator.openMonitorID == a.id, "fixture opens the overview presenting on the primary")
@@ -230,7 +230,7 @@ extension SelfTest {
             }
         }
         engine.readPointerLocation = { pointer }
-        let coordinator = OverviewCoordinator(engine: engine)
+        let coordinator = OverviewCoordinator(source: engine)
         engine.overlay = coordinator
         return (engine, coordinator)
     }
@@ -308,8 +308,8 @@ extension SelfTest {
     }
 
     mutating func overviewCenteredSlotSurvivesPrune() {
-        func card(_ id: Int, active: Bool = false) -> Engine.OverviewWorkspace {
-            Engine.OverviewWorkspace(
+        func card(_ id: Int, active: Bool = false) -> OverviewWorkspace {
+            OverviewWorkspace(
                 workspaceIndex: id, workspaceID: id, active: active,
                 pinned: nil, tiledBoxes: [:], floatingBoxes: [:],
                 contentWidth: 1000

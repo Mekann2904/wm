@@ -89,7 +89,7 @@ rec {
               for file in "$bare"/bin/*; do
                 name="$(basename "$file")"
                 if [ "$name" = "${program}" ]; then
-                  makeWrapper "$file" "$out/bin/${program}" --add-flags "--config $out/${configFile}"
+                  makeWrapper "$file" "$out/bin/${program}" --set-default WM_CONFIG "$out/${configFile}"
                 else
                   ln -s "$file" "$out/bin/$name"
                 fi
@@ -98,6 +98,34 @@ rec {
               # set that names a section no linked plugin claims, or a bind to a command this
               # build does not have, does not build.
               "$out/bin/${program}" check-config
+              # The wrapper supplies this file as the default. An explicit --config at the
+              # front wins; a --config after the command, a second one, or one without a path
+              # is refused with the usage and 2.
+              status=0
+              "$out/bin/${program}" --config /no/such/config.toml check-config > late-probe.log 2>&1 || status=$?
+              if [ "$status" != 1 ] || ! grep -q 'there is no file at /no/such/config.toml' late-probe.log; then
+                echo "an explicit --config does not win over the package's configuration"
+                cat late-probe.log
+                exit 1
+              fi
+              for line in "check-config --config /no/such/config.toml" \
+                          "--config /no/such/config.toml --config /no/such/config.toml check-config"; do
+                status=0
+                "$out/bin/${program}" $line > late-probe.log 2>&1 || status=$?
+                if [ "$status" != 2 ]; then
+                  echo "wm $line is not refused with 2"
+                  cat late-probe.log
+                  exit 1
+                fi
+              done
+              printf '[plugin.nobody]\nwidth = 3\n' > negative.toml
+              status=0
+              "$out/bin/${program}" --config "$PWD/negative.toml" check-config > late-probe.log 2>&1 || status=$?
+              if [ "$status" != 1 ] || ! grep -qF 'section [plugin.nobody] belongs to no installed plugin' late-probe.log; then
+                echo "a configuration with an issue passes check-config through the wrapper"
+                cat late-probe.log
+                exit 1
+              fi
             '';
         cells = {
           minimal = mkProfile { plugins = [ ]; };

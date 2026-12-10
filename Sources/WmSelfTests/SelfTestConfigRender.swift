@@ -146,11 +146,19 @@ extension SelfTest {
             Invocation.parse(["--config"], defaultConfigPath: "/default") == nil,
             "--config without a path is refused"
         )
-        let late = Invocation.parse(["status", "--config", "/x"], defaultConfigPath: "/default")
         check(
-            late == Invocation(configPath: "/default", arguments: ["status", "--config", "/x"])
-                && CommandRegistry().parse(late?.arguments ?? []) == nil,
-            "--config is read in first position only: later it stays an ordinary word, which a command that takes no word refuses"
+            Invocation.parse(["status", "--config", "/x"], defaultConfigPath: "/default") == nil
+                && Invocation.parse(["daemon", "--config", "/x"], defaultConfigPath: "/default") == nil
+                && Invocation.parse(["--config", "/a", "--config", "/b", "daemon"], defaultConfigPath: "/default") == nil
+                && Invocation.parse(["--config", "/a", "daemon", "--config"], defaultConfigPath: "/default") == nil,
+            "a --config after the command, a second one, or one without a path is refused, wherever it stands"
+        )
+        check(
+            Invocation.parse(["focus", "left"], defaultConfigPath: "/default")
+                == Invocation(configPath: "/default", arguments: ["focus", "left"])
+                && Invocation.parse(["--config", "", "daemon"], defaultConfigPath: "/default")
+                == Invocation(configPath: "", arguments: ["daemon"]),
+            "a command line without --config keeps its words, and an empty path is a path the caller reports"
         )
     }
 }

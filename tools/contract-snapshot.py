@@ -41,6 +41,7 @@ CHECKS = [
     ("--config MISSING check-config", ["--config", "$MISSING", "check-config"]),
     ("check-config --config MISSING", ["check-config", "--config", "$MISSING"]),
     ("--config", ["--config"]),
+    ("--config EMPTY --config EMPTY check-config", ["--config", "$EMPTY", "--config", "$EMPTY", "check-config"]),
     ("status extra", ["status", "extra"]),
     ("panel on off", ["panel", "on", "off"]),
 ]

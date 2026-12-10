@@ -2,7 +2,10 @@ import AppKit
 import Foundation
 @testable import WmCore
 
-private let configPath = NSHomeDirectory() + "/.config/mac-overflow-overview/config.toml"
+/// The configuration without `--config PATH`: the file a package's wrapper names in
+/// `WM_CONFIG`, else the file of the home directory. `--config PATH` at the front wins.
+private let configPath = ProcessInfo.processInfo.environment["WM_CONFIG"]
+    ?? NSHomeDirectory() + "/.config/mac-overflow-overview/config.toml"
 private let lockPath = NSHomeDirectory() + "/Library/Application Support/mac-overflow-overview/primary.lock"
 private let hasBar = InstalledBar.host != nil
 

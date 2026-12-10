@@ -28,7 +28,7 @@ home.checks = [ profile.checks.matrix profile.checks.deployment ];
 
 | Profile | Content |
 |---|---|
-| `package` | What a deployment installs. Without `settings` it is the build output. With `settings` it is an output that carries `share/wm/config.toml`, whose `bin/wm` is a wrapper that starts the binary with `--config <the store path of config.toml>` first, and whose build runs `wm check-config` on that file. Its `passthru` holds `bare` and `config`. |
+| `package` | What a deployment installs. Without `settings` it is the build output. With `settings` it is an output that carries `share/wm/config.toml`, whose `bin/wm` is a wrapper that names that file in `WM_CONFIG` as the default configuration, and whose build runs `wm check-config` on it. Its `passthru` holds `bare` and `config`. |
 | `bare` | The compiled build output. One derivation for every `settings`: a settings change rebuilds `config` and `package`, never the Swift build. |
 | `config` | The store file `settings` render to, or `null`. `settings = null` installs no configuration; `settings = { }` installs an empty one and checks it. |
 | `checks.deployment` | `package` itself. Built from one value, the installed package and the checked package are one derivation. |
@@ -101,7 +101,7 @@ One table holds the commands of a build: the core commands, and the commands the
 
 Plugin commands are `<plugin>:<verb>`, as in `wallpaper:toggle` and `launcher:double-tap`. Core command names contain no `:`. `fullscreen`, `zen` and `measure-corners` moved from the core to plugins and keep their names without `:`. Drop the plugin from `plugins`, and its command becomes `unknown command`.
 
-Every command takes `--config PATH` as its first two arguments. Only `daemon`, `bar` and `check-config` read `PATH`. `--config` is read only at the front. `--config` without `PATH` prints the usage line to stderr and exits with 2.
+Every command takes `--config PATH` as its first two arguments. Only `daemon`, `bar` and `check-config` read `PATH`. It stands at the front, once: after the command, a second time, or without `PATH`, the usage goes to stderr and the exit is 2. Without it the file is the one `WM_CONFIG` names, else the one of the home directory.
 
 `wm grid` turns tiling off for the workspace of the display under the pointer. Every window of the layout takes one size and stacks in a cascade from the top-left, so the switch is visible; after that each window floats where you put it, as on a plain Mac, and the layout waits in `state.json` with its order. The next `wm grid` brings that layout back, and a window opened while the grid was off becomes a column at the end. Off the grid a window may hang past any display edge, as long as a 24-point strip of it stays on the display. `fullscreen` and `zen` work on a free window as they do on a column, and either chord again brings the free frames back. Bind it to Caps Lock in `[binds]`:
 
@@ -116,11 +116,11 @@ The daemon uses `~/Library/Application Support/mac-overflow-overview/`:
 - `state.json`: the workspace state. The daemon saves and restores it.
 - `daemon.log`: the stderr redirect, up to 4 MB
 - `trace.log`: the latency of the AX writes. Enable it with an empty file named `trace.enabled`. It keeps 3 generations of 8 MB.
-- The configuration: the `config.toml` that the nix wrapper passes with `--config`. Without `--config`, `~/.config/mac-overflow-overview/config.toml` (for development)
+- The configuration: the `config.toml` of `--config`, else of `WM_CONFIG`, else `~/.config/mac-overflow-overview/config.toml` (for development)
 
 ## Configuration keys
 
-The table lists each key, the field the key writes, and the number of product files that read that field. `*` marks an entry that accepts the whole section. `python3 tools/readme-tables.py --write --config DIR` regenerates it from the output of `tools/config-usage.py --out DIR`.
+The table lists each key, the field the key writes, and the number of product files that read that field. `*` marks an entry that accepts the whole section.
 
 <!-- config-keys -->
 | Key | Field | Files that read it |
@@ -196,7 +196,7 @@ Nix evaluates every option before the build. An unknown key fails with ``The opt
 
 The build of a `settings` package runs `wm check-config` on the rendered `config.toml`. A `binds` entry that names a command the build does not have (a plugin missing from `plugins`), or a `plugin.<name>` section of a plugin that is not linked, fails the build. `check-config` judges the core keys, the binds and which plugin sections exist. It does not judge the keys inside `[plugin.<name>]`: a plugin reads them itself at start and reports the ones it did not read.
 
-The wrapper puts `--config` at the front of every command line. A changed setting applies from the next daemon start. A running daemon keeps the `config.toml` it read at start, so a switch means a restart.
+The wrapper's `WM_CONFIG` is the default, so `wm --config /other/file daemon` starts on that file. A changed setting applies from the next daemon start. A running daemon keeps the `config.toml` it read at start, so a switch means a restart.
 
 ## Keyboard shortcuts
 

@@ -45,8 +45,9 @@ check-config:
 check-config	1	[wm] config: there is no file at $HOME/.config/mac-overflow-overview/config.toml
 --config EMPTY check-config	1	[wm] config: there is no file at $EMPTY
 --config MISSING check-config	1	[wm] config: there is no file at $MISSING
-check-config --config MISSING	1	[wm] config: there is no file at $HOME/.config/mac-overflow-overview/config.toml
+check-config --config MISSING	2	usage: wm [--config PATH] [daemon | check-config | <command> ...]
 --config	2	usage: wm [--config PATH] [daemon | check-config | <command> ...]
+--config EMPTY --config EMPTY check-config	2	usage: wm [--config PATH] [daemon | check-config | <command> ...]
 status extra	2	usage: wm [--config PATH] [daemon | check-config | <command> ...] | status takes no argument |  | commands: |   status |   focus <left|right|up|down|window-id> |   close |   workspace <next|prev|N> [--monitor DISPLAY_ID] |   move <left|right|up|down> |   move-node-to-workspace <N|next|prev> [--follow] |   pan <+N|-N> |   columns <2|3|4|next|prev> [--monitor DISPLAY_ID] |   grid [toggle|on|off] [--monitor DISPLAY_ID] |   panel <toggle|on|off|next|prev> |   prepare-restart |   reload-config
 panel on off	2	usage: wm [--config PATH] [daemon | check-config | <command> ...] | panel takes one argument |  | commands: |   status |   focus <left|right|up|down|window-id> |   close |   workspace <next|prev|N> [--monitor DISPLAY_ID] |   move <left|right|up|down> |   move-node-to-workspace <N|next|prev> [--follow] |   pan <+N|-N> |   columns <2|3|4|next|prev> [--monitor DISPLAY_ID] |   grid [toggle|on|off] [--monitor DISPLAY_ID] |   panel <toggle|on|off|next|prev> |   prepare-restart |   reload-config
 [default]
@@ -109,8 +110,9 @@ check-config:
 check-config	1	[wm] config: there is no file at $HOME/.config/mac-overflow-overview/config.toml
 --config EMPTY check-config	1	[wm] config: there is no file at $EMPTY
 --config MISSING check-config	1	[wm] config: there is no file at $MISSING
-check-config --config MISSING	1	[wm] config: there is no file at $HOME/.config/mac-overflow-overview/config.toml
+check-config --config MISSING	2	usage: wm [--config PATH] [daemon | bar | check-config | <command> ...]
 --config	2	usage: wm [--config PATH] [daemon | bar | check-config | <command> ...]
+--config EMPTY --config EMPTY check-config	2	usage: wm [--config PATH] [daemon | bar | check-config | <command> ...]
 status extra	2	usage: wm [--config PATH] [daemon | bar | check-config | <command> ...] | status takes no argument |  | commands: |   status |   focus <left|right|up|down|window-id> |   close |   workspace <next|prev|N> [--monitor DISPLAY_ID] |   move <left|right|up|down> |   move-node-to-workspace <N|next|prev> [--follow] |   pan <+N|-N> |   columns <2|3|4|next|prev> [--monitor DISPLAY_ID] |   grid [toggle|on|off] [--monitor DISPLAY_ID] |   panel <toggle|on|off|next|prev> |   prepare-restart |   reload-config |   measure-corners |   launcher:double-tap |   launcher:triple-tap |   fullscreen [toggle|on|off] |   overview <toggle|on|off> |   wallpaper:toggle |   wallpaper:on |   wallpaper:off |   zen [toggle|on|off|swap window-id]
 panel on off	2	usage: wm [--config PATH] [daemon | bar | check-config | <command> ...] | panel takes one argument |  | commands: |   status |   focus <left|right|up|down|window-id> |   close |   workspace <next|prev|N> [--monitor DISPLAY_ID] |   move <left|right|up|down> |   move-node-to-workspace <N|next|prev> [--follow] |   pan <+N|-N> |   columns <2|3|4|next|prev> [--monitor DISPLAY_ID] |   grid [toggle|on|off] [--monitor DISPLAY_ID] |   panel <toggle|on|off|next|prev> |   prepare-restart |   reload-config |   measure-corners |   launcher:double-tap |   launcher:triple-tap |   fullscreen [toggle|on|off] |   overview <toggle|on|off> |   wallpaper:toggle |   wallpaper:on |   wallpaper:off |   zen [toggle|on|off|swap window-id]
 [fixture]
@@ -157,7 +159,8 @@ check-config:
 check-config	1	[wm] config: there is no file at $HOME/.config/mac-overflow-overview/config.toml
 --config EMPTY check-config	1	[wm] config: there is no file at $EMPTY
 --config MISSING check-config	1	[wm] config: there is no file at $MISSING
-check-config --config MISSING	1	[wm] config: there is no file at $HOME/.config/mac-overflow-overview/config.toml
+check-config --config MISSING	2	usage: wm [--config PATH] [daemon | bar | check-config | <command> ...]
 --config	2	usage: wm [--config PATH] [daemon | bar | check-config | <command> ...]
+--config EMPTY --config EMPTY check-config	2	usage: wm [--config PATH] [daemon | bar | check-config | <command> ...]
 status extra	2	usage: wm [--config PATH] [daemon | bar | check-config | <command> ...] | status takes no argument |  | commands: |   status |   focus <left|right|up|down|window-id> |   close |   workspace <next|prev|N> [--monitor DISPLAY_ID] |   move <left|right|up|down> |   move-node-to-workspace <N|next|prev> [--follow] |   pan <+N|-N> |   columns <2|3|4|next|prev> [--monitor DISPLAY_ID] |   grid [toggle|on|off] [--monitor DISPLAY_ID] |   panel <toggle|on|off|next|prev> |   prepare-restart |   reload-config |   fixture:ping
 panel on off	2	usage: wm [--config PATH] [daemon | bar | check-config | <command> ...] | panel takes one argument |  | commands: |   status |   focus <left|right|up|down|window-id> |   close |   workspace <next|prev|N> [--monitor DISPLAY_ID] |   move <left|right|up|down> |   move-node-to-workspace <N|next|prev> [--follow] |   pan <+N|-N> |   columns <2|3|4|next|prev> [--monitor DISPLAY_ID] |   grid [toggle|on|off] [--monitor DISPLAY_ID] |   panel <toggle|on|off|next|prev> |   prepare-restart |   reload-config |   fixture:ping

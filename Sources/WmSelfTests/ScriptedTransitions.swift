@@ -191,6 +191,21 @@ final class Uptime {
 final class RecordingDeadlines {
     private(set) var armed: [(delay: TimeInterval, token: AnyObject, fire: () -> Void)] = []
     private(set) var cancelled: [ObjectIdentifier] = []
+    private var fired: Set<ObjectIdentifier> = []
+
+    /// The delays of every deadline armed so far, oldest first.
+    var armedDelays: [TimeInterval] {
+        armed.map(\.delay)
+    }
+
+    /// Fires every armed deadline that was neither cancelled nor fired, oldest first, as the
+    /// run loop would have: the kernel's and the region owner's timers alike.
+    func fireAll() {
+        for entry in armed where !cancelled.contains(ObjectIdentifier(entry.token)) {
+            guard fired.insert(ObjectIdentifier(entry.token)).inserted else { continue }
+            entry.fire()
+        }
+    }
 
     var scheduler: DeadlineScheduler {
         DeadlineScheduler(

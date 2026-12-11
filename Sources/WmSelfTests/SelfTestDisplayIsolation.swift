@@ -48,6 +48,20 @@ extension SelfTest {
         return engine
     }
 
+    /// A fixture engine whose deadlines the test fires by hand, the region owner's timers
+    /// included: nothing in it waits for time to pass.
+    static func timedFixture(
+        monitors: [MonitorInfo], config: Config = Config(),
+        windowList: @escaping (Set<WindowId>) -> [AXKernel.CGWindowSnapshot]? = Self.fixtureWindowList
+    ) -> (engine: Engine, deadlines: RecordingDeadlines) {
+        let deadlines = RecordingDeadlines()
+        let engine = Self.isolatedEngine(
+            config: config, monitors: monitors, windowList: windowList, deadlines: deadlines.scheduler
+        )
+        engine.stateWriter = StateWriter { _ in true }
+        return (engine, deadlines)
+    }
+
     mutating func selfTestEngineIgnoresTheSessionPointer() {
         let engine = Self.isolatedEngine(config: Config())
         check(engine.pointerLocation() == nil, "a self-test engine does not read the session's pointer")

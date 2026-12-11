@@ -297,9 +297,9 @@ extension Engine {
         set { panelController.panelRefillDelayOverride = newValue }
     }
 
-    var panelRefillWork: DispatchWorkItem? {
-        get { panelController.panelRefillWork }
-        set { panelController.panelRefillWork = newValue }
+    var panelRefillDeadline: AnyObject? {
+        get { panelController.panelRefillDeadline }
+        set { panelController.panelRefillDeadline = newValue }
     }
 
     var panelLaunchAttempts: Int {

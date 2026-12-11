@@ -28,7 +28,7 @@ final class PanelController {
     var panelCloseStreak: [Int: PanelCloseStreak] = [:]
     var panelLoss: [WindowId: PanelLoss] = [:]
     var panelRefillDelayOverride: CFTimeInterval?
-    var panelRefillWork: DispatchWorkItem?
+    var panelRefillDeadline: AnyObject?
     var panelLaunchAttempts: Int = 0
     var panelWidthsByDisplay: [DisplayIdentity: Double] = [:]
     var panelMaximized: Bool = false
@@ -385,7 +385,7 @@ final class PanelController {
     }
 
     func schedulePanelDecisionDeadline(_ id: WindowId) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + Engine.panelTitleGraceSeconds) { [weak self] in
+        engine.deadlines.schedule(Engine.panelTitleGraceSeconds) { [weak self] in
             guard let self, self.pendingPanelDecision.contains(id) else { return }
             defer { self.engine.commit(at: .event) }
             self.engine.regionTitleRead(id)
@@ -889,10 +889,12 @@ final class PanelController {
         let appRunning = panelAppIsRunning(engine.config.panel.apps[slot].bundleIdentifier)
         let dockDisplay = monitor.display
         let delay = panelRefillDelayOverride ?? Engine.panelRefillDelay(appRunning: appRunning)
-        panelRefillWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in
+        if let previous = panelRefillDeadline {
+            engine.deadlines.cancel(previous)
+        }
+        panelRefillDeadline = engine.deadlines.schedule(delay) { [weak self] in
             guard let self else { return }
-            self.panelRefillWork = nil
+            self.panelRefillDeadline = nil
             guard self.panelContentSince != nil,
                 self.engine.panelMonitor()?.display == dockDisplay
             else { return }
@@ -902,13 +904,11 @@ final class PanelController {
             }
             self.engine.panelRefillDueNow()
         }
-        panelRefillWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     private func rearmPanelRefillWhileAway(slot: Int) {
         guard let since = panelContentSince,
-            CFAbsoluteTimeGetCurrent() - since < Engine.panelRecoveryTimeout
+            engine.clock() - since < Engine.panelRecoveryTimeout
         else { return }
         schedulePanelRefill(slot: slot)
     }
@@ -1035,7 +1035,7 @@ final class PanelController {
         panelLog("destroy grace id=\(id)")
         guard let monitor = panelMonitor() else { return }
         let epoch = engine.contextEpoch(on: monitor.id)
-        DispatchQueue.main.asyncAfter(deadline: .now() + Engine.panelDestroyGrace) { [weak self] in
+        engine.deadlines.schedule(Engine.panelDestroyGrace) { [weak self] in
             guard let self, self.engine.isCurrent(epoch), self.engine.isPanelWindow(id) else { return }
             if self.engine.readWindowServerFrames([id])[id] != nil {
                 self.engine.panelLog("destroy grace overruled id=\(id) (alive; window stays managed)")

@@ -149,7 +149,8 @@ extension SelfTest {
             "the late title marker docks the panel window outside every column"
         )
 
-        let silentEngine = Self.engineFixture(monitors: [display], config: config)
+        let timed = Self.timedFixture(monitors: [display], config: config)
+        let silentEngine = timed.engine
         silentEngine.activeSpaceID = 7
         silentEngine.spaceOfDisplay = [display.id: 7]
         let silent = launchWindow(WindowId(9_910_002))
@@ -160,7 +161,9 @@ extension SelfTest {
             silentEngine.pendingPanelDecision.contains(silent.windowID),
             "fixture: a title-less panel window waits on its grace deadline"
         )
-        RunLoop.main.run(until: Date().addingTimeInterval(Engine.panelTitleGraceSeconds + 0.2))
+        check(timed.deadlines.armedDelays.last == Engine.panelTitleGraceSeconds,
+              "fixture: the wait for a title is one deadline of the grace period")
+        timed.deadlines.fireAll()
         check(
             !silentEngine.pendingPanelDecision.contains(silent.windowID)
                 && silentEngine.tiledAssignment(of: silent.windowID) != nil,
@@ -815,11 +818,17 @@ extension SelfTest {
                 frame: Box(x: x, y: 0, width: width, height: height)
             )
         }
+        var timers: [RecordingDeadlines] = []
+        func fixture(_ display: MonitorInfo) -> Engine {
+            let timed = Self.timedFixture(monitors: [display], config: config)
+            timers.append(timed.deadlines)
+            return timed.engine
+        }
         func fireRefillTimers() {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+            for timer in timers { timer.fireAll() }
         }
 
-        let engine = Self.engineFixture(monitors: [display(921, x: 300_000)], config: config)
+        let engine = fixture(display(921, x: 300_000))
         engine.panelRefillDelayOverride = 0
         engine.catalog.register(dockWindow(WindowId(10), frame: Box(x: 660, y: 8, width: 332, height: 784)))
         check(engine.setPanel(.on), "fixture docks and opens the dock for the rebuild")
@@ -843,7 +852,7 @@ extension SelfTest {
             "the refill docks its window into the rebuilt slot"
         )
 
-        let spaceEngine = Self.engineFixture(monitors: [display(925, x: 600_000)], config: config)
+        let spaceEngine = fixture(display(925, x: 600_000))
         spaceEngine.panelRefillDelayOverride = 0.05
         spaceEngine.activeSpaceID = 7
         spaceEngine.spaceOfDisplay = [925: 7]
@@ -874,7 +883,7 @@ extension SelfTest {
             "the refill after a Space switch docks its window"
         )
 
-        let awayPast = Self.engineFixture(monitors: [display(926, x: 700_000)], config: config)
+        let awayPast = fixture(display(926, x: 700_000))
         awayPast.panelRefillDelayOverride = 0.05
         awayPast.activeSpaceID = 7
         awayPast.spaceOfDisplay = [926: 7]
@@ -891,7 +900,7 @@ extension SelfTest {
             "a fire past the deadline keeps the stamp for the sweep"
         )
         check(
-            awayPast.panelRefillWork == nil,
+            awayPast.panelRefillDeadline == nil,
             "the away re-arm stops at the deadline"
         )
         awayPast.commitSpaceChange(to: 8, on: 926)
@@ -901,7 +910,7 @@ extension SelfTest {
             "the sweep closes the dock that returned past the deadline"
         )
 
-        let lost = Self.engineFixture(monitors: [display(922, x: 400_000)], config: config)
+        let lost = fixture(display(922, x: 400_000))
         lost.panelRefillDelayOverride = 0
         lost.catalog.register(dockWindow(WindowId(20), frame: Box(x: 660, y: 8, width: 332, height: 784)))
         lost.panel = Engine.PanelState(windows: [0: WindowId(20)], selected: 0, open: true)
@@ -920,7 +929,7 @@ extension SelfTest {
             "the dock whose display disappeared still gives up at the recovery timeout"
         )
 
-        let steady = Self.engineFixture(monitors: [display(924, x: 500_000)], config: config)
+        let steady = fixture(display(924, x: 500_000))
         steady.panelRefillDelayOverride = 0
         steady.catalog.register(dockWindow(WindowId(30), frame: Box(x: 660, y: 8, width: 332, height: 784)))
         steady.panel = Engine.PanelState(windows: [0: WindowId(30)], selected: 0, open: true)
@@ -932,7 +941,7 @@ extension SelfTest {
             "a display rebuild with no dock recovery pending leaves the dock untouched"
         )
 
-        let cleared = Self.engineFixture(monitors: [display(927, x: 800_000)], config: config)
+        let cleared = fixture(display(927, x: 800_000))
         cleared.panelRefillDelayOverride = 0
         cleared.catalog.register(dockWindow(WindowId(50), frame: Box(x: 660, y: 8, width: 332, height: 784)))
         check(cleared.setPanel(.on), "fixture docks and opens the dock for the cleared-recovery case")
@@ -945,7 +954,7 @@ extension SelfTest {
             "a refill after the recovery was cleared launches nothing"
         )
 
-        let twice = Self.engineFixture(monitors: [display(928, x: 900_000)], config: config)
+        let twice = fixture(display(928, x: 900_000))
         twice.panelRefillDelayOverride = 0
         twice.catalog.register(dockWindow(WindowId(60), frame: Box(x: 660, y: 8, width: 332, height: 784)))
         check(twice.setPanel(.on), "fixture docks and opens the dock for the two-destroy case")
@@ -966,7 +975,8 @@ extension SelfTest {
         var config = Config()
         config.panel.apps = [Config.PanelAppConfig(ownerName: "Vivaldi")]
         let monitor = Self.isolatedDisplay(925, x: 160_000)
-        let engine = Self.engineFixture(monitors: [monitor], config: config)
+        let timed = Self.timedFixture(monitors: [monitor], config: config)
+        let engine = timed.engine
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.panelAppIsRunning = { _ in true }
@@ -987,13 +997,14 @@ extension SelfTest {
             engine.panelContentSince != nil && !engine.panelLaunchPending,
             "fixture: the destroyed shown window arms the production-delay refill"
         )
-        let deadline = Date().addingTimeInterval(2.5)
-        while Date() < deadline, !engine.panelLaunchPending {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
-        }
+        check(
+            timed.deadlines.armedDelays.last == Engine.panelRefillDelay(appRunning: true),
+            "fixture: the refill waits the production delay of a running app"
+        )
+        timed.deadlines.fireAll()
         check(
             engine.panelLaunchPending,
-            "the production refill delay fires within 2.5 s and reaches the launch wait"
+            "the production refill delay reaches the launch wait when it fires"
         )
     }
 
@@ -1033,7 +1044,8 @@ extension SelfTest {
         var config = Config()
         config.panel.apps = [Config.PanelAppConfig(ownerName: "Vivaldi")]
         let monitor = Self.isolatedDisplay(960, x: 120_000)
-        let engine = Self.engineFixture(monitors: [monitor], config: config)
+        let timed = Self.timedFixture(monitors: [monitor], config: config)
+        let engine = timed.engine
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         let pid: pid_t = 999_600
@@ -1085,7 +1097,8 @@ extension SelfTest {
             engine.lastApplied[id] == applied,
             "a spurious destroy keeps the applied-frame memo"
         )
-        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        check(timed.deadlines.armedDelays.isEmpty,
+              "a destroy the live list overrules at once arms no grace")
         check(
             engine.gaveUpWrites.contains(id) && engine.catalog.records[id] != nil
                 && engine.panel?.windows[0] == id,
@@ -1110,7 +1123,9 @@ extension SelfTest {
                 frames[window] = record.frame
             }
         }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        check(timed.deadlines.armedDelays.last == Engine.panelDestroyGrace,
+              "fixture: a destroy the live list does not overrule waits one grace")
+        timed.deadlines.fireAll()
         check(
             engine.catalog.records[id] != nil && engine.panel?.windows[0] == id,
             "a grace overruled by the live list keeps the record and the slot"
@@ -1127,10 +1142,7 @@ extension SelfTest {
         engine.readWindowServerFrames = { _ in [:] }
         engine.gaveUpWrites.insert(id)
         engine.panelWindowDied(id)
-        let destroyDeadline = Date().addingTimeInterval(2)
-        while Date() < destroyDeadline, engine.panel?.windows[0] != nil {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.005))
-        }
+        timed.deadlines.fireAll()
         check(
             engine.catalog.records[id] == nil && engine.panel?.windows[0] == nil,
             "a real destroy still forgets the record and frees the slot"
@@ -1151,7 +1163,8 @@ extension SelfTest {
         var config = Config()
         config.panel.apps = [Config.PanelAppConfig(ownerName: "Vivaldi")]
         let monitor = Self.isolatedDisplay(961, x: 140_000)
-        let engine = Self.engineFixture(monitors: [monitor], config: config)
+        let timed = Self.timedFixture(monitors: [monitor], config: config)
+        let engine = timed.engine
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.panelAppIsRunning = { _ in true }
@@ -1171,7 +1184,7 @@ extension SelfTest {
 
         engine.panelWindowDestroyed(id)
         check(
-            engine.panelContentSince != nil && engine.panelRefillWork != nil,
+            engine.panelContentSince != nil && engine.panelRefillDeadline != nil,
             "fixture: the destroyed shown window arms a refill item"
         )
         engine.setPanel(.toggle)
@@ -1179,9 +1192,9 @@ extension SelfTest {
             engine.panel?.open != true && engine.panelContentSince == nil,
             "closing the dock clears the refill stamp the item waits on"
         )
-        Self.pumpRunLoop { engine.panelRefillWork == nil }
+        timed.deadlines.fireAll()
         check(
-            engine.panelRefillWork == nil,
+            engine.panelRefillDeadline == nil,
             "the queued refill item drains after the close"
         )
     }

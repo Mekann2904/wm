@@ -32,7 +32,6 @@ final class PanelController {
     var panelLaunchAttempts: Int = 0
     var panelWidthsByDisplay: [DisplayIdentity: Double] = [:]
     var panelMaximized: Bool = false
-    var pendingPanelAdoption: WindowId?
     let panelChanged = Observers()
 
     init(engine: Engine, appIsRunning: @escaping (String) -> Bool) {
@@ -340,6 +339,33 @@ final class PanelController {
         return true
     }
 
+    func disposition(of record: WindowRecord, titleKnown: Bool) -> RegionDisposition {
+        if matchesPanelApp(record) {
+            let slotText = panelSlot(for: record).map(String.init) ?? "nil"
+            let monitorText = panelMonitor().map { String($0.id) } ?? "nil"
+            let admitText = engine.admissionTarget(for: record, to: panelMonitor()) != nil
+            Trace.log(
+                "panel created id=\(record.windowID) title=\"\(record.title)\" known=\(titleKnown)"
+                    + " slot=\(slotText) launch=\(panelLaunchPending) open=\(panel?.open == true)"
+                    + " canAdopt=\(canAdoptPanel(record)) claim=\(panelClaimEligible(record))"
+                    + " admit=\(admitText) monitor=\(monitorText)"
+            )
+        }
+        if canBackgroundAdoptPanel(record), let monitor = panelDisplay(for: record) ?? panelMonitor() {
+            return .claim(monitor.id)
+        }
+        if panelWantsTitleDecision(record, titleKnown: titleKnown) {
+            pendingPanelDecision.insert(record.windowID)
+            schedulePanelDecisionDeadline(record.windowID)
+            return .pending
+        }
+        return .unowned
+    }
+
+    func claim(_ record: WindowRecord) -> Bool {
+        adoptPanel(record)
+    }
+
     func panelWantsTitleDecision(_ record: WindowRecord, titleKnown: Bool) -> Bool {
         guard !titleKnown || record.title.isEmpty else { return false }
         guard panelEnabled, record.isTiled,
@@ -363,32 +389,15 @@ final class PanelController {
         DispatchQueue.main.asyncAfter(deadline: .now() + Engine.panelTitleGraceSeconds) { [weak self] in
             guard let self, self.pendingPanelDecision.contains(id) else { return }
             defer { self.engine.commit(at: .event) }
-            self.engine.panelTitleCompleted(id)
+            self.engine.regionTitleRead(id)
         }
     }
 
-    func panelTitleCompleted(_ id: WindowId) {
-        guard pendingPanelDecision.contains(id) else { return }
+    func titleReadCompleted(_ id: WindowId) -> Bool {
+        guard pendingPanelDecision.contains(id) else { return false }
         pendingPanelDecision.remove(id)
-        guard let record = engine.catalog.records[id], record.isTiled,
-            engine.tiledAssignment(of: id) == nil
-        else { return }
-        let dock = canBackgroundAdoptPanel(record)
-        let monitor = dock ? panelMonitor()?.id : engine.createdPlacementTarget(for: record)?.monitor.id
-        if let monitor, engine.hasActiveTransition(on: monitor) {
-            if dock {
-                pendingPanelAdoption = id
-            } else {
-                if !engine.deferred.adoptions.contains(id) { engine.deferred.adoptions.append(id) }
-            }
-            return
-        }
-        if dock {
-            adoptPanel(record)
-        } else if let target = engine.createdPlacementTarget(for: record) {
-            _ = engine.adoptCreatedPlacement(record, target: target)
-            engine.refreshCaptureWanted()
-        }
+        guard let record = engine.catalog.records[id] else { return false }
+        return canBackgroundAdoptPanel(record)
     }
 
     @discardableResult

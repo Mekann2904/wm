@@ -12,7 +12,7 @@ extension Engine {
             guard locations[id] == nil, record.classification != .unmanaged,
                 !region.regionOwned(id),
                 !region.regionHolds(id), !heldFromAdoption.contains(id),
-                pendingPanelAdoption != id,
+                !deferred.regionClaims.contains(id),
                 layoutExtension?.expectsNewcomer(record) != true,
                 !changes.isDragging(id), !changes.isResizing(id) else { continue }
             orphans.append(record)

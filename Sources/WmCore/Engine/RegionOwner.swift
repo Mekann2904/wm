@@ -29,6 +29,17 @@ struct RegionStatus {
     var maximized: Bool
 }
 
+/// What the owner does with a window the kernel just saw.
+enum RegionDisposition: Equatable {
+    /// The kernel places it.
+    case unowned
+    /// The owner waits for the window's title; the kernel holds the window out of its layout
+    /// until `titleReadCompleted`.
+    case pending
+    /// The owner takes the window on `monitor`, once no transition runs there.
+    case claim(MonitorId)
+}
+
 /// What a fill of the region asks: the cover of the tiling area, set or toggled.
 enum RegionFill {
     case on
@@ -65,6 +76,14 @@ protocol RegionOwner: AnyObject {
     func regionContains(_ point: Point) -> Bool
     /// The window a hover over the region resolves to, when there is one.
     func regionHoverTarget(at point: Point) -> WindowId?
+    /// What the owner does with a window the kernel just saw or probed.
+    func disposition(of record: WindowRecord, titleKnown: Bool) -> RegionDisposition
+    /// Takes a window the disposition claimed; false when the owner no longer can.
+    @discardableResult
+    func claim(_ record: WindowRecord) -> Bool
+    /// Ends the owner's wait for a window's title and lets the kernel place it unless the
+    /// owner takes it now.
+    func titleReadCompleted(_ id: WindowId) -> Bool
     /// Fills the region on `monitor`, when the region is docked there.
     func setRegionFill(_ fill: RegionFill, on monitor: MonitorId)
     /// Closes the region on `monitor`, when the region is docked there.

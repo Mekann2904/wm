@@ -109,7 +109,7 @@ extension Engine {
         work(on: monitor).pan.cancel()
         deferred.parks.removeAll { $0.0 == monitor }
         deferred.adoptions.removeAll { windowIDs.contains($0) }
-        if let id = pendingPanelAdoption, windowIDs.contains(id) { pendingPanelAdoption = nil }
+        deferred.regionClaims.removeAll { windowIDs.contains($0) }
         work(on: monitor).lastInputActivityAt = nil
     }
 }

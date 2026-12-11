@@ -175,11 +175,13 @@ extension Engine {
     }
 
     func drainPendingAdoptions(on monitor: MonitorId? = nil) {
-        if let id = pendingPanelAdoption, monitor == nil || region.regionMonitor == monitor {
-            pendingPanelAdoption = nil
-            if let record = catalog.records[id], canBackgroundAdoptPanel(record) {
-                adoptPanel(record)
-            }
+        let claims = deferred.regionClaims.filter { _ in monitor == nil || region.regionMonitor == monitor }
+        deferred.regionClaims.removeAll { claims.contains($0) }
+        for id in claims {
+            guard let record = catalog.records[id],
+                case .claim = region.disposition(of: record, titleKnown: true)
+            else { continue }
+            region.claim(record)
         }
         let ids = deferred.adoptions.filter { id in
             monitor == nil || deferred.createdPlacements[id]?.monitor == monitor

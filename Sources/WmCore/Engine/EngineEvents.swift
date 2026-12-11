@@ -196,7 +196,7 @@ extension Engine {
                     let title = AXKernel.stringValue(element, kAXTitleAttribute as String) ?? ""
                     DispatchQueue.main.async {
                         self?.catalog.records[id]?.title = title
-                        self?.panelTitleCompleted(id)
+                        self?.regionTitleRead(id)
                     }
                 }
             }
@@ -223,30 +223,15 @@ extension Engine {
         let target = assignment(of: record.windowID) == nil
             ? (createdPlacementTarget(for: record) ?? observed) : observed
         let epoch = target.epoch
-        if matchesPanelApp(record) {
-            let slotText = panelSlot(for: record).map(String.init) ?? "nil"
-            let monitorText = panelMonitor().map { String($0.id) } ?? "nil"
-            let admitText = admissionTarget(for: record, to: panelMonitor()) != nil
-            Trace.log(
-                "panel created id=\(record.windowID) title=\"\(record.title)\" known=\(titleKnown)"
-                    + " slot=\(slotText) launch=\(panelLaunchPending) open=\(panel?.open == true)"
-                    + " canAdopt=\(canAdoptPanel(record)) claim=\(panelClaimEligible(record))"
-                    + " admit=\(admitText) monitor=\(monitorText)"
-            )
-        }
-        if canBackgroundAdoptPanel(record) {
-            if hasActiveTransition(on: panelMonitor()?.id ?? target.monitor.id) {
-                pendingPanelAdoption = record.windowID
-            } else {
-                adoptPanel(record)
-            }
+        switch region.disposition(of: record, titleKnown: titleKnown) {
+        case .unowned:
+            break
+        case .pending:
             observeKnownApps()
             refreshCaptureWanted()
             return
-        }
-        if panelWantsTitleDecision(record, titleKnown: titleKnown) {
-            pendingPanelDecision.insert(record.windowID)
-            schedulePanelDecisionDeadline(record.windowID)
+        case .claim(let monitor):
+            claimForRegion(record, on: monitor)
             observeKnownApps()
             refreshCaptureWanted()
             return
@@ -360,6 +345,38 @@ extension Engine {
         Trace.log("external reassert id=\(id) owner=\(record.ownerName) target=(\(box.x),\(box.y))")
         applier.invalidate(id)
         applyFrame(id, box)
+    }
+
+    /// A window the region's owner takes: now, or once the transition on its monitor ends.
+    func claimForRegion(_ record: WindowRecord, on monitor: MonitorId) {
+        if hasActiveTransition(on: monitor) {
+            if !deferred.regionClaims.contains(record.windowID) {
+                deferred.regionClaims.append(record.windowID)
+            }
+        } else {
+            region.claim(record)
+        }
+    }
+
+    /// The title of a window the region's owner waited for is known, or the wait ended: the
+    /// owner takes the window or the kernel places it like a window it just saw.
+    func regionTitleRead(_ id: WindowId) {
+        guard region.regionHolds(id) else { return }
+        let claimed = region.titleReadCompleted(id)
+        guard let record = catalog.records[id], record.isTiled, tiledAssignment(of: id) == nil else { return }
+        if claimed {
+            if let monitor = region.regionMonitor {
+                claimForRegion(record, on: monitor)
+            }
+            return
+        }
+        guard let target = createdPlacementTarget(for: record) else { return }
+        if hasActiveTransition(on: target.monitor.id) {
+            if !deferred.adoptions.contains(id) { deferred.adoptions.append(id) }
+            return
+        }
+        _ = adoptCreatedPlacement(record, target: target)
+        refreshCaptureWanted()
     }
 
     func windowDestroyedNow(_ id: WindowId) {

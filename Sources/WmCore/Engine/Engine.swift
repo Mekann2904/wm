@@ -240,6 +240,7 @@ final class Engine {
         var tilingModeRestores: [WindowId: TilingMode] = [:]
         var floatingRestores: [WindowId: StatePersistence.FloatingDisposition] = [:]
         var createdPlacements: [WindowId: ContextEpoch] = [:]
+        var regionClaims: [WindowId] = []
     }
     var deferred = DeferredIntake()
     var floaterRaiseCoalescer = StackingPass.Coalescer()

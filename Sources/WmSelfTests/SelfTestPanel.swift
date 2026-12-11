@@ -168,6 +168,62 @@ extension SelfTest {
         )
     }
 
+    /// The kernel keeps every claim the panel makes while a transition runs and hands them
+    /// over once it ends; a claim the panel can no longer honour is dropped there.
+    mutating func panelClaimsWaitForTheTransition() {
+        var config = Config()
+        config.animationDurationMs = 0
+        config.panel.apps = [
+            Config.PanelAppConfig(bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: ""),
+            Config.PanelAppConfig(bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: "")
+        ]
+        let display = Self.isolatedDisplay(912, x: 310_000)
+        let engine = Self.engineFixture(monitors: [display], config: config)
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [display.id: 7]
+        let element = AXUIElementCreateApplication(993_003)
+        func launchWindow(_ id: WindowId) -> WindowRecord {
+            let record = WindowRecord(
+                windowID: id,
+                pid: 993_003,
+                element: element,
+                appElement: element,
+                ownerName: "kitty",
+                title: "overflow-panel",
+                classification: .tiled,
+                frame: Box(x: display.frame.x + 100, y: 100, width: 300, height: 300)
+            )
+            record.offScreen = false
+            record.spaceID = 7
+            return record
+        }
+        let first = launchWindow(WindowId(9_920_001))
+        let second = launchWindow(WindowId(9_920_002))
+        let third = launchWindow(WindowId(9_920_003))
+        engine.catalog.register(first)
+        engine.catalog.register(second)
+        engine.catalog.register(third)
+        engine.transitionExtension = ScriptedTransitions()
+        Self.holdTransition([third.windowID], on: display.id, in: engine)
+        for record in [first, second, third] { engine.adoptCreatedWindow(record) }
+        check(
+            engine.deferred.regionClaims == [first.windowID, second.windowID, third.windowID]
+                && [first, second, third].allSatisfy { engine.assignment(of: $0.windowID) == nil },
+            "three panel windows seen during a transition wait without taking a column"
+        )
+        engine.stopTransitions(on: display.id)
+        engine.drainPendingAdoptions(on: display.id)
+        check(
+            engine.isPanelWindow(first.windowID) && engine.isPanelWindow(second.windowID)
+                && engine.deferred.regionClaims.isEmpty,
+            "once the transition ends every waiting claim the panel can honour docks"
+        )
+        check(
+            !engine.isPanelWindow(third.windowID) && engine.assignment(of: third.windowID) == nil,
+            "a waiting claim with no free slot is dropped, not forced"
+        )
+    }
+
     mutating func panelButtonGeometry() {
         check(
             near(SidePanelButtonController.pillWidth(innerGap: 8), 8),

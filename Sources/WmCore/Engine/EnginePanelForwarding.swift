@@ -105,14 +105,6 @@ extension Engine {
         return PanelController.panelSlot(record: record, title: title, apps: apps, occupied: occupied)
     }
 
-    func panelSlot(for record: WindowRecord) -> Int? {
-        return panelController.panelSlot(for: record)
-    }
-
-    func matchesPanelApp(_ record: WindowRecord) -> Bool {
-        return panelController.matchesPanelApp(record)
-    }
-
     func canAdoptPanel(_ record: WindowRecord, locations: WindowLocations? = nil) -> Bool {
         return panelController.canAdoptPanel(record, locations: locations)
     }
@@ -134,10 +126,6 @@ extension Engine {
         return panelController.panelClaimEligible(record)
     }
 
-    func canBackgroundAdoptPanel(_ record: WindowRecord, locations: WindowLocations? = nil) -> Bool {
-        return panelController.canBackgroundAdoptPanel(record, locations: locations)
-    }
-
     func adoptPanelWindowsIfVacant(explicit: Bool = false, locations provided: WindowLocations? = nil) -> Bool {
         return panelController.adoptPanelWindowsIfVacant(explicit: explicit, locations: provided)
     }
@@ -150,12 +138,8 @@ extension Engine {
         return panelController.panelWantsTitleDecision(record, titleKnown: titleKnown)
     }
 
-    func schedulePanelDecisionDeadline(_ id: WindowId) {
-        panelController.schedulePanelDecisionDeadline(id)
-    }
-
     func panelTitleCompleted(_ id: WindowId) {
-        panelController.panelTitleCompleted(id)
+        regionTitleRead(id)
     }
 
     func ensurePanelWindow(explicit: Bool = true) -> Bool {
@@ -361,10 +345,6 @@ extension Engine {
         set { panelController.panelMaximized = newValue }
     }
 
-    var pendingPanelAdoption: WindowId? {
-        get { panelController.pendingPanelAdoption }
-        set { panelController.pendingPanelAdoption = newValue }
-    }
 
     var panelChanged: Observers { panelController.panelChanged }
 }

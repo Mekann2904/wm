@@ -360,6 +360,7 @@ public struct SelfTest {
         test.nativeFullscreenScanDiscovery()
         test.panelRecordMatchingRules()
         test.panelWaitsForALateTitleMarker()
+        test.panelClaimsWaitForTheTransition()
         test.panelBackgroundClaimRules()
         test.panelFrameGeometry()
         test.panelWidthFractionRules()

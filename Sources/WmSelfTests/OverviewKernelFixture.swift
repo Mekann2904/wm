@@ -15,6 +15,7 @@ public final class OverviewKernelFixture {
 
     let engine: Engine
     private let handle: PluginHostHandle
+    private var input: InputController?
 
     /// One display with a workspace of a tiled and a floating window and a second workspace
     /// of a tiled one: enough for a replacement overview to read the store and hear the asks.
@@ -134,5 +135,48 @@ public final class OverviewKernelFixture {
     /// A frame of `id`'s capture arrived at the kernel's capture manager.
     public func captureFrameArrives(_ id: WindowId) {
         engine.capture.onFrameArrival?(id)
+    }
+
+    /// Gives this kernel the input controller the daemon installs: a plugin can claim the
+    /// input extension from here on.
+    public func installInput() {
+        if input == nil {
+            let controller = InputController()
+            controller.engine = engine
+            engine.input = controller
+            input = controller
+        }
+    }
+
+    /// One tick of the daemon's stationary pointer tracking at `point`.
+    public func pointerTick(at point: Point, buttonsDown: Bool = false) {
+        guard let input else { return }
+        let timer = input.startPointerTracking(
+            engine: engine, pointer: { point }, buttonsDown: { buttonsDown }, surfaces: { [] })
+        timer.fire()
+        timer.invalidate()
+    }
+
+    /// A mouse button went down at `point`, as the daemon's event tap delivers it.
+    public func mouseDown(at point: Point) {
+        input?.noteClick(at: point)
+    }
+
+    /// A window appeared on the first display: registered and adopted, as the daemon does.
+    public func newcomer(_ id: WindowId) {
+        let record = SelfTest.isolatedRecord(id, on: monitor, space: 8, pid: 999_650)
+        record.offScreen = false
+        engine.catalog.register(record)
+        engine.adoptCreatedWindow(record)
+    }
+
+    /// A click at `point`: the kernel's focus-by-click path, with no screen surfaces to read.
+    @discardableResult public func click(at point: Point) -> WindowId? {
+        engine.focusWindow(at: point, surfaces: { [] })
+    }
+
+    /// The kernel's grid on the first display's active workspace.
+    public func setGrid(on: Bool) {
+        _ = engine.setGrid(on ? .on : .off, monitorID: monitor.id)
     }
 }

@@ -3,11 +3,15 @@ import WmCore
 public final class Feature: WmPlugin, BarPlugin {
     private let feedback = FixtureDropFeedback()
     private let overview = FixtureOverview()
+    public let layout = FixtureLayout()
+    public let input = FixtureInput()
     private weak var host: (any PluginHost)?
 
     public init(context: PluginContext) {
         host = context.host
         _ = context.host.claim(transitionExtension: FixtureTransitions())
+        _ = context.host.claim(layoutExtension: layout)
+        _ = context.host.claim(inputExtension: input)
         overview.claim(context.host)
     }
 

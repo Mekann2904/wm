@@ -864,6 +864,7 @@ WmSelfTests	WmSelfTests	plugin	type	OverviewKernelFixture	public final class Ove
 WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.activeWorkspaceID	public func activeWorkspaceID() -> Int
 WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.captureFrameArrives	public func captureFrameArrives(_ id: WindowId)
 WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.claim	@discardableResult public func claim(_ outlet: any OverviewPresenting) -> (any OverviewSource)?
+WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.click	@discardableResult public func click(at point: Point) -> WindowId?
 WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.closeTiled	public func closeTiled(_ window: WindowId, focusing focus: WindowId?)
 WmSelfTests	WmSelfTests	plugin	var	OverviewKernelFixture.configuration	public var configuration: Config
 WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.construct	public func construct<T>(_ body: () -> T) -> T
@@ -871,13 +872,18 @@ WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.detach	public func det
 WmSelfTests	WmSelfTests	plugin	let	OverviewKernelFixture.host	public let host: any PluginHost
 WmSelfTests	WmSelfTests	plugin	init	OverviewKernelFixture.init	public convenience init()
 WmSelfTests	WmSelfTests	plugin	init	OverviewKernelFixture.init	public init(displays: [(info: MonitorInfo, columns: [[WindowId]])], pointer: Point)
+WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.installInput	public func installInput()
 WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.lose	public func lose(_ window: WindowId)
 WmSelfTests	WmSelfTests	plugin	let	OverviewKernelFixture.monitor	public let monitor: MonitorInfo
 WmSelfTests	WmSelfTests	plugin	let	OverviewKernelFixture.monitors	public let monitors: [MonitorInfo]
+WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.mouseDown	public func mouseDown(at point: Point)
+WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.newcomer	public func newcomer(_ id: WindowId)
+WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.pointerTick	public func pointerTick(at point: Point, buttonsDown: Bool = false)
 WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.rebuildContext	public func rebuildContext()
 WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.reload	public func reload(_ config: Config)
 WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.reloadConfiguration	public func reloadConfiguration()
 WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.restore	public func restore()
+WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.setGrid	public func setGrid(on: Bool)
 WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.switchWorkspace	public func switchWorkspace(to id: Int)
 WmSelfTests	WmSelfTests	plugin	var	OverviewKernelFixture.windows	public private(set) var windows: [WindowId]
 WmSelfTests	WmSelfTests	plugin	type	PluginBench	public struct PluginBench

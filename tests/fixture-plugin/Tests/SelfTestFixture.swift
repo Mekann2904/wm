@@ -10,6 +10,7 @@ extension Feature: PluginSelfTests {
         { test in fixtureProviderReplacesTheShippedOne(&test) },
         { test in fixtureHearsTheDropTargets(&test) },
         { test in fixtureReplacesTheOverview(&test) },
+        { test in fixtureClaimsLayoutAndInput(&test) },
     ]
 }
 
@@ -178,4 +179,69 @@ func fixtureProviderReplacesTheShippedOne(_ test: inout SelfTest) {
                "the cover the provider refused is released without a cancellation")
     test.check(kernel.deadlineArms == 6 && kernel.deadlineCancellations == 6,
                "the refused cover and the slide each armed one deadline and cancelled it")
+}
+
+/// The fixture claims the layout and the input extension from its `init`, on a kernel with
+/// the daemon's input controller: the kernel's layout asks and focus holds reach that
+/// implementation, a second claimant takes neither, and a plugin built behind a claimant is
+/// asked nothing.
+func fixtureClaimsLayoutAndInput(_ test: inout SelfTest) {
+    let kernel = OverviewKernelFixture()
+    kernel.installInput()
+    let feature = kernel.construct {
+        Feature(context: PluginContext(
+            config: kernel.configuration, host: kernel.host,
+            settings: PluginSettings.fixture([:], plugin: "fixture"),
+            stateDirectory: URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+        ))
+    }
+    test.check(!kernel.construct { kernel.host.claim(layoutExtension: FixtureLayout()) }
+               && !kernel.construct { kernel.host.claim(inputExtension: FixtureInput()) },
+               "a second claimant takes neither the layout nor the input extension")
+
+    kernel.newcomer(999_901)
+    kernel.setGrid(on: true)
+    _ = kernel.click(at: Point(x: 100, y: 100))
+    kernel.host.setOverlayRetreat(on: true, monitorID: kernel.monitor.id)
+    kernel.switchWorkspace(to: 2)
+    test.check(feature.layout.newcomers == [999_901] && feature.layout.interactionAsks == 1 && feature.layout.dismissals == 1,
+               "the kernel asks the layout claimant about a newcomer, its interaction frame and a dismissal "
+               + "(newcomers \(feature.layout.newcomers.count), interaction \(feature.layout.interactionAsks), dismissals \(feature.layout.dismissals))")
+
+    let held = kernel.click(at: Point(x: 100, y: 100))
+    kernel.pointerTick(at: Point(x: 100, y: 100))
+    let asked = feature.input.holdAsks
+    feature.input.holds = true
+    kernel.pointerTick(at: Point(x: 10_000, y: 100))
+    test.check(asked >= 1 && kernel.host.focusedWindowID == held,
+               "a pointer tick asks the input claimant whether it holds the focus, and a hold keeps the focus where it was "
+               + "(asks \(asked), holds \(feature.input.holds))")
+    feature.input.holds = false
+    kernel.mouseDown(at: Point(x: 100, y: 100))
+    test.check(feature.input.releases == 1, "a mouse-down asks the input claimant to let go of the focus")
+
+    let other = OverviewKernelFixture()
+    other.installInput()
+    let layoutProbe = FixtureLayout()
+    let inputProbe = FixtureInput()
+    other.construct {
+        _ = other.host.claim(layoutExtension: layoutProbe)
+        _ = other.host.claim(inputExtension: inputProbe)
+    }
+    let unselected = other.construct {
+        Feature(context: PluginContext(
+            config: other.configuration, host: other.host,
+            settings: PluginSettings.fixture([:], plugin: "fixture"),
+            stateDirectory: URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+        ))
+    }
+    other.newcomer(999_902)
+    other.setGrid(on: true)
+    _ = other.click(at: Point(x: 100, y: 100))
+    other.mouseDown(at: Point(x: 100, y: 100))
+    other.pointerTick(at: Point(x: 100, y: 100))
+    test.check(layoutProbe.newcomers == [999_902] && layoutProbe.interactionAsks == 1 && inputProbe.releases == 1 && inputProbe.holdAsks >= 1
+               && unselected.layout.newcomers.isEmpty && unselected.layout.interactionAsks == 0
+               && unselected.input.holdAsks == 0 && unselected.input.releases == 0,
+               "behind a claimant the fixture's own implementations are asked nothing, while the claimant is asked everything")
 }

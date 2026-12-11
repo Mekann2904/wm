@@ -24,7 +24,7 @@ final class InputController: InputExtensionClaiming {
     var overviewLinked = false
     private var systemGestureOverlayActive = false
     private var activationObserver: NSObjectProtocol?
-    private weak var engine: Engine?
+    weak var engine: Engine?
     var keyHandler: ((Ipc.Request) -> Void)?
     var inputExtension: (any InputExtension)?
     var keyMap = KeyMap(plugins: PluginChords())
@@ -353,10 +353,7 @@ final class InputController: InputExtensionClaiming {
             return true
         case .leftMouseDown, .rightMouseDown:
             optionWatch.chordUsed()
-            let point = Point(x: event.location.x, y: event.location.y)
-            engine?.notePointerEvent(point)
-            engine?.notePointerSelection(at: point, systemPicker: systemGestureOverlayActive)
-            inputExtension?.releaseFocusHold()
+            noteClick(at: Point(x: event.location.x, y: event.location.y))
             return true
         case .leftMouseDragged:
             let dragged = event.location
@@ -443,6 +440,14 @@ final class InputController: InputExtensionClaiming {
 
     private static func scheduleCapsLatchReset() {
         capsLatchQueue.async { _ = resetCapsLockLatch() }
+    }
+
+    /// A mouse button went down at `point`: the kernel notes where, and the input extension
+    /// lets go of the focus it held.
+    func noteClick(at point: Point) {
+        engine?.notePointerEvent(point)
+        engine?.notePointerSelection(at: point, systemPicker: systemGestureOverlayActive)
+        inputExtension?.releaseFocusHold()
     }
 
     private func handleOptionTap(event: CGEvent) {

@@ -20,11 +20,10 @@ final class WindowChangeInterpreter {
     private var dragOriginState: [WindowId: DragOrigin] = [:]
     private struct ResizeOrigin {
         let monitor: MonitorId
-        let display: DisplayIdentity
         let index: Int
         let workspace: Workspace?
         let state: WorkspaceState?
-        let panelWidth: Double?
+        let restoreRegion: (() -> Void)?
     }
     private var resizeOriginState: [WindowId: ResizeOrigin] = [:]
     private var lastPreviewAt: [WindowId: CFTimeInterval] = [:]
@@ -234,8 +233,8 @@ final class WindowChangeInterpreter {
         } else if dragArmed.remove(id) != nil {
             stopTrackingIfIdle()
             interpretUserDrag(id)
-        } else if engine.isPanelWindow(id) {
-            engine.snapPanelBackToDock()
+        } else if engine.region.regionWindow(id) {
+            engine.region.gestureCancelled(id)
         } else {
             engine.saveFloatingFrame(record)
             scheduleReassertIfEligible(id)
@@ -246,7 +245,7 @@ final class WindowChangeInterpreter {
         guard !dragArmed.contains(id) else { return }
         let location = engine.assignment(of: id)
         let monitor = location?.monitor
-            ?? (engine.isPanelWindow(id) ? engine.panelMonitor()?.id : engine.catalog.records[id].flatMap { engine.observedWindowMonitor($0)?.id })
+            ?? (engine.region.regionWindow(id) ? engine.region.regionMonitor : engine.catalog.records[id].flatMap { engine.observedWindowMonitor($0)?.id })
         guard let monitor else { return }
         dragArmed.insert(id)
         var origin = DragOrigin(
@@ -372,11 +371,11 @@ final class WindowChangeInterpreter {
 
     func beginResize(_ id: WindowId) {
         resizeArmed.insert(id)
-        if engine.isPanelWindow(id) {
-            guard let monitor = engine.panelMonitor() else { return }
+        if engine.region.regionWindow(id) {
+            guard let monitor = engine.region.regionMonitor.flatMap({ engine.store.monitor(with: $0) }) else { return }
             resizeOriginState[id] = ResizeOrigin(
-                monitor: monitor.id, display: monitor.display, index: -1, workspace: nil, state: nil,
-                panelWidth: engine.panelWidthsByDisplay[monitor.display]
+                monitor: monitor.id, index: -1, workspace: nil, state: nil,
+                restoreRegion: engine.region.resizeBegan(id)
             )
             return
         }
@@ -386,11 +385,10 @@ final class WindowChangeInterpreter {
         else { return }
         resizeOriginState[id] = ResizeOrigin(
             monitor: location.monitor,
-            display: monitor.display,
             index: location.index,
             workspace: context.workspace,
             state: context.workspace.state,
-            panelWidth: engine.panelWidthsByDisplay[monitor.display]
+            restoreRegion: engine.region.resizeBegan(id)
         )
     }
 
@@ -401,15 +399,13 @@ final class WindowChangeInterpreter {
         {
             workspace.state = state
         }
-        engine.panelWidthsByDisplay[origin.display] = origin.panelWidth
+        origin.restoreRegion?()
     }
 
     private func resizePreview(_ id: WindowId) {
         restoreResizeOrigin(id)
-        if engine.isPanelWindow(id) {
-            if !engine.panelMaximized {
-                engine.previewPanelUserResize(id)
-            }
+        if engine.region.regionWindow(id) {
+            engine.region.resizePreviewed(id)
             return
         }
         engine.applyUserResize(id: id, live: true)
@@ -421,12 +417,8 @@ final class WindowChangeInterpreter {
             lastPreviewAt[id] = nil
         }
         restoreResizeOrigin(id)
-        if engine.isPanelWindow(id) {
-            if engine.panelMaximized {
-                engine.togglePanelMaximize()
-                return
-            }
-            engine.applyPanelUserResize(id)
+        if engine.region.regionWindow(id) {
+            engine.region.resizeEnded(id)
             return
         }
         engine.applyUserResize(id: id, live: false)
@@ -442,8 +434,8 @@ final class WindowChangeInterpreter {
         }
         guard let record = engine.catalog.records[id] else { return }
 
-        if engine.isPanelWindow(id) {
-            engine.snapPanelBackToDock()
+        if engine.region.regionWindow(id) {
+            engine.region.gestureCancelled(id)
             return
         }
 

@@ -98,6 +98,19 @@ protocol RegionOwner: AnyObject {
     func layoutPublished(on monitor: MonitorInfo)
     /// The settings were reloaded: the owner brings its slots in line with them.
     func settingsChanged()
+    /// The user began resizing `id`: the owner answers how to put its region back before each
+    /// preview of the gesture, or nil when it has nothing to put back.
+    func resizeBegan(_ id: WindowId) -> (() -> Void)?
+    /// A live preview of the user's resize of a window the owner owns.
+    func resizePreviewed(_ id: WindowId)
+    /// The user's resize of a window the owner owns ended.
+    func resizeEnded(_ id: WindowId)
+    /// A gesture on `id`, a window the owner owns, ended anywhere but at a target: the owner
+    /// puts the window back.
+    func gestureCancelled(_ id: WindowId)
+    /// The user dragged the edge between the tiling area and the region by `delta` points on
+    /// `monitor`: right is positive. `live` previews, the end applies.
+    func boundaryResized(on monitor: MonitorInfo, delta: Double, live: Bool)
     /// Fills the region on `monitor`, when the region is docked there.
     func setRegionFill(_ fill: RegionFill, on monitor: MonitorId)
     /// Closes the region on `monitor`, when the region is docked there.

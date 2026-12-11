@@ -273,6 +273,53 @@ extension SelfTest {
         check(plain.isPanelWindow(unmarked.windowID), "the user's request claims it")
     }
 
+    /// The owner answers a resize's origin when the gesture begins and the kernel puts the
+    /// region back before each preview and on a cancelled gesture; no gesture, no restore.
+    mutating func panelResizeKeepsItsOrigin() {
+        var config = Config()
+        config.animationDurationMs = 0
+        config.panel.apps = [
+            Config.PanelAppConfig(bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: "")
+        ]
+        let display = Self.isolatedDisplay(914, x: 330_000)
+        let engine = Self.engineFixture(monitors: [display], config: config)
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [display.id: 7]
+        let element = AXUIElementCreateApplication(993_005)
+        let record = WindowRecord(
+            windowID: WindowId(9_940_001),
+            pid: 993_005,
+            element: element,
+            appElement: element,
+            ownerName: "kitty",
+            title: "overflow-panel",
+            classification: .tiled,
+            frame: Box(x: display.frame.x + 100, y: 100, width: 300, height: 300)
+        )
+        record.offScreen = false
+        record.spaceID = 7
+        engine.catalog.register(record)
+        engine.adoptCreatedWindow(record)
+        engine.setPanel(.on)
+        check(engine.panelSelectedWindow() == record.windowID, "fixture: the panel shows the window")
+        let dockWidth = engine.panelWidth(for: display)
+
+        engine.changes.beginResize(record.windowID)
+        record.frame.width = dockWidth + 120
+        engine.region.resizePreviewed(record.windowID)
+        let previewed = engine.panelWidth(for: display)
+        check(previewed > dockWidth, "a preview of the user's resize widens the dock")
+        engine.changes.cancelContext(on: display.id)
+        check(engine.panelWidth(for: display) == dockWidth, "a cancelled gesture puts the width back")
+
+        record.frame.width = dockWidth + 120
+        engine.region.resizePreviewed(record.windowID)
+        let unbegun = engine.panelWidth(for: display)
+        engine.changes.cancelContext(on: display.id)
+        check(unbegun > dockWidth && engine.panelWidth(for: display) == unbegun,
+              "without a begun gesture there is no origin to restore")
+    }
+
     mutating func panelButtonGeometry() {
         check(
             near(SidePanelButtonController.pillWidth(innerGap: 8), 8),

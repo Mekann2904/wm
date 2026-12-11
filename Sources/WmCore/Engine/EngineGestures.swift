@@ -72,7 +72,7 @@ extension Engine {
 
         let area = tilingArea(for: monitor)
         let panelRoute = horizontal?.index == 1
-            && panelReservesWidth(on: monitor)
+            && region.regionReservation.map { $0.reserves && $0.monitor == monitor.id } == true
             && abs(expected.x + expected.width - (area.x + area.width)) < 2
 
         var splitApplied = false
@@ -87,11 +87,7 @@ extension Engine {
             ), let group = workspace.state.pageGroups.first(where: { $0.id == groupID })
             else {
                 if panelRoute, let horizontal {
-                    if live {
-                        previewPanelBoundaryResize(delta: horizontal.delta, monitor: monitor)
-                    } else {
-                        applyPanelBoundaryResize(delta: horizontal.delta, monitor: monitor)
-                    }
+                    region.boundaryResized(on: monitor, delta: horizontal.delta, live: live)
                     return
                 }
                 snapBack()
@@ -134,11 +130,7 @@ extension Engine {
         }
 
         if panelRoute, let horizontal {
-            if live {
-                previewPanelBoundaryResize(delta: horizontal.delta, monitor: monitor)
-            } else {
-                applyPanelBoundaryResize(delta: horizontal.delta, monitor: monitor)
-            }
+            region.boundaryResized(on: monitor, delta: horizontal.delta, live: live)
             return
         }
         if live {

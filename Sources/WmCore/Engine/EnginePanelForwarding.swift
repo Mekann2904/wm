@@ -186,14 +186,6 @@ extension Engine {
         return PanelController.panelWidthFromBoundaryDelta(delta, currentWidth: currentWidth, workAreaWidth: workAreaWidth)
     }
 
-    func previewPanelBoundaryResize(delta: Double, monitor: MonitorInfo) {
-        panelController.previewPanelBoundaryResize(delta: delta, monitor: monitor)
-    }
-
-    func applyPanelBoundaryResize(delta: Double, monitor: MonitorInfo) {
-        panelController.applyPanelBoundaryResize(delta: delta, monitor: monitor)
-    }
-
     func previewPanelUserResize(_ id: WindowId) {
         panelController.previewPanelUserResize(id)
     }

@@ -420,6 +420,37 @@ final class PanelController {
         }
     }
 
+    func resizeBegan(_ id: WindowId) -> (() -> Void)? {
+        guard let monitor = panelMonitor() else { return nil }
+        let width = panelWidthsByDisplay[monitor.display]
+        return { [weak self] in self?.panelWidthsByDisplay[monitor.display] = width }
+    }
+
+    func resizePreviewed(_ id: WindowId) {
+        guard !panelMaximized else { return }
+        previewPanelUserResize(id)
+    }
+
+    func resizeEnded(_ id: WindowId) {
+        if panelMaximized {
+            togglePanelMaximize()
+            return
+        }
+        applyPanelUserResize(id)
+    }
+
+    func gestureCancelled(_ id: WindowId) {
+        snapPanelBackToDock()
+    }
+
+    func boundaryResized(on monitor: MonitorInfo, delta: Double, live: Bool) {
+        if live {
+            previewPanelBoundaryResize(delta: delta, monitor: monitor)
+        } else {
+            applyPanelBoundaryResize(delta: delta, monitor: monitor)
+        }
+    }
+
     func titleReadCompleted(_ id: WindowId) -> Bool {
         guard pendingPanelDecision.contains(id) else { return false }
         pendingPanelDecision.remove(id)

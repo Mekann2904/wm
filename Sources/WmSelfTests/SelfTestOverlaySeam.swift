@@ -305,8 +305,8 @@ extension SelfTest {
         )
         let first = OverlayClaimant()
         let second = OverlayClaimant()
-        check(engine.claim(layoutExtension: first), "the first layout claimant owns the extension")
-        check(!engine.claim(layoutExtension: second), "a second layout claimant is refused")
+        check(engine.serving("caps-overlay") { engine.claim(layoutExtension: first) }, "the first layout claimant owns the extension")
+        check(!engine.serving("other") { engine.claim(layoutExtension: second) }, "a second layout claimant is refused")
     }
 
     mutating func parkFrameAgreesForARecordAndASize() {

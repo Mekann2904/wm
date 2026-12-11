@@ -42,6 +42,13 @@ final class InputController: InputExtensionClaiming {
         return true
     }
 
+    /// Ends the claim of `entry` while it is the owner; false when another holds the extension.
+    @discardableResult func release(inputExtension entry: any InputExtension) -> Bool {
+        guard inputExtension === entry else { return false }
+        inputExtension = nil
+        return true
+    }
+
     static let eisuResendTag: Int64 = 0xEA150001
 
     static func eisuDecision(

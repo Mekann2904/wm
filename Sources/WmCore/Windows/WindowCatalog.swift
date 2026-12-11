@@ -77,6 +77,12 @@ public final class WindowCatalog {
         }
     }
 
+    func releaseFloating(owner: String) {
+        for id in floatingOwners.filter({ $0.value.contains(owner) }).keys {
+            releaseFloating(id, owner: owner)
+        }
+    }
+
     var readScan: ((Set<WindowId>, Set<WindowId>) -> Scan)?
     private(set) var windowServerIDs: Set<WindowId>?
     private(set) var recycledIDs: Set<WindowId> = []

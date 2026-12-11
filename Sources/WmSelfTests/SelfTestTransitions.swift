@@ -133,7 +133,7 @@ extension SelfTest {
         let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         engine.stateWriter = StateWriter { _ in true }
         let transitions = ScriptedTransitions()
-        _ = PluginHostHandle(engine: engine, owner: "transitions").claim(transitionExtension: transitions)
+        _ = engine.serving("transitions") { PluginHostHandle(engine: engine, owner: "transitions").claim(transitionExtension: transitions) }
         let leaving = Self.isolatedRecord(998_021, on: monitor, space: 7)
         let arriving = Self.isolatedRecord(998_022, on: monitor, space: 7)
         for record in [leaving, arriving] {
@@ -204,9 +204,11 @@ extension SelfTest {
         let first = PluginHostHandle(engine: engine, owner: "transitions")
         let second = PluginHostHandle(engine: engine, owner: "other")
         let transitions = ScriptedTransitions()
-        check(first.claim(transitionExtension: transitions) && engine.transitionExtension === transitions,
+        let took = engine.serving("transitions") { first.claim(transitionExtension: transitions) }
+        check(took && engine.transitionExtension === transitions,
               "the first plugin to claim the transition extension owns it")
-        check(!second.claim(transitionExtension: ScriptedTransitions()) && engine.transitionExtension === transitions,
+        let secondTook = engine.serving("other") { second.claim(transitionExtension: ScriptedTransitions()) }
+        check(!secondTook && engine.transitionExtension === transitions,
               "a second claim is refused and leaves the owner in place")
 
         let resident = Self.isolatedRecord(998_011, on: monitor, space: 7)

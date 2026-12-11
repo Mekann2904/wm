@@ -15,6 +15,10 @@ final class LayoutPins {
             }
             .map(\.element)
     }
+
+    func remove(_ provider: any LayoutOverride) {
+        providers.removeAll { $0 === provider }
+    }
 }
 
 extension Engine {
@@ -114,6 +118,18 @@ extension Engine {
             }
         }
         return released
+    }
+
+    /// Ends every pin `provider` holds on every workspace, and the provider itself.
+    func releaseLayoutPins(of provider: any LayoutOverride) {
+        for monitor in store.monitors {
+            for workspace in store.workspaces(for: monitor.id) {
+                if let pin = provider.pin(in: workspace, monitor: monitor) {
+                    provider.release(pin, in: workspace, monitor: monitor)
+                }
+            }
+        }
+        pins.remove(provider)
     }
 
     /// `fullscreen` reached the pin of the workspace; false when there is none.

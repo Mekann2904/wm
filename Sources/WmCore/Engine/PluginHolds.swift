@@ -20,6 +20,13 @@ final class PluginHolds {
         return true
     }
 
+    /// Ends the hold when `owner` registered it; true when it did.
+    @discardableResult func remove(owner: String) -> Bool {
+        guard let current = entry, current.owner == owner else { return false }
+        entry = nil
+        return true
+    }
+
     var spec: PluginHoldSpec? {
         entry?.spec
     }

@@ -39,11 +39,13 @@ enum BenchOverview {
             y: presented.frame.y + presented.frame.height / 2
         ))
         // The feature as the daemon builds it: it claims the overview and owns the coordinator.
-        let feature = Feature(context: PluginContext(
-            config: kernel.configuration, host: kernel.host,
-            settings: PluginSettings.fixture([:], plugin: "overview"),
-            stateDirectory: URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
-        ))
+        let feature = kernel.construct {
+            Feature(context: PluginContext(
+                config: kernel.configuration, host: kernel.host,
+                settings: PluginSettings.fixture([:], plugin: "overview"),
+                stateDirectory: URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+            ))
+        }
         guard let coordinator = feature.coordinator else {
             print("overview: the feature did not claim the overview")
             return 1

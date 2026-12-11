@@ -119,6 +119,11 @@ public final class BenchKernel {
         decodeCounter = counter
     }
 
+    /// Builds a plugin on this kernel the way the daemon does: inside its construction window.
+    public func construct<T>(_ body: () -> T) -> T {
+        engine.serving("bench", body)
+    }
+
     /// The same kernel, decoding the desktop picture as the daemon does.
     public convenience init(windows: Int, monitors: [MonitorInfo]? = nil) {
         self.init(windows: windows, monitors: monitors, wallpaperDecode: { url, pixels in

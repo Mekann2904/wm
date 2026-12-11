@@ -35,6 +35,8 @@ WmCore	Contract	plugin	init	ChordModifiers.init	public init(flags: CGEventFlags)
 WmCore	Contract	plugin	init	ChordModifiers.init	public init(rawValue: Int)
 WmCore	Contract	plugin	let	ChordModifiers.rawValue	public let rawValue: Int
 WmCore	Contract	plugin	let	ChordModifiers.shift	public static let shift = ChordModifiers(rawValue: 1)
+WmCore	Contract	plugin	type	DropObservation	public final class DropObservation
+WmCore	Contract	plugin	func	DropObservation.end	public func end()
 WmCore	Contract	plugin	type	DropTarget	public struct DropTarget: Equatable
 WmCore	Contract	plugin	init	DropTarget.init	public init(window: WindowId, monitor: MonitorId, slot: Box)
 WmCore	Contract	plugin	let	DropTarget.monitor	public let monitor: MonitorId
@@ -172,7 +174,7 @@ WmCore	Contract	plugin	var	PluginHost.focusedWindowID	var focusedWindowID: Windo
 WmCore	Contract	plugin	func	PluginHost.isPanelWindow	func isPanelWindow(_ id: WindowId) -> Bool
 WmCore	Contract	plugin	func	PluginHost.layoutPin	func layoutPin(monitor: MonitorId, workspaceIndex: Int) -> LayoutPin?
 WmCore	Contract	plugin	var	PluginHost.monitors	var monitors: [MonitorInfo]
-WmCore	Contract	plugin	func	PluginHost.observeDropTargets	func observeDropTargets(_ body: @escaping (DropTarget?) -> Void)
+WmCore	Contract	plugin	func	PluginHost.observeDropTargets	@discardableResult func observeDropTargets(_ body: @escaping (DropTarget?) -> Void) -> DropObservation
 WmCore	Contract	plugin	func	PluginHost.parkFrame	func parkFrame(for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner?) -> Box
 WmCore	Contract	plugin	func	PluginHost.parkFrame	func parkFrame(windowSize: (width: Double, height: Double), monitor: MonitorInfo, corner: ParkCorner?) -> Box
 WmCore	Contract	plugin	func	PluginHost.pointerLocation	func pointerLocation() -> Point?
@@ -600,8 +602,9 @@ WmCore	Support	plugin	type	Observers	public final class Observers
 WmCore	Support	plugin	func	Observers.add	public func add(_ body: @escaping () -> Void)
 WmCore	Support	plugin	init	Observers.init	public init()
 WmCore	Support	plugin	type	ObserversOf	public final class ObserversOf<Value>
-WmCore	Support	plugin	func	ObserversOf.add	public func add(_ body: @escaping (Value) -> Void)
+WmCore	Support	plugin	func	ObserversOf.add	@discardableResult public func add(_ body: @escaping (Value) -> Void) -> AnyObject
 WmCore	Support	plugin	init	ObserversOf.init	public init()
+WmCore	Support	plugin	func	ObserversOf.remove	public func remove(_ token: AnyObject)
 WmCore	Support	plugin	type	PluginSettings	public final class PluginSettings
 WmCore	Support	plugin	func	PluginSettings.bool	public func bool(_ key: String, default fallback: Bool) -> Bool
 WmCore	Support	plugin	func	PluginSettings.double	public func double(_ key: String, default fallback: Double) -> Double
@@ -736,6 +739,7 @@ WmSelfTests	WmSelfTests	plugin	var	BenchKernel.ScanScript.ids	public var ids: Se
 WmSelfTests	WmSelfTests	plugin	var	BenchKernel.ScanScript.updates	public var updates: [WindowId: Box] = [:]
 WmSelfTests	WmSelfTests	plugin	let	BenchKernel.all	public let all: [WindowId]
 WmSelfTests	WmSelfTests	plugin	var	BenchKernel.configuration	public var configuration: Config
+WmSelfTests	WmSelfTests	plugin	func	BenchKernel.construct	public func construct<T>(_ body: () -> T) -> T
 WmSelfTests	WmSelfTests	plugin	let	BenchKernel.engine	public let engine: Engine
 WmSelfTests	WmSelfTests	plugin	let	BenchKernel.host	public let host: any PluginHost
 WmSelfTests	WmSelfTests	plugin	init	BenchKernel.init	public convenience init(windows: Int, monitors: [MonitorInfo]? = nil)
@@ -748,6 +752,7 @@ WmSelfTests	WmSelfTests	plugin	let	BenchKernel.script	public let script = ScanSc
 WmSelfTests	WmSelfTests	plugin	var	BenchKernel.wallpaperDecodes	public var wallpaperDecodes: String
 WmSelfTests	WmSelfTests	plugin	type	DropTargetKernelFixture	public final class DropTargetKernelFixture
 WmSelfTests	WmSelfTests	plugin	func	DropTargetKernelFixture.cancel	public func cancel()
+WmSelfTests	WmSelfTests	plugin	func	DropTargetKernelFixture.construct	public func construct<T>(_ body: () -> T) -> T
 WmSelfTests	WmSelfTests	plugin	func	DropTargetKernelFixture.drag	public func drag(_ window: WindowId)
 WmSelfTests	WmSelfTests	plugin	func	DropTargetKernelFixture.drop	public func drop(_ window: WindowId)
 WmSelfTests	WmSelfTests	plugin	func	DropTargetKernelFixture.frames	public func frames() -> [WindowId: Box]
@@ -801,7 +806,7 @@ WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.dispatchFrame	public func dis
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.dispatchedFrames	public var dispatchedFrames: [(id: WindowId, frame: Box, monitor: MonitorId, forceSize: Bool)] = []
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.displaceLayoutPins	@discardableResult public func displaceLayoutPins(monitor: MonitorId, workspaceIndex: Int) -> Bool
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.displaced	public var displaced: [(monitor: MonitorId, index: Int)] = []
-WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.dropTargetObservers	public var dropTargetObservers: [(DropTarget?) -> Void] = []
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.dropTargetObservers	public var dropTargetObservers: [(DropTarget?) -> Void]
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.exempt	public var exempt: (any LayoutOverride)?
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.fills	public var fills: [(action: FillAction, monitor: MonitorId, index: Int)] = []
 WmSelfTests	WmSelfTests	plugin	let	FakePluginHost.fixtureMonitor	public static let fixtureMonitor = MonitorInfo(id: 1, workArea: Box(x: 0, y: 0, width: 1000, height: 800), frame: Box(x: 0, y: 0, width: 1000, height: 800))
@@ -816,7 +821,7 @@ WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.isPanelWindow	public func isP
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.layoutOverrides	public var layoutOverrides: [any LayoutOverride] = []
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.layoutPin	public func layoutPin(monitor: MonitorId, workspaceIndex: Int) -> LayoutPin?
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.monitors	public var monitors: [MonitorInfo] = []
-WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.observeDropTargets	public func observeDropTargets(_ body: @escaping (DropTarget?) -> Void)
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.observeDropTargets	@discardableResult public func observeDropTargets(_ body: @escaping (DropTarget?) -> Void) -> DropObservation
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.optionTaps	public var optionTaps: [PluginTapSpec] = []
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.overlayRetreats	public var overlayRetreats: [(on: Bool, monitor: MonitorId)] = []
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.overviewSource	public var overviewSource: (any OverviewSource)?
@@ -861,6 +866,7 @@ WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.captureFrameArrives	pu
 WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.claim	@discardableResult public func claim(_ outlet: any OverviewPresenting) -> (any OverviewSource)?
 WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.closeTiled	public func closeTiled(_ window: WindowId, focusing focus: WindowId?)
 WmSelfTests	WmSelfTests	plugin	var	OverviewKernelFixture.configuration	public var configuration: Config
+WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.construct	public func construct<T>(_ body: () -> T) -> T
 WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.detach	public func detach(_ display: MonitorInfo)
 WmSelfTests	WmSelfTests	plugin	let	OverviewKernelFixture.host	public let host: any PluginHost
 WmSelfTests	WmSelfTests	plugin	init	OverviewKernelFixture.init	public convenience init()
@@ -890,6 +896,7 @@ WmSelfTests	WmSelfTests	plugin	func	SelfTest.run	public static func run(pluginSu
 WmSelfTests	WmSelfTests	plugin	typealias	SelfTestSuite	public typealias SelfTestSuite = (inout SelfTest) -> Void
 WmSelfTests	WmSelfTests	plugin	type	TransitionKernelFixture	public final class TransitionKernelFixture
 WmSelfTests	WmSelfTests	plugin	func	TransitionKernelFixture.claim	@discardableResult public func claim(_ provider: any TransitionExtension) -> Bool
+WmSelfTests	WmSelfTests	plugin	func	TransitionKernelFixture.construct	public func construct<T>(_ body: () -> T) -> T
 WmSelfTests	WmSelfTests	plugin	var	TransitionKernelFixture.deadlineArms	public var deadlineArms: Int
 WmSelfTests	WmSelfTests	plugin	var	TransitionKernelFixture.deadlineCancellations	public var deadlineCancellations: Int
 WmSelfTests	WmSelfTests	plugin	func	TransitionKernelFixture.frames	public func frames() -> [WindowId: Box]

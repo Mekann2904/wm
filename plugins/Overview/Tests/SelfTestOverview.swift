@@ -51,11 +51,13 @@ private func named(_ id: WindowId?) -> String {
 private func overviewOn(
     _ kernel: OverviewKernelFixture, _ test: inout SelfTest
 ) -> (feature: Feature, overview: OverviewCoordinator)? {
-    let feature = Feature(context: PluginContext(
-        config: kernel.configuration, host: kernel.host,
-        settings: PluginSettings.fixture([:], plugin: "overview"),
-        stateDirectory: URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
-    ))
+    let feature = kernel.construct {
+        Feature(context: PluginContext(
+            config: kernel.configuration, host: kernel.host,
+            settings: PluginSettings.fixture([:], plugin: "overview"),
+            stateDirectory: URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+        ))
+    }
     guard let overview = feature.coordinator else {
         test.check(false, "the feature claims the overview of a kernel that has none")
         return nil

@@ -153,7 +153,7 @@ A plugin sees the rows of `tools/plugin-api.tsv` whose `audience` is `plugin`: o
 
 - `CommandRegistry` (`Sources/WmCore/Contract/CommandRegistry.swift`) is built once from the installed plugin table at every entry (the CLI, `check-config`, the daemon). `CoreCommand` spells each core command once: its name, how many words it takes and its usage line. The daemon's `perform` switches on it, so a command without a handler does not compile. `Ipc.parseArguments` and the two name lists of `Ipc` are gone; a plugin's self-test parses through `commandParser(accepting:)` of the test kit.
 - `init(context:)` in `DaemonDelegate.init`; `context` holds `config`, `host` and `settings`, and chords are registered here.
-- `start()` in list order from `applicationDidFinishLaunching`, `prewarm()` 0.1 s after launch, `stop()` in reverse in `stopServices`, `reload(context:)` on every `reload-config`.
+- `start()` in list order from `applicationDidFinishLaunching`, `prewarm()` 0.1 s after launch, `stop()` in reverse in `stopServices` and then `resign()` on its host, `reload(context:)` on every `reload-config`.
 
 A command is declared in `static let commands: [PluginCommandSpec]` with `Feature.make("usage", on: Feature.self) { feature, args in ... }`. Its name, the first word of `usage`, is `<plugin>:<verb>`: `<plugin>` is the public name (`Wallpaper` becomes `wallpaper`), `<verb>` a non-empty run of lowercase letters, digits and `-`. Core command names have no `:`, and a plugin cannot use one. `DaemonDelegate.init` builds the `CommandRegistry` from the installed table, then calls each `init(context:)` under `engine.serving(<plugin>)`. A name that breaks a rule, and a second declaration, gets one stderr line (plugin, usage, rule); the plugin runs without that command.
 
@@ -161,9 +161,13 @@ Chords work the same way: `context.host.add(chord: PluginChordSpec(keyCode:modif
 
 Holds and Option taps use one registry each. `add(hold: PluginHoldSpec(keyCode:window:request:))` holds one modal key: pressed without modifiers, `request(keyCode)` answers each keyDown, and releasing it unused within `window` seconds replays the tap. `add(optionTap: PluginTapSpec(count:request:isEnabled:))` counts double and triple Option taps and sends that plugin's `request` per `count`; only 2 and 3 are allowed, `isEnabled` runs on every hand-over, and false sends nothing (`Launcher` takes `launcher:double-tap` and `launcher:triple-tap`). Each registry has one owner; a second, or an `add` outside construction, is refused with one stderr line. A key with no spec reaches the app unchanged, and `[binds]` still applies.
 
-The extension points (`LayoutExtension`, `InputExtension`, `TransitionExtension`) and the overview have one owner: `claim(layoutExtension:)`, `claim(inputExtension:)` and `claim(transitionExtension:)` return `Bool`, `claim(overview:)` the source the outlet reads through; the second claimant is refused by type name on stderr.
+The extension points (`LayoutExtension`, `InputExtension`, `TransitionExtension`) and the overview have one owner: `claim(layoutExtension:)`, `claim(inputExtension:)` and `claim(transitionExtension:)` return `Bool`, `claim(overview:)` the source the outlet reads through. A claim is made in `init(context:)`, like a chord or a tap; outside construction, and as a second claimant, it is refused with one stderr line that names the type.
 
-A floating window is a claim per owner: `claimFloatingWindow(_:)` and `releaseFloatingWindow(_:)` set and drop this plugin's claim. A claim outlives `stop()` and `start()`, so only the plugin's own release clears it.
+Every registration ends when the daemon stops the plugin. After `stop()` the daemon calls `resign()` on the plugin's host, which revokes its live transitions, lets go of the four claims, and ends its chords, taps, hold, layout override with the override's pins, drop observation, decoration port and floating claims. From then on that host answers false to every registration, the kernel asks the plugin nothing, and the source `claim(overview:)` answered refuses its asks. The plugin's own `stop()` does not end a registration: a claim outlives `stop()` and `start()`, and only the plugin's own release or the daemon's `resign()` clears it.
+
+A floating window is a claim per owner: `claimFloatingWindow(_:)` and `releaseFloatingWindow(_:)` set and drop this plugin's claim. A claim can be made at any time; it ends with the plugin.
+
+`observeDropTargets(_:)` answers a `DropObservation`. A plugin has one: a second call ends the first body, so a `start()` that runs twice does not double the reports; `end()` on the observation stops them, and `resign()` ends the one still held.
 
 ### Showing a plugin in the bar
 

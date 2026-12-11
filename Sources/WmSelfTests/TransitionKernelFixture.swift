@@ -11,6 +11,7 @@ public final class TransitionKernelFixture {
     public let windows: [WindowId]
 
     private let engine: Engine
+    private let handle: PluginHostHandle
     private let uptime: Uptime
     private let deadlines: RecordingDeadlines
 
@@ -39,17 +40,27 @@ public final class TransitionKernelFixture {
         home.state.focused = windows.first
         engine.relayout(monitor: monitor, animated: false)
         self.engine = engine
-        host = PluginHostHandle(engine: engine, owner: "fixture")
+        let handle = PluginHostHandle(engine: engine, owner: "fixture")
+        self.handle = handle
+        host = handle
         self.monitor = monitor
         self.windows = windows
         self.uptime = uptime
         self.deadlines = deadlines
     }
 
-    /// Whether `provider` took the transition slot.
+    /// Whether `provider` took the transition slot, claimed as a plugin's `init` claims it.
     @discardableResult public func claim(_ provider: any TransitionExtension) -> Bool {
-        host.claim(transitionExtension: provider)
+        construct { host.claim(transitionExtension: provider) }
     }
+
+    /// Runs `body` as the plugin's construction: the window in which it claims and registers.
+    public func construct<T>(_ body: () -> T) -> T {
+        engine.serving("fixture", body)
+    }
+
+    /// The engine, for the kit's own self-tests; a plugin suite never sees it.
+    var underlyingEngine: Engine { engine }
 
     /// A relayout that moves the windows: one more visible column, wrapping at four.
     public func stir() {

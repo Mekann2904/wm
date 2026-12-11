@@ -225,6 +225,7 @@ public struct SelfTest {
         test.capsOverlayClaimsRefuseASecondOwner()
         test.inputExtensionClaimsAreSingleOwner()
         test.floatingClaims()
+        test.pluginLifetime()
         test.ownershipRules()
         test.overviewRoleRules()
         test.overviewOutletReEntryRules()

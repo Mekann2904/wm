@@ -82,12 +82,15 @@ public protocol PluginHost: AnyObject {
     var focusedWindowID: WindowId? { get }
     var records: [WindowId: WindowRecord] { get }
     func workspaces(for monitor: MonitorId) -> [Workspace]
+    /// Each claim takes its extension for the plugin and answers false outside the plugin's
+    /// construction or when another plugin holds the extension. Every claim ends when the
+    /// daemon stops the plugin.
     func claim(layoutExtension: any LayoutExtension) -> Bool
     func claim(inputExtension: any InputExtension) -> Bool
     func claim(transitionExtension: any TransitionExtension) -> Bool
     /// Claims the overview for the plugin: the kernel asks `outlet` from then on, and the
-    /// plugin reads and asks the kernel through the source the claim answers. Nil when another
-    /// plugin holds the overview.
+    /// plugin reads and asks the kernel through the source the claim answers. The source's
+    /// asks are refused once the claim ended. Nil when another plugin holds the overview.
     func claim(overview outlet: any OverviewPresenting) -> (any OverviewSource)?
     /// Registers a layout override provider for the plugin; false outside the plugin's construction.
     @discardableResult func add(layoutOverride: any LayoutOverride) -> Bool
@@ -143,8 +146,9 @@ public protocol PluginHost: AnyObject {
     func isPanelWindow(_ id: WindowId) -> Bool
     /// Adds a body the kernel calls with every change of a dragged window's landing slot,
     /// and with nil when the pointer judges none or the drag is over. A plugin that draws
-    /// feedback adds its body in `start`.
-    func observeDropTargets(_ body: @escaping (DropTarget?) -> Void)
+    /// feedback adds its body in `start`. A plugin has one observation: a new one ends the
+    /// previous, `end()` ends it early, and the daemon's stop ends it.
+    @discardableResult func observeDropTargets(_ body: @escaping (DropTarget?) -> Void) -> DropObservation
     func desktopImage(for screen: NSScreen) -> CGImage?
     @discardableResult func claimFloatingWindow(_ id: WindowId) -> Bool
     func releaseFloatingWindow(_ id: WindowId)

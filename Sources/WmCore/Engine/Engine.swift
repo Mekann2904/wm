@@ -29,8 +29,10 @@ final class Engine {
     public internal(set) var config: Config
     var transitionExtension: (any TransitionExtension)?
     public let capture: CaptureManager
-    /// The overview's outlet, held by `claim(overview:)` alone.
-    fileprivate(set) var overlay: (any OverviewPresenting)?
+    /// The overview's outlet, taken by `claim(overview:)` alone and let go by `release(overview:)`.
+    internal(set) var overlay: (any OverviewPresenting)?
+    /// The source the overview's claim answered; it ends with the claim.
+    var overviewSource: ClaimedOverviewSource?
     private var askingOverlay = false
     var decorationPorts: [WindowDecorationObserver] = []
     weak var input: (any InputExtensionClaiming)?
@@ -757,20 +759,6 @@ final class Engine {
         refreshCaptureWanted()
         fullReconcileAsync()
         persistState()
-    }
-
-    /// Claims the overview for `outlet` and answers the source its panels read through; nil
-    /// when another feature holds the overview (for the daemon's life, like the other
-    /// extension claims).
-    public func claim(overview outlet: any OverviewPresenting) -> (any OverviewSource)? {
-        guard overlay == nil else {
-            FileHandle.standardError.write(
-                Data("[wm] \(type(of: outlet)) cannot claim the overview; it has an owner\n".utf8)
-            )
-            return nil
-        }
-        overlay = outlet
-        return self
     }
 
     /// Asks the outlet. An ask nested in an ask is dropped: an outlet that calls the kernel

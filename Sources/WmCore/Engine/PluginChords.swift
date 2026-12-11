@@ -32,6 +32,13 @@ final class PluginChords {
         return true
     }
 
+    /// Ends every chord `owner` registered; true when one was.
+    @discardableResult func remove(owner: String) -> Bool {
+        let before = entries.count
+        entries = entries.filter { $0.value.owner != owner }
+        return entries.count != before
+    }
+
     func request(keyCode: UInt16, modifiers: ChordModifiers) -> Ipc.Request? {
         guard let entry = entries[Chord(modifiers: modifiers, keyCode: keyCode)],
             entry.spec.isEnabled()

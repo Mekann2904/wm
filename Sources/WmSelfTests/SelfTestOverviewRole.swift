@@ -175,11 +175,11 @@ extension SelfTest {
 
         let (engine, monitor, first, second) = Self.overviewRoleEngine()
         let outlet = RecordingOutlet()
-        guard let source = engine.claim(overview: outlet) else {
+        let claimed = engine.serving("recorder") { engine.claim(overview: outlet) }
+        guard let source = claimed else {
             check(false, "the first claim takes the role")
             return
         }
-        check(source === engine, "the claim answers the kernel as the source")
         let active = source.activeWorkspace(on: monitor.id)
         let activeID = engine.store.activeWorkspace(for: monitor.id)!.id
         check(active?.id == activeID && active?.floating.isEmpty == false,
@@ -188,7 +188,7 @@ extension SelfTest {
             && source.workspaceState(monitor: monitor.id, index: 1)?.columns == [[second]],
               "each workspace's layout is its own")
         check(source.workspaceState(monitor: monitor.id, index: 2) == nil, "no workspace, no layout")
-        check(engine.claim(overview: RecordingOutlet()) == nil, "the role keeps its first owner")
+        check(engine.serving("another") { engine.claim(overview: RecordingOutlet()) } == nil, "the role keeps its first owner")
         check(engine.overlay === outlet, "the refused claim leaves the outlet alone")
 
         outlet.isOpen = true
@@ -218,7 +218,7 @@ extension SelfTest {
     mutating func overviewOutletReEntryRules() {
         let (engine, monitor, first, _) = Self.overviewRoleEngine()
         let outlet = RecordingOutlet()
-        _ = engine.claim(overview: outlet)
+        _ = engine.serving("recorder") { engine.claim(overview: outlet) }
         // A panel that follows its selection back: told the display switched away from the
         // workspace its window is on, it commits that window, which switches back.
         var asksFromInside = 0
@@ -243,7 +243,7 @@ extension SelfTest {
     mutating func overviewOutletStaysOpenRules() {
         let (engine, monitor, _, _) = Self.overviewRoleEngine()
         let outlet = StaysOpenOutlet()
-        _ = engine.claim(overview: outlet)
+        _ = engine.serving("stays-open") { engine.claim(overview: outlet) }
         engine.reloadConfig(engine.config)
         check(outlet.closes == 1, "the kernel asked once")
         let openMs = Self.statusOverview(engine.statusJSON())?["openMs"] as? Double

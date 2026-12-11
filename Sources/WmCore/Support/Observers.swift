@@ -13,15 +13,24 @@ public final class Observers {
 }
 
 public final class ObserversOf<Value> {
-    private var bodies: [(Value) -> Void] = []
+    private final class Token {}
+
+    private var bodies: [(token: Token, body: (Value) -> Void)] = []
 
     public init() {}
 
-    public func add(_ body: @escaping (Value) -> Void) {
-        bodies.append(body)
+    /// Adds `body`. The token it answers ends that body and no other through `remove`.
+    @discardableResult public func add(_ body: @escaping (Value) -> Void) -> AnyObject {
+        let token = Token()
+        bodies.append((token, body))
+        return token
+    }
+
+    public func remove(_ token: AnyObject) {
+        bodies.removeAll { $0.token === token }
     }
 
     func send(_ value: Value) {
-        for body in bodies { body(value) }
+        for entry in bodies { entry.body(value) }
     }
 }

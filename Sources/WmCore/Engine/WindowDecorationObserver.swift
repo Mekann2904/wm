@@ -42,6 +42,12 @@ final class WindowDecorationObserver: WindowDecorationObservation {
         self.handler = handler
     }
 
+    /// Leaves the engine's ports and forgets its handler; no event reaches the plugin after.
+    func detach() {
+        engine.decorationPorts.removeAll { $0 === self }
+        handler = nil
+    }
+
     fileprivate func send(_ event: WindowDecorationEvent) {
         handler?(event)
     }

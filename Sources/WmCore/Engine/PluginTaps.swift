@@ -26,6 +26,13 @@ final class PluginTaps {
         return true
     }
 
+    /// Ends every tap `owner` registered; true when one was.
+    @discardableResult func remove(owner: String) -> Bool {
+        let before = entries.count
+        entries = entries.filter { $0.value.owner != owner }
+        return entries.count != before
+    }
+
     func request(count: Int) -> Ipc.Request? {
         guard let entry = entries[count], entry.spec.isEnabled() else { return nil }
         return entry.spec.request

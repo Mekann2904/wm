@@ -39,6 +39,11 @@ public final class DropTargetKernelFixture {
         self.windows = windows
     }
 
+    /// Builds a plugin on this kernel the way the daemon does: inside its construction window.
+    public func construct<T>(_ body: () -> T) -> T {
+        engine.serving("fixture", body)
+    }
+
     /// Lays the windows out in these columns, each alone in its column unless it shares one.
     public func layout(_ columns: [[WindowId]]) {
         let workspace = engine.store.activeWorkspace(for: monitor.id)!

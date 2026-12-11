@@ -47,7 +47,9 @@ public class FakePluginHost: PluginHost {
     public var chords: [PluginChordSpec] = []
     public var optionTaps: [PluginTapSpec] = []
     public var holds: [PluginHoldSpec] = []
-    public var dropTargetObservers: [(DropTarget?) -> Void] = []
+    private var dropEntries: [(observation: DropObservation, body: (DropTarget?) -> Void)] = []
+    /// The live drop bodies, as the kernel keeps them: one per plugin.
+    public var dropTargetObservers: [(DropTarget?) -> Void] { dropEntries.map(\.body) }
     public var appliedFrames: [(id: WindowId, frame: Box, monitor: MonitorId?, forceSize: Bool)] = []
     public var dispatchedFrames: [(id: WindowId, frame: Box, monitor: MonitorId, forceSize: Bool)] = []
     public var floatingClaims: [WindowId] = []
@@ -202,8 +204,15 @@ public class FakePluginHost: PluginHost {
     @discardableResult public func add(optionTap: PluginTapSpec) -> Bool { optionTaps.append(optionTap); return true }
     @discardableResult public func add(hold: PluginHoldSpec) -> Bool { holds.append(hold); return true }
 
-    public func observeDropTargets(_ body: @escaping (DropTarget?) -> Void) {
-        dropTargetObservers.append(body)
+    @discardableResult public func observeDropTargets(_ body: @escaping (DropTarget?) -> Void) -> DropObservation {
+        dropEntries.first?.observation.end()
+        let observation = DropObservation()
+        observation.ended = { [weak self, weak observation] in
+            guard let self, let observation else { return }
+            self.dropEntries.removeAll { $0.observation === observation }
+        }
+        dropEntries.append((observation, body))
+        return observation
     }
 
     public func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool) {

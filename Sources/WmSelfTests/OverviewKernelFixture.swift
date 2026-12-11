@@ -14,6 +14,7 @@ public final class OverviewKernelFixture {
     public private(set) var windows: [WindowId]
 
     let engine: Engine
+    private let handle: PluginHostHandle
 
     /// One display with a workspace of a tiled and a floating window and a second workspace
     /// of a tiled one: enough for a replacement overview to read the store and hear the asks.
@@ -54,7 +55,9 @@ public final class OverviewKernelFixture {
         engine.readPointerLocation = { pointer }
         engine.applier.onWrite = { _, _, _ in true }
         self.engine = engine
-        host = PluginHostHandle(engine: engine, owner: "fixture")
+        let handle = PluginHostHandle(engine: engine, owner: "fixture")
+        self.handle = handle
+        host = handle
         monitor = displays[0].info
         monitors = displays.map(\.info)
         windows = displays.flatMap { $0.columns.flatMap { $0 } }
@@ -62,7 +65,12 @@ public final class OverviewKernelFixture {
 
     /// Claims the overview for `outlet` the way a plugin's `init` does.
     @discardableResult public func claim(_ outlet: any OverviewPresenting) -> (any OverviewSource)? {
-        host.claim(overview: outlet)
+        construct { host.claim(overview: outlet) }
+    }
+
+    /// Runs `body` as the plugin's construction: the window in which it claims and registers.
+    public func construct<T>(_ body: () -> T) -> T {
+        engine.serving("fixture", body)
     }
 
     /// The kernel's configuration as it is now.

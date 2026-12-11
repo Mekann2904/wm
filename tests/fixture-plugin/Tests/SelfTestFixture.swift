@@ -77,8 +77,8 @@ func fixtureHearsTheDropTargets(_ test: inout SelfTest) {
 func fixtureReplacesTheOverview(_ test: inout SelfTest) {
     let kernel = OverviewKernelFixture()
     let overview = FixtureOverview()
-    test.check(overview.claim(kernel.host), "the fixture claims the overview of a kernel that has none")
-    test.check(!FixtureOverview().claim(kernel.host), "the role keeps its first owner")
+    test.check(kernel.construct { overview.claim(kernel.host) }, "the fixture claims the overview of a kernel that has none")
+    test.check(!kernel.construct { FixtureOverview().claim(kernel.host) }, "the role keeps its first owner")
     let cards = overview.cards(on: kernel.monitor.id)
     test.check(cards?.workspaces == 2 && cards?.active == 0, "the source gives the monitor's two workspaces and the active one")
     test.check(cards.map { $0.area.width > 0 && $0.area.height > 0 } == true, "and the area the cards are laid out in")

@@ -66,11 +66,11 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
     var handoverRequested = false
     private var shuttingDown = false
 
-    private final class HandlerBox {
+    final class HandlerBox {
         var handler: ((Ipc.Request, @escaping (Ipc.Response) -> Void) -> Void)?
     }
 
-    private let handlerBox = HandlerBox()
+    let handlerBox = HandlerBox()
 
     init(
         load: ConfigLoad,
@@ -201,7 +201,16 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         input.stop()
         server.stop()
         sidePanelButton.stop()
-        for installed in plugins.reversed() { installed.plugin.stop() }
+        stopPlugins()
+    }
+
+    /// Stops every plugin, the last built first, and ends its registrations: nothing the
+    /// kernel does after this point asks a plugin that stopped.
+    func stopPlugins() {
+        for installed in plugins.reversed() {
+            installed.plugin.stop()
+            installed.host.resign()
+        }
     }
 
     private func refreshSidePanelButton() {
@@ -224,7 +233,10 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
                 guard let plugin = self.plugins.first(where: { $0.name == command.owner }) else {
                     return respond(.failure("\(request.command): no plugin owns this command"))
                 }
-                answersLater(plugin.plugin, request.args, respond)
+                answersLater(plugin.plugin, request.args) { response in
+                    guard !plugin.host.isResigned else { return respond(.failure("\(request.command): plugin stopped")) }
+                    respond(response)
+                }
                 return
             }
             let response = self.perform(request)

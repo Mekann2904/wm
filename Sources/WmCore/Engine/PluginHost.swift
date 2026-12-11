@@ -7,17 +7,58 @@ func refusePluginRegistration(_ message: String) {
 
 protocol InputExtensionClaiming: AnyObject {
     func claim(inputExtension: any InputExtension) -> Bool
+    @discardableResult func release(inputExtension: any InputExtension) -> Bool
 }
 
+/// One plugin's host: every registration it makes is the daemon's to end.
 final class PluginHostHandle: PluginHost {
     private let engine: Engine
     private let owner: String
-    private lazy var decorations = WindowDecorationObserver(engine: engine)
+    private var decorations: WindowDecorationObserver?
     private(set) var layoutOverride: (any LayoutOverride)?
+    private var layout: (any LayoutExtension)?
+    private var input: (any InputExtension)?
+    private var transitions: (any TransitionExtension)?
+    private var outlet: (any OverviewPresenting)?
+    private var dropObservation: DropObservation?
+    /// True once `resign()` ran: the host registers nothing from then on.
+    private(set) var isResigned = false
 
     init(engine: Engine, owner: String) {
         self.engine = engine
         self.owner = owner
+    }
+
+    /// Ends every registration the plugin made: the extensions it claimed (its live
+    /// transitions revoked first), its chords, taps, hold and layout override with its pins,
+    /// its drop observation, its decoration port and its floating claims. The daemon calls it
+    /// after `stop()`; from then on the host answers false to every registration.
+    func resign() {
+        guard !isResigned else { return }
+        isResigned = true
+        if let transitions { engine.release(transitionExtension: transitions) }
+        if let layout { engine.release(layoutExtension: layout) }
+        if let input { _ = engine.input?.release(inputExtension: input) }
+        if let outlet { engine.release(overview: outlet) }
+        engine.chords.remove(owner: owner)
+        engine.optionTaps.remove(owner: owner)
+        engine.holds.remove(owner: owner)
+        if let layoutOverride {
+            engine.releaseLayoutPins(of: layoutOverride)
+            self.layoutOverride = nil
+        }
+        dropObservation?.end()
+        decorations?.detach()
+        decorations = nil
+        engine.releaseFloatingWindows(owner: owner)
+    }
+
+    private func register<T>(_ refused: T, _ body: () -> T) -> T {
+        guard !isResigned else {
+            refusePluginRegistration("plugin \(owner) registers nothing after it stopped")
+            return refused
+        }
+        return body()
     }
 
     var monitors: [MonitorInfo] {
@@ -25,7 +66,10 @@ final class PluginHostHandle: PluginHost {
     }
 
     var windowDecorations: any WindowDecorationObservation {
-        decorations
+        if let decorations { return decorations }
+        let port = WindowDecorationObserver(engine: engine)
+        decorations = port
+        return port
     }
 
     var focusedWindowID: WindowId? {
@@ -41,25 +85,43 @@ final class PluginHostHandle: PluginHost {
     }
 
     func claim(layoutExtension entry: any LayoutExtension) -> Bool {
-        engine.claim(layoutExtension: entry)
+        register(false) {
+            guard engine.claim(layoutExtension: entry) else { return false }
+            layout = entry
+            return true
+        }
     }
 
     func claim(inputExtension entry: any InputExtension) -> Bool {
-        engine.claim(inputExtension: entry)
+        register(false) {
+            guard engine.claim(inputExtension: entry) else { return false }
+            input = entry
+            return true
+        }
     }
 
     func claim(transitionExtension entry: any TransitionExtension) -> Bool {
-        engine.claim(transitionExtension: entry)
+        register(false) {
+            guard engine.claim(transitionExtension: entry) else { return false }
+            transitions = entry
+            return true
+        }
     }
 
     func claim(overview outlet: any OverviewPresenting) -> (any OverviewSource)? {
-        engine.claim(overview: outlet)
+        register(nil) {
+            guard let source = engine.claim(overview: outlet) else { return nil }
+            self.outlet = outlet
+            return source
+        }
     }
 
     @discardableResult func add(layoutOverride provider: any LayoutOverride) -> Bool {
-        guard engine.add(layoutOverride: provider) else { return false }
-        layoutOverride = provider
-        return true
+        register(false) {
+            guard engine.add(layoutOverride: provider) else { return false }
+            layoutOverride = provider
+            return true
+        }
     }
 
     func layoutPin(monitor: MonitorId, workspaceIndex: Int) -> LayoutPin? {
@@ -123,15 +185,15 @@ final class PluginHostHandle: PluginHost {
     }
 
     @discardableResult func add(chord: PluginChordSpec) -> Bool {
-        engine.add(chord: chord)
+        register(false) { engine.add(chord: chord) }
     }
 
     @discardableResult func add(optionTap: PluginTapSpec) -> Bool {
-        engine.add(optionTap: optionTap)
+        register(false) { engine.add(optionTap: optionTap) }
     }
 
     @discardableResult func add(hold: PluginHoldSpec) -> Bool {
-        engine.add(hold: hold)
+        register(false) { engine.add(hold: hold) }
     }
 
     func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool) {
@@ -186,12 +248,26 @@ final class PluginHostHandle: PluginHost {
         return engine.wallpaperCache.image(for: request)
     }
 
-    func observeDropTargets(_ body: @escaping (DropTarget?) -> Void) {
-        engine.dropTargets.add(body)
+    /// One observation per plugin: a new one ends the previous.
+    @discardableResult func observeDropTargets(_ body: @escaping (DropTarget?) -> Void) -> DropObservation {
+        dropObservation?.end()
+        guard !isResigned else {
+            refusePluginRegistration("plugin \(owner) registers nothing after it stopped")
+            return DropObservation()
+        }
+        let token = engine.dropTargets.add(body)
+        let observation = DropObservation()
+        observation.ended = { [weak self, weak observation] in
+            guard let self, let observation else { return }
+            self.engine.dropTargets.remove(token)
+            if self.dropObservation === observation { self.dropObservation = nil }
+        }
+        dropObservation = observation
+        return observation
     }
 
     @discardableResult func claimFloatingWindow(_ id: WindowId) -> Bool {
-        engine.claimFloatingWindow(id, owner: owner)
+        register(false) { engine.claimFloatingWindow(id, owner: owner) }
     }
 
     func releaseFloatingWindow(_ id: WindowId) {
@@ -204,6 +280,121 @@ final class PluginHostHandle: PluginHost {
 
     func setOverlayRetreat(on: Bool, monitorID: MonitorId) {
         engine.setOverlayRetreat(on: on, monitorID: monitorID)
+    }
+}
+
+/// The source a claim of the overview answers: the kernel's reads at any time, and its
+/// asks while the claim lives. `PluginHostHandle.resign()` ends it.
+final class ClaimedOverviewSource: OverviewSource {
+    private unowned let engine: Engine
+    private var live = true
+
+    init(engine: Engine) {
+        self.engine = engine
+    }
+
+    func end() {
+        live = false
+    }
+
+    private func ask(_ body: (Engine) -> Void) {
+        guard live else {
+            Trace.log("overview ask dropped: the plugin's claim has ended")
+            return
+        }
+        body(engine)
+    }
+
+    private func asked<T>(_ fallback: T, _ body: (Engine) -> T) -> T {
+        guard live else {
+            Trace.log("overview ask dropped: the plugin's claim has ended")
+            return fallback
+        }
+        return body(engine)
+    }
+
+    func activeWorkspace(on monitor: MonitorId) -> OverviewWorkspaceState? {
+        engine.activeWorkspace(on: monitor)
+    }
+
+    func workspaceState(monitor: MonitorId, index: Int) -> WorkspaceState? {
+        engine.workspaceState(monitor: monitor, index: index)
+    }
+
+    func tilingArea(for monitor: MonitorInfo) -> Box {
+        engine.tilingArea(for: monitor)
+    }
+
+    func overviewWorkspaces(monitorID: MonitorId) -> (monitor: MonitorInfo, workspaces: [OverviewWorkspace])? {
+        engine.overviewWorkspaces(monitorID: monitorID)
+    }
+
+    func inputMonitorID() -> MonitorId {
+        engine.inputMonitorID()
+    }
+
+    func isPinned(_ id: WindowId) -> Bool {
+        engine.isPinned(id)
+    }
+
+    func modelPolicy(on monitor: MonitorId?) -> LayoutPolicy {
+        engine.modelPolicy(on: monitor)
+    }
+
+    func cornerRadius(for id: WindowId?) -> Double {
+        engine.cornerRadius(for: id)
+    }
+
+    func floatingDropContentBox(
+        of id: WindowId, monitor: MonitorInfo, contentPoint: Point, contentWidth: Double
+    ) -> Box? {
+        engine.floatingDropContentBox(of: id, monitor: monitor, contentPoint: contentPoint, contentWidth: contentWidth)
+    }
+
+    func planOverviewDrop(id: WindowId, into address: WorkspaceAddress, contentPoint: Point) -> WorkspaceState? {
+        engine.planOverviewDrop(id: id, into: address, contentPoint: contentPoint)
+    }
+
+    func layoutGeometry(_ state: WorkspaceState, monitor: MonitorInfo) -> Geometry {
+        engine.layoutGeometry(state, monitor: monitor)
+    }
+
+    func pinnedFrame(monitor: MonitorId, workspaceIndex: Int) -> (pin: LayoutPin, frame: Box)? {
+        engine.pinnedFrame(monitor: monitor, workspaceIndex: workspaceIndex)
+    }
+
+    var captureWanted: Set<WindowId> {
+        engine.captureWanted
+    }
+
+    var captureRefused: Set<WindowId> {
+        engine.captureRefused
+    }
+
+    func captureReady() -> Set<WindowId> {
+        engine.captureReady()
+    }
+
+    func capture(of id: WindowId) -> (any OverviewCapture)? {
+        engine.capture(of: id)
+    }
+
+    func setOverview(open: Bool, monitorID: MonitorId?) {
+        ask { $0.setOverview(open: open, monitorID: monitorID) }
+    }
+
+    func commitOverviewSelection(_ id: WindowId) {
+        ask { $0.commitOverviewSelection(id) }
+    }
+
+    func switchToWorkspace(id: Int, monitorID: MonitorId?) {
+        ask { $0.switchToWorkspace(id: id, monitorID: monitorID) }
+    }
+
+    @discardableResult func overviewDrop(
+        id: WindowId, into address: WorkspaceAddress, contentPoint: Point
+    ) -> Bool {
+        asked(false) { $0.overviewDrop(id: id, into: address, contentPoint: contentPoint) }
     }
 }
 
@@ -220,7 +411,10 @@ extension Engine {
         store.activeWorkspace(for: monitor)
     }
 
+    /// Claims the layout extension for the plugin under construction; false outside its
+    /// construction and when another plugin holds the extension.
     public func claim(layoutExtension entry: any LayoutExtension) -> Bool {
+        guard duringConstruction("\(type(of: entry)) cannot claim the layout extension") else { return false }
         guard layoutExtension == nil else {
             let line = "[wm] \(type(of: entry)) cannot claim the layout extension; it has an owner\n"
             FileHandle.standardError.write(Data(line.utf8))
@@ -230,17 +424,70 @@ extension Engine {
         return true
     }
 
-    public func claim(inputExtension entry: any InputExtension) -> Bool {
-        input?.claim(inputExtension: entry) ?? false
+    /// Ends the claim of `entry` while it is the owner.
+    func release(layoutExtension entry: any LayoutExtension) {
+        if layoutExtension === entry { layoutExtension = nil }
     }
 
+    /// Claims the input extension for the plugin under construction; false outside its
+    /// construction, when the daemon has no input controller, and when another plugin
+    /// holds the extension.
+    public func claim(inputExtension entry: any InputExtension) -> Bool {
+        guard duringConstruction("\(type(of: entry)) cannot claim the input extension") else { return false }
+        return input?.claim(inputExtension: entry) ?? false
+    }
+
+    /// Claims the transition extension for the plugin under construction; false outside its
+    /// construction and when another plugin holds the extension.
     public func claim(transitionExtension entry: any TransitionExtension) -> Bool {
+        guard duringConstruction("\(type(of: entry)) cannot claim the transition extension") else { return false }
         guard transitionExtension == nil else {
             let line = "[wm] \(type(of: entry)) cannot claim the transition extension; it has an owner\n"
             FileHandle.standardError.write(Data(line.utf8))
             return false
         }
         transitionExtension = entry
+        return true
+    }
+
+    /// Ends the claim of `entry`: the operations still live are revoked without their
+    /// handling, then the extension is the next claimant's to take.
+    func release(transitionExtension entry: any TransitionExtension) {
+        guard transitionExtension === entry else { return }
+        dropTransitions(on: nil, except: [])
+        transitionExtension = nil
+    }
+
+    /// Claims the overview for `outlet` and answers the source its panels read through: the
+    /// kernel while the claim lives, refused once it ends. Nil outside the plugin's
+    /// construction and when another feature holds the overview.
+    public func claim(overview outlet: any OverviewPresenting) -> (any OverviewSource)? {
+        guard duringConstruction("\(type(of: outlet)) cannot claim the overview") else { return nil }
+        guard overlay == nil else {
+            FileHandle.standardError.write(
+                Data("[wm] \(type(of: outlet)) cannot claim the overview; it has an owner\n".utf8)
+            )
+            return nil
+        }
+        overlay = outlet
+        let source = ClaimedOverviewSource(engine: self)
+        overviewSource = source
+        return source
+    }
+
+    /// Ends the claim of `outlet` while it is the owner, and the source it was answered.
+    func release(overview outlet: any OverviewPresenting) {
+        guard overlay === outlet else { return }
+        overlay = nil
+        overviewSource?.end()
+        overviewSource = nil
+    }
+
+    private func duringConstruction(_ refusal: String) -> Bool {
+        guard pluginBeingServed != nil else {
+            refusePluginRegistration("\(refusal): a plugin claims its extension while it is constructed")
+            return false
+        }
         return true
     }
 
@@ -293,6 +540,11 @@ extension Engine {
 
     func releaseFloatingWindow(_ id: WindowId, owner: String) {
         catalog.releaseFloating(id, owner: owner)
+    }
+
+    /// Ends every floating claim of `owner`.
+    func releaseFloatingWindows(owner: String) {
+        catalog.releaseFloating(owner: owner)
     }
 
     func isFloatingWindow(_ id: WindowId) -> Bool {

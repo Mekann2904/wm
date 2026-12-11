@@ -81,6 +81,7 @@ public struct SelfTest {
         test.windowNotificationMapping()
         test.titleChangeWithUnreadableElement()
         test.titleBurstCoalescesToOneReadPerLanding()
+        test.intakeTitleReadBelongsToItsRecord()
         test.appNotificationMapping()
         test.appRegistrationTable()
         test.sessionScanGate()

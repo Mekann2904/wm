@@ -132,6 +132,48 @@ extension SelfTest {
         )
     }
 
+    /// A title read begun at intake belongs to the record it read: when the id names another
+    /// record by the time it lands, the title is dropped and the owner's wait goes on.
+    mutating func intakeTitleReadBelongsToItsRecord() {
+        var config = Config()
+        config.panel.apps = [Config.PanelAppConfig(ownerName: "Title fixture", titleContains: "dedicated")]
+        for replaced in [true, false] {
+            let monitor = Self.isolatedDisplay(901, x: 100_000)
+            let engine = Self.engineFixture(monitors: [monitor], config: config)
+            engine.activeSpaceID = 7
+            engine.spaceOfDisplay = [monitor.id: 7]
+            let element = AXUIElementCreateApplication(993_001)
+            let id = WindowId(replaced ? 993_941 : 993_942)
+            let frame = Box(x: monitor.frame.x + 100, y: 100, width: 400, height: 400)
+            engine.windowCreated(id, draft: NewWindowDraft(
+                windowID: id, pid: 993_001, element: element, appElement: element,
+                ownerName: "Title fixture", title: nil, classification: .tiled, frame: frame
+            ))
+            check(engine.pendingPanelDecision.contains(id), "fixture: a window without a title waits for one")
+            var successor: WindowRecord?
+            if replaced {
+                let fresh = WindowRecord(
+                    windowID: id, pid: 993_001, element: element, appElement: element,
+                    ownerName: "Title fixture", title: "fresh", classification: .tiled, frame: frame
+                )
+                engine.catalog.forget(id)
+                engine.catalog.register(fresh)
+                successor = fresh
+            }
+            AXKernel.lane(for: 993_001).sync {}
+            Self.drainMainQueue()
+            if let successor {
+                check(engine.catalog.records[id] === successor && successor.title == "fresh",
+                      "the title a read landed for a replaced record is dropped")
+                check(engine.pendingPanelDecision.contains(id),
+                      "a stale read does not end the wait of the record that took the id")
+            } else {
+                check(engine.catalog.records[id]?.title == "" && !engine.pendingPanelDecision.contains(id),
+                      "the read lands on the record it read and ends the wait")
+            }
+        }
+    }
+
     mutating func titleBurstCoalescesToOneReadPerLanding() {
         let monitor = Self.isolatedDisplay(901, x: 100_000)
         let engine = Self.engineFixture(monitors: [monitor])

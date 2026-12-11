@@ -195,8 +195,10 @@ extension Engine {
                 AXKernel.lane(for: draft.pid).async { [weak self] in
                     let title = AXKernel.stringValue(element, kAXTitleAttribute as String) ?? ""
                     DispatchQueue.main.async {
-                        self?.catalog.records[id]?.title = title
-                        self?.regionTitleRead(id)
+                        // The id may name another window by now: the title belongs to the record read.
+                        guard let self, self.catalog.records[id] === record else { return }
+                        record.title = title
+                        self.regionTitleRead(id)
                     }
                 }
             }

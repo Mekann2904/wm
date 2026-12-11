@@ -172,6 +172,7 @@ WmCore	Contract	plugin	func	PluginHost.assignment	func assignment(of window: Win
 WmCore	Contract	plugin	func	PluginHost.claim	func claim(inputExtension: any InputExtension) -> Bool
 WmCore	Contract	plugin	func	PluginHost.claim	func claim(layoutExtension: any LayoutExtension) -> Bool
 WmCore	Contract	plugin	func	PluginHost.claim	func claim(overview outlet: any OverviewPresenting) -> (any OverviewSource)?
+WmCore	Contract	plugin	func	PluginHost.claim	func claim(region owner: any RegionExtension) -> (any RegionSource)?
 WmCore	Contract	plugin	func	PluginHost.claim	func claim(transitionExtension: any TransitionExtension) -> Bool
 WmCore	Contract	plugin	func	PluginHost.claimFloatingWindow	@discardableResult func claimFloatingWindow(_ id: WindowId) -> OwnedWindow?
 WmCore	Contract	plugin	func	PluginHost.desktopImage	func desktopImage(for screen: NSScreen) -> CGImage?
@@ -887,6 +888,7 @@ WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.Decorations.windowFrame	publi
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.acceptedInputExtensions	public var acceptedInputExtensions: [any InputExtension] = []
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.acceptedLayoutExtensions	public var acceptedLayoutExtensions: [any LayoutExtension] = []
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.acceptedOverviews	public var acceptedOverviews: [any OverviewPresenting] = []
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.acceptedRegion	public private(set) var acceptedRegion: (any RegionExtension)?
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.acceptedTransitionExtensions	public var acceptedTransitionExtensions: [any TransitionExtension] = []
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.activeIndices	public var activeIndices: [MonitorId: Int] = [:]
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.activeWorkspaceIndex	public func activeWorkspaceIndex(for monitor: MonitorId) -> Int?
@@ -904,6 +906,7 @@ WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.chords	public var chords: [Plu
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.claim	public func claim(inputExtension: any InputExtension) -> Bool
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.claim	public func claim(layoutExtension: any LayoutExtension) -> Bool
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.claim	public func claim(overview outlet: any OverviewPresenting) -> (any OverviewSource)?
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.claim	public func claim(region owner: any RegionExtension) -> (any RegionSource)?
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.claim	public func claim(transitionExtension: any TransitionExtension) -> Bool
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.claimFloatingWindow	@discardableResult public func claimFloatingWindow(_ id: WindowId) -> OwnedWindow?
 WmSelfTests	WmSelfTests	plugin	let	FakePluginHost.decorations	public let decorations = Decorations()
@@ -941,6 +944,7 @@ WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.raise	public func raise(_ win
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.raised	public var raised: [[WindowId]] = []
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.records	public var records: [WindowId: WindowRecord] = [:]
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.refusals	public var refusals: [String] = []
+WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.regionSource	public var regionSource: (any RegionSource)?
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.register	public func register(window id: WindowId, frame: Box, pid: pid_t = 111)
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.relayout	public func relayout(monitor: MonitorId)
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.relayouts	public var relayouts: [MonitorId] = []

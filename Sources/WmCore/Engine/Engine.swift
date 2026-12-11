@@ -74,11 +74,19 @@ final class Engine {
     /// replaces it. It is made on first use because it needs the engine whole.
     /// The kernel's answers to the owner of its region.
     lazy var regionSource = KernelRegionSource(engine: self)
+    /// The kernel's own side panel: the owner of the reserved region until a plugin's claim
+    /// replaces it. It is made on first use because it needs the engine whole.
     lazy var panelController: PanelController = PanelController(
         source: regionSource, config: { [unowned self] in self.config }, appIsRunning: appIsRunning
     )
-    /// The region's owner: the kernel's own panel until a plugin's claim replaces it.
-    var region: any RegionExtension { panelController }
+    /// The kernel's door to the owner of its region; every question passes `ask`.
+    lazy var regionAsks = RegionAsks(engine: self, owner: panelController)
+    /// The region's owner, asked through the door.
+    var region: any RegionExtension { regionAsks }
+    /// How many answers of the region's owner the kernel is inside.
+    var askingRegion = 0
+    /// What the owner asked of the kernel from inside an answer; run once the outermost ends.
+    var queuedRegionEffects = QueuedRegionEffects()
     /// Tells its observers the reserved region or its windows changed.
     let regionChanged = Observers()
     /// Every command a request may name; the daemon fills it once from the installed plugins.
@@ -698,6 +706,15 @@ final class Engine {
         if let pid, !catalog.records.values.contains(where: { $0.pid == pid }) {
             nativeFullscreenBlindPids.remove(pid)
         }
+    }
+
+    /// Runs what the owner of the region asked for from inside an answer, once the outermost
+    /// answer ended: one relayout, one notice, one save, one commit.
+    func runQueuedRegionEffects() {
+        guard askingRegion == 0, !queuedRegionEffects.order.isEmpty else { return }
+        let effects = queuedRegionEffects
+        queuedRegionEffects = QueuedRegionEffects()
+        effects.run(on: self)
     }
 
     /// Whether `id` belongs to the region's owner or to a plugin's floating claim: the windows

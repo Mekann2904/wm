@@ -20,6 +20,7 @@ final class PluginHostHandle: PluginHost {
     private var input: (any InputExtension)?
     private var transitions: (any TransitionExtension)?
     private var outlet: (any OverviewPresenting)?
+    private var region: (any RegionExtension)?
     private var dropObservation: DropObservation?
     /// The claimed windows, by id: the token a release ends.
     private var owned: [WindowId: OwnedWindow] = [:]
@@ -42,6 +43,7 @@ final class PluginHostHandle: PluginHost {
         if let layout { engine.release(layoutExtension: layout) }
         if let input { _ = engine.input?.release(inputExtension: input) }
         if let outlet { engine.release(overview: outlet) }
+        if let region { engine.release(region: region) }
         engine.chords.remove(owner: owner)
         engine.optionTaps.remove(owner: owner)
         engine.holds.remove(owner: owner)
@@ -116,6 +118,14 @@ final class PluginHostHandle: PluginHost {
         register(nil) {
             guard let source = engine.claim(overview: outlet) else { return nil }
             self.outlet = outlet
+            return source
+        }
+    }
+
+    func claim(region owner: any RegionExtension) -> (any RegionSource)? {
+        register(nil) {
+            guard let source = engine.claim(region: owner) else { return nil }
+            region = owner
             return source
         }
     }
@@ -482,6 +492,33 @@ extension Engine {
         let source = ClaimedOverviewSource(engine: self)
         overviewSource = source
         return source
+    }
+
+    /// Claims the reserved region for `owner` and answers the source it reads and asks the
+    /// kernel through while the claim stands. The kernel's own panel gives way; a second owner
+    /// is refused. Nil outside the plugin's construction.
+    public func claim(region owner: any RegionExtension) -> (any RegionSource)? {
+        guard duringConstruction("\(type(of: owner)) cannot claim the region") else { return nil }
+        guard regionAsks.owner is PanelController || regionAsks.owner is VacantRegion else {
+            FileHandle.standardError.write(
+                Data("[wm] \(type(of: owner)) cannot claim the region; it has an owner\n".utf8)
+            )
+            return nil
+        }
+        regionAsks.install(owner)
+        regionSource.begin()
+        return regionSource
+    }
+
+    /// Ends the claim of `owner` while it is the owner: the region is vacant from now on and
+    /// the layout composes no reservation.
+    func release(region owner: any RegionExtension) {
+        guard regionAsks.owner === owner else { return }
+        changes.endRegionRestores()
+        regionAsks.install(VacantRegion())
+        regionSource.end()
+        relayoutAll(animated: false)
+        regionChanged.send()
     }
 
     /// Ends the claim of `outlet` while it is the owner, and the source it was answered.

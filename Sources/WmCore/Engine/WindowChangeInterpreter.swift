@@ -23,7 +23,7 @@ final class WindowChangeInterpreter {
         let index: Int
         let workspace: Workspace?
         let state: WorkspaceState?
-        let restoreRegion: (() -> Void)?
+        var restoreRegion: (() -> Void)?
     }
     private var resizeOriginState: [WindowId: ResizeOrigin] = [:]
     private var lastPreviewAt: [WindowId: CFTimeInterval] = [:]
@@ -390,6 +390,11 @@ final class WindowChangeInterpreter {
             state: context.workspace.state,
             restoreRegion: engine.region.resizeBegan(id)
         )
+    }
+
+    /// Ends every restore the region's owner armed for a resize in flight: its claim ended.
+    func endRegionRestores() {
+        for id in resizeOriginState.keys { resizeOriginState[id]?.restoreRegion = nil }
     }
 
     private func restoreResizeOrigin(_ id: WindowId) {

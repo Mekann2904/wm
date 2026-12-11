@@ -1,12 +1,122 @@
 import Foundation
 
-/// The kernel's answers to the owner of its region. The built-in panel holds one, and a plugin's
-/// claim answers one until it ends.
+/// An effect the owner of a region asks of the kernel: what changes the layout or a frame.
+enum RegionEffect {
+    case relayoutAll(animated: Bool)
+    case relayout(MonitorId)
+    case frame(WindowId, Box, MonitorId?, Bool)
+    case regionChanged
+    case persist
+    case commit
+
+    /// Whether the kernel keeps this effect once per answer however often it is asked.
+    fileprivate var isKeptOnce: Bool {
+        switch self {
+        case .regionChanged, .persist, .commit: true
+        default: false
+        }
+    }
+
+    fileprivate func sameCase(as other: RegionEffect) -> Bool {
+        switch (self, other) {
+        case (.regionChanged, .regionChanged), (.persist, .persist), (.commit, .commit): true
+        default: false
+        }
+    }
+
+    /// Lays nothing out when a relayout of every monitor comes first.
+    fileprivate func run(on engine: Engine, after relayoutAll: Bool) {
+        switch self {
+        case .relayoutAll(let animated): engine.relayoutAll(animated: animated)
+        case .relayout(let monitor):
+            if !relayoutAll, let monitor = engine.store.monitor(with: monitor) {
+                engine.relayout(monitor: monitor, animated: false)
+            }
+        case .frame(let id, let frame, let monitor, let forceSize):
+            engine.applyFrame(id, frame, on: monitor, forceSize: forceSize)
+        case .regionChanged: engine.regionChanged.send()
+        case .persist: engine.persistState()
+        case .commit: engine.commit(at: .command)
+        }
+    }
+}
+
+/// The effects queued during one answer, in the order they were asked; a notice, a save and a
+/// commit are kept once each.
+struct QueuedRegionEffects {
+    private(set) var order: [RegionEffect] = []
+
+    mutating func add(_ effect: RegionEffect) {
+        if effect.isKeptOnce, order.contains(where: { $0.sameCase(as: effect) }) { return }
+        order.append(effect)
+    }
+
+    /// Whether a relayout of every monitor comes before `index`.
+    func relayoutAll(before index: Int) -> Bool {
+        order[..<index].contains { if case .relayoutAll = $0 { true } else { false } }
+    }
+
+    func run(on engine: Engine) {
+        for (index, effect) in order.enumerated() {
+            effect.run(on: engine, after: relayoutAll(before: index))
+        }
+    }
+}
+
+/// The kernel's answers to the owner of its region: the built-in panel's, and the one a
+/// plugin's claim answers while it stands. An ask made after `end()` is dropped. An effect the
+/// owner asks for from inside an answer the kernel waits for is queued to that answer's end,
+/// so an owner's answer never relayouts under a pass half done.
 final class KernelRegionSource: RegionSource {
     private unowned let engine: Engine
+    private var live = true
+    /// The windows the owner held when the answer it is giving began: the ones it may write
+    /// while it gives it, also once it has let them go (a closed panel parks its window).
+    private var heldAtAnswerStart: Set<WindowId> = []
 
     init(engine: Engine) {
         self.engine = engine
+    }
+
+    func answerBegins(held: Set<WindowId>) {
+        heldAtAnswerStart = held
+    }
+
+    func answerEnded() {
+        heldAtAnswerStart = []
+    }
+
+    /// A new owner took the region.
+    func begin() {
+        live = true
+    }
+
+    /// The owner's claim ended: no ask goes through from now on.
+    func end() {
+        live = false
+    }
+
+    private func drop(_ ask: String) {
+        Trace.log("region ask dropped (\(ask)): the claim has ended")
+    }
+
+    private func queue(_ effect: RegionEffect) {
+        if engine.askingRegion > 0 {
+            engine.queuedRegionEffects.add(effect)
+        } else {
+            var effects = QueuedRegionEffects()
+            effects.add(effect)
+            effects.run(on: engine)
+        }
+    }
+
+    func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool) {
+        guard live else { return drop("applyFrame") }
+        guard engine.regionAsks.owner.regionWindow(id) || heldAtAnswerStart.contains(id) else {
+            Trace.log("region frame refused id=\(id): the owner does not hold the window")
+            return
+        }
+        queue(.frame(id, frame, monitor, forceSize))
     }
 
     func monitor(with id: MonitorId) -> MonitorInfo? {
@@ -67,6 +177,7 @@ final class KernelRegionSource: RegionSource {
     }
 
     func stampAdmission(_ record: WindowRecord, on monitor: MonitorInfo?, locations: WindowLocations?) {
+        guard live else { return drop("stampAdmission") }
         guard let target = target(for: record, on: monitor, locations: locations) else { return }
         engine.stampAdmission(record, target: target)
     }
@@ -90,50 +201,55 @@ final class KernelRegionSource: RegionSource {
         engine.readWindowServerFrames(ids)
     }
 
-    func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId? = nil, forceSize: Bool = false) {
-        engine.applyFrame(id, frame, on: monitor, forceSize: forceSize)
-    }
 
     func parkFrame(for record: WindowRecord, on monitor: MonitorInfo) -> Box {
         engine.parkFrame(for: record, monitor: monitor, corner: .bottomRight)
     }
 
     func forget(_ id: WindowId) {
+        guard live else { return drop("forget") }
         engine.forgetWindow(id)
     }
 
     func forgetRecord(of id: WindowId) {
+        guard live else { return drop("forgetRecord") }
         engine.forgetWindowRecord(id)
         engine.applier.forget(window: id)
         engine.changes.windowRemoved(id)
     }
 
     func relayoutAll(animated: Bool) {
-        engine.relayoutAll(animated: animated)
+        guard live else { return drop("relayoutAll") }
+        queue(.relayoutAll(animated: animated))
     }
 
     func relayout(monitor: MonitorId) {
-        guard let monitor = engine.store.monitor(with: monitor) else { return }
-        engine.relayout(monitor: monitor, animated: false)
+        guard live else { return drop("relayout") }
+        queue(.relayout(monitor))
     }
 
     func raiseShownWindow() {
+        guard live else { return drop("raiseShownWindow") }
         engine.raiseReservedRegionAboveSolitaryPin()
     }
 
     func hideDecorations() {
+        guard live else { return drop("hideDecorations") }
         engine.noteDecoration(.hide)
     }
 
     func regionChanged() {
-        engine.regionChanged.send()
+        guard live else { return drop("regionChanged") }
+        queue(.regionChanged)
     }
 
     func persist() {
-        engine.persistState()
+        guard live else { return drop("persist") }
+        queue(.persist)
     }
 
     func commit() {
-        engine.commit(at: .command)
+        guard live else { return drop("commit") }
+        queue(.commit)
     }
 }

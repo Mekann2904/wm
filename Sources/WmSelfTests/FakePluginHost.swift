@@ -123,6 +123,16 @@ public class FakePluginHost: PluginHost {
         return source
     }
 
+    /// The region source a test hands out; nil (refused) unless one was set.
+    public var regionSource: (any RegionSource)?
+    public private(set) var acceptedRegion: (any RegionExtension)?
+
+    public func claim(region owner: any RegionExtension) -> (any RegionSource)? {
+        guard let source = regionSource, acceptedRegion == nil else { return nil }
+        acceptedRegion = owner
+        return source
+    }
+
     @discardableResult public func add(layoutOverride provider: any LayoutOverride) -> Bool {
         guard !layoutOverrides.contains(where: { $0 === provider }) else { return false }
         layoutOverrides.append(provider)

@@ -232,7 +232,7 @@ extension Engine {
     func snapshotSpaceContext(for monitor: MonitorId) -> SpaceContextBox {
         let focused = focusedWindowID.flatMap { id -> WindowId? in
             if assignment(of: id)?.monitor == monitor
-                || (monitor == panelMonitor()?.id && isPanelWindow(id)) { return id }
+                || (monitor == region.regionMonitor && region.regionWindow(id)) { return id }
             return nil
         } ?? store.activeWorkspace(for: monitor)?.state.focused
         let display = store.monitor(with: monitor)?.display
@@ -256,7 +256,7 @@ extension Engine {
 
     func installSpaceContext(_ box: SpaceContextBox?, for monitor: MonitorId) {
         let survivingFocus = focusedWindowID.flatMap { id -> WindowId? in
-            let owner = assignment(of: id)?.monitor ?? (isPanelWindow(id) ? panelMonitor()?.id : nil)
+            let owner = assignment(of: id)?.monitor ?? (region.regionWindow(id) ? region.regionMonitor : nil)
             guard let owner, owner != monitor, let record = catalog.records[id],
                 belongsToActiveSpace(record), windowBelongsToContext(record, on: owner)
             else { return nil }
@@ -512,7 +512,9 @@ extension Engine {
         if let location = assignment(of: record.windowID, in: locations), let monitor = store.monitor(with: location.monitor) {
             return monitor
         }
-        if isPanelWindow(record.windowID) { return panelMonitor() }
+        if region.regionWindow(record.windowID) {
+            return region.regionMonitor.flatMap { store.monitor(with: $0) }
+        }
         return observedWindowMonitor(record)
     }
 
@@ -523,8 +525,9 @@ extension Engine {
     func publicationRefusal(_ record: WindowRecord, to monitor: MonitorId? = nil) -> PublicationRefusal? {
         guard belongsToActiveSpace(record) else { return .foreignSpace }
         if hibernatedWindowIDs.contains(record.windowID), assignment(of: record.windowID) == nil,
-            !isPanelWindow(record.windowID) { return .hibernated }
-        let destination = monitor ?? (isPanelWindow(record.windowID) ? panelMonitor()?.id : spaceMonitor(for: record)?.id)
+            !region.regionWindow(record.windowID) { return .hibernated }
+        let destination = monitor
+            ?? (region.regionWindow(record.windowID) ? region.regionMonitor : spaceMonitor(for: record)?.id)
         return destination.flatMap { windowRefusal(record, on: $0) }
     }
 

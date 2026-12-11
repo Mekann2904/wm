@@ -105,7 +105,7 @@ extension Engine {
                         .hibernatedAlsoLive, monitor: key.monitor, window: window))
             }
         }
-        for window in pendingPanelDecision
+        for window in region.regionHeldWindows
         where tiled.contains(window) || floating.contains(window) {
             report.append(AuditFinding(.panelDecisionInStore, window: window))
         }

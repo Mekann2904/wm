@@ -175,7 +175,7 @@ extension Engine {
     }
 
     func drainPendingAdoptions(on monitor: MonitorId? = nil) {
-        if let id = pendingPanelAdoption, monitor == nil || panelMonitor()?.id == monitor {
+        if let id = pendingPanelAdoption, monitor == nil || region.regionMonitor == monitor {
             pendingPanelAdoption = nil
             if let record = catalog.records[id], canBackgroundAdoptPanel(record) {
                 adoptPanel(record)

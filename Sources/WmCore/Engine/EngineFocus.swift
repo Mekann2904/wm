@@ -68,10 +68,10 @@ extension Engine {
         guard let monitor = store.monitor(at: point) else { return bail("no-monitor") }
         guard !overviewOpen(on: monitor.id) else { return bail("overview") }
         guard !hasActiveTransition(on: monitor.id) else { return bail("slide") }
-        // The side panel's hover selection is not follow-mouse over a window: it keeps working
+        // The region's hover selection is not follow-mouse over a window: it keeps working
         // while the grid is off, as a click does.
-        if panelContains(point) {
-            if let id = panelSelectedWindow(),
+        if region.regionContains(point) {
+            if let id = region.regionReservation?.selected,
                 id != focusedWindowID,
                 catalog.records[id] != nil
             {
@@ -105,11 +105,7 @@ extension Engine {
                 }
                 return fold
             }(),
-            panelOpen: panel?.open ?? false,
-            panelSelected: panelSelectedWindow(),
-            panelMaximized: panelMaximized,
-            panelLaunchPending: panelLaunchPending,
-            panelRecoveryInFlight: panelContentSince != nil
+            region: region.regionFocusKey
         )
         if followMouseProbe?.point == point, followMouseProbe?.key == key { return nil }
         let context: EngineFocusSupport.FollowMouseContext
@@ -186,11 +182,7 @@ extension Engine {
             var layoutGeneration: UInt
             var frameEvidence: UInt
             var workspaceRouting: Int
-            var panelOpen: Bool
-            var panelSelected: WindowId?
-            var panelMaximized: Bool
-            var panelLaunchPending: Bool
-            var panelRecoveryInFlight: Bool
+            var region: AnyHashable
         }
 
         static func hoverNeedsFocus(
@@ -364,8 +356,8 @@ extension Engine {
         if let location, let refusal = windowRefusal(record, on: location.monitor) {
             return commandOutcome(refusal)
         }
-        if isPanelWindow(target), let monitor = panelMonitor(),
-            let refusal = windowRefusal(record, on: monitor.id) { return commandOutcome(refusal) }
+        if region.regionWindow(target), let monitor = region.regionReservation?.monitor,
+            let refusal = windowRefusal(record, on: monitor) { return commandOutcome(refusal) }
         if let monitor = spaceMonitor(for: record)?.id { noteInput(on: monitor) }
         focusedWindowID = target
         if let location, let context = workspaceContext(monitorID: location.monitor, index: location.index) {
@@ -416,7 +408,7 @@ extension Engine {
 
     func ringHoverTarget(at point: Point?) -> WindowId? {
         guard let point else { return nil }
-        if panelContains(point), let id = panelSelectedWindow() { return id }
+        if let id = region.regionHoverTarget(at: point) { return id }
         guard let monitor = store.monitor(at: point) else { return nil }
         let index = store.activeWorkspaceIndex(for: monitor.id)
         guard let workspace = workspaceContext(monitorID: monitor.id, index: index)?.workspace else { return nil }
@@ -456,11 +448,6 @@ extension Engine {
         else { return false }
         return panelShownFrame(for: monitor).contains(point)
             || record.frame.contains(point)
-    }
-
-    func pointerOverShownPanel() -> Bool {
-        guard let point = pointerLocation() else { return false }
-        return panelContains(point)
     }
 
     static func followMouseBlocked(

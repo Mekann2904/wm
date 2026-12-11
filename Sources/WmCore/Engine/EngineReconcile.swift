@@ -11,8 +11,8 @@ extension Engine {
         for monitor in store.monitors {
             let managed = catalog.records.values
                 .filter { $0.isTiled }
-                .filter { !isPanelWindow($0.windowID) }
-                .filter { !pendingPanelDecision.contains($0.windowID) }
+                .filter { !region.regionWindow($0.windowID) }
+                .filter { !region.regionHolds($0.windowID) }
                 .compactMap { record -> (WindowRecord, AdmissionTarget)? in
                     guard let target = admissionTarget(for: record, locations: rebuildLocations), target.monitor.id == monitor.id else { return nil }
                     return (record, target)
@@ -159,7 +159,7 @@ extension Engine {
                         currentFocus: self.focusedWindowID,
                         known: self.catalog.records[id] != nil,
                         assigned: self.tiledAssignment(of: id) != nil,
-                        isPanel: self.isPanelWindow(id)
+                        isPanel: self.region.regionWindow(id)
                     )
                 else { return }
                 self.acceptFocusObservation(id, request: request, reveal: true)
@@ -346,7 +346,7 @@ extension Engine {
                 touchedMonitors.insert(location.monitor)
             }
             gone.formUnion(
-                pendingPanelDecision.union(deferred.adoptions)
+                region.regionHeldWindows.union(deferred.adoptions)
                     .filter { !known.contains($0) || catalog.isRecycled($0) }
             )
             for id in gone {
@@ -398,9 +398,9 @@ extension Engine {
 
     func anchorFloatingWindow(_ record: WindowRecord, locations: WindowLocations? = nil) {
         guard record.isFloating, assignment(of: record.windowID, in: locations) == nil,
-            !isOwned(record.windowID),
+            !region.regionOwned(record.windowID),
             layoutExtension?.expectsNewcomer(record) != true,
-            !pendingPanelDecision.contains(record.windowID),
+            !region.regionHolds(record.windowID),
             let target = admissionTarget(for: record, locations: locations)
         else { return }
         stampAdmission(record, target: target)

@@ -290,7 +290,9 @@ extension Engine {
                 snap: snap,
                 direction: 1,
                 area: tilingArea(for: monitor),
-                dockOnRight: region.reservation(on: monitor)?.reserves ?? false,
+                dockOnRight: region.regionReservation.map {
+                    $0.monitor == monitor.id && $0.reserves
+                } ?? false,
                 settled: { [weak self] cancelled in
                     self?.transitionSettled(operation, cancelled: cancelled)
                 }
@@ -504,7 +506,7 @@ extension Engine {
                 focused: self.focusedWindowID,
                 visibleOrder: visibleOrder,
                 pageAnchor: workspace.state.displayedPage?.anchorWindow,
-                focusedIsPanel: self.focusedWindowID.map { self.isPanelWindow($0) } ?? false
+                focusedIsPanel: self.focusedWindowID.map { self.region.regionWindow($0) } ?? false
             )
         }
         if let replacement = pointerTarget ?? anchorFallback(),

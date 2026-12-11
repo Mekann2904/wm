@@ -112,8 +112,8 @@ extension Engine {
     }
 
     func slideCoverRegion(for monitor: MonitorInfo) -> Box {
-        let dockLeftEdge: Double? = region.reservation(on: monitor).flatMap { reservation in
-            guard reservation.reserves else { return nil }
+        let dockLeftEdge: Double? = region.regionReservation.flatMap { reservation in
+            guard reservation.reserves, reservation.monitor == monitor.id else { return nil }
             return Engine.panelFrame(
                 workArea: monitor.workArea, outerGap: config.outerGap, width: reservation.width
             ).x
@@ -167,9 +167,9 @@ extension Engine {
     }
 
     func reservedRegionMonitor(window: WindowId?, at point: Point?) -> MonitorId? {
-        guard let monitor = panelMonitor() else { return nil }
-        if let window, isPanelWindow(window) { return monitor.id }
-        if let point, panelContains(point) { return monitor.id }
+        guard let monitor = region.regionReservation?.monitor else { return nil }
+        if let window, region.regionWindow(window) { return monitor }
+        if let point, region.regionContains(point) { return monitor }
         return nil
     }
 

@@ -258,7 +258,9 @@ extension Engine {
                 opening: Set(boxes.keys).intersection(opening),
                 direction: direction,
                 area: tilingArea(for: monitor),
-                dockOnRight: region.reservation(on: monitor)?.reserves ?? false,
+                dockOnRight: region.regionReservation.map {
+                    $0.monitor == monitor.id && $0.reserves
+                } ?? false,
                 settled: { [weak self] cancelled in
                     self?.transitionSettled(operation, cancelled: cancelled)
                 }

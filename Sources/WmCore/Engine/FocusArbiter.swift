@@ -129,7 +129,7 @@ final class FocusArbiter {
     }
 
     func absorbActivationEcho(_ id: WindowId) -> Bool {
-        if engine.isPanelWindow(id) {
+        if engine.region.regionWindow(id) {
             intent = nil
             return false
         }

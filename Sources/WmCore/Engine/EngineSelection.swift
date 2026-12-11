@@ -5,10 +5,9 @@ extension Engine {
     /// A dock the build reserves at a monitor's edge shows above a solitary
     /// pin on the same monitor: the pin covers the columns, not the dock.
     func raiseReservedRegionAboveSolitaryPin() {
-        guard let monitor = panelMonitor(),
-            let state = panel,
-            state.open,
-            let id = state.windows[state.selected],
+        guard let reservation = region.regionReservation,
+            let monitor = store.monitor(with: reservation.monitor),
+            let id = reservation.shown,
             let record = catalog.records[id],
             let pin = layoutPin(monitor: monitor.id, workspaceIndex: store.activeWorkspaceIndex(for: monitor.id)),
             pin.solitary

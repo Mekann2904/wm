@@ -435,16 +435,15 @@ extension Engine {
                 captures: capture.overviewCaptures()
             ),
             delivery: deliveryStatus(),
-            panel: panelEnabled
-                ? Status.PanelStatus(
-                    open: panel?.open ?? false,
-                    windowId: panelSelectedWindow(),
-                    width: panelMonitor().map { panelWidth(for: $0) } ?? config.panel.width,
-                    reservedWidth: panelMonitor().map { panelReservedWidth(for: $0) }
-                        ?? (config.panel.width + max(config.innerGap, 0)),
-                    maximized: panelMaximized
+            panel: region.regionStatus.map { region in
+                Status.PanelStatus(
+                    open: region.open,
+                    windowId: region.selected,
+                    width: region.width,
+                    reservedWidth: region.reservedWidth,
+                    maximized: region.maximized
                 )
-                : nil,
+            },
             configIssues: configIssues,
             monitors: monitors,
             permissions: Status.Permissions(

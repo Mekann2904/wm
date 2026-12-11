@@ -75,7 +75,7 @@ extension Engine {
         var ids = Set(tiled.filter { $0.value.monitor == monitor }.keys)
             .union(floating.filter { $0.value.monitor == monitor }.keys)
         ids.formUnion(changes.windowIDs(on: monitor))
-        if monitor == panelMonitor()?.id { ids.formUnion(panel?.windows.values.map { $0 } ?? []) }
+        if monitor == region.regionMonitor { ids.formUnion(region.regionWindows) }
         for record in catalog.records.values where record.spaceID == space {
             let owner = (tiled[record.windowID] ?? floating[record.windowID])?.monitor
                 ?? observedWindowMonitor(record)?.id

@@ -133,7 +133,7 @@ extension Engine {
             guard let record = catalog.records[id],
                 !record.offScreen,
                 !record.isNativeFullscreen,
-                !isPanelWindow(id)
+                !region.regionWindow(id)
             else { continue }
             let size = lastApplied[id] ?? record.frame
             let frame = parker.parkedFrame(

@@ -180,12 +180,12 @@ final class PluginHostHandle: PluginHost {
     }
 
     func setReservedRegionFill(_ action: FillAction, on monitor: MonitorId) {
-        guard engine.reservedRegionMonitor(on: monitor) != nil else { return }
-        switch action {
-        case .on: engine.setPanelMaximize(on: true)
-        case .off: engine.setPanelMaximize(on: false)
-        case .toggle: engine.togglePanelMaximize()
+        let fill: RegionFill = switch action {
+        case .on: .on
+        case .off: .off
+        case .toggle: .toggle
         }
+        engine.region.setRegionFill(fill, on: monitor)
     }
 
     @discardableResult func add(chord: PluginChordSpec) -> Bool {
@@ -222,12 +222,11 @@ final class PluginHostHandle: PluginHost {
     }
 
     func dismissReservedRegion(on monitor: MonitorId) {
-        guard engine.reservedRegionMonitor(on: monitor) != nil else { return }
-        _ = engine.setPanel(.off)
+        engine.region.dismissRegion(on: monitor)
     }
 
     func isPanelWindow(_ id: WindowId) -> Bool {
-        engine.isPanelWindow(id)
+        engine.region.regionWindow(id)
     }
 
     func desktopImage(for screen: NSScreen) -> CGImage? {

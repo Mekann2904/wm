@@ -377,6 +377,12 @@ extension SelfTest {
         second.settled(false)
         check(ends.count == 2 && engine.activeTransitions().isEmpty, "a settle after the deadline is ignored")
         transitions.neverSettles = false
+        let afterDeadline = frames(home)
+        secondOperation.applyFrame(home[1], midway)
+        check(!secondOperation.dispatchFrame(home[0], midway) && frames(home) == afterDeadline,
+              "a landing and a motion frame asked after the deadline are refused")
+        secondOperation.raise([home[0]])
+        check(frames(home) == afterDeadline, "a raise asked after the deadline changes nothing")
 
         // Frames and raises asked of an ended operation are refused.
         let third = stir()
@@ -396,7 +402,7 @@ extension SelfTest {
         // frame and a landing alike: the kernel's terminal step alone stops it, with no
         // handling and no later landing to displace it. The same frame of a live operation
         // is written.
-        func queuedFrameScenario(endedFirst: Bool, landing: Bool, frame: Box) {
+        func queuedFrameScenario(endedFirst: Bool, landing: Bool, frame: Box, byDeadline: Bool = false) {
             let publication = stir()
             let operation = held(
                 publication,
@@ -413,7 +419,11 @@ extension SelfTest {
             } else {
                 check(operation.dispatchFrame(probe, frame), "the motion frame is queued for the lane")
             }
-            if endedFirst {
+            if endedFirst && byDeadline {
+                time.now += deadline
+                engine.expireTransitions()
+                check(!operation.isLive, "the deadline ends the operation before the lane writes")
+            } else if endedFirst {
                 check(engine.transitionRevoked(operation, .cancelled), "the kernel ends the operation without handling")
             }
             let written = LaneWrites()
@@ -435,6 +445,15 @@ extension SelfTest {
                     frame: Box(x: monitor.frame.x + 700 + Double(index) * 10 + (landing ? 100 : 0), y: 100, width: 400, height: 400))
             }
         }
+        // The same frame, queued while live, when the deadline ends the operation before the
+        // lane writes it.
+        transitions.neverSettles = true
+        for (index, landing) in [false, true].enumerated() {
+            queuedFrameScenario(
+                endedFirst: true, landing: landing,
+                frame: Box(x: monitor.frame.x + 800 + Double(index) * 10, y: 100, width: 400, height: 400), byDeadline: true)
+        }
+        transitions.neverSettles = false
 
         // A superseded operation applies no layout of its own.
         let fourth = stir()
@@ -477,6 +496,45 @@ extension SelfTest {
         check(ends.count == endsBeforeReentrant + 1 && lastEnd(.glide, .cancelled) && !engine.hasActiveTransition(),
               "a settle the provider reports inside cancel is ignored")
         transitions.settlesOnCancelSynchronously = false
+
+        // A provider that settles inside its own publish call: the kernel ends the operation
+        // once and lands the layout, and the publication path that follows finds nothing live.
+        transitions.settlesInsidePublish = true
+        let endsBeforeInline = ends.count
+        let inline = stir()
+        check(!inline.operation.isLive && ends.count == endsBeforeInline + 1 && lastEnd(.glide, .completed)
+              && engine.activeTransitions().isEmpty,
+              "a settle reported inside publish ends the operation once")
+        check(frames(home) == inline.targets.filter { home.contains($0.key) }, "and its handling lands the layout")
+        check(deadlines.armed.count == deadlines.cancelled.count, "the timer of an operation ended inside publish is cancelled")
+        transitions.settlesInsidePublish = false
+
+        // A relayout that begins while the kernel handles an end: the settle's own landing
+        // comes after it and supersedes it, so the layout is the newest one, landed at once;
+        // each operation ends once and every end is one timer.
+        var begunDuringEnd: [TransitionPublication] = []
+        let endsBeforeNested = ends.count
+        let plainObserver = engine.transitionEndObserver
+        engine.transitionEndObserver = { kind, termination in
+            plainObserver?(kind, termination)
+            guard ends.count == endsBeforeNested + 1 else { return }
+            let before = transitions.published.count
+            engine.setColumns(.next, monitorID: monitor.id)
+            if transitions.published.count == before + 1 { begunDuringEnd.append(transitions.published.last!) }
+        }
+        let outer = stir()
+        transitions.commitGlides(on: monitor.id)
+        engine.transitionEndObserver = plainObserver
+        check(begunDuringEnd.count == 1 && ends.count == endsBeforeNested + 2 && !outer.operation.isLive
+              && !begunDuringEnd[0].operation.isLive && engine.activeTransitions().isEmpty
+              && ends[ends.count - 2] == End(kind: .glide, termination: .completed)
+              && ends.last == End(kind: .glide, termination: .superseded),
+              "a glide begun while a settle is handled is superseded by the settle's landing, and the first ends once "
+              + "(begun \(begunDuringEnd.count), ends \(ends.count - endsBeforeNested), last \(String(describing: ends.last)))")
+        let newest = engine.resolveTargetBoxes(monitor: monitor, workspaceIndex: 0)
+        check(frames(home) == newest.filter { home.contains($0.key) }, "and the layout landed is the newest one")
+        transitions.commitGlides(on: monitor.id)
+        check(ends.count == endsBeforeNested + 2, "nothing is left to end")
         check(deadlines.armed.count == ends.count && deadlines.cancelled.count == ends.count
                 && engine.transitionDeadlineTimer == nil,
               "each operation armed one timer and each end cancelled it: none is left (armed \(deadlines.armed.count), cancelled \(deadlines.cancelled.count), ends \(ends.count))")

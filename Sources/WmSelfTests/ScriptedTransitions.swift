@@ -24,6 +24,8 @@ final class ScriptedTransitions: TransitionExtension {
     /// Settles a cancelled motion inside the cancel call, as a provider might, instead of on
     /// the next turn of the main queue.
     var settlesOnCancelSynchronously = false
+    /// Settles a glide inside the publish call, before the kernel returns from it.
+    var settlesInsidePublish = false
     var snapshots: [WindowId: CGImage] = [:]
     private(set) var published: [TransitionPublication] = []
     private(set) var displayChanges: [(keeping: Set<MonitorId>, prewarm: [MonitorInfo])] = []
@@ -73,6 +75,7 @@ final class ScriptedTransitions: TransitionExtension {
         motions[publication.monitor.id, default: []].append(
             Motion(ids: Set(publication.targets.keys), glide: true, operation: publication.operation, settled: publication.settled)
         )
+        if settlesInsidePublish { publication.settled(false) }
     }
 
     func slide(

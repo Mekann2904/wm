@@ -22,6 +22,7 @@ final class PanelController {
     var panelLaunchPending: Bool = false
     var panelContentSince: CFAbsoluteTime?
     var pendingPanelDecision: Set<WindowId> = []
+    var panelDecisionDeadlines: [WindowId: AnyObject] = [:]
     var panelLastLaunchAt: [Int: CFAbsoluteTime] = [:]
     var panelLaunch: (String, [String]) throws -> Void = PanelController.openPanelProcess
     var panelAppIsRunning: (String) -> Bool
@@ -29,6 +30,7 @@ final class PanelController {
     var panelLoss: [WindowId: PanelLoss] = [:]
     var panelRefillDelayOverride: CFTimeInterval?
     var panelRefillDeadline: AnyObject?
+    var panelDestroyGraces: [WindowId: AnyObject] = [:]
     var panelLaunchAttempts: Int = 0
     var panelWidthsByDisplay: [DisplayIdentity: Double] = [:]
     var panelMaximized: Bool = false
@@ -356,7 +358,7 @@ final class PanelController {
         }
         if panelWantsTitleDecision(record, titleKnown: titleKnown) {
             pendingPanelDecision.insert(record.windowID)
-            schedulePanelDecisionDeadline(record.windowID)
+            schedulePanelDecisionDeadline(record)
             return .pending
         }
         return .unowned
@@ -385,11 +387,24 @@ final class PanelController {
         }
     }
 
-    func schedulePanelDecisionDeadline(_ id: WindowId) {
-        engine.deadlines.schedule(Engine.panelTitleGraceSeconds) { [weak self] in
-            guard let self, self.pendingPanelDecision.contains(id) else { return }
+    /// The owner waits one grace period for the window's title; the wait ends with the period,
+    /// with the title, or with the window, whichever comes first.
+    func schedulePanelDecisionDeadline(_ record: WindowRecord) {
+        let id = record.windowID
+        endPanelDecisionDeadline(id)
+        panelDecisionDeadlines[id] = engine.deadlines.schedule(Engine.panelTitleGraceSeconds) { [weak self] in
+            guard let self else { return }
+            self.panelDecisionDeadlines[id] = nil
+            // The id may name another window by now: the wait belongs to the record that began it.
+            guard self.engine.catalog.records[id] === record, self.pendingPanelDecision.contains(id) else { return }
             defer { self.engine.commit(at: .event) }
             self.engine.regionTitleRead(id)
+        }
+    }
+
+    func endPanelDecisionDeadline(_ id: WindowId) {
+        if let deadline = panelDecisionDeadlines.removeValue(forKey: id) {
+            engine.deadlines.cancel(deadline)
         }
     }
 
@@ -557,6 +572,8 @@ final class PanelController {
 
     func windowForgotten(_ id: WindowId) {
         pendingPanelDecision.remove(id)
+        endPanelDecisionDeadline(id)
+        endPanelDestroyGrace(id)
     }
 
     func windowDestroyed(_ id: WindowId) {
@@ -570,6 +587,7 @@ final class PanelController {
     func titleReadCompleted(_ id: WindowId) -> Bool {
         guard pendingPanelDecision.contains(id) else { return false }
         pendingPanelDecision.remove(id)
+        endPanelDecisionDeadline(id)
         guard let record = engine.catalog.records[id] else { return false }
         return canBackgroundAdoptPanel(record)
     }
@@ -691,6 +709,7 @@ final class PanelController {
             }
             engine.raiseReservedRegionAboveSolitaryPin()
         } else {
+            endPanelRefill()
             panelContentSince = nil
             engine.relayoutAll(animated: engine.transitionsAnimate)
         }
@@ -890,9 +909,7 @@ final class PanelController {
         let appRunning = panelAppIsRunning(engine.config.panel.apps[slot].bundleIdentifier)
         let dockDisplay = monitor.display
         let delay = panelRefillDelayOverride ?? Engine.panelRefillDelay(appRunning: appRunning)
-        if let previous = panelRefillDeadline {
-            engine.deadlines.cancel(previous)
-        }
+        endPanelRefill()
         panelRefillDeadline = engine.deadlines.schedule(delay) { [weak self] in
             guard let self else { return }
             self.panelRefillDeadline = nil
@@ -903,8 +920,15 @@ final class PanelController {
                 self.rearmPanelRefillWhileAway(slot: slot)
                 return
             }
-            self.engine.panelRefillDueNow()
+            self.engine.panelRefillDueNow(slot: slot)
         }
+    }
+
+    func endPanelRefill() {
+        if let deadline = panelRefillDeadline {
+            engine.deadlines.cancel(deadline)
+        }
+        panelRefillDeadline = nil
     }
 
     private func rearmPanelRefillWhileAway(slot: Int) {
@@ -914,14 +938,15 @@ final class PanelController {
         schedulePanelRefill(slot: slot)
     }
 
-    func panelRefillDueNow() {
+    /// Refills the slot whose window was lost, whichever slot is selected now.
+    func panelRefillDueNow(slot: Int) {
         guard let state = panel else { return }
-        guard state.open, state.windows[state.selected] == nil else {
+        guard state.open, state.windows[slot] == nil else {
             panelContentSince = nil
             return
         }
-        resetPanelCloseBudgetIfAppGone(slot: state.selected)
-        _ = launchPanelApp(slot: state.selected)
+        resetPanelCloseBudgetIfAppGone(slot: slot)
+        _ = launchPanelApp(slot: slot)
     }
 
     func panelRecoverySweep(now: CFTimeInterval) {
@@ -982,6 +1007,7 @@ final class PanelController {
         guard let state = panel else { return }
         panel = nil
         panelLaunchPending = false
+        endPanelRefill()
         panelContentSince = nil
         panelMaximized = false
         panelCloseStreak.removeAll()
@@ -1034,15 +1060,25 @@ final class PanelController {
             return
         }
         panelLog("destroy grace id=\(id)")
-        guard let monitor = panelMonitor() else { return }
+        guard panelDestroyGraces[id] == nil, let monitor = panelMonitor(),
+              let record = engine.catalog.records[id] else { return }
         let epoch = engine.contextEpoch(on: monitor.id)
-        engine.deadlines.schedule(Engine.panelDestroyGrace) { [weak self] in
-            guard let self, self.engine.isCurrent(epoch), self.engine.isPanelWindow(id) else { return }
+        panelDestroyGraces[id] = engine.deadlines.schedule(Engine.panelDestroyGrace) { [weak self] in
+            guard let self else { return }
+            self.panelDestroyGraces[id] = nil
+            // The id may name another window by now: the grace belongs to the record it was armed for.
+            guard self.engine.isCurrent(epoch), self.engine.catalog.records[id] === record else { return }
             if self.engine.readWindowServerFrames([id])[id] != nil {
                 self.engine.panelLog("destroy grace overruled id=\(id) (alive; window stays managed)")
                 return
             }
             self.engine.panelWindowDestroyed(id)
+        }
+    }
+
+    func endPanelDestroyGrace(_ id: WindowId) {
+        if let grace = panelDestroyGraces.removeValue(forKey: id) {
+            engine.deadlines.cancel(grace)
         }
     }
 

@@ -906,16 +906,16 @@ extension SelfTest {
             )
         }
         var timers: [RecordingDeadlines] = []
-        func fixture(_ display: MonitorInfo) -> Engine {
+        func fixture(_ display: MonitorInfo) -> (engine: Engine, deadlines: RecordingDeadlines) {
             let timed = Self.timedFixture(monitors: [display], config: config)
             timers.append(timed.deadlines)
-            return timed.engine
+            return (timed.engine, timed.deadlines)
         }
         func fireRefillTimers() {
             for timer in timers { timer.fireAll() }
         }
 
-        let engine = fixture(display(921, x: 300_000))
+        let (engine, engineTimers) = fixture(display(921, x: 300_000))
         engine.panelRefillDelayOverride = 0
         engine.catalog.register(dockWindow(WindowId(10), frame: Box(x: 660, y: 8, width: 332, height: 784)))
         check(engine.setPanel(.on), "fixture docks and opens the dock for the rebuild")
@@ -925,6 +925,7 @@ extension SelfTest {
             engine.panel?.open == true && engine.panelContentSince != nil,
             "fixture: the destroyed dock window starts recovery with its refill pending"
         )
+        check(engineTimers.armedDelays.last == 0, "fixture: the refill waits the test's zero delay")
         _ = engine.updateDisplayContexts(to: [display(921, x: 300_000, width: 1200, height: 900)])
         fireRefillTimers()
         check(
@@ -939,7 +940,7 @@ extension SelfTest {
             "the refill docks its window into the rebuilt slot"
         )
 
-        let spaceEngine = fixture(display(925, x: 600_000))
+        let (spaceEngine, spaceTimers) = fixture(display(925, x: 600_000))
         spaceEngine.panelRefillDelayOverride = 0.05
         spaceEngine.activeSpaceID = 7
         spaceEngine.spaceOfDisplay = [925: 7]
@@ -949,16 +950,23 @@ extension SelfTest {
         spaceEngine.panelWindowDestroyed(WindowId(40))
         spaceEngine.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
         check(spaceEngine.panelContentSince != nil, "fixture: the dock starts recovery before leaving Space 8")
+        check(spaceTimers.armedDelays.last == 0.05, "fixture: the refill waits the test's short delay")
+        let armedBeforeAway = spaceTimers.armedDelays.count
         spaceEngine.commitSpaceChange(to: 7, on: 925)
         fireRefillTimers()
         check(
-            spaceEngine.panelContentSince != nil && !spaceEngine.panelLaunchPending,
-            "a fire while the dock's Space is away keeps the deadline and launches nothing"
+            spaceTimers.armedDelays.count == armedBeforeAway + 1 && spaceEngine.panelRefillDeadline != nil,
+            "a fire while the dock's Space is away re-arms the deadline"
+        )
+        check(
+            spaceEngine.panelContentSince != nil && !spaceEngine.panelLaunchPending
+                && spaceEngine.panelLaunchAttempts == 0,
+            "a fire while the dock's Space is away launches nothing"
         )
         spaceEngine.commitSpaceChange(to: 8, on: 925)
         fireRefillTimers()
         check(
-            spaceEngine.panelLaunchPending,
+            spaceEngine.panelLaunchPending && spaceEngine.panelLaunchAttempts == 1,
             "a native Space switch on the dock's display refills after returning inside the deadline"
         )
         let spaceReplacement = dockWindow(WindowId(41), frame: Box(x: 100, y: 100, width: 300, height: 400))
@@ -970,7 +978,7 @@ extension SelfTest {
             "the refill after a Space switch docks its window"
         )
 
-        let awayPast = fixture(display(926, x: 700_000))
+        let (awayPast, awayTimers) = fixture(display(926, x: 700_000))
         awayPast.panelRefillDelayOverride = 0.05
         awayPast.activeSpaceID = 7
         awayPast.spaceOfDisplay = [926: 7]
@@ -981,10 +989,15 @@ extension SelfTest {
         awayPast.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
         awayPast.commitSpaceChange(to: 7, on: 926)
         awayPast.panelContentSince = CFAbsoluteTimeGetCurrent() - Engine.panelRecoveryTimeout - 1
+        let armedBeforePast = awayTimers.armedDelays.count
         fireRefillTimers()
         check(
             awayPast.panelContentSince != nil,
             "a fire past the deadline keeps the stamp for the sweep"
+        )
+        check(
+            awayTimers.armedDelays.count == armedBeforePast,
+            "a fire past the deadline arms nothing"
         )
         check(
             awayPast.panelRefillDeadline == nil,
@@ -997,7 +1010,7 @@ extension SelfTest {
             "the sweep closes the dock that returned past the deadline"
         )
 
-        let lost = fixture(display(922, x: 400_000))
+        let lost = fixture(display(922, x: 400_000)).engine
         lost.panelRefillDelayOverride = 0
         lost.catalog.register(dockWindow(WindowId(20), frame: Box(x: 660, y: 8, width: 332, height: 784)))
         lost.panel = Engine.PanelState(windows: [0: WindowId(20)], selected: 0, open: true)
@@ -1016,7 +1029,7 @@ extension SelfTest {
             "the dock whose display disappeared still gives up at the recovery timeout"
         )
 
-        let steady = fixture(display(924, x: 500_000))
+        let steady = fixture(display(924, x: 500_000)).engine
         steady.panelRefillDelayOverride = 0
         steady.catalog.register(dockWindow(WindowId(30), frame: Box(x: 660, y: 8, width: 332, height: 784)))
         steady.panel = Engine.PanelState(windows: [0: WindowId(30)], selected: 0, open: true)
@@ -1028,7 +1041,7 @@ extension SelfTest {
             "a display rebuild with no dock recovery pending leaves the dock untouched"
         )
 
-        let cleared = fixture(display(927, x: 800_000))
+        let cleared = fixture(display(927, x: 800_000)).engine
         cleared.panelRefillDelayOverride = 0
         cleared.catalog.register(dockWindow(WindowId(50), frame: Box(x: 660, y: 8, width: 332, height: 784)))
         check(cleared.setPanel(.on), "fixture docks and opens the dock for the cleared-recovery case")
@@ -1037,11 +1050,11 @@ extension SelfTest {
         cleared.panelContentSince = nil
         fireRefillTimers()
         check(
-            !cleared.panelLaunchPending && cleared.panel?.windows[0] == nil,
+            !cleared.panelLaunchPending && cleared.panel?.windows[0] == nil && cleared.panelLaunchAttempts == 0,
             "a refill after the recovery was cleared launches nothing"
         )
 
-        let twice = fixture(display(928, x: 900_000))
+        let twice = fixture(display(928, x: 900_000)).engine
         twice.panelRefillDelayOverride = 0
         twice.catalog.register(dockWindow(WindowId(60), frame: Box(x: 660, y: 8, width: 332, height: 784)))
         check(twice.setPanel(.on), "fixture docks and opens the dock for the two-destroy case")
@@ -1212,7 +1225,14 @@ extension SelfTest {
         }
         check(timed.deadlines.armedDelays.last == Engine.panelDestroyGrace,
               "fixture: a destroy the live list does not overrule waits one grace")
+        var probes = 0
+        let liveList = engine.readWindowServerFrames
+        engine.readWindowServerFrames = { ids in
+            probes += 1
+            return liveList(ids)
+        }
         timed.deadlines.fireAll()
+        check(probes == 1, "the grace asks the window server once when it fires")
         check(
             engine.catalog.records[id] != nil && engine.panel?.windows[0] == id,
             "a grace overruled by the live list keeps the record and the slot"
@@ -1228,7 +1248,13 @@ extension SelfTest {
 
         engine.readWindowServerFrames = { _ in [:] }
         engine.gaveUpWrites.insert(id)
+        let armedBeforeNotice = timed.deadlines.armedDelays.count
         engine.panelWindowDied(id)
+        engine.panelWindowDied(id)
+        check(
+            timed.deadlines.armedDelays.count == armedBeforeNotice + 1,
+            "a second destroy notice for the same window arms no second grace"
+        )
         timed.deadlines.fireAll()
         check(
             engine.catalog.records[id] == nil && engine.panel?.windows[0] == nil,
@@ -1272,17 +1298,108 @@ extension SelfTest {
         engine.panelWindowDestroyed(id)
         check(
             engine.panelContentSince != nil && engine.panelRefillDeadline != nil,
-            "fixture: the destroyed shown window arms a refill item"
+            "fixture: the destroyed shown window arms a refill deadline"
         )
         engine.setPanel(.toggle)
         check(
             engine.panel?.open != true && engine.panelContentSince == nil,
-            "closing the dock clears the refill stamp the item waits on"
+            "closing the dock clears the refill stamp the deadline waits on"
         )
+        check(engine.panelRefillDeadline == nil, "closing the dock ends the refill wait")
+        let attempts = engine.panelLaunchAttempts
         timed.deadlines.fireAll()
         check(
-            engine.panelRefillDeadline == nil,
-            "the queued refill item drains after the close"
+            engine.panelRefillDeadline == nil && engine.panelLaunchAttempts == attempts,
+            "nothing launches for the closed dock"
+        )
+    }
+
+    /// The refill fills the slot that was lost, not the slot selected when it fires.
+    mutating func panelRefillFillsTheLostSlot() {
+        var config = Config()
+        config.panel.apps = [
+            Config.PanelAppConfig(bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: ""),
+            Config.PanelAppConfig(bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: "")
+        ]
+        let display = Self.isolatedDisplay(918, x: 540_000)
+        let timed = Self.timedFixture(monitors: [display], config: config)
+        let engine = timed.engine
+        engine.panelLaunch = { _, _ in }
+        let element = AXUIElementCreateApplication(993_007)
+        func window(_ id: WindowId) -> WindowRecord {
+            let record = WindowRecord(
+                windowID: id, pid: 993_007, element: element, appElement: element,
+                ownerName: "kitty", title: "overflow-panel", classification: .tiled,
+                frame: Box(x: display.frame.x + 100, y: 100, width: 300, height: 300)
+            )
+            record.offScreen = false
+            return record
+        }
+        let first = window(WindowId(9_960_001))
+        let second = window(WindowId(9_960_002))
+        engine.catalog.register(first)
+        engine.catalog.register(second)
+        check(engine.setPanel(.on), "fixture: the dock opens with a window")
+        check(
+            engine.panel?.windows == [0: first.windowID, 1: second.windowID],
+            "fixture: both slots hold a window"
+        )
+        engine.panelWindowDestroyed(first.windowID)
+        engine.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
+        engine.cyclePanel(1)
+        check(engine.panelSelectedWindow() == second.windowID, "fixture: the user selects the intact slot")
+        let attempts = engine.panelLaunchAttempts
+        timed.deadlines.fireAll()
+        check(
+            engine.panelLaunchAttempts == attempts + 1,
+            "the refill launches for the lost slot while another is selected"
+        )
+    }
+
+    /// A title wait ends with the window that began it: the kernel forgets the window, the
+    /// grace is cancelled, and a window that reuses the id gets a grace of its own.
+    mutating func panelTitleWaitEndsWithTheWindow() {
+        var config = Config()
+        config.panel.apps = [
+            Config.PanelAppConfig(bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: "")
+        ]
+        let display = Self.isolatedDisplay(917, x: 520_000)
+        let timed = Self.timedFixture(monitors: [display], config: config)
+        let engine = timed.engine
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [display.id: 7]
+        let element = AXUIElementCreateApplication(993_006)
+        let id = WindowId(9_950_001)
+        func titleless() -> WindowRecord {
+            let record = WindowRecord(
+                windowID: id, pid: 993_006, element: element, appElement: element,
+                ownerName: "kitty", title: "", classification: .tiled,
+                frame: Box(x: display.frame.x + 100, y: 100, width: 300, height: 300)
+            )
+            record.offScreen = false
+            return record
+        }
+        let first = titleless()
+        engine.catalog.register(first)
+        engine.adoptCreatedWindow(first, titleKnown: false)
+        check(engine.pendingPanelDecision.contains(id), "fixture: the first window waits for its title")
+        engine.forgetWindow(id)
+        check(
+            !engine.pendingPanelDecision.contains(id) && timed.deadlines.cancelled.count == 1,
+            "forgetting the window ends its wait and cancels its grace"
+        )
+        let second = titleless()
+        engine.catalog.register(second)
+        engine.adoptCreatedWindow(second, titleKnown: false)
+        check(
+            timed.deadlines.armedDelays.count == 2
+                && timed.deadlines.armedDelays.last == Engine.panelTitleGraceSeconds,
+            "fixture: a window that reuses the id arms a grace of its own"
+        )
+        timed.deadlines.fireOldest()
+        check(
+            timed.deadlines.firedOrder == [1] && engine.tiledAssignment(of: id) != nil,
+            "the cancelled grace stays quiet and the live one ends the new wait"
         )
     }
 

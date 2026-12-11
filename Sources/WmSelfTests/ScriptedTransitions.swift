@@ -198,23 +198,46 @@ final class RecordingDeadlines {
         armed.map(\.delay)
     }
 
-    /// Fires every armed deadline that was neither cancelled nor fired, oldest first, as the
-    /// run loop would have: the kernel's and the region owner's timers alike.
+    /// The positions in `armed` of the deadlines fired so far, in the order they fired.
+    private(set) var firedOrder: [Int] = []
+
+    /// Whether `entry` can still fire.
+    private func isLive(_ entry: (delay: TimeInterval, token: AnyObject, fire: () -> Void)) -> Bool {
+        !cancelled.contains(ObjectIdentifier(entry.token)) && !fired.contains(ObjectIdentifier(entry.token))
+    }
+
+    /// Fires the oldest armed deadline that was neither cancelled nor fired, as the run loop
+    /// would have fired it first. Answers whether one fired.
+    @discardableResult
+    func fireOldest() -> Bool {
+        guard let index = armed.firstIndex(where: { isLive($0) }) else { return false }
+        fire(index)
+        return true
+    }
+
+    /// Fires every armed deadline that was neither cancelled nor fired, oldest first: the
+    /// kernel's and the region owner's timers alike. A deadline a handler arms stays armed for
+    /// the next call, as a later tick of the run loop would fire it.
     func fireAll() {
-        for entry in armed where !cancelled.contains(ObjectIdentifier(entry.token)) {
-            guard fired.insert(ObjectIdentifier(entry.token)).inserted else { continue }
-            entry.fire()
+        for index in armed.indices where isLive(armed[index]) {
+            fire(index)
         }
+    }
+
+    private func fire(_ index: Int) {
+        fired.insert(ObjectIdentifier(armed[index].token))
+        firedOrder.append(index)
+        armed[index].fire()
     }
 
     var scheduler: DeadlineScheduler {
         DeadlineScheduler(
-            schedule: { [weak self] delay, fire in
+            schedule: { delay, fire in
                 let token = NSObject()
-                self?.armed.append((delay, token, fire))
+                self.armed.append((delay, token, fire))
                 return token
             },
-            cancel: { [weak self] token in self?.cancelled.append(ObjectIdentifier(token)) }
+            cancel: { token in self.cancelled.append(ObjectIdentifier(token)) }
         )
     }
 }

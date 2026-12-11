@@ -207,7 +207,11 @@ extension Engine {
     }
 
     func panelRefillDueNow() {
-        panelController.panelRefillDueNow()
+        panelRefillDueNow(slot: panelController.panel?.selected ?? 0)
+    }
+
+    func panelRefillDueNow(slot: Int) {
+        panelController.panelRefillDueNow(slot: slot)
     }
 
     func panelRecoverySweep(now: CFTimeInterval) {

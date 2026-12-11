@@ -378,6 +378,8 @@ public struct SelfTest {
         test.panelContentRecovery()
         test.panelSpuriousDestroyKeepsTheLiveWindow()
         test.panelCloseDropsThePendingRefill()
+        test.panelRefillFillsTheLostSlot()
+        test.panelTitleWaitEndsWithTheWindow()
         test.panelRefillSurvivesDisplayRebuild()
         test.panelRefillFiresAfterTheProductionDelay()
         test.panelSweepReadsTheWindowServerThroughTheSeam()

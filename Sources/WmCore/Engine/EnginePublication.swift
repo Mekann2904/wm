@@ -181,10 +181,18 @@ extension Engine {
         }
         deferred.regionClaims.removeAll { claims.contains($0) }
         for id in claims {
-            guard let record = catalog.records[id],
-                case .claim = region.disposition(of: record, titleKnown: true)
-            else { continue }
-            region.claim(record)
+            guard let record = catalog.records[id] else { continue }
+            switch region.disposition(of: record, titleKnown: true) {
+            case .claim:
+                if region.claim(record) { continue }
+            case .pending(let grace):
+                holdForRegion(record, grace: grace)
+                continue
+            case .unowned:
+                break
+            }
+            // The owner no longer takes the window: the kernel places it with the adoptions.
+            if !deferred.adoptions.contains(id) { deferred.adoptions.append(id) }
         }
         let ids = deferred.adoptions.filter { id in
             monitor == nil || deferred.createdPlacements[id]?.monitor == monitor

@@ -222,8 +222,8 @@ extension SelfTest {
             "once the transition ends every waiting claim the panel can honour docks"
         )
         check(
-            !engine.isPanelWindow(third.windowID) && engine.assignment(of: third.windowID) == nil,
-            "a waiting claim with no free slot is dropped, not forced"
+            !engine.isPanelWindow(third.windowID) && engine.assignment(of: third.windowID) != nil,
+            "a waiting claim with no free slot is not forced into the dock: the window takes a column"
         )
     }
 

@@ -35,6 +35,12 @@ WmCore	Contract	plugin	init	ChordModifiers.init	public init(flags: CGEventFlags)
 WmCore	Contract	plugin	init	ChordModifiers.init	public init(rawValue: Int)
 WmCore	Contract	plugin	let	ChordModifiers.rawValue	public let rawValue: Int
 WmCore	Contract	plugin	let	ChordModifiers.shift	public static let shift = ChordModifiers(rawValue: 1)
+WmCore	Contract	plugin	type	DeadlineScheduler	public struct DeadlineScheduler
+WmCore	Contract	plugin	var	DeadlineScheduler.cancel	public var cancel: (AnyObject) -> Void
+WmCore	Contract	plugin	init	DeadlineScheduler.init	public init(schedule: @escaping (TimeInterval, @escaping () -> Void) -> AnyObject, cancel: @escaping (AnyObject) -> Void)
+WmCore	Contract	plugin	let	DeadlineScheduler.mainLoop	public static let mainLoop = DeadlineScheduler(schedule: { delay, fire in Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { _ in fire() } }, cancel: { ($0 as? Timer)?.invalidate() })
+WmCore	Contract	plugin	let	DeadlineScheduler.never	public static let never = DeadlineScheduler(schedule: { _, _ in NSNull() }, cancel: { _ in })
+WmCore	Contract	plugin	var	DeadlineScheduler.schedule	public var schedule: (TimeInterval, @escaping () -> Void) -> AnyObject
 WmCore	Contract	plugin	type	DropObservation	public final class DropObservation
 WmCore	Contract	plugin	func	DropObservation.end	public func end()
 WmCore	Contract	plugin	type	DropTarget	public struct DropTarget: Equatable
@@ -206,6 +212,9 @@ WmCore	Contract	plugin	type	RegionContextState	public struct RegionContextState
 WmCore	Contract	plugin	let	RegionContextState.encoded	public let encoded: Data
 WmCore	Contract	plugin	init	RegionContextState.init	public init(encoded: Data)
 WmCore	Contract	plugin	type	RegionDisposition	public enum RegionDisposition: Equatable
+WmCore	Contract	plugin	type	RegionEpoch	public struct RegionEpoch: Equatable
+WmCore	Contract	plugin	let	RegionEpoch.generation	public let generation: UInt64
+WmCore	Contract	plugin	let	RegionEpoch.monitor	public let monitor: MonitorId
 WmCore	Contract	plugin	type	RegionExtension	public protocol RegionExtension: AnyObject
 WmCore	Contract	plugin	func	RegionExtension.archivedWidth	func archivedWidth(in state: RegionContextState?) -> Double?
 WmCore	Contract	plugin	func	RegionExtension.archivedWindows	func archivedWindows(in state: RegionContextState?) -> [WindowId]
@@ -255,6 +264,42 @@ WmCore	Contract	plugin	let	RegionReservation.reserves	public let reserves: Bool
 WmCore	Contract	plugin	let	RegionReservation.selected	public let selected: WindowId?
 WmCore	Contract	plugin	var	RegionReservation.shown	public var shown: WindowId?
 WmCore	Contract	plugin	let	RegionReservation.width	public let width: Double
+WmCore	Contract	plugin	extension	RegionSource	public extension RegionSource
+WmCore	Contract	plugin	type	RegionSource	public protocol RegionSource: AnyObject
+WmCore	Contract	plugin	func	RegionSource.admits	func admits(_ record: WindowRecord, on monitor: MonitorInfo?, locations: WindowLocations?) -> Bool
+WmCore	Contract	plugin	func	RegionSource.applyFrame	func applyFrame(_ id: WindowId, _ frame: Box)
+WmCore	Contract	plugin	func	RegionSource.applyFrame	func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool)
+WmCore	Contract	plugin	func	RegionSource.assignment	func assignment(of id: WindowId, in locations: WindowLocations?) -> (monitor: MonitorId, index: Int)?
+WmCore	Contract	plugin	var	RegionSource.clock	var clock: () -> CFAbsoluteTime
+WmCore	Contract	plugin	func	RegionSource.commit	func commit()
+WmCore	Contract	plugin	func	RegionSource.contextEpoch	func contextEpoch(on monitor: MonitorId) -> RegionEpoch
+WmCore	Contract	plugin	var	RegionSource.deadlines	var deadlines: DeadlineScheduler
+WmCore	Contract	plugin	var	RegionSource.floatingWindowIDs	var floatingWindowIDs: Set<WindowId>
+WmCore	Contract	plugin	var	RegionSource.focusedWindowID	var focusedWindowID: WindowId?
+WmCore	Contract	plugin	func	RegionSource.forget	func forget(_ id: WindowId)
+WmCore	Contract	plugin	func	RegionSource.forgetRecord	func forgetRecord(of id: WindowId)
+WmCore	Contract	plugin	func	RegionSource.hideDecorations	func hideDecorations()
+WmCore	Contract	plugin	func	RegionSource.isCurrent	func isCurrent(_ epoch: RegionEpoch) -> Bool
+WmCore	Contract	plugin	func	RegionSource.isParked	func isParked(_ frame: Box) -> Bool
+WmCore	Contract	plugin	func	RegionSource.lastAppliedFrame	func lastAppliedFrame(of id: WindowId) -> Box?
+WmCore	Contract	plugin	func	RegionSource.monitor	func monitor(at point: Point) -> MonitorInfo?
+WmCore	Contract	plugin	func	RegionSource.monitor	func monitor(with id: MonitorId) -> MonitorInfo?
+WmCore	Contract	plugin	var	RegionSource.monitors	var monitors: [MonitorInfo]
+WmCore	Contract	plugin	func	RegionSource.owns	func owns(_ id: WindowId) -> Bool
+WmCore	Contract	plugin	func	RegionSource.parkFrame	func parkFrame(for record: WindowRecord, on monitor: MonitorInfo) -> Box
+WmCore	Contract	plugin	func	RegionSource.persist	func persist()
+WmCore	Contract	plugin	func	RegionSource.placement	func placement() -> WindowLocations
+WmCore	Contract	plugin	func	RegionSource.pointerLocation	func pointerLocation() -> Point?
+WmCore	Contract	plugin	func	RegionSource.raiseShownWindow	func raiseShownWindow()
+WmCore	Contract	plugin	var	RegionSource.records	var records: [WindowId: WindowRecord]
+WmCore	Contract	plugin	func	RegionSource.regionChanged	func regionChanged()
+WmCore	Contract	plugin	func	RegionSource.relayout	func relayout(monitor: MonitorId)
+WmCore	Contract	plugin	func	RegionSource.relayoutAll	func relayoutAll(animated: Bool)
+WmCore	Contract	plugin	func	RegionSource.spaceID	func spaceID(for monitor: MonitorId) -> Int?
+WmCore	Contract	plugin	func	RegionSource.stampAdmission	func stampAdmission(_ record: WindowRecord, on monitor: MonitorInfo?, locations: WindowLocations?)
+WmCore	Contract	plugin	func	RegionSource.tiledAssignment	func tiledAssignment(of id: WindowId) -> (monitor: MonitorId, index: Int)?
+WmCore	Contract	plugin	var	RegionSource.transitionsAnimate	var transitionsAnimate: Bool
+WmCore	Contract	plugin	func	RegionSource.windowServerFrames	func windowServerFrames(of ids: Set<WindowId>) -> [WindowId: Box]
 WmCore	Contract	plugin	type	RegionStatus	public struct RegionStatus
 WmCore	Contract	plugin	init	RegionStatus.init	public init(open: Bool, selected: WindowId?, width: Double, reservedWidth: Double, maximized: Bool)
 WmCore	Contract	plugin	var	RegionStatus.maximized	public var maximized: Bool

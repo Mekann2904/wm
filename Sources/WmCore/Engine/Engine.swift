@@ -72,7 +72,11 @@ final class Engine {
     private let appIsRunning: (String) -> Bool
     /// The kernel's own side panel, the owner of the reserved region until a plugin's claim
     /// replaces it. It is made on first use because it needs the engine whole.
-    lazy var panelController: PanelController = PanelController(engine: self, appIsRunning: appIsRunning)
+    /// The kernel's answers to the owner of its region.
+    lazy var regionSource = KernelRegionSource(engine: self)
+    lazy var panelController: PanelController = PanelController(
+        source: regionSource, config: { [unowned self] in self.config }, appIsRunning: appIsRunning
+    )
     /// The region's owner: the kernel's own panel until a plugin's claim replaces it.
     var region: any RegionExtension { panelController }
     /// Tells its observers the reserved region or its windows changed.

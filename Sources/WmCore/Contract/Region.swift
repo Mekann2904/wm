@@ -85,6 +85,97 @@ public enum RegionFill {
     case toggle
 }
 
+/// What identifies a monitor's context, its Space and its displays, as long as it stands.
+public struct RegionEpoch: Equatable {
+    public let monitor: MonitorId
+    public let generation: UInt64
+}
+
+/// What only the owner of a region reads of the kernel and asks of it. Everything another plugin
+/// reads too it reads through its host. Reads are values. The asks are the kernel's mutations;
+/// a claim that ended makes none, and an ask nested in an answer the kernel waits for is queued
+/// to the end of that pass.
+public protocol RegionSource: AnyObject {
+    /// The monitor `id` names, nil when the kernel has none.
+    func monitor(with id: MonitorId) -> MonitorInfo?
+    /// The monitor that contains `point`, nil for none.
+    func monitor(at point: Point) -> MonitorInfo?
+    /// The monitors the kernel knows, in its order.
+    var monitors: [MonitorInfo] { get }
+    /// The native Space a monitor shows, nil when the session has none.
+    func spaceID(for monitor: MonitorId) -> Int?
+    /// The kernel's records, by window.
+    var records: [WindowId: WindowRecord] { get }
+    /// The windows plugins claimed as floating.
+    var floatingWindowIDs: Set<WindowId> { get }
+    /// Whether `id` belongs to the region's owner or to a plugin's floating claim: the windows
+    /// the kernel's placement leaves alone.
+    func owns(_ id: WindowId) -> Bool
+    /// The window the kernel takes as focused.
+    var focusedWindowID: WindowId? { get }
+    /// The pointer in the kernel's screen coordinates, nil when it cannot be read.
+    func pointerLocation() -> Point?
+    /// The frame last written for `id`.
+    func lastAppliedFrame(of id: WindowId) -> Box?
+    /// The monitor and workspace index of the column that holds `id`, nil when none does.
+    func tiledAssignment(of id: WindowId) -> (monitor: MonitorId, index: Int)?
+    /// Where a workspace holds `id`, as a layout member, a column or a float; nil when none does.
+    func assignment(of id: WindowId, in locations: WindowLocations?) -> (monitor: MonitorId, index: Int)?
+    /// Where every window is placed now.
+    func placement() -> WindowLocations
+    /// Whether the kernel parks a window of `frame`'s place and size.
+    func isParked(_ frame: Box) -> Bool
+    /// Whether the kernel admits `record` on `monitor`, or on the monitor it asks for itself:
+    /// neither foreign to the Space nor hibernated, with a workspace to land in.
+    func admits(_ record: WindowRecord, on monitor: MonitorInfo?, locations: WindowLocations?) -> Bool
+    /// Records that `record` was admitted as `admits` says: a window without a Space takes the
+    /// one it landed in.
+    func stampAdmission(_ record: WindowRecord, on monitor: MonitorInfo?, locations: WindowLocations?)
+    /// Identifies the monitor's context as it is now.
+    func contextEpoch(on monitor: MonitorId) -> RegionEpoch
+    /// Whether the context `epoch` identifies still stands.
+    func isCurrent(_ epoch: RegionEpoch) -> Bool
+
+    /// The kernel's clock: the owner stamps with it, never with the wall clock's.
+    var clock: () -> CFAbsoluteTime { get }
+    /// Where the owner arms its deadlines; a test fires them by hand.
+    var deadlines: DeadlineScheduler { get }
+    /// Whether the build's transitions animate a relayout.
+    var transitionsAnimate: Bool { get }
+    /// The frames the window server lists for `ids`.
+    func windowServerFrames(of ids: Set<WindowId>) -> [WindowId: Box]
+
+    /// Writes `frame` for `id`, a window the owner holds.
+    func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool)
+    /// Where a window of `record`'s size parks on `monitor`, at the bottom right.
+    func parkFrame(for record: WindowRecord, on monitor: MonitorInfo) -> Box
+    /// The kernel forgets `id` whole: record, write memo, gesture state and placement.
+    func forget(_ id: WindowId)
+    /// The kernel forgets `id`'s record, write memo and gesture state, and nothing else.
+    func forgetRecord(of id: WindowId)
+    /// Lays every monitor out again.
+    func relayoutAll(animated: Bool)
+    /// Lays `monitor` out again.
+    func relayout(monitor: MonitorId)
+    /// Raises the region's shown window above a solitary pin.
+    func raiseShownWindow()
+    /// Tells the decoration providers to hide (the region covers the tiling area).
+    func hideDecorations()
+    /// Tells the kernel's observers the region or its windows changed.
+    func regionChanged()
+    /// Writes the kernel's state file.
+    func persist()
+    /// Ends a user's command: the kernel audits the mutations it made.
+    func commit()
+}
+
+public extension RegionSource {
+    /// Writes `frame` for `id` with the kernel's default scope and size.
+    func applyFrame(_ id: WindowId, _ frame: Box) {
+        applyFrame(id, frame, on: nil, forceSize: false)
+    }
+}
+
 /// The region's owner. Answers are pure and synchronous values; the kernel asks during its own
 /// passes and keeps nothing of the region but the value it was handed. The two writes are the
 /// routes other plugins use through the host.

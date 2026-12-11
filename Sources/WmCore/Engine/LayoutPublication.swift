@@ -166,23 +166,3 @@ final class LayoutPublicationCoordinator {
         registrations.values.min { $0.expiresAt < $1.expiresAt }
     }
 }
-
-/// One-shot timers for the engine's deadlines. The daemon arms them on the main run loop; a
-/// test records them and fires them by hand, so no test waits for time to pass.
-struct DeadlineScheduler {
-    var schedule: (TimeInterval, @escaping () -> Void) -> AnyObject
-    var cancel: (AnyObject) -> Void
-
-    init(schedule: @escaping (TimeInterval, @escaping () -> Void) -> AnyObject, cancel: @escaping (AnyObject) -> Void) {
-        self.schedule = schedule
-        self.cancel = cancel
-    }
-
-    static let mainLoop = DeadlineScheduler(
-        schedule: { delay, fire in Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { _ in fire() } },
-        cancel: { ($0 as? Timer)?.invalidate() }
-    )
-
-    /// Arms nothing: for a test that ends every operation itself.
-    static let never = DeadlineScheduler(schedule: { _, _ in NSNull() }, cancel: { _ in })
-}

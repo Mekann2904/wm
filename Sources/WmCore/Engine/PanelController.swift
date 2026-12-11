@@ -10,7 +10,8 @@ enum PanelLoss: Equatable {
 /// policy, adoption, launch, recovery, the dock's frames and the strip's data, behind the
 /// `RegionExtension` port. It holds the panel's state; the engine holds none.
 final class PanelController {
-    unowned let engine: Engine
+    let source: any RegionSource
+    let config: () -> Config
 
     typealias PanelState = Engine.PanelState
     typealias PanelCloseStreak = Engine.PanelCloseStreak
@@ -33,20 +34,22 @@ final class PanelController {
     var panelWidthsByDisplay: [DisplayIdentity: Double] = [:]
     var panelMaximized: Bool = false
 
-    init(engine: Engine, appIsRunning: @escaping (String) -> Bool) {
-        self.engine = engine
+    init(source: any RegionSource, config: @escaping () -> Config,
+         appIsRunning: @escaping (String) -> Bool) {
+        self.source = source
+        self.config = config
         panelAppIsRunning = appIsRunning
     }
 
     var panelEnabled: Bool {
-        !engine.config.panel.apps.isEmpty
+        !config().panel.apps.isEmpty
     }
 
     func panelMonitor() -> MonitorInfo? {
-        if let panelMonitorID, let monitor = engine.store.monitor(with: panelMonitorID) {
+        if let panelMonitorID, let monitor = source.monitor(with: panelMonitorID) {
             return monitor
         }
-        return engine.store.monitors.first
+        return source.monitors.first
     }
 
     func panelDisplay(for record: WindowRecord) -> MonitorInfo? {
@@ -54,29 +57,29 @@ final class PanelController {
             x: record.frame.x + record.frame.width / 2,
             y: record.frame.y + record.frame.height / 2
         )
-        if let monitor = engine.store.monitor(at: Point(x: record.frame.x + 1, y: record.frame.y + 1))
-            ?? engine.store.monitor(at: center) {
+        if let monitor = source.monitor(at: Point(x: record.frame.x + 1, y: record.frame.y + 1))
+            ?? source.monitor(at: center) {
             return monitor
         }
         if let space = record.spaceID {
-            return engine.store.monitors.first { engine.spaceOfDisplay[$0.id] == space }
+            return source.monitors.first { source.spaceID(for: $0.id) == space }
         }
         return nil
     }
 
     func openPanelDisplay() -> MonitorInfo? {
-        if let focusedWindowID = engine.focusedWindowID, let record = engine.catalog.records[focusedWindowID],
+        if let focusedWindowID = source.focusedWindowID, let record = source.records[focusedWindowID],
             let monitor = panelDisplay(for: record) {
             return monitor
         }
-        if let point = engine.pointerLocation(), let monitor = engine.store.monitor(at: point) {
+        if let point = source.pointerLocation(), let monitor = source.monitor(at: point) {
             return monitor
         }
         return panelMonitor()
     }
 
     func panelReservedWidth(for monitor: MonitorInfo) -> Double {
-        panelWidth(for: monitor) + max(engine.config.innerGap, 0)
+        panelWidth(for: monitor) + max(config().innerGap, 0)
     }
 
     func panelReservesWidth(on monitor: MonitorInfo) -> Bool {
@@ -90,7 +93,7 @@ final class PanelController {
 
     func panelShownFrame(for monitor: MonitorInfo) -> Box {
         if panelMaximized {
-            return monitor.workArea.insetBy(max(engine.config.outerGap, 0))
+            return monitor.workArea.insetBy(max(config().outerGap, 0))
         }
         return panelFrame(for: monitor)
     }
@@ -112,8 +115,8 @@ final class PanelController {
         }
         return Engine.panelEffectiveWidth(
             workAreaWidth: monitor.workArea.width,
-            fraction: engine.config.panel.widthFraction,
-            absolute: engine.config.panel.width
+            fraction: config().panel.widthFraction,
+            absolute: config().panel.width
         )
     }
 
@@ -130,7 +133,7 @@ final class PanelController {
     func panelFrame(for monitor: MonitorInfo) -> Box {
         Engine.panelFrame(
             workArea: monitor.workArea,
-            outerGap: engine.config.outerGap,
+            outerGap: config().outerGap,
             width: panelWidth(for: monitor)
         )
     }
@@ -148,7 +151,7 @@ final class PanelController {
         return Engine.slideCoverRegion(
             workArea: monitor.workArea,
             dockLeftEdge: Engine.panelFrame(
-                workArea: monitor.workArea, outerGap: engine.config.outerGap, width: reservation.width
+                workArea: monitor.workArea, outerGap: config().outerGap, width: reservation.width
             ).x
         )
     }
@@ -225,13 +228,13 @@ final class PanelController {
         return Engine.panelSlot(
             record: record,
             title: record.title,
-            apps: engine.config.panel.apps,
+            apps: config().panel.apps,
             occupied: occupied
         )
     }
 
     func matchesPanelApp(_ record: WindowRecord) -> Bool {
-        engine.config.panel.apps.contains {
+        config().panel.apps.contains {
             Engine.panelRecordMatches(
                 record: record,
                 bundleIdentifier: $0.bundleIdentifier,
@@ -242,14 +245,10 @@ final class PanelController {
 
     func canAdoptPanel(_ record: WindowRecord, locations: WindowLocations? = nil) -> Bool {
         panelEnabled && record.isTiled
-            && !engine.isOwned(record.windowID)
-            && engine.assignment(of: record.windowID, in: locations) == nil
+            && !source.owns(record.windowID)
+            && source.assignment(of: record.windowID, in: locations) == nil
             && panelSlot(for: record) != nil
-            && engine.admissionTarget(
-                for: record,
-                to: panelDisplay(for: record) ?? panelMonitor(),
-                locations: locations
-            ) != nil
+            && source.admits(record, on: panelDisplay(for: record) ?? panelMonitor(), locations: locations)
     }
 
     static func frameSitsAtDock(frame: Box, dock: Box) -> Bool {
@@ -271,9 +270,9 @@ final class PanelController {
     func panelClaimEligible(_ record: WindowRecord) -> Bool {
         guard let monitor = panelDisplay(for: record) ?? panelMonitor() else { return false }
         let titleMarked = panelSlot(for: record)
-            .map { !engine.config.panel.apps[$0].titleContains.isEmpty } ?? false
+            .map { !config().panel.apps[$0].titleContains.isEmpty } ?? false
         return Engine.panelBackgroundClaim(
-            parked: engine.parker.isParked(record.frame, monitors: engine.store.monitors),
+            parked: source.isParked(record.frame),
             atDock: Engine.frameSitsAtDock(frame: record.frame, dock: panelFrame(for: monitor)),
             titleMarked: titleMarked,
             launchPending: panelLaunchPending
@@ -287,12 +286,12 @@ final class PanelController {
     @discardableResult
     func adoptPanelWindowsIfVacant(explicit: Bool = false, locations provided: WindowLocations? = nil) -> Bool {
         guard panelEnabled else { return false }
-        let locations = provided ?? engine.placementSnapshot()
-        let candidates = engine.catalog.records.values
+        let locations = provided ?? source.placement()
+        let candidates = source.records.values
             .filter { explicit ? canAdoptPanel($0, locations: locations) : canBackgroundAdoptPanel($0, locations: locations) }
             .sorted { left, right in
-                let leftParked = engine.parker.isParked(left.frame, monitors: engine.store.monitors)
-                let rightParked = engine.parker.isParked(right.frame, monitors: engine.store.monitors)
+                let leftParked = source.isParked(left.frame)
+                let rightParked = source.isParked(right.frame)
                 if leftParked != rightParked { return leftParked }
                 return left.windowID < right.windowID
             }
@@ -307,14 +306,14 @@ final class PanelController {
     func adoptPanel(_ record: WindowRecord) -> Bool {
         guard canAdoptPanel(record),
             let monitor = panelDisplay(for: record) ?? panelMonitor(),
-            let target = engine.admissionTarget(for: record, to: monitor), let slot = panelSlot(for: record)
+            source.admits(record, on: monitor, locations: nil), let slot = panelSlot(for: record)
         else { return false }
         if panel == nil { panel = Engine.PanelState() }
         panelMonitorID = monitor.id
-        engine.stampAdmission(record, target: target)
+        source.stampAdmission(record, on: monitor, locations: nil)
         panel?.windows[slot] = record.windowID
         panelLoss[record.windowID] = nil
-        let dockedAt = engine.clock()
+        let dockedAt = source.clock()
         var streak = panelCloseStreak[slot] ?? Engine.PanelCloseStreak(closes: 0, dockedAt: dockedAt)
         streak.dockedAt = dockedAt
         panelCloseStreak[slot] = streak
@@ -323,19 +322,19 @@ final class PanelController {
         let atDock = Engine.frameSitsAtDock(frame: record.frame, dock: panelFrame(for: monitor))
         panelLog("dock slot=\(slot) id=\(record.windowID) owner=\(record.ownerName) atDock=\(atDock)")
         if slot == panel?.selected, panel?.open == true {
-            engine.applyFrame(record.windowID, panelFrame(for: monitor))
-            engine.relayoutAll(animated: false)
+            source.applyFrame(record.windowID, panelFrame(for: monitor))
+            source.relayoutAll(animated: false)
         } else if panel?.open != true, atDock {
             panel?.selected = slot
             panel?.open = true
             resetPanelCloseBudget()
-            engine.applyFrame(record.windowID, panelFrame(for: monitor))
-            engine.relayoutAll(animated: false)
+            source.applyFrame(record.windowID, panelFrame(for: monitor))
+            source.relayoutAll(animated: false)
         } else {
-            engine.applyFrame(record.windowID, engine.parkFrame(for: record, monitor: monitor, corner: .bottomRight))
+            source.applyFrame(record.windowID, source.parkFrame(for: record, on: monitor))
         }
-        engine.regionChanged.send()
-        engine.persistState()
+        source.regionChanged()
+        source.persist()
         return true
     }
 
@@ -343,7 +342,7 @@ final class PanelController {
         if matchesPanelApp(record) {
             let slotText = panelSlot(for: record).map(String.init) ?? "nil"
             let monitorText = panelMonitor().map { String($0.id) } ?? "nil"
-            let admitText = engine.admissionTarget(for: record, to: panelMonitor()) != nil
+            let admitText = source.admits(record, on: panelMonitor(), locations: nil)
             Trace.log(
                 "panel created id=\(record.windowID) title=\"\(record.title)\" known=\(titleKnown)"
                     + " slot=\(slotText) launch=\(panelLaunchPending) open=\(panel?.open == true)"
@@ -367,12 +366,12 @@ final class PanelController {
     func panelWantsTitleDecision(_ record: WindowRecord, titleKnown: Bool) -> Bool {
         guard !titleKnown || record.title.isEmpty else { return false }
         guard panelEnabled, record.isTiled,
-            engine.tiledAssignment(of: record.windowID) == nil,
+            source.tiledAssignment(of: record.windowID) == nil,
             !isPanelWindow(record.windowID),
-            engine.admissionTarget(for: record, to: panelDisplay(for: record) ?? panelMonitor()) != nil
+            source.admits(record, on: panelDisplay(for: record) ?? panelMonitor(), locations: nil)
         else { return false }
         let occupied = panel.map { Set($0.windows.keys) } ?? Set<Int>()
-        return engine.config.panel.apps.enumerated().contains { index, app in
+        return config().panel.apps.enumerated().contains { index, app in
             !occupied.contains(index)
                 && !app.titleContains.isEmpty
                 && Engine.panelRecordMatches(
@@ -462,7 +461,7 @@ final class PanelController {
         let docked = monitor == panelMonitor()?.id
         return Self.contextState(
             panel: docked ? panel : nil,
-            width: engine.store.monitor(with: monitor).flatMap { panelWidthsByDisplay[$0.display] },
+            width: source.monitor(with: monitor).flatMap { panelWidthsByDisplay[$0.display] },
             maximized: docked && panelMaximized
         )
     }
@@ -500,7 +499,7 @@ final class PanelController {
 
     func contextInstalled(_ state: RegionContextState?, on monitor: MonitorId, surviving: (WindowId) -> Bool) {
         let context = decode(state)
-        if let display = engine.store.monitor(with: monitor)?.display {
+        if let display = source.monitor(with: monitor)?.display {
             panelWidthsByDisplay[display] = context?.width
         }
         guard monitor == panelMonitor()?.id else { return }
@@ -567,16 +566,16 @@ final class PanelController {
 
     @discardableResult
     func launchPanelApp(slot: Int) -> Bool {
-        guard panelEnabled, engine.config.panel.apps.indices.contains(slot) else { return false }
+        guard panelEnabled, config().panel.apps.indices.contains(slot) else { return false }
         panelLaunchAttempts += 1
         panelLaunchPending = true
         notePanelContentRecovery(slot: slot)
         if let last = panelLastLaunchAt[slot],
-            engine.clock() - last < 3.0
+            source.clock() - last < 3.0
         {
             return true
         }
-        let app = engine.config.panel.apps[slot]
+        let app = config().panel.apps[slot]
         guard !app.bundleIdentifier.isEmpty else {
             panelLog("slot \(slot) has no window and no launchable bundle id")
             giveUpPanelContentRecovery()
@@ -592,7 +591,7 @@ final class PanelController {
             giveUpPanelContentRecovery()
             return false
         }
-        panelLastLaunchAt[slot] = engine.clock()
+        panelLastLaunchAt[slot] = source.clock()
         return true
     }
 
@@ -612,7 +611,7 @@ final class PanelController {
 
     @discardableResult
     func setPanel(_ action: Engine.PanelAction) -> Bool {
-        defer { engine.commit(at: .command) }
+        defer { source.commit() }
         guard panelEnabled else { return false }
         panelLog("action=\(action) windows=\(panel?.windows.count ?? 0)")
         switch action {
@@ -630,9 +629,9 @@ final class PanelController {
     }
 
     func cyclePanel(_ delta: Int) {
-        defer { engine.commit(at: .command) }
-        guard panelEnabled, engine.config.panel.apps.count > 1 else { return }
-        let count = engine.config.panel.apps.count
+        defer { source.commit() }
+        guard panelEnabled, config().panel.apps.count > 1 else { return }
+        let count = config().panel.apps.count
         let current = panel?.selected ?? 0
         let next = ((current + delta) % count + count) % count
         guard next != current else { return }
@@ -643,14 +642,14 @@ final class PanelController {
         panelLog("select slot=\(next)")
         showPanelFrames()
         if wasMaximized {
-            engine.relayoutAll(animated: engine.transitionsAnimate)
+            source.relayoutAll(animated: source.transitionsAnimate)
         }
         if panel?.open == true, panel?.windows[next] == nil {
             notePanelContentRecovery(slot: next)
             _ = ensurePanelWindow(explicit: false)
         }
-        engine.regionChanged.send()
-        engine.persistState()
+        source.regionChanged()
+        source.persist()
     }
 
     private func selectPanelSlot(_ slot: Int) {
@@ -670,16 +669,16 @@ final class PanelController {
                 panelMonitorID = openPanelDisplay()?.id
                 _ = ensurePanelWindow()
             } else {
-                engine.relayoutAll(animated: engine.transitionsAnimate)
+                source.relayoutAll(animated: source.transitionsAnimate)
             }
-            engine.raiseReservedRegionAboveSolitaryPin()
+            source.raiseShownWindow()
         } else {
             endPanelRefill()
             panelContentSince = nil
-            engine.relayoutAll(animated: engine.transitionsAnimate)
+            source.relayoutAll(animated: source.transitionsAnimate)
         }
-        engine.regionChanged.send()
-        engine.persistState()
+        source.regionChanged()
+        source.persist()
     }
 
     func showPanelFrames(on monitor: MonitorInfo? = nil) {
@@ -690,18 +689,18 @@ final class PanelController {
             let target: Box?
             if slot == state.selected, state.open {
                 target = panelShownFrame(for: dock)
-            } else if let record = engine.catalog.records[id] {
-                target = engine.parkFrame(for: record, monitor: dock, corner: .bottomRight)
+            } else if let record = source.records[id] {
+                target = source.parkFrame(for: record, on: dock)
             } else {
                 target = nil
             }
-            guard let target, engine.lastApplied[id] != target else { continue }
-            engine.applyFrame(id, target)
+            guard let target, source.lastAppliedFrame(of: id) != target else { continue }
+            source.applyFrame(id, target)
         }
     }
 
     func setPanelMaximize(on: Bool) {
-        defer { engine.commit(at: .command) }
+        defer { source.commit() }
         guard panelEnabled, let state = panel, state.open,
             state.windows[state.selected] != nil,
             panelMaximized != on
@@ -710,18 +709,18 @@ final class PanelController {
     }
 
     func togglePanelMaximize() {
-        defer { engine.commit(at: .command) }
+        defer { source.commit() }
         guard panelEnabled, let state = panel, state.open,
             state.windows[state.selected] != nil
         else { return }
         panelMaximized.toggle()
         panelLog("maximize=\(panelMaximized) slot=\(state.selected)")
         if panelMaximized {
-            engine.noteDecoration(.hide)
+            source.hideDecorations()
         }
-        engine.relayoutAll(animated: engine.transitionsAnimate)
-        engine.regionChanged.send()
-        engine.persistState()
+        source.relayoutAll(animated: source.transitionsAnimate)
+        source.regionChanged()
+        source.persist()
     }
 
     static func clampedPanelWidth(_ width: Double, workAreaWidth: Double) -> Double {
@@ -738,7 +737,7 @@ final class PanelController {
 
     func previewPanelBoundaryResize(delta: Double, monitor: MonitorInfo) {
         guard panelReservesWidth(on: monitor), panelMonitor()?.id == monitor.id,
-            let record = panelSelectedWindow().flatMap({ engine.catalog.records[$0] })
+            let record = panelSelectedWindow().flatMap({ source.records[$0] })
         else { return }
         let width = Engine.panelWidthFromBoundaryDelta(
             delta,
@@ -747,8 +746,8 @@ final class PanelController {
         )
         guard abs(width - panelWidth(for: monitor)) > 0.5 else { return }
         panelWidthsByDisplay[monitor.display] = width
-        engine.relayoutAll(animated: false)
-        engine.applyFrame(record.windowID, panelFrame(for: monitor))
+        source.relayoutAll(animated: false)
+        source.applyFrame(record.windowID, panelFrame(for: monitor))
     }
 
     func applyPanelBoundaryResize(delta: Double, monitor: MonitorInfo) {
@@ -760,22 +759,22 @@ final class PanelController {
         )
         guard abs(width - panelWidth(for: monitor)) > 0.5 else {
             snapPanelBackToDock()
-            engine.relayout(monitor: monitor, animated: false)
+            source.relayout(monitor: monitor.id)
             return
         }
         panelLog("boundary resize delta=\(delta) width=\(width)")
         panelWidthsByDisplay[monitor.display] = width
         if let id = panelSelectedWindow() {
-            engine.applyFrame(id, panelFrame(for: monitor))
+            source.applyFrame(id, panelFrame(for: monitor))
         }
-        engine.relayoutAll(animated: false)
-        engine.regionChanged.send()
-        engine.persistState()
+        source.relayoutAll(animated: false)
+        source.regionChanged()
+        source.persist()
     }
 
     func previewPanelUserResize(_ id: WindowId) {
         guard let state = panel, panelSelectedWindow() == id, state.open,
-            let monitor = panelMonitor(), let record = engine.catalog.records[id]
+            let monitor = panelMonitor(), let record = source.records[id]
         else { return }
         let width = Engine.clampedPanelWidth(
             record.frame.width,
@@ -783,12 +782,12 @@ final class PanelController {
         )
         guard abs(width - panelWidth(for: monitor)) > 0.5 else { return }
         panelWidthsByDisplay[monitor.display] = width
-        engine.relayoutAll(animated: false)
+        source.relayoutAll(animated: false)
     }
 
     func applyPanelUserResize(_ id: WindowId) {
         guard let state = panel, panelSelectedWindow() == id, state.open,
-            let monitor = panelMonitor(), let record = engine.catalog.records[id]
+            let monitor = panelMonitor(), let record = source.records[id]
         else {
             snapPanelBackToDock()
             return
@@ -803,10 +802,10 @@ final class PanelController {
         }
         panelLog("resize id=\(id) width=\(width)")
         panelWidthsByDisplay[monitor.display] = width
-        engine.applyFrame(id, panelFrame(for: monitor))
-        engine.relayoutAll(animated: false)
-        engine.regionChanged.send()
-        engine.persistState()
+        source.applyFrame(id, panelFrame(for: monitor))
+        source.relayoutAll(animated: false)
+        source.regionChanged()
+        source.persist()
     }
 
     func snapPanelBackToDock() {
@@ -814,16 +813,16 @@ final class PanelController {
             let id = state.windows[state.selected]
         else { return }
         if state.open {
-            engine.applyFrame(id, panelShownFrame(for: monitor))
-        } else if let record = engine.catalog.records[id] {
-            engine.applyFrame(id, engine.parkFrame(for: record, monitor: monitor, corner: .bottomRight))
+            source.applyFrame(id, panelShownFrame(for: monitor))
+        } else if let record = source.records[id] {
+            source.applyFrame(id, source.parkFrame(for: record, on: monitor))
         }
     }
 
     func sweepDeadPanelWindows(alive: [WindowId: Box]? = nil) {
         guard let state = panel, !state.windows.isEmpty else { return }
         let ids = Set(state.windows.values)
-        let living = alive ?? engine.readWindowServerFrames(ids)
+        let living = alive ?? source.windowServerFrames(of: ids)
         for id in ids {
             switch (living[id], panelLoss[id]) {
             case (nil, _):
@@ -844,9 +843,7 @@ final class PanelController {
             let slot = state.windows.first(where: { $0.value == id })?.key
         else { return }
         panelLog("window destroyed slot=\(slot) id=\(id) open=\(state.open) expected=\(expectedLoss)")
-        engine.forgetWindowRecord(id)
-        engine.applier.forget(window: id)
-        engine.changes.windowRemoved(id)
+        source.forgetRecord(of: id)
         panel?.windows[slot] = nil
         panelLaunchPending = false
         panelLastLaunchAt[slot] = nil
@@ -854,51 +851,51 @@ final class PanelController {
             panelMaximized = false
             if state.open {
                 notePanelContentRecovery(slot: slot)
-                if !expectedLoss, panelCloseBudgetSpent(slot: slot, at: engine.clock()) {
+                if !expectedLoss, panelCloseBudgetSpent(slot: slot, at: source.clock()) {
                     panelLog("close budget spent slot=\(slot)")
                     giveUpPanelContentRecovery()
                 } else {
                     if panelMonitor() != nil {
                         schedulePanelRefill(slot: slot)
                     }
-                    engine.relayoutAll(animated: false)
+                    source.relayoutAll(animated: false)
                 }
             }
         }
-        engine.regionChanged.send()
+        source.regionChanged()
     }
 
     func schedulePanelRefill(slot: Int) {
-        guard engine.config.panel.apps.indices.contains(slot) else { return }
+        guard config().panel.apps.indices.contains(slot) else { return }
         guard let monitor = panelMonitor() else { return }
-        let appRunning = panelAppIsRunning(engine.config.panel.apps[slot].bundleIdentifier)
+        let appRunning = panelAppIsRunning(config().panel.apps[slot].bundleIdentifier)
         let dockDisplay = monitor.display
         let delay = panelRefillDelayOverride ?? Engine.panelRefillDelay(appRunning: appRunning)
         endPanelRefill()
-        panelRefillDeadline = engine.deadlines.schedule(delay) { [weak self] in
+        panelRefillDeadline = source.deadlines.schedule(delay) { [weak self] in
             guard let self else { return }
             self.panelRefillDeadline = nil
             guard self.panelContentSince != nil,
-                self.engine.panelMonitor()?.display == dockDisplay
+                self.panelMonitor()?.display == dockDisplay
             else { return }
             guard self.panel != nil else {
                 self.rearmPanelRefillWhileAway(slot: slot)
                 return
             }
-            self.engine.panelRefillDueNow(slot: slot)
+            self.panelRefillDueNow(slot: slot)
         }
     }
 
     func endPanelRefill() {
         if let deadline = panelRefillDeadline {
-            engine.deadlines.cancel(deadline)
+            source.deadlines.cancel(deadline)
         }
         panelRefillDeadline = nil
     }
 
     private func rearmPanelRefillWhileAway(slot: Int) {
         guard let since = panelContentSince,
-            engine.clock() - since < Engine.panelRecoveryTimeout
+            source.clock() - since < Engine.panelRecoveryTimeout
         else { return }
         schedulePanelRefill(slot: slot)
     }
@@ -937,8 +934,8 @@ final class PanelController {
     }
 
     private func panelCloseBudgetSpent(slot: Int, at now: CFAbsoluteTime) -> Bool {
-        guard engine.config.panel.apps.indices.contains(slot) else { return false }
-        if !panelAppIsRunning(engine.config.panel.apps[slot].bundleIdentifier) {
+        guard config().panel.apps.indices.contains(slot) else { return false }
+        if !panelAppIsRunning(config().panel.apps[slot].bundleIdentifier) {
             panelCloseStreak[slot] = nil
             return false
         }
@@ -952,8 +949,8 @@ final class PanelController {
     }
 
     private func resetPanelCloseBudgetIfAppGone(slot: Int) {
-        guard engine.config.panel.apps.indices.contains(slot) else { return }
-        if !panelAppIsRunning(engine.config.panel.apps[slot].bundleIdentifier) {
+        guard config().panel.apps.indices.contains(slot) else { return }
+        if !panelAppIsRunning(config().panel.apps[slot].bundleIdentifier) {
             panelCloseStreak[slot] = nil
         }
     }
@@ -978,20 +975,20 @@ final class PanelController {
         panelCloseStreak.removeAll()
         panelLoss.removeAll()
         if state.open, state.windows[state.selected] != nil {
-            engine.relayoutAll(animated: false)
+            source.relayoutAll(animated: false)
         }
-        engine.regionChanged.send()
+        source.regionChanged()
     }
 
     func reconcilePanelSlots() {
         guard let state = panel, panelEnabled else { return }
-        let selected = min(state.selected, engine.config.panel.apps.count - 1)
+        let selected = min(state.selected, config().panel.apps.count - 1)
         if selected != state.selected {
             selectPanelSlot(selected)
         }
-        for (slot, id) in state.windows where !engine.config.panel.apps.indices.contains(slot) {
+        for (slot, id) in state.windows where !config().panel.apps.indices.contains(slot) {
             panel?.windows[slot] = nil
-            engine.forgetWindow(id)
+            source.forget(id)
         }
         if panel?.open == true, panel?.windows[selected] == nil {
             notePanelContentRecovery(slot: selected)
@@ -1015,35 +1012,35 @@ final class PanelController {
         guard panel?.open == true, slot == panel?.selected,
             panel?.windows[slot] == nil, panelContentSince == nil
         else { return }
-        panelContentSince = engine.clock()
+        panelContentSince = source.clock()
     }
 
     func panelWindowDied(_ id: WindowId) {
         guard isPanelWindow(id) else { return }
-        if engine.readWindowServerFrames([id])[id] != nil {
+        if source.windowServerFrames(of: [id])[id] != nil {
             panelLog("destroy spurious id=\(id) (full list alive; window stays managed)")
             return
         }
         panelLog("destroy grace id=\(id)")
         guard panelDestroyGraces[id] == nil, let monitor = panelMonitor(),
-              let record = engine.catalog.records[id] else { return }
-        let epoch = engine.contextEpoch(on: monitor.id)
-        panelDestroyGraces[id] = engine.deadlines.schedule(Engine.panelDestroyGrace) { [weak self] in
+              let record = source.records[id] else { return }
+        let epoch = source.contextEpoch(on: monitor.id)
+        panelDestroyGraces[id] = source.deadlines.schedule(Engine.panelDestroyGrace) { [weak self] in
             guard let self else { return }
             self.panelDestroyGraces[id] = nil
             // The id may name another window by now: the grace belongs to the record it was armed for.
-            guard self.engine.isCurrent(epoch), self.engine.catalog.records[id] === record else { return }
-            if self.engine.readWindowServerFrames([id])[id] != nil {
-                self.engine.panelLog("destroy grace overruled id=\(id) (alive; window stays managed)")
+            guard self.source.isCurrent(epoch), self.source.records[id] === record else { return }
+            if self.source.windowServerFrames(of: [id])[id] != nil {
+                self.panelLog("destroy grace overruled id=\(id) (alive; window stays managed)")
                 return
             }
-            self.engine.panelWindowDestroyed(id)
+            self.panelWindowDestroyed(id)
         }
     }
 
     func endPanelDestroyGrace(_ id: WindowId) {
         if let grace = panelDestroyGraces.removeValue(forKey: id) {
-            engine.deadlines.cancel(grace)
+            source.deadlines.cancel(grace)
         }
     }
 
@@ -1107,7 +1104,7 @@ extension PanelController: RegionExtension {
     func regionContains(_ point: Point) -> Bool {
         guard let state = panel, state.open,
             let id = state.windows[state.selected],
-            let record = engine.catalog.records[id],
+            let record = source.records[id],
             let monitor = panelMonitor()
         else { return false }
         return panelShownFrame(for: monitor).contains(point)
@@ -1115,7 +1112,7 @@ extension PanelController: RegionExtension {
     }
 
     func regionHoverTarget(at point: Point) -> WindowId? {
-        engine.panelContains(point) ? panelSelectedWindow() : nil
+        regionContains(point) ? panelSelectedWindow() : nil
     }
 
     func setRegionFill(_ fill: RegionFill, on monitor: MonitorId) {

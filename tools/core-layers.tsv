@@ -5,6 +5,7 @@ Sources/WmCore/Contract/BarHost.swift	API		yes	status-bar host protocol	-
 Sources/WmCore/Contract/BarItem.swift	API		yes	status-bar item values	-
 Sources/WmCore/Contract/BarPlugin.swift	API		yes	status-bar plugin protocol	-
 Sources/WmCore/Contract/Chord.swift	API		yes	chord registration values and keys	-
+Sources/WmCore/Contract/Deadline.swift	API		yes	the deadline scheduler: where the kernel and a region owner arm timers	-
 Sources/WmCore/Contract/DropTarget.swift	API		yes	where a dragged window lands, reported to the plugins that asked	-
 Sources/WmCore/Contract/DropObservation.swift	API		yes	a plugin's observation of landing slots	-
 Sources/WmCore/Contract/Extension.swift	API		yes	plugin entry protocol and the host it receives	-
@@ -24,6 +25,7 @@ Sources/WmCore/Daemon/ConfigurationReview.swift	L5		no	the review of a configura
 Sources/WmCore/Daemon/DaemonMain.swift	L5	L4	no	keep composition, registration and start; split the start decisions of features (strip, side panel)	later
 Sources/WmCore/Daemon/Invocation.swift	L5		no	how the daemon was invoked	-
 Sources/WmCore/Engine/CornerRadius.swift	L3		no	corner-radius policy of the theme	-
+Sources/WmCore/Engine/RegionSource.swift	L1		no	the kernel's answers to the region's owner	U07
 Sources/WmCore/Engine/Engine.swift	L1	L4	no	keep state and operation arbitration; split the start and control of features	later
 Sources/WmCore/Engine/EngineAdmission.swift	L1		no	which windows the layout admits	-
 Sources/WmCore/Engine/EngineAudit.swift	L1		no	audit findings of the engine state	-

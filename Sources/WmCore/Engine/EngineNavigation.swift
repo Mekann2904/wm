@@ -211,7 +211,7 @@ extension Engine {
             }
             if transitions.cover(
                 monitor: monitor,
-                viewport: slideCoverRegion(for: monitor),
+                viewport: region.cover(of: monitor.workArea, on: monitor),
                 entries: entries,
                 operation: operation,
                 reveal: {

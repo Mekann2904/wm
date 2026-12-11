@@ -226,7 +226,7 @@ extension Engine {
         fullReconcileAsync(topologyFresh: true)
         refreshCaptureWanted()
         persistState()
-        panelChanged.send()
+        regionChanged.send()
     }
 
     func snapshotSpaceContext(for monitor: MonitorId) -> SpaceContextBox {

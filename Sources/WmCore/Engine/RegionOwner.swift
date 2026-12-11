@@ -49,6 +49,11 @@ enum RegionDisposition: Equatable {
     case claim(MonitorId)
 }
 
+/// What the user asks of the region: to open, to close, or to switch.
+enum RegionOpen {
+    case on, off, toggle
+}
+
 /// What a fill of the region asks: the cover of the tiling area, set or toggled.
 enum RegionFill {
     case on
@@ -141,6 +146,19 @@ protocol RegionOwner: AnyObject {
     /// The displays change from `old` to `new`: the context of `affected` monitors is
     /// archived and installed again, `retired` monitors go away. The owner may name more.
     func displaysWillChange(from old: [MonitorInfo], to new: [MonitorInfo], affected: inout Set<MonitorId>, retired: inout Set<MonitorId>)
+    /// The monitor whose region is `window`'s or holds `point`, when there is one.
+    func regionMonitor(window: WindowId?, at point: Point?) -> MonitorId?
+    /// Opens or closes the region where the owner keeps it: the user's button and command.
+    func setOpen(_ open: RegionOpen)
+    /// Moves the region `delta` slots on, when the owner has more than one.
+    func cycle(_ delta: Int)
+    /// The kernel forgot `id`: the owner lets go of whatever it kept for that window.
+    func windowForgotten(_ id: WindowId)
+    /// `id`, a window the owner owns, was reported destroyed: the owner decides whether it
+    /// lets go of it.
+    func windowDestroyed(_ id: WindowId)
+    /// The cover of the work area that hides the reserved region while a workspace slides.
+    func cover(of workArea: Box, on monitor: MonitorInfo) -> Box
     /// Fills the region on `monitor`, when the region is docked there.
     func setRegionFill(_ fill: RegionFill, on monitor: MonitorId)
     /// Closes the region on `monitor`, when the region is docked there.

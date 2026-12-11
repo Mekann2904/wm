@@ -157,13 +157,13 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
 
         sidePanelButton.start(
             onToggle: { [weak self] in
-                _ = self?.engine.setPanel(.toggle)
+                self?.engine.region.setOpen(.toggle)
             },
             onScroll: { [weak self] delta in
-                self?.engine.cyclePanel(delta)
+                self?.engine.region.cycle(delta)
             }
         )
-        engine.panelChanged.add { [weak self] in
+        engine.regionChanged.add { [weak self] in
             self?.refreshSidePanelButton()
         }
         refreshSidePanelButton()
@@ -214,11 +214,11 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func refreshSidePanelButton() {
-        let panelMonitor = engine.panelMonitor()
-        let monitors = engine.store.monitors.filter { $0.id != panelMonitor?.id }
-            .reduce(into: panelMonitor.map { [$0] } ?? []) { $0.append($1) }
+        let dock = engine.region.regionMonitor.flatMap { engine.store.monitor(with: $0) }
+        let monitors = engine.store.monitors.filter { $0.id != dock?.id }
+            .reduce(into: dock.map { [$0] } ?? []) { $0.append($1) }
         sidePanelButton.refresh(
-            visible: engine.panelEnabled,
+            visible: engine.region.regionStatus != nil,
             monitors: monitors,
             innerGap: engine.config.innerGap,
             outerGap: engine.config.outerGap
@@ -422,15 +422,15 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
             let action = args.first ?? "toggle"
             switch action {
             case "on":
-                engine.setPanel(.on)
+                engine.region.setOpen(.on)
             case "off":
-                engine.setPanel(.off)
+                engine.region.setOpen(.off)
             case "toggle":
-                engine.setPanel(.toggle)
+                engine.region.setOpen(.toggle)
             case "next":
-                engine.cyclePanel(1)
+                engine.region.cycle(1)
             case "prev", "previous":
-                engine.cyclePanel(-1)
+                engine.region.cycle(-1)
             default:
                 return .failure("panel: expected toggle|on|off|next|prev, got `\(action)`")
             }

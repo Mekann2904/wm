@@ -75,6 +75,8 @@ final class Engine {
     lazy var panelController: PanelController = PanelController(engine: self, appIsRunning: appIsRunning)
     /// The region's owner: the kernel's own panel until a plugin's claim replaces it.
     var region: any RegionOwner { panelController }
+    /// Tells its observers the reserved region or its windows changed.
+    let regionChanged = Observers()
     /// Every command a request may name; the daemon fills it once from the installed plugins.
     var commands = CommandRegistry()
     let chords = PluginChords()
@@ -685,7 +687,7 @@ final class Engine {
     }
 
     func forgetWindow(_ id: WindowId) {
-        pendingPanelDecision.remove(id)
+        region.windowForgotten(id)
         deferred.adoptions.removeAll { $0 == id }
         titleReads.removeValue(forKey: id)
         nativeFullscreenProbes.remove(id)
@@ -772,7 +774,7 @@ final class Engine {
         let columnsChanged = newConfig.visibleColumns != config.visibleColumns
         config = newConfig
         region.settingsChanged()
-        panelChanged.send()
+        regionChanged.send()
         askOverlay { $0.close(immediate: false) }
         stopTransitions()
         noteDecoration(.appearanceChanged(config))

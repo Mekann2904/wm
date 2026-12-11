@@ -1,6 +1,5 @@
 call	starts	unit
-engine.cyclePanel	the side panel's selection, scrolled on its edge button	U8
-engine.panelChanged	the side panel button's refresh when the panel changes	U8
-engine.setPanel	the side panel's toggle from its edge button	U8
+engine.regionChanged	the side panel button's refresh when the panel changes	U8
+engine.region	the side panel's toggle and selection from its edge button	U8
 self.refreshSidePanelButton	the side panel's edge button	U8
 sidePanelButton.start	the side panel's edge button	U8

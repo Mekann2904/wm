@@ -385,8 +385,8 @@ extension Engine {
             return
         }
         lastExternalActivityAt = CFAbsoluteTimeGetCurrent()
-        if isPanelWindow(id) {
-            panelWindowDied(id)
+        if region.regionWindow(id) {
+            region.windowDestroyed(id)
             return
         }
         let heldFocus = focusedWindowID == id

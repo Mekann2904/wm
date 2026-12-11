@@ -71,12 +71,12 @@ extension Engine {
         }
 
         let area = tilingArea(for: monitor)
-        let panelRoute = horizontal?.index == 1
+        let regionRoute = horizontal?.index == 1
             && region.regionReservation.map { $0.reserves && $0.monitor == monitor.id } == true
             && abs(expected.x + expected.width - (area.x + area.width)) < 2
 
         var splitApplied = false
-        if vertical != nil || (horizontal != nil && !panelRoute) {
+        if vertical != nil || (horizontal != nil && !regionRoute) {
             let before = layoutGeometry(workspace.state, monitor: monitor)
             guard let groupID = Model.groupVisiblePage(
                 &workspace.state,
@@ -86,7 +86,7 @@ extension Engine {
                 areaWidth: area.width
             ), let group = workspace.state.pageGroups.first(where: { $0.id == groupID })
             else {
-                if panelRoute, let horizontal {
+                if regionRoute, let horizontal {
                     region.boundaryResized(on: monitor, delta: horizontal.delta, live: live)
                     return
                 }
@@ -94,7 +94,7 @@ extension Engine {
                 return
             }
             let localColumn = cell.column - group.firstColumn
-            if let horizontal, !panelRoute {
+            if let horizontal, !regionRoute {
                 splitApplied = Model.resizeGroupBoundary(
                     &workspace.state,
                     group: groupID,
@@ -129,13 +129,13 @@ extension Engine {
             }
         }
 
-        if panelRoute, let horizontal {
+        if regionRoute, let horizontal {
             region.boundaryResized(on: monitor, delta: horizontal.delta, live: live)
             return
         }
         if live {
             guard splitApplied else {
-                Trace.log("resize live-skip reason=no-split horizontal=\(horizontal.map(\.delta) ?? 0) vertical=\(vertical.map(\.delta) ?? 0) panelRoute=\(panelRoute)")
+                Trace.log("resize live-skip reason=no-split horizontal=\(horizontal.map(\.delta) ?? 0) vertical=\(vertical.map(\.delta) ?? 0) regionRoute=\(regionRoute)")
                 return
             }
             let previewBoxes = resolveTargetBoxes(

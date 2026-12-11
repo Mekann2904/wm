@@ -80,14 +80,6 @@ extension Engine {
         return panelController.isPanelWindow(id)
     }
 
-    func reservedRegionMonitor(on monitor: MonitorId) -> MonitorId? {
-        return panelController.reservedRegionMonitor(on: monitor)
-    }
-
-    func reservedRegionMonitor(window: WindowId?, at point: Point?) -> MonitorId? {
-        return panelController.reservedRegionMonitor(window: window, at: point)
-    }
-
     func panelSelectedWindow() -> WindowId? {
         return panelController.panelSelectedWindow()
     }
@@ -326,5 +318,4 @@ extension Engine {
     }
 
 
-    var panelChanged: Observers { panelController.panelChanged }
 }

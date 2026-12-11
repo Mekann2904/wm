@@ -32,7 +32,6 @@ final class PanelController {
     var panelLaunchAttempts: Int = 0
     var panelWidthsByDisplay: [DisplayIdentity: Double] = [:]
     var panelMaximized: Bool = false
-    let panelChanged = Observers()
 
     init(engine: Engine, appIsRunning: @escaping (String) -> Bool) {
         self.engine = engine
@@ -192,7 +191,7 @@ final class PanelController {
         panelMonitor()?.id == monitor ? monitor : nil
     }
 
-    func reservedRegionMonitor(window: WindowId?, at point: Point?) -> MonitorId? {
+    func regionMonitor(window: WindowId?, at point: Point?) -> MonitorId? {
         guard let monitor = regionReservation?.monitor else { return nil }
         if let window, regionWindow(window) { return monitor }
         if let point, regionContains(point) { return monitor }
@@ -334,7 +333,7 @@ final class PanelController {
         } else {
             engine.applyFrame(record.windowID, engine.parkFrame(for: record, monitor: monitor, corner: .bottomRight))
         }
-        panelChanged.send()
+        engine.regionChanged.send()
         engine.persistState()
         return true
     }
@@ -543,6 +542,30 @@ final class PanelController {
         }
     }
 
+    func setOpen(_ open: RegionOpen) {
+        switch open {
+        case .on: setPanel(.on)
+        case .off: setPanel(.off)
+        case .toggle: setPanel(.toggle)
+        }
+    }
+
+    func cycle(_ delta: Int) {
+        cyclePanel(delta)
+    }
+
+    func windowForgotten(_ id: WindowId) {
+        pendingPanelDecision.remove(id)
+    }
+
+    func windowDestroyed(_ id: WindowId) {
+        panelWindowDied(id)
+    }
+
+    func cover(of workArea: Box, on monitor: MonitorInfo) -> Box {
+        slideCoverRegion(for: monitor)
+    }
+
     func titleReadCompleted(_ id: WindowId) -> Bool {
         guard pendingPanelDecision.contains(id) else { return false }
         pendingPanelDecision.remove(id)
@@ -642,7 +665,7 @@ final class PanelController {
             notePanelContentRecovery(slot: next)
             _ = ensurePanelWindow(explicit: false)
         }
-        panelChanged.send()
+        engine.regionChanged.send()
         engine.persistState()
     }
 
@@ -670,7 +693,7 @@ final class PanelController {
             panelContentSince = nil
             engine.relayoutAll(animated: engine.transitionsAnimate)
         }
-        panelChanged.send()
+        engine.regionChanged.send()
         engine.persistState()
     }
 
@@ -712,7 +735,7 @@ final class PanelController {
             engine.noteDecoration(.hide)
         }
         engine.relayoutAll(animated: engine.transitionsAnimate)
-        panelChanged.send()
+        engine.regionChanged.send()
         engine.persistState()
     }
 
@@ -761,7 +784,7 @@ final class PanelController {
             engine.applyFrame(id, panelFrame(for: monitor))
         }
         engine.relayoutAll(animated: false)
-        panelChanged.send()
+        engine.regionChanged.send()
         engine.persistState()
     }
 
@@ -797,7 +820,7 @@ final class PanelController {
         panelWidthsByDisplay[monitor.display] = width
         engine.applyFrame(id, panelFrame(for: monitor))
         engine.relayoutAll(animated: false)
-        panelChanged.send()
+        engine.regionChanged.send()
         engine.persistState()
     }
 
@@ -857,7 +880,7 @@ final class PanelController {
                 }
             }
         }
-        panelChanged.send()
+        engine.regionChanged.send()
     }
 
     func schedulePanelRefill(slot: Int) {
@@ -965,7 +988,7 @@ final class PanelController {
         if state.open, state.windows[state.selected] != nil {
             engine.relayoutAll(animated: false)
         }
-        panelChanged.send()
+        engine.regionChanged.send()
     }
 
     func reconcilePanelSlots() {

@@ -176,7 +176,7 @@ final class PluginHostHandle: PluginHost {
     }
 
     func reservedRegionMonitor(window: WindowId?, at point: Point?) -> MonitorId? {
-        engine.reservedRegionMonitor(window: window, at: point)
+        engine.region.regionMonitor(window: window, at: point)
     }
 
     func setReservedRegionFill(_ action: FillAction, on monitor: MonitorId) {

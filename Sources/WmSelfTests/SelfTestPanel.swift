@@ -368,6 +368,62 @@ extension SelfTest {
               "a context archived on another monitor carries neither dock nor width")
     }
 
+    /// The button and the command reach the owner as `setOpen` and `cycle`; the kernel's
+    /// observers hear every change, and a cycle on one slot selects nothing.
+    mutating func panelCommandsThroughTheOwner() {
+        func config(_ slots: Int) -> Config {
+            var config = Config()
+            config.animationDurationMs = 0
+            config.panel.apps = (0..<slots).map { _ in
+                Config.PanelAppConfig(bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: "")
+            }
+            return config
+        }
+        func docked(_ engine: Engine, _ ids: [WindowId]) -> [WindowRecord] {
+            let element = AXUIElementCreateApplication(993_007)
+            return ids.map { id in
+                let record = WindowRecord(
+                    windowID: id,
+                    pid: 993_007,
+                    element: element,
+                    appElement: element,
+                    ownerName: "kitty",
+                    title: "overflow-panel",
+                    classification: .tiled,
+                    frame: Box(x: 320_100, y: 100, width: 300, height: 300)
+                )
+                record.offScreen = false
+                record.spaceID = 7
+                engine.catalog.register(record)
+                engine.adoptCreatedWindow(record)
+                return record
+            }
+        }
+        let display = Self.isolatedDisplay(917, x: 320_000)
+        let engine = Self.engineFixture(monitors: [display], config: config(2))
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [display.id: 7]
+        docked(engine, [WindowId(9_960_001), WindowId(9_960_002)])
+        var changes = 0
+        engine.regionChanged.add { changes += 1 }
+        check(engine.panel?.open != true, "fixture: the dock is closed")
+        engine.region.setOpen(.toggle)
+        check(engine.panel?.open == true && changes > 0, "a toggle opens the dock and tells the observers")
+        let before = changes
+        engine.region.cycle(1)
+        check(engine.panel?.selected == 1 && changes > before, "a cycle selects the next slot and tells them too")
+        engine.region.setOpen(.off)
+        check(engine.panel?.open == false, "off closes it")
+
+        let single = Self.engineFixture(monitors: [display], config: config(1))
+        single.activeSpaceID = 7
+        single.spaceOfDisplay = [display.id: 7]
+        docked(single, [WindowId(9_960_003)])
+        single.region.setOpen(.toggle)
+        single.region.cycle(1)
+        check(single.panel?.selected == 0, "a cycle on one slot keeps it selected")
+    }
+
     mutating func panelButtonGeometry() {
         check(
             near(SidePanelButtonController.pillWidth(innerGap: 8), 8),

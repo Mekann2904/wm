@@ -74,9 +74,8 @@ extension Engine {
             }
         }
         if let focused = focusedWindowID {
-            let panelWindows = Set(panel?.windows.values.map { $0 } ?? [])
             if !tiled.contains(focused), !floating.contains(focused),
-                !panelWindows.contains(focused), pinnedPlacements[focused] == nil,
+                !region.regionWindows.contains(focused), pinnedPlacements[focused] == nil,
                 catalog.records[focused] == nil
             {
                 report.append(AuditFinding(.focusedWindowNotMember, window: focused))
@@ -85,8 +84,7 @@ extension Engine {
         for window in pinnedPlacements.keys where tiled.contains(window) {
             report.append(AuditFinding(.pinnedOverlapsTiled, window: window))
         }
-        let panelList = panel?.windows.values.map { $0 } ?? []
-        for window in panelList
+        for window in region.regionWindows
         where tiled.contains(window) || floating.contains(window) {
             report.append(AuditFinding(.panelOverlapsTiled, window: window))
         }

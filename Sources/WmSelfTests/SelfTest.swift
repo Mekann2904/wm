@@ -364,6 +364,7 @@ public struct SelfTest {
         test.panelVacantClaims()
         test.panelResizeKeepsItsOrigin()
         test.panelContextRoundTrips()
+        test.panelCommandsThroughTheOwner()
         test.panelBackgroundClaimRules()
         test.panelFrameGeometry()
         test.panelWidthFractionRules()

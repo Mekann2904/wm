@@ -363,6 +363,7 @@ public struct SelfTest {
         test.panelClaimsWaitForTheTransition()
         test.panelVacantClaims()
         test.panelResizeKeepsItsOrigin()
+        test.panelContextRoundTrips()
         test.panelBackgroundClaimRules()
         test.panelFrameGeometry()
         test.panelWidthFractionRules()

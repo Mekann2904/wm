@@ -451,6 +451,79 @@ final class PanelController {
         }
     }
 
+    private struct Context: Codable {
+        var panel: Engine.PanelState?
+        var width: Double?
+        var maximized: Bool
+    }
+
+    /// The owner's state for a context, encoded. The tests build one to install.
+    static func contextState(panel: Engine.PanelState?, width: Double?, maximized: Bool) -> RegionContextState? {
+        let context = Context(panel: panel, width: width, maximized: maximized)
+        guard let encoded = try? JSONEncoder().encode(context) else { return nil }
+        return RegionContextState(encoded: encoded)
+    }
+
+    private func decode(_ state: RegionContextState?) -> Context? {
+        state.flatMap { try? JSONDecoder().decode(Context.self, from: $0.encoded) }
+    }
+
+    func contextWillArchive(on monitor: MonitorId) -> RegionContextState? {
+        let docked = monitor == panelMonitor()?.id
+        return Self.contextState(
+            panel: docked ? panel : nil,
+            width: engine.store.monitor(with: monitor).flatMap { panelWidthsByDisplay[$0.display] },
+            maximized: docked && panelMaximized
+        )
+    }
+
+    func contextWithoutWindows(on display: DisplayIdentity?) -> RegionContextState? {
+        Self.contextState(panel: nil, width: display.flatMap { panelWidthsByDisplay[$0] }, maximized: false)
+    }
+
+    func archivedWidth(in state: RegionContextState?) -> Double? {
+        decode(state)?.width
+    }
+
+    func archivedWindows(in state: RegionContextState?) -> [WindowId] {
+        decode(state)?.panel.map { Array($0.windows.values) } ?? []
+    }
+
+    func contextInstalled(_ state: RegionContextState?, on monitor: MonitorId, surviving: (WindowId) -> Bool) {
+        let context = decode(state)
+        if let display = engine.store.monitor(with: monitor)?.display {
+            panelWidthsByDisplay[display] = context?.width
+        }
+        guard monitor == panelMonitor()?.id else { return }
+        let wasOpen = panel?.open == true
+        panel = context?.panel
+        for id in panel.map({ Array($0.windows.values) }) ?? [] {
+            panelLoss[id] = nil
+        }
+        resetPanelCloseBudgetOnRestore(wasOpen: wasOpen)
+        panelMaximized = context?.maximized ?? false
+        for (slot, id) in panel?.windows ?? [:] where !surviving(id) {
+            panel?.windows[slot] = nil
+        }
+    }
+
+    func displaysWillChange(from old: [MonitorInfo], to new: [MonitorInfo], affected: inout Set<MonitorId>, retired: inout Set<MonitorId>) {
+        for id in panel.map({ Array($0.windows.values) }) ?? [] {
+            panelLoss[id] = .expected
+        }
+        guard panel != nil, old.first?.displayIdentity != new.first?.displayIdentity else { return }
+        let oldByIdentity = Dictionary(uniqueKeysWithValues: old.map { ($0.displayIdentity, $0) })
+        let newByIdentity = Dictionary(uniqueKeysWithValues: new.map { ($0.displayIdentity, $0) })
+        if let primary = old.first {
+            retired.insert(primary.id)
+            if let next = newByIdentity[primary.displayIdentity] { affected.insert(next.id) }
+        }
+        if let primary = new.first {
+            affected.insert(primary.id)
+            if let previous = oldByIdentity[primary.displayIdentity] { retired.insert(previous.id) }
+        }
+    }
+
     func titleReadCompleted(_ id: WindowId) -> Bool {
         guard pendingPanelDecision.contains(id) else { return false }
         pendingPanelDecision.remove(id)

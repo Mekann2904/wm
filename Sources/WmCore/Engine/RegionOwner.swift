@@ -32,6 +32,12 @@ struct RegionStatus {
 /// Where every window is placed when a pass runs: the owner asks the kernel, never keeps it.
 typealias WindowLocations = [WindowId: (monitor: MonitorId, index: Int)]
 
+/// The owner's state for one Space context: archived with the context and handed back
+/// untouched when the context is installed again. The kernel keeps it and never reads it.
+struct RegionContextState {
+    let encoded: Data
+}
+
 /// What the owner does with a window the kernel just saw.
 enum RegionDisposition: Equatable {
     /// The kernel places it.
@@ -111,6 +117,21 @@ protocol RegionOwner: AnyObject {
     /// The user dragged the edge between the tiling area and the region by `delta` points on
     /// `monitor`: right is positive. `live` previews, the end applies.
     func boundaryResized(on monitor: MonitorInfo, delta: Double, live: Bool)
+    /// The Space context on `monitor` is archived: the owner's state for it goes along.
+    func contextWillArchive(on monitor: MonitorId) -> RegionContextState?
+    /// The owner's state for a context that holds none of its windows on `display`.
+    func contextWithoutWindows(on display: DisplayIdentity?) -> RegionContextState?
+    /// The Space context on `monitor` is installed: `state` is what the owner handed over
+    /// when the context was archived or hibernated, nil when it never had one. `surviving`
+    /// tells whether the kernel knows a window of it in this context.
+    func contextInstalled(_ state: RegionContextState?, on monitor: MonitorId, surviving: (WindowId) -> Bool)
+    /// The width the owner archived with a context, and the windows of it: what the kernel's
+    /// state file holds and restores on the owner's behalf.
+    func archivedWidth(in state: RegionContextState?) -> Double?
+    func archivedWindows(in state: RegionContextState?) -> [WindowId]
+    /// The displays change from `old` to `new`: the context of `affected` monitors is
+    /// archived and installed again, `retired` monitors go away. The owner may name more.
+    func displaysWillChange(from old: [MonitorInfo], to new: [MonitorInfo], affected: inout Set<MonitorId>, retired: inout Set<MonitorId>)
     /// Fills the region on `monitor`, when the region is docked there.
     func setRegionFill(_ fill: RegionFill, on monitor: MonitorId)
     /// Closes the region on `monitor`, when the region is docked there.

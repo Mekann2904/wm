@@ -7,11 +7,6 @@ extension Engine {
         guard !monitors.isEmpty,
             Set(monitors.map(\.id)).count == monitors.count,
             Set(monitors.map(\.displayIdentity)).count == monitors.count else { return [] }
-        if let docked = panel?.windows.values {
-            for id in docked {
-                panelLoss[id] = .expected
-            }
-        }
         let oldByIdentity = Dictionary(uniqueKeysWithValues: old.map { ($0.displayIdentity, $0) })
         let newByIdentity = Dictionary(uniqueKeysWithValues: monitors.map { ($0.displayIdentity, $0) })
         func unchanged(_ previous: MonitorInfo, _ next: MonitorInfo) -> Bool {
@@ -24,16 +19,7 @@ extension Engine {
         var retired = Set(old.filter { previous in
             newByIdentity[previous.displayIdentity].map { !unchanged(previous, $0) } ?? true
         }.map(\.id))
-        if panel != nil, old.first?.displayIdentity != monitors.first?.displayIdentity {
-            if let primary = old.first {
-                retired.insert(primary.id)
-                if let next = newByIdentity[primary.displayIdentity] { affected.insert(next.id) }
-            }
-            if let primary = monitors.first {
-                affected.insert(primary.id)
-                if let previous = oldByIdentity[primary.displayIdentity] { retired.insert(previous.id) }
-            }
-        }
+        region.displaysWillChange(from: old, to: monitors, affected: &affected, retired: &retired)
         let oldSpaces = spaceOfDisplay
         let oldSuspended = suspendedDisplays
         spaceChangeConfirmTimer?.invalidate()

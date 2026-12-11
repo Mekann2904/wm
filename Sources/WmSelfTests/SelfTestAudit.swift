@@ -257,10 +257,10 @@ extension SelfTest {
             focusedWindowID: nil,
             pinnedPlacements: [:],
             floatingDispositions: [:],
-            panel: panel.isEmpty
-                ? nil : Engine.PanelState(windows: panel, selected: 0, open: true),
-            panelWidth: nil,
-            panelMaximized: false
+            region: PanelController.contextState(
+                panel: panel.isEmpty ? nil : Engine.PanelState(windows: panel, selected: 0, open: true),
+                width: nil, maximized: false),
+            ownedWindows: []
         )
     }
 }

@@ -51,7 +51,7 @@ final class Engine {
     }
     var pinnedPlacements: [WindowId: PinnedPlacement] = [:]
 
-    struct PanelState {
+    struct PanelState: Codable {
         var windows: [Int: WindowId] = [:]
         var selected: Int = 0
         var open: Bool = false

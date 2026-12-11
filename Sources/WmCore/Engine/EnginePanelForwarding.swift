@@ -218,10 +218,6 @@ extension Engine {
         panelController.panelRecoverySweep(now: now)
     }
 
-    func resetPanelCloseBudgetOnRestore(wasOpen: Bool) {
-        panelController.resetPanelCloseBudgetOnRestore(wasOpen: wasOpen)
-    }
-
     static var panelDestroyGrace: CFTimeInterval {
         get { PanelController.panelDestroyGrace }
     }

@@ -228,7 +228,7 @@ extension Engine {
                 }
                 inactive.append(.init(monitorID: key.monitor,
                     activeWorkspaceID: dormantActiveID,
-                    workspaces: keptWorkspaces, pinned: pinned, panelWidth: box.panelWidth,
+                    workspaces: keptWorkspaces, pinned: pinned, panelWidth: region.archivedWidth(in: box.region),
                     displayUUID: key.uuid, nativeSpaceID: key.space, windowServerSession: nativeSpaceSession,
                     monitorFrame: box.monitorFrame,
                     visibleColumns: visibleColumns(for: key.display)))
@@ -396,7 +396,8 @@ extension Engine {
                 ($0.id, PinnedPlacement(monitor: saved.monitorID, frame: $0.frame))
             }),
             floatingDispositions: Dictionary(uniqueKeysWithValues: placements.map { ($0.id, $0.disposition) }),
-            panel: nil, panelWidth: saved.panelWidth, panelMaximized: false)
+            region: region.contextWithoutWindows(on: saved.displayUUID.map(DisplayIdentity.init(value:))),
+            ownedWindows: [])
         return true
     }
 
@@ -655,8 +656,10 @@ extension Engine {
             for id in panel.map({ Array($0.windows.values) }) ?? [] {
                 restoreMember(id, shown)
             }
-            for id in spaceContexts.values.compactMap(\.panel).flatMap({ Array($0.windows.values) }) {
-                restoreFrame(id, shown)
+            for box in spaceContexts.values {
+                for id in region.archivedWindows(in: box.region) {
+                    restoreFrame(id, shown)
+                }
             }
         }
     }

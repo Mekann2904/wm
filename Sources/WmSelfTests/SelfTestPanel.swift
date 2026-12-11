@@ -320,6 +320,54 @@ extension SelfTest {
               "without a begun gesture there is no origin to restore")
     }
 
+    /// The kernel archives the owner's context state untouched and hands it back on install:
+    /// a dock archived on its monitor returns with its width, a context of another monitor
+    /// brings no dock and no width.
+    mutating func panelContextRoundTrips() {
+        var config = Config()
+        config.animationDurationMs = 0
+        config.panel.apps = [
+            Config.PanelAppConfig(bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: "")
+        ]
+        let display = Self.isolatedDisplay(915, x: 340_000)
+        let other = Self.isolatedDisplay(916, x: 350_000)
+        let engine = Self.engineFixture(monitors: [display, other], config: config)
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [display.id: 7, other.id: 7]
+        let element = AXUIElementCreateApplication(993_006)
+        let record = WindowRecord(
+            windowID: WindowId(9_950_001),
+            pid: 993_006,
+            element: element,
+            appElement: element,
+            ownerName: "kitty",
+            title: "overflow-panel",
+            classification: .tiled,
+            frame: Box(x: display.frame.x + 100, y: 100, width: 300, height: 300)
+        )
+        record.offScreen = false
+        record.spaceID = 7
+        engine.catalog.register(record)
+        engine.adoptCreatedWindow(record)
+        engine.setPanel(.on)
+        let width = engine.panelWidth(for: display)
+        engine.panelController.panelWidthsByDisplay[display.display] = width + 100
+
+        let archived = engine.snapshotSpaceContext(for: display.id)
+        engine.setPanel(.off)
+        engine.panelController.clearPanel()
+        check(engine.panel == nil, "fixture: the dock is gone")
+        engine.installSpaceContext(archived, for: display.id)
+        check(engine.panel?.open == true && engine.panel?.windows[0] == record.windowID
+              && engine.panelWidth(for: display) == width + 100,
+              "the archived context brings the open dock and its width back")
+
+        let bare = engine.snapshotSpaceContext(for: other.id)
+        engine.installSpaceContext(bare, for: display.id)
+        check(engine.panel == nil && engine.panelWidth(for: display) != width + 100,
+              "a context archived on another monitor carries neither dock nor width")
+    }
+
     mutating func panelButtonGeometry() {
         check(
             near(SidePanelButtonController.pillWidth(innerGap: 8), 8),
@@ -1703,9 +1751,9 @@ extension SelfTest {
             focusedWindowID: nil,
             pinnedPlacements: [:],
             floatingDispositions: [:],
-            panel: Engine.PanelState(windows: [0: restored], selected: 0, open: true),
-            panelWidth: nil,
-            panelMaximized: false
+            region: PanelController.contextState(
+                panel: Engine.PanelState(windows: [0: restored], selected: 0, open: true), width: nil, maximized: false),
+            ownedWindows: []
         )
         engine.installSpaceContext(box, for: monitor.id)
         check(
@@ -1827,9 +1875,9 @@ extension SelfTest {
             focusedWindowID: nil,
             pinnedPlacements: [:],
             floatingDispositions: [:],
-            panel: Engine.PanelState(windows: [0: id], selected: 0, open: true),
-            panelWidth: nil,
-            panelMaximized: false
+            region: PanelController.contextState(
+                panel: Engine.PanelState(windows: [0: id], selected: 0, open: true), width: nil, maximized: false),
+            ownedWindows: []
         )
         engine.installSpaceContext(box, for: monitor.id)
         check(

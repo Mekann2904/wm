@@ -26,13 +26,13 @@ extension Engine {
         let focusedWindowID: WindowId?
         let pinnedPlacements: [WindowId: PinnedPlacement]
         let floatingDispositions: [WindowId: StatePersistence.FloatingDisposition]
-        let panel: PanelState?
-        let panelWidth: Double?
-        let panelMaximized: Bool
+        let region: RegionContextState?
+        /// The region owner's windows of this context: bookkeeping, so the context's windows are whole.
+        let ownedWindows: Set<WindowId>
 
         var windowIDs: Set<WindowId> {
             Set(workspaces.workspaces.flatMap { $0.state.columns.flatMap { $0 } + Array($0.floating.keys) })
-                .union(pinnedPlacements.keys).union(panel?.windows.values.map { $0 } ?? [])
+                .union(pinnedPlacements.keys).union(ownedWindows)
         }
     }
 
@@ -235,7 +235,6 @@ extension Engine {
                 || (monitor == region.regionMonitor && region.regionWindow(id)) { return id }
             return nil
         } ?? store.activeWorkspace(for: monitor)?.state.focused
-        let display = store.monitor(with: monitor)?.display
         return SpaceContextBox(
             workspaces: store.snapshotContext(for: monitor),
             monitorFrame: store.monitor(with: monitor)?.frame ?? Box(),
@@ -248,9 +247,8 @@ extension Engine {
                 let mode = deferred.tilingModeRestores[id] ?? catalog.records[id]?.tilingMode
                 return (id, mode.flatMap(StatePersistence.FloatingDisposition.init(tilingMode:)) ?? .naturallyFloating)
             }),
-            panel: monitor == panelMonitor()?.id ? panel : nil,
-            panelWidth: display.flatMap { panelWidthsByDisplay[$0] },
-            panelMaximized: monitor == panelMonitor()?.id && panelMaximized
+            region: region.contextWillArchive(on: monitor),
+            ownedWindows: region.regionWindows
         )
     }
 
@@ -264,7 +262,7 @@ extension Engine {
         }
         let locations = placementSnapshot()
         let occupied = Set(locations.filter { $0.value.monitor != monitor }.keys)
-            .union(panel?.windows.values.map { $0 } ?? [])
+            .union(region.regionWindows)
         let currentFrame = store.monitor(with: monitor)?.frame ?? Box()
         let dx = currentFrame.x - (box?.monitorFrame?.x ?? currentFrame.x)
         let dy = currentFrame.y - (box?.monitorFrame?.y ?? currentFrame.y)
@@ -315,25 +313,8 @@ extension Engine {
                 pinnedPlacements[id] = PinnedPlacement(monitor: monitor, frame: translated(placement.frame))
             }
         }
-        if let display = store.monitor(with: monitor)?.display { panelWidthsByDisplay[display] = box?.panelWidth }
-        if monitor == panelMonitor()?.id {
-            let panelWasOpen = panel?.open == true
-            panel = box?.panel
-            if let restored = panel?.windows.values {
-                for id in restored {
-                    panelLoss[id] = nil
-                }
-            }
-            resetPanelCloseBudgetOnRestore(wasOpen: panelWasOpen)
-            panelMaximized = box?.panelMaximized ?? false
-            if let panel {
-                for (slot, id) in panel.windows {
-                    guard let record = catalog.records[id], windowBelongsToContext(record, on: monitor) else {
-                        self.panel?.windows[slot] = nil
-                        continue
-                    }
-                }
-            }
+        region.contextInstalled(box?.region, on: monitor) { id in
+            catalog.records[id].map { windowBelongsToContext($0, on: monitor) } ?? false
         }
         focusedWindowID = survivingFocus ?? box?.focusedWindowID.flatMap { id in
             guard let record = catalog.records[id], windowBelongsToContext(record, on: monitor) else { return nil }
@@ -361,9 +342,8 @@ extension Engine {
                 (id, PinnedPlacement(monitor: monitor.id, frame: frame))
             }),
             floatingDispositions: reclaimed.dispositions,
-            panel: nil,
-            panelWidth: panelWidthsByDisplay[monitor.display],
-            panelMaximized: false
+            region: region.contextWithoutWindows(on: monitor.display),
+            ownedWindows: []
         ), for: monitor.id)
         relayout(monitor: monitor, animated: false)
         return true
@@ -451,9 +431,8 @@ extension Engine {
                 focusedWindowID: box.focusedWindowID,
                 pinnedPlacements: box.pinnedPlacements.filter { !members.contains($0.key) },
                 floatingDispositions: box.floatingDispositions.filter { !members.contains($0.key) },
-                panel: box.panel,
-                panelWidth: box.panelWidth,
-                panelMaximized: box.panelMaximized
+                region: box.region,
+                ownedWindows: box.ownedWindows
             )
         }
         guard !reclaimed.isEmpty else { return nil }

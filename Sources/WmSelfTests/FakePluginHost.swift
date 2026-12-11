@@ -215,6 +215,7 @@ public class FakePluginHost: PluginHost {
         return observation
     }
 
+    /// A suite's fake transition operation lands its frames here, as a kernel does through a host.
     public func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool) {
         appliedFrames.append((id, frame, monitor, forceSize))
     }
@@ -233,17 +234,18 @@ public class FakePluginHost: PluginHost {
         )
     }
 
+    /// A suite's fake transition operation queues its motion frames here.
     public func dispatchFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId, forceSize: Bool) -> Bool {
         dispatchedFrames.append((id, frame, monitor, forceSize))
         return true
     }
 
+    /// A suite's fake transition operation raises through here.
     public var raised: [[WindowId]] = []
     public func raise(_ windows: [WindowId]) {
         raised.append(windows)
     }
 
-    public func parkFrame(for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner?) -> Box { record.frame }
     public func parkFrame(windowSize: (width: Double, height: Double), monitor: MonitorInfo, corner: ParkCorner?) -> Box {
         Box(x: 0, y: 0, width: windowSize.width, height: windowSize.height)
     }
@@ -252,13 +254,25 @@ public class FakePluginHost: PluginHost {
     public func isPanelWindow(_ id: WindowId) -> Bool { false }
     public func desktopImage(for screen: NSScreen) -> CGImage? { nil }
 
-    @discardableResult public func claimFloatingWindow(_ id: WindowId) -> Bool {
+    @discardableResult public func claimFloatingWindow(_ id: WindowId) -> OwnedWindow? {
         floatingClaims.append(id)
-        return true
+        return OwnedWindow(
+            id: id,
+            write: { [weak self] window, frame, monitor, force in
+                self?.appliedFrames.append((window.id, frame, monitor, force))
+                return true
+            },
+            park: { [weak self] window, monitor, corner in
+                self?.parkFrame(windowSize: (width: 0, height: 0), monitor: monitor, corner: corner)
+            },
+            detach: { [weak self] window in
+                guard let record = self?.records[window.id] else { return false }
+                self?.detached.append(record)
+                return true
+            })
     }
 
     public func releaseFloatingWindow(_ id: WindowId) { releasedFloating.append(id) }
-    public func detachOwnedWindow(_ record: WindowRecord) { detached.append(record) }
 
     @discardableResult public func setZen(on: Bool) -> Bool {
         zenRequests.append(on)

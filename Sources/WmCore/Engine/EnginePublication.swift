@@ -73,18 +73,19 @@ extension Engine {
     }
 
     /// A landing; one written for a transition carries its operation, so the write lane
-    /// refuses the frame when the kernel ended the transition meanwhile.
-    func writeFrame(
+    /// refuses the frame when the kernel ended the transition meanwhile. False when the
+    /// kernel knows no such window, holds its writes, or a gesture has it.
+    @discardableResult func writeFrame(
         _ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool = false,
         operation: (any TransitionOperation)? = nil
-    ) {
-        guard let record = catalog.records[id] else { return }
+    ) -> Bool {
+        guard let record = catalog.records[id] else { return false }
         if frameWriteSuppressed(record, to: monitor) {
-            return
+            return false
         }
         if changes.isDragging(id) || changes.isResizing(id) {
             Trace.log("refused write-during-gesture id=\(id) frame=(\(frame.x),\(frame.y))")
-            return
+            return false
         }
         lastApplied[id] = frame
         let parked = parker.isParked(frame, monitors: store.monitors)
@@ -97,6 +98,7 @@ extension Engine {
             positionFirst: forceSize && parked,
             operation: operation
         )
+        return true
     }
 
     static func frameIsVisiblyNew(_ last: Box?, _ next: Box) -> Bool {

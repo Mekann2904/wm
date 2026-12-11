@@ -322,7 +322,12 @@ extension SelfTest {
             ownerName: "kitty", title: "", classification: .tiled,
             frame: Box(x: 10, y: 20, width: 400, height: 300)
         )
-        let host: any PluginHost = PluginHostHandle(engine: engine, owner: "overlay")
+        engine.catalog.register(record)
+        let handle = PluginHostHandle(engine: engine, owner: "overlay")
+        let host: any PluginHost = handle
+        guard let owned = handle.claimFloatingWindow(record.windowID) else {
+            return check(false, "the claim answers the window")
+        }
         let size = (width: record.frame.width, height: record.frame.height)
         check(
             host.parkFrame(windowSize: size, monitor: monitor, corner: .bottomRight)
@@ -332,9 +337,9 @@ extension SelfTest {
         let corners: [ParkCorner?] = [.bottomLeft, .bottomRight, nil]
         for corner in corners {
             check(
-                host.parkFrame(windowSize: size, monitor: monitor, corner: corner)
-                    == host.parkFrame(for: record, monitor: monitor, corner: corner),
-                "a record and a window size of the same dimensions park at the same frame (corner \(String(describing: corner)))"
+                owned.parkFrame(monitor: monitor, corner: corner)
+                    == host.parkFrame(windowSize: size, monitor: monitor, corner: corner),
+                "a claimed window and a window size of the same dimensions park at the same frame (corner \(String(describing: corner)))"
             )
         }
     }

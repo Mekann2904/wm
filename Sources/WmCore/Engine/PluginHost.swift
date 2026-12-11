@@ -21,6 +21,8 @@ final class PluginHostHandle: PluginHost {
     private var transitions: (any TransitionExtension)?
     private var outlet: (any OverviewPresenting)?
     private var dropObservation: DropObservation?
+    /// The claimed windows, by id: the token a release ends.
+    private var owned: [WindowId: OwnedWindow] = [:]
     /// True once `resign()` ran: the host registers nothing from then on.
     private(set) var isResigned = false
 
@@ -50,6 +52,8 @@ final class PluginHostHandle: PluginHost {
         dropObservation?.end()
         decorations?.detach()
         decorations = nil
+        for window in owned.values { window.end() }
+        owned.removeAll()
         engine.releaseFloatingWindows(owner: owner)
     }
 
@@ -196,23 +200,6 @@ final class PluginHostHandle: PluginHost {
         register(false) { engine.add(hold: hold) }
     }
 
-    func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool) {
-        engine.applyFrame(id, frame, on: monitor, forceSize: forceSize)
-    }
-
-
-    func dispatchFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId, forceSize: Bool) -> Bool {
-        engine.dispatchFrame(id: id, frame: frame, on: monitor, forceSize: forceSize)
-    }
-
-    func raise(_ windows: [WindowId]) {
-        engine.raise(windows)
-    }
-
-    func parkFrame(for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner?) -> Box {
-        engine.parkFrame(for: record, monitor: monitor, corner: corner)
-    }
-
     func parkFrame(
         windowSize: (width: Double, height: Double),
         monitor: MonitorInfo,
@@ -266,16 +253,39 @@ final class PluginHostHandle: PluginHost {
         return observation
     }
 
-    @discardableResult func claimFloatingWindow(_ id: WindowId) -> Bool {
-        register(false) { engine.claimFloatingWindow(id, owner: owner) }
+    func claimFloatingWindow(_ id: WindowId) -> OwnedWindow? {
+        register(nil) {
+            guard transitions == nil else {
+                refusePluginRegistration(
+                    "plugin \(owner) places no window of its own: it holds the transition extension, "
+                    + "and a transition's frames go through its operations"
+                )
+                return nil
+            }
+            if let window = owned[id] { return window }
+            let window = OwnedWindow(
+                id: id,
+                write: { [engine] window, frame, monitor, force in
+                    engine.writeFrame(window.id, frame, on: monitor, forceSize: force)
+                },
+                park: { [engine] window, monitor, corner in
+                    guard let record = engine.catalog.records[window.id] else { return nil }
+                    return engine.parkFrame(for: record, monitor: monitor, corner: corner)
+                },
+                detach: { [engine] window in
+                    guard let record = engine.catalog.records[window.id] else { return false }
+                    engine.detachOwnedWindow(record)
+                    return true
+                })
+            owned[id] = window
+            engine.claimFloatingWindow(id, owner: owner)
+            return window
+        }
     }
 
     func releaseFloatingWindow(_ id: WindowId) {
+        owned.removeValue(forKey: id)?.end()
         engine.releaseFloatingWindow(id, owner: owner)
-    }
-
-    func detachOwnedWindow(_ record: WindowRecord) {
-        engine.detachOwnedWindow(record)
     }
 
     func setOverlayRetreat(on: Bool, monitorID: MonitorId) {

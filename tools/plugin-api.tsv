@@ -123,6 +123,11 @@ WmCore	Contract	plugin	let	OverviewWorkspaceState.floating	public let floating: 
 WmCore	Contract	plugin	let	OverviewWorkspaceState.id	public let id: Int
 WmCore	Contract	plugin	init	OverviewWorkspaceState.init	public init(id: Int, state: WorkspaceState, floating: [WindowId: Box])
 WmCore	Contract	plugin	let	OverviewWorkspaceState.state	public let state: WorkspaceState
+WmCore	Contract	plugin	type	OwnedWindow	public final class OwnedWindow
+WmCore	Contract	plugin	func	OwnedWindow.applyFrame	@discardableResult public func applyFrame(_ frame: Box, on monitor: MonitorId? = nil, forceSize: Bool = false) -> Bool
+WmCore	Contract	plugin	func	OwnedWindow.detach	@discardableResult public func detach() -> Bool
+WmCore	Contract	plugin	let	OwnedWindow.id	public let id: WindowId
+WmCore	Contract	plugin	func	OwnedWindow.parkFrame	public func parkFrame(monitor: MonitorInfo, corner: ParkCorner? = nil) -> Box?
 WmCore	Contract	plugin	type	ParkCorner	public enum ParkCorner
 WmCore	Contract	plugin	func	ParkCorner.parkingCorner	public static func parkingCorner(for monitor: MonitorInfo, monitors: [MonitorInfo]) -> ParkCorner
 WmCore	Contract	plugin	type	PluginChordSpec	public struct PluginChordSpec
@@ -157,17 +162,14 @@ WmCore	Contract	plugin	func	PluginHost.add	@discardableResult func add(hold: Plu
 WmCore	Contract	plugin	func	PluginHost.add	@discardableResult func add(layoutOverride: any LayoutOverride) -> Bool
 WmCore	Contract	plugin	func	PluginHost.add	@discardableResult func add(optionTap: PluginTapSpec) -> Bool
 WmCore	Contract	plugin	func	PluginHost.alignInputFocusToPointer	func alignInputFocusToPointer()
-WmCore	Contract	plugin	func	PluginHost.applyFrame	func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool)
 WmCore	Contract	plugin	func	PluginHost.assignment	func assignment(of window: WindowId) -> (monitor: MonitorId, index: Int)?
 WmCore	Contract	plugin	func	PluginHost.claim	func claim(inputExtension: any InputExtension) -> Bool
 WmCore	Contract	plugin	func	PluginHost.claim	func claim(layoutExtension: any LayoutExtension) -> Bool
 WmCore	Contract	plugin	func	PluginHost.claim	func claim(overview outlet: any OverviewPresenting) -> (any OverviewSource)?
 WmCore	Contract	plugin	func	PluginHost.claim	func claim(transitionExtension: any TransitionExtension) -> Bool
-WmCore	Contract	plugin	func	PluginHost.claimFloatingWindow	@discardableResult func claimFloatingWindow(_ id: WindowId) -> Bool
+WmCore	Contract	plugin	func	PluginHost.claimFloatingWindow	@discardableResult func claimFloatingWindow(_ id: WindowId) -> OwnedWindow?
 WmCore	Contract	plugin	func	PluginHost.desktopImage	func desktopImage(for screen: NSScreen) -> CGImage?
-WmCore	Contract	plugin	func	PluginHost.detachOwnedWindow	func detachOwnedWindow(_ record: WindowRecord)
 WmCore	Contract	plugin	func	PluginHost.dismissReservedRegion	func dismissReservedRegion(on monitor: MonitorId)
-WmCore	Contract	plugin	func	PluginHost.dispatchFrame	func dispatchFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId, forceSize: Bool) -> Bool
 WmCore	Contract	plugin	func	PluginHost.displaceLayoutPins	@discardableResult func displaceLayoutPins(monitor: MonitorId, workspaceIndex: Int) -> Bool
 WmCore	Contract	plugin	func	PluginHost.focusedMonitor	func focusedMonitor() -> MonitorId?
 WmCore	Contract	plugin	var	PluginHost.focusedWindowID	var focusedWindowID: WindowId?
@@ -175,10 +177,8 @@ WmCore	Contract	plugin	func	PluginHost.isPanelWindow	func isPanelWindow(_ id: Wi
 WmCore	Contract	plugin	func	PluginHost.layoutPin	func layoutPin(monitor: MonitorId, workspaceIndex: Int) -> LayoutPin?
 WmCore	Contract	plugin	var	PluginHost.monitors	var monitors: [MonitorInfo]
 WmCore	Contract	plugin	func	PluginHost.observeDropTargets	@discardableResult func observeDropTargets(_ body: @escaping (DropTarget?) -> Void) -> DropObservation
-WmCore	Contract	plugin	func	PluginHost.parkFrame	func parkFrame(for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner?) -> Box
 WmCore	Contract	plugin	func	PluginHost.parkFrame	func parkFrame(windowSize: (width: Double, height: Double), monitor: MonitorInfo, corner: ParkCorner?) -> Box
 WmCore	Contract	plugin	func	PluginHost.pointerLocation	func pointerLocation() -> Point?
-WmCore	Contract	plugin	func	PluginHost.raise	func raise(_ windows: [WindowId])
 WmCore	Contract	plugin	var	PluginHost.records	var records: [WindowId: WindowRecord]
 WmCore	Contract	plugin	func	PluginHost.relayout	func relayout(monitor: MonitorId)
 WmCore	Contract	plugin	func	PluginHost.releaseFloatingWindow	func releaseFloatingWindow(_ id: WindowId)
@@ -795,10 +795,9 @@ WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.claim	public func claim(input
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.claim	public func claim(layoutExtension: any LayoutExtension) -> Bool
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.claim	public func claim(overview outlet: any OverviewPresenting) -> (any OverviewSource)?
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.claim	public func claim(transitionExtension: any TransitionExtension) -> Bool
-WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.claimFloatingWindow	@discardableResult public func claimFloatingWindow(_ id: WindowId) -> Bool
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.claimFloatingWindow	@discardableResult public func claimFloatingWindow(_ id: WindowId) -> OwnedWindow?
 WmSelfTests	WmSelfTests	plugin	let	FakePluginHost.decorations	public let decorations = Decorations()
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.desktopImage	public func desktopImage(for screen: NSScreen) -> CGImage?
-WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.detachOwnedWindow	public func detachOwnedWindow(_ record: WindowRecord)
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.detached	public var detached: [WindowRecord] = []
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.dismissReservedRegion	public func dismissReservedRegion(on monitor: MonitorId)
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.dismissedRegions	public var dismissedRegions: [MonitorId] = []
@@ -825,7 +824,6 @@ WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.observeDropTargets	@discardab
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.optionTaps	public var optionTaps: [PluginTapSpec] = []
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.overlayRetreats	public var overlayRetreats: [(on: Bool, monitor: MonitorId)] = []
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.overviewSource	public var overviewSource: (any OverviewSource)?
-WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.parkFrame	public func parkFrame(for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner?) -> Box
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.parkFrame	public func parkFrame(windowSize: (width: Double, height: Double), monitor: MonitorInfo, corner: ParkCorner?) -> Box
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.pointer	public var pointer: Point?
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.pointerLocation	public func pointerLocation() -> Point?

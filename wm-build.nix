@@ -209,6 +209,16 @@ stdenv.mkDerivation (finalAttrs: {
     printf 'import WmCore\nfunc probe(_ host: any PluginHost, _ id: WindowId) { host.records[id]?.frame.x = 0 }\n' > boundary-probe/RecordFrameProbe.swift
     printf 'import WmCore\nfunc probe(_ host: any PluginHost, _ m: MonitorId, _ id: WindowId) { host.workspaces(for: m).first?.floating[id] = Box() }\n' > boundary-probe/FloatingProbe.swift
     printf 'import WmCore\nfunc probe(_ ws: Workspace, _ f: (inout WorkspaceState) -> Void) { f(&ws.state) }\n' > boundary-probe/StateInoutProbe.swift
+    # A plugin writes a frame through the OwnedWindow its claim answered, and constructs none
+    # itself: the host has no frame writer of its own left.
+    printf 'import WmCore\nfunc probe(_ host: any PluginHost, _ id: WindowId) { host.applyFrame(id, Box(), on: nil, forceSize: false) }\n' > boundary-probe/HostApplyFrameProbe.swift
+    printf 'import WmCore\nfunc probe(_ host: any PluginHost, _ id: WindowId, _ m: MonitorId) { _ = host.dispatchFrame(id, Box(), on: m, forceSize: false) }\n' > boundary-probe/HostDispatchFrameProbe.swift
+    printf 'import WmCore\nfunc probe(_ host: any PluginHost, _ id: WindowId) { host.raise([id]) }\n' > boundary-probe/HostRaiseProbe.swift
+    printf 'import WmCore\nfunc probe(_ host: any PluginHost, _ record: WindowRecord, _ m: MonitorInfo) { _ = host.parkFrame(for: record, monitor: m, corner: nil) }\n' > boundary-probe/HostParkForProbe.swift
+    printf 'import WmCore\nfunc probe(_ host: any PluginHost, _ record: WindowRecord) { host.detachOwnedWindow(record) }\n' > boundary-probe/HostDetachProbe.swift
+    printf 'import WmCore\nfunc probe(_ id: WindowId) { _ = OwnedWindow(id: id) }\n' > boundary-probe/OwnedInitProbe.swift
+    printf 'import WmCore\nfunc probe(_ window: OwnedWindow, _ m: MonitorInfo) { _ = window.applyFrame(Box(), on: nil, forceSize: false); _ = window.parkFrame(monitor: m); _ = window.detach() }\n' > boundary-probe/OwnedUseProbe.swift
+    swiftc -typecheck -parse-as-library -sdk "$sdk" -target "$target" ''${core_path[@]} boundary-probe/OwnedUseProbe.swift < /dev/null
     while read -r probe want; do
       log="boundary-probe/$probe.log"
       if swiftc -typecheck -parse-as-library -sdk "$sdk" -target "$target" ''${core_path[@]} "boundary-probe/$probe""Probe.swift" < /dev/null > "$log" 2>&1; then
@@ -231,6 +241,12 @@ WriteFailures cannot assign to property: 'writeFailures' setter is inaccessible
 RecordFrame cannot assign to property: 'frame' setter is inaccessible
 Floating cannot assign through subscript: 'floating' setter is inaccessible
 StateInout cannot pass immutable value as inout argument: 'state' setter is inaccessible
+HostApplyFrame value of type 'any PluginHost' has no member 'applyFrame'
+HostDispatchFrame value of type 'any PluginHost' has no member 'dispatchFrame'
+HostRaise value of type 'any PluginHost' has no member 'raise'
+HostParkFor incorrect argument label in call (have 'for:monitor:corner:', expected 'windowSize:monitor:corner:')
+HostDetach value of type 'any PluginHost' has no member 'detachOwnedWindow'
+OwnedInit 'OwnedWindow' initializer is inaccessible due to 'internal' protection level
 BarStyle cannot find type 'BarStyle' in scope
 PROBES
     mkdir -p fixture-probe
@@ -250,8 +266,6 @@ PROBES
     echo "fixture compiled as an external plugin and its suite against the module a plugin compiles with and the kit: 1"
     python3 tools/plugin-api.py --self-test
     python3 tools/plugin-api.py --check
-    python3 tools/transition-scope.py --self-test
-    python3 tools/transition-scope.py --check
     python3 tools/boot-list.py --self-test
     python3 tools/boot-list.py --check
     symbols() {

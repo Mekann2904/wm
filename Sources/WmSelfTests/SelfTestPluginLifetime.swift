@@ -149,9 +149,10 @@ extension SelfTest {
               "a claim from inside a drop report is refused")
     }
 
-    /// `resign()` ends the plugin's live transition, its four claims, its chord, tap, hold and
+    /// `resign()` ends the plugin's live transition, its claims, its chord, tap, hold and
     /// layout override with the override's pin, its drop observation, its decoration port and
-    /// its floating claims; a stopped host registers nothing, and the next plugin takes freely.
+    /// its floating claim with the window it answered; a stopped host registers nothing, and
+    /// the next plugin takes freely.
     mutating func pluginResignReleasesEveryRegistration() {
         let monitor = Self.isolatedDisplay(943, x: 112_000)
         let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
@@ -167,6 +168,8 @@ extension SelfTest {
         _ = engine.store.ensureWorkspace(id: 2, for: monitor.id)
         engine.relayout(monitor: monitor, animated: false)
 
+        let mover = PluginHostHandle(engine: engine, owner: "transitions")
+        engine.serving("transitions") { _ = mover.claim(transitionExtension: ScriptedTransitions()) }
         let host = PluginHostHandle(engine: engine, owner: "zen")
         let claimant = LifetimeClaimant()
         let pins = StaticLayoutPins()
@@ -174,6 +177,7 @@ extension SelfTest {
         var drops = 0
         var decorations = 0
         var source: (any OverviewSource)?
+        var owned: OwnedWindow?
         engine.serving("zen") {
             _ = host.add(chord: PluginChordSpec(
                 keyCode: 57, modifiers: [], request: Ipc.Request(command: "zen:toggle"), isEnabled: { true }
@@ -183,9 +187,8 @@ extension SelfTest {
             _ = host.add(layoutOverride: pins)
             _ = host.claim(layoutExtension: claimant)
             _ = host.claim(inputExtension: claimant)
-            _ = host.claim(transitionExtension: ScriptedTransitions())
             source = host.claim(overview: claimant)
-            _ = host.claimFloatingWindow(997_702)
+            owned = host.claimFloatingWindow(997_702)
             _ = host.observeDropTargets { _ in drops += 1 }
             host.windowDecorations.observe { _ in decorations += 1 }
         }
@@ -199,18 +202,25 @@ extension SelfTest {
             && engine.activeTransitions().count == 1
         check(registered, "inside its construction the plugin holds every registration, with one live transition")
 
+        mover.resign()
+        check(engine.transitionExtension == nil && engine.activeTransitions().isEmpty,
+              "resign ends the transition provider's live operation and its claim")
+        let nextProvider = PluginHostHandle(engine: engine, owner: "next-provider")
+        let reclaimed = engine.serving("next-provider") { nextProvider.claim(transitionExtension: ScriptedTransitions()) }
+        check(reclaimed && engine.transitionExtension != nil, "and the transition slot is the next claimant's")
+
         host.resign()
         let decorationsAtResign = decorations
 
-        let released = engine.layoutExtension == nil && engine.transitionExtension == nil
+        let released = engine.layoutExtension == nil
             && engine.overlay == nil && engine.overviewSource == nil && input.inputExtension == nil
-            && engine.activeTransitions().isEmpty
             && engine.chords.entry(for: Chord(modifiers: [], keyCode: 57)) == nil
             && engine.optionTaps.request(count: 2) == nil && engine.holds.spec == nil
             && host.layoutOverride == nil && engine.layoutPin(monitor: monitor.id, workspaceIndex: 0) == nil
             && pins.released == [997_701] && engine.catalog.floatingOwners.isEmpty
             && engine.decorationPorts.isEmpty
-        check(released, "resign ends the live transition, the four claims, the chord, the tap, the hold, the override with its pin, the floating claim and the decoration port")
+        check(released && owned?.applyFrame(Box()) == false,
+              "resign ends the claims, the chord, the tap, the hold, the override with its pin, the floating claim, the decoration port and the window it answered")
 
         engine.reportDropTarget(nil)
         engine.noteDecoration(.hide)
@@ -231,7 +241,7 @@ extension SelfTest {
             ))
             refused[1] = host.claim(layoutExtension: LifetimeClaimant())
             lateSource = host.claim(overview: LifetimeClaimant())
-            refused[2] = host.claimFloatingWindow(997_703)
+            refused[2] = host.claimFloatingWindow(997_703) != nil
             _ = host.observeDropTargets { _ in drops += 1 }
             refused[3] = engine.serving("zen") { host.add(optionTap: PluginTapSpec(count: 3, request: Ipc.Request(command: "zen:y"), isEnabled: { true })) }
         }
@@ -243,9 +253,10 @@ extension SelfTest {
               + "(refused \(refused), source \(lateSource == nil), drops \(drops), lines \(lines))")
 
         let next = PluginHostHandle(engine: engine, owner: "maximize")
-        let took = engine.serving("maximize") { next.claim(transitionExtension: ScriptedTransitions()) }
+        let probe = LifetimeClaimant()
+        let took = engine.serving("maximize") { next.claim(layoutExtension: probe) }
         host.resign()
-        check(took && engine.transitionExtension != nil && engine.serving("zen") { host.claim(layoutExtension: LifetimeClaimant()) } == false,
+        check(took && engine.layoutExtension === probe && engine.serving("zen") { host.claim(layoutExtension: LifetimeClaimant()) } == false,
               "after resign the next plugin claims what the stopped one held, and a second resign changes nothing")
     }
 

@@ -122,17 +122,8 @@ public protocol PluginHost: AnyObject {
     @discardableResult func add(chord: PluginChordSpec) -> Bool
     @discardableResult func add(optionTap: PluginTapSpec) -> Bool
     @discardableResult func add(hold: PluginHoldSpec) -> Bool
-    func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool)
-    /// Queues one frame of a glide: the newest frame of the window wins, nothing
-    /// is read back; the landing is an `applyFrame`. `forceSize` writes the size
-    /// with the position.
-    func dispatchFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId, forceSize: Bool) -> Bool
-    /// Raises the given normal on-screen windows in front, keeping their order
-    /// among themselves. A transition uses it where a window must not cross a
-    /// shared display edge: the window stays, and the windows that will slide
-    /// over it, or away from it, are raised first.
-    func raise(_ windows: [WindowId])
-    func parkFrame(for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner?) -> Box
+    /// Where a window of the size parks on `monitor`; a plugin that places a window before it
+    /// can claim one asks with the size it will have.
     func parkFrame(windowSize: (width: Double, height: Double), monitor: MonitorInfo, corner: ParkCorner?) -> Box
     /// The monitor a command acts on: the focused window's, else the first.
     func focusedMonitor() -> MonitorId?
@@ -150,9 +141,14 @@ public protocol PluginHost: AnyObject {
     /// previous, `end()` ends it early, and the daemon's stop ends it.
     @discardableResult func observeDropTargets(_ body: @escaping (DropTarget?) -> Void) -> DropObservation
     func desktopImage(for screen: NSScreen) -> CGImage?
-    @discardableResult func claimFloatingWindow(_ id: WindowId) -> Bool
+    /// Claims `id` as a floating window of the plugin, at any time, and answers the window
+    /// with its frame writes; the kernel knows the id before or after the claim. Nil once the
+    /// plugin stopped and for the plugin that holds the transition extension, whose frames go
+    /// through its operations alone. A second claim of a window the plugin holds answers the
+    /// same window.
+    @discardableResult func claimFloatingWindow(_ id: WindowId) -> OwnedWindow?
+    /// Ends the plugin's claim of `id`; the window it answered ends with it.
     func releaseFloatingWindow(_ id: WindowId)
-    func detachOwnedWindow(_ record: WindowRecord)
     func setOverlayRetreat(on: Bool, monitorID: MonitorId)
 }
 

@@ -38,6 +38,7 @@ SwiftPM cannot see above the package root, so symlink the plugin into `plugins/<
 
 ```sh
 ln -s ~/cfg/wm-plugins/Tabs plugins/Tabs
+python3 tools/plugin-list.py --check
 python3 tools/plugin-list.py --emit-swift > Sources/CLI/InstalledPlugins.swift
 swift package purge-cache && swift build && "$(swift build --show-bin-path)/wm-diagnostics" --self-test
 git checkout Sources/CLI/InstalledPlugins.swift && rm plugins/Tabs
@@ -134,17 +135,17 @@ A directory without `plugin.json` is refused with the file and this section's na
 
 ### What the compiler refuses
 
-Plugin modules compile against `modules/api` (`WmCore`, `WmSelfTests`) alone, and other plugins land in `modules/plugins/`, so kit internals such as `Engine` do not exist after `import WmCore` (`cannot find type 'Engine' in scope`) and a plugin cannot import another (`no such module 'Launcher'`). `checkPhase` checks both, and that `tests/fixture-plugin/` and its suite compile against `modules/api` alone.
+Plugin modules compile against `modules/public` (`WmCore`, emitted a second time without testing) and `modules/api` (`WmSelfTests`) only, and other plugins land in `modules/plugins/`, so kit internals such as `Engine` do not exist after `import WmCore` (`cannot find type 'Engine' in scope`) and a plugin cannot import another (`no such module 'Launcher'`). `checkPhase` checks both, and that `tests/fixture-plugin/` and its suite compile against `modules/api` alone.
 
 `tools/plugin-list.py --check` closes what only text can, on every Swift file of both roots:
 
 - no `plugin.json`, an unknown key, a half that is not a type name or no half at all is refused with the file. The compiler holds the declaration to the manifest.
 
 A framework a plugin imports is linked through its import in both builds (measured: an external plugin that imports `CoreImage` builds with no framework flag); the nix profile takes no framework list.
-- no `@testable` and no `@_spi` (`WmCore` compiles with `-enable-testing` for `WmSelfTests`), except `@testable import <Name>` on the first line of a file under `Tests/`, which reaches the plugin's own internals and nothing else.
+- no `@testable` and no `@_spi` (`WmCore` compiles with `-enable-testing` for `WmSelfTests`), except `@testable import <Name>` on the first line of a file under `Tests/`, which reaches the plugin's own internals and nothing else. In a nix build the compiler refuses `@testable import WmCore` in a plugin too (`module 'WmCore' was not compiled for testing`). The plugin compiles against `modules/public`, and `checkPhase` proves it on the search path `buildPhase` wrote down. A SwiftPM build has the one testing-enabled module, so there the lint is the gate.
 - no declaration of `audience` `cli` (`App` and its members), the CLI entry the compiler would otherwise show a plugin.
 
-The model a plugin reads is the kernel's to change. `host.records` and `host.workspaces(for:)` hand out the kernel's own objects, and every stored property of `WindowRecord` and `Workspace` is `internal(set)`. A plugin reads them and writes through the host's operations (`applyFrame`, `claimFloatingWindow`, `releaseFloatingWindow`, `detachOwnedWindow`, `setOverlayRetreat`, the layout pin operations). `checkPhase` typechecks each write form a second module has against `modules/api` and requires its refusal, among them `cannot assign to property: 'overlayRetreat' setter is inaccessible` and `cannot pass immutable value as inout argument: 'state' setter is inaccessible`. A suite builds the state it reads with `fixtureWorkspace(id:state:)` from `WmSelfTests`.
+The model a plugin reads is the kernel's to change. `host.records` and `host.workspaces(for:)` hand out the kernel's own objects, and every stored property of `WindowRecord` and `Workspace` is `internal(set)`. A plugin reads them and writes through the host's operations (`applyFrame`, `claimFloatingWindow`, `releaseFloatingWindow`, `detachOwnedWindow`, `setOverlayRetreat`, the layout pin operations). `checkPhase` typechecks each write form a second module has on the search path of a plugin and requires its refusal, among them `cannot assign to property: 'overlayRetreat' setter is inaccessible` and `cannot pass immutable value as inout argument: 'state' setter is inaccessible`. A suite builds the state it reads with `fixtureWorkspace(id:state:)` from `WmSelfTests`.
 
 A plugin sees the rows of `tools/plugin-api.tsv` whose `audience` is `plugin`: one row per public declaration and member of the two modules, so the diff between two versions is the migration cost. In a build tree, `plugin-list.py --check` resolves each name under `plugins/<Name>` and `external/<Name>`, and a plugin left out is linked nowhere, so its commands appear in neither `usage` nor dispatch.
 

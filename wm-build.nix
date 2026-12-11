@@ -65,11 +65,20 @@ stdenv.mkDerivation (finalAttrs: {
       kit=( $(printf '%s\n' "''${kit[@]}" | grep -v '^Sources/WmCore/Bar/') )
       selftests=( $(printf '%s\n' "''${selftests[@]}" | grep -v '^Sources/WmSelfTests/Bar/') )
     ''}
-    mkdir -p modules/api modules/plugins lists
+    mkdir -p modules/api modules/public modules/plugins lists
     swiftc -O -wmo -enable-testing -parse-as-library -module-name WmCore \
       -emit-module -emit-module-path modules/api/WmCore.swiftmodule \
       -emit-object -o WmCore.o \
       ''${kit[@]}
+    # The module a plugin compiles against is emitted again without testing, so the compiler
+    # refuses `@testable import WmCore` in a plugin. The kit, the CLI and the diagnostics binary
+    # keep the testing-enabled module above and the one object it was emitted with. The search
+    # path of a plugin is written down for checkPhase, which probes that very path.
+    swiftc -O -wmo -parse-as-library -module-name WmCore \
+      -emit-module -emit-module-path modules/public/WmCore.swiftmodule \
+      ''${kit[@]}
+    core_path=( -I modules/public -I modules/api )
+    printf '%s\n' "''${core_path[@]}" > core-path.txt
     swiftc -O -wmo -enable-testing -parse-as-library -module-name WmSelfTests \
       -I modules/api \
       -emit-module -emit-module-path modules/api/WmSelfTests.swiftmodule \
@@ -92,12 +101,12 @@ stdenv.mkDerivation (finalAttrs: {
         echo "plugin $name has no Swift file outside $dir/Tests"
         exit 1
       fi
-      swiftc -O -wmo -enable-testing -parse-as-library -module-name "$name" -I modules/api \
+      swiftc -O -wmo -enable-testing -parse-as-library -module-name "$name" ''${core_path[@]} \
         -emit-module -emit-module-path "modules/plugins/$name.swiftmodule" \
         -emit-object -o "$name.o" \
         "''${product[@]}"
       if [ ''${#suite[@]} -gt 0 ]; then
-        swiftc -O -wmo -parse-as-library -module-name "''${name}Tests" -I modules/api -I modules/plugins \
+        swiftc -O -wmo -parse-as-library -module-name "''${name}Tests" ''${core_path[@]} -I modules/plugins \
           -emit-module -emit-module-path "modules/plugins/''${name}Tests.swiftmodule" \
           -emit-object -o "$name-tests.o" \
           "''${suite[@]}"
@@ -143,6 +152,8 @@ stdenv.mkDerivation (finalAttrs: {
     python3 tools/apple-api.py --check
     python3 tools/apple-api.py --self-test
     python3 tools/layout.py --self-test
+    python3 tools/plugin-list.py --self-test
+    python3 tools/plugin_manifest.py --self-test
     mkdir -p api-probe
     cp -R tools api-probe/tools
     cp -R Sources api-probe/Sources
@@ -171,6 +182,21 @@ stdenv.mkDerivation (finalAttrs: {
     target=$(swiftc -print-target-info | python3 -c 'import json, sys; print(json.load(sys.stdin)["target"]["triple"])')
     sdk=$(xcrun --show-sdk-path)
     mkdir -p boundary-probe
+    mapfile -t core_path < core-path.txt
+    # A plugin's search path, as buildPhase wrote it down. A testing import of WmCore is refused
+    # there and a plain one compiles, so the order of the two module directories is proven.
+    printf '@testable import WmCore\nfunc probe(_ workspace: Workspace) {}\n' > boundary-probe/TestableImportProbe.swift
+    if swiftc -typecheck -parse-as-library -sdk "$sdk" -target "$target" ''${core_path[@]} boundary-probe/TestableImportProbe.swift < /dev/null > boundary-probe/TestableImport.log 2>&1; then
+      echo "the search path of a plugin lets it import WmCore for testing"
+      exit 1
+    fi
+    if ! grep -qF "module 'WmCore' was not compiled for testing" boundary-probe/TestableImport.log; then
+      echo "the testing import was refused for another reason"
+      cat boundary-probe/TestableImport.log
+      exit 1
+    fi
+    printf 'import WmCore\nfunc probe(_ workspace: Workspace) -> Int { workspace.id }\n' > boundary-probe/ImportProbe.swift
+    swiftc -typecheck -parse-as-library -sdk "$sdk" -target "$target" ''${core_path[@]} boundary-probe/ImportProbe.swift < /dev/null
     printf 'import WmCore\nfunc probe(_ engine: Engine) {}\n' > boundary-probe/EngineProbe.swift
     printf 'import WmCore\nfunc probe(_ main: DaemonMain) {}\n' > boundary-probe/DaemonMainProbe.swift
     printf 'import Launcher\n' > boundary-probe/LauncherProbe.swift
@@ -185,8 +211,8 @@ stdenv.mkDerivation (finalAttrs: {
     printf 'import WmCore\nfunc probe(_ ws: Workspace, _ f: (inout WorkspaceState) -> Void) { f(&ws.state) }\n' > boundary-probe/StateInoutProbe.swift
     while read -r probe want; do
       log="boundary-probe/$probe.log"
-      if swiftc -typecheck -parse-as-library -sdk "$sdk" -target "$target" -I modules/api "boundary-probe/$probe""Probe.swift" < /dev/null > "$log" 2>&1; then
-        echo "probe $probe compiled against modules/api alone"
+      if swiftc -typecheck -parse-as-library -sdk "$sdk" -target "$target" ''${core_path[@]} "boundary-probe/$probe""Probe.swift" < /dev/null > "$log" 2>&1; then
+        echo "probe $probe compiled on the search path of a plugin"
         exit 1
       fi
       if ! grep -qF "$want" "$log"; then
@@ -215,13 +241,13 @@ PROBES
       echo "the fixture has no suite under tests/fixture-plugin/Tests"
       exit 1
     fi
-    swiftc -O -wmo -enable-testing -parse-as-library -module-name Fixture -I modules/api \
+    swiftc -O -wmo -enable-testing -parse-as-library -module-name Fixture ''${core_path[@]} \
       -emit-module -emit-module-path fixture-probe/Fixture.swiftmodule -emit-object -o fixture-probe/Fixture.o \
       "''${fixture_product[@]}"
-    swiftc -O -wmo -parse-as-library -module-name FixtureTests -I modules/api -I fixture-probe \
+    swiftc -O -wmo -parse-as-library -module-name FixtureTests ''${core_path[@]} -I fixture-probe \
       -emit-object -o fixture-probe/FixtureTests.o \
       "''${fixture_suite[@]}"
-    echo "fixture compiled as an external plugin and its suite against modules/api alone: 1"
+    echo "fixture compiled as an external plugin and its suite against the module a plugin compiles with and the kit: 1"
     python3 tools/plugin-api.py --self-test
     python3 tools/plugin-api.py --check
     python3 tools/transition-scope.py --self-test

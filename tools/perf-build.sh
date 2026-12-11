@@ -29,6 +29,8 @@ cd "$root"
 echo "plugins parked in $park"
 mv plugins "$park/plugins"
 export WM_PLUGINS=""
+python3 tools/plugin-list.py --check
+python3 tools/plugin-list.py --check
 python3 tools/plugin-list.py --emit-swift > Sources/CLI/InstalledPlugins.swift
 python3 tools/plugin-list.py --emit-suites > tests/InstalledPluginSuites.swift
 python3 tools/plugin-list.py --emit-optional-suites > Sources/WmSelfTests/OptionalSuites.swift

@@ -18,7 +18,7 @@ extension SelfTest {
         let claimed = Self.isolatedRecord(994_701, on: monitor, space: 7)
         engine.catalog.register(claimed)
         engine.claimFloatingWindow(claimed.windowID, owner: "caps-overlay")
-        check(engine.isOwned(claimed.windowID), "a claim holds the window")
+        check(engine.region.regionOwned(claimed.windowID), "a claim holds the window")
         check(engine.userPlacementTarget(for: claimed, to: monitor) == nil,
               "a claimed window is no target for a user's drag")
         check(!engine.canAdoptPanel(claimed), "the panel does not adopt a claimed window")
@@ -27,7 +27,7 @@ extension SelfTest {
             && engine.floatingAssignment(of: claimed.windowID) == nil,
             "recovery leaves a claimed window where it is")
         engine.releaseFloatingWindow(claimed.windowID, owner: "caps-overlay")
-        check(!engine.isOwned(claimed.windowID)
+        check(!engine.region.regionOwned(claimed.windowID)
             && engine.userPlacementTarget(for: claimed, to: monitor) != nil,
             "released, the window is a target again")
         _ = engine.recoverUnassignedWindows()
@@ -37,7 +37,7 @@ extension SelfTest {
         let docked = Self.isolatedRecord(994_702, on: monitor, space: 7)
         engine.catalog.register(docked)
         engine.panel = Engine.PanelState(windows: [0: docked.windowID], selected: 0, open: true)
-        check(engine.isOwned(docked.windowID), "the panel holds its window")
+        check(engine.region.regionOwned(docked.windowID), "the panel holds its window")
         check(engine.userPlacementTarget(for: docked, to: monitor) == nil,
               "a docked window is no target for a user's drag")
         check(!engine.canAdoptPanel(docked),

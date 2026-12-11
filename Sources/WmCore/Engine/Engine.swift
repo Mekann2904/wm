@@ -66,25 +66,15 @@ final class Engine {
         case on, off, toggle
     }
 
-    var panel: PanelState?
-    var panelMonitorID: MonitorId?
-    var panelLaunchPending = false
-    var panelContentSince: CFAbsoluteTime?
-    var pendingPanelDecision: Set<WindowId> = []
     var titleReads: [WindowId: TitleRead] = [:]
     var reconcile = ReconcileCoalescer()
-    var panelLastLaunchAt: [Int: CFAbsoluteTime] = [:]
-    var panelLaunch: (String, [String]) throws -> Void = Engine.openPanelProcess
-    var panelAppIsRunning: (String) -> Bool
-    var panelCloseStreak: [Int: PanelCloseStreak] = [:]
-    var panelLoss: [WindowId: PanelLoss] = [:]
-    var panelRefillDelayOverride: CFTimeInterval?
-    var panelRefillWork: DispatchWorkItem?
-    var panelLaunchAttempts = 0
-    var panelWidthsByDisplay: [DisplayIdentity: Double] = [:]
-    var panelMaximized = false
-    var pendingPanelAdoption: WindowId?
-    let panelChanged = Observers()
+    /// Whether an app with a bundle identifier is running; the side panel's launch asks it.
+    private let appIsRunning: (String) -> Bool
+    /// The kernel's own side panel, the owner of the reserved region until a plugin's claim
+    /// replaces it. It is made on first use because it needs the engine whole.
+    lazy var panelController: PanelController = PanelController(engine: self, appIsRunning: appIsRunning)
+    /// The region's owner: the kernel's own panel until a plugin's claim replaces it.
+    var region: any RegionOwner { panelController }
     /// Every command a request may name; the daemon fills it once from the installed plugins.
     var commands = CommandRegistry()
     let chords = PluginChords()
@@ -308,7 +298,7 @@ final class Engine {
         self.deadlines = deadlines
         self.wallpaperCache = wallpaperCache
         catalog = WindowCatalog(windowList: windowList)
-        panelAppIsRunning = appIsRunning
+        self.appIsRunning = appIsRunning
         self.readSpaceSnapshot = SpaceSight.snapshot
         self.config = config
         publicationCoordinator = LayoutPublicationCoordinator(sequence: publicationSequence)

@@ -251,7 +251,7 @@ One table per project, the same 26 rows in each. `Used by` names the processes t
 | Process list (`process-list`) | daemon | proc_listallpids; sysctl; kinfo_proc | the native Space session | none | unchanged | declared by the project | `Sources/WmCore/Spaces/NativeSpaceSession.swift:28` |
 | launchd (`service`) | not used | — | the broker's launchd agent is registered outside the repository; the README's enabling section describes the step, and no source or nix file in the tree names launchd | — | — | — | — |
 | CLI transport (`ipc`) | cli, daemon | AF_UNIX; sockaddr_un | the CLI over a Unix-domain socket | none | unchanged | declared by the project | `Sources/WmCore/Support/Ipc.swift:107` |
-| Starting other programs (`spawn`) | daemon | Process | the side panel button runs open | none | unchanged | declared by the project | `Sources/WmCore/Engine/EnginePanel.swift:334` |
+| Starting other programs (`spawn`) | daemon | Process | the side panel button runs open | none | unchanged | declared by the project | `Sources/WmCore/Engine/PanelController.swift:440` |
 | Private Accessibility symbols (`ax-private`) | daemon | _AXUIElementGetWindow | the window id of an Accessibility element | accessibility | unchanged | resolved by name at run time | `Sources/WmCore/Windows/AXKernel.swift:171` |
 | Private CoreGraphics symbols (CGS) (`cgs-private`) | daemon | CGSGetActiveSpace | the active Space, read only | none | unchanged | resolved by name at run time | `Sources/WmCore/Spaces/SpaceSight.swift:26` |
 | Private SkyLight symbols (SLS, SLPS) (`sls-private`) | not used | — | — | — | — | — | — |

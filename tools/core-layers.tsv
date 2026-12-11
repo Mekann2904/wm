@@ -6,11 +6,14 @@ Sources/WmCore/Contract/BarItem.swift	API		yes	status-bar item values	-
 Sources/WmCore/Contract/BarPlugin.swift	API		yes	status-bar plugin protocol	-
 Sources/WmCore/Contract/Chord.swift	API		yes	chord registration values and keys	-
 Sources/WmCore/Contract/DropTarget.swift	API		yes	where a dragged window lands, reported to the plugins that asked	-
+Sources/WmCore/Contract/DropObservation.swift	API		yes	a plugin's observation of landing slots	-
 Sources/WmCore/Contract/Extension.swift	API		yes	plugin entry protocol and the host it receives	-
 Sources/WmCore/Contract/Hold.swift	API		yes	hold registration values	-
 Sources/WmCore/Contract/KeyNames.swift	API		yes	key-code names	-
+Sources/WmCore/Contract/CommandRegistry.swift	API		yes	the core commands and one registry of every command a request may name	-
 Sources/WmCore/Contract/LayoutOverride.swift	API		yes	layout override provider protocol and its pins	-
 Sources/WmCore/Contract/Overview.swift	API		yes	the overview's seam: the outlet the kernel calls, the status values, the source the overview reads	-
+Sources/WmCore/Contract/OwnedWindow.swift	API		yes	a window a plugin claimed, and its only frame-write path	-
 Sources/WmCore/Contract/Parking.swift	API		yes	parked-window values	-
 Sources/WmCore/Contract/Plugin.swift	API		yes	plugin lifecycle protocols, claims, decoration hooks	-
 Sources/WmCore/Contract/Transition.swift	API		yes	transition port: the operation's frame scope, publication, slide, cover	-
@@ -36,7 +39,9 @@ Sources/WmCore/Engine/EngineMutation.swift	L1		no	mutation entry points	-
 Sources/WmCore/Engine/EngineNativeFullscreen.swift	L1		no	native fullscreen consistency	-
 Sources/WmCore/Engine/EngineNavigation.swift	L1	L3	no	keep workspace operations; split the choice of the move target	later
 Sources/WmCore/Engine/EngineOverview.swift	L4		no	overview feature in the engine: the snapshot, the drops, the selection, the answer to the overview's reads	-
-Sources/WmCore/Engine/EnginePanel.swift	L1	L4	no	keep window ownership and consistency; split the panel behavior	later
+Sources/WmCore/Engine/PanelController.swift	L4	L1	no	the kernel's own side panel: slot policy, adoption, launch, recovery, dock frames	U07
+Sources/WmCore/Engine/EnginePanelForwarding.swift	L1		no	the panel's members where their callers found them	U07
+Sources/WmCore/Engine/RegionOwner.swift	L1		no	the reserved region's port: the value the layout composes and the owner that answers	-
 Sources/WmCore/Engine/EnginePersistence.swift	L1		no	state persistence consistency	-
 Sources/WmCore/Engine/EnginePins.swift	L1	L3	no	keep pin ownership and state consistency; split the decision to apply a pin	U6
 Sources/WmCore/Engine/EnginePlacement.swift	L1		no	placement of a window into the layout	-

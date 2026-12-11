@@ -1160,9 +1160,9 @@ extension SelfTest {
 
     mutating func followMouseKeyIncludesPanelRecovery() {
         let engine = Self.isolatedEngine(config: Config())
-        let base = engine.regionFocusKey
+        let base = engine.region.regionFocusKey
         engine.panelContentSince = 1
-        let recovering = engine.regionFocusKey
+        let recovering = engine.region.regionFocusKey
         check(
             recovering != base,
             "follow-mouse memo: panel recovery in flight invalidates the key"
@@ -1170,7 +1170,7 @@ extension SelfTest {
         engine.panelContentSince = nil
         engine.panelLaunchPending = true
         check(
-            engine.regionFocusKey != base && engine.regionFocusKey != recovering,
+            engine.region.regionFocusKey != base && engine.region.regionFocusKey != recovering,
             "follow-mouse memo: panel launch pending invalidates the key on its own"
         )
     }

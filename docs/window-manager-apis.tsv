@@ -131,7 +131,7 @@ api	screen-recording	wm	yes	public	direct	CGPreflightScreenCaptureAccess; CGRequ
 api	own-windows	wm	yes	public	direct	NSPanel	the slide cover, the overview, the active border, the side panel button and the bar	none	unchanged	daemon,bar	write	its own windows	Sources/WmCore/UI/Overlay.swift:1006; Sources/WmCore/Bar/StatusBar.swift:25	-
 api	process-list	wm	yes	public	direct	proc_listallpids; sysctl; kinfo_proc	the native Space session	none	unchanged	daemon	read	processes	Sources/WmCore/Spaces/NativeSpaceSession.swift:28	-
 api	ipc	wm	yes	public	direct	AF_UNIX; sockaddr_un	the CLI over a Unix-domain socket	none	unchanged	cli,daemon	both	commands	Sources/WmCore/Support/Ipc.swift:107	-
-api	spawn	wm	yes	public	direct	Process	the side panel button runs open	none	unchanged	daemon	write	runs helper commands	Sources/WmCore/Engine/EnginePanel.swift:334	-
+api	spawn	wm	yes	public	direct	Process	the side panel button runs open	none	unchanged	daemon	write	runs helper commands	Sources/WmCore/Engine/PanelController.swift:440	-
 api	ax-private	wm	yes	private	dlsym	_AXUIElementGetWindow	the window id of an Accessibility element	accessibility	unchanged	daemon	read	the window id	Sources/WmCore/Windows/AXKernel.swift:171	resolved by name with dlsym
 api	cgs-private	wm	yes	private	dlsym	CGSGetActiveSpace	the active Space, read only	none	unchanged	daemon	read	Spaces (read only)	Sources/WmCore/Spaces/SpaceSight.swift:26	resolved by name at run time
 api	service	wm	no	-	-	-	-	none	unchanged	-	-	-	-	the broker's launchd agent is registered outside the repository; the README's enabling section describes the step, and no source or nix file in the tree names launchd

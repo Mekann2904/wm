@@ -65,7 +65,7 @@ enum RegionFill {
 /// passes and keeps nothing of the region but the value it was handed. The two writes are the
 /// routes other plugins use through the host.
 protocol RegionOwner: AnyObject {
-    /// The display the region is docked on or will be; nil when the owner has none.
+    /// The display the region is docked on; nil when it is docked on none.
     var regionMonitor: MonitorId? { get }
     /// The region as the layout composes it; nil while the owner keeps no state.
     var regionReservation: RegionReservation? { get }
@@ -80,9 +80,6 @@ protocol RegionOwner: AnyObject {
     var regionFocusKey: AnyHashable { get }
     /// Whether `id` is one of the region's own windows.
     func regionWindow(_ id: WindowId) -> Bool
-    /// Whether `id` belongs to the region or to a plugin's floating claim: the windows the
-    /// kernel's placement, recovery and adoption leave alone.
-    func regionOwned(_ id: WindowId) -> Bool
     /// Whether the owner is still deciding on `id`; the kernel holds it out of the layout until
     /// the answer comes.
     func regionHolds(_ id: WindowId) -> Bool
@@ -157,8 +154,9 @@ protocol RegionOwner: AnyObject {
     /// `id`, a window the owner owns, was reported destroyed: the owner decides whether it
     /// lets go of it.
     func windowDestroyed(_ id: WindowId)
-    /// The cover of the work area that hides the reserved region while a workspace slides.
-    func cover(of workArea: Box, on monitor: MonitorInfo) -> Box
+    /// The cover of the work area that hides the reserved region while a workspace slides;
+    /// nil when the region reserves nothing on `monitor`.
+    func cover(of workArea: Box, on monitor: MonitorInfo) -> Box?
     /// Fills the region on `monitor`, when the region is docked there.
     func setRegionFill(_ fill: RegionFill, on monitor: MonitorId)
     /// Closes the region on `monitor`, when the region is docked there.

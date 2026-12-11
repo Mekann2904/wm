@@ -686,6 +686,12 @@ final class Engine {
         }
     }
 
+    /// Whether `id` belongs to the region's owner or to a plugin's floating claim: the windows
+    /// the kernel's placement, recovery and adoption leave alone.
+    func isOwned(_ id: WindowId) -> Bool {
+        region.regionWindow(id) || catalog.floatingWindowIDs.contains(id)
+    }
+
     func forgetWindow(_ id: WindowId) {
         region.windowForgotten(id)
         deferred.adoptions.removeAll { $0 == id }

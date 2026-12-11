@@ -367,7 +367,9 @@ extension Engine {
         let claimed = region.titleReadCompleted(id)
         guard let record = catalog.records[id], record.isTiled, tiledAssignment(of: id) == nil else { return }
         if claimed {
-            if let monitor = region.regionMonitor {
+            // The wait ends on the window's display: a slide there, not one on the region's, holds
+            // the claim.
+            if let monitor = spaceMonitor(for: record)?.id {
                 claimForRegion(record, on: monitor)
             }
             return

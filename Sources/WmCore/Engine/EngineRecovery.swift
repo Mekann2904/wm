@@ -10,7 +10,7 @@ extension Engine {
         for record in catalog.records.values {
             let id = record.windowID
             guard locations[id] == nil, record.classification != .unmanaged,
-                !region.regionOwned(id),
+                !isOwned(id),
                 !region.regionHolds(id), !heldFromAdoption.contains(id),
                 !deferred.regionClaims.contains(id),
                 layoutExtension?.expectsNewcomer(record) != true,

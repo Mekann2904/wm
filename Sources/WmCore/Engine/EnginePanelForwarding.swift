@@ -56,7 +56,7 @@ extension Engine {
         return PanelController.slideCoverRegion(workArea: workArea, dockLeftEdge: dockLeftEdge)
     }
 
-    func slideCoverRegion(for monitor: MonitorInfo) -> Box {
+    func slideCoverRegion(for monitor: MonitorInfo) -> Box? {
         return panelController.slideCoverRegion(for: monitor)
     }
 

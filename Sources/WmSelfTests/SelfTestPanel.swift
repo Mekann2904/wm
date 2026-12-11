@@ -227,6 +227,95 @@ extension SelfTest {
         )
     }
 
+    /// An owner that docks nothing answers so: no monitor, no reservation, no windows and no
+    /// cover, and the kernel lays the whole work area out and owns none of the windows.
+    mutating func regionAnswersWithoutADock() {
+        var config = Config()
+        config.panel.apps = [
+            Config.PanelAppConfig(bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: "")
+        ]
+        let display = Self.isolatedDisplay(914, x: 330_000)
+        let engine = Self.engineFixture(monitors: [display], config: config)
+        engine.panelLaunch = { _, _ in }
+        let element = AXUIElementCreateApplication(993_004)
+        let dock = WindowRecord(
+            windowID: WindowId(9_930_001), pid: 993_004, element: element, appElement: element,
+            ownerName: "kitty", title: "overflow-panel", classification: .tiled,
+            frame: Box(x: 330_000 + 660, y: 8, width: 332, height: 784)
+        )
+        dock.offScreen = false
+        engine.catalog.register(dock)
+        check(
+            engine.region.regionMonitor == nil && engine.region.regionReservation == nil
+                && engine.region.regionWindows.isEmpty && engine.region.regionHeldWindows.isEmpty
+                && engine.region.cover(of: display.workArea, on: display) == nil
+                && !engine.isOwned(dock.windowID),
+            "an owner that docks nothing answers nothing"
+        )
+        check(
+            near(engine.tilingArea(for: display).width, display.workArea.width - 2 * config.outerGap),
+            "the kernel lays the whole work area out while nothing is docked"
+        )
+        check(engine.setPanel(.on), "fixture: the dock opens on the window's display")
+        check(
+            engine.region.regionMonitor == display.id
+                && engine.region.regionReservation?.reserves == true
+                && engine.region.regionWindows == [dock.windowID]
+                && engine.region.cover(of: display.workArea, on: display) != nil
+                && engine.isOwned(dock.windowID),
+            "once docked the owner answers its display, its reservation, its window and a cover"
+        )
+    }
+
+    /// A claim waits for the transition on the window's display, not the region's, and drains
+    /// when that display publishes.
+    mutating func regionClaimsWaitOnTheWindowsDisplay() {
+        var config = Config()
+        config.animationDurationMs = 0
+        config.panel.apps = [
+            Config.PanelAppConfig(bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: ""),
+            Config.PanelAppConfig(bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: "")
+        ]
+        let dockDisplay = Self.isolatedDisplay(915, x: 340_000)
+        let farDisplay = Self.isolatedDisplay(916, x: 500_000)
+        let engine = Self.engineFixture(monitors: [dockDisplay, farDisplay], config: config)
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [dockDisplay.id: 7, farDisplay.id: 7]
+        engine.panelLaunch = { _, _ in }
+        let element = AXUIElementCreateApplication(993_005)
+        func window(_ id: WindowId, on display: MonitorInfo) -> WindowRecord {
+            let record = WindowRecord(
+                windowID: id, pid: 993_005, element: element, appElement: element,
+                ownerName: "kitty", title: "overflow-panel", classification: .tiled,
+                frame: Box(x: display.frame.x + 100, y: 100, width: 300, height: 300)
+            )
+            record.offScreen = false
+            return record
+        }
+        let docked = window(WindowId(9_940_001), on: dockDisplay)
+        engine.catalog.register(docked)
+        check(engine.setPanel(.on), "fixture: the dock opens on the first display")
+        check(engine.region.regionMonitor == dockDisplay.id, "fixture: the region is docked away from the second display")
+
+        let late = window(WindowId(9_940_002), on: farDisplay)
+        engine.catalog.register(late)
+        engine.transitionExtension = ScriptedTransitions()
+        Self.holdTransition([late.windowID], on: farDisplay.id, in: engine)
+        engine.adoptCreatedWindow(late, titleKnown: false)
+        engine.panelTitleCompleted(late.windowID)
+        check(
+            engine.deferred.regionClaims == [late.windowID] && !engine.isPanelWindow(late.windowID),
+            "a title that ends its wait during a slide on the window's display defers the claim"
+        )
+        engine.stopTransitions(on: farDisplay.id)
+        engine.drainPendingAdoptions(on: farDisplay.id)
+        check(
+            engine.isPanelWindow(late.windowID) && engine.deferred.regionClaims.isEmpty,
+            "the publication of the window's display drains the claim"
+        )
+
+    }
+
     /// A pass claims a vacant slot from a window the panel is entitled to; a quiet tick does
     /// not, and a window without a marker waits for the user's explicit request.
     mutating func panelVacantClaims() {
@@ -605,9 +694,8 @@ extension SelfTest {
             "closed dock reserves nothing"
         )
         check(
-            near(engine.slideCoverRegion(for: monitor).width, 1000)
-                && near(engine.slideCoverRegion(for: monitor).x, 0),
-            "closed dock keeps the full work-area slide cover"
+            engine.slideCoverRegion(for: monitor) == nil,
+            "a closed dock needs no slide cover"
         )
 
         engine.panel?.open = true
@@ -620,14 +708,13 @@ extension SelfTest {
             near(engine.tilingArea(for: other).width, 800 - 16),
             "only the dock-owning monitor reserves"
         )
-        let cover = engine.slideCoverRegion(for: monitor)
         check(
-            near(cover.x + cover.width, engine.panelFrame(for: monitor).x),
+            engine.slideCoverRegion(for: monitor).map { near($0.x + $0.width, engine.panelFrame(for: monitor).x) } == true,
             "open dock's slide cover ends at the dock frame's left edge"
         )
         check(
-            near(engine.slideCoverRegion(for: other).width, 800),
-            "only the dock-owning monitor narrows its slide cover"
+            engine.slideCoverRegion(for: other) == nil,
+            "only the dock-owning monitor has a slide cover"
         )
 
         let single = engine.resolveTargetBoxes(monitor: monitor, workspaceIndex: 0)[WindowId(1)]

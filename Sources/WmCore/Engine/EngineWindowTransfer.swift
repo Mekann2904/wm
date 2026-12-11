@@ -8,7 +8,7 @@ extension Engine {
             store.index(ofWorkspace: $0.workspaceID, for: $0.monitor)
         }
         if address != nil, workspaceIndex == nil { return nil }
-        guard !region.regionOwned(record.windowID),
+        guard !isOwned(record.windowID),
             !hibernatedWindowIDs.contains(record.windowID), record.classification != .unmanaged else { return nil }
         let source = sourceID.flatMap { store.monitor(with: $0) } ?? spaceMonitor(for: record)
         if let source {

@@ -232,7 +232,7 @@ extension SelfTest {
             "cover fixture: A's target sits on an inactive workspace"
         )
 
-        let cover = engine.slideCoverRegion(for: b)
+        check(engine.slideCoverRegion(for: b) == nil, "fixture: no dock bounds B's frames")
         let framesBefore = engine.lastApplied
         engine.focusedWindowID = WindowId(1)
         check(engine.releaseSolitaryPins(), "the anywhere release ends both targets")
@@ -248,11 +248,8 @@ extension SelfTest {
             "B's windows are written at the restored column slots"
         )
         let written = [WindowId(3), WindowId(5)].compactMap { engine.lastApplied[$0] }
-        check(
-            written.count == 2
-                && written.allSatisfy { $0.x >= cover.x && $0.x + $0.width <= cover.x + cover.width },
-            "no written frame for B lands beyond the cover's edge"
-        )
+        check(written.count == 2, "B's two windows are written")
+
         let aWrites = [WindowId(1), WindowId(6)].filter { engine.lastApplied[$0] != framesBefore[$0] }
         check(
             aWrites.isEmpty,

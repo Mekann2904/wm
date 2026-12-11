@@ -211,7 +211,7 @@ extension Engine {
             }
             if transitions.cover(
                 monitor: monitor,
-                viewport: region.cover(of: monitor.workArea, on: monitor),
+                viewport: region.cover(of: monitor.workArea, on: monitor) ?? monitor.workArea,
                 entries: entries,
                 operation: operation,
                 reveal: {

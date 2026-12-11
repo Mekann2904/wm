@@ -142,14 +142,15 @@ final class PanelController {
         return cover
     }
 
-    func slideCoverRegion(for monitor: MonitorInfo) -> Box {
-        let dockLeftEdge: Double? = regionReservation.flatMap { reservation in
-            guard reservation.reserves, reservation.monitor == monitor.id else { return nil }
-            return Engine.panelFrame(
+    func slideCoverRegion(for monitor: MonitorInfo) -> Box? {
+        guard let reservation = regionReservation, reservation.reserves,
+              reservation.monitor == monitor.id else { return nil }
+        return Engine.slideCoverRegion(
+            workArea: monitor.workArea,
+            dockLeftEdge: Engine.panelFrame(
                 workArea: monitor.workArea, outerGap: engine.config.outerGap, width: reservation.width
             ).x
-        }
-        return Engine.slideCoverRegion(workArea: monitor.workArea, dockLeftEdge: dockLeftEdge)
+        )
     }
 
     static func panelRecordMatches(
@@ -241,7 +242,7 @@ final class PanelController {
 
     func canAdoptPanel(_ record: WindowRecord, locations: WindowLocations? = nil) -> Bool {
         panelEnabled && record.isTiled
-            && !regionOwned(record.windowID)
+            && !engine.isOwned(record.windowID)
             && engine.assignment(of: record.windowID, in: locations) == nil
             && panelSlot(for: record) != nil
             && engine.admissionTarget(
@@ -562,7 +563,7 @@ final class PanelController {
         panelWindowDied(id)
     }
 
-    func cover(of workArea: Box, on monitor: MonitorInfo) -> Box {
+    func cover(of workArea: Box, on monitor: MonitorInfo) -> Box? {
         slideCoverRegion(for: monitor)
     }
 
@@ -1053,7 +1054,7 @@ final class PanelController {
 }
 
 extension PanelController: RegionOwner {
-    var regionMonitor: MonitorId? { panelMonitor()?.id }
+    var regionMonitor: MonitorId? { regionReservation?.monitor }
 
     var regionReservation: RegionReservation? {
         guard let panel, let monitor = panelMonitor() else { return nil }
@@ -1102,10 +1103,6 @@ extension PanelController: RegionOwner {
 
     func regionWindow(_ id: WindowId) -> Bool {
         isPanelWindow(id)
-    }
-
-    func regionOwned(_ id: WindowId) -> Bool {
-        isPanelWindow(id) || engine.catalog.floatingWindowIDs.contains(id)
     }
 
     func regionHolds(_ id: WindowId) -> Bool {

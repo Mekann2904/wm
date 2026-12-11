@@ -234,7 +234,7 @@ extension Engine {
         let step = Engine.scanLadderStep(current: reconcileQuietTicks, quietTick: quiet)
         reconcileQuietTicks = step.ticks
         guard Engine.shouldScan(runsScan: step.runsScan, sessionSuspended: sessionSuspended) else {
-            region.settle(now: now, changed: false, locations: nil)
+            region.settle(now: clock(), changed: false, locations: nil)
             applier.sweepExpired()
             persistState()
             return
@@ -325,7 +325,7 @@ extension Engine {
         }
         deferred.floatingRestores = deferred.floatingRestores.filter { catalog.records[$0.key] == nil }
 
-        region.settle(now: CFAbsoluteTimeGetCurrent(), changed: true, locations: locations)
+        region.settle(now: clock(), changed: true, locations: locations)
 
         raiseReservedRegionAboveSolitaryPin()
 
@@ -396,7 +396,7 @@ extension Engine {
 
     func anchorFloatingWindow(_ record: WindowRecord, locations: WindowLocations? = nil) {
         guard record.isFloating, assignment(of: record.windowID, in: locations) == nil,
-            !region.regionOwned(record.windowID),
+            !isOwned(record.windowID),
             layoutExtension?.expectsNewcomer(record) != true,
             !region.regionHolds(record.windowID),
             let target = admissionTarget(for: record, locations: locations)

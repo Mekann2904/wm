@@ -129,6 +129,15 @@ protocol RegionOwner: AnyObject {
     /// state file holds and restores on the owner's behalf.
     func archivedWidth(in state: RegionContextState?) -> Double?
     func archivedWindows(in state: RegionContextState?) -> [WindowId]
+    /// The width the owner keeps per display, for the kernel's state file to hold.
+    var widthsByDisplay: [DisplayIdentity: Double] { get }
+    /// The state file held widths by display identity, and one for a monitor's context: the
+    /// owner takes them.
+    func restoreWidths(_ widths: [DisplayIdentity: Double])
+    func restoreWidth(_ width: Double, for display: DisplayIdentity)
+    /// What the owner's windows of the current context on `monitor` take when the daemon
+    /// stops, instead of their parked frame; nil when it keeps no region there.
+    func shutdownRestore(on monitor: MonitorInfo) -> (frame: Box, windows: [WindowId])?
     /// The displays change from `old` to `new`: the context of `affected` monitors is
     /// archived and installed again, `retired` monitors go away. The owner may name more.
     func displaysWillChange(from old: [MonitorInfo], to new: [MonitorInfo], affected: inout Set<MonitorId>, retired: inout Set<MonitorId>)

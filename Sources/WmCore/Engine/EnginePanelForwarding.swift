@@ -134,6 +134,10 @@ extension Engine {
         return panelController.adoptPanel(record)
     }
 
+    func panelContains(_ point: Point) -> Bool {
+        region.regionContains(point)
+    }
+
     func panelWantsTitleDecision(_ record: WindowRecord, titleKnown: Bool) -> Bool {
         return panelController.panelWantsTitleDecision(record, titleKnown: titleKnown)
     }

@@ -172,7 +172,7 @@ extension Engine {
                     activeWorkspaceID: activeID,
                     workspaces: workspaces,
                     pinned: pinned,
-                    panelWidth: panelWidthsByDisplay[monitor.display],
+                    panelWidth: region.widthsByDisplay[monitor.display],
                     displayUUID: monitor.uuid,
                     nativeSpaceID: spaceOfDisplay[monitor.id] ?? (store.monitors.count == 1 ? activeSpaceID : nil),
                     windowServerSession: nativeSpaceSession,
@@ -255,7 +255,7 @@ extension Engine {
             focusedWindowID: savedFocus,
             inactiveMonitors: inactive.isEmpty ? nil : inactive,
             visibleColumnsByDisplay: Self.displayKeyed(visibleColumnsByDisplay),
-            panelWidthsByDisplay: Self.displayKeyed(panelWidthsByDisplay)
+            panelWidthsByDisplay: Self.displayKeyed(region.widthsByDisplay)
         )
     }
 
@@ -490,9 +490,9 @@ extension Engine {
         for (identity, density) in snapshot.visibleColumnsByDisplay ?? [:] {
             visibleColumnsByDisplay[DisplayIdentity(value: identity)] = density
         }
-        for (identity, width) in snapshot.panelWidthsByDisplay ?? [:] {
-            panelWidthsByDisplay[DisplayIdentity(value: identity)] = width
-        }
+        region.restoreWidths((snapshot.panelWidthsByDisplay ?? [:]).reduce(into: [:]) {
+            $0[DisplayIdentity(value: $1.key)] = $1.value
+        })
         catalog.refresh()
         let savedContexts = snapshot.monitors + (snapshot.inactiveMonitors ?? [])
         for saved in savedContexts where nativeSpaceSession != nil && saved.windowServerSession == nativeSpaceSession {
@@ -526,7 +526,7 @@ extension Engine {
                 Box(x: frame.x + dx, y: frame.y + dy, width: frame.width, height: frame.height)
             }
             if let width = monitorSnapshot.panelWidth {
-                panelWidthsByDisplay[monitor.display] = width
+                region.restoreWidth(width, for: monitor.display)
             }
 
             let plan = Engine.restorePlan(monitor: monitorSnapshot, sighted: sighted, awaitingAX: awaitingAX, policy: modelPolicy(on: monitor.id)) { id in
@@ -650,15 +650,14 @@ extension Engine {
             }
         }
 
-        // A panel's hidden slots are parked too; without the daemon they take the panel's place.
-        if panelMonitorID == monitor.id {
-            let shown = panelShownFrame(for: monitor)
-            for id in panel.map({ Array($0.windows.values) }) ?? [] {
-                restoreMember(id, shown)
+        // The owner's hidden windows are parked too; without the daemon they take the region's place.
+        if let restore = region.shutdownRestore(on: monitor) {
+            for id in restore.windows {
+                restoreMember(id, restore.frame)
             }
             for box in spaceContexts.values {
                 for id in region.archivedWindows(in: box.region) {
-                    restoreFrame(id, shown)
+                    restoreFrame(id, restore.frame)
                 }
             }
         }

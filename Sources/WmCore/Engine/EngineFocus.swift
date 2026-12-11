@@ -440,16 +440,6 @@ extension Engine {
             }
     }
 
-    func panelContains(_ point: Point) -> Bool {
-        guard let state = panel, state.open,
-            let id = state.windows[state.selected],
-            let record = catalog.records[id],
-            let monitor = panelMonitor()
-        else { return false }
-        return panelShownFrame(for: monitor).contains(point)
-            || record.frame.contains(point)
-    }
-
     static func followMouseBlocked(
         point: Point,
         target: WindowId,

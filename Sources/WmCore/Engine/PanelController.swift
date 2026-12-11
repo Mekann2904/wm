@@ -489,6 +489,25 @@ final class PanelController {
         decode(state)?.panel.map { Array($0.windows.values) } ?? []
     }
 
+    var widthsByDisplay: [DisplayIdentity: Double] {
+        panelWidthsByDisplay
+    }
+
+    func restoreWidths(_ widths: [DisplayIdentity: Double]) {
+        for (display, width) in widths {
+            panelWidthsByDisplay[display] = width
+        }
+    }
+
+    func restoreWidth(_ width: Double, for display: DisplayIdentity) {
+        panelWidthsByDisplay[display] = width
+    }
+
+    func shutdownRestore(on monitor: MonitorInfo) -> (frame: Box, windows: [WindowId])? {
+        guard panelMonitorID == monitor.id else { return nil }
+        return (panelShownFrame(for: monitor), panel.map { Array($0.windows.values) } ?? [])
+    }
+
     func contextInstalled(_ state: RegionContextState?, on monitor: MonitorId, surviving: (WindowId) -> Bool) {
         let context = decode(state)
         if let display = engine.store.monitor(with: monitor)?.display {
@@ -1071,7 +1090,13 @@ extension PanelController: RegionOwner {
     }
 
     func regionContains(_ point: Point) -> Bool {
-        engine.panelContains(point)
+        guard let state = panel, state.open,
+            let id = state.windows[state.selected],
+            let record = engine.catalog.records[id],
+            let monitor = panelMonitor()
+        else { return false }
+        return panelShownFrame(for: monitor).contains(point)
+            || record.frame.contains(point)
     }
 
     func regionHoverTarget(at point: Point) -> WindowId? {

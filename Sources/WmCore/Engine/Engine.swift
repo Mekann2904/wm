@@ -243,6 +243,16 @@ final class Engine {
         var floatingRestores: [WindowId: StatePersistence.FloatingDisposition] = [:]
         var createdPlacements: [WindowId: ContextEpoch] = [:]
         var regionClaims: [WindowId] = []
+        /// The windows the region's owner waits for the title of, and the deadline that ends
+        /// each wait.
+        var regionHolds: Set<WindowId> = []
+        var regionHoldDeadlines: [WindowId: AnyObject] = [:]
+    }
+
+    /// Whether the region's owner still waits for `id`'s title; the kernel holds the window out
+    /// of its layout until the wait ends.
+    func regionHolds(_ id: WindowId) -> Bool {
+        deferred.regionHolds.contains(id)
     }
     var deferred = DeferredIntake()
     var floaterRaiseCoalescer = StackingPass.Coalescer()
@@ -694,6 +704,7 @@ final class Engine {
 
     func forgetWindow(_ id: WindowId) {
         region.windowForgotten(id)
+        endRegionHold(id)
         deferred.adoptions.removeAll { $0 == id }
         titleReads.removeValue(forKey: id)
         nativeFullscreenProbes.remove(id)

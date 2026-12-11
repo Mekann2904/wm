@@ -12,7 +12,7 @@ extension Engine {
             let managed = catalog.records.values
                 .filter { $0.isTiled }
                 .filter { !region.regionWindow($0.windowID) }
-                .filter { !region.regionHolds($0.windowID) }
+                .filter { !regionHolds($0.windowID) }
                 .compactMap { record -> (WindowRecord, AdmissionTarget)? in
                     guard let target = admissionTarget(for: record, locations: rebuildLocations), target.monitor.id == monitor.id else { return nil }
                     return (record, target)
@@ -344,7 +344,7 @@ extension Engine {
                 touchedMonitors.insert(location.monitor)
             }
             gone.formUnion(
-                region.regionHeldWindows.union(deferred.adoptions)
+                deferred.regionHolds.union(deferred.adoptions)
                     .filter { !known.contains($0) || catalog.isRecycled($0) }
             )
             for id in gone {
@@ -398,7 +398,7 @@ extension Engine {
         guard record.isFloating, assignment(of: record.windowID, in: locations) == nil,
             !isOwned(record.windowID),
             layoutExtension?.expectsNewcomer(record) != true,
-            !region.regionHolds(record.windowID),
+            !regionHolds(record.windowID),
             let target = admissionTarget(for: record, locations: locations)
         else { return }
         stampAdmission(record, target: target)

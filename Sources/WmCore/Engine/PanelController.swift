@@ -21,8 +21,6 @@ final class PanelController {
     var panelMonitorID: MonitorId?
     var panelLaunchPending: Bool = false
     var panelContentSince: CFAbsoluteTime?
-    var pendingPanelDecision: Set<WindowId> = []
-    var panelDecisionDeadlines: [WindowId: AnyObject] = [:]
     var panelLastLaunchAt: [Int: CFAbsoluteTime] = [:]
     var panelLaunch: (String, [String]) throws -> Void = PanelController.openPanelProcess
     var panelAppIsRunning: (String) -> Bool
@@ -357,9 +355,7 @@ final class PanelController {
             return .claim(monitor.id)
         }
         if panelWantsTitleDecision(record, titleKnown: titleKnown) {
-            pendingPanelDecision.insert(record.windowID)
-            schedulePanelDecisionDeadline(record)
-            return .pending
+            return .pending(grace: Engine.panelTitleGraceSeconds)
         }
         return .unowned
     }
@@ -384,27 +380,6 @@ final class PanelController {
                     bundleIdentifier: app.bundleIdentifier,
                     ownerName: app.ownerName
                 )
-        }
-    }
-
-    /// The owner waits one grace period for the window's title; the wait ends with the period,
-    /// with the title, or with the window, whichever comes first.
-    func schedulePanelDecisionDeadline(_ record: WindowRecord) {
-        let id = record.windowID
-        endPanelDecisionDeadline(id)
-        panelDecisionDeadlines[id] = engine.deadlines.schedule(Engine.panelTitleGraceSeconds) { [weak self] in
-            guard let self else { return }
-            self.panelDecisionDeadlines[id] = nil
-            // The id may name another window by now: the wait belongs to the record that began it.
-            guard self.engine.catalog.records[id] === record, self.pendingPanelDecision.contains(id) else { return }
-            defer { self.engine.commit(at: .event) }
-            self.engine.regionTitleRead(id)
-        }
-    }
-
-    func endPanelDecisionDeadline(_ id: WindowId) {
-        if let deadline = panelDecisionDeadlines.removeValue(forKey: id) {
-            engine.deadlines.cancel(deadline)
         }
     }
 
@@ -571,8 +546,6 @@ final class PanelController {
     }
 
     func windowForgotten(_ id: WindowId) {
-        pendingPanelDecision.remove(id)
-        endPanelDecisionDeadline(id)
         endPanelDestroyGrace(id)
     }
 
@@ -582,14 +555,6 @@ final class PanelController {
 
     func cover(of workArea: Box, on monitor: MonitorInfo) -> Box? {
         slideCoverRegion(for: monitor)
-    }
-
-    func titleReadCompleted(_ id: WindowId) -> Bool {
-        guard pendingPanelDecision.contains(id) else { return false }
-        pendingPanelDecision.remove(id)
-        endPanelDecisionDeadline(id)
-        guard let record = engine.catalog.records[id] else { return false }
-        return canBackgroundAdoptPanel(record)
     }
 
     @discardableResult
@@ -1135,14 +1100,8 @@ extension PanelController: RegionOwner {
 
     var regionWindows: Set<WindowId> { Set(panel?.windows.values ?? [:].values) }
 
-    var regionHeldWindows: Set<WindowId> { pendingPanelDecision }
-
     func regionWindow(_ id: WindowId) -> Bool {
         isPanelWindow(id)
-    }
-
-    func regionHolds(_ id: WindowId) -> Bool {
-        pendingPanelDecision.contains(id)
     }
 
     func regionContains(_ point: Point) -> Bool {

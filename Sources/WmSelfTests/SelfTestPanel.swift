@@ -138,11 +138,11 @@ extension SelfTest {
         engine.adoptCreatedWindow(launched)
         check(
             engine.tiledAssignment(of: launched.windowID) == nil
-                && engine.pendingPanelDecision.contains(launched.windowID),
+                && engine.regionHolds(launched.windowID),
             "a panel window that reports its title after mapping waits instead of tiling as a column"
         )
         launched.title = "overflow-panel"
-        engine.panelTitleCompleted(launched.windowID)
+        engine.regionTitleKnown(launched.windowID)
         check(
             engine.panelSelectedWindow() == launched.windowID
                 && engine.tiledAssignment(of: launched.windowID) == nil,
@@ -158,14 +158,14 @@ extension SelfTest {
         silentEngine.panelLaunchPending = true
         silentEngine.adoptCreatedWindow(silent)
         check(
-            silentEngine.pendingPanelDecision.contains(silent.windowID),
+            silentEngine.regionHolds(silent.windowID),
             "fixture: a title-less panel window waits on its grace deadline"
         )
         check(timed.deadlines.armedDelays.last == Engine.panelTitleGraceSeconds,
               "fixture: the wait for a title is one deadline of the grace period")
         timed.deadlines.fireAll()
         check(
-            !silentEngine.pendingPanelDecision.contains(silent.windowID)
+            !silentEngine.regionHolds(silent.windowID)
                 && silentEngine.tiledAssignment(of: silent.windowID) != nil,
             "a title that never arrives falls back to a normal column after the grace deadline"
         )
@@ -247,7 +247,7 @@ extension SelfTest {
         engine.catalog.register(dock)
         check(
             engine.region.regionMonitor == nil && engine.region.regionReservation == nil
-                && engine.region.regionWindows.isEmpty && engine.region.regionHeldWindows.isEmpty
+                && engine.region.regionWindows.isEmpty && engine.deferred.regionHolds.isEmpty
                 && engine.region.cover(of: display.workArea, on: display) == nil
                 && !engine.isOwned(dock.windowID),
             "an owner that docks nothing answers nothing"
@@ -302,7 +302,7 @@ extension SelfTest {
         engine.transitionExtension = ScriptedTransitions()
         Self.holdTransition([late.windowID], on: farDisplay.id, in: engine)
         engine.adoptCreatedWindow(late, titleKnown: false)
-        engine.panelTitleCompleted(late.windowID)
+        engine.regionTitleKnown(late.windowID)
         check(
             engine.deferred.regionClaims == [late.windowID] && !engine.isPanelWindow(late.windowID),
             "a title that ends its wait during a slide on the window's display defers the claim"
@@ -313,7 +313,6 @@ extension SelfTest {
             engine.isPanelWindow(late.windowID) && engine.deferred.regionClaims.isEmpty,
             "the publication of the window's display drains the claim"
         )
-
     }
 
     /// A pass claims a vacant slot from a window the panel is entitled to; a quiet tick does
@@ -1382,10 +1381,13 @@ extension SelfTest {
         let first = titleless()
         engine.catalog.register(first)
         engine.adoptCreatedWindow(first, titleKnown: false)
-        check(engine.pendingPanelDecision.contains(id), "fixture: the first window waits for its title")
+        check(
+            engine.regionHolds(id) && timed.deadlines.armedDelays == [Engine.panelTitleGraceSeconds],
+            "fixture: the first window waits for its title on the kernel's one grace"
+        )
         engine.forgetWindow(id)
         check(
-            !engine.pendingPanelDecision.contains(id) && timed.deadlines.cancelled.count == 1,
+            !engine.regionHolds(id) && timed.deadlines.cancelled.count == 1,
             "forgetting the window ends its wait and cancels its grace"
         )
         let second = titleless()
@@ -3414,20 +3416,20 @@ extension SelfTest {
             engine.panelWantsTitleDecision(record, titleKnown: false),
             "unknown-title window of a filtered slot is held"
         )
-        engine.pendingPanelDecision.insert(WindowId(10))
+        engine.deferred.regionHolds.insert(WindowId(10))
         check(
             engine.adoptPanelWindowsIfVacant() == false,
             "the sweep leaves held windows alone"
         )
 
         record.title = "overflow-panel second"
-        engine.panelTitleCompleted(WindowId(10))
+        engine.regionTitleKnown(WindowId(10))
         check(
             engine.panelSelectedWindow() == WindowId(10) || engine.panel?.windows[0] == WindowId(10),
             "a matching title docks the held window into its slot"
         )
         check(
-            engine.pendingPanelDecision.isEmpty,
+            engine.deferred.regionHolds.isEmpty,
             "the hold clears after the decision"
         )
 
@@ -3442,9 +3444,9 @@ extension SelfTest {
             frame: Box(x: 40, y: 8, width: 332, height: 784)
         )
         engine.catalog.register(ordinary)
-        engine.pendingPanelDecision.insert(WindowId(11))
+        engine.deferred.regionHolds.insert(WindowId(11))
         ordinary.title = "~/github/dotfiles"
-        engine.panelTitleCompleted(WindowId(11))
+        engine.regionTitleKnown(WindowId(11))
         let workspace = engine.store.workspaces(for: monitor.id)[0]
         check(
             workspace.state.columns.flatMap { $0 }.contains(WindowId(11)),

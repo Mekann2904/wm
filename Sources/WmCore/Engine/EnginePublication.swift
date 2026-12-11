@@ -176,7 +176,8 @@ extension Engine {
 
     func drainPendingAdoptions(on monitor: MonitorId? = nil) {
         let claims = deferred.regionClaims.filter { id in
-            monitor == nil || catalog.records[id].flatMap { spaceMonitor(for: $0)?.id } == monitor
+            guard let monitor, let record = catalog.records[id] else { return true }
+            return spaceMonitor(for: record)?.id == monitor || region.regionMonitor == monitor
         }
         deferred.regionClaims.removeAll { claims.contains($0) }
         for id in claims {

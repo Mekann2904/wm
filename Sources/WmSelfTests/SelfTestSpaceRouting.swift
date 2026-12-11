@@ -94,10 +94,10 @@ extension SelfTest {
         let record = Self.routingRecord(992_121, monitor: monitor, space: 7)
         engine.catalog.register(record)
         engine.adoptCreatedWindow(record, titleKnown: false)
-        check(engine.pendingPanelDecision.contains(record.windowID), "title-filtered new window waits for its title")
+        check(engine.regionHolds(record.windowID), "title-filtered new window waits for its title")
         engine.commitSpaceChange(to: 8)
         record.title = "ordinary window"
-        engine.panelTitleCompleted(record.windowID)
+        engine.regionTitleKnown(record.windowID)
         check(engine.assignment(of: record.windowID) == nil, "late ordinary title cannot adopt outgoing native-Space window")
         check(record.spaceID == 7, "late title does not falsify native Space membership")
     }

@@ -134,10 +134,6 @@ extension Engine {
         return panelController.panelWantsTitleDecision(record, titleKnown: titleKnown)
     }
 
-    func panelTitleCompleted(_ id: WindowId) {
-        regionTitleRead(id)
-    }
-
     func ensurePanelWindow(explicit: Bool = true) -> Bool {
         return panelController.ensurePanelWindow(explicit: explicit)
     }
@@ -266,10 +262,6 @@ extension Engine {
         set { panelController.panelContentSince = newValue }
     }
 
-    var pendingPanelDecision: Set<WindowId> {
-        get { panelController.pendingPanelDecision }
-        set { panelController.pendingPanelDecision = newValue }
-    }
 
     var panelLastLaunchAt: [Int: CFAbsoluteTime] {
         get { panelController.panelLastLaunchAt }

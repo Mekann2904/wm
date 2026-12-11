@@ -154,7 +154,7 @@ extension SelfTest {
         witness(.archivedDuplicate, archived.audit(), &fired)
         let decision = Self.engineFixture(monitors: [monitor])
         decision.store.activeWorkspace(for: monitor.id)!.state.columns = [[7]]
-        decision.pendingPanelDecision = [7]
+        decision.deferred.regionHolds = [7]
         witness(.panelDecisionInStore, decision.audit(), &fired)
         let gridOff = Self.engineFixture(monitors: [monitor])
         let gridOffRecord = Self.isolatedRecord(993_950, on: monitor, space: 0)

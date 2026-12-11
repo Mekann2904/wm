@@ -19,7 +19,7 @@ extension Engine {
     @discardableResult
     func adoptCreatedPlacement(_ record: WindowRecord, target: AdmissionTarget) -> Bool {
         guard assignment(of: record.windowID) == nil, !isOwned(record.windowID),
-            !region.regionHolds(record.windowID),
+            !regionHolds(record.windowID),
             layoutExtension?.expectsNewcomer(record) != true, record.classification != .unmanaged else { return false }
         focusArbiter.cancelSelection()
         let origin = observedWindowMonitor(record)

@@ -358,7 +358,7 @@ extension SelfTest {
                 engine.drainPendingAdoptions(on: b.id)
             } else {
                 record.title = "ordinary window"
-                engine.panelTitleCompleted(record.windowID)
+                engine.regionTitleKnown(record.windowID)
             }
             check(engine.assignment(of: record.windowID)?.monitor == b.id && record.spaceID == 8
                   && engine.deferred.createdPlacements[record.windowID] == nil,

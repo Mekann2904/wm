@@ -11,7 +11,7 @@ extension Engine {
             let id = record.windowID
             guard locations[id] == nil, record.classification != .unmanaged,
                 !isOwned(id),
-                !region.regionHolds(id), !heldFromAdoption.contains(id),
+                !regionHolds(id), !heldFromAdoption.contains(id),
                 !deferred.regionClaims.contains(id),
                 layoutExtension?.expectsNewcomer(record) != true,
                 !changes.isDragging(id), !changes.isResizing(id) else { continue }

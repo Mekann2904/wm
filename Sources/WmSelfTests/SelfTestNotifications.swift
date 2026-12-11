@@ -109,7 +109,7 @@ extension SelfTest {
             frame: Box(x: monitor.frame.x + 100, y: 100, width: 400, height: 400)
         )
         engine.catalog.register(record)
-        engine.pendingPanelDecision.insert(id)
+        engine.deferred.regionHolds.insert(id)
         engine.handle(.titleChanged(id))
         engine.handle(.titleChanged(WindowId(993_902)))
         AXKernel.lane(for: record.pid).sync {}
@@ -123,7 +123,7 @@ extension SelfTest {
             "an unreadable title leaves no title read outstanding"
         )
         check(
-            engine.pendingPanelDecision.contains(id),
+            engine.regionHolds(id),
             "a title change does not resolve the pending panel decision, which would adopt and write frames"
         )
         check(
@@ -149,7 +149,7 @@ extension SelfTest {
                 windowID: id, pid: 993_001, element: element, appElement: element,
                 ownerName: "Title fixture", title: nil, classification: .tiled, frame: frame
             ))
-            check(engine.pendingPanelDecision.contains(id), "fixture: a window without a title waits for one")
+            check(engine.regionHolds(id), "fixture: a window without a title waits for one")
             var successor: WindowRecord?
             if replaced {
                 let fresh = WindowRecord(
@@ -165,10 +165,10 @@ extension SelfTest {
             if let successor {
                 check(engine.catalog.records[id] === successor && successor.title == "fresh",
                       "the title a read landed for a replaced record is dropped")
-                check(engine.pendingPanelDecision.contains(id),
+                check(engine.regionHolds(id),
                       "a stale read does not end the wait of the record that took the id")
             } else {
-                check(engine.catalog.records[id]?.title == "" && !engine.pendingPanelDecision.contains(id),
+                check(engine.catalog.records[id]?.title == "" && !engine.regionHolds(id),
                       "the read lands on the record it read and ends the wait")
             }
         }
@@ -190,7 +190,7 @@ extension SelfTest {
             frame: Box(x: monitor.frame.x + 100, y: 100, width: 400, height: 400)
         )
         engine.catalog.register(record)
-        engine.pendingPanelDecision.insert(id)
+        engine.deferred.regionHolds.insert(id)
         let reads = SelfTestCounter()
         let started = DispatchSemaphore(value: 0)
         let release = DispatchSemaphore(value: 0)
@@ -233,7 +233,7 @@ extension SelfTest {
             "a title change requests no thumbnail recapture"
         )
         check(
-            engine.pendingPanelDecision.contains(id),
+            engine.regionHolds(id),
             "a title change does not resolve the pending panel decision, which would adopt and write frames"
         )
     }

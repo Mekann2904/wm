@@ -1672,7 +1672,7 @@ extension SelfTest {
         engine.catalog.register(heldRecord)
         engine.adoptCreatedWindow(heldRecord, titleKnown: false)
         check(
-            engine.pendingPanelDecision.contains(held),
+            engine.regionHolds(held),
             "sweep fixture: a title-filtered window is held until its title read lands"
         )
         let parked: WindowId = 997_004
@@ -1708,7 +1708,7 @@ extension SelfTest {
             "scan removal: the dead member's written frame dies with it"
         )
         check(
-            !engine.pendingPanelDecision.contains(held),
+            !engine.regionHolds(held),
             "scan removal: the dead window's title hold dies with it"
         )
         check(
@@ -1796,7 +1796,7 @@ extension SelfTest {
         engine.catalog.register(heldRecord)
         engine.adoptCreatedWindow(heldRecord, titleKnown: false)
         check(
-            engine.pendingPanelDecision.contains(held),
+            engine.regionHolds(held),
             "recycle fixture: a title-filtered window is held until its title read lands"
         )
 
@@ -1834,7 +1834,7 @@ extension SelfTest {
         engine.fullReconcile()
 
         check(
-            !engine.pendingPanelDecision.contains(held),
+            !engine.regionHolds(held),
             "recycled CGWindowID: the dead window's title hold does not follow the id onto the new window"
         )
         check(

@@ -42,9 +42,9 @@ struct RegionContextState {
 enum RegionDisposition: Equatable {
     /// The kernel places it.
     case unowned
-    /// The owner waits for the window's title; the kernel holds the window out of its layout
-    /// until `titleReadCompleted`.
-    case pending
+    /// The owner decides once the window's title is known: the kernel holds the window out of
+    /// its layout until the title lands or `grace` seconds pass, then asks again.
+    case pending(grace: CFTimeInterval)
     /// The owner takes the window on `monitor`, once no transition runs there.
     case claim(MonitorId)
 }
@@ -71,8 +71,6 @@ protocol RegionOwner: AnyObject {
     var regionReservation: RegionReservation? { get }
     /// The region's own windows, docked or parked.
     var regionWindows: Set<WindowId> { get }
-    /// The windows the owner is still deciding on.
-    var regionHeldWindows: Set<WindowId> { get }
 
     /// What `status` reports; nil when the build configures no region.
     var regionStatus: RegionStatus? { get }
@@ -80,21 +78,16 @@ protocol RegionOwner: AnyObject {
     var regionFocusKey: AnyHashable { get }
     /// Whether `id` is one of the region's own windows.
     func regionWindow(_ id: WindowId) -> Bool
-    /// Whether the owner is still deciding on `id`; the kernel holds it out of the layout until
-    /// the answer comes.
-    func regionHolds(_ id: WindowId) -> Bool
     /// Whether `point` lies over the shown window or its frame.
     func regionContains(_ point: Point) -> Bool
     /// The window a hover over the region resolves to, when there is one.
     func regionHoverTarget(at point: Point) -> WindowId?
-    /// What the owner does with a window the kernel just saw or probed.
+    /// What the owner does with a window the kernel just saw or probed, and what it does with
+    /// a held window once the kernel asks again. An answer is a value: the owner changes nothing.
     func disposition(of record: WindowRecord, titleKnown: Bool) -> RegionDisposition
     /// Takes a window the disposition claimed; false when the owner no longer can.
     @discardableResult
     func claim(_ record: WindowRecord) -> Bool
-    /// Ends the owner's wait for a window's title and lets the kernel place it unless the
-    /// owner takes it now.
-    func titleReadCompleted(_ id: WindowId) -> Bool
     /// Before a pass lays the windows out, and on a user's request: the owner claims the
     /// windows it can. Answers whether it took any.
     @discardableResult

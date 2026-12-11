@@ -198,7 +198,7 @@ extension Engine {
                         // The id may name another window by now: the title belongs to the record read.
                         guard let self, self.catalog.records[id] === record else { return }
                         record.title = title
-                        self.regionTitleRead(id)
+                        self.regionTitleKnown(id)
                     }
                 }
             }
@@ -228,7 +228,8 @@ extension Engine {
         switch region.disposition(of: record, titleKnown: titleKnown) {
         case .unowned:
             break
-        case .pending:
+        case .pending(let grace):
+            holdForRegion(record, grace: grace)
             observeKnownApps()
             refreshCaptureWanted()
             return
@@ -349,9 +350,32 @@ extension Engine {
         applyFrame(id, box)
     }
 
-    /// A window the region's owner takes: now, or once the transition on its monitor ends.
+    /// The owner waits for the window's title at most `grace` seconds: the kernel keeps the
+    /// window out of its layout until the title lands or the wait ends, then asks the owner again.
+    func holdForRegion(_ record: WindowRecord, grace: CFTimeInterval) {
+        let id = record.windowID
+        endRegionHold(id)
+        deferred.regionHolds.insert(id)
+        deferred.regionHoldDeadlines[id] = deadlines.schedule(grace) { [weak self] in
+            guard let self, self.deferred.regionHolds.contains(id),
+                  self.catalog.records[id] === record else { return }
+            self.regionTitleKnown(id)
+        }
+    }
+
+    /// Ends the kernel's hold of `id`; the record may be gone already.
+    func endRegionHold(_ id: WindowId) {
+        deferred.regionHolds.remove(id)
+        if let deadline = deferred.regionHoldDeadlines.removeValue(forKey: id) {
+            deadlines.cancel(deadline)
+        }
+    }
+
+    /// A window the region's owner takes: now, or once no transition runs on the window's
+    /// display or the region's.
     func claimForRegion(_ record: WindowRecord, on monitor: MonitorId) {
-        if hasActiveTransition(on: monitor) {
+        let displays = Set([monitor, spaceMonitor(for: record)?.id].compactMap { $0 })
+        if displays.contains(where: hasActiveTransition(on:)) {
             if !deferred.regionClaims.contains(record.windowID) {
                 deferred.regionClaims.append(record.windowID)
             }
@@ -361,20 +385,21 @@ extension Engine {
     }
 
     /// The title of a window the region's owner waited for is known, or the wait ended: the
-    /// owner takes the window or the kernel places it like a window it just saw.
-    func regionTitleRead(_ id: WindowId) {
-        guard region.regionHolds(id) else { return }
-        let claimed = region.titleReadCompleted(id)
-        guard let record = catalog.records[id], record.isTiled, tiledAssignment(of: id) == nil else { return }
-        if claimed {
-            // The wait ends on the window's display: a slide there, not one on the region's, holds
-            // the claim.
-            if let monitor = spaceMonitor(for: record)?.id {
-                claimForRegion(record, on: monitor)
-            }
+    /// owner is asked again and takes the window, or the kernel places it like a window it just
+    /// saw. A second wait is not honoured.
+    func regionTitleKnown(_ id: WindowId) {
+        guard deferred.regionHolds.contains(id) else { return }
+        endRegionHold(id)
+        guard let record = catalog.records[id] else { return }
+        switch region.disposition(of: record, titleKnown: true) {
+        case .claim(let monitor):
+            claimForRegion(record, on: monitor)
             return
+        case .unowned, .pending:
+            break
         }
-        guard let target = createdPlacementTarget(for: record) else { return }
+        guard record.isTiled, tiledAssignment(of: id) == nil,
+              let target = createdPlacementTarget(for: record) else { return }
         if hasActiveTransition(on: target.monitor.id) {
             if !deferred.adoptions.contains(id) { deferred.adoptions.append(id) }
             return

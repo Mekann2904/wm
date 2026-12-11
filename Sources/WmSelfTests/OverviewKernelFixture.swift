@@ -179,4 +179,9 @@ public final class OverviewKernelFixture {
     public func setGrid(on: Bool) {
         _ = engine.setGrid(on ? .on : .off, monitorID: monitor.id)
     }
+
+    /// The frame the kernel last wrote for `window`, if it has written one.
+    public func frame(of window: WindowId) -> Box? {
+        engine.lastApplied[window]
+    }
 }

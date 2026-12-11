@@ -867,6 +867,7 @@ WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.closeTiled	public func
 WmSelfTests	WmSelfTests	plugin	var	OverviewKernelFixture.configuration	public var configuration: Config
 WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.construct	public func construct<T>(_ body: () -> T) -> T
 WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.detach	public func detach(_ display: MonitorInfo)
+WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.frame	public func frame(of window: WindowId) -> Box?
 WmSelfTests	WmSelfTests	plugin	let	OverviewKernelFixture.host	public let host: any PluginHost
 WmSelfTests	WmSelfTests	plugin	init	OverviewKernelFixture.init	public convenience init()
 WmSelfTests	WmSelfTests	plugin	init	OverviewKernelFixture.init	public init(displays: [(info: MonitorInfo, columns: [[WindowId]])], pointer: Point)

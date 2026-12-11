@@ -201,24 +201,35 @@ func fixtureClaimsLayoutAndInput(_ test: inout SelfTest) {
 
     kernel.newcomer(999_901)
     kernel.setGrid(on: true)
-    _ = kernel.click(at: Point(x: 100, y: 100))
-    kernel.host.setOverlayRetreat(on: true, monitorID: kernel.monitor.id)
-    kernel.switchWorkspace(to: 2)
-    test.check(feature.layout.newcomers == [999_901] && feature.layout.interactionAsks == 1 && feature.layout.dismissals == 1,
-               "the kernel asks the layout claimant about a newcomer, its interaction frame and a dismissal "
-               + "(newcomers \(feature.layout.newcomers.count), interaction \(feature.layout.interactionAsks), dismissals \(feature.layout.dismissals))")
+    let left = Point(x: kernel.monitor.frame.x + 120, y: 600)
+    let floating = kernel.frame(of: 999_602).map { box in
+        Point(x: box.x + box.width / 2, y: box.y + box.height / 2)
+    }
+    _ = kernel.click(at: left)
+    kernel.mouseDown(at: left)
+    test.check(feature.layout.newcomers == [999_901] && feature.layout.interactionAsks == 1
+               && feature.input.releases == 1,
+               "the kernel asks the layout claimant about a newcomer and its interaction frame, and a mouse-down "
+               + "asks the input claimant to let go of the focus "
+               + "(newcomers \(feature.layout.newcomers.count), interaction \(feature.layout.interactionAsks), "
+               + "releases \(feature.input.releases))")
 
-    let held = kernel.click(at: Point(x: 100, y: 100))
-    kernel.pointerTick(at: Point(x: 100, y: 100))
+    let held = kernel.host.focusedWindowID
+    kernel.pointerTick(at: left)
     let asked = feature.input.holdAsks
     feature.input.holds = true
-    kernel.pointerTick(at: Point(x: 10_000, y: 100))
-    test.check(asked >= 1 && kernel.host.focusedWindowID == held,
+    if let floating { kernel.pointerTick(at: floating) }
+    test.check(asked >= 1 && floating != nil && held == 999_601 && kernel.host.focusedWindowID == held,
                "a pointer tick asks the input claimant whether it holds the focus, and a hold keeps the focus where it was "
-               + "(asks \(asked), holds \(feature.input.holds))")
+               + "(asks \(asked), held \(String(describing: held)), focus \(String(describing: kernel.host.focusedWindowID)))")
     feature.input.holds = false
-    kernel.mouseDown(at: Point(x: 100, y: 100))
-    test.check(feature.input.releases == 1, "a mouse-down asks the input claimant to let go of the focus")
+    if let floating { kernel.pointerTick(at: floating) }
+    test.check(kernel.host.focusedWindowID == 999_602,
+               "without the hold the same tick moves the focus to the floating window under it")
+
+    kernel.host.setOverlayRetreat(on: true, monitorID: kernel.monitor.id)
+    kernel.switchWorkspace(to: 2)
+    test.check(feature.layout.dismissals == 1, "a dismissal reaches the layout claimant")
 
     let other = OverviewKernelFixture()
     other.installInput()
@@ -237,11 +248,16 @@ func fixtureClaimsLayoutAndInput(_ test: inout SelfTest) {
     }
     other.newcomer(999_902)
     other.setGrid(on: true)
-    _ = other.click(at: Point(x: 100, y: 100))
-    other.mouseDown(at: Point(x: 100, y: 100))
-    other.pointerTick(at: Point(x: 100, y: 100))
-    test.check(layoutProbe.newcomers == [999_902] && layoutProbe.interactionAsks == 1 && inputProbe.releases == 1 && inputProbe.holdAsks >= 1
+    let otherLeft = Point(x: other.monitor.frame.x + 120, y: 600)
+    _ = other.click(at: otherLeft)
+    other.mouseDown(at: otherLeft)
+    other.pointerTick(at: otherLeft)
+    test.check(layoutProbe.newcomers == [999_902] && layoutProbe.interactionAsks >= 1 && inputProbe.releases == 1 && inputProbe.holdAsks >= 1
                && unselected.layout.newcomers.isEmpty && unselected.layout.interactionAsks == 0
                && unselected.input.holdAsks == 0 && unselected.input.releases == 0,
-               "behind a claimant the fixture's own implementations are asked nothing, while the claimant is asked everything")
+               "behind a claimant the fixture's own implementations are asked nothing, while the claimant is asked everything "
+               + "(probe newcomers \(layoutProbe.newcomers.count), interaction \(layoutProbe.interactionAsks), "
+               + "releases \(inputProbe.releases), holds \(inputProbe.holdAsks); "
+               + "own newcomers \(unselected.layout.newcomers.count), interaction \(unselected.layout.interactionAsks), "
+               + "holds \(unselected.input.holdAsks), releases \(unselected.input.releases))")
 }

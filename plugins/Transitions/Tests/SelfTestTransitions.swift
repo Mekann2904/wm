@@ -141,8 +141,8 @@ func animatorTickRules(_ test: inout SelfTest) {
     )
     animator.finishAllNow()
     test.check(!animator.inFlight(on: nil) && settled.isEmpty, "finishAllNow ends the motion before its settle arrives")
-    RunLoop.main.run(until: Date().addingTimeInterval(0.01))
-    test.check(settled == [true], "a motion cut short settles as cancelled")
+    SelfTest.drainMainQueue()
+    test.check(settled == [true], "a motion cut short settles as cancelled, got \(settled)")
 }
 
 func animatorSupersedeRules(_ test: inout SelfTest) {
@@ -199,7 +199,7 @@ func animatorSupersedeRules(_ test: inout SelfTest) {
     var landed = false
     instant.animate(entries: [fixtureEntry(8, from: start, to: end)], kind: .glide, on: fixtureMonitor) { landed = !$0 }
     test.check(!instant.inFlight(on: fixtureMonitor), "an instant motion is never in flight")
-    RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+    SelfTest.drainMainQueue()
     test.check(landed, "an instant motion settles as committed")
 }
 
@@ -747,7 +747,7 @@ func windowsMoveRules(_ test: inout SelfTest) {
             && !controller.inFlight(on: monitor.id),
         "a publication with windows-move off lands every target at once"
     )
-    RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+    SelfTest.drainMainQueue()
     test.check(settled == [false], "the landed publication settles as committed")
 
     controller.slide(
@@ -785,7 +785,7 @@ func landingRules(_ test: inout SelfTest) {
         "a landed column is written once; later ticks leave it alone"
     )
     animator.finishAllNow()
-    RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+    SelfTest.drainMainQueue()
 
     let waiting = Applied()
     let waitingAnimator = fixtureAnimator(waiting)
@@ -800,7 +800,7 @@ func landingRules(_ test: inout SelfTest) {
         "an entering column writes its wait frame, not the camera's first frame"
     )
     waitingAnimator.finishAllNow()
-    RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+    SelfTest.drainMainQueue()
 }
 
 func freeEdgeStagingRule(_ test: inout SelfTest) {

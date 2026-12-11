@@ -30,6 +30,14 @@ public struct SelfTest {
         }
     }
 
+    /// Runs the main queue until a block enqueued now has run. The queue is first in, first out,
+    /// so every block enqueued before it has run too, whatever the machine was doing meanwhile.
+    public static func drainMainQueue() {
+        var drained = false
+        DispatchQueue.main.async { drained = true }
+        pumpRunLoop(until: { drained })
+    }
+
     public static func run(pluginSuites: [SelfTestSuite] = []) -> Int {
         let statePath = NSTemporaryDirectory() + "mac-overflow-self-test-\(UUID().uuidString).json"
         StatePersistence.testPathOverride = statePath

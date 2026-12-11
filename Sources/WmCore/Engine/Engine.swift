@@ -669,7 +669,7 @@ final class Engine {
         healModel(monitorID: monitor.id, workspaceIndex: index)
         selectFocusedPage(monitor: monitor, workspaceIndex: index)
         _ = publishBoxes(monitor: monitor, animated: animated, snap: snap, opening: opening)
-        showPanelFrames(on: monitor)
+        region.layoutPublished(on: monitor)
         raiseReservedRegionAboveSolitaryPin()
     }
 
@@ -771,12 +771,7 @@ final class Engine {
         defer { commit(at: .command) }
         let columnsChanged = newConfig.visibleColumns != config.visibleColumns
         config = newConfig
-        if !panelEnabled {
-            if panel != nil { clearPanel() }
-            panelLaunchPending = false
-        } else if panel != nil {
-            reconcilePanelSlots()
-        }
+        region.settingsChanged()
         panelChanged.send()
         askOverlay { $0.close(immediate: false) }
         stopTransitions()

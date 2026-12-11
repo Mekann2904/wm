@@ -224,6 +224,55 @@ extension SelfTest {
         )
     }
 
+    /// A pass claims a vacant slot from a window the panel is entitled to; a quiet tick does
+    /// not, and a window without a marker waits for the user's explicit request.
+    mutating func panelVacantClaims() {
+        let display = Self.isolatedDisplay(913, x: 320_000)
+        func markedConfig(_ marker: String) -> Config {
+            var config = Config()
+            config.animationDurationMs = 0
+            config.panel.apps = [
+                Config.PanelAppConfig(bundleIdentifier: "", ownerName: "kitty", titleContains: marker, launchArgument: "")
+            ]
+            return config
+        }
+        func scanWindow(_ id: WindowId, title: String) -> WindowRecord {
+            let element = AXUIElementCreateApplication(993_004)
+            let record = WindowRecord(
+                windowID: id,
+                pid: 993_004,
+                element: element,
+                appElement: element,
+                ownerName: "kitty",
+                title: title,
+                classification: .tiled,
+                frame: Box(x: display.frame.x + 100, y: 100, width: 300, height: 300)
+            )
+            record.offScreen = false
+            record.spaceID = 7
+            return record
+        }
+        let marked = Self.engineFixture(monitors: [display], config: markedConfig("overflow-panel"))
+        marked.activeSpaceID = 7
+        marked.spaceOfDisplay = [display.id: 7]
+        let marker = scanWindow(WindowId(9_930_001), title: "overflow-panel")
+        marked.catalog.register(marker)
+        marked.region.settle(now: marked.clock(), changed: false, locations: nil)
+        check(!marked.isPanelWindow(marker.windowID), "a tick that found nothing changed claims no window")
+        marked.region.settle(now: marked.clock(), changed: true, locations: nil)
+        check(marked.isPanelWindow(marker.windowID), "a pass claims the vacant slot from a marked window")
+
+        let plain = Self.engineFixture(monitors: [display], config: markedConfig(""))
+        plain.activeSpaceID = 7
+        plain.spaceOfDisplay = [display.id: 7]
+        let unmarked = scanWindow(WindowId(9_930_002), title: "")
+        plain.catalog.register(unmarked)
+        plain.region.settle(now: plain.clock(), changed: true, locations: nil)
+        check(!plain.isPanelWindow(unmarked.windowID), "a pass leaves an unmarked window alone")
+        plain.region.claimVacant(explicit: true, locations: nil)
+        check(plain.isPanelWindow(unmarked.windowID), "the user's request claims it")
+    }
+
     mutating func panelButtonGeometry() {
         check(
             near(SidePanelButtonController.pillWidth(innerGap: 8), 8),

@@ -361,6 +361,7 @@ public struct SelfTest {
         test.panelRecordMatchingRules()
         test.panelWaitsForALateTitleMarker()
         test.panelClaimsWaitForTheTransition()
+        test.panelVacantClaims()
         test.panelBackgroundClaimRules()
         test.panelFrameGeometry()
         test.panelWidthFractionRules()

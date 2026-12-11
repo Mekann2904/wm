@@ -5,7 +5,7 @@ extension Engine {
     func rebuildFromWindows() {
         defer { commit(at: .event) }
         catalog.refresh()
-        adoptPanelWindowsIfVacant()
+        region.claimVacant(explicit: false, locations: nil)
         let rebuildLocations = placementSnapshot()
 
         for monitor in store.monitors {
@@ -234,7 +234,7 @@ extension Engine {
         let step = Engine.scanLadderStep(current: reconcileQuietTicks, quietTick: quiet)
         reconcileQuietTicks = step.ticks
         guard Engine.shouldScan(runsScan: step.runsScan, sessionSuspended: sessionSuspended) else {
-            panelRecoverySweep(now: now)
+            region.settle(now: now, changed: false, locations: nil)
             applier.sweepExpired()
             persistState()
             return
@@ -325,9 +325,7 @@ extension Engine {
         }
         deferred.floatingRestores = deferred.floatingRestores.filter { catalog.records[$0.key] == nil }
 
-        sweepDeadPanelWindows()
-        adoptPanelWindowsIfVacant(locations: locations)
-        panelRecoverySweep(now: CFAbsoluteTimeGetCurrent())
+        region.settle(now: CFAbsoluteTimeGetCurrent(), changed: true, locations: locations)
 
         raiseReservedRegionAboveSolitaryPin()
 

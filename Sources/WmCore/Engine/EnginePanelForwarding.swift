@@ -166,10 +166,6 @@ extension Engine {
         panelController.cyclePanel(delta)
     }
 
-    func showPanelFrames(on monitor: MonitorInfo? = nil) {
-        panelController.showPanelFrames(on: monitor)
-    }
-
     public func setPanelMaximize(on: Bool) {
         panelController.setPanelMaximize(on: on)
     }
@@ -232,14 +228,6 @@ extension Engine {
 
     func resetPanelCloseBudgetOnRestore(wasOpen: Bool) {
         panelController.resetPanelCloseBudgetOnRestore(wasOpen: wasOpen)
-    }
-
-    func clearPanel() {
-        panelController.clearPanel()
-    }
-
-    func reconcilePanelSlots() {
-        panelController.reconcilePanelSlots()
     }
 
     static var panelDestroyGrace: CFTimeInterval {

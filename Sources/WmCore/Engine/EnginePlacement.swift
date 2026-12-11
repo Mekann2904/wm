@@ -61,7 +61,7 @@ extension Engine {
         }
     }
 
-    typealias WindowLocations = [WindowId: (monitor: MonitorId, index: Int)]
+    typealias WindowLocations = WmCore.WindowLocations
 
     func tiledAssignment(of id: WindowId) -> (monitor: MonitorId, index: Int)? {
         store.tiledLocation(of: id)

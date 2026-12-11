@@ -29,6 +29,9 @@ struct RegionStatus {
     var maximized: Bool
 }
 
+/// Where every window is placed when a pass runs: the owner asks the kernel, never keeps it.
+typealias WindowLocations = [WindowId: (monitor: MonitorId, index: Int)]
+
 /// What the owner does with a window the kernel just saw.
 enum RegionDisposition: Equatable {
     /// The kernel places it.
@@ -84,6 +87,17 @@ protocol RegionOwner: AnyObject {
     /// Ends the owner's wait for a window's title and lets the kernel place it unless the
     /// owner takes it now.
     func titleReadCompleted(_ id: WindowId) -> Bool
+    /// Before a pass lays the windows out, and on a user's request: the owner claims the
+    /// windows it can. Answers whether it took any.
+    @discardableResult
+    func claimVacant(explicit: Bool, locations: WindowLocations?) -> Bool
+    /// A pass over the windows ended (`changed`) or a tick found nothing changed: the owner
+    /// drops what died, claims what is vacant and keeps its content recovered.
+    func settle(now: CFAbsoluteTime, changed: Bool, locations: WindowLocations?)
+    /// The kernel published a layout on `monitor`: the owner places the windows it owns there.
+    func layoutPublished(on monitor: MonitorInfo)
+    /// The settings were reloaded: the owner brings its slots in line with them.
+    func settingsChanged()
     /// Fills the region on `monitor`, when the region is docked there.
     func setRegionFill(_ fill: RegionFill, on monitor: MonitorId)
     /// Closes the region on `monitor`, when the region is docked there.

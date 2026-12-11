@@ -240,7 +240,7 @@ final class PanelController {
         }
     }
 
-    func canAdoptPanel(_ record: WindowRecord, locations: Engine.WindowLocations? = nil) -> Bool {
+    func canAdoptPanel(_ record: WindowRecord, locations: WindowLocations? = nil) -> Bool {
         panelEnabled && record.isTiled
             && !regionOwned(record.windowID)
             && engine.assignment(of: record.windowID, in: locations) == nil
@@ -280,12 +280,12 @@ final class PanelController {
         )
     }
 
-    func canBackgroundAdoptPanel(_ record: WindowRecord, locations: Engine.WindowLocations? = nil) -> Bool {
+    func canBackgroundAdoptPanel(_ record: WindowRecord, locations: WindowLocations? = nil) -> Bool {
         canAdoptPanel(record, locations: locations) && panelClaimEligible(record)
     }
 
     @discardableResult
-    func adoptPanelWindowsIfVacant(explicit: Bool = false, locations provided: Engine.WindowLocations? = nil) -> Bool {
+    func adoptPanelWindowsIfVacant(explicit: Bool = false, locations provided: WindowLocations? = nil) -> Bool {
         guard panelEnabled else { return false }
         let locations = provided ?? engine.placementSnapshot()
         let candidates = engine.catalog.records.values
@@ -390,6 +390,33 @@ final class PanelController {
             guard let self, self.pendingPanelDecision.contains(id) else { return }
             defer { self.engine.commit(at: .event) }
             self.engine.regionTitleRead(id)
+        }
+    }
+
+    func claimVacant(explicit: Bool, locations: WindowLocations?) -> Bool {
+        adoptPanelWindowsIfVacant(explicit: explicit, locations: locations)
+    }
+
+    func settle(now: CFAbsoluteTime, changed: Bool, locations: WindowLocations?) {
+        guard changed else {
+            panelRecoverySweep(now: now)
+            return
+        }
+        sweepDeadPanelWindows()
+        adoptPanelWindowsIfVacant(locations: locations)
+        panelRecoverySweep(now: now)
+    }
+
+    func layoutPublished(on monitor: MonitorInfo) {
+        showPanelFrames(on: monitor)
+    }
+
+    func settingsChanged() {
+        if !panelEnabled {
+            if panel != nil { clearPanel() }
+            panelLaunchPending = false
+        } else if panel != nil {
+            reconcilePanelSlots()
         }
     }
 

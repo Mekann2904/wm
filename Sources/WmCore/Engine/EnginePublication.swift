@@ -93,7 +93,7 @@ extension Engine {
             record,
             frame: frame,
             verifiable: !parked,
-            anchoredRight: isPanelWindow(id),
+            anchoredRight: region.regionWindow(id),
             forceSize: forceSize,
             positionFirst: forceSize && parked,
             operation: operation
@@ -125,7 +125,7 @@ extension Engine {
             Trace.log("glide frame gap \(Trace.ms(last))")
         }
         lastGlideFrameAt[monitor] = now
-        applier.stream(record, frame: frame, anchoredRight: isPanelWindow(id), forceSize: forceSize, operation: operation)
+        applier.stream(record, frame: frame, anchoredRight: region.regionWindow(id), forceSize: forceSize, operation: operation)
         return true
     }
 

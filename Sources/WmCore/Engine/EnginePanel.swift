@@ -112,9 +112,12 @@ extension Engine {
     }
 
     func slideCoverRegion(for monitor: MonitorInfo) -> Box {
-        let dockLeftEdge: Double? = panelReservesWidth(on: monitor)
-            ? panelFrame(for: monitor).x
-            : nil
+        let dockLeftEdge: Double? = region.reservation(on: monitor).flatMap { reservation in
+            guard reservation.reserves else { return nil }
+            return Engine.panelFrame(
+                workArea: monitor.workArea, outerGap: config.outerGap, width: reservation.width
+            ).x
+        }
         return Engine.slideCoverRegion(workArea: monitor.workArea, dockLeftEdge: dockLeftEdge)
     }
 
@@ -154,7 +157,7 @@ extension Engine {
     /// A window an owner holds out of the kernel's placement: the panel's, or one a plugin
     /// claimed. Adoption, anchoring, recovery and a user's placement take a window nobody holds.
     func isOwned(_ id: WindowId) -> Bool {
-        isPanelWindow(id) || catalog.floatingWindowIDs.contains(id)
+        region.regionOwned(id)
     }
 
     /// The side panel's dock is the build's reserved region: the monitor that

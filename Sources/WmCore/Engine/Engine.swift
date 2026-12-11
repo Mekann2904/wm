@@ -437,8 +437,8 @@ final class Engine {
 
     public func tilingArea(for monitor: MonitorInfo) -> Box {
         var area = monitor.workArea.insetBy(max(config.outerGap, 0))
-        if panelReservesWidth(on: monitor) {
-            let reserved = panelReservedWidth(for: monitor)
+        if let reservation = region.reservation(on: monitor), reservation.reserves {
+            let reserved = reservation.width + max(config.innerGap, 0)
             if area.width - reserved > 100 {
                 area.width -= reserved
             }

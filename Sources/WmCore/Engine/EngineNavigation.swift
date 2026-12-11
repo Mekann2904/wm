@@ -290,7 +290,7 @@ extension Engine {
                 snap: snap,
                 direction: 1,
                 area: tilingArea(for: monitor),
-                dockOnRight: panelReservesWidth(on: monitor),
+                dockOnRight: region.reservation(on: monitor)?.reserves ?? false,
                 settled: { [weak self] cancelled in
                     self?.transitionSettled(operation, cancelled: cancelled)
                 }

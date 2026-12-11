@@ -202,6 +202,66 @@ WmCore	Contract	plugin	type	PopupTitle	public struct PopupTitle: Equatable
 WmCore	Contract	plugin	init	PopupTitle.init	public init(symbol: String, label: String)
 WmCore	Contract	plugin	let	PopupTitle.label	public let label: String
 WmCore	Contract	plugin	let	PopupTitle.symbol	public let symbol: String
+WmCore	Contract	plugin	type	RegionContextState	public struct RegionContextState
+WmCore	Contract	plugin	let	RegionContextState.encoded	public let encoded: Data
+WmCore	Contract	plugin	init	RegionContextState.init	public init(encoded: Data)
+WmCore	Contract	plugin	type	RegionDisposition	public enum RegionDisposition: Equatable
+WmCore	Contract	plugin	type	RegionExtension	public protocol RegionExtension: AnyObject
+WmCore	Contract	plugin	func	RegionExtension.archivedWidth	func archivedWidth(in state: RegionContextState?) -> Double?
+WmCore	Contract	plugin	func	RegionExtension.archivedWindows	func archivedWindows(in state: RegionContextState?) -> [WindowId]
+WmCore	Contract	plugin	func	RegionExtension.boundaryResized	func boundaryResized(on monitor: MonitorInfo, delta: Double, live: Bool)
+WmCore	Contract	plugin	func	RegionExtension.claim	@discardableResult func claim(_ record: WindowRecord) -> Bool
+WmCore	Contract	plugin	func	RegionExtension.claimVacant	@discardableResult func claimVacant(explicit: Bool, locations: WindowLocations?) -> Bool
+WmCore	Contract	plugin	func	RegionExtension.contextInstalled	func contextInstalled(_ state: RegionContextState?, on monitor: MonitorId, surviving: (WindowId) -> Bool)
+WmCore	Contract	plugin	func	RegionExtension.contextWillArchive	func contextWillArchive(on monitor: MonitorId) -> RegionContextState?
+WmCore	Contract	plugin	func	RegionExtension.contextWithoutWindows	func contextWithoutWindows(on display: DisplayIdentity?) -> RegionContextState?
+WmCore	Contract	plugin	func	RegionExtension.cover	func cover(of workArea: Box, on monitor: MonitorInfo) -> Box?
+WmCore	Contract	plugin	func	RegionExtension.cycle	func cycle(_ delta: Int)
+WmCore	Contract	plugin	func	RegionExtension.dismissRegion	func dismissRegion(on monitor: MonitorId)
+WmCore	Contract	plugin	func	RegionExtension.displaysWillChange	func displaysWillChange(from old: [MonitorInfo], to new: [MonitorInfo], affected: inout Set<MonitorId>, retired: inout Set<MonitorId>)
+WmCore	Contract	plugin	func	RegionExtension.disposition	func disposition(of record: WindowRecord, titleKnown: Bool) -> RegionDisposition
+WmCore	Contract	plugin	func	RegionExtension.gestureCancelled	func gestureCancelled(_ id: WindowId)
+WmCore	Contract	plugin	func	RegionExtension.layoutPublished	func layoutPublished(on monitor: MonitorInfo)
+WmCore	Contract	plugin	func	RegionExtension.regionContains	func regionContains(_ point: Point) -> Bool
+WmCore	Contract	plugin	var	RegionExtension.regionFocusKey	var regionFocusKey: AnyHashable
+WmCore	Contract	plugin	func	RegionExtension.regionHoverTarget	func regionHoverTarget(at point: Point) -> WindowId?
+WmCore	Contract	plugin	func	RegionExtension.regionMonitor	func regionMonitor(window: WindowId?, at point: Point?) -> MonitorId?
+WmCore	Contract	plugin	var	RegionExtension.regionMonitor	var regionMonitor: MonitorId?
+WmCore	Contract	plugin	var	RegionExtension.regionReservation	var regionReservation: RegionReservation?
+WmCore	Contract	plugin	var	RegionExtension.regionStatus	var regionStatus: RegionStatus?
+WmCore	Contract	plugin	func	RegionExtension.regionWindow	func regionWindow(_ id: WindowId) -> Bool
+WmCore	Contract	plugin	var	RegionExtension.regionWindows	var regionWindows: Set<WindowId>
+WmCore	Contract	plugin	func	RegionExtension.resizeBegan	func resizeBegan(_ id: WindowId) -> (() -> Void)?
+WmCore	Contract	plugin	func	RegionExtension.resizeEnded	func resizeEnded(_ id: WindowId)
+WmCore	Contract	plugin	func	RegionExtension.resizePreviewed	func resizePreviewed(_ id: WindowId)
+WmCore	Contract	plugin	func	RegionExtension.restoreWidth	func restoreWidth(_ width: Double, for display: DisplayIdentity)
+WmCore	Contract	plugin	func	RegionExtension.restoreWidths	func restoreWidths(_ widths: [DisplayIdentity: Double])
+WmCore	Contract	plugin	func	RegionExtension.setOpen	func setOpen(_ open: RegionOpen)
+WmCore	Contract	plugin	func	RegionExtension.setRegionFill	func setRegionFill(_ fill: RegionFill, on monitor: MonitorId)
+WmCore	Contract	plugin	func	RegionExtension.settingsChanged	func settingsChanged()
+WmCore	Contract	plugin	func	RegionExtension.settle	func settle(now: CFAbsoluteTime, changed: Bool, locations: WindowLocations?)
+WmCore	Contract	plugin	func	RegionExtension.shutdownRestore	func shutdownRestore(on monitor: MonitorInfo) -> (frame: Box, windows: [WindowId])?
+WmCore	Contract	plugin	var	RegionExtension.widthsByDisplay	var widthsByDisplay: [DisplayIdentity: Double]
+WmCore	Contract	plugin	func	RegionExtension.windowDestroyed	func windowDestroyed(_ id: WindowId)
+WmCore	Contract	plugin	func	RegionExtension.windowForgotten	func windowForgotten(_ id: WindowId)
+WmCore	Contract	plugin	type	RegionFill	public enum RegionFill
+WmCore	Contract	plugin	type	RegionOpen	public enum RegionOpen
+WmCore	Contract	plugin	type	RegionReservation	public struct RegionReservation: Equatable
+WmCore	Contract	plugin	init	RegionReservation.init	public init(monitor: MonitorId, width: Double, open: Bool, reserves: Bool, maximized: Bool, selected: WindowId?)
+WmCore	Contract	plugin	let	RegionReservation.maximized	public let maximized: Bool
+WmCore	Contract	plugin	let	RegionReservation.monitor	public let monitor: MonitorId
+WmCore	Contract	plugin	let	RegionReservation.open	public let open: Bool
+WmCore	Contract	plugin	let	RegionReservation.reserves	public let reserves: Bool
+WmCore	Contract	plugin	let	RegionReservation.selected	public let selected: WindowId?
+WmCore	Contract	plugin	var	RegionReservation.shown	public var shown: WindowId?
+WmCore	Contract	plugin	let	RegionReservation.width	public let width: Double
+WmCore	Contract	plugin	type	RegionStatus	public struct RegionStatus
+WmCore	Contract	plugin	init	RegionStatus.init	public init(open: Bool, selected: WindowId?, width: Double, reservedWidth: Double, maximized: Bool)
+WmCore	Contract	plugin	var	RegionStatus.maximized	public var maximized: Bool
+WmCore	Contract	plugin	var	RegionStatus.open	public var open: Bool
+WmCore	Contract	plugin	var	RegionStatus.reservedWidth	public var reservedWidth: Double
+WmCore	Contract	plugin	var	RegionStatus.selected	public var selected: WindowId?
+WmCore	Contract	plugin	var	RegionStatus.width	public var width: Double
 WmCore	Contract	plugin	type	TransitionEntry	public struct TransitionEntry
 WmCore	Contract	plugin	let	TransitionEntry.from	public let from: Box
 WmCore	Contract	plugin	let	TransitionEntry.id	public let id: WindowId
@@ -281,6 +341,7 @@ WmCore	Contract	plugin	let	WindowDecorationSnapshot.slideInFlight	public let sli
 WmCore	Contract	plugin	let	WindowDecorationSnapshot.slideProxyActive	public let slideProxyActive: Bool
 WmCore	Contract	plugin	let	WindowDecorationSnapshot.workspaceRouting	public let workspaceRouting: Int
 WmCore	Contract	plugin	let	WindowDecorationSnapshot.writesInFlight	public let writesInFlight: Bool
+WmCore	Contract	plugin	typealias	WindowLocations	public typealias WindowLocations = [WindowId: (monitor: MonitorId, index: Int)]
 WmCore	Contract	plugin	extension	WmPlugin	public extension WmPlugin
 WmCore	Contract	plugin	type	WmPlugin	public protocol WmPlugin: AnyObject
 WmCore	Contract	plugin	var	WmPlugin.commands	static var commands: [PluginCommandSpec]
@@ -336,6 +397,9 @@ WmCore	Model	plugin	init	ContentTransform.init	public init(scale: Double = 0, le
 WmCore	Model	plugin	var	ContentTransform.left	public var left: Double = 0
 WmCore	Model	plugin	var	ContentTransform.scale	public var scale: Double = 0
 WmCore	Model	plugin	var	ContentTransform.top	public var top: Double = 0
+WmCore	Model	plugin	type	DisplayIdentity	public struct DisplayIdentity: Hashable
+WmCore	Model	plugin	init	DisplayIdentity.init	public init(value: String)
+WmCore	Model	plugin	let	DisplayIdentity.value	public let value: String
 WmCore	Model	plugin	type	DisplayedPage	public struct DisplayedPage: Equatable, Codable
 WmCore	Model	plugin	var	DisplayedPage.anchorWindow	public var anchorWindow: WindowId
 WmCore	Model	plugin	var	DisplayedPage.columnCount	public var columnCount: Int
@@ -396,6 +460,7 @@ WmCore	Model	plugin	type	MonitorInfo	public struct MonitorInfo
 WmCore	Model	plugin	func	MonitorInfo.all	public static func all() -> [MonitorInfo]
 WmCore	Model	plugin	let	MonitorInfo.backingScale	public let backingScale: Double
 WmCore	Model	plugin	func	MonitorInfo.barTopReservation	public static func barTopReservation(nativeTopInset: Double, barHeight: Double) -> Double
+WmCore	Model	plugin	let	MonitorInfo.display	public let display: DisplayIdentity
 WmCore	Model	plugin	var	MonitorInfo.displayIdentity	public var displayIdentity: String
 WmCore	Model	plugin	let	MonitorInfo.frame	public let frame: Box
 WmCore	Model	plugin	let	MonitorInfo.id	public let id: MonitorId

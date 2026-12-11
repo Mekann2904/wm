@@ -4,14 +4,14 @@ import Foundation
 
 public typealias MonitorId = CGDirectDisplayID
 
-struct DisplayIdentity: Hashable {
-    let value: String
+public struct DisplayIdentity: Hashable {
+    public let value: String
 
     init(uuid: String?, runtime: MonitorId) {
         value = uuid.flatMap { UUID(uuidString: $0)?.uuidString } ?? "runtime:\(runtime)"
     }
 
-    init(value: String) {
+    public init(value: String) {
         self.value = value
     }
 }
@@ -24,7 +24,7 @@ public struct MonitorInfo {
     public let workArea: Box
     public let frame: Box
     public let backingScale: Double
-    let display: DisplayIdentity
+    public let display: DisplayIdentity
 
     public init(
         id: MonitorId,

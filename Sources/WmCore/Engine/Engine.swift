@@ -74,7 +74,7 @@ final class Engine {
     /// replaces it. It is made on first use because it needs the engine whole.
     lazy var panelController: PanelController = PanelController(engine: self, appIsRunning: appIsRunning)
     /// The region's owner: the kernel's own panel until a plugin's claim replaces it.
-    var region: any RegionOwner { panelController }
+    var region: any RegionExtension { panelController }
     /// Tells its observers the reserved region or its windows changed.
     let regionChanged = Observers()
     /// Every command a request may name; the daemon fills it once from the installed plugins.

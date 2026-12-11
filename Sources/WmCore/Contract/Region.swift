@@ -2,44 +2,68 @@ import Foundation
 
 /// What the layout needs to know about the reserved region: a value the owner answers, never
 /// state the kernel keeps. The side panel's dock is the build's reserved region.
-struct RegionReservation: Equatable {
+public struct RegionReservation: Equatable {
     /// The display the region is docked on.
-    let monitor: MonitorId
+    public let monitor: MonitorId
     /// The docked width, before the gap the layout leaves beside it.
-    let width: Double
+    public let width: Double
     /// The dock stands open, with or without a window in it.
-    let open: Bool
+    public let open: Bool
     /// The tiling area gives the region its width now: open, not maximized, and holding a window
     /// or waiting for one.
-    let reserves: Bool
+    public let reserves: Bool
     /// Maximized covers the tiling area instead of reserving it.
-    let maximized: Bool
+    public let maximized: Bool
     /// The slot's window, docked or parked.
-    let selected: WindowId?
+    public let selected: WindowId?
     /// The window shown in the region: the selected one while the dock is open.
-    var shown: WindowId? { open ? selected : nil }
+    public var shown: WindowId? { open ? selected : nil }
+
+    public init(
+        monitor: MonitorId, width: Double, open: Bool, reserves: Bool, maximized: Bool,
+        selected: WindowId?
+    ) {
+        self.monitor = monitor
+        self.width = width
+        self.open = open
+        self.reserves = reserves
+        self.maximized = maximized
+        self.selected = selected
+    }
 }
 
 /// What `status` reports of the region; nil when the build configures none.
-struct RegionStatus {
-    var open: Bool
-    var selected: WindowId?
-    var width: Double
-    var reservedWidth: Double
-    var maximized: Bool
+public struct RegionStatus {
+    public var open: Bool
+    public var selected: WindowId?
+    public var width: Double
+    public var reservedWidth: Double
+    public var maximized: Bool
+
+    public init(open: Bool, selected: WindowId?, width: Double, reservedWidth: Double, maximized: Bool) {
+        self.open = open
+        self.selected = selected
+        self.width = width
+        self.reservedWidth = reservedWidth
+        self.maximized = maximized
+    }
 }
 
 /// Where every window is placed when a pass runs: the owner asks the kernel, never keeps it.
-typealias WindowLocations = [WindowId: (monitor: MonitorId, index: Int)]
+public typealias WindowLocations = [WindowId: (monitor: MonitorId, index: Int)]
 
 /// The owner's state for one Space context: archived with the context and handed back
 /// untouched when the context is installed again. The kernel keeps it and never reads it.
-struct RegionContextState {
-    let encoded: Data
+public struct RegionContextState {
+    public let encoded: Data
+
+    public init(encoded: Data) {
+        self.encoded = encoded
+    }
 }
 
 /// What the owner does with a window the kernel just saw.
-enum RegionDisposition: Equatable {
+public enum RegionDisposition: Equatable {
     /// The kernel places it.
     case unowned
     /// The owner decides once the window's title is known: the kernel holds the window out of
@@ -50,12 +74,12 @@ enum RegionDisposition: Equatable {
 }
 
 /// What the user asks of the region: to open, to close, or to switch.
-enum RegionOpen {
+public enum RegionOpen {
     case on, off, toggle
 }
 
 /// What a fill of the region asks: the cover of the tiling area, set or toggled.
-enum RegionFill {
+public enum RegionFill {
     case on
     case off
     case toggle
@@ -64,7 +88,7 @@ enum RegionFill {
 /// The region's owner. Answers are pure and synchronous values; the kernel asks during its own
 /// passes and keeps nothing of the region but the value it was handed. The two writes are the
 /// routes other plugins use through the host.
-protocol RegionOwner: AnyObject {
+public protocol RegionExtension: AnyObject {
     /// The display the region is docked on; nil when it is docked on none.
     var regionMonitor: MonitorId? { get }
     /// The region as the layout composes it; nil while the owner keeps no state.

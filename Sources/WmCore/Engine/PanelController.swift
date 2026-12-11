@@ -8,7 +8,7 @@ enum PanelLoss: Equatable {
 
 /// The kernel's own side panel until the Panel plugin takes the region's claim: the slot
 /// policy, adoption, launch, recovery, the dock's frames and the strip's data, behind the
-/// `RegionOwner` port. It holds the panel's state; the engine holds none.
+/// `RegionExtension` port. It holds the panel's state; the engine holds none.
 final class PanelController {
     unowned let engine: Engine
 
@@ -1054,7 +1054,7 @@ final class PanelController {
     }
 }
 
-extension PanelController: RegionOwner {
+extension PanelController: RegionExtension {
     var regionMonitor: MonitorId? { regionReservation?.monitor }
 
     var regionReservation: RegionReservation? {

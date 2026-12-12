@@ -619,15 +619,42 @@ final class FrameApplier {
 
     private var constraints: [WindowId: AcceptedConstraint] = [:]
 
-    var probeFrames: (Set<WindowId>) -> [WindowId: Box] = AXKernel.windowServerFrames
-    var onWrite: ((WindowId, CFString, Box) -> Bool)?
+    /// The seams a suite stands in for the window server and the write: the frame probe, the
+    /// write and the result report. A lane reads one as it writes while a suite swaps it, so
+    /// every access goes through one lock and a read keeps the closure it answers.
+    private struct Seams {
+        var probeFrames: (Set<WindowId>) -> [WindowId: Box] = AXKernel.windowServerFrames
+        var onWrite: ((WindowId, CFString, Box) -> Bool)?
+        var onWriteResults: (([WindowRecord], [WindowRecord]) -> Void)?
+    }
+
+    private let seamLock = NSLock()
+    private var seams = Seams()
+
+    private func seam<T>(_ access: (inout Seams) -> T) -> T {
+        seamLock.lock()
+        defer { seamLock.unlock() }
+        return access(&seams)
+    }
+
+    var probeFrames: (Set<WindowId>) -> [WindowId: Box] {
+        get { seam { $0.probeFrames } }
+        set { seam { $0.probeFrames = newValue } }
+    }
+    var onWrite: ((WindowId, CFString, Box) -> Bool)? {
+        get { seam { $0.onWrite } }
+        set { seam { $0.onWrite = newValue } }
+    }
     var onFrameMismatch: ((WindowId, Box, Box) -> Void)?
 
     private var pendingEchoes: [WindowId: CFAbsoluteTime] = [:]
     private let echoLock = NSLock()
     private let echoDuration: Double = 0.35
 
-    var onWriteResults: (([WindowRecord], [WindowRecord]) -> Void)?
+    var onWriteResults: (([WindowRecord], [WindowRecord]) -> Void)? {
+        get { seam { $0.onWriteResults } }
+        set { seam { $0.onWriteResults = newValue } }
+    }
 
     init(applyFrame: ApplyFrame? = nil) {
         injectedApplyFrame = applyFrame
@@ -864,12 +891,12 @@ final class FrameApplier {
     }
 
     private func report(_ result: WriteResult, ticket: WriteTicket) {
-        guard let onWriteResults else { return }
+        guard let report = onWriteResults else { return }
         DispatchQueue.main.async {
             guard ticket.isValid else { return }
             switch result {
-            case .succeeded(let record): onWriteResults([record], [])
-            case .failed(let record): onWriteResults([], [record])
+            case .succeeded(let record): report([record], [])
+            case .failed(let record): report([], [record])
             }
         }
     }

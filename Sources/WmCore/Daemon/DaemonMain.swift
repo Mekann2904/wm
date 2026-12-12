@@ -251,7 +251,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
             guard let plugin = plugins.first(where: { $0.name == command.owner }) else {
                 return .failure("\(request.command): no plugin owns this command")
             }
-            return command.spec.run(plugin.plugin, args)
+            return command.spec.run(plugin.plugin, command.spec.arguments.accepted(args))
         }
         switch CoreCommand(rawValue: request.command) {
         case .status:

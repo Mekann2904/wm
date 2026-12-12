@@ -24,6 +24,22 @@ final class PanelCommandFixture: WmPlugin {
     ]
 }
 
+/// A plugin whose `panel` command writes down the words it ran with.
+final class PluginWordsFixture: WmPlugin {
+    private(set) var received: [[String]] = []
+
+    static let commands = [
+        PluginCommandSpec(usage: "panel <toggle|on|off|next|prev>", arguments: .oneWord(missing: "toggle")) { plugin, words in
+            (plugin as? PluginWordsFixture)?.received.append(words)
+            return .success()
+        }
+    ]
+
+    init(context: PluginContext) {}
+
+    func start() {}
+}
+
 final class WallpaperCommandFixture: WmPlugin {
     static let toggle = WallpaperCommandFixture.make("wallpaper:toggle", on: WallpaperCommandFixture.self) { _, _ in .success() }
     static let commands: [PluginCommandSpec] = [toggle]
@@ -239,6 +255,7 @@ extension SelfTest {
             (name: "both", daemon: BothModule.Feature.self, bar: BothModule.Feature.self),
             (name: "daemon", daemon: DaemonOnlyModule.Feature.self, bar: nil),
         ]
+        daemonHandsAPluginTheWordsOfItsRule()
         let halves = DaemonMain.halves(entries)
         check(
             halves.daemon.map(\.name) == ["both", "daemon"] && halves.names == ["solo", "both", "daemon"],
@@ -248,6 +265,38 @@ extension SelfTest {
             halves.daemon.first.map { ObjectIdentifier($0.type) } == ObjectIdentifier(BothModule.Feature.self)
                 && entries.filter { $0.bar != nil }.map(\.name) == ["solo", "both"],
             "an entry that declares both protocols supplies a daemon type and a bar type"
+        )
+    }
+
+    /// The daemon hands a plugin's command the words of its rule, because a socket client or a
+    /// chord reaches it without the command line's parser: a request that leaves out the word of
+    /// a command that takes at most one carries the rule's word, and one that breaks the rule is
+    /// refused before the plugin runs.
+    mutating func daemonHandsAPluginTheWordsOfItsRule() {
+        let monitor = Self.isolatedDisplay(949, x: 115_000)
+        let daemon = DaemonDelegate(
+            load: ConfigLoad(), configPath: "", plugins: [("panel", PluginWordsFixture.self, nil)], monitors: [monitor]
+        )
+        guard let plugin = daemon.plugins.first?.plugin as? PluginWordsFixture else {
+            return check(false, "the daemon builds the plugin")
+        }
+        var answer: Ipc.Response?
+        daemon.handlerBox.handler?(Ipc.Request(command: "panel", args: [])) { answer = $0 }
+        SelfTest.drainMainQueue()
+        check(
+            plugin.received == [["toggle"]] && answer?.ok == true,
+            "a socket request with no word reaches the plugin as toggle (\(plugin.received), \(String(describing: answer)))"
+        )
+        let chord = daemon.perform(Ipc.Request(command: "panel", args: []))
+        let word = daemon.perform(Ipc.Request(command: "panel", args: ["next"]))
+        check(
+            plugin.received == [["toggle"], ["toggle"], ["next"]] && chord.ok && word.ok,
+            "a chord's request with no word carries toggle as well, and a word passes as it is (\(plugin.received))"
+        )
+        let refused = daemon.perform(Ipc.Request(command: "panel", args: ["on", "off"]))
+        check(
+            plugin.received.count == 3 && refused.ok == false && refused.error == "panel takes one argument",
+            "a request with a second word is refused before the plugin runs (\(String(describing: refused.error)))"
         )
     }
 }

@@ -34,8 +34,10 @@ public extension WmPlugin {
 public struct PluginCommandSpec {
     public let usage: String
     public var name: String { usage.split(separator: " ").first.map(String.init) ?? usage }
-    /// How many words follow the name on a command line; the CLI refuses a line that breaks
-    /// the rule before it reaches the daemon.
+    /// How many words follow the name. The daemon judges every request under the rule, from a
+    /// command line, a bind, a chord or a socket client alike: one that breaks it is refused
+    /// before the command runs, and one that leaves out the word of `oneWord` carries it, so a
+    /// command runs with words that follow its rule.
     public let arguments: CommandArguments
     public let run: (any WmPlugin, [String]) -> Ipc.Response
     public let answersLater: ((any WmPlugin, [String], @escaping (Ipc.Response) -> Void) -> Void)?

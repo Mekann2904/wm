@@ -19,7 +19,8 @@ public enum CommandArguments: Equatable {
         }
     }
 
-    /// The words the daemon receives for `words`.
+    /// The words a command runs with for `words`: those the request brought, or the rule's where
+    /// it left its only one out.
     func accepted(_ words: [String]) -> [String] {
         switch self {
         case .noWords: return []

@@ -352,6 +352,58 @@ extension SelfTest {
         )
     }
 
+    /// The region's widths per display are the kernel's to keep, under the names the state file
+    /// had before the region had an owner: a boot without an owner loads them and saves them
+    /// again, the next owner reads what the file held, and what an owner sets is what is saved.
+    mutating func regionWidthsAreTheKernelsToKeep() {
+        let monitor = Self.isolatedDisplay(932, x: 932_000)
+        func boot() -> Engine {
+            let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+            engine.activeSpaceID = 7
+            engine.spaceOfDisplay = [monitor.id: 7]
+            engine.stateWriter = StateWriter { _ in true }
+            return engine
+        }
+        let first = boot()
+        let owner = Self.claimScriptedRegion(first, monitor: monitor.id, width: 250, open: false)!
+        owner.source?.setRegionWidth(380, on: monitor.display)
+        let saved = first.snapshotForPersistence()
+        check(
+            saved.monitors.first?.panelWidth == 380 && saved.panelWidthsByDisplay?.values.sorted() == [380],
+            "the width an owner sets is in the snapshot, per monitor and by display"
+        )
+
+        let vacant = boot()
+        check(vacant.restore(from: saved), "a boot without an owner restores the snapshot")
+        let resaved = vacant.snapshotForPersistence()
+        check(
+            resaved.panelWidthsByDisplay == saved.panelWidthsByDisplay && resaved.monitors.first?.panelWidth == 380,
+            "a boot without an owner saves the widths the file held"
+        )
+
+        // A file from before the widths were kept by display holds one per monitor only.
+        var legacy = saved
+        legacy.panelWidthsByDisplay = nil
+        let old = boot()
+        check(
+            old.restore(from: legacy) && old.regionWidthsByDisplay[monitor.display] == 380,
+            "a file that holds the width per monitor only restores it too"
+        )
+
+        let second = boot()
+        check(second.restore(from: saved), "a second boot restores the snapshot")
+        let heir = Self.claimScriptedRegion(second, monitor: monitor.id, width: 250, open: false)!
+        check(heir.source?.regionWidth(on: monitor.display) == 380, "the next owner reads the width the file held")
+        heir.source?.setRegionWidth(410, on: monitor.display)
+        check(second.snapshotForPersistence().monitors.first?.panelWidth == 410, "what the owner sets is what the file holds")
+        heir.source?.setRegionWidth(nil, on: monitor.display)
+        check(
+            second.snapshotForPersistence().monitors.first?.panelWidth == nil
+                && second.snapshotForPersistence().panelWidthsByDisplay == nil,
+            "an owner that forgets the width leaves none in the file"
+        )
+    }
+
     /// The shutdown restores are asked once, while the owner still runs: after it resigns the
     /// kernel restores from the plan, and a kernel that never asked restores nothing.
     mutating func regionRestorePlanOutlivesItsOwner() {

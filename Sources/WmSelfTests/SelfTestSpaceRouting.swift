@@ -128,11 +128,11 @@ extension SelfTest {
             let source = engine.store.activeWorkspace(for: monitor.id)!
             source.state = WorkspaceState(columns: [[record.windowID]], focused: record.windowID)
             let original = source.state
-            Self.scriptedRegion(of: engine).widthsByDisplay[monitor.display] = 300
+            engine.regionWidthsByDisplay[monitor.display] = 300
             if resize { engine.changes.beginResize(record.windowID) }
             else { engine.changes.beginDrag(record.windowID) }
             source.state.columns = []
-            Self.scriptedRegion(of: engine).widthsByDisplay[monitor.display] = 160
+            engine.regionWidthsByDisplay[monitor.display] = 160
             engine.commitSpaceChange(to: 8, on: monitor.id)
             check(!engine.changes.hasActiveDrags, "native switch cancels armed drag and resize state")
             check(source.state == original, "hibernation restores the gesture's origin before saving it")
@@ -142,7 +142,7 @@ extension SelfTest {
             check(incoming.state.viewport == 42, "late gesture cancellation cannot restore outgoing state into incoming workspace")
             engine.commitSpaceChange(to: 7, on: monitor.id)
             check(engine.store.activeWorkspace(for: monitor.id) === source && source.state == original, "return restores a complete model, not a lifted-out preview")
-            if resize { check(Self.scriptedRegion(of: engine).widthsByDisplay[monitor.display] == 300, "resize cancellation restores the width archived with the context") }
+            if resize { check(engine.regionWidthsByDisplay[monitor.display] == 300, "resize cancellation restores the width archived with the context") }
         }
     }
 

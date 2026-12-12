@@ -117,6 +117,7 @@ flake は同じ関数の薄い入口にする。`lib.mkProfile`、`packages.<sys
 2. kernel に残すのは所有判定と予約領域の合成、layout と focus の整合性。`Engine.isOwned` の一貫性を維持する。panel の launch、retry、設定キー、strip の描画を「一般的な名前」にして kernel へ残さない。`EnginePanel` だけでなく focus、publication、recovery、overview status、`WindowChangeInterpreter` にある panel の直接参照を列挙して消す。
 3. `plugins/Panel` が slot 方針、`SidePanelButtonController`、購読、`panel` command を所有する。既定/Personal では既存の `panel` command と `[panel]` / `[panel.app.*]` の設定・順序を保存。既存形式は plugin schema の明示 alias として読む。`Ipc.coreCommandNames` から moved-name 扱いへ移し、bare は `panel` を終了 2 で拒否。これは `5065990` の bare/部分選択に対する**意図的な仕様変更**。panel を使う部分選択には `Panel` を足す移行例を出す。Panel があるが構成 slot が空なら observer/timer/panel を始動しない。reload で slot が空↔非空になる経路も扱う。
 4. 永続化は `StatePersistence` の `panelWidthsByDisplay` / `panelWidth` など実際の旧フィールドを全列挙し、既存モニター状態から panel が管理する形式へ冪等に取り込む。旧ファイルを壊す前に読める版を保存し、移行や書き込みの途中で落ちても再実行できるようにする。panel 未選択の起動で設定や幅を捨てない。`status` の既存 consumer が読む項目には既定/Personal で互換値を返す。bare の不在表現を固定する。
+   実装決定（U07c）: 幅は panel へ引き取らせず、kernel が display 単位で保持する (`Engine.regionWidthsByDisplay`)。owner は `RegionSource` から読み書きだけを行い、状態 file の旧 key 名 `panelWidthsByDisplay` / `panelWidth` はそのまま読み書きする。よって移行・backup は不要で、Panel 未選択の起動でも同じ値をそのまま保存し、旧版へ戻しても現在の幅を読める。列数 `visibleColumnsByDisplay` と同じ扱い。
 
 **完了**：無/標準/別実装で同じ kernel をビルド。bare では strip のシンボル・起動・画面購読なし、`tools/boot-list.tsv` の現行 panel 例外 5 行は実際に不要になる。標準では復元、複数 display、格納/最大化、フォーカス、異常終了後の再採用、再試行打切りを確認。fixture は WmCore のみで予約・解放でき、破棄後の予約は layout に残らない。`tests/runtime-panel.sh` の実機項目は同意済みの隔離セッションで行い、日常利用中の daemon で自動実行しない。
 

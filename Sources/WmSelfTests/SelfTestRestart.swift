@@ -637,10 +637,10 @@ extension SelfTest {
         before.focusedWindowID = nil
         before.setColumns(.count(4), monitorID: retired.id)
         _ = Self.claimScriptedRegion(before, monitor: retired.id, width: 600, open: false)
-        Self.scriptedRegion(of: before).widthsByDisplay[retired.display] = 600
+        Self.scriptedRegion(of: before).source?.setRegionWidth(600, on: retired.display)
         check(
             before.visibleColumns(on: retired.id) == 4
-                && near(Self.scriptedRegion(of: before).widthsByDisplay[retired.display] ?? 0, 600),
+                && near(before.regionWidthsByDisplay[retired.display] ?? 0, 600),
             "fixture: the retiring display carries its density and its owner's width"
         )
 
@@ -681,7 +681,7 @@ extension SelfTest {
             "the restart reclaim keeps the column count the display had"
         )
         check(
-            near(Self.scriptedRegion(of: after).widthsByDisplay[returned.display] ?? 0, 600),
+            near(after.regionWidthsByDisplay[returned.display] ?? 0, 600),
             "the restart reclaim keeps the width the owner kept for the display"
         )
         FocusController.cancelPendingFocus()

@@ -52,7 +52,7 @@ extension SelfTest {
         engine.pins.add(pins)
         engine.focusedWindowID = first.windowID
         _ = Self.claimScriptedRegion(engine, monitor: monitor.id, width: 300, open: false)
-        Self.scriptedRegion(of: engine).widthsByDisplay[monitor.display] = 300
+        engine.regionWidthsByDisplay[monitor.display] = 300
         let outgoing = engine.beginTransition(kind: .cover, on: monitor.id) { _ in }
         engine.work(on: monitor.id).pan.pending = true
         engine.work(on: monitor.id).pan.monitorID = monitor.id
@@ -77,7 +77,7 @@ extension SelfTest {
         let secondWorkspace = secondStore.activeWorkspace(for: monitor.id)!
         secondWorkspace.state = WorkspaceState(columns: [[second.windowID]], focused: second.windowID)
         engine.focusedWindowID = second.windowID
-        Self.scriptedRegion(of: engine).widthsByDisplay[monitor.display] = 220
+        engine.regionWidthsByDisplay[monitor.display] = 220
 
         engine.commitSpaceChange(to: 7)
         check(engine.store.activeWorkspace(for: monitor.id) === originalWorkspace, "return restores the exact original workspace object")
@@ -86,7 +86,7 @@ extension SelfTest {
         check(engine.focusedWindowID == first.windowID, "return restores original focus")
         check(engine.layoutPin(monitor: monitor.id, workspaceIndex: engine.store.activeWorkspaceIndex(for: monitor.id))?.solitary == true,
               "return preserves a pin the provider keys by the workspace object")
-        check(Self.scriptedRegion(of: engine).widthsByDisplay[monitor.display] == 300, "return restores the width archived with the context")
+        check(engine.regionWidthsByDisplay[monitor.display] == 300, "return restores the width archived with the context")
         check(engine.spaceContexts[secondKey]?.workspaces.workspaces.contains { $0 === secondWorkspace } == true, "return hibernates the second display context under its owning key")
 
         engine.commitSpaceChange(to: 8)

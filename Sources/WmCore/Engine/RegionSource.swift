@@ -260,4 +260,13 @@ final class KernelRegionSource: RegionSource {
         guard live else { return drop("commit") }
         queue(.commit)
     }
+
+    func regionWidth(on display: DisplayIdentity) -> Double? {
+        engine.regionWidthsByDisplay[display]
+    }
+
+    func setRegionWidth(_ width: Double?, on display: DisplayIdentity) {
+        guard live else { return drop("setRegionWidth") }
+        engine.regionWidthsByDisplay[display] = width
+    }
 }

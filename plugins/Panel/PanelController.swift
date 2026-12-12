@@ -28,7 +28,6 @@ final class PanelController {
     var panelRefillDeadline: AnyObject?
     var panelDestroyGraces: [WindowId: AnyObject] = [:]
     var panelLaunchAttempts: Int = 0
-    var panelWidthsByDisplay: [DisplayIdentity: Double] = [:]
     var panelMaximized: Bool = false
 
     init(source: any RegionSource, config: @escaping () -> Config,
@@ -107,7 +106,7 @@ final class PanelController {
     }
 
     func panelWidth(for monitor: MonitorInfo) -> Double {
-        if let saved = panelWidthsByDisplay[monitor.display] {
+        if let saved = source.regionWidth(on: monitor.display) {
             return Self.clampedPanelWidth(saved, workAreaWidth: monitor.workArea.width)
         }
         return Self.panelEffectiveWidth(
@@ -408,8 +407,8 @@ final class PanelController {
 
     func resizeBegan(_ id: WindowId) -> (() -> Void)? {
         guard let monitor = panelMonitor() else { return nil }
-        let width = panelWidthsByDisplay[monitor.display]
-        return { [weak self] in self?.panelWidthsByDisplay[monitor.display] = width }
+        let width = source.regionWidth(on: monitor.display)
+        return { [weak self] in self?.source.setRegionWidth(width, on: monitor.display) }
     }
 
     func resizePreviewed(_ id: WindowId) {
@@ -439,13 +438,12 @@ final class PanelController {
 
     private struct Context: Codable {
         var panel: PanelState?
-        var width: Double?
         var maximized: Bool
     }
 
     /// The owner's state for a context, encoded. The tests build one to install.
-    static func contextState(panel: PanelState?, width: Double?, maximized: Bool) -> RegionContextState? {
-        let context = Context(panel: panel, width: width, maximized: maximized)
+    static func contextState(panel: PanelState?, maximized: Bool) -> RegionContextState? {
+        let context = Context(panel: panel, maximized: maximized)
         guard let encoded = try? JSONEncoder().encode(context) else { return nil }
         return RegionContextState(encoded: encoded)
     }
@@ -456,37 +454,15 @@ final class PanelController {
 
     func contextWillArchive(on monitor: MonitorId) -> RegionContextState? {
         let docked = monitor == panelMonitor()?.id
-        return Self.contextState(
-            panel: docked ? panel : nil,
-            width: source.monitor(with: monitor).flatMap { panelWidthsByDisplay[$0.display] },
-            maximized: docked && panelMaximized
-        )
+        return Self.contextState(panel: docked ? panel : nil, maximized: docked && panelMaximized)
     }
 
     func contextWithoutWindows(on display: DisplayIdentity?) -> RegionContextState? {
-        Self.contextState(panel: nil, width: display.flatMap { panelWidthsByDisplay[$0] }, maximized: false)
-    }
-
-    func archivedWidth(in state: RegionContextState?) -> Double? {
-        decode(state)?.width
+        Self.contextState(panel: nil, maximized: false)
     }
 
     func archivedWindows(in state: RegionContextState?) -> [WindowId] {
         decode(state)?.panel.map { Array($0.windows.values) } ?? []
-    }
-
-    var widthsByDisplay: [DisplayIdentity: Double] {
-        panelWidthsByDisplay
-    }
-
-    func restoreWidths(_ widths: [DisplayIdentity: Double]) {
-        for (display, width) in widths {
-            panelWidthsByDisplay[display] = width
-        }
-    }
-
-    func restoreWidth(_ width: Double, for display: DisplayIdentity) {
-        panelWidthsByDisplay[display] = width
     }
 
     func shutdownRestore(on monitor: MonitorInfo) -> (frame: Box, windows: [WindowId])? {
@@ -496,9 +472,6 @@ final class PanelController {
 
     func contextInstalled(_ state: RegionContextState?, on monitor: MonitorId, surviving: (WindowId) -> Bool) {
         let context = decode(state)
-        if let display = source.monitor(with: monitor)?.display {
-            panelWidthsByDisplay[display] = context?.width
-        }
         guard monitor == panelMonitor()?.id else { return }
         let wasOpen = panel?.open == true
         panel = context?.panel
@@ -730,7 +703,7 @@ final class PanelController {
             workAreaWidth: monitor.workArea.width
         )
         guard abs(width - panelWidth(for: monitor)) > 0.5 else { return }
-        panelWidthsByDisplay[monitor.display] = width
+        source.setRegionWidth(width, on: monitor.display)
         source.relayoutAll(animated: false)
         source.applyFrame(record.windowID, panelFrame(for: monitor))
     }
@@ -748,7 +721,7 @@ final class PanelController {
             return
         }
         panelLog("boundary resize delta=\(delta) width=\(width)")
-        panelWidthsByDisplay[monitor.display] = width
+        source.setRegionWidth(width, on: monitor.display)
         if let id = panelSelectedWindow() {
             source.applyFrame(id, panelFrame(for: monitor))
         }
@@ -766,7 +739,7 @@ final class PanelController {
             workAreaWidth: monitor.workArea.width
         )
         guard abs(width - panelWidth(for: monitor)) > 0.5 else { return }
-        panelWidthsByDisplay[monitor.display] = width
+        source.setRegionWidth(width, on: monitor.display)
         source.relayoutAll(animated: false)
     }
 
@@ -786,7 +759,7 @@ final class PanelController {
             return
         }
         panelLog("resize id=\(id) width=\(width)")
-        panelWidthsByDisplay[monitor.display] = width
+        source.setRegionWidth(width, on: monitor.display)
         source.applyFrame(id, panelFrame(for: monitor))
         source.relayoutAll(animated: false)
         source.regionChanged()

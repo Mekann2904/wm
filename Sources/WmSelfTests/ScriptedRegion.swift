@@ -67,14 +67,15 @@ public final class ScriptedRegion: RegionExtension {
         if let source { onSettle?(source) }
     }
 
-    /// The widths go back to what they were when the gesture began, as a dock puts its saved
-    /// width back before each preview.
+    /// Puts the region's width back before each preview of the gesture, as a dock does with its
+    /// saved width; the kernel runs the restore when the gesture is cancelled.
     public func resizeBegan(_ id: WindowId) -> (() -> Void)? {
         restoresArmed += 1
-        let before = widthsByDisplay
+        let display = source?.monitors.first { $0.id == regionMonitor }?.display
+        let before = display.flatMap { source?.regionWidth(on: $0) }
         return { [self] in
             restoresRun += 1
-            widthsByDisplay = before
+            if let display, let before, let source { source.setRegionWidth(before, on: display) }
         }
     }
 
@@ -85,65 +86,25 @@ public final class ScriptedRegion: RegionExtension {
         focusKey
     }
 
-    /// The width the owner keeps per display. It goes into the context the kernel archives
-    /// and comes back with the context the kernel installs, as a dock's saved width does.
-    public var widthsByDisplay: [DisplayIdentity: Double] = [:]
-    /// The last state the kernel installed on each display.
-    public private(set) var installed: [MonitorId: RegionContextState] = [:]
     /// The displays the kernel asked a shutdown restore for.
     public private(set) var shutdownAsks: [MonitorId] = []
 
-    public func width(for monitor: MonitorInfo) -> Double? {
-        widthsByDisplay[monitor.display]
-    }
-
-    private func display(of monitor: MonitorId) -> DisplayIdentity? {
-        source?.monitors.first { $0.id == monitor }?.display
-    }
-
     /// What the owner keeps with a context, as it encodes it.
     private struct Kept: Codable {
-        var width: Double?
         var windows: [WindowId] = []
     }
 
-    /// A context state of this owner holding `windows` and `width`, for a test to file away.
-    public static func contextState(windows: [WindowId], width: Double? = nil) -> RegionContextState {
-        RegionContextState(encoded: (try? JSONEncoder().encode(Kept(width: width, windows: windows))) ?? Data("{}".utf8))
+    /// A context state of this owner holding `windows`, for a test to file away.
+    public static func contextState(windows: [WindowId]) -> RegionContextState {
+        RegionContextState(encoded: (try? JSONEncoder().encode(Kept(windows: windows))) ?? Data("{}".utf8))
     }
 
     private static func kept(_ state: RegionContextState?) -> Kept? {
         state.flatMap { try? JSONDecoder().decode(Kept.self, from: $0.encoded) }
     }
 
-    public func contextWillArchive(on monitor: MonitorId) -> RegionContextState? {
-        display(of: monitor).flatMap { widthsByDisplay[$0] }.map { Self.contextState(windows: [], width: $0) }
-    }
-
-    public func contextWithoutWindows(on display: DisplayIdentity?) -> RegionContextState? {
-        display.flatMap { widthsByDisplay[$0] }.map { Self.contextState(windows: [], width: $0) }
-    }
-
-    public func contextInstalled(_ state: RegionContextState?, on monitor: MonitorId, surviving: (WindowId) -> Bool) {
-        if let state { installed[monitor] = state }
-        guard let display = display(of: monitor) else { return }
-        widthsByDisplay[display] = archivedWidth(in: state)
-    }
-
-    public func archivedWidth(in state: RegionContextState?) -> Double? {
-        Self.kept(state)?.width
-    }
-
     public func archivedWindows(in state: RegionContextState?) -> [WindowId] {
         Self.kept(state)?.windows ?? []
-    }
-
-    public func restoreWidths(_ widths: [DisplayIdentity: Double]) {
-        widthsByDisplay.merge(widths) { _, kept in kept }
-    }
-
-    public func restoreWidth(_ width: Double, for display: DisplayIdentity) {
-        widthsByDisplay[display] = width
     }
 
     public func shutdownRestore(on monitor: MonitorInfo) -> (frame: Box, windows: [WindowId])? {

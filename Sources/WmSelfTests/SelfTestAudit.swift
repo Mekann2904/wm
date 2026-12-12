@@ -259,6 +259,7 @@ extension SelfTest {
             pinnedPlacements: [:],
             floatingDispositions: [:],
             region: panel.isEmpty ? nil : ScriptedRegion.contextState(windows: Array(panel.values)),
+            regionWidth: nil,
             ownedWindows: []
         )
     }

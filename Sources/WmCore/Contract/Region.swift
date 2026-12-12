@@ -166,6 +166,13 @@ public protocol RegionSource: AnyObject {
     var regionChanges: Observers { get }
     /// The configuration the kernel runs with, current whenever the kernel asks the owner.
     var configuration: Config { get }
+
+    /// The width the kernel keeps for the region on `display`: the one the owner last set, or
+    /// the one the state file held.
+    func regionWidth(on display: DisplayIdentity) -> Double?
+    /// Keeps `width` for the region on `display`, or forgets it: the state file holds it, so it
+    /// stands a restart and a boot without an owner.
+    func setRegionWidth(_ width: Double?, on display: DisplayIdentity)
 }
 
 public extension RegionSource {
@@ -234,16 +241,9 @@ public protocol RegionExtension: AnyObject {
     /// when the context was archived or hibernated, nil when it never had one. `surviving`
     /// tells whether the kernel knows a window of it in this context.
     func contextInstalled(_ state: RegionContextState?, on monitor: MonitorId, surviving: (WindowId) -> Bool)
-    /// The width the owner archived with a context, and the windows of it: what the kernel's
-    /// state file holds and restores on the owner's behalf.
-    func archivedWidth(in state: RegionContextState?) -> Double?
+    /// The windows of the context the owner archived as `state`: what the kernel puts back
+    /// when the daemon stops.
     func archivedWindows(in state: RegionContextState?) -> [WindowId]
-    /// The width the owner keeps per display, for the kernel's state file to hold.
-    var widthsByDisplay: [DisplayIdentity: Double] { get }
-    /// The state file held widths by display identity, and one for a monitor's context: the
-    /// owner takes them.
-    func restoreWidths(_ widths: [DisplayIdentity: Double])
-    func restoreWidth(_ width: Double, for display: DisplayIdentity)
     /// What the owner's windows of the current context on `monitor` take when the daemon
     /// stops, instead of their parked frame; nil when it keeps no region there.
     func shutdownRestore(on monitor: MonitorInfo) -> (frame: Box, windows: [WindowId])?
@@ -322,17 +322,9 @@ public extension RegionExtension {
         nil
     }
     public func contextInstalled(_ state: RegionContextState?, on monitor: MonitorId, surviving: (WindowId) -> Bool) {}
-    public func archivedWidth(in state: RegionContextState?) -> Double? {
-        nil
-    }
     public func archivedWindows(in state: RegionContextState?) -> [WindowId] {
         []
     }
-    public var widthsByDisplay: [DisplayIdentity: Double] {
-        [:]
-    }
-    public func restoreWidths(_ widths: [DisplayIdentity: Double]) {}
-    public func restoreWidth(_ width: Double, for display: DisplayIdentity) {}
     public func shutdownRestore(on monitor: MonitorInfo) -> (frame: Box, windows: [WindowId])? {
         nil
     }

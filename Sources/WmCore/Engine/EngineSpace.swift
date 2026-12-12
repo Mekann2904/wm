@@ -27,6 +27,8 @@ extension Engine {
         let pinnedPlacements: [WindowId: PinnedPlacement]
         let floatingDispositions: [WindowId: StatePersistence.FloatingDisposition]
         let region: RegionContextState?
+        /// The reserved region's width in this context; nil when the context keeps none.
+        let regionWidth: Double?
         /// The region owner's windows of this context: bookkeeping, so the context's windows are whole.
         let ownedWindows: Set<WindowId>
 
@@ -248,6 +250,7 @@ extension Engine {
                 return (id, mode.flatMap(StatePersistence.FloatingDisposition.init(tilingMode:)) ?? .naturallyFloating)
             }),
             region: region.contextWillArchive(on: monitor),
+            regionWidth: store.monitor(with: monitor).flatMap { regionWidthsByDisplay[$0.display] },
             ownedWindows: region.regionWindows
         )
     }
@@ -316,6 +319,9 @@ extension Engine {
         region.contextInstalled(box?.region, on: monitor) { id in
             catalog.records[id].map { windowBelongsToContext($0, on: monitor) } ?? false
         }
+        if let display = store.monitor(with: monitor)?.display {
+            regionWidthsByDisplay[display] = box?.regionWidth
+        }
         focusedWindowID = survivingFocus ?? box?.focusedWindowID.flatMap { id in
             guard let record = catalog.records[id], windowBelongsToContext(record, on: monitor) else { return nil }
             return id
@@ -343,6 +349,7 @@ extension Engine {
             }),
             floatingDispositions: reclaimed.dispositions,
             region: region.contextWithoutWindows(on: monitor.display),
+            regionWidth: regionWidthsByDisplay[monitor.display],
             ownedWindows: []
         ), for: monitor.id)
         relayout(monitor: monitor, animated: false)
@@ -432,6 +439,7 @@ extension Engine {
                 pinnedPlacements: box.pinnedPlacements.filter { !members.contains($0.key) },
                 floatingDispositions: box.floatingDispositions.filter { !members.contains($0.key) },
                 region: box.region,
+                regionWidth: box.regionWidth,
                 ownedWindows: box.ownedWindows
             )
         }

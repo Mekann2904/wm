@@ -99,6 +99,11 @@ final class Engine {
     public internal(set) var overviewOpenMonitorID: MonitorId?
 
     var visibleColumnsByDisplay: [DisplayIdentity: Int] = [:]
+    /// The reserved region's width per display: what its owner last set, and what the state file
+    /// holds under the names `panelWidthsByDisplay` and `panelWidth` it had before the region
+    /// had an owner. The kernel keeps the value and reads none of it: the owner says what a
+    /// missing width means.
+    var regionWidthsByDisplay: [DisplayIdentity: Double] = [:]
 
     func visibleColumns(for display: DisplayIdentity?) -> Int {
         max(display.flatMap { visibleColumnsByDisplay[$0] } ?? config.visibleColumns, 1)

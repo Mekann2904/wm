@@ -370,6 +370,7 @@ public struct SelfTest {
         test.regionFocusIsNotStolen()
         test.sidePanelButtonGeometry()
         test.regionRestorePlanOutlivesItsOwner()
+        test.regionWidthsAreTheKernelsToKeep()
         test.barSuites()
         test.spaceSightMembershipRules()
         test.spaceContextRoundTrip()

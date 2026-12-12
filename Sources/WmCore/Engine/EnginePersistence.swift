@@ -172,7 +172,7 @@ extension Engine {
                     activeWorkspaceID: activeID,
                     workspaces: workspaces,
                     pinned: pinned,
-                    panelWidth: region.widthsByDisplay[monitor.display],
+                    panelWidth: regionWidthsByDisplay[monitor.display],
                     displayUUID: monitor.uuid,
                     nativeSpaceID: spaceOfDisplay[monitor.id] ?? (store.monitors.count == 1 ? activeSpaceID : nil),
                     windowServerSession: nativeSpaceSession,
@@ -228,7 +228,7 @@ extension Engine {
                 }
                 inactive.append(.init(monitorID: key.monitor,
                     activeWorkspaceID: dormantActiveID,
-                    workspaces: keptWorkspaces, pinned: pinned, panelWidth: region.archivedWidth(in: box.region),
+                    workspaces: keptWorkspaces, pinned: pinned, panelWidth: box.regionWidth,
                     displayUUID: key.uuid, nativeSpaceID: key.space, windowServerSession: nativeSpaceSession,
                     monitorFrame: box.monitorFrame,
                     visibleColumns: visibleColumns(for: key.display)))
@@ -255,7 +255,7 @@ extension Engine {
             focusedWindowID: savedFocus,
             inactiveMonitors: inactive.isEmpty ? nil : inactive,
             visibleColumnsByDisplay: Self.displayKeyed(visibleColumnsByDisplay),
-            panelWidthsByDisplay: Self.displayKeyed(region.widthsByDisplay)
+            panelWidthsByDisplay: Self.displayKeyed(regionWidthsByDisplay)
         )
     }
 
@@ -397,7 +397,9 @@ extension Engine {
             }),
             floatingDispositions: Dictionary(uniqueKeysWithValues: placements.map { ($0.id, $0.disposition) }),
             region: region.contextWithoutWindows(on: saved.displayUUID.map(DisplayIdentity.init(value:))),
-            ownedWindows: [])
+            regionWidth: saved.panelWidth,
+            ownedWindows: []
+        )
         return true
     }
 
@@ -490,9 +492,9 @@ extension Engine {
         for (identity, density) in snapshot.visibleColumnsByDisplay ?? [:] {
             visibleColumnsByDisplay[DisplayIdentity(value: identity)] = density
         }
-        region.restoreWidths((snapshot.panelWidthsByDisplay ?? [:]).reduce(into: [:]) {
-            $0[DisplayIdentity(value: $1.key)] = $1.value
-        })
+        for (identity, width) in snapshot.panelWidthsByDisplay ?? [:] {
+            regionWidthsByDisplay[DisplayIdentity(value: identity)] = width
+        }
         catalog.refresh()
         let savedContexts = snapshot.monitors + (snapshot.inactiveMonitors ?? [])
         for saved in savedContexts where nativeSpaceSession != nil && saved.windowServerSession == nativeSpaceSession {
@@ -526,7 +528,7 @@ extension Engine {
                 Box(x: frame.x + dx, y: frame.y + dy, width: frame.width, height: frame.height)
             }
             if let width = monitorSnapshot.panelWidth {
-                region.restoreWidth(width, for: monitor.display)
+                regionWidthsByDisplay[monitor.display] = width
             }
 
             let plan = Engine.restorePlan(monitor: monitorSnapshot, sighted: sighted, awaitingAX: awaitingAX, policy: modelPolicy(on: monitor.id)) { id in

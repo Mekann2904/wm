@@ -557,7 +557,7 @@ func panelContextRoundTrips(_ test: inout SelfTest) {
     fixture.newcomer(record)
     controller.setPanel(.on)
     let width = controller.panelWidth(for: display)
-    controller.panelWidthsByDisplay[display.display] = width + 100
+    fixture.setRegionWidth(width + 100, for: display)
 
     let archived = fixture.archiveContext(of: display.id)
     controller.setPanel(.off)
@@ -2162,7 +2162,7 @@ func panelCloseBudgetResetsOnASpaceRestore(_ test: inout SelfTest) {
     let restored = WindowId(704)
     fixture.register(budgetWindow(704))
     fixture.restoreContext(on: monitor, region: PanelController.contextState(
-        panel: PanelState(windows: [0: restored], selected: 0, open: true), width: nil, maximized: false), focusing: nil)
+        panel: PanelState(windows: [0: restored], selected: 0, open: true), maximized: false), focusing: nil)
     test.check(
         controller.panel?.open == true && controller.panel?.windows[0] == restored,
         "the Space restore opens the dock with its window"
@@ -2281,7 +2281,7 @@ func panelCloseBudgetSpaceRestoreDropsAMark(_ test: inout SelfTest) {
     controller.panel?.windows[0] = nil
     fixture.register(budgetWindow(940))
     fixture.restoreContext(on: monitor, region: PanelController.contextState(
-        panel: PanelState(windows: [0: id], selected: 0, open: true), width: nil, maximized: false), focusing: nil)
+        panel: PanelState(windows: [0: id], selected: 0, open: true), maximized: false), focusing: nil)
     test.check(
         controller.panel?.windows[0] == id,
         "the Space restore reinstates the recycled id"
@@ -2815,7 +2815,7 @@ func panelUserResizeIsRemembered(_ test: inout SelfTest) {
 
     let snapshot = fixture.snapshotForPersistence()
     test.check(
-        test.near(fixture.persistedState().panelWidths[0] ?? 0, 160),
+        test.near(fixture.persistedState().regionWidths[0] ?? 0, 160),
         "the resized width is carried in the snapshot"
     )
     test.check(fixture.persistedState().valid, "snapshot with a panel width stays valid")
@@ -2880,7 +2880,7 @@ func panelSavedWidthFitsTheCurrentWorkArea(_ test: inout SelfTest) {
     )
     let snapshot = fixture.snapshotForPersistence()
     test.check(
-        test.near(fixture.persistedState().panelWidths[0] ?? 0, 2064) && fixture.persistedState().valid,
+        test.near(fixture.persistedState().regionWidths[0] ?? 0, 2064) && fixture.persistedState().valid,
         "state.json carries the width the user dragged"
     )
 
@@ -3092,7 +3092,7 @@ func panelUserResizePreviewsLive(_ test: inout SelfTest) {
         "the release re-glues the docked window at the final width"
     )
     test.check(
-        test.near(fixture.persistedState().panelWidths[0] ?? 0, 400),
+        test.near(fixture.persistedState().regionWidths[0] ?? 0, 400),
         "the final width persists (live ticks never wrote state)"
     )
 }
@@ -3160,14 +3160,14 @@ func panelBoundarySplitterWorksFromTilingSide(_ test: inout SelfTest) {
         "the dock re-glues to the moving boundary live (one splitter from both sides)"
     )
 
-    controller.panelWidthsByDisplay[monitor.display] = nil
+    fixture.setRegionWidth(nil, for: monitor)
     fixture.applyUserResize( WindowId(1), live: false)
     test.check(
         test.near(controller.panelWidth(for: monitor), 200),
         "the release saves the interpreted boundary width"
     )
     test.check(
-        test.near(fixture.persistedState().panelWidths[0] ?? 0, 200),
+        test.near(fixture.persistedState().regionWidths[0] ?? 0, 200),
         "the boundary resize persists like a dock-side resize"
     )
 
@@ -3269,7 +3269,7 @@ func cornerResizeMovesBothAxes(_ test: inout SelfTest) {
     )
 
     SelfTest.restore(origin, to: workspace)
-    controller.panelWidthsByDisplay[monitor.display] = nil
+    fixture.setRegionWidth(nil, for: monitor)
     fixture.applyUserResize( WindowId(1), live: false)
     test.check(
         test.near(controller.panelWidth(for: monitor), 220)
@@ -3277,7 +3277,7 @@ func cornerResizeMovesBothAxes(_ test: inout SelfTest) {
         "release: both the dock width and the row split land together"
     )
     test.check(
-        test.near(fixture.persistedState().panelWidths[0] ?? 0, 220),
+        test.near(fixture.persistedState().regionWidths[0] ?? 0, 220),
         "release: the corner-driven boundary width persists"
     )
 }
@@ -3902,7 +3902,7 @@ func panelWidthReturnsToTheConfiguredOne(_ test: inout SelfTest) {
     fixture.spaceOfDisplay = [monitor.id: 7]
 
     fixture.commitSpaceChange(to: 8, on: monitor.id)
-    controller.panelWidthsByDisplay[monitor.display] = 600
+    fixture.setRegionWidth(600, for: monitor)
     test.check(test.near(controller.panelWidth(for: monitor), 600), "fixture: the new Space carries a saved dock width")
 
     fixture.commitSpaceChange(to: 7, on: monitor.id)

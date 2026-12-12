@@ -38,11 +38,11 @@ extension SelfTest {
                 monitor: a.id, width: 600, selected: dock.windowID, windows: [dock.windowID]) != nil,
             "fixture: the region's owner claims with its window"
         )
-        Self.scriptedRegion(of: engine).widthsByDisplay[a.display] = 600
+        engine.regionWidthsByDisplay[a.display] = 600
         engine.setColumns(.count(4), monitorID: a.id)
 
         check(engine.visibleColumns(on: a.id) == 4, "fixture: the density override is set")
-        check(near((Self.scriptedRegion(of: engine).widthsByDisplay[a.display] ?? 0), 600), "fixture: the region width override is set")
+        check(near((engine.regionWidthsByDisplay[a.display] ?? 0), 600), "fixture: the region width override is set")
         return engine
     }
 
@@ -60,7 +60,7 @@ extension SelfTest {
             "density follows its display through a runtime id change"
         )
         check(
-            near((Self.scriptedRegion(of: identityChange).widthsByDisplay[renamed.display] ?? 0), 600),
+            near((identityChange.regionWidthsByDisplay[renamed.display] ?? 0), 600),
             "the region width follows its display through a runtime id change"
         )
 
@@ -69,7 +69,7 @@ extension SelfTest {
         _ = sameID.updateDisplayContexts(to: [a, b])
         check(sameID.visibleColumns(on: a.id) == 4, "density survives an unplug and a same-id replug")
         check(
-            near((Self.scriptedRegion(of: sameID).widthsByDisplay[a.display] ?? 0), 600),
+            near((sameID.regionWidthsByDisplay[a.display] ?? 0), 600),
             "the region width survives an unplug and a same-id replug"
         )
 
@@ -81,7 +81,7 @@ extension SelfTest {
             "density survives an unplug and a new-id replug"
         )
         check(
-            near((Self.scriptedRegion(of: newID).widthsByDisplay[renamed.display] ?? 0), 600),
+            near((newID.regionWidthsByDisplay[renamed.display] ?? 0), 600),
             "the region width survives an unplug and a new-id replug"
         )
 
@@ -96,7 +96,7 @@ extension SelfTest {
         let b = overrideDisplay(902, uuid: "00000000-0000-4000-8000-0000000B0B0B", x: 1000)
         let engine = overridesEngine(a, b)
         check(engine.visibleColumns(on: a.id) == 4, "fixture: the UUID-less display carries a density")
-        check(near((Self.scriptedRegion(of: engine).widthsByDisplay[a.display] ?? 0), 600), "fixture: the UUID-less display carries a region width")
+        check(near((engine.regionWidthsByDisplay[a.display] ?? 0), 600), "fixture: the UUID-less display carries a region width")
 
         let returned = MonitorInfo(id: 911, workArea: a.workArea, frame: a.frame, backingScale: 2)
         _ = engine.updateDisplayContexts(to: [b, returned])
@@ -105,7 +105,7 @@ extension SelfTest {
             "a UUID-less display's density does not survive an id reissue"
         )
         check(
-            Self.scriptedRegion(of: engine).widthsByDisplay[returned.display] == nil,
+            engine.regionWidthsByDisplay[returned.display] == nil,
             "a UUID-less display's region width does not survive an id reissue"
         )
 
@@ -146,7 +146,7 @@ extension SelfTest {
             "reclaim keeps the density of the display it returns to"
         )
         check(
-            near((Self.scriptedRegion(of: engine).widthsByDisplay[returned.display] ?? 0), 600),
+            near((engine.regionWidthsByDisplay[returned.display] ?? 0), 600),
             "reclaim keeps the region width of the display it returns to"
         )
 

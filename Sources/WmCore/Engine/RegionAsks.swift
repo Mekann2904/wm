@@ -101,20 +101,8 @@ final class RegionAsks: RegionExtension {
     func contextInstalled(_ state: RegionContextState?, on monitor: MonitorId, surviving: (WindowId) -> Bool) {
         ask { $0.contextInstalled(_: state, on: monitor, surviving: surviving) }
     }
-    func archivedWidth(in state: RegionContextState?) -> Double? {
-        ask { $0.archivedWidth(in: state) }
-    }
     func archivedWindows(in state: RegionContextState?) -> [WindowId] {
         ask { $0.archivedWindows(in: state) }
-    }
-    var widthsByDisplay: [DisplayIdentity: Double] {
-        ask { $0.widthsByDisplay }
-    }
-    func restoreWidths(_ widths: [DisplayIdentity: Double]) {
-        ask { $0.restoreWidths(_: widths) }
-    }
-    func restoreWidth(_ width: Double, for display: DisplayIdentity) {
-        ask { $0.restoreWidth(_: width, for: display) }
     }
     func shutdownRestore(on monitor: MonitorInfo) -> (frame: Box, windows: [WindowId])? {
         ask { $0.shutdownRestore(on: monitor) }

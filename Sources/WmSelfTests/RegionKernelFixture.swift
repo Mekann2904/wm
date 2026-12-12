@@ -264,6 +264,7 @@ public final class RegionKernelFixture {
             pinnedPlacements: [:],
             floatingDispositions: [:],
             region: region,
+            regionWidth: engine.regionWidthsByDisplay[monitor.display],
             ownedWindows: []
         )
         engine.installSpaceContext(box, for: monitor.id)
@@ -290,14 +291,25 @@ public final class RegionKernelFixture {
         engine.snapshotForPersistence()
     }
 
-    /// What the kernel would save now, as a suite reads it: the saved focus, each display's panel
-    /// width, and whether the kernel's persistence accepts the snapshot.
+    /// What the kernel would save now, as a suite reads it: the saved focus, each display's
+    /// region width, and whether the kernel's persistence accepts the snapshot.
     public func persistedState() -> PersistedState {
         let snapshot = engine.snapshotForPersistence()
         return PersistedState(
             focusedWindowID: snapshot.focusedWindowID,
-            panelWidths: snapshot.monitors.map(\.panelWidth),
+            regionWidths: snapshot.monitors.map(\.panelWidth),
             valid: StatePersistence.isValid(snapshot))
+    }
+
+    /// The width the kernel keeps for the region on `monitor`'s display.
+    public func regionWidth(for monitor: MonitorInfo) -> Double? {
+        engine.regionWidthsByDisplay[monitor.display]
+    }
+
+    /// Keeps `width` for the region on `monitor`'s display, as an owner's resize does; nil
+    /// forgets it.
+    public func setRegionWidth(_ width: Double?, for monitor: MonitorInfo) {
+        engine.regionWidthsByDisplay[monitor.display] = width
     }
 
     // MARK: Seams
@@ -540,6 +552,7 @@ public final class ArchivedContext {
 /// What the kernel would save, as a suite reads it.
 public struct PersistedState {
     public let focusedWindowID: WindowId?
-    public let panelWidths: [Double?]
+    /// Each monitor's region width, as the state file holds it (`panelWidth`).
+    public let regionWidths: [Double?]
     public let valid: Bool
 }

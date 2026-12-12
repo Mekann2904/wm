@@ -34,8 +34,12 @@ final class RegionAsks: RegionExtension {
     var regionMonitor: MonitorId? {
         ask { $0.regionMonitor }
     }
+    /// The owner's reservation; once the owner resigned, the one of the plan the daemon captured.
     var regionReservation: RegionReservation? {
-        ask { $0.regionReservation }
+        if owner is VacantRegion, let captured = engine.regionRestoration?.reservation {
+            return captured
+        }
+        return ask { $0.regionReservation }
     }
     var regionWindows: Set<WindowId> {
         ask { $0.regionWindows }

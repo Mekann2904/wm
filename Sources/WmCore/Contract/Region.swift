@@ -169,6 +169,8 @@ public protocol RegionSource: AnyObject {
     func commit()
     /// The kernel's notices that the reserved region or one of its windows changed.
     var regionChanges: Observers { get }
+    /// The configuration the kernel runs with, current whenever the kernel asks the owner.
+    var configuration: Config { get }
 }
 
 public extension RegionSource {

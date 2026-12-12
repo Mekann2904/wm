@@ -64,6 +64,7 @@ extension Feature: PluginSelfTests {
         { test in panelSnapshotSurvivesPanelFocus(&test) },
         { test in panelDoesNotAdoptAClaimedWindow(&test) },
         { test in panelPluginClaimsTheRegion(&test) },
+        { test in panelReloadFindsTheNewSlots(&test) },
         { test in panelRecoveryAgesTheFollowMouseKey(&test) },
         { test in panelShutdownUnparksItsWindows(&test) },
         { test in panelWidthReturnsToTheConfiguredOne(&test) },
@@ -4078,13 +4079,62 @@ func panelPluginClaimsTheRegion(_ test: inout SelfTest) {
     let second = fixture.construct { Feature(context: context) }
     test.check(second.controller == nil, "a second copy of the plugin finds an owner and claims nothing")
     second.start()
+    second.reload(context: context)
     second.stop()
 
     feature.start()
+    feature.reload(context: context)
+    test.check(!feature.stripVisible, "a config without slots shows no strip")
     feature.stop()
     fixture.resign(controller)
     test.check(
-        fixture.regionIsVacant && fixture.claim(ScriptedRegion()) != nil,
-        "resigned, the region is vacant and can be claimed again"
+        fixture.regionIsVacant && fixture.claim(ScriptedRegion()) != nil && !feature.stripVisible,
+        "resigned, the region is vacant and can be claimed again, and the stopped plugin shows no strip"
     )
+}
+
+/// The panel reads its configuration through its source, so the kernel's notice of a reload
+/// finds it current: the slots are reconciled before the daemon tells the plugin itself.
+func panelReloadFindsTheNewSlots(_ test: inout SelfTest) {
+    let monitor = MonitorInfo(
+        id: 1,
+        workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+        frame: Box(x: 0, y: 0, width: 1000, height: 800)
+    )
+    let kitty = Config.PanelAppConfig(
+        bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: "")
+    func config(_ apps: [Config.PanelAppConfig]) -> Config {
+        var config = Config()
+        config.panel.widthFraction = 0
+        config.panel.width = 300
+        config.panel.apps = apps
+        return config
+    }
+    let element = AXUIElementCreateSystemWide()
+    let two = config([kitty])
+    let fixture = RegionKernelFixture(monitors: [monitor], config: two)
+    func context(_ config: Config) -> PluginContext {
+        PluginContext(
+            config: config, host: fixture.host, settings: PluginSettings.fixture([:], plugin: "panel"),
+            stateDirectory: URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+        )
+    }
+    let feature = fixture.construct { Feature(context: context(two)) }
+    guard let controller = feature.controller else {
+        test.check(false, "fixture: the plugin holds the region")
+        return
+    }
+    fixture.register(SelfTest.record(
+        windowID: WindowId(13), pid: 111, element: element, ownerName: "kitty", title: "overflow-panel",
+        classification: .tiled, frame: Box(x: 660, y: 8, width: 332, height: 784)))
+    test.check(controller.adoptPanelWindowsIfVacant(), "fixture: the marked window docks")
+    test.check(fixture.regionReservation != nil, "fixture: the dock reserves its strip")
+
+    let none = config([])
+    fixture.reload(none)
+    test.check(
+        fixture.regionReservation == nil && controller.panel == nil,
+        "a reload that leaves no slot ends the dock before the plugin's own reload runs"
+    )
+    feature.reload(context: context(none))
 }

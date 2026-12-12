@@ -411,18 +411,26 @@ final class Engine {
         armTransitionDeadline()
     }
 
-    /// What the region's owner restores when the daemon stops, asked once while the owner's
-    /// plugin still runs: an owner that resigned answers nothing.
+    /// What the daemon captured of the region's owner before the plugin stopped. An owner that
+    /// resigned answers nothing, so the plan stands in for it: the layout composes the
+    /// reservation it captured, and its windows take the frames it named.
     struct RegionRestoration {
-        let frame: Box
-        var windows: [WindowId]
-        /// The owner's windows of the display's archived contexts; they take the same frame.
-        var archived: [WindowId]
+        struct Display {
+            let frame: Box
+            var windows: [WindowId]
+            /// The owner's windows of the display's archived contexts; they take the same frame.
+            var archived: [WindowId]
+        }
+
+        /// The reservation the owner answered when the daemon captured the plan.
+        let reservation: RegionReservation?
+        /// Per display, what the owner's windows take.
+        var displays: [MonitorId: Display]
     }
 
-    /// The restores per display, from the last `captureRegionRestoration()`; nil while nobody
-    /// asked, and then the owner is asked as the restore runs.
-    var regionRestoration: [MonitorId: RegionRestoration]?
+    /// From the last `captureRegionRestoration()`; nil while nobody asked, and then the owner
+    /// is asked as the restore runs.
+    var regionRestoration: RegionRestoration?
 
     /// Asks the owner of the region what its windows take when the daemon stops. The daemon
     /// asks before it stops the plugins; `shutdownRestore()` restores from the answer.
@@ -430,14 +438,15 @@ final class Engine {
         regionRestoration = restoredRegion()
     }
 
-    private func restoredRegion() -> [MonitorId: RegionRestoration] {
-        var plan: [MonitorId: RegionRestoration] = [:]
+    private func restoredRegion() -> RegionRestoration {
+        var displays: [MonitorId: RegionRestoration.Display] = [:]
         for monitor in store.monitors {
             guard let restore = region.shutdownRestore(on: monitor) else { continue }
             let archived = spaceContexts.values.flatMap { region.archivedWindows(in: $0.region) }
-            plan[monitor.id] = RegionRestoration(frame: restore.frame, windows: restore.windows, archived: archived)
+            displays[monitor.id] = RegionRestoration.Display(
+                frame: restore.frame, windows: restore.windows, archived: archived)
         }
-        return plan
+        return RegionRestoration(reservation: region.regionReservation, displays: displays)
     }
 
     public func shutdownRestore() {

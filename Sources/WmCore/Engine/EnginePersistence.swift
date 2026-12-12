@@ -653,11 +653,11 @@ extension Engine {
         // The owner's hidden windows are parked too; without the daemon they take the region's
         // place. The plan the daemon captured stands once the owner's plugin resigned.
         let live = region.shutdownRestore(on: monitor).map { restore in
-            RegionRestoration(
+            RegionRestoration.Display(
                 frame: restore.frame, windows: restore.windows,
                 archived: spaceContexts.values.flatMap { region.archivedWindows(in: $0.region) })
         }
-        if let restore = regionRestoration?[monitor.id] ?? live {
+        if let restore = regionRestoration?.displays[monitor.id] ?? live {
             for id in restore.windows {
                 restoreMember(id, restore.frame)
             }

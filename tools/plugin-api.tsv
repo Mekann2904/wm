@@ -312,6 +312,7 @@ WmCore	Contract	plugin	func	RegionSource.applyFrame	func applyFrame(_ id: Window
 WmCore	Contract	plugin	func	RegionSource.assignment	func assignment(of id: WindowId, in locations: WindowLocations?) -> (monitor: MonitorId, index: Int)?
 WmCore	Contract	plugin	var	RegionSource.clock	var clock: () -> CFAbsoluteTime
 WmCore	Contract	plugin	func	RegionSource.commit	func commit()
+WmCore	Contract	plugin	var	RegionSource.configuration	var configuration: Config
 WmCore	Contract	plugin	func	RegionSource.contextEpoch	func contextEpoch(on monitor: MonitorId) -> RegionEpoch
 WmCore	Contract	plugin	var	RegionSource.deadlines	var deadlines: DeadlineScheduler
 WmCore	Contract	plugin	var	RegionSource.floatingWindowIDs	var floatingWindowIDs: Set<WindowId>

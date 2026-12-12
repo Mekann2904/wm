@@ -373,6 +373,9 @@ extension SelfTest {
             let owner = Self.claimScriptedRegion(
                 engine, monitor: monitor.id, width: 250, selected: shown.windowID,
                 windows: [shown.windowID], frame: place)!
+            let underOwner = engine.tilingArea(for: monitor)
+            let whole = monitor.workArea.insetBy(max(Config().outerGap, 0))
+            check(underOwner.width < whole.width, "fixture: the owner's reservation narrows the tiling area")
             // The owner's closed window sits in the park corner, as a closed dock leaves it.
             engine.lastApplied[shown.windowID] = engine.parkFrame(for: shown, monitor: monitor)
             check(
@@ -392,6 +395,13 @@ extension SelfTest {
                 captured
                     ? "the plan restores the resigned owner's window to its place"
                     : "a kernel that never asked the owner restores nothing"
+            )
+            let tile = engine.lastApplied[other.windowID] ?? Box()
+            check(
+                near(tile.width, underOwner.width) == captured && near(tile.width, whole.width) != captured,
+                captured
+                    ? "the restore lays the tiles out under the reservation the plan captured"
+                    : "without a plan the tiles take the whole work area, reservation or none"
             )
         }
     }

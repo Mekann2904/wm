@@ -82,6 +82,10 @@ final class KernelRegionSource: RegionSource {
         engine.regionChanged
     }
 
+    var configuration: Config {
+        engine.config
+    }
+
     func answerBegins(held: Set<WindowId>) {
         heldAtAnswerStart = held
     }

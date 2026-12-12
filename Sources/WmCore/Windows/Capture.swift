@@ -206,7 +206,7 @@ public final class CaptureManager {
         return allowed
     }
 
-    public static func requestAuthorization() -> Bool {
+    static func requestAuthorization() -> Bool {
         authorized || CGRequestScreenCaptureAccess()
     }
 

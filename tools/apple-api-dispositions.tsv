@@ -345,7 +345,7 @@ kAXHorizontalOrientationValue	excluded	widget	部品の向きと並び順の値�
 kAXUnknownOrientationValue	excluded	widget	部品の向きと並び順の値。
 kAXUnknownSortDirectionValue	excluded	widget	部品の向きと並び順の値。
 kAXVerticalOrientationValue	excluded	widget	部品の向きと並び順の値。
-kAXTrustedCheckOptionPrompt	handled	Windows/AXKernel.swift	accessibility の許可を求める prompt。
+kAXTrustedCheckOptionPrompt	handled	Windows/AXKernel.swift Support/PermissionBroker.swift	accessibility の許可を求める prompt。
 kAXErrorAPIDisabled	excluded	swift-name	Swift では AXError の case (AXError.success など) として同じ値を使う。C の定数名は code に現れない。
 kAXErrorActionUnsupported	excluded	swift-name	Swift では AXError の case (AXError.success など) として同じ値を使う。C の定数名は code に現れない。
 kAXErrorAttributeUnsupported	excluded	swift-name	Swift では AXError の case (AXError.success など) として同じ値を使う。C の定数名は code に現れない。

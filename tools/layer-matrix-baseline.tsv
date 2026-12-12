@@ -1,7 +1,5 @@
 from_file	to_layer	count
 Sources/WmCore/Bar/StatusBar.swift	L5	2
-Sources/WmCore/Contract/LayoutOverride.swift	L1	12
-Sources/WmCore/Contract/Plugin.swift	L1	1
 Sources/WmCore/Engine/EngineEvents.swift	L3	6
 Sources/WmCore/Engine/EngineFocus.swift	L3	1
 Sources/WmCore/Engine/EngineFocus.swift	L4	1
@@ -19,11 +17,10 @@ Sources/WmCore/Engine/WindowChangeInterpreter.swift	L3	11
 Sources/WmCore/Engine/WindowDecorationObserver.swift	L1	47
 Sources/WmCore/Engine/WindowDecorationObserver.swift	L3	1
 Sources/WmCore/Engine/WindowDecorationObserver.swift	L4	1
-Sources/WmCore/Support/Config.swift	L1	4
 Sources/WmCore/Support/WallpaperCache.swift	L1	4
 Sources/WmCore/UI/InputController.swift	L1	35
 Sources/WmCore/UI/InputController.swift	L3	1
 Sources/WmCore/UI/KeyMap.swift	L1	3
 Sources/WmCore/Windows/AXKernel.swift	L1	26
 Sources/WmCore/Windows/Capture.swift	L1	10
-Sources/WmCore/Windows/WindowObserver.swift	L1	31
+Sources/WmCore/Windows/WindowObserver.swift	L1	27

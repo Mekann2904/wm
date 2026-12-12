@@ -321,7 +321,7 @@ final class ActiveBorderController {
     static func observedFrame(_ id: WindowId) -> Box? {
         guard let raw = CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(id))
         else { return nil }
-        return AXKernel.parseWindowList(raw).first(where: { $0.id == id })?.bounds
+        return WindowList.parse(raw).first(where: { $0.id == id })?.bounds
     }
 
     private func apply(id: WindowId, frame queriedFrame: Box?, covering: [CoveringWindow]?) {

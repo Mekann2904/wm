@@ -3,17 +3,6 @@ import ApplicationServices
 import CoreGraphics
 import Foundation
 
-public struct NewWindowDraft {
-    public let windowID: WindowId
-    public let pid: pid_t
-    public let element: AXUIElement
-    public let appElement: AXUIElement
-    public let ownerName: String
-    public let title: String?
-    public let classification: WindowClass
-    public let frame: Box
-}
-
 struct RememberedSurface {
     enum Cause: Equatable {
         case awaitingAX
@@ -44,7 +33,7 @@ struct RememberedSurface {
 }
 
 struct SurfaceDelta {
-    var added: [pid_t: [AXKernel.CGWindowSnapshot]] = [:]
+    var added: [pid_t: [CGWindowSnapshot]] = [:]
     var evicted: [WindowId] = []
 }
 
@@ -54,9 +43,9 @@ public final class WindowCatalog {
 
     private(set) var floatingOwners: [WindowId: Set<String>] = [:]
 
-    private let windowList: (Set<WindowId>) -> [AXKernel.CGWindowSnapshot]?
+    private let windowList: (Set<WindowId>) -> [CGWindowSnapshot]?
 
-    public init(windowList: @escaping (Set<WindowId>) -> [AXKernel.CGWindowSnapshot]? = { _ in
+    public init(windowList: @escaping (Set<WindowId>) -> [CGWindowSnapshot]? = { _ in
         AXKernel.windowList()
     }) {
         self.windowList = windowList
@@ -90,9 +79,9 @@ public final class WindowCatalog {
     private(set) var verdictStreak = 0
     private(set) var lastScanVerdict = PresencePolicy.Verdict(allowsRemoval: true, streak: 0)
     private var lastScanObservedAt: CFAbsoluteTime?
-    var livenessProbe: (WindowId) -> AXKernel.CGWindowSnapshot? = { id in
+    var livenessProbe: (WindowId) -> CGWindowSnapshot? = { id in
         guard let info = AXKernel.windowServerInfo(id) else { return nil }
-        return AXKernel.CGWindowSnapshot(
+        return CGWindowSnapshot(
             id: id, pid: info.ownerPID, layer: info.layer, ownerName: info.ownerName,
             bounds: info.bounds, onScreen: true)
     }
@@ -152,7 +141,7 @@ public final class WindowCatalog {
     private var scanGeneration = 0
 
     static func surfaceDelta(
-        byPID: [pid_t: [AXKernel.CGWindowSnapshot]],
+        byPID: [pid_t: [CGWindowSnapshot]],
         listed: Set<WindowId>,
         known: Set<WindowId>,
         remembered: [WindowId: RememberedSurface],
@@ -173,15 +162,15 @@ public final class WindowCatalog {
     }
 
     static func layoutSurfaceIntake(
-        _ snapshots: [AXKernel.CGWindowSnapshot],
+        _ snapshots: [CGWindowSnapshot],
         ownPID: pid_t
     ) -> (
-        byPID: [pid_t: [AXKernel.CGWindowSnapshot]],
+        byPID: [pid_t: [CGWindowSnapshot]],
         layers: [WindowId: Int],
         offScreen: Set<WindowId>,
         ownerPIDs: [WindowId: pid_t]
     ) {
-        var byPID: [pid_t: [AXKernel.CGWindowSnapshot]] = [:]
+        var byPID: [pid_t: [CGWindowSnapshot]] = [:]
         var layers: [WindowId: Int] = [:]
         var offScreen: Set<WindowId> = []
         var ownerPIDs: [WindowId: pid_t] = [:]
@@ -213,7 +202,7 @@ public final class WindowCatalog {
     }
 
     static func knownFrameUpdates(
-        _ entries: [AXKernel.CGWindowSnapshot],
+        _ entries: [CGWindowSnapshot],
         known: Set<WindowId>,
         frameSnapshot: [WindowId: Box]
     ) -> (updates: [WindowId: Box], seen: Set<WindowId>) {

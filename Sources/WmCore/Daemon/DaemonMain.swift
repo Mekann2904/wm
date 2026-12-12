@@ -9,6 +9,7 @@ enum DaemonMain {
     ) {
         redirectStderrToFile()
         startDaemonLogCapWatch()
+        PermissionHost.install()
 
         guard SingleInstance.becomePrimaryIfFree(lockPath: lockPath) else {
             FileHandle.standardError.write(

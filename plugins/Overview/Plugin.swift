@@ -50,7 +50,7 @@ public final class Feature: WmPlugin, OverviewPresenting {
         }
         let action = arguments.first ?? "toggle"
         let opening = action == "on" || (action == "toggle" && !coordinator.isOpen)
-        if opening, !CaptureManager.requestAuthorization() {
+        if opening, !PermissionBroker.request(.screenRecording) {
             PermissionBroker.presentGrantFlow(for: .screenRecording)
             return .failure(
                 "overview requires Screen Recording permission; \(PermissionBroker.line(for: .screenRecording))"

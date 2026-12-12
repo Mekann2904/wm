@@ -124,7 +124,7 @@ enum CornerMeasurement {
 
 extension Feature {
     func measureCorners(respond: @escaping (String) -> Void) {
-        guard CaptureManager.requestAuthorization() else {
+        guard PermissionBroker.request(.screenRecording) else {
             respond(
                 "measure-corners requires Screen Recording permission; grant it (open the overview once) and retry"
             )

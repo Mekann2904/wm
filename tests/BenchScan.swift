@@ -22,12 +22,12 @@ enum BenchScan {
         copies.reserveCapacity(iterations)
         parses.reserveCapacity(iterations)
         var parsed = 0
-        var lastList: [AXKernel.CGWindowSnapshot] = []
+        var lastList: [CGWindowSnapshot] = []
         for _ in 0..<iterations {
             let start = CFAbsoluteTimeGetCurrent()
             let raw = CGWindowListCopyWindowInfo([], kCGNullWindowID)
             let afterCopy = CFAbsoluteTimeGetCurrent()
-            let windows = raw.map { AXKernel.parseWindowList($0) }
+            let windows = raw.map { WindowList.parse($0) }
             let afterParse = CFAbsoluteTimeGetCurrent()
             lastList = windows ?? []
             total.append((afterParse - start) * 1000)

@@ -130,13 +130,13 @@ final class FixtureWorld {
         )
     }
 
-    func snapshot(for id: WindowId) -> AXKernel.CGWindowSnapshot? {
+    func snapshot(for id: WindowId) -> CGWindowSnapshot? {
         Self.snapshot(state(), id: id, pid: pid(for: id))
     }
 
     private static func snapshot(
         _ state: FixtureState, id: WindowId, pid: pid_t
-    ) -> AXKernel.CGWindowSnapshot? {
+    ) -> CGWindowSnapshot? {
         guard state.live.contains(id), !state.dead.contains(id), !state.monitors.isEmpty
         else { return nil }
         let monitor = state.monitors[Int(id % UInt64(state.monitors.count))]
@@ -146,7 +146,7 @@ final class FixtureWorld {
         } else {
             hidden = 0
         }
-        return AXKernel.CGWindowSnapshot(
+        return CGWindowSnapshot(
             id: id,
             pid: pid,
             layer: hidden,
@@ -158,7 +158,7 @@ final class FixtureWorld {
         )
     }
 
-    func windowList(known: Set<WindowId>) -> [AXKernel.CGWindowSnapshot]? {
+    func windowList(known: Set<WindowId>) -> [CGWindowSnapshot]? {
         let state = self.state()
         if case .blind = state.listing { return nil }
         return known.union(state.live).sorted().compactMap {

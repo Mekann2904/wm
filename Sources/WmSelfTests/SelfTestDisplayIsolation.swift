@@ -72,9 +72,9 @@ extension SelfTest {
         workspace.state = state
     }
 
-    public static let fixtureWindowList: (Set<WindowId>) -> [AXKernel.CGWindowSnapshot]? = { known in
+    public static let fixtureWindowList: (Set<WindowId>) -> [CGWindowSnapshot]? = { known in
         known.map {
-            AXKernel.CGWindowSnapshot(
+            CGWindowSnapshot(
                 id: $0, pid: -1, layer: 0, ownerName: nil, bounds: nil, onScreen: true
             )
         }
@@ -83,7 +83,7 @@ extension SelfTest {
     static func isolatedEngine(config: Config, monitors: [MonitorInfo] = MonitorInfo.all(),
                                clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent,
                                uptime: @escaping () -> TimeInterval = { 0 },
-                               windowList: @escaping (Set<WindowId>) -> [AXKernel.CGWindowSnapshot]?
+                               windowList: @escaping (Set<WindowId>) -> [CGWindowSnapshot]?
                                    = Self.fixtureWindowList,
                                deadlines: DeadlineScheduler = .never,
                                wallpaperCache: WallpaperCache = WallpaperCache()) -> Engine {
@@ -103,7 +103,7 @@ extension SelfTest {
     /// included: nothing in it waits for time to pass.
     static func timedFixture(
         monitors: [MonitorInfo], config: Config = Config(),
-        windowList: @escaping (Set<WindowId>) -> [AXKernel.CGWindowSnapshot]? = Self.fixtureWindowList
+        windowList: @escaping (Set<WindowId>) -> [CGWindowSnapshot]? = Self.fixtureWindowList
     ) -> (engine: Engine, deadlines: RecordingDeadlines) {
         let deadlines = RecordingDeadlines()
         let engine = Self.isolatedEngine(
@@ -120,7 +120,7 @@ extension SelfTest {
 
     static func engineFixture(monitors: [MonitorInfo], config: Config = Config(),
                               clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent,
-                              windowList: @escaping (Set<WindowId>) -> [AXKernel.CGWindowSnapshot]?
+                              windowList: @escaping (Set<WindowId>) -> [CGWindowSnapshot]?
                                   = Self.fixtureWindowList) -> Engine {
         let engine = Self.isolatedEngine(
             config: config, monitors: monitors, clock: clock, windowList: windowList

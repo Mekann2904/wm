@@ -465,6 +465,13 @@ WmCore	Model	plugin	func	Box.visibleWithinWidth	public func visibleWithinWidth(o
 WmCore	Model	plugin	var	Box.width	public var width: Double = 0
 WmCore	Model	plugin	var	Box.x	public var x: Double = 0
 WmCore	Model	plugin	var	Box.y	public var y: Double = 0
+WmCore	Model	plugin	type	CGWindowSnapshot	public struct CGWindowSnapshot
+WmCore	Model	plugin	let	CGWindowSnapshot.bounds	public let bounds: Box?
+WmCore	Model	plugin	let	CGWindowSnapshot.id	public let id: WindowId
+WmCore	Model	plugin	let	CGWindowSnapshot.layer	public let layer: Int
+WmCore	Model	plugin	let	CGWindowSnapshot.onScreen	public let onScreen: Bool
+WmCore	Model	plugin	let	CGWindowSnapshot.ownerName	public let ownerName: String?
+WmCore	Model	plugin	let	CGWindowSnapshot.pid	public let pid: pid_t
 WmCore	Model	plugin	type	ContentInsets	public struct ContentInsets
 WmCore	Model	plugin	var	ContentInsets.bottom	public var bottom: Double = 0
 WmCore	Model	plugin	init	ContentInsets.init	public init(top: Double = 0, right: Double = 0, bottom: Double = 0, left: Double = 0)
@@ -547,6 +554,15 @@ WmCore	Model	plugin	init	MonitorInfo.init	public init(id: MonitorId, workArea: B
 WmCore	Model	plugin	func	MonitorInfo.showsBar	public static func showsBar(isBuiltIn: Bool, anyBuiltInPresent: Bool) -> Bool
 WmCore	Model	plugin	let	MonitorInfo.uuid	public let uuid: String?
 WmCore	Model	plugin	let	MonitorInfo.workArea	public let workArea: Box
+WmCore	Model	plugin	type	NewWindowDraft	public struct NewWindowDraft
+WmCore	Model	plugin	let	NewWindowDraft.appElement	public let appElement: AXUIElement
+WmCore	Model	plugin	let	NewWindowDraft.classification	public let classification: WindowClass
+WmCore	Model	plugin	let	NewWindowDraft.element	public let element: AXUIElement
+WmCore	Model	plugin	let	NewWindowDraft.frame	public let frame: Box
+WmCore	Model	plugin	let	NewWindowDraft.ownerName	public let ownerName: String
+WmCore	Model	plugin	let	NewWindowDraft.pid	public let pid: pid_t
+WmCore	Model	plugin	let	NewWindowDraft.title	public let title: String?
+WmCore	Model	plugin	let	NewWindowDraft.windowID	public let windowID: WindowId
 WmCore	Model	plugin	type	OverviewModel	public enum OverviewModel
 WmCore	Model	plugin	type	OverviewModel.SidebarLayout	public struct SidebarLayout
 WmCore	Model	plugin	type	OverviewModel.SidebarLayout.Slice	public struct Slice
@@ -600,6 +616,8 @@ WmCore	Model	plugin	var	SlotAddress.slot	public var slot: Int
 WmCore	Model	plugin	type	TilingMode	public enum TilingMode: String, Codable
 WmCore	Model	plugin	type	WindowClass	public enum WindowClass
 WmCore	Model	plugin	typealias	WindowId	public typealias WindowId = UInt64
+WmCore	Model	plugin	type	WindowList	public enum WindowList
+WmCore	Model	plugin	func	WindowList.parse	public static func parse(_ raw: CFArray) -> [CGWindowSnapshot]
 WmCore	Model	plugin	type	WindowRecord	public final class WindowRecord
 WmCore	Model	plugin	let	WindowRecord.appElement	public let appElement: AXUIElement
 WmCore	Model	plugin	let	WindowRecord.classification	public let classification: WindowClass
@@ -620,11 +638,24 @@ WmCore	Model	plugin	var	WindowRecord.tilingMode	public internal(set) var tilingM
 WmCore	Model	plugin	var	WindowRecord.title	public internal(set) var title: String
 WmCore	Model	plugin	let	WindowRecord.windowID	public let windowID: WindowId
 WmCore	Model	plugin	var	WindowRecord.writeFailures	public internal(set) var writeFailures: Int = 0
+WmCore	Model	plugin	type	Workspace	public final class Workspace
+WmCore	Model	plugin	var	Workspace.floating	public internal(set) var floating: [WindowId: Box] = [:]
+WmCore	Model	plugin	var	Workspace.graftedFrom	public internal(set) var graftedFrom: String?
+WmCore	Model	plugin	var	Workspace.graftedOriginID	public internal(set) var graftedOriginID: Int?
+WmCore	Model	plugin	var	Workspace.grid	public internal(set) var grid: WorkspaceGrid = .on
+WmCore	Model	plugin	var	Workspace.id	public internal(set) var id: Int
+WmCore	Model	plugin	init	Workspace.init	public init(id: Int)
+WmCore	Model	plugin	var	Workspace.overlayRetreat	public internal(set) var overlayRetreat = false
+WmCore	Model	plugin	var	Workspace.state	public internal(set) var state = WorkspaceState()
+WmCore	Model	plugin	var	Workspace.wasActiveOnOrigin	public internal(set) var wasActiveOnOrigin = false
 WmCore	Model	plugin	type	WorkspaceAddress	public struct WorkspaceAddress: Equatable, Hashable, CustomStringConvertible
 WmCore	Model	plugin	var	WorkspaceAddress.description	public var description: String
 WmCore	Model	plugin	init	WorkspaceAddress.init	public init(monitor: MonitorId, workspaceID: Int)
 WmCore	Model	plugin	let	WorkspaceAddress.monitor	public let monitor: MonitorId
 WmCore	Model	plugin	let	WorkspaceAddress.workspaceID	public let workspaceID: Int
+WmCore	Model	plugin	type	WorkspaceGrid	public enum WorkspaceGrid: Equatable
+WmCore	Model	plugin	var	WorkspaceGrid.isOn	public var isOn: Bool
+WmCore	Model	plugin	var	WorkspaceGrid.kept	public var kept: WorkspaceState?
 WmCore	Model	plugin	type	WorkspaceState	public struct WorkspaceState: Equatable, Codable
 WmCore	Model	plugin	func	WorkspaceState.audit	public func audit(_ policy: LayoutPolicy = LayoutPolicy()) -> AuditReport
 WmCore	Model	plugin	var	WorkspaceState.columns	public var columns: [[WindowId]] = []
@@ -634,20 +665,7 @@ WmCore	Model	plugin	init	WorkspaceState.init	public init(columns: [[WindowId]] =
 WmCore	Model	plugin	var	WorkspaceState.nextGroupId	public var nextGroupId: GroupId = 1
 WmCore	Model	plugin	var	WorkspaceState.pageGroups	public var pageGroups: [PageGroup] = []
 WmCore	Model	plugin	var	WorkspaceState.viewport	public var viewport: Double = 0
-WmCore	Spaces	plugin	type	Workspace	public final class Workspace
 WmCore	Spaces	plugin	func	Workspace.audit	public func audit(_ policy: LayoutPolicy = LayoutPolicy()) -> AuditReport
-WmCore	Spaces	plugin	var	Workspace.floating	public internal(set) var floating: [WindowId: Box] = [:]
-WmCore	Spaces	plugin	var	Workspace.graftedFrom	public internal(set) var graftedFrom: String?
-WmCore	Spaces	plugin	var	Workspace.graftedOriginID	public internal(set) var graftedOriginID: Int?
-WmCore	Spaces	plugin	var	Workspace.grid	public internal(set) var grid: WorkspaceGrid = .on
-WmCore	Spaces	plugin	var	Workspace.id	public internal(set) var id: Int
-WmCore	Spaces	plugin	init	Workspace.init	public init(id: Int)
-WmCore	Spaces	plugin	var	Workspace.overlayRetreat	public internal(set) var overlayRetreat = false
-WmCore	Spaces	plugin	var	Workspace.state	public internal(set) var state = WorkspaceState()
-WmCore	Spaces	plugin	var	Workspace.wasActiveOnOrigin	public internal(set) var wasActiveOnOrigin = false
-WmCore	Spaces	plugin	type	WorkspaceGrid	public enum WorkspaceGrid: Equatable
-WmCore	Spaces	plugin	var	WorkspaceGrid.isOn	public var isOn: Bool
-WmCore	Spaces	plugin	var	WorkspaceGrid.kept	public var kept: WorkspaceState?
 WmCore	Spaces	plugin	type	WorkspaceStore	public final class WorkspaceStore
 WmCore	Spaces	plugin	func	WorkspaceStore.activeWorkspace	public func activeWorkspace(for monitor: MonitorId) -> Workspace?
 WmCore	Spaces	plugin	func	WorkspaceStore.activeWorkspaceIndex	public func activeWorkspaceIndex(for monitor: MonitorId) -> Int
@@ -743,6 +761,11 @@ WmCore	Support	plugin	type	ObserversOf	public final class ObserversOf<Value>
 WmCore	Support	plugin	func	ObserversOf.add	@discardableResult public func add(_ body: @escaping (Value) -> Void) -> AnyObject
 WmCore	Support	plugin	init	ObserversOf.init	public init()
 WmCore	Support	plugin	func	ObserversOf.remove	public func remove(_ token: AnyObject)
+WmCore	Support	plugin	type	PermissionBroker	public enum PermissionBroker
+WmCore	Support	plugin	type	PermissionBroker.Permission	public enum Permission: String, Codable, CaseIterable
+WmCore	Support	plugin	func	PermissionBroker.line	public static func line(for permission: Permission) -> String
+WmCore	Support	plugin	func	PermissionBroker.presentGrantFlow	public static func presentGrantFlow(for permission: Permission)
+WmCore	Support	plugin	func	PermissionBroker.request	public static func request(_ permission: Permission) -> Bool
 WmCore	Support	plugin	type	PluginSettings	public final class PluginSettings
 WmCore	Support	plugin	func	PluginSettings.bool	public func bool(_ key: String, default fallback: Bool) -> Bool
 WmCore	Support	plugin	func	PluginSettings.double	public func double(_ key: String, default fallback: Double) -> Double
@@ -771,18 +794,10 @@ WmCore	Support	plugin	type	Trace	public enum Trace
 WmCore	Support	plugin	func	Trace.log	public static func log(_ message: @autoclosure () -> String)
 WmCore	Support	plugin	type	WorkspaceSwitch	public enum WorkspaceSwitch: String, Equatable
 WmCore	Windows	plugin	type	AXKernel	public enum AXKernel
-WmCore	Windows	plugin	type	AXKernel.CGWindowSnapshot	public struct CGWindowSnapshot
-WmCore	Windows	plugin	let	AXKernel.CGWindowSnapshot.bounds	public let bounds: Box?
-WmCore	Windows	plugin	let	AXKernel.CGWindowSnapshot.id	public let id: WindowId
-WmCore	Windows	plugin	let	AXKernel.CGWindowSnapshot.layer	public let layer: Int
-WmCore	Windows	plugin	let	AXKernel.CGWindowSnapshot.onScreen	public let onScreen: Bool
-WmCore	Windows	plugin	let	AXKernel.CGWindowSnapshot.ownerName	public let ownerName: String?
-WmCore	Windows	plugin	let	AXKernel.CGWindowSnapshot.pid	public let pid: pid_t
 WmCore	Windows	plugin	func	AXKernel.elementArrayValue	public static func elementArrayValue(_ element: AXUIElement, _ attribute: String) -> [AXUIElement]
 WmCore	Windows	plugin	func	AXKernel.elementValue	public static func elementValue(_ element: AXUIElement, _ attribute: String) -> AXUIElement?
 WmCore	Windows	plugin	func	AXKernel.frame	public static func frame(of element: AXUIElement) -> Box?
 WmCore	Windows	plugin	func	AXKernel.isTrusted	public static func isTrusted(prompt: Bool = false) -> Bool
-WmCore	Windows	plugin	func	AXKernel.parseWindowList	public static func parseWindowList(_ raw: CFArray) -> [CGWindowSnapshot]
 WmCore	Windows	plugin	let	AXKernel.queue	public static let queue = DispatchQueue(label: "wm.ax-coordination")
 WmCore	Windows	plugin	func	AXKernel.stringValue	public static func stringValue(_ element: AXUIElement, _ attribute: String) -> String?
 WmCore	Windows	plugin	func	AXKernel.windowCornerRadius	public static func windowCornerRadius(_ id: WindowId) -> Double?
@@ -798,7 +813,6 @@ WmCore	Windows	plugin	func	CaptureManager.capture	public func capture(for id: Wi
 WmCore	Windows	plugin	init	CaptureManager.init	public init(activeIntervalMs: Double, idleIntervalMs: Double)
 WmCore	Windows	plugin	var	CaptureManager.onFrameArrival	public var onFrameArrival: ((WindowId) -> Void)?
 WmCore	Windows	plugin	func	CaptureManager.refresh	public func refresh()
-WmCore	Windows	plugin	func	CaptureManager.requestAuthorization	public static func requestAuthorization() -> Bool
 WmCore	Windows	plugin	func	CaptureManager.setOverview	public func setOverview(open: Bool)
 WmCore	Windows	plugin	func	CaptureManager.updateIntervals	public func updateIntervals(activeMs: Double, idleMs: Double)
 WmCore	Windows	plugin	type	CaptureStatus	public struct CaptureStatus: Codable
@@ -807,28 +821,15 @@ WmCore	Windows	plugin	var	CaptureStatus.frames	public var frames: Int
 WmCore	Windows	plugin	var	CaptureStatus.id	public var id: WindowId
 WmCore	Windows	plugin	type	FocusController	public enum FocusController
 WmCore	Windows	plugin	func	FocusController.focusedWindow	public static func focusedWindow(of appElement: AXUIElement) -> WindowId?
-WmCore	Windows	plugin	type	NewWindowDraft	public struct NewWindowDraft
-WmCore	Windows	plugin	let	NewWindowDraft.appElement	public let appElement: AXUIElement
-WmCore	Windows	plugin	let	NewWindowDraft.classification	public let classification: WindowClass
-WmCore	Windows	plugin	let	NewWindowDraft.element	public let element: AXUIElement
-WmCore	Windows	plugin	let	NewWindowDraft.frame	public let frame: Box
-WmCore	Windows	plugin	let	NewWindowDraft.ownerName	public let ownerName: String
-WmCore	Windows	plugin	let	NewWindowDraft.pid	public let pid: pid_t
-WmCore	Windows	plugin	let	NewWindowDraft.title	public let title: String?
-WmCore	Windows	plugin	let	NewWindowDraft.windowID	public let windowID: WindowId
 WmCore	Windows	plugin	type	OverviewCapture	public protocol OverviewCapture: AnyObject
 WmCore	Windows	plugin	func	OverviewCapture.image	func image() -> CGImage?
 WmCore	Windows	plugin	func	OverviewCapture.withImage	func withImage<T>(_ body: (CGImage) -> T) -> T?
-WmCore	Windows	plugin	type	PermissionBroker	public enum PermissionBroker
-WmCore	Windows	plugin	type	PermissionBroker.Permission	public enum Permission: String, Codable, CaseIterable
-WmCore	Windows	plugin	func	PermissionBroker.line	public static func line(for permission: Permission) -> String
-WmCore	Windows	plugin	func	PermissionBroker.presentGrantFlow	public static func presentGrantFlow(for permission: Permission)
 WmCore	Windows	plugin	type	SessionEvent	public enum SessionEvent
 WmCore	Windows	plugin	type	WindowCatalog	public final class WindowCatalog
 WmCore	Windows	plugin	type	WindowCatalog.Scan	public struct Scan
 WmCore	Windows	plugin	var	WindowCatalog.floatingWindowIDs	public var floatingWindowIDs: Set<WindowId>
 WmCore	Windows	plugin	func	WindowCatalog.forget	public func forget(_ id: WindowId)
-WmCore	Windows	plugin	init	WindowCatalog.init	public init(windowList: @escaping (Set<WindowId>) -> [AXKernel.CGWindowSnapshot]? = { _ in AXKernel.windowList() })
+WmCore	Windows	plugin	init	WindowCatalog.init	public init(windowList: @escaping (Set<WindowId>) -> [CGWindowSnapshot]? = { _ in AXKernel.windowList() })
 WmCore	Windows	plugin	var	WindowCatalog.records	public private(set) var records: [WindowId: WindowRecord] = [:]
 WmCore	Windows	plugin	func	WindowCatalog.refresh	public func refresh()
 WmCore	Windows	plugin	func	WindowCatalog.refreshAsync	public func refreshAsync(completion: @escaping (Bool) -> Void)
@@ -1061,7 +1062,7 @@ WmSelfTests	WmSelfTests	plugin	var	RegionKernelFixture.hasActiveDrags	public var
 WmSelfTests	WmSelfTests	plugin	var	RegionKernelFixture.heldRegionWindows	public var heldRegionWindows: Set<WindowId>
 WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.holdTransition	public func holdTransition(_ windows: [WindowId], on monitor: MonitorId)
 WmSelfTests	WmSelfTests	plugin	let	RegionKernelFixture.host	public let host: any PluginHost
-WmSelfTests	WmSelfTests	plugin	init	RegionKernelFixture.init	public init(monitors: [MonitorInfo] = MonitorInfo.all(), config: Config = Config(), clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent, windowList: @escaping (Set<WindowId>) -> [AXKernel.CGWindowSnapshot]? = SelfTest.fixtureWindowList, deadlines: RecordingDeadlines = RecordingDeadlines())
+WmSelfTests	WmSelfTests	plugin	init	RegionKernelFixture.init	public init(monitors: [MonitorInfo] = MonitorInfo.all(), config: Config = Config(), clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent, windowList: @escaping (Set<WindowId>) -> [CGWindowSnapshot]? = SelfTest.fixtureWindowList, deadlines: RecordingDeadlines = RecordingDeadlines())
 WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.installScriptedTransitions	public func installScriptedTransitions()
 WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.isOwned	public func isOwned(_ window: WindowId) -> Bool
 WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.isParked	public func isParked(_ window: WindowId) -> Bool
@@ -1151,7 +1152,7 @@ WmSelfTests	WmSelfTests	plugin	func	SelfTest.cancelPendingFocus	public static fu
 WmSelfTests	WmSelfTests	plugin	func	SelfTest.check	public mutating func check(_ expression: Bool, _ message: @autoclosure () -> String = "", line: Int = #line)
 WmSelfTests	WmSelfTests	plugin	func	SelfTest.draft	public static func draft(windowID: WindowId, pid: pid_t, element: AXUIElement, ownerName: String, title: String?, classification: WindowClass, frame: Box) -> NewWindowDraft
 WmSelfTests	WmSelfTests	plugin	func	SelfTest.drainMainQueue	public static func drainMainQueue()
-WmSelfTests	WmSelfTests	plugin	let	SelfTest.fixtureWindowList	public static let fixtureWindowList: (Set<WindowId>) -> [AXKernel.CGWindowSnapshot]? =
+WmSelfTests	WmSelfTests	plugin	let	SelfTest.fixtureWindowList	public static let fixtureWindowList: (Set<WindowId>) -> [CGWindowSnapshot]? =
 WmSelfTests	WmSelfTests	plugin	func	SelfTest.isolatedDisplay	public static func isolatedDisplay(_ id: MonitorId, x: Double) -> MonitorInfo
 WmSelfTests	WmSelfTests	plugin	func	SelfTest.isolatedRecord	public static func isolatedRecord(_ id: WindowId, on monitor: MonitorInfo, space: Int, classification: WindowClass = .tiled, pid: pid_t = 993_001) -> WindowRecord
 WmSelfTests	WmSelfTests	plugin	let	SelfTest.liveWindowServerFrames	public static let liveWindowServerFrames: (Set<WindowId>) -> [WindowId: Box] = AXKernel.windowServerFrames

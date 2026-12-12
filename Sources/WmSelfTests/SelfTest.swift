@@ -363,6 +363,7 @@ public struct SelfTest {
         test.wallpaperPrewarmRules()
         test.wallpaperPrewarmDecodesOnce()
         test.permissionBrokerRules()
+        test.windowListDecodeRules()
         test.stackingPassRules()
         test.decorationEventRules()
         test.theCascadeRaisesItsStackInSlotOrder()

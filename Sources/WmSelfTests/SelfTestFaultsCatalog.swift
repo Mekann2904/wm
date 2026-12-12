@@ -44,21 +44,21 @@ final class CatalogWorld {
             frame: frame(for: id))
     }
 
-    func snapshot(for id: WindowId) -> AXKernel.CGWindowSnapshot? {
+    func snapshot(for id: WindowId) -> CGWindowSnapshot? {
         guard !dead.contains(id) else { return nil }
-        return AXKernel.CGWindowSnapshot(
+        return CGWindowSnapshot(
             id: id, pid: pid(for: id), layer: 0, ownerName: "Catalog fixture",
             bounds: frame(for: id), onScreen: true)
     }
 
-    func windowList(known: Set<WindowId>) -> [AXKernel.CGWindowSnapshot]? {
+    func windowList(known: Set<WindowId>) -> [CGWindowSnapshot]? {
         defer { onList = nil }
         onList?()
         guard let listing else { return nil }
         return listing.sorted().compactMap { snapshot(for: $0) }
     }
 
-    func probe(_ id: WindowId) -> AXKernel.CGWindowSnapshot? {
+    func probe(_ id: WindowId) -> CGWindowSnapshot? {
         guard live.contains(id) else { return nil }
         return snapshot(for: id)
     }

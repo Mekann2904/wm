@@ -918,6 +918,10 @@ extension SelfTest {
             near(InteractionLatencyPolicy.maximumAnimationDurationMs, 100),
             "animation glide cap is 100 ms"
         )
+        check(
+            near(Config.maximumAnimationDurationMs, InteractionLatencyPolicy.maximumAnimationDurationMs),
+            "the longest animation a key may ask for is the policy's glide cap"
+        )
         let late = BezierCurve.default().value(0.6)
         check(late > 0.95, "default bezier is front-loaded (60% of time covers >95% of distance)")
         let trailingPanPath = InteractionLatencyPolicy.inputBatchInterval

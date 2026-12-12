@@ -1105,8 +1105,8 @@ extension SelfTest {
         func snap(
             _ id: WindowId, _ pid: pid_t, _ layer: Int, _ onScreen: Bool,
             _ bounds: Box? = nil
-        ) -> AXKernel.CGWindowSnapshot {
-            AXKernel.CGWindowSnapshot(
+        ) -> CGWindowSnapshot {
+            CGWindowSnapshot(
                 id: id, pid: pid, layer: layer, ownerName: "t",
                 bounds: bounds, onScreen: onScreen
             )
@@ -1160,8 +1160,8 @@ extension SelfTest {
 
     mutating func surfaceDeltaAddsUnknownAndEvictsMissing() {
         let pid: pid_t = 42
-        func snap(_ id: WindowId) -> AXKernel.CGWindowSnapshot {
-            AXKernel.CGWindowSnapshot(id: id, pid: pid, layer: 0, ownerName: "x", bounds: nil, onScreen: true)
+        func snap(_ id: WindowId) -> CGWindowSnapshot {
+            CGWindowSnapshot(id: id, pid: pid, layer: 0, ownerName: "x", bounds: nil, onScreen: true)
         }
         let remembered: [WindowId: RememberedSurface] = [
             4: RememberedSurface(pid: pid, cause: .awaitingAX, since: 0),

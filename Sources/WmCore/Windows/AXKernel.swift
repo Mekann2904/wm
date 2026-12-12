@@ -196,48 +196,6 @@ public enum AXKernel {
             && hasAttribute(element, kAXZoomButtonAttribute as String)
     }
 
-    public struct CGWindowSnapshot {
-        public let id: WindowId
-        public let pid: pid_t
-        public let layer: Int
-        public let ownerName: String?
-        public let bounds: Box?
-        public let onScreen: Bool
-    }
-
-    public static func parseWindowList(_ raw: CFArray) -> [CGWindowSnapshot] {
-        var snapshots: [CGWindowSnapshot] = []
-        for case let dict as NSDictionary in (raw as NSArray) {
-            guard let idNumber = dict.object(forKey: kCGWindowNumber) as? NSNumber
-            else { continue }
-            let bounds: Box?
-            if let rect = dict.object(forKey: kCGWindowBounds) as? NSDictionary,
-                let x = rect.object(forKey: "X") as? NSNumber,
-                let y = rect.object(forKey: "Y") as? NSNumber,
-                let width = rect.object(forKey: "Width") as? NSNumber,
-                let height = rect.object(forKey: "Height") as? NSNumber
-            {
-                bounds = Box(
-                    x: x.doubleValue, y: y.doubleValue,
-                    width: width.doubleValue, height: height.doubleValue
-                )
-            } else {
-                bounds = nil
-            }
-            snapshots.append(
-                CGWindowSnapshot(
-                    id: WindowId(idNumber.uintValue),
-                    pid: (dict.object(forKey: kCGWindowOwnerPID) as? NSNumber)?.int32Value ?? -1,
-                    layer: (dict.object(forKey: kCGWindowLayer) as? NSNumber)?.intValue ?? 0,
-                    ownerName: dict.object(forKey: kCGWindowOwnerName) as? String,
-                    bounds: bounds,
-                    onScreen: (dict.object(forKey: kCGWindowIsOnscreen) as? NSNumber)?.boolValue ?? false
-                )
-            )
-        }
-        return snapshots
-    }
-
     /// The window server's answer to a window list query; a slow one is traced,
     /// since the window server serialises them behind the writes it is applying
     /// and a caller on the main queue stalls every glide with it.
@@ -246,7 +204,7 @@ public enum AXKernel {
     ) -> [CGWindowSnapshot]? {
         let startedAt = CFAbsoluteTimeGetCurrent()
         guard let raw = CGWindowListCopyWindowInfo(options, relativeTo) else { return nil }
-        let parsed = parseWindowList(raw)
+        let parsed = WindowList.parse(raw)
         let elapsed = CFAbsoluteTimeGetCurrent() - startedAt
         if elapsed > 0.02 {
             Trace.log(

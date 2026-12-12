@@ -81,9 +81,9 @@ final class Engine {
     var gaveUpWrites: Set<WindowId> = []
 
     var readNativeFullscreen: (AXUIElement) -> Bool? = { AXKernel.boolValue($0, kAXFullScreenAttribute as String) }
-    var livenessProbe: (WindowId) -> AXKernel.CGWindowSnapshot? = { id in
+    var livenessProbe: (WindowId) -> CGWindowSnapshot? = { id in
         guard let info = AXKernel.windowServerInfo(id) else { return nil }
-        return AXKernel.CGWindowSnapshot(
+        return CGWindowSnapshot(
             id: id, pid: info.ownerPID, layer: info.layer, ownerName: info.ownerName,
             bounds: info.bounds, onScreen: true)
     }
@@ -279,7 +279,7 @@ final class Engine {
 
     public convenience init(config: Config, monitors: [MonitorInfo] = MonitorInfo.all(),
                             clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent,
-                            windowList: @escaping (Set<WindowId>) -> [AXKernel.CGWindowSnapshot]? = { _ in
+                            windowList: @escaping (Set<WindowId>) -> [CGWindowSnapshot]? = { _ in
                                 AXKernel.windowList()
                             }) {
         self.init(
@@ -295,7 +295,7 @@ final class Engine {
          uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
          deadlines: DeadlineScheduler = .mainLoop,
          wallpaperCache: WallpaperCache = WallpaperCache(),
-         windowList: @escaping (Set<WindowId>) -> [AXKernel.CGWindowSnapshot]? = { _ in
+         windowList: @escaping (Set<WindowId>) -> [CGWindowSnapshot]? = { _ in
              AXKernel.windowList()
          }) {
         self.clock = clock

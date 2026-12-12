@@ -74,6 +74,8 @@ Sources/WmCore/Model/Geometry.swift	L2		yes	point and box values	-
 Sources/WmCore/Model/Model.swift	L1		yes	the kernel vocabulary: ids, workspaces, slots, pages	-
 Sources/WmCore/Model/MonitorInfo.swift	L1		yes	monitor values	-
 Sources/WmCore/Model/WindowRecord.swift	L1		yes	what the kernel knows of one window	-
+Sources/WmCore/Model/NewWindowDraft.swift	L1		yes	what a new window brings the kernel	-
+Sources/WmCore/Model/WindowList.swift	L0		yes	one window as the window server lists it, and the decode of the list	-
 Sources/WmCore/Model/OverviewModel.swift	L2	L1	no	overview snapshot model: the cards and their geometry	-
 Sources/WmCore/Model/Presence.swift	L1		yes	presence policy values	-
 Sources/WmCore/Persistence/StatePersistence.swift	L1		no	reading and writing the state file	-
@@ -84,6 +86,7 @@ Sources/WmCore/Spaces/SessionSight.swift	L0		no	session observation calls	-
 Sources/WmCore/Spaces/SpaceSight.swift	L0		no	space observation calls	-
 Sources/WmCore/Spaces/WorkspaceAudit.swift	L1		no	audit findings of the workspace store	-
 Sources/WmCore/Spaces/WorkspaceStore.swift	L1		no	workspace store	-
+Sources/WmCore/Model/Workspace.swift	L1		yes	the workspace value a plugin reads	-
 Sources/WmCore/Spaces/WorkspaceStoreAudit.swift	L1		no	audit helper of the workspace store	-
 Sources/WmCore/Support/Config.swift	API	L5	yes	settings value types; the file loader and parser are composition	later
 Sources/WmCore/Support/InteractionLatencyPolicy.swift	L1		no	latency policy of interaction	-
@@ -92,6 +95,7 @@ Sources/WmCore/Support/IpcMessage.swift	API		yes	the IPC name, its request and i
 Sources/WmCore/Support/Observers.swift	API		yes	observer tokens	-
 Sources/WmWidgets/BorderDrawing.swift	L2		no	the border two plugins draw around a preview	-
 Sources/WmCore/Support/PluginSettings.swift	API		yes	settings of one plugin	-
+Sources/WmCore/Support/PermissionBroker.swift	API		yes	the permissions a plugin asks for	-
 Sources/WmCore/Support/PluginState.swift	API		yes	state values shared with the CLI	-
 Sources/WmCore/Support/SettingsDocument.swift	API		yes	the loaded settings and their issues, handed to the composition and to plugins	-
 Sources/WmCore/Support/SingleInstance.swift	L5		no	single-instance lock of the daemon	-
@@ -104,6 +108,6 @@ Sources/WmWidgets/SidePanelButton.swift	L2		no	edge strip button the panel and w
 Sources/WmCore/Windows/AXKernel.swift	L0	L1	no	keep AX operations and observation; split the WM state judgment	later
 Sources/WmCore/Windows/Capture.swift	L0		no	window capture	-
 Sources/WmCore/Windows/OverviewCapture.swift	API		yes	a window's picture stream, as the overview draws it	-
-Sources/WmCore/Windows/PermissionBroker.swift	L0		no	permission requests	-
+Sources/WmCore/Windows/PermissionHost.swift	L0		no	broker app of the grants; installs the daemon's permission answers	-
 Sources/WmCore/Windows/WindowCatalog.swift	L1		no	window catalog and ownership	U6
 Sources/WmCore/Windows/WindowObserver.swift	L0		no	window observation	-

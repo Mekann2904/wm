@@ -142,7 +142,7 @@ extension Engine {
         }
     }
 
-    private func floaterRaiseLanded(_ snapshots: [AXKernel.CGWindowSnapshot], raised: [WindowId: Box]) {
+    private func floaterRaiseLanded(_ snapshots: [CGWindowSnapshot], raised: [WindowId: Box]) {
         if !snapshots.isEmpty {
             for (id, fallback) in raised { raiseFloaters(snapshots, raised: id, fallback: fallback) }
         }
@@ -163,7 +163,7 @@ extension Engine {
         }
     }
 
-    private func raiseFloaters(_ snapshots: [AXKernel.CGWindowSnapshot], raised: WindowId, fallback: Box) {
+    private func raiseFloaters(_ snapshots: [CGWindowSnapshot], raised: WindowId, fallback: Box) {
         let raisedFrame = snapshots.first { $0.id == raised }?.bounds ?? fallback
         let monitors = store.monitors.map(\.frame)
         var elements: [WindowId: AXUIElement] = [:]

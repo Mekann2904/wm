@@ -3,7 +3,7 @@ import Foundation
 
 extension SelfTest {
     mutating func permissionBrokerRules() {
-        let host = PermissionBroker.host(
+        let host = PermissionHost.host(
             containingExecutable: "/Users/x/Applications/Home Manager Apps/wm-accessibility-host.app/Contents/MacOS/wm-accessibility-host"
         )
         check(
@@ -12,15 +12,15 @@ extension SelfTest {
         )
         check(host?.name == "wm-accessibility-host", "the broker's name is the bundle without .app")
         check(
-            PermissionBroker.host(containingExecutable: "/sbin/launchd") == nil,
+            PermissionHost.host(containingExecutable: "/sbin/launchd") == nil,
             "a parent outside any bundle (launchd, a shell) is no broker"
         )
         check(
-            PermissionBroker.host(containingExecutable: "/nix/store/x-wm-0.1.0/bin/wm") == nil,
+            PermissionHost.host(containingExecutable: "/nix/store/x-wm-0.1.0/bin/wm") == nil,
             "a daemon started directly names no broker"
         )
         check(
-            PermissionBroker.host(containingExecutable: "/X/Host.app/Contents/Frameworks/F.helper/Versions/A/F") == nil,
+            PermissionHost.host(containingExecutable: "/X/Host.app/Contents/Frameworks/F.helper/Versions/A/F") == nil,
             "a helper inside a framework is not the host's own executable"
         )
         check(
@@ -30,6 +30,25 @@ extension SelfTest {
         check(
             PermissionBroker.Permission.accessibility.paneURL?.absoluteString.hasSuffix("Privacy_Accessibility") == true,
             "the Accessibility grant flow opens its own pane"
+        )
+        check(
+            PermissionBroker.line(for: .screenRecording).hasPrefix("screenRecording is missing: this daemon runs without a broker app"),
+            "without the daemon's answers a line names no host app"
+        )
+        let system = (PermissionBroker.check, PermissionBroker.ask, PermissionBroker.describe, PermissionBroker.revealHostApp)
+        defer {
+            PermissionBroker.check = system.0
+            PermissionBroker.ask = system.1
+            PermissionBroker.describe = system.2
+            PermissionBroker.revealHostApp = system.3
+        }
+        PermissionBroker.check = { _ in false }
+        PermissionBroker.ask = { $0 == .screenRecording }
+        PermissionBroker.describe = { "\($0.rawValue) from the script" }
+        check(
+            PermissionBroker.request(.screenRecording) && !PermissionBroker.request(.accessibility)
+                && PermissionBroker.line(for: .accessibility) == "accessibility from the script",
+            "installed answers decide what a plugin is told and what it is granted"
         )
     }
 }

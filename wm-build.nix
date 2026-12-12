@@ -346,6 +346,11 @@ PROBES
         exit 1
       fi
     done
+    # The daemon hands the broker its answers before the first plugin starts.
+    if ! grep -q 'PermissionHost.install()' Sources/WmCore/Daemon/DaemonMain.swift; then
+      echo "the daemon does not hand the broker its permission answers"
+      exit 1
+    fi
     strings wm > wm.strings
     if [ ''${#plugins[@]} -eq 0 ] && grep -q 'BarController' wm.strings; then
       echo "the plugin-free binary links the status-bar host"

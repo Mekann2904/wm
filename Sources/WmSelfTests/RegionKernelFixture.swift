@@ -20,7 +20,7 @@ public final class RegionKernelFixture {
     public init(
         monitors: [MonitorInfo] = MonitorInfo.all(), config: Config = Config(),
         clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent,
-        windowList: @escaping (Set<WindowId>) -> [AXKernel.CGWindowSnapshot]? = SelfTest.fixtureWindowList,
+        windowList: @escaping (Set<WindowId>) -> [CGWindowSnapshot]? = SelfTest.fixtureWindowList,
         deadlines: RecordingDeadlines = RecordingDeadlines()
     ) {
         let engine = SelfTest.isolatedEngine(

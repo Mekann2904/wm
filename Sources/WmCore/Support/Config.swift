@@ -325,6 +325,10 @@ public struct Config: Equatable {
         String(value)
     }
 
+    /// The longest animation a key may ask for, in milliseconds. The kernel's latency policy
+    /// holds the same bound; the kit's latency suite holds the two equal.
+    static let maximumAnimationDurationMs: Double = 100
+
     private mutating func validate(_ lines: [String: [String: Int]]) -> [ConfigIssue] {
         var issues: [ConfigIssue] = []
         func line(_ section: String, _ key: String) -> Int? {
@@ -366,8 +370,8 @@ public struct Config: Equatable {
         color("border", "active-color", border.activeColor, \.border.activeColor)
         color("border", "active-color-secondary", border.activeColorSecondary, \.border.activeColorSecondary)
         color("border", "inactive-color", border.inactiveColor, \.border.inactiveColor)
-        let longest = Self.show(InteractionLatencyPolicy.maximumAnimationDurationMs)
-        if animationDurationMs < 0 || animationDurationMs > InteractionLatencyPolicy.maximumAnimationDurationMs {
+        let longest = Self.show(Self.maximumAnimationDurationMs)
+        if animationDurationMs < 0 || animationDurationMs > Self.maximumAnimationDurationMs {
             let value = Self.show(animationDurationMs)
             fail("animation", "duration-ms", "= \(value) is outside 0...\(longest); the key keeps its default")
             reset(\.animationDurationMs)

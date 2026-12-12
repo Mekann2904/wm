@@ -335,7 +335,7 @@ extension SelfTest {
             monitors: [monitor],
             windowList: { _ in
                 listed.map {
-                    AXKernel.CGWindowSnapshot(
+                    CGWindowSnapshot(
                         id: $0, pid: -1, layer: 0, ownerName: nil, bounds: nil, onScreen: true
                     )
                 }

@@ -369,36 +369,38 @@ PROBES
       echo "wm check-config accepts a missing file"
       exit 1
     fi
-    case " ''${plugins[*]} " in
-      *" Wallpaper "*)
-        printf '[binds]\ncmd+w = "wallpaper:toggle"\n' > check-config-plugin-bind.toml
-        if ./wm --config check-config-plugin-bind.toml check-config > check-config-plugin-bind.log 2>&1; then
-          echo "wm check-config knows the plugin commands of this build: 1"
-        else
-          echo "wm check-config does not know a plugin command of this build"
-          cat check-config-plugin-bind.log
-          exit 1
-        fi
-        ;;
-      *" Panel "*)
-        printf '[panel]\nwidth = 420\n\n[panel.app.1]\nowner-name = "kitty"\n' > check-config-alias.toml
-        if ./wm --config check-config-alias.toml check-config > check-config-alias.log 2>&1; then
-          echo "wm check-config reads a plugin's section under its alias while the plugin is linked"
-        else
-          echo "wm check-config reports a plugin's section written under its alias"
-          cat check-config-alias.log
-          exit 1
-        fi
-        printf '[panel]\nwidth = 420\n\n[plugin.panel]\nwidth = 300\n' > check-config-alias-twice.toml
-        status=0
-        ./wm --config check-config-alias-twice.toml check-config > check-config-alias-twice.log 2>&1 || status=$?
-        if [ "$status" != 1 ] || ! grep -qF 'section [panel] is another name of [plugin.panel]; the file names both' check-config-alias-twice.log; then
-          echo "wm check-config does not report a plugin's section that the file names both ways"
-          cat check-config-alias-twice.log
-          exit 1
-        fi
-        echo "wm check-config reports a section the file names both ways, once: 1"
-    esac
+    # One probe per linked plugin: a `case` runs its first matching arm only, so a build that
+    # links two plugins with probes would run one plugin's probes and skip the other's.
+    linked() { case " ''${plugins[*]} " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
+    if linked Wallpaper; then
+      printf '[binds]\ncmd+w = "wallpaper:toggle"\n' > check-config-plugin-bind.toml
+      if ./wm --config check-config-plugin-bind.toml check-config > check-config-plugin-bind.log 2>&1; then
+        echo "wm check-config knows the plugin commands of this build: 1"
+      else
+        echo "wm check-config does not know a plugin command of this build"
+        cat check-config-plugin-bind.log
+        exit 1
+      fi
+    fi
+    if linked Panel; then
+      printf '[panel]\nwidth = 420\n\n[panel.app.1]\nowner-name = "kitty"\n' > check-config-alias.toml
+      if ./wm --config check-config-alias.toml check-config > check-config-alias.log 2>&1; then
+        echo "wm check-config reads a plugin's section under its alias while the plugin is linked: 1"
+      else
+        echo "wm check-config reports a plugin's section written under its alias"
+        cat check-config-alias.log
+        exit 1
+      fi
+      printf '[panel]\nwidth = 420\n\n[plugin.panel]\nwidth = 300\n' > check-config-alias-twice.toml
+      status=0
+      ./wm --config check-config-alias-twice.toml check-config > check-config-alias-twice.log 2>&1 || status=$?
+      if [ "$status" != 1 ] || ! grep -qF 'section [panel] is another name of [plugin.panel]; the file names both' check-config-alias-twice.log; then
+        echo "wm check-config does not report a plugin's section that the file names both ways"
+        cat check-config-alias-twice.log
+        exit 1
+      fi
+      echo "wm check-config reports a section the file names both ways, once: 1"
+    fi
     if [ ''${#plugins[@]} -gt 0 ]; then
       first="$(grep -o 'name: "[a-z0-9-]*"' Sources/CLI/InstalledPlugins.swift | head -1 | cut -d'"' -f2)"
       printf '[plugin.%s]\nunread = 1\n' "$first" > check-config-keys.toml

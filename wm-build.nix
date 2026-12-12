@@ -59,31 +59,52 @@ stdenv.mkDerivation (finalAttrs: {
     python3 tools/plugin-list.py --emit-swift > Sources/CLI/InstalledPlugins.swift
     python3 tools/plugin-list.py --emit-suites > tests/InstalledPluginSuites.swift
     python3 tools/plugin-list.py --emit-optional-suites > Sources/WmSelfTests/OptionalSuites.swift
-    kit=( $(find Sources/WmCore -name '*.swift' | sort) )
-    selftests=( $(find Sources/WmSelfTests -name '*.swift' | sort) )
-    ${lib.optionalString (!barEnabled) ''
-      kit=( $(printf '%s\n' "''${kit[@]}" | grep -v '^Sources/WmCore/Bar/') )
-      selftests=( $(printf '%s\n' "''${selftests[@]}" | grep -v '^Sources/WmSelfTests/Bar/') )
-    ''}
+    # The in-tree modules are the rows of tools/targets.tsv, in dependency order; target-gate.py
+    # holds the table to the targets of Package.swift. A row flagged testing is compiled with
+    # testing enabled, for its suite or the kit; a row flagged public is emitted once more without
+    # it into modules/public, the only directory a plugin's search path names, so `@testable import`
+    # of it is refused there; a row flagged kit is linked into wm-diagnostics alone. A row whose
+    # when is bar is skipped, with the bar's files, in a build whose profile selects no bar. The
+    # status-bar host still lives under WmCore and the kit, so its folders are skipped by name.
+    module_sources() {
+      local file
+      find "$1" -name '*.swift' | sort | while read -r file; do
+        case "$file" in
+          Sources/WmCore/Bar/*|Sources/WmSelfTests/Bar/*) if [ "$WM_BAR" = 1 ]; then printf '%s\n' "$file"; fi ;;
+          *) printf '%s\n' "$file" ;;
+        esac
+      done
+    }
     mkdir -p modules/api modules/public modules/plugins lists
-    swiftc -O -wmo -enable-testing -parse-as-library -module-name WmCore \
-      -emit-module -emit-module-path modules/api/WmCore.swiftmodule \
-      -emit-object -o WmCore.o \
-      ''${kit[@]}
-    # The module a plugin compiles against is emitted again without testing, so the compiler
-    # refuses `@testable import WmCore` in a plugin. The kit, the CLI and the diagnostics binary
-    # keep the testing-enabled module above and the one object it was emitted with. The search
-    # path of a plugin is written down for checkPhase, which probes that very path.
-    swiftc -O -wmo -parse-as-library -module-name WmCore \
-      -emit-module -emit-module-path modules/public/WmCore.swiftmodule \
-      ''${kit[@]}
-    core_path=( -I modules/public -I modules/api )
-    printf '%s\n' "''${core_path[@]}" > core-path.txt
-    swiftc -O -wmo -enable-testing -parse-as-library -module-name WmSelfTests \
-      -I modules/api \
-      -emit-module -emit-module-path modules/api/WmSelfTests.swiftmodule \
-      -emit-object -o WmSelfTests.o \
-      ''${selftests[@]}
+    in_tree=( )
+    product_objects=( )
+    while IFS=$'\t' read -r name path depends flags when; do
+      if [ -z "$name" ] || [ "$name" = name ]; then continue; fi
+      if [ "$when" = bar ] && [ "$WM_BAR" != 1 ]; then continue; fi
+      src=( $(module_sources "$path") )
+      testing=( )
+      case " $flags " in *' testing '*) testing=( -enable-testing ) ;; esac
+      swiftc -O -wmo ''${testing[@]} -parse-as-library -module-name "$name" -I modules/api \
+        -emit-module -emit-module-path "modules/api/$name.swiftmodule" -emit-object -o "$name.o" \
+        "''${src[@]}" < /dev/null
+      case " $flags " in *' public '*)
+        swiftc -O -wmo -parse-as-library -module-name "$name" \
+          -emit-module -emit-module-path "modules/public/$name.swiftmodule" \
+          "''${src[@]}" < /dev/null
+        ;;
+      esac
+      in_tree+=( "$name.o" )
+      case " $flags " in *' kit '*) ;; *) product_objects+=( "$name.o" ) ;; esac
+    done < tools/targets.tsv
+    # A plugin's product compiles against modules/public alone: the plain copies of the rows a
+    # plugin may name. Its suite adds modules/api, where the kit's module is, and modules/plugins,
+    # where its product's module is. Both paths are written down for checkPhase, which probes them.
+    plugin_path=( -I modules/public )
+    suite_path=( -I modules/public -I modules/api -I modules/plugins )
+    printf '%s\n' ''${plugin_path[@]} > core-path.txt
+    printf '%s\n' ''${suite_path[@]} > suite-path.txt
+    # The kit, the CLI and the diagnostics binary use the testing-enabled modules in modules/api
+    # and the objects they were emitted with.
     # A plugin's product and suite are two lists from one reader of its manifest, one path per
     # line in a file each: mapfile keeps a path with a space one path. The product is built with
     # testing enabled, so that its suite, the module <name>Tests, reaches the plugin's internals.
@@ -101,12 +122,12 @@ stdenv.mkDerivation (finalAttrs: {
         echo "plugin $name has no Swift file outside $dir/Tests"
         exit 1
       fi
-      swiftc -O -wmo -enable-testing -parse-as-library -module-name "$name" ''${core_path[@]} \
+      swiftc -O -wmo -enable-testing -parse-as-library -module-name "$name" ''${plugin_path[@]} \
         -emit-module -emit-module-path "modules/plugins/$name.swiftmodule" \
         -emit-object -o "$name.o" \
         "''${product[@]}"
       if [ ''${#suite[@]} -gt 0 ]; then
-        swiftc -O -wmo -parse-as-library -module-name "''${name}Tests" ''${core_path[@]} -I modules/plugins \
+        swiftc -O -wmo -parse-as-library -module-name "''${name}Tests" ''${suite_path[@]} \
           -emit-module -emit-module-path "modules/plugins/''${name}Tests.swiftmodule" \
           -emit-object -o "$name-tests.o" \
           "''${suite[@]}"
@@ -119,7 +140,7 @@ stdenv.mkDerivation (finalAttrs: {
     # under Sources/CLI is compiled without a second list to keep.
     cli=( $(find Sources/CLI -name '*.swift' | sort) )
     swiftc -O -module-name WmCLI -I modules/api -I modules/plugins \
-      ''${cli[@]} WmCore.o ''${plugin_objects[@]} \
+      ''${cli[@]} ''${product_objects[@]} ''${plugin_objects[@]} \
       -framework Cocoa \
       -framework CoreVideo \
       -framework ScreenCaptureKit \
@@ -128,7 +149,7 @@ stdenv.mkDerivation (finalAttrs: {
       -o wm
     swiftc -O -module-name WmDiagnostics -I modules/api -I modules/plugins \
       tests/DiagnosticsMain.swift tests/Bench.swift tests/BenchScan.swift tests/BenchCapture.swift tests/InstalledPluginSuites.swift \
-      WmCore.o WmSelfTests.o ''${plugin_objects[@]} ''${suite_objects[@]} \
+      ''${in_tree[@]} ''${plugin_objects[@]} ''${suite_objects[@]} \
       -framework Cocoa \
       -framework CoreVideo \
       -framework ScreenCaptureKit \
@@ -154,6 +175,8 @@ stdenv.mkDerivation (finalAttrs: {
     python3 tools/layout.py --self-test
     python3 tools/plugin-list.py --self-test
     python3 tools/plugin_manifest.py --self-test
+    python3 tools/target-gate.py --self-test
+    python3 tools/target-gate.py --check
     mkdir -p api-probe
     cp -R tools api-probe/tools
     cp -R Sources api-probe/Sources
@@ -183,8 +206,9 @@ stdenv.mkDerivation (finalAttrs: {
     sdk=$(xcrun --show-sdk-path)
     mkdir -p boundary-probe
     mapfile -t core_path < core-path.txt
+    mapfile -t suite_path < suite-path.txt
     # A plugin's search path, as buildPhase wrote it down. A testing import of WmCore is refused
-    # there and a plain one compiles, so the order of the two module directories is proven.
+    # there and a plain one compiles, so the path names the plain copy alone.
     printf '@testable import WmCore\nfunc probe(_ workspace: Workspace) {}\n' > boundary-probe/TestableImportProbe.swift
     if swiftc -typecheck -parse-as-library -sdk "$sdk" -target "$target" ''${core_path[@]} boundary-probe/TestableImportProbe.swift < /dev/null > boundary-probe/TestableImport.log 2>&1; then
       echo "the search path of a plugin lets it import WmCore for testing"
@@ -200,6 +224,7 @@ stdenv.mkDerivation (finalAttrs: {
     printf 'import WmCore\nfunc probe(_ engine: Engine) {}\n' > boundary-probe/EngineProbe.swift
     printf 'import WmCore\nfunc probe(_ main: DaemonMain) {}\n' > boundary-probe/DaemonMainProbe.swift
     printf 'import Launcher\n' > boundary-probe/LauncherProbe.swift
+    printf 'import WmSelfTests\n' > boundary-probe/KitProbe.swift
     printf 'import Foundation\nimport WmCore\nfunc probe(_ observers: Observers) { observers.send() }\n' > boundary-probe/SendProbe.swift
     printf 'import WmCore\nfunc probe(_ style: BarStyle) {}\n' > boundary-probe/BarStyleProbe.swift
     # A plugin reads the kernel's model and changes it through the host's operations. Every write
@@ -235,6 +260,7 @@ stdenv.mkDerivation (finalAttrs: {
 Engine cannot find type 'Engine' in scope
 DaemonMain cannot find type 'DaemonMain' in scope
 Launcher no such module 'Launcher'
+Kit no such module 'WmSelfTests'
 Send 'send' is inaccessible
 OverlayRetreat cannot assign to property: 'overlayRetreat' setter is inaccessible
 WriteFailures cannot assign to property: 'writeFailures' setter is inaccessible
@@ -260,7 +286,7 @@ PROBES
     swiftc -O -wmo -enable-testing -parse-as-library -module-name Fixture ''${core_path[@]} \
       -emit-module -emit-module-path fixture-probe/Fixture.swiftmodule -emit-object -o fixture-probe/Fixture.o \
       "''${fixture_product[@]}"
-    swiftc -O -wmo -parse-as-library -module-name FixtureTests ''${core_path[@]} -I fixture-probe \
+    swiftc -O -wmo -parse-as-library -module-name FixtureTests ''${suite_path[@]} -I fixture-probe \
       -emit-object -o fixture-probe/FixtureTests.o \
       "''${fixture_suite[@]}"
     echo "fixture compiled as an external plugin and its suite against the module a plugin compiles with and the kit: 1"

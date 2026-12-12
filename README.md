@@ -235,7 +235,7 @@ Five plugins ship with the repository. The nix `plugins` argument selects them a
 | `launcher` | daemon | Starts an app on Option taps | 6 keys, see [Launcher](#launcher) |
 | `wallpaper` | daemon | The wallpaper picker, the strip at the left edge | `directory` |
 
-Plugin settings go in `[plugin.<public name>]`. The default plugin order is the sort order of the module names.
+Plugin settings go in `[plugin.<public name>]` and in tables under it, `[plugin.<name>.<table>]`: a plugin lists them with `settings.tables(under: "<table>")` in file order, and in Nix a list of attribute sets under a plugin renders one table per entry. The default plugin order is the sort order of the module names.
 
 ### Launcher
 

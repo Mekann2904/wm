@@ -78,12 +78,35 @@ let
         else throw "${path}.${key chord} is ${typeName command}; the command of a binding is a string"
       ) binds)
     else throw "${path} is ${typeName binds}; binds is an attribute set of chord text to command text";
+  # A plugin's table holds keys, and tables: an attribute set is one table, `[plugin.<name>.<table>]`,
+  # and a list of attribute sets is one per entry, `[plugin.<name>.<table>.<n>]` from 1, in order.
+  # A table holds keys only.
+  tableList = value: builtins.isList value && value != [ ] && builtins.all builtins.isAttrs value;
+  pluginTable =
+    path: header: keys:
+    let
+      entries = mapAttrsToList (name: value: { inherit name value; }) keys;
+      plain = builtins.filter (entry: !builtins.isAttrs entry.value && !tableList entry.value) entries;
+      tables = builtins.filter (entry: builtins.isAttrs entry.value || tableList entry.value) entries;
+      blockOf = table: index: slot:
+        let
+          number = toString (index + 1);
+          place = "${header}.${table}.${number}";
+        in
+        if builtins.isAttrs slot then section "${path}.${table}.${number}" place slot
+        else throw "${path}.${table}[${toString index}] is ${typeName slot}; a list of tables holds attribute sets";
+    in
+    optBlock "[${header}]\n" (map (entry: line path entry.name entry.value) plain)
+    ++ concatLists (map (entry:
+      if builtins.isAttrs entry.value then section "${path}.${entry.name}" "${header}.${entry.name}" entry.value
+      else concatLists (imap0 (blockOf entry.name) entry.value)
+    ) tables);
   plugin =
     path: plugin:
     if builtins.isAttrs plugin then
       concatLists (mapAttrsToList (
         name: keys:
-        if builtins.isAttrs keys then optBlock "[plugin.${name}]\n" (keyLines "${path}.${name}" keys)
+        if builtins.isAttrs keys then pluginTable "${path}.${name}" "plugin.${name}" keys
         else throw "${path}.${name} is ${typeName keys}; the settings of a plugin are an attribute set of keys"
       ) plugin)
     else throw "${path} is ${typeName plugin}; plugin is an attribute set of plugin name to the keys of that plugin";

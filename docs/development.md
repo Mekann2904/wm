@@ -173,7 +173,7 @@ A floating window is a claim per owner: `claimFloatingWindow(_:)` and `releaseFl
 
 When `Feature` also conforms to `BarPlugin`, the `bar` process builds it too. Its `BarContext` holds only `settings` (the bar has neither engine nor `host`).
 
-- `init(context:)` in `BarMain.run`, after `Config.load`, in composition-root order; `context.settings` is the `[plugin.<name>]` cursor.
+- `init(context:)` in `BarMain.run`, after `Config.load`, in composition-root order; `context.settings` is the `[plugin.<name>]` cursor, with the plugin's tables under it (`tables(under:)`, in file order).
 - `makeItem(for:)` once per slot: `.center` and `.leading` per display; `.body`, `.heading` and `.section` per popup opening.
 - `start()` after the panel is built, in order, and `stop()` in reverse.
 

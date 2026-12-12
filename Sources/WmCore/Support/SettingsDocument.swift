@@ -93,8 +93,12 @@ extension ConfigLoad {
     }
 
     public func unclaimedSections(plugins: [String]) -> [ConfigIssue] {
-        let claimed = Config.coreSections.union(["binds"]).union(plugins.map { "plugin.\($0)" })
-        return sections.keys.filter { !claimed.contains($0) }.sorted { left, right in
+        // A plugin's section is `[plugin.<name>]` and every table under it.
+        func claimed(_ section: String) -> Bool {
+            if Config.coreSections.contains(section) || section == "binds" { return true }
+            return plugins.contains { section == "plugin.\($0)" || section.hasPrefix("plugin.\($0).") }
+        }
+        return sections.keys.filter { !claimed($0) }.sorted { left, right in
             let a = lines[left]?[""] ?? 0
             let b = lines[right]?[""] ?? 0
             return a == b ? left < right : a < b
@@ -104,10 +108,6 @@ extension ConfigLoad {
     }
 
     func settings(for plugin: String) -> PluginSettings {
-        let name = "plugin.\(plugin)"
-        let lines = lines[name] ?? [:]
-        let settings = PluginSettings(name: name, section: sections[name] ?? [:])
-        settings.line = { lines[$0] ?? 0 }
-        return settings
+        PluginSettings.cursor("plugin.\(plugin)", under: "", sections: sections, lines: lines)
     }
 }

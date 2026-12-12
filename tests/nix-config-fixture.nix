@@ -31,6 +31,11 @@
       "cmd+q" = "none";
     };
     plugin = {
+      # The fixture plugin reads a table: a list of attribute sets is one table per entry.
+      fixture.pet = [
+        { name = "reo"; kind = "cat"; }
+        { name = "coal"; kind = "dog"; voice = "woof"; }
+      ];
       "active-border" = {
         glow-color = "#7aa2f7";
         glow-radius = 12.0;

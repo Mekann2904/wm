@@ -1,7 +1,15 @@
 import WmCore
 
 public final class Feature: WmPlugin, BarPlugin {
+    /// One entry of the fixture's table `[plugin.fixture.pet.<n>]`.
+    public struct Pet: Equatable {
+        public let name: String
+        public let kind: String
+    }
+
     private let feedback = FixtureDropFeedback()
+    /// The fixture's table, in file order: what a plugin reads with `tables(under:)`.
+    public private(set) var pets: [Pet] = []
     private let overview = FixtureOverview()
     public let layout = FixtureLayout()
     public let input = FixtureInput()
@@ -9,6 +17,7 @@ public final class Feature: WmPlugin, BarPlugin {
 
     public init(context: PluginContext) {
         host = context.host
+        pets = Self.readPets(context.settings)
         _ = context.host.claim(transitionExtension: FixtureTransitions())
         _ = context.host.claim(layoutExtension: layout)
         _ = context.host.claim(inputExtension: input)
@@ -26,6 +35,16 @@ public final class Feature: WmPlugin, BarPlugin {
     }
 
     public func stop() {}
+
+    public func reload(context: PluginContext) {
+        pets = Self.readPets(context.settings)
+    }
+
+    static func readPets(_ settings: PluginSettings) -> [Pet] {
+        settings.tables(under: "pet").map { table in
+            Pet(name: table.string("name", default: ""), kind: table.string("kind", default: "cat"))
+        }
+    }
 }
 
 extension Feature {

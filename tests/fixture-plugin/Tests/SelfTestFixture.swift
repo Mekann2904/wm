@@ -11,6 +11,7 @@ extension Feature: PluginSelfTests {
         { test in fixtureHearsTheDropTargets(&test) },
         { test in fixtureReplacesTheOverview(&test) },
         { test in fixtureClaimsLayoutAndInput(&test) },
+        { test in fixtureReadsItsTable(&test) },
     ]
 }
 
@@ -260,4 +261,34 @@ func fixtureClaimsLayoutAndInput(_ test: inout SelfTest) {
                + "releases \(inputProbe.releases), holds \(inputProbe.holdAsks); "
                + "own newcomers \(unselected.layout.newcomers.count), interaction \(unselected.layout.interactionAsks), "
                + "holds \(unselected.input.holdAsks), releases \(unselected.input.releases))")
+}
+
+/// A plugin's table comes through `tables(under:)` in file order, each entry read with the
+/// accessors; an entry the plugin never asks for is one line at its header, and a value of the
+/// wrong type keeps the key's default and is reported.
+func fixtureReadsItsTable(_ test: inout SelfTest) {
+    let settings = PluginSettings.fixture(
+        [:],
+        tables: [("pet.2", ["name": "\"coal\"", "kind": "\"dog\""]), ("pet.1", ["name": "\"reo\""])],
+        plugin: "fixture")
+    let pets = Feature.readPets(settings)
+    test.check(
+        pets == [Feature.Pet(name: "coal", kind: "dog"), Feature.Pet(name: "reo", kind: "cat")],
+        "the fixture's table reads in file order, whatever the entries are named, with a missing key at its default"
+    )
+    test.check(settings.read.isEmpty && settings.report.isEmpty, "a table whose keys are all read reports nothing")
+
+    let unasked = PluginSettings.fixture([:], tables: [("pet.1", ["name": "\"reo\""])], plugin: "fixture")
+    test.check(
+        unasked.report.map(\.description) == ["line 2, [plugin.fixture.pet.1]: table [plugin.fixture.pet.1] was not read"],
+        "a table the plugin never asks for is reported once, at its header"
+    )
+
+    let wrong = PluginSettings.fixture([:], tables: [("pet.1", ["kind": "3"])], plugin: "fixture")
+    _ = Feature.readPets(wrong)
+    test.check(
+        wrong.report.map(\.description)
+            == ["line 3, [plugin.fixture.pet.1]: invalid value `3` for `kind`; the key keeps its default"],
+        "a value of the wrong type in a table keeps the key's default and is reported with its line"
+    )
 }

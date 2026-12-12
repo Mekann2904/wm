@@ -51,6 +51,15 @@ bundle-identifier = "com.vivaldi.Vivaldi"
 enabled = true
 launch-argument = "--app=panel"
 
+[plugin.fixture.pet.1]
+kind = "cat"
+name = "reo"
+
+[plugin.fixture.pet.2]
+kind = "dog"
+name = "coal"
+voice = "woof"
+
 [plugin.wallpaper]
 directory = "~/Pictures/Wall Papers \"quoted\" #tag\\slash"
 
@@ -74,6 +83,14 @@ extension SelfTest {
         )
         check(near(load.settings(for: "zen").double("width-fraction", default: 0), 0.55),
               "a plugin's fraction is written as nix prints it and reads back through its settings cursor")
+        let fixture = load.settings(for: "fixture")
+        let pets = fixture.tables(under: "pet")
+        check(
+            pets.map(\.name) == ["plugin.fixture.pet.1", "plugin.fixture.pet.2"]
+                && pets.map { $0.string("name", default: "") } == ["reo", "coal"]
+                && pets.map { $0.string("kind", default: "") } == ["cat", "dog"],
+            "a plugin's list of tables renders one [plugin.<name>.<table>.<n>] per entry, in list order"
+        )
         check(config.overviewSidebarBackground == "#1a2b3c", "a colour string of a section parses")
         check(
             config.border.cornerRadiusOverrides == ["com.apple.Safari": 12, "com.a\"b\\c": 12.5],

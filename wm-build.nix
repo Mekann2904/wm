@@ -391,6 +391,14 @@ PROBES
         cat check-config-keys.log
         exit 1
       fi
+      printf '[plugin.%s.table.1]\nkey = 1\n' "$first" > check-config-table.toml
+      if ./wm --config check-config-table.toml check-config > check-config-table.log 2>&1; then
+        echo "wm check-config counts a table under a plugin's section as that plugin's: $first"
+      else
+        echo "wm check-config reports a table under an installed plugin's section"
+        cat check-config-table.log
+        exit 1
+      fi
     fi
     echo "wm check-config reports an unclaimed section and a missing file, and accepts an empty configuration: 1"
     ./wm-diagnostics --self-test

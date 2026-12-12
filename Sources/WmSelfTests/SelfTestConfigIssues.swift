@@ -298,9 +298,10 @@ extension SelfTest {
         )
         let grouped = Config.parse("[plugin.tabs.width]\nvalue = 1")
         check(
-            grouped.unclaimedSections(plugins: ["tabs"]).map(\.message)
-                == ["section [plugin.tabs.width] belongs to no installed plugin"],
-            "[plugin.<name>.<group>] is a section that belongs to no installed plugin"
+            grouped.unclaimedSections(plugins: ["tabs"]).isEmpty
+                && grouped.unclaimedSections(plugins: ["zen"]).map(\.message)
+                    == ["section [plugin.tabs.width] belongs to no installed plugin"],
+            "a table under an installed plugin's section is the plugin's; under another plugin's it is reported"
         )
         let cursor = load.settings(for: "wallpaper")
         _ = cursor.string("directory", default: "")
@@ -318,6 +319,35 @@ extension SelfTest {
             ],
             "keys of a plugin section that the plugin never reads are reported with their lines, and a key one core section owns names it"
         )
+        let nested = Config.parse(
+            "[plugin.wallpaper]\ndirectory = \"/x\"\n[plugin.wallpaper.screen.2]\ndirectory = \"/b\"\n"
+            + "[plugin.wallpaper.screen.1]\ndirectory = \"/a\"\ncolour = \"red\"\n[plugin.wallpaper.mask]\nblur = \"2\"\n"
+            + "[plugin.wallpaper.frame]\nblur = \"3\""
+        )
+        let screens = nested.settings(for: "wallpaper")
+        _ = screens.string("directory", default: "")
+        let tables = screens.tables(under: "screen")
+        check(
+            tables.map(\.name) == ["plugin.wallpaper.screen.2", "plugin.wallpaper.screen.1"]
+                && screens.tables(under: "mask").map(\.name) == ["plugin.wallpaper.mask"],
+            "the tables under a plugin's section come in file order, not in the order of their names"
+        )
+        _ = tables.last?.string("directory", default: "")
+        check(
+            tables.last?.unread == ["colour"] && tables.first?.unread == ["directory"] && screens.unread.isEmpty
+                && screens.tables(under: "screen").count == 2,
+            "a table has its own read and unread keys, and asking again answers the same tables"
+        )
+        check(
+            screens.report.map(\.description) == [
+                "line 4, [plugin.wallpaper.screen.2]: key `directory` was not read",
+                "line 7, [plugin.wallpaper.screen.1]: key `colour` was not read",
+                "line 9, [plugin.wallpaper.mask]: key `blur` was not read",
+                "line 10, [plugin.wallpaper.frame]: table [plugin.wallpaper.frame] was not read",
+            ],
+            "a table the plugin asked for reports the keys it did not read; a table it never asks for is one line at its header"
+        )
+        check(nested.unclaimedSections(plugins: ["wallpaper"]).isEmpty, "every table under a plugin's section is claimed by it")
     }
 
     mutating func fixtureConfigIsReportedLineByLine() {

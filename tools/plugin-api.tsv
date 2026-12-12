@@ -775,15 +775,16 @@ WmCore	Support	plugin	type	PluginSettings	public final class PluginSettings
 WmCore	Support	plugin	func	PluginSettings.bool	public func bool(_ key: String, default fallback: Bool) -> Bool
 WmCore	Support	plugin	func	PluginSettings.double	public func double(_ key: String, default fallback: Double) -> Double
 WmCore	Support	plugin	func	PluginSettings.fail	public func fail(_ key: String, _ message: String)
-WmCore	Support	plugin	func	PluginSettings.fixture	public static func fixture(_ section: [String: String], plugin: String = "tabs") -> PluginSettings
+WmCore	Support	plugin	func	PluginSettings.fixture	public static func fixture(_ section: [String: String], tables: [(name: String, keys: [String: String])] = [], plugin: String = "tabs") -> PluginSettings
 WmCore	Support	plugin	func	PluginSettings.int	public func int(_ key: String, default fallback: Int) -> Int
 WmCore	Support	plugin	var	PluginSettings.issues	public private(set) var issues: [ConfigIssue] = []
-WmCore	Support	plugin	var	PluginSettings.line	public var line: (_ key: String) -> Int =
+WmCore	Support	plugin	var	PluginSettings.line	public var line: (_ key: String) -> Int
 WmCore	Support	plugin	let	PluginSettings.name	public let name: String
 WmCore	Support	plugin	var	PluginSettings.read	public var read: Set<String>
 WmCore	Support	plugin	var	PluginSettings.report	public var report: [ConfigIssue]
 WmCore	Support	plugin	func	PluginSettings.string	public func string(_ key: String, default fallback: String) -> String
 WmCore	Support	plugin	func	PluginSettings.stringArray	public func stringArray(_ key: String, default fallback: [String]) -> [String]
+WmCore	Support	plugin	func	PluginSettings.tables	public func tables(under table: String) -> [PluginSettings]
 WmCore	Support	plugin	var	PluginSettings.unread	public var unread: Set<String>
 WmCore	Support	plugin	type	PluginState	public struct PluginState
 WmCore	Support	plugin	let	PluginState.fileURL	public let fileURL: URL

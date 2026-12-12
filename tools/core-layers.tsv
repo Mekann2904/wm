@@ -90,7 +90,7 @@ Sources/WmCore/Support/InteractionLatencyPolicy.swift	L1		no	latency policy of i
 Sources/WmCore/Support/Ipc.swift	L5		no	the IPC socket, server and command names	-
 Sources/WmCore/Support/IpcMessage.swift	API		yes	the IPC name, its request and its answer	-
 Sources/WmCore/Support/Observers.swift	API		yes	observer tokens	-
-Sources/WmCore/Support/BorderDrawing.swift	L2		no	the border two plugins draw around a preview	-
+Sources/WmWidgets/BorderDrawing.swift	L2		no	the border two plugins draw around a preview	-
 Sources/WmCore/Support/PluginSettings.swift	API		yes	settings of one plugin	-
 Sources/WmCore/Support/PluginState.swift	API		yes	state values shared with the CLI	-
 Sources/WmCore/Support/SettingsDocument.swift	API		yes	the loaded settings and their issues, handed to the composition and to plugins	-
@@ -100,7 +100,7 @@ Sources/WmCore/Support/WallpaperCache.swift	L2		no	wallpaper cache component	-
 Sources/WmCore/UI/InputController.swift	L0	L5	no	keep input acquisition and normalization; split the mapping of input to operations	later
 Sources/WmCore/UI/KeyMap.swift	L0		no	key-code mapping	-
 Sources/WmCore/UI/OptionTapWatch.swift	L0		no	option-tap watch	-
-Sources/WmCore/UI/SidePanelButton.swift	L2		no	edge strip button the panel and wallpaper plugins share	-
+Sources/WmWidgets/SidePanelButton.swift	L2		no	edge strip button the panel and wallpaper plugins share	-
 Sources/WmCore/Windows/AXKernel.swift	L0	L1	no	keep AX operations and observation; split the WM state judgment	later
 Sources/WmCore/Windows/Capture.swift	L0		no	window capture	-
 Sources/WmCore/Windows/OverviewCapture.swift	API		yes	a window's picture stream, as the overview draws it	-

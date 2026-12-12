@@ -6,6 +6,7 @@ import QuartzCore
 import WmCore
 import WmSelfTests
 
+import WmWidgets
 // Shows the ring twice in one process: drawn the way ActiveBorderView drew it until 2026-12-09
 // (a view's draw) and as the layer tree it builds now. `vmmap` on this process then sees the
 // drawable of the first next to the second's none, and a window capture of each compares pixels.

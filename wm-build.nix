@@ -63,8 +63,9 @@ stdenv.mkDerivation (finalAttrs: {
     # holds the table to the targets of Package.swift. A row flagged testing is compiled with
     # testing enabled, for its suite or the kit; a row flagged public is emitted once more without
     # it into modules/public, the only directory a plugin's search path names, so `@testable import`
-    # of it is refused there; a row flagged kit is linked into wm-diagnostics alone. A row whose
-    # when is bar is skipped, with the bar's files, in a build whose profile selects no bar. The
+    # of it is refused there; a row flagged kit is linked into wm-diagnostics alone; a row flagged
+    # optional is linked only when a selected plugin's files import it. A row whose when is bar is
+    # skipped, with the bar's files, in a build whose profile selects no bar. The
     # status-bar host still lives under WmCore and the kit, so its folders are skipped by name.
     module_sources() {
       local file
@@ -76,8 +77,9 @@ stdenv.mkDerivation (finalAttrs: {
       done
     }
     mkdir -p modules/api modules/public modules/plugins lists
-    in_tree=( )
+    kit_objects=( )
     product_objects=( )
+    optional=( )
     while IFS=$'\t' read -r name path depends flags when; do
       if [ -z "$name" ] || [ "$name" = name ]; then continue; fi
       if [ "$when" = bar ] && [ "$WM_BAR" != 1 ]; then continue; fi
@@ -88,13 +90,17 @@ stdenv.mkDerivation (finalAttrs: {
         -emit-module -emit-module-path "modules/api/$name.swiftmodule" -emit-object -o "$name.o" \
         "''${src[@]}" < /dev/null
       case " $flags " in *' public '*)
-        swiftc -O -wmo -parse-as-library -module-name "$name" \
+        swiftc -O -wmo -parse-as-library -module-name "$name" -I modules/public \
           -emit-module -emit-module-path "modules/public/$name.swiftmodule" \
           "''${src[@]}" < /dev/null
         ;;
       esac
-      in_tree+=( "$name.o" )
-      case " $flags " in *' kit '*) ;; *) product_objects+=( "$name.o" ) ;; esac
+      case " $flags " in
+        *' kit '*) ;;
+        *' optional '*) optional+=( "$name" ) ;;
+        *) product_objects+=( "$name.o" ) ;;
+      esac
+      case " $flags " in *' kit '*) kit_objects+=( "$name.o" ) ;; esac
     done < tools/targets.tsv
     # A plugin's product compiles against modules/public alone: the plain copies of the rows a
     # plugin may name. Its suite adds modules/api, where the kit's module is, and modules/plugins,
@@ -110,6 +116,7 @@ stdenv.mkDerivation (finalAttrs: {
     # testing enabled, so that its suite, the module <name>Tests, reaches the plugin's internals.
     # A framework a plugin imports is linked through its import; the core's are named below.
     suite_objects=()
+    plugin_files=( )
     : > suite-names
     printf '%s\n' "''${plugins[@]}" > selected
     for name in ''${plugins[@]}; do
@@ -118,6 +125,7 @@ stdenv.mkDerivation (finalAttrs: {
       python3 tools/plugin_manifest.py --lists "$dir" "lists/$name"
       mapfile -t product < "lists/$name.product"
       mapfile -t suite < "lists/$name.suite"
+      plugin_files+=( "''${product[@]}" "''${suite[@]}" )
       if [ ''${#product[@]} -eq 0 ]; then
         echo "plugin $name has no Swift file outside $dir/Tests"
         exit 1
@@ -139,8 +147,13 @@ stdenv.mkDerivation (finalAttrs: {
     # The CLI's files are its directory's, as Package.swift has the target: a file added
     # under Sources/CLI is compiled without a second list to keep.
     cli=( $(find Sources/CLI -name '*.swift' | sort) )
+    # An optional row is linked by the plugins that import it, into both binaries, and by none other.
+    used=( )
+    for name in ''${optional[@]}; do
+      if [ ''${#plugin_files[@]} -gt 0 ] && grep -qs "^import $name$" "''${plugin_files[@]}"; then used+=( "$name.o" ); fi
+    done
     swiftc -O -module-name WmCLI -I modules/api -I modules/plugins \
-      ''${cli[@]} ''${product_objects[@]} ''${plugin_objects[@]} \
+      ''${cli[@]} ''${product_objects[@]} ''${used[@]} ''${plugin_objects[@]} \
       -framework Cocoa \
       -framework CoreVideo \
       -framework ScreenCaptureKit \
@@ -149,7 +162,7 @@ stdenv.mkDerivation (finalAttrs: {
       -o wm
     swiftc -O -module-name WmDiagnostics -I modules/api -I modules/plugins \
       tests/DiagnosticsMain.swift tests/Bench.swift tests/BenchScan.swift tests/BenchCapture.swift tests/InstalledPluginSuites.swift \
-      ''${in_tree[@]} ''${plugin_objects[@]} ''${suite_objects[@]} \
+      ''${product_objects[@]} ''${kit_objects[@]} ''${used[@]} ''${plugin_objects[@]} ''${suite_objects[@]} \
       -framework Cocoa \
       -framework CoreVideo \
       -framework ScreenCaptureKit \
@@ -192,6 +205,8 @@ stdenv.mkDerivation (finalAttrs: {
     cp -R Sources gate-probe/Sources
     cp -R plugins gate-probe/plugins
     cp Package.swift gate-probe/Package.swift
+    mkdir -p gate-probe/tools
+    cp tools/targets.tsv gate-probe/tools/targets.tsv
     printf 'enum GateProbe { static func uses(_ engine: Engine) -> Bool { true } }\n' > gate-probe/Sources/WmCore/Model/GateProbe.swift
     printf 'enum PluginProbe { static func uses(_ feature: Launcher.Feature?) -> Bool { feature != nil } }\n' > gate-probe/Sources/WmCore/Model/PluginProbe.swift
     printf 'enum CrossProbe { static func uses(_ feature: Launcher.Feature?) -> Bool { feature != nil } }\n' > gate-probe/plugins/Wallpaper/CrossProbe.swift
@@ -338,6 +353,10 @@ PROBES
     fi
     if [ ''${#plugins[@]} -eq 0 ] && grep -q 'PanelController' wm.strings; then
       echo "the plugin-free binary links the side panel"
+      exit 1
+    fi
+    if [ ''${#plugins[@]} -eq 0 ] && grep -q 'SidePanelButton' wm.strings; then
+      echo "the plugin-free binary links the widget two plugins share"
       exit 1
     fi
     if [ ''${#plugins[@]} -gt 0 ] && ! grep -q 'BarController' wm.strings; then

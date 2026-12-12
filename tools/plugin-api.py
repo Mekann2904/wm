@@ -40,6 +40,11 @@ _spec.loader.exec_module(layout)
 COLUMNS = ("module", "unit", "audience", "kind", "name", "signature")
 RECORD = os.path.join("tools", "plugin-api.tsv")
 MODULES = ((layout.KIND_CORE, "WmCore"), (layout.KIND_TESTS, "WmSelfTests"))
+
+
+def modules(root):
+    """The two modules above, then each module tools/targets.tsv names, which holds its files directly."""
+    return MODULES + tuple((layout.KIND_CORE, name) for name in sorted(layout.modules(root)))
 CLI_DECLARATION = "App"
 TYPE_KINDS = ("class", "struct", "enum", "protocol", "actor")
 DECLARATION_KINDS = TYPE_KINDS + ("typealias", "associatedtype", "extension", "init", "func", "var", "let", "subscript")
@@ -298,8 +303,9 @@ def scan(text, module, unit, types):
 
 def sources(root):
     found = []
-    for kind, module in MODULES:
-        base = os.path.join(root, layout.CORE if kind == layout.KIND_CORE else layout.TESTS)
+    for kind, module in modules(root):
+        base = os.path.join(root, {"WmCore": layout.CORE, "WmSelfTests": layout.TESTS}.get(module)
+                            or layout.modules(root)[module])
         for directory, _, names in os.walk(base):
             for name in sorted(names):
                 if not name.endswith(".swift"):
@@ -347,7 +353,8 @@ def summary(found):
         by_audience[row[2]] = by_audience.get(row[2], 0) + 1
     return "plugin-api: PASS (%d rows: %s; %s)" % (
         len(found),
-        ", ".join("%s %d" % (module, by_module.get(module, 0)) for _kind, module in MODULES),
+        ", ".join("%s %d" % (module, by_module[module]) for _kind, module in MODULES if module in by_module)
+        + "".join(", %s %d" % (module, count) for module, count in sorted(by_module.items()) if module not in {named for _kind, named in MODULES}),
         ", ".join("%s %d" % (name, by_audience[name]) for name in ("cli", "plugin") if name in by_audience) or "none")
 
 
@@ -595,6 +602,21 @@ def self_test():
             checks.append(("a wrong header refuses", False))
         except SystemExit as error:
             checks.append(("a wrong header refuses", "must start with the header" in str(error)))
+        os.makedirs(os.path.join(root, "Sources", "WmExtra"))
+        write(os.path.join(root, "Sources", "WmExtra", "Widget.swift"), "public enum Widget { public static let width = 1 }\n")
+        checks.append(("a folder no table names contributes no row", [row for row in rows(root) if row[0] == "WmExtra"] == []))
+        write(os.path.join(root, layout.MODULE_TABLE), "name\tpath\tdepends\tflags\twhen\nWmCore\tSources/WmCore\t-\ttesting public\talways\n"
+              "WmSelfTests\tSources/WmSelfTests\tWmCore\ttesting kit\talways\nWmExtra\tSources/WmExtra\tWmCore\tpublic\talways\n")
+        layout._module_cache.pop(root, None)
+        extra = [row for row in rows(root) if row[0] == "WmExtra"]
+        checks.append(("a module the table names records its public declarations under its name",
+                       [row[:3] for row in extra] == [("WmExtra", "WmExtra", "plugin")] * 2 and extra[0][4] == "Widget"
+                       and "WmExtra 2" in summary(rows(root))
+                       and ("WmExtra", "Widget.swift") in [(unit, os.path.basename(path)) for path, _m, unit in sources(root)]))
+        os.remove(os.path.join(root, layout.MODULE_TABLE))
+        layout._module_cache.pop(root, None)
+        checks.append(("without the table the module's file contributes no row again",
+                       [row for row in rows(root) if row[0] == "WmExtra"] == []))
         failed = [label for label, ok in checks if not ok]
         if failed:
             raise SystemExit("SELF-TEST FAILED: %s" % failed)
@@ -605,7 +627,8 @@ def self_test():
               "internal type, a string with braces, a nested interpolation and a raw string ending on a backslash, "
               "a tests file and a cli-audience App are told apart and sorted; a missing record, "
               "a wrong header, a hand-edited row, a removed declaration, a declaration that lost or gained public, "
-              "a protocol that lost its public and a new declaration each fail --check and are named" % len(checks))
+              "a protocol that lost its public and a new declaration each fail --check and are named; a module the "
+              "target table names records under its name, and without the table its file contributes none" % len(checks))
         return 0
 
 

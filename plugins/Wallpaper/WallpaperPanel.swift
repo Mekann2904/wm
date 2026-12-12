@@ -3,6 +3,7 @@ import Foundation
 import ImageIO
 import WmCore
 
+import WmWidgets
 enum WallpaperAction: String {
     case on, off, toggle
 }

@@ -5,6 +5,7 @@ import Foundation
 import WmCore
 import WmSelfTests
 
+import WmWidgets
 // The overview's rules on a kernel that has no overview of its own: the feature claims the
 // role on a real engine and its coordinator is driven the way the daemon drives it; the rest
 // are pure.

@@ -4,6 +4,7 @@ import Foundation
 
 import WmCore
 
+import WmWidgets
 
 final class OverlayPanel: NSPanel {
     private weak var coordinator: OverviewCoordinator?

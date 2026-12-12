@@ -2,6 +2,7 @@ import AppKit
 import CoreGraphics
 import Foundation
 
+import WmCore
 /// The border a panel draws around a preview: its width and corner radius at a scale, the band
 /// it paints around a rect, and the gradient or flat colour it fills the band with. The
 /// overview's cards and the wallpaper chooser draw with it.

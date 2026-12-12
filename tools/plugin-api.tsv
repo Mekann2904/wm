@@ -668,22 +668,6 @@ WmCore	Spaces	plugin	func	WorkspaceStore.setActiveWorkspace	public func setActiv
 WmCore	Spaces	plugin	func	WorkspaceStore.workspace	public func workspace(id: Int, for monitor: MonitorId) -> Workspace?
 WmCore	Spaces	plugin	func	WorkspaceStore.workspaceIDs	public func workspaceIDs(for monitor: MonitorId) -> [Int]
 WmCore	Spaces	plugin	func	WorkspaceStore.workspaces	public func workspaces(for monitor: MonitorId) -> [Workspace]
-WmCore	Support	plugin	type	BorderDrawing	public enum BorderDrawing
-WmCore	Support	plugin	type	BorderDrawing.BorderBand	public struct BorderBand: Equatable
-WmCore	Support	plugin	var	BorderDrawing.BorderBand.end	public var end: CGPoint
-WmCore	Support	plugin	func	BorderDrawing.BorderBand.gradientEnds	public func gradientEnds(in bounds: CGRect) -> (start: CGPoint, end: CGPoint)
-WmCore	Support	plugin	var	BorderDrawing.BorderBand.inner	public var inner: CGRect
-WmCore	Support	plugin	var	BorderDrawing.BorderBand.innerRadius	public var innerRadius: CGFloat
-WmCore	Support	plugin	func	BorderDrawing.BorderBand.of	public static func of(_ border: Config.BorderConfig, radius: Double, scale: Double, rect: CGRect) -> BorderBand?
-WmCore	Support	plugin	var	BorderDrawing.BorderBand.outer	public var outer: CGRect
-WmCore	Support	plugin	var	BorderDrawing.BorderBand.outerRadius	public var outerRadius: CGFloat
-WmCore	Support	plugin	func	BorderDrawing.BorderBand.path	public func path() -> CGPath
-WmCore	Support	plugin	var	BorderDrawing.BorderBand.start	public var start: CGPoint
-WmCore	Support	plugin	func	BorderDrawing.borderWidth	public static func borderWidth(size: Double, scale: Double) -> CGFloat
-WmCore	Support	plugin	func	BorderDrawing.color	public static func color(_ hex: String) -> NSColor?
-WmCore	Support	plugin	func	BorderDrawing.cornerRadius	public static func cornerRadius(radius: Double, scale: Double) -> CGFloat
-WmCore	Support	plugin	func	BorderDrawing.drawBorder	public static func drawBorder(_ border: Config.BorderConfig, active: Bool, radius: Double, scale: Double, in context: CGContext, rect: CGRect)
-WmCore	Support	plugin	func	BorderDrawing.gradientStops	public static func gradientStops(from first: NSColor, to second: NSColor, count: Int) -> [(color: CGColor, location: CGFloat)]
 WmCore	Support	plugin	type	Config	public struct Config: Equatable
 WmCore	Support	plugin	type	Config.BorderConfig	public struct BorderConfig: Equatable
 WmCore	Support	plugin	var	Config.BorderConfig.activeAngle	public var activeAngle: Double = 45
@@ -786,13 +770,6 @@ WmCore	Support	plugin	func	PluginState.write	@discardableResult public func writ
 WmCore	Support	plugin	type	Trace	public enum Trace
 WmCore	Support	plugin	func	Trace.log	public static func log(_ message: @autoclosure () -> String)
 WmCore	Support	plugin	type	WorkspaceSwitch	public enum WorkspaceSwitch: String, Equatable
-WmCore	UI	plugin	type	SidePanelButtonController	public final class SidePanelButtonController
-WmCore	UI	plugin	var	SidePanelButtonController.hitFrame	public var hitFrame: NSRect?
-WmCore	UI	plugin	init	SidePanelButtonController.init	public init()
-WmCore	UI	plugin	func	SidePanelButtonController.refresh	public func refresh(visible: Bool, monitors: [MonitorInfo], innerGap: Double, outerGap: Double)
-WmCore	UI	plugin	func	SidePanelButtonController.start	public func start(onToggle: @escaping () -> Void, onScroll: ((Int) -> Void)? = nil, edge: SidePanelEdge = .right)
-WmCore	UI	plugin	func	SidePanelButtonController.stop	public func stop()
-WmCore	UI	plugin	type	SidePanelEdge	public enum SidePanelEdge
 WmCore	Windows	plugin	type	AXKernel	public enum AXKernel
 WmCore	Windows	plugin	type	AXKernel.CGWindowSnapshot	public struct CGWindowSnapshot
 WmCore	Windows	plugin	let	AXKernel.CGWindowSnapshot.bounds	public let bounds: Box?
@@ -1208,3 +1185,26 @@ WmSelfTests	WmSelfTests	plugin	func	TransitionKernelFixture.switchWorkspace	@dis
 WmSelfTests	WmSelfTests	plugin	let	TransitionKernelFixture.windows	public let windows: [WindowId]
 WmSelfTests	WmSelfTests	plugin	func	commandParser	public func commandParser(accepting names: [String]) -> ([String]) -> Ipc.Request?
 WmSelfTests	WmSelfTests	plugin	func	fixtureWorkspace	public func fixtureWorkspace(id: Int, state: WorkspaceState) -> Workspace
+WmWidgets	WmWidgets	plugin	type	BorderDrawing	public enum BorderDrawing
+WmWidgets	WmWidgets	plugin	type	BorderDrawing.BorderBand	public struct BorderBand: Equatable
+WmWidgets	WmWidgets	plugin	var	BorderDrawing.BorderBand.end	public var end: CGPoint
+WmWidgets	WmWidgets	plugin	func	BorderDrawing.BorderBand.gradientEnds	public func gradientEnds(in bounds: CGRect) -> (start: CGPoint, end: CGPoint)
+WmWidgets	WmWidgets	plugin	var	BorderDrawing.BorderBand.inner	public var inner: CGRect
+WmWidgets	WmWidgets	plugin	var	BorderDrawing.BorderBand.innerRadius	public var innerRadius: CGFloat
+WmWidgets	WmWidgets	plugin	func	BorderDrawing.BorderBand.of	public static func of(_ border: Config.BorderConfig, radius: Double, scale: Double, rect: CGRect) -> BorderBand?
+WmWidgets	WmWidgets	plugin	var	BorderDrawing.BorderBand.outer	public var outer: CGRect
+WmWidgets	WmWidgets	plugin	var	BorderDrawing.BorderBand.outerRadius	public var outerRadius: CGFloat
+WmWidgets	WmWidgets	plugin	func	BorderDrawing.BorderBand.path	public func path() -> CGPath
+WmWidgets	WmWidgets	plugin	var	BorderDrawing.BorderBand.start	public var start: CGPoint
+WmWidgets	WmWidgets	plugin	func	BorderDrawing.borderWidth	public static func borderWidth(size: Double, scale: Double) -> CGFloat
+WmWidgets	WmWidgets	plugin	func	BorderDrawing.color	public static func color(_ hex: String) -> NSColor?
+WmWidgets	WmWidgets	plugin	func	BorderDrawing.cornerRadius	public static func cornerRadius(radius: Double, scale: Double) -> CGFloat
+WmWidgets	WmWidgets	plugin	func	BorderDrawing.drawBorder	public static func drawBorder(_ border: Config.BorderConfig, active: Bool, radius: Double, scale: Double, in context: CGContext, rect: CGRect)
+WmWidgets	WmWidgets	plugin	func	BorderDrawing.gradientStops	public static func gradientStops(from first: NSColor, to second: NSColor, count: Int) -> [(color: CGColor, location: CGFloat)]
+WmWidgets	WmWidgets	plugin	type	SidePanelButtonController	public final class SidePanelButtonController
+WmWidgets	WmWidgets	plugin	var	SidePanelButtonController.hitFrame	public var hitFrame: NSRect?
+WmWidgets	WmWidgets	plugin	init	SidePanelButtonController.init	public init()
+WmWidgets	WmWidgets	plugin	func	SidePanelButtonController.refresh	public func refresh(visible: Bool, monitors: [MonitorInfo], innerGap: Double, outerGap: Double)
+WmWidgets	WmWidgets	plugin	func	SidePanelButtonController.start	public func start(onToggle: @escaping () -> Void, onScroll: ((Int) -> Void)? = nil, edge: SidePanelEdge = .right)
+WmWidgets	WmWidgets	plugin	func	SidePanelButtonController.stop	public func stop()
+WmWidgets	WmWidgets	plugin	type	SidePanelEdge	public enum SidePanelEdge

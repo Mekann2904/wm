@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 
+import WmCore
 public enum SidePanelEdge {
     case left
     case right

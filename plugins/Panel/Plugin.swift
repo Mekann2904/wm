@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import WmCore
 
+import WmWidgets
 /// The side panel: a dock of marked windows on the edge of a display. The plugin claims the
 /// kernel's reserved region in its construction, and owns the edge button and the `panel`
 /// command while it runs.

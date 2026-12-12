@@ -1,4 +1,5 @@
 @testable import WmCore
+@testable import WmWidgets
 import AppKit
 import CoreVideo
 import Foundation

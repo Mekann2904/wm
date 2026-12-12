@@ -1,6 +1,7 @@
 import Foundation
 import WmCore
 
+import WmWidgets
 public final class Feature: WmPlugin {
     private let panel = WallpaperPanelController()
     private let button = SidePanelButtonController()

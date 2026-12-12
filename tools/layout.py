@@ -45,6 +45,8 @@ relative to the package root.
 SOURCES = "Sources"
 CORE = os.path.join(SOURCES, "WmCore")
 TESTS = os.path.join(SOURCES, "WmSelfTests")
+MODULE_TABLE = os.path.join("tools", "targets.tsv")
+_module_cache = {}
 CLI = os.path.join(SOURCES, "CLI")
 BUILT_IN_ROOT = "plugins"
 EXTERNAL_ROOT = "external"
@@ -86,7 +88,26 @@ def relative(root, path):
     return os.path.relpath(path, root)
 
 
-def member(parts):
+def modules(root):
+    """The modules under Sources/ whose files lie directly in the module's folder, as opposed to
+    the core, whose files lie in a feature folder: the rows of tools/targets.tsv, name and path.
+    A tree without the table has none."""
+    if root in _module_cache:
+        return _module_cache[root]
+    found = {}
+    try:
+        with open(os.path.join(root, MODULE_TABLE), encoding="utf-8") as handle:
+            rows = [line.rstrip("\n").split("\t") for line in handle if line.strip()]
+    except OSError:
+        rows = []
+    for row in rows[1:]:
+        if len(row) >= 2 and row[0] != "WmCore" and row[0] != "WmSelfTests":
+            found[row[0]] = row[1]
+    _module_cache[root] = found
+    return found
+
+
+def member(parts, modules=()):
     if len(parts) < 3 or not parts[-1].endswith(".swift"):
         return None
     if parts[0] in PLUGIN_ROOTS:
@@ -98,17 +119,19 @@ def member(parts):
     place = os.path.join(parts[0], parts[1], parts[2])
     if len(parts) == 4 and os.path.dirname(place) == CORE:
         return KIND_CORE, parts[2], place
+    if len(parts) == 3 and parts[0] == SOURCES and parts[1] in modules:
+        return KIND_CORE, parts[1], os.path.join(parts[0], parts[1])
     return None
 
 
 def unit(root, path):
-    found = member(relative(root, path).split(os.sep))
+    found = member(relative(root, path).split(os.sep), modules(root) if root else ())
     return found[:2] if found else None
 
 
 def directory(root, path):
     parts = relative(root, path).split(os.sep)
-    found = member(parts)
+    found = member(parts, modules(root) if root else ())
     if found:
         return found[2]
     return os.path.join(parts[0], parts[1]) if len(parts) > 2 else parts[0]
@@ -265,6 +288,24 @@ def self_test():
               "then lowercases everything",
               lambda: [plugin_name(name) for name in ("CapsOverlay", "KittyTint", "Wallpaper", "Tabs2", "HTTPServer", "Tabs2X")],
               ["caps-overlay", "kitty-tint", "wallpaper", "tabs2", "httpserver", "tabs2-x"])
+        write("Sources/WmExtra/One.swift", "enum One {}\n")
+        write("Sources/WmExtra/Deep/Two.swift", "enum Two {}\n")
+        check("a file directly under a folder of Sources that no table names is an orphan",
+              lambda: unit(root, full("Sources/WmExtra/One.swift")), None)
+        write(MODULE_TABLE, "name\tpath\tdepends\tflags\twhen\nWmCore\tSources/WmCore\t-\ttesting public\talways\n"
+              "WmSelfTests\tSources/WmSelfTests\tWmCore\ttesting kit\talways\nWmExtra\tSources/WmExtra\tWmCore\tpublic\talways\n")
+        _module_cache.pop(root, None)
+        check("a file directly under the folder of a module the table names is a unit of the core, named by the module",
+              lambda: (unit(root, full("Sources/WmExtra/One.swift")), directory(root, full("Sources/WmExtra/One.swift"))),
+              ((KIND_CORE, "WmExtra"), "Sources/WmExtra"))
+        check("the table adds a module beside the core and the kit, and a file below it is an orphan",
+              lambda: (modules(root), unit(root, full("Sources/WmExtra/Deep/Two.swift"))),
+              ({"WmExtra": "Sources/WmExtra"}, None))
+        check("units lists the module of the table under the core",
+              lambda: units(root)[KIND_CORE], ["Model", "WmExtra"])
+        remove(MODULE_TABLE)
+        _module_cache.pop(root, None)
+        check("without the table the file is an orphan again", lambda: unit(root, full("Sources/WmExtra/One.swift")), None)
         check("directory is the directory of the unit",
               lambda: [directory(root, full("Sources/WmCore/Model/One.swift")),
                        directory(None, "Sources/WmSelfTests/Three.swift"), directory(None, "Sources/WmSelfTests/Bar/Four.swift"),
@@ -293,6 +334,7 @@ def self_test():
               "and a name in two roots is refused, an external plugin owns every Swift file below it and stays out of "
               "repo_plugins, a plugin named like a core unit is left to plugin-list.py, "
               "label is the leaf, is_plugin answers from the two roots, plugin_name derives the kebab-case name, "
+              "a module tools/targets.tsv names is a core unit of the files directly under its folder, "
               "and directory names the unit's directory or the first two components of a file outside every unit" % len(checks))
         return 0
 

@@ -52,7 +52,8 @@ xref-symbol-edges.tsv instead.
 Exit status is 0 when the gate passes and 1 when it rejects.
 """
 
-LAYERS = "Model,Support,Spaces,Windows|Persistence,Contract,Bar,Engine,UI,Daemon|WmSelfTests,Plugins,CLI"
+# WmWidgets is the module of a widget plugins share: it names the core and the kit and the plugins name it.
+LAYERS = "Model,Support,Spaces,Windows|Persistence,Contract,Bar,Engine,UI,Daemon|WmWidgets|WmSelfTests,Plugins,CLI"
 DECLARATION = re.compile(r"^(?:@[A-Za-z_][A-Za-z0-9_.]*(?:\((?:[^()\n]|\([^()\n]*\))*\))?\s+)*"
                          r"(?:(?:public|package|internal|final|private|fileprivate|indirect|open|required|nonisolated)\s+)*"
                          r"(class|struct|enum|protocol|actor|typealias|func|let|var)\s+(`[^`]+`|[A-Za-z_][A-Za-z0-9_]*)")
@@ -203,6 +204,21 @@ def listed(key, body):
     return re.findall(r'"([^"]+)"', found.group(1)) if found else []
 
 
+def imported(root, path, modules, excluded=("Tests",)):
+    """The modules of `modules` that a Swift file under root/path, outside `excluded`, imports."""
+    found = []
+    for directory, _, names in os.walk(os.path.join(root, path)):
+        if os.path.relpath(directory, os.path.join(root, path)) in excluded:
+            continue
+        for name in sorted(names):
+            if name.endswith(".swift"):
+                with open(os.path.join(directory, name), encoding="utf-8") as handle:
+                    for line in handle:
+                        if line.strip() in {"import " + module for module in modules}:
+                            found.append(line.strip()[len("import "):])
+    return sorted(set(found))
+
+
 def package_targets(root, plugins=()):
     with open(os.path.join(root, "Package.swift"), encoding="utf-8") as handle:
         text = handle.read()
@@ -227,12 +243,15 @@ def package_targets(root, plugins=()):
     # Package.swift lists no plugin by name: it computes two targets per directory. The product excludes
     # Tests/ and depends on the core alone; the suite is the target <Name>Tests.
     computed = [(plugin, layout.plugins(root).get(plugin, os.path.join(layout.PLUGIN_ROOTS[0], plugin))) for plugin in plugins]
+    sdk = sorted(layout.modules(root))
     for name, path in computed:
-        targets.append({"name": name, "path": path, "kind": "target", "exclude": ["Tests"], "dependencies": ["WmCore"]})
+        # A half depends on the core and on each module of the table its files import.
+        targets.append({"name": name, "path": path, "kind": "target", "exclude": ["Tests"],
+                        "dependencies": ["WmCore"] + imported(root, path, sdk)})
         suite = os.path.join(path, "Tests")
         if any(name.endswith(".swift") for _, _, names in os.walk(os.path.join(root, suite)) for name in names):
             targets.append({"name": name + "Tests", "path": suite, "kind": "target", "exclude": [],
-                            "dependencies": [name, "WmSelfTests"]})
+                            "dependencies": [name, "WmSelfTests"] + imported(root, suite, sdk)})
     for target in targets:
         if target["name"] == "WmCore":
             target["exclude"] += [plugin for plugin in plugins if plugin not in target["exclude"]]
@@ -693,6 +712,21 @@ def self_test(scratch):
     with open(os.path.join(elsewhere, "Package.swift"), "w", encoding="utf-8") as handle:
         handle.write('.target(name: "Thing")\n')
     check.append([(t["name"], t["path"]) for t in package_targets(elsewhere)] == [("Thing", "Sources/Thing")])
+    widgets = os.path.join(scratch, "widgets")
+    for name, text in [("Package.swift", '.target(name: "Thing")\n'),
+                       ("tools/targets.tsv", "name\tpath\tdepends\tflags\twhen\nWmCore\tSources/WmCore\t-\ttesting public\talways\n"
+                        "WmWidgets\tSources/WmWidgets\tWmCore\ttesting public optional\talways\n"),
+                       ("plugins/Alpha/Plugin.swift", "import WmCore\nimport WmWidgets\nenum Alpha {}\n"),
+                       ("plugins/Alpha/Tests/T.swift", "import WmSelfTests\nimport WmWidgets\nfinal class AlphaTests {}\n"),
+                       ("plugins/Beta/Plugin.swift", "import WmCore\nenum Beta {}\n")]:
+        path = os.path.join(widgets, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+    check.append([(t["name"], t["dependencies"]) for t in package_targets(widgets)]
+                 == [("Thing", []), ("Alpha", ["WmCore", "WmWidgets"]), ("AlphaTests", ["Alpha", "WmSelfTests", "WmWidgets"]),
+                     ("Beta", ["WmCore"])]
+                 and rank_of(LAYERS)["WmWidgets"] == rank_of(LAYERS)["Daemon"] == rank_of(LAYERS)["WmSelfTests"] == rank_of(LAYERS)["Plugins"] - 1)
     a = {"name": "A", "kind": "target", "dependencies": ["B"]}
     b = {"name": "B", "kind": "target", "dependencies": ["tool"]}
     c = {"name": "C", "kind": "target", "dependencies": ["A"]}
@@ -805,6 +839,8 @@ def self_test(scratch):
            "a plugin directory joins the Plugins rank and a plugin that uses a plugin rejects, the default order ranks " \
            "Contract above the data layers and below Engine, so Model uses Contract rejects and Engine uses Contract does not, " \
            "an orphan is refused, a plugin under external/ is a plugin for layout.py and is not read by the gate, " \
+           "a half of a plugin depends on each module of the target table its files import, the default order ranks the " \
+           "widget module with the kit, above every folder of the core, " \
            "and a block of a plugin's own module stays in that plugin, and a test that builds Engine without a window list is reported" % len(check)
 
 

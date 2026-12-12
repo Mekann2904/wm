@@ -146,9 +146,9 @@ def structure(text, root, name=FILES):
         for position, (begin, end, name) in enumerate(spans):
             role = body[end:spans[position + 1][0] if position + 1 < len(spans) else len(body)].strip()
             path = os.path.join(matches[0], name)
-            place = None if path.startswith("tests" + os.sep) else layout.unit(None, path)
+            place = None if path.startswith("tests" + os.sep) else layout.unit(root, os.path.join(root, path))
             key = path.replace(os.sep, "/") if place is None else place[1] + "/" + os.path.relpath(
-                path, layout.directory(None, path)).replace(os.sep, "/")
+                path, layout.directory(root, os.path.join(root, path))).replace(os.sep, "/")
             listed.append(key)
             if not os.path.exists(os.path.join(root, path)):
                 problems.append("%s's structure table names `%s`, which no file has" % (name, key))
@@ -529,6 +529,15 @@ def self_test():
         checks.append(check(root) == 1)
         checks.append(rewrite(FILES, "`TwoMore.swift` two more。", "`TwoMore.swift` two more。 `Three.swift` three。") is False
                       and check(root) == 0)
+        os.makedirs(os.path.join(root, "Sources", "WmExtra"))
+        os.makedirs(os.path.join(root, "tools"))
+        write_text(os.path.join(root, "Sources", "WmExtra", "Widget.swift"), "enum Widget {}\n")
+        write_text(os.path.join(root, layout.MODULE_TABLE), "name\tpath\tdepends\tflags\twhen\nWmCore\tSources/WmCore\t-\ttesting public\talways\n"
+                    "WmExtra\tSources/WmExtra\tWmCore\tpublic\talways\n")
+        layout._module_cache.pop(root, None)
+        checks.append(structure(read(os.path.join(root, FILES)), root)[1] == ["WmExtra/Widget.swift"])
+        rewrite(FILES, "`Three.swift` three。", "`Three.swift` three。\n| `WmExtra/` | `Widget.swift` the widget plugins share. |")
+        checks.append(structure(read(os.path.join(root, FILES)), root)[1] == [] and check(root) == 0)
         checks.append(write(root, os.path.join(root, "config")) == 0 and check(root) == 0)
         if not all(checks):
             print("SELF-TEST FAILED: check(s) %s of %d" % (
@@ -536,7 +545,7 @@ def self_test():
             return 1
         print("SELF-TEST PASSED: %d checks; a file without a row fails, a stale name fails, a row without a directory "
               "fails, a role over 60 characters fails, a file without a role fails, a key without a row fails, "
-              "a plugin file, the CLI and a file of the tests unit are listed under the name of their unit, "
+              "a plugin file, the CLI, a file of the tests unit and a file of a module the target table names are listed under the name of their unit, "
               "a plugin under external/ adds no file and no row, a plugin's accessor call is a key of the table "
               "with the property it is assigned to as its field, --write leaves the key table alone without "
               "--config and never writes docs/development.md or docs/files.md, an anchor resolves to a heading slugged the GitHub "

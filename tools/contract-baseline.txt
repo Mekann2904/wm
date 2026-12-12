@@ -2,7 +2,7 @@
 [api]
 plugin rows: 1207
 plugin names sha256: 12e2431e9c023a2ecdbc4940606a7eb7b36d637ac5ade8c4724625423d521c30
-WmCore cli 2; WmCore plugin 868; WmSelfTests plugin 339
+WmCore cli 2; WmCore plugin 845; WmSelfTests plugin 339; WmWidgets plugin 23
 [bare]
 usage: 0
 usage: wm [--config PATH] [daemon | check-config | <command> ...]

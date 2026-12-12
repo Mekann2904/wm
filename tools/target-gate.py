@@ -5,7 +5,8 @@ tools/targets.tsv has one row per in-tree module that wm-build.nix compiles: nam
 depends (the names of other rows, or -), flags and when. A row flagged testing is compiled
 with testing enabled, for its suite or the kit; public is emitted once more without testing
 into modules/public, the only directory a plugin's search path names; kit is linked into
-wm-diagnostics alone. when is always, or bar for the module the profile's bar selects.
+wm-diagnostics alone; optional is linked only by the plugins whose files import it. when is
+always, or bar for the module the profile's bar selects.
 
 Package.swift is what SwiftPM builds. This gate fails when the two disagree, so neither
 drifts from the other:
@@ -39,7 +40,7 @@ def _load(name, path):
 layer_gate = _load("layer_gate", os.path.join(TOOLS, "layer-gate.py"))
 
 HEADER = ["name", "path", "depends", "flags", "when"]
-FLAGS = {"testing", "public", "kit"}
+FLAGS = {"testing", "public", "kit", "optional"}
 WHENS = {"always", "bar"}
 
 

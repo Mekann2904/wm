@@ -3,6 +3,7 @@ import Foundation
 import QuartzCore
 import WmCore
 
+import WmWidgets
 /// The ring as a layer tree: a gradient masked to the band between the window's edge and its
 /// inner edge, masked again once per window that covers it. Core Animation composites those
 /// without a bitmap. A view that drew the same gradient got a drawable of the window's size in

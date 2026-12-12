@@ -4,6 +4,7 @@ import Foundation
 import WmCore
 import WmSelfTests
 
+import WmWidgets
 extension Feature: PluginSelfTests {
     public static let selfTests: [SelfTestSuite] = [
         { test in pollRules(&test) },

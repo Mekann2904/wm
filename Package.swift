@@ -16,6 +16,19 @@ let plugins = directories
     }
     .sorted()
 
+/// Whether a Swift file under `directory`, outside `excluding`, names `module` in an import line.
+func imports(_ module: String, under directory: URL, excluding: String? = nil) -> Bool {
+    guard let files = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil) else { return false }
+    for case let file as URL in files where file.pathExtension == "swift" {
+        if let excluded = excluding, file.path.contains("/\(excluded)/") { continue }
+        if let text = try? String(contentsOf: file, encoding: .utf8),
+           text.split(separator: "\n").contains(where: { $0.trimmingCharacters(in: .whitespaces) == "import \(module)" }) {
+            return true
+        }
+    }
+    return false
+}
+
 func hasSuite(_ name: String, under root: URL) -> Bool {
     var directory: ObjCBool = false
     return FileManager.default.fileExists(atPath: root.appendingPathComponent("\(name)/Tests").path, isDirectory: &directory)
@@ -24,10 +37,13 @@ func hasSuite(_ name: String, under root: URL) -> Bool {
 
 // A product target is built with testing enabled so that its own suite reaches its internals.
 func targets(_ name: String, directory: String, under root: String) -> [Target] {
+    let folder = URL(fileURLWithPath: root).appendingPathComponent(directory)
+    // The widget module is a dependency of each half whose files import it.
+    let widgets = imports("WmWidgets", under: folder, excluding: "Tests")
     var targets: [Target] = [
         .target(
             name: name,
-            dependencies: ["WmCore"],
+            dependencies: ["WmCore"] + (widgets ? ["WmWidgets"] : []),
             path: "\(root)/\(directory)",
             exclude: ["Tests"],
             swiftSettings: [.unsafeFlags(["-enable-testing"])]
@@ -36,7 +52,10 @@ func targets(_ name: String, directory: String, under root: String) -> [Target] 
     if hasSuite(directory, under: URL(fileURLWithPath: root)) {
         targets.append(
             .target(
-                name: "\(name)Tests", dependencies: [.target(name: name), "WmSelfTests"], path: "\(root)/\(directory)/Tests"
+                name: "\(name)Tests",
+                dependencies: [.target(name: name), "WmSelfTests"]
+                    + (imports("WmWidgets", under: folder.appendingPathComponent("Tests")) ? ["WmWidgets"] : []),
+                path: "\(root)/\(directory)/Tests"
             )
         )
     }
@@ -58,7 +77,8 @@ let package = Package(
             name: "WmCore",
             swiftSettings: [.unsafeFlags(["-enable-testing"])]
         ),
-        .target(name: "WmSelfTests", dependencies: ["WmCore"]),
+        .target(name: "WmWidgets", dependencies: ["WmCore"], swiftSettings: [.unsafeFlags(["-enable-testing"])]),
+        .target(name: "WmSelfTests", dependencies: ["WmCore", "WmWidgets"]),
         .executableTarget(
             name: "WmCLI",
             dependencies: ["WmCore"] + plugins.map { .target(name: $0) },

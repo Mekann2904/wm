@@ -2,8 +2,8 @@ import Foundation
 
 /// The kernel's door to the owner of its region. Every question passes `ask`, so an effect the
 /// owner asks of the kernel from inside an answer is queued to the end of that answer, and an
-/// answer never re-enters a pass of the kernel. `owner` is the built-in panel until a plugin's
-/// claim replaces it, and the vacant region after a claim ends.
+/// answer never re-enters a pass of the kernel. `owner` is the vacant region until a plugin's
+/// claim installs an owner, and again after the claim ends.
 final class RegionAsks: RegionExtension {
     private unowned let engine: Engine
     private(set) var owner: any RegionExtension

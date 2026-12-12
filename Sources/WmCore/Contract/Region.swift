@@ -1,7 +1,7 @@
 import Foundation
 
 /// What the layout needs to know about the reserved region: a value the owner answers, never
-/// state the kernel keeps. The side panel's dock is the build's reserved region.
+/// state the kernel keeps. The `panel` plugin's dock is the build's reserved region.
 public struct RegionReservation: Equatable {
     /// The display the region is docked on.
     public let monitor: MonitorId
@@ -167,6 +167,8 @@ public protocol RegionSource: AnyObject {
     func persist()
     /// Ends a user's command: the kernel audits the mutations it made.
     func commit()
+    /// The kernel's notices that the reserved region or one of its windows changed.
+    var regionChanges: Observers { get }
 }
 
 public extension RegionSource {

@@ -81,6 +81,12 @@ extension SelfTest {
         _ = fixture.recoverUnassignedWindows()
         let full = fixture.tilingArea(for: monitor).width
         check(full > 0, "fixture: the display has a tiling area")
+        check(
+            fixture.regionReservation == nil && fixture.region.regionStatus == nil
+                && !fixture.regionHolds(tiled.windowID),
+            "a kernel without a plugin owns a vacant region: no reservation, no status, no window"
+        )
+        check(fixture.regionIsVacant, "the vacant region answers until a plugin claims")
 
         let owner = ScriptedRegion()
         owner.reservation = RegionReservation(
@@ -91,7 +97,7 @@ extension SelfTest {
             return
         }
         owner.source = source
-        check(fixture.regionReservation == owner.reservation, "a claim replaces the kernel's own panel")
+        check(fixture.regionReservation == owner.reservation, "a claim makes the owner of the vacant region")
         var built = 0
         check(fixture.construct({ fixture.claim { _ in
             built += 1

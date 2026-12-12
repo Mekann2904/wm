@@ -84,11 +84,11 @@ extension SelfTest {
         lane.sync {}
     }
 
-    mutating func latePanelTitleRespectsNativeSpace() {
+    mutating func lateRegionTitleRespectsNativeSpace() {
         let monitor = MonitorInfo(id: 901, workArea: Box(x: 100_000, y: 0, width: 1000, height: 800), frame: Box(x: 100_000, y: 0, width: 1000, height: 800))
-        var config = Config()
-        config.panel.apps = [Config.PanelAppConfig(ownerName: "Routing fixture", titleContains: "dedicated")]
-        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        _ = Self.claimScriptedRegion(engine, monitor: monitor.id, width: 250, open: false)
+        Self.scriptedRegion(of: engine).waitsForTitles = true
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         let record = Self.routingRecord(992_121, monitor: monitor, space: 7)

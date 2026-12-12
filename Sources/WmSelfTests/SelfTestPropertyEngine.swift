@@ -275,8 +275,7 @@ enum EngineRun {
         config.animationDurationMs = 0
         let engine = Engine(
             config: config, monitors: world.state().monitors, clock: { 1_000 },
-            windowList: { world.windowList(known: $0) },
-            appIsRunning: { _ in false })
+            windowList: { world.windowList(known: $0) })
         engine.stateWriter = StateWriter { _ in true }
         engine.readPointerLocation = { nil }
         engine.readTitle = { _, _ in nil }

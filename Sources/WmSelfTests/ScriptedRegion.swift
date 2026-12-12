@@ -36,6 +36,21 @@ public final class ScriptedRegion: RegionExtension {
     /// The region's frame on its display, nil when it holds no area.
     public var frame: Box?
 
+    /// Whether the owner holds a window back until the kernel knows its title, as a dock
+    /// with a title filter does.
+    public var waitsForTitles = false
+
+    public func disposition(of record: WindowRecord, titleKnown: Bool) -> RegionDisposition {
+        guard waitsForTitles, !titleKnown else { return .unowned }
+        return .pending(grace: 0.4)
+    }
+
+    /// Takes a window a test hands it, as an owner that claimed one does.
+    @discardableResult public func claim(_ record: WindowRecord) -> Bool {
+        windows.insert(record.windowID)
+        return true
+    }
+
     public func regionContains(_ point: Point) -> Bool {
         frame?.contains(point) ?? false
     }

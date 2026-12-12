@@ -143,6 +143,12 @@ lib.modules.evalModules {
                 };
                 default = { };
               };
+              panel = mkOption {
+                type = types.submodule {
+                  options = { };
+                };
+                default = { };
+              };
               transitions = mkOption {
                 type = types.submodule {
                   options = { };

@@ -55,7 +55,6 @@ enum DaemonMain {
 
 final class DaemonDelegate: NSObject, NSApplicationDelegate {
     let engine: Engine
-    let sidePanelButton = SidePanelButtonController()
     let server: Ipc.Server
     var plugins: [(name: String, plugin: any WmPlugin, settings: PluginSettings, host: PluginHostHandle)]
     var configIssues = ConfigIssueReport()
@@ -155,19 +154,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
             installed.plugin.start()
         }
 
-        sidePanelButton.start(
-            onToggle: { [weak self] in
-                self?.engine.region.setOpen(.toggle)
-            },
-            onScroll: { [weak self] delta in
-                self?.engine.region.cycle(delta)
-            }
-        )
-        engine.regionChanged.add { [weak self] in
-            self?.refreshSidePanelButton()
-        }
-        refreshSidePanelButton()
-
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
             guard let self, !self.shuttingDown else { return }
             self.plugins.forEach { $0.plugin.prewarm() }
@@ -201,7 +187,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         engine.captureRegionRestoration()
         input.stop()
         server.stop()
-        sidePanelButton.stop()
         stopPlugins()
     }
 
@@ -215,17 +200,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func refreshSidePanelButton() {
-        let dock = engine.region.regionMonitor.flatMap { engine.store.monitor(with: $0) }
-        let monitors = engine.store.monitors.filter { $0.id != dock?.id }
-            .reduce(into: dock.map { [$0] } ?? []) { $0.append($1) }
-        sidePanelButton.refresh(
-            visible: engine.region.regionStatus != nil,
-            monitors: monitors,
-            innerGap: engine.config.innerGap,
-            outerGap: engine.config.outerGap
-        )
-    }
 
     private func handle(_ request: Ipc.Request, respond: @escaping (Ipc.Response) -> Void) {
         DispatchQueue.main.async { [weak self] in
@@ -467,7 +441,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
             )
             input.keyMap = KeyMap(user: review.binds.table, plugins: engine.chords)
             noteConfigIssues(review.issues)
-            refreshSidePanelButton()
             return .success()
 
         case nil:

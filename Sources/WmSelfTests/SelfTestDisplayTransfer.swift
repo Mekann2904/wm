@@ -336,9 +336,11 @@ extension SelfTest {
         let a = Self.isolatedDisplay(901, x: 100_000)
         let b = Self.isolatedDisplay(902, x: 101_000)
         for deferral in ["slide", "title"] {
-            var config = Config()
-            if deferral == "title" { config.panel.apps = [.init(ownerName: "Display fixture", titleContains: "dedicated")] }
-            let engine = Self.isolatedEngine(config: config, monitors: [a, b])
+            let engine = Self.isolatedEngine(config: Config(), monitors: [a, b])
+            if deferral == "title" {
+                _ = Self.claimScriptedRegion(engine, monitor: a.id, width: 250, open: false)
+                Self.scriptedRegion(of: engine).waitsForTitles = true
+            }
             engine.activeSpaceID = 7
             engine.spaceOfDisplay = [a.id: 7, b.id: 8]
             var point = Point(x: b.frame.x + 200, y: 200)

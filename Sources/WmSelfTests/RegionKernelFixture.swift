@@ -52,6 +52,16 @@ public final class RegionKernelFixture {
         engine.serving("fixture", body)
     }
 
+    /// The owner of the region: vacant until a plugin claims it.
+    public var regionOwner: any RegionExtension {
+        engine.regionAsks.owner
+    }
+
+    /// Whether nobody owns the region: before a plugin claims it and after the owner resigns.
+    public var regionIsVacant: Bool {
+        engine.regionAsks.owner is VacantRegion
+    }
+
     /// The source the standing claim answered.
     public var claimedSource: any RegionSource {
         engine.regionSource
@@ -204,14 +214,19 @@ public final class RegionKernelFixture {
         set { engine.transitionExtension = newValue }
     }
 
+    /// Installs the kit's double of the transition port, whose clocks a suite turns by hand.
+    public func installScriptedTransitions() {
+        transitionExtension = ScriptedTransitions()
+    }
+
     /// Cancels a focus the kernel asked for and not yet reported, as a click does.
     public func cancelPendingFocus() {
-        FocusController.cancelPendingFocus()
+        SelfTest.cancelPendingFocus()
     }
 
     /// Retires the lane of process `pid`, as its last window leaving does.
     public func retireFocusLane(for pid: pid_t) {
-        AXKernel.retireLane(for: pid)
+        SelfTest.retireFocusLane(for: pid)
     }
 
     /// Forgets the record the kernel keeps, as the daemon does for a window it no longer sees.
@@ -273,6 +288,16 @@ public final class RegionKernelFixture {
     /// What the kernel would save now.
     public func snapshotForPersistence() -> StatePersistence.Snapshot {
         engine.snapshotForPersistence()
+    }
+
+    /// What the kernel would save now, as a suite reads it: the saved focus, each display's panel
+    /// width, and whether the kernel's persistence accepts the snapshot.
+    public func persistedState() -> PersistedState {
+        let snapshot = engine.snapshotForPersistence()
+        return PersistedState(
+            focusedWindowID: snapshot.focusedWindowID,
+            panelWidths: snapshot.monitors.map(\.panelWidth),
+            valid: StatePersistence.isValid(snapshot))
     }
 
     // MARK: Seams
@@ -488,6 +513,21 @@ public final class RegionKernelFixture {
     }
 }
 
+extension SelfTest {
+    /// Retires the lane of process `pid`, as its last window leaving does.
+    public static func retireFocusLane(for pid: pid_t) {
+        AXKernel.retireLane(for: pid)
+    }
+
+    /// Cancels a focus the kernel asked for and not yet reported, as a click does.
+    public static func cancelPendingFocus() {
+        FocusController.cancelPendingFocus()
+    }
+
+    /// The window server's frames of `windows`, as a plugin's sweep reads them.
+    public static let liveWindowServerFrames: (Set<WindowId>) -> [WindowId: Box] = AXKernel.windowServerFrames
+}
+
 /// The context of a display as a Space switch archived it; opaque to the suite.
 public final class ArchivedContext {
     let box: Engine.SpaceContextBox
@@ -495,4 +535,11 @@ public final class ArchivedContext {
     init(_ box: Engine.SpaceContextBox) {
         self.box = box
     }
+}
+
+/// What the kernel would save, as a suite reads it.
+public struct PersistedState {
+    public let focusedWindowID: WindowId?
+    public let panelWidths: [Double?]
+    public let valid: Bool
 }

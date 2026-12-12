@@ -12,6 +12,8 @@ import Maximize
 import MaximizeTests
 import Overview
 import OverviewTests
+import Panel
+import PanelTests
 import Transitions
 import TransitionsTests
 import Wallpaper
@@ -29,6 +31,7 @@ enum InstalledPluginSuites {
         Launcher.Feature.selfTests +
         Maximize.Feature.selfTests +
         Overview.Feature.selfTests +
+        Panel.Feature.selfTests +
         Transitions.Feature.selfTests +
         Wallpaper.Feature.selfTests +
         Zen.Feature.selfTests
@@ -40,6 +43,7 @@ enum InstalledPluginSuites {
         Launcher.Feature.benches +
         Maximize.Feature.benches +
         Overview.Feature.benches +
+        Panel.Feature.benches +
         Transitions.Feature.benches +
         Wallpaper.Feature.benches +
         Zen.Feature.benches

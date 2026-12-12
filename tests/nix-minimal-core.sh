@@ -44,6 +44,7 @@ features+=$'input-profile\tInputProfile\t-\n'
 features+=$'measure-corners\tCornerMeasurement\tmeasure-corners\n'
 features+=$'maximize\tMaximize\\.(MaximizePins|Feature)\tfullscreen\n'
 features+=$'overview\tOverview\\.(OverviewCoordinator|OverlayPanel)\toverview\n'
+features+=$'panel\tPanel\\.(PanelController|Feature)\t-\n'
 features+=$'zen\tZen\\.(ZenPins|ZenRules|Feature)\tzen'
 missing=0
 while IFS=$'\t' read -r name symbols command; do

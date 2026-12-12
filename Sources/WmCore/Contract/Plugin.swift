@@ -93,7 +93,7 @@ public protocol PluginHost: AnyObject {
     /// asks are refused once the claim ended. Nil when another plugin holds the overview.
     func claim(overview outlet: any OverviewPresenting) -> (any OverviewSource)?
     /// Claims the reserved region for the owner `make` builds with the source the plugin reads
-    /// and asks the kernel through. The kernel's own panel gives way; the region is vacant again
+    /// and asks the kernel through. The region is vacant until a plugin claims it, and again
     /// once the claim ended. Nil when another plugin holds the region or outside the plugin's
     /// construction, and nothing is built.
     func claim<Owner: RegionExtension>(region make: (any RegionSource) -> Owner) -> Owner?

@@ -63,8 +63,8 @@ struct QueuedRegionEffects {
     }
 }
 
-/// The kernel's answers to the owner of its region: the built-in panel's, and the one a
-/// plugin's claim answers while it stands. An ask made after `end()` is dropped. An effect the
+/// The kernel's answers to the owner of its region: the source a plugin's claim answers
+/// while it stands. An ask made after `end()` is dropped. An effect the
 /// owner asks for from inside an answer the kernel waits for is queued to that answer's end,
 /// so an owner's answer never relayouts under a pass half done.
 final class KernelRegionSource: RegionSource {
@@ -76,6 +76,10 @@ final class KernelRegionSource: RegionSource {
 
     init(engine: Engine) {
         self.engine = engine
+    }
+
+    var regionChanges: Observers {
+        engine.regionChanged
     }
 
     func answerBegins(held: Set<WindowId>) {

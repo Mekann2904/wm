@@ -310,6 +310,10 @@ PROBES
       echo "the plugin-free binary links the status-bar host"
       exit 1
     fi
+    if [ ''${#plugins[@]} -eq 0 ] && grep -q 'PanelController' wm.strings; then
+      echo "the plugin-free binary links the side panel"
+      exit 1
+    fi
     if [ ''${#plugins[@]} -gt 0 ] && ! grep -q 'BarController' wm.strings; then
       echo "the binary with plugins does not link the status-bar host"
       exit 1

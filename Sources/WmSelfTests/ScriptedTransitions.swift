@@ -203,6 +203,11 @@ public final class RecordingDeadlines {
     /// The positions in `armed` of the deadlines fired so far, in the order they fired.
     public private(set) var firedOrder: [Int] = []
 
+    /// How many armed deadlines were cancelled.
+    public var cancelledCount: Int {
+        cancelled.count
+    }
+
     /// Whether `entry` can still fire.
     private func isLive(_ entry: (delay: TimeInterval, token: AnyObject, fire: () -> Void)) -> Bool {
         !cancelled.contains(ObjectIdentifier(entry.token)) && !fired.contains(ObjectIdentifier(entry.token))

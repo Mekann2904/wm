@@ -135,11 +135,11 @@ extension SelfTest {
     /// A title read begun at intake belongs to the record it read: when the id names another
     /// record by the time it lands, the title is dropped and the owner's wait goes on.
     mutating func intakeTitleReadBelongsToItsRecord() {
-        var config = Config()
-        config.panel.apps = [Config.PanelAppConfig(ownerName: "Title fixture", titleContains: "dedicated")]
         for replaced in [true, false] {
             let monitor = Self.isolatedDisplay(901, x: 100_000)
-            let engine = Self.engineFixture(monitors: [monitor], config: config)
+            let engine = Self.engineFixture(monitors: [monitor])
+        _ = Self.claimScriptedRegion(engine, monitor: monitor.id, width: 250, open: false)
+        Self.scriptedRegion(of: engine).waitsForTitles = true
             engine.activeSpaceID = 7
             engine.spaceOfDisplay = [monitor.id: 7]
             let element = AXUIElementCreateApplication(993_001)
@@ -215,7 +215,9 @@ extension SelfTest {
             "a burst of title changes while one read is in flight starts no second read"
         )
         release.signal()
-        Self.drainMainQueue()
+        // The app lane lands a read on the main queue from another thread, so a block enqueued
+        // now may run first: wait for the last landing itself, within a bound.
+        Self.pumpRunLoop(until: { engine.titleReads.isEmpty })
         check(
             reads.value == 2,
             "the burst costs exactly one trailing read after the in-flight one lands"

@@ -1,5 +1,1 @@
 call	starts	unit
-engine.regionChanged	the side panel button's refresh when the panel changes	U8
-engine.region	the side panel's toggle and selection from its edge button	U8
-self.refreshSidePanelButton	the side panel's edge button	U8
-sidePanelButton.start	the side panel's edge button	U8

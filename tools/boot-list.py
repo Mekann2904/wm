@@ -2,9 +2,8 @@
 """List what the daemon starts for a feature at boot, and refuse an unlisted one.
 
 The composition root boots a floor (the engine, the IPC server, input, and the plugins'
-own start and prewarm) and, until the core-layers program moves them, a few features it
-still holds itself: the overview and the side panel. This gate keeps that remainder
-visible. Every use of a feature component anywhere in the daemon's boot body, and every
+own start and prewarm) and no feature of its own: the overview and the side panel
+moved to their plugins. This gate keeps it that way. Every use of a feature component anywhere in the daemon's boot body, and every
 method of the daemon that the boot body calls as a statement of its own, is a row of
 tools/boot-list.tsv. A use without a row fails, and a row without a use fails as stale,
 so the list only shrinks, and each shrink is a reviewed diff. A row that says what it

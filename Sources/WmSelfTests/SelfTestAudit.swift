@@ -347,10 +347,6 @@ extension SelfTest {
             ("moveWindow", { engine.moveWindow(direction: .right) }),
             ("moveNodeToWorkspace", { _ = engine.moveNodeToWorkspace(target: .id(2), follow: false) }),
             ("setColumns", { _ = engine.setColumns(.count(3), monitorID: monitor.id) }),
-            ("togglePanelMaximize", { engine.togglePanelMaximize() }),
-            ("setPanelMaximize", { engine.setPanelMaximize(on: true) }),
-            ("setPanel", { _ = engine.setPanel(.off) }),
-            ("cyclePanel", { engine.cyclePanel(1) }),
             (
                 "overviewDrop",
                 {

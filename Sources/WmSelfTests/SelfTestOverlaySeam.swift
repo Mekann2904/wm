@@ -301,7 +301,7 @@ extension SelfTest {
 
     mutating func capsOverlayClaimsRefuseASecondOwner() {
         let engine = Engine(
-            config: Config(), monitors: [], windowList: { _ in [] }, appIsRunning: { _ in false }
+            config: Config(), monitors: [], windowList: { _ in [] }
         )
         let first = OverlayClaimant()
         let second = OverlayClaimant()

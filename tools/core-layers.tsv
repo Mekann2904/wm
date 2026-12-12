@@ -44,8 +44,6 @@ Sources/WmCore/Engine/EngineMutation.swift	L1		no	mutation entry points	-
 Sources/WmCore/Engine/EngineNativeFullscreen.swift	L1		no	native fullscreen consistency	-
 Sources/WmCore/Engine/EngineNavigation.swift	L1	L3	no	keep workspace operations; split the choice of the move target	later
 Sources/WmCore/Engine/EngineOverview.swift	L4		no	overview feature in the engine: the snapshot, the drops, the selection, the answer to the overview's reads	-
-Sources/WmCore/Engine/PanelController.swift	L4	L1	no	the kernel's own side panel: slot policy, adoption, launch, recovery, dock frames	U07
-Sources/WmCore/Engine/EnginePanelForwarding.swift	L1		no	the panel's members where their callers found them	U07
 Sources/WmCore/Engine/EnginePersistence.swift	L1		no	state persistence consistency	-
 Sources/WmCore/Engine/EnginePins.swift	L1	L3	no	keep pin ownership and state consistency; split the decision to apply a pin	U6
 Sources/WmCore/Engine/EnginePlacement.swift	L1		no	placement of a window into the layout	-
@@ -100,7 +98,7 @@ Sources/WmCore/Support/WallpaperCache.swift	L2		no	wallpaper cache component	-
 Sources/WmCore/UI/InputController.swift	L0	L5	no	keep input acquisition and normalization; split the mapping of input to operations	later
 Sources/WmCore/UI/KeyMap.swift	L0		no	key-code mapping	-
 Sources/WmCore/UI/OptionTapWatch.swift	L0		no	option-tap watch	-
-Sources/WmCore/UI/SidePanelButton.swift	L2		no	side-panel strip button component	later
+Sources/WmCore/UI/SidePanelButton.swift	L2		no	edge strip button the panel and wallpaper plugins share	-
 Sources/WmCore/Windows/AXKernel.swift	L0	L1	no	keep AX operations and observation; split the WM state judgment	later
 Sources/WmCore/Windows/Capture.swift	L0		no	window capture	-
 Sources/WmCore/Windows/OverviewCapture.swift	API		yes	a window's picture stream, as the overview draws it	-

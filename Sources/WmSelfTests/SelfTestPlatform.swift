@@ -1171,4 +1171,44 @@ extension SelfTest {
         store.replaceMonitorsPreservingContexts([MonitorInfo(id: 9, workArea: Box(), frame: Box())])
         check(store.workspaceIDs(for: 9) == [1], "a display-id change seeds a fresh default context")
     }
+
+    /// The edge strip's geometry: a component the panel and the wallpaper share, so its
+    /// rules are the kernel's suite's to pin.
+    mutating func sidePanelButtonGeometry() {
+        check(
+            near(SidePanelButtonController.pillWidth(innerGap: 8), 8),
+            "pill width equals the inner gap (window-to-window space)"
+        )
+        check(
+            near(SidePanelButtonController.pillWidth(innerGap: 0), 1),
+            "gapless configs keep a 1pt minimum pill"
+        )
+        check(
+            near(SidePanelButtonController.hitWidth(pillWidth: 8, outerGap: 8), 8),
+            "default gaps: pill and hit zone coincide at the gap width"
+        )
+        check(
+            near(SidePanelButtonController.hitWidth(pillWidth: 12, outerGap: 8), 12),
+            "a pill wider than the outer gap keeps its own width"
+        )
+        check(
+            near(SidePanelButtonController.hitWidth(pillWidth: 6, outerGap: 40), 20),
+            "oversized gaps cap the invisible zone"
+        )
+        check(
+            near(
+                SidePanelButtonController.stripHeight(workAreaHeight: 900),
+                876
+            ),
+            "strip spans the full work area minus end margins"
+        )
+        check(
+            near(SidePanelButtonController.stripHeight(workAreaHeight: 300), 276),
+            "short screens keep the full-height strip"
+        )
+        check(
+            near(SidePanelButtonController.stripHeight(workAreaHeight: 100), 120),
+            "degenerate heights clamp to a usable minimum"
+        )
+    }
 }

@@ -20,6 +20,58 @@ extension SelfTest {
         return record
     }
 
+    /// A window as a suite describes it, before the kernel has seen it.
+    public static func record(
+        windowID: WindowId, pid: pid_t, element: AXUIElement, ownerName: String, title: String,
+        classification: WindowClass, frame: Box
+    ) -> WindowRecord {
+        WindowRecord(
+            windowID: windowID, pid: pid, element: element, appElement: element, ownerName: ownerName,
+            title: title, classification: classification, frame: frame)
+    }
+
+    /// A new window as the daemon's first sight of one hands it to the kernel.
+    public static func draft(
+        windowID: WindowId, pid: pid_t, element: AXUIElement, ownerName: String, title: String?,
+        classification: WindowClass, frame: Box
+    ) -> NewWindowDraft {
+        NewWindowDraft(
+            windowID: windowID, pid: pid, element: element, appElement: element, ownerName: ownerName,
+            title: title, classification: classification, frame: frame)
+    }
+
+    /// Changes what a suite said of a recorded window: its frame, whether it is on screen, how it
+    /// tiles, or its title. An argument left out keeps its value.
+    public static func update(
+        _ record: WindowRecord, frame: Box? = nil, offScreen: Bool? = nil, tilingMode: TilingMode? = nil,
+        title: String? = nil
+    ) {
+        if let frame { record.frame = frame }
+        if let offScreen { record.offScreen = offScreen }
+        if let tilingMode { record.tilingMode = tilingMode }
+        if let title { record.title = title }
+    }
+
+    /// Moves a recorded window to the Space that holds it; nil for none.
+    public static func update(_ record: WindowRecord, space: Int?) {
+        record.spaceID = space
+    }
+
+    /// Tiles `windows` in a workspace's columns, as the layout a suite starts from.
+    public static func tile(_ windows: [WindowId], in workspace: Workspace, policy: LayoutPolicy) {
+        for window in windows { Model.insert(&workspace.state, window, nil, policy: policy) }
+    }
+
+    /// Stacks `window` under the windows of one column of a workspace.
+    public static func stack(_ window: WindowId, inColumn index: Int, of workspace: Workspace) {
+        workspace.state.columns[index].append(window)
+    }
+
+    /// Puts a workspace back into the state a suite recorded before it moved on.
+    public static func restore(_ state: WorkspaceState, to workspace: Workspace) {
+        workspace.state = state
+    }
+
     public static let fixtureWindowList: (Set<WindowId>) -> [AXKernel.CGWindowSnapshot]? = { known in
         known.map {
             AXKernel.CGWindowSnapshot(
@@ -37,8 +89,7 @@ extension SelfTest {
                                wallpaperCache: WallpaperCache = WallpaperCache()) -> Engine {
         let engine = Engine(
             config: config, monitors: monitors, clock: clock, uptime: uptime, deadlines: deadlines,
-            wallpaperCache: wallpaperCache, windowList: windowList,
-            appIsRunning: { _ in false }
+            wallpaperCache: wallpaperCache, windowList: windowList
         )
         engine.readPointerLocation = { nil }
         engine.readFrontmostPid = { nil }

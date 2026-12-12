@@ -51,36 +51,13 @@ final class Engine {
     }
     var pinnedPlacements: [WindowId: PinnedPlacement] = [:]
 
-    struct PanelState: Codable {
-        var windows: [Int: WindowId] = [:]
-        var selected: Int = 0
-        var open: Bool = false
-    }
-
-    struct PanelCloseStreak {
-        var closes: Int
-        var dockedAt: CFAbsoluteTime
-    }
-
-    public enum PanelAction {
-        case on, off, toggle
-    }
-
     var titleReads: [WindowId: TitleRead] = [:]
     var reconcile = ReconcileCoalescer()
-    /// Whether an app with a bundle identifier is running; the side panel's launch asks it.
-    private let appIsRunning: (String) -> Bool
-    /// The kernel's own side panel, the owner of the reserved region until a plugin's claim
-    /// replaces it. It is made on first use because it needs the engine whole.
     /// The kernel's answers to the owner of its region.
     lazy var regionSource = KernelRegionSource(engine: self)
-    /// The kernel's own side panel: the owner of the reserved region until a plugin's claim
-    /// replaces it. It is made on first use because it needs the engine whole.
-    lazy var panelController: PanelController = PanelController(
-        source: regionSource, config: { [unowned self] in self.config }, appIsRunning: appIsRunning
-    )
-    /// The kernel's door to the owner of its region; every question passes `ask`.
-    lazy var regionAsks = RegionAsks(engine: self, owner: panelController)
+    /// The kernel's door to the owner of its region; every question passes `ask`. The region
+    /// is vacant until a plugin claims it during its construction.
+    lazy var regionAsks = RegionAsks(engine: self, owner: VacantRegion())
     /// The region's owner, asked through the door.
     var region: any RegionExtension { regionAsks }
     /// How many answers of the region's owner the kernel is inside.
@@ -299,12 +276,11 @@ final class Engine {
                             clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent,
                             windowList: @escaping (Set<WindowId>) -> [AXKernel.CGWindowSnapshot]? = { _ in
                                 AXKernel.windowList()
-                            },
-                            appIsRunning: @escaping (String) -> Bool = Engine.panelAppRunning) {
+                            }) {
         self.init(
             config: config, monitors: monitors, clock: clock,
             uptime: { ProcessInfo.processInfo.systemUptime }, deadlines: .mainLoop,
-            windowList: windowList, appIsRunning: appIsRunning)
+            windowList: windowList)
     }
 
     /// `uptime` and `deadlines` are the clock and the timer of the transition deadlines;
@@ -316,14 +292,12 @@ final class Engine {
          wallpaperCache: WallpaperCache = WallpaperCache(),
          windowList: @escaping (Set<WindowId>) -> [AXKernel.CGWindowSnapshot]? = { _ in
              AXKernel.windowList()
-         },
-         appIsRunning: @escaping (String) -> Bool = Engine.panelAppRunning) {
+         }) {
         self.clock = clock
         self.uptime = uptime
         self.deadlines = deadlines
         self.wallpaperCache = wallpaperCache
         catalog = WindowCatalog(windowList: windowList)
-        self.appIsRunning = appIsRunning
         self.readSpaceSnapshot = SpaceSight.snapshot
         self.config = config
         publicationCoordinator = LayoutPublicationCoordinator(sequence: publicationSequence)

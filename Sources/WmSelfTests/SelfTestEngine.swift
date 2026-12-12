@@ -1615,11 +1615,9 @@ extension SelfTest {
 
     mutating func scanRemovalDisposesPerWindowState() {
         let monitor = Self.isolatedDisplay(901, x: 100_000)
-        var config = Config()
-        config.panel.apps = [
-            Config.PanelAppConfig(ownerName: "Scan sweep fixture", titleContains: "overflow-panel")
-        ]
-        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        _ = Self.claimScriptedRegion(engine, monitor: monitor.id, width: 250, open: false)
+        Self.scriptedRegion(of: engine).waitsForTitles = true
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
@@ -1710,11 +1708,10 @@ extension SelfTest {
         let docked: WindowId = 997_003
         let dockedRecord = windowRecord(docked, title: "overflow-panel second")
         engine.catalog.register(dockedRecord)
-        check(
-            Self.claimScriptedRegion(engine, 
-                monitor: monitor.id, width: 250, selected: docked, windows: [docked]) != nil,
-            "sweep fixture: the region's owner takes its marked window"
-        )
+        let region = Self.scriptedRegion(of: engine)
+        region.reservation = RegionReservation(
+            monitor: monitor.id, width: 250, open: true, reserves: true, maximized: false, selected: docked)
+        check(region.claim(dockedRecord), "sweep fixture: the region's owner takes its marked window")
         let reused = windowRecord(held, title: "overflow-panel second")
         engine.catalog.register(reused)
         engine.adoptCreatedWindow(reused)
@@ -1731,11 +1728,9 @@ extension SelfTest {
 
     mutating func scanRemovalDisposesRecycledCGWindowID() {
         let monitor = Self.isolatedDisplay(901, x: 100_000)
-        var config = Config()
-        config.panel.apps = [
-            Config.PanelAppConfig(ownerName: "Recycle fixture", titleContains: "overflow-panel")
-        ]
-        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        _ = Self.claimScriptedRegion(engine, monitor: monitor.id, width: 250, open: false)
+        Self.scriptedRegion(of: engine).waitsForTitles = true
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }

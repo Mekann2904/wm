@@ -135,7 +135,7 @@ extension SelfTest {
         witness(.pinnedOverlapsTiled, pinned.audit(), &fired)
         let panel = Self.engineFixture(monitors: [monitor])
         panel.store.activeWorkspace(for: monitor.id)!.state.columns = [[7]]
-        panel.panel = Engine.PanelState(windows: [0: 7], selected: 0, open: true)
+        _ = Self.claimScriptedRegion(panel, monitor: monitor.id, width: 250, selected: 7, windows: [7])
         witness(.panelOverlapsTiled, panel.audit(), &fired)
         let claimed = Self.engineFixture(monitors: [monitor])
         claimed.store.activeWorkspace(for: monitor.id)!.state.columns = [[7]]
@@ -212,6 +212,7 @@ extension SelfTest {
         check(groups.audit().isEmpty, "overlapping page group ranges are a legal transient")
 
         let archived = Self.engineFixture(monitors: [monitor])
+        _ = Self.claimScriptedRegion(archived, monitor: monitor.id, width: 250, open: false)
         archived.spaceContexts[Engine.SpaceContextKey(monitor: monitor.id, space: 8)] =
             Self.auditBox(monitor: monitor, windows: [8], panel: [0: 9])
         check(archived.audit().isEmpty, "archived and panel ids outside the store are legal")
@@ -257,9 +258,7 @@ extension SelfTest {
             focusedWindowID: nil,
             pinnedPlacements: [:],
             floatingDispositions: [:],
-            region: PanelController.contextState(
-                panel: panel.isEmpty ? nil : Engine.PanelState(windows: panel, selected: 0, open: true),
-                width: nil, maximized: false),
+            region: panel.isEmpty ? nil : ScriptedRegion.contextState(windows: Array(panel.values)),
             ownedWindows: []
         )
     }

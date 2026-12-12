@@ -57,6 +57,11 @@ public final class RegionKernelFixture {
         engine.regionSource
     }
 
+    /// The kernel's door to the owner of its region: a test asks what the kernel asks.
+    public var region: any RegionExtension {
+        engine.region
+    }
+
     /// Ends the claim of `owner`, as the plugin's resignation does.
     public func resign(_ owner: any RegionExtension) {
         construct { engine.release(region: owner) }
@@ -178,13 +183,86 @@ public final class RegionKernelFixture {
     }
 
     /// Where a window sits once the locations are composed, nil when it has no place.
-    public func assignment(of window: WindowId, in locations: WindowLocations?) -> (monitor: MonitorId, index: Int)? {
+    public func assignment(of window: WindowId, in locations: WindowLocations? = nil) -> (monitor: MonitorId, index: Int)? {
         engine.assignment(of: window, in: locations)
     }
 
     /// The boxes the kernel resolves for the windows of a workspace.
     public func resolveTargetBoxes(monitor: MonitorInfo, workspaceIndex: Int) -> [WindowId: Box] {
         engine.resolveTargetBoxes(monitor: monitor, workspaceIndex: workspaceIndex)
+    }
+
+    /// The windows the kernel holds back, as a test that seeds the kernel's state sets them.
+    public var heldRegionWindows: Set<WindowId> {
+        get { engine.deferred.regionHolds }
+        set { engine.deferred.regionHolds = newValue }
+    }
+
+    /// The transitions the kernel runs, as a plugin's claim installs them.
+    public var transitionExtension: (any TransitionExtension)? {
+        get { engine.transitionExtension }
+        set { engine.transitionExtension = newValue }
+    }
+
+    /// Cancels a focus the kernel asked for and not yet reported, as a click does.
+    public func cancelPendingFocus() {
+        FocusController.cancelPendingFocus()
+    }
+
+    /// Retires the lane of process `pid`, as its last window leaving does.
+    public func retireFocusLane(for pid: pid_t) {
+        AXKernel.retireLane(for: pid)
+    }
+
+    /// Forgets the record the kernel keeps, as the daemon does for a window it no longer sees.
+    public func unregister(_ window: WindowId) {
+        engine.catalog.forget(window)
+    }
+
+    /// Notes `frame` as the one the kernel last wrote for `window`, as a write's success does.
+    public func noteAppliedFrame(_ frame: Box?, of window: WindowId) {
+        engine.lastApplied[window] = frame
+    }
+
+    /// The displays of the session became `monitors`, each keeping its contexts.
+    public func replaceMonitorsPreservingContexts(_ monitors: [MonitorInfo]) {
+        engine.store.replaceMonitorsPreservingContexts(monitors)
+    }
+
+    /// Archives the context of `monitor` as a Space switch does: the owner is asked what it keeps.
+    public func archiveContext(of monitor: MonitorId) -> ArchivedContext {
+        ArchivedContext(engine.snapshotSpaceContext(for: monitor))
+    }
+
+    /// Restores an archived context on `monitor`; nil leaves the display empty.
+    public func restoreContext(_ archived: ArchivedContext?, on monitor: MonitorId) {
+        engine.installSpaceContext(archived?.box, for: monitor)
+    }
+
+    /// Restores a context on `monitor` from the saved state, holding the owner's `region` state
+    /// and focusing `window`.
+    public func restoreContext(on monitor: MonitorInfo, region: RegionContextState?, focusing window: WindowId?) {
+        let box = Engine.SpaceContextBox(
+            workspaces: engine.store.snapshotContext(for: monitor.id),
+            monitorFrame: monitor.frame,
+            focusedWindowID: window,
+            pinnedPlacements: [:],
+            floatingDispositions: [:],
+            region: region,
+            ownedWindows: []
+        )
+        engine.installSpaceContext(box, for: monitor.id)
+    }
+
+    /// The session shows `space` on every display, as the kernel's Space sight would report it.
+    public func readSpaceSnapshot(showing space: Int, on monitors: [MonitorId], separateSpaces: Bool = true) {
+        engine.readSpaceSnapshot = { _ in
+            SpaceSight.Snapshot(
+                displays: Dictionary(uniqueKeysWithValues: monitors.map { ($0, .init(id: space, isUserSpace: true)) }),
+                focusedSpace: space,
+                separateSpaces: separateSpaces
+            )
+        }
     }
 
     /// The workspaces of a display, as a plugin's host lists them.
@@ -236,9 +314,39 @@ public final class RegionKernelFixture {
     }
 
     /// A window appeared: registered and adopted, as the daemon does.
-    public func newcomer(_ record: WindowRecord) {
+    public func newcomer(_ record: WindowRecord, titleKnown: Bool = true) {
         engine.catalog.register(record)
-        engine.adoptCreatedWindow(record)
+        adopt(record, titleKnown: titleKnown)
+    }
+
+    /// The kernel decides the admission of `record`, a window it already knows.
+    public func adopt(_ record: WindowRecord, titleKnown: Bool = true) {
+        engine.adoptCreatedWindow(record, titleKnown: titleKnown)
+    }
+
+    /// Whether `record` lies on the Space its display shows, as a window must to be admitted.
+    public func belongsToActiveSpace(_ record: WindowRecord) -> Bool {
+        engine.belongsToActiveSpace(record)
+    }
+
+    /// Where the kernel admits `record`: the display, and the Space when it knows of one.
+    public func admissionTarget(for record: WindowRecord) -> (monitor: MonitorInfo, space: Int?)? {
+        engine.admissionTarget(for: record).map { ($0.monitor, $0.space) }
+    }
+
+    /// Whether `window` sits in the park corner, off every display.
+    public func isParked(_ window: WindowId) -> Bool {
+        engine.parker.isParked(engine.lastApplied[window] ?? Box(), monitors: engine.store.monitors)
+    }
+
+    /// Whether a resize or a drag is armed.
+    public var hasActiveDrags: Bool {
+        engine.changes.hasActiveDrags
+    }
+
+    /// A plugin's floating claim on `window` ends, as its overlay's dismissal does.
+    public func releaseFloatingWindow(_ window: WindowId, owner: String) {
+        engine.releaseFloatingWindow(window, owner: owner)
     }
 
     /// The kernel learned the title of `window`: the region's owner is asked again.
@@ -310,8 +418,8 @@ public final class RegionKernelFixture {
     }
 
     /// Places the windows whose adoption waited, as the end of a pass of the kernel does.
-    public func drainPendingAdoptions() {
-        engine.drainPendingAdoptions()
+    public func drainPendingAdoptions(on monitor: MonitorId? = nil) {
+        engine.drainPendingAdoptions(on: monitor)
     }
 
     /// Holds a transition of `windows` on `monitor`, as the transitions plugin does.
@@ -329,8 +437,57 @@ public final class RegionKernelFixture {
         engine.reloadConfig(config)
     }
 
+    /// A plugin's floating claim on `window`, as its registration does.
+    public func claimFloatingWindow(_ window: WindowId, owner: String) {
+        _ = engine.claimFloatingWindow(window, owner: owner)
+    }
+
+    /// The kernel forgets the record of `window` alone, as a rebuilt window's old record goes.
+    public func forgetRecord(_ window: WindowId) {
+        engine.forgetWindowRecord(window)
+    }
+
+    /// Ends a plugin's hold on `record`, as an overlay's dismissal does.
+    public func detachOwnedWindow(_ record: WindowRecord) {
+        engine.detachOwnedWindow(record)
+    }
+
+    /// Restores the saved `snapshot`, as the daemon's start does.
+    public func restore(from snapshot: StatePersistence.Snapshot) {
+        engine.restore(from: snapshot)
+    }
+
+    /// The session committed its change of Space to `space` on `monitor`.
+    public func commitSpaceChange(to space: Int, on monitor: MonitorId? = nil) {
+        engine.commitSpaceChange(to: space, on: monitor)
+    }
+
+    /// A window appeared with the `draft` the daemon's first sight of it made.
+    public func windowCreated(_ window: WindowId, draft: NewWindowDraft?) {
+        engine.windowCreated(window, draft: draft)
+    }
+
+    /// The kernel's clock, as its deadline handlers read it.
+    public func clock() -> CFAbsoluteTime {
+        engine.clock()
+    }
+
+    /// Runs every frame write the kernel queued to completion.
+    public func flushWrites() {
+        engine.applier.flushAndWait()
+    }
+
     /// The kernel restores at shutdown, as the daemon's exit does.
-    public func restore() {
+    public func shutdownRestore() {
         engine.shutdownRestore()
+    }
+}
+
+/// The context of a display as a Space switch archived it; opaque to the suite.
+public final class ArchivedContext {
+    let box: Engine.SpaceContextBox
+
+    init(_ box: Engine.SpaceContextBox) {
+        self.box = box
     }
 }

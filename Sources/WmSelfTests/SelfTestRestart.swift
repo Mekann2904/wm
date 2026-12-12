@@ -636,10 +636,12 @@ extension SelfTest {
             WorkspaceState(columns: [[window.windowID]], focused: window.windowID)
         before.focusedWindowID = nil
         before.setColumns(.count(4), monitorID: retired.id)
-        before.panelWidthsByDisplay[retired.display] = 600
+        _ = Self.claimScriptedRegion(before, monitor: retired.id, width: 600, open: false)
+        Self.scriptedRegion(of: before).widthsByDisplay[retired.display] = 600
         check(
-            before.visibleColumns(on: retired.id) == 4 && near(before.panelWidth(for: retired), 600),
-            "fixture: the retiring display carries its density and dock width"
+            before.visibleColumns(on: retired.id) == 4
+                && near(Self.scriptedRegion(of: before).widthsByDisplay[retired.display] ?? 0, 600),
+            "fixture: the retiring display carries its density and its owner's width"
         )
 
         _ = before.updateDisplayContexts(to: [survivor])
@@ -661,6 +663,7 @@ extension SelfTest {
         after.spaceOfDisplay = [survivor.id: 9]
         after.stateWriter = StateWriter { _ in true }
         after.catalog.readScan = { known, _ in scan(known) }
+        _ = Self.claimScriptedRegion(after, monitor: survivor.id, width: 250, open: false)
         check(after.restore(from: saved), "the successor restores the snapshot")
 
         let returned = MonitorInfo(id: 903, workArea: retired.workArea, frame: retired.frame, uuid: retired.uuid)
@@ -678,8 +681,8 @@ extension SelfTest {
             "the restart reclaim keeps the column count the display had"
         )
         check(
-            near(after.panelWidth(for: returned), 600),
-            "the restart reclaim keeps the dock width the display had"
+            near(Self.scriptedRegion(of: after).widthsByDisplay[returned.display] ?? 0, 600),
+            "the restart reclaim keeps the width the owner kept for the display"
         )
         FocusController.cancelPendingFocus()
     }

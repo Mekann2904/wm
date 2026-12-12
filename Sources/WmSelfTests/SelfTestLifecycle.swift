@@ -51,7 +51,8 @@ extension SelfTest {
         pins.pin = LayoutPin(window: first.windowID, solitary: true, releasedByPan: true)
         engine.pins.add(pins)
         engine.focusedWindowID = first.windowID
-        engine.panelWidthsByDisplay[monitor.display] = 300
+        _ = Self.claimScriptedRegion(engine, monitor: monitor.id, width: 300, open: false)
+        Self.scriptedRegion(of: engine).widthsByDisplay[monitor.display] = 300
         let outgoing = engine.beginTransition(kind: .cover, on: monitor.id) { _ in }
         engine.work(on: monitor.id).pan.pending = true
         engine.work(on: monitor.id).pan.monitorID = monitor.id
@@ -76,7 +77,7 @@ extension SelfTest {
         let secondWorkspace = secondStore.activeWorkspace(for: monitor.id)!
         secondWorkspace.state = WorkspaceState(columns: [[second.windowID]], focused: second.windowID)
         engine.focusedWindowID = second.windowID
-        engine.panelWidthsByDisplay[monitor.display] = 220
+        Self.scriptedRegion(of: engine).widthsByDisplay[monitor.display] = 220
 
         engine.commitSpaceChange(to: 7)
         check(engine.store.activeWorkspace(for: monitor.id) === originalWorkspace, "return restores the exact original workspace object")
@@ -85,36 +86,12 @@ extension SelfTest {
         check(engine.focusedWindowID == first.windowID, "return restores original focus")
         check(engine.layoutPin(monitor: monitor.id, workspaceIndex: engine.store.activeWorkspaceIndex(for: monitor.id))?.solitary == true,
               "return preserves a pin the provider keys by the workspace object")
-        check(engine.panelWidthsByDisplay[monitor.display] == 300, "return restores context-owned panel width")
+        check(Self.scriptedRegion(of: engine).widthsByDisplay[monitor.display] == 300, "return restores the width archived with the context")
         check(engine.spaceContexts[secondKey]?.workspaces.workspaces.contains { $0 === secondWorkspace } == true, "return hibernates the second display context under its owning key")
 
         engine.commitSpaceChange(to: 8)
         check(engine.store.activeWorkspace(for: monitor.id) === secondWorkspace && engine.tiledAssignment(of: second.windowID) != nil, "subsequent visits restore the second context too")
         check(engine.focusedWindowID == second.windowID, "subsequent visits restore incoming focus, not just its membership")
-    }
-
-    mutating func nativeSpaceWithoutASavedWidthRestoresTheConfiguredDockWidth() {
-        let monitor = MonitorInfo(
-            id: 901, workArea: Box(x: 100_000, y: 0, width: 1000, height: 800),
-            frame: Box(x: 100_000, y: 0, width: 1000, height: 800)
-        )
-        var config = Config()
-        config.panel.widthFraction = 0.25
-        config.panel.apps = []
-        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
-        engine.activeSpaceID = 7
-        engine.spaceOfDisplay = [monitor.id: 7]
-        engine.stateWriter = StateWriter { _ in true }
-
-        engine.commitSpaceChange(to: 8, on: monitor.id)
-        engine.panelWidthsByDisplay[monitor.display] = 600
-        check(near(engine.panelWidth(for: monitor), 600), "fixture: the new Space carries a saved dock width")
-
-        engine.commitSpaceChange(to: 7, on: monitor.id)
-        check(
-            near(engine.panelWidth(for: monitor), 250),
-            "returning to a Space with no saved width clears the display's saved width"
-        )
     }
 
     mutating func nativeSpaceFlipKeepsContext() {
@@ -807,27 +784,6 @@ extension SelfTest {
         engine.transitionSettled(cover, cancelled: false)
         check(engine.assignment(of: foreign.windowID) == nil, "publication settle rechecks native Space membership before adopting a queued window")
         check(engine.catalog.records[foreign.windowID] != nil, "rejected deferred adoption retains the foreign window's catalog record")
-    }
-
-    mutating func panelUsesDockDisplaySpace() {
-        let primary = MonitorInfo(
-            id: 901, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
-            frame: Box(x: 0, y: 0, width: 1000, height: 800)
-        )
-        let secondary = MonitorInfo(
-            id: 902, workArea: Box(x: 1000, y: 0, width: 1000, height: 800),
-            frame: Box(x: 1000, y: 0, width: 1000, height: 800)
-        )
-        var config = Config()
-        config.panel.apps = [Config.PanelAppConfig(ownerName: "Vivaldi")]
-        let engine = Self.isolatedEngine(config: config, monitors: [primary, secondary])
-        engine.activeSpaceID = 8
-        engine.spaceOfDisplay = [primary.id: 7, secondary.id: 8]
-        let dock = Self.lifecycleRecord(991_041, frame: engine.panelFrame(for: primary), owner: "Vivaldi")
-        engine.catalog.register(dock)
-        engine.adoptPanel(dock)
-        check(dock.spaceID == 7, "panel ownership is stamped with the dock display's Space even when another display holds focus")
-        check(engine.belongsToActiveSpace(dock), "dock on the non-focused visible display remains writable")
     }
 
     mutating func snapshotSurvivesOutOfModelFocus() {

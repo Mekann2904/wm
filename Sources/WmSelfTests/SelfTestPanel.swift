@@ -3,12 +3,35 @@ import AppKit
 import CoreGraphics
 import Foundation
 
+
 private final class PanelLaunchCounter {
     var count = 0
 }
 
-extension SelfTest {
-    static func budgetMonitor() -> MonitorInfo {
+extension RegionKernelFixture {
+    /// A panel on this kernel, as the Panel plugin builds one: it reads the kernel's
+    /// configuration, and no app is running until the test says so.
+    func panel() -> PanelController {
+        claim { PanelController(source: $0, config: { [unowned self] in self.configuration }, appIsRunning: { _ in false }) }!
+    }
+}
+
+/// A kernel with recorded deadlines and a panel claimed on it; nothing in it waits for time.
+func panelTimedFixture(
+    monitors: [MonitorInfo], config: Config = Config()
+) -> (fixture: RegionKernelFixture, controller: PanelController, deadlines: RecordingDeadlines) {
+    let fixture = RegionKernelFixture(monitors: monitors, config: config, deadlines: RecordingDeadlines())
+    return (fixture, fixture.panel(), fixture.deadlines)
+}
+
+extension PanelController {
+    /// Refills the slot the panel shows, as the `panel` command's refill does.
+    func panelRefillDueNow() {
+        panelRefillDueNow(slot: panel?.selected ?? 0)
+    }
+}
+
+func budgetMonitor() -> MonitorInfo {
         MonitorInfo(
             id: 1,
             workArea: Box(x: 0, y: 0, width: 1000, height: 800),
@@ -16,7 +39,7 @@ extension SelfTest {
         )
     }
 
-    static func budgetConfig() -> Config {
+func budgetConfig() -> Config {
         var config = Config()
         config.innerGap = 8
         config.outerGap = 8
@@ -30,7 +53,7 @@ extension SelfTest {
         return config
     }
 
-    static func budgetWindow(_ id: Int) -> WindowRecord {
+func budgetWindow(_ id: Int) -> WindowRecord {
         let element = AXUIElementCreateSystemWide()
         return WindowRecord(
             windowID: WindowId(id),
@@ -44,12 +67,30 @@ extension SelfTest {
         )
     }
 
-    @discardableResult
-    static func dockBudgetWindow(_ engine: Engine, _ id: Int) -> Bool {
-        let record = budgetWindow(id)
-        engine.catalog.register(record)
-        return engine.adoptPanel(record)
-    }
+/// Docks a budget window on the fixture's panel.
+func dockBudgetWindow(_ fixture: RegionKernelFixture, _ controller: PanelController, _ id: Int) -> Bool {
+    let record = budgetWindow(id)
+    fixture.register(record)
+    return controller.adoptPanel(record)
+}
+
+/// A tiled window of `owner` for the panel suite, as the daemon's first sight of one records it.
+private func panelSuiteRecord(
+    _ id: WindowId, on monitor: MonitorInfo, space: Int? = nil, owner: String = "Panel suite",
+    title: String = "", frame: Box? = nil, pid: pid_t = 993_001
+) -> WindowRecord {
+    let element = AXUIElementCreateApplication(pid)
+    let record = WindowRecord(
+        windowID: id, pid: pid, element: element, appElement: element, ownerName: owner, title: title,
+        classification: .tiled,
+        frame: frame ?? Box(x: monitor.frame.x + 100, y: monitor.frame.y + 100, width: 400, height: 400))
+    record.spaceID = space
+    return record
+}
+
+private func panelSuiteDisplay(_ id: MonitorId, x: Double) -> MonitorInfo {
+    MonitorInfo(
+        id: id, workArea: Box(x: x, y: 0, width: 1000, height: 800), frame: Box(x: x, y: 0, width: 1000, height: 800))
 }
 
 extension SelfTest {
@@ -68,7 +109,7 @@ extension SelfTest {
             )
         }
         check(
-            !Engine.panelRecordMatches(
+            !PanelController.panelRecordMatches(
                 record: record(owner: "Vivaldi"),
                 bundleIdentifier: "com.vivaldi.Vivaldi",
                 ownerName: ""
@@ -76,7 +117,7 @@ extension SelfTest {
             "bundle-id-only config never matches a window without a bundle id"
         )
         check(
-            Engine.panelRecordMatches(
+            PanelController.panelRecordMatches(
                 record: record(owner: "Vivaldi"),
                 bundleIdentifier: "com.vivaldi.Vivaldi",
                 ownerName: "Vivaldi"
@@ -84,7 +125,7 @@ extension SelfTest {
             "owner-name fallback matches the window-server owner"
         )
         check(
-            !Engine.panelRecordMatches(
+            !PanelController.panelRecordMatches(
                 record: record(owner: "kitty"),
                 bundleIdentifier: "",
                 ownerName: "Vivaldi"
@@ -92,7 +133,7 @@ extension SelfTest {
             "owner-name mismatch does not match"
         )
         check(
-            !Engine.panelRecordMatches(
+            !PanelController.panelRecordMatches(
                 record: record(owner: "kitty"),
                 bundleIdentifier: "",
                 ownerName: ""
@@ -129,44 +170,46 @@ extension SelfTest {
             return record
         }
 
-        let engine = Self.engineFixture(monitors: [display], config: config)
-        engine.activeSpaceID = 7
-        engine.spaceOfDisplay = [display.id: 7]
+        let fixture = RegionKernelFixture(monitors: [display], config: config)
+        let controller = fixture.panel()
+        fixture.activeSpaceID = 7
+        fixture.spaceOfDisplay = [display.id: 7]
         let launched = launchWindow(WindowId(9_910_001))
-        engine.catalog.register(launched)
-        engine.panelLaunchPending = true
-        engine.adoptCreatedWindow(launched)
+        fixture.register(launched)
+        controller.panelLaunchPending = true
+        fixture.newcomer(launched)
         check(
-            engine.tiledAssignment(of: launched.windowID) == nil
-                && engine.regionHolds(launched.windowID),
+            fixture.tiledAssignment(of: launched.windowID) == nil
+                && fixture.regionHolds(launched.windowID),
             "a panel window that reports its title after mapping waits instead of tiling as a column"
         )
         launched.title = "overflow-panel"
-        engine.regionTitleKnown(launched.windowID)
+        fixture.titleKnown(launched.windowID)
         check(
-            engine.panelSelectedWindow() == launched.windowID
-                && engine.tiledAssignment(of: launched.windowID) == nil,
+            controller.panelSelectedWindow() == launched.windowID
+                && fixture.tiledAssignment(of: launched.windowID) == nil,
             "the late title marker docks the panel window outside every column"
         )
 
-        let timed = Self.timedFixture(monitors: [display], config: config)
-        let silentEngine = timed.engine
-        silentEngine.activeSpaceID = 7
-        silentEngine.spaceOfDisplay = [display.id: 7]
+        let timed = panelTimedFixture(monitors: [display], config: config)
+        let silentEngineFixture = timed.fixture
+        let silentEngineController = timed.controller
+        silentEngineFixture.activeSpaceID = 7
+        silentEngineFixture.spaceOfDisplay = [display.id: 7]
         let silent = launchWindow(WindowId(9_910_002))
-        silentEngine.catalog.register(silent)
-        silentEngine.panelLaunchPending = true
-        silentEngine.adoptCreatedWindow(silent)
+        silentEngineFixture.register(silent)
+        silentEngineController.panelLaunchPending = true
+        silentEngineFixture.newcomer(silent)
         check(
-            silentEngine.regionHolds(silent.windowID),
+            silentEngineFixture.regionHolds(silent.windowID),
             "fixture: a title-less panel window waits on its grace deadline"
         )
-        check(timed.deadlines.armedDelays.last == Engine.panelTitleGraceSeconds,
+        check(timed.deadlines.armedDelays.last == PanelController.panelTitleGraceSeconds,
               "fixture: the wait for a title is one deadline of the grace period")
         timed.deadlines.fireAll()
         check(
-            !silentEngine.regionHolds(silent.windowID)
-                && silentEngine.tiledAssignment(of: silent.windowID) != nil,
+            !silentEngineFixture.regionHolds(silent.windowID)
+                && silentEngineFixture.tiledAssignment(of: silent.windowID) != nil,
             "a title that never arrives falls back to a normal column after the grace deadline"
         )
     }
@@ -181,9 +224,10 @@ extension SelfTest {
             Config.PanelAppConfig(bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: "")
         ]
         let display = Self.isolatedDisplay(912, x: 310_000)
-        let engine = Self.engineFixture(monitors: [display], config: config)
-        engine.activeSpaceID = 7
-        engine.spaceOfDisplay = [display.id: 7]
+        let fixture = RegionKernelFixture(monitors: [display], config: config)
+        let controller = fixture.panel()
+        fixture.activeSpaceID = 7
+        fixture.spaceOfDisplay = [display.id: 7]
         let element = AXUIElementCreateApplication(993_003)
         func launchWindow(_ id: WindowId) -> WindowRecord {
             let record = WindowRecord(
@@ -203,26 +247,26 @@ extension SelfTest {
         let first = launchWindow(WindowId(9_920_001))
         let second = launchWindow(WindowId(9_920_002))
         let third = launchWindow(WindowId(9_920_003))
-        engine.catalog.register(first)
-        engine.catalog.register(second)
-        engine.catalog.register(third)
-        engine.transitionExtension = ScriptedTransitions()
-        Self.holdTransition([third.windowID], on: display.id, in: engine)
-        for record in [first, second, third] { engine.adoptCreatedWindow(record) }
+        fixture.register(first)
+        fixture.register(second)
+        fixture.register(third)
+        fixture.transitionExtension = ScriptedTransitions()
+        fixture.holdTransition([third.windowID], on: display.id)
+        for record in [first, second, third] { fixture.newcomer(record) }
         check(
-            engine.deferred.regionClaims == [first.windowID, second.windowID, third.windowID]
-                && [first, second, third].allSatisfy { engine.assignment(of: $0.windowID) == nil },
+            fixture.pendingRegionClaims == [first.windowID, second.windowID, third.windowID]
+                && [first, second, third].allSatisfy { fixture.assignment(of: $0.windowID) == nil },
             "three panel windows seen during a transition wait without taking a column"
         )
-        engine.stopTransitions(on: display.id)
-        engine.drainPendingAdoptions(on: display.id)
+        fixture.stopTransitions(on: display.id)
+        fixture.drainPendingAdoptions(on: display.id)
         check(
-            engine.isPanelWindow(first.windowID) && engine.isPanelWindow(second.windowID)
-                && engine.deferred.regionClaims.isEmpty,
+            controller.isPanelWindow(first.windowID) && controller.isPanelWindow(second.windowID)
+                && fixture.pendingRegionClaims.isEmpty,
             "once the transition ends every waiting claim the panel can honour docks"
         )
         check(
-            !engine.isPanelWindow(third.windowID) && engine.assignment(of: third.windowID) != nil,
+            !controller.isPanelWindow(third.windowID) && fixture.assignment(of: third.windowID) != nil,
             "a waiting claim with no free slot is not forced into the dock: the window takes a column"
         )
     }
@@ -235,8 +279,9 @@ extension SelfTest {
             Config.PanelAppConfig(bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: "")
         ]
         let display = Self.isolatedDisplay(914, x: 330_000)
-        let engine = Self.engineFixture(monitors: [display], config: config)
-        engine.panelLaunch = { _, _ in }
+        let fixture = RegionKernelFixture(monitors: [display], config: config)
+        let controller = fixture.panel()
+        controller.panelLaunch = { _, _ in }
         let element = AXUIElementCreateApplication(993_004)
         let dock = WindowRecord(
             windowID: WindowId(9_930_001), pid: 993_004, element: element, appElement: element,
@@ -244,25 +289,25 @@ extension SelfTest {
             frame: Box(x: 330_000 + 660, y: 8, width: 332, height: 784)
         )
         dock.offScreen = false
-        engine.catalog.register(dock)
+        fixture.register(dock)
         check(
-            engine.region.regionMonitor == nil && engine.region.regionReservation == nil
-                && engine.region.regionWindows.isEmpty && engine.deferred.regionHolds.isEmpty
-                && engine.region.cover(of: display.workArea, on: display) == nil
-                && !engine.isOwned(dock.windowID),
+            fixture.region.regionMonitor == nil && fixture.region.regionReservation == nil
+                && fixture.region.regionWindows.isEmpty && fixture.heldRegionWindows.isEmpty
+                && fixture.region.cover(of: display.workArea, on: display) == nil
+                && !fixture.isOwned(dock.windowID),
             "an owner that docks nothing answers nothing"
         )
         check(
-            near(engine.tilingArea(for: display).width, display.workArea.width - 2 * config.outerGap),
+            near(fixture.tilingArea(for: display).width, display.workArea.width - 2 * config.outerGap),
             "the kernel lays the whole work area out while nothing is docked"
         )
-        check(engine.setPanel(.on), "fixture: the dock opens on the window's display")
+        check(controller.setPanel(.on), "fixture: the dock opens on the window's display")
         check(
-            engine.region.regionMonitor == display.id
-                && engine.region.regionReservation?.reserves == true
-                && engine.region.regionWindows == [dock.windowID]
-                && engine.region.cover(of: display.workArea, on: display) != nil
-                && engine.isOwned(dock.windowID),
+            fixture.region.regionMonitor == display.id
+                && fixture.region.regionReservation?.reserves == true
+                && fixture.region.regionWindows == [dock.windowID]
+                && fixture.region.cover(of: display.workArea, on: display) != nil
+                && fixture.isOwned(dock.windowID),
             "once docked the owner answers its display, its reservation, its window and a cover"
         )
     }
@@ -278,10 +323,11 @@ extension SelfTest {
         ]
         let dockDisplay = Self.isolatedDisplay(915, x: 340_000)
         let farDisplay = Self.isolatedDisplay(916, x: 500_000)
-        let engine = Self.engineFixture(monitors: [dockDisplay, farDisplay], config: config)
-        engine.activeSpaceID = 7
-        engine.spaceOfDisplay = [dockDisplay.id: 7, farDisplay.id: 7]
-        engine.panelLaunch = { _, _ in }
+        let fixture = RegionKernelFixture(monitors: [dockDisplay, farDisplay], config: config)
+        let controller = fixture.panel()
+        fixture.activeSpaceID = 7
+        fixture.spaceOfDisplay = [dockDisplay.id: 7, farDisplay.id: 7]
+        controller.panelLaunch = { _, _ in }
         let element = AXUIElementCreateApplication(993_005)
         func window(_ id: WindowId, on display: MonitorInfo) -> WindowRecord {
             let record = WindowRecord(
@@ -293,24 +339,24 @@ extension SelfTest {
             return record
         }
         let docked = window(WindowId(9_940_001), on: dockDisplay)
-        engine.catalog.register(docked)
-        check(engine.setPanel(.on), "fixture: the dock opens on the first display")
-        check(engine.region.regionMonitor == dockDisplay.id, "fixture: the region is docked away from the second display")
+        fixture.register(docked)
+        check(controller.setPanel(.on), "fixture: the dock opens on the first display")
+        check(fixture.region.regionMonitor == dockDisplay.id, "fixture: the region is docked away from the second display")
 
         let late = window(WindowId(9_940_002), on: farDisplay)
-        engine.catalog.register(late)
-        engine.transitionExtension = ScriptedTransitions()
-        Self.holdTransition([late.windowID], on: farDisplay.id, in: engine)
-        engine.adoptCreatedWindow(late, titleKnown: false)
-        engine.regionTitleKnown(late.windowID)
+        fixture.register(late)
+        fixture.transitionExtension = ScriptedTransitions()
+        fixture.holdTransition([late.windowID], on: farDisplay.id)
+        fixture.newcomer(late, titleKnown: false)
+        fixture.titleKnown(late.windowID)
         check(
-            engine.deferred.regionClaims == [late.windowID] && !engine.isPanelWindow(late.windowID),
+            fixture.pendingRegionClaims == [late.windowID] && !controller.isPanelWindow(late.windowID),
             "a title that ends its wait during a slide on the window's display defers the claim"
         )
-        engine.stopTransitions(on: farDisplay.id)
-        engine.drainPendingAdoptions(on: farDisplay.id)
+        fixture.stopTransitions(on: farDisplay.id)
+        fixture.drainPendingAdoptions(on: farDisplay.id)
         check(
-            engine.isPanelWindow(late.windowID) && engine.deferred.regionClaims.isEmpty,
+            controller.isPanelWindow(late.windowID) && fixture.pendingRegionClaims.isEmpty,
             "the publication of the window's display drains the claim"
         )
     }
@@ -343,25 +389,27 @@ extension SelfTest {
             record.spaceID = 7
             return record
         }
-        let marked = Self.engineFixture(monitors: [display], config: markedConfig("overflow-panel"))
-        marked.activeSpaceID = 7
-        marked.spaceOfDisplay = [display.id: 7]
+        let markedFixture = RegionKernelFixture(monitors: [display], config: markedConfig("overflow-panel"))
+        let markedController = markedFixture.panel()
+        markedFixture.activeSpaceID = 7
+        markedFixture.spaceOfDisplay = [display.id: 7]
         let marker = scanWindow(WindowId(9_930_001), title: "overflow-panel")
-        marked.catalog.register(marker)
-        marked.region.settle(now: marked.clock(), changed: false, locations: nil)
-        check(!marked.isPanelWindow(marker.windowID), "a tick that found nothing changed claims no window")
-        marked.region.settle(now: marked.clock(), changed: true, locations: nil)
-        check(marked.isPanelWindow(marker.windowID), "a pass claims the vacant slot from a marked window")
+        markedFixture.register(marker)
+        markedFixture.region.settle(now: markedFixture.clock(), changed: false, locations: nil)
+        check(!markedController.isPanelWindow(marker.windowID), "a tick that found nothing changed claims no window")
+        markedFixture.region.settle(now: markedFixture.clock(), changed: true, locations: nil)
+        check(markedController.isPanelWindow(marker.windowID), "a pass claims the vacant slot from a marked window")
 
-        let plain = Self.engineFixture(monitors: [display], config: markedConfig(""))
-        plain.activeSpaceID = 7
-        plain.spaceOfDisplay = [display.id: 7]
+        let plainFixture = RegionKernelFixture(monitors: [display], config: markedConfig(""))
+        let plainController = plainFixture.panel()
+        plainFixture.activeSpaceID = 7
+        plainFixture.spaceOfDisplay = [display.id: 7]
         let unmarked = scanWindow(WindowId(9_930_002), title: "")
-        plain.catalog.register(unmarked)
-        plain.region.settle(now: plain.clock(), changed: true, locations: nil)
-        check(!plain.isPanelWindow(unmarked.windowID), "a pass leaves an unmarked window alone")
-        plain.region.claimVacant(explicit: true, locations: nil)
-        check(plain.isPanelWindow(unmarked.windowID), "the user's request claims it")
+        plainFixture.register(unmarked)
+        plainFixture.region.settle(now: plainFixture.clock(), changed: true, locations: nil)
+        check(!plainController.isPanelWindow(unmarked.windowID), "a pass leaves an unmarked window alone")
+        plainFixture.region.claimVacant(explicit: true, locations: nil)
+        check(plainController.isPanelWindow(unmarked.windowID), "the user's request claims it")
     }
 
     /// The owner answers a resize's origin when the gesture begins and the kernel puts the
@@ -373,9 +421,10 @@ extension SelfTest {
             Config.PanelAppConfig(bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: "")
         ]
         let display = Self.isolatedDisplay(914, x: 330_000)
-        let engine = Self.engineFixture(monitors: [display], config: config)
-        engine.activeSpaceID = 7
-        engine.spaceOfDisplay = [display.id: 7]
+        let fixture = RegionKernelFixture(monitors: [display], config: config)
+        let controller = fixture.panel()
+        fixture.activeSpaceID = 7
+        fixture.spaceOfDisplay = [display.id: 7]
         let element = AXUIElementCreateApplication(993_005)
         let record = WindowRecord(
             windowID: WindowId(9_940_001),
@@ -389,25 +438,25 @@ extension SelfTest {
         )
         record.offScreen = false
         record.spaceID = 7
-        engine.catalog.register(record)
-        engine.adoptCreatedWindow(record)
-        engine.setPanel(.on)
-        check(engine.panelSelectedWindow() == record.windowID, "fixture: the panel shows the window")
-        let dockWidth = engine.panelWidth(for: display)
+        fixture.register(record)
+        fixture.newcomer(record)
+        controller.setPanel(.on)
+        check(controller.panelSelectedWindow() == record.windowID, "fixture: the panel shows the window")
+        let dockWidth = controller.panelWidth(for: display)
 
-        engine.changes.beginResize(record.windowID)
+        fixture.beginResize(record.windowID)
         record.frame.width = dockWidth + 120
-        engine.region.resizePreviewed(record.windowID)
-        let previewed = engine.panelWidth(for: display)
+        fixture.region.resizePreviewed(record.windowID)
+        let previewed = controller.panelWidth(for: display)
         check(previewed > dockWidth, "a preview of the user's resize widens the dock")
-        engine.changes.cancelContext(on: display.id)
-        check(engine.panelWidth(for: display) == dockWidth, "a cancelled gesture puts the width back")
+        fixture.cancelContext(on: display.id)
+        check(controller.panelWidth(for: display) == dockWidth, "a cancelled gesture puts the width back")
 
         record.frame.width = dockWidth + 120
-        engine.region.resizePreviewed(record.windowID)
-        let unbegun = engine.panelWidth(for: display)
-        engine.changes.cancelContext(on: display.id)
-        check(unbegun > dockWidth && engine.panelWidth(for: display) == unbegun,
+        fixture.region.resizePreviewed(record.windowID)
+        let unbegun = controller.panelWidth(for: display)
+        fixture.cancelContext(on: display.id)
+        check(unbegun > dockWidth && controller.panelWidth(for: display) == unbegun,
               "without a begun gesture there is no origin to restore")
     }
 
@@ -422,9 +471,10 @@ extension SelfTest {
         ]
         let display = Self.isolatedDisplay(915, x: 340_000)
         let other = Self.isolatedDisplay(916, x: 350_000)
-        let engine = Self.engineFixture(monitors: [display, other], config: config)
-        engine.activeSpaceID = 7
-        engine.spaceOfDisplay = [display.id: 7, other.id: 7]
+        let fixture = RegionKernelFixture(monitors: [display, other], config: config)
+        let controller = fixture.panel()
+        fixture.activeSpaceID = 7
+        fixture.spaceOfDisplay = [display.id: 7, other.id: 7]
         let element = AXUIElementCreateApplication(993_006)
         let record = WindowRecord(
             windowID: WindowId(9_950_001),
@@ -438,24 +488,24 @@ extension SelfTest {
         )
         record.offScreen = false
         record.spaceID = 7
-        engine.catalog.register(record)
-        engine.adoptCreatedWindow(record)
-        engine.setPanel(.on)
-        let width = engine.panelWidth(for: display)
-        engine.panelController.panelWidthsByDisplay[display.display] = width + 100
+        fixture.register(record)
+        fixture.newcomer(record)
+        controller.setPanel(.on)
+        let width = controller.panelWidth(for: display)
+        controller.panelWidthsByDisplay[display.display] = width + 100
 
-        let archived = engine.snapshotSpaceContext(for: display.id)
-        engine.setPanel(.off)
-        engine.panelController.clearPanel()
-        check(engine.panel == nil, "fixture: the dock is gone")
-        engine.installSpaceContext(archived, for: display.id)
-        check(engine.panel?.open == true && engine.panel?.windows[0] == record.windowID
-              && engine.panelWidth(for: display) == width + 100,
+        let archived = fixture.archiveContext(of: display.id)
+        controller.setPanel(.off)
+        controller.clearPanel()
+        check(controller.panel == nil, "fixture: the dock is gone")
+        fixture.restoreContext(archived, on: display.id)
+        check(controller.panel?.open == true && controller.panel?.windows[0] == record.windowID
+              && controller.panelWidth(for: display) == width + 100,
               "the archived context brings the open dock and its width back")
 
-        let bare = engine.snapshotSpaceContext(for: other.id)
-        engine.installSpaceContext(bare, for: display.id)
-        check(engine.panel == nil && engine.panelWidth(for: display) != width + 100,
+        let bare = fixture.archiveContext(of: other.id)
+        fixture.restoreContext(bare, on: display.id)
+        check(controller.panel == nil && controller.panelWidth(for: display) != width + 100,
               "a context archived on another monitor carries neither dock nor width")
     }
 
@@ -470,7 +520,7 @@ extension SelfTest {
             }
             return config
         }
-        func docked(_ engine: Engine, _ ids: [WindowId]) -> [WindowRecord] {
+        func docked(_ fixture: RegionKernelFixture, _ controller: PanelController, _ ids: [WindowId]) -> [WindowRecord] {
             let element = AXUIElementCreateApplication(993_007)
             return ids.map { id in
                 let record = WindowRecord(
@@ -485,34 +535,36 @@ extension SelfTest {
                 )
                 record.offScreen = false
                 record.spaceID = 7
-                engine.catalog.register(record)
-                engine.adoptCreatedWindow(record)
+                fixture.register(record)
+                fixture.newcomer(record)
                 return record
             }
         }
         let display = Self.isolatedDisplay(917, x: 320_000)
-        let engine = Self.engineFixture(monitors: [display], config: config(2))
-        engine.activeSpaceID = 7
-        engine.spaceOfDisplay = [display.id: 7]
-        docked(engine, [WindowId(9_960_001), WindowId(9_960_002)])
+        let fixture = RegionKernelFixture(monitors: [display], config: config(2))
+        let controller = fixture.panel()
+        fixture.activeSpaceID = 7
+        fixture.spaceOfDisplay = [display.id: 7]
+        docked(fixture, controller, [WindowId(9_960_001), WindowId(9_960_002)])
         var changes = 0
-        engine.regionChanged.add { changes += 1 }
-        check(engine.panel?.open != true, "fixture: the dock is closed")
-        engine.region.setOpen(.toggle)
-        check(engine.panel?.open == true && changes > 0, "a toggle opens the dock and tells the observers")
+        fixture.regionChanged.add { changes += 1 }
+        check(controller.panel?.open != true, "fixture: the dock is closed")
+        fixture.region.setOpen(.toggle)
+        check(controller.panel?.open == true && changes > 0, "a toggle opens the dock and tells the observers")
         let before = changes
-        engine.region.cycle(1)
-        check(engine.panel?.selected == 1 && changes > before, "a cycle selects the next slot and tells them too")
-        engine.region.setOpen(.off)
-        check(engine.panel?.open == false, "off closes it")
+        fixture.region.cycle(1)
+        check(controller.panel?.selected == 1 && changes > before, "a cycle selects the next slot and tells them too")
+        fixture.region.setOpen(.off)
+        check(controller.panel?.open == false, "off closes it")
 
-        let single = Self.engineFixture(monitors: [display], config: config(1))
-        single.activeSpaceID = 7
-        single.spaceOfDisplay = [display.id: 7]
-        docked(single, [WindowId(9_960_003)])
-        single.region.setOpen(.toggle)
-        single.region.cycle(1)
-        check(single.panel?.selected == 0, "a cycle on one slot keeps it selected")
+        let singleFixture = RegionKernelFixture(monitors: [display], config: config(1))
+        let singleController = singleFixture.panel()
+        singleFixture.activeSpaceID = 7
+        singleFixture.spaceOfDisplay = [display.id: 7]
+        docked(singleFixture, singleController, [WindowId(9_960_003)])
+        singleFixture.region.setOpen(.toggle)
+        singleFixture.region.cycle(1)
+        check(singleController.panel?.selected == 0, "a cycle on one slot keeps it selected")
     }
 
     mutating func panelButtonGeometry() {
@@ -556,29 +608,29 @@ extension SelfTest {
     mutating func panelSlideCoverGeometry() {
         let workArea = Box(x: 0, y: 0, width: 1000, height: 800)
         check(
-            near(Engine.slideCoverRegion(workArea: workArea, dockLeftEdge: nil).width, 1000),
+            near(PanelController.slideCoverRegion(workArea: workArea, dockLeftEdge: nil).width, 1000),
             "closed dock keeps the full work-area cover"
         )
         check(
-            near(Engine.slideCoverRegion(workArea: workArea, dockLeftEdge: 742).width, 742)
-                && near(Engine.slideCoverRegion(workArea: workArea, dockLeftEdge: 742).x, 0),
+            near(PanelController.slideCoverRegion(workArea: workArea, dockLeftEdge: 742).width, 742)
+                && near(PanelController.slideCoverRegion(workArea: workArea, dockLeftEdge: 742).x, 0),
             "open dock clamps the cover's right edge to the dock's left edge"
         )
         check(
-            near(Engine.slideCoverRegion(workArea: workArea, dockLeftEdge: 50).width, 1000),
+            near(PanelController.slideCoverRegion(workArea: workArea, dockLeftEdge: 50).width, 1000),
             "floored dock width keeps the full work-area cover"
         )
         let offset = Box(x: 100, y: 20, width: 1000, height: 800)
         check(
-            near(Engine.slideCoverRegion(workArea: offset, dockLeftEdge: 842).width, 742)
-                && near(Engine.slideCoverRegion(workArea: offset, dockLeftEdge: 842).x, 100)
-                && near(Engine.slideCoverRegion(workArea: offset, dockLeftEdge: 842).y, 20),
+            near(PanelController.slideCoverRegion(workArea: offset, dockLeftEdge: 842).width, 742)
+                && near(PanelController.slideCoverRegion(workArea: offset, dockLeftEdge: 842).x, 100)
+                && near(PanelController.slideCoverRegion(workArea: offset, dockLeftEdge: 842).y, 20),
             "offset monitors keep their origin; only the width shrinks"
         )
     }
 
     mutating func panelFrameGeometry() {
-        let frame = Engine.panelFrame(
+        let frame = PanelController.panelFrame(
             workArea: Box(x: 100, y: 20, width: 1000, height: 800),
             outerGap: 8,
             width: 420
@@ -588,7 +640,7 @@ extension SelfTest {
                 && near(frame.width, 420) && near(frame.height, 784),
             "panel frame docks against the inset right edge at full inset height"
         )
-        let degenerate = Engine.panelFrame(
+        let degenerate = PanelController.panelFrame(
             workArea: Box(x: 0, y: 0, width: 100, height: 100),
             outerGap: 60,
             width: 420
@@ -599,28 +651,28 @@ extension SelfTest {
     mutating func panelWidthFractionRules() {
         check(
             near(
-                Engine.panelEffectiveWidth(workAreaWidth: 1512, fraction: 0.25, absolute: 420),
+                PanelController.panelEffectiveWidth(workAreaWidth: 1512, fraction: 0.25, absolute: 420),
                 378
             ),
             "fraction width is one quarter of the work area"
         )
         check(
             near(
-                Engine.panelEffectiveWidth(workAreaWidth: 1512, fraction: 0, absolute: 420),
+                PanelController.panelEffectiveWidth(workAreaWidth: 1512, fraction: 0, absolute: 420),
                 420
             ),
             "zero fraction selects the absolute width"
         )
         check(
             near(
-                Engine.panelEffectiveWidth(workAreaWidth: 500, fraction: 0.25, absolute: 420),
+                PanelController.panelEffectiveWidth(workAreaWidth: 500, fraction: 0.25, absolute: 420),
                 160
             ),
             "tiny screens clamp to the minimum usable dock width"
         )
         check(
             near(
-                Engine.panelEffectiveWidth(workAreaWidth: 5000, fraction: 0.6, absolute: 420),
+                PanelController.panelEffectiveWidth(workAreaWidth: 5000, fraction: 0.6, absolute: 420),
                 3000
             ),
             "wide screens respect the configured fraction up to the clamp"
@@ -630,14 +682,14 @@ extension SelfTest {
     mutating func panelConfiguredWidthRules() {
         check(
             near(
-                Engine.panelEffectiveWidth(workAreaWidth: 1920, fraction: 0, absolute: 4096),
-                Engine.clampedPanelWidth(4096, workAreaWidth: 1920)
+                PanelController.panelEffectiveWidth(workAreaWidth: 1920, fraction: 0, absolute: 4096),
+                PanelController.clampedPanelWidth(4096, workAreaWidth: 1920)
             ),
             "an absolute width wider than the work area answers the drag band"
         )
         check(
             near(
-                Engine.panelEffectiveWidth(workAreaWidth: 1920, fraction: 0, absolute: 300),
+                PanelController.panelEffectiveWidth(workAreaWidth: 1920, fraction: 0, absolute: 300),
                 300
             ),
             "an absolute width inside the drag band answers itself"
@@ -664,9 +716,10 @@ extension SelfTest {
         config.panel.apps = [
             Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
         ]
-        let engine = Self.isolatedEngine(config: config, monitors: [monitor, other])
+        let fixture = RegionKernelFixture(monitors: [monitor, other], config: config)
+        let controller = fixture.panel()
         let element = AXUIElementCreateSystemWide()
-        engine.catalog.register(
+        fixture.register(
             WindowRecord(
                 windowID: WindowId(1),
                 pid: 111,
@@ -678,66 +731,66 @@ extension SelfTest {
                 frame: Box(x: 0, y: 0, width: 100, height: 100)
             )
         )
-        let workspace = engine.store.workspaces(for: monitor.id)[0]
-        Model.insert(&workspace.state, WindowId(1), nil, policy: engine.modelPolicy())
+        let workspace = fixture.workspaces(for: monitor.id)[0]
+        Model.insert(&workspace.state, WindowId(1), nil, policy: fixture.modelPolicy())
 
-        let plain = engine.tilingArea(for: monitor)
+        let plain = fixture.tilingArea(for: monitor)
         check(
             near(plain.width, 1000 - 16) && near(plain.x, 8),
             "vacant dock reserves nothing"
         )
 
-        engine.panel = Engine.PanelState(windows: [0: WindowId(99)], selected: 0, open: false)
+        controller.panel = Engine.PanelState(windows: [0: WindowId(99)], selected: 0, open: false)
         check(
-            near(engine.tilingArea(for: monitor).width, 1000 - 16),
+            near(fixture.tilingArea(for: monitor).width, 1000 - 16),
             "closed dock reserves nothing"
         )
         check(
-            engine.slideCoverRegion(for: monitor) == nil,
+            controller.slideCoverRegion(for: monitor) == nil,
             "a closed dock needs no slide cover"
         )
 
-        engine.panel?.open = true
-        let reserved = engine.tilingArea(for: monitor)
+        controller.panel?.open = true
+        let reserved = fixture.tilingArea(for: monitor)
         check(
             near(reserved.width, 1000 - 16 - 300 - 8) && near(reserved.x, 8),
             "open dock subtracts panel width + inner gap from the tiling area"
         )
         check(
-            near(engine.tilingArea(for: other).width, 800 - 16),
+            near(fixture.tilingArea(for: other).width, 800 - 16),
             "only the dock-owning monitor reserves"
         )
         check(
-            engine.slideCoverRegion(for: monitor).map { near($0.x + $0.width, engine.panelFrame(for: monitor).x) } == true,
+            controller.slideCoverRegion(for: monitor).map { near($0.x + $0.width, controller.panelFrame(for: monitor).x) } == true,
             "open dock's slide cover ends at the dock frame's left edge"
         )
         check(
-            engine.slideCoverRegion(for: other) == nil,
+            controller.slideCoverRegion(for: other) == nil,
             "only the dock-owning monitor has a slide cover"
         )
 
-        let single = engine.resolveTargetBoxes(monitor: monitor, workspaceIndex: 0)[WindowId(1)]
+        let single = fixture.resolveTargetBoxes(monitor: monitor, workspaceIndex: 0)[WindowId(1)]
         check(
             single != nil && near(single!.width, reserved.width) && near(single!.height, reserved.height),
             "a single window fills the narrowed tiling area exactly"
         )
 
-        engine.panelWindowDestroyed(WindowId(99))
+        controller.panelWindowDestroyed(WindowId(99))
         check(
-            near(engine.tilingArea(for: monitor).width, 1000 - 16 - 300 - 8),
+            near(fixture.tilingArea(for: monitor).width, 1000 - 16 - 300 - 8),
             "destroying the shown docked window while open keeps the reservation (recovery holds it)"
         )
         check(
-            engine.panel?.open == true && engine.panelContentSince != nil,
+            controller.panel?.open == true && controller.panelContentSince != nil,
             "destroy-while-open leaves the dock open with recovery in flight"
         )
-        engine.panelRecoverySweep(now: (engine.panelContentSince ?? 0) + 16)
+        controller.panelRecoverySweep(now: (controller.panelContentSince ?? 0) + 16)
         check(
-            engine.panel?.open != true,
+            controller.panel?.open != true,
             "the give-up sweep closes the dock once the recovery timeout passes"
         )
         check(
-            near(engine.tilingArea(for: monitor).width, 1000 - 16),
+            near(fixture.tilingArea(for: monitor).width, 1000 - 16),
             "the give-up sweep releases the tiling area back to full width"
         )
     }
@@ -756,7 +809,8 @@ extension SelfTest {
         config.panel.apps = [
             Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
         ]
-        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        let fixture = RegionKernelFixture(monitors: [monitor], config: config)
+        let controller = fixture.panel()
         let element = AXUIElementCreateSystemWide()
         func vivaldi(_ id: WindowId, frame: Box) -> WindowRecord {
             WindowRecord(
@@ -770,71 +824,71 @@ extension SelfTest {
                 frame: frame
             )
         }
-        engine.catalog.register(vivaldi(WindowId(10), frame: Box(x: 660, y: 8, width: 332, height: 784)))
-        check(engine.setPanel(.on), "fixture docks and opens the panel")
-        check(engine.panelSelectedWindow() == WindowId(10), "fixture baseline: the shown slot holds a window")
+        fixture.register(vivaldi(WindowId(10), frame: Box(x: 660, y: 8, width: 332, height: 784)))
+        check(controller.setPanel(.on), "fixture docks and opens the panel")
+        check(controller.panelSelectedWindow() == WindowId(10), "fixture baseline: the shown slot holds a window")
 
-        engine.panelWindowDestroyed(WindowId(10))
+        controller.panelWindowDestroyed(WindowId(10))
         check(
-            engine.panel?.open == true && engine.panelContentSince != nil,
+            controller.panel?.open == true && controller.panelContentSince != nil,
             "destroy of the shown window while open keeps the dock open with recovery in flight"
         )
         check(
-            near(engine.tilingArea(for: monitor).width, 1000 - 16 - 300 - 8),
+            near(fixture.tilingArea(for: monitor).width, 1000 - 16 - 300 - 8),
             "the reservation holds while recovery is in flight"
         )
 
         let replacement = vivaldi(WindowId(12), frame: Box(x: 100, y: 100, width: 300, height: 400))
-        engine.catalog.register(replacement)
-        check(engine.adoptPanel(replacement), "a new matching record docks into the vacant shown slot")
+        fixture.register(replacement)
+        check(controller.adoptPanel(replacement), "a new matching record docks into the vacant shown slot")
         check(
-            engine.panelContentSince == nil && engine.panelSelectedWindow() == WindowId(12),
+            controller.panelContentSince == nil && controller.panelSelectedWindow() == WindowId(12),
             "adoption clears the recovery and becomes the shown dock content"
         )
 
-        engine.setPanel(.off)
-        engine.catalog.forget(WindowId(12))
-        engine.panelWindowDestroyed(WindowId(12))
+        controller.setPanel(.off)
+        fixture.unregister(WindowId(12))
+        controller.panelWindowDestroyed(WindowId(12))
         check(
-            engine.panelContentSince == nil && engine.panel?.open != true,
+            controller.panelContentSince == nil && controller.panel?.open != true,
             "destroy while closed starts no recovery (the dock stays closed)"
         )
-        check(engine.panelSelectedWindow() == nil, "destroy while closed frees the slot")
+        check(controller.panelSelectedWindow() == nil, "destroy while closed frees the slot")
 
-        engine.catalog.register(vivaldi(WindowId(14), frame: Box(x: 999, y: 799, width: 300, height: 784)))
-        check(engine.setPanel(.on), "fixture re-opens the dock")
-        check(engine.panelSelectedWindow() == WindowId(14), "fixture baseline: the re-opened dock holds content")
-        engine.panelContentSince = CFAbsoluteTimeGetCurrent()
-        engine.panelRefillDueNow()
+        fixture.register(vivaldi(WindowId(14), frame: Box(x: 999, y: 799, width: 300, height: 784)))
+        check(controller.setPanel(.on), "fixture re-opens the dock")
+        check(controller.panelSelectedWindow() == WindowId(14), "fixture baseline: the re-opened dock holds content")
+        controller.panelContentSince = CFAbsoluteTimeGetCurrent()
+        controller.panelRefillDueNow()
         check(
-            engine.panelContentSince == nil && engine.panelLaunchPending == false,
+            controller.panelContentSince == nil && controller.panelLaunchPending == false,
             "a refill firing on an occupied shown slot clears the recovery and launches nothing"
         )
 
-        engine.panelWindowDestroyed(WindowId(14))
-        let since = engine.panelContentSince ?? 0
-        engine.panelRecoverySweep(now: since + Engine.panelRecoveryTimeout - 1)
+        controller.panelWindowDestroyed(WindowId(14))
+        let since = controller.panelContentSince ?? 0
+        controller.panelRecoverySweep(now: since + PanelController.panelRecoveryTimeout - 1)
         check(
-            engine.panel?.open == true && engine.panelContentSince != nil,
+            controller.panel?.open == true && controller.panelContentSince != nil,
             "the give-up sweep is a no-op before the recovery timeout"
         )
-        engine.panelRecoverySweep(now: since + Engine.panelRecoveryTimeout)
+        controller.panelRecoverySweep(now: since + PanelController.panelRecoveryTimeout)
         check(
-            engine.panel?.open != true,
+            controller.panel?.open != true,
             "the give-up sweep closes the dock at the recovery timeout"
         )
         check(
-            engine.panelContentSince == nil && engine.panelLaunchPending == false,
+            controller.panelContentSince == nil && controller.panelLaunchPending == false,
             "the give-up sweep clears the recovery and launch flags"
         )
         check(
-            near(engine.tilingArea(for: monitor).width, 1000 - 16),
+            near(fixture.tilingArea(for: monitor).width, 1000 - 16),
             "the given-up dock releases the tiling area back to full width"
         )
 
         check(
-            near(Engine.panelRefillDelay(appRunning: true), 1.5)
-                && near(Engine.panelRefillDelay(appRunning: false), 5.0),
+            near(PanelController.panelRefillDelay(appRunning: true), 1.5)
+                && near(PanelController.panelRefillDelay(appRunning: false), 5.0),
             "refill delay is 1.5s with the app running and 5.0s after a quit or update"
         )
 
@@ -846,31 +900,32 @@ extension SelfTest {
                 launchArgument: ""
             ),
         ]
-        let two = Self.isolatedEngine(config: twoSlot, monitors: [monitor])
-        two.panel = Engine.PanelState(windows: [0: WindowId(20)], selected: 0, open: true)
-        two.panelLastLaunchAt[1] = CFAbsoluteTimeGetCurrent() + 3600
-        two.cyclePanel(1)
+        let twoFixture = RegionKernelFixture(monitors: [monitor], config: twoSlot)
+        let twoController = twoFixture.panel()
+        twoController.panel = Engine.PanelState(windows: [0: WindowId(20)], selected: 0, open: true)
+        twoController.panelLastLaunchAt[1] = CFAbsoluteTimeGetCurrent() + 3600
+        twoController.cyclePanel(1)
         check(
-            two.panel?.selected == 1 && two.panelContentSince != nil && two.panelLaunchPending,
+            twoController.panel?.selected == 1 && twoController.panelContentSince != nil && twoController.panelLaunchPending,
             "cycling onto a vacant slot while open starts recovery"
         )
 
-        engine.catalog.forget(WindowId(10))
-        engine.catalog.forget(WindowId(14))
-        engine.catalog.register(vivaldi(WindowId(16), frame: Box(x: 660, y: 8, width: 332, height: 784)))
-        check(engine.setPanel(.on), "fixture re-opens the dock for the ghost sweep")
-        check(engine.panelSelectedWindow() == WindowId(16), "fixture baseline: the re-opened dock holds the sweep subject")
-        engine.sweepDeadPanelWindows(alive: [:])
+        fixture.unregister(WindowId(10))
+        fixture.unregister(WindowId(14))
+        fixture.register(vivaldi(WindowId(16), frame: Box(x: 660, y: 8, width: 332, height: 784)))
+        check(controller.setPanel(.on), "fixture re-opens the dock for the ghost sweep")
+        check(controller.panelSelectedWindow() == WindowId(16), "fixture baseline: the re-opened dock holds the sweep subject")
+        controller.sweepDeadPanelWindows(alive: [:])
         check(
-            engine.panel?.open == true && engine.panelContentSince != nil && engine.panelSelectedWindow() == nil,
+            controller.panel?.open == true && controller.panelContentSince != nil && controller.panelSelectedWindow() == nil,
             "the ghost sweep frees a dead shown window into recovery while the dock stays open"
         )
         let resurrected = vivaldi(WindowId(17), frame: Box(x: 100, y: 100, width: 300, height: 400))
-        engine.catalog.register(resurrected)
-        check(engine.adoptPanel(resurrected), "a replacement docks into the swept slot")
-        engine.sweepDeadPanelWindows(alive: [WindowId(17): Box(x: 0, y: 0, width: 300, height: 800)])
+        fixture.register(resurrected)
+        check(controller.adoptPanel(resurrected), "a replacement docks into the swept slot")
+        controller.sweepDeadPanelWindows(alive: [WindowId(17): Box(x: 0, y: 0, width: 300, height: 800)])
         check(
-            engine.panelSelectedWindow() == WindowId(17),
+            controller.panelSelectedWindow() == WindowId(17),
             "the ghost sweep keeps a window the server still lists"
         )
     }
@@ -905,93 +960,102 @@ extension SelfTest {
             )
         }
         var timers: [RecordingDeadlines] = []
-        func fixture(_ display: MonitorInfo) -> (engine: Engine, deadlines: RecordingDeadlines) {
-            let timed = Self.timedFixture(monitors: [display], config: config)
-            timers.append(timed.deadlines)
-            return (timed.engine, timed.deadlines)
+        func kernel(_ display: MonitorInfo) -> (fixture: RegionKernelFixture, controller: PanelController, deadlines: RecordingDeadlines) {
+            let made = panelTimedFixture(monitors: [display], config: config)
+            timers.append(made.deadlines)
+            return made
         }
         func fireRefillTimers() {
             for timer in timers { timer.fireAll() }
         }
 
-        let (engine, engineTimers) = fixture(display(921, x: 300_000))
-        engine.panelRefillDelayOverride = 0
-        engine.catalog.register(dockWindow(WindowId(10), frame: Box(x: 660, y: 8, width: 332, height: 784)))
-        check(engine.setPanel(.on), "fixture docks and opens the dock for the rebuild")
-        engine.panelWindowDestroyed(WindowId(10))
-        engine.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
+        let firstMade = kernel(display(921, x: 300_000))
+        let firstFixture = firstMade.fixture
+        let firstController = firstMade.controller
+        let engineTimers = firstMade.deadlines
+        firstController.panelRefillDelayOverride = 0
+        firstFixture.register(dockWindow(WindowId(10), frame: Box(x: 660, y: 8, width: 332, height: 784)))
+        check(firstController.setPanel(.on), "fixture docks and opens the dock for the rebuild")
+        firstController.panelWindowDestroyed(WindowId(10))
+        firstController.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
         check(
-            engine.panel?.open == true && engine.panelContentSince != nil,
+            firstController.panel?.open == true && firstController.panelContentSince != nil,
             "fixture: the destroyed dock window starts recovery with its refill pending"
         )
         check(engineTimers.armedDelays.last == 0, "fixture: the refill waits the test's zero delay")
-        _ = engine.updateDisplayContexts(to: [display(921, x: 300_000, width: 1200, height: 900)])
+        _ = firstFixture.updateDisplayContexts(to: [display(921, x: 300_000, width: 1200, height: 900)])
         fireRefillTimers()
         check(
-            engine.panelLaunchPending,
+            firstController.panelLaunchPending,
             "a display rebuild that keeps the dock's display keeps the pending refill"
         )
         let replacement = dockWindow(WindowId(11), frame: Box(x: 100, y: 100, width: 300, height: 400))
-        engine.catalog.register(replacement)
-        let claimed = engine.adoptPanelWindowsIfVacant()
+        firstFixture.register(replacement)
+        let claimed = firstController.adoptPanelWindowsIfVacant()
         check(
-            claimed && engine.panel?.open == true && engine.panelSelectedWindow() == replacement.windowID,
+            claimed && firstController.panel?.open == true && firstController.panelSelectedWindow() == replacement.windowID,
             "the refill docks its window into the rebuilt slot"
         )
 
-        let (spaceEngine, spaceTimers) = fixture(display(925, x: 600_000))
-        spaceEngine.panelRefillDelayOverride = 0.05
-        spaceEngine.activeSpaceID = 7
-        spaceEngine.spaceOfDisplay = [925: 7]
-        spaceEngine.commitSpaceChange(to: 8, on: 925)
-        spaceEngine.catalog.register(dockWindow(WindowId(40), frame: Box(x: 660, y: 8, width: 332, height: 784)))
-        check(spaceEngine.setPanel(.on), "fixture docks and opens the dock in Space 8")
-        spaceEngine.panelWindowDestroyed(WindowId(40))
-        spaceEngine.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
-        check(spaceEngine.panelContentSince != nil, "fixture: the dock starts recovery before leaving Space 8")
+        let spaceEngineMade = kernel(display(925, x: 600_000))
+        let spaceEngineFixture = spaceEngineMade.fixture
+        let spaceEngineController = spaceEngineMade.controller
+        let spaceTimers = spaceEngineMade.deadlines
+        spaceEngineController.panelRefillDelayOverride = 0.05
+        spaceEngineFixture.activeSpaceID = 7
+        spaceEngineFixture.spaceOfDisplay = [925: 7]
+        spaceEngineFixture.commitSpaceChange(to: 8, on: 925)
+        spaceEngineFixture.register(dockWindow(WindowId(40), frame: Box(x: 660, y: 8, width: 332, height: 784)))
+        check(spaceEngineController.setPanel(.on), "fixture docks and opens the dock in Space 8")
+        spaceEngineController.panelWindowDestroyed(WindowId(40))
+        spaceEngineController.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
+        check(spaceEngineController.panelContentSince != nil, "fixture: the dock starts recovery before leaving Space 8")
         check(spaceTimers.armedDelays.last == 0.05, "fixture: the refill waits the test's short delay")
         let armedBeforeAway = spaceTimers.armedDelays.count
-        spaceEngine.commitSpaceChange(to: 7, on: 925)
+        spaceEngineFixture.commitSpaceChange(to: 7, on: 925)
         fireRefillTimers()
         check(
-            spaceTimers.armedDelays.count == armedBeforeAway + 1 && spaceEngine.panelRefillDeadline != nil,
+            spaceTimers.armedDelays.count == armedBeforeAway + 1 && spaceEngineController.panelRefillDeadline != nil,
             "a fire while the dock's Space is away re-arms the deadline"
         )
         check(
-            spaceEngine.panelContentSince != nil && !spaceEngine.panelLaunchPending
-                && spaceEngine.panelLaunchAttempts == 0,
+            spaceEngineController.panelContentSince != nil && !spaceEngineController.panelLaunchPending
+                && spaceEngineController.panelLaunchAttempts == 0,
             "a fire while the dock's Space is away launches nothing"
         )
-        spaceEngine.commitSpaceChange(to: 8, on: 925)
+        spaceEngineFixture.commitSpaceChange(to: 8, on: 925)
         fireRefillTimers()
         check(
-            spaceEngine.panelLaunchPending && spaceEngine.panelLaunchAttempts == 1,
+            spaceEngineController.panelLaunchPending && spaceEngineController.panelLaunchAttempts == 1,
             "a native Space switch on the dock's display refills after returning inside the deadline"
         )
         let spaceReplacement = dockWindow(WindowId(41), frame: Box(x: 100, y: 100, width: 300, height: 400))
-        spaceEngine.catalog.register(spaceReplacement)
-        let spaceClaimed = spaceEngine.adoptPanelWindowsIfVacant()
+        spaceEngineFixture.register(spaceReplacement)
+        let spaceClaimed = spaceEngineController.adoptPanelWindowsIfVacant()
         check(
-            spaceClaimed && spaceEngine.panel?.open == true
-                && spaceEngine.panelSelectedWindow() == spaceReplacement.windowID,
+            spaceClaimed && spaceEngineController.panel?.open == true
+                && spaceEngineController.panelSelectedWindow() == spaceReplacement.windowID,
             "the refill after a Space switch docks its window"
         )
 
-        let (awayPast, awayTimers) = fixture(display(926, x: 700_000))
-        awayPast.panelRefillDelayOverride = 0.05
-        awayPast.activeSpaceID = 7
-        awayPast.spaceOfDisplay = [926: 7]
-        awayPast.commitSpaceChange(to: 8, on: 926)
-        awayPast.catalog.register(dockWindow(WindowId(45), frame: Box(x: 660, y: 8, width: 332, height: 784)))
-        check(awayPast.setPanel(.on), "fixture docks and opens the dock in Space 8 for the deadline case")
-        awayPast.panelWindowDestroyed(WindowId(45))
-        awayPast.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
-        awayPast.commitSpaceChange(to: 7, on: 926)
-        awayPast.panelContentSince = CFAbsoluteTimeGetCurrent() - Engine.panelRecoveryTimeout - 1
+        let awayPastMade = kernel(display(926, x: 700_000))
+        let awayPastFixture = awayPastMade.fixture
+        let awayPastController = awayPastMade.controller
+        let awayTimers = awayPastMade.deadlines
+        awayPastController.panelRefillDelayOverride = 0.05
+        awayPastFixture.activeSpaceID = 7
+        awayPastFixture.spaceOfDisplay = [926: 7]
+        awayPastFixture.commitSpaceChange(to: 8, on: 926)
+        awayPastFixture.register(dockWindow(WindowId(45), frame: Box(x: 660, y: 8, width: 332, height: 784)))
+        check(awayPastController.setPanel(.on), "fixture docks and opens the dock in Space 8 for the deadline case")
+        awayPastController.panelWindowDestroyed(WindowId(45))
+        awayPastController.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
+        awayPastFixture.commitSpaceChange(to: 7, on: 926)
+        awayPastController.panelContentSince = CFAbsoluteTimeGetCurrent() - PanelController.panelRecoveryTimeout - 1
         let armedBeforePast = awayTimers.armedDelays.count
         fireRefillTimers()
         check(
-            awayPast.panelContentSince != nil,
+            awayPastController.panelContentSince != nil,
             "a fire past the deadline keeps the stamp for the sweep"
         )
         check(
@@ -999,73 +1063,81 @@ extension SelfTest {
             "a fire past the deadline arms nothing"
         )
         check(
-            awayPast.panelRefillDeadline == nil,
+            awayPastController.panelRefillDeadline == nil,
             "the away re-arm stops at the deadline"
         )
-        awayPast.commitSpaceChange(to: 8, on: 926)
-        awayPast.panelRecoverySweep(now: (awayPast.panelContentSince ?? 0) + Engine.panelRecoveryTimeout)
+        awayPastFixture.commitSpaceChange(to: 8, on: 926)
+        awayPastController.panelRecoverySweep(now: (awayPastController.panelContentSince ?? 0) + PanelController.panelRecoveryTimeout)
         check(
-            awayPast.panel?.open != true && !awayPast.panelLaunchPending,
+            awayPastController.panel?.open != true && !awayPastController.panelLaunchPending,
             "the sweep closes the dock that returned past the deadline"
         )
 
-        let lost = fixture(display(922, x: 400_000)).engine
-        lost.panelRefillDelayOverride = 0
-        lost.catalog.register(dockWindow(WindowId(20), frame: Box(x: 660, y: 8, width: 332, height: 784)))
-        lost.panel = Engine.PanelState(windows: [0: WindowId(20)], selected: 0, open: true)
-        lost.panelWindowDestroyed(WindowId(20))
-        lost.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
-        check(lost.panelContentSince != nil, "fixture: the second dock starts recovery")
-        _ = lost.updateDisplayContexts(to: [display(923, x: 401_000)])
+        let lostMade = kernel((display(922, x: 400_000)))
+        let lostFixture = lostMade.fixture
+        let lostController = lostMade.controller
+        lostController.panelRefillDelayOverride = 0
+        lostFixture.register(dockWindow(WindowId(20), frame: Box(x: 660, y: 8, width: 332, height: 784)))
+        lostController.panel = Engine.PanelState(windows: [0: WindowId(20)], selected: 0, open: true)
+        lostController.panelWindowDestroyed(WindowId(20))
+        lostController.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
+        check(lostController.panelContentSince != nil, "fixture: the second dock starts recovery")
+        _ = lostFixture.updateDisplayContexts(to: [display(923, x: 401_000)])
         fireRefillTimers()
         check(
-            !lost.panelLaunchPending,
+            !lostController.panelLaunchPending,
             "a display rebuild that moves the dock to another display does not refill"
         )
-        lost.panelRecoverySweep(now: (lost.panelContentSince ?? 0) + Engine.panelRecoveryTimeout)
+        lostController.panelRecoverySweep(now: (lostController.panelContentSince ?? 0) + PanelController.panelRecoveryTimeout)
         check(
-            lost.panel?.open != true,
+            lostController.panel?.open != true,
             "the dock whose display disappeared still gives up at the recovery timeout"
         )
 
-        let steady = fixture(display(924, x: 500_000)).engine
-        steady.panelRefillDelayOverride = 0
-        steady.catalog.register(dockWindow(WindowId(30), frame: Box(x: 660, y: 8, width: 332, height: 784)))
-        steady.panel = Engine.PanelState(windows: [0: WindowId(30)], selected: 0, open: true)
-        _ = steady.updateDisplayContexts(to: [display(924, x: 500_000, width: 1200, height: 900)])
+        let steadyMade = kernel((display(924, x: 500_000)))
+        let steadyFixture = steadyMade.fixture
+        let steadyController = steadyMade.controller
+        steadyController.panelRefillDelayOverride = 0
+        steadyFixture.register(dockWindow(WindowId(30), frame: Box(x: 660, y: 8, width: 332, height: 784)))
+        steadyController.panel = Engine.PanelState(windows: [0: WindowId(30)], selected: 0, open: true)
+        _ = steadyFixture.updateDisplayContexts(to: [display(924, x: 500_000, width: 1200, height: 900)])
         fireRefillTimers()
         check(
-            steady.panel?.open == true && steady.panel?.windows[0] == WindowId(30)
-                && steady.panelContentSince == nil && !steady.panelLaunchPending,
+            steadyController.panel?.open == true && steadyController.panel?.windows[0] == WindowId(30)
+                && steadyController.panelContentSince == nil && !steadyController.panelLaunchPending,
             "a display rebuild with no dock recovery pending leaves the dock untouched"
         )
 
-        let cleared = fixture(display(927, x: 800_000)).engine
-        cleared.panelRefillDelayOverride = 0
-        cleared.catalog.register(dockWindow(WindowId(50), frame: Box(x: 660, y: 8, width: 332, height: 784)))
-        check(cleared.setPanel(.on), "fixture docks and opens the dock for the cleared-recovery case")
-        cleared.panelWindowDestroyed(WindowId(50))
-        cleared.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
-        cleared.panelContentSince = nil
+        let clearedMade = kernel((display(927, x: 800_000)))
+        let clearedFixture = clearedMade.fixture
+        let clearedController = clearedMade.controller
+        clearedController.panelRefillDelayOverride = 0
+        clearedFixture.register(dockWindow(WindowId(50), frame: Box(x: 660, y: 8, width: 332, height: 784)))
+        check(clearedController.setPanel(.on), "fixture docks and opens the dock for the cleared-recovery case")
+        clearedController.panelWindowDestroyed(WindowId(50))
+        clearedController.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
+        clearedController.panelContentSince = nil
         fireRefillTimers()
         check(
-            !cleared.panelLaunchPending && cleared.panel?.windows[0] == nil && cleared.panelLaunchAttempts == 0,
+            !clearedController.panelLaunchPending && clearedController.panel?.windows[0] == nil && clearedController.panelLaunchAttempts == 0,
             "a refill after the recovery was cleared launches nothing"
         )
 
-        let twice = fixture(display(928, x: 900_000)).engine
-        twice.panelRefillDelayOverride = 0
-        twice.catalog.register(dockWindow(WindowId(60), frame: Box(x: 660, y: 8, width: 332, height: 784)))
-        check(twice.setPanel(.on), "fixture docks and opens the dock for the two-destroy case")
-        twice.panelWindowDestroyed(WindowId(60))
-        twice.catalog.register(dockWindow(WindowId(61), frame: Box(x: 660, y: 8, width: 332, height: 784)))
-        twice.panel?.windows[0] = WindowId(61)
-        twice.panelWindowDestroyed(WindowId(61))
-        twice.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
-        let launchesBefore = twice.panelLaunchAttempts
+        let twiceMade = kernel((display(928, x: 900_000)))
+        let twiceFixture = twiceMade.fixture
+        let twiceController = twiceMade.controller
+        twiceController.panelRefillDelayOverride = 0
+        twiceFixture.register(dockWindow(WindowId(60), frame: Box(x: 660, y: 8, width: 332, height: 784)))
+        check(twiceController.setPanel(.on), "fixture docks and opens the dock for the two-destroy case")
+        twiceController.panelWindowDestroyed(WindowId(60))
+        twiceFixture.register(dockWindow(WindowId(61), frame: Box(x: 660, y: 8, width: 332, height: 784)))
+        twiceController.panel?.windows[0] = WindowId(61)
+        twiceController.panelWindowDestroyed(WindowId(61))
+        twiceController.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
+        let launchesBefore = twiceController.panelLaunchAttempts
         fireRefillTimers()
         check(
-            twice.panelLaunchAttempts == launchesBefore + 1 && twice.panelLaunchPending,
+            twiceController.panelLaunchAttempts == launchesBefore + 1 && twiceController.panelLaunchPending,
             "two destroys arm one refill and launch once"
         )
     }
@@ -1074,35 +1146,36 @@ extension SelfTest {
         var config = Config()
         config.panel.apps = [Config.PanelAppConfig(ownerName: "Vivaldi")]
         let monitor = Self.isolatedDisplay(925, x: 160_000)
-        let timed = Self.timedFixture(monitors: [monitor], config: config)
-        let engine = timed.engine
-        engine.activeSpaceID = 7
-        engine.spaceOfDisplay = [monitor.id: 7]
-        engine.panelAppIsRunning = { _ in true }
+        let timed = panelTimedFixture(monitors: [monitor], config: config)
+        let fixture = timed.fixture
+        let controller = timed.controller
+        fixture.activeSpaceID = 7
+        fixture.spaceOfDisplay = [monitor.id: 7]
+        controller.panelAppIsRunning = { _ in true }
         let pid: pid_t = 111
         let id: WindowId = 999_731
         let record = Self.isolatedRecord(id, on: monitor, space: 7, pid: pid)
         record.offScreen = false
-        engine.catalog.register(record)
-        engine.panel = Engine.PanelState(windows: [0: id], selected: 0, open: true)
+        fixture.register(record)
+        controller.panel = Engine.PanelState(windows: [0: id], selected: 0, open: true)
         defer {
-            engine.applier.forget(pid: pid)
+            fixture.forgetWrites(pid: pid)
             AXKernel.retireLane(for: pid)
         }
 
-        engine.panelWindowDestroyed(id)
-        engine.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
+        controller.panelWindowDestroyed(id)
+        controller.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
         check(
-            engine.panelContentSince != nil && !engine.panelLaunchPending,
+            controller.panelContentSince != nil && !controller.panelLaunchPending,
             "fixture: the destroyed shown window arms the production-delay refill"
         )
         check(
-            timed.deadlines.armedDelays.last == Engine.panelRefillDelay(appRunning: true),
+            timed.deadlines.armedDelays.last == PanelController.panelRefillDelay(appRunning: true),
             "fixture: the refill waits the production delay of a running app"
         )
         timed.deadlines.fireAll()
         check(
-            engine.panelLaunchPending,
+            controller.panelLaunchPending,
             "the production refill delay reaches the launch wait when it fires"
         )
     }
@@ -1111,50 +1184,52 @@ extension SelfTest {
         var config = Config()
         config.panel.apps = [Config.PanelAppConfig(ownerName: "Vivaldi")]
         let monitor = Self.isolatedDisplay(926, x: 170_000)
-        let engine = Self.engineFixture(monitors: [monitor], config: config)
-        engine.activeSpaceID = 7
-        engine.spaceOfDisplay = [monitor.id: 7]
+        let fixture = RegionKernelFixture(monitors: [monitor], config: config)
+        let controller = fixture.panel()
+        fixture.activeSpaceID = 7
+        fixture.spaceOfDisplay = [monitor.id: 7]
         let pid: pid_t = 999_800
         let id: WindowId = 999_801
         let record = Self.isolatedRecord(id, on: monitor, space: 7, pid: pid)
         record.offScreen = false
-        engine.catalog.register(record)
-        engine.panel = Engine.PanelState(windows: [0: id], selected: 0, open: true)
-        engine.readWindowServerFrames = { ids in
+        fixture.register(record)
+        controller.panel = Engine.PanelState(windows: [0: id], selected: 0, open: true)
+        fixture.readWindowServerFrames = { ids in
             ids.reduce(into: [WindowId: Box]()) { frames, window in
                 frames[window] = record.frame
             }
         }
         defer {
-            engine.readWindowServerFrames = AXKernel.windowServerFrames
-            engine.applier.forget(pid: pid)
+            fixture.readWindowServerFrames = AXKernel.windowServerFrames
+            fixture.forgetWrites(pid: pid)
             AXKernel.retireLane(for: pid)
         }
 
-        engine.sweepDeadPanelWindows()
+        controller.sweepDeadPanelWindows()
         check(
-            engine.panel?.windows[0] == id && engine.catalog.records[id] != nil,
+            controller.panel?.windows[0] == id && fixture.record(id) != nil,
             "the dead-window sweep keeps a window the engine's window-server seam lists"
         )
-        engine.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
+        controller.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
     }
 
     mutating func panelSpuriousDestroyKeepsTheLiveWindow() {
         var config = Config()
         config.panel.apps = [Config.PanelAppConfig(ownerName: "Vivaldi")]
         let monitor = Self.isolatedDisplay(960, x: 120_000)
-        let timed = Self.timedFixture(monitors: [monitor], config: config)
-        let engine = timed.engine
-        engine.activeSpaceID = 7
-        engine.spaceOfDisplay = [monitor.id: 7]
+        let timed = panelTimedFixture(monitors: [monitor], config: config)
+        let fixture = timed.fixture
+        let controller = timed.controller
+        fixture.activeSpaceID = 7
+        fixture.spaceOfDisplay = [monitor.id: 7]
         let pid: pid_t = 999_600
         let id: WindowId = 999_601
         let record = Self.isolatedRecord(id, on: monitor, space: 7, pid: pid)
         record.offScreen = false
-        engine.catalog.register(record)
-        engine.panel = Engine.PanelState(windows: [0: id], selected: 0, open: true)
+        fixture.register(record)
+        controller.panel = Engine.PanelState(windows: [0: id], selected: 0, open: true)
 
-        engine.readWindowServerFrames = { ids in
+        fixture.readWindowServerFrames = { ids in
             ids.reduce(into: [WindowId: Box]()) { frames, window in
                 frames[window] = record.frame
             }
@@ -1166,149 +1241,150 @@ extension SelfTest {
             defer { lock.unlock() }
             return writes
         }
-        engine.applier.onWrite = { window, _, _ in
+        fixture.onWrite = { window, _, _ in
             lock.lock()
             defer { lock.unlock() }
             writes.append(window)
             return true
         }
-        engine.applier.probeFrames = { _ in [:] }
+        fixture.probeFrames = { _ in [:] }
         defer {
-            engine.applier.onWrite = nil
-            engine.applier.probeFrames = AXKernel.windowServerFrames
-            engine.applier.forget(pid: pid)
+            fixture.onWrite = nil
+            fixture.probeFrames = AXKernel.windowServerFrames
+            fixture.forgetWrites(pid: pid)
             AXKernel.retireLane(for: pid)
         }
 
         let applied = Box(x: 700, y: 8, width: 300, height: 784)
-        engine.lastApplied[id] = applied
-        engine.gaveUpWrites.insert(id)
-        engine.panelWindowDied(id)
+        fixture.noteAppliedFrame(applied, of: id)
+        fixture.gaveUpWrites.insert(id)
+        controller.panelWindowDied(id)
         check(
-            engine.catalog.records[id] != nil,
+            fixture.record(id) != nil,
             "a spurious destroy keeps the live dock window's record"
         )
         check(
-            engine.panel?.windows[0] == id,
+            controller.panel?.windows[0] == id,
             "a spurious destroy keeps the live id in its slot"
         )
         check(
-            engine.lastApplied[id] == applied,
+            fixture.lastAppliedFrame(of: id) == applied,
             "a spurious destroy keeps the applied-frame memo"
         )
         check(timed.deadlines.armedDelays.isEmpty,
               "a destroy the live list overrules at once arms no grace")
         check(
-            engine.gaveUpWrites.contains(id) && engine.catalog.records[id] != nil
-                && engine.panel?.windows[0] == id,
+            fixture.gaveUpWrites.contains(id) && fixture.record(id) != nil
+                && controller.panel?.windows[0] == id,
             "a spurious destroy keeps the give-up with the live record and slot"
         )
-        engine.togglePanelMaximize()
+        controller.togglePanelMaximize()
         let writeDeadline = Date().addingTimeInterval(2)
-        while Date() < writeDeadline, written().isEmpty || engine.gaveUpWrites.contains(id) {
+        while Date() < writeDeadline, written().isEmpty || fixture.gaveUpWrites.contains(id) {
             RunLoop.main.run(until: Date().addingTimeInterval(0.005))
         }
         check(
-            written().contains(id) && !engine.gaveUpWrites.contains(id),
+            written().contains(id) && !fixture.gaveUpWrites.contains(id),
             "a maximize write in the spurious-destroy gap reaches the kernel and reports its success"
         )
 
-        engine.gaveUpWrites.insert(id)
-        let memoBeforeGrace = engine.lastApplied[id]
-        engine.readWindowServerFrames = { _ in [:] }
-        engine.panelWindowDied(id)
-        engine.readWindowServerFrames = { ids in
+        fixture.gaveUpWrites.insert(id)
+        let memoBeforeGrace = fixture.lastAppliedFrame(of: id)
+        fixture.readWindowServerFrames = { _ in [:] }
+        controller.panelWindowDied(id)
+        fixture.readWindowServerFrames = { ids in
             ids.reduce(into: [WindowId: Box]()) { frames, window in
                 frames[window] = record.frame
             }
         }
-        check(timed.deadlines.armedDelays.last == Engine.panelDestroyGrace,
+        check(timed.deadlines.armedDelays.last == PanelController.panelDestroyGrace,
               "fixture: a destroy the live list does not overrule waits one grace")
         var probes = 0
-        let liveList = engine.readWindowServerFrames
-        engine.readWindowServerFrames = { ids in
+        let liveList = fixture.readWindowServerFrames
+        fixture.readWindowServerFrames = { ids in
             probes += 1
             return liveList(ids)
         }
         timed.deadlines.fireAll()
         check(probes == 1, "the grace asks the window server once when it fires")
         check(
-            engine.catalog.records[id] != nil && engine.panel?.windows[0] == id,
+            fixture.record(id) != nil && controller.panel?.windows[0] == id,
             "a grace overruled by the live list keeps the record and the slot"
         )
         check(
-            engine.lastApplied[id] == memoBeforeGrace && engine.gaveUpWrites.contains(id),
+            fixture.lastAppliedFrame(of: id) == memoBeforeGrace && fixture.gaveUpWrites.contains(id),
             "a grace overruled by the live list keeps the memo and the give-up"
         )
         check(
-            engine.panelContentSince == nil,
+            controller.panelContentSince == nil,
             "a grace overruled by the live list arms no refill"
         )
 
-        engine.readWindowServerFrames = { _ in [:] }
-        engine.gaveUpWrites.insert(id)
+        fixture.readWindowServerFrames = { _ in [:] }
+        fixture.gaveUpWrites.insert(id)
         let armedBeforeNotice = timed.deadlines.armedDelays.count
-        engine.panelWindowDied(id)
-        engine.panelWindowDied(id)
+        controller.panelWindowDied(id)
+        controller.panelWindowDied(id)
         check(
             timed.deadlines.armedDelays.count == armedBeforeNotice + 1,
             "a second destroy notice for the same window arms no second grace"
         )
         timed.deadlines.fireAll()
         check(
-            engine.catalog.records[id] == nil && engine.panel?.windows[0] == nil,
+            fixture.record(id) == nil && controller.panel?.windows[0] == nil,
             "a real destroy still forgets the record and frees the slot"
         )
         check(
-            engine.lastApplied[id] == nil,
+            fixture.lastAppliedFrame(of: id) == nil,
             "a real destroy still drops the applied-frame memo"
         )
         check(
-            !engine.gaveUpWrites.contains(id),
+            !fixture.gaveUpWrites.contains(id),
             "a real destroy still drops the give-up with the record"
         )
 
-        engine.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
+        controller.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
     }
 
     mutating func panelCloseDropsThePendingRefill() {
         var config = Config()
         config.panel.apps = [Config.PanelAppConfig(ownerName: "Vivaldi")]
         let monitor = Self.isolatedDisplay(961, x: 140_000)
-        let timed = Self.timedFixture(monitors: [monitor], config: config)
-        let engine = timed.engine
-        engine.activeSpaceID = 7
-        engine.spaceOfDisplay = [monitor.id: 7]
-        engine.panelAppIsRunning = { _ in true }
-        engine.panelLaunch = { _, _ in }
+        let timed = panelTimedFixture(monitors: [monitor], config: config)
+        let fixture = timed.fixture
+        let controller = timed.controller
+        fixture.activeSpaceID = 7
+        fixture.spaceOfDisplay = [monitor.id: 7]
+        controller.panelAppIsRunning = { _ in true }
+        controller.panelLaunch = { _, _ in }
         let pid: pid_t = 999_700
         let id: WindowId = 999_701
         let record = Self.isolatedRecord(id, on: monitor, space: 7, pid: pid)
         record.offScreen = false
-        engine.catalog.register(record)
-        engine.panel = Engine.PanelState(windows: [0: id], selected: 0, open: true)
-        engine.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
-        engine.panelRefillDelayOverride = 0
+        fixture.register(record)
+        controller.panel = Engine.PanelState(windows: [0: id], selected: 0, open: true)
+        controller.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
+        controller.panelRefillDelayOverride = 0
         defer {
-            engine.applier.forget(pid: pid)
+            fixture.forgetWrites(pid: pid)
             AXKernel.retireLane(for: pid)
         }
 
-        engine.panelWindowDestroyed(id)
+        controller.panelWindowDestroyed(id)
         check(
-            engine.panelContentSince != nil && engine.panelRefillDeadline != nil,
+            controller.panelContentSince != nil && controller.panelRefillDeadline != nil,
             "fixture: the destroyed shown window arms a refill deadline"
         )
-        engine.setPanel(.toggle)
+        controller.setPanel(.toggle)
         check(
-            engine.panel?.open != true && engine.panelContentSince == nil,
+            controller.panel?.open != true && controller.panelContentSince == nil,
             "closing the dock clears the refill stamp the deadline waits on"
         )
-        check(engine.panelRefillDeadline == nil, "closing the dock ends the refill wait")
-        let attempts = engine.panelLaunchAttempts
+        check(controller.panelRefillDeadline == nil, "closing the dock ends the refill wait")
+        let attempts = controller.panelLaunchAttempts
         timed.deadlines.fireAll()
         check(
-            engine.panelRefillDeadline == nil && engine.panelLaunchAttempts == attempts,
+            controller.panelRefillDeadline == nil && controller.panelLaunchAttempts == attempts,
             "nothing launches for the closed dock"
         )
     }
@@ -1321,9 +1397,10 @@ extension SelfTest {
             Config.PanelAppConfig(bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: "")
         ]
         let display = Self.isolatedDisplay(918, x: 540_000)
-        let timed = Self.timedFixture(monitors: [display], config: config)
-        let engine = timed.engine
-        engine.panelLaunch = { _, _ in }
+        let timed = panelTimedFixture(monitors: [display], config: config)
+        let fixture = timed.fixture
+        let controller = timed.controller
+        controller.panelLaunch = { _, _ in }
         let element = AXUIElementCreateApplication(993_007)
         func window(_ id: WindowId) -> WindowRecord {
             let record = WindowRecord(
@@ -1336,21 +1413,21 @@ extension SelfTest {
         }
         let first = window(WindowId(9_960_001))
         let second = window(WindowId(9_960_002))
-        engine.catalog.register(first)
-        engine.catalog.register(second)
-        check(engine.setPanel(.on), "fixture: the dock opens with a window")
+        fixture.register(first)
+        fixture.register(second)
+        check(controller.setPanel(.on), "fixture: the dock opens with a window")
         check(
-            engine.panel?.windows == [0: first.windowID, 1: second.windowID],
+            controller.panel?.windows == [0: first.windowID, 1: second.windowID],
             "fixture: both slots hold a window"
         )
-        engine.panelWindowDestroyed(first.windowID)
-        engine.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
-        engine.cyclePanel(1)
-        check(engine.panelSelectedWindow() == second.windowID, "fixture: the user selects the intact slot")
-        let attempts = engine.panelLaunchAttempts
+        controller.panelWindowDestroyed(first.windowID)
+        controller.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
+        controller.cyclePanel(1)
+        check(controller.panelSelectedWindow() == second.windowID, "fixture: the user selects the intact slot")
+        let attempts = controller.panelLaunchAttempts
         timed.deadlines.fireAll()
         check(
-            engine.panelLaunchAttempts == attempts + 1,
+            controller.panelLaunchAttempts == attempts + 1,
             "the refill launches for the lost slot while another is selected"
         )
     }
@@ -1363,10 +1440,11 @@ extension SelfTest {
             Config.PanelAppConfig(bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: "")
         ]
         let display = Self.isolatedDisplay(917, x: 520_000)
-        let timed = Self.timedFixture(monitors: [display], config: config)
-        let engine = timed.engine
-        engine.activeSpaceID = 7
-        engine.spaceOfDisplay = [display.id: 7]
+        let timed = panelTimedFixture(monitors: [display], config: config)
+        let fixture = timed.fixture
+        let controller = timed.controller
+        fixture.activeSpaceID = 7
+        fixture.spaceOfDisplay = [display.id: 7]
         let element = AXUIElementCreateApplication(993_006)
         let id = WindowId(9_950_001)
         func titleless() -> WindowRecord {
@@ -1379,28 +1457,28 @@ extension SelfTest {
             return record
         }
         let first = titleless()
-        engine.catalog.register(first)
-        engine.adoptCreatedWindow(first, titleKnown: false)
+        fixture.register(first)
+        fixture.newcomer(first, titleKnown: false)
         check(
-            engine.regionHolds(id) && timed.deadlines.armedDelays == [Engine.panelTitleGraceSeconds],
+            fixture.regionHolds(id) && timed.deadlines.armedDelays == [PanelController.panelTitleGraceSeconds],
             "fixture: the first window waits for its title on the kernel's one grace"
         )
-        engine.forgetWindow(id)
+        fixture.forget(id)
         check(
-            !engine.regionHolds(id) && timed.deadlines.cancelled.count == 1,
+            !fixture.regionHolds(id) && timed.deadlines.cancelled.count == 1,
             "forgetting the window ends its wait and cancels its grace"
         )
         let second = titleless()
-        engine.catalog.register(second)
-        engine.adoptCreatedWindow(second, titleKnown: false)
+        fixture.register(second)
+        fixture.newcomer(second, titleKnown: false)
         check(
             timed.deadlines.armedDelays.count == 2
-                && timed.deadlines.armedDelays.last == Engine.panelTitleGraceSeconds,
+                && timed.deadlines.armedDelays.last == PanelController.panelTitleGraceSeconds,
             "fixture: a window that reuses the id arms a grace of its own"
         )
         timed.deadlines.fireOldest()
         check(
-            timed.deadlines.firedOrder == [1] && engine.tiledAssignment(of: id) != nil,
+            timed.deadlines.firedOrder == [1] && fixture.tiledAssignment(of: id) != nil,
             "the cancelled grace stays quiet and the live one ends the new wait"
         )
     }
@@ -1434,11 +1512,12 @@ extension SelfTest {
         }
         let reserved: Double = 1000 - 16 - 300 - 8
 
-        let churn = Self.isolatedEngine(config: config, monitors: [monitor])
-        check(!churn.ensurePanelWindow(), "cold slot: an owner-name-only slot with no launch on record starts nothing")
-        churn.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
+        let churnFixture = RegionKernelFixture(monitors: [monitor], config: config)
+        let churnController = churnFixture.panel()
+        check(!churnController.ensurePanelWindow(), "cold slot: an owner-name-only slot with no launch on record starts nothing")
+        churnController.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
         check(
-            churn.ensurePanelWindow(),
+            churnController.ensurePanelWindow(),
             "a second toggle inside the launch throttle is answered by the launch still starting, not re-issued"
         )
 
@@ -1448,60 +1527,62 @@ extension SelfTest {
                 bundleIdentifier: "com.vivaldi.Vivaldi", ownerName: "Vivaldi", titleContains: "", launchArgument: ""
             )
         ]
-        let reopen = Self.isolatedEngine(config: launchable, monitors: [monitor])
-        reopen.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
-        check(reopen.setPanel(.on), "fixture opens the dock on a slot with a launch in flight")
-        reopen.setPanel(.off)
-        reopen.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
-        check(reopen.setPanel(.on), "fixture reopens the dock inside the throttle window")
+        let reopenFixture = RegionKernelFixture(monitors: [monitor], config: launchable)
+        let reopenController = reopenFixture.panel()
+        reopenController.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
+        check(reopenController.setPanel(.on), "fixture opens the dock on a slot with a launch in flight")
+        reopenController.setPanel(.off)
+        reopenController.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
+        check(reopenController.setPanel(.on), "fixture reopens the dock inside the throttle window")
         check(
-            reopen.panelSelectedWindow() == nil && reopen.panelLaunchPending
-                && reopen.panelContentSince != nil,
+            reopenController.panelSelectedWindow() == nil && reopenController.panelLaunchPending
+                && reopenController.panelContentSince != nil,
             "a reopen inside the launch throttle arms recovery instead of leaving an open empty dock"
         )
         check(
-            near(reopen.tilingArea(for: monitor).width, reserved),
+            near(reopenFixture.tilingArea(for: monitor).width, reserved),
             "the reopened dock keeps its strip reserved while its launch is in flight"
         )
 
         let died = vivaldi(WindowId(40))
-        reopen.catalog.register(died)
-        check(reopen.adoptPanel(died), "fixture docks a window into the reopened dock")
-        reopen.panelWindowDestroyed(WindowId(40))
-        reopen.setPanel(.off)
-        reopen.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
-        reopen.setPanel(.on)
+        reopenFixture.register(died)
+        check(reopenController.adoptPanel(died), "fixture docks a window into the reopened dock")
+        reopenController.panelWindowDestroyed(WindowId(40))
+        reopenController.setPanel(.off)
+        reopenController.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
+        reopenController.setPanel(.on)
         check(
-            reopen.panelSelectedWindow() == nil && reopen.panelLaunchPending
-                && reopen.panelContentSince != nil,
+            reopenController.panelSelectedWindow() == nil && reopenController.panelLaunchPending
+                && reopenController.panelContentSince != nil,
             "a reopen after the launch's window died issues a new launch and keeps the give-up clock"
         )
 
-        let refill = Self.isolatedEngine(config: config, monitors: [monitor])
-        refill.catalog.register(vivaldi(WindowId(50)))
-        check(refill.setPanel(.on), "fixture docks and opens the dock")
-        refill.panelWindowDestroyed(WindowId(50))
-        refill.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
-        refill.panelRefillDueNow()
+        let refillFixture = RegionKernelFixture(monitors: [monitor], config: config)
+        let refillController = refillFixture.panel()
+        refillFixture.register(vivaldi(WindowId(50)))
+        check(refillController.setPanel(.on), "fixture docks and opens the dock")
+        refillController.panelWindowDestroyed(WindowId(50))
+        refillController.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
+        refillController.panelRefillDueNow()
         check(
-            refill.panelLaunchPending && refill.panelContentSince != nil,
+            refillController.panelLaunchPending && refillController.panelContentSince != nil,
             "a refill inside the launch throttle starts a launch and keeps the give-up clock"
         )
         check(
-            near(refill.tilingArea(for: monitor).width, reserved),
+            near(refillFixture.tilingArea(for: monitor).width, reserved),
             "the vacant dock keeps its strip reserved while the refill waits for its window"
         )
 
         let replacement = vivaldi(WindowId(51))
-        refill.catalog.register(replacement)
-        check(refill.adoptPanel(replacement), "the refill's window docks into the vacant shown slot")
+        refillFixture.register(replacement)
+        check(refillController.adoptPanel(replacement), "the refill's window docks into the vacant shown slot")
         check(
-            refill.panelContentSince == nil && !refill.panelLaunchPending
-                && refill.panelSelectedWindow() == WindowId(51),
+            refillController.panelContentSince == nil && !refillController.panelLaunchPending
+                && refillController.panelSelectedWindow() == WindowId(51),
             "adoption resolves the recovery"
         )
-        let written = refill.lastApplied[WindowId(51)]
-        let dockFrame = refill.panelFrame(for: monitor)
+        let written = refillFixture.lastAppliedFrame(of: WindowId(51))
+        let dockFrame = refillController.panelFrame(for: monitor)
         check(
             written != nil && near(written!.x, dockFrame.x) && near(written!.width, dockFrame.width)
                 && near(written!.height, dockFrame.height),
@@ -1526,29 +1607,31 @@ extension SelfTest {
         let fullWidth: Double = 1000 - 16
         let reserved: Double = fullWidth - 300 - 8
 
-        let opened = Self.isolatedEngine(config: config, monitors: [monitor])
-        opened.setPanel(.on)
+        let openedFixture = RegionKernelFixture(monitors: [monitor], config: config)
+        let openedController = openedFixture.panel()
+        openedController.setPanel(.on)
         check(
-            opened.panel?.open != true,
+            openedController.panel?.open != true,
             "a slot whose launch cannot refill closes the dock in the same pass"
         )
         check(
-            opened.panelContentSince == nil && !opened.panelLaunchPending,
+            openedController.panelContentSince == nil && !openedController.panelLaunchPending,
             "the early give-up clears the recovery and the launch wait"
         )
         check(
-            near(opened.tilingArea(for: monitor).width, fullWidth),
+            near(openedFixture.tilingArea(for: monitor).width, fullWidth),
             "the early give-up releases the strip without waiting for the timeout"
         )
-        opened.panelRecoverySweep(now: CFAbsoluteTimeGetCurrent() + 2)
+        openedController.panelRecoverySweep(now: CFAbsoluteTimeGetCurrent() + 2)
         check(
-            opened.panel?.open != true && near(opened.tilingArea(for: monitor).width, fullWidth),
+            openedController.panel?.open != true && near(openedFixture.tilingArea(for: monitor).width, fullWidth),
             "one reconcile tick later the strip is still released"
         )
 
-        let refilled = Self.isolatedEngine(config: config, monitors: [monitor])
+        let refilledFixture = RegionKernelFixture(monitors: [monitor], config: config)
+        let refilledController = refilledFixture.panel()
         let element = AXUIElementCreateSystemWide()
-        refilled.catalog.register(
+        refilledFixture.register(
             WindowRecord(
                 windowID: WindowId(30),
                 pid: 111,
@@ -1560,16 +1643,16 @@ extension SelfTest {
                 frame: Box(x: 660, y: 8, width: 332, height: 784)
             )
         )
-        check(refilled.setPanel(.on), "fixture docks and opens the dock")
-        refilled.panelWindowDestroyed(WindowId(30))
+        check(refilledController.setPanel(.on), "fixture docks and opens the dock")
+        refilledController.panelWindowDestroyed(WindowId(30))
         check(
-            refilled.panel?.open == true && refilled.panelContentSince != nil,
+            refilledController.panel?.open == true && refilledController.panelContentSince != nil,
             "fixture: the shown window died into recovery with a refill scheduled"
         )
-        refilled.panelRefillDueNow()
+        refilledController.panelRefillDueNow()
         check(
-            refilled.panel?.open != true && refilled.panelContentSince == nil
-                && near(refilled.tilingArea(for: monitor).width, fullWidth),
+            refilledController.panel?.open != true && refilledController.panelContentSince == nil
+                && near(refilledFixture.tilingArea(for: monitor).width, fullWidth),
             "a refill whose launch cannot run gives up instead of holding the strip"
         )
 
@@ -1579,26 +1662,27 @@ extension SelfTest {
                 bundleIdentifier: "com.vivaldi.Vivaldi", ownerName: "Vivaldi", titleContains: "", launchArgument: ""
             )
         ]
-        let pending = Self.isolatedEngine(config: pendingConfig, monitors: [monitor])
-        pending.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
-        check(pending.setPanel(.on), "fixture opens the dock on a slot whose launch is in flight")
+        let pendingFixture = RegionKernelFixture(monitors: [monitor], config: pendingConfig)
+        let pendingController = pendingFixture.panel()
+        pendingController.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
+        check(pendingController.setPanel(.on), "fixture opens the dock on a slot whose launch is in flight")
         check(
-            pending.panel?.open == true && pending.panelLaunchPending,
+            pendingController.panel?.open == true && pendingController.panelLaunchPending,
             "a pending launch keeps the dock open while its window starts"
         )
         check(
-            near(pending.tilingArea(for: monitor).width, reserved),
+            near(pendingFixture.tilingArea(for: monitor).width, reserved),
             "a pending launch keeps the strip reserved"
         )
-        let since = pending.panelContentSince ?? 0
-        pending.panelRecoverySweep(now: since + Engine.panelRecoveryTimeout - 0.1)
+        let since = pendingController.panelContentSince ?? 0
+        pendingController.panelRecoverySweep(now: since + PanelController.panelRecoveryTimeout - 0.1)
         check(
-            pending.panel?.open == true && pending.panelLaunchPending,
+            pendingController.panel?.open == true && pendingController.panelLaunchPending,
             "a pending launch is not given up before the recovery timeout"
         )
-        pending.panelRecoverySweep(now: since + Engine.panelRecoveryTimeout)
+        pendingController.panelRecoverySweep(now: since + PanelController.panelRecoveryTimeout)
         check(
-            pending.panel?.open != true && !pending.panelLaunchPending,
+            pendingController.panel?.open != true && !pendingController.panelLaunchPending,
             "the timeout still closes a pending launch that never lands"
         )
     }
@@ -1632,49 +1716,50 @@ extension SelfTest {
                 frame: Box(x: 660, y: 8, width: 332, height: 784)
             )
         }
-        func dock(_ engine: Engine, _ id: Int) -> Bool {
+        func dock(_ fixture: RegionKernelFixture, _ controller: PanelController, _ id: Int) -> Bool {
             let record = vivaldi(id)
-            engine.catalog.register(record)
-            return engine.adoptPanel(record)
+            fixture.register(record)
+            return controller.adoptPanel(record)
         }
-        let refill = Engine.panelRefillDelay(appRunning: true)
+        let refill = PanelController.panelRefillDelay(appRunning: true)
         let budget = 3
         check(
-            Engine.panelCloseBudget == budget && Engine.panelCloseSettle == 30,
+            PanelController.panelCloseBudget == budget && PanelController.panelCloseSettle == 30,
             "the close budget is three closes and the settle window is 30 s"
         )
 
         var now: CFAbsoluteTime = 1000
-        let loop = Self.engineFixture(monitors: [monitor], config: config, clock: { now })
+        let loopFixture = RegionKernelFixture(monitors: [monitor], config: config, clock: { now })
+        let loopController = loopFixture.panel()
         let loopLaunches = PanelLaunchCounter()
-        loop.panelAppIsRunning = { _ in true }
-        loop.panelLaunch = { _, _ in loopLaunches.count += 1 }
-        check(loop.setPanel(.on), "fixture opens a vacant dock on a launchable slot")
+        loopController.panelAppIsRunning = { _ in true }
+        loopController.panelLaunch = { _, _ in loopLaunches.count += 1 }
+        check(loopController.setPanel(.on), "fixture opens a vacant dock on a launchable slot")
         check(loopLaunches.count == 1, "the vacant dock's open launches once")
         for close in 1...budget {
-            check(dock(loop, 100 + close), "fixture docks the window for close \(close) of \(budget)")
+            check(dock(loopFixture, loopController, 100 + close), "fixture docks the window for close \(close) of \(budget)")
             now += refill
-            loop.panelWindowDestroyed(WindowId(100 + close))
+            loopController.panelWindowDestroyed(WindowId(100 + close))
             if close < budget {
                 check(
-                    loop.panel?.open == true && loop.panelContentSince != nil,
+                    loopController.panel?.open == true && loopController.panelContentSince != nil,
                     "close \(close) of \(budget) keeps the dock open with recovery in flight"
                 )
-                loop.panelRefillDueNow()
+                loopController.panelRefillDueNow()
                 check(
                     loopLaunches.count == close + 1,
                     "close \(close) of \(budget) relaunches (\(loopLaunches.count) launches)"
                 )
             }
         }
-        check(loop.panel?.open != true, "close \(budget) closes the dock instead of relaunching")
+        check(loopController.panel?.open != true, "close \(budget) closes the dock instead of relaunching")
         check(
-            loop.panelContentSince == nil && loop.panelLaunchPending == false,
+            loopController.panelContentSince == nil && loopController.panelLaunchPending == false,
             "the tripped dock arms no recovery and no launch"
         )
-        check(loop.panelSelectedWindow() == nil, "the tripped dock keeps its slot vacant")
+        check(loopController.panelSelectedWindow() == nil, "the tripped dock keeps its slot vacant")
         check(
-            near(loop.tilingArea(for: monitor).width, 1000 - 16),
+            near(loopFixture.tilingArea(for: monitor).width, 1000 - 16),
             "the tripped dock releases the tiling area back to full width"
         )
         check(
@@ -1682,48 +1767,49 @@ extension SelfTest {
             "one open plus \(budget - 1) relaunches happen before the trip (\(loopLaunches.count) launches)"
         )
         let launchesAtTrip = loopLaunches.count
-        loop.panelRefillDueNow()
+        loopController.panelRefillDueNow()
         check(
-            loopLaunches.count == launchesAtTrip && loop.panel?.open != true,
+            loopLaunches.count == launchesAtTrip && loopController.panel?.open != true,
             "a refill tick after the trip launches nothing"
         )
-        loop.panelRecoverySweep(now: now + Engine.panelRecoveryTimeout)
+        loopController.panelRecoverySweep(now: now + PanelController.panelRecoveryTimeout)
         check(
-            loopLaunches.count == launchesAtTrip && loop.panel?.open != true,
+            loopLaunches.count == launchesAtTrip && loopController.panel?.open != true,
             "the give-up sweep after the trip launches nothing"
         )
 
         let beforeReopen = loopLaunches.count
-        check(loop.setPanel(.on), "panel on after a trip reopens the dock")
+        check(loopController.setPanel(.on), "panel on after a trip reopens the dock")
         check(
-            loop.panel?.open == true && loopLaunches.count == beforeReopen + 1,
+            loopController.panel?.open == true && loopLaunches.count == beforeReopen + 1,
             "the reopen launches exactly once (\(loopLaunches.count - beforeReopen) launches)"
         )
-        check(dock(loop, 200), "the reopened dock's window docks")
+        check(dock(loopFixture, loopController, 200), "the reopened dock's window docks")
         now += refill
-        loop.panelWindowDestroyed(WindowId(200))
+        loopController.panelWindowDestroyed(WindowId(200))
         check(
-            loop.panel?.open == true && loop.panelContentSince != nil,
+            loopController.panel?.open == true && loopController.panelContentSince != nil,
             "one close after a deliberate reopen keeps the dock"
         )
-        loop.panelRefillDueNow()
+        loopController.panelRefillDueNow()
         check(
             loopLaunches.count == beforeReopen + 2,
             "one close after a deliberate reopen relaunches (\(loopLaunches.count - beforeReopen) launches)"
         )
 
         var settled: CFAbsoluteTime = 2000
-        let spaced = Self.engineFixture(monitors: [monitor], config: config, clock: { settled })
+        let spacedFixture = RegionKernelFixture(monitors: [monitor], config: config, clock: { settled })
+        let spacedController = spacedFixture.panel()
         let spacedLaunches = PanelLaunchCounter()
-        spaced.panelAppIsRunning = { _ in true }
-        spaced.panelLaunch = { _, _ in spacedLaunches.count += 1 }
-        check(spaced.setPanel(.on), "fixture opens the dock for the spaced closes")
+        spacedController.panelAppIsRunning = { _ in true }
+        spacedController.panelLaunch = { _, _ in spacedLaunches.count += 1 }
+        check(spacedController.setPanel(.on), "fixture opens the dock for the spaced closes")
         for close in 1...budget {
-            check(dock(spaced, 300 + close), "fixture docks the spaced window for close \(close)")
-            settled += Engine.panelCloseSettle
-            spaced.panelWindowDestroyed(WindowId(300 + close))
-            check(spaced.panel?.open == true, "a close after the settle interval keeps the dock open")
-            spaced.panelRefillDueNow()
+            check(dock(spacedFixture, spacedController, 300 + close), "fixture docks the spaced window for close \(close)")
+            settled += PanelController.panelCloseSettle
+            spacedController.panelWindowDestroyed(WindowId(300 + close))
+            check(spacedController.panel?.open == true, "a close after the settle interval keeps the dock open")
+            spacedController.panelRefillDueNow()
             check(
                 spacedLaunches.count == close + 1,
                 "a close after the settle interval relaunches (\(spacedLaunches.count) launches)"
@@ -1731,66 +1817,68 @@ extension SelfTest {
         }
 
         var single: CFAbsoluteTime = 3000
-        let once = Self.engineFixture(monitors: [monitor], config: config, clock: { single })
+        let onceFixture = RegionKernelFixture(monitors: [monitor], config: config, clock: { single })
+        let onceController = onceFixture.panel()
         let onceLaunches = PanelLaunchCounter()
         var appRunning = true
-        once.panelAppIsRunning = { _ in appRunning }
-        once.panelLaunch = { _, _ in onceLaunches.count += 1 }
-        check(once.setPanel(.on), "fixture opens the dock for the single close")
-        check(dock(once, 400), "fixture docks the single-close window")
+        onceController.panelAppIsRunning = { _ in appRunning }
+        onceController.panelLaunch = { _, _ in onceLaunches.count += 1 }
+        check(onceController.setPanel(.on), "fixture opens the dock for the single close")
+        check(dock(onceFixture, onceController, 400), "fixture docks the single-close window")
         single += refill
-        once.panelWindowDestroyed(WindowId(400))
+        onceController.panelWindowDestroyed(WindowId(400))
         check(
-            once.panel?.open == true && once.panelContentSince != nil,
+            onceController.panel?.open == true && onceController.panelContentSince != nil,
             "a single close keeps today's recovery"
         )
-        once.panelRefillDueNow()
+        onceController.panelRefillDueNow()
         check(onceLaunches.count == 2, "a single close still relaunches as today (\(onceLaunches.count) launches)")
-        check(dock(once, 401), "the relaunched window docks")
+        check(dock(onceFixture, onceController, 401), "the relaunched window docks")
         single += refill
-        once.panelWindowDestroyed(WindowId(401))
-        once.panelRefillDueNow()
+        onceController.panelWindowDestroyed(WindowId(401))
+        onceController.panelRefillDueNow()
         check(onceLaunches.count == 3, "the second close relaunches (\(onceLaunches.count) launches)")
-        check(dock(once, 402), "the third window docks")
+        check(dock(onceFixture, onceController, 402), "the third window docks")
         appRunning = false
-        single += Engine.panelRefillDelay(appRunning: false)
-        once.panelWindowDestroyed(WindowId(402))
+        single += PanelController.panelRefillDelay(appRunning: false)
+        onceController.panelWindowDestroyed(WindowId(402))
         check(
-            once.panel?.open == true && once.panelContentSince != nil,
+            onceController.panel?.open == true && onceController.panelContentSince != nil,
             "an app relaunch keeps the dock recovery"
         )
-        once.panelRefillDueNow()
+        onceController.panelRefillDueNow()
         check(onceLaunches.count == 4, "an app relaunch relaunches (\(onceLaunches.count) launches)")
         appRunning = true
-        check(dock(once, 403), "the app's restored window docks")
+        check(dock(onceFixture, onceController, 403), "the app's restored window docks")
         single += refill
-        once.panelWindowDestroyed(WindowId(403))
+        onceController.panelWindowDestroyed(WindowId(403))
         check(
-            once.panel?.open == true && once.panelContentSince != nil,
+            onceController.panel?.open == true && onceController.panelContentSince != nil,
             "the first close after an app relaunch keeps the dock"
         )
-        once.panelRefillDueNow()
+        onceController.panelRefillDueNow()
         check(
             onceLaunches.count == 5,
             "the app relaunch reset the budget, so one more close relaunches (\(onceLaunches.count) launches)"
         )
 
         var shortNow: CFAbsoluteTime = 4000
-        let short = Self.engineFixture(monitors: [monitor], config: config, clock: { shortNow })
+        let shortFixture = RegionKernelFixture(monitors: [monitor], config: config, clock: { shortNow })
+        let shortController = shortFixture.panel()
         let shortLaunches = PanelLaunchCounter()
-        short.panelAppIsRunning = { _ in true }
-        short.panelLaunch = { _, _ in shortLaunches.count += 1 }
-        check(short.setPanel(.on), "fixture opens the dock for the short-lived windows")
+        shortController.panelAppIsRunning = { _ in true }
+        shortController.panelLaunch = { _, _ in shortLaunches.count += 1 }
+        check(shortController.setPanel(.on), "fixture opens the dock for the short-lived windows")
         for close in 1...budget {
-            check(Self.dockBudgetWindow(short, 900 + close), "fixture docks short-lived window \(close)")
+            check(dockBudgetWindow(shortFixture, shortController, 900 + close), "fixture docks short-lived window \(close)")
             shortNow += 10
-            short.panelWindowDestroyed(WindowId(900 + close))
+            shortController.panelWindowDestroyed(WindowId(900 + close))
             if close < budget {
                 check(
-                    short.panel?.open == true && short.panelContentSince != nil,
+                    shortController.panel?.open == true && shortController.panelContentSince != nil,
                     "short-lived close \(close) keeps the dock open"
                 )
-                short.panelRefillDueNow()
+                shortController.panelRefillDueNow()
                 check(
                     shortLaunches.count == close + 1,
                     "short-lived close \(close) relaunches (\(shortLaunches.count) launches)"
@@ -1798,68 +1886,70 @@ extension SelfTest {
             }
         }
         check(
-            short.panel?.open != true,
+            shortController.panel?.open != true,
             "three closes of windows that lived 10 s each trip the budget"
         )
         let shortLaunchesAtTrip = shortLaunches.count
-        short.panelRefillDueNow()
-        short.panelRecoverySweep(now: shortNow + Engine.panelRecoveryTimeout)
+        shortController.panelRefillDueNow()
+        shortController.panelRecoverySweep(now: shortNow + PanelController.panelRecoveryTimeout)
         check(
-            shortLaunches.count == shortLaunchesAtTrip && short.panel?.open != true,
+            shortLaunches.count == shortLaunchesAtTrip && shortController.panel?.open != true,
             "no relaunch after the short-lived closes trip the budget"
         )
     }
 
     mutating func panelCloseBudgetIgnoresExpectedLossesAndQuits() {
-        let monitor = Self.budgetMonitor()
-        let config = Self.budgetConfig()
-        let refill = Engine.panelRefillDelay(appRunning: true)
+        let monitor = budgetMonitor()
+        let config = budgetConfig()
+        let refill = PanelController.panelRefillDelay(appRunning: true)
 
         var now: CFAbsoluteTime = 1000
-        let expected = Self.engineFixture(monitors: [monitor], config: config, clock: { now })
+        let expectedFixture = RegionKernelFixture(monitors: [monitor], config: config, clock: { now })
+        let expectedController = expectedFixture.panel()
         let expectedLaunches = PanelLaunchCounter()
-        expected.panelAppIsRunning = { _ in true }
-        expected.panelLaunch = { _, _ in expectedLaunches.count += 1 }
-        check(expected.setPanel(.on), "fixture opens the dock for the expected losses")
+        expectedController.panelAppIsRunning = { _ in true }
+        expectedController.panelLaunch = { _, _ in expectedLaunches.count += 1 }
+        check(expectedController.setPanel(.on), "fixture opens the dock for the expected losses")
         for loss in 1...3 {
-            check(Self.dockBudgetWindow(expected, 500 + loss), "fixture docks the window for expected loss \(loss)")
+            check(dockBudgetWindow(expectedFixture, expectedController, 500 + loss), "fixture docks the window for expected loss \(loss)")
             now += refill
-            expected.panelLoss[WindowId(500 + loss)] = .expected
-            expected.panelWindowDestroyed(WindowId(500 + loss))
+            expectedController.panelLoss[WindowId(500 + loss)] = .expected
+            expectedController.panelWindowDestroyed(WindowId(500 + loss))
             check(
-                expected.panelLoss[WindowId(500 + loss)] == nil,
+                expectedController.panelLoss[WindowId(500 + loss)] == nil,
                 "expected loss \(loss) consumes the mark"
             )
             check(
-                expected.panel?.open == true && expected.panelContentSince != nil,
+                expectedController.panel?.open == true && expectedController.panelContentSince != nil,
                 "expected loss \(loss) keeps the dock open with recovery in flight"
             )
-            expected.panelRefillDueNow()
+            expectedController.panelRefillDueNow()
             check(
                 expectedLaunches.count == loss + 1,
                 "expected loss \(loss) relaunches (\(expectedLaunches.count) launches)"
             )
         }
         check(
-            expected.panel?.open == true && expectedLaunches.count == 4,
+            expectedController.panel?.open == true && expectedLaunches.count == 4,
             "three expected losses never trip the close budget"
         )
 
         var quitNow: CFAbsoluteTime = 2000
-        let quit = Self.engineFixture(monitors: [monitor], config: config, clock: { quitNow })
+        let quitFixture = RegionKernelFixture(monitors: [monitor], config: config, clock: { quitNow })
+        let quitController = quitFixture.panel()
         let quitLaunches = PanelLaunchCounter()
         var appRunning = true
-        quit.panelAppIsRunning = { _ in appRunning }
-        quit.panelLaunch = { _, _ in quitLaunches.count += 1 }
-        check(quit.setPanel(.on), "fixture opens the dock for the quit cycles")
+        quitController.panelAppIsRunning = { _ in appRunning }
+        quitController.panelLaunch = { _, _ in quitLaunches.count += 1 }
+        check(quitController.setPanel(.on), "fixture opens the dock for the quit cycles")
         for cycle in 1...3 {
-            check(Self.dockBudgetWindow(quit, 600 + cycle), "fixture docks the window for quit cycle \(cycle)")
+            check(dockBudgetWindow(quitFixture, quitController, 600 + cycle), "fixture docks the window for quit cycle \(cycle)")
             quitNow += refill
             appRunning = true
-            quit.panelWindowDestroyed(WindowId(600 + cycle))
+            quitController.panelWindowDestroyed(WindowId(600 + cycle))
             appRunning = false
-            check(quit.panel?.open == true, "quit cycle \(cycle) keeps the dock open")
-            quit.panelRefillDueNow()
+            check(quitController.panel?.open == true, "quit cycle \(cycle) keeps the dock open")
+            quitController.panelRefillDueNow()
             check(
                 quitLaunches.count == cycle + 1,
                 "quit cycle \(cycle) relaunches (\(quitLaunches.count) launches)"
@@ -1867,71 +1957,73 @@ extension SelfTest {
             appRunning = true
         }
         check(
-            quit.panel?.open == true && quitLaunches.count == 4,
+            quitController.panel?.open == true && quitLaunches.count == 4,
             "three quit cycles reopen the dock every time"
         )
     }
 
     mutating func panelCloseBudgetResetsOnEveryOpen() {
-        let monitor = Self.budgetMonitor()
-        let config = Self.budgetConfig()
-        let refill = Engine.panelRefillDelay(appRunning: true)
+        let monitor = budgetMonitor()
+        let config = budgetConfig()
+        let refill = PanelController.panelRefillDelay(appRunning: true)
 
         var now: CFAbsoluteTime = 1000
-        let reopen = Self.engineFixture(monitors: [monitor], config: config, clock: { now })
+        let reopenFixture = RegionKernelFixture(monitors: [monitor], config: config, clock: { now })
+        let reopenController = reopenFixture.panel()
         let reopenLaunches = PanelLaunchCounter()
-        reopen.panelAppIsRunning = { _ in true }
-        reopen.panelLaunch = { _, _ in reopenLaunches.count += 1 }
-        check(reopen.setPanel(.on), "fixture opens the dock for the panel on reset")
+        reopenController.panelAppIsRunning = { _ in true }
+        reopenController.panelLaunch = { _, _ in reopenLaunches.count += 1 }
+        check(reopenController.setPanel(.on), "fixture opens the dock for the panel on reset")
         for close in 1...2 {
-            check(Self.dockBudgetWindow(reopen, 700 + close), "fixture docks window \(close) for the panel on reset")
+            check(dockBudgetWindow(reopenFixture, reopenController, 700 + close), "fixture docks window \(close) for the panel on reset")
             now += refill
-            reopen.panelWindowDestroyed(WindowId(700 + close))
-            check(reopen.panel?.open == true, "close \(close) keeps the dock open")
-            reopen.panelRefillDueNow()
+            reopenController.panelWindowDestroyed(WindowId(700 + close))
+            check(reopenController.panel?.open == true, "close \(close) keeps the dock open")
+            reopenController.panelRefillDueNow()
             check(reopenLaunches.count == close + 1, "close \(close) relaunches (\(reopenLaunches.count) launches)")
         }
-        check(Self.dockBudgetWindow(reopen, 703), "the third window docks before panel on")
+        check(dockBudgetWindow(reopenFixture, reopenController, 703), "the third window docks before panel on")
         let beforeOn = reopenLaunches.count
-        check(reopen.setPanel(.on), "panel on while open is accepted")
-        check(reopen.panel?.open == true, "panel on while open keeps the dock open")
+        check(reopenController.setPanel(.on), "panel on while open is accepted")
+        check(reopenController.panel?.open == true, "panel on while open keeps the dock open")
         now += refill
-        reopen.panelWindowDestroyed(WindowId(703))
+        reopenController.panelWindowDestroyed(WindowId(703))
         check(
-            reopen.panel?.open == true && reopen.panelContentSince != nil,
+            reopenController.panel?.open == true && reopenController.panelContentSince != nil,
             "one close after panel on while open keeps the dock"
         )
-        reopen.panelRefillDueNow()
+        reopenController.panelRefillDueNow()
         check(
             reopenLaunches.count == beforeOn + 1,
             "panel on while open reset the budget, so the close relaunches (\(reopenLaunches.count) launches)"
         )
 
         var tripNow: CFAbsoluteTime = 2000
-        let adopted = Self.engineFixture(monitors: [monitor], config: config, clock: { tripNow })
+        let adoptedFixture = RegionKernelFixture(monitors: [monitor], config: config, clock: { tripNow })
+        let adoptedController = adoptedFixture.panel()
         let adoptedLaunches = PanelLaunchCounter()
-        adopted.panelAppIsRunning = { _ in true }
-        adopted.panelLaunch = { _, _ in adoptedLaunches.count += 1 }
-        check(adopted.setPanel(.on), "fixture opens the dock for the adoption reopen")
+        adoptedController.panelAppIsRunning = { _ in true }
+        adoptedController.panelLaunch = { _, _ in adoptedLaunches.count += 1 }
+        check(adoptedController.setPanel(.on), "fixture opens the dock for the adoption reopen")
         for close in 1...3 {
-            check(Self.dockBudgetWindow(adopted, 800 + close), "fixture docks window \(close) for the adoption trip")
+            check(dockBudgetWindow(adoptedFixture, adoptedController, 800 + close), "fixture docks window \(close) for the adoption trip")
             tripNow += refill
-            adopted.panelWindowDestroyed(WindowId(800 + close))
+            adoptedController.panelWindowDestroyed(WindowId(800 + close))
             if close < 3 {
-                adopted.panelRefillDueNow()
+                adoptedController.panelRefillDueNow()
             }
         }
-        check(adopted.panel?.open != true, "three closes trip the dock before the adoption")
-        check(Self.dockBudgetWindow(adopted, 803), "an at-dock window is adopted after the trip")
-        check(adopted.panel?.open == true, "the adoption reopens the dock")
+        check(adoptedController.panel?.open != true, "three closes trip the dock before the adoption")
+        check(dockBudgetWindow(adoptedFixture, adoptedController, 803), "an at-dock window is adopted after the trip")
+        check(adoptedController.panel?.open == true, "the adoption reopens the dock")
         let beforeClose = adoptedLaunches.count
         tripNow += refill
-        adopted.panelWindowDestroyed(WindowId(803))
+        adoptedController.panelWindowDestroyed(WindowId(803))
         check(
-            adopted.panel?.open == true && adopted.panelContentSince != nil,
+            adoptedController.panel?.open == true && adoptedController.panelContentSince != nil,
             "one close after the adoption reopen keeps the dock"
         )
-        adopted.panelRefillDueNow()
+        adoptedController.panelRefillDueNow()
         check(
             adoptedLaunches.count == beforeClose + 1,
             "the adoption reopen reset the budget, so one close relaunches (\(adoptedLaunches.count) launches)"
@@ -1939,385 +2031,378 @@ extension SelfTest {
     }
 
     mutating func panelCloseBudgetIgnoresConfirmedEngineLosses() {
-        let monitor = Self.budgetMonitor()
-        let config = Self.budgetConfig()
-        let refill = Engine.panelRefillDelay(appRunning: true)
+        let monitor = budgetMonitor()
+        let config = budgetConfig()
+        let refill = PanelController.panelRefillDelay(appRunning: true)
 
         var rebuildNow: CFAbsoluteTime = 1000
-        let rebuild = Self.engineFixture(monitors: [monitor], config: config, clock: { rebuildNow })
+        let rebuildFixture = RegionKernelFixture(monitors: [monitor], config: config, clock: { rebuildNow })
+        let rebuildController = rebuildFixture.panel()
         let rebuildLaunches = PanelLaunchCounter()
-        rebuild.panelAppIsRunning = { _ in true }
-        rebuild.panelLaunch = { _, _ in rebuildLaunches.count += 1 }
-        check(rebuild.setPanel(.on), "fixture opens the dock for the engine losses")
+        rebuildController.panelAppIsRunning = { _ in true }
+        rebuildController.panelLaunch = { _, _ in rebuildLaunches.count += 1 }
+        check(rebuildController.setPanel(.on), "fixture opens the dock for the engine losses")
         for loss in 1...3 {
-            check(Self.dockBudgetWindow(rebuild, 500 + loss), "fixture docks window \(loss) for the engine loss")
+            check(dockBudgetWindow(rebuildFixture, rebuildController, 500 + loss), "fixture docks window \(loss) for the engine loss")
             rebuildNow += refill
-            _ = rebuild.updateDisplayContexts(to: [monitor])
-            rebuild.sweepDeadPanelWindows(alive: [:])
+            _ = rebuildFixture.updateDisplayContexts(to: [monitor])
+            rebuildController.sweepDeadPanelWindows(alive: [:])
             check(
-                rebuild.panel?.open == true && (rebuild.panelCloseStreak[0]?.closes ?? 0) == 0,
+                rebuildController.panel?.open == true && (rebuildController.panelCloseStreak[0]?.closes ?? 0) == 0,
                 "engine loss \(loss) keeps the dock open with no close counted"
             )
-            rebuild.panelLastLaunchAt[0] = nil
-            rebuild.panelRefillDueNow()
+            rebuildController.panelLastLaunchAt[0] = nil
+            rebuildController.panelRefillDueNow()
             check(
                 rebuildLaunches.count == loss + 1,
                 "engine loss \(loss) relaunches (\(rebuildLaunches.count) launches)"
             )
-            rebuild.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
+            rebuildController.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
         }
         check(
-            rebuild.panel?.open == true && rebuildLaunches.count == 4,
+            rebuildController.panel?.open == true && rebuildLaunches.count == 4,
             "three engine losses never trip the close budget"
         )
 
         var userNow: CFAbsoluteTime = 2000
-        let user = Self.engineFixture(monitors: [monitor], config: config, clock: { userNow })
+        let userFixture = RegionKernelFixture(monitors: [monitor], config: config, clock: { userNow })
+        let userController = userFixture.panel()
         let userLaunches = PanelLaunchCounter()
-        user.panelAppIsRunning = { _ in true }
-        user.panelLaunch = { _, _ in userLaunches.count += 1 }
-        check(user.setPanel(.on), "fixture opens the dock for the user close after a loss")
-        check(Self.dockBudgetWindow(user, 600), "fixture docks the window for the user close")
+        userController.panelAppIsRunning = { _ in true }
+        userController.panelLaunch = { _, _ in userLaunches.count += 1 }
+        check(userController.setPanel(.on), "fixture opens the dock for the user close after a loss")
+        check(dockBudgetWindow(userFixture, userController, 600), "fixture docks the window for the user close")
         userNow += refill
-        _ = user.updateDisplayContexts(to: [monitor])
-        user.sweepDeadPanelWindows(alive: [:])
+        _ = userFixture.updateDisplayContexts(to: [monitor])
+        userController.sweepDeadPanelWindows(alive: [:])
         check(
-            user.panel?.open == true && (user.panelCloseStreak[0]?.closes ?? 0) == 0,
+            userController.panel?.open == true && (userController.panelCloseStreak[0]?.closes ?? 0) == 0,
             "one engine loss counts no close before the user close"
         )
-        user.panelLastLaunchAt[0] = nil
-        user.panelRefillDueNow()
-        check(Self.dockBudgetWindow(user, 601), "the replacement window docks after the engine loss")
+        userController.panelLastLaunchAt[0] = nil
+        userController.panelRefillDueNow()
+        check(dockBudgetWindow(userFixture, userController, 601), "the replacement window docks after the engine loss")
         userNow += refill
-        user.panelWindowDestroyed(WindowId(601))
+        userController.panelWindowDestroyed(WindowId(601))
         check(
-            user.panel?.open == true && (user.panelCloseStreak[0]?.closes ?? 0) == 1,
+            userController.panel?.open == true && (userController.panelCloseStreak[0]?.closes ?? 0) == 1,
             "a user destroy after an engine loss counts as the first close"
         )
-        user.panelRefillDueNow()
+        userController.panelRefillDueNow()
         check(userLaunches.count == 3, "the first user close relaunches (\(userLaunches.count) launches)")
     }
 
     mutating func panelCloseBudgetResetsOnASpaceRestore() {
-        let monitor = Self.budgetMonitor()
-        let config = Self.budgetConfig()
-        let refill = Engine.panelRefillDelay(appRunning: true)
+        let monitor = budgetMonitor()
+        let config = budgetConfig()
+        let refill = PanelController.panelRefillDelay(appRunning: true)
         var now: CFAbsoluteTime = 1000
-        let engine = Self.engineFixture(monitors: [monitor], config: config, clock: { now })
+        let fixture = RegionKernelFixture(monitors: [monitor], config: config, clock: { now })
+        let controller = fixture.panel()
         let launches = PanelLaunchCounter()
-        engine.panelAppIsRunning = { _ in true }
-        engine.panelLaunch = { _, _ in launches.count += 1 }
-        check(engine.setPanel(.on), "fixture opens the dock for the Space restore")
+        controller.panelAppIsRunning = { _ in true }
+        controller.panelLaunch = { _, _ in launches.count += 1 }
+        check(controller.setPanel(.on), "fixture opens the dock for the Space restore")
         for close in 1...3 {
-            check(Self.dockBudgetWindow(engine, 700 + close), "fixture docks window \(close) before the Space restore")
+            check(dockBudgetWindow(fixture, controller, 700 + close), "fixture docks window \(close) before the Space restore")
             now += refill
-            engine.panelWindowDestroyed(WindowId(700 + close))
+            controller.panelWindowDestroyed(WindowId(700 + close))
             if close < 3 {
-                engine.panelRefillDueNow()
+                controller.panelRefillDueNow()
             }
         }
-        check(engine.panel?.open != true, "three closes trip the dock before the Space restore")
+        check(controller.panel?.open != true, "three closes trip the dock before the Space restore")
 
         let restored = WindowId(704)
-        engine.catalog.register(Self.budgetWindow(704))
-        let box = Engine.SpaceContextBox(
-            workspaces: engine.store.snapshotContext(for: monitor.id),
-            monitorFrame: monitor.frame,
-            focusedWindowID: nil,
-            pinnedPlacements: [:],
-            floatingDispositions: [:],
-            region: PanelController.contextState(
-                panel: Engine.PanelState(windows: [0: restored], selected: 0, open: true), width: nil, maximized: false),
-            ownedWindows: []
-        )
-        engine.installSpaceContext(box, for: monitor.id)
+        fixture.register(budgetWindow(704))
+        fixture.restoreContext(on: monitor, region: PanelController.contextState(
+            panel: Engine.PanelState(windows: [0: restored], selected: 0, open: true), width: nil, maximized: false), focusing: nil)
         check(
-            engine.panel?.open == true && engine.panel?.windows[0] == restored,
+            controller.panel?.open == true && controller.panel?.windows[0] == restored,
             "the Space restore opens the dock with its window"
         )
         now += refill
-        engine.panelWindowDestroyed(restored)
+        controller.panelWindowDestroyed(restored)
         check(
-            engine.panel?.open == true && (engine.panelCloseStreak[0]?.closes ?? 0) == 1,
+            controller.panel?.open == true && (controller.panelCloseStreak[0]?.closes ?? 0) == 1,
             "one close after the Space restore keeps the dock open at close 1"
         )
-        engine.panelRefillDueNow()
+        controller.panelRefillDueNow()
         check(launches.count == 4, "the first close after the Space restore relaunches (\(launches.count) launches)")
 
-        check(Self.dockBudgetWindow(engine, 705), "the second window docks after the Space restore")
+        check(dockBudgetWindow(fixture, controller, 705), "the second window docks after the Space restore")
         now += refill
-        engine.panelWindowDestroyed(WindowId(705))
-        check(engine.panel?.open == true, "the second close after the Space restore keeps the dock open")
-        engine.panelRefillDueNow()
-        check(Self.dockBudgetWindow(engine, 706), "the third window docks after the Space restore")
+        controller.panelWindowDestroyed(WindowId(705))
+        check(controller.panel?.open == true, "the second close after the Space restore keeps the dock open")
+        controller.panelRefillDueNow()
+        check(dockBudgetWindow(fixture, controller, 706), "the third window docks after the Space restore")
         now += refill
-        engine.panelWindowDestroyed(WindowId(706))
-        check(engine.panel?.open != true, "three closes after the Space restore trip the dock")
+        controller.panelWindowDestroyed(WindowId(706))
+        check(controller.panel?.open != true, "three closes after the Space restore trip the dock")
     }
 
     mutating func panelCloseBudgetDropsAMarkWhenTheSlotTakesTheRecordAgain() {
-        let monitor = Self.budgetMonitor()
-        let config = Self.budgetConfig()
-        let refill = Engine.panelRefillDelay(appRunning: true)
+        let monitor = budgetMonitor()
+        let config = budgetConfig()
+        let refill = PanelController.panelRefillDelay(appRunning: true)
         var now: CFAbsoluteTime = 1000
-        let engine = Self.engineFixture(monitors: [monitor], config: config, clock: { now })
+        let fixture = RegionKernelFixture(monitors: [monitor], config: config, clock: { now })
+        let controller = fixture.panel()
         let launches = PanelLaunchCounter()
-        engine.panelAppIsRunning = { _ in true }
-        engine.panelLaunch = { _, _ in launches.count += 1 }
-        check(engine.setPanel(.on), "fixture opens the dock for the surviving record")
+        controller.panelAppIsRunning = { _ in true }
+        controller.panelLaunch = { _, _ in launches.count += 1 }
+        check(controller.setPanel(.on), "fixture opens the dock for the surviving record")
         let id = WindowId(900)
-        check(Self.dockBudgetWindow(engine, 900), "the dock keeps the window the rebuild will mark")
-        _ = engine.updateDisplayContexts(to: [monitor])
-        check(engine.panelLoss[id] != nil, "the rebuild marks the surviving window")
-        engine.panel?.windows[0] = nil
-        check(Self.dockBudgetWindow(engine, 900), "the surviving window's slot takes its record again")
+        check(dockBudgetWindow(fixture, controller, 900), "the dock keeps the window the rebuild will mark")
+        _ = fixture.updateDisplayContexts(to: [monitor])
+        check(controller.panelLoss[id] != nil, "the rebuild marks the surviving window")
+        controller.panel?.windows[0] = nil
+        check(dockBudgetWindow(fixture, controller, 900), "the surviving window's slot takes its record again")
         now += refill
-        engine.panelWindowDestroyed(id)
+        controller.panelWindowDestroyed(id)
         check(
-            engine.panel?.open == true && (engine.panelCloseStreak[0]?.closes ?? 0) == 1,
+            controller.panel?.open == true && (controller.panelCloseStreak[0]?.closes ?? 0) == 1,
             "a user close after the record is taken again counts 1"
         )
     }
 
     mutating func panelCloseBudgetDropsAMarkWhenTheSweepSeesTheWindowAlive() {
-        let monitor = Self.budgetMonitor()
-        let config = Self.budgetConfig()
-        let refill = Engine.panelRefillDelay(appRunning: true)
+        let monitor = budgetMonitor()
+        let config = budgetConfig()
+        let refill = PanelController.panelRefillDelay(appRunning: true)
         var now: CFAbsoluteTime = 1000
-        let engine = Self.engineFixture(monitors: [monitor], config: config, clock: { now })
+        let fixture = RegionKernelFixture(monitors: [monitor], config: config, clock: { now })
+        let controller = fixture.panel()
         let launches = PanelLaunchCounter()
-        engine.panelAppIsRunning = { _ in true }
-        engine.panelLaunch = { _, _ in launches.count += 1 }
-        check(engine.setPanel(.on), "fixture opens the dock for the sweep liveness")
+        controller.panelAppIsRunning = { _ in true }
+        controller.panelLaunch = { _, _ in launches.count += 1 }
+        check(controller.setPanel(.on), "fixture opens the dock for the sweep liveness")
         let id = WindowId(910)
-        check(Self.dockBudgetWindow(engine, 910), "the dock keeps the window the sweep will find alive")
-        _ = engine.updateDisplayContexts(to: [monitor])
-        check(engine.panelLoss[id] != nil, "the rebuild marks the window before the sweep")
+        check(dockBudgetWindow(fixture, controller, 910), "the dock keeps the window the sweep will find alive")
+        _ = fixture.updateDisplayContexts(to: [monitor])
+        check(controller.panelLoss[id] != nil, "the rebuild marks the window before the sweep")
         let living: [WindowId: Box] = [id: Box(x: 660, y: 8, width: 332, height: 784)]
-        engine.sweepDeadPanelWindows(alive: living)
-        check(engine.panelLoss[id] != nil, "the first living sighting keeps the mark")
-        engine.sweepDeadPanelWindows(alive: living)
-        check(engine.panelLoss[id] == nil, "the second living sighting drops the mark")
+        controller.sweepDeadPanelWindows(alive: living)
+        check(controller.panelLoss[id] != nil, "the first living sighting keeps the mark")
+        controller.sweepDeadPanelWindows(alive: living)
+        check(controller.panelLoss[id] == nil, "the second living sighting drops the mark")
         now += refill
-        engine.panelWindowDestroyed(id)
+        controller.panelWindowDestroyed(id)
         check(
-            engine.panel?.open == true && (engine.panelCloseStreak[0]?.closes ?? 0) == 1,
+            controller.panel?.open == true && (controller.panelCloseStreak[0]?.closes ?? 0) == 1,
             "a user close after the sweep liveness counts 1"
         )
     }
 
     mutating func panelCloseBudgetWaitsForASecondSweepSighting() {
-        let monitor = Self.budgetMonitor()
-        let config = Self.budgetConfig()
+        let monitor = budgetMonitor()
+        let config = budgetConfig()
         let now: CFAbsoluteTime = 1000
-        let engine = Self.engineFixture(monitors: [monitor], config: config, clock: { now })
+        let fixture = RegionKernelFixture(monitors: [monitor], config: config, clock: { now })
+        let controller = fixture.panel()
         let launches = PanelLaunchCounter()
-        engine.panelAppIsRunning = { _ in true }
-        engine.panelLaunch = { _, _ in launches.count += 1 }
-        check(engine.setPanel(.on), "fixture opens the dock for the animation race")
+        controller.panelAppIsRunning = { _ in true }
+        controller.panelLaunch = { _, _ in launches.count += 1 }
+        check(controller.setPanel(.on), "fixture opens the dock for the animation race")
         let id = WindowId(930)
-        check(Self.dockBudgetWindow(engine, 930), "the dock keeps the window the sweep will list once")
-        _ = engine.updateDisplayContexts(to: [monitor])
-        check(engine.panelLoss[id] != nil, "the rebuild marks the window before the race")
-        engine.sweepDeadPanelWindows(alive: [id: Box(x: 660, y: 8, width: 332, height: 784)])
-        check(engine.panelLoss[id] != nil, "one living sighting keeps the mark")
-        engine.sweepDeadPanelWindows(alive: [:])
+        check(dockBudgetWindow(fixture, controller, 930), "the dock keeps the window the sweep will list once")
+        _ = fixture.updateDisplayContexts(to: [monitor])
+        check(controller.panelLoss[id] != nil, "the rebuild marks the window before the race")
+        controller.sweepDeadPanelWindows(alive: [id: Box(x: 660, y: 8, width: 332, height: 784)])
+        check(controller.panelLoss[id] != nil, "one living sighting keeps the mark")
+        controller.sweepDeadPanelWindows(alive: [:])
         check(
-            engine.panel?.open == true && (engine.panelCloseStreak[0]?.closes ?? 0) == 0,
+            controller.panel?.open == true && (controller.panelCloseStreak[0]?.closes ?? 0) == 0,
             "the confirmation after one living sighting is not a user close"
         )
     }
 
     mutating func panelCloseBudgetSpaceRestoreDropsAMark() {
-        let monitor = Self.budgetMonitor()
-        let config = Self.budgetConfig()
-        let refill = Engine.panelRefillDelay(appRunning: true)
+        let monitor = budgetMonitor()
+        let config = budgetConfig()
+        let refill = PanelController.panelRefillDelay(appRunning: true)
         var now: CFAbsoluteTime = 1000
-        let engine = Self.engineFixture(monitors: [monitor], config: config, clock: { now })
+        let fixture = RegionKernelFixture(monitors: [monitor], config: config, clock: { now })
+        let controller = fixture.panel()
         let launches = PanelLaunchCounter()
-        engine.panelAppIsRunning = { _ in true }
-        engine.panelLaunch = { _, _ in launches.count += 1 }
-        check(engine.setPanel(.on), "fixture opens the dock for the Space restore")
+        controller.panelAppIsRunning = { _ in true }
+        controller.panelLaunch = { _, _ in launches.count += 1 }
+        check(controller.setPanel(.on), "fixture opens the dock for the Space restore")
         let id = WindowId(940)
-        check(Self.dockBudgetWindow(engine, 940), "the dock keeps the window the rebuild will mark")
-        _ = engine.updateDisplayContexts(to: [monitor])
-        check(engine.panelLoss[id] != nil, "the rebuild marks the window before the restore")
-        engine.panel?.windows[0] = nil
-        engine.catalog.register(Self.budgetWindow(940))
-        let box = Engine.SpaceContextBox(
-            workspaces: engine.store.snapshotContext(for: monitor.id),
-            monitorFrame: monitor.frame,
-            focusedWindowID: nil,
-            pinnedPlacements: [:],
-            floatingDispositions: [:],
-            region: PanelController.contextState(
-                panel: Engine.PanelState(windows: [0: id], selected: 0, open: true), width: nil, maximized: false),
-            ownedWindows: []
-        )
-        engine.installSpaceContext(box, for: monitor.id)
+        check(dockBudgetWindow(fixture, controller, 940), "the dock keeps the window the rebuild will mark")
+        _ = fixture.updateDisplayContexts(to: [monitor])
+        check(controller.panelLoss[id] != nil, "the rebuild marks the window before the restore")
+        controller.panel?.windows[0] = nil
+        fixture.register(budgetWindow(940))
+        fixture.restoreContext(on: monitor, region: PanelController.contextState(
+            panel: Engine.PanelState(windows: [0: id], selected: 0, open: true), width: nil, maximized: false), focusing: nil)
         check(
-            engine.panel?.windows[0] == id,
+            controller.panel?.windows[0] == id,
             "the Space restore reinstates the recycled id"
         )
         now += refill
-        engine.panelWindowDestroyed(id)
+        controller.panelWindowDestroyed(id)
         check(
-            engine.panel?.open == true && (engine.panelCloseStreak[0]?.closes ?? 0) == 1,
+            controller.panel?.open == true && (controller.panelCloseStreak[0]?.closes ?? 0) == 1,
             "a close of the restored window counts 1"
         )
     }
 
     mutating func panelCloseBudgetResetsWhenTheAppQuitsBeforeTheDestroy() {
-        let monitor = Self.budgetMonitor()
-        let config = Self.budgetConfig()
-        let refill = Engine.panelRefillDelay(appRunning: true)
+        let monitor = budgetMonitor()
+        let config = budgetConfig()
+        let refill = PanelController.panelRefillDelay(appRunning: true)
         var now: CFAbsoluteTime = 1000
-        let engine = Self.engineFixture(monitors: [monitor], config: config, clock: { now })
+        let fixture = RegionKernelFixture(monitors: [monitor], config: config, clock: { now })
+        let controller = fixture.panel()
         let launches = PanelLaunchCounter()
-        engine.panelAppIsRunning = { _ in true }
-        engine.panelLaunch = { _, _ in launches.count += 1 }
-        check(engine.setPanel(.on), "fixture opens the dock before the quit")
+        controller.panelAppIsRunning = { _ in true }
+        controller.panelLaunch = { _, _ in launches.count += 1 }
+        check(controller.setPanel(.on), "fixture opens the dock before the quit")
         for close in 1...2 {
-            check(Self.dockBudgetWindow(engine, 500 + close), "the dock takes window \(close) before the quit")
+            check(dockBudgetWindow(fixture, controller, 500 + close), "the dock takes window \(close) before the quit")
             now += refill
-            engine.panelWindowDestroyed(WindowId(500 + close))
+            controller.panelWindowDestroyed(WindowId(500 + close))
             check(
-                engine.panel?.open == true && (engine.panelCloseStreak[0]?.closes ?? 0) == close,
+                controller.panel?.open == true && (controller.panelCloseStreak[0]?.closes ?? 0) == close,
                 "close \(close) before the quit counts"
             )
-            engine.panelRefillDueNow()
+            controller.panelRefillDueNow()
         }
-        check(Self.dockBudgetWindow(engine, 503), "the dock takes the window the quit catches")
-        engine.panelAppIsRunning = { _ in false }
+        check(dockBudgetWindow(fixture, controller, 503), "the dock takes the window the quit catches")
+        controller.panelAppIsRunning = { _ in false }
         now += refill
-        engine.panelWindowDestroyed(WindowId(503))
+        controller.panelWindowDestroyed(WindowId(503))
         check(
-            engine.panel?.open == true && (engine.panelCloseStreak[0]?.closes ?? 0) == 0,
+            controller.panel?.open == true && (controller.panelCloseStreak[0]?.closes ?? 0) == 0,
             "a quit before the destroy starts a fresh budget"
         )
-        engine.panelAppIsRunning = { _ in true }
-        engine.panelLastLaunchAt[0] = nil
-        engine.panelRefillDueNow()
-        check(Self.dockBudgetWindow(engine, 504), "the replacement window docks after the quit")
+        controller.panelAppIsRunning = { _ in true }
+        controller.panelLastLaunchAt[0] = nil
+        controller.panelRefillDueNow()
+        check(dockBudgetWindow(fixture, controller, 504), "the replacement window docks after the quit")
         now += refill
-        engine.panelWindowDestroyed(WindowId(504))
+        controller.panelWindowDestroyed(WindowId(504))
         check(
-            engine.panel?.open == true && (engine.panelCloseStreak[0]?.closes ?? 0) == 1,
+            controller.panel?.open == true && (controller.panelCloseStreak[0]?.closes ?? 0) == 1,
             "the next user close after the quit counts 1"
         )
     }
 
     mutating func panelCloseBudgetClearsMarksWhenTheDockTrips() {
-        let monitor = Self.budgetMonitor()
-        var config = Self.budgetConfig()
+        let monitor = budgetMonitor()
+        var config = budgetConfig()
         config.panel.apps.append(
             Config.PanelAppConfig(
                 bundleIdentifier: "com.vivaldi.Vivaldi", ownerName: "Vivaldi", titleContains: "", launchArgument: ""
             )
         )
-        let refill = Engine.panelRefillDelay(appRunning: true)
+        let refill = PanelController.panelRefillDelay(appRunning: true)
         var now: CFAbsoluteTime = 1000
-        let engine = Self.engineFixture(monitors: [monitor], config: config, clock: { now })
+        let fixture = RegionKernelFixture(monitors: [monitor], config: config, clock: { now })
+        let controller = fixture.panel()
         let launches = PanelLaunchCounter()
-        engine.panelAppIsRunning = { _ in true }
-        engine.panelLaunch = { _, _ in launches.count += 1 }
-        check(engine.setPanel(.on), "fixture opens the two-slot dock for the trip")
-        check(Self.dockBudgetWindow(engine, 800), "the first slot takes a window before the trip")
-        check(Self.dockBudgetWindow(engine, 801), "the second slot keeps a survivor across the trip")
-        _ = engine.updateDisplayContexts(to: [monitor])
+        controller.panelAppIsRunning = { _ in true }
+        controller.panelLaunch = { _, _ in launches.count += 1 }
+        check(controller.setPanel(.on), "fixture opens the two-slot dock for the trip")
+        check(dockBudgetWindow(fixture, controller, 800), "the first slot takes a window before the trip")
+        check(dockBudgetWindow(fixture, controller, 801), "the second slot keeps a survivor across the trip")
+        _ = fixture.updateDisplayContexts(to: [monitor])
         check(
-            engine.panelLoss[WindowId(800)] != nil
-                && engine.panelLoss[WindowId(801)] != nil,
+            controller.panelLoss[WindowId(800)] != nil
+                && controller.panelLoss[WindowId(801)] != nil,
             "the rebuild marks both dock windows"
         )
         now += refill
-        engine.panelWindowDestroyed(WindowId(800))
-        engine.panelRefillDueNow()
+        controller.panelWindowDestroyed(WindowId(800))
+        controller.panelRefillDueNow()
         for close in 1...3 {
-            check(Self.dockBudgetWindow(engine, 801 + close), "the trip's close \(close) docks a window")
+            check(dockBudgetWindow(fixture, controller, 801 + close), "the trip's close \(close) docks a window")
             now += refill
-            engine.panelWindowDestroyed(WindowId(801 + close))
-            if close < 3 { engine.panelRefillDueNow() }
+            controller.panelWindowDestroyed(WindowId(801 + close))
+            if close < 3 { controller.panelRefillDueNow() }
         }
-        check(engine.panel?.open != true, "three closes trip the dock")
-        check(engine.panel?.windows[1] == WindowId(801), "the survivor stays in the second slot")
-        engine.cyclePanel(1)
-        check(engine.setPanel(.on), "the second slot reopens the dock")
+        check(controller.panel?.open != true, "three closes trip the dock")
+        check(controller.panel?.windows[1] == WindowId(801), "the survivor stays in the second slot")
+        controller.cyclePanel(1)
+        check(controller.setPanel(.on), "the second slot reopens the dock")
         now += refill
-        engine.panelWindowDestroyed(WindowId(801))
+        controller.panelWindowDestroyed(WindowId(801))
         check(
-            engine.panel?.open == true && (engine.panelCloseStreak[1]?.closes ?? 0) == 1,
+            controller.panel?.open == true && (controller.panelCloseStreak[1]?.closes ?? 0) == 1,
             "the survivor's first close after the trip counts 1"
         )
     }
 
     mutating func panelCloseBudgetSweepClearsWhenTheAppIsGone() {
-        let monitor = Self.budgetMonitor()
-        let config = Self.budgetConfig()
-        let refill = Engine.panelRefillDelay(appRunning: true)
+        let monitor = budgetMonitor()
+        let config = budgetConfig()
+        let refill = PanelController.panelRefillDelay(appRunning: true)
         var now: CFAbsoluteTime = 1000
-        let engine = Self.engineFixture(monitors: [monitor], config: config, clock: { now })
+        let fixture = RegionKernelFixture(monitors: [monitor], config: config, clock: { now })
+        let controller = fixture.panel()
         let launches = PanelLaunchCounter()
-        engine.panelAppIsRunning = { _ in true }
-        engine.panelLaunch = { _, _ in launches.count += 1 }
-        check(engine.setPanel(.on), "fixture opens the dock for the sweep-only reset")
-        check(Self.dockBudgetWindow(engine, 950), "the first window docks before the quit")
+        controller.panelAppIsRunning = { _ in true }
+        controller.panelLaunch = { _, _ in launches.count += 1 }
+        check(controller.setPanel(.on), "fixture opens the dock for the sweep-only reset")
+        check(dockBudgetWindow(fixture, controller, 950), "the first window docks before the quit")
         now += refill
-        engine.panelWindowDestroyed(WindowId(950))
-        engine.panelRefillDueNow()
-        check(Self.dockBudgetWindow(engine, 951), "the second window docks before the monitor goes away")
-        engine.store.replaceMonitorsPreservingContexts([])
+        controller.panelWindowDestroyed(WindowId(950))
+        controller.panelRefillDueNow()
+        check(dockBudgetWindow(fixture, controller, 951), "the second window docks before the monitor goes away")
+        fixture.replaceMonitorsPreservingContexts([])
         now += refill
-        engine.panelWindowDestroyed(WindowId(951))
+        controller.panelWindowDestroyed(WindowId(951))
         check(
-            (engine.panelCloseStreak[0]?.closes ?? 0) == 2,
+            (controller.panelCloseStreak[0]?.closes ?? 0) == 2,
             "the destroy without a monitor counts the second close"
         )
-        engine.panelAppIsRunning = { _ in false }
-        now += Engine.panelRecoveryTimeout
-        engine.panelRecoverySweep(now: now)
+        controller.panelAppIsRunning = { _ in false }
+        now += PanelController.panelRecoveryTimeout
+        controller.panelRecoverySweep(now: now)
         check(
-            (engine.panelCloseStreak[0]?.closes ?? 0) == 0,
+            (controller.panelCloseStreak[0]?.closes ?? 0) == 0,
             "the sweep clears the streak when the app is gone"
         )
     }
 
     mutating func panelCloseBudgetResetsOnASlotSwitch() {
-        let monitor = Self.budgetMonitor()
-        var config = Self.budgetConfig()
+        let monitor = budgetMonitor()
+        var config = budgetConfig()
         config.panel.apps.append(
             Config.PanelAppConfig(
                 bundleIdentifier: "com.vivaldi.Vivaldi", ownerName: "Vivaldi", titleContains: "", launchArgument: ""
             )
         )
-        let refill = Engine.panelRefillDelay(appRunning: true)
+        let refill = PanelController.panelRefillDelay(appRunning: true)
         var now: CFAbsoluteTime = 1000
-        let engine = Self.engineFixture(monitors: [monitor], config: config, clock: { now })
+        let fixture = RegionKernelFixture(monitors: [monitor], config: config, clock: { now })
+        let controller = fixture.panel()
         let launches = PanelLaunchCounter()
-        engine.panelAppIsRunning = { _ in true }
-        engine.panelLaunch = { _, _ in launches.count += 1 }
-        check(engine.setPanel(.on), "fixture opens the two-slot dock for the cycle")
-        check(Self.dockBudgetWindow(engine, 700), "the first slot takes a window before the cycle")
-        check(Self.dockBudgetWindow(engine, 701), "the second slot takes a window before the cycle")
+        controller.panelAppIsRunning = { _ in true }
+        controller.panelLaunch = { _, _ in launches.count += 1 }
+        check(controller.setPanel(.on), "fixture opens the two-slot dock for the cycle")
+        check(dockBudgetWindow(fixture, controller, 700), "the first slot takes a window before the cycle")
+        check(dockBudgetWindow(fixture, controller, 701), "the second slot takes a window before the cycle")
         now += refill
-        engine.panelWindowDestroyed(WindowId(700))
-        engine.panelRefillDueNow()
-        check(Self.dockBudgetWindow(engine, 702), "the first close docks a replacement")
+        controller.panelWindowDestroyed(WindowId(700))
+        controller.panelRefillDueNow()
+        check(dockBudgetWindow(fixture, controller, 702), "the first close docks a replacement")
         now += refill
-        engine.panelWindowDestroyed(WindowId(702))
-        engine.panelRefillDueNow()
-        check(Self.dockBudgetWindow(engine, 703), "the second close docks a replacement")
+        controller.panelWindowDestroyed(WindowId(702))
+        controller.panelRefillDueNow()
+        check(dockBudgetWindow(fixture, controller, 703), "the second close docks a replacement")
         check(
-            (engine.panelCloseStreak[0]?.closes ?? 0) == 2,
+            (controller.panelCloseStreak[0]?.closes ?? 0) == 2,
             "two closes accumulate before the cycle"
         )
-        engine.cyclePanel(1)
-        engine.cyclePanel(1)
-        check(engine.panel?.selected == 0, "two cycle steps return to the first slot")
+        controller.cyclePanel(1)
+        controller.cyclePanel(1)
+        check(controller.panel?.selected == 0, "two cycle steps return to the first slot")
         now += refill
-        engine.panelWindowDestroyed(WindowId(703))
+        controller.panelWindowDestroyed(WindowId(703))
         check(
-            engine.panel?.open == true && (engine.panelCloseStreak[0]?.closes ?? 0) == 1,
+            controller.panel?.open == true && (controller.panelCloseStreak[0]?.closes ?? 0) == 1,
             "the slot switch resets the budget"
         )
     }
@@ -2336,7 +2421,8 @@ extension SelfTest {
         config.panel.apps = [
             Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
         ]
-        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        let fixture = RegionKernelFixture(monitors: [monitor], config: config)
+        let controller = fixture.panel()
         let element = AXUIElementCreateSystemWide()
         let docked = WindowRecord(
             windowID: WindowId(10),
@@ -2358,75 +2444,76 @@ extension SelfTest {
             classification: .tiled,
             frame: Box(x: 999, y: 799, width: 300, height: 784)
         )
-        engine.catalog.register(docked)
-        engine.catalog.register(parked)
+        fixture.register(docked)
+        fixture.register(parked)
 
-        check(engine.setPanel(.on), "setPanel(on) adopts and opens the dock")
+        check(controller.setPanel(.on), "setPanel(on) adopts and opens the dock")
         check(
-            engine.panelSelectedWindow() == WindowId(11) && engine.panel?.open == true,
+            controller.panelSelectedWindow() == WindowId(11) && controller.panel?.open == true,
             "setPanel(on) docks the parked candidate OPEN"
         )
         check(
-            near(engine.tilingArea(for: monitor).width, 1000 - 16 - 300 - 8),
+            near(fixture.tilingArea(for: monitor).width, 1000 - 16 - 300 - 8),
             "setPanel(on) reserves the dock strip"
         )
-        let dockFrame = engine.lastApplied[WindowId(11)]
-        let expected = engine.panelFrame(for: monitor)
+        let dockFrame = fixture.lastAppliedFrame(of: WindowId(11))
+        let expected = controller.panelFrame(for: monitor)
         check(
             dockFrame != nil && near(dockFrame!.x, expected.x) && near(dockFrame!.width, expected.width),
             "setPanel(on) writes the dock frame"
         )
 
-        check(engine.setPanel(.off), "setPanel(off) closes the dock")
+        check(controller.setPanel(.off), "setPanel(off) closes the dock")
         check(
-            near(engine.tilingArea(for: monitor).width, 1000 - 16),
+            near(fixture.tilingArea(for: monitor).width, 1000 - 16),
             "setPanel(off) releases the reservation"
         )
 
         let disabled = Config()
-        let disabledEngine = Self.isolatedEngine(config: disabled, monitors: [monitor])
-        check(!disabledEngine.panelEnabled, "empty panel config disables the dock")
-        check(!disabledEngine.setPanel(.toggle), "setPanel on a disabled dock fails")
-        check(!disabledEngine.adoptPanelWindowsIfVacant(), "disabled dock adopts nothing")
+        let disabledEngineFixture = RegionKernelFixture(monitors: [monitor], config: disabled)
+        let disabledEngineController = disabledEngineFixture.panel()
+        check(!disabledEngineController.panelEnabled, "empty panel config disables the dock")
+        check(!disabledEngineController.setPanel(.toggle), "setPanel on a disabled dock fails")
+        check(!disabledEngineController.adoptPanelWindowsIfVacant(), "disabled dock adopts nothing")
     }
 
     mutating func panelBackgroundClaimRules() {
         let dock = Box(x: 700, y: 8, width: 292, height: 784)
         check(
-            Engine.frameSitsAtDock(frame: Box(x: 700, y: 8, width: 292, height: 784), dock: dock),
+            PanelController.frameSitsAtDock(frame: Box(x: 700, y: 8, width: 292, height: 784), dock: dock),
             "dock frame: an exact match sits at the dock"
         )
         check(
-            Engine.frameSitsAtDock(frame: Box(x: 600, y: 8, width: 392, height: 784), dock: dock),
+            PanelController.frameSitsAtDock(frame: Box(x: 600, y: 8, width: 392, height: 784), dock: dock),
             "dock frame: a different width still sits at the dock (right-anchored)"
         )
         check(
-            !Engine.frameSitsAtDock(frame: Box(x: 100, y: 8, width: 292, height: 784), dock: dock),
+            !PanelController.frameSitsAtDock(frame: Box(x: 100, y: 8, width: 292, height: 784), dock: dock),
             "dock frame: a mid-screen window does not"
         )
         check(
-            !Engine.frameSitsAtDock(frame: Box(x: 700, y: 8, width: 292, height: 200), dock: dock),
+            !PanelController.frameSitsAtDock(frame: Box(x: 700, y: 8, width: 292, height: 200), dock: dock),
             "dock frame: a short strip over the dock is not dock content"
         )
 
         check(
-            Engine.panelBackgroundClaim(parked: true, atDock: false, titleMarked: false, launchPending: false),
+            PanelController.panelBackgroundClaim(parked: true, atDock: false, titleMarked: false, launchPending: false),
             "claim: parked windows (the hidden dock) are dock content"
         )
         check(
-            Engine.panelBackgroundClaim(parked: false, atDock: true, titleMarked: false, launchPending: false),
+            PanelController.panelBackgroundClaim(parked: false, atDock: true, titleMarked: false, launchPending: false),
             "claim: a window at the dock frame re-opens the dock"
         )
         check(
-            Engine.panelBackgroundClaim(parked: false, atDock: false, titleMarked: true, launchPending: false),
+            PanelController.panelBackgroundClaim(parked: false, atDock: false, titleMarked: true, launchPending: false),
             "claim: title-marked windows are dock content by definition"
         )
         check(
-            Engine.panelBackgroundClaim(parked: false, atDock: false, titleMarked: false, launchPending: true),
+            PanelController.panelBackgroundClaim(parked: false, atDock: false, titleMarked: false, launchPending: true),
             "claim: the panel's own pending launch may dock"
         )
         check(
-            !Engine.panelBackgroundClaim(parked: false, atDock: false, titleMarked: false, launchPending: false),
+            !PanelController.panelBackgroundClaim(parked: false, atDock: false, titleMarked: false, launchPending: false),
             "claim: a fresh on-screen window of an unfiltered app is the user's"
         )
 
@@ -2441,9 +2528,10 @@ extension SelfTest {
         config.panel.apps = [
             Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
         ]
-        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        let fixture = RegionKernelFixture(monitors: [monitor], config: config)
+        let controller = fixture.panel()
         let element = AXUIElementCreateSystemWide()
-        engine.catalog.register(
+        fixture.register(
             WindowRecord(
                 windowID: WindowId(7),
                 pid: 111,
@@ -2456,15 +2544,15 @@ extension SelfTest {
             )
         )
         check(
-            !engine.adoptPanelWindowsIfVacant(),
+            !controller.adoptPanelWindowsIfVacant(),
             "background sweep does not claim a mid-screen window of the app"
         )
-        check(engine.panel == nil, "no dock was built from the user's window")
+        check(controller.panel == nil, "no dock was built from the user's window")
         check(
-            engine.adoptPanelWindowsIfVacant(explicit: true),
+            controller.adoptPanelWindowsIfVacant(explicit: true),
             "the explicit panel-on flow may still adopt it"
         )
-        check(engine.panelSelectedWindow() == WindowId(7), "explicit adoption docks the window")
+        check(controller.panelSelectedWindow() == WindowId(7), "explicit adoption docks the window")
     }
 
     mutating func panelNeverStealsAssignedWindow() {
@@ -2479,10 +2567,11 @@ extension SelfTest {
         config.panel.apps = [
             Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
         ]
-        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        let fixture = RegionKernelFixture(monitors: [monitor], config: config)
+        let controller = fixture.panel()
         let element = AXUIElementCreateSystemWide()
         for (id, owner) in [(WindowId(1), "kitty"), (WindowId(2), "Vivaldi")] {
-            engine.catalog.register(
+            fixture.register(
                 WindowRecord(
                     windowID: id,
                     pid: 111,
@@ -2495,20 +2584,20 @@ extension SelfTest {
                 )
             )
         }
-        let workspace = engine.store.workspaces(for: monitor.id)[0]
-        Model.insert(&workspace.state, WindowId(1), nil, policy: engine.modelPolicy())
-        Model.insert(&workspace.state, WindowId(2), nil, policy: engine.modelPolicy())
+        let workspace = fixture.workspaces(for: monitor.id)[0]
+        Model.insert(&workspace.state, WindowId(1), nil, policy: fixture.modelPolicy())
+        Model.insert(&workspace.state, WindowId(2), nil, policy: fixture.modelPolicy())
         check(workspace.state.columns.count == 2, "fixture starts with two tiled columns")
 
-        check(!engine.adoptPanelWindowsIfVacant(), "an all-assigned matching app adopts nothing")
-        check(engine.panel == nil, "no dock without an unassigned candidate")
+        check(!controller.adoptPanelWindowsIfVacant(), "an all-assigned matching app adopts nothing")
+        check(controller.panel == nil, "no dock without an unassigned candidate")
         check(
             workspace.state.columns.flatMap { $0 }.contains(WindowId(2)),
             "the assigned Vivaldi window keeps its column"
         )
-        check(engine.panelSelectedWindow() == nil, "no window is docked while only assigned candidates exist")
+        check(controller.panelSelectedWindow() == nil, "no window is docked while only assigned candidates exist")
 
-        engine.catalog.register(
+        fixture.register(
             WindowRecord(
                 windowID: WindowId(3),
                 pid: 111,
@@ -2520,8 +2609,8 @@ extension SelfTest {
                 frame: Box(x: 660, y: 8, width: 332, height: 784)
             )
         )
-        check(engine.adoptPanelWindowsIfVacant(), "the dedicated unassigned window docks")
-        check(engine.panelSelectedWindow() == WindowId(3), "the dedicated window is the dock")
+        check(controller.adoptPanelWindowsIfVacant(), "the dedicated unassigned window docks")
+        check(controller.panelSelectedWindow() == WindowId(3), "the dedicated window is the dock")
         check(
             workspace.state.columns.flatMap { $0 } == [WindowId(1), WindowId(2)],
             "the tiling is untouched by the dedicated dock"
@@ -2558,40 +2647,41 @@ extension SelfTest {
             )
         }
 
-        let recovery = Self.engineFixture(monitors: [monitor], config: config)
+        let recoveryFixture = RegionKernelFixture(monitors: [monitor], config: config)
+        let recoveryController = recoveryFixture.panel()
         let docked = window(WindowId(10), owner: "Vivaldi", frame: Box(x: 660, y: 8, width: 332, height: 784))
-        recovery.catalog.register(docked)
-        recovery.panel = Engine.PanelState(windows: [0: docked.windowID], selected: 0, open: true)
-        recovery.panelWindowDestroyed(docked.windowID)
+        recoveryFixture.register(docked)
+        recoveryController.panel = Engine.PanelState(windows: [0: docked.windowID], selected: 0, open: true)
+        recoveryController.panelWindowDestroyed(docked.windowID)
         check(
-            recovery.panel?.open == true && recovery.panelContentSince != nil,
+            recoveryController.panel?.open == true && recoveryController.panelContentSince != nil,
             "fixture: the shown dock window died into recovery"
         )
         let overlayOwned = window(WindowId(11), owner: "Vivaldi", frame: Box(x: 340, y: 300, width: 320, height: 200))
-        recovery.catalog.register(overlayOwned)
-        recovery.catalog.claimFloating(overlayOwned.windowID, owner: "overlay")
+        recoveryFixture.register(overlayOwned)
+        recoveryFixture.claimFloatingWindow(overlayOwned.windowID, owner: "overlay")
         check(
             overlayOwned.isTiled,
             "fixture: the pinned claim still reads tiling-tiled until the overlay floats it"
         )
-        recovery.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
-        recovery.panelRefillDueNow()
-        check(recovery.panelLaunchPending, "fixture: the recovery refill is waiting on a launch")
+        recoveryController.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
+        recoveryController.panelRefillDueNow()
+        check(recoveryController.panelLaunchPending, "fixture: the recovery refill is waiting on a launch")
         check(
-            !recovery.adoptPanelWindowsIfVacant(),
+            !recoveryController.adoptPanelWindowsIfVacant(),
             "panel recovery does not dock the window the caps overlay pinned"
         )
         check(
-            recovery.panelSelectedWindow() == nil && recovery.panel?.windows[0] == nil,
+            recoveryController.panelSelectedWindow() == nil && recoveryController.panel?.windows[0] == nil,
             "the recovered slot stays vacant for its launch"
         )
         check(
-            recovery.panelContentSince != nil,
+            recoveryController.panelContentSince != nil,
             "the vacant shown slot keeps its recovery and the give-up deadline"
         )
-        recovery.detachOwnedWindow(overlayOwned)
+        recoveryFixture.detachOwnedWindow(overlayOwned)
         check(
-            overlayOwned.tilingMode == .userFloating && !recovery.isPanelWindow(overlayOwned.windowID),
+            overlayOwned.tilingMode == .userFloating && !recoveryController.isPanelWindow(overlayOwned.windowID),
             "the caps summon owns the window, the dock never does"
         )
 
@@ -2601,29 +2691,30 @@ extension SelfTest {
                 bundleIdentifier: "net.kovidgoyal.kitty", ownerName: "kitty", titleContains: "", launchArgument: ""
             )
         )
-        let switcher = Self.engineFixture(monitors: [monitor], config: twoSlots)
+        let switcherFixture = RegionKernelFixture(monitors: [monitor], config: twoSlots)
+        let switcherController = switcherFixture.panel()
         let shown = window(WindowId(20), owner: "Vivaldi", frame: Box(x: 660, y: 8, width: 332, height: 784))
-        switcher.catalog.register(shown)
-        switcher.panel = Engine.PanelState(windows: [0: shown.windowID], selected: 0, open: true)
+        switcherFixture.register(shown)
+        switcherController.panel = Engine.PanelState(windows: [0: shown.windowID], selected: 0, open: true)
         let fresh = window(WindowId(21), owner: "kitty", frame: Box(x: 120, y: 140, width: 320, height: 400))
-        switcher.catalog.register(fresh)
+        switcherFixture.register(fresh)
         check(
-            switcher.canAdoptPanel(fresh) && !switcher.panelClaimEligible(fresh),
+            switcherController.canAdoptPanel(fresh) && !switcherController.panelClaimEligible(fresh),
             "fixture: the fresh window passes explicit adoption and no background claim"
         )
-        switcher.panelLastLaunchAt[1] = CFAbsoluteTimeGetCurrent() + 3600
-        switcher.cyclePanel(1)
-        check(switcher.panel?.selected == 1, "the switch still selects the requested slot")
+        switcherController.panelLastLaunchAt[1] = CFAbsoluteTimeGetCurrent() + 3600
+        switcherController.cyclePanel(1)
+        check(switcherController.panel?.selected == 1, "the switch still selects the requested slot")
         check(
-            switcher.panel?.windows[1] == nil && !switcher.isPanelWindow(fresh.windowID),
+            switcherController.panel?.windows[1] == nil && !switcherController.isPanelWindow(fresh.windowID),
             "a vacant-slot switch does not dock the user's fresh window"
         )
         check(
-            fresh.isTiled && switcher.tiledAssignment(of: fresh.windowID) == nil,
+            fresh.isTiled && switcherFixture.tiledAssignment(of: fresh.windowID) == nil,
             "the fresh window keeps its tiling disposition and stays unassigned"
         )
         check(
-            switcher.panelContentSince != nil && switcher.panelLaunchPending,
+            switcherController.panelContentSince != nil && switcherController.panelLaunchPending,
             "the vacant shown slot starts recovery and its own launch instead"
         )
     }
@@ -2641,7 +2732,8 @@ extension SelfTest {
         config.panel.apps = [
             Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
         ]
-        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        let fixture = RegionKernelFixture(monitors: [monitor], config: config)
+        let controller = fixture.panel()
         let element = AXUIElementCreateSystemWide()
         let record = WindowRecord(
             windowID: WindowId(10),
@@ -2653,58 +2745,59 @@ extension SelfTest {
             classification: .tiled,
             frame: Box(x: 750, y: 8, width: 242, height: 784)
         )
-        engine.catalog.register(record)
-        check(engine.adoptPanelWindowsIfVacant(), "fixture docks")
+        fixture.register(record)
+        check(controller.adoptPanelWindowsIfVacant(), "fixture docks")
         check(
-            near(engine.panelWidth(for: monitor), 250),
+            near(controller.panelWidth(for: monitor), 250),
             "default width comes from the fraction before any resize"
         )
 
         record.frame = Box(x: 592, y: 8, width: 400, height: 784)
-        engine.applyPanelUserResize(WindowId(10))
+        controller.applyPanelUserResize(WindowId(10))
         check(
-            near(engine.panelWidth(for: monitor), 400),
+            near(controller.panelWidth(for: monitor), 400),
             "a user resize becomes the saved dock width"
         )
         check(
-            near(engine.tilingArea(for: monitor).width, 1000 - 16 - 400 - 8),
+            near(fixture.tilingArea(for: monitor).width, 1000 - 16 - 400 - 8),
             "the reservation follows the resized width"
         )
-        let docked = engine.lastApplied[WindowId(10)]
+        let docked = fixture.lastAppliedFrame(of: WindowId(10))
         check(
             docked != nil && near(docked!.width, 400) && near(docked!.x, 1000 - 8 - 400),
             "the dock re-glues to the right edge at the resized width"
         )
 
         record.frame = Box(x: 900, y: 8, width: 50, height: 784)
-        engine.applyPanelUserResize(WindowId(10))
+        controller.applyPanelUserResize(WindowId(10))
         check(
-            near(engine.panelWidth(for: monitor), 160),
+            near(controller.panelWidth(for: monitor), 160),
             "a too-narrow resize clamps to the minimum"
         )
 
-        let snapshot = engine.snapshotForPersistence()
+        let snapshot = fixture.snapshotForPersistence()
         check(
             near(snapshot.monitors[0].panelWidth ?? 0, 160),
             "the resized width is carried in the snapshot"
         )
         check(StatePersistence.isValid(snapshot), "snapshot with a panel width stays valid")
-        let successor = Self.isolatedEngine(config: config, monitors: [monitor])
-        _ = successor.restore(from: snapshot)
+        let successorFixture = RegionKernelFixture(monitors: [monitor], config: config)
+        let successorController = successorFixture.panel()
+        _ = successorFixture.restore(from: snapshot)
         check(
-            near(successor.panelWidth(for: monitor), 160),
+            near(successorController.panelWidth(for: monitor), 160),
             "the resized width survives the restore"
         )
 
-        let before = engine.panelWidth(for: monitor)
+        let before = controller.panelWidth(for: monitor)
         record.frame = Box(x: 832, y: 30, width: 160, height: 700)
-        engine.applyPanelUserResize(WindowId(10))
+        controller.applyPanelUserResize(WindowId(10))
         check(
-            near(engine.panelWidth(for: monitor), before),
+            near(controller.panelWidth(for: monitor), before),
             "a width-unchanged gesture does not touch the saved width"
         )
         check(
-            near(engine.lastApplied[WindowId(10)]?.height ?? 0, 784),
+            near(fixture.lastAppliedFrame(of: WindowId(10))?.height ?? 0, 784),
             "a height-only resize rubber-bands back to the dock height"
         )
     }
@@ -2736,36 +2829,38 @@ extension SelfTest {
             )
         }
 
-        let engine = Self.isolatedEngine(config: config, monitors: [wide])
+        let fixture = RegionKernelFixture(monitors: [wide], config: config)
+        let controller = fixture.panel()
         let record = dockWindow(frame: Box(x: 3440 - 8 - 300, y: 8, width: 300, height: 1424))
-        engine.catalog.register(record)
-        check(engine.setPanel(.on), "fixture docks on the wide work area")
+        fixture.register(record)
+        check(controller.setPanel(.on), "fixture docks on the wide work area")
         record.frame = Box(x: 3440 - 8 - 2064, y: 8, width: 2064, height: 1424)
-        engine.applyPanelUserResize(record.windowID)
+        controller.applyPanelUserResize(record.windowID)
         check(
-            near(engine.panelWidth(for: wide), 2064),
+            near(controller.panelWidth(for: wide), 2064),
             "the drag band allows a 2064pt dock on the wide work area"
         )
-        let snapshot = engine.snapshotForPersistence()
+        let snapshot = fixture.snapshotForPersistence()
         check(
             near(snapshot.monitors[0].panelWidth ?? 0, 2064) && StatePersistence.isValid(snapshot),
             "state.json carries the width the user dragged"
         )
 
-        let scaledEngine = Self.isolatedEngine(config: config, monitors: [scaled])
-        _ = scaledEngine.restore(from: snapshot)
+        let scaledEngineFixture = RegionKernelFixture(monitors: [scaled], config: config)
+        let scaledEngineController = scaledEngineFixture.panel()
+        _ = scaledEngineFixture.restore(from: snapshot)
         let restored = dockWindow(frame: Box(x: 0, y: 0, width: 300, height: 300))
-        scaledEngine.catalog.register(restored)
-        check(scaledEngine.setPanel(.on), "fixture re-opens the dock on the scaled work area")
+        scaledEngineFixture.register(restored)
+        check(scaledEngineController.setPanel(.on), "fixture re-opens the dock on the scaled work area")
         check(
-            scaledEngine.panelSelectedWindow() == restored.windowID,
+            scaledEngineController.panelSelectedWindow() == restored.windowID,
             "fixture: the shown slot holds the restored dock window"
         )
 
         let workWidth = scaled.workArea.width
-        let fitted = Engine.clampedPanelWidth(2064, workAreaWidth: workWidth)
-        let dock = scaledEngine.lastApplied[restored.windowID]
-        let area = scaledEngine.tilingArea(for: scaled)
+        let fitted = PanelController.clampedPanelWidth(2064, workAreaWidth: workWidth)
+        let dock = scaledEngineFixture.lastAppliedFrame(of: restored.windowID)
+        let area = scaledEngineFixture.tilingArea(for: scaled)
         check(dock != nil && near(dock!.width, fitted), "the saved width is clamped to the current work area")
         check(
             dock != nil && near(dock!.x + dock!.width, workWidth - 8),
@@ -2780,10 +2875,11 @@ extension SelfTest {
             "the tiling area ends at the dock's left border instead of running under it"
         )
 
-        let wideAgain = Self.isolatedEngine(config: config, monitors: [wide])
-        _ = wideAgain.restore(from: snapshot)
+        let wideAgainFixture = RegionKernelFixture(monitors: [wide], config: config)
+        let wideAgainController = wideAgainFixture.panel()
+        _ = wideAgainFixture.restore(from: snapshot)
         check(
-            near(wideAgain.panelWidth(for: wide), 2064),
+            near(wideAgainController.panelWidth(for: wide), 2064),
             "the dragged width returns on the wide work area"
         )
     }
@@ -2802,19 +2898,20 @@ extension SelfTest {
         config.panel.apps = [
             Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
         ]
-        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        let fixture = RegionKernelFixture(monitors: [monitor], config: config)
+        let controller = fixture.panel()
         let element = AXUIElementCreateSystemWide()
         let record = WindowRecord(
             windowID: WindowId(10), pid: 111, element: element, appElement: element,
             ownerName: "Vivaldi", title: "", classification: .tiled,
             frame: Box(x: 1400, y: 8, width: 500, height: 1064)
         )
-        engine.catalog.register(record)
-        check(engine.setPanel(.on), "fixture docks the configured-width window")
+        fixture.register(record)
+        check(controller.setPanel(.on), "fixture docks the configured-width window")
 
         let workWidth = monitor.workArea.width
-        let dock = engine.lastApplied[record.windowID]
-        let area = engine.tilingArea(for: monitor)
+        let dock = fixture.lastAppliedFrame(of: record.windowID)
+        let area = fixture.tilingArea(for: monitor)
         check(
             dock != nil && near(dock!.width, 1152),
             "a configured 4096pt width lands at 0.6 of a 1920pt work area"
@@ -2839,50 +2936,45 @@ extension SelfTest {
         config.panel.apps = [
             Config.PanelAppConfig(ownerName: "kitty", titleContains: "overflow-panel")
         ]
-        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
-        engine.activeSpaceID = 5
-        engine.spaceOfDisplay = [monitor.id: 5]
+        let fixture = RegionKernelFixture(monitors: [monitor], config: config)
+        let controller = fixture.panel()
+        fixture.activeSpaceID = 5
+        fixture.spaceOfDisplay = [monitor.id: 5]
         let record = Self.isolatedRecord(52, on: monitor, space: 5)
         record.title = "overflow-panel"
         record.offScreen = false
-        engine.catalog.register(record)
-        engine.panel = Engine.PanelState(windows: [0: 52], selected: 0, open: false)
-        engine.snapPanelBackToDock()
-        guard let parked = engine.lastApplied[52] else {
+        fixture.register(record)
+        controller.panel = Engine.PanelState(windows: [0: 52], selected: 0, open: false)
+        controller.snapPanelBackToDock()
+        guard let parked = fixture.lastAppliedFrame(of: 52) else {
             check(false, "fixture parks the docked window")
             return
         }
 
-        engine.suspendedDisplays = [monitor.id]
+        fixture.suspendedDisplays = [monitor.id]
         check(
-            engine.setPanel(.on) && engine.panel?.open == true,
+            controller.setPanel(.on) && controller.panel?.open == true,
             "panel on during suspension still changes the dock model"
         )
-        check(engine.lastApplied[52] == parked, "a suspended open publishes no dock frame")
+        check(fixture.lastAppliedFrame(of: 52) == parked, "a suspended open publishes no dock frame")
 
-        engine.readSpaceSnapshot = { _ in
-            .init(
-                displays: [monitor.id: .init(id: 5, isUserSpace: true)],
-                focusedSpace: 5,
-                separateSpaces: true
-            )
-        }
-        engine.sessionSpaceDidChange()
+        fixture.readSpaceSnapshot(showing: 5, on: [monitor.id])
+        fixture.sessionSpaceDidChange()
         check(
-            !engine.suspendedDisplays.contains(monitor.id),
+            !fixture.suspendedDisplays.contains(monitor.id),
             "the confirmed topology lifts the suspension"
         )
         check(
-            engine.lastApplied[52] == engine.panelShownFrame(for: monitor),
+            fixture.lastAppliedFrame(of: 52) == controller.panelShownFrame(for: monitor),
             "the resume path docks the window of a dock opened while suspended"
         )
 
-        engine.suspendedDisplays = [monitor.id]
-        engine.lastApplied[52] = parked
-        engine.suspendedDisplays = []
-        engine.relayout(monitor: monitor, animated: false)
+        fixture.suspendedDisplays = [monitor.id]
+        fixture.noteAppliedFrame(parked, of: 52)
+        fixture.suspendedDisplays = []
+        fixture.relayout(monitor, animated: false)
         check(
-            engine.lastApplied[52] == engine.panelShownFrame(for: monitor),
+            fixture.lastAppliedFrame(of: 52) == controller.panelShownFrame(for: monitor),
             "a monitor publication docks the open panel"
         )
     }
@@ -2900,7 +2992,8 @@ extension SelfTest {
         config.panel.apps = [
             Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
         ]
-        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        let fixture = RegionKernelFixture(monitors: [monitor], config: config)
+        let controller = fixture.panel()
         let element = AXUIElementCreateSystemWide()
         let record = WindowRecord(
             windowID: WindowId(10),
@@ -2912,56 +3005,56 @@ extension SelfTest {
             classification: .tiled,
             frame: Box(x: 750, y: 8, width: 242, height: 784)
         )
-        engine.catalog.register(record)
-        check(engine.adoptPanelWindowsIfVacant(), "fixture docks")
+        fixture.register(record)
+        check(controller.adoptPanelWindowsIfVacant(), "fixture docks")
         check(
-            near(engine.lastApplied[WindowId(10)]?.width ?? 0, 250),
+            near(fixture.lastAppliedFrame(of: WindowId(10))?.width ?? 0, 250),
             "fixture baseline: the dock write landed at the fraction width"
         )
 
-        engine.changes.beginResize(WindowId(10))
+        fixture.beginResize(WindowId(10))
         record.frame = Box(x: 642, y: 8, width: 350, height: 784)
-        engine.previewPanelUserResize(WindowId(10))
+        controller.previewPanelUserResize(WindowId(10))
         check(
-            near(engine.panelWidth(for: monitor), 350),
+            near(controller.panelWidth(for: monitor), 350),
             "a live tick drives the reservation with the observed width"
         )
         check(
-            near(engine.tilingArea(for: monitor).width, 1000 - 16 - 350 - 8),
+            near(fixture.tilingArea(for: monitor).width, 1000 - 16 - 350 - 8),
             "the tiling reflows under the hand in real time"
         )
         check(
-            near(engine.lastApplied[WindowId(10)]?.width ?? 0, 250),
+            near(fixture.lastAppliedFrame(of: WindowId(10))?.width ?? 0, 250),
             "the docked window itself is never written during the gesture"
         )
 
         record.frame = Box(x: 692, y: 8, width: 300, height: 784)
-        engine.previewPanelUserResize(WindowId(10))
+        controller.previewPanelUserResize(WindowId(10))
         check(
-            near(engine.panelWidth(for: monitor), 300),
+            near(controller.panelWidth(for: monitor), 300),
             "each live tick re-derives from the current observed width"
         )
 
         record.frame = Box(x: 692, y: 30, width: 300, height: 700)
-        engine.previewPanelUserResize(WindowId(10))
+        controller.previewPanelUserResize(WindowId(10))
         check(
-            near(engine.panelWidth(for: monitor), 300),
+            near(controller.panelWidth(for: monitor), 300),
             "a width-unchanged tick keeps the reservation"
         )
 
-        engine.changes.cancelContext(on: monitor.id)
+        fixture.cancelContext(on: monitor.id)
         record.frame = Box(x: 592, y: 8, width: 400, height: 784)
-        engine.applyPanelUserResize(WindowId(10))
+        controller.applyPanelUserResize(WindowId(10))
         check(
-            near(engine.panelWidth(for: monitor), 400),
+            near(controller.panelWidth(for: monitor), 400),
             "the release saves the final observed width"
         )
         check(
-            near(engine.lastApplied[WindowId(10)]?.width ?? 0, 400)
-                && near(engine.lastApplied[WindowId(10)]?.x ?? 0, 592),
+            near(fixture.lastAppliedFrame(of: WindowId(10))?.width ?? 0, 400)
+                && near(fixture.lastAppliedFrame(of: WindowId(10))?.x ?? 0, 592),
             "the release re-glues the docked window at the final width"
         )
-        let snapshot = engine.snapshotForPersistence()
+        let snapshot = fixture.snapshotForPersistence()
         check(
             near(snapshot.monitors[0].panelWidth ?? 0, 400),
             "the final width persists (live ticks never wrote state)"
@@ -2982,7 +3075,8 @@ extension SelfTest {
         config.panel.apps = [
             Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
         ]
-        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        let fixture = RegionKernelFixture(monitors: [monitor], config: config)
+        let controller = fixture.panel()
         let element = AXUIElementCreateSystemWide()
         let tiled = WindowRecord(
             windowID: WindowId(1),
@@ -3004,41 +3098,41 @@ extension SelfTest {
             classification: .tiled,
             frame: Box(x: 742, y: 8, width: 250, height: 784)
         )
-        engine.catalog.register(tiled)
-        engine.catalog.register(docked)
-        check(engine.adoptPanelWindowsIfVacant(), "fixture docks")
-        let workspace = engine.store.workspaces(for: monitor.id)[0]
+        fixture.register(tiled)
+        fixture.register(docked)
+        check(controller.adoptPanelWindowsIfVacant(), "fixture docks")
+        let workspace = fixture.workspaces(for: monitor.id)[0]
         Model.insert(&workspace.state, WindowId(1), nil, policy: LayoutPolicy(visibleColumns: 2))
-        engine.relayout(monitor: monitor, animated: false)
+        fixture.relayout(monitor, animated: false)
         check(
-            near(engine.panelWidth(for: monitor), 250)
-                && near(engine.tilingArea(for: monitor).width, 726),
+            near(controller.panelWidth(for: monitor), 250)
+                && near(fixture.tilingArea(for: monitor).width, 726),
             "fixture baseline: fraction dock reserves a quarter, one column fills the rest"
         )
 
         tiled.frame = Box(x: 8, y: 8, width: 776, height: 784)
-        engine.applyUserResize(id: WindowId(1), live: true)
+        fixture.applyUserResize( WindowId(1), live: true)
         check(
-            near(engine.panelWidth(for: monitor), 200),
+            near(controller.panelWidth(for: monitor), 200),
             "live boundary tick: the reservation follows the dragged border (nothing did before)"
         )
         check(
-            near(engine.tilingArea(for: monitor).width, 776),
+            near(fixture.tilingArea(for: monitor).width, 776),
             "the tiling area grows under the hand in real time"
         )
-        let dockFrame = engine.lastApplied[WindowId(10)]
+        let dockFrame = fixture.lastAppliedFrame(of: WindowId(10))
         check(
             dockFrame != nil && near(dockFrame!.width, 200) && near(dockFrame!.x, 792),
             "the dock re-glues to the moving boundary live (one splitter from both sides)"
         )
 
-        engine.panelWidthsByDisplay[monitor.display] = nil
-        engine.applyUserResize(id: WindowId(1), live: false)
+        controller.panelWidthsByDisplay[monitor.display] = nil
+        fixture.applyUserResize( WindowId(1), live: false)
         check(
-            near(engine.panelWidth(for: monitor), 200),
+            near(controller.panelWidth(for: monitor), 200),
             "the release saves the interpreted boundary width"
         )
-        let snapshot = engine.snapshotForPersistence()
+        let snapshot = fixture.snapshotForPersistence()
         check(
             near(snapshot.monitors[0].panelWidth ?? 0, 200),
             "the boundary resize persists like a dock-side resize"
@@ -3046,14 +3140,14 @@ extension SelfTest {
 
         check(
             near(
-                Engine.panelWidthFromBoundaryDelta(-1000, currentWidth: 250, workAreaWidth: 1000),
+                PanelController.panelWidthFromBoundaryDelta(-1000, currentWidth: 250, workAreaWidth: 1000),
                 600
             ),
             "growing the dock past the 60% share clamps"
         )
         check(
             near(
-                Engine.panelWidthFromBoundaryDelta(1000, currentWidth: 250, workAreaWidth: 1000),
+                PanelController.panelWidthFromBoundaryDelta(1000, currentWidth: 250, workAreaWidth: 1000),
                 160
             ),
             "shrinking the dock below the minimum clamps"
@@ -3074,7 +3168,8 @@ extension SelfTest {
         config.panel.apps = [
             Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
         ]
-        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        let fixture = RegionKernelFixture(monitors: [monitor], config: config)
+        let controller = fixture.panel()
         let element = AXUIElementCreateSystemWide()
         let top = WindowRecord(
             windowID: WindowId(1),
@@ -3106,52 +3201,52 @@ extension SelfTest {
             classification: .tiled,
             frame: Box(x: 742, y: 8, width: 250, height: 784)
         )
-        engine.catalog.register(top)
-        engine.catalog.register(bottom)
-        engine.catalog.register(docked)
-        check(engine.adoptPanelWindowsIfVacant(), "fixture docks")
-        let workspace = engine.store.workspaces(for: monitor.id)[0]
+        fixture.register(top)
+        fixture.register(bottom)
+        fixture.register(docked)
+        check(controller.adoptPanelWindowsIfVacant(), "fixture docks")
+        let workspace = fixture.workspaces(for: monitor.id)[0]
         Model.insert(&workspace.state, WindowId(1), nil, policy: LayoutPolicy(visibleColumns: 2))
         workspace.state.columns[0].append(WindowId(2))
-        engine.relayout(monitor: monitor, animated: false)
+        fixture.relayout(monitor, animated: false)
         let origin = workspace.state
         check(
-            near(engine.lastApplied[WindowId(1)]!.height, 388)
-                && near(engine.lastApplied[WindowId(2)]!.y, 404),
+            near(fixture.lastAppliedFrame(of: WindowId(1))!.height, 388)
+                && near(fixture.lastAppliedFrame(of: WindowId(2))!.y, 404),
             "fixture baseline: two equal rows in the boundary column"
         )
 
         top.frame = Box(x: 8, y: 8, width: 756, height: 448)
-        engine.applyUserResize(id: WindowId(1), live: true)
+        fixture.applyUserResize( WindowId(1), live: true)
         check(
-            near(engine.panelWidth(for: monitor), 220),
+            near(controller.panelWidth(for: monitor), 220),
             "live corner tick: the right edge still drives the dock reservation"
         )
-        let liveTop = engine.lastApplied[WindowId(1)]
+        let liveTop = fixture.lastAppliedFrame(of: WindowId(1))
         check(
             liveTop != nil && near(liveTop!.width, 756) && near(liveTop!.height, 448),
             "live corner tick: the row split follows the bottom edge in the same gesture"
         )
         check(
-            near(engine.lastApplied[WindowId(2)]!.y, 464)
-                && near(engine.lastApplied[WindowId(2)]!.height, 328),
+            near(fixture.lastAppliedFrame(of: WindowId(2))!.y, 464)
+                && near(fixture.lastAppliedFrame(of: WindowId(2))!.height, 328),
             "live corner tick: the lower row gives the height back"
         )
-        let liveDock = engine.lastApplied[WindowId(10)]
+        let liveDock = fixture.lastAppliedFrame(of: WindowId(10))
         check(
             liveDock != nil && near(liveDock!.x, 772) && near(liveDock!.width, 220),
             "live corner tick: the dock re-glues to the moving boundary"
         )
 
         workspace.state = origin
-        engine.panelWidthsByDisplay[monitor.display] = nil
-        engine.applyUserResize(id: WindowId(1), live: false)
+        controller.panelWidthsByDisplay[monitor.display] = nil
+        fixture.applyUserResize( WindowId(1), live: false)
         check(
-            near(engine.panelWidth(for: monitor), 220)
-                && near(engine.lastApplied[WindowId(1)]!.height, 448),
+            near(controller.panelWidth(for: monitor), 220)
+                && near(fixture.lastAppliedFrame(of: WindowId(1))!.height, 448),
             "release: both the dock width and the row split land together"
         )
-        let snapshot = engine.snapshotForPersistence()
+        let snapshot = fixture.snapshotForPersistence()
         check(
             near(snapshot.monitors[0].panelWidth ?? 0, 220),
             "release: the corner-driven boundary width persists"
@@ -3180,7 +3275,8 @@ extension SelfTest {
                 launchArgument: "--title overflow-panel second"
             ),
         ]
-        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        let fixture = RegionKernelFixture(monitors: [monitor], config: config)
+        let controller = fixture.panel()
         let element = AXUIElementCreateSystemWide()
         func record(_ id: WindowId, _ owner: String, _ title: String, parked: Bool) -> WindowRecord {
             WindowRecord(
@@ -3196,55 +3292,55 @@ extension SelfTest {
                     : Box(x: 660, y: 8, width: 332, height: 784)
             )
         }
-        engine.catalog.register(record(WindowId(20), "kitty", "zsh — dotfiles", parked: false))
-        check(!engine.adoptPanelWindowsIfVacant(), "an unfiltered-title kitty window docks nothing")
+        fixture.register(record(WindowId(20), "kitty", "zsh — dotfiles", parked: false))
+        check(!controller.adoptPanelWindowsIfVacant(), "an unfiltered-title kitty window docks nothing")
 
-        engine.catalog.register(record(WindowId(10), "Vivaldi", "Tabs", parked: true))
-        engine.catalog.register(record(WindowId(21), "kitty", "overflow-panel second", parked: true))
-        check(engine.setPanel(.on), "setPanel(on) opens the multi-slot dock")
+        fixture.register(record(WindowId(10), "Vivaldi", "Tabs", parked: true))
+        fixture.register(record(WindowId(21), "kitty", "overflow-panel second", parked: true))
+        check(controller.setPanel(.on), "setPanel(on) opens the multi-slot dock")
         check(
-            engine.panelSelectedWindow() == WindowId(10) && engine.panel?.open == true,
+            controller.panelSelectedWindow() == WindowId(10) && controller.panel?.open == true,
             "slot 0 (Vivaldi) shows first"
         )
-        check(engine.isPanelWindow(WindowId(21)), "the second kitty docks into slot 1")
+        check(controller.isPanelWindow(WindowId(21)), "the second kitty docks into slot 1")
         check(
-            engine.lastApplied[WindowId(21)] != nil
-                && near(engine.lastApplied[WindowId(21)]!.x, 999),
+            fixture.lastAppliedFrame(of: WindowId(21)) != nil
+                && near(fixture.lastAppliedFrame(of: WindowId(21))!.x, 999),
             "the hidden slot's window parks bottom-right"
         )
-        let reserved = engine.tilingArea(for: monitor).width
+        let reserved = fixture.tilingArea(for: monitor).width
         check(near(reserved, 1000 - 16 - 300 - 8), "the open dock reserves its strip")
 
-        engine.cyclePanel(1)
-        check(engine.panelSelectedWindow() == WindowId(21), "cycling selects the next slot")
-        let dockFrame = engine.panelFrame(for: monitor)
-        let shown = engine.lastApplied[WindowId(21)]
+        controller.cyclePanel(1)
+        check(controller.panelSelectedWindow() == WindowId(21), "cycling selects the next slot")
+        let dockFrame = controller.panelFrame(for: monitor)
+        let shown = fixture.lastAppliedFrame(of: WindowId(21))
         check(
             shown != nil && near(shown!.x, dockFrame.x) && near(shown!.width, dockFrame.width),
             "the newly selected window takes the dock frame"
         )
         check(
-            engine.lastApplied[WindowId(10)] != nil
-                && near(engine.lastApplied[WindowId(10)]!.x, 999),
+            fixture.lastAppliedFrame(of: WindowId(10)) != nil
+                && near(fixture.lastAppliedFrame(of: WindowId(10))!.x, 999),
             "the previous window parks"
         )
         check(
-            near(engine.tilingArea(for: monitor).width, reserved),
+            near(fixture.tilingArea(for: monitor).width, reserved),
             "cycling never changes the reservation"
         )
 
-        engine.cyclePanel(1)
-        check(engine.panelSelectedWindow() == WindowId(10), "cycling wraps forward to slot 0")
-        engine.cyclePanel(-1)
-        check(engine.panelSelectedWindow() == WindowId(21), "cycling wraps backward to the last slot")
+        controller.cyclePanel(1)
+        check(controller.panelSelectedWindow() == WindowId(10), "cycling wraps forward to slot 0")
+        controller.cyclePanel(-1)
+        check(controller.panelSelectedWindow() == WindowId(21), "cycling wraps backward to the last slot")
 
-        engine.cyclePanel(-1)
-        engine.panelWindowDestroyed(WindowId(10))
+        controller.cyclePanel(-1)
+        controller.panelWindowDestroyed(WindowId(10))
         check(
-            near(engine.tilingArea(for: monitor).width, reserved),
+            near(fixture.tilingArea(for: monitor).width, reserved),
             "freeing the shown slot while open keeps the reservation (recovery in flight)"
         )
-        check(engine.isPanelWindow(WindowId(21)), "the other slot keeps its window")
+        check(controller.isPanelWindow(WindowId(21)), "the other slot keeps its window")
     }
 
     mutating func panelReloadReconcilesSlots() {
@@ -3281,107 +3377,110 @@ extension SelfTest {
         }
         let tilingWidth = 1000.0 - 16 - 300 - 8
 
-        let shorter = Self.isolatedEngine(config: fixture([vivaldi, kitty]), monitors: [monitor])
-        let dock = shorter.panelFrame(for: monitor)
-        shorter.catalog.register(record(WindowId(10), "Vivaldi", ""))
-        shorter.catalog.register(record(WindowId(11), "kitty", "overflow-panel"))
-        check(shorter.setPanel(.on), "fixture A: the two-slot dock opens")
-        shorter.cyclePanel(1)
-        check(shorter.panelSelectedWindow() == WindowId(11), "fixture A: the removed slot is the shown one")
-        shorter.togglePanelMaximize()
-        check(shorter.panelMaximized, "fixture A: the shown slot maximizes")
+        let shorterFixture = RegionKernelFixture(monitors: [monitor], config: fixture([vivaldi, kitty]))
+        let shorterController = shorterFixture.panel()
+        let dock = shorterController.panelFrame(for: monitor)
+        shorterFixture.register(record(WindowId(10), "Vivaldi", ""))
+        shorterFixture.register(record(WindowId(11), "kitty", "overflow-panel"))
+        check(shorterController.setPanel(.on), "fixture A: the two-slot dock opens")
+        shorterController.cyclePanel(1)
+        check(shorterController.panelSelectedWindow() == WindowId(11), "fixture A: the removed slot is the shown one")
+        shorterController.togglePanelMaximize()
+        check(shorterController.panelMaximized, "fixture A: the shown slot maximizes")
 
         let one = fixture([vivaldi])
-        shorter.reloadConfig(one)
+        shorterFixture.reload(one)
 
         check(
-            one.panel.apps.indices.contains(shorter.panel?.selected ?? -1),
+            one.panel.apps.indices.contains(shorterController.panel?.selected ?? -1),
             "a reload that removes slots clamps the selection into the new list"
         )
         check(
-            !shorter.panelMaximized,
+            !shorterController.panelMaximized,
             "a reload that clamps the shown slot clears the maximize"
         )
         check(
-            shorter.panelShownFrame(for: monitor) == dock,
+            shorterController.panelShownFrame(for: monitor) == dock,
             "the clamped slot's frame is the dock box, not the maximize box"
         )
         check(
-            (shorter.panel?.windows ?? [:]).keys.allSatisfy { one.panel.apps.indices.contains($0) },
+            (shorterController.panel?.windows ?? [:]).keys.allSatisfy { one.panel.apps.indices.contains($0) },
             "no dock slot survives that the new config does not define"
         )
         check(
-            !shorter.isPanelWindow(WindowId(11)),
+            !shorterController.isPanelWindow(WindowId(11)),
             "the removed slot's window leaves the dock"
         )
         check(
-            shorter.lastApplied[WindowId(10)] == dock,
+            shorterFixture.lastAppliedFrame(of: WindowId(10)) == dock,
             "the clamped slot's window is written at the dock strip"
         )
         check(
-            near(shorter.tilingArea(for: monitor).width, tilingWidth),
+            near(shorterFixture.tilingArea(for: monitor).width, tilingWidth),
             "a reload off a maximized dock reserves the strip again"
         )
         check(
-            shorter.lastApplied[WindowId(11)] == nil,
+            shorterFixture.lastAppliedFrame(of: WindowId(11)) == nil,
             "the removed window keeps no frame the dock wrote"
         )
 
-        let stale = Self.isolatedEngine(config: fixture([vivaldi, kitty]), monitors: [monitor])
-        stale.catalog.register(record(WindowId(20), "Vivaldi", ""))
-        check(stale.setPanel(.on), "fixture B: the dock opens")
-        stale.panel?.selected = 1
-        check(stale.panelSelectedWindow() == nil, "fixture B: the selection points past the end")
+        let staleFixture = RegionKernelFixture(monitors: [monitor], config: fixture([vivaldi, kitty]))
+        let staleController = staleFixture.panel()
+        staleFixture.register(record(WindowId(20), "Vivaldi", ""))
+        check(staleController.setPanel(.on), "fixture B: the dock opens")
+        staleController.panel?.selected = 1
+        check(staleController.panelSelectedWindow() == nil, "fixture B: the selection points past the end")
 
-        stale.reloadConfig(fixture([vivaldi]))
+        staleFixture.reload(fixture([vivaldi]))
 
         check(
-            stale.panel?.selected == 0 && stale.panelSelectedWindow() == WindowId(20),
+            staleController.panel?.selected == 0 && staleController.panelSelectedWindow() == WindowId(20),
             "a stale past-the-end selection clamps onto the configured slot's window"
         )
         check(
-            stale.lastApplied[WindowId(20)] == dock,
+            staleFixture.lastAppliedFrame(of: WindowId(20)) == dock,
             "the clamped window keeps the dock frame instead of being parked"
         )
         check(
-            near(stale.tilingArea(for: monitor).width, tilingWidth),
+            near(staleFixture.tilingArea(for: monitor).width, tilingWidth),
             "the shown dock reserves its strip again after the clamp"
         )
 
-        let vacant = Self.isolatedEngine(config: fixture([vivaldi, kitty]), monitors: [monitor])
-        vacant.catalog.register(record(WindowId(21), "kitty", "overflow-panel"))
+        let vacantFixture = RegionKernelFixture(monitors: [monitor], config: fixture([vivaldi, kitty]))
+        let vacantController = vacantFixture.panel()
+        vacantFixture.register(record(WindowId(21), "kitty", "overflow-panel"))
         let fresh = record(WindowId(22), "Vivaldi", "")
         fresh.frame = Box(x: 40, y: 100, width: 300, height: 200)
-        vacant.catalog.register(fresh)
-        vacant.panel = Engine.PanelState(windows: [1: WindowId(21)], selected: 1, open: true)
-        vacant.togglePanelMaximize()
-        check(vacant.panelMaximized, "fixture C: the shown slot maximizes")
-        vacant.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
-        vacant.reloadConfig(fixture([vivaldi]))
+        vacantFixture.register(fresh)
+        vacantController.panel = Engine.PanelState(windows: [1: WindowId(21)], selected: 1, open: true)
+        vacantController.togglePanelMaximize()
+        check(vacantController.panelMaximized, "fixture C: the shown slot maximizes")
+        vacantController.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
+        vacantFixture.reload(fixture([vivaldi]))
 
         check(
-            vacant.panel?.selected == 0 && vacant.panel?.open == true,
+            vacantController.panel?.selected == 0 && vacantController.panel?.open == true,
             "a vacant clamp keeps the open dock on the remaining slot"
         )
         check(
-            !vacant.panelMaximized,
+            !vacantController.panelMaximized,
             "a vacant clamp clears the maximize with the slot it replaced"
         )
         check(
-            vacant.panelContentSince != nil && vacant.panelLaunchPending,
+            vacantController.panelContentSince != nil && vacantController.panelLaunchPending,
             "a vacant clamp arms the content recovery and its launch wait"
         )
         check(
-            !vacant.isPanelWindow(WindowId(22)) && vacant.panel?.windows[0] == nil,
+            !vacantController.isPanelWindow(WindowId(22)) && vacantController.panel?.windows[0] == nil,
             "a reload clamp refills under the background rule and leaves a fresh window out of the dock"
         )
         check(
-            near(vacant.tilingArea(for: monitor).width, tilingWidth),
+            near(vacantFixture.tilingArea(for: monitor).width, tilingWidth),
             "the strip stays reserved while the vacated slot refills"
         )
-        vacant.panelRecoverySweep(now: (vacant.panelContentSince ?? 0) + Engine.panelRecoveryTimeout)
+        vacantController.panelRecoverySweep(now: (vacantController.panelContentSince ?? 0) + PanelController.panelRecoveryTimeout)
         check(
-            vacant.panel?.open != true && near(vacant.tilingArea(for: monitor).width, 1000.0 - 16),
+            vacantController.panel?.open != true && near(vacantFixture.tilingArea(for: monitor).width, 1000.0 - 16),
             "the give-up sweep still closes the dock and releases the strip"
         )
     }
@@ -3398,7 +3497,8 @@ extension SelfTest {
         config.panel.apps = [
             Config.PanelAppConfig(ownerName: "kitty", titleContains: "overflow-panel")
         ]
-        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        let fixture = RegionKernelFixture(monitors: [monitor], config: config)
+        let controller = fixture.panel()
         let element = AXUIElementCreateSystemWide()
         let record = WindowRecord(
             windowID: WindowId(10),
@@ -3410,26 +3510,26 @@ extension SelfTest {
             classification: .tiled,
             frame: Box(x: 660, y: 8, width: 332, height: 784)
         )
-        engine.catalog.register(record)
+        fixture.register(record)
 
         check(
-            engine.panelWantsTitleDecision(record, titleKnown: false),
+            controller.panelWantsTitleDecision(record, titleKnown: false),
             "unknown-title window of a filtered slot is held"
         )
-        engine.deferred.regionHolds.insert(WindowId(10))
+        fixture.heldRegionWindows.insert(WindowId(10))
         check(
-            engine.adoptPanelWindowsIfVacant() == false,
+            controller.adoptPanelWindowsIfVacant() == false,
             "the sweep leaves held windows alone"
         )
 
         record.title = "overflow-panel second"
-        engine.regionTitleKnown(WindowId(10))
+        fixture.titleKnown(WindowId(10))
         check(
-            engine.panelSelectedWindow() == WindowId(10) || engine.panel?.windows[0] == WindowId(10),
+            controller.panelSelectedWindow() == WindowId(10) || controller.panel?.windows[0] == WindowId(10),
             "a matching title docks the held window into its slot"
         )
         check(
-            engine.deferred.regionHolds.isEmpty,
+            fixture.heldRegionWindows.isEmpty,
             "the hold clears after the decision"
         )
 
@@ -3443,11 +3543,11 @@ extension SelfTest {
             classification: .tiled,
             frame: Box(x: 40, y: 8, width: 332, height: 784)
         )
-        engine.catalog.register(ordinary)
-        engine.deferred.regionHolds.insert(WindowId(11))
+        fixture.register(ordinary)
+        fixture.heldRegionWindows.insert(WindowId(11))
         ordinary.title = "~/github/dotfiles"
-        engine.regionTitleKnown(WindowId(11))
-        let workspace = engine.store.workspaces(for: monitor.id)[0]
+        fixture.titleKnown(WindowId(11))
+        let workspace = fixture.workspaces(for: monitor.id)[0]
         check(
             workspace.state.columns.flatMap { $0 }.contains(WindowId(11)),
             "a non-matching title tiles the held window normally"
@@ -3474,10 +3574,10 @@ extension SelfTest {
             )
         ]
         let element = AXUIElementCreateApplication(993_002)
-        func fixture() -> Engine {
-            let engine = Self.isolatedEngine(config: config, monitors: [monitor])
-            engine.readPointerLocation = { Point(x: 200, y: 200) }
-            return engine
+        func kernel() -> (fixture: RegionKernelFixture, controller: PanelController) {
+            let fixture = RegionKernelFixture(monitors: [monitor], config: config)
+            fixture.readPointerLocation = { Point(x: 200, y: 200) }
+            return (fixture, fixture.panel())
         }
         func draft(_ id: WindowId, title: String?) -> NewWindowDraft {
             NewWindowDraft(
@@ -3496,21 +3596,25 @@ extension SelfTest {
             AXKernel.retireLane(for: 993_002)
         }
 
-        let created = fixture()
+        let createdMade = kernel()
+        let createdFixture = createdMade.fixture
+        let createdController = createdMade.controller
         let ordinary: WindowId = 950_201
-        created.windowCreated(ordinary, draft: draft(ordinary, title: "~/github/dotfiles"))
-        created.applier.flushAndWait()
-        let workspace = created.store.workspaces(for: monitor.id)[0]
+        createdFixture.windowCreated(ordinary, draft: draft(ordinary, title: "~/github/dotfiles"))
+        createdFixture.flushWrites()
+        let workspace = createdFixture.workspaces(for: monitor.id)[0]
         check(
             workspace.state.columns.flatMap { $0 }.contains(ordinary),
             "a known-title window of the panel app that does not carry the marker is tiled, not held"
         )
         check(
-            created.lastApplied[ordinary] == created.tilingArea(for: monitor),
+            createdFixture.lastAppliedFrame(of: ordinary) == createdFixture.tilingArea(for: monitor),
             "the known-title window is written at its tiling slot"
         )
 
-        let scanned = fixture()
+        let scannedMade = kernel()
+        let scannedFixture = scannedMade.fixture
+        let scannedController = scannedMade.controller
         let found: WindowId = 950_202
         let record = WindowRecord(
             windowID: found,
@@ -3522,26 +3626,28 @@ extension SelfTest {
             classification: .tiled,
             frame: Box(x: 100, y: 100, width: 400, height: 400)
         )
-        scanned.catalog.register(record)
-        scanned.adoptCreatedWindow(record)
-        scanned.applier.flushAndWait()
+        scannedFixture.register(record)
+        scannedFixture.newcomer(record)
+        scannedFixture.flushWrites()
         check(
-            scanned.assignment(of: found) != nil,
+            scannedFixture.assignment(of: found) != nil,
             "a scanned known-title window of the panel app is tiled, not held"
         )
         check(
-            scanned.lastApplied[found] == scanned.tilingArea(for: monitor),
+            scannedFixture.lastAppliedFrame(of: found) == scannedFixture.tilingArea(for: monitor),
             "the scanned known-title window is written at its tiling slot"
         )
 
-        let docked = fixture()
-        docked.panel = Engine.PanelState(windows: [:], selected: 0, open: true)
+        let dockedMade = kernel()
+        let dockedFixture = dockedMade.fixture
+        let dockedController = dockedMade.controller
+        dockedController.panel = Engine.PanelState(windows: [:], selected: 0, open: true)
         let dedicated: WindowId = 950_203
-        docked.windowCreated(dedicated, draft: draft(dedicated, title: "overflow-panel — second"))
-        docked.applier.flushAndWait()
-        check(docked.isPanelWindow(dedicated), "a known marker title docks into its vacant slot")
+        dockedFixture.windowCreated(dedicated, draft: draft(dedicated, title: "overflow-panel — second"))
+        dockedFixture.flushWrites()
+        check(dockedController.isPanelWindow(dedicated), "a known marker title docks into its vacant slot")
         check(
-            docked.lastApplied[dedicated] == docked.panelFrame(for: monitor),
+            dockedFixture.lastAppliedFrame(of: dedicated) == dockedController.panelFrame(for: monitor),
             "the docked window is written at the dock strip"
         )
     }
@@ -3552,28 +3658,29 @@ extension SelfTest {
         let monitor = MonitorInfo(id: 1, workArea: Box(x: 0, y: 0, width: 1000, height: 800), frame: Box(x: 0, y: 0, width: 1000, height: 800))
         var config = Config()
         config.panel.apps = [Config.PanelAppConfig(ownerName: "self-test")]
-        let delegate = DaemonDelegate(load: ConfigLoad(config: config), configPath: "")
-        delegate.engine.store.replaceMonitorsPreservingContexts([monitor])
-        delegate.engine.catalog.register(Self.isolatedRecord(WindowId(10), on: monitor, space: 7))
-        delegate.engine.panel = Engine.PanelState(windows: [0: WindowId(10)], selected: 0, open: true)
-        delegate.engine.focusedWindowID = WindowId(10)
-        let host = PluginHostHandle(engine: delegate.engine, owner: "self-test")
+        let fixture = RegionKernelFixture(monitors: [monitor], config: config)
+        let controller = fixture.panel()
+        fixture.replaceMonitorsPreservingContexts([monitor])
+        fixture.register(Self.isolatedRecord(WindowId(10), on: monitor, space: 7))
+        controller.panel = Engine.PanelState(windows: [0: WindowId(10)], selected: 0, open: true)
+        fixture.focusedWindowID = WindowId(10)
+        let host = fixture.host
         check(host.reservedRegionMonitor(window: WindowId(10), at: nil) == monitor.id,
               "a focused panel window reports its monitor as the reserved region")
-        delegate.engine.focusedWindowID = nil
+        fixture.focusedWindowID = nil
         check(host.reservedRegionMonitor(window: nil, at: nil) == nil, "no panel focus and no pointer report no region")
-        let dock = delegate.engine.panelFrame(for: monitor)
+        let dock = controller.panelFrame(for: monitor)
         check(host.reservedRegionMonitor(window: nil, at: Point(x: dock.x + dock.width / 2, y: dock.y + dock.height / 2)) == monitor.id,
               "the pointer over the dock reports its monitor as the reserved region")
         check(host.reservedRegionMonitor(window: nil, at: Point(x: 300, y: 700)) == nil,
               "the pointer over the columns reports no region")
         for (action, expected) in [(FillAction.off, false), (.on, true), (.on, true), (.off, false), (.off, false)] {
             host.setReservedRegionFill(action, on: monitor.id)
-            check(delegate.engine.panelMaximized == expected, "reserved region fill \(action) sets, rather than toggles, its state")
+            check(controller.panelMaximized == expected, "reserved region fill \(action) sets, rather than toggles, its state")
         }
-        let before = delegate.engine.panelMaximized
+        let before = controller.panelMaximized
         host.setReservedRegionFill(.toggle, on: monitor.id + 1)
-        check(delegate.engine.panelMaximized == before, "a fill on a monitor without the dock changes nothing")
+        check(controller.panelMaximized == before, "a fill on a monitor without the dock changes nothing")
     }
 
     mutating func panelMaximizeCoversTiling() {
@@ -3591,13 +3698,14 @@ extension SelfTest {
             Config.PanelAppConfig(ownerName: "Vivaldi"),
             Config.PanelAppConfig(ownerName: "kitty", titleContains: "overflow-panel"),
         ]
-        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        let fixture = RegionKernelFixture(monitors: [monitor], config: config)
+        let controller = fixture.panel()
         let element = AXUIElementCreateSystemWide()
         for (id, owner, title) in [
             (WindowId(10), "Vivaldi", ""),
             (WindowId(21), "kitty", "overflow-panel second"),
         ] {
-            engine.catalog.register(
+            fixture.register(
                 WindowRecord(
                     windowID: id,
                     pid: 111,
@@ -3610,38 +3718,38 @@ extension SelfTest {
                 )
             )
         }
-        _ = engine.setPanel(.on)
-        check(engine.panelSelectedWindow() == WindowId(10), "slot 0 shows")
+        _ = controller.setPanel(.on)
+        check(controller.panelSelectedWindow() == WindowId(10), "slot 0 shows")
         check(
-            near(engine.tilingArea(for: monitor).width, 1000 - 16 - 300 - 8),
+            near(fixture.tilingArea(for: monitor).width, 1000 - 16 - 300 - 8),
             "open dock reserves its strip"
         )
 
-        engine.togglePanelMaximize()
-        check(engine.panelMaximized, "toggle maximizes the shown panel window")
-        let full = engine.tilingArea(for: monitor)
+        controller.togglePanelMaximize()
+        check(controller.panelMaximized, "toggle maximizes the shown panel window")
+        let full = fixture.tilingArea(for: monitor)
         check(
             near(full.width, 1000 - 16) && near(full.x, 8),
             "maximized panel reserves nothing (tiling area expands underneath)"
         )
-        let frame = engine.lastApplied[WindowId(10)]
+        let frame = fixture.lastAppliedFrame(of: WindowId(10))
         check(
             frame != nil && near(frame!.x, 8) && near(frame!.width, 1000 - 16),
             "the maximized panel covers the whole outer-gap-inset work area"
         )
 
-        engine.togglePanelMaximize()
+        controller.togglePanelMaximize()
         check(
-            near(engine.tilingArea(for: monitor).width, 1000 - 16 - 300 - 8),
+            near(fixture.tilingArea(for: monitor).width, 1000 - 16 - 300 - 8),
             "unmaximize restores the reservation"
         )
-        let docked = engine.lastApplied[WindowId(10)]
+        let docked = fixture.lastAppliedFrame(of: WindowId(10))
         check(
             docked != nil && near(docked!.x, 1000 - 8 - 300),
             "unmaximize re-glues the window to the dock box"
         )
 
-        engine.togglePanelMaximize()
+        controller.togglePanelMaximize()
         let witness = WindowRecord(
             windowID: WindowId(31),
             pid: 333,
@@ -3652,209 +3760,28 @@ extension SelfTest {
             classification: .tiled,
             frame: Box(x: 8, y: 8, width: 700, height: 784)
         )
-        engine.catalog.register(witness)
-        let witnessWorkspace = engine.store.workspaces(for: monitor.id)[0]
+        fixture.register(witness)
+        let witnessWorkspace = fixture.workspaces(for: monitor.id)[0]
         Model.insert(&witnessWorkspace.state, WindowId(31), nil, policy: LayoutPolicy(visibleColumns: 2))
-        engine.relayout(monitor: monitor, animated: false)
-        let maximizedWitness = engine.lastApplied[WindowId(31)]
+        fixture.relayout(monitor, animated: false)
+        let maximizedWitness = fixture.lastAppliedFrame(of: WindowId(31))
         check(
             maximizedWitness != nil && near(maximizedWitness!.width, 1000 - 16),
             "the tiled witness spans the maximize-expanded tiling area"
         )
-        engine.cyclePanel(1)
+        controller.cyclePanel(1)
         check(
-            !engine.panelMaximized,
+            !controller.panelMaximized,
             "switching slots clears the panel maximize"
         )
         check(
-            near(engine.tilingArea(for: monitor).width, 1000 - 16 - 300 - 8),
+            near(fixture.tilingArea(for: monitor).width, 1000 - 16 - 300 - 8),
             "after the slot switch the new window docks at the reserved strip"
         )
-        let cycledWitness = engine.lastApplied[WindowId(31)]
+        let cycledWitness = fixture.lastAppliedFrame(of: WindowId(31))
         check(
             cycledWitness != nil && near(cycledWitness!.width, 1000 - 16 - 300 - 8),
             "cycling off a maximized panel republishes the tiled frames at the reserved width immediately"
-        )
-    }
-
-    mutating func panelFocusIsNotStolen() {
-        FocusController.livenessCheck = { _ in true }
-        defer {
-            AXKernel.queue.sync {}
-            AXKernel.lane(for: 111).sync {}
-            FocusController.livenessCheck = { NSRunningApplication(processIdentifier: $0) != nil }
-        }
-        let monitor = MonitorInfo(
-            id: 1,
-            workArea: Box(x: 0, y: 0, width: 1000, height: 800),
-            frame: Box(x: 0, y: 0, width: 1000, height: 800)
-        )
-        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
-        let element = AXUIElementCreateSystemWide()
-        engine.catalog.register(
-            WindowRecord(
-                windowID: WindowId(10),
-                pid: 111,
-                element: element,
-                appElement: element,
-                ownerName: "Vivaldi",
-                title: "",
-                classification: .tiled,
-                frame: Box(x: 0, y: 0, width: 100, height: 100)
-            )
-        )
-        engine.catalog.register(
-            WindowRecord(
-                windowID: WindowId(99),
-                pid: 111,
-                element: element,
-                appElement: element,
-                ownerName: "Vivaldi",
-                title: "",
-                classification: .tiled,
-                frame: Box(x: 660, y: 8, width: 332, height: 784)
-            )
-        )
-        let workspace = engine.store.workspaces(for: monitor.id)[0]
-        Model.insert(&workspace.state, WindowId(10), nil, policy: engine.modelPolicy())
-        engine.panel = Engine.PanelState(windows: [0: WindowId(99)], selected: 0, open: true)
-
-        _ = engine.requestFocus(WindowId(10))
-        engine.acknowledgeFocusReport(WindowId(99), acknowledgeWorkspace: true, reveal: false)
-        check(
-            engine.focusedWindowID == WindowId(99),
-            "a focus report naming the docked window is never an activation echo"
-        )
-
-        engine.focusedWindowID = WindowId(10)
-        let panelSurfaces = [
-            AXKernel.ScreenSurface(
-                id: WindowId(100), pid: 111, layer: 101,
-                frame: Box(x: 850, y: 300, width: 140, height: 200)
-            ),
-            AXKernel.ScreenSurface(
-                id: WindowId(99), pid: 111, layer: 0,
-                frame: Box(x: 660, y: 8, width: 332, height: 784)
-            ),
-        ]
-        engine.focusWindow(at: Point(x: 900, y: 400), surfaces: { panelSurfaces })
-        check(
-            engine.focusedWindowID == WindowId(10),
-            "follow-mouse over a panel popup does not focus the dock underneath"
-        )
-
-        let record = engine.catalog.records[WindowId(10)]!
-        let lane = AXKernel.lane(for: record.pid)
-        var coalescedWrites = 0
-        AXKernel.queue.sync {
-            FocusController.focusAsync(record, raise: true, apply: { _, _ in coalescedWrites += 1 })
-            engine.focusArbiter.noteUserInteraction()
-        }
-        AXKernel.queue.sync {}
-        lane.sync {}
-        check(coalescedWrites == 0, "mouse-down cancels focus before the coalescing hop")
-
-        for cancel in [false, true, false] {
-            var writes = 0
-            lane.sync {
-                AXKernel.queue.sync {
-                    FocusController.focusAsync(record, raise: true, apply: { _, _ in writes += 1 })
-                }
-                AXKernel.queue.sync {}
-                if cancel { engine.focusArbiter.noteUserInteraction() }
-            }
-            lane.sync {}
-            check(
-                writes == (cancel ? 0 : 1),
-                cancel
-                    ? "mouse-down cancels focus already queued on the PID lane"
-                    : "focus without an intervening click reaches the PID lane writer"
-            )
-        }
-
-        engine.focusedWindowID = WindowId(10)
-        engine.focusWindow(at: Point(x: 900, y: 400), surfaces: { Array(panelSurfaces.dropFirst()) })
-        check(
-            engine.focusedWindowID == WindowId(99),
-            "pointer over the dock focuses the docked window"
-        )
-        engine.focusWindow(at: Point(x: 900, y: 400), surfaces: { Array(panelSurfaces.dropFirst()) })
-        check(
-            engine.focusedWindowID == WindowId(99),
-            "pointer over the dock is idempotent once the dock holds focus"
-        )
-
-        check(
-            Engine.panFocusTarget(
-                focused: engine.focusedWindowID,
-                visibleOrder: [WindowId(10)],
-                pageAnchor: WindowId(10),
-                focusedIsPanel: engine.isPanelWindow(engine.focusedWindowID ?? WindowId(0))
-            ) == nil,
-            "the pan focus handoff keeps the docked panel focused"
-        )
-
-        check(
-            engine.panelContains(Point(x: 900, y: 400)),
-            "panelContains matches the dock frame of the shown window"
-        )
-        check(
-            !engine.panelContains(Point(x: 100, y: 100)),
-            "panelContains excludes the tiling area"
-        )
-        engine.panel?.open = false
-        check(
-            !engine.panelContains(Point(x: 900, y: 400)),
-            "a closed panel owns no pointer area"
-        )
-        engine.panel?.open = true
-        check(
-            Engine.shouldAdoptFrontmostFocus(
-                id: WindowId(99), currentFocus: WindowId(10), known: true, assigned: false, isPanel: true
-            ),
-            "frontmost heal adopts the docked window (no assignment, no focus event when already key)"
-        )
-        check(
-            !Engine.shouldAdoptFrontmostFocus(
-                id: WindowId(99), currentFocus: WindowId(99), known: true, assigned: false, isPanel: true
-            ),
-            "frontmost heal is a no-op when the dock already holds focus"
-        )
-        check(
-            !Engine.shouldAdoptFrontmostFocus(
-                id: WindowId(77), currentFocus: WindowId(10), known: true, assigned: false, isPanel: false
-            ),
-            "frontmost heal still refuses unassigned non-panel windows"
-        )
-
-        check(
-            Engine.shouldProbeFrontmostFocus(focused: nil, focusedPid: nil, frontmostPid: 501),
-            "a nil focus model always probes"
-        )
-        check(
-            !Engine.shouldProbeFrontmostFocus(focused: WindowId(10), focusedPid: 501, frontmostPid: 501),
-            "agreement with the frontmost app skips the probe"
-        )
-        check(
-            Engine.shouldProbeFrontmostFocus(focused: WindowId(10), focusedPid: 502, frontmostPid: 501),
-            "a different app in front probes"
-        )
-        check(
-            Engine.shouldProbeFrontmostFocus(focused: WindowId(10), focusedPid: nil, frontmostPid: 501),
-            "a focused record that vanished probes"
-        )
-
-        check(
-            FocusController.needsMainFallback(reported: WindowId(10), target: WindowId(11)),
-            "a key window the app did not adopt falls back to AXMain"
-        )
-        check(
-            !FocusController.needsMainFallback(reported: WindowId(11), target: WindowId(11)),
-            "an adopted key window skips the AXMain fallback"
-        )
-        check(
-            FocusController.needsMainFallback(reported: nil, target: WindowId(11)),
-            "an app that reports no key window falls back to AXMain"
         )
     }
 
@@ -3864,18 +3791,268 @@ extension SelfTest {
             workArea: Box(x: 0, y: 0, width: 1000, height: 800),
             frame: Box(x: 0, y: 0, width: 1000, height: 800)
         )
-        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
-        let workspace = engine.store.workspaces(for: monitor.id)[0]
-        Model.insert(&workspace.state, WindowId(1), nil, policy: engine.modelPolicy())
-        engine.focusedWindowID = WindowId(1)
-        engine.panel = Engine.PanelState(windows: [0: WindowId(99)], selected: 0, open: true)
-        engine.focusedWindowID = WindowId(99)
+        let fixture = RegionKernelFixture(monitors: [monitor], config: Config())
+        let controller = fixture.panel()
+        let workspace = fixture.workspaces(for: monitor.id)[0]
+        Model.insert(&workspace.state, WindowId(1), nil, policy: fixture.modelPolicy())
+        fixture.focusedWindowID = WindowId(1)
+        controller.panel = Engine.PanelState(windows: [0: WindowId(99)], selected: 0, open: true)
+        fixture.focusedWindowID = WindowId(99)
 
-        let snapshot = engine.snapshotForPersistence()
+        let snapshot = fixture.snapshotForPersistence()
         check(
             snapshot.focusedWindowID == nil,
             "the docked window is dropped from snapshot focus (outside the membership graph)"
         )
         check(StatePersistence.isValid(snapshot), "snapshot with panel focus stays valid")
+    }
+
+    /// A window another plugin holds is no candidate for the dock, though its slot is free.
+    mutating func panelDoesNotAdoptAClaimedWindow() {
+        let monitor = panelSuiteDisplay(927, x: 927_000)
+        var config = Config()
+        config.panel.apps = [Config.PanelAppConfig(ownerName: "Vivaldi")]
+        let fixture = RegionKernelFixture(monitors: [monitor], config: config)
+        let controller = fixture.panel()
+        fixture.activeSpaceID = 7
+        fixture.spaceOfDisplay = [monitor.id: 7]
+        let dock = panelSuiteRecord(WindowId(927_001), on: monitor, space: 7, owner: "Vivaldi")
+        fixture.register(dock)
+        check(controller.canAdoptPanel(dock), "fixture: an unclaimed window is a candidate")
+        fixture.claimFloatingWindow(dock.windowID, owner: "caps-overlay")
+        check(!controller.canAdoptPanel(dock), "the panel does not adopt a claimed window")
+        fixture.releaseFloatingWindow(dock.windowID, owner: "caps-overlay")
+        check(controller.canAdoptPanel(dock), "released, the window is a candidate again")
+    }
+
+    /// The follow-mouse memo is keyed by what the owner answers: a recovery or a pending
+    /// launch in flight changes the key, so the mouse is asked again.
+    mutating func panelRecoveryAgesTheFollowMouseKey() {
+        let fixture = RegionKernelFixture(config: Config())
+        let controller = fixture.panel()
+        let base = fixture.region.regionFocusKey
+        controller.panelContentSince = 1
+        let recovering = fixture.region.regionFocusKey
+        check(
+            recovering != base,
+            "follow-mouse memo: panel recovery in flight invalidates the key"
+        )
+        controller.panelContentSince = nil
+        controller.panelLaunchPending = true
+        check(
+            fixture.region.regionFocusKey != base && fixture.region.regionFocusKey != recovering,
+            "follow-mouse memo: panel launch pending invalidates the key on its own"
+        )
+    }
+
+    /// The daemon's exit gives a closed panel's window its place instead of its parked frame.
+    mutating func panelShutdownUnparksItsWindows() {
+        let monitor = panelSuiteDisplay(1, x: 0)
+        var config = Config()
+        config.panel.apps = [Config.PanelAppConfig(ownerName: "Vivaldi")]
+        let fixture = RegionKernelFixture(monitors: [monitor], config: config)
+        let controller = fixture.panel()
+        let dock = panelSuiteRecord(
+            WindowId(996_001), on: monitor, owner: "Vivaldi",
+            frame: Box(x: monitor.frame.x + 742, y: 8, width: 250, height: 784), pid: 111)
+        fixture.register(dock)
+        check(controller.adoptPanelWindowsIfVacant(), "fixture: the dock adopts its window")
+        _ = controller.setPanel(.off)
+        check(fixture.isParked(dock.windowID), "fixture: the closed panel's window is parked")
+        fixture.shutdownRestore()
+        let restored = fixture.lastAppliedFrame(of: dock.windowID) ?? Box()
+        check(
+            !fixture.isParked(dock.windowID)
+                && restored == restored.clamped(into: monitor.frame) && restored.width > 1,
+            "shutdown gives a closed panel's window its place on the display (got \(restored))"
+        )
+    }
+
+    /// A Space the owner never archived a width for hands the display back to the configured
+    /// width.
+    mutating func panelWidthReturnsToTheConfiguredOne() {
+        let monitor = panelSuiteDisplay(901, x: 100_000)
+        var config = Config()
+        config.panel.widthFraction = 0.25
+        config.panel.apps = []
+        let fixture = RegionKernelFixture(monitors: [monitor], config: config)
+        let controller = fixture.panel()
+        fixture.activeSpaceID = 7
+        fixture.spaceOfDisplay = [monitor.id: 7]
+
+        fixture.commitSpaceChange(to: 8, on: monitor.id)
+        controller.panelWidthsByDisplay[monitor.display] = 600
+        check(near(controller.panelWidth(for: monitor), 600), "fixture: the new Space carries a saved dock width")
+
+        fixture.commitSpaceChange(to: 7, on: monitor.id)
+        check(
+            near(controller.panelWidth(for: monitor), 250),
+            "returning to a Space with no saved width clears the display's saved width"
+        )
+    }
+
+    /// Docking stamps the window with the Space of the dock's display, not the focused one.
+    mutating func panelUsesDockDisplaySpace() {
+        let primary = panelSuiteDisplay(901, x: 0)
+        let secondary = panelSuiteDisplay(902, x: 1000)
+        var config = Config()
+        config.panel.apps = [Config.PanelAppConfig(ownerName: "Vivaldi")]
+        let fixture = RegionKernelFixture(monitors: [primary, secondary], config: config)
+        let controller = fixture.panel()
+        fixture.activeSpaceID = 8
+        fixture.spaceOfDisplay = [primary.id: 7, secondary.id: 8]
+        let dock = panelSuiteRecord(
+            WindowId(991_041), on: primary, owner: "Vivaldi", frame: controller.panelFrame(for: primary), pid: 991_001)
+        fixture.register(dock)
+        _ = controller.adoptPanel(dock)
+        check(dock.spaceID == 7, "panel ownership is stamped with the dock display's Space even when another display holds focus")
+        check(fixture.belongsToActiveSpace(dock), "dock on the non-focused visible display remains writable")
+    }
+
+    /// A dock on the display its window occupies reserves nothing elsewhere, and never forges
+    /// a Space tag to dock.
+    mutating func panelAdmissionFollowsTheDockedWindowDisplay() {
+        let primary = panelSuiteDisplay(901, x: 0)
+        let secondary = panelSuiteDisplay(902, x: 1000)
+        var config = Config()
+        config.panel.apps = [Config.PanelAppConfig(ownerName: "Routing fixture", titleContains: "dedicated")]
+        let fixture = RegionKernelFixture(monitors: [primary, secondary], config: config)
+        let controller = fixture.panel()
+        fixture.activeSpaceID = 8
+        fixture.spaceOfDisplay = [primary.id: 7, secondary.id: 8]
+        fixture.readPointerLocation = { Point(x: 1200, y: 200) }
+        let record = panelSuiteRecord(
+            WindowId(992_141), on: secondary, space: 8, owner: "Routing fixture", title: "dedicated", pid: 992_001)
+        fixture.register(record)
+        check(fixture.belongsToActiveSpace(record), "secondary-display candidate is visible")
+        fixture.adopt(record)
+        check(controller.isPanelWindow(record.windowID), "the panel docks a window on the display that window occupies")
+        check(controller.panelMonitor()?.id == secondary.id, "the dock moves the panel to that display")
+        check(fixture.belongsToActiveSpace(record), "docked panel keeps candidate membership")
+        check(fixture.regionReservation?.monitor != primary.id, "docking on the secondary display reserves nothing on the primary")
+        check(record.spaceID == 8, "panel adoption never retags the window to pretend AX moved it between Spaces")
+        record.spaceID = nil
+        record.offScreen = false
+        fixture.spaceOfDisplay = [primary.id: 7]
+        check(!controller.adoptPanel(record) && record.spaceID == nil, "unlearned secondary Space cannot authorize a primary dock or forge the primary tag")
+        let target = fixture.admissionTarget(for: record)
+        check(target?.monitor.id == secondary.id && target?.space == nil, "own-display admission keeps unlearned membership unknown until observed")
+    }
+
+    /// A resize of the dock's window that the display's loss cancels writes the pre-gesture
+    /// width back, and the width follows its display to a new runtime id.
+    mutating func panelWidthSurvivesDisplayLoss() {
+        let a = MonitorInfo(
+            id: 901, workArea: Box(x: 100_000, y: 0, width: 1000, height: 800),
+            frame: Box(x: 100_000, y: 0, width: 1000, height: 800),
+            uuid: "00000000-0000-4000-8000-0000000A0A0A"
+        )
+        let b = MonitorInfo(
+            id: 902, workArea: Box(x: 101_000, y: 0, width: 1000, height: 800),
+            frame: Box(x: 101_000, y: 0, width: 1000, height: 800),
+            uuid: "00000000-0000-4000-8000-0000000B0B0B"
+        )
+        var config = Config()
+        config.innerGap = 8
+        config.outerGap = 8
+        config.panel.widthFraction = 0.25
+        config.panel.apps = [Config.PanelAppConfig(ownerName: "Vivaldi")]
+        let fixture = RegionKernelFixture(monitors: [a, b], config: config)
+        let controller = fixture.panel()
+        fixture.activeSpaceID = 7
+        fixture.spaceOfDisplay = [a.id: 7, b.id: 8]
+        let dock = panelSuiteRecord(
+            WindowId(992_201), on: a, owner: "Vivaldi",
+            frame: Box(x: a.frame.x + 742, y: 8, width: 250, height: 784), pid: 992_001)
+        fixture.register(dock)
+        check(controller.adoptPanelWindowsIfVacant(), "fixture: the dock adopts its window")
+        dock.frame = Box(x: a.frame.x + 392, y: 8, width: 600, height: 784)
+        controller.applyPanelUserResize(dock.windowID)
+        check(near(controller.panelWidth(for: a), 600), "fixture: the dock carries a saved width")
+
+        fixture.beginResize(dock.windowID)
+        dock.frame = Box(x: a.frame.x + 832, y: 8, width: 160, height: 784)
+        controller.previewPanelUserResize(dock.windowID)
+        check(near(controller.panelWidth(for: a), 160), "fixture: the live preview moves the saved width")
+
+        _ = fixture.updateDisplayContexts(to: [b])
+        check(!fixture.hasActiveDrags, "a lost display cancels the resize gesture")
+        check(
+            near(controller.panelWidth(for: a), 600),
+            "the cancelled resize writes the pre-gesture width back under the gesture display"
+        )
+
+        let returned = MonitorInfo(id: 911, workArea: a.workArea, frame: a.frame, uuid: a.uuid)
+        _ = fixture.updateDisplayContexts(to: [b, returned])
+        check(
+            near(controller.panelWidth(for: returned), 600),
+            "the restored width follows the display to its new runtime id"
+        )
+    }
+
+    /// A docked window whose frame never lands reports its give-up; destroying the window
+    /// forgets the record, frees the slot and drops the report.
+    mutating func deliveryPanelDestroyDropsGiveUp() {
+        let monitor = panelSuiteDisplay(913, x: 109_000)
+        let fixture = RegionKernelFixture(monitors: [monitor], config: Config())
+        let controller = fixture.panel()
+        fixture.activeSpaceID = 7
+        fixture.spaceOfDisplay = [monitor.id: 7]
+        let id: WindowId = 999_101
+        let record = panelSuiteRecord(id, on: monitor, space: 7, pid: 999_100)
+        fixture.register(record)
+        controller.panel = Engine.PanelState(windows: [0: id], selected: 0, open: true)
+
+        fixture.relayout(monitor, animated: false)
+        let deadline = Date().addingTimeInterval(3)
+        while Date() < deadline, fixture.gaveUpWrites != [id] {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.005))
+        }
+        check(
+            fixture.gaveUpWrites == [id],
+            "a docked window whose frame never lands reports its give-up"
+        )
+
+        controller.panelWindowDestroyed(id)
+        check(
+            fixture.record(id) == nil && controller.panel?.windows[0] == nil,
+            "the dock destroy path forgets the record and frees its slot"
+        )
+        check(
+            fixture.gaveUpWrites == [],
+            "destroying the docked window drops its give-up report"
+        )
+    }
+
+    /// The record going drops the give-up with it, so the rebuilt window starts clean.
+    mutating func deliveryRebuiltPanelWindowDropsGiveUp() {
+        let monitor = panelSuiteDisplay(914, x: 110_000)
+        let fixture = RegionKernelFixture(monitors: [monitor], config: Config())
+        let controller = fixture.panel()
+        fixture.activeSpaceID = 7
+        fixture.spaceOfDisplay = [monitor.id: 7]
+        let pid: pid_t = 999_200
+        let id: WindowId = 999_201
+        let record = panelSuiteRecord(id, on: monitor, space: 7, pid: pid)
+        fixture.register(record)
+        controller.panel = Engine.PanelState(windows: [0: id], selected: 0, open: true)
+
+        fixture.relayout(monitor, animated: false)
+        let deadline = Date().addingTimeInterval(3)
+        while Date() < deadline, fixture.gaveUpWrites != [id] {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.005))
+        }
+        check(
+            fixture.gaveUpWrites == [id],
+            "a rebuilt docked window's frame never lands and reports its give-up"
+        )
+
+        fixture.forgetRecord(id)
+        let rebuilt = panelSuiteRecord(id, on: monitor, space: 7, pid: pid)
+        fixture.register(rebuilt)
+        check(
+            controller.panel?.windows[0] == id && fixture.gaveUpWrites == [],
+            "the record forget drops the give-up with the record"
+        )
     }
 }

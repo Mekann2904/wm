@@ -1158,23 +1158,6 @@ extension SelfTest {
         )
     }
 
-    mutating func followMouseKeyIncludesPanelRecovery() {
-        let engine = Self.isolatedEngine(config: Config())
-        let base = engine.region.regionFocusKey
-        engine.panelContentSince = 1
-        let recovering = engine.region.regionFocusKey
-        check(
-            recovering != base,
-            "follow-mouse memo: panel recovery in flight invalidates the key"
-        )
-        engine.panelContentSince = nil
-        engine.panelLaunchPending = true
-        check(
-            engine.region.regionFocusKey != base && engine.region.regionFocusKey != recovering,
-            "follow-mouse memo: panel launch pending invalidates the key on its own"
-        )
-    }
-
     mutating func surfaceDeltaAddsUnknownAndEvictsMissing() {
         let pid: pid_t = 42
         func snap(_ id: WindowId) -> AXKernel.CGWindowSnapshot {
@@ -1728,8 +1711,9 @@ extension SelfTest {
         let dockedRecord = windowRecord(docked, title: "overflow-panel second")
         engine.catalog.register(dockedRecord)
         check(
-            engine.adoptPanel(dockedRecord),
-            "sweep fixture: the dock slot takes its marked window"
+            Self.claimScriptedRegion(engine, 
+                monitor: monitor.id, width: 250, selected: docked, windows: [docked]) != nil,
+            "sweep fixture: the region's owner takes its marked window"
         )
         let reused = windowRecord(held, title: "overflow-panel second")
         engine.catalog.register(reused)
@@ -2156,40 +2140,6 @@ extension SelfTest {
             restored == saved.clamped(into: area)
                 && !engine.parker.isParked(restored, monitors: engine.store.monitors),
             "shutdown brings a parked float back to the frame its workspace saved, not to the park corner pushed into the area (got \(restored))"
-        )
-    }
-
-    mutating func shutdownUnparksThePanelWindows() {
-        let monitor = MonitorInfo(
-            id: 1,
-            workArea: Box(x: 0, y: 0, width: 1000, height: 800),
-            frame: Box(x: 0, y: 0, width: 1000, height: 800)
-        )
-        var config = Config()
-        config.panel.apps = [
-            Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
-        ]
-        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
-        engine.stateWriter = StateWriter { _ in true }
-        let element = AXUIElementCreateSystemWide()
-        let dock = WindowRecord(
-            windowID: WindowId(996_001), pid: 111, element: element, appElement: element,
-            ownerName: "Vivaldi", title: "", classification: .tiled,
-            frame: Box(x: 742, y: 8, width: 250, height: 784)
-        )
-        engine.catalog.register(dock)
-        check(engine.adoptPanelWindowsIfVacant(), "fixture: the dock adopts its window")
-        _ = engine.setPanel(.off)
-        check(
-            engine.parker.isParked(engine.lastApplied[dock.windowID] ?? Box(), monitors: engine.store.monitors),
-            "fixture: the closed panel's window is parked"
-        )
-        engine.shutdownRestore()
-        let restored = engine.lastApplied[dock.windowID] ?? Box()
-        check(
-            !engine.parker.isParked(restored, monitors: engine.store.monitors)
-                && restored == restored.clamped(into: monitor.frame) && restored.width > 1,
-            "shutdown gives a closed panel's window its place on the display (got \(restored))"
         )
     }
 

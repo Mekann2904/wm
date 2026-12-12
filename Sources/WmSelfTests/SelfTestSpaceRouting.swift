@@ -116,37 +116,11 @@ extension SelfTest {
         FocusController.cancelPendingFocus()
     }
 
-    mutating func panelAdmissionFollowsTheDockedWindowDisplay() {
-        let primary = MonitorInfo(id: 901, workArea: Box(x: 0, y: 0, width: 1000, height: 800), frame: Box(x: 0, y: 0, width: 1000, height: 800))
-        let secondary = MonitorInfo(id: 902, workArea: Box(x: 1000, y: 0, width: 1000, height: 800), frame: Box(x: 1000, y: 0, width: 1000, height: 800))
-        var config = Config()
-        config.panel.apps = [Config.PanelAppConfig(ownerName: "Routing fixture", titleContains: "dedicated")]
-        let engine = Self.isolatedEngine(config: config, monitors: [primary, secondary])
-        engine.activeSpaceID = 8
-        engine.spaceOfDisplay = [primary.id: 7, secondary.id: 8]
-        engine.readPointerLocation = { Point(x: 1200, y: 200) }
-        let record = Self.routingRecord(992_141, monitor: secondary, space: 8)
-        record.title = "dedicated"
-        engine.catalog.register(record)
-        check(engine.belongsToActiveSpace(record), "secondary-display candidate is visible")
-        engine.adoptCreatedWindow(record)
-        check(engine.isPanelWindow(record.windowID), "the panel docks a window on the display that window occupies")
-        check(engine.panelMonitor()?.id == secondary.id, "the dock moves the panel to that display")
-        check(engine.belongsToActiveSpace(record), "docked panel keeps candidate membership")
-        check(!engine.panelReservesWidth(on: primary), "docking on the secondary display reserves nothing on the primary")
-        check(record.spaceID == 8, "panel adoption never retags the window to pretend AX moved it between Spaces")
-        record.spaceID = nil
-        record.offScreen = false
-        engine.spaceOfDisplay = [primary.id: 7]
-        check(!engine.adoptPanel(record) && record.spaceID == nil, "unlearned secondary Space cannot authorize a primary dock or forge the primary tag")
-        let target = engine.admissionTarget(for: record)
-        check(target?.monitor.id == secondary.id && target?.space == nil, "own-display admission keeps unlearned membership unknown until observed")
-    }
-
     mutating func nativeSpaceCancelsGestureOrigins() {
         let monitor = MonitorInfo(id: 901, workArea: Box(x: 100_000, y: 0, width: 1000, height: 800), frame: Box(x: 100_000, y: 0, width: 1000, height: 800))
         for resize in [false, true] {
             let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+            _ = Self.claimScriptedRegion(engine, monitor: monitor.id, width: 250, open: false)
             engine.activeSpaceID = 7
             engine.spaceOfDisplay = [monitor.id: 7]
             let record = Self.routingRecord(992_151, monitor: monitor, space: 7)
@@ -154,11 +128,11 @@ extension SelfTest {
             let source = engine.store.activeWorkspace(for: monitor.id)!
             source.state = WorkspaceState(columns: [[record.windowID]], focused: record.windowID)
             let original = source.state
-            engine.panelWidthsByDisplay[monitor.display] = 300
+            Self.scriptedRegion(of: engine).widthsByDisplay[monitor.display] = 300
             if resize { engine.changes.beginResize(record.windowID) }
             else { engine.changes.beginDrag(record.windowID) }
             source.state.columns = []
-            engine.panelWidthsByDisplay[monitor.display] = 160
+            Self.scriptedRegion(of: engine).widthsByDisplay[monitor.display] = 160
             engine.commitSpaceChange(to: 8, on: monitor.id)
             check(!engine.changes.hasActiveDrags, "native switch cancels armed drag and resize state")
             check(source.state == original, "hibernation restores the gesture's origin before saving it")
@@ -168,7 +142,7 @@ extension SelfTest {
             check(incoming.state.viewport == 42, "late gesture cancellation cannot restore outgoing state into incoming workspace")
             engine.commitSpaceChange(to: 7, on: monitor.id)
             check(engine.store.activeWorkspace(for: monitor.id) === source && source.state == original, "return restores a complete model, not a lifted-out preview")
-            if resize { check(engine.panelWidthsByDisplay[monitor.display] == 300, "resize cancellation restores context-owned panel width") }
+            if resize { check(Self.scriptedRegion(of: engine).widthsByDisplay[monitor.display] == 300, "resize cancellation restores the width archived with the context") }
         }
     }
 
@@ -189,62 +163,6 @@ extension SelfTest {
         check(engine.store.activeWorkspace(for: second.id) === source && source.state.columns.isEmpty, "another display's live preview remains untouched")
         engine.changes.cancelContext(on: second.id)
         check(source.state.columns == [[record.windowID]], "remaining gesture still restores its own workspace")
-    }
-
-    mutating func displayLossRestoresTheResizeOriginsDisplayWidth() {
-        let a = MonitorInfo(
-            id: 901, workArea: Box(x: 100_000, y: 0, width: 1000, height: 800),
-            frame: Box(x: 100_000, y: 0, width: 1000, height: 800),
-            uuid: "00000000-0000-4000-8000-0000000A0A0A"
-        )
-        let b = MonitorInfo(
-            id: 902, workArea: Box(x: 101_000, y: 0, width: 1000, height: 800),
-            frame: Box(x: 101_000, y: 0, width: 1000, height: 800),
-            uuid: "00000000-0000-4000-8000-0000000B0B0B"
-        )
-        var config = Config()
-        config.innerGap = 8
-        config.outerGap = 8
-        config.panel.widthFraction = 0.25
-        config.panel.apps = [
-            Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
-        ]
-        let engine = Self.isolatedEngine(config: config, monitors: [a, b])
-        engine.activeSpaceID = 7
-        engine.spaceOfDisplay = [a.id: 7, b.id: 8]
-        engine.stateWriter = StateWriter { _ in true }
-        let element = AXUIElementCreateSystemWide()
-        let dock = WindowRecord(
-            windowID: 992_201, pid: 992_001, element: element, appElement: element,
-            ownerName: "Vivaldi", title: "", classification: .tiled,
-            frame: Box(x: a.frame.x + 742, y: 8, width: 250, height: 784)
-        )
-        engine.catalog.register(dock)
-        check(engine.adoptPanelWindowsIfVacant(), "fixture: the dock adopts its window")
-        dock.frame = Box(x: a.frame.x + 392, y: 8, width: 600, height: 784)
-        engine.applyPanelUserResize(dock.windowID)
-        check(near(engine.panelWidth(for: a), 600), "fixture: the dock carries a saved width")
-
-        engine.changes.beginResize(dock.windowID)
-        dock.frame = Box(x: a.frame.x + 832, y: 8, width: 160, height: 784)
-        engine.previewPanelUserResize(dock.windowID)
-        check(near(engine.panelWidth(for: a), 160), "fixture: the live preview moves the saved width")
-
-        _ = engine.updateDisplayContexts(to: [b])
-        check(!engine.changes.hasActiveDrags, "a lost display cancels the resize gesture")
-        check(
-            near(engine.panelWidth(for: a), 600),
-            "the cancelled resize writes the pre-gesture width back under the gesture display"
-        )
-
-        let returned = MonitorInfo(id: 911, workArea: a.workArea, frame: a.frame, uuid: a.uuid)
-        _ = engine.updateDisplayContexts(to: [b, returned])
-        check(
-            near(engine.panelWidth(for: returned), 600),
-            "the restored width follows the display to its new runtime id"
-        )
-
-        FocusController.cancelPendingFocus()
     }
 
     mutating func frameCancellationSuppressesLateResults() {

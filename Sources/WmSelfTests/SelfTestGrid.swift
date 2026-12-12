@@ -533,11 +533,14 @@ extension SelfTest {
         let docked = Self.isolatedRecord(968_003, on: monitor, space: 0)
         docked.offScreen = false
         engine.catalog.register(docked)
-        engine.panel = Engine.PanelState(windows: [0: docked.windowID], selected: 0, open: true)
+        let dockFrame = Box(
+            x: monitor.workArea.x + monitor.workArea.width - 250, y: monitor.workArea.y, width: 250,
+            height: monitor.workArea.height)
+        _ = Self.claimScriptedRegion(engine, 
+            monitor: monitor.id, width: 250, selected: docked.windowID, windows: [docked.windowID],
+            frame: dockFrame)
         engine.relayout(monitor: monitor, animated: false)
-        let overDock = Point(
-            x: engine.panelFrame(for: monitor).x + engine.panelFrame(for: monitor).width / 2,
-            y: 400)
+        let overDock = Point(x: dockFrame.x + dockFrame.width / 2, y: 400)
         _ = engine.requestFocus(968_001)
         check(
             engine.focusWindow(at: overDock, surfaces: { [] }) == nil

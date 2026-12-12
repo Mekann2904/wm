@@ -90,11 +90,14 @@ extension SelfTest {
             "solitary exit: ordinary publication returns verbatim"
         )
 
-        // A dock the build reserves shifts the tiling area the provider centers in.
-        config.panel.apps = [Config.PanelAppConfig()]
-        engine.config = config
-        engine.panel = Engine.PanelState(windows: [0: WindowId(99)], selected: 0, open: true)
-        check(engine.panelReservesWidth(on: monitor), "solitary setup: the open dock reserves tiling width")
+        // A region the owner reserves shifts the tiling area the provider centers in.
+        let region = Self.claimScriptedRegion(engine, 
+            monitor: monitor.id, width: 250, selected: WindowId(99), windows: [WindowId(99)])
+        check(region != nil, "solitary setup: the region's owner claims")
+        check(
+            engine.region.regionReservation?.monitor == monitor.id && engine.region.regionReservation?.reserves == true,
+            "solitary setup: the open region reserves tiling width"
+        )
         zen.pin = LayoutPin(window: 2, solitary: true, releasedByPan: true)
         let docked = engine.resolveTargetBoxes(monitor: monitor, workspaceIndex: 0)
         let dockArea = engine.tilingArea(for: monitor)
@@ -104,7 +107,7 @@ extension SelfTest {
             "solitary + dock: the provider sees the reserved tiling area, and may center in it or ignore it"
         )
         zen.pin = nil
-        engine.panel = nil
+        region?.reservation = nil
 
         zen.pin = LayoutPin(window: 2, solitary: true, releasedByPan: true)
         let lingering = StaticLayoutPins(precedence: 0)
@@ -232,7 +235,7 @@ extension SelfTest {
             "cover fixture: A's target sits on an inactive workspace"
         )
 
-        check(engine.slideCoverRegion(for: b) == nil, "fixture: no dock bounds B's frames")
+        check(engine.region.cover(of: b.workArea, on: b) == nil, "fixture: no region bounds B's frames")
         let framesBefore = engine.lastApplied
         engine.focusedWindowID = WindowId(1)
         check(engine.releaseSolitaryPins(), "the anywhere release ends both targets")

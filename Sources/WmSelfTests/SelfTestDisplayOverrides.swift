@@ -32,13 +32,17 @@ extension SelfTest {
         )
         dock.spaceID = 7
         engine.catalog.register(dock)
-        check(engine.adoptPanelWindowsIfVacant(), "fixture: the dock adopts its window")
         dock.frame = Box(x: 392, y: 8, width: 600, height: 784)
-        engine.applyPanelUserResize(dock.windowID)
+        check(
+            Self.claimScriptedRegion(engine, 
+                monitor: a.id, width: 600, selected: dock.windowID, windows: [dock.windowID]) != nil,
+            "fixture: the region's owner claims with its window"
+        )
+        Self.scriptedRegion(of: engine).widthsByDisplay[a.display] = 600
         engine.setColumns(.count(4), monitorID: a.id)
 
         check(engine.visibleColumns(on: a.id) == 4, "fixture: the density override is set")
-        check(near(engine.panelWidth(for: a), 600), "fixture: the dock width override is set")
+        check(near((Self.scriptedRegion(of: engine).widthsByDisplay[a.display] ?? 0), 600), "fixture: the region width override is set")
         return engine
     }
 
@@ -56,8 +60,8 @@ extension SelfTest {
             "density follows its display through a runtime id change"
         )
         check(
-            near(identityChange.panelWidth(for: renamed), 600),
-            "the dock width follows its display through a runtime id change"
+            near((Self.scriptedRegion(of: identityChange).widthsByDisplay[renamed.display] ?? 0), 600),
+            "the region width follows its display through a runtime id change"
         )
 
         let sameID = overridesEngine(a, b)
@@ -65,8 +69,8 @@ extension SelfTest {
         _ = sameID.updateDisplayContexts(to: [a, b])
         check(sameID.visibleColumns(on: a.id) == 4, "density survives an unplug and a same-id replug")
         check(
-            near(sameID.panelWidth(for: a), 600),
-            "the dock width survives an unplug and a same-id replug"
+            near((Self.scriptedRegion(of: sameID).widthsByDisplay[a.display] ?? 0), 600),
+            "the region width survives an unplug and a same-id replug"
         )
 
         let newID = overridesEngine(a, b)
@@ -77,8 +81,8 @@ extension SelfTest {
             "density survives an unplug and a new-id replug"
         )
         check(
-            near(newID.panelWidth(for: renamed), 600),
-            "the dock width survives an unplug and a new-id replug"
+            near((Self.scriptedRegion(of: newID).widthsByDisplay[renamed.display] ?? 0), 600),
+            "the region width survives an unplug and a new-id replug"
         )
 
         FocusController.cancelPendingFocus()
@@ -92,7 +96,7 @@ extension SelfTest {
         let b = overrideDisplay(902, uuid: "00000000-0000-4000-8000-0000000B0B0B", x: 1000)
         let engine = overridesEngine(a, b)
         check(engine.visibleColumns(on: a.id) == 4, "fixture: the UUID-less display carries a density")
-        check(near(engine.panelWidth(for: a), 600), "fixture: the UUID-less display carries a dock width")
+        check(near((Self.scriptedRegion(of: engine).widthsByDisplay[a.display] ?? 0), 600), "fixture: the UUID-less display carries a region width")
 
         let returned = MonitorInfo(id: 911, workArea: a.workArea, frame: a.frame, backingScale: 2)
         _ = engine.updateDisplayContexts(to: [b, returned])
@@ -101,8 +105,8 @@ extension SelfTest {
             "a UUID-less display's density does not survive an id reissue"
         )
         check(
-            near(engine.panelWidth(for: returned), 250),
-            "a UUID-less display's dock width does not survive an id reissue"
+            Self.scriptedRegion(of: engine).widthsByDisplay[returned.display] == nil,
+            "a UUID-less display's region width does not survive an id reissue"
         )
 
         FocusController.cancelPendingFocus()
@@ -142,8 +146,8 @@ extension SelfTest {
             "reclaim keeps the density of the display it returns to"
         )
         check(
-            near(engine.panelWidth(for: returned), 600),
-            "reclaim keeps the dock width of the display it returns to"
+            near((Self.scriptedRegion(of: engine).widthsByDisplay[returned.display] ?? 0), 600),
+            "reclaim keeps the region width of the display it returns to"
         )
 
         FocusController.cancelPendingFocus()

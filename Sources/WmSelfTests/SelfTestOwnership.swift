@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 @testable import WmCore
 
@@ -22,7 +23,6 @@ extension SelfTest {
         check(engine.isOwned(claimed.windowID), "a claim holds the window")
         check(engine.userPlacementTarget(for: claimed, to: monitor) == nil,
               "a claimed window is no target for a user's drag")
-        check(!engine.canAdoptPanel(claimed), "the panel does not adopt a claimed window")
         _ = engine.recoverUnassignedWindows()
         check(engine.tiledAssignment(of: claimed.windowID) == nil
             && engine.floatingAssignment(of: claimed.windowID) == nil,
@@ -37,25 +37,25 @@ extension SelfTest {
 
         let docked = Self.isolatedRecord(994_702, on: monitor, space: 7)
         engine.catalog.register(docked)
-        engine.panel = Engine.PanelState(windows: [0: docked.windowID], selected: 0, open: true)
-        check(engine.isOwned(docked.windowID), "the panel holds its window")
+        let region = Self.claimScriptedRegion(engine, 
+            monitor: monitor.id, width: 250, selected: docked.windowID, windows: [docked.windowID])
+        check(region != nil, "the region's owner claims for its window")
+        check(engine.isOwned(docked.windowID), "the region's owner holds its window")
         check(engine.userPlacementTarget(for: docked, to: monitor) == nil,
-              "a docked window is no target for a user's drag")
-        check(!engine.canAdoptPanel(docked),
-              "the panel does not adopt a window it already holds, though a slot is free")
+              "a region window is no target for a user's drag")
         engine.adoptCreatedWindow(docked)
         check(engine.tiledAssignment(of: docked.windowID) == nil
             && engine.floatingAssignment(of: docked.windowID) == nil,
-            "a docked window is not placed as a created window")
+            "a region window is not placed as a created window")
         docked.tilingMode = .userFloating
         engine.anchorFloatingWindow(docked)
         check(engine.floatingAssignment(of: docked.windowID) == nil,
-              "a docked window that turned floating is not anchored")
+              "a region window that turned floating is not anchored")
         _ = engine.recoverUnassignedWindows()
         check(engine.tiledAssignment(of: docked.windowID) == nil
             && engine.floatingAssignment(of: docked.windowID) == nil,
-            "recovery leaves a docked window where it is")
-        engine.panel = nil
+            "recovery leaves a region window where it is")
+        region?.windows = []
         engine.anchorFloatingWindow(docked)
         check(engine.floatingAssignment(of: docked.windowID) != nil,
               "undocked, the float is anchored")
@@ -157,5 +157,192 @@ extension SelfTest {
               "an extension that overrides nothing reserves nothing and owns no window")
         bare.relayoutAll(animated: false)
         check(fixture.tilingArea(for: monitor).width == full, "its asks still reach the kernel")
+    }
+    mutating func regionFocusIsNotStolen() {
+        FocusController.livenessCheck = { _ in true }
+        defer {
+            AXKernel.queue.sync {}
+            AXKernel.lane(for: 111).sync {}
+            FocusController.livenessCheck = { NSRunningApplication(processIdentifier: $0) != nil }
+        }
+        let monitor = MonitorInfo(
+            id: 1,
+            workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+            frame: Box(x: 0, y: 0, width: 1000, height: 800)
+        )
+        let fixture = RegionKernelFixture(monitors: [monitor], config: Config())
+        let element = AXUIElementCreateSystemWide()
+        fixture.register(
+            WindowRecord(
+                windowID: WindowId(10),
+                pid: 111,
+                element: element,
+                appElement: element,
+                ownerName: "Vivaldi",
+                title: "",
+                classification: .tiled,
+                frame: Box(x: 0, y: 0, width: 100, height: 100)
+            )
+        )
+        fixture.register(
+            WindowRecord(
+                windowID: WindowId(99),
+                pid: 111,
+                element: element,
+                appElement: element,
+                ownerName: "Vivaldi",
+                title: "",
+                classification: .tiled,
+                frame: Box(x: 660, y: 8, width: 332, height: 784)
+            )
+        )
+        let workspace = fixture.workspaces(for: monitor.id)[0]
+        Model.insert(&workspace.state, WindowId(10), nil, policy: fixture.modelPolicy())
+        let owner = ScriptedRegion()
+        owner.windows = [WindowId(99)]
+        owner.reservation = RegionReservation(
+            monitor: monitor.id, width: 332, open: true, reserves: true, maximized: false, selected: WindowId(99)
+        )
+        owner.frame = Box(x: 660, y: 8, width: 332, height: 784)
+        _ = fixture.claim(owner)
+
+        _ = fixture.requestFocus(WindowId(10))
+        fixture.acknowledgeFocusReport(WindowId(99), acknowledgeWorkspace: true, reveal: false)
+        check(
+            fixture.focusedWindowID == WindowId(99),
+            "a focus report naming the docked window is never an activation echo"
+        )
+
+        fixture.focusedWindowID = WindowId(10)
+        let panelSurfaces = [
+            AXKernel.ScreenSurface(
+                id: WindowId(100), pid: 111, layer: 101,
+                frame: Box(x: 850, y: 300, width: 140, height: 200)
+            ),
+            AXKernel.ScreenSurface(
+                id: WindowId(99), pid: 111, layer: 0,
+                frame: Box(x: 660, y: 8, width: 332, height: 784)
+            ),
+        ]
+        fixture.engine.focusWindow(at: Point(x: 900, y: 400), surfaces: { panelSurfaces })
+        check(
+            fixture.focusedWindowID == WindowId(10),
+            "follow-mouse over a panel popup does not focus the dock underneath"
+        )
+
+        let record = fixture.record(WindowId(10))!
+        let lane = AXKernel.lane(for: record.pid)
+        var coalescedWrites = 0
+        AXKernel.queue.sync {
+            FocusController.focusAsync(record, raise: true, apply: { _, _ in coalescedWrites += 1 })
+            fixture.noteUserInteraction()
+        }
+        AXKernel.queue.sync {}
+        lane.sync {}
+        check(coalescedWrites == 0, "mouse-down cancels focus before the coalescing hop")
+
+        for cancel in [false, true, false] {
+            var writes = 0
+            lane.sync {
+                AXKernel.queue.sync {
+                    FocusController.focusAsync(record, raise: true, apply: { _, _ in writes += 1 })
+                }
+                AXKernel.queue.sync {}
+                if cancel { fixture.noteUserInteraction() }
+            }
+            lane.sync {}
+            check(
+                writes == (cancel ? 0 : 1),
+                cancel
+                    ? "mouse-down cancels focus already queued on the PID lane"
+                    : "focus without an intervening click reaches the PID lane writer"
+            )
+        }
+
+        fixture.focusedWindowID = WindowId(10)
+        fixture.engine.focusWindow(at: Point(x: 900, y: 400), surfaces: { Array(panelSurfaces.dropFirst()) })
+        check(
+            fixture.focusedWindowID == WindowId(99),
+            "pointer over the dock focuses the docked window"
+        )
+        fixture.engine.focusWindow(at: Point(x: 900, y: 400), surfaces: { Array(panelSurfaces.dropFirst()) })
+        check(
+            fixture.focusedWindowID == WindowId(99),
+            "pointer over the dock is idempotent once the dock holds focus"
+        )
+
+        check(
+            Engine.panFocusTarget(
+                focused: fixture.focusedWindowID,
+                visibleOrder: [WindowId(10)],
+                pageAnchor: WindowId(10),
+                focusedIsPanel: owner.regionWindow(fixture.focusedWindowID ?? WindowId(0))
+            ) == nil,
+            "the pan focus handoff keeps the docked panel focused"
+        )
+
+        check(
+            fixture.region.regionContains(Point(x: 900, y: 400)),
+            "panelContains matches the dock frame of the shown window"
+        )
+        check(
+            !fixture.region.regionContains(Point(x: 100, y: 100)),
+            "panelContains excludes the tiling area"
+        )
+        let frame = owner.frame
+        owner.frame = nil
+        check(
+            !fixture.region.regionContains(Point(x: 900, y: 400)),
+            "a closed region owns no pointer area"
+        )
+        owner.frame = frame
+        check(
+            Engine.shouldAdoptFrontmostFocus(
+                id: WindowId(99), currentFocus: WindowId(10), known: true, assigned: false, isPanel: true
+            ),
+            "frontmost heal adopts the docked window (no assignment, no focus event when already key)"
+        )
+        check(
+            !Engine.shouldAdoptFrontmostFocus(
+                id: WindowId(99), currentFocus: WindowId(99), known: true, assigned: false, isPanel: true
+            ),
+            "frontmost heal is a no-op when the dock already holds focus"
+        )
+        check(
+            !Engine.shouldAdoptFrontmostFocus(
+                id: WindowId(77), currentFocus: WindowId(10), known: true, assigned: false, isPanel: false
+            ),
+            "frontmost heal still refuses unassigned non-panel windows"
+        )
+
+        check(
+            Engine.shouldProbeFrontmostFocus(focused: nil, focusedPid: nil, frontmostPid: 501),
+            "a nil focus model always probes"
+        )
+        check(
+            !Engine.shouldProbeFrontmostFocus(focused: WindowId(10), focusedPid: 501, frontmostPid: 501),
+            "agreement with the frontmost app skips the probe"
+        )
+        check(
+            Engine.shouldProbeFrontmostFocus(focused: WindowId(10), focusedPid: 502, frontmostPid: 501),
+            "a different app in front probes"
+        )
+        check(
+            Engine.shouldProbeFrontmostFocus(focused: WindowId(10), focusedPid: nil, frontmostPid: 501),
+            "a focused record that vanished probes"
+        )
+
+        check(
+            FocusController.needsMainFallback(reported: WindowId(10), target: WindowId(11)),
+            "a key window the app did not adopt falls back to AXMain"
+        )
+        check(
+            !FocusController.needsMainFallback(reported: WindowId(11), target: WindowId(11)),
+            "an adopted key window skips the AXMain fallback"
+        )
+        check(
+            FocusController.needsMainFallback(reported: nil, target: WindowId(11)),
+            "an app that reports no key window falls back to AXMain"
+        )
     }
 }

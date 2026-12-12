@@ -234,7 +234,8 @@ extension SelfTest {
 
         let dock = Self.isolatedRecord(997_873, on: a, space: 7)
         engine.catalog.register(dock)
-        engine.panel = Engine.PanelState(windows: [0: dock.windowID], selected: 0, open: true)
+        _ = Self.claimScriptedRegion(engine, 
+            monitor: a.id, width: 250, selected: dock.windowID, windows: [dock.windowID])
         engine.focusedWindowID = dock.windowID
         engine.focusArbiter.noteUserInteraction()
         check(

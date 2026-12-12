@@ -107,14 +107,17 @@ struct PanelTestConfig {
     }
 
     /// The configuration file that holds the panel's settings, as an installed one does: the
-    /// section under its alias, and one `[panel.app.<n>]` table per slot.
+    /// keys the tests set on the kernel, the section under its alias, and one `[panel.app.<n>]`
+    /// table per slot.
     var file: ConfigLoad {
         func quoted(_ text: String) -> String {
             "\"" + text.replacingOccurrences(of: "\\", with: "\\\\")
                 .replacingOccurrences(of: "\"", with: "\\\"")
                 .replacingOccurrences(of: "\n", with: "\\n") + "\""
         }
-        var text = "[panel]\nwidth-fraction = \(panel.widthFraction)\nwidth = \(panel.width)\n"
+        var text = "visible-columns = \(core.visibleColumns)\n[layout]\ninner-gap = \(core.innerGap)\n"
+            + "outer-gap = \(core.outerGap)\n[animation]\nduration-ms = \(core.animationDurationMs)\n"
+            + "[panel]\nwidth-fraction = \(panel.widthFraction)\nwidth = \(panel.width)\n"
         for (index, app) in panel.apps.enumerated() {
             text += "[panel.app.\(index + 1)]\nbundle-identifier = \(quoted(app.bundleIdentifier))\n"
                 + "owner-name = \(quoted(app.ownerName))\ntitle-contains = \(quoted(app.titleContains))\n"
@@ -4175,8 +4178,9 @@ func panelPluginClaimsTheRegion(_ test: inout SelfTest) {
     )
 }
 
-/// The panel reads its configuration through its source, so the kernel's notice of a reload
-/// finds it current: the slots are reconciled before the daemon tells the plugin itself.
+/// The panel reads the kernel's configuration through its source, so a reload finds it current,
+/// and the daemon's reload hands the plugin its own section before the kernel asks what it
+/// holds: a reload that leaves no slot ends the dock.
 func panelReloadFindsTheNewSlots(_ test: inout SelfTest) {
     let monitor = MonitorInfo(
         id: 1,
@@ -4212,6 +4216,18 @@ func panelReloadFindsTheNewSlots(_ test: inout SelfTest) {
         classification: .tiled, frame: Box(x: 660, y: 8, width: 332, height: 784)))
     test.check(controller.adoptPanelWindowsIfVacant(), "fixture: the marked window docks")
     test.check(fixture.regionReservation != nil, "fixture: the dock reserves its strip")
+
+    var wider = config([kitty])
+    wider.innerGap = 30
+    wider.outerGap = 2
+    _ = fixture.reload(wider.file, plugins: [("panel", feature, fixture.host)])
+    test.check(
+        controller.panelReservedWidth(for: monitor) == 330
+            && controller.panelFrame(for: monitor) == Box(x: 1000 - 2 - 300, y: 2, width: 300, height: 800 - 4)
+            && fixture.tilingArea(for: monitor).width == 1000 - 2 * 2 - 330,
+        "a reload that changes the kernel's gaps reaches the owner through its source: the reserved width and the dock frame move, and the layout beside the dock narrows (\(controller.panelReservedWidth(for: monitor)), \(controller.panelFrame(for: monitor)), tiling area \(fixture.tilingArea(for: monitor)))"
+    )
+    _ = fixture.reload(two.file, plugins: [("panel", feature, fixture.host)])
 
     let none = config([])
     let cursors = fixture.reload(none.file, plugins: [("panel", feature, fixture.host)])

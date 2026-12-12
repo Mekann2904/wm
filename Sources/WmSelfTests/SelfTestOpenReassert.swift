@@ -277,7 +277,6 @@ private func makeOpenReassertFixture(
     config.visibleColumns = 2
     config.innerGap = 5
     config.outerGap = 10
-    config.panel.apps = []
     let monitor = SelfTest.isolatedDisplay(monitorID, x: x)
     let engine = SelfTest.isolatedEngine(config: config, monitors: [monitor])
     engine.activeSpaceID = 7

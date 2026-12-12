@@ -623,7 +623,6 @@ extension SelfTest {
         }
         var config = Config()
         config.visibleColumns = 3
-        config.panel.widthFraction = 0.25
 
         let before = Self.isolatedEngine(config: config, monitors: [survivor, retired])
         before.nativeSpaceSession = session

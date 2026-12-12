@@ -824,6 +824,25 @@ final class Engine {
         ask(overlay)
     }
 
+    /// What a reload of the configuration does, in order: every plugin reads the new file
+    /// first, so that the kernel's own reload, which asks the region's owner what it holds
+    /// (`RegionExtension.settingsChanged()`), meets settings the owner has already read. Answers
+    /// each plugin's cursor, in the order of `plugins`.
+    public func reload(
+        _ load: ConfigLoad, plugins: [(name: String, plugin: any WmPlugin, host: any PluginHost)]
+    ) -> [PluginSettings] {
+        let settings = plugins.map { seat in
+            let cursor = load.settings(for: seat.name)
+            seat.plugin.reload(
+                context: PluginContext(
+                    config: load.config, host: seat.host, settings: cursor,
+                    stateDirectory: PluginContext.stateDirectory(for: seat.name)))
+            return cursor
+        }
+        reloadConfig(load.config)
+        return settings
+    }
+
     public func reloadConfig(_ newConfig: Config) {
         defer { commit(at: .command) }
         let columnsChanged = newConfig.visibleColumns != config.visibleColumns

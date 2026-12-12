@@ -35,7 +35,6 @@ extension SelfTest {
             frame: Box(x: 100_000, y: 0, width: 1000, height: 800)
         )
         var config = Config()
-        config.panel.apps = []
         let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
@@ -237,7 +236,6 @@ extension SelfTest {
             frame: Box(x: 1000, y: 0, width: 1000, height: 800)
         )
         var config = Config()
-        config.panel.apps = []
         let engine = Self.isolatedEngine(config: config, monitors: [primary, secondary])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [primary.id: 7, secondary.id: 8]
@@ -569,7 +567,6 @@ extension SelfTest {
             frame: Box(x: 0, y: 0, width: 1000, height: 800)
         )
         var config = Config()
-        config.panel.apps = []
         config.innerGap = 5
         config.outerGap = 10
         config.animationDurationMs = 400

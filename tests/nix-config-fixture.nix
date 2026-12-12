@@ -55,5 +55,8 @@
     { name = "a wrong type"; path = "core.visible-columns"; settings = { core.visible-columns = "x"; }; }
     { name = "a key of the deleted kitty section"; path = "core.kitty"; settings = { core.kitty.command = "/x"; }; }
     { name = "a key of the deleted input section"; path = "core.input"; settings = { core.input.option-double-tap-argument = "--new-window"; }; }
+    { name = "the panel's width out of range under the plugin's own name"; path = "plugin.panel.width"; settings = { plugin.panel.width = 100; }; }
+    { name = "the panel's width out of range under its alias"; path = "core.panel.width"; settings = { core.panel.width = 100; }; }
+    { name = "an unknown key of a panel slot under the plugin's own name"; path = "plugin.panel.app.\"[definition 1-entry 1]\".bundel-identifier"; settings = { plugin.panel.app = [ { bundel-identifier = "x"; } ]; }; }
   ];
 }

@@ -9,7 +9,6 @@ extension SelfTest {
         config.visibleColumns = 1
         config.innerGap = 5
         config.outerGap = 10
-        config.panel.apps = []
 
         do {
             let monitor = Self.isolatedDisplay(930, x: 106_500)

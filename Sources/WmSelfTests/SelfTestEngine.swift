@@ -2145,7 +2145,6 @@ extension SelfTest {
             frame: Box(x: 0, y: 0, width: 1000, height: 800)
         )
         var config = Config()
-        config.panel.apps = []
         let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
@@ -2207,7 +2206,6 @@ extension SelfTest {
             frame: Box(x: 0, y: 0, width: 1000, height: 800)
         )
         var config = Config()
-        config.panel.apps = []
         let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         engine.stateWriter = StateWriter { _ in true }
         let element = AXUIElementCreateSystemWide()
@@ -2243,7 +2241,6 @@ extension SelfTest {
             frame: Box(x: 0, y: 0, width: 1000, height: 800)
         )
         var config = Config()
-        config.panel.apps = []
         var now: CFAbsoluteTime = 100
         let engine = Self.isolatedEngine(config: config, monitors: [monitor], clock: { now })
         engine.stateWriter = StateWriter { _ in true }

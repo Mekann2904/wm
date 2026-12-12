@@ -197,11 +197,11 @@ extension SelfTest {
             "a malformed line is reported and skipped"
         )
 
-        let misnamed = configIssues("[panel.app.]\nbundle-identifier = \"x\"\n[panel.app.a.b]\nbundle-identifier = \"y\"")
+        let misnamed = configIssues("[panel.app.]\nbundle-identifier = \"x\"")
         check(
-            misnamed.map(\.line) == [1, 3]
-                && misnamed.allSatisfy { $0.message.hasPrefix("wrongly named section") },
-            "a wrongly named panel app section is reported and skipped"
+            misnamed.map(\.line) == [1]
+                && misnamed.allSatisfy { $0.message.hasPrefix("wrongly named section [panel.app.]: a section name has no empty part") },
+            "a section whose name has an empty part is reported and skipped"
         )
 
         let missing = try? Config.load(path: "/tmp/u6-missing-\(UUID().uuidString)/config.toml")
@@ -220,12 +220,6 @@ extension SelfTest {
         check(absent.config == Config() && absent.issues.isEmpty && absent.sections.isEmpty,
               "a missing file opens as the defaults")
 
-        let legacy = Config.parse("[panel]\nbundle-identifier = \"x\"\n\n[panel.app.extra]\nbundle-identifier = \"y\"")
-        check(
-            legacy.issues.map(\.message) == ["[panel] takes only app subsections: [panel.app.<name>]"]
-                && legacy.config.panel.apps.map(\.bundleIdentifier) == ["y"],
-            "a legacy [panel] app key is refused and the app subsection beside it is still accepted"
-        )
     }
 
     mutating func configCommentAfterAQuotedValueKeepsTheValue() {
@@ -293,9 +287,16 @@ extension SelfTest {
         check(
             Config.parse("[plugin.tabs]\nwidth = 3").unclaimedSections(plugins: ["tabs"]).isEmpty
                 && Config.parse("[binds]\ncmd+q = none").unclaimedSections(plugins: []).isEmpty
-                && Config.parse("[panel.app.x]\nbundle-identifier = \"x\"").unclaimedSections(plugins: []).isEmpty,
-            "an installed plugin claims its section, and [binds] and [panel.app.<name>] are claimed without a plugin"
+                && Config.parse("[panel.app.x]\nbundle-identifier = \"x\"").unclaimedSections(plugins: ["panel"]).isEmpty,
+            "an installed plugin claims its section, [binds] is claimed without a plugin, and a plugin's alias is claimed with it"
         )
+        let orphan = Config.parse("[panel]\n[panel.app.x]").unclaimedSections(plugins: [])
+        check(
+            orphan.map(\.description) == ["line 1, [panel]: section [panel] belongs to no installed plugin",
+                                          "line 2, [panel.app.x]: section [panel.app.x] belongs to no installed plugin"],
+            "without the panel plugin, [panel] and its tables are sections no installed plugin claims"
+        )
+        aliasTests()
         let grouped = Config.parse("[plugin.tabs.width]\nvalue = 1")
         check(
             grouped.unclaimedSections(plugins: ["tabs"]).isEmpty
@@ -350,6 +351,58 @@ extension SelfTest {
         check(nested.unclaimedSections(plugins: ["wallpaper"]).isEmpty, "every table under a plugin's section is claimed by it")
     }
 
+    /// `[panel]` is the panel's section under its alias: a file written before the plugin read
+    /// its own section reads the same as the canonical one, a part named both ways is one
+    /// issue, and the report spells a section as the file did.
+    mutating func aliasTests() {
+        let old = Config.parse(
+            "[panel]\nwidth = 300\n[panel.app.vivaldi]\nowner-name = \"Vivaldi\"\n[panel.app.kitty]\ntitle-contains = \"overflow-panel\"")
+        let canonical = Config.parse(
+            "[plugin.panel]\nwidth = 300\n[plugin.panel.app.1]\nowner-name = \"Vivaldi\"\n[plugin.panel.app.2]\ntitle-contains = \"overflow-panel\"")
+        func read(_ load: ConfigLoad) -> (Double, Int, [String], [String], [String]) {
+            let settings = load.settings(for: "panel")
+            let tables = settings.tables(under: "app")
+            return (settings.double("width", default: 0), tables.count, tables.map { $0.string("owner-name", default: "") },
+                    tables.map { $0.string("title-contains", default: "") }, settings.report.map(\.description))
+        }
+        let alike = read(old)
+        check(
+            alike == read(canonical) && alike.0 == 300 && alike.1 == 2
+                && alike.2 == ["Vivaldi", ""] && alike.3 == ["", "overflow-panel"] && alike.4.isEmpty,
+            "a file with [panel] and one with [plugin.panel] read the same: the keys, the tables in file order, nothing unread"
+        )
+        check(
+            old.issuesWithPlugins(linked: ["panel"], settings: []).isEmpty,
+            "a file in the old spelling has no issue while the panel is linked"
+        )
+
+        let both = Config.parse(
+            "[panel]\nwidth = 300\n[panel.app.vivaldi]\nowner-name = \"Vivaldi\"\n\n[plugin.panel]\nwidth = 400")
+        check(
+            both.issuesWithPlugins(linked: ["panel"], settings: []).map(\.description)
+                == ["line 1, [panel]: section [panel] is another name of [plugin.panel]; the file names both"],
+            "a part the file names both ways is one issue, at the alias's line"
+        )
+        check(read(both).0 == 400 && read(both).1 == 1, "and the part is read as the plugin's own name wrote it")
+
+        let typed = Config.parse("[panel]\nwidth = 100\n[panel.app.vivaldi]\nowner-name = \"Vivaldi\"\ntitle-contains = \"only a title\"")
+        let typedSettings = typed.settings(for: "panel")
+        _ = typedSettings.double("width", default: 0, in: 160...4096)
+        _ = typedSettings.tables(under: "app").first?.string("owner-name", default: "")
+        check(
+            typedSettings.report.map(\.description)
+                == ["line 2, [panel]: `width` = 100 is outside 160...4096; the key keeps its default",
+                    "line 5, [panel.app.vivaldi]: key `title-contains` was not read"],
+            "an issue of a section read through the alias spells the section as the file did"
+        )
+        check(
+            typed.issuesWithPlugins(linked: [], settings: []).map(\.description)
+                == ["line 1, [panel]: section [panel] belongs to no installed plugin",
+                    "line 3, [panel.app.vivaldi]: section [panel.app.vivaldi] belongs to no installed plugin"],
+            "without the panel plugin the alias does not apply: both sections are unclaimed"
+        )
+    }
+
     mutating func fixtureConfigIsReportedLineByLine() {
         let load = Config.parse(SelfTest.fixtureConfig)
         let issues = ConfigIssueReport.ordered(
@@ -360,8 +413,9 @@ extension SelfTest {
                 "line 4, [animation]: invalid value `slow` for `duration-ms`; the line is skipped",
                 "line 7, [layout]: unknown key `duration-ms` in [layout]; the key belongs to [animation]",
                 "line 11, [capture]: idle-frame-interval-ms = 20 is below frame-interval-ms = 40; both keys keep their defaults",
+                "line 13, [panel]: section [panel] belongs to no installed plugin",
                 "line 14, [panel]: cannot parse `nonsense` as `key = value`",
-                "line 15, [panel]: [panel] takes only app subsections: [panel.app.<name>]",
+                "line 17, [panel.app.x]: section [panel.app.x] belongs to no installed plugin",
                 "line 20, [tabs]: section [tabs] belongs to no installed plugin",
             ],
             "the fixture config yields exactly its expected issues from core, in file order"
@@ -377,10 +431,10 @@ extension SelfTest {
                 && load.config.animationDurationMs == Config().animationDurationMs
                 && load.config.captureFrameIntervalMs == Config().captureFrameIntervalMs
                 && load.config.captureIdleFrameIntervalMs == Config().captureIdleFrameIntervalMs
-                && load.config.panel.apps.map(\.bundleIdentifier) == ["y"]
+                && load.settings(for: "panel").tables(under: "app").first?.string("bundle-identifier", default: "") == "y"
                 && load.sections["plugin.caps-overlay"] == ["enabled": "false", "colour": "\"red\""]
                 && load.sections["plugin.wallpaper"] == ["directory": "\"~/Pictures\""],
-            "every other line of the fixture applies: the good key, the app subsection, the plugin sections as written"
+            "every other line of the fixture applies: the good key, the app subsection as the panel's table, the plugin sections as written"
         )
     }
 }

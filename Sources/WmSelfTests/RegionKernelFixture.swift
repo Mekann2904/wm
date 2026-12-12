@@ -474,6 +474,14 @@ public final class RegionKernelFixture {
         engine.reloadConfig(config)
     }
 
+    /// A reload of a configuration file as the daemon runs it: `plugins` read the file first,
+    /// the kernel after. Answers each plugin's cursor.
+    public func reload(
+        _ load: ConfigLoad, plugins: [(name: String, plugin: any WmPlugin, host: any PluginHost)]
+    ) -> [PluginSettings] {
+        engine.reload(load, plugins: plugins)
+    }
+
     /// A plugin's floating claim on `window`, as its registration does.
     public func claimFloatingWindow(_ window: WindowId, owner: String) {
         _ = engine.claimFloatingWindow(window, owner: owner)
@@ -555,4 +563,11 @@ public struct PersistedState {
     /// Each monitor's region width, as the state file holds it (`panelWidth`).
     public let regionWidths: [Double?]
     public let valid: Bool
+}
+
+extension ConfigLoad {
+    /// The cursor of `plugin`'s section in this file, as the daemon hands it to the plugin.
+    public func pluginSettings(for plugin: String) -> PluginSettings {
+        settings(for: plugin)
+    }
 }

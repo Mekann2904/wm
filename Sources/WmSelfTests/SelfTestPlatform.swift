@@ -625,15 +625,6 @@ extension SelfTest {
         check(near(config.overviewMaximumScale, 0.8), "maximum-scale parsed")
         check(near(config.captureFrameIntervalMs, 40), "frame-interval-ms parsed")
         check(near(config.captureIdleFrameIntervalMs, 2000), "idle-frame-interval-ms parsed")
-        check(config.panel.apps.count == 2, "panel app sections parse in file order")
-        check(config.panel.apps[0].bundleIdentifier == "com.vivaldi.Vivaldi", "first panel slot's bundle id parsed")
-        check(config.panel.apps[0].ownerName == "Vivaldi", "first panel slot's owner name parsed")
-        check(config.panel.apps[0].launchArgument == "--new-window", "first panel slot's launch argument parsed")
-        check(config.panel.apps[1].bundleIdentifier == "net.kovidgoyal.kitty", "second panel slot's bundle id parsed")
-        check(config.panel.apps[1].titleContains == "overflow-panel", "second panel slot's title filter parsed")
-        check(config.panel.apps[1].launchArgument == "--title overflow-panel second", "second panel slot's launch argument parsed")
-        check(near(config.panel.widthFraction, 0.25), "panel width fraction parsed")
-        check(near(config.panel.width, 420), "panel width parsed")
         check(
             load.sections["plugin.wallpaper"] == ["directory": "\"/nix/store/wallpapers\""],
             "the plugin.wallpaper section is stored for the plugin, quotes included"
@@ -656,20 +647,9 @@ extension SelfTest {
         check(!configIssues("unknown-key = 1").isEmpty, "unknown root key rejected")
         check(!configIssues("[capture]\nwhat = 1").isEmpty, "unknown section key rejected")
         check(!configIssues("[overview]\nworkspace-gap = 4").isEmpty, "removed workspace-gap knob is rejected loudly")
-        check(!configIssues("[panel]\nwidth-fraction = 0.9").isEmpty, "oversized panel width fraction rejected")
-        check(!configIssues("[panel]\nwidth = 100").isEmpty, "too-narrow panel width rejected")
-        check(!configIssues("[panel]\nbutton-width = 6").isEmpty, "removed button-width knob is rejected loudly (width is derived from inner-gap)")
         check(
-            !configIssues("[panel]\nbundle-identifier = \"x\"").isEmpty,
-            "a legacy single-app panel key is refused"
-        )
-        check(
-            !configIssues("[panel]\nbundle-identifier = \"x\"\n\n[panel.app.extra]\nbundle-identifier = \"y\"").isEmpty,
-            "a legacy panel key beside an explicit app section is refused"
-        )
-        check(
-            !configIssues("[panel.app.broken]\ntitle-contains = \"z\"").isEmpty,
-            "a panel slot without an app matcher is refused"
+            !Config.parse("[panel]\nwidth = 100").unclaimedSections(plugins: []).isEmpty,
+            "a [panel] section without the panel plugin is a section no installed plugin claims"
         )
         check(!configIssues("visible-columns = two").isEmpty, "non-numeric value reported")
 
@@ -700,9 +680,9 @@ extension SelfTest {
         [plugin.agent-monitor]
         remote-hosts = [ "build,alias", "buildbox" ]
         """
-        let config = Config.parse(text).config
+        let load = Config.parse(text)
         check(
-            config.visibleColumns == 3 && near(config.panel.widthFraction, 0.25) && near(config.panel.width, 420),
+            load.config.visibleColumns == 3 && near(load.settings(for: "panel").double("width", default: 0), 420),
             "settings beside a comma-bearing host keep the values the document gives them"
         )
     }
@@ -734,7 +714,6 @@ extension SelfTest {
             ("border.corner-radius-overrides", "\"Vivaldi\""),
             ("animation", "duration-ms"), ("overview", "maximum-scale"),
             ("capture", "frame-interval-ms"), ("capture", "idle-frame-interval-ms"),
-            ("panel", "width"), ("panel", "width-fraction"),
         ]
         for (section, key) in fields {
             for value in ["nan", "inf", "-inf", "1e999"] {

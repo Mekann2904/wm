@@ -65,6 +65,7 @@ extension Feature: PluginSelfTests {
         { test in panelDoesNotAdoptAClaimedWindow(&test) },
         { test in panelPluginClaimsTheRegion(&test) },
         { test in panelReloadFindsTheNewSlots(&test) },
+        { test in panelSettingsReadTheSection(&test) },
         { test in panelRecoveryAgesTheFollowMouseKey(&test) },
         { test in panelShutdownUnparksItsWindows(&test) },
         { test in panelWidthReturnsToTheConfiguredOne(&test) },
@@ -81,18 +82,69 @@ private final class PanelLaunchCounter {
     var count = 0
 }
 
-/// A panel on this kernel, as the Panel plugin builds one: it reads the kernel's
-/// configuration, and no app is running until the test says so.
-func panel(_ fixture: RegionKernelFixture) -> PanelController {
-    fixture.claim { PanelController(source: $0, config: { fixture.configuration }, appIsRunning: { _ in false }) }!
+/// What a panel test gives its kernel and its panel: the kernel's configuration, with the keys
+/// the tests set on it, and the panel's own settings beside them, which in production the
+/// plugin reads from its section.
+struct PanelTestConfig {
+    var core = Config()
+    var panel = PanelSettings()
+
+    var innerGap: Double {
+        get { core.innerGap }
+        set { core.innerGap = newValue }
+    }
+    var outerGap: Double {
+        get { core.outerGap }
+        set { core.outerGap = newValue }
+    }
+    var animationDurationMs: Double {
+        get { core.animationDurationMs }
+        set { core.animationDurationMs = newValue }
+    }
+    var visibleColumns: Int {
+        get { core.visibleColumns }
+        set { core.visibleColumns = newValue }
+    }
+
+    /// The configuration file that holds the panel's settings, as an installed one does: the
+    /// section under its alias, and one `[panel.app.<n>]` table per slot.
+    var file: ConfigLoad {
+        func quoted(_ text: String) -> String {
+            "\"" + text.replacingOccurrences(of: "\\", with: "\\\\")
+                .replacingOccurrences(of: "\"", with: "\\\"")
+                .replacingOccurrences(of: "\n", with: "\\n") + "\""
+        }
+        var text = "[panel]\nwidth-fraction = \(panel.widthFraction)\nwidth = \(panel.width)\n"
+        for (index, app) in panel.apps.enumerated() {
+            text += "[panel.app.\(index + 1)]\nbundle-identifier = \(quoted(app.bundleIdentifier))\n"
+                + "owner-name = \(quoted(app.ownerName))\ntitle-contains = \(quoted(app.titleContains))\n"
+                + "launch-argument = \(quoted(app.launchArgument))\n"
+        }
+        return Config.parse(text)
+    }
+}
+
+/// A panel on this kernel, as the Panel plugin builds one: it reads the kernel's configuration
+/// for the gaps and `settings` for its own, and no app is running until the test says so.
+func panel(_ fixture: RegionKernelFixture, settings: PanelSettings = PanelSettings()) -> PanelController {
+    let controller = fixture.claim { PanelController(source: $0, config: { fixture.configuration }, appIsRunning: { _ in false }) }!
+    controller.settings = settings
+    return controller
 }
 
 /// A kernel with recorded deadlines and a panel claimed on it; nothing in it waits for time.
 func panelTimedFixture(
-    monitors: [MonitorInfo], config: Config = Config()
+    monitors: [MonitorInfo], config: PanelTestConfig = PanelTestConfig()
 ) -> (fixture: RegionKernelFixture, controller: PanelController, deadlines: RecordingDeadlines) {
-    let fixture = RegionKernelFixture(monitors: monitors, config: config, deadlines: RecordingDeadlines())
-    return (fixture, panel(fixture), fixture.deadlines)
+    let fixture = RegionKernelFixture(monitors: monitors, config: config.core, deadlines: RecordingDeadlines())
+    return (fixture, panel(fixture, settings: config.panel), fixture.deadlines)
+}
+
+/// A reload of `config` in the daemon's order, for a controller built without the plugin: the
+/// panel reads its section first, then the kernel's configuration changes.
+func reload(_ fixture: RegionKernelFixture, _ controller: PanelController, _ config: PanelTestConfig) {
+    controller.settings = PanelSettings(config.file.pluginSettings(for: "panel"))
+    fixture.reload(config.core)
 }
 
 extension PanelController {
@@ -110,14 +162,14 @@ func budgetMonitor() -> MonitorInfo {
         )
     }
 
-func budgetConfig() -> Config {
-        var config = Config()
+func budgetConfig() -> PanelTestConfig {
+        var config = PanelTestConfig()
         config.innerGap = 8
         config.outerGap = 8
         config.panel.widthFraction = 0
         config.panel.width = 300
         config.panel.apps = [
-            Config.PanelAppConfig(
+            PanelApp(
                 bundleIdentifier: "com.vivaldi.Vivaldi", ownerName: "Vivaldi", titleContains: "", launchArgument: ""
             )
         ]
@@ -211,12 +263,12 @@ func panelRecordMatchingRules(_ test: inout SelfTest) {
 }
 
 func panelWaitsForALateTitleMarker(_ test: inout SelfTest) {
-    var config = Config()
+    var config = PanelTestConfig()
     config.animationDurationMs = 0
     config.innerGap = 8
     config.outerGap = 8
     config.panel.apps = [
-        Config.PanelAppConfig(
+        PanelApp(
             bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: ""
         )
     ]
@@ -237,8 +289,8 @@ func panelWaitsForALateTitleMarker(_ test: inout SelfTest) {
         return record
     }
 
-    let fixture = RegionKernelFixture(monitors: [display], config: config)
-    let controller = panel(fixture)
+    let fixture = RegionKernelFixture(monitors: [display], config: config.core)
+    let controller = panel(fixture, settings: config.panel)
     fixture.activeSpaceID = 7
     fixture.spaceOfDisplay = [display.id: 7]
     let launched = launchWindow(WindowId(9_910_001))
@@ -284,15 +336,15 @@ func panelWaitsForALateTitleMarker(_ test: inout SelfTest) {
 /// The kernel keeps every claim the panel makes while a transition runs and hands them
 /// over once it ends; a claim the panel can no longer honour is dropped there.
 func panelClaimsWaitForTheTransition(_ test: inout SelfTest) {
-    var config = Config()
+    var config = PanelTestConfig()
     config.animationDurationMs = 0
     config.panel.apps = [
-        Config.PanelAppConfig(bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: ""),
-        Config.PanelAppConfig(bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: "")
+        PanelApp(bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: ""),
+        PanelApp(bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: "")
     ]
     let display = SelfTest.isolatedDisplay(912, x: 310_000)
-    let fixture = RegionKernelFixture(monitors: [display], config: config)
-    let controller = panel(fixture)
+    let fixture = RegionKernelFixture(monitors: [display], config: config.core)
+    let controller = panel(fixture, settings: config.panel)
     fixture.activeSpaceID = 7
     fixture.spaceOfDisplay = [display.id: 7]
     let element = AXUIElementCreateApplication(993_003)
@@ -340,13 +392,13 @@ func panelClaimsWaitForTheTransition(_ test: inout SelfTest) {
 /// An owner that docks nothing answers so: no monitor, no reservation, no windows and no
 /// cover, and the kernel lays the whole work area out and owns none of the windows.
 func regionAnswersWithoutADock(_ test: inout SelfTest) {
-    var config = Config()
+    var config = PanelTestConfig()
     config.panel.apps = [
-        Config.PanelAppConfig(bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: "")
+        PanelApp(bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: "")
     ]
     let display = SelfTest.isolatedDisplay(914, x: 330_000)
-    let fixture = RegionKernelFixture(monitors: [display], config: config)
-    let controller = panel(fixture)
+    let fixture = RegionKernelFixture(monitors: [display], config: config.core)
+    let controller = panel(fixture, settings: config.panel)
     controller.panelLaunch = { _, _ in }
     let element = AXUIElementCreateApplication(993_004)
     let dock = SelfTest.record(
@@ -381,16 +433,16 @@ func regionAnswersWithoutADock(_ test: inout SelfTest) {
 /// A claim waits for the transition on the window's display, not the region's, and drains
 /// when that display publishes.
 func regionClaimsWaitOnTheWindowsDisplay(_ test: inout SelfTest) {
-    var config = Config()
+    var config = PanelTestConfig()
     config.animationDurationMs = 0
     config.panel.apps = [
-        Config.PanelAppConfig(bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: ""),
-        Config.PanelAppConfig(bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: "")
+        PanelApp(bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: ""),
+        PanelApp(bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: "")
     ]
     let dockDisplay = SelfTest.isolatedDisplay(915, x: 340_000)
     let farDisplay = SelfTest.isolatedDisplay(916, x: 500_000)
-    let fixture = RegionKernelFixture(monitors: [dockDisplay, farDisplay], config: config)
-    let controller = panel(fixture)
+    let fixture = RegionKernelFixture(monitors: [dockDisplay, farDisplay], config: config.core)
+    let controller = panel(fixture, settings: config.panel)
     fixture.activeSpaceID = 7
     fixture.spaceOfDisplay = [dockDisplay.id: 7, farDisplay.id: 7]
     controller.panelLaunch = { _, _ in }
@@ -431,11 +483,11 @@ func regionClaimsWaitOnTheWindowsDisplay(_ test: inout SelfTest) {
 /// not, and a window without a marker waits for the user's explicit request.
 func panelVacantClaims(_ test: inout SelfTest) {
     let display = SelfTest.isolatedDisplay(913, x: 320_000)
-    func markedConfig(_ marker: String) -> Config {
-        var config = Config()
+    func markedConfig(_ marker: String) -> PanelTestConfig {
+        var config = PanelTestConfig()
         config.animationDurationMs = 0
         config.panel.apps = [
-            Config.PanelAppConfig(bundleIdentifier: "", ownerName: "kitty", titleContains: marker, launchArgument: "")
+            PanelApp(bundleIdentifier: "", ownerName: "kitty", titleContains: marker, launchArgument: "")
         ]
         return config
     }
@@ -454,8 +506,8 @@ func panelVacantClaims(_ test: inout SelfTest) {
         SelfTest.update(record, space: 7)
         return record
     }
-    let markedFixture = RegionKernelFixture(monitors: [display], config: markedConfig("overflow-panel"))
-    let markedController = panel(markedFixture)
+    let markedFixture = RegionKernelFixture(monitors: [display], config: markedConfig("overflow-panel").core)
+    let markedController = panel(markedFixture, settings: markedConfig("overflow-panel").panel)
     markedFixture.activeSpaceID = 7
     markedFixture.spaceOfDisplay = [display.id: 7]
     let marker = scanWindow(WindowId(9_930_001), title: "overflow-panel")
@@ -465,8 +517,8 @@ func panelVacantClaims(_ test: inout SelfTest) {
     markedFixture.region.settle(now: markedFixture.clock(), changed: true, locations: nil)
     test.check(markedController.isPanelWindow(marker.windowID), "a pass claims the vacant slot from a marked window")
 
-    let plainFixture = RegionKernelFixture(monitors: [display], config: markedConfig(""))
-    let plainController = panel(plainFixture)
+    let plainFixture = RegionKernelFixture(monitors: [display], config: markedConfig("").core)
+    let plainController = panel(plainFixture, settings: markedConfig("").panel)
     plainFixture.activeSpaceID = 7
     plainFixture.spaceOfDisplay = [display.id: 7]
     let unmarked = scanWindow(WindowId(9_930_002), title: "")
@@ -480,14 +532,14 @@ func panelVacantClaims(_ test: inout SelfTest) {
 /// The owner answers a resize's origin when the gesture begins and the kernel puts the
 /// region back before each preview and on a cancelled gesture; no gesture, no restore.
 func panelResizeKeepsItsOrigin(_ test: inout SelfTest) {
-    var config = Config()
+    var config = PanelTestConfig()
     config.animationDurationMs = 0
     config.panel.apps = [
-        Config.PanelAppConfig(bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: "")
+        PanelApp(bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: "")
     ]
     let display = SelfTest.isolatedDisplay(914, x: 330_000)
-    let fixture = RegionKernelFixture(monitors: [display], config: config)
-    let controller = panel(fixture)
+    let fixture = RegionKernelFixture(monitors: [display], config: config.core)
+    let controller = panel(fixture, settings: config.panel)
     fixture.activeSpaceID = 7
     fixture.spaceOfDisplay = [display.id: 7]
     let element = AXUIElementCreateApplication(993_005)
@@ -530,15 +582,15 @@ func panelResizeKeepsItsOrigin(_ test: inout SelfTest) {
 /// a dock archived on its monitor returns with its width, a context of another monitor
 /// brings no dock and no width.
 func panelContextRoundTrips(_ test: inout SelfTest) {
-    var config = Config()
+    var config = PanelTestConfig()
     config.animationDurationMs = 0
     config.panel.apps = [
-        Config.PanelAppConfig(bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: "")
+        PanelApp(bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: "")
     ]
     let display = SelfTest.isolatedDisplay(915, x: 340_000)
     let other = SelfTest.isolatedDisplay(916, x: 350_000)
-    let fixture = RegionKernelFixture(monitors: [display, other], config: config)
-    let controller = panel(fixture)
+    let fixture = RegionKernelFixture(monitors: [display, other], config: config.core)
+    let controller = panel(fixture, settings: config.panel)
     fixture.activeSpaceID = 7
     fixture.spaceOfDisplay = [display.id: 7, other.id: 7]
     let element = AXUIElementCreateApplication(993_006)
@@ -577,11 +629,11 @@ func panelContextRoundTrips(_ test: inout SelfTest) {
 /// The `panel` command and the edge button reach the owner as `setPanel` and `cyclePanel`; the
 /// kernel's observers hear every change, and a cycle on one slot selects nothing.
 func panelCommandsThroughThePlugin(_ test: inout SelfTest) {
-    func config(_ slots: Int) -> Config {
-        var config = Config()
+    func config(_ slots: Int) -> PanelTestConfig {
+        var config = PanelTestConfig()
         config.animationDurationMs = 0
         config.panel.apps = (0..<slots).map { _ in
-            Config.PanelAppConfig(bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: "")
+            PanelApp(bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: "")
         }
         return config
     }
@@ -604,9 +656,9 @@ func panelCommandsThroughThePlugin(_ test: inout SelfTest) {
             return record
         }
     }
-    func context(_ fixture: RegionKernelFixture, _ config: Config) -> PluginContext {
+    func context(_ fixture: RegionKernelFixture, _ config: PanelTestConfig) -> PluginContext {
         PluginContext(
-            config: config, host: fixture.host, settings: PluginSettings.fixture([:], plugin: "panel"),
+            config: config.core, host: fixture.host, settings: config.file.pluginSettings(for: "panel"),
             stateDirectory: URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
         )
     }
@@ -620,7 +672,7 @@ func panelCommandsThroughThePlugin(_ test: inout SelfTest) {
         "the panel command is `panel <toggle|on|off|next|prev>`, at most one word, toggle when none"
     )
     let display = SelfTest.isolatedDisplay(917, x: 320_000)
-    let fixture = RegionKernelFixture(monitors: [display], config: config(2))
+    let fixture = RegionKernelFixture(monitors: [display], config: config(2).core)
     let feature = fixture.construct { Feature(context: context(fixture, config(2))) }
     guard let controller = feature.controller else {
         test.check(false, "fixture: the plugin holds the region")
@@ -643,7 +695,7 @@ func panelCommandsThroughThePlugin(_ test: inout SelfTest) {
     test.check(controller.panel?.selected == 1 && changes > before, "a cycle selects the next slot and tells them too")
     test.check(answer(feature, "off").ok && controller.panel?.open == false, "off closes it")
 
-    let singleFixture = RegionKernelFixture(monitors: [display], config: config(1))
+    let singleFixture = RegionKernelFixture(monitors: [display], config: config(1).core)
     let single = singleFixture.construct { Feature(context: context(singleFixture, config(1))) }
     guard let singleController = single.controller else {
         test.check(false, "fixture: the plugin holds the single-slot region")
@@ -759,17 +811,17 @@ func panelTilingReservation(_ test: inout SelfTest) {
         workArea: Box(x: 1000, y: 0, width: 800, height: 800),
         frame: Box(x: 1000, y: 0, width: 800, height: 800)
     )
-    var config = Config()
+    var config = PanelTestConfig()
     config.visibleColumns = 2
     config.innerGap = 8
     config.outerGap = 8
     config.panel.widthFraction = 0
     config.panel.width = 300
     config.panel.apps = [
-        Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
+        PanelApp(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
     ]
-    let fixture = RegionKernelFixture(monitors: [monitor, other], config: config)
-    let controller = panel(fixture)
+    let fixture = RegionKernelFixture(monitors: [monitor, other], config: config.core)
+    let controller = panel(fixture, settings: config.panel)
     let element = AXUIElementCreateSystemWide()
     fixture.register(
         SelfTest.record(
@@ -852,16 +904,16 @@ func panelContentRecovery(_ test: inout SelfTest) {
         workArea: Box(x: 0, y: 0, width: 1000, height: 800),
         frame: Box(x: 0, y: 0, width: 1000, height: 800)
     )
-    var config = Config()
+    var config = PanelTestConfig()
     config.innerGap = 8
     config.outerGap = 8
     config.panel.widthFraction = 0
     config.panel.width = 300
     config.panel.apps = [
-        Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
+        PanelApp(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
     ]
-    let fixture = RegionKernelFixture(monitors: [monitor], config: config)
-    let controller = panel(fixture)
+    let fixture = RegionKernelFixture(monitors: [monitor], config: config.core)
+    let controller = panel(fixture, settings: config.panel)
     let element = AXUIElementCreateSystemWide()
     func vivaldi(_ id: WindowId, frame: Box) -> WindowRecord {
         SelfTest.record(
@@ -944,14 +996,14 @@ func panelContentRecovery(_ test: inout SelfTest) {
 
     var twoSlot = config
     twoSlot.panel.apps = [
-        Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: ""),
-        Config.PanelAppConfig(
+        PanelApp(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: ""),
+        PanelApp(
             bundleIdentifier: "net.kovidgoyal.kitty", ownerName: "kitty", titleContains: "overflow-panel",
             launchArgument: ""
         ),
     ]
-    let twoFixture = RegionKernelFixture(monitors: [monitor], config: twoSlot)
-    let twoController = panel(twoFixture)
+    let twoFixture = RegionKernelFixture(monitors: [monitor], config: twoSlot.core)
+    let twoController = panel(twoFixture, settings: twoSlot.panel)
     twoController.panel = PanelState(windows: [0: WindowId(20)], selected: 0, open: true)
     twoController.panelLastLaunchAt[1] = CFAbsoluteTimeGetCurrent() + 3600
     twoController.cyclePanel(1)
@@ -981,13 +1033,13 @@ func panelContentRecovery(_ test: inout SelfTest) {
 }
 
 func panelRefillSurvivesDisplayRebuild(_ test: inout SelfTest) {
-    var config = Config()
+    var config = PanelTestConfig()
     config.innerGap = 8
     config.outerGap = 8
     config.panel.widthFraction = 0
     config.panel.width = 300
     config.panel.apps = [
-        Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
+        PanelApp(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
     ]
     let element = AXUIElementCreateSystemWide()
     func dockWindow(_ id: WindowId, frame: Box) -> WindowRecord {
@@ -1192,8 +1244,8 @@ func panelRefillSurvivesDisplayRebuild(_ test: inout SelfTest) {
 }
 
 func panelRefillFiresAfterTheProductionDelay(_ test: inout SelfTest) {
-    var config = Config()
-    config.panel.apps = [Config.PanelAppConfig(ownerName: "Vivaldi")]
+    var config = PanelTestConfig()
+    config.panel.apps = [PanelApp(ownerName: "Vivaldi")]
     let monitor = SelfTest.isolatedDisplay(925, x: 160_000)
     let timed = panelTimedFixture(monitors: [monitor], config: config)
     let fixture = timed.fixture
@@ -1230,11 +1282,11 @@ func panelRefillFiresAfterTheProductionDelay(_ test: inout SelfTest) {
 }
 
 func panelSweepReadsTheWindowServerThroughTheSeam(_ test: inout SelfTest) {
-    var config = Config()
-    config.panel.apps = [Config.PanelAppConfig(ownerName: "Vivaldi")]
+    var config = PanelTestConfig()
+    config.panel.apps = [PanelApp(ownerName: "Vivaldi")]
     let monitor = SelfTest.isolatedDisplay(926, x: 170_000)
-    let fixture = RegionKernelFixture(monitors: [monitor], config: config)
-    let controller = panel(fixture)
+    let fixture = RegionKernelFixture(monitors: [monitor], config: config.core)
+    let controller = panel(fixture, settings: config.panel)
     fixture.activeSpaceID = 7
     fixture.spaceOfDisplay = [monitor.id: 7]
     let pid: pid_t = 999_800
@@ -1263,8 +1315,8 @@ func panelSweepReadsTheWindowServerThroughTheSeam(_ test: inout SelfTest) {
 }
 
 func panelSpuriousDestroyKeepsTheLiveWindow(_ test: inout SelfTest) {
-    var config = Config()
-    config.panel.apps = [Config.PanelAppConfig(ownerName: "Vivaldi")]
+    var config = PanelTestConfig()
+    config.panel.apps = [PanelApp(ownerName: "Vivaldi")]
     let monitor = SelfTest.isolatedDisplay(960, x: 120_000)
     let timed = panelTimedFixture(monitors: [monitor], config: config)
     let fixture = timed.fixture
@@ -1396,8 +1448,8 @@ func panelSpuriousDestroyKeepsTheLiveWindow(_ test: inout SelfTest) {
 }
 
 func panelCloseDropsThePendingRefill(_ test: inout SelfTest) {
-    var config = Config()
-    config.panel.apps = [Config.PanelAppConfig(ownerName: "Vivaldi")]
+    var config = PanelTestConfig()
+    config.panel.apps = [PanelApp(ownerName: "Vivaldi")]
     let monitor = SelfTest.isolatedDisplay(961, x: 140_000)
     let timed = panelTimedFixture(monitors: [monitor], config: config)
     let fixture = timed.fixture
@@ -1440,10 +1492,10 @@ func panelCloseDropsThePendingRefill(_ test: inout SelfTest) {
 
 /// The refill fills the slot that was lost, not the slot selected when it fires.
 func panelRefillFillsTheLostSlot(_ test: inout SelfTest) {
-    var config = Config()
+    var config = PanelTestConfig()
     config.panel.apps = [
-        Config.PanelAppConfig(bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: ""),
-        Config.PanelAppConfig(bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: "")
+        PanelApp(bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: ""),
+        PanelApp(bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: "")
     ]
     let display = SelfTest.isolatedDisplay(918, x: 540_000)
     let timed = panelTimedFixture(monitors: [display], config: config)
@@ -1484,9 +1536,9 @@ func panelRefillFillsTheLostSlot(_ test: inout SelfTest) {
 /// A title wait ends with the window that began it: the kernel forgets the window, the
 /// grace is cancelled, and a window that reuses the id gets a grace of its own.
 func panelTitleWaitEndsWithTheWindow(_ test: inout SelfTest) {
-    var config = Config()
+    var config = PanelTestConfig()
     config.panel.apps = [
-        Config.PanelAppConfig(bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: "")
+        PanelApp(bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: "")
     ]
     let display = SelfTest.isolatedDisplay(917, x: 520_000)
     let timed = panelTimedFixture(monitors: [display], config: config)
@@ -1538,13 +1590,13 @@ func panelLaunchThrottleYieldsToRecovery(_ test: inout SelfTest) {
         workArea: Box(x: 0, y: 0, width: 1000, height: 800),
         frame: Box(x: 0, y: 0, width: 1000, height: 800)
     )
-    var config = Config()
+    var config = PanelTestConfig()
     config.innerGap = 8
     config.outerGap = 8
     config.panel.widthFraction = 0
     config.panel.width = 300
     config.panel.apps = [
-        Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
+        PanelApp(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
     ]
     let element = AXUIElementCreateSystemWide()
     func vivaldi(_ id: WindowId) -> WindowRecord {
@@ -1560,8 +1612,8 @@ func panelLaunchThrottleYieldsToRecovery(_ test: inout SelfTest) {
     }
     let reserved: Double = 1000 - 16 - 300 - 8
 
-    let churnFixture = RegionKernelFixture(monitors: [monitor], config: config)
-    let churnController = panel(churnFixture)
+    let churnFixture = RegionKernelFixture(monitors: [monitor], config: config.core)
+    let churnController = panel(churnFixture, settings: config.panel)
     test.check(!churnController.ensurePanelWindow(), "cold slot: an owner-name-only slot with no launch on record starts nothing")
     churnController.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
     test.check(
@@ -1571,12 +1623,12 @@ func panelLaunchThrottleYieldsToRecovery(_ test: inout SelfTest) {
 
     var launchable = config
     launchable.panel.apps = [
-        Config.PanelAppConfig(
+        PanelApp(
             bundleIdentifier: "com.vivaldi.Vivaldi", ownerName: "Vivaldi", titleContains: "", launchArgument: ""
         )
     ]
-    let reopenFixture = RegionKernelFixture(monitors: [monitor], config: launchable)
-    let reopenController = panel(reopenFixture)
+    let reopenFixture = RegionKernelFixture(monitors: [monitor], config: launchable.core)
+    let reopenController = panel(reopenFixture, settings: launchable.panel)
     reopenController.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
     test.check(reopenController.setPanel(.on), "fixture opens the dock on a slot with a launch in flight")
     reopenController.setPanel(.off)
@@ -1605,8 +1657,8 @@ func panelLaunchThrottleYieldsToRecovery(_ test: inout SelfTest) {
         "a reopen after the launch's window died issues a new launch and keeps the give-up clock"
     )
 
-    let refillFixture = RegionKernelFixture(monitors: [monitor], config: config)
-    let refillController = panel(refillFixture)
+    let refillFixture = RegionKernelFixture(monitors: [monitor], config: config.core)
+    let refillController = panel(refillFixture, settings: config.panel)
     refillFixture.register(vivaldi(WindowId(50)))
     test.check(refillController.setPanel(.on), "fixture docks and opens the dock")
     refillController.panelWindowDestroyed(WindowId(50))
@@ -1644,19 +1696,19 @@ func panelLaunchThatCannotRefillGivesUp(_ test: inout SelfTest) {
         workArea: Box(x: 0, y: 0, width: 1000, height: 800),
         frame: Box(x: 0, y: 0, width: 1000, height: 800)
     )
-    var config = Config()
+    var config = PanelTestConfig()
     config.innerGap = 8
     config.outerGap = 8
     config.panel.widthFraction = 0
     config.panel.width = 300
     config.panel.apps = [
-        Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
+        PanelApp(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
     ]
     let fullWidth: Double = 1000 - 16
     let reserved: Double = fullWidth - 300 - 8
 
-    let openedFixture = RegionKernelFixture(monitors: [monitor], config: config)
-    let openedController = panel(openedFixture)
+    let openedFixture = RegionKernelFixture(monitors: [monitor], config: config.core)
+    let openedController = panel(openedFixture, settings: config.panel)
     openedController.setPanel(.on)
     test.check(
         openedController.panel?.open != true,
@@ -1676,8 +1728,8 @@ func panelLaunchThatCannotRefillGivesUp(_ test: inout SelfTest) {
         "one reconcile tick later the strip is still released"
     )
 
-    let refilledFixture = RegionKernelFixture(monitors: [monitor], config: config)
-    let refilledController = panel(refilledFixture)
+    let refilledFixture = RegionKernelFixture(monitors: [monitor], config: config.core)
+    let refilledController = panel(refilledFixture, settings: config.panel)
     let element = AXUIElementCreateSystemWide()
     refilledFixture.register(
         SelfTest.record(
@@ -1705,12 +1757,12 @@ func panelLaunchThatCannotRefillGivesUp(_ test: inout SelfTest) {
 
     var pendingConfig = config
     pendingConfig.panel.apps = [
-        Config.PanelAppConfig(
+        PanelApp(
             bundleIdentifier: "com.vivaldi.Vivaldi", ownerName: "Vivaldi", titleContains: "", launchArgument: ""
         )
     ]
-    let pendingFixture = RegionKernelFixture(monitors: [monitor], config: pendingConfig)
-    let pendingController = panel(pendingFixture)
+    let pendingFixture = RegionKernelFixture(monitors: [monitor], config: pendingConfig.core)
+    let pendingController = panel(pendingFixture, settings: pendingConfig.panel)
     pendingController.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
     test.check(pendingController.setPanel(.on), "fixture opens the dock on a slot whose launch is in flight")
     test.check(
@@ -1740,13 +1792,13 @@ func panelCloseBudgetStopsTheRelaunchLoop(_ test: inout SelfTest) {
         workArea: Box(x: 0, y: 0, width: 1000, height: 800),
         frame: Box(x: 0, y: 0, width: 1000, height: 800)
     )
-    var config = Config()
+    var config = PanelTestConfig()
     config.innerGap = 8
     config.outerGap = 8
     config.panel.widthFraction = 0
     config.panel.width = 300
     config.panel.apps = [
-        Config.PanelAppConfig(
+        PanelApp(
             bundleIdentifier: "com.vivaldi.Vivaldi", ownerName: "Vivaldi", titleContains: "", launchArgument: ""
         )
     ]
@@ -1775,8 +1827,8 @@ func panelCloseBudgetStopsTheRelaunchLoop(_ test: inout SelfTest) {
     )
 
     var now: CFAbsoluteTime = 1000
-    let loopFixture = RegionKernelFixture(monitors: [monitor], config: config, clock: { now })
-    let loopController = panel(loopFixture)
+    let loopFixture = RegionKernelFixture(monitors: [monitor], config: config.core, clock: { now })
+    let loopController = panel(loopFixture, settings: config.panel)
     let loopLaunches = PanelLaunchCounter()
     loopController.panelAppIsRunning = { _ in true }
     loopController.panelLaunch = { _, _ in loopLaunches.count += 1 }
@@ -1844,8 +1896,8 @@ func panelCloseBudgetStopsTheRelaunchLoop(_ test: inout SelfTest) {
     )
 
     var settled: CFAbsoluteTime = 2000
-    let spacedFixture = RegionKernelFixture(monitors: [monitor], config: config, clock: { settled })
-    let spacedController = panel(spacedFixture)
+    let spacedFixture = RegionKernelFixture(monitors: [monitor], config: config.core, clock: { settled })
+    let spacedController = panel(spacedFixture, settings: config.panel)
     let spacedLaunches = PanelLaunchCounter()
     spacedController.panelAppIsRunning = { _ in true }
     spacedController.panelLaunch = { _, _ in spacedLaunches.count += 1 }
@@ -1863,8 +1915,8 @@ func panelCloseBudgetStopsTheRelaunchLoop(_ test: inout SelfTest) {
     }
 
     var single: CFAbsoluteTime = 3000
-    let onceFixture = RegionKernelFixture(monitors: [monitor], config: config, clock: { single })
-    let onceController = panel(onceFixture)
+    let onceFixture = RegionKernelFixture(monitors: [monitor], config: config.core, clock: { single })
+    let onceController = panel(onceFixture, settings: config.panel)
     let onceLaunches = PanelLaunchCounter()
     var appRunning = true
     onceController.panelAppIsRunning = { _ in appRunning }
@@ -1909,8 +1961,8 @@ func panelCloseBudgetStopsTheRelaunchLoop(_ test: inout SelfTest) {
     )
 
     var shortNow: CFAbsoluteTime = 4000
-    let shortFixture = RegionKernelFixture(monitors: [monitor], config: config, clock: { shortNow })
-    let shortController = panel(shortFixture)
+    let shortFixture = RegionKernelFixture(monitors: [monitor], config: config.core, clock: { shortNow })
+    let shortController = panel(shortFixture, settings: config.panel)
     let shortLaunches = PanelLaunchCounter()
     shortController.panelAppIsRunning = { _ in true }
     shortController.panelLaunch = { _, _ in shortLaunches.count += 1 }
@@ -1950,8 +2002,8 @@ func panelCloseBudgetIgnoresExpectedLossesAndQuits(_ test: inout SelfTest) {
     let refill = PanelController.panelRefillDelay(appRunning: true)
 
     var now: CFAbsoluteTime = 1000
-    let expectedFixture = RegionKernelFixture(monitors: [monitor], config: config, clock: { now })
-    let expectedController = panel(expectedFixture)
+    let expectedFixture = RegionKernelFixture(monitors: [monitor], config: config.core, clock: { now })
+    let expectedController = panel(expectedFixture, settings: config.panel)
     let expectedLaunches = PanelLaunchCounter()
     expectedController.panelAppIsRunning = { _ in true }
     expectedController.panelLaunch = { _, _ in expectedLaunches.count += 1 }
@@ -1981,8 +2033,8 @@ func panelCloseBudgetIgnoresExpectedLossesAndQuits(_ test: inout SelfTest) {
     )
 
     var quitNow: CFAbsoluteTime = 2000
-    let quitFixture = RegionKernelFixture(monitors: [monitor], config: config, clock: { quitNow })
-    let quitController = panel(quitFixture)
+    let quitFixture = RegionKernelFixture(monitors: [monitor], config: config.core, clock: { quitNow })
+    let quitController = panel(quitFixture, settings: config.panel)
     let quitLaunches = PanelLaunchCounter()
     var appRunning = true
     quitController.panelAppIsRunning = { _ in appRunning }
@@ -2014,8 +2066,8 @@ func panelCloseBudgetResetsOnEveryOpen(_ test: inout SelfTest) {
     let refill = PanelController.panelRefillDelay(appRunning: true)
 
     var now: CFAbsoluteTime = 1000
-    let reopenFixture = RegionKernelFixture(monitors: [monitor], config: config, clock: { now })
-    let reopenController = panel(reopenFixture)
+    let reopenFixture = RegionKernelFixture(monitors: [monitor], config: config.core, clock: { now })
+    let reopenController = panel(reopenFixture, settings: config.panel)
     let reopenLaunches = PanelLaunchCounter()
     reopenController.panelAppIsRunning = { _ in true }
     reopenController.panelLaunch = { _, _ in reopenLaunches.count += 1 }
@@ -2045,8 +2097,8 @@ func panelCloseBudgetResetsOnEveryOpen(_ test: inout SelfTest) {
     )
 
     var tripNow: CFAbsoluteTime = 2000
-    let adoptedFixture = RegionKernelFixture(monitors: [monitor], config: config, clock: { tripNow })
-    let adoptedController = panel(adoptedFixture)
+    let adoptedFixture = RegionKernelFixture(monitors: [monitor], config: config.core, clock: { tripNow })
+    let adoptedController = panel(adoptedFixture, settings: config.panel)
     let adoptedLaunches = PanelLaunchCounter()
     adoptedController.panelAppIsRunning = { _ in true }
     adoptedController.panelLaunch = { _, _ in adoptedLaunches.count += 1 }
@@ -2082,8 +2134,8 @@ func panelCloseBudgetIgnoresConfirmedEngineLosses(_ test: inout SelfTest) {
     let refill = PanelController.panelRefillDelay(appRunning: true)
 
     var rebuildNow: CFAbsoluteTime = 1000
-    let rebuildFixture = RegionKernelFixture(monitors: [monitor], config: config, clock: { rebuildNow })
-    let rebuildController = panel(rebuildFixture)
+    let rebuildFixture = RegionKernelFixture(monitors: [monitor], config: config.core, clock: { rebuildNow })
+    let rebuildController = panel(rebuildFixture, settings: config.panel)
     let rebuildLaunches = PanelLaunchCounter()
     rebuildController.panelAppIsRunning = { _ in true }
     rebuildController.panelLaunch = { _, _ in rebuildLaunches.count += 1 }
@@ -2111,8 +2163,8 @@ func panelCloseBudgetIgnoresConfirmedEngineLosses(_ test: inout SelfTest) {
     )
 
     var userNow: CFAbsoluteTime = 2000
-    let userFixture = RegionKernelFixture(monitors: [monitor], config: config, clock: { userNow })
-    let userController = panel(userFixture)
+    let userFixture = RegionKernelFixture(monitors: [monitor], config: config.core, clock: { userNow })
+    let userController = panel(userFixture, settings: config.panel)
     let userLaunches = PanelLaunchCounter()
     userController.panelAppIsRunning = { _ in true }
     userController.panelLaunch = { _, _ in userLaunches.count += 1 }
@@ -2143,8 +2195,8 @@ func panelCloseBudgetResetsOnASpaceRestore(_ test: inout SelfTest) {
     let config = budgetConfig()
     let refill = PanelController.panelRefillDelay(appRunning: true)
     var now: CFAbsoluteTime = 1000
-    let fixture = RegionKernelFixture(monitors: [monitor], config: config, clock: { now })
-    let controller = panel(fixture)
+    let fixture = RegionKernelFixture(monitors: [monitor], config: config.core, clock: { now })
+    let controller = panel(fixture, settings: config.panel)
     let launches = PanelLaunchCounter()
     controller.panelAppIsRunning = { _ in true }
     controller.panelLaunch = { _, _ in launches.count += 1 }
@@ -2192,8 +2244,8 @@ func panelCloseBudgetDropsAMarkWhenTheSlotTakesTheRecordAgain(_ test: inout Self
     let config = budgetConfig()
     let refill = PanelController.panelRefillDelay(appRunning: true)
     var now: CFAbsoluteTime = 1000
-    let fixture = RegionKernelFixture(monitors: [monitor], config: config, clock: { now })
-    let controller = panel(fixture)
+    let fixture = RegionKernelFixture(monitors: [monitor], config: config.core, clock: { now })
+    let controller = panel(fixture, settings: config.panel)
     let launches = PanelLaunchCounter()
     controller.panelAppIsRunning = { _ in true }
     controller.panelLaunch = { _, _ in launches.count += 1 }
@@ -2217,8 +2269,8 @@ func panelCloseBudgetDropsAMarkWhenTheSweepSeesTheWindowAlive(_ test: inout Self
     let config = budgetConfig()
     let refill = PanelController.panelRefillDelay(appRunning: true)
     var now: CFAbsoluteTime = 1000
-    let fixture = RegionKernelFixture(monitors: [monitor], config: config, clock: { now })
-    let controller = panel(fixture)
+    let fixture = RegionKernelFixture(monitors: [monitor], config: config.core, clock: { now })
+    let controller = panel(fixture, settings: config.panel)
     let launches = PanelLaunchCounter()
     controller.panelAppIsRunning = { _ in true }
     controller.panelLaunch = { _, _ in launches.count += 1 }
@@ -2244,8 +2296,8 @@ func panelCloseBudgetWaitsForASecondSweepSighting(_ test: inout SelfTest) {
     let monitor = budgetMonitor()
     let config = budgetConfig()
     let now: CFAbsoluteTime = 1000
-    let fixture = RegionKernelFixture(monitors: [monitor], config: config, clock: { now })
-    let controller = panel(fixture)
+    let fixture = RegionKernelFixture(monitors: [monitor], config: config.core, clock: { now })
+    let controller = panel(fixture, settings: config.panel)
     let launches = PanelLaunchCounter()
     controller.panelAppIsRunning = { _ in true }
     controller.panelLaunch = { _, _ in launches.count += 1 }
@@ -2268,8 +2320,8 @@ func panelCloseBudgetSpaceRestoreDropsAMark(_ test: inout SelfTest) {
     let config = budgetConfig()
     let refill = PanelController.panelRefillDelay(appRunning: true)
     var now: CFAbsoluteTime = 1000
-    let fixture = RegionKernelFixture(monitors: [monitor], config: config, clock: { now })
-    let controller = panel(fixture)
+    let fixture = RegionKernelFixture(monitors: [monitor], config: config.core, clock: { now })
+    let controller = panel(fixture, settings: config.panel)
     let launches = PanelLaunchCounter()
     controller.panelAppIsRunning = { _ in true }
     controller.panelLaunch = { _, _ in launches.count += 1 }
@@ -2299,8 +2351,8 @@ func panelCloseBudgetResetsWhenTheAppQuitsBeforeTheDestroy(_ test: inout SelfTes
     let config = budgetConfig()
     let refill = PanelController.panelRefillDelay(appRunning: true)
     var now: CFAbsoluteTime = 1000
-    let fixture = RegionKernelFixture(monitors: [monitor], config: config, clock: { now })
-    let controller = panel(fixture)
+    let fixture = RegionKernelFixture(monitors: [monitor], config: config.core, clock: { now })
+    let controller = panel(fixture, settings: config.panel)
     let launches = PanelLaunchCounter()
     controller.panelAppIsRunning = { _ in true }
     controller.panelLaunch = { _, _ in launches.count += 1 }
@@ -2339,14 +2391,14 @@ func panelCloseBudgetClearsMarksWhenTheDockTrips(_ test: inout SelfTest) {
     let monitor = budgetMonitor()
     var config = budgetConfig()
     config.panel.apps.append(
-        Config.PanelAppConfig(
+        PanelApp(
             bundleIdentifier: "com.vivaldi.Vivaldi", ownerName: "Vivaldi", titleContains: "", launchArgument: ""
         )
     )
     let refill = PanelController.panelRefillDelay(appRunning: true)
     var now: CFAbsoluteTime = 1000
-    let fixture = RegionKernelFixture(monitors: [monitor], config: config, clock: { now })
-    let controller = panel(fixture)
+    let fixture = RegionKernelFixture(monitors: [monitor], config: config.core, clock: { now })
+    let controller = panel(fixture, settings: config.panel)
     let launches = PanelLaunchCounter()
     controller.panelAppIsRunning = { _ in true }
     controller.panelLaunch = { _, _ in launches.count += 1 }
@@ -2385,8 +2437,8 @@ func panelCloseBudgetSweepClearsWhenTheAppIsGone(_ test: inout SelfTest) {
     let config = budgetConfig()
     let refill = PanelController.panelRefillDelay(appRunning: true)
     var now: CFAbsoluteTime = 1000
-    let fixture = RegionKernelFixture(monitors: [monitor], config: config, clock: { now })
-    let controller = panel(fixture)
+    let fixture = RegionKernelFixture(monitors: [monitor], config: config.core, clock: { now })
+    let controller = panel(fixture, settings: config.panel)
     let launches = PanelLaunchCounter()
     controller.panelAppIsRunning = { _ in true }
     controller.panelLaunch = { _, _ in launches.count += 1 }
@@ -2416,14 +2468,14 @@ func panelCloseBudgetResetsOnASlotSwitch(_ test: inout SelfTest) {
     let monitor = budgetMonitor()
     var config = budgetConfig()
     config.panel.apps.append(
-        Config.PanelAppConfig(
+        PanelApp(
             bundleIdentifier: "com.vivaldi.Vivaldi", ownerName: "Vivaldi", titleContains: "", launchArgument: ""
         )
     )
     let refill = PanelController.panelRefillDelay(appRunning: true)
     var now: CFAbsoluteTime = 1000
-    let fixture = RegionKernelFixture(monitors: [monitor], config: config, clock: { now })
-    let controller = panel(fixture)
+    let fixture = RegionKernelFixture(monitors: [monitor], config: config.core, clock: { now })
+    let controller = panel(fixture, settings: config.panel)
     let launches = PanelLaunchCounter()
     controller.panelAppIsRunning = { _ in true }
     controller.panelLaunch = { _, _ in launches.count += 1 }
@@ -2459,16 +2511,16 @@ func panelAdoptionAndToggle(_ test: inout SelfTest) {
         workArea: Box(x: 0, y: 0, width: 1000, height: 800),
         frame: Box(x: 0, y: 0, width: 1000, height: 800)
     )
-    var config = Config()
+    var config = PanelTestConfig()
     config.innerGap = 8
     config.outerGap = 8
     config.panel.widthFraction = 0
     config.panel.width = 300
     config.panel.apps = [
-        Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
+        PanelApp(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
     ]
-    let fixture = RegionKernelFixture(monitors: [monitor], config: config)
-    let controller = panel(fixture)
+    let fixture = RegionKernelFixture(monitors: [monitor], config: config.core)
+    let controller = panel(fixture, settings: config.panel)
     let element = AXUIElementCreateSystemWide()
     let docked = SelfTest.record(
         windowID: WindowId(10),
@@ -2566,14 +2618,14 @@ func panelBackgroundClaimRules(_ test: inout SelfTest) {
         workArea: Box(x: 0, y: 0, width: 1000, height: 800),
         frame: Box(x: 0, y: 0, width: 1000, height: 800)
     )
-    var config = Config()
+    var config = PanelTestConfig()
     config.panel.widthFraction = 0
     config.panel.width = 300
     config.panel.apps = [
-        Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
+        PanelApp(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
     ]
-    let fixture = RegionKernelFixture(monitors: [monitor], config: config)
-    let controller = panel(fixture)
+    let fixture = RegionKernelFixture(monitors: [monitor], config: config.core)
+    let controller = panel(fixture, settings: config.panel)
     let element = AXUIElementCreateSystemWide()
     fixture.register(
         SelfTest.record(
@@ -2604,14 +2656,14 @@ func panelNeverStealsAssignedWindow(_ test: inout SelfTest) {
         workArea: Box(x: 0, y: 0, width: 1000, height: 800),
         frame: Box(x: 0, y: 0, width: 1000, height: 800)
     )
-    var config = Config()
+    var config = PanelTestConfig()
     config.panel.widthFraction = 0
     config.panel.width = 300
     config.panel.apps = [
-        Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
+        PanelApp(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
     ]
-    let fixture = RegionKernelFixture(monitors: [monitor], config: config)
-    let controller = panel(fixture)
+    let fixture = RegionKernelFixture(monitors: [monitor], config: config.core)
+    let controller = panel(fixture, settings: config.panel)
     let element = AXUIElementCreateSystemWide()
     for (id, owner) in [(WindowId(1), "kitty"), (WindowId(2), "Vivaldi")] {
         fixture.register(
@@ -2663,13 +2715,13 @@ func panelAdoptionDoorsLeaveForeignWindowsAlone(_ test: inout SelfTest) {
         workArea: Box(x: 0, y: 0, width: 1000, height: 800),
         frame: Box(x: 0, y: 0, width: 1000, height: 800)
     )
-    var config = Config()
+    var config = PanelTestConfig()
     config.innerGap = 8
     config.outerGap = 8
     config.panel.widthFraction = 0
     config.panel.width = 300
     config.panel.apps = [
-        Config.PanelAppConfig(
+        PanelApp(
             bundleIdentifier: "com.vivaldi.Vivaldi", ownerName: "Vivaldi", titleContains: "", launchArgument: ""
         )
     ]
@@ -2686,8 +2738,8 @@ func panelAdoptionDoorsLeaveForeignWindowsAlone(_ test: inout SelfTest) {
         )
     }
 
-    let recoveryFixture = RegionKernelFixture(monitors: [monitor], config: config)
-    let recoveryController = panel(recoveryFixture)
+    let recoveryFixture = RegionKernelFixture(monitors: [monitor], config: config.core)
+    let recoveryController = panel(recoveryFixture, settings: config.panel)
     let docked = window(WindowId(10), owner: "Vivaldi", frame: Box(x: 660, y: 8, width: 332, height: 784))
     recoveryFixture.register(docked)
     recoveryController.panel = PanelState(windows: [0: docked.windowID], selected: 0, open: true)
@@ -2726,12 +2778,12 @@ func panelAdoptionDoorsLeaveForeignWindowsAlone(_ test: inout SelfTest) {
 
     var twoSlots = config
     twoSlots.panel.apps.append(
-        Config.PanelAppConfig(
+        PanelApp(
             bundleIdentifier: "net.kovidgoyal.kitty", ownerName: "kitty", titleContains: "", launchArgument: ""
         )
     )
-    let switcherFixture = RegionKernelFixture(monitors: [monitor], config: twoSlots)
-    let switcherController = panel(switcherFixture)
+    let switcherFixture = RegionKernelFixture(monitors: [monitor], config: twoSlots.core)
+    let switcherController = panel(switcherFixture, settings: twoSlots.panel)
     let shown = window(WindowId(20), owner: "Vivaldi", frame: Box(x: 660, y: 8, width: 332, height: 784))
     switcherFixture.register(shown)
     switcherController.panel = PanelState(windows: [0: shown.windowID], selected: 0, open: true)
@@ -2764,15 +2816,15 @@ func panelUserResizeIsRemembered(_ test: inout SelfTest) {
         workArea: Box(x: 0, y: 0, width: 1000, height: 800),
         frame: Box(x: 0, y: 0, width: 1000, height: 800)
     )
-    var config = Config()
+    var config = PanelTestConfig()
     config.innerGap = 8
     config.outerGap = 8
     config.panel.widthFraction = 0.25
     config.panel.apps = [
-        Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
+        PanelApp(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
     ]
-    let fixture = RegionKernelFixture(monitors: [monitor], config: config)
-    let controller = panel(fixture)
+    let fixture = RegionKernelFixture(monitors: [monitor], config: config.core)
+    let controller = panel(fixture, settings: config.panel)
     let element = AXUIElementCreateSystemWide()
     let record = SelfTest.record(
         windowID: WindowId(10),
@@ -2819,8 +2871,8 @@ func panelUserResizeIsRemembered(_ test: inout SelfTest) {
         "the resized width is carried in the snapshot"
     )
     test.check(fixture.persistedState().valid, "snapshot with a panel width stays valid")
-    let successorFixture = RegionKernelFixture(monitors: [monitor], config: config)
-    let successorController = panel(successorFixture)
+    let successorFixture = RegionKernelFixture(monitors: [monitor], config: config.core)
+    let successorController = panel(successorFixture, settings: config.panel)
     _ = successorFixture.restore(from: snapshot)
     test.check(
         test.near(successorController.panelWidth(for: monitor), 160),
@@ -2851,13 +2903,13 @@ func panelSavedWidthFitsTheCurrentWorkArea(_ test: inout SelfTest) {
         workArea: Box(x: 0, y: 0, width: 1920, height: 1080),
         frame: Box(x: 0, y: 0, width: 1920, height: 1080)
     )
-    var config = Config()
+    var config = PanelTestConfig()
     config.innerGap = 8
     config.outerGap = 8
     config.panel.widthFraction = 0
     config.panel.width = 300
     config.panel.apps = [
-        Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
+        PanelApp(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
     ]
     let element = AXUIElementCreateSystemWide()
     func dockWindow(frame: Box) -> WindowRecord {
@@ -2867,8 +2919,8 @@ func panelSavedWidthFitsTheCurrentWorkArea(_ test: inout SelfTest) {
         )
     }
 
-    let fixture = RegionKernelFixture(monitors: [wide], config: config)
-    let controller = panel(fixture)
+    let fixture = RegionKernelFixture(monitors: [wide], config: config.core)
+    let controller = panel(fixture, settings: config.panel)
     let record = dockWindow(frame: Box(x: 3440 - 8 - 300, y: 8, width: 300, height: 1424))
     fixture.register(record)
     test.check(controller.setPanel(.on), "fixture docks on the wide work area")
@@ -2884,8 +2936,8 @@ func panelSavedWidthFitsTheCurrentWorkArea(_ test: inout SelfTest) {
         "state.json carries the width the user dragged"
     )
 
-    let scaledEngineFixture = RegionKernelFixture(monitors: [scaled], config: config)
-    let scaledEngineController = panel(scaledEngineFixture)
+    let scaledEngineFixture = RegionKernelFixture(monitors: [scaled], config: config.core)
+    let scaledEngineController = panel(scaledEngineFixture, settings: config.panel)
     _ = scaledEngineFixture.restore(from: snapshot)
     let restored = dockWindow(frame: Box(x: 0, y: 0, width: 300, height: 300))
     scaledEngineFixture.register(restored)
@@ -2913,8 +2965,8 @@ func panelSavedWidthFitsTheCurrentWorkArea(_ test: inout SelfTest) {
         "the tiling area ends at the dock's left border instead of running under it"
     )
 
-    let wideAgainFixture = RegionKernelFixture(monitors: [wide], config: config)
-    let wideAgainController = panel(wideAgainFixture)
+    let wideAgainFixture = RegionKernelFixture(monitors: [wide], config: config.core)
+    let wideAgainController = panel(wideAgainFixture, settings: config.panel)
     _ = wideAgainFixture.restore(from: snapshot)
     test.check(
         test.near(wideAgainController.panelWidth(for: wide), 2064),
@@ -2928,16 +2980,16 @@ func panelConfiguredWidthFitsTheCurrentWorkArea(_ test: inout SelfTest) {
         workArea: Box(x: 0, y: 0, width: 1920, height: 1080),
         frame: Box(x: 0, y: 0, width: 1920, height: 1080)
     )
-    var config = Config()
+    var config = PanelTestConfig()
     config.innerGap = 8
     config.outerGap = 8
     config.panel.widthFraction = 0
     config.panel.width = 4096
     config.panel.apps = [
-        Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
+        PanelApp(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
     ]
-    let fixture = RegionKernelFixture(monitors: [monitor], config: config)
-    let controller = panel(fixture)
+    let fixture = RegionKernelFixture(monitors: [monitor], config: config.core)
+    let controller = panel(fixture, settings: config.panel)
     let element = AXUIElementCreateSystemWide()
     let record = SelfTest.record(
         windowID: WindowId(10), pid: 111, element: element,
@@ -2970,12 +3022,12 @@ func panelConfiguredWidthFitsTheCurrentWorkArea(_ test: inout SelfTest) {
 
 func panelOpenOnSuspendedDisplayDocksOnResume(_ test: inout SelfTest) {
     let monitor = SelfTest.isolatedDisplay(911, x: 200_000)
-    var config = Config()
+    var config = PanelTestConfig()
     config.panel.apps = [
-        Config.PanelAppConfig(ownerName: "kitty", titleContains: "overflow-panel")
+        PanelApp(ownerName: "kitty", titleContains: "overflow-panel")
     ]
-    let fixture = RegionKernelFixture(monitors: [monitor], config: config)
-    let controller = panel(fixture)
+    let fixture = RegionKernelFixture(monitors: [monitor], config: config.core)
+    let controller = panel(fixture, settings: config.panel)
     fixture.activeSpaceID = 5
     fixture.spaceOfDisplay = [monitor.id: 5]
     let record = SelfTest.isolatedRecord(52, on: monitor, space: 5)
@@ -3023,15 +3075,15 @@ func panelUserResizePreviewsLive(_ test: inout SelfTest) {
         workArea: Box(x: 0, y: 0, width: 1000, height: 800),
         frame: Box(x: 0, y: 0, width: 1000, height: 800)
     )
-    var config = Config()
+    var config = PanelTestConfig()
     config.innerGap = 8
     config.outerGap = 8
     config.panel.widthFraction = 0.25
     config.panel.apps = [
-        Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
+        PanelApp(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
     ]
-    let fixture = RegionKernelFixture(monitors: [monitor], config: config)
-    let controller = panel(fixture)
+    let fixture = RegionKernelFixture(monitors: [monitor], config: config.core)
+    let controller = panel(fixture, settings: config.panel)
     let element = AXUIElementCreateSystemWide()
     let record = SelfTest.record(
         windowID: WindowId(10),
@@ -3103,16 +3155,16 @@ func panelBoundarySplitterWorksFromTilingSide(_ test: inout SelfTest) {
         workArea: Box(x: 0, y: 0, width: 1000, height: 800),
         frame: Box(x: 0, y: 0, width: 1000, height: 800)
     )
-    var config = Config()
+    var config = PanelTestConfig()
     config.visibleColumns = 2
     config.innerGap = 8
     config.outerGap = 8
     config.panel.widthFraction = 0.25
     config.panel.apps = [
-        Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
+        PanelApp(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
     ]
-    let fixture = RegionKernelFixture(monitors: [monitor], config: config)
-    let controller = panel(fixture)
+    let fixture = RegionKernelFixture(monitors: [monitor], config: config.core)
+    let controller = panel(fixture, settings: config.panel)
     let element = AXUIElementCreateSystemWide()
     let tiled = SelfTest.record(
         windowID: WindowId(1),
@@ -3193,16 +3245,16 @@ func cornerResizeMovesBothAxes(_ test: inout SelfTest) {
         workArea: Box(x: 0, y: 0, width: 1000, height: 800),
         frame: Box(x: 0, y: 0, width: 1000, height: 800)
     )
-    var config = Config()
+    var config = PanelTestConfig()
     config.visibleColumns = 2
     config.innerGap = 8
     config.outerGap = 8
     config.panel.widthFraction = 0.25
     config.panel.apps = [
-        Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
+        PanelApp(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
     ]
-    let fixture = RegionKernelFixture(monitors: [monitor], config: config)
-    let controller = panel(fixture)
+    let fixture = RegionKernelFixture(monitors: [monitor], config: config.core)
+    let controller = panel(fixture, settings: config.panel)
     let element = AXUIElementCreateSystemWide()
     let top = SelfTest.record(
         windowID: WindowId(1),
@@ -3288,24 +3340,24 @@ func panelMultiSlotCycle(_ test: inout SelfTest) {
         workArea: Box(x: 0, y: 0, width: 1000, height: 800),
         frame: Box(x: 0, y: 0, width: 1000, height: 800)
     )
-    var config = Config()
+    var config = PanelTestConfig()
     config.innerGap = 8
     config.outerGap = 8
     config.panel.widthFraction = 0
     config.panel.width = 300
     config.panel.apps = [
-        Config.PanelAppConfig(
+        PanelApp(
             bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: ""
         ),
-        Config.PanelAppConfig(
+        PanelApp(
             bundleIdentifier: "",
             ownerName: "kitty",
             titleContains: "overflow-panel",
             launchArgument: "--title overflow-panel second"
         ),
     ]
-    let fixture = RegionKernelFixture(monitors: [monitor], config: config)
-    let controller = panel(fixture)
+    let fixture = RegionKernelFixture(monitors: [monitor], config: config.core)
+    let controller = panel(fixture, settings: config.panel)
     let element = AXUIElementCreateSystemWide()
     func record(_ id: WindowId, _ owner: String, _ title: String, parked: Bool) -> WindowRecord {
         SelfTest.record(
@@ -3377,12 +3429,12 @@ func panelReloadReconcilesSlots(_ test: inout SelfTest) {
         workArea: Box(x: 0, y: 0, width: 1000, height: 800),
         frame: Box(x: 0, y: 0, width: 1000, height: 800)
     )
-    let vivaldi = Config.PanelAppConfig(
+    let vivaldi = PanelApp(
         bundleIdentifier: "com.vivaldi.Vivaldi", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
-    let kitty = Config.PanelAppConfig(
+    let kitty = PanelApp(
         bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: "")
-    func fixture(_ apps: [Config.PanelAppConfig]) -> Config {
-        var config = Config()
+    func fixture(_ apps: [PanelApp]) -> PanelTestConfig {
+        var config = PanelTestConfig()
         config.innerGap = 8
         config.outerGap = 8
         config.panel.widthFraction = 0
@@ -3404,8 +3456,8 @@ func panelReloadReconcilesSlots(_ test: inout SelfTest) {
     }
     let tilingWidth = 1000.0 - 16 - 300 - 8
 
-    let shorterFixture = RegionKernelFixture(monitors: [monitor], config: fixture([vivaldi, kitty]))
-    let shorterController = panel(shorterFixture)
+    let shorterFixture = RegionKernelFixture(monitors: [monitor], config: fixture([vivaldi, kitty]).core)
+    let shorterController = panel(shorterFixture, settings: fixture([vivaldi, kitty]).panel)
     let dock = shorterController.panelFrame(for: monitor)
     shorterFixture.register(record(WindowId(10), "Vivaldi", ""))
     shorterFixture.register(record(WindowId(11), "kitty", "overflow-panel"))
@@ -3416,7 +3468,7 @@ func panelReloadReconcilesSlots(_ test: inout SelfTest) {
     test.check(shorterController.panelMaximized, "fixture A: the shown slot maximizes")
 
     let one = fixture([vivaldi])
-    shorterFixture.reload(one)
+    reload(shorterFixture, shorterController, one)
 
     test.check(
         one.panel.apps.indices.contains(shorterController.panel?.selected ?? -1),
@@ -3451,14 +3503,14 @@ func panelReloadReconcilesSlots(_ test: inout SelfTest) {
         "the removed window keeps no frame the dock wrote"
     )
 
-    let staleFixture = RegionKernelFixture(monitors: [monitor], config: fixture([vivaldi, kitty]))
-    let staleController = panel(staleFixture)
+    let staleFixture = RegionKernelFixture(monitors: [monitor], config: fixture([vivaldi, kitty]).core)
+    let staleController = panel(staleFixture, settings: fixture([vivaldi, kitty]).panel)
     staleFixture.register(record(WindowId(20), "Vivaldi", ""))
     test.check(staleController.setPanel(.on), "fixture B: the dock opens")
     staleController.panel?.selected = 1
     test.check(staleController.panelSelectedWindow() == nil, "fixture B: the selection points past the end")
 
-    staleFixture.reload(fixture([vivaldi]))
+    reload(staleFixture, staleController, fixture([vivaldi]))
 
     test.check(
         staleController.panel?.selected == 0 && staleController.panelSelectedWindow() == WindowId(20),
@@ -3473,8 +3525,8 @@ func panelReloadReconcilesSlots(_ test: inout SelfTest) {
         "the shown dock reserves its strip again after the clamp"
     )
 
-    let vacantFixture = RegionKernelFixture(monitors: [monitor], config: fixture([vivaldi, kitty]))
-    let vacantController = panel(vacantFixture)
+    let vacantFixture = RegionKernelFixture(monitors: [monitor], config: fixture([vivaldi, kitty]).core)
+    let vacantController = panel(vacantFixture, settings: fixture([vivaldi, kitty]).panel)
     vacantFixture.register(record(WindowId(21), "kitty", "overflow-panel"))
     let fresh = record(WindowId(22), "Vivaldi", "")
     SelfTest.update(fresh, frame: Box(x: 40, y: 100, width: 300, height: 200))
@@ -3483,7 +3535,7 @@ func panelReloadReconcilesSlots(_ test: inout SelfTest) {
     vacantController.togglePanelMaximize()
     test.check(vacantController.panelMaximized, "fixture C: the shown slot maximizes")
     vacantController.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
-    vacantFixture.reload(fixture([vivaldi]))
+    reload(vacantFixture, vacantController, fixture([vivaldi]))
 
     test.check(
         vacantController.panel?.selected == 0 && vacantController.panel?.open == true,
@@ -3518,14 +3570,14 @@ func panelTitleDecisionHoldsTiling(_ test: inout SelfTest) {
         workArea: Box(x: 0, y: 0, width: 1000, height: 800),
         frame: Box(x: 0, y: 0, width: 1000, height: 800)
     )
-    var config = Config()
+    var config = PanelTestConfig()
     config.panel.widthFraction = 0
     config.panel.width = 300
     config.panel.apps = [
-        Config.PanelAppConfig(ownerName: "kitty", titleContains: "overflow-panel")
+        PanelApp(ownerName: "kitty", titleContains: "overflow-panel")
     ]
-    let fixture = RegionKernelFixture(monitors: [monitor], config: config)
-    let controller = panel(fixture)
+    let fixture = RegionKernelFixture(monitors: [monitor], config: config.core)
+    let controller = panel(fixture, settings: config.panel)
     let element = AXUIElementCreateSystemWide()
     let record = SelfTest.record(
         windowID: WindowId(10),
@@ -3585,13 +3637,13 @@ func panelKnownTitleDecidesAtIntake(_ test: inout SelfTest) {
         workArea: Box(x: 0, y: 0, width: 1000, height: 800),
         frame: Box(x: 0, y: 0, width: 1000, height: 800)
     )
-    var config = Config()
+    var config = PanelTestConfig()
     config.innerGap = 8
     config.outerGap = 8
     config.panel.widthFraction = 0
     config.panel.width = 300
     config.panel.apps = [
-        Config.PanelAppConfig(
+        PanelApp(
             bundleIdentifier: "net.kovidgoyal.kitty",
             ownerName: "kitty",
             titleContains: "overflow-panel",
@@ -3600,9 +3652,9 @@ func panelKnownTitleDecidesAtIntake(_ test: inout SelfTest) {
     ]
     let element = AXUIElementCreateApplication(993_002)
     func kernel() -> (fixture: RegionKernelFixture, controller: PanelController) {
-        let fixture = RegionKernelFixture(monitors: [monitor], config: config)
+        let fixture = RegionKernelFixture(monitors: [monitor], config: config.core)
         fixture.readPointerLocation = { Point(x: 200, y: 200) }
-        return (fixture, panel(fixture))
+        return (fixture, panel(fixture, settings: config.panel))
     }
     func draft(_ id: WindowId, title: String?) -> NewWindowDraft {
         SelfTest.draft(
@@ -3679,10 +3731,10 @@ func panelKnownTitleDecidesAtIntake(_ test: inout SelfTest) {
 /// through the host fills it or returns it to the dock, set rather than toggled.
 func panelReservedRegionFillIsIdempotent(_ test: inout SelfTest) {
     let monitor = MonitorInfo(id: 1, workArea: Box(x: 0, y: 0, width: 1000, height: 800), frame: Box(x: 0, y: 0, width: 1000, height: 800))
-    var config = Config()
-    config.panel.apps = [Config.PanelAppConfig(ownerName: "self-test")]
-    let fixture = RegionKernelFixture(monitors: [monitor], config: config)
-    let controller = panel(fixture)
+    var config = PanelTestConfig()
+    config.panel.apps = [PanelApp(ownerName: "self-test")]
+    let fixture = RegionKernelFixture(monitors: [monitor], config: config.core)
+    let controller = panel(fixture, settings: config.panel)
     fixture.replaceMonitorsPreservingContexts([monitor])
     fixture.register(SelfTest.isolatedRecord(WindowId(10), on: monitor, space: 7))
     controller.panel = PanelState(windows: [0: WindowId(10)], selected: 0, open: true)
@@ -3712,17 +3764,17 @@ func panelMaximizeCoversTiling(_ test: inout SelfTest) {
         workArea: Box(x: 0, y: 0, width: 1000, height: 800),
         frame: Box(x: 0, y: 0, width: 1000, height: 800)
     )
-    var config = Config()
+    var config = PanelTestConfig()
     config.innerGap = 8
     config.outerGap = 8
     config.panel.widthFraction = 0
     config.panel.width = 300
     config.panel.apps = [
-        Config.PanelAppConfig(ownerName: "Vivaldi"),
-        Config.PanelAppConfig(ownerName: "kitty", titleContains: "overflow-panel"),
+        PanelApp(ownerName: "Vivaldi"),
+        PanelApp(ownerName: "kitty", titleContains: "overflow-panel"),
     ]
-    let fixture = RegionKernelFixture(monitors: [monitor], config: config)
-    let controller = panel(fixture)
+    let fixture = RegionKernelFixture(monitors: [monitor], config: config.core)
+    let controller = panel(fixture, settings: config.panel)
     let element = AXUIElementCreateSystemWide()
     for (id, owner, title) in [
         (WindowId(10), "Vivaldi", ""),
@@ -3831,10 +3883,10 @@ func panelSnapshotSurvivesPanelFocus(_ test: inout SelfTest) {
 /// A window another plugin holds is no candidate for the dock, though its slot is free.
 func panelDoesNotAdoptAClaimedWindow(_ test: inout SelfTest) {
     let monitor = panelSuiteDisplay(927, x: 927_000)
-    var config = Config()
-    config.panel.apps = [Config.PanelAppConfig(ownerName: "Vivaldi")]
-    let fixture = RegionKernelFixture(monitors: [monitor], config: config)
-    let controller = panel(fixture)
+    var config = PanelTestConfig()
+    config.panel.apps = [PanelApp(ownerName: "Vivaldi")]
+    let fixture = RegionKernelFixture(monitors: [monitor], config: config.core)
+    let controller = panel(fixture, settings: config.panel)
     fixture.activeSpaceID = 7
     fixture.spaceOfDisplay = [monitor.id: 7]
     let dock = panelSuiteRecord(WindowId(927_001), on: monitor, space: 7, owner: "Vivaldi")
@@ -3869,10 +3921,10 @@ func panelRecoveryAgesTheFollowMouseKey(_ test: inout SelfTest) {
 /// The daemon's exit gives a closed panel's window its place instead of its parked frame.
 func panelShutdownUnparksItsWindows(_ test: inout SelfTest) {
     let monitor = panelSuiteDisplay(1, x: 0)
-    var config = Config()
-    config.panel.apps = [Config.PanelAppConfig(ownerName: "Vivaldi")]
-    let fixture = RegionKernelFixture(monitors: [monitor], config: config)
-    let controller = panel(fixture)
+    var config = PanelTestConfig()
+    config.panel.apps = [PanelApp(ownerName: "Vivaldi")]
+    let fixture = RegionKernelFixture(monitors: [monitor], config: config.core)
+    let controller = panel(fixture, settings: config.panel)
     let dock = panelSuiteRecord(
         WindowId(996_001), on: monitor, owner: "Vivaldi",
         frame: Box(x: monitor.frame.x + 742, y: 8, width: 250, height: 784), pid: 111)
@@ -3893,11 +3945,11 @@ func panelShutdownUnparksItsWindows(_ test: inout SelfTest) {
 /// width.
 func panelWidthReturnsToTheConfiguredOne(_ test: inout SelfTest) {
     let monitor = panelSuiteDisplay(901, x: 100_000)
-    var config = Config()
+    var config = PanelTestConfig()
     config.panel.widthFraction = 0.25
     config.panel.apps = []
-    let fixture = RegionKernelFixture(monitors: [monitor], config: config)
-    let controller = panel(fixture)
+    let fixture = RegionKernelFixture(monitors: [monitor], config: config.core)
+    let controller = panel(fixture, settings: config.panel)
     fixture.activeSpaceID = 7
     fixture.spaceOfDisplay = [monitor.id: 7]
 
@@ -3916,10 +3968,10 @@ func panelWidthReturnsToTheConfiguredOne(_ test: inout SelfTest) {
 func panelUsesDockDisplaySpace(_ test: inout SelfTest) {
     let primary = panelSuiteDisplay(901, x: 0)
     let secondary = panelSuiteDisplay(902, x: 1000)
-    var config = Config()
-    config.panel.apps = [Config.PanelAppConfig(ownerName: "Vivaldi")]
-    let fixture = RegionKernelFixture(monitors: [primary, secondary], config: config)
-    let controller = panel(fixture)
+    var config = PanelTestConfig()
+    config.panel.apps = [PanelApp(ownerName: "Vivaldi")]
+    let fixture = RegionKernelFixture(monitors: [primary, secondary], config: config.core)
+    let controller = panel(fixture, settings: config.panel)
     fixture.activeSpaceID = 8
     fixture.spaceOfDisplay = [primary.id: 7, secondary.id: 8]
     let dock = panelSuiteRecord(
@@ -3935,10 +3987,10 @@ func panelUsesDockDisplaySpace(_ test: inout SelfTest) {
 func panelAdmissionFollowsTheDockedWindowDisplay(_ test: inout SelfTest) {
     let primary = panelSuiteDisplay(901, x: 0)
     let secondary = panelSuiteDisplay(902, x: 1000)
-    var config = Config()
-    config.panel.apps = [Config.PanelAppConfig(ownerName: "Routing fixture", titleContains: "dedicated")]
-    let fixture = RegionKernelFixture(monitors: [primary, secondary], config: config)
-    let controller = panel(fixture)
+    var config = PanelTestConfig()
+    config.panel.apps = [PanelApp(ownerName: "Routing fixture", titleContains: "dedicated")]
+    let fixture = RegionKernelFixture(monitors: [primary, secondary], config: config.core)
+    let controller = panel(fixture, settings: config.panel)
     fixture.activeSpaceID = 8
     fixture.spaceOfDisplay = [primary.id: 7, secondary.id: 8]
     fixture.readPointerLocation = { Point(x: 1200, y: 200) }
@@ -3973,13 +4025,13 @@ func panelWidthSurvivesDisplayLoss(_ test: inout SelfTest) {
         frame: Box(x: 101_000, y: 0, width: 1000, height: 800),
         uuid: "00000000-0000-4000-8000-0000000B0B0B"
     )
-    var config = Config()
+    var config = PanelTestConfig()
     config.innerGap = 8
     config.outerGap = 8
     config.panel.widthFraction = 0.25
-    config.panel.apps = [Config.PanelAppConfig(ownerName: "Vivaldi")]
-    let fixture = RegionKernelFixture(monitors: [a, b], config: config)
-    let controller = panel(fixture)
+    config.panel.apps = [PanelApp(ownerName: "Vivaldi")]
+    let fixture = RegionKernelFixture(monitors: [a, b], config: config.core)
+    let controller = panel(fixture, settings: config.panel)
     fixture.activeSpaceID = 7
     fixture.spaceOfDisplay = [a.id: 7, b.id: 8]
     let dock = panelSuiteRecord(
@@ -4131,10 +4183,10 @@ func panelReloadFindsTheNewSlots(_ test: inout SelfTest) {
         workArea: Box(x: 0, y: 0, width: 1000, height: 800),
         frame: Box(x: 0, y: 0, width: 1000, height: 800)
     )
-    let kitty = Config.PanelAppConfig(
+    let kitty = PanelApp(
         bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: "")
-    func config(_ apps: [Config.PanelAppConfig]) -> Config {
-        var config = Config()
+    func config(_ apps: [PanelApp]) -> PanelTestConfig {
+        var config = PanelTestConfig()
         config.panel.widthFraction = 0
         config.panel.width = 300
         config.panel.apps = apps
@@ -4142,10 +4194,10 @@ func panelReloadFindsTheNewSlots(_ test: inout SelfTest) {
     }
     let element = AXUIElementCreateSystemWide()
     let two = config([kitty])
-    let fixture = RegionKernelFixture(monitors: [monitor], config: two)
-    func context(_ config: Config) -> PluginContext {
+    let fixture = RegionKernelFixture(monitors: [monitor], config: two.core)
+    func context(_ config: PanelTestConfig) -> PluginContext {
         PluginContext(
-            config: config, host: fixture.host, settings: PluginSettings.fixture([:], plugin: "panel"),
+            config: config.core, host: fixture.host, settings: config.file.pluginSettings(for: "panel"),
             stateDirectory: URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
         )
     }
@@ -4154,6 +4206,7 @@ func panelReloadFindsTheNewSlots(_ test: inout SelfTest) {
         test.check(false, "fixture: the plugin holds the region")
         return
     }
+    test.check(controller.settings.apps == [kitty], "the plugin read its slots from its section when it was built")
     fixture.register(SelfTest.record(
         windowID: WindowId(13), pid: 111, element: element, ownerName: "kitty", title: "overflow-panel",
         classification: .tiled, frame: Box(x: 660, y: 8, width: 332, height: 784)))
@@ -4161,10 +4214,67 @@ func panelReloadFindsTheNewSlots(_ test: inout SelfTest) {
     test.check(fixture.regionReservation != nil, "fixture: the dock reserves its strip")
 
     let none = config([])
-    fixture.reload(none)
+    let cursors = fixture.reload(none.file, plugins: [("panel", feature, fixture.host)])
+    test.check(cursors.count == 1 && cursors[0].report.isEmpty, "the reload answers the plugin's cursor, with nothing to report")
     test.check(
-        fixture.regionReservation == nil && controller.panel == nil,
-        "a reload that leaves no slot ends the dock before the plugin's own reload runs"
+        controller.settings.apps.isEmpty && fixture.regionReservation == nil && controller.panel == nil,
+        "the plugin reads the new file before the kernel's own reload asks it what it holds: a reload that leaves no slot ends the dock"
     )
-    feature.reload(context: context(none))
+}
+
+/// The panel's settings come from its section: the keys with their ranges, and one table per
+/// slot. A value that is not a finite number, or outside its range, keeps the default and is
+/// reported; a slot that names no app is dropped and reported at its header; a key or a table
+/// the plugin does not read is reported.
+func panelSettingsReadTheSection(_ test: inout SelfTest) {
+    let settings = PanelSettings(PluginSettings.fixture(
+        ["width-fraction": "0.5", "width": "300"],
+        tables: [
+            ("app.1", ["bundle-identifier": "\"com.vivaldi.Vivaldi\"", "launch-argument": "\"--app=panel\""]),
+            ("app.2", ["owner-name": "\"kitty\"", "title-contains": "\"overflow-panel\""]),
+            ("app.3", ["title-contains": "\"only a title\""]),
+        ],
+        plugin: "panel"))
+    test.check(
+        settings == PanelSettings(apps: [
+            PanelApp(bundleIdentifier: "com.vivaldi.Vivaldi", ownerName: "", titleContains: "", launchArgument: "--app=panel"),
+            PanelApp(bundleIdentifier: "", ownerName: "kitty", titleContains: "overflow-panel", launchArgument: ""),
+        ], widthFraction: 0.5, width: 300),
+        "the keys and the slots read in file order; a slot with neither a bundle identifier nor an owner name is dropped"
+    )
+    for value in ["nan", "inf", "-inf", "1e999", "100", "5000"] {
+        let narrow = PluginSettings.fixture(["width": value], plugin: "panel")
+        let read = PanelSettings(narrow)
+        test.check(
+            read.width == 420 && !narrow.report.isEmpty, "a width that is not a finite number inside 160...4096 keeps its default and is reported: \(value)")
+    }
+    for value in ["nan", "inf", "0.7", "-0.1"] {
+        let wide = PluginSettings.fixture(["width-fraction": value], plugin: "panel")
+        let read = PanelSettings(wide)
+        test.check(
+            read.widthFraction == 0.25 && !wide.report.isEmpty, "a width fraction that is not 0 or inside (0, 0.6] keeps its default and is reported: \(value)")
+    }
+    test.check(PanelSettings(PluginSettings.fixture(["width-fraction": "0"], plugin: "panel")).widthFraction == 0, "a width fraction of 0 is the absolute width")
+
+    let outOfRange = PluginSettings.fixture(["width": "100"], tables: [("app.1", ["title-contains": "\"x\""])], plugin: "panel")
+    let dropped = PanelSettings(outOfRange)
+    test.check(
+        dropped == PanelSettings() && outOfRange.report.map(\.description) == [
+            "line 2, [plugin.panel]: `width` = 100 is outside 160...4096; the key keeps its default",
+            "line 3, [plugin.panel.app.1]: the section has no app matcher (bundle-identifier or owner-name); the slot is dropped",
+        ],
+        "an out-of-range key is reported at its line with its value and its bounds, and a dropped slot at its table's header"
+    )
+
+    let unread = PluginSettings.fixture(
+        ["width": "300", "button-width": "6"], tables: [("app.1", ["owner-name": "\"Vivaldi\""]), ("button.1", ["label": "\"x\""])],
+        plugin: "panel")
+    _ = PanelSettings(unread)
+    test.check(
+        unread.report.map(\.description) == [
+            "line 2, [plugin.panel]: key `button-width` was not read",
+            "line 6, [plugin.panel.button.1]: table [plugin.panel.button.1] was not read",
+        ],
+        "a key or a table of the panel's section that the plugin does not read is reported once"
+    )
 }

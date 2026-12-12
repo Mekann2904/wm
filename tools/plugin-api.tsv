@@ -694,17 +694,6 @@ WmCore	Support	plugin	var	Config.BorderConfig.cornerRadiusOverrides	public var c
 WmCore	Support	plugin	var	Config.BorderConfig.inactiveColor	public var inactiveColor = "#292e42"
 WmCore	Support	plugin	init	Config.BorderConfig.init	public init()
 WmCore	Support	plugin	var	Config.BorderConfig.size	public var size: Double = 3
-WmCore	Support	plugin	type	Config.PanelAppConfig	public struct PanelAppConfig: Equatable
-WmCore	Support	plugin	var	Config.PanelAppConfig.bundleIdentifier	public var bundleIdentifier = ""
-WmCore	Support	plugin	init	Config.PanelAppConfig.init	public init(bundleIdentifier: String = "", ownerName: String = "", titleContains: String = "", launchArgument: String = "")
-WmCore	Support	plugin	var	Config.PanelAppConfig.launchArgument	public var launchArgument = ""
-WmCore	Support	plugin	var	Config.PanelAppConfig.ownerName	public var ownerName = ""
-WmCore	Support	plugin	var	Config.PanelAppConfig.titleContains	public var titleContains = ""
-WmCore	Support	plugin	type	Config.PanelConfig	public struct PanelConfig: Equatable
-WmCore	Support	plugin	var	Config.PanelConfig.apps	public var apps: [PanelAppConfig] = []
-WmCore	Support	plugin	init	Config.PanelConfig.init	public init()
-WmCore	Support	plugin	var	Config.PanelConfig.width	public var width: Double = 420
-WmCore	Support	plugin	var	Config.PanelConfig.widthFraction	public var widthFraction: Double = 0.25
 WmCore	Support	plugin	var	Config.animationDurationMs	public var animationDurationMs: Double = 0
 WmCore	Support	plugin	var	Config.bezier	public var bezier: BezierCurve
 WmCore	Support	plugin	var	Config.border	public var border = BorderConfig()
@@ -716,7 +705,6 @@ WmCore	Support	plugin	func	Config.load	public static func load(path: String) thr
 WmCore	Support	plugin	var	Config.outerGap	public var outerGap: Double = 8
 WmCore	Support	plugin	var	Config.overviewMaximumScale	public var overviewMaximumScale: Double = 0.9
 WmCore	Support	plugin	var	Config.overviewSidebarBackground	public var overviewSidebarBackground = "#141414"
-WmCore	Support	plugin	var	Config.panel	public var panel = PanelConfig()
 WmCore	Support	plugin	func	Config.parse	public static func parse(_ text: String) -> ConfigLoad
 WmCore	Support	plugin	func	Config.rgbaHex	public static func rgbaHex(_ string: String) -> (red: Double, green: Double, blue: Double, alpha: Double)?
 WmCore	Support	plugin	var	Config.visibleColumns	public var visibleColumns: Int = 2
@@ -774,13 +762,16 @@ WmCore	Support	plugin	func	ObserversOf.remove	public func remove(_ token: AnyObj
 WmCore	Support	plugin	type	PluginSettings	public final class PluginSettings
 WmCore	Support	plugin	func	PluginSettings.bool	public func bool(_ key: String, default fallback: Bool) -> Bool
 WmCore	Support	plugin	func	PluginSettings.double	public func double(_ key: String, default fallback: Double) -> Double
+WmCore	Support	plugin	func	PluginSettings.double	public func double(_ key: String, default fallback: Double, in bounds: ClosedRange<Double>) -> Double
 WmCore	Support	plugin	func	PluginSettings.fail	public func fail(_ key: String, _ message: String)
 WmCore	Support	plugin	func	PluginSettings.fixture	public static func fixture(_ section: [String: String], tables: [(name: String, keys: [String: String])] = [], plugin: String = "tabs") -> PluginSettings
 WmCore	Support	plugin	func	PluginSettings.int	public func int(_ key: String, default fallback: Int) -> Int
+WmCore	Support	plugin	func	PluginSettings.int	public func int(_ key: String, default fallback: Int, in bounds: ClosedRange<Int>) -> Int
 WmCore	Support	plugin	var	PluginSettings.issues	public private(set) var issues: [ConfigIssue] = []
 WmCore	Support	plugin	var	PluginSettings.line	public var line: (_ key: String) -> Int
 WmCore	Support	plugin	let	PluginSettings.name	public let name: String
 WmCore	Support	plugin	var	PluginSettings.read	public var read: Set<String>
+WmCore	Support	plugin	func	PluginSettings.reject	public func reject(_ message: String)
 WmCore	Support	plugin	var	PluginSettings.report	public var report: [ConfigIssue]
 WmCore	Support	plugin	func	PluginSettings.string	public func string(_ key: String, default fallback: String) -> String
 WmCore	Support	plugin	func	PluginSettings.stringArray	public func stringArray(_ key: String, default fallback: [String]) -> [String]
@@ -896,6 +887,7 @@ WmSelfTests	WmSelfTests	plugin	func	BenchKernel.pointer	public func pointer(at p
 WmSelfTests	WmSelfTests	plugin	func	BenchKernel.reconcile	public func reconcile()
 WmSelfTests	WmSelfTests	plugin	let	BenchKernel.script	public let script = ScanScript()
 WmSelfTests	WmSelfTests	plugin	var	BenchKernel.wallpaperDecodes	public var wallpaperDecodes: String
+WmSelfTests	WmSelfTests	plugin	func	ConfigLoad.pluginSettings	public func pluginSettings(for plugin: String) -> PluginSettings
 WmSelfTests	WmSelfTests	plugin	type	DropTargetKernelFixture	public final class DropTargetKernelFixture
 WmSelfTests	WmSelfTests	plugin	func	DropTargetKernelFixture.cancel	public func cancel()
 WmSelfTests	WmSelfTests	plugin	func	DropTargetKernelFixture.construct	public func construct<T>(_ body: () -> T) -> T
@@ -1125,6 +1117,7 @@ WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.register	public func reg
 WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.relayout	public func relayout(_ monitor: MonitorInfo, animated: Bool = false)
 WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.releaseFloatingWindow	public func releaseFloatingWindow(_ window: WindowId, owner: String)
 WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.reload	public func reload(_ config: Config)
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.reload	public func reload(_ load: ConfigLoad, plugins: [(name: String, plugin: any WmPlugin, host: any PluginHost)]) -> [PluginSettings]
 WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.replaceMonitorsPreservingContexts	public func replaceMonitorsPreservingContexts(_ monitors: [MonitorInfo])
 WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.requestFocus	@discardableResult public func requestFocus(_ window: WindowId) -> Engine.MutationOutcome
 WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.resign	public func resign(_ owner: any RegionExtension)

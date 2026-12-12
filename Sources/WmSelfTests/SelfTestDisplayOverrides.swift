@@ -15,10 +15,6 @@ extension SelfTest {
         config.visibleColumns = 3
         config.innerGap = 8
         config.outerGap = 8
-        config.panel.widthFraction = 0.25
-        config.panel.apps = [
-            Config.PanelAppConfig(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
-        ]
         let engine = Self.isolatedEngine(config: config, monitors: [a, b])
         engine.spaceOfDisplay = [a.id: 7, b.id: 8]
         engine.activeSpaceID = 8

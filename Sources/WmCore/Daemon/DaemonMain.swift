@@ -407,16 +407,9 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
             } catch {
                 return .failure("reload-config: \(error)")
             }
-            engine.reloadConfig(load.config)
-            for index in plugins.indices {
-                let settings = load.settings(for: plugins[index].name)
-                plugins[index].plugin.reload(
-                    context: PluginContext(
-                        config: load.config, host: plugins[index].host, settings: settings,
-                        stateDirectory: PluginContext.stateDirectory(for: plugins[index].name)
-                    )
-                )
-                plugins[index].settings = settings
+            let settings = engine.reload(load, plugins: plugins.map { (name: $0.name, plugin: $0.plugin, host: $0.host) })
+            for (index, cursor) in settings.enumerated() {
+                plugins[index].settings = cursor
             }
             let review = ConfigurationReview.review(
                 load, linked: pluginNames, settings: plugins.map(\.settings), registry: engine.commands

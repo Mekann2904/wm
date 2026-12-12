@@ -13,6 +13,9 @@ enum PanelLoss: Equatable {
 final class PanelController {
     let source: any RegionSource
     let config: () -> Config
+    /// The panel's own settings, which the plugin reads from its section when it is built and
+    /// on every reload; the kernel's configuration beside them holds the gaps.
+    var settings = PanelSettings()
 
     // The panel's state; the engine keeps none of it.
     var panel: PanelState?
@@ -38,7 +41,7 @@ final class PanelController {
     }
 
     var panelEnabled: Bool {
-        !config().panel.apps.isEmpty
+        !settings.apps.isEmpty
     }
 
     func panelMonitor() -> MonitorInfo? {
@@ -111,8 +114,8 @@ final class PanelController {
         }
         return Self.panelEffectiveWidth(
             workAreaWidth: monitor.workArea.width,
-            fraction: config().panel.widthFraction,
-            absolute: config().panel.width
+            fraction: settings.widthFraction,
+            absolute: settings.width
         )
     }
 
@@ -172,7 +175,7 @@ final class PanelController {
         titleContains.isEmpty || title.localizedCaseInsensitiveContains(titleContains)
     }
 
-    static func panelAppMatches(record: WindowRecord, title: String, app: Config.PanelAppConfig) -> Bool {
+    static func panelAppMatches(record: WindowRecord, title: String, app: PanelApp) -> Bool {
         guard Self.panelRecordMatches(
             record: record,
             bundleIdentifier: app.bundleIdentifier,
@@ -208,7 +211,7 @@ final class PanelController {
     static func panelSlot(
         record: WindowRecord,
         title: String,
-        apps: [Config.PanelAppConfig],
+        apps: [PanelApp],
         occupied: Set<Int>
     ) -> Int? {
         for (index, app) in apps.enumerated() where !occupied.contains(index) {
@@ -224,13 +227,13 @@ final class PanelController {
         return Self.panelSlot(
             record: record,
             title: record.title,
-            apps: config().panel.apps,
+            apps: settings.apps,
             occupied: occupied
         )
     }
 
     func matchesPanelApp(_ record: WindowRecord) -> Bool {
-        config().panel.apps.contains {
+        settings.apps.contains {
             Self.panelRecordMatches(
                 record: record,
                 bundleIdentifier: $0.bundleIdentifier,
@@ -266,7 +269,7 @@ final class PanelController {
     func panelClaimEligible(_ record: WindowRecord) -> Bool {
         guard let monitor = panelDisplay(for: record) ?? panelMonitor() else { return false }
         let titleMarked = panelSlot(for: record)
-            .map { !config().panel.apps[$0].titleContains.isEmpty } ?? false
+            .map { !settings.apps[$0].titleContains.isEmpty } ?? false
         return Self.panelBackgroundClaim(
             parked: source.isParked(record.frame),
             atDock: Self.frameSitsAtDock(frame: record.frame, dock: panelFrame(for: monitor)),
@@ -367,7 +370,7 @@ final class PanelController {
             source.admits(record, on: panelDisplay(for: record) ?? panelMonitor(), locations: nil)
         else { return false }
         let occupied = panel.map { Set($0.windows.keys) } ?? Set<Int>()
-        return config().panel.apps.enumerated().contains { index, app in
+        return settings.apps.enumerated().contains { index, app in
             !occupied.contains(index)
                 && !app.titleContains.isEmpty
                 && Self.panelRecordMatches(
@@ -524,7 +527,7 @@ final class PanelController {
 
     @discardableResult
     func launchPanelApp(slot: Int) -> Bool {
-        guard panelEnabled, config().panel.apps.indices.contains(slot) else { return false }
+        guard panelEnabled, settings.apps.indices.contains(slot) else { return false }
         panelLaunchAttempts += 1
         panelLaunchPending = true
         notePanelContentRecovery(slot: slot)
@@ -533,7 +536,7 @@ final class PanelController {
         {
             return true
         }
-        let app = config().panel.apps[slot]
+        let app = settings.apps[slot]
         guard !app.bundleIdentifier.isEmpty else {
             panelLog("slot \(slot) has no window and no launchable bundle id")
             giveUpPanelContentRecovery()
@@ -588,8 +591,8 @@ final class PanelController {
 
     func cyclePanel(_ delta: Int) {
         defer { source.commit() }
-        guard panelEnabled, config().panel.apps.count > 1 else { return }
-        let count = config().panel.apps.count
+        guard panelEnabled, settings.apps.count > 1 else { return }
+        let count = settings.apps.count
         let current = panel?.selected ?? 0
         let next = ((current + delta) % count + count) % count
         guard next != current else { return }
@@ -824,9 +827,9 @@ final class PanelController {
     }
 
     func schedulePanelRefill(slot: Int) {
-        guard config().panel.apps.indices.contains(slot) else { return }
+        guard settings.apps.indices.contains(slot) else { return }
         guard let monitor = panelMonitor() else { return }
-        let appRunning = panelAppIsRunning(config().panel.apps[slot].bundleIdentifier)
+        let appRunning = panelAppIsRunning(settings.apps[slot].bundleIdentifier)
         let dockDisplay = monitor.display
         let delay = panelRefillDelayOverride ?? Self.panelRefillDelay(appRunning: appRunning)
         endPanelRefill()
@@ -892,8 +895,8 @@ final class PanelController {
     }
 
     private func panelCloseBudgetSpent(slot: Int, at now: CFAbsoluteTime) -> Bool {
-        guard config().panel.apps.indices.contains(slot) else { return false }
-        if !panelAppIsRunning(config().panel.apps[slot].bundleIdentifier) {
+        guard settings.apps.indices.contains(slot) else { return false }
+        if !panelAppIsRunning(settings.apps[slot].bundleIdentifier) {
             panelCloseStreak[slot] = nil
             return false
         }
@@ -907,8 +910,8 @@ final class PanelController {
     }
 
     private func resetPanelCloseBudgetIfAppGone(slot: Int) {
-        guard config().panel.apps.indices.contains(slot) else { return }
-        if !panelAppIsRunning(config().panel.apps[slot].bundleIdentifier) {
+        guard settings.apps.indices.contains(slot) else { return }
+        if !panelAppIsRunning(settings.apps[slot].bundleIdentifier) {
             panelCloseStreak[slot] = nil
         }
     }
@@ -940,11 +943,11 @@ final class PanelController {
 
     func reconcilePanelSlots() {
         guard let state = panel, panelEnabled else { return }
-        let selected = min(state.selected, config().panel.apps.count - 1)
+        let selected = min(state.selected, settings.apps.count - 1)
         if selected != state.selected {
             selectPanelSlot(selected)
         }
-        for (slot, id) in state.windows where !config().panel.apps.indices.contains(slot) {
+        for (slot, id) in state.windows where !settings.apps.indices.contains(slot) {
             panel?.windows[slot] = nil
             source.forget(id)
         }

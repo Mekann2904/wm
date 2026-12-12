@@ -21,7 +21,11 @@ listed. Then every PluginSettings accessor call under plugins/ (settings.bool,
 int, double, string, stringArray) is a row under plugin.<name>, with the name
 tools/layout.py derives from the module; the field is the property the call is
 assigned to inside the plugin's type, and a call nothing assigns to is a row
-without a field. A file under a plugin's Tests/ counts as a test file.
+without a field. A call on the variable of a `for <var> in settings.tables(
+under: "<table>") {` block, or of the closure `settings.tables(under: "<table>")
+.map { table in`, is a key of that table, plugin.<name>.<table>.<key>; the body is a
+brace block. A file under a plugin's Tests/ counts as a
+test file.
 
     python3 tools/config-usage.py --xref DIR --out DIR [--package DIR] [--self-test]"""
 
@@ -29,8 +33,13 @@ TOOLS_DIR = os.path.dirname(os.path.realpath(__file__))
 _spec = importlib.util.spec_from_file_location("layout", os.path.join(TOOLS_DIR, "layout.py"))
 layout = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(layout)
-ACCESSOR = re.compile(r'\bsettings\.(?:bool|int|double|string|stringArray)\(\s*"([^"]+)"')
-ASSIGNED = re.compile(r'(\w+)\s*=\s*[^=]*?settings\.\w+\(\s*"([^"]+)"')
+ACCESSORS = "bool|int|double|string|stringArray"
+# `for table in settings.tables(under: "app") {` or `settings.tables(under: "app").map { table in`.
+TABLE_LOOP = re.compile(
+    r'\bfor\s+(\w+)\s+in\s+settings\.tables\(\s*under:\s*"([^"]+)"\s*\)\s*\{'
+    r'|\bsettings\.tables\(\s*under:\s*"([^"]+)"\s*\)\s*\.\w+\s*\{\s*(\w+)\s+in')
+CALL = re.compile(r'\b(\w+)\.(%s)\(\s*"([^"]+)"' % ACCESSORS)
+ASSIGNED = re.compile(r'(\w+)\s*=\s*[^=]*?\b(\w+)\.(?:%s)\(\s*"([^"]+)"$' % ACCESSORS)
 ENTRY = re.compile(
     r'^\s*key\("([^"]*)", "([^"]+)", \\Config\.([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*), (\w+)\),?\s*$')
 ANY_KEY = re.compile(r'^\s*KeySpec\("([^"]+)", nil\)')
@@ -83,18 +92,43 @@ def plugin_cases(package):
     return cases
 
 
+def accessor_calls(text, module):
+    """Every accessor call of plugin `module`'s section, in text order: (call, section, key, line,
+    start). A call on `settings` reads the plugin's own section; one on the variable of a table
+    loop reads that table. The call is matched in its line; `start` is where that line begins
+    in `text`."""
+    calls = []
+    loops = []
+    depth = 0
+    start = 0
+    for number, line in enumerate(text.split("\n"), 1):
+        for loop in TABLE_LOOP.finditer(line):
+            loops.append((loop.group(1) or loop.group(4), loop.group(2) or loop.group(3), depth))
+        for call in CALL.finditer(line):
+            if call.group(1) == "settings":
+                calls.append((call, section_name(module), call.group(3), number, start))
+                continue
+            tables = [table for var, table, _ in loops if var == call.group(1)]
+            if tables:
+                calls.append((call, section_name(module) + "." + tables[-1], call.group(3), number, start))
+        depth += line.count("{") - line.count("}")
+        start += len(line) + 1
+        loops = [loop for loop in loops if depth > loop[2]]
+    return calls
+
+
 def plugin_case(text, relative, module):
     types, _owners = type_names(text)
     declared = sorted((line, label) for label, line in types.items())
     cases = []
-    for index, line in enumerate(text.split("\n"), 1):
-        owners = [label for until, label in declared if until <= index]
+    for call, section, key, number, _start in accessor_calls(text, module):
+        line = text.split("\n")[number - 1]
+        owners = [label for until, label in declared if until <= number]
         owner = owners[-1] if owners else ""
-        for call in ACCESSOR.finditer(line):
-            assigned = ASSIGNED.search(line[:call.end()])
-            named = assigned and assigned.group(2) == call.group(1) and assigned.group(1) != "_"
-            field = ".".join(part for part in (owner, assigned.group(1)) if part) if named else ""
-            cases.append(([(section_name(module), call.group(1))], [field] if field else [], text, relative))
+        assigned = ASSIGNED.search(line[:call.end()])
+        named = assigned and assigned.group(3) == key and assigned.group(2) == call.group(1) and assigned.group(1) != "_"
+        field = ".".join(part for part in (owner, assigned.group(1)) if part) if named else ""
+        cases.append(([(section, key)], [field] if field else [], text, relative))
     return cases
 
 
@@ -226,10 +260,17 @@ PROBE_PLUGIN = r'''import WmCore
 
 struct WallpaperSettings {
     var directory = ""
+    var screens: [Screen] = []
 
     init(_ settings: PluginSettings) {
         directory = settings.string("directory", default: "")
         _ = settings.string("never-assigned", default: "")
+        screens = settings.tables(under: "screen").map { table in
+            var screen = Screen()
+            screen.place = table.string("directory", default: "")
+            _ = table.string("never-assigned", default: "")
+            return screen
+        }
     }
 }
 '''
@@ -262,7 +303,9 @@ def self_test():
         plugin = plugin_report(plugin_case(PROBE_PLUGIN, "plugins/Wallpaper/WallpaperSettings.swift", "Wallpaper"), rows)
         got = {(row[0], row[2]): (row[5], row[6], row[3]) for row in plugin}
         expected = {("plugin.wallpaper.directory", "WallpaperSettings.directory"): (1, 1, "plugins/Wallpaper/WallpaperSettings.swift"),
-                    ("plugin.wallpaper.never-assigned", ""): (0, 0, "?")}
+                    ("plugin.wallpaper.never-assigned", ""): (0, 0, "?"),
+                    ("plugin.wallpaper.screen.directory", "WallpaperSettings.place"): (0, 0, "?"),
+                    ("plugin.wallpaper.screen.never-assigned", ""): (0, 0, "?")}
         print("plugin rows: %s" % sorted(got.items()))
         if got != expected:
             print("SELF-TEST FAILED: expected %s" % sorted(expected.items()))
@@ -275,7 +318,8 @@ def self_test():
             return 1
         print("SELF-TEST PASSED: keys map to the fields their case writes, readers come from the xref table, "
               "a field without a reader outside Config.swift is reported unread, "
-              "a plugin's accessor call is a row under plugin.<name> with the field it is assigned to")
+              "a plugin's accessor call is a row under plugin.<name> with the field it is assigned to, "
+              "and a call on the variable of a table loop is a key of that table")
         return 0
 
 

@@ -380,6 +380,24 @@ PROBES
           exit 1
         fi
         ;;
+      *" Panel "*)
+        printf '[panel]\nwidth = 420\n\n[panel.app.1]\nowner-name = "kitty"\n' > check-config-alias.toml
+        if ./wm --config check-config-alias.toml check-config > check-config-alias.log 2>&1; then
+          echo "wm check-config reads a plugin's section under its alias while the plugin is linked"
+        else
+          echo "wm check-config reports a plugin's section written under its alias"
+          cat check-config-alias.log
+          exit 1
+        fi
+        printf '[panel]\nwidth = 420\n\n[plugin.panel]\nwidth = 300\n' > check-config-alias-twice.toml
+        status=0
+        ./wm --config check-config-alias-twice.toml check-config > check-config-alias-twice.log 2>&1 || status=$?
+        if [ "$status" != 1 ] || ! grep -qF 'section [panel] is another name of [plugin.panel]; the file names both' check-config-alias-twice.log; then
+          echo "wm check-config does not report a plugin's section that the file names both ways"
+          cat check-config-alias-twice.log
+          exit 1
+        fi
+        echo "wm check-config reports a section the file names both ways, once: 1"
     esac
     if [ ''${#plugins[@]} -gt 0 ]; then
       first="$(grep -o 'name: "[a-z0-9-]*"' Sources/CLI/InstalledPlugins.swift | head -1 | cut -d'"' -f2)"

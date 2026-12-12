@@ -3,7 +3,7 @@ let
   inherit (lib) mkOption types;
   string = types.either types.str types.path;
 in
-lib.modules.evalModules {
+(lib.modules.evalModules {
   modules = [
     ({ ... }: {
       options = {
@@ -65,7 +65,7 @@ lib.modules.evalModules {
               panel = mkOption {
                 type = types.submodule {
                   options = {
-                    width-fraction = mkOption { type = types.number; default = 0.25; };
+                    width-fraction = mkOption { type = types.numbers.between 0 0.6; default = 0.25; };
                     width = mkOption { type = types.numbers.between 160 4096; default = 420.0; };
                     apps = mkOption {
                       type = types.listOf (types.submodule {
@@ -145,7 +145,21 @@ lib.modules.evalModules {
               };
               panel = mkOption {
                 type = types.submodule {
-                  options = { };
+                  options = {
+                    width-fraction = mkOption { type = types.numbers.between 0 0.6; default = 0.25; };
+                    width = mkOption { type = types.numbers.between 160 4096; default = 420.0; };
+                    app = mkOption {
+                      type = types.listOf (types.submodule {
+                        options = {
+                          bundle-identifier = mkOption { type = string; default = ""; };
+                          owner-name = mkOption { type = string; default = ""; };
+                          title-contains = mkOption { type = string; default = ""; };
+                          launch-argument = mkOption { type = string; default = ""; };
+                        };
+                      });
+                      default = [ ];
+                    };
+                  };
                 };
                 default = { };
               };
@@ -177,5 +191,12 @@ lib.modules.evalModules {
         };
       };
     })
+  ];
+})
+// {
+  # The sections a file wrote under a plugin's alias (Config.sectionAliases), for wm-config.nix:
+  # `core.<name>` renders [<name>], and `tables` renames a list to the table's name.
+  sectionAliases = [
+    { name = "panel"; tables = { apps = "app"; }; }
   ];
 }

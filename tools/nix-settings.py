@@ -19,11 +19,15 @@ one submodule per built-in plugin and attrsOf anything for any other name. One
 leaf option per key carries the type and the default of that key. The keys come
 from the key table of Sources/WmCore/Support/Config.swift and from the
 PluginSettings accessor calls under plugins/, both read through
-tools/config-usage.py; the [panel.app.<n>] keys come from panelAppKeys, the
-defaults from the property declarations the key paths and the default:
-arguments name, the ranges from validate (atLeast, inside and a
-!(a...b).contains check), the plugin names from tools/layout.py. A double key
-is a number, because the daemon's doubleValue parses an integer too. --check
+tools/config-usage.py; the defaults from the property declarations the key
+paths and the default: arguments name, the ranges from validate (atLeast,
+inside and a !(a...b).contains check) and from a call's `in: low...high`
+argument; a table a plugin reads with tables(under:) is a listOf submodule. An
+alias in Config.sectionAliases adds a copy of its plugin's options under
+core.<alias>, for a file written before the plugin read its own section, with
+OLDER_LISTS naming a list as that spelling did; the alias and those names leave
+the module as `sectionAliases`, which wm-config.nix renders through. A double
+key is a number, because the daemon's doubleValue parses an integer too. --check
 fails when the committed file differs from a fresh generation and prints the
 diff; --write replaces the file. --self-test generates from a fixture tree in a
 temporary directory, compares the text with the expected module and fails on a
@@ -57,9 +61,14 @@ CONSTRUCTED = re.compile(r"(\w+)\s*\(\s*\)$")
 QUOTED = re.compile(r'"((?:[^"\\]|\\.)*)"$')
 WHOLE = re.compile(r"-?\d+$")
 NUMBER = re.compile(r"-?\d+(?:\.\d+)?$")
-DEFAULT_LABEL = re.compile(r"\bdefault:\s*(.+)$", re.S)
-SLOT = re.compile(r'^\s*"([^"]+)":\s*\\PanelAppConfig\.(\w+),?\s*$', re.M)
-SLOT_TABLE = re.compile(r"panelAppKeys:\s*\[\s*String:\s*WritableKeyPath<\s*PanelAppConfig\s*,\s*(\w+)\s*>\s*\]")
+# `default:` up to a following `, in:` or the end of the call.
+DEFAULT_LABEL = re.compile(r"\bdefault:\s*(.+?)(?:,\s*in:\s*|$)", re.S)
+RANGE_LABEL = re.compile(r"\bin:\s*(-?\d+(?:\.\d+)?)\.\.\.(-?\d+(?:\.\d+)?)(?:\s*\)|\s*$)")
+ALIASES = re.compile(r"static let sectionAliases:\s*\[String:\s*String\]\s*=\s*\[([^\]]*)\]")
+ALIAS = re.compile(r'"([^"]+)"\s*:\s*"([^"]+)"')
+# The nix spelling of an aliased section, written before the plugin read its own, named a
+# plugin's list differently: `core.panel.apps` is `plugin.panel.app`.
+OLDER_LISTS = {"app": "apps"}
 HELPER_RANGE = re.compile(
     r'^\s*(?:atLeast|inside)\("([^"]*)", "([^"]+)",\s*[^,]+,\s*(-?\d+(?:\.\d+)?)(?:\.\.\.(-?\d+(?:\.\d+)?))?,\s*\\', re.M)
 DIRECT_RANGE = re.compile(
@@ -229,19 +238,6 @@ def group(section, name, shape, options, freeform=None):
     return {"shape": shape, "section": section, "name": name, "options": options, "freeform": freeform}
 
 
-def slots_of(text, props, where):
-    table = SLOT_TABLE.search(text)
-    slots = []
-    for key, name in SLOT.findall(text):
-        annotation, initializer = props.get("PanelAppConfig", {}).get(name, ("", ""))
-        kind = SWIFT_TYPES.get(annotation or (table.group(1) if table else ""))
-        if not kind:
-            refuse(where, "PanelAppConfig.%s, the field of the panel app key `%s`, has no type this tool can read" % (name, key))
-        at = "%s: panel.app.<name>.%s" % (where, key)
-        slots.append(leaf("panel", key, leaf_type(kind, None), nix_value(literal(initializer, kind, at))))
-    return slots
-
-
 def core_options(text):
     where = os.path.join(usage.layout.CORE, "Support", "Config.swift")
     props, _owners = declarations(text)
@@ -267,9 +263,6 @@ def core_options(text):
             refuse(at, "its row parses with a function this tool does not know")
         _annotation, initializer = member(props, "Config", fields[0].split("."), at)
         rows.append(leaf(section, key, leaf_type(kind, ranges.get((section, key))), nix_value(literal(initializer, kind, at))))
-    slots = slots_of(text, props, where)
-    if slots:
-        rows.append(group("panel", "apps", "apps", slots))
     return rows
 
 
@@ -296,28 +289,60 @@ def plugin_default(expr, scope, kind, at, seen=()):
 def plugin_options(package):
     layout = usage.layout
     plugins = {layout.plugin_name(module): [] for module in sorted(layout.repo_plugins(package))}
-    scanned = {}
-    counts = {}
-    for names, _fields, text, relative in usage.plugin_cases(package):
-        if relative not in scanned:
-            scanned[relative] = (declarations(text), list(usage.ACCESSOR.finditer(text)))
-        (props, owners), calls = scanned[relative]
-        (section, key), = names
-        index = counts[relative] = counts.get(relative, -1) + 1
-        call = calls[index]
-        at = "%s: %s.%s" % (relative, section, key)
-        if call.group(1) != key:
-            raise SystemExit("nix settings: %s: tools/config-usage.py and this tool disagree on the accessor calls" % relative)
-        labeled = DEFAULT_LABEL.search(call_arguments(text, call.end()))
-        if not labeled:
-            refuse(at, "its accessor call has no `default:` argument")
-        owner = owners[text.count("\n", 0, call.start())]
-        if owner not in props:
-            refuse(at, "its accessor call is outside every type of the file")
-        kind = ACCESSORS[call.group(0).split(".", 1)[1].split("(", 1)[0]]
-        default = nix_value(plugin_default(labeled.group(1), props[owner], kind, at))
-        plugins[section[len("plugin."):]].append(leaf(section, key, leaf_type(kind, None), default))
+    tables = {}
+    for module, place in sorted(layout.repo_plugins(package).items()):
+        for directory, _, names in os.walk(os.path.join(package, place)):
+            for name in sorted(names):
+                if not name.endswith(".swift"):
+                    continue
+                path = os.path.join(directory, name)
+                relative = os.path.relpath(path, package)
+                with open(path, encoding="utf-8") as handle:
+                    text = handle.read()
+                (props, owners) = declarations(text)
+                for call, section, key, number, start in usage.accessor_calls(text, module):
+                    at = "%s: %s.%s" % (relative, section, key)
+                    arguments = call_arguments(text, start + call.end())
+                    labeled = DEFAULT_LABEL.search(arguments)
+                    if not labeled:
+                        refuse(at, "its accessor call has no `default:` argument")
+                    owner = owners[number - 1]
+                    if owner not in props:
+                        refuse(at, "its accessor call is outside every type of the file")
+                    kind = ACCESSORS[call.group(2)]
+                    bounds = RANGE_LABEL.search(arguments)
+                    row = leaf(section, key, leaf_type(kind, bounds.groups() if bounds else None),
+                               nix_value(plugin_default(labeled.group(1), props[owner], kind, at)))
+                    parts = section.split(".")
+                    if len(parts) == 2:
+                        plugins[parts[1]].append(row)
+                    else:
+                        tables.setdefault(section, []).append(row)
+    for section, rows in tables.items():
+        _plugin, name, table = section.split(".", 2)
+        plugins[name].append(group("plugin." + name, table, "list", rows))
     return sorted(plugins.items())
+
+
+def section_aliases(text):
+    declared = ALIASES.search(text)
+    return ALIAS.findall(declared.group(1) if declared else "")
+
+
+def alias_options(text, plugins):
+    """A copy of an aliased plugin's options under `core.<alias>`, its lists under their older names."""
+    rows = []
+    for alias, target in section_aliases(text):
+        options = [options for name, options in plugins if "plugin." + name == target]
+        if not options:
+            continue
+
+        def older(row):
+            if row["shape"] == "leaf":
+                return leaf(alias, row["name"], row["type"], row["default"])
+            return group(alias, OLDER_LISTS.get(row["name"], row["name"]), row["shape"], [older(option) for option in row["options"]])
+        rows += [older(option) for option in options[0]]
+    return rows
 
 
 def row_lines(row, depth):
@@ -325,7 +350,7 @@ def row_lines(row, depth):
     name = attr(row["name"])
     if row["shape"] == "leaf":
         return ["%s%s = mkOption { type = %s; default = %s; };" % (pad, name, row["type"], row["default"])]
-    if row["shape"] == "apps":
+    if row["shape"] == "list":
         head = ["%s%s = mkOption {" % (pad, name), "%s  type = types.listOf (types.submodule {" % pad]
         tail = ["%s  });" % pad, "%s  default = [ ];" % pad, "%s};" % pad]
     else:
@@ -359,7 +384,7 @@ def leaves(rows):
         leaf for row in rows if row["shape"] != "leaf" for leaf in leaves(row["options"])]
 
 
-def module_text(rows, plugins):
+def module_text(rows, plugins, aliases=()):
     plugin = group("", "plugin", "section", [group("", name, "section", options) for name, options in plugins], "types.attrsOf types.anything")
     top = [group("", "core", "section", core_tree(rows)), leaf("", "binds", "types.attrsOf types.str", "{ }"), plugin]
     lines = [
@@ -368,20 +393,33 @@ def module_text(rows, plugins):
         "  inherit (lib) mkOption types;",
         "  string = types.either types.str types.path;",
         "in",
-        "lib.modules.evalModules {",
+        "(lib.modules.evalModules {",
         "  modules = [",
         "    ({ ... }: {",
         "      options = {",
     ]
     lines += [line for row in top for line in row_lines(row, 4)]
-    return "\n".join(lines + ["      };", "    })", "  ];", "}"]) + "\n"
+    lines += ["      };", "    })", "  ];", "})"]
+    if aliases:
+        renames = sorted({older + " = " + nix_string(table) + ";" for table, older in OLDER_LISTS.items()})
+        lines += [
+            "// {",
+            "  # The sections a file wrote under a plugin's alias (Config.sectionAliases), for wm-config.nix:",
+            "  # `core.<name>` renders [<name>], and `tables` renames a list to the table's name.",
+            "  sectionAliases = [",
+        ] + ["    { name = %s; tables = { %s }; }" % (nix_string(alias), " ".join(renames)) for alias, _target in aliases]
+        lines += ["  ];", "}"]
+    return "\n".join(lines) + "\n"
 
 
 def generate(package):
     with open(os.path.join(package, usage.layout.CORE, "Support", "Config.swift"), encoding="utf-8") as handle:
-        rows = core_options(handle.read())
+        config = handle.read()
+        rows = core_options(config)
     plugins = plugin_options(package)
-    return module_text(rows, plugins), (len(leaves(rows)), sum(len(options) for _name, options in plugins), len(plugins))
+    rows += alias_options(config, plugins)
+    return module_text(rows, plugins, section_aliases(config)), (
+        len(leaves(rows)), sum(len(options) for _name, options in plugins), len(plugins))
 
 
 def schema_file(package, given):
@@ -427,23 +465,14 @@ public enum WorkspaceSwitch: String {
 }
 
 public struct Config {
-    public struct PanelAppConfig: Equatable {
-        public var bundleIdentifier = ""
-        public var weight: Double = 1
-    }
-
-    public struct PanelConfig: Equatable {
-        public var apps: [PanelAppConfig] = []
-        public var width: Double = 420
-    }
-
     public var visibleColumns: Int = 2
     public var innerGap: Double = 8
     public var label = "none"
     public var hosts: [String] = []
     public var workspaceSwitch = WorkspaceSwitch.cover
     public var radii: [String: Double] = [:]
-    public var panel = PanelConfig()
+
+    public static let sectionAliases: [String: String] = ["side": "plugin.alpha"]
 
     public init() {}
 
@@ -470,17 +499,11 @@ public struct Config {
             config.radii[name] = parsed
             return true
         },
-        key("panel", "width", \Config.panel.width, doubleValue),
     ]
 
     private static func workspaceSwitchValue(_ text: String) -> WorkspaceSwitch? {
         stringValue(text).flatMap(WorkspaceSwitch.init(rawValue:))
     }
-
-    private static let panelAppKeys: [String: WritableKeyPath<PanelAppConfig, String>] = [
-        "bundle-identifier": \PanelAppConfig.bundleIdentifier,
-        "weight": \PanelAppConfig.weight,
-    ]
 
     private mutating func validate(_ lines: [String: [String: Int]], _ slots: [String]) -> [ConfigIssue] {
         var issues: [ConfigIssue] = []
@@ -502,36 +525,45 @@ public struct Config {
             fail("root", "visible-columns", "= \(value) is outside 1...3")
         }
         atLeast("layout", "inner-gap", innerGap, 0, \.innerGap)
-        inside("panel", "width", panel.width, 100...800, \.panel.width)
         return issues
     }
 }
 '''
 FIXTURE_PLUGIN = '''import WmCore
 
+struct Screen {
+    var place = ""
+}
+
 struct AlphaSettings {
     static let fallback = "a ${x} \\"q\\"\"
 
     var width: Double = 320
     var name = fallback
+    var screens: [Screen] = []
 
     init(_ settings: PluginSettings) {
-        width = settings.double("width", default: width)
+        width = settings.double("width", default: width, in: 100...800)
         name = settings.string("name", default: Self.fallback)
+        screens = settings.tables(under: "app").map { table in
+            var screen = Screen()
+            screen.place = table.string("place", default: "")
+            return screen
+        }
     }
 }
-'''
+'''''
 FIXTURE_SOURCES = {
     "Sources/WmCore/Support/Config.swift": FIXTURE_CONFIG,
     "plugins/Alpha/AlphaSettings.swift": FIXTURE_PLUGIN,
     "plugins/Beta/Plugin.swift": "enum Beta {}\n",
 }
-EXPECTED = """{ lib }:
+EXPECTED = r"""{ lib }:
 let
   inherit (lib) mkOption types;
   string = types.either types.str types.path;
 in
-lib.modules.evalModules {
+(lib.modules.evalModules {
   modules = [
     ({ ... }: {
       options = {
@@ -565,15 +597,15 @@ lib.modules.evalModules {
                 default = { };
               };
               "border.corner-radius-overrides" = mkOption { type = types.attrsOf types.number; default = { }; };
-              panel = mkOption {
+              side = mkOption {
                 type = types.submodule {
                   options = {
-                    width = mkOption { type = types.numbers.between 100 800; default = 420.0; };
+                    width = mkOption { type = types.numbers.between 100 800; default = 320.0; };
+                    name = mkOption { type = string; default = "a \${x} \"q\""; };
                     apps = mkOption {
                       type = types.listOf (types.submodule {
                         options = {
-                          bundle-identifier = mkOption { type = string; default = ""; };
-                          weight = mkOption { type = types.number; default = 1.0; };
+                          place = mkOption { type = string; default = ""; };
                         };
                       });
                       default = [ ];
@@ -594,8 +626,16 @@ lib.modules.evalModules {
               alpha = mkOption {
                 type = types.submodule {
                   options = {
-                    width = mkOption { type = types.number; default = 320.0; };
-                    name = mkOption { type = string; default = "a \\${x} \\"q\\""; };
+                    width = mkOption { type = types.numbers.between 100 800; default = 320.0; };
+                    name = mkOption { type = string; default = "a \${x} \"q\""; };
+                    app = mkOption {
+                      type = types.listOf (types.submodule {
+                        options = {
+                          place = mkOption { type = string; default = ""; };
+                        };
+                      });
+                      default = [ ];
+                    };
                   };
                 };
                 default = { };
@@ -612,6 +652,13 @@ lib.modules.evalModules {
         };
       };
     })
+  ];
+})
+// {
+  # The sections a file wrote under a plugin's alias (Config.sectionAliases), for wm-config.nix:
+  # `core.<name>` renders [<name>], and `tables` renames a list to the table's name.
+  sectionAliases = [
+    { name = "side"; tables = { apps = "app"; }; }
   ];
 }
 """
@@ -660,12 +707,12 @@ def self_test():
         except SystemExit as error:
             refused = str(error)
     missing, wrote, passed, rewrote, edited = outputs
-    if counts != (9, 2, 2) or codes != [1, 0, 0, 0, 1]:
+    if counts != (9, 3, 2) or codes != [1, 0, 0, 0, 1]:
         print("".join(outputs))
         print("SELF-TEST FAILED: a missing file, --write, --check, a second --write and a hand-edited row exit %s, not 1, 0, 0, 0 and 1 "
               "(%d core options, %d plugin options, %d plugins)" % (codes, *counts))
         return 1
-    if ("FAIL (there is no committed" not in missing or "wrote " not in wrote or "PASS (9 core options, 2 plugin options, 2 plugins)" not in passed
+    if ("FAIL (there is no committed" not in missing or "wrote " not in wrote or "PASS (9 core options, 3 plugin options, 2 plugins)" not in passed
             or not re.search(r"^-+\s*" + re.escape(row.replace("types.numbers.nonnegative", "types.number")) + r"$", edited, re.M)
             or not re.search(r"^\++\s*" + re.escape(row) + r"$", edited, re.M)
             or "FAIL (the committed module differs" not in edited or written != EXPECTED):
@@ -681,8 +728,9 @@ def self_test():
     if names[1] != store or names[0] != os.path.relpath(schema, TOOLS):
         print("SELF-TEST FAILED: a schema file inside the tree is not shown relative to tools/ and a store path is not shown as itself: %r" % (names,))
         return 1
-    print("SELF-TEST PASSED: a fixture tree with a root key, a section, a dotted section, a list, panel app slots, one plugin reader call "
-          "and a plugin without settings generates the expected module; a missing file fails, --write writes it, --check passes, "
+    print("SELF-TEST PASSED: a fixture tree with a root key, a section, a dotted section, a list, a plugin key with a range, "
+          "a plugin table, an alias of that plugin's section and a plugin without settings generates the expected module; "
+          "a missing file fails, --write writes it, --check passes, "
           "a second --write leaves it, a hand-edited row fails with its diff, an unreadable default is refused, "
           "and the file is named relative to tools/ inside the tree and as itself from the store")
     return 0

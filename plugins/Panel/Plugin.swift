@@ -29,6 +29,7 @@ public final class Feature: WmPlugin {
                 source: source, config: { source.configuration }, appIsRunning: PanelController.panelAppRunning)
         })
         controller?.source.regionChanges.add { [weak self] in self?.refreshButton() }
+        controller?.settings = PanelSettings(context.settings)
     }
 
     public func start() {
@@ -46,9 +47,10 @@ public final class Feature: WmPlugin {
         button.stop()
     }
 
-    /// A reload may have moved the gaps the strip is laid out with.
+    /// A reload reads the section again. The gaps the strip is laid out with are the kernel's,
+    /// and its own reload tells the button through the region's changes.
     public func reload(context: PluginContext) {
-        refreshButton()
+        controller?.settings = PanelSettings(context.settings)
     }
 
     /// `panel <toggle|on|off|next|prev>`: the dock opens, closes or shows the next slot's window.

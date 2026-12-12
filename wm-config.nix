@@ -30,24 +30,6 @@ let
   block = header: lines: [ (header + concatStringsSep "" (map (l: l + "\n") lines)) ];
   optBlock = header: lines: if lines == [ ] then [ ] else block header lines;
   section = path: name: keys: block "[${name}]\n" (keyLines path keys);
-  slots =
-    path: apps:
-    concatLists (imap0 (
-      index: slot:
-      let name = toString (index + 1); in
-      if builtins.isAttrs slot then section "${path}.${name}" "panel.app.${name}" slot
-      else throw "${path}.${name} is ${typeName slot}; panel.apps is a list of attribute sets"
-    ) apps);
-  panel =
-    path: keys:
-    let rest = removeAttrs keys [ "apps" ]; in
-    optBlock "[panel]\n" (keyLines path rest)
-    ++ (
-      if keys ? apps then
-        if builtins.isList keys.apps then slots "${path}.apps" keys.apps
-        else throw "${path}.apps is ${typeName keys.apps}; panel.apps is a list of attribute sets"
-      else [ ]
-    );
   core =
     path: core:
     if !builtins.isAttrs core then
@@ -62,11 +44,16 @@ let
         if builtins.isInt entry.v || builtins.isFloat entry.v then "${key entry.name} = ${toString entry.v}"
         else throw "${path}.${entry.name} is ${typeName entry.v}; a value directly under core is a root key, and the root section holds numbers only"
       ) root;
-      sections = map (
-        entry:
-        if entry.name == "panel" then panel "${path}.${entry.name}" entry.v
-        else section "${path}.${entry.name}" entry.name entry.v
-      ) rest;
+      # A section under `core` that schema.sectionAliases names is a plugin's section as a file
+      # wrote it before the plugin read its own: `[<alias>]` and its tables, with the alias's
+      # `tables` naming each list as that spelling did.
+      aliased = entry:
+        let aliases = builtins.filter (alias: alias.name == entry.name) schema.sectionAliases; in
+        if aliases == [ ] then section "${path}.${entry.name}" entry.name entry.v
+        else pluginTable "${path}.${entry.name}" entry.name (builtins.listToAttrs (mapAttrsToList (
+          name: value: { name = if (builtins.head aliases).tables ? ${name} then (builtins.head aliases).tables.${name} else name; inherit value; }
+        ) entry.v));
+      sections = map aliased rest;
     in
     optBlock "" rootLines ++ concatLists sections;
   binds =

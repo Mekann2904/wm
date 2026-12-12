@@ -94,9 +94,9 @@ The bundle identifier and the signature of the broker app are separate from the 
 | `reload-config` | Read the configuration again |
 | `prepare-restart` | Put the parked windows back before a restart |
 
-One table holds the commands of a build: the core commands, and the commands the linked plugins declare. The CLI, `check-config`, the binds and the daemon's dispatch read it, so a command one of them refuses, all of them refuse. A command that takes no word refuses one: `wm status extra` prints the reason with the usage and exits 2. A command of a plugin the build does not link is an unknown command, and exits 2 the same way.
+One table holds the commands of a build: the core commands, and the commands the linked plugins declare. The CLI, `check-config`, the binds and the daemon's dispatch read it, so a command one of them refuses, all of them refuse. A command that takes no word refuses one: `wm status extra` prints the reason with the usage and exits 2.
 
-Plugin commands are `<plugin>:<verb>`, as in `wallpaper:toggle` and `launcher:double-tap`. Core command names contain no `:`. `fullscreen`, `zen`, `overview` and `panel` moved from the core to plugins and keep their names without `:`. Drop the plugin from `plugins`, and its command becomes `unknown command`.
+Plugin commands are `<plugin>:<verb>`, as in `wallpaper:toggle` and `launcher:double-tap`. Core command names contain no `:`. Drop the plugin from `plugins`, and its command becomes `unknown command`.
 
 Every command takes `--config PATH` as its first two arguments. Only `daemon`, `bar` and `check-config` read `PATH`. It stands at the front, once: after the command, a second time, or without `PATH`, the usage goes to stderr and the exit is 2. Without it the file is the one `WM_CONFIG` names, else the one of the home directory.
 
@@ -122,25 +122,23 @@ The table lists each key, the field the key writes, and the number of product fi
 <!-- config-keys -->
 | Key | Field | Files that read it |
 |---|---|---|
-| `animation.duration-ms` | `animationDurationMs` | 5 |
+| `animation.duration-ms` | `animationDurationMs` | 3 |
 | `animation.windows-move` | `windowsMove` | 1 |
 | `animation.workspace-switch` | `workspaceSwitch` | 1 |
 | `border.active-angle` | `border.activeAngle` | 1 |
-| `border.active-color` | `border.activeColor` | 2 |
-| `border.active-color-secondary` | `border.activeColorSecondary` | 1 |
+| `border.active-color` | `border.activeColor` | 3 |
+| `border.active-color-secondary` | `border.activeColorSecondary` | 2 |
 | `border.corner-radius` | `border.cornerRadius` | 1 |
 | `border.corner-radius-overrides*` | `border.cornerRadiusOverrides` | 1 |
 | `border.inactive-color` | `border.inactiveColor` | 1 |
-| `border.size` | `border.size` | 2 |
+| `border.size` | `border.size` | 3 |
 | `capture.frame-interval-ms` | `captureFrameIntervalMs` | 1 |
 | `capture.idle-frame-interval-ms` | `captureIdleFrameIntervalMs` | 1 |
 | `layout.inner-gap` | `innerGap` | 7 |
 | `layout.outer-gap` | `outerGap` | 7 |
 | `overview.maximum-scale` | `overviewMaximumScale` | 2 |
 | `overview.sidebar-background` | `overviewSidebarBackground` | 1 |
-| `panel.width` | `panel.width` | 2 |
-| `panel.width-fraction` | `panel.widthFraction` | 1 |
-| `plugin.active-border.glow-color` | `ActiveBorderSettings.glowColor` | 1 |
+| `plugin.active-border.glow-color` | `ActiveBorderSettings.glowColor` | 2 |
 | `plugin.active-border.glow-radius` | `ActiveBorderSettings.glowRadius` | 1 |
 | `plugin.launcher.double-tap-argument` | `Tap.argument` | 1 |
 | `plugin.launcher.double-tap-bundle-identifier` | `Tap.bundleIdentifier` | 1 |
@@ -148,12 +146,18 @@ The table lists each key, the field the key writes, and the number of product fi
 | `plugin.launcher.triple-tap-argument` | `Tap.argument` | 1 |
 | `plugin.launcher.triple-tap-bundle-identifier` | `Tap.bundleIdentifier` | 1 |
 | `plugin.launcher.triple-tap-no-match-argument` | `Tap.noMatchArgument` | 1 |
+| `plugin.panel.app.bundle-identifier` | `PanelSettings.bundleIdentifier` | 1 |
+| `plugin.panel.app.launch-argument` | `PanelSettings.launchArgument` | 1 |
+| `plugin.panel.app.owner-name` | `PanelSettings.ownerName` | 1 |
+| `plugin.panel.app.title-contains` | `PanelSettings.titleContains` | 1 |
+| `plugin.panel.width` | `PanelSettings.width` | 1 |
+| `plugin.panel.width-fraction` | `PanelSettings.widthFraction` | 1 |
 | `plugin.wallpaper.directory` | `WallpaperSettings.directory` | 1 |
 | `plugin.zen.width-fraction` | `ZenSettings.widthFraction` | 1 |
 | `visible-columns` | `visibleColumns` | 2 |
 <!-- /config-keys -->
 
-The sections are the root (before the first header), the core's `[layout]`, `[animation]`, `[overview]`, `[capture]`, `[border]`, `[border.corner-radius-overrides]`, `[panel]`, `[panel.app.<name>]` and `[binds]`, and each plugin's `[plugin.<name>]`.
+The sections are the root (before the first header), the core's `[layout]`, `[animation]`, `[overview]`, `[capture]`, `[border]`, `[border.corner-radius-overrides]` and `[binds]`, and each plugin's `[plugin.<name>]` with its tables. `[panel]` and `[panel.app.<n>]` are older spellings of `[plugin.panel]` and its tables. The panel reads both; a part the file names both ways is one issue.
 
 `animation.duration-ms = 0` (the default) makes switches instant. Above 0 the horizontal pan follows a critically damped spring and ignores the duration; the workspace slide and layout changes keep it. `animation.windows-move = false` lands the pan and the layout changes at once while the workspace switch keeps its slide. A pan moves the real windows: an entering column waits at the display's edge until the camera reaches it, and a leaving one lands at its park once one pixel of it shows, so no window ever crosses into the display next door. Only a workspace switch slides snapshots, unless `animation.workspace-switch = "drain"` moves the real windows instead: the arriving workspace lands at once and the leaving one glides out to the parking corner, and the focus lands when the glide settles (about 360 ms with a column at the far edge, against 170-200 ms for the snapshot cut). `overview.sidebar-background` is the background color of the display column in the overview. Its default is `#141414`. A color is `#rrggbb` or `#rrggbbaa`.
 
@@ -163,7 +167,7 @@ The file is not all of TOML. It holds section headers `[name]`, lines of `key = 
 
 `[plugin.<name>]` is read only by that plugin. A key the plugin did not read becomes ``key `x` was not read``. A section for a plugin that is not installed becomes `section [...] belongs to no installed plugin`. `[bar]` belongs to no plugin, so it gets the same report.
 
-`[plugin.active-border]` configures the plugin that draws the border of the focused window while tiling, and of a free window while the grid of its workspace is off. `glow-color` defaults to empty, which turns the glow off. `glow-radius` defaults to 10. Drop the plugin from `plugins` and no border is drawn. A window that lies over the window of the ring covers the ring too, so the ring is cut where they overlap. These two keys used to live in `[border]`. To migrate, move the two lines to `[plugin.active-border]`. The defaults and the look do not change.
+`[plugin.active-border]` configures the plugin that draws the border of the focused window while tiling, and of a free window while the grid of its workspace is off. `glow-color` defaults to empty, which turns the glow off. `glow-radius` defaults to 10. Drop the plugin from `plugins` and no border is drawn. A window that lies over the window of the ring covers the ring too, so the ring is cut where they overlap. These two keys used to live in `[border]`; to migrate, move the two lines to `[plugin.active-border]`. Nothing else changes.
 
 ### `[binds]`
 
@@ -183,7 +187,7 @@ The lookup checks the user's `[binds]` first, then the chords of `input-profile`
 
 `settings` has three parts: `core`, `binds` and `plugin`. Any other top-level attribute fails with ``The option `<name>' does not exist``.
 
-- `core` holds the keys of this README. A section key is `core.<section>.<key>`, and a root key sits directly under `core`, as `core.visible-columns`. Quote a section that contains a dot, as `core."border.corner-radius-overrides"."com.apple.Safari" = 12`. `[panel.app.<n>]` is the list `core.panel.apps` of attribute sets. The list order gives `[panel.app.1]`, `[panel.app.2]`.
+- `core` holds the keys of this README: `core.<section>.<key>`, or a root key directly under `core`, as `core.visible-columns`. Quote a dotted section, as `core."border.corner-radius-overrides"."com.apple.Safari" = 12`. `core.panel.apps` is a list, one `[panel.app.<n>]` per element, in order.
 - `binds` is an attribute set from chord text to command text.
 - `plugin` is an attribute set from plugin name to the keys of that plugin. The schema validates the keys of the plugins in this repository. A section of an external plugin renders as it is, if it is an attribute set.
 
@@ -193,7 +197,7 @@ Nix evaluates every option before the build. An unknown key fails with ``The opt
 
 The build of a `settings` package runs `wm check-config` on the rendered `config.toml`. A `binds` entry that names a command the build does not have (a plugin missing from `plugins`), or a `plugin.<name>` section of a plugin that is not linked, fails the build. `check-config` judges the core keys, the binds and which plugin sections exist. It does not judge the keys inside `[plugin.<name>]`: a plugin reads them itself at start and reports the ones it did not read.
 
-The wrapper's `WM_CONFIG` is the default, so `wm --config /other/file daemon` starts on that file. A changed setting applies from the next daemon start. A running daemon keeps the `config.toml` it read at start, so a switch means a restart.
+The wrapper's `WM_CONFIG` is the default, so `wm --config /other/file daemon` starts on that file. A running daemon keeps the `config.toml` it read at start, so a changed setting applies from the next start.
 
 ## Keyboard shortcuts
 
@@ -218,14 +222,14 @@ The key names are `a` to `z`, `0` to `9`, `space`, `tab`, `return`, `delete`, `e
 
 ## Status bar
 
-`wm bar` draws the status bar. It is a separate process, so a bar crash does not affect the layout. The bar host is in a build that links at least one plugin. In a `plugins = []` build, `bar` is an unknown command.
+`wm bar` draws the status bar. It is a separate process, so a bar crash does not affect the layout. In a `plugins = []` build, `bar` is an unknown command.
 
 - **Display**: a transparent strip at the top edge of each display, as high as the native menu bar. The `bar-clock` clock (`yyyy/MM/dd HH:mm:ss`) sits in the center.
 - **Click**: click the clock to open a popup. The `bar-clock` calendar is on the left of the popup. Click outside the popup to close it.
 
 ## Plugins
 
-Five plugins ship with the repository. The nix `plugins` argument selects them at build time.
+The nix `plugins` argument selects the plugins at build time. Eleven ship here; the table lists those with keys.
 
 | Public name | Half | What it does | Keys |
 |---|---|---|---|
@@ -233,9 +237,11 @@ Five plugins ship with the repository. The nix `plugins` argument selects them a
 | `bar-clock` | bar | The clock of the strip and the calendar of the popup | none |
 | `input-profile` | daemon | The default chords and the Eisu hold layer | none |
 | `launcher` | daemon | Starts an app on Option taps | 6 keys, see [Launcher](#launcher) |
+| `panel` | daemon | The side panel and the `panel` command | `width`, `width-fraction`, `app` tables |
+| `zen` | daemon | Zen mode and the `zen` command | `width-fraction` |
 | `wallpaper` | daemon | The wallpaper picker, the strip at the left edge | `directory` |
 
-Plugin settings go in `[plugin.<public name>]` and in tables under it, `[plugin.<name>.<table>]`: a plugin lists them with `settings.tables(under: "<table>")` in file order, and in Nix a list of attribute sets under a plugin renders one table per entry. The default plugin order is the sort order of the module names.
+Plugin settings go in `[plugin.<public name>]` and in tables under it, `[plugin.<name>.<table>]`. In Nix, a list of attribute sets under a plugin renders one table per entry. The default plugin order is the sort order of the module names.
 
 ### Launcher
 

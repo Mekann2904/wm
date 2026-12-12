@@ -101,20 +101,25 @@ extension SelfTest {
                 == ["buildbox", "user@desktop", "a\"b", "c\\d", "e#f", "g]h", "line\nbreak", "日本"],
             "a list is written as the quoted string array the key table parses: a quote, a backslash, a `#`, a bracket, a newline and non-ASCII text survive"
         )
+        let panel = load.settings(for: "panel")
+        let slots = panel.tables(under: "app")
+        let width = panel.double("width", default: 0)
+        let fraction = panel.double("width-fraction", default: 0)
+        let bundles = slots.map { $0.string("bundle-identifier", default: "") }
+        let owners = slots.map { $0.string("owner-name", default: "") }
+        let titles = slots.map { $0.string("title-contains", default: "") }
+        let arguments = slots.map { $0.string("launch-argument", default: "") }
+        let unreadSlots = slots.map { $0.unread }
         check(
-            config.panel.width == 420
-                && config.panel.apps == [
-                    Config.PanelAppConfig(
-                        bundleIdentifier: "com.vivaldi.Vivaldi", ownerName: "", titleContains: "", launchArgument: "--app=panel"
-                    ),
-                    Config.PanelAppConfig(
-                        bundleIdentifier: "", ownerName: "Slack Helper", titleContains: "huddle", launchArgument: ""
-                    ),
-                    Config.PanelAppConfig(
-                        bundleIdentifier: "日本.app", ownerName: "A\nB", titleContains: "x\"y\\z\t#]", launchArgument: "a=b c"
-                    ),
-                ],
-            "panel.apps renders one [panel.app.<n>] slot per element, in list order with the values in that order, and a newline, a quote, a backslash, a tab, a `#` and non-ASCII text in a slot read back as written"
+            near(width, 420) && fraction == 0
+                && bundles == ["com.vivaldi.Vivaldi", "", "日本.app"]
+                && owners == ["", "Slack Helper", "A\nB"]
+                && titles == ["", "huddle", "x\"y\\z\t#]"]
+                && arguments == ["--app=panel", "", "a=b c"]
+                && panel.unread.isEmpty && slots.allSatisfy { $0.unread.isEmpty },
+            "values: \(width) \(fraction) \(bundles) \(owners) \(titles) \(arguments) \(panel.unread) \(unreadSlots). "
+                + "core.panel renders [panel] and one [panel.app.<n>] slot per element of apps, in list order with the values in that order, "
+                + "and a newline, a quote, a backslash, a tab, a `#` and non-ASCII text read back through the plugin's cursor"
         )
         let caps = load.settings(for: "caps-overlay")
         check(

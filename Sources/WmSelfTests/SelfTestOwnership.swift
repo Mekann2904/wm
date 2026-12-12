@@ -9,8 +9,6 @@ extension SelfTest {
     mutating func ownershipRules() {
         let monitor = Self.isolatedDisplay(907, x: 106_000)
         var config = Config()
-        let app = Config.PanelAppConfig(ownerName: "Display fixture")
-        config.panel.apps = [app, app]
         let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         engine.stateWriter = StateWriter { _ in true }
         engine.applier.onWrite = { _, _, _ in true }

@@ -18,33 +18,6 @@ public struct Config: Equatable {
         public init() {}
     }
 
-    public struct PanelAppConfig: Equatable {
-        public var bundleIdentifier = ""
-        public var ownerName = ""
-        public var titleContains = ""
-        public var launchArgument = ""
-
-        public init(
-            bundleIdentifier: String = "",
-            ownerName: String = "",
-            titleContains: String = "",
-            launchArgument: String = ""
-        ) {
-            self.bundleIdentifier = bundleIdentifier
-            self.ownerName = ownerName
-            self.titleContains = titleContains
-            self.launchArgument = launchArgument
-        }
-    }
-
-    public struct PanelConfig: Equatable {
-        public var apps: [PanelAppConfig] = []
-        public var widthFraction: Double = 0.25
-        public var width: Double = 420
-
-        public init() {}
-    }
-
     public var visibleColumns: Int = 2
     public var innerGap: Double = 8
     public var outerGap: Double = 8
@@ -57,7 +30,6 @@ public struct Config: Equatable {
     public var captureIdleFrameIntervalMs: Double = 1000
 
     public var border = BorderConfig()
-    public var panel = PanelConfig()
 
 
     public init() {}
@@ -73,7 +45,6 @@ public struct Config: Equatable {
         var binds: [ConfigLoad.BindLine] = []
         var lines: [String: [String: Int]] = [:]
         var issues: [ConfigIssue] = []
-        var slots: [String] = []
         var section = ""
         var skipping = false
 
@@ -87,12 +58,6 @@ public struct Config: Equatable {
                 case let .malformed(name, reason):
                     issues.append(ConfigIssue(line: number, section: name, message: reason))
                     skipping = true
-                case let .panelApp(name):
-                    config.panel.apps.append(PanelAppConfig())
-                    slots.append(name)
-                    section = name
-                    skipping = false
-                    lines[name, default: [:]][""] = number
                 case let .core(name):
                     section = name
                     skipping = false
@@ -121,19 +86,6 @@ public struct Config: Equatable {
             let rawValue = String(line[line.index(after: separator)...]).trimmingCharacters(in: .whitespaces)
             let value = stripComment(rawValue)
 
-            if section.hasPrefix("panel.app.") {
-                guard let field = panelAppKeys[key] else {
-                    issues.append(unknownKey(section, key, number))
-                    continue
-                }
-                guard let parsed = stringValue(value) else {
-                    issues.append(invalidValue(section, key, value, number))
-                    continue
-                }
-                config.panel.apps[config.panel.apps.count - 1][keyPath: field] = parsed
-                lines[section, default: [:]][key] = number
-                continue
-            }
             if !coreSections.contains(section) {
                 sections[section, default: [:]][key] = value
                 lines[section, default: [:]][key] = number
@@ -153,7 +105,7 @@ public struct Config: Equatable {
             }
         }
 
-        issues += config.validate(lines, slots)
+        issues += config.validate(lines)
         return ConfigLoad(config: config, sections: sections, binds: binds, lines: lines, issues: issues)
     }
 
@@ -210,22 +162,18 @@ public struct Config: Equatable {
         key("overview", "sidebar-background", \Config.overviewSidebarBackground, stringValue),
         key("capture", "frame-interval-ms", \Config.captureFrameIntervalMs, doubleValue),
         key("capture", "idle-frame-interval-ms", \Config.captureIdleFrameIntervalMs, doubleValue),
-        key("panel", "width-fraction", \Config.panel.widthFraction, doubleValue),
-        key("panel", "width", \Config.panel.width, doubleValue),
     ]
 
     static let coreSections: Set<String> = Set(schema.map(\.section))
 
-    private static let panelAppKeys: [String: WritableKeyPath<PanelAppConfig, String>] = [
-        "bundle-identifier": \PanelAppConfig.bundleIdentifier,
-        "owner-name": \PanelAppConfig.ownerName,
-        "title-contains": \PanelAppConfig.titleContains,
-        "launch-argument": \PanelAppConfig.launchArgument,
-    ]
+    /// The older name of a plugin's section: a file may write `[panel]` for `[plugin.panel]` and
+    /// `[panel.<table>]` for a table under it. It counts only while the plugin is linked; without
+    /// it `[panel]` is a section no installed plugin claims. `core.panel` of the nix settings is
+    /// rendered through the same table.
+    static let sectionAliases: [String: String] = ["panel": "plugin.panel"]
 
     private enum Header {
         case core(String)
-        case panelApp(String)
         case stored(String)
         case malformed(String, String)
     }
@@ -244,17 +192,6 @@ public struct Config: Equatable {
             return .malformed("root", "cannot parse `\(line)` as a section header")
         }
         let name = String(line.dropFirst().dropLast()).trimmingCharacters(in: .whitespaces)
-        if name.hasPrefix("panel.app.") {
-            let app = String(name.dropFirst("panel.app.".count))
-            if app.isEmpty || app.contains(".") {
-                return .malformed(
-                    name,
-                    "wrongly named section [\(name)]: a panel app section is [panel.app.<name>] "
-                    + "with a name that has no dot"
-                )
-            }
-            return .panelApp(name)
-        }
         if name.split(separator: ".", omittingEmptySubsequences: false).contains("") {
             return .malformed(name, "wrongly named section [\(name)]: a section name has no empty part")
         }
@@ -274,13 +211,6 @@ public struct Config: Equatable {
     }
 
     private static func unknownKey(_ section: String, _ key: String, _ line: Int) -> ConfigIssue {
-        if section == "panel", panelAppKeys[key] != nil {
-            return ConfigIssue(
-                line: line,
-                section: section,
-                message: "[panel] takes only app subsections: [panel.app.<name>]"
-            )
-        }
         if let owner = soleOwner(of: key, outside: section) {
             return ConfigIssue(
                 line: line,
@@ -297,7 +227,6 @@ public struct Config: Equatable {
 
     static func soleOwner(of key: String, outside section: String) -> String? {
         var owners = schema.filter { $0.key == key }.map(\.section)
-        if panelAppKeys[key] != nil { owners.append("panel.app.<name>") }
         owners.removeAll { $0 == section }
         guard owners.count == 1, let owner = owners.first else { return nil }
         return owner.isEmpty ? "the root section" : "[\(owner)]"
@@ -387,7 +316,16 @@ public struct Config: Equatable {
         value == value.rounded() && abs(value) < 1e15 ? String(Int(value)) : String(value)
     }
 
-    private mutating func validate(_ lines: [String: [String: Int]], _ slots: [String]) -> [ConfigIssue] {
+    /// A number as an issue's text writes it: a double that is a whole number has no `.0`.
+    static func describe(_ value: Double) -> String {
+        show(value)
+    }
+
+    static func describe(_ value: Int) -> String {
+        String(value)
+    }
+
+    private mutating func validate(_ lines: [String: [String: Int]]) -> [ConfigIssue] {
         var issues: [ConfigIssue] = []
         func line(_ section: String, _ key: String) -> Int? {
             lines[section == "root" ? "" : section]?[key]
@@ -398,14 +336,6 @@ public struct Config: Equatable {
         func atLeast(_ section: String, _ key: String, _ value: Double, _ minimum: Double, _ path: Field<Double>) {
             guard value < minimum else { return }
             fail(section, key, "= \(Self.show(value)) is below \(Self.show(minimum)); the key keeps its default")
-            reset(path)
-        }
-        func inside(
-            _ section: String, _ key: String, _ value: Double, _ bounds: ClosedRange<Double>, _ path: Field<Double>
-        ) {
-            guard !bounds.contains(value) else { return }
-            let span = "\(Self.show(bounds.lowerBound))...\(Self.show(bounds.upperBound))"
-            fail(section, key, "= \(Self.show(value)) is outside \(span); the key keeps its default")
             reset(path)
         }
         func color(_ section: String, _ key: String, _ hex: String, _ path: Field<String>) {
@@ -460,26 +390,6 @@ public struct Config: Equatable {
             ))
             reset(\.captureFrameIntervalMs)
             reset(\.captureIdleFrameIntervalMs)
-        }
-        if panel.widthFraction != 0, !(panel.widthFraction > 0 && panel.widthFraction <= 0.6) {
-            let value = Self.show(panel.widthFraction)
-            fail("panel", "width-fraction", "= \(value) is neither 0 nor inside (0, 0.6]; the key keeps its default")
-            reset(\.panel.widthFraction)
-        }
-        inside("panel", "width", panel.width, 160...4096, \.panel.width)
-        let matchless = panel.apps.indices.filter {
-            panel.apps[$0].bundleIdentifier.isEmpty && panel.apps[$0].ownerName.isEmpty
-        }
-        for index in matchless {
-            let name = slots[index]
-            issues.append(ConfigIssue(
-                line: lines[name]?[""] ?? 0,
-                section: name,
-                message: "the section has no app matcher (bundle-identifier or owner-name); the slot is dropped"
-            ))
-        }
-        for index in matchless.reversed() {
-            panel.apps.remove(at: index)
         }
         return issues
     }

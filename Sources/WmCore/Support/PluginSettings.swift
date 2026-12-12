@@ -60,18 +60,24 @@ public final class PluginSettings {
         return cursor(name, under: "", sections: sections, lines: lines)
     }
 
-    /// The cursor of `name` and of the tables under it, in file order: a table's parent is the
-    /// nearest section above it, so `[plugin.p.app.1]` is a table of `[plugin.p]` whether or not
-    /// the file names `[plugin.p.app]`. `spelled` names a section as the file did.
+    /// The cursor of `name` and of the tables under it, in file order. The first part under the
+    /// section names the table: `[plugin.p.app.1]` is a table of `[plugin.p]` under `app` whether
+    /// or not the file names `[plugin.p.app]`, which is the same table written as one, so a
+    /// table's entries hang under the section and never under the table named above them. A
+    /// deeper part makes a table of the entry above it. `spelled` names a section as the file did;
+    /// `depth` is `name`'s under the plugin's own section.
     static func cursor(
-        _ name: String, under table: String, sections: [String: [String: String]], lines: [String: [String: Int]],
-        spelled: [String: String] = [:]
+        _ name: String, under table: String, depth: Int = 0, sections: [String: [String: String]],
+        lines: [String: [String: Int]], spelled: [String: String] = [:]
     ) -> PluginSettings {
         let prefix = name + "."
         let below = sections.keys.filter { section in
             guard section.hasPrefix(prefix) else { return false }
             let parts = section.dropFirst(prefix.count).split(separator: ".", omittingEmptySubsequences: false)
-            return (1..<parts.count).allSatisfy { depth in sections[prefix + parts[..<depth].joined(separator: ".")] == nil }
+            if depth + parts.count == 2 { return depth == 0 }
+            return (1..<parts.count).allSatisfy { level in
+                sections[prefix + parts[..<level].joined(separator: ".")] == nil
+            }
         }
         func header(_ section: String) -> Int { lines[section]?[""] ?? 0 }
         let children = below.sorted { left, right in
@@ -79,8 +85,10 @@ public final class PluginSettings {
             let b = header(right)
             return a == b ? left < right : a < b
         }.map { child in
-            let part = String(child.dropFirst(prefix.count).split(separator: ".", omittingEmptySubsequences: false)[0])
-            return cursor(child, under: table.isEmpty ? part : table, sections: sections, lines: lines, spelled: spelled)
+            let parts = child.dropFirst(prefix.count).split(separator: ".", omittingEmptySubsequences: false)
+            return cursor(
+                child, under: table.isEmpty ? String(parts[0]) : table, depth: depth + parts.count, sections: sections, lines: lines,
+                spelled: spelled)
         }
         return PluginSettings(
             name: name, spelled: spelled[name] ?? name, table: table, section: sections[name] ?? [:],

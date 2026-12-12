@@ -4272,6 +4272,22 @@ func panelSettingsReadTheSection(_ test: inout SelfTest) {
     }
     test.check(PanelSettings(PluginSettings.fixture(["width-fraction": "0"], plugin: "panel")).widthFraction == 0, "a width fraction of 0 is the absolute width")
 
+    for section in ["plugin.panel", "panel"] {
+        let grouped = Config.parse(
+            "[\(section)]\nwidth = 420\n[\(section).app]\n[\(section).app.1]\nowner-name = \"kitty\"\n[\(section).app.2]\nowner-name = \"Vivaldi\""
+        )
+        let groupedSettings = grouped.pluginSettings(for: "panel")
+        let read = PanelSettings(groupedSettings)
+        test.check(
+            read == PanelSettings(apps: [PanelApp(bundleIdentifier: "", ownerName: "kitty", titleContains: "", launchArgument: ""),
+                                         PanelApp(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")],
+                                  widthFraction: 0.25, width: 420)
+                && groupedSettings.report.map(\.description)
+                    == ["line 3, [\(section).app]: the section has no app matcher (bundle-identifier or owner-name); the slot is dropped"],
+            "a file that names [\(section).app] above its slots reads the slots under it; the empty table above them is no slot and is reported"
+        )
+    }
+
     let outOfRange = PluginSettings.fixture(["width": "100"], tables: [("app.1", ["title-contains": "\"x\""])], plugin: "panel")
     let dropped = PanelSettings(outOfRange)
     test.check(

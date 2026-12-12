@@ -349,6 +349,26 @@ extension SelfTest {
             "a table the plugin asked for reports the keys it did not read; a table it never asks for is one line at its header"
         )
         check(nested.unclaimedSections(plugins: ["wallpaper"]).isEmpty, "every table under a plugin's section is claimed by it")
+
+        let named = Config.parse(
+            "[plugin.wallpaper]\ndirectory = \"/x\"\n[plugin.wallpaper.screen]\n[plugin.wallpaper.screen.1]\ndirectory = \"/a\"\n"
+                + "[plugin.wallpaper.screen.left]\ndirectory = \"/l\"\n[plugin.wallpaper.screen.1.fade]\ntime = \"2\""
+        )
+        let namedScreens = named.settings(for: "wallpaper")
+        _ = namedScreens.string("directory", default: "")
+        let entries = namedScreens.tables(under: "screen")
+        let fades = entries.count == 3 ? entries[1].tables(under: "screen") : []
+        _ = fades.first?.string("time", default: "")
+        check(
+            entries.map(\.name) == ["plugin.wallpaper.screen", "plugin.wallpaper.screen.1", "plugin.wallpaper.screen.left"]
+                && entries.map { $0.string("directory", default: "") } == ["", "/a", "/l"]
+                && entries.map { $0.tables(under: "screen").count } == [0, 1, 0] && fades.map(\.name) == ["plugin.wallpaper.screen.1.fade"],
+            "a file that names a table above its entries leaves the entries tables of the section, in file order; a table under an entry stays its"
+        )
+        check(
+            namedScreens.report.isEmpty && named.unclaimedSections(plugins: ["wallpaper"]).isEmpty,
+            "and every section of that file is read and claimed: \(namedScreens.report.map(\.description))"
+        )
     }
 
     /// `[panel]` is the panel's section under its alias: a file written before the plugin read

@@ -187,11 +187,11 @@ The lookup checks the user's `[binds]` first, then the chords of `input-profile`
 
 `settings` has three parts: `core`, `binds` and `plugin`. Any other top-level attribute fails with ``The option `<name>' does not exist``.
 
-- `core` holds the keys of this README: `core.<section>.<key>`, or a root key directly under `core`, as `core.visible-columns`. Quote a dotted section, as `core."border.corner-radius-overrides"."com.apple.Safari" = 12`. `core.panel.apps` is a list, one `[panel.app.<n>]` per element, in order.
+- `core` holds the keys of this README: `core.<section>.<key>`, or a root key directly under `core`, as `core.visible-columns`. Quote a dotted section, as `core."border.corner-radius-overrides"."com.apple.Safari" = 12`. `core.panel.apps` is a list, one `[panel.app.<n>]` each, in order.
 - `binds` is an attribute set from chord text to command text.
 - `plugin` is an attribute set from plugin name to the keys of that plugin. The schema validates the keys of the plugins in this repository. A section of an external plugin renders as it is, if it is an attribute set.
 
-A value is a boolean, a number, a string, a path or a list of strings. The file writes it as JSON, which `Config.parse` reads back as written: a string keeps a newline, a quote, a backslash and non-ASCII text, a float keeps its digits (`0.0000004` is written `4e-07`, not cut to `0.000000`), and a key or a chord that a bare TOML key cannot hold is quoted, as `cmd+shift+h` and `com.apple.Safari`. A path is copied into the Nix store and the file names it there, so an asset is read without the checkout and stays in the package's closure. A plain string is copied nowhere. Everything in the store is readable by every user of the machine: the store is not a place for secrets.
+A value is a boolean, a number, a string, a path or a list of strings. The file writes it as JSON, which `Config.parse` reads back as written: a string keeps a newline, a quote, a backslash and non-ASCII text, a float keeps its digits (`0.0000004` is written `4e-07`, not cut to `0.000000`), and a key or a chord that a bare TOML key cannot hold is quoted, as `cmd+shift+h` and `com.apple.Safari`. A path is copied into the Nix store and the file names it there, so an asset is read without the checkout and stays in the closure. A plain string is copied nowhere. Everything in the store is readable by every user of the machine: the store is not a place for secrets.
 
 Nix evaluates every option before the build. An unknown key fails with ``The option `core.visible-column' does not exist``. A value of the wrong type fails with ``A definition for option `core.visible-columns' is not of type `integer between 2 and 4 (both inclusive)'``. Both errors carry the path of the key.
 
@@ -241,7 +241,7 @@ The nix `plugins` argument selects the plugins at build time. Eleven ship here; 
 | `zen` | daemon | Zen mode and the `zen` command | `width-fraction` |
 | `wallpaper` | daemon | The wallpaper picker, the strip at the left edge | `directory` |
 
-Plugin settings go in `[plugin.<public name>]` and in tables under it, `[plugin.<name>.<table>]`. In Nix, a list of attribute sets under a plugin renders one table per entry. The default plugin order is the sort order of the module names.
+Plugin settings go in `[plugin.<public name>]` and its tables `[plugin.<name>.<table>]`. In Nix, a list of attribute sets under a plugin renders one table per entry, none for an empty list. The default plugin order is the sort order of the module names.
 
 ### Launcher
 

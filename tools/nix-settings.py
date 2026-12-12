@@ -25,8 +25,10 @@ inside and a !(a...b).contains check) and from a call's `in: low...high`
 argument; a table a plugin reads with tables(under:) is a listOf submodule. An
 alias in Config.sectionAliases adds a copy of its plugin's options under
 core.<alias>, for a file written before the plugin read its own section, with
-OLDER_LISTS naming a list as that spelling did; the alias and those names leave
-the module as `sectionAliases`, which wm-config.nix renders through. A double
+OLDER_LISTS naming a list as that spelling did; the lists that are tables leave
+the module as `tables` (an empty one renders no line), and the alias with its
+own name and those list names as `sectionAliases`, which wm-config.nix renders
+through. A double
 key is a number, because the daemon's doubleValue parses an integer too. --check
 fails when the committed file differs from a fresh generation and prints the
 diff; --write replaces the file. --self-test generates from a fixture tree in a
@@ -384,6 +386,11 @@ def leaves(rows):
         leaf for row in rows if row["shape"] != "leaf" for leaf in leaves(row["options"])]
 
 
+def table_sections(plugins):
+    """The option paths of the lists that are tables, `plugin.<name>.<table>`."""
+    return sorted("plugin.%s.%s" % (name, row["name"]) for name, options in plugins for row in options if row["shape"] == "list")
+
+
 def module_text(rows, plugins, aliases=()):
     plugin = group("", "plugin", "section", [group("", name, "section", options) for name, options in plugins], "types.attrsOf types.anything")
     top = [group("", "core", "section", core_tree(rows)), leaf("", "binds", "types.attrsOf types.str", "{ }"), plugin]
@@ -400,15 +407,21 @@ def module_text(rows, plugins, aliases=()):
     ]
     lines += [line for row in top for line in row_lines(row, 4)]
     lines += ["      };", "    })", "  ];", "})"]
+    lines += [
+        "// {",
+        "  # The lists that are tables: one [plugin.<name>.<table>.<n>] per entry, and no line when empty.",
+        "  tables = [%s ];" % "".join(" " + nix_string(table) for table in table_sections(plugins)),
+    ]
     if aliases:
         renames = sorted({older + " = " + nix_string(table) + ";" for table, older in OLDER_LISTS.items()})
         lines += [
-            "// {",
             "  # The sections a file wrote under a plugin's alias (Config.sectionAliases), for wm-config.nix:",
-            "  # `core.<name>` renders [<name>], and `tables` renames a list to the table's name.",
+            "  # `core.<name>` renders [<name>] under `own`, and `lists` names each table as the older spelling did.",
             "  sectionAliases = [",
-        ] + ["    { name = %s; tables = { %s }; }" % (nix_string(alias), " ".join(renames)) for alias, _target in aliases]
-        lines += ["  ];", "}"]
+        ] + ["    { name = %s; own = %s; lists = { %s }; }" % (nix_string(alias), nix_string(target), " ".join(renames))
+             for alias, target in aliases]
+        lines += ["  ];"]
+    lines += ["}"]
     return "\n".join(lines) + "\n"
 
 
@@ -655,10 +668,12 @@ in
   ];
 })
 // {
+  # The lists that are tables: one [plugin.<name>.<table>.<n>] per entry, and no line when empty.
+  tables = [ "plugin.alpha.app" ];
   # The sections a file wrote under a plugin's alias (Config.sectionAliases), for wm-config.nix:
-  # `core.<name>` renders [<name>], and `tables` renames a list to the table's name.
+  # `core.<name>` renders [<name>] under `own`, and `lists` names each table as the older spelling did.
   sectionAliases = [
-    { name = "side"; tables = { apps = "app"; }; }
+    { name = "side"; own = "plugin.alpha"; lists = { apps = "app"; }; }
   ];
 }
 """
@@ -728,8 +743,12 @@ def self_test():
     if names[1] != store or names[0] != os.path.relpath(schema, TOOLS):
         print("SELF-TEST FAILED: a schema file inside the tree is not shown relative to tools/ and a store path is not shown as itself: %r" % (names,))
         return 1
+    if 'tables = [ "plugin.alpha.app" ];' not in EXPECTED or "own = \"plugin.alpha\"; lists = { apps = \"app\"; }" not in EXPECTED:
+        print("SELF-TEST FAILED: the expected module names the plugin's table list and the alias's own name and list names")
+        return 1
     print("SELF-TEST PASSED: a fixture tree with a root key, a section, a dotted section, a list, a plugin key with a range, "
-          "a plugin table, an alias of that plugin's section and a plugin without settings generates the expected module; "
+          "a plugin table, an alias of that plugin's section and a plugin without settings generates the expected module, "
+          "which names its table lists and the alias; "
           "a missing file fails, --write writes it, --check passes, "
           "a second --write leaves it, a hand-edited row fails with its diff, an unreadable default is refused, "
           "and the file is named relative to tools/ inside the tree and as itself from the store")

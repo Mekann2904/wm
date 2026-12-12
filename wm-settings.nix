@@ -194,9 +194,11 @@ in
   ];
 })
 // {
+  # The lists that are tables: one [plugin.<name>.<table>.<n>] per entry, and no line when empty.
+  tables = [ "plugin.panel.app" ];
   # The sections a file wrote under a plugin's alias (Config.sectionAliases), for wm-config.nix:
-  # `core.<name>` renders [<name>], and `tables` renames a list to the table's name.
+  # `core.<name>` renders [<name>] under `own`, and `lists` names each table as the older spelling did.
   sectionAliases = [
-    { name = "panel"; tables = { apps = "app"; }; }
+    { name = "panel"; own = "plugin.panel"; lists = { apps = "app"; }; }
   ];
 }

@@ -59,4 +59,12 @@
     { name = "the panel's width out of range under its alias"; path = "core.panel.width"; settings = { core.panel.width = 100; }; }
     { name = "an unknown key of a panel slot under the plugin's own name"; path = "plugin.panel.app.\"[definition 1-entry 1]\".bundel-identifier"; settings = { plugin.panel.app = [ { bundel-identifier = "x"; } ]; }; }
   ];
+  # Settings whose whole rendered text is pinned. A list of tables with no entry is no line: a key
+  # `app = []` would be one the plugin did not read, an issue in the daemon.
+  rendered = [
+    { name = "no slot under the alias"; settings = { core.panel.apps = [ ]; }; text = ""; }
+    { name = "no slot under the plugin's own name"; settings = { plugin.panel.app = [ ]; }; text = ""; }
+    { name = "the width without a slot under the alias"; settings = { core.panel.width = 300; core.panel.apps = [ ]; }; text = "[panel]\nwidth = 300\n"; }
+    { name = "an empty list of strings under a plugin the schema does not declare"; settings = { plugin."agent-monitor".remote-hosts = [ ]; }; text = "[plugin.agent-monitor]\nremote-hosts = []\n"; }
+  ];
 }

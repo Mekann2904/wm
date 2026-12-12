@@ -50,9 +50,14 @@ let
       aliased = entry:
         let aliases = builtins.filter (alias: alias.name == entry.name) schema.sectionAliases; in
         if aliases == [ ] then section "${path}.${entry.name}" entry.name entry.v
-        else pluginTable "${path}.${entry.name}" entry.name (builtins.listToAttrs (mapAttrsToList (
-          name: value: { name = if (builtins.head aliases).tables ? ${name} then (builtins.head aliases).tables.${name} else name; inherit value; }
-        ) entry.v));
+        else
+          let
+            alias = builtins.head aliases;
+            # The alias's lists keep the names of the older spelling: `apps` is the table `app`.
+            keys = builtins.listToAttrs (mapAttrsToList (
+              name: value: { name = if alias.lists ? ${name} then alias.lists.${name} else name; inherit value; }
+            ) entry.v);
+          in pluginTable "${path}.${entry.name}" entry.name alias.own keys;
       sections = map aliased rest;
     in
     optBlock "" rootLines ++ concatLists sections;
@@ -65,16 +70,20 @@ let
         else throw "${path}.${key chord} is ${typeName command}; the command of a binding is a string"
       ) binds)
     else throw "${path} is ${typeName binds}; binds is an attribute set of chord text to command text";
-  # A plugin's table holds keys, and tables: an attribute set is one table, `[plugin.<name>.<table>]`,
+  # A plugin's section holds keys, and tables: an attribute set is one table, `[plugin.<name>.<table>]`,
   # and a list of attribute sets is one per entry, `[plugin.<name>.<table>.<n>]` from 1, in order.
-  # A table holds keys only.
-  tableList = value: builtins.isList value && value != [ ] && builtins.all builtins.isAttrs value;
+  # A table holds keys only. A list with no entry is a list of tables, and no line, when
+  # schema.tables names the key; a key the plugin did not read would be an issue in the daemon.
+  # Any other empty list is a plain list of strings. `own` is the section's name under the plugin.
   pluginTable =
-    path: header: keys:
+    path: header: own: keys:
     let
+      isTable = entry: builtins.isAttrs entry.value
+        || (builtins.isList entry.value && (entry.value != [ ] || builtins.elem "${own}.${entry.name}" schema.tables)
+          && builtins.all builtins.isAttrs entry.value);
       entries = mapAttrsToList (name: value: { inherit name value; }) keys;
-      plain = builtins.filter (entry: !builtins.isAttrs entry.value && !tableList entry.value) entries;
-      tables = builtins.filter (entry: builtins.isAttrs entry.value || tableList entry.value) entries;
+      plain = builtins.filter (entry: !isTable entry) entries;
+      tables = builtins.filter isTable entries;
       blockOf = table: index: slot:
         let
           number = toString (index + 1);
@@ -93,7 +102,7 @@ let
     if builtins.isAttrs plugin then
       concatLists (mapAttrsToList (
         name: keys:
-        if builtins.isAttrs keys then pluginTable "${path}.${name}" "plugin.${name}" keys
+        if builtins.isAttrs keys then pluginTable "${path}.${name}" "plugin.${name}" "plugin.${name}" keys
         else throw "${path}.${name} is ${typeName keys}; the settings of a plugin are an attribute set of keys"
       ) plugin)
     else throw "${path} is ${typeName plugin}; plugin is an attribute set of plugin name to the keys of that plugin";

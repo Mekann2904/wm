@@ -25,7 +25,11 @@ the exit is 1; --write replaces the literal and exits 0. Then the `refused`
 entries of the fixture (name, path, settings) are each evaluated: every one
 must fail at evaluation with the key path in the message, which proves that
 settings is evaluated against the generated module of
-wm-settings.nix before anything renders. nix-instantiate
+wm-settings.nix before anything renders. Then the `rendered` entries of
+the fixture (name, settings, text) are each evaluated: the whole text
+toConfigText answers must be `text`, which pins a rendering the main
+fixture cannot show, such as a list of tables with no entry, which is no
+line. nix-instantiate
 is not available inside the derivation, so this is a local gate and checkPhase
 does not run it. --self-test renders a two-line fixture in a temporary
 directory, writes its literal into a file that holds the marker lines, fails
@@ -45,6 +49,9 @@ TWO_LINES = '{ binds."cmd+q" = "none"; }'
 UNKNOWN_KEY = '{ name = "an unknown key"; path = "core.visible-column"; settings = { core.visible-column = 3; }; }'
 OTHER_PATH = '{ name = "an entry refused under another path"; path = "core.nothin"; settings = { core.visible-columns = "x"; }; }'
 NOT_REFUSED = '{ name = "an entry that is not refused"; path = "core.visible-columns"; settings = { core.visible-columns = 3; }; }'
+HELD_TEXT = '{ name = "a held text"; settings = { binds."cmd+q" = "none"; }; text = "[binds]\\n\\"cmd+q\\" = \\"none\\"\\n"; }'
+OTHER_TEXT = '{ name = "an entry that renders another text"; settings = { binds."cmd+q" = "none"; }; text = "[binds]\n"; }'
+HELD_RENDERED = '[binds]\n"cmd+q" = "none"\n'
 PATH_PREFIX = '{ name = "an entry whose path is a prefix of the refused path"; path = "core.visible-column"; settings = { core.visible-columns = "x"; }; }'
 
 
@@ -113,6 +120,26 @@ def refused(renderer, fixture):
     return 1 if failed else 0
 
 
+def rendered(renderer, fixture):
+    """Every `rendered` entry of the fixture (name, settings, text) renders exactly `text`."""
+    run = subprocess.run(
+        ["nix-instantiate", "--eval", "--strict", "--json", "-E", "(import %s).rendered" % fixture],
+        capture_output=True, text=True,
+    )
+    if run.returncode != 0:
+        raise SystemExit("config render check: nix-instantiate failed to read `rendered` of the fixture:\n%s" % last_error(run.stderr))
+    failed = False
+    for index, row in enumerate(json.loads(run.stdout)):
+        run = attempt(renderer, "(builtins.elemAt (import %s).rendered %d).settings" % (fixture, index))
+        text = json.loads(run.stdout) if run.returncode == 0 else last_error(run.stderr)
+        if run.returncode == 0 and text == row["text"]:
+            print("config render check: %s renders %r" % (row["name"], text))
+        else:
+            failed = True
+            print("config render check: FAIL (%s renders %r, not %r)" % (row["name"], text, row["text"]))
+    return 1 if failed else 0
+
+
 def split(text):
     opened = OPEN.search(text)
     if opened is None:
@@ -155,7 +182,8 @@ def self_test():
         fixture = os.path.join(scratch, "fixture.nix")
         probe = os.path.join(scratch, "Probe.swift")
         with open(fixture, "w", encoding="utf-8") as handle:
-            handle.write("{ settings = %s; refused = [ %s %s %s %s ]; }" % (TWO_LINES, UNKNOWN_KEY, OTHER_PATH, NOT_REFUSED, PATH_PREFIX))
+            handle.write("{ settings = %s; refused = [ %s %s %s %s ]; rendered = [ %s %s ]; }" % (
+                TWO_LINES, UNKNOWN_KEY, OTHER_PATH, NOT_REFUSED, PATH_PREFIX, HELD_TEXT, OTHER_TEXT))
         with open(probe, "w", encoding="utf-8") as handle:
             handle.write(PROBE % "placeholder")
         codes, outputs, written = [], [], ""
@@ -181,6 +209,10 @@ def self_test():
                 handle.write("{ settings = %s; refused = [ %s ]; }" % (TWO_LINES, UNKNOWN_KEY))
             capture(lambda: refused(renderer, held_fixture))
             capture(lambda: refused(renderer, fixture))
+            capture(lambda: rendered(renderer, fixture))
+            with open(held_fixture, "w", encoding="utf-8") as handle:
+                handle.write("{ settings = %s; rendered = [ %s ]; }" % (TWO_LINES, HELD_TEXT))
+            capture(lambda: rendered(renderer, held_fixture))
         finally:
             sys.stdout = real_stdout
         try:
@@ -189,12 +221,12 @@ def self_test():
             unmarked = str(error)
         else:
             unmarked = ""
-    if codes != [1, 0, 0, 1, 0, 1]:
+    if codes != [1, 0, 0, 1, 0, 1, 1, 0]:
         print("".join(outputs))
-        print("SELF-TEST FAILED: a placeholder literal, --write, the written literal, a hand-edited literal, a refused entry and "
-              "a not refused entry exit %s, not 1, 0, 0, 1, 0 and 1" % codes)
+        print("SELF-TEST FAILED: a placeholder literal, --write, the written literal, a hand-edited literal, a refused entry, "
+              "a not refused entry, a `rendered` entry with another text and a held one exit %s, not 1, 0, 0, 1, 0, 1, 1 and 0" % codes)
         return 1
-    placeholder, _wrote, passed, edited, held, broken = outputs
+    placeholder, _wrote, passed, edited, held, broken, other_text, held_text = outputs
     if ("-placeholder\n" not in placeholder or "+[binds]\n" not in placeholder
             or '-"cmd+q" = "close"\n' not in edited or '+"cmd+q" = "none"\n' not in edited
             or "PASS (2 lines)" not in passed):
@@ -217,6 +249,12 @@ def self_test():
         print(broken)
         print("SELF-TEST FAILED: an entry refused under another path or not refused at all is not reported")
         return 1
+    other = 'FAIL (an entry that renders another text renders %r, not %r)' % (HELD_RENDERED, '[binds]\n')
+    if other not in other_text or 'FAIL (a held text' in other_text \
+            or 'a held text renders %r' % HELD_RENDERED not in held_text or 'FAIL' in held_text:
+        print(other_text + held_text)
+        print("SELF-TEST FAILED: a `rendered` entry with another text is not reported with both texts, or a held one fails")
+        return 1
     canned = "error:\n       … while calling the 'deepSeq' builtin\n\n       error: The option `x.y' does not exist. Definition values:\n       - In `<unknown-file>': 1\n\n       Did you mean `x.z'?\n"
     if last_error(canned) != "The option `x.y' does not exist. Definition values: - In `<unknown-file>': 1" or last_error("fetching path input 'x'\nwarning: Nix search path entry 'y' does not exist, ignoring\n"):
         print("SELF-TEST FAILED: the last error block of a nix-instantiate trace is not read as one message")
@@ -224,6 +262,7 @@ def self_test():
     print("SELF-TEST PASSED: a two-line fixture is rendered, a placeholder literal fails with its diff, "
           "--write replaces the literal, the written literal passes, a hand-edited literal fails, "
           "a refused entry naming its path passes, an entry refused under another path, an entry not refused and an entry whose path is only a prefix fail, "
+          "a `rendered` entry with another text fails with both texts and a held one passes, "
           "and the last error block of a trace is one message")
     return 0
 
@@ -238,7 +277,10 @@ def main():
         return self_test()
     renderer, fixture, swift = paths(args.package)
     code = compare(renderer, fixture, swift, write=args.write)
-    return code if code or args.write else refused(renderer, fixture)
+    if code or args.write:
+        return code
+    code = refused(renderer, fixture)
+    return rendered(renderer, fixture) or code
 
 
 if __name__ == "__main__":

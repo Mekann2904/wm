@@ -122,6 +122,14 @@ final class PluginHostHandle: PluginHost {
         }
     }
 
+    func claim<Owner: RegionExtension>(region make: (any RegionSource) -> Owner) -> Owner? {
+        register(nil) {
+            guard let owner = engine.claim(region: make) else { return nil }
+            region = owner
+            return owner
+        }
+    }
+
     func claim(region owner: any RegionExtension) -> (any RegionSource)? {
         register(nil) {
             guard let source = engine.claim(region: owner) else { return nil }
@@ -494,20 +502,35 @@ extension Engine {
         return source
     }
 
-    /// Claims the reserved region for `owner` and answers the source it reads and asks the
-    /// kernel through while the claim stands. The kernel's own panel gives way; a second owner
-    /// is refused. Nil outside the plugin's construction.
+    /// Claims the reserved region for the owner `make` builds with the source it reads and
+    /// asks the kernel through while the claim stands: the source exists before the owner, and
+    /// a refused claim builds nothing. The kernel's own panel gives way; a second owner is
+    /// refused. Nil outside the plugin's construction.
+    public func claim<Owner: RegionExtension>(region make: (any RegionSource) -> Owner) -> Owner? {
+        guard regionCanBeClaimed(by: Owner.self) else { return nil }
+        let owner = make(regionSource)
+        regionSource.begin()
+        regionAsks.install(owner)
+        return owner
+    }
+
+    /// The kernel's side: the built-in panel or a vacant region give way, nothing else does.
     public func claim(region owner: any RegionExtension) -> (any RegionSource)? {
-        guard duringConstruction("\(type(of: owner)) cannot claim the region") else { return nil }
+        guard regionCanBeClaimed(by: type(of: owner)) else { return nil }
+        regionSource.begin()
+        regionAsks.install(owner)
+        return regionSource
+    }
+
+    private func regionCanBeClaimed(by owner: Any.Type) -> Bool {
+        guard duringConstruction("\(owner) cannot claim the region") else { return false }
         guard regionAsks.owner is PanelController || regionAsks.owner is VacantRegion else {
             FileHandle.standardError.write(
-                Data("[wm] \(type(of: owner)) cannot claim the region; it has an owner\n".utf8)
+                Data("[wm] \(owner) cannot claim the region; it has an owner\n".utf8)
             )
-            return nil
+            return false
         }
-        regionAsks.install(owner)
-        regionSource.begin()
-        return regionSource
+        return true
     }
 
     /// Ends the claim of `owner` while it is the owner: the region is vacant from now on and

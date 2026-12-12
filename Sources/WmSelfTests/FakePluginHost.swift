@@ -127,6 +127,13 @@ public class FakePluginHost: PluginHost {
     public var regionSource: (any RegionSource)?
     public private(set) var acceptedRegion: (any RegionExtension)?
 
+    public func claim<Owner: RegionExtension>(region make: (any RegionSource) -> Owner) -> Owner? {
+        guard let source = regionSource, acceptedRegion == nil else { return nil }
+        let owner = make(source)
+        acceptedRegion = owner
+        return owner
+    }
+
     public func claim(region owner: any RegionExtension) -> (any RegionSource)? {
         guard let source = regionSource, acceptedRegion == nil else { return nil }
         acceptedRegion = owner

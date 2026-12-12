@@ -92,10 +92,12 @@ public protocol PluginHost: AnyObject {
     /// plugin reads and asks the kernel through the source the claim answers. The source's
     /// asks are refused once the claim ended. Nil when another plugin holds the overview.
     func claim(overview outlet: any OverviewPresenting) -> (any OverviewSource)?
-    /// Claims the reserved region for the plugin: the kernel asks `owner` from then on, and the
-    /// plugin reads and asks the kernel through the source the claim answers. The kernel's own
-    /// panel gives way; the region is vacant again once the claim ended. Nil when another plugin
-    /// holds the region.
+    /// Claims the reserved region for the owner `make` builds with the source the plugin reads
+    /// and asks the kernel through. The kernel's own panel gives way; the region is vacant again
+    /// once the claim ended. Nil when another plugin holds the region or outside the plugin's
+    /// construction, and nothing is built.
+    func claim<Owner: RegionExtension>(region make: (any RegionSource) -> Owner) -> Owner?
+    /// The same claim for an owner that exists before its source does; answers the source.
     func claim(region owner: any RegionExtension) -> (any RegionSource)?
     /// Registers a layout override provider for the plugin; false outside the plugin's construction.
     @discardableResult func add(layoutOverride: any LayoutOverride) -> Bool

@@ -188,18 +188,20 @@ final class Uptime {
 
 /// A deadline scheduler for the tests: it records what the kernel arms, fires nothing by
 /// itself, and hands a test the fire closure of each timer.
-final class RecordingDeadlines {
+public final class RecordingDeadlines {
+    public init() {}
+
     private(set) var armed: [(delay: TimeInterval, token: AnyObject, fire: () -> Void)] = []
     private(set) var cancelled: [ObjectIdentifier] = []
     private var fired: Set<ObjectIdentifier> = []
 
     /// The delays of every deadline armed so far, oldest first.
-    var armedDelays: [TimeInterval] {
+    public var armedDelays: [TimeInterval] {
         armed.map(\.delay)
     }
 
     /// The positions in `armed` of the deadlines fired so far, in the order they fired.
-    private(set) var firedOrder: [Int] = []
+    public private(set) var firedOrder: [Int] = []
 
     /// Whether `entry` can still fire.
     private func isLive(_ entry: (delay: TimeInterval, token: AnyObject, fire: () -> Void)) -> Bool {
@@ -209,7 +211,7 @@ final class RecordingDeadlines {
     /// Fires the oldest armed deadline that was neither cancelled nor fired, as the run loop
     /// would have fired it first. Answers whether one fired.
     @discardableResult
-    func fireOldest() -> Bool {
+    public func fireOldest() -> Bool {
         guard let index = armed.firstIndex(where: { isLive($0) }) else { return false }
         fire(index)
         return true
@@ -218,7 +220,7 @@ final class RecordingDeadlines {
     /// Fires every armed deadline that was neither cancelled nor fired, oldest first: the
     /// kernel's and the region owner's timers alike. A deadline a handler arms stays armed for
     /// the next call, as a later tick of the run loop would fire it.
-    func fireAll() {
+    public func fireAll() {
         for index in armed.indices where isLive(armed[index]) {
             fire(index)
         }
@@ -230,7 +232,7 @@ final class RecordingDeadlines {
         armed[index].fire()
     }
 
-    var scheduler: DeadlineScheduler {
+    public var scheduler: DeadlineScheduler {
         DeadlineScheduler(
             schedule: { delay, fire in
                 let token = NSObject()

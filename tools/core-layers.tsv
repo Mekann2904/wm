@@ -26,7 +26,7 @@ Sources/WmCore/Daemon/DaemonMain.swift	L5	L4	no	keep composition, registration a
 Sources/WmCore/Daemon/Invocation.swift	L5		no	how the daemon was invoked	-
 Sources/WmCore/Engine/CornerRadius.swift	L3		no	corner-radius policy of the theme	-
 Sources/WmCore/Engine/RegionAsks.swift	L1		no	the door to the region's owner: asks queue their effects	U07
-Sources/WmCore/Engine/VacantRegion.swift	L1		no	the owner of a region nobody claimed	U07
+Sources/WmCore/Engine/VacantRegion.swift	L1		no	the owner of an unclaimed region, the extension's defaults	U07
 Sources/WmCore/Engine/RegionSource.swift	L1		no	the kernel's answers to the region's owner	U07
 Sources/WmCore/Engine/Engine.swift	L1	L4	no	keep state and operation arbitration; split the start and control of features	later
 Sources/WmCore/Engine/EngineAdmission.swift	L1		no	which windows the layout admits	-

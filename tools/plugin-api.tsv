@@ -174,6 +174,7 @@ WmCore	Contract	plugin	func	PluginHost.claim	func claim(layoutExtension: any Lay
 WmCore	Contract	plugin	func	PluginHost.claim	func claim(overview outlet: any OverviewPresenting) -> (any OverviewSource)?
 WmCore	Contract	plugin	func	PluginHost.claim	func claim(region owner: any RegionExtension) -> (any RegionSource)?
 WmCore	Contract	plugin	func	PluginHost.claim	func claim(transitionExtension: any TransitionExtension) -> Bool
+WmCore	Contract	plugin	func	PluginHost.claim	func claim<Owner: RegionExtension>(region make: (any RegionSource) -> Owner) -> Owner?
 WmCore	Contract	plugin	func	PluginHost.claimFloatingWindow	@discardableResult func claimFloatingWindow(_ id: WindowId) -> OwnedWindow?
 WmCore	Contract	plugin	func	PluginHost.desktopImage	func desktopImage(for screen: NSScreen) -> CGImage?
 WmCore	Contract	plugin	func	PluginHost.dismissReservedRegion	func dismissReservedRegion(on monitor: MonitorId)
@@ -216,44 +217,82 @@ WmCore	Contract	plugin	type	RegionDisposition	public enum RegionDisposition: Equ
 WmCore	Contract	plugin	type	RegionEpoch	public struct RegionEpoch: Equatable
 WmCore	Contract	plugin	let	RegionEpoch.generation	public let generation: UInt64
 WmCore	Contract	plugin	let	RegionEpoch.monitor	public let monitor: MonitorId
+WmCore	Contract	plugin	extension	RegionExtension	public extension RegionExtension
 WmCore	Contract	plugin	type	RegionExtension	public protocol RegionExtension: AnyObject
 WmCore	Contract	plugin	func	RegionExtension.archivedWidth	func archivedWidth(in state: RegionContextState?) -> Double?
+WmCore	Contract	plugin	func	RegionExtension.archivedWidth	public func archivedWidth(in state: RegionContextState?) -> Double?
 WmCore	Contract	plugin	func	RegionExtension.archivedWindows	func archivedWindows(in state: RegionContextState?) -> [WindowId]
+WmCore	Contract	plugin	func	RegionExtension.archivedWindows	public func archivedWindows(in state: RegionContextState?) -> [WindowId]
 WmCore	Contract	plugin	func	RegionExtension.boundaryResized	func boundaryResized(on monitor: MonitorInfo, delta: Double, live: Bool)
+WmCore	Contract	plugin	func	RegionExtension.boundaryResized	public func boundaryResized(on monitor: MonitorInfo, delta: Double, live: Bool)
 WmCore	Contract	plugin	func	RegionExtension.claim	@discardableResult func claim(_ record: WindowRecord) -> Bool
+WmCore	Contract	plugin	func	RegionExtension.claim	public func claim(_ record: WindowRecord) -> Bool
 WmCore	Contract	plugin	func	RegionExtension.claimVacant	@discardableResult func claimVacant(explicit: Bool, locations: WindowLocations?) -> Bool
+WmCore	Contract	plugin	func	RegionExtension.claimVacant	public func claimVacant(explicit: Bool, locations: WindowLocations?) -> Bool
 WmCore	Contract	plugin	func	RegionExtension.contextInstalled	func contextInstalled(_ state: RegionContextState?, on monitor: MonitorId, surviving: (WindowId) -> Bool)
+WmCore	Contract	plugin	func	RegionExtension.contextInstalled	public func contextInstalled(_ state: RegionContextState?, on monitor: MonitorId, surviving: (WindowId) -> Bool)
 WmCore	Contract	plugin	func	RegionExtension.contextWillArchive	func contextWillArchive(on monitor: MonitorId) -> RegionContextState?
+WmCore	Contract	plugin	func	RegionExtension.contextWillArchive	public func contextWillArchive(on monitor: MonitorId) -> RegionContextState?
 WmCore	Contract	plugin	func	RegionExtension.contextWithoutWindows	func contextWithoutWindows(on display: DisplayIdentity?) -> RegionContextState?
+WmCore	Contract	plugin	func	RegionExtension.contextWithoutWindows	public func contextWithoutWindows(on display: DisplayIdentity?) -> RegionContextState?
 WmCore	Contract	plugin	func	RegionExtension.cover	func cover(of workArea: Box, on monitor: MonitorInfo) -> Box?
+WmCore	Contract	plugin	func	RegionExtension.cover	public func cover(of workArea: Box, on monitor: MonitorInfo) -> Box?
 WmCore	Contract	plugin	func	RegionExtension.cycle	func cycle(_ delta: Int)
+WmCore	Contract	plugin	func	RegionExtension.cycle	public func cycle(_ delta: Int)
 WmCore	Contract	plugin	func	RegionExtension.dismissRegion	func dismissRegion(on monitor: MonitorId)
+WmCore	Contract	plugin	func	RegionExtension.dismissRegion	public func dismissRegion(on monitor: MonitorId)
 WmCore	Contract	plugin	func	RegionExtension.displaysWillChange	func displaysWillChange(from old: [MonitorInfo], to new: [MonitorInfo], affected: inout Set<MonitorId>, retired: inout Set<MonitorId>)
+WmCore	Contract	plugin	func	RegionExtension.displaysWillChange	public func displaysWillChange(from old: [MonitorInfo], to new: [MonitorInfo], affected: inout Set<MonitorId>, retired: inout Set<MonitorId>)
 WmCore	Contract	plugin	func	RegionExtension.disposition	func disposition(of record: WindowRecord, titleKnown: Bool) -> RegionDisposition
+WmCore	Contract	plugin	func	RegionExtension.disposition	public func disposition(of record: WindowRecord, titleKnown: Bool) -> RegionDisposition
 WmCore	Contract	plugin	func	RegionExtension.gestureCancelled	func gestureCancelled(_ id: WindowId)
+WmCore	Contract	plugin	func	RegionExtension.gestureCancelled	public func gestureCancelled(_ id: WindowId)
 WmCore	Contract	plugin	func	RegionExtension.layoutPublished	func layoutPublished(on monitor: MonitorInfo)
+WmCore	Contract	plugin	func	RegionExtension.layoutPublished	public func layoutPublished(on monitor: MonitorInfo)
 WmCore	Contract	plugin	func	RegionExtension.regionContains	func regionContains(_ point: Point) -> Bool
+WmCore	Contract	plugin	func	RegionExtension.regionContains	public func regionContains(_ point: Point) -> Bool
+WmCore	Contract	plugin	var	RegionExtension.regionFocusKey	public var regionFocusKey: AnyHashable
 WmCore	Contract	plugin	var	RegionExtension.regionFocusKey	var regionFocusKey: AnyHashable
 WmCore	Contract	plugin	func	RegionExtension.regionHoverTarget	func regionHoverTarget(at point: Point) -> WindowId?
+WmCore	Contract	plugin	func	RegionExtension.regionHoverTarget	public func regionHoverTarget(at point: Point) -> WindowId?
 WmCore	Contract	plugin	func	RegionExtension.regionMonitor	func regionMonitor(window: WindowId?, at point: Point?) -> MonitorId?
+WmCore	Contract	plugin	func	RegionExtension.regionMonitor	public func regionMonitor(window: WindowId?, at point: Point?) -> MonitorId?
+WmCore	Contract	plugin	var	RegionExtension.regionMonitor	public var regionMonitor: MonitorId?
 WmCore	Contract	plugin	var	RegionExtension.regionMonitor	var regionMonitor: MonitorId?
+WmCore	Contract	plugin	var	RegionExtension.regionReservation	public var regionReservation: RegionReservation?
 WmCore	Contract	plugin	var	RegionExtension.regionReservation	var regionReservation: RegionReservation?
+WmCore	Contract	plugin	var	RegionExtension.regionStatus	public var regionStatus: RegionStatus?
 WmCore	Contract	plugin	var	RegionExtension.regionStatus	var regionStatus: RegionStatus?
 WmCore	Contract	plugin	func	RegionExtension.regionWindow	func regionWindow(_ id: WindowId) -> Bool
+WmCore	Contract	plugin	func	RegionExtension.regionWindow	public func regionWindow(_ id: WindowId) -> Bool
+WmCore	Contract	plugin	var	RegionExtension.regionWindows	public var regionWindows: Set<WindowId>
 WmCore	Contract	plugin	var	RegionExtension.regionWindows	var regionWindows: Set<WindowId>
 WmCore	Contract	plugin	func	RegionExtension.resizeBegan	func resizeBegan(_ id: WindowId) -> (() -> Void)?
+WmCore	Contract	plugin	func	RegionExtension.resizeBegan	public func resizeBegan(_ id: WindowId) -> (() -> Void)?
 WmCore	Contract	plugin	func	RegionExtension.resizeEnded	func resizeEnded(_ id: WindowId)
+WmCore	Contract	plugin	func	RegionExtension.resizeEnded	public func resizeEnded(_ id: WindowId)
 WmCore	Contract	plugin	func	RegionExtension.resizePreviewed	func resizePreviewed(_ id: WindowId)
+WmCore	Contract	plugin	func	RegionExtension.resizePreviewed	public func resizePreviewed(_ id: WindowId)
 WmCore	Contract	plugin	func	RegionExtension.restoreWidth	func restoreWidth(_ width: Double, for display: DisplayIdentity)
+WmCore	Contract	plugin	func	RegionExtension.restoreWidth	public func restoreWidth(_ width: Double, for display: DisplayIdentity)
 WmCore	Contract	plugin	func	RegionExtension.restoreWidths	func restoreWidths(_ widths: [DisplayIdentity: Double])
+WmCore	Contract	plugin	func	RegionExtension.restoreWidths	public func restoreWidths(_ widths: [DisplayIdentity: Double])
 WmCore	Contract	plugin	func	RegionExtension.setOpen	func setOpen(_ open: RegionOpen)
+WmCore	Contract	plugin	func	RegionExtension.setOpen	public func setOpen(_ open: RegionOpen)
 WmCore	Contract	plugin	func	RegionExtension.setRegionFill	func setRegionFill(_ fill: RegionFill, on monitor: MonitorId)
+WmCore	Contract	plugin	func	RegionExtension.setRegionFill	public func setRegionFill(_ fill: RegionFill, on monitor: MonitorId)
 WmCore	Contract	plugin	func	RegionExtension.settingsChanged	func settingsChanged()
+WmCore	Contract	plugin	func	RegionExtension.settingsChanged	public func settingsChanged()
 WmCore	Contract	plugin	func	RegionExtension.settle	func settle(now: CFAbsoluteTime, changed: Bool, locations: WindowLocations?)
+WmCore	Contract	plugin	func	RegionExtension.settle	public func settle(now: CFAbsoluteTime, changed: Bool, locations: WindowLocations?)
 WmCore	Contract	plugin	func	RegionExtension.shutdownRestore	func shutdownRestore(on monitor: MonitorInfo) -> (frame: Box, windows: [WindowId])?
+WmCore	Contract	plugin	func	RegionExtension.shutdownRestore	public func shutdownRestore(on monitor: MonitorInfo) -> (frame: Box, windows: [WindowId])?
+WmCore	Contract	plugin	var	RegionExtension.widthsByDisplay	public var widthsByDisplay: [DisplayIdentity: Double]
 WmCore	Contract	plugin	var	RegionExtension.widthsByDisplay	var widthsByDisplay: [DisplayIdentity: Double]
 WmCore	Contract	plugin	func	RegionExtension.windowDestroyed	func windowDestroyed(_ id: WindowId)
+WmCore	Contract	plugin	func	RegionExtension.windowDestroyed	public func windowDestroyed(_ id: WindowId)
 WmCore	Contract	plugin	func	RegionExtension.windowForgotten	func windowForgotten(_ id: WindowId)
+WmCore	Contract	plugin	func	RegionExtension.windowForgotten	public func windowForgotten(_ id: WindowId)
 WmCore	Contract	plugin	type	RegionFill	public enum RegionFill
 WmCore	Contract	plugin	type	RegionOpen	public enum RegionOpen
 WmCore	Contract	plugin	type	RegionReservation	public struct RegionReservation: Equatable
@@ -908,6 +947,7 @@ WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.claim	public func claim(layou
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.claim	public func claim(overview outlet: any OverviewPresenting) -> (any OverviewSource)?
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.claim	public func claim(region owner: any RegionExtension) -> (any RegionSource)?
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.claim	public func claim(transitionExtension: any TransitionExtension) -> Bool
+WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.claim	public func claim<Owner: RegionExtension>(region make: (any RegionSource) -> Owner) -> Owner?
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.claimFloatingWindow	@discardableResult public func claimFloatingWindow(_ id: WindowId) -> OwnedWindow?
 WmSelfTests	WmSelfTests	plugin	let	FakePluginHost.decorations	public let decorations = Decorations()
 WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.desktopImage	public func desktopImage(for screen: NSScreen) -> CGImage?
@@ -1007,9 +1047,94 @@ WmSelfTests	WmSelfTests	plugin	extension	PluginSelfTests	public extension Plugin
 WmSelfTests	WmSelfTests	plugin	type	PluginSelfTests	public protocol PluginSelfTests
 WmSelfTests	WmSelfTests	plugin	var	PluginSelfTests.benches	static var benches: [PluginBench]
 WmSelfTests	WmSelfTests	plugin	var	PluginSelfTests.selfTests	static var selfTests: [SelfTestSuite]
+WmSelfTests	WmSelfTests	plugin	type	RecordingDeadlines	public final class RecordingDeadlines
+WmSelfTests	WmSelfTests	plugin	var	RecordingDeadlines.armedDelays	public var armedDelays: [TimeInterval]
+WmSelfTests	WmSelfTests	plugin	func	RecordingDeadlines.fireAll	public func fireAll()
+WmSelfTests	WmSelfTests	plugin	func	RecordingDeadlines.fireOldest	@discardableResult public func fireOldest() -> Bool
+WmSelfTests	WmSelfTests	plugin	var	RecordingDeadlines.firedOrder	public private(set) var firedOrder: [Int] = []
+WmSelfTests	WmSelfTests	plugin	init	RecordingDeadlines.init	public init()
+WmSelfTests	WmSelfTests	plugin	var	RecordingDeadlines.scheduler	public var scheduler: DeadlineScheduler
+WmSelfTests	WmSelfTests	plugin	type	RegionKernelFixture	public final class RegionKernelFixture
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.acknowledgeFocusReport	public func acknowledgeFocusReport(_ window: WindowId, acknowledgeWorkspace: Bool, reveal: Bool)
+WmSelfTests	WmSelfTests	plugin	var	RegionKernelFixture.activeSpaceID	public var activeSpaceID: Int?
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.applyUserResize	public func applyUserResize(_ window: WindowId, live: Bool)
+WmSelfTests	WmSelfTests	plugin	var	RegionKernelFixture.askingRegion	public var askingRegion: Int
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.assignment	public func assignment(of window: WindowId, in locations: WindowLocations?) -> (monitor: MonitorId, index: Int)?
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.beginResize	public func beginResize(_ window: WindowId)
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.cancelContext	public func cancelContext(on monitor: MonitorId, windowIDs: Set<WindowId> = [])
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.claim	@discardableResult public func claim(_ owner: any RegionExtension) -> (any RegionSource)?
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.claim	public func claim<Owner: RegionExtension>(_ make: (any RegionSource) -> Owner) -> Owner?
+WmSelfTests	WmSelfTests	plugin	var	RegionKernelFixture.claimedSource	public var claimedSource: any RegionSource
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.click	@discardableResult public func click(at point: Point) -> WindowId?
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.click	@discardableResult public func click(at point: Point, over region: (any RegionExtension)?) -> WindowId?
+WmSelfTests	WmSelfTests	plugin	var	RegionKernelFixture.configuration	public var configuration: Config
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.construct	public func construct<T>(_ body: () -> T) -> T
+WmSelfTests	WmSelfTests	plugin	let	RegionKernelFixture.deadlines	public let deadlines: RecordingDeadlines
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.drainPendingAdoptions	public func drainPendingAdoptions()
+WmSelfTests	WmSelfTests	plugin	var	RegionKernelFixture.focusedWindowID	public var focusedWindowID: WindowId?
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.forget	public func forget(_ window: WindowId)
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.forgetWrites	public func forgetWrites(pid: pid_t)
+WmSelfTests	WmSelfTests	plugin	var	RegionKernelFixture.gaveUpWrites	public var gaveUpWrites: Set<WindowId>
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.holdTransition	public func holdTransition(_ windows: [WindowId], on monitor: MonitorId)
+WmSelfTests	WmSelfTests	plugin	let	RegionKernelFixture.host	public let host: any PluginHost
+WmSelfTests	WmSelfTests	plugin	init	RegionKernelFixture.init	public init(monitors: [MonitorInfo] = MonitorInfo.all(), config: Config = Config(), clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent, windowList: @escaping (Set<WindowId>) -> [AXKernel.CGWindowSnapshot]? = SelfTest.fixtureWindowList, deadlines: RecordingDeadlines = RecordingDeadlines())
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.isOwned	public func isOwned(_ window: WindowId) -> Bool
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.lastAppliedFrame	public func lastAppliedFrame(of window: WindowId) -> Box?
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.modelPolicy	public func modelPolicy(on monitor: MonitorId? = nil) -> LayoutPolicy
+WmSelfTests	WmSelfTests	plugin	let	RegionKernelFixture.monitor	public let monitor: MonitorInfo
+WmSelfTests	WmSelfTests	plugin	let	RegionKernelFixture.monitors	public let monitors: [MonitorInfo]
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.newcomer	public func newcomer(_ record: WindowRecord)
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.noteUserInteraction	public func noteUserInteraction()
+WmSelfTests	WmSelfTests	plugin	var	RegionKernelFixture.onWrite	public var onWrite: ((WindowId, CFString, Box) -> Bool)?
+WmSelfTests	WmSelfTests	plugin	var	RegionKernelFixture.pendingRegionClaims	public var pendingRegionClaims: [WindowId]
+WmSelfTests	WmSelfTests	plugin	var	RegionKernelFixture.probeFrames	public var probeFrames: ((Set<WindowId>) -> [WindowId: Box])?
+WmSelfTests	WmSelfTests	plugin	var	RegionKernelFixture.queuedRegionEffects	public var queuedRegionEffects: Int
+WmSelfTests	WmSelfTests	plugin	var	RegionKernelFixture.readPointerLocation	public var readPointerLocation: (() -> Point?)?
+WmSelfTests	WmSelfTests	plugin	var	RegionKernelFixture.readWindowServerFrames	public var readWindowServerFrames: (Set<WindowId>) -> [WindowId: Box]
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.record	public func record(_ window: WindowId) -> WindowRecord?
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.recoverUnassignedWindows	@discardableResult public func recoverUnassignedWindows() -> Set<MonitorId>
+WmSelfTests	WmSelfTests	plugin	var	RegionKernelFixture.regionChanged	public var regionChanged: Observers
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.regionHolds	public func regionHolds(_ window: WindowId) -> Bool
+WmSelfTests	WmSelfTests	plugin	var	RegionKernelFixture.regionReservation	public var regionReservation: RegionReservation?
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.regionWindow	public func regionWindow(_ window: WindowId) -> Bool
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.register	public func register(_ record: WindowRecord)
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.relayout	public func relayout(_ monitor: MonitorInfo, animated: Bool = false)
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.reload	public func reload(_ config: Config)
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.requestFocus	@discardableResult public func requestFocus(_ window: WindowId) -> Engine.MutationOutcome
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.resign	public func resign(_ owner: any RegionExtension)
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.resolveTargetBoxes	public func resolveTargetBoxes(monitor: MonitorInfo, workspaceIndex: Int) -> [WindowId: Box]
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.restore	public func restore()
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.sessionSpaceDidChange	public func sessionSpaceDidChange()
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.settle	public func settle(now: CFAbsoluteTime = 0, changed: Bool = true)
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.snapshotForPersistence	public func snapshotForPersistence() -> StatePersistence.Snapshot
+WmSelfTests	WmSelfTests	plugin	var	RegionKernelFixture.spaceOfDisplay	public var spaceOfDisplay: [MonitorId: Int]
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.stopTransitions	public func stopTransitions(on monitor: MonitorId? = nil)
+WmSelfTests	WmSelfTests	plugin	var	RegionKernelFixture.suspendedDisplays	public var suspendedDisplays: Set<MonitorId>
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.tiledAssignment	public func tiledAssignment(of window: WindowId) -> (monitor: MonitorId, index: Int)?
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.tilingArea	public func tilingArea(for monitor: MonitorInfo) -> Box
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.titleKnown	public func titleKnown(_ window: WindowId)
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.updateDisplayContexts	@discardableResult public func updateDisplayContexts(to new: [MonitorInfo]) -> Set<MonitorId>
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.workspaces	public func workspaces(for monitor: MonitorId) -> [Workspace]
+WmSelfTests	WmSelfTests	plugin	type	ScriptedRegion	public final class ScriptedRegion: RegionExtension
+WmSelfTests	WmSelfTests	plugin	init	ScriptedRegion.init	public init()
+WmSelfTests	WmSelfTests	plugin	var	ScriptedRegion.onSettle	public var onSettle: ((any RegionSource) -> Void)?
+WmSelfTests	WmSelfTests	plugin	var	ScriptedRegion.regionMonitor	public var regionMonitor: MonitorId?
+WmSelfTests	WmSelfTests	plugin	var	ScriptedRegion.regionReservation	public var regionReservation: RegionReservation?
+WmSelfTests	WmSelfTests	plugin	func	ScriptedRegion.regionWindow	public func regionWindow(_ id: WindowId) -> Bool
+WmSelfTests	WmSelfTests	plugin	var	ScriptedRegion.regionWindows	public var regionWindows: Set<WindowId>
+WmSelfTests	WmSelfTests	plugin	var	ScriptedRegion.reservation	public var reservation: RegionReservation?
+WmSelfTests	WmSelfTests	plugin	func	ScriptedRegion.resizeBegan	public func resizeBegan(_ id: WindowId) -> (() -> Void)?
+WmSelfTests	WmSelfTests	plugin	var	ScriptedRegion.restoresArmed	public private(set) var restoresArmed = 0
+WmSelfTests	WmSelfTests	plugin	var	ScriptedRegion.restoresRun	public private(set) var restoresRun = 0
+WmSelfTests	WmSelfTests	plugin	func	ScriptedRegion.settle	public func settle(now: CFAbsoluteTime, changed: Bool, locations: WindowLocations?)
+WmSelfTests	WmSelfTests	plugin	var	ScriptedRegion.source	public var source: (any RegionSource)?
+WmSelfTests	WmSelfTests	plugin	var	ScriptedRegion.windows	public var windows: Set<WindowId> = []
 WmSelfTests	WmSelfTests	plugin	type	SelfTest	public struct SelfTest
 WmSelfTests	WmSelfTests	plugin	func	SelfTest.check	public mutating func check(_ expression: Bool, _ message: @autoclosure () -> String = "", line: Int = #line)
 WmSelfTests	WmSelfTests	plugin	func	SelfTest.drainMainQueue	public static func drainMainQueue()
+WmSelfTests	WmSelfTests	plugin	let	SelfTest.fixtureWindowList	public static let fixtureWindowList: (Set<WindowId>) -> [AXKernel.CGWindowSnapshot]? =
+WmSelfTests	WmSelfTests	plugin	func	SelfTest.isolatedDisplay	public static func isolatedDisplay(_ id: MonitorId, x: Double) -> MonitorInfo
+WmSelfTests	WmSelfTests	plugin	func	SelfTest.isolatedRecord	public static func isolatedRecord(_ id: WindowId, on monitor: MonitorInfo, space: Int, classification: WindowClass = .tiled, pid: pid_t = 993_001) -> WindowRecord
 WmSelfTests	WmSelfTests	plugin	func	SelfTest.near	public func near(_ left: Double, _ right: Double) -> Bool
 WmSelfTests	WmSelfTests	plugin	func	SelfTest.run	public static func run(pluginSuites: [SelfTestSuite] = []) -> Int
 WmSelfTests	WmSelfTests	plugin	typealias	SelfTestSuite	public typealias SelfTestSuite = (inout SelfTest) -> Void

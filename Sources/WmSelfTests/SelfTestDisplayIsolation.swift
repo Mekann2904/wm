@@ -4,12 +4,12 @@ import ApplicationServices
 import Foundation
 
 extension SelfTest {
-    static func isolatedDisplay(_ id: MonitorId, x: Double) -> MonitorInfo {
+    public static func isolatedDisplay(_ id: MonitorId, x: Double) -> MonitorInfo {
         MonitorInfo(id: id, workArea: Box(x: x, y: 0, width: 1000, height: 800),
                     frame: Box(x: x, y: 0, width: 1000, height: 800))
     }
 
-    static func isolatedRecord(_ id: WindowId, on monitor: MonitorInfo, space: Int,
+    public static func isolatedRecord(_ id: WindowId, on monitor: MonitorInfo, space: Int,
                                classification: WindowClass = .tiled, pid: pid_t = 993_001) -> WindowRecord {
         let element = AXUIElementCreateApplication(993_001)
         let record = WindowRecord(windowID: id, pid: pid, element: element, appElement: element,
@@ -20,7 +20,7 @@ extension SelfTest {
         return record
     }
 
-    static let fixtureWindowList: (Set<WindowId>) -> [AXKernel.CGWindowSnapshot]? = { known in
+    public static let fixtureWindowList: (Set<WindowId>) -> [AXKernel.CGWindowSnapshot]? = { known in
         known.map {
             AXKernel.CGWindowSnapshot(
                 id: $0, pid: -1, layer: 0, ownerName: nil, bounds: nil, onScreen: true

@@ -269,4 +269,89 @@ public protocol RegionExtension: AnyObject {
     func setRegionFill(_ fill: RegionFill, on monitor: MonitorId)
     /// Closes the region on `monitor`, when the region is docked there.
     func dismissRegion(on monitor: MonitorId)
+
+}
+
+/// The answers of a region nobody owns. An owner writes only what it changes: a region
+/// extension that overrides nothing is docked on no display, owns no window and answers every
+/// hook with silence.
+public extension RegionExtension {
+
+    public var regionMonitor: MonitorId? {
+        nil
+    }
+    public var regionReservation: RegionReservation? {
+        nil
+    }
+    public var regionWindows: Set<WindowId> {
+        []
+    }
+    public var regionStatus: RegionStatus? {
+        nil
+    }
+    public var regionFocusKey: AnyHashable {
+        "vacant"
+    }
+    public func regionWindow(_ id: WindowId) -> Bool {
+        false
+    }
+    public func regionContains(_ point: Point) -> Bool {
+        false
+    }
+    public func regionHoverTarget(at point: Point) -> WindowId? {
+        nil
+    }
+    public func disposition(of record: WindowRecord, titleKnown: Bool) -> RegionDisposition {
+        .unowned
+    }
+    public func claim(_ record: WindowRecord) -> Bool {
+        false
+    }
+    public func claimVacant(explicit: Bool, locations: WindowLocations?) -> Bool {
+        false
+    }
+    public func settle(now: CFAbsoluteTime, changed: Bool, locations: WindowLocations?) {}
+    public func layoutPublished(on monitor: MonitorInfo) {}
+    public func settingsChanged() {}
+    public func resizeBegan(_ id: WindowId) -> (() -> Void)? {
+        nil
+    }
+    public func resizePreviewed(_ id: WindowId) {}
+    public func resizeEnded(_ id: WindowId) {}
+    public func gestureCancelled(_ id: WindowId) {}
+    public func boundaryResized(on monitor: MonitorInfo, delta: Double, live: Bool) {}
+    public func contextWillArchive(on monitor: MonitorId) -> RegionContextState? {
+        nil
+    }
+    public func contextWithoutWindows(on display: DisplayIdentity?) -> RegionContextState? {
+        nil
+    }
+    public func contextInstalled(_ state: RegionContextState?, on monitor: MonitorId, surviving: (WindowId) -> Bool) {}
+    public func archivedWidth(in state: RegionContextState?) -> Double? {
+        nil
+    }
+    public func archivedWindows(in state: RegionContextState?) -> [WindowId] {
+        []
+    }
+    public var widthsByDisplay: [DisplayIdentity: Double] {
+        [:]
+    }
+    public func restoreWidths(_ widths: [DisplayIdentity: Double]) {}
+    public func restoreWidth(_ width: Double, for display: DisplayIdentity) {}
+    public func shutdownRestore(on monitor: MonitorInfo) -> (frame: Box, windows: [WindowId])? {
+        nil
+    }
+    public func displaysWillChange(from old: [MonitorInfo], to new: [MonitorInfo], affected: inout Set<MonitorId>, retired: inout Set<MonitorId>) {}
+    public func regionMonitor(window: WindowId?, at point: Point?) -> MonitorId? {
+        nil
+    }
+    public func setOpen(_ open: RegionOpen) {}
+    public func cycle(_ delta: Int) {}
+    public func windowForgotten(_ id: WindowId) {}
+    public func windowDestroyed(_ id: WindowId) {}
+    public func cover(of workArea: Box, on monitor: MonitorInfo) -> Box? {
+        nil
+    }
+    public func setRegionFill(_ fill: RegionFill, on monitor: MonitorId) {}
+    public func dismissRegion(on monitor: MonitorId) {}
 }

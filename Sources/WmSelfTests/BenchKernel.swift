@@ -3,6 +3,7 @@
 import ApplicationServices
 import Foundation
 @testable import WmCore
+@testable import WmKernel
 
 public final class BenchKernel {
     public final class ScanScript {

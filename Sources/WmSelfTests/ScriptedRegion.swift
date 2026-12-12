@@ -1,5 +1,6 @@
 import Foundation
 @testable import WmCore
+@testable import WmKernel
 
 /// A region owner a test writes: its fields answer the kernel, its hooks record what the
 /// kernel asked and let a test act from inside an answer. Everything it leaves unset is the

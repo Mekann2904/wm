@@ -84,6 +84,10 @@ public enum RegionFill {
 public struct RegionEpoch: Equatable {
     public let monitor: MonitorId
     public let generation: UInt64
+    package init(monitor: MonitorId, generation: UInt64) {
+        self.monitor = monitor
+        self.generation = generation
+    }
 }
 
 /// What only the owner of a region reads of the kernel and asks of it. Everything another plugin

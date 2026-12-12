@@ -1,6 +1,7 @@
 @testable import WmCore
 import AppKit
 import Foundation
+@testable import WmKernel
 
 private enum PluginOrderLog {
     static var entries: [String] = []

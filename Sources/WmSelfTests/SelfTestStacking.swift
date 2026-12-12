@@ -1,6 +1,7 @@
 @testable import WmCore
 import ApplicationServices
 import Foundation
+@testable import WmKernel
 
 extension SelfTest {
     mutating func stackingPassRules() {

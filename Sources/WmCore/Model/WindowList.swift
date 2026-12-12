@@ -9,6 +9,14 @@ public struct CGWindowSnapshot {
     public let ownerName: String?
     public let bounds: Box?
     public let onScreen: Bool
+    package init(id: WindowId, pid: pid_t, layer: Int, ownerName: String?, bounds: Box?, onScreen: Bool) {
+        self.id = id
+        self.pid = pid
+        self.layer = layer
+        self.ownerName = ownerName
+        self.bounds = bounds
+        self.onScreen = onScreen
+    }
 }
 
 public enum WindowList {

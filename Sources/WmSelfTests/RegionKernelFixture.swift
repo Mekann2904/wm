@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 @testable import WmCore
+@testable import WmKernel
 
 /// A kernel for the suite of a region's owner: isolated displays, a clock and deadlines a test
 /// fires by hand, and the claim a plugin's construction makes. The engine itself is not

@@ -1,5 +1,6 @@
 @testable import WmCore
 import Foundation
+@testable import WmKernel
 
 public struct SelfTest {
     var failures = 0

@@ -22,7 +22,7 @@ public enum PermissionBroker {
             return URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)")
         }
 
-        var paneTitle: String {
+        package var paneTitle: String {
             switch self {
             case .accessibility: "Accessibility"
             case .screenRecording: "Screen Recording"
@@ -30,14 +30,14 @@ public enum PermissionBroker {
         }
     }
 
-    static var check: (Permission) -> Bool = { permission in
+    package static var check: (Permission) -> Bool = { permission in
         switch permission {
         case .accessibility: AXIsProcessTrusted()
         case .screenRecording: CGPreflightScreenCaptureAccess()
         }
     }
 
-    static var ask: (Permission) -> Bool = { permission in
+    package static var ask: (Permission) -> Bool = { permission in
         switch permission {
         case .accessibility:
             AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
@@ -46,13 +46,13 @@ public enum PermissionBroker {
         }
     }
 
-    static var describe: (Permission) -> String = { permission in
+    package static var describe: (Permission) -> String = { permission in
         let pane = "System Settings > Privacy & Security > \(permission.paneTitle)"
         return "\(permission.rawValue) is missing: this daemon runs without a broker app, so allow it"
             + " under \(pane) for whatever launched the daemon"
     }
 
-    static var revealHostApp: () -> Void = {}
+    package static var revealHostApp: () -> Void = {}
 
     private static var presented: Set<Permission> = []
 

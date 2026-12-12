@@ -77,21 +77,22 @@ let package = Package(
             name: "WmCore",
             swiftSettings: [.unsafeFlags(["-enable-testing"])]
         ),
+        .target(name: "WmKernel", dependencies: ["WmCore"], swiftSettings: [.unsafeFlags(["-enable-testing"])]),
         .target(name: "WmWidgets", dependencies: ["WmCore"], swiftSettings: [.unsafeFlags(["-enable-testing"])]),
-        .target(name: "WmSelfTests", dependencies: ["WmCore", "WmWidgets"]),
+        .target(name: "WmSelfTests", dependencies: ["WmCore", "WmWidgets", "WmKernel"]),
         .executableTarget(
             name: "WmCLI",
-            dependencies: ["WmCore"] + plugins.map { .target(name: $0) },
+            dependencies: ["WmCore", "WmKernel"] + plugins.map { .target(name: $0) },
             path: "Sources/CLI"
         ),
         .testTarget(
             name: "WmCoreTests",
-            dependencies: ["WmCore", "WmSelfTests"],
+            dependencies: ["WmCore", "WmKernel", "WmSelfTests"],
             path: "tests/WmCoreTests"
         ),
         .executableTarget(
             name: "wm-diagnostics",
-            dependencies: ["WmCore", "WmSelfTests"]
+            dependencies: ["WmCore", "WmKernel", "WmSelfTests"]
                 + plugins.flatMap { name in [.target(name: name), .target(name: "\(name)Tests")] }
                 + ["Fixture", "FixtureTests"],
             path: "tests",

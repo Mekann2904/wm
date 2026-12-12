@@ -1,5 +1,6 @@
 @testable import WmCore
 import Foundation
+@testable import WmKernel
 
 extension SelfTest {
     /// The border ticker stops its display link at rest and relies on the

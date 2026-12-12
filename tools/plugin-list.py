@@ -219,7 +219,7 @@ def boundary_problems(root):
 def name_problems(places, core):
     problems, derived = [], {}
     core_names = {unit.lower() for unit in core}
-    reserved_names = {name.lower() for name in layout.RESERVED}
+    reserved_names = {name.lower() for name in layout.RESERVED | set(layout.modules("."))}
     for directory, place in places.items():
         name = layout.plugin_name(directory)
         if not IDENTIFIER.fullmatch(directory):
@@ -240,12 +240,14 @@ def name_problems(places, core):
     return problems
 
 
+# The daemon's command table: the file the kernel holds it in.
+COMMAND_TABLE = os.path.join(layout.SOURCES, "WmKernel", "Engine", "CommandRegistry.swift")
 MOVED_NAMES = re.compile(r"movedNames: Set<String> = \[(.*?)\]", re.S)
 
 
 def moved_command_names(root):
     """The core command names a plugin may keep: `CommandRegistry.movedNames`."""
-    path = os.path.join(root, layout.CORE, "Contract", "CommandRegistry.swift")
+    path = os.path.join(root, COMMAND_TABLE)
     if not os.path.exists(path):
         return set()
     match = MOVED_NAMES.search(read(path))
@@ -296,7 +298,7 @@ def composition(root, names, bar=True):
             "%s.%s.self" % (name, daemon) if daemon else "nil",
             "%s.%s.self" % (name, bar_plugin) if bar_plugin else "nil"))
     lines = ["import %s" % name for name in names]
-    lines += ["import WmCore", "", "enum InstalledPlugins {"]
+    lines += ["import WmCore", "import WmKernel", "", "enum InstalledPlugins {"]
     if entries:
         lines.append("    static let plugins: %s = [" % PLUGIN_TYPE)
         lines += [line + "," for line in entries]
@@ -354,15 +356,29 @@ def target_bodies(root):
     return text, bodies
 
 
+def linked_modules(root):
+    """The modules tools/targets.tsv links into both binaries by themselves: every row but the kit,
+    the optional widgets and the status-bar host. Without the table the executable has the core alone."""
+    try:
+        with open(os.path.join(root, layout.MODULE_TABLE), encoding="utf-8") as handle:
+            rows = [line.rstrip("\n").split("\t") for line in handle if line.strip()]
+    except OSError:
+        return ["WmCore"]
+    return [row[0] for row in rows[1:] if len(row) == 5 and "kit" not in row[3].split() and "optional" not in row[3].split()
+            and row[4] == "always"] or ["WmCore"]
+
+
 def package_globs(root):
     text, bodies = target_bodies(root)
     if 'appendingPathComponent("plugins")' not in text:
         raise SystemExit("Package.swift does not list the plugins/ directory")
     tool = bodies.get("WmCLI")
+    linked = ", ".join('"%s"' % name for name in linked_modules(root))
+    alone = ('Package.swift does not make the executable depend on the product targets alone: '
+             'dependencies: [%s] + plugins.map { .target(name: $0) }, and no suite' % linked)
     if (not tool or "WmSelfTests" in tool
-            or not re.search(r'dependencies:\s*\["WmCore"\]\s*\+\s*plugins\.map \{ \.target\(name: \$0\) \}', tool)):
-        raise SystemExit('Package.swift does not make the executable depend on the product targets alone: '
-                         'dependencies: ["WmCore"] + plugins.map { .target(name: $0) }, and no suite')
+            or not re.search(r'dependencies:\s*\[%s\]\s*\+\s*plugins\.map \{ \.target\(name: \$0\) \}' % re.escape(linked), tool)):
+        raise SystemExit(alone)
     diagnostics = bodies.get("wm-diagnostics")
     if not diagnostics or 'plugins.flatMap { name in [.target(name: name), .target(name: "\\(name)Tests")] }' not in diagnostics:
         raise SystemExit("Package.swift does not link every plugin and its suite into wm-diagnostics")
@@ -511,8 +527,8 @@ def self_test():
     check_list.append(check(root, listed, "declared") == 0)
     check_list.append("Alpha.Feature.selfTests" in suite_composition(root, listed)
                       and "Beta.Feature.selfTests" not in suite_composition(root, listed))
-    check_list.append(composition(root, []) == "import WmCore\n\nenum InstalledPlugins {\n" + table + full_block
-                      and composition(root, [], bar=False) == "import WmCore\n\nenum InstalledPlugins {\n" + table + bare_block
+    check_list.append(composition(root, []) == "import WmCore\nimport WmKernel\n\nenum InstalledPlugins {\n" + table + full_block
+                      and composition(root, [], bar=False) == "import WmCore\nimport WmKernel\n\nenum InstalledPlugins {\n" + table + bare_block
                       and suite_composition(root, []) ==
                       "import WmSelfTests\n\nenum InstalledPluginSuites {\n"
                       "    static let selfTestSuites: [SelfTestSuite] = []\n"
@@ -630,7 +646,7 @@ def self_test():
     gone(server)
     check_list.append([layout.plugin_name(name) for name in ("CapsOverlay", "KittyTint", "Wallpaper", "Tabs2", "HTTPServer")]
                       == ["caps-overlay", "kitty-tint", "wallpaper", "tabs2", "httpserver"]
-                      and named.startswith("import Alpha\nimport Beta\nimport HTTPServer\nimport WmCore\n\n"
+                      and named.startswith("import Alpha\nimport Beta\nimport HTTPServer\nimport WmCore\nimport WmKernel\n\n"
                                            "enum InstalledPlugins {\n"
                                            "    static let plugins: [(name: String, daemon: (any WmPlugin.Type)?, "
                                            "bar: (any BarPlugin.Type)?)] = [\n"
@@ -671,7 +687,7 @@ def self_test():
     emitted = composition(root, ["Beta", "Gamma"])
     emitted_suites = suite_composition(root, ["Beta", "Gamma"])
     check_list.append(plugin_directories(root) == ["Alpha", "Beta", "Gamma"]
-                      and emitted.startswith("import Beta\nimport Gamma\nimport WmCore\n\n")
+                      and emitted.startswith("import Beta\nimport Gamma\nimport WmCore\nimport WmKernel\n\n")
                       and '        (name: "gamma", daemon: Gamma.Feature.self, bar: nil),\n' in emitted
                       and "selfTestSuites" not in emitted
                       and emitted_suites.startswith("import Gamma\nimport GammaTests\nimport WmSelfTests\n\n")
@@ -718,7 +734,7 @@ def self_test():
     check_list.append(accepted == 0 and code == 1 and refusal is None
                       and said == 'plugins/Beta/Plugin.swift:%d: command usage "ping" does not start with the plugin name beta '
                       'nor keep a moved core name ():\n' % line)
-    ipc_path = os.path.join(root, layout.CORE, "Contract", "CommandRegistry.swift")
+    ipc_path = os.path.join(root, COMMAND_TABLE)
     os.makedirs(os.path.dirname(ipc_path), exist_ok=True)
     write(ipc_path, "struct CommandRegistry { static let movedNames: Set<String> = [\n        \"ping\", \"measure-corners\",\n    ] }\n")
     write(beta, commands % '        Feature.make("ping", on: Feature.self) { _, _ in .success() }\n')
@@ -781,13 +797,28 @@ def self_test():
     write(manifest, good.replace('.target(name: "\\(name)Tests")', '.target(name: "\\(name)Suite")'))
     code_suites, refusal_suites, said = outcome(lambda: check(root, listed, "declared"))
     write(manifest, good)
+    table = os.path.join(root, layout.MODULE_TABLE)
+    write(table, "name\tpath\tdepends\tflags\twhen\nWmCore\tSources/WmCore\t-\ttesting public\talways\n"
+                 "WmKernel\tSources/WmKernel\tWmCore\ttesting\talways\nWmWidgets\tSources/WmWidgets\tWmCore\tpublic optional\talways\n"
+                 "WmSelfTests\tSources/WmSelfTests\tWmCore\tkit\talways\n")
+    write(manifest, good.replace('dependencies: ["WmCore"] + plugins.map', 'dependencies: ["WmCore", "WmKernel"] + plugins.map'))
+    code_table, refusal_table, said = outcome(lambda: check(root, listed, "declared"))
+    with_kernel = ('Package.swift does not make the executable depend on the product targets alone: '
+                   'dependencies: ["WmCore", "WmKernel"] + plugins.map { .target(name: $0) }, and no suite')
+    write(manifest, good.replace('dependencies: ["WmCore"] + plugins.map', 'dependencies: ["WmCore"] + plugins.map'))
+    code_table_alone, refusal_table_alone, said = outcome(lambda: check(root, listed, "declared"))
+    os.remove(table)
+    _module_cache_pop = getattr(layout, "_module_cache", {}).pop(root, None)
+    write(manifest, good)
+    check_list.append(refusal_table is None and refusal_table_alone == with_kernel)
     check_list.append(code is None and refusal == "Package.swift does not list the plugins/ directory"
                      and code_tool is None and refusal_tool == alone and code_kit is None and refusal_kit == alone
                      and code_suites is None
                      and refusal_suites == "Package.swift does not link every plugin and its suite into wm-diagnostics")
     if not all(check_list):
         raise SystemExit("SELF-TEST FAILED: %s" % check_list)
-    return "SELF-TEST PASSED: %d checks; the repository's own plugins pass with their committed composition root, " \
+    return "SELF-TEST PASSED: %d checks; the executable links the modules of the table beside the plugins; " \
+           "the repository's own plugins pass with their committed composition root, " \
            "a selection may name a subset and a missing name is refused with the two roots that were searched; " \
            "the committed composition root ends with the status-bar host and the committed optional suites call the bar " \
            "suites, WM_BAR=0 emits nil and an empty body, any other value is refused, and a committed variant " \

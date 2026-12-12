@@ -1,6 +1,7 @@
 @testable import WmCore
 import CoreGraphics
 import Foundation
+@testable import WmKernel
 
 /// The fixture's transition provider: it records what the kernel asks and ends nothing
 /// until the test says so. The fault knobs model a provider that misbehaves.

@@ -3,6 +3,7 @@
 import AppKit
 import CoreVideo
 import Foundation
+@testable import WmKernel
 
 extension SelfTest {
 

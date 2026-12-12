@@ -3,6 +3,7 @@ import Foundation
 import WmSelfTests
 
 @testable import WmCore
+@testable import WmKernel
 
 // Drives the capture path on real windows, without the engine or the overlay. A child process,
 // the fixture, shows panels at the floating level, which a tiler leaves alone, and repaints a

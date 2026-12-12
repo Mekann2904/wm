@@ -11,12 +11,15 @@ USAGE = """plugin-api.py: the public surface of the wm core as one table
 
 tools/plugin-api.tsv holds one row per public top-level declaration and per
 public member of a public type in Sources/WmCore (module WmCore) and
-Sources/WmSelfTests (module WmSelfTests). A member is public when
+Sources/WmSelfTests (module WmSelfTests), and in each module
+tools/targets.tsv names. A member is public when
 it carries the modifier or when its context makes it so: a requirement of a
 public protocol and a member of a public extension need no modifier. A member
 of an internal type is not recorded, whatever modifier it carries. A protocol
 requirement and its default implementation are one row when their signatures
-agree. audience is cli for the declaration App and plugin for every other row.
+agree. audience is cli for the declaration App, plugin for a row of the core
+or of a module of the table flagged public, and package for a row of any other
+module of the table: in-tree modules see it, a plugin does not.
 
 The rows come from a text scan: brace depth outside strings and comments, the
 modifier keywords before a declaration keyword and the attribute lines above
@@ -45,6 +48,17 @@ MODULES = ((layout.KIND_CORE, "WmCore"), (layout.KIND_TESTS, "WmSelfTests"))
 def modules(root):
     """The two modules above, then each module tools/targets.tsv names, which holds its files directly."""
     return MODULES + tuple((layout.KIND_CORE, name) for name in sorted(layout.modules(root)))
+
+
+def sdk_modules(root):
+    """The modules a plugin may name: the core and each module of the table flagged public. A public
+    declaration of any other module is in-tree alone: its audience is package."""
+    try:
+        with open(os.path.join(root, layout.MODULE_TABLE), encoding="utf-8") as handle:
+            rows = [line.rstrip("\n").split("\t") for line in handle if line.strip()]
+    except OSError:
+        rows = []
+    return {"WmCore"} | {row[0] for row in rows[1:] if len(row) >= 5 and "public" in row[3].split()}
 CLI_DECLARATION = "App"
 TYPE_KINDS = ("class", "struct", "enum", "protocol", "actor")
 DECLARATION_KINDS = TYPE_KINDS + ("typealias", "associatedtype", "extension", "init", "func", "var", "let", "subscript")
@@ -275,7 +289,8 @@ def scan(text, module, unit, types):
             qualified = enclosing.name + "." + name
             inherited = enclosing.lift
             visible = (explicit if explicit is not None else inherited) and enclosing.access is not False
-        audience = "cli" if qualified.split(".")[0] == CLI_DECLARATION else "plugin"
+        audience = ("cli" if qualified.split(".")[0] == CLI_DECLARATION
+                    else "plugin" if module in scan.sdk else "package")
         if kind == "extension":
             visible = explicit is True
             owner = types.get((module, name.split(".")[0]))
@@ -318,7 +333,11 @@ def sources(root):
     return sorted(found)
 
 
+scan.sdk = {"WmCore", "WmSelfTests", "WmWidgets"}  # rows(root) sets it from the table
+
+
 def rows(root):
+    scan.sdk = sdk_modules(root) | {"WmSelfTests"}
     files = [(path, module, unit, read(path)) for path, module, unit in sources(root)]
     types = {}
     for _path, module, _unit, text in files:
@@ -355,7 +374,7 @@ def summary(found):
         len(found),
         ", ".join("%s %d" % (module, by_module[module]) for _kind, module in MODULES if module in by_module)
         + "".join(", %s %d" % (module, count) for module, count in sorted(by_module.items()) if module not in {named for _kind, named in MODULES}),
-        ", ".join("%s %d" % (name, by_audience[name]) for name in ("cli", "plugin") if name in by_audience) or "none")
+        ", ".join("%s %d" % (name, by_audience[name]) for name in ("cli", "plugin", "package") if name in by_audience) or "none")
 
 
 def check(root, say=print):
@@ -613,6 +632,12 @@ def self_test():
                        [row[:3] for row in extra] == [("WmExtra", "WmExtra", "plugin")] * 2 and extra[0][4] == "Widget"
                        and "WmExtra 2" in summary(rows(root))
                        and ("WmExtra", "Widget.swift") in [(unit, os.path.basename(path)) for path, _m, unit in sources(root)]))
+        write(os.path.join(root, layout.MODULE_TABLE), "name\tpath\tdepends\tflags\twhen\nWmCore\tSources/WmCore\t-\ttesting public\talways\n"
+              "WmSelfTests\tSources/WmSelfTests\tWmCore\ttesting kit\talways\nWmExtra\tSources/WmExtra\tWmCore\ttesting\talways\n")
+        layout._module_cache.pop(root, None)
+        extra = [row for row in rows(root) if row[0] == "WmExtra"]
+        checks.append(("a module the table names without the flag public records its public declarations for the package alone",
+                       [row[:3] for row in extra] == [("WmExtra", "WmExtra", "package")] * 2 and "package 2" in summary(rows(root))))
         os.remove(os.path.join(root, layout.MODULE_TABLE))
         layout._module_cache.pop(root, None)
         checks.append(("without the table the module's file contributes no row again",

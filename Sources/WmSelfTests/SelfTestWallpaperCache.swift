@@ -2,6 +2,7 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+@testable import WmKernel
 
 extension SelfTest {
     final class DecodeTally: @unchecked Sendable {

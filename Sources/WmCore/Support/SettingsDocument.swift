@@ -89,7 +89,7 @@ extension ConfigLoad {
     /// file's own, the sections no linked plugin claims, the parts of a plugin's section the
     /// file names both ways, and each settings cursor's report. A process that binds keys
     /// adds its binds' issues itself.
-    func issuesWithPlugins(linked: [String], settings: [PluginSettings]) -> [ConfigIssue] {
+    package func issuesWithPlugins(linked: [String], settings: [PluginSettings]) -> [ConfigIssue] {
         issues + unclaimedSections(plugins: linked) + aliasedTwice(plugins: linked) + settings.flatMap(\.report)
     }
 
@@ -160,7 +160,7 @@ extension ConfigLoad {
         return (sections, lines, spelled)
     }
 
-    func settings(for plugin: String) -> PluginSettings {
+    package func settings(for plugin: String) -> PluginSettings {
         let file = pluginFile(for: plugin)
         return PluginSettings.cursor(
             Self.pluginSection(plugin), under: "", sections: file.sections, lines: file.lines, spelled: file.spelled)

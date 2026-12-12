@@ -89,12 +89,15 @@ def load_table(path, root):
         if row["path"] in table:
             raise SystemExit("%s: %s is listed twice" % (path, row["path"]))
         table[row["path"]] = row
-    for directory, subdirectories, names in os.walk(os.path.join(root, "Sources", "WmCore")):
-        for name in sorted(names):
-            if name.endswith(".swift"):
-                path = os.path.relpath(os.path.join(directory, name), root)
-                if path not in table:
-                    raise SystemExit("%s is a core file without a row in %s" % (path, os.path.relpath(path, root)))
+    # The core and each module of the table that is laid out in folders need a row per file.
+    roots = [os.path.join(root, "Sources", "WmCore")] + [os.path.join(root, path) for path in layout.modules(root).values()]
+    for base in roots:
+        for directory, subdirectories, names in os.walk(base):
+            for name in sorted(names):
+                if name.endswith(".swift"):
+                    path = os.path.relpath(os.path.join(directory, name), root)
+                    if path not in table and layout.unit(root, path) and layout.unit(root, path)[0] == layout.KIND_CORE and "/" in layout.unit(root, path)[1]:
+                        raise SystemExit("%s is a core file without a row in %s" % (path, os.path.relpath(path, root)))
     for path in table:
         if not os.path.exists(os.path.join(root, path)):
             raise SystemExit("%s is in the table and not in the tree" % path)

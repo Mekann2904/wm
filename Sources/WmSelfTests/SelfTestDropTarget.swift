@@ -1,5 +1,6 @@
 import Foundation
 @testable import WmCore
+@testable import WmKernel
 
 /// The kernel's drop reports: what a plugin that asked to hear them gets for a drag, and
 /// what the kernel does when a body misbehaves.

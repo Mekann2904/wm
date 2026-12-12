@@ -1,0 +1,363 @@
+import Foundation
+import WmCore
+
+enum StatePersistence {
+    public static let currentVersion = 10
+
+    static var testPathOverride: String?
+
+    public static var path: String {
+        testPathOverride ?? (NSHomeDirectory() + "/Library/Application Support/mac-overflow-overview/state.json")
+    }
+
+    public struct Snapshot: Codable, Equatable {
+        public var version: Int
+        public var savedAt: Double
+        public var monitors: [MonitorSnapshot]
+        public var lastApplied: [FrameEntry]
+        public var focusedWindowID: WindowId?
+        public var inactiveMonitors: [MonitorSnapshot]?
+        public var visibleColumnsByDisplay: [String: Int]?
+        public var panelWidthsByDisplay: [String: Double]?
+
+        public static func == (left: Snapshot, right: Snapshot) -> Bool {
+            left.version == right.version
+                && left.monitors == right.monitors
+                && left.lastApplied == right.lastApplied
+                && left.focusedWindowID == right.focusedWindowID
+                && left.inactiveMonitors == right.inactiveMonitors
+                && left.visibleColumnsByDisplay == right.visibleColumnsByDisplay
+                && left.panelWidthsByDisplay == right.panelWidthsByDisplay
+        }
+
+        public init(
+            version: Int = currentVersion,
+            savedAt: Double = 0,
+            monitors: [MonitorSnapshot] = [],
+            lastApplied: [FrameEntry] = [],
+            focusedWindowID: WindowId? = nil,
+            inactiveMonitors: [MonitorSnapshot]? = nil,
+            visibleColumnsByDisplay: [String: Int]? = nil,
+            panelWidthsByDisplay: [String: Double]? = nil
+        ) {
+            self.version = version
+            self.savedAt = savedAt
+            self.monitors = monitors
+            self.lastApplied = lastApplied
+            self.focusedWindowID = focusedWindowID
+            self.inactiveMonitors = inactiveMonitors
+            self.visibleColumnsByDisplay = visibleColumnsByDisplay
+            self.panelWidthsByDisplay = panelWidthsByDisplay
+        }
+    }
+
+    public struct MonitorSnapshot: Codable, Equatable {
+        public var monitorID: MonitorId
+        public var displayUUID: String?
+        public var nativeSpaceID: Int?
+        public var windowServerSession: String?
+        public var monitorFrame: Box?
+        public var visibleColumns: Int?
+        public var activeWorkspaceID: Int
+        public var workspaces: [WorkspaceSnapshot]
+        public var pinned: [FloatingPlacement]
+        public var panelWidth: Double?
+
+        public init(
+            monitorID: MonitorId,
+            activeWorkspaceID: Int,
+            workspaces: [WorkspaceSnapshot],
+            pinned: [FloatingPlacement] = [],
+            panelWidth: Double? = nil,
+            displayUUID: String? = nil,
+            nativeSpaceID: Int? = nil,
+            windowServerSession: String? = nil,
+            monitorFrame: Box? = nil,
+            visibleColumns: Int? = nil
+        ) {
+            self.monitorID = monitorID
+            self.displayUUID = displayUUID
+            self.nativeSpaceID = nativeSpaceID
+            self.windowServerSession = windowServerSession
+            self.monitorFrame = monitorFrame
+            self.visibleColumns = visibleColumns
+            self.activeWorkspaceID = activeWorkspaceID
+            self.workspaces = workspaces
+            self.pinned = pinned
+            self.panelWidth = panelWidth
+        }
+    }
+
+    public struct WorkspaceSnapshot: Codable, Equatable {
+        public var id: Int
+        public var state: WorkspaceState
+        public var floating: [FloatingPlacement]
+        /// The layout a workspace whose grid is off returns with. Nil while the grid is on, so a
+        /// file from before the grid restores with every workspace on it.
+        public var keptGrid: WorkspaceState?
+        public var graftedFrom: String?
+        public var graftedOriginID: Int?
+        public var wasActiveOnOrigin: Bool?
+
+        public init(
+            id: Int,
+            state: WorkspaceState,
+            floating: [FloatingPlacement] = [],
+            keptGrid: WorkspaceState? = nil,
+            graftedFrom: String? = nil,
+            graftedOriginID: Int? = nil,
+            wasActiveOnOrigin: Bool? = nil
+        ) {
+            self.id = id
+            self.state = state
+            self.floating = floating
+            self.keptGrid = keptGrid
+            self.graftedFrom = graftedFrom
+            self.graftedOriginID = graftedOriginID
+            self.wasActiveOnOrigin = wasActiveOnOrigin
+        }
+
+        public var floatingFrames: [WindowId: Box] {
+            Dictionary(uniqueKeysWithValues: floating.map { ($0.id, $0.frame) })
+        }
+    }
+
+    public enum FloatingDisposition: String, Codable, Equatable {
+        case naturallyFloating
+        case userFloating
+        case writeFailureFloating
+        case gridOffFloating
+
+        public init?(tilingMode: TilingMode) {
+            switch tilingMode {
+            case .tiled: return nil
+            case .userFloating: self = .userFloating
+            case .writeFailureFloating: self = .writeFailureFloating
+            case .gridOffFloating: self = .gridOffFloating
+            }
+        }
+
+        public var tilingMode: TilingMode? {
+            switch self {
+            case .naturallyFloating: nil
+            case .userFloating: .userFloating
+            case .writeFailureFloating: .writeFailureFloating
+            case .gridOffFloating: .gridOffFloating
+            }
+        }
+    }
+
+    public struct FloatingPlacement: Codable, Equatable {
+        public var id: WindowId
+        public var disposition: FloatingDisposition
+        public var frame: Box
+
+        public init(id: WindowId, disposition: FloatingDisposition, frame: Box) {
+            self.id = id
+            self.disposition = disposition
+            self.frame = frame
+        }
+    }
+
+    public struct FrameEntry: Codable, Equatable {
+        public var id: WindowId
+        public var box: Box
+
+        public init(id: WindowId, box: Box) {
+            self.id = id
+            self.box = box
+        }
+    }
+
+    public static func isValid(_ snapshot: Snapshot) -> Bool {
+        rejection(of: snapshot) == nil
+    }
+
+    public static func rejection(of snapshot: Snapshot) -> String? {
+        guard snapshot.version == currentVersion else { return "version \(snapshot.version)" }
+        var monitorIDs = Set<MonitorId>()
+        var displayUUIDs = Set<String>()
+        var windowIDs = Set<WindowId>()
+
+        for monitor in snapshot.monitors {
+            guard monitorIDs.insert(monitor.monitorID).inserted else { return "monitor \(monitor.monitorID) twice" }
+            if let uuid = monitor.displayUUID {
+                guard let normalized = UUID(uuidString: uuid)?.uuidString,
+                    displayUUIDs.insert(normalized).inserted else { return "display \(uuid) twice" }
+            }
+        }
+        for monitor in snapshot.inactiveMonitors ?? [] {
+            guard monitor.nativeSpaceID != nil, let session = monitor.windowServerSession, !session.isEmpty else {
+                return "inactive monitor \(monitor.monitorID) without a space or a session"
+            }
+        }
+        var owners = Set<String>()
+        for monitor in snapshot.monitors + (snapshot.inactiveMonitors ?? []) {
+            if let uuid = monitor.displayUUID, UUID(uuidString: uuid) == nil { return "display \(uuid) is not a UUID" }
+            let identity = monitor.displayUUID.flatMap { UUID(uuidString: $0)?.uuidString } ?? "runtime:\(monitor.monitorID)"
+            guard owners.insert("\(identity):\(monitor.nativeSpaceID ?? 0)").inserted else {
+                return "monitor \(monitor.monitorID) shares a display and space with another"
+            }
+            if let space = monitor.nativeSpaceID, space <= 0 { return "monitor \(monitor.monitorID) has space \(space)" }
+            if monitor.windowServerSession?.isEmpty == true { return "monitor \(monitor.monitorID) has an empty session" }
+            let workspaceIDs = Set(monitor.workspaces.map(\.id))
+            guard workspaceIDs.count == monitor.workspaces.count,
+                workspaceIDs.contains(monitor.activeWorkspaceID)
+            else { return "monitor \(monitor.monitorID) has duplicate workspace ids or no active workspace" }
+
+            for workspace in monitor.workspaces {
+                let shape = Model.layoutShape(workspace.state)
+                guard
+                    shape.allSatisfy({
+                        $0.invariant == .windowIdZero || $0.invariant == .groupIdZero
+                    })
+                else { return "workspace \(workspace.id) has an empty column or a zero id" }
+                let columns = workspace.state.columns
+                let tiled = columns.flatMap { $0 }
+                for id in tiled where !windowIDs.insert(id).inserted {
+                    return "window \(id) is tiled in two workspaces"
+                }
+                for placement in workspace.floating where !windowIDs.insert(placement.id).inserted {
+                    return "window \(placement.id) is placed in two workspaces"
+                }
+                if let kept = workspace.keptGrid {
+                    guard columns.isEmpty else {
+                        return "workspace \(workspace.id) has a column while its grid is off"
+                    }
+                    guard
+                        Model.layoutShape(kept).allSatisfy({
+                            $0.invariant == .windowIdZero || $0.invariant == .groupIdZero
+                        })
+                    else {
+                        return "workspace \(workspace.id) keeps an empty column or a zero id"
+                    }
+                    let floated = Set(workspace.floating.map(\.id))
+                    let keptWindows = kept.columns.flatMap { $0 }
+                    if let orphaned = keptWindows.first(where: { !floated.contains($0) }) {
+                        return
+                            "workspace \(workspace.id) keeps the column window \(orphaned) that does not float"
+                    }
+                    if let focused = kept.focused, !keptWindows.contains(focused) {
+                        return
+                            "workspace \(workspace.id) keeps its focus on the window \(focused) outside the kept columns"
+                    }
+                    if let displayed = kept.displayedPage,
+                        !keptWindows.contains(displayed.anchorWindow)
+                    {
+                        return
+                            "workspace \(workspace.id) keeps a page anchored on the window \(displayed.anchorWindow) outside the kept columns"
+                    }
+                }
+                if workspace.keptGrid == nil,
+                    let floating = workspace.floating.first(where: {
+                        $0.disposition == .gridOffFloating
+                    })
+                {
+                    return
+                        "workspace \(workspace.id) floats the window \(floating.id) because of a grid that is on"
+                }
+                if let focused = workspace.state.focused,
+                    !tiled.contains(focused), !workspace.floating.contains(where: { $0.id == focused })
+                { return "workspace \(workspace.id) focuses the absent window \(focused)" }
+                if let displayed = workspace.state.displayedPage, !tiled.contains(displayed.anchorWindow) {
+                    return "workspace \(workspace.id) displays a page anchored on the absent window \(displayed.anchorWindow)"
+                }
+            }
+            for placement in monitor.pinned where !windowIDs.insert(placement.id).inserted {
+                return "window \(placement.id) is pinned and placed"
+            }
+            if let panelWidth = monitor.panelWidth,
+                !(160...min(4096, 100_000)).contains(panelWidth)
+            {
+                return "monitor \(monitor.monitorID) has panel width \(panelWidth)"
+            }
+        }
+
+        guard Set(snapshot.lastApplied.map(\.id)).count == snapshot.lastApplied.count else {
+            return "a window is applied twice"
+        }
+        if let focused = snapshot.focusedWindowID, !windowIDs.contains(focused) {
+            return "the focused window \(focused) is not placed"
+        }
+        return nil
+    }
+
+    public static func liveFiltered(_ snapshot: Snapshot, liveIds: Set<WindowId>) -> Snapshot {
+        var filtered = snapshot
+        func filteredState(_ state: WorkspaceState) -> WorkspaceState {
+            var updated = state
+            let filteredColumns = state.columns.map { column in
+                column.filter { liveIds.contains($0) }
+            }
+            var newIndex: [Int: Int] = [:]
+            var surviving: [[WindowId]] = []
+            for (old, column) in filteredColumns.enumerated() where !column.isEmpty {
+                newIndex[old] = surviving.count
+                surviving.append(column)
+            }
+            updated.columns = surviving
+            updated.pageGroups = state.pageGroups.compactMap { group in
+                let span = group.firstColumn..<(group.firstColumn + group.columnShares.count)
+                guard span.allSatisfy({ newIndex[$0] != nil }), let first = newIndex[group.firstColumn]
+                else { return nil }
+                var shifted = group
+                shifted.firstColumn = first
+                return shifted
+            }
+            if let focused = updated.focused, !liveIds.contains(focused) {
+                updated.focused = updated.columns.first?.first
+            }
+            if let displayed = updated.displayedPage, !liveIds.contains(displayed.anchorWindow) {
+                updated.displayedPage = nil
+            }
+            return updated
+        }
+        func filterMonitor(_ monitor: MonitorSnapshot) -> MonitorSnapshot {
+            var updated = monitor
+            updated.workspaces = monitor.workspaces.map { workspace in
+                var updated = workspace
+                updated.state = filteredState(workspace.state)
+                updated.keptGrid = workspace.keptGrid.map(filteredState)
+                updated.floating = workspace.floating.filter { liveIds.contains($0.id) }
+                return updated
+            }
+            updated.pinned = monitor.pinned.filter { liveIds.contains($0.id) }
+            return updated
+        }
+        filtered.monitors = snapshot.monitors.map(filterMonitor)
+        filtered.inactiveMonitors = snapshot.inactiveMonitors?.map(filterMonitor)
+        filtered.lastApplied = snapshot.lastApplied.filter { liveIds.contains($0.id) }
+        if let focused = filtered.focusedWindowID, !liveIds.contains(focused) {
+            filtered.focusedWindowID = nil
+        }
+        return filtered
+    }
+
+    @discardableResult
+    public static func save(_ snapshot: Snapshot, to path: String = StatePersistence.path) -> Bool {
+        if let reason = rejection(of: snapshot) {
+            Trace.log("persist rejected: \(reason)")
+            return false
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        guard let data = try? encoder.encode(snapshot) else { return false }
+
+        let directory = (path as NSString).deletingLastPathComponent
+        try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+        let temporary = "\(path).tmp.\(getpid()).\(UUID().uuidString)"
+        guard FileManager.default.createFile(atPath: temporary, contents: data) else { return false }
+        if let handle = FileHandle(forWritingAtPath: temporary) {
+            _ = try? handle.synchronize()
+            try? handle.close()
+        }
+        if rename(temporary, path) == 0 { return true }
+        try? FileManager.default.removeItem(atPath: temporary)
+        return false
+    }
+
+    public static func load(from path: String = StatePersistence.path) -> Snapshot? {
+        guard let data = FileManager.default.contents(atPath: path) else { return nil }
+        return StatePersistenceMigration.decode(data)
+    }
+}

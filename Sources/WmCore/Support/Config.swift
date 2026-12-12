@@ -265,7 +265,7 @@ public struct Config: Equatable {
 
     /// A double-quoted key is a JSON string, read as the renderer writes it (`"com.a\"b"`
     /// is `com.a"b`); a single-quoted key keeps its inner text; any other key is itself.
-    static func unquoted(_ key: String) -> String? {
+    package static func unquoted(_ key: String) -> String? {
         if key.hasPrefix("\"") { return stringValue(key) }
         if key.hasPrefix("'") && key.hasSuffix("'") && key.count > 1 {
             return String(key.dropFirst().dropLast())

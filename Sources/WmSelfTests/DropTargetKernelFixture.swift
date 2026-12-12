@@ -1,5 +1,6 @@
 import Foundation
 @testable import WmCore
+@testable import WmKernel
 
 /// A kernel for a plugin suite: one isolated display with three tiled windows, the pointer
 /// where a test puts it, and the host handle a plugin gets, so that drop feedback runs

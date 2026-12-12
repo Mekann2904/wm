@@ -1,0 +1,528 @@
+import AppKit
+import Foundation
+import WmCore
+
+extension Engine {
+    func rebuildFromWindows() {
+        defer { commit(at: .event) }
+        catalog.refresh()
+        region.claimVacant(explicit: false, locations: nil)
+        let rebuildLocations = placementSnapshot()
+
+        for monitor in store.monitors {
+            let managed = catalog.records.values
+                .filter { $0.isTiled }
+                .filter { !region.regionWindow($0.windowID) }
+                .filter { !regionHolds($0.windowID) }
+                .compactMap { record -> (WindowRecord, AdmissionTarget)? in
+                    guard let target = admissionTarget(for: record, locations: rebuildLocations), target.monitor.id == monitor.id else { return nil }
+                    return (record, target)
+                }
+
+            var boxes: [WindowId: Box] = [:]
+            for (record, target) in managed {
+                stampAdmission(record, target: target)
+                boxes[record.windowID] = record.frame
+            }
+
+            var state = Model.reconstruct(boxes, tilingArea(for: monitor).x)
+            state.viewport = snapViewport(state.viewport, monitor: monitor)
+            store.workspaces(for: monitor.id)[store.activeWorkspaceIndex(for: monitor.id)].state = state
+        }
+
+        let floatingLocations = placementSnapshot()
+        for record in catalog.records.values
+        where record.isFloating && belongsToActiveSpace(record)
+        {
+            anchorFloatingWindow(record, locations: floatingLocations)
+        }
+
+        if focusedWindowID == nil {
+            for monitor in store.monitors {
+                guard let workspace = store.activeWorkspace(for: monitor.id) else { continue }
+                if let id = workspace.state.focused ?? workspace.state.columns.first?.first {
+                    focusedWindowID = id
+                    workspace.state.focused = id
+                    break
+                }
+            }
+        }
+
+        observeKnownApps()
+        refreshCaptureWanted()
+        relayoutAll(animated: false)
+    }
+
+    private func snapViewport(_ viewport: Double, monitor: MonitorInfo) -> Double {
+        let columnWidth = tilingArea(for: monitor).width / Double(visibleColumns(on: monitor.id))
+        guard columnWidth > 0 else { return viewport }
+        return max(0, (viewport / columnWidth).rounded() * columnWidth)
+    }
+
+    private func removalsAllowed(known: Set<WindowId>, locations: WindowLocations) -> Bool {
+        guard catalog.windowServerIDs != nil else { return false }
+        let totalCount = locations.count
+        guard totalCount > 0 else { return true }
+        let missing = locations.keys.filter { !known.contains($0) }.count
+
+        let verdict = PresencePolicy.verdict(
+            missing: missing,
+            total: totalCount,
+            sessionUnavailable: missing > 0 && SessionSight.blind,
+            streak: catalog.lastScanVerdict.streak
+        )
+        return verdict.allowsRemoval
+    }
+
+    private func hasVisibleDrift(monitor: MonitorInfo, workspaceIndex: Int) -> Bool {
+        let viewportBefore = workspaceContext(monitorID: monitor.id, index: workspaceIndex)?
+            .workspace.state.viewport
+        defer {
+            if let viewportBefore,
+                let context = workspaceContext(monitorID: monitor.id, index: workspaceIndex)
+            {
+                context.workspace.state.viewport = viewportBefore
+            }
+        }
+        let boxes = resolveTargetBoxes(monitor: monitor, workspaceIndex: workspaceIndex)
+        let area = monitor.workArea
+        var drifted = false
+        for (id, box) in boxes {
+            guard let record = catalog.records[id], !frameWriteSuppressed(record, to: monitor.id),
+                !frameOnSuspendedDisplay(record.frame) else { continue }
+            if clock() - record.createdAt < DragGate.minimumAge * 2 {
+                continue
+            }
+            if changes.isDragging(id) || changes.isResizing(id) {
+                continue
+            }
+            guard box.overlaps(area) else { continue }
+            if parker.isParked(box, monitors: store.monitors) {
+                if !applier.classifyOwnWriteInFlight(id, observed: record.frame),
+                    parker.parkedMonitor(of: record.frame, monitors: store.monitors) != monitor.id {
+                    applier.invalidate(id)
+                    drifted = true
+                }
+                continue
+            }
+            if applier.isConstrained(id, frame: box) {
+                continue
+            }
+            if applier.classifyOwnWriteInFlight(id, observed: record.frame) {
+                continue
+            }
+            if abs(record.frame.x - box.x) > 1 || abs(record.frame.y - box.y) > 1
+                || abs(record.frame.width - box.width) > 1 || abs(record.frame.height - box.height) > 1
+            {
+                Trace.log("drift id=\(id) actual=(\(record.frame.x),\(record.frame.y)) target=(\(box.x),\(box.y))")
+                applier.invalidate(id)
+                drifted = true
+            }
+        }
+        return drifted
+    }
+
+    static func shouldAdoptFrontmostFocus(
+        id: WindowId,
+        currentFocus: WindowId?,
+        known: Bool,
+        assigned: Bool,
+        isPanel: Bool
+    ) -> Bool {
+        id != currentFocus && known && (assigned || isPanel)
+    }
+
+    static func shouldProbeFrontmostFocus(
+        focused: WindowId?,
+        focusedPid: Int32?,
+        frontmostPid: Int32
+    ) -> Bool {
+        guard focused != nil else { return true }
+        return focusedPid != frontmostPid
+    }
+
+    private func adoptFrontmostFocus() {
+        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return }
+        guard Engine.shouldProbeFrontmostFocus(
+            focused: focusedWindowID,
+            focusedPid: focusedWindowID.flatMap { catalog.records[$0]?.pid },
+            frontmostPid: pid
+        ) else { return }
+        guard let anyRecord = catalog.records.values.first(where: { $0.pid == pid }) else { return }
+        let appElement = anyRecord.appElement
+        let request = issueFocusRequest()
+        AXKernel.lane(for: anyRecord.pid).async { [weak self] in
+            guard let id = AXKernel.focusedWindow(of: appElement) else { return }
+            DispatchQueue.main.async {
+                guard let self, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+                    Engine.shouldAdoptFrontmostFocus(
+                        id: id,
+                        currentFocus: self.focusedWindowID,
+                        known: self.catalog.records[id] != nil,
+                        assigned: self.tiledAssignment(of: id) != nil,
+                        isPanel: self.region.regionWindow(id)
+                    )
+                else { return }
+                self.acceptFocusObservation(id, request: request, reveal: true)
+            }
+        }
+    }
+
+    func fullReconcile() {
+        catalog.refresh()
+        fullReconcileBody()
+    }
+
+    static func scanStride(quietTicks: Int) -> Int {
+        if quietTicks < 4 { return 1 }
+        if quietTicks < 30 { return 2 }
+        return 4
+    }
+
+    static func scanLadderStep(current: Int, quietTick: Bool) -> (ticks: Int, runsScan: Bool) {
+        let ticks = quietTick ? current + 1 : 0
+        return (ticks, ticks % scanStride(quietTicks: ticks) == 0)
+    }
+
+    static func scanTickIsQuiet(
+        scanReportedChange: Bool,
+        repairAttention: Bool,
+        driftForced: Bool,
+        externalActivity: Bool,
+        spaceSwitchPending: Bool,
+        displaySuspended: Bool
+    ) -> Bool {
+        if scanReportedChange || repairAttention || driftForced { return false }
+        if externalActivity { return false }
+        if spaceSwitchPending || displaySuspended { return false }
+        return true
+    }
+
+    static func externalActivityIsFresh(_ notedAt: CFAbsoluteTime?, now: CFAbsoluteTime) -> Bool {
+        guard let notedAt else { return false }
+        return now - notedAt < 3.0
+    }
+
+    static func shouldScan(runsScan: Bool, sessionSuspended: Bool) -> Bool {
+        runsScan && !sessionSuspended
+    }
+
+    func handle(_ event: SessionEvent) {
+        defer { commit(at: .event) }
+        switch event {
+        case .willSleep, .willPowerOff:
+            persistState()
+        case .didWake, .screensDidWake, .sessionDidBecomeActive:
+            sessionSuspended = false
+            fullReconcileAsync(topologyFresh: true)
+        case .screensDidSleep, .sessionDidResignActive:
+            sessionSuspended = true
+        }
+    }
+
+    func reconcileScanTick() {
+        defer { commit(at: .event) }
+        let now = CFAbsoluteTimeGetCurrent()
+        let quiet = Engine.scanTickIsQuiet(
+            scanReportedChange: catalog.lastScanReportedChange,
+            repairAttention: repairAttentionRequired,
+            driftForced: benchForceDrift,
+            externalActivity: Engine.externalActivityIsFresh(lastExternalActivityAt, now: now),
+            spaceSwitchPending: pendingSpaceSnapshot != nil
+                || spaceChangeConfirmTimer?.isValid == true,
+            displaySuspended: !suspendedDisplays.isEmpty
+        )
+        let step = Engine.scanLadderStep(current: reconcileQuietTicks, quietTick: quiet)
+        reconcileQuietTicks = step.ticks
+        guard Engine.shouldScan(runsScan: step.runsScan, sessionSuspended: sessionSuspended) else {
+            region.settle(now: clock(), changed: false, locations: nil)
+            applier.sweepExpired()
+            persistState()
+            return
+        }
+        // A window list query waits for the daemon's pending transactions to
+        // commit, and while a glide moves the ring that wait can reach half a
+        // second; the next tick scans instead.
+        guard !slideInFlight else { return }
+        fullReconcileAsync(topologyFresh: true)
+    }
+
+    func fullReconcileAsync(topologyFresh: Bool = false) {
+        guard reconcile.request(topologyFresh: topologyFresh) else { return }
+        catalog.refreshAsync { [weak self] applied in
+            guard let self else { return }
+            let outcome = self.reconcile.scanDidFinish(applied: applied)
+            if outcome.body, !Engine.shouldDeferReconcile(
+                lastInputActivityAt: self.lastInputActivityAt,
+                pendingFrameWrites: self.applier.hasPendingWork
+                    || self.displayWork.values.contains { $0.pan.pending }
+                    || self.changes.hasActiveDrags
+            ), !self.slideInFlight {
+                self.fullReconcileBody(topologyFresh: outcome.topologyFresh)
+            }
+            if outcome.again { self.fullReconcileAsync() }
+        }
+    }
+
+    func restampDisplaySpaces(
+        sessionUnavailable: Bool = SessionSight.blind,
+        locations: WindowLocations? = nil
+    ) {
+        guard !spaceOfDisplay.isEmpty, !sessionUnavailable else { return }
+        var healed = 0
+        for (_, record) in catalog.records {
+            guard !record.offScreen, !hibernatedWindowIDs.contains(record.windowID),
+                !parker.isParked(record.frame, monitors: store.monitors),
+                !isOverlayRetreatActive(for: record.windowID)
+            else { continue }
+            if let owner = assignment(of: record.windowID, in: locations),
+                spaceOfDisplay[owner.monitor] == record.spaceID { continue }
+            let center = Point(
+                x: record.frame.x + record.frame.width / 2,
+                y: record.frame.y + record.frame.height / 2
+            )
+            guard let monitor = store.monitor(at: center, inFrame: true),
+                !suspendedDisplays.contains(monitor.id),
+                let displaySpace = spaceOfDisplay[monitor.id],
+                displaySpace != record.spaceID
+            else { continue }
+            record.spaceID = displaySpace
+            healed += 1
+        }
+        if healed > 0 {
+            spaceLog("restamp healed \(healed) tag(s) to their display's space")
+        }
+    }
+
+    private func fullReconcileBody(topologyFresh: Bool = false) {
+        defer { commit(at: .event) }
+        let sessionUnavailable = SessionSight.blind
+        if spaceTracker != nil, !topologyFresh { observeSpaceTopology() }
+        let rehostedDisplays = graftRelocatedDetachedContexts(
+            focusedWindowID: focusedWindowID, sessionUnavailable: sessionUnavailable)
+        let locations = placementSnapshot()
+        restampDisplaySpaces(sessionUnavailable: sessionUnavailable, locations: locations)
+        observeKnownApps()
+
+        for record in catalog.records.values {
+            if Engine.fullscreenFlagDisagrees(
+                flagged: record.isNativeFullscreen,
+                composited: !record.offScreen,
+                frame: record.frame,
+                monitors: store.monitors
+            ) {
+                probeNativeFullscreen(id: record.windowID, fromBackstop: true)
+            }
+        }
+
+        if !deferred.tilingModeRestores.isEmpty {
+            var applied: [WindowId] = []
+            for (id, mode) in deferred.tilingModeRestores {
+                guard let record = catalog.records[id] else { continue }
+                record.tilingMode = mode
+                applied.append(id)
+            }
+            for id in applied { deferred.tilingModeRestores[id] = nil }
+        }
+        deferred.floatingRestores = deferred.floatingRestores.filter { catalog.records[$0.key] == nil }
+
+        region.settle(now: clock(), changed: true, locations: locations)
+
+        raiseReservedRegionAboveSolitaryPin()
+
+        let known = Set(catalog.records.keys).union(catalog.windowServerIDs ?? [])
+        var touchedMonitors = rehostedDisplays
+        var driftDetected = false
+        let scanQuiet = !benchForceDrift
+            && !catalog.lastScanReportedChange && !repairAttentionRequired
+
+        if removalsAllowed(known: known, locations: locations) {
+            var gone = Set<WindowId>()
+            for (id, location) in locations
+            where !suspendedDisplays.contains(location.monitor)
+                && (catalog.isRecycled(id) || (!known.contains(id) && livenessProbe(id) == nil)) {
+                gone.insert(id)
+                touchedMonitors.insert(location.monitor)
+            }
+            gone.formUnion(
+                deferred.regionHolds.union(deferred.adoptions)
+                    .filter { !known.contains($0) || catalog.isRecycled($0) }
+            )
+            for id in gone {
+                forgetWindow(id)
+                if focusedWindowID == id {
+                    focusedWindowID = nil
+                }
+            }
+        }
+
+        pruneForeignWindows(locations: locations)
+
+        touchedMonitors.formUnion(recoverUnassignedWindows(locations: locations))
+
+        for monitorID in touchedMonitors {
+            pruneEmptyInactiveWorkspaces(on: monitorID)
+        }
+
+        for monitor in store.monitors where !suspendedDisplays.contains(monitor.id) {
+            repairInactiveParking(on: monitor, sessionUnavailable: sessionUnavailable)
+            let index = store.activeWorkspaceIndex(for: monitor.id)
+            guard store.workspaces(for: monitor.id).indices.contains(index) else { continue }
+            if !scanQuiet || touchedMonitors.contains(monitor.id) {
+                let present = store.workspaces(for: monitor.id)[index].state.columns.flatMap { $0 }
+                _ = Model.reconcile(
+                    &store.workspaces(for: monitor.id)[index].state,
+                    present,
+                    policy: modelPolicy(on: monitor.id)
+                )
+            }
+            if touchedMonitors.contains(monitor.id)
+                || (!scanQuiet && ({
+                    driftDetected = hasVisibleDrift(monitor: monitor, workspaceIndex: index)
+                    return driftDetected
+                })())
+            {
+                Trace.log("reconcile relayout monitor=\(monitor.id) touched=\(touchedMonitors.contains(monitor.id)) drift=\(driftDetected)")
+                relayout(monitor: monitor, animated: false)
+            }
+        }
+
+        if !scanQuiet, !driftDetected { repairAttentionRequired = false }
+
+        adoptFrontmostFocus()
+        refreshCaptureWanted()
+        applier.sweepExpired()
+        persistState(sessionUnavailable: sessionUnavailable)
+    }
+
+    func anchorFloatingWindow(_ record: WindowRecord, locations: WindowLocations? = nil) {
+        guard record.isFloating, assignment(of: record.windowID, in: locations) == nil,
+            !isOwned(record.windowID),
+            layoutExtension?.expectsNewcomer(record) != true,
+            !regionHolds(record.windowID),
+            let target = admissionTarget(for: record, locations: locations)
+        else { return }
+        stampAdmission(record, target: target)
+        target.workspace.floating[record.windowID] = record.frame
+    }
+
+    func observeKnownApps() {
+        var byPID: [pid_t: (AXUIElement, [WindowId])] = [:]
+        for record in catalog.records.values {
+            byPID[record.pid, default: (record.appElement, [])].1.append(record.windowID)
+        }
+        for (pid, entry) in byPID {
+            observer.observeApp(pid: pid, appElement: entry.0, windowIDs: entry.1, catalog: catalog)
+        }
+    }
+
+    func refreshCaptureWanted() {
+        var wanted = Set<WindowId>()
+        var ordered: [WindowId] = []
+        for monitor in store.monitors {
+            let activeIndex = store.activeWorkspaceIndex(for: monitor.id)
+            for (index, workspace) in store.workspaces(for: monitor.id).enumerated() {
+                let ids = workspace.state.columns.flatMap { $0 }
+                wanted.formUnion(ids)
+                if index == activeIndex { ordered.append(contentsOf: ids) }
+            }
+        }
+        wanted.formUnion(floatingPlacements().keys)
+        let changed = wanted != lastWanted
+        if changed { lastWanted = wanted }
+        var natives: [WindowId: CaptureManager.Size] = [:]
+        for id in wanted {
+            if let record = catalog.records[id] {
+                natives[id] = CaptureManager.Size(
+                    width: Int(record.frame.width.rounded()),
+                    height: Int(record.frame.height.rounded())
+                )
+            }
+        }
+        capture.wanted = wanted
+        capture.startOrder = ordered
+        capture.nativeSizes = natives
+        if overlay?.isOpen == true {
+            updateCaptureSlotSizes()
+        }
+        if changed || overlay?.isOpen == true {
+            capture.refresh()
+        }
+    }
+
+    func updateCaptureSlotSizes() {
+        var sizes: [WindowId: CaptureManager.Size] = [:]
+        let presented = overviewOpenMonitorID
+        let sidebar = presented.flatMap { id -> OverviewModel.SidebarLayout? in
+            store.monitor(with: id).map { monitor in
+                OverviewModel.sidebarLayout(
+                    panelWidth: monitor.frame.width,
+                    panelHeight: monitor.frame.height,
+                    sidebarFraction: OverviewModel.defaultSidebarFraction,
+                    presented: id,
+                    monitors: store.monitors
+                )
+            }
+        }
+        for monitor in store.monitors {
+            guard let snapshot = overviewWorkspaces(monitorID: monitor.id) else { continue }
+            let presenting = monitor.id == presented
+            let outputWidth = presenting
+                ? (sidebar?.main.width ?? monitor.frame.width)
+                : monitor.frame.width
+            let drawnScale = presenting
+                ? 1.0
+                : (sidebar?.slices.first { $0.monitor.id == monitor.id }?.scale ?? 1.0)
+            let area = tilingArea(for: monitor)
+            let contentBounds = snapshot.workspaces.map { workspace in
+                Box(x: 0, y: 0, width: workspace.contentWidth, height: area.height)
+            }
+            let plan = OverviewModel.planContent(
+                outputWidth,
+                monitor.frame.height,
+                contentBounds,
+                0,
+                config.overviewMaximumScale
+            )
+            let scale = plan.scale * drawnScale * monitor.backingScale
+            guard scale > 0 else { continue }
+            for workspace in snapshot.workspaces {
+                for (id, box) in workspace.tiledBoxes {
+                    let pixels = Engine.captureSlotPixels(for: box, scale: scale)
+                sizes[id] = CaptureManager.Size(width: pixels.width, height: pixels.height)
+                }
+                for (id, box) in workspace.floatingBoxes {
+                    let pixels = Engine.captureSlotPixels(for: box, scale: scale)
+                sizes[id] = CaptureManager.Size(width: pixels.width, height: pixels.height)
+                }
+            }
+        }
+        capture.slotPixelSizes = sizes
+    }
+}
+
+struct ReconcileCoalescer {
+    private var scanning = false
+    private var followUp = false
+    private var topologyFresh = false
+
+    mutating func request(topologyFresh: Bool) -> Bool {
+        self.topologyFresh = self.topologyFresh || topologyFresh
+        guard !scanning else {
+            followUp = true
+            return false
+        }
+        scanning = true
+        return true
+    }
+
+    mutating func scanDidFinish(applied: Bool) -> (body: Bool, topologyFresh: Bool, again: Bool) {
+        scanning = false
+        let again = followUp || !applied
+        followUp = false
+        let body = !again
+        let fresh = topologyFresh
+        if body { topologyFresh = false }
+        return (body, fresh, again)
+    }
+}

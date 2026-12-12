@@ -7,7 +7,7 @@ public typealias MonitorId = CGDirectDisplayID
 public struct DisplayIdentity: Hashable {
     public let value: String
 
-    init(uuid: String?, runtime: MonitorId) {
+    package init(uuid: String?, runtime: MonitorId) {
         value = uuid.flatMap { UUID(uuidString: $0)?.uuidString } ?? "runtime:\(runtime)"
     }
 
@@ -17,7 +17,7 @@ public struct DisplayIdentity: Hashable {
 }
 
 public struct MonitorInfo {
-    static let barHeight: Double = 57
+    package static let barHeight: Double = 57
 
     public let id: MonitorId
     public let uuid: String?

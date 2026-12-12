@@ -1,5 +1,6 @@
 import Foundation
 @testable import WmCore
+@testable import WmKernel
 
 /// A plugin part that claims every extension, counts the kernel's asks, and claims again from
 /// inside the callback a test names.

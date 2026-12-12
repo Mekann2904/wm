@@ -97,7 +97,7 @@ public struct OverviewWorkspaceState {
 }
 
 /// The kernel's handle on a live claim of the overview: the claim ends when its plugin resigns.
-protocol OverviewClaim: AnyObject {
+package protocol OverviewClaim: AnyObject {
     func end()
 }
 

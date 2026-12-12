@@ -6,7 +6,7 @@ import Foundation
 public enum KeyNames {
     public static let eisuKeyCode = UInt16(kVK_JIS_Eisu)
 
-    static let modifierNames: [(name: String, set: ChordModifiers)] = [
+    package static let modifierNames: [(name: String, set: ChordModifiers)] = [
         ("cmd", .command), ("ctrl", .control), ("opt", .alternate), ("shift", .shift),
     ]
 
@@ -34,7 +34,7 @@ public enum KeyNames {
         codes.map { (UInt16($0.value), $0.key) }, uniquingKeysWith: { first, _ in first }
     )
 
-    static func keyCode(_ name: String) -> UInt16? {
+    package static func keyCode(_ name: String) -> UInt16? {
         if let code = codes[name] { return UInt16(code) }
         guard name.hasPrefix("code:") else { return nil }
         let digits = name.dropFirst("code:".count)
@@ -42,7 +42,7 @@ public enum KeyNames {
         return code
     }
 
-    static func name(of keyCode: UInt16) -> String {
+    package static func name(of keyCode: UInt16) -> String {
         names[keyCode] ?? "code:\(keyCode)"
     }
 }

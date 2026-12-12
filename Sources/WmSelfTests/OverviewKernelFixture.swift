@@ -1,5 +1,6 @@
 import Foundation
 @testable import WmCore
+@testable import WmKernel
 
 /// A kernel for a plugin suite: isolated displays, each showing a workspace of tiled windows,
 /// and the host handle a plugin gets, so that an overview claims the role and runs against

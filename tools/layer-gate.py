@@ -53,7 +53,11 @@ Exit status is 0 when the gate passes and 1 when it rejects.
 """
 
 # WmWidgets is the module of a widget plugins share: it names the core and the kit and the plugins name it.
-LAYERS = "Model,Support,Spaces,Windows|Persistence,Contract,Bar,Engine,UI,Daemon|WmWidgets|WmSelfTests,Plugins,CLI"
+CORE_LAYERS = ("Model", "Support", "Spaces", "Windows|Persistence", "Contract", "Bar", "Engine", "UI")
+# A folder of a module tools/targets.tsv names is the unit <module>/<folder>. The kernel's folders keep
+# the order the core's folders have, above all of them; nothing of the core imports the kernel.
+KERNEL_LAYERS = tuple("WmKernel/" + group.replace("|", "|WmKernel/") for group in CORE_LAYERS)
+LAYERS = ",".join(CORE_LAYERS + KERNEL_LAYERS + ("Daemon|WmKernel/Daemon|WmWidgets|WmSelfTests", "Plugins", "CLI"))
 DECLARATION = re.compile(r"^(?:@[A-Za-z_][A-Za-z0-9_.]*(?:\((?:[^()\n]|\([^()\n]*\))*\))?\s+)*"
                          r"(?:(?:public|package|internal|final|private|fileprivate|indirect|open|required|nonisolated)\s+)*"
                          r"(class|struct|enum|protocol|actor|typealias|func|let|var)\s+(`[^`]+`|[A-Za-z_][A-Za-z0-9_]*)")
@@ -292,19 +296,30 @@ def swiftc(command, log):
         raise SystemExit("swiftc exited %d, see %s" % (code, log))
 
 
+def package_name(root):
+    """The name every in-tree module compiles under: a `package` declaration is visible to a module of
+    this name alone (the Nix build passes the same name as -package-name)."""
+    with open(os.path.join(root, "Package.swift"), encoding="utf-8") as handle:
+        found = re.search(r'Package\(\s*name:\s*"([^"]+)"', handle.read())
+    if not found:
+        raise SystemExit("Package.swift names no package")
+    return found.group(1)
+
+
 def compile_sil(root, scratch, plugins=()):
     order = library_order(package_targets(root, plugins))
     texts = []
+    identity = ["-package-name", package_name(root)]
     for index, target in enumerate(order):
         files = target_files(root, target)
         if index < len(order) - 1:
-            swiftc(["swiftc", "-enable-testing", "-parse-as-library", "-module-name", target["name"], "-swift-version", "5",
+            swiftc(["swiftc", "-enable-testing", "-parse-as-library", "-module-name", target["name"], "-swift-version", "5"] + identity + [
                     "-I", scratch, "-emit-module", "-emit-module-path",
                     os.path.join(scratch, target["name"] + ".swiftmodule")] + files,
                    os.path.join(scratch, target["name"] + "-module.log"))
         output = os.path.join(scratch, target["name"] + ".sil")
         swiftc(["swiftc", "-enable-testing", "-emit-sil", "-wmo", "-parse-as-library", "-module-name", target["name"],
-                "-swift-version", "5", "-I", scratch, "-o", output] + files,
+                "-swift-version", "5"] + identity + ["-I", scratch, "-o", output] + files,
                os.path.join(scratch, target["name"] + "-sil.log"))
         with open(output, encoding="utf-8") as handle:
             texts.append(handle.read())
@@ -727,6 +742,10 @@ def self_test(scratch):
                  == [("Thing", []), ("Alpha", ["WmCore", "WmWidgets"]), ("AlphaTests", ["Alpha", "WmSelfTests", "WmWidgets"]),
                      ("Beta", ["WmCore"])]
                  and rank_of(LAYERS)["WmWidgets"] == rank_of(LAYERS)["Daemon"] == rank_of(LAYERS)["WmSelfTests"] == rank_of(LAYERS)["Plugins"] - 1)
+    ranks = rank_of(LAYERS)
+    check.append(ranks["UI"] + 1 == ranks["WmKernel/Model"] == ranks["WmKernel/Support"] - 1
+                 and all(ranks["WmKernel/" + name] == ranks["WmKernel/Model"] + ranks[name] for name in CORE_LAYERS if "|" not in name)
+                 and ranks["WmKernel/Daemon"] == ranks["Daemon"] and ranks["Daemon"] + 1 == ranks["Plugins"])
     a = {"name": "A", "kind": "target", "dependencies": ["B"]}
     b = {"name": "B", "kind": "target", "dependencies": ["tool"]}
     c = {"name": "C", "kind": "target", "dependencies": ["A"]}

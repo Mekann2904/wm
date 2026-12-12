@@ -2,6 +2,7 @@
 import AppKit
 import ApplicationServices
 import Foundation
+@testable import WmKernel
 
 final class CatalogWorld {
     var monitors: [MonitorInfo]

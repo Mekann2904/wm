@@ -7,7 +7,7 @@ public final class Observers {
         bodies.append(body)
     }
 
-    func send() {
+    package func send() {
         for body in bodies { body() }
     }
 }
@@ -30,7 +30,7 @@ public final class ObserversOf<Value> {
         bodies.removeAll { $0.token === token }
     }
 
-    func send(_ value: Value) {
+    package func send(_ value: Value) {
         for entry in bodies { entry.body(value) }
     }
 }

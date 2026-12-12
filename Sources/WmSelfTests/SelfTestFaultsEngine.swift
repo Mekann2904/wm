@@ -1,5 +1,6 @@
 @testable import WmCore
 import Foundation
+@testable import WmKernel
 
 final class SelfTestRefreshCounter: OverviewPresenting {
     var isOpen = false

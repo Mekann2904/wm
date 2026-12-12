@@ -1,0 +1,97 @@
+import Foundation
+import WmCore
+
+extension Engine {
+    func recoverUnassignedWindows(locations provided: WindowLocations? = nil) -> Set<MonitorId> {
+        let locations = provided ?? placementSnapshot()
+        let heldFromAdoption = Set(deferred.adoptions)
+        var touched = Set<MonitorId>()
+        var tiles: [MonitorId: (target: AdmissionTarget, records: [WindowRecord])] = [:]
+        var orphans: [WindowRecord] = []
+        for record in catalog.records.values {
+            let id = record.windowID
+            guard locations[id] == nil, record.classification != .unmanaged,
+                !isOwned(id),
+                !regionHolds(id), !heldFromAdoption.contains(id),
+                !deferred.regionClaims.contains(id),
+                layoutExtension?.expectsNewcomer(record) != true,
+                !changes.isDragging(id), !changes.isResizing(id) else { continue }
+            orphans.append(record)
+        }
+        for record in orphans.sorted(by: { $0.windowID < $1.windowID }) {
+            let id = record.windowID
+            guard let target = admissionTarget(for: record, locations: locations) else { continue }
+            stampAdmission(record, target: target)
+            if Engine.seat(for: record, in: target.workspace) == .column {
+                record.tilingMode = .tiled
+                if tiles[target.monitor.id] == nil { tiles[target.monitor.id] = (target, []) }
+                tiles[target.monitor.id]?.records.append(record)
+            } else if target.workspace.grid.isOn {
+                target.workspace.floating[id] = record.frame
+            } else {
+                // The target's grid is off, so the orphan lands as a free window at its own
+                // frame, and Model.reconstruct runs for the grid-on targets only.
+                landFree(record, in: target.workspace, on: target.monitor, frame: record.frame)
+            }
+            touched.insert(target.monitor.id)
+        }
+        for entry in tiles.values {
+            let boxes = Dictionary(uniqueKeysWithValues: entry.records.map { ($0.windowID, $0.frame) })
+            let recovered = Model.reconstruct(boxes, tilingArea(for: entry.target.monitor).x)
+            entry.target.workspace.state.columns.append(contentsOf: recovered.columns)
+        }
+        return touched
+    }
+
+    func repairInactiveParking(on monitor: MonitorInfo, sessionUnavailable: Bool = SessionSight.blind) {
+        guard !sessionUnavailable, !suspendedDisplays.contains(monitor.id),
+            !hasActiveTransition(on: monitor.id), !work(on: monitor.id).pan.pending else { return }
+        let active = store.activeWorkspaceIndex(for: monitor.id)
+        var occlusionSuspects: [(WindowRecord, Int)] = []
+        for (index, workspace) in store.workspaces(for: monitor.id).enumerated() where index != active {
+            for id in workspace.state.columns.flatMap({ $0 }) + Array(workspace.floating.keys) {
+                guard let record = catalog.records[id],
+                    !changes.isDragging(id), !changes.isResizing(id),
+                    clock() - record.createdAt >= DragGate.minimumAge * 2,
+                    !frameOnSuspendedDisplay(record.frame),
+                    !applier.classifyOwnWriteInFlight(id, observed: record.frame) else { continue }
+                if record.offScreen {
+                    occlusionSuspects.append((record, index))
+                    continue
+                }
+                guard canPublish(record, to: monitor.id),
+                    parker.parkedMonitor(of: record.frame, monitors: store.monitors) != monitor.id else { continue }
+                applier.invalidate(id)
+                applyFrame(id, parkFrame(for: record, monitor: monitor), on: monitor.id)
+            }
+        }
+        guard !occlusionSuspects.isEmpty else { return }
+        verifyOcclusionSuspects(occlusionSuspects, monitor: monitor)
+    }
+
+    private func verifyOcclusionSuspects(_ suspects: [(WindowRecord, Int)], monitor: MonitorInfo) {
+        for (record, workspaceIndex) in suspects {
+            let element = record.element
+            let id = record.windowID
+            let epoch = contextEpoch(on: monitor.id)
+            AXKernel.lane(for: record.pid).async { [weak self] in
+                let minimized = AXKernel.isMinimized(element)
+                DispatchQueue.main.async {
+                    guard let self, self.isCurrent(epoch),
+                        let live = self.catalog.records[id],
+                        live.offScreen,
+                        !minimized,
+                        self.store.activeWorkspaceIndex(for: monitor.id) != workspaceIndex,
+                        self.store.workspaces(for: monitor.id).indices.contains(workspaceIndex),
+                        (self.store.workspaces(for: monitor.id)[workspaceIndex].floating[id] != nil
+                            || self.store.workspaces(for: monitor.id)[workspaceIndex]
+                                .state.columns.contains { $0.contains(id) }) else { return }
+                    live.offScreen = false
+                    Trace.log("occlusion flag cleared id=\(id) owner=\(live.ownerName)")
+                    self.applier.invalidate(id)
+                    self.applyFrame(id, self.parkFrame(for: live, monitor: monitor), on: monitor.id)
+                }
+            }
+        }
+    }
+}

@@ -86,7 +86,7 @@ public struct AuditFinding: Equatable, CustomStringConvertible {
 public typealias AuditReport = [AuditFinding]
 
 extension AuditFinding {
-    func tagged(monitor: MonitorId, workspaceID: Int) -> AuditFinding {
+    package func tagged(monitor: MonitorId, workspaceID: Int) -> AuditFinding {
         AuditFinding(
             invariant,
             monitor: monitor,

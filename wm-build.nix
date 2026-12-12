@@ -66,16 +66,18 @@ stdenv.mkDerivation (finalAttrs: {
     # of it is refused there; a row flagged kit is linked into wm-diagnostics alone; a row flagged
     # optional is linked only when a selected plugin's files import it. A row whose when is bar is
     # skipped, with the bar's files, in a build whose profile selects no bar. The
-    # status-bar host still lives under WmCore and the kit, so its folders are skipped by name.
+    # status-bar host lives under WmKernel and the kit, so its folders are skipped by name.
     module_sources() {
       local file
       find "$1" -name '*.swift' | sort | while read -r file; do
         case "$file" in
-          Sources/WmCore/Bar/*|Sources/WmSelfTests/Bar/*) if [ "$WM_BAR" = 1 ]; then printf '%s\n' "$file"; fi ;;
+          Sources/WmKernel/Bar/*|Sources/WmSelfTests/Bar/*) if [ "$WM_BAR" = 1 ]; then printf '%s\n' "$file"; fi ;;
           *) printf '%s\n' "$file" ;;
         esac
       done
     }
+    # Every in-tree module compiles under the package name wm: a declaration marked package is
+    # visible to these modules alone. A plugin compiles without the name and meets it as inaccessible.
     mkdir -p modules/api modules/public modules/plugins lists
     kit_objects=( )
     product_objects=( )
@@ -86,11 +88,11 @@ stdenv.mkDerivation (finalAttrs: {
       src=( $(module_sources "$path") )
       testing=( )
       case " $flags " in *' testing '*) testing=( -enable-testing ) ;; esac
-      swiftc -O -wmo ''${testing[@]} -parse-as-library -module-name "$name" -I modules/api \
+      swiftc -O -wmo ''${testing[@]} -parse-as-library -package-name wm -module-name "$name" -I modules/api \
         -emit-module -emit-module-path "modules/api/$name.swiftmodule" -emit-object -o "$name.o" \
         "''${src[@]}" < /dev/null
       case " $flags " in *' public '*)
-        swiftc -O -wmo -parse-as-library -module-name "$name" -I modules/public \
+        swiftc -O -wmo -parse-as-library -package-name wm -module-name "$name" -I modules/public \
           -emit-module -emit-module-path "modules/public/$name.swiftmodule" \
           "''${src[@]}" < /dev/null
         ;;
@@ -152,7 +154,7 @@ stdenv.mkDerivation (finalAttrs: {
     for name in ''${optional[@]}; do
       if [ ''${#plugin_files[@]} -gt 0 ] && grep -qs "^import $name$" "''${plugin_files[@]}"; then used+=( "$name.o" ); fi
     done
-    swiftc -O -module-name WmCLI -I modules/api -I modules/plugins \
+    swiftc -O -package-name wm -module-name WmCLI -I modules/api -I modules/plugins \
       ''${cli[@]} ''${product_objects[@]} ''${used[@]} ''${plugin_objects[@]} \
       -framework Cocoa \
       -framework CoreVideo \
@@ -160,7 +162,7 @@ stdenv.mkDerivation (finalAttrs: {
       -framework AudioToolbox \
       -framework IOKit \
       -o wm
-    swiftc -O -module-name WmDiagnostics -I modules/api -I modules/plugins \
+    swiftc -O -package-name wm -module-name WmDiagnostics -I modules/api -I modules/plugins \
       tests/DiagnosticsMain.swift tests/Bench.swift tests/BenchScan.swift tests/BenchCapture.swift tests/InstalledPluginSuites.swift \
       ''${product_objects[@]} ''${kit_objects[@]} ''${used[@]} ''${plugin_objects[@]} ''${suite_objects[@]} \
       -framework Cocoa \
@@ -214,8 +216,8 @@ stdenv.mkDerivation (finalAttrs: {
       echo "layer gate accepted a file in Model/ that names Engine, a file in Model/ that names a plugin, or a plugin that names a plugin"
       exit 1
     fi
-    grep -q "Model uses Engine: 1, NEW" gate-probe.log
-    grep -q "Model uses Launcher: 1, NEW" gate-probe.log
+    grep -q "Model uses WmKernel/Engine: 1, NEW" gate-probe.log || { echo "the gate probe's report lacks: Model uses WmKernel/Engine"; cat gate-probe.log; exit 1; }
+    grep -q "Model uses Launcher: 1, NEW" gate-probe.log || { echo "the gate probe's report lacks: Model uses Launcher"; cat gate-probe.log; exit 1; }
     grep -q "plugin Wallpaper uses plugin Launcher: 1" gate-probe.log
     target=$(swiftc -print-target-info | python3 -c 'import json, sys; print(json.load(sys.stdin)["target"]["triple"])')
     sdk=$(xcrun --show-sdk-path)
@@ -240,6 +242,11 @@ stdenv.mkDerivation (finalAttrs: {
     printf 'import WmCore\nfunc probe(_ main: DaemonMain) {}\n' > boundary-probe/DaemonMainProbe.swift
     printf 'import Launcher\n' > boundary-probe/LauncherProbe.swift
     printf 'import WmSelfTests\n' > boundary-probe/KitProbe.swift
+    printf 'import WmKernel\n' > boundary-probe/KernelProbe.swift
+    # A declaration marked package is for the in-tree modules, which compile under the package
+    # name; a plugin compiles without it and finds the declaration inaccessible.
+    printf 'import WmCore\nfunc probe() -> String { Trace.ms(0, 0) }\n' > boundary-probe/PackageFuncProbe.swift
+    printf 'import WmCore\nfunc probe(_ id: WindowId) -> CGWindowSnapshot { CGWindowSnapshot(id: id, pid: 1, layer: 0, ownerName: nil, bounds: nil, onScreen: false) }\n' > boundary-probe/PackageInitProbe.swift
     printf 'import Foundation\nimport WmCore\nfunc probe(_ observers: Observers) { observers.send() }\n' > boundary-probe/SendProbe.swift
     printf 'import WmCore\nfunc probe(_ style: BarStyle) {}\n' > boundary-probe/BarStyleProbe.swift
     # A plugin reads the kernel's model and changes it through the host's operations. Every write
@@ -276,6 +283,9 @@ Engine cannot find type 'Engine' in scope
 DaemonMain cannot find type 'DaemonMain' in scope
 Launcher no such module 'Launcher'
 Kit no such module 'WmSelfTests'
+Kernel no such module 'WmKernel'
+PackageFunc 'ms' is inaccessible due to 'package' protection level
+PackageInit initializer is inaccessible due to 'package' protection level
 Send 'send' is inaccessible
 OverlayRetreat cannot assign to property: 'overlayRetreat' setter is inaccessible
 WriteFailures cannot assign to property: 'writeFailures' setter is inaccessible
@@ -287,7 +297,7 @@ HostDispatchFrame value of type 'any PluginHost' has no member 'dispatchFrame'
 HostRaise value of type 'any PluginHost' has no member 'raise'
 HostParkFor incorrect argument label in call (have 'for:monitor:corner:', expected 'windowSize:monitor:corner:')
 HostDetach value of type 'any PluginHost' has no member 'detachOwnedWindow'
-OwnedInit 'OwnedWindow' initializer is inaccessible due to 'internal' protection level
+OwnedInit 'OwnedWindow' initializer is inaccessible due to 'package' protection level
 BarStyle cannot find type 'BarStyle' in scope
 PROBES
     mkdir -p fixture-probe
@@ -347,7 +357,7 @@ PROBES
       fi
     done
     # The daemon hands the broker its answers before the first plugin starts.
-    if ! grep -q 'PermissionHost.install()' Sources/WmCore/Daemon/DaemonMain.swift; then
+    if ! grep -q 'PermissionHost.install()' Sources/WmKernel/Daemon/DaemonMain.swift; then
       echo "the daemon does not hand the broker its permission answers"
       exit 1
     fi

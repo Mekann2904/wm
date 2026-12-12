@@ -126,7 +126,7 @@ public enum Trace {
         return true
     }
 
-    static func ms(_ from: CFAbsoluteTime, _ to: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()) -> String {
+    package static func ms(_ from: CFAbsoluteTime, _ to: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()) -> String {
         String(format: "%.1fms", (to - from) * 1000)
     }
 }

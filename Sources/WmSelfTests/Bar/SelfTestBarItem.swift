@@ -1,6 +1,7 @@
 @testable import WmCore
 import AppKit
 import Foundation
+@testable import WmKernel
 
 final class FixtureItem: NSView, BarItem {
     var onExtentChanged: (() -> Void)?

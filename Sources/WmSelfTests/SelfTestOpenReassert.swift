@@ -2,6 +2,7 @@
 import AppKit
 import ApplicationServices
 import Foundation
+@testable import WmKernel
 
 extension SelfTest {
 

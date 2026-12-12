@@ -1,6 +1,7 @@
 @testable import WmCore
 import Carbon.HIToolbox
 import Foundation
+@testable import WmKernel
 
 enum ConfigRenderFixture {
     static let rendered = #"""

@@ -1,6 +1,7 @@
 @testable import WmCore
 import ApplicationServices
 import Foundation
+@testable import WmKernel
 
 extension SelfTest {
     private func overrideDisplay(_ id: MonitorId, uuid: String, x: Double) -> MonitorInfo {

@@ -1,5 +1,6 @@
 @testable import WmCore
 import Foundation
+@testable import WmKernel
 
 extension SelfTest {
     mutating func stateWriterReportsFlushFailure() {

@@ -11,7 +11,7 @@ public final class OwnedWindow {
     private let detachWindow: (OwnedWindow) -> Bool
     private var live = true
 
-    init(
+    package init(
         id: WindowId,
         write: @escaping (OwnedWindow, Box, MonitorId?, Bool) -> Bool,
         park: @escaping (OwnedWindow, MonitorInfo, ParkCorner?) -> Box?,
@@ -24,7 +24,7 @@ public final class OwnedWindow {
     }
 
     /// Ends the claim of this window; every member answers false or nil from here on.
-    func end() {
+    package func end() {
         live = false
     }
 

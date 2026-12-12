@@ -11,7 +11,7 @@ starts and which unit removes it is the review: `--write` adds a row as UNREVIEW
 `--check` refuses it until it is written.
 
 A feature component is a stored property of the daemon whose type is a class declared
-under Sources/WmCore, other than the floor's. A Timer, a struct and a private class of
+under an in-tree module of tools/targets.tsv, other than the floor's. A Timer, a struct and a private class of
 the daemon file are not components. A closure the boot body hands away (to input, to a
 timer) is feature wiring and counts; a daemon method such a closure calls runs when the
 closure runs, not at boot, and does not.
@@ -28,7 +28,7 @@ import sys
 
 TOOLS_DIR = os.path.dirname(os.path.realpath(__file__))
 PACKAGE_DIR = os.path.dirname(TOOLS_DIR)
-DAEMON = os.path.join("Sources", "WmCore", "Daemon", "DaemonMain.swift")
+DAEMON = os.path.join("Sources", "WmKernel", "Daemon", "DaemonMain.swift")
 LIST = os.path.join("tools", "boot-list.tsv")
 CLASS = "DaemonDelegate"
 BOOT = "applicationDidFinishLaunching"
@@ -86,25 +86,36 @@ def functions(text):
         pos = end
 
 
+def module_paths(root):
+    """The directories of the in-tree modules, as tools/targets.tsv names them."""
+    paths = []
+    for line in read(os.path.join(root, "tools", "targets.tsv")).splitlines():
+        cells = line.split("\t")
+        if len(cells) > 1 and cells[0] != "name":
+            paths.append(cells[1])
+    return paths
+
+
 def core_classes(root):
-    """The non-private classes declared under Sources/WmCore, by name."""
+    """The non-private classes declared under the in-tree modules, by name."""
     names = set()
-    base = os.path.join(root, "Sources", "WmCore")
-    for directory, _, files in os.walk(base):
-        for name in sorted(files):
-            if not name.endswith(".swift"):
-                continue
-            for line in read(os.path.join(directory, name)).splitlines():
-                if "private" in line:
+    for module in module_paths(root):
+        base = os.path.join(root, module)
+        for directory, _, files in os.walk(base):
+            for name in sorted(files):
+                if not name.endswith(".swift"):
                     continue
-                hit = CLASS_DECLARATION.match(line)
-                if hit:
-                    names.add(hit.group(1))
+                for line in read(os.path.join(directory, name)).splitlines():
+                    if "private" in line:
+                        continue
+                    hit = CLASS_DECLARATION.match(line)
+                    if hit:
+                        names.add(hit.group(1))
     return names
 
 
 def components(class_body, classes):
-    """The daemon's stored properties that hold a WmCore class: name -> type name."""
+    """The daemon's stored properties that hold a module's class: name -> type name."""
     found = {}
     depth = 0
     for line in class_body.splitlines():
@@ -284,10 +295,18 @@ def self_test(root):
               "public final class SidePanelButtonController {}\n")
         write(os.path.join(scratch, "Sources", "WmCore", "Plugin", "PluginHost.swift"),
               "final class PluginHostHandle {}\nprotocol WmPlugin {}\n")
-        path = os.path.join(scratch, "Sources", "WmCore", "Daemon", "DaemonMain.swift")
+        path = os.path.join(scratch, "Sources", "WmKernel", "Daemon", "DaemonMain.swift")
+        write(path, daemon)
+        write(os.path.join(scratch, "tools", "targets.tsv"),
+              "name\tpath\tdepends\tflags\twhen\nWmCore\tSources/WmCore\t-\ttesting\talways\n"
+              "WmKernel\tSources/WmKernel\tWmCore\ttesting\talways\n")
+        write(os.path.join(scratch, "Sources", "WmElsewhere", "Elsewhere.swift"), "public final class Elsewhere {}\n")
+        write(path, daemon.replace("    let engine = Engine()\n", "    let engine = Engine()\n    let elsewhere = Elsewhere()\n"))
+        expect("a class of a directory the table does not name is not a component",
+               "elsewhere" not in scan(scratch)[0] and scan(scratch)[0]["engine"] == "Engine")
         write(path, daemon)
         found, uses = scan(scratch)
-        expect("components are the daemon's WmCore classes by type",
+        expect("components are the daemon's classes of the table's modules by type",
                found == {"engine": "Engine", "overlay": "OverviewCoordinator", "button": "SidePanelButtonController",
                          "server": "Server"})
         expect("the boot body names the feature uses and its own statements, not the floor nor a closure's calls",

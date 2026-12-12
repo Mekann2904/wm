@@ -9,7 +9,10 @@ USAGE = """layout.py: the one rule that says which unit a Swift file belongs to
 Every other tool of the package asks this file; nothing else names a root, a
 depth or a prefix. A package holds four kinds of unit. A core unit is a
 directory directly under Sources/WmCore, and its members are the Swift
-files directly inside it. The tests unit is Sources/WmSelfTests and holds
+files directly inside it. A module tools/targets.tsv names beside the core
+and the kit is a core unit of the files directly inside its folder, or, when
+it is laid out in folders like the core, one unit per folder, named
+<module>/<folder>. The tests unit is Sources/WmSelfTests and holds
 the Swift files below it at any depth, as a plugin does (Bar/ holds the suites
 of the status-bar host, which a build without plugins subtracts); the cli unit
 is Sources/CLI and holds the Swift files directly inside it. A plugin is a
@@ -30,6 +33,7 @@ build walks it.
   plugin_name(module)    the public name of a plugin module in kebab case: CapsOverlay is caps-overlay,
                          HTTPServer is httpserver
   label(name)            the leaf of a directory path, unmodified
+  reserved(root)         the module names a plugin may not take: the fixed four and each module of the table
   is_plugin(name, root)  whether a unit name is a plugin directory of the package
   directory(root, path)  the directory of a file's unit; a file outside every unit is placed under the first two components of its path
 
@@ -107,6 +111,10 @@ def modules(root):
     return found
 
 
+def reserved(root):
+    return RESERVED | set(modules(root))
+
+
 def member(parts, modules=()):
     if len(parts) < 3 or not parts[-1].endswith(".swift"):
         return None
@@ -121,6 +129,8 @@ def member(parts, modules=()):
         return KIND_CORE, parts[2], place
     if len(parts) == 3 and parts[0] == SOURCES and parts[1] in modules:
         return KIND_CORE, parts[1], os.path.join(parts[0], parts[1])
+    if len(parts) == 4 and parts[0] == SOURCES and parts[1] in modules:
+        return KIND_CORE, parts[1] + "/" + parts[2], place
     return None
 
 
@@ -298,11 +308,16 @@ def self_test():
         check("a file directly under the folder of a module the table names is a unit of the core, named by the module",
               lambda: (unit(root, full("Sources/WmExtra/One.swift")), directory(root, full("Sources/WmExtra/One.swift"))),
               ((KIND_CORE, "WmExtra"), "Sources/WmExtra"))
-        check("the table adds a module beside the core and the kit, and a file below it is an orphan",
-              lambda: (modules(root), unit(root, full("Sources/WmExtra/Deep/Two.swift"))),
-              ({"WmExtra": "Sources/WmExtra"}, None))
-        check("units lists the module of the table under the core",
-              lambda: units(root)[KIND_CORE], ["Model", "WmExtra"])
+        check("the table adds a module beside the core and the kit, and a file in a folder of it is a unit named by both",
+              lambda: (modules(root), unit(root, full("Sources/WmExtra/Deep/Two.swift")), directory(root, full("Sources/WmExtra/Deep/Two.swift"))),
+              ({"WmExtra": "Sources/WmExtra"}, (KIND_CORE, "WmExtra/Deep"), "Sources/WmExtra/Deep"))
+        write("Sources/WmExtra/Deep/Again/Three.swift", "enum Three {}\n")
+        check("a file two folders below a module of the table is an orphan",
+              lambda: unit(root, full("Sources/WmExtra/Deep/Again/Three.swift")), None)
+        check("units lists the module of the table and its folder under the core",
+              lambda: units(root)[KIND_CORE], ["Model", "WmExtra", "WmExtra/Deep"])
+        check("the names a plugin may not take are the fixed four and the modules of the table",
+              lambda: sorted(reserved(root)), ["WmCLI", "WmCore", "WmExtra", "WmSelfTests", "wm"])
         remove(MODULE_TABLE)
         _module_cache.pop(root, None)
         check("without the table the file is an orphan again", lambda: unit(root, full("Sources/WmExtra/One.swift")), None)

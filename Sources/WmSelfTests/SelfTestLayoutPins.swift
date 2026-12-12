@@ -1,6 +1,7 @@
 @testable import WmCore
 import AppKit
 import Foundation
+@testable import WmKernel
 
 /// A layout override a self-test sets directly: one pin, for every workspace
 /// or for one of them.

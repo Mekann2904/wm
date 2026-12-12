@@ -25,15 +25,15 @@ public final class WindowRecord {
     public let element: AXUIElement
     public let appElement: AXUIElement
     public internal(set) var ownerName: String
-    public internal(set) var title: String
+    public package(set) var title: String
     public let classification: WindowClass
-    public internal(set) var tilingMode: TilingMode = .tiled
-    public internal(set) var frame: Box
-    public internal(set) var frameObservedAt: CFAbsoluteTime
-    public internal(set) var offScreen = false
-    public internal(set) var isNativeFullscreen = false
-    public internal(set) var spaceID: Int?
-    public internal(set) var writeFailures: Int = 0
+    public package(set) var tilingMode: TilingMode = .tiled
+    public package(set) var frame: Box
+    public package(set) var frameObservedAt: CFAbsoluteTime
+    public package(set) var offScreen = false
+    public package(set) var isNativeFullscreen = false
+    public package(set) var spaceID: Int?
+    public package(set) var writeFailures: Int = 0
     public let createdAt: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()
     private var cachedBundleIdentifier: String?
     private var cachedServerCornerRadius: Double??
@@ -66,7 +66,7 @@ public final class WindowRecord {
         return value
     }
 
-    init(
+    package init(
         windowID: WindowId,
         pid: pid_t,
         element: AXUIElement,

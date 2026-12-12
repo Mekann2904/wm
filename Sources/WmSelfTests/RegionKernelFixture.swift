@@ -477,6 +477,11 @@ public final class RegionKernelFixture {
         engine.applier.flushAndWait()
     }
 
+    /// The daemon asks what the region's windows take at shutdown, before it stops plugins.
+    public func captureRegionRestoration() {
+        engine.captureRegionRestoration()
+    }
+
     /// The kernel restores at shutdown, as the daemon's exit does.
     public func shutdownRestore() {
         engine.shutdownRestore()

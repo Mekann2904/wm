@@ -198,6 +198,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func stopServices() {
+        engine.captureRegionRestoration()
         input.stop()
         server.stop()
         sidePanelButton.stop()
@@ -205,7 +206,8 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Stops every plugin, the last built first, and ends its registrations: nothing the
-    /// kernel does after this point asks a plugin that stopped.
+    /// kernel does after this point asks a plugin that stopped. The shutdown restore of the
+    /// region's windows runs from the plan captured above.
     func stopPlugins() {
         for installed in plugins.reversed() {
             installed.plugin.stop()

@@ -1068,6 +1068,7 @@ WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.beginResize	public func 
 WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.belongsToActiveSpace	public func belongsToActiveSpace(_ record: WindowRecord) -> Bool
 WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.cancelContext	public func cancelContext(on monitor: MonitorId, windowIDs: Set<WindowId> = [])
 WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.cancelPendingFocus	public func cancelPendingFocus()
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.captureRegionRestoration	public func captureRegionRestoration()
 WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.claim	@discardableResult public func claim(_ owner: any RegionExtension) -> (any RegionSource)?
 WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.claim	public func claim<Owner: RegionExtension>(_ make: (any RegionSource) -> Owner) -> Owner?
 WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.claimFloatingWindow	public func claimFloatingWindow(_ window: WindowId, owner: String)

@@ -432,6 +432,7 @@ public struct SelfTest {
         test.panelBoundarySplitterWorksFromTilingSide()
         test.cornerResizeMovesBothAxes()
         test.regionFocusIsNotStolen()
+        test.regionRestorePlanOutlivesItsOwner()
         test.panelSnapshotSurvivesPanelFocus()
         test.barSuites()
         test.spaceSightMembershipRules()

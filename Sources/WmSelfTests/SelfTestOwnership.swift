@@ -345,4 +345,48 @@ extension SelfTest {
             "an app that reports no key window falls back to AXMain"
         )
     }
+
+    /// The shutdown restores are asked once, while the owner still runs: after it resigns the
+    /// kernel restores from the plan, and a kernel that never asked restores nothing.
+    mutating func regionRestorePlanOutlivesItsOwner() {
+        let monitor = Self.isolatedDisplay(931, x: 931_000)
+        for captured in [true, false] {
+            let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+            engine.activeSpaceID = 7
+            engine.spaceOfDisplay = [monitor.id: 7]
+            engine.stateWriter = StateWriter { _ in true }
+            let shown = Self.isolatedRecord(931_001, on: monitor, space: 7)
+            let other = Self.isolatedRecord(931_002, on: monitor, space: 7)
+            for record in [shown, other] {
+                engine.catalog.register(record)
+                record.offScreen = false
+            }
+            engine.store.activeWorkspace(for: monitor.id)!.state =
+                WorkspaceState(columns: [[other.windowID]], focused: other.windowID)
+            let place = Box(x: monitor.frame.x + 742, y: 8, width: 250, height: 784)
+            let owner = Self.claimScriptedRegion(
+                engine, monitor: monitor.id, width: 250, selected: shown.windowID,
+                windows: [shown.windowID], frame: place)!
+            // The owner's closed window sits in the park corner, as a closed dock leaves it.
+            engine.lastApplied[shown.windowID] = engine.parkFrame(for: shown, monitor: monitor)
+            check(
+                engine.parker.isParked(engine.lastApplied[shown.windowID] ?? Box(), monitors: engine.store.monitors),
+                "fixture: the owner's window is parked"
+            )
+
+            if captured { engine.captureRegionRestoration() }
+            engine.release(region: owner)
+            check(engine.regionAsks.owner is VacantRegion, "fixture: the owner resigned")
+            engine.shutdownRestore()
+
+            let restored = engine.lastApplied[shown.windowID] ?? Box()
+            check(
+                engine.parker.isParked(restored, monitors: engine.store.monitors) == !captured
+                    && (restored == place || !captured),
+                captured
+                    ? "the plan restores the resigned owner's window to its place"
+                    : "a kernel that never asked the owner restores nothing"
+            )
+        }
+    }
 }

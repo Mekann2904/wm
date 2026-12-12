@@ -437,6 +437,35 @@ final class Engine {
         armTransitionDeadline()
     }
 
+    /// What the region's owner restores when the daemon stops, asked once while the owner's
+    /// plugin still runs: an owner that resigned answers nothing.
+    struct RegionRestoration {
+        let frame: Box
+        var windows: [WindowId]
+        /// The owner's windows of the display's archived contexts; they take the same frame.
+        var archived: [WindowId]
+    }
+
+    /// The restores per display, from the last `captureRegionRestoration()`; nil while nobody
+    /// asked, and then the owner is asked as the restore runs.
+    var regionRestoration: [MonitorId: RegionRestoration]?
+
+    /// Asks the owner of the region what its windows take when the daemon stops. The daemon
+    /// asks before it stops the plugins; `shutdownRestore()` restores from the answer.
+    func captureRegionRestoration() {
+        regionRestoration = restoredRegion()
+    }
+
+    private func restoredRegion() -> [MonitorId: RegionRestoration] {
+        var plan: [MonitorId: RegionRestoration] = [:]
+        for monitor in store.monitors {
+            guard let restore = region.shutdownRestore(on: monitor) else { continue }
+            let archived = spaceContexts.values.flatMap { region.archivedWindows(in: $0.region) }
+            plan[monitor.id] = RegionRestoration(frame: restore.frame, windows: restore.windows, archived: archived)
+        }
+        return plan
+    }
+
     public func shutdownRestore() {
         persistStateNow()
         reconcileTimer?.invalidate()

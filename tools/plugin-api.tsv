@@ -597,7 +597,29 @@ WmCore	Model	plugin	var	SlotAddress.alone	public var alone: Bool
 WmCore	Model	plugin	var	SlotAddress.column	public var column: Int
 WmCore	Model	plugin	init	SlotAddress.init	public init(column: Int, slot: Int, alone: Bool)
 WmCore	Model	plugin	var	SlotAddress.slot	public var slot: Int
+WmCore	Model	plugin	type	TilingMode	public enum TilingMode: String, Codable
+WmCore	Model	plugin	type	WindowClass	public enum WindowClass
 WmCore	Model	plugin	typealias	WindowId	public typealias WindowId = UInt64
+WmCore	Model	plugin	type	WindowRecord	public final class WindowRecord
+WmCore	Model	plugin	let	WindowRecord.appElement	public let appElement: AXUIElement
+WmCore	Model	plugin	let	WindowRecord.classification	public let classification: WindowClass
+WmCore	Model	plugin	let	WindowRecord.createdAt	public let createdAt: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()
+WmCore	Model	plugin	let	WindowRecord.element	public let element: AXUIElement
+WmCore	Model	plugin	var	WindowRecord.frame	public internal(set) var frame: Box
+WmCore	Model	plugin	var	WindowRecord.frameObservedAt	public internal(set) var frameObservedAt: CFAbsoluteTime
+WmCore	Model	plugin	var	WindowRecord.isFloating	public var isFloating: Bool
+WmCore	Model	plugin	var	WindowRecord.isNativeFullscreen	public internal(set) var isNativeFullscreen = false
+WmCore	Model	plugin	var	WindowRecord.isTiled	public var isTiled: Bool
+WmCore	Model	plugin	var	WindowRecord.offScreen	public internal(set) var offScreen = false
+WmCore	Model	plugin	var	WindowRecord.ownerName	public internal(set) var ownerName: String
+WmCore	Model	plugin	let	WindowRecord.pid	public let pid: pid_t
+WmCore	Model	plugin	func	WindowRecord.resolvedBundleIdentifier	public func resolvedBundleIdentifier() -> String?
+WmCore	Model	plugin	func	WindowRecord.serverCornerRadius	public func serverCornerRadius(read: () -> Double?) -> Double?
+WmCore	Model	plugin	var	WindowRecord.spaceID	public internal(set) var spaceID: Int?
+WmCore	Model	plugin	var	WindowRecord.tilingMode	public internal(set) var tilingMode: TilingMode = .tiled
+WmCore	Model	plugin	var	WindowRecord.title	public internal(set) var title: String
+WmCore	Model	plugin	let	WindowRecord.windowID	public let windowID: WindowId
+WmCore	Model	plugin	var	WindowRecord.writeFailures	public internal(set) var writeFailures: Int = 0
 WmCore	Model	plugin	type	WorkspaceAddress	public struct WorkspaceAddress: Equatable, Hashable, CustomStringConvertible
 WmCore	Model	plugin	var	WorkspaceAddress.description	public var description: String
 WmCore	Model	plugin	init	WorkspaceAddress.init	public init(monitor: MonitorId, workspaceID: Int)
@@ -833,7 +855,6 @@ WmCore	Windows	plugin	type	PermissionBroker.Permission	public enum Permission: S
 WmCore	Windows	plugin	func	PermissionBroker.line	public static func line(for permission: Permission) -> String
 WmCore	Windows	plugin	func	PermissionBroker.presentGrantFlow	public static func presentGrantFlow(for permission: Permission)
 WmCore	Windows	plugin	type	SessionEvent	public enum SessionEvent
-WmCore	Windows	plugin	type	TilingMode	public enum TilingMode: String, Codable
 WmCore	Windows	plugin	type	WindowCatalog	public final class WindowCatalog
 WmCore	Windows	plugin	type	WindowCatalog.Scan	public struct Scan
 WmCore	Windows	plugin	var	WindowCatalog.floatingWindowIDs	public var floatingWindowIDs: Set<WindowId>
@@ -844,7 +865,6 @@ WmCore	Windows	plugin	func	WindowCatalog.refresh	public func refresh()
 WmCore	Windows	plugin	func	WindowCatalog.refreshAsync	public func refreshAsync(completion: @escaping (Bool) -> Void)
 WmCore	Windows	plugin	func	WindowCatalog.register	public func register(_ record: WindowRecord)
 WmCore	Windows	plugin	let	WindowCatalog.scanQueue	public static let scanQueue = DispatchQueue(label: "wm.catalog-scan", qos: .utility)
-WmCore	Windows	plugin	type	WindowClass	public enum WindowClass
 WmCore	Windows	plugin	type	WindowEvent	public enum WindowEvent
 WmCore	Windows	plugin	type	WindowObserver	public final class WindowObserver
 WmCore	Windows	plugin	func	WindowObserver.addHandler	public func addHandler(_ handler: @escaping (WindowEvent) -> Void)
@@ -857,26 +877,6 @@ WmCore	Windows	plugin	func	WindowObserver.observeApp	public func observeApp(pid:
 WmCore	Windows	plugin	var	WindowObserver.onAppLaunched	public var onAppLaunched: ((pid_t) -> Void)?
 WmCore	Windows	plugin	var	WindowObserver.onAppTerminated	public var onAppTerminated: ((pid_t) -> Void)?
 WmCore	Windows	plugin	func	WindowObserver.start	public func start()
-WmCore	Windows	plugin	type	WindowRecord	public final class WindowRecord
-WmCore	Windows	plugin	let	WindowRecord.appElement	public let appElement: AXUIElement
-WmCore	Windows	plugin	let	WindowRecord.classification	public let classification: WindowClass
-WmCore	Windows	plugin	let	WindowRecord.createdAt	public let createdAt: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()
-WmCore	Windows	plugin	let	WindowRecord.element	public let element: AXUIElement
-WmCore	Windows	plugin	var	WindowRecord.frame	public internal(set) var frame: Box
-WmCore	Windows	plugin	var	WindowRecord.frameObservedAt	public internal(set) var frameObservedAt: CFAbsoluteTime
-WmCore	Windows	plugin	var	WindowRecord.isFloating	public var isFloating: Bool
-WmCore	Windows	plugin	var	WindowRecord.isNativeFullscreen	public internal(set) var isNativeFullscreen = false
-WmCore	Windows	plugin	var	WindowRecord.isTiled	public var isTiled: Bool
-WmCore	Windows	plugin	var	WindowRecord.offScreen	public internal(set) var offScreen = false
-WmCore	Windows	plugin	var	WindowRecord.ownerName	public internal(set) var ownerName: String
-WmCore	Windows	plugin	let	WindowRecord.pid	public let pid: pid_t
-WmCore	Windows	plugin	func	WindowRecord.resolvedBundleIdentifier	public func resolvedBundleIdentifier() -> String?
-WmCore	Windows	plugin	func	WindowRecord.serverCornerRadius	public func serverCornerRadius() -> Double?
-WmCore	Windows	plugin	var	WindowRecord.spaceID	public internal(set) var spaceID: Int?
-WmCore	Windows	plugin	var	WindowRecord.tilingMode	public internal(set) var tilingMode: TilingMode = .tiled
-WmCore	Windows	plugin	var	WindowRecord.title	public internal(set) var title: String
-WmCore	Windows	plugin	let	WindowRecord.windowID	public let windowID: WindowId
-WmCore	Windows	plugin	var	WindowRecord.writeFailures	public internal(set) var writeFailures: Int = 0
 WmSelfTests	WmSelfTests	plugin	type	ArchivedContext	public final class ArchivedContext
 WmSelfTests	WmSelfTests	plugin	type	BenchKernel	public final class BenchKernel
 WmSelfTests	WmSelfTests	plugin	type	BenchKernel.ScanScript	public final class ScanScript

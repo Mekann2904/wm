@@ -27,7 +27,7 @@ extension Engine {
         return Engine.resolvedCornerRadius(
             defaultRadius: config.border.cornerRadius,
             overrides: config.border.cornerRadiusOverrides,
-            serverRadius: record.serverCornerRadius(),
+            serverRadius: record.serverCornerRadius(read: { AXKernel.windowCornerRadius(id) }),
             bundleIdentifier: record.resolvedBundleIdentifier(),
             ownerName: record.ownerName
         )

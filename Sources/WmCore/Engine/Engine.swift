@@ -32,7 +32,7 @@ final class Engine {
     /// The overview's outlet, taken by `claim(overview:)` alone and let go by `release(overview:)`.
     internal(set) var overlay: (any OverviewPresenting)?
     /// The source the overview's claim answered; it ends with the claim.
-    var overviewSource: ClaimedOverviewSource?
+    var overviewClaim: (any OverviewClaim)?
     private var askingOverlay = false
     var decorationPorts: [WindowDecorationObserver] = []
     weak var input: (any InputExtensionClaiming)?

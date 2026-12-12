@@ -1,14 +1,11 @@
 from_file	to_layer	count
 Sources/WmCore/Bar/StatusBar.swift	L5	2
-Sources/WmCore/Contract/Extension.swift	L0	1
 Sources/WmCore/Contract/LayoutOverride.swift	L1	12
-Sources/WmCore/Contract/Plugin.swift	L0	3
 Sources/WmCore/Contract/Plugin.swift	L1	1
-Sources/WmCore/Engine/EngineEvents.swift	L3	4
+Sources/WmCore/Engine/EngineEvents.swift	L3	6
 Sources/WmCore/Engine/EngineFocus.swift	L3	1
 Sources/WmCore/Engine/EngineFocus.swift	L4	1
 Sources/WmCore/Engine/EngineNavigation.swift	L3	8
-Sources/WmCore/Engine/EnginePanel.swift	L3	3
 Sources/WmCore/Engine/EnginePersistence.swift	L3	2
 Sources/WmCore/Engine/EnginePlacement.swift	L3	2
 Sources/WmCore/Engine/EnginePublication.swift	L3	3
@@ -17,7 +14,7 @@ Sources/WmCore/Engine/EngineReconcile.swift	L4	1
 Sources/WmCore/Engine/EngineRecovery.swift	L3	3
 Sources/WmCore/Engine/EngineSelection.swift	L3	1
 Sources/WmCore/Engine/FocusArbiter.swift	L3	2
-Sources/WmCore/Engine/PluginHost.swift	L5	2
+Sources/WmCore/Engine/PluginHost.swift	L4	2
 Sources/WmCore/Engine/WindowChangeInterpreter.swift	L3	11
 Sources/WmCore/Engine/WindowDecorationObserver.swift	L1	47
 Sources/WmCore/Engine/WindowDecorationObserver.swift	L3	1

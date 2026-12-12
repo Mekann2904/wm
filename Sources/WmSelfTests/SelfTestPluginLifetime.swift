@@ -213,7 +213,7 @@ extension SelfTest {
         let decorationsAtResign = decorations
 
         let released = engine.layoutExtension == nil
-            && engine.overlay == nil && engine.overviewSource == nil && input.inputExtension == nil
+            && engine.overlay == nil && engine.overviewClaim == nil && input.inputExtension == nil
             && engine.chords.entry(for: Chord(modifiers: [], keyCode: 57)) == nil
             && engine.optionTaps.request(count: 2) == nil && engine.holds.spec == nil
             && host.layoutOverride == nil && engine.layoutPin(monitor: monitor.id, workspaceIndex: 0) == nil

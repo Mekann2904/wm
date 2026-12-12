@@ -96,6 +96,11 @@ public struct OverviewWorkspaceState {
     }
 }
 
+/// The kernel's handle on a live claim of the overview: the claim ends when its plugin resigns.
+protocol OverviewClaim: AnyObject {
+    func end()
+}
+
 /// What only an overview reads of the kernel and asks of it. Everything another plugin
 /// reads too it reads through its host: the monitors, the records, the pointer, the
 /// assignment, the effective pin, the desktop picture, and the config.

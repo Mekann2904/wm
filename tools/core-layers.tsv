@@ -44,6 +44,7 @@ Sources/WmCore/Engine/EngineMutation.swift	L1		no	mutation entry points	-
 Sources/WmCore/Engine/EngineNativeFullscreen.swift	L1		no	native fullscreen consistency	-
 Sources/WmCore/Engine/EngineNavigation.swift	L1	L3	no	keep workspace operations; split the choice of the move target	later
 Sources/WmCore/Engine/EngineOverview.swift	L4		no	overview feature in the engine: the snapshot, the drops, the selection, the answer to the overview's reads	-
+Sources/WmCore/Engine/EngineOverviewClaim.swift	L4		no	the overview's claim: the source a plugin reads through while it holds it	-
 Sources/WmCore/Engine/EnginePersistence.swift	L1		no	state persistence consistency	-
 Sources/WmCore/Engine/EnginePins.swift	L1	L3	no	keep pin ownership and state consistency; split the decision to apply a pin	U6
 Sources/WmCore/Engine/EnginePlacement.swift	L1		no	placement of a window into the layout	-
@@ -72,6 +73,7 @@ Sources/WmCore/Model/Bezier.swift	L2		yes	bezier curve math	-
 Sources/WmCore/Model/Geometry.swift	L2		yes	point and box values	-
 Sources/WmCore/Model/Model.swift	L1		yes	the kernel vocabulary: ids, workspaces, slots, pages	-
 Sources/WmCore/Model/MonitorInfo.swift	L1		yes	monitor values	-
+Sources/WmCore/Model/WindowRecord.swift	L1		yes	what the kernel knows of one window	-
 Sources/WmCore/Model/OverviewModel.swift	L2	L1	no	overview snapshot model: the cards and their geometry	-
 Sources/WmCore/Model/Presence.swift	L1		yes	presence policy values	-
 Sources/WmCore/Persistence/StatePersistence.swift	L1		no	reading and writing the state file	-
@@ -87,7 +89,7 @@ Sources/WmCore/Support/Config.swift	API	L5	yes	settings value types; the file lo
 Sources/WmCore/Support/InteractionLatencyPolicy.swift	L1		no	latency policy of interaction	-
 Sources/WmCore/Support/Ipc.swift	L5		no	the IPC socket, server and command names	-
 Sources/WmCore/Support/IpcMessage.swift	API		yes	the IPC name, its request and its answer	-
-Sources/WmCore/Support/Observers.swift	L1		no	observer tokens	-
+Sources/WmCore/Support/Observers.swift	API		yes	observer tokens	-
 Sources/WmCore/Support/BorderDrawing.swift	L2		no	the border two plugins draw around a preview	-
 Sources/WmCore/Support/PluginSettings.swift	API		yes	settings of one plugin	-
 Sources/WmCore/Support/PluginState.swift	API		yes	state values shared with the CLI	-

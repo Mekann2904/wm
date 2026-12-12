@@ -11,6 +11,19 @@ final class TabsCommandFixture: WmPlugin {
     func start() {}
 }
 
+/// A plugin that declares the `panel` command the way the Panel plugin does.
+final class PanelCommandFixture: WmPlugin {
+    init(context: PluginContext) {}
+
+    func start() {}
+
+    static let commands: [PluginCommandSpec] = [
+        PluginCommandSpec(usage: "panel <toggle|on|off|next|prev>", arguments: .oneWord(missing: "toggle")) { _, _ in
+            .success()
+        }
+    ]
+}
+
 final class WallpaperCommandFixture: WmPlugin {
     static let toggle = WallpaperCommandFixture.make("wallpaper:toggle", on: WallpaperCommandFixture.self) { _, _ in .success() }
     static let commands: [PluginCommandSpec] = [toggle]
@@ -120,8 +133,8 @@ extension SelfTest {
         let installed = CommandRegistry(accepting: ["tabs:ping", "tabs:toggle", "wallpaper:toggle"])
         let empty = CommandRegistry()
         check(
-            CommandRegistry.coreNames == Set(CoreCommand.allCases.map(\.rawValue)) && CoreCommand.allCases.count == 12,
-            "the core command names are the twelve core commands, spelled once"
+            CommandRegistry.coreNames == Set(CoreCommand.allCases.map(\.rawValue)) && CoreCommand.allCases.count == 11,
+            "the core command names are the eleven core commands, spelled once"
         )
         let core = namespaceRefusal(MisnamedCommandFixture.core, owner: "tabs", in: &registry)
         check(!core.accepted && core.line?.contains("core command name") == true, "status registered by a plugin is refused: a core name")
@@ -155,8 +168,8 @@ extension SelfTest {
                 == Ipc.Request(command: "grid", args: ["off", "--monitor", "7"]),
             "grid parses with no argument and passes the arguments it is given"
         )
-        check(CommandRegistry.movedNames == ["fullscreen", "measure-corners", "zen", "overview"],
-              "the names a core feature moved out of the daemon keeps are fullscreen, measure-corners, zen and overview")
+        check(CommandRegistry.movedNames == ["fullscreen", "measure-corners", "zen", "overview", "panel"],
+              "the names a core feature moved out of the daemon keeps are fullscreen, measure-corners, zen, overview and panel")
         var moved = CommandRegistry()
         check(moved.declare(PluginCommandSpec(usage: "measure-corners") { _, _ in .success() }, owner: "active-border"),
               "a moved core name is accepted without the plugin's prefix")
@@ -183,10 +196,25 @@ extension SelfTest {
               "the refusal line names owner, usage and rule")
         check(
             empty.parse(["status", "extra"]) == nil && empty.refusal(for: ["status", "extra"]) == "takes no argument"
-                && empty.parse(["panel", "on", "off"]) == nil && empty.refusal(for: ["panel", "on", "off"]) == "takes one argument"
-                && empty.parse(["panel"])?.args == ["toggle"] && empty.parse(["panel", "next"])?.args == ["next"]
+                && empty.parse(["panel", "on"]) == nil && empty.refusal(for: ["panel", "on"]) == "is an unknown command"
                 && installed.parse(["tabs:ping", "a", "b"])?.args == ["a", "b"],
-            "a core command that takes no word refuses one, panel takes at most one word and reads toggle, a plugin command keeps its words"
+            "a core command that takes no word refuses one, a build without the panel plugin knows no panel command, a plugin command keeps its words"
+        )
+        var withPanel = CommandRegistry()
+        for spec in PanelCommandFixture.commands {
+            withPanel.declare(spec, owner: "panel")
+        }
+        check(
+            withPanel.parse(["panel"])?.args == ["toggle"] && withPanel.parse(["panel", "next"])?.args == ["next"]
+                && withPanel.parse(["panel", "on", "off"]) == nil
+                && withPanel.refusal(for: ["panel", "on", "off"]) == "takes one argument"
+                && withPanel.usageLines(bar: false).contains("panel <toggle|on|off|next|prev>"),
+            "the panel command of a build that links it takes at most one word, reads toggle when none, and is listed"
+        )
+        withPanel.declare(PluginCommandSpec(usage: "panel:close", arguments: .noWords) { _, _ in .success() }, owner: "panel")
+        check(
+            withPanel.parse(["panel:close"])?.args == [] && withPanel.refusal(for: ["panel:close", "now"]) == "takes no argument",
+            "a plugin command that takes no word refuses one before the daemon sees it"
         )
         check(
             empty.refusal(for: []) == "spells no command" && empty.refusal(for: ["bogus"]) == "is an unknown command"
@@ -198,7 +226,7 @@ extension SelfTest {
         let lines = installed.usageLines(bar: true)
         check(
             lines.first == "usage: wm [--config PATH] [daemon | bar | check-config | <command> ...]"
-                && Array(lines.dropFirst().prefix(12)) == CoreCommand.allCases.map(\.usage)
+                && Array(lines.dropFirst().prefix(11)) == CoreCommand.allCases.map(\.usage)
                 && Array(lines.suffix(3)) == ["tabs:ping", "tabs:toggle", "wallpaper:toggle"]
                 && empty.usageLines(bar: false).first == "usage: wm [--config PATH] [daemon | check-config | <command> ...]",
             "usage names bar only when the build has one, then lists the core commands in their declared order and the plugin commands in link order"

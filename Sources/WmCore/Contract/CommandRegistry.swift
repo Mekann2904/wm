@@ -1,5 +1,34 @@
 import Foundation
 
+/// How many words follow a command's name on a command line; one rule for the core's commands
+/// and the plugins'.
+public enum CommandArguments: Equatable {
+    /// None. One more word is refused.
+    case noWords
+    /// At most one; a missing word is `missing`.
+    case oneWord(missing: String)
+    /// The daemon reads the words and answers for a wrong one.
+    case manyWords
+
+    /// Why `words` do not follow the rule, or nil when they do.
+    func refusal(for words: [String]) -> String? {
+        switch self {
+        case .noWords where !words.isEmpty: return "takes no argument"
+        case .oneWord where words.count > 1: return "takes one argument"
+        default: return nil
+        }
+    }
+
+    /// The words the daemon receives for `words`.
+    func accepted(_ words: [String]) -> [String] {
+        switch self {
+        case .noWords: return []
+        case .oneWord(missing: let missing): return [words.first ?? missing]
+        case .manyWords: return words
+        }
+    }
+}
+
 /// A command of the daemon that no plugin owns. The raw value is the one spelling of its
 /// name, shared by a command line, a bind and an IPC request; the daemon's dispatch switches
 /// on the command, so a case added here without a handler does not compile.
@@ -13,24 +42,12 @@ enum CoreCommand: String, CaseIterable {
     case pan
     case columns
     case grid
-    case panel
     case prepareRestart = "prepare-restart"
     case reloadConfig = "reload-config"
 
-    /// How many words follow the name on a command line.
-    enum Arguments: Equatable {
-        /// None. One more word is refused.
-        case noWords
-        /// At most one. `panel` reads `toggle` when the word is missing.
-        case oneWord
-        /// The daemon reads the words and answers for a wrong one.
-        case manyWords
-    }
-
-    var arguments: Arguments {
+    var arguments: CommandArguments {
         switch self {
         case .status, .close, .prepareRestart, .reloadConfig: return .noWords
-        case .panel: return .oneWord
         case .focus, .workspace, .move, .moveNodeToWorkspace, .pan, .columns, .grid: return .manyWords
         }
     }
@@ -47,7 +64,6 @@ enum CoreCommand: String, CaseIterable {
         case .pan: return "pan <+N|-N>"
         case .columns: return "columns <2|3|4|next|prev> [--monitor DISPLAY_ID]"
         case .grid: return "grid [toggle|on|off] [--monitor DISPLAY_ID]"
-        case .panel: return "panel <toggle|on|off|next|prev>"
         case .prepareRestart: return "prepare-restart"
         case .reloadConfig: return "reload-config"
         }
@@ -73,8 +89,9 @@ struct CommandRegistry {
     }
 
     /// Names the product CLI keeps while one plugin implements each: a core feature that
-    /// moved out of the daemon keeps its command name.
-    static let movedNames: Set<String> = ["fullscreen", "measure-corners", "zen", "overview"]
+    /// moved out of the daemon keeps its command name. A build without that plugin refuses
+    /// the name as an unknown command.
+    static let movedNames: Set<String> = ["fullscreen", "measure-corners", "zen", "overview", "panel"]
 
     static var coreNames: Set<String> { Set(CoreCommand.allCases.map(\.rawValue)) }
 
@@ -127,34 +144,25 @@ struct CommandRegistry {
         CoreCommand(rawValue: name) != nil || plugins[name] != nil
     }
 
+    /// How many words follow `name` on a command line; nil for a name this build does not answer.
+    func argumentRule(for name: String) -> CommandArguments? {
+        CoreCommand(rawValue: name)?.arguments ?? plugins[name]?.spec.arguments
+    }
+
     /// Why `arguments` is not a command this build answers, or nil when it is one: an empty
     /// line, an unknown name, or a word the command's rule does not take.
     func refusal(for arguments: [String]) -> String? {
         guard let name = arguments.first, !name.isEmpty else { return "spells no command" }
-        let words = Array(arguments.dropFirst())
-        if let core = CoreCommand(rawValue: name) {
-            switch core.arguments {
-            case .noWords where !words.isEmpty:
-                return "takes no argument"
-            case .oneWord where words.count > 1:
-                return "takes one argument"
-            default:
-                return nil
-            }
-        }
-        return plugins[name] == nil ? "is an unknown command" : nil
+        guard let rule = argumentRule(for: name) else { return "is an unknown command" }
+        return rule.refusal(for: Array(arguments.dropFirst()))
     }
 
     /// The request `arguments` spell, or nil when `refusal(for:)` is not nil.
     func parse(_ arguments: [String]) -> Ipc.Request? {
-        guard refusal(for: arguments) == nil, let name = arguments.first else { return nil }
-        let words = Array(arguments.dropFirst())
-        guard let core = CoreCommand(rawValue: name) else { return Ipc.Request(command: name, args: words) }
-        switch core.arguments {
-        case .noWords: return Ipc.Request(command: name, args: [])
-        case .oneWord: return Ipc.Request(command: name, args: [words.first ?? "toggle"])
-        case .manyWords: return Ipc.Request(command: name, args: words)
+        guard let name = arguments.first, let rule = argumentRule(for: name), refusal(for: arguments) == nil else {
+            return nil
         }
+        return Ipc.Request(command: name, args: rule.accepted(Array(arguments.dropFirst())))
     }
 
     /// The lines of `wm usage`: the core commands in their declared order, then each

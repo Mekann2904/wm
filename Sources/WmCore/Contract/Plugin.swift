@@ -34,11 +34,22 @@ public extension WmPlugin {
 public struct PluginCommandSpec {
     public let usage: String
     public var name: String { usage.split(separator: " ").first.map(String.init) ?? usage }
+    /// How many words follow the name on a command line; the CLI refuses a line that breaks
+    /// the rule before it reaches the daemon.
+    public let arguments: CommandArguments
     public let run: (any WmPlugin, [String]) -> Ipc.Response
     public let answersLater: ((any WmPlugin, [String], @escaping (Ipc.Response) -> Void) -> Void)?
 
+    /// A command that takes any words and judges them itself.
     public init(usage: String, run: @escaping (any WmPlugin, [String]) -> Ipc.Response) {
+        self.init(usage: usage, arguments: .manyWords, run: run)
+    }
+
+    public init(
+        usage: String, arguments: CommandArguments, run: @escaping (any WmPlugin, [String]) -> Ipc.Response
+    ) {
         self.usage = usage
+        self.arguments = arguments
         self.run = run
         answersLater = nil
     }
@@ -48,6 +59,7 @@ public struct PluginCommandSpec {
         answersLater: @escaping (any WmPlugin, [String], @escaping (Ipc.Response) -> Void) -> Void
     ) {
         self.usage = usage
+        arguments = .manyWords
         run = { plugin, arguments in
             answersLater(plugin, arguments) { _ in }
             return .failure("\(usage) answers only a request, not a key")

@@ -15,7 +15,7 @@ extension Feature: PluginSelfTests {
         { test in panelVacantClaims(&test) },
         { test in panelResizeKeepsItsOrigin(&test) },
         { test in panelContextRoundTrips(&test) },
-        { test in panelCommandsThroughTheOwner(&test) },
+        { test in panelCommandsThroughThePlugin(&test) },
         { test in panelSlideCoverGeometry(&test) },
         { test in panelFrameGeometry(&test) },
         { test in panelWidthFractionRules(&test) },
@@ -574,9 +574,9 @@ func panelContextRoundTrips(_ test: inout SelfTest) {
           "a context archived on another monitor carries neither dock nor width")
 }
 
-/// The button and the command reach the owner as `setOpen` and `cycle`; the kernel's
-/// observers hear every change, and a cycle on one slot selects nothing.
-func panelCommandsThroughTheOwner(_ test: inout SelfTest) {
+/// The `panel` command and the edge button reach the owner as `setPanel` and `cyclePanel`; the
+/// kernel's observers hear every change, and a cycle on one slot selects nothing.
+func panelCommandsThroughThePlugin(_ test: inout SelfTest) {
     func config(_ slots: Int) -> Config {
         var config = Config()
         config.animationDurationMs = 0
@@ -604,30 +604,56 @@ func panelCommandsThroughTheOwner(_ test: inout SelfTest) {
             return record
         }
     }
+    func context(_ fixture: RegionKernelFixture, _ config: Config) -> PluginContext {
+        PluginContext(
+            config: config, host: fixture.host, settings: PluginSettings.fixture([:], plugin: "panel"),
+            stateDirectory: URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+        )
+    }
+    func answer(_ feature: Feature, _ word: String) -> Ipc.Response {
+        Feature.commands[0].run(feature, [word])
+    }
+    let command = Feature.commands[0]
+    test.check(
+        command.name == "panel" && command.arguments == .oneWord(missing: "toggle")
+            && command.usage == "panel <toggle|on|off|next|prev>",
+        "the panel command is `panel <toggle|on|off|next|prev>`, at most one word, toggle when none"
+    )
     let display = SelfTest.isolatedDisplay(917, x: 320_000)
     let fixture = RegionKernelFixture(monitors: [display], config: config(2))
-    let controller = panel(fixture)
+    let feature = fixture.construct { Feature(context: context(fixture, config(2))) }
+    guard let controller = feature.controller else {
+        test.check(false, "fixture: the plugin holds the region")
+        return
+    }
     fixture.activeSpaceID = 7
     fixture.spaceOfDisplay = [display.id: 7]
     docked(fixture, controller, [WindowId(9_960_001), WindowId(9_960_002)])
     var changes = 0
     fixture.regionChanged.add { changes += 1 }
     test.check(controller.panel?.open != true, "fixture: the dock is closed")
-    fixture.region.setOpen(.toggle)
+    test.check(answer(feature, "toggle").ok, "toggle answers success")
     test.check(controller.panel?.open == true && changes > 0, "a toggle opens the dock and tells the observers")
     let before = changes
-    fixture.region.cycle(1)
+    test.check(
+        answer(feature, "next").ok
+            && answer(feature, "bogus").error == "panel: expected toggle|on|off|next|prev, got `bogus`",
+        "next answers success and a word the command does not know is refused"
+    )
     test.check(controller.panel?.selected == 1 && changes > before, "a cycle selects the next slot and tells them too")
-    fixture.region.setOpen(.off)
-    test.check(controller.panel?.open == false, "off closes it")
+    test.check(answer(feature, "off").ok && controller.panel?.open == false, "off closes it")
 
     let singleFixture = RegionKernelFixture(monitors: [display], config: config(1))
-    let singleController = panel(singleFixture)
+    let single = singleFixture.construct { Feature(context: context(singleFixture, config(1))) }
+    guard let singleController = single.controller else {
+        test.check(false, "fixture: the plugin holds the single-slot region")
+        return
+    }
     singleFixture.activeSpaceID = 7
     singleFixture.spaceOfDisplay = [display.id: 7]
     docked(singleFixture, singleController, [WindowId(9_960_003)])
-    singleFixture.region.setOpen(.toggle)
-    singleFixture.region.cycle(1)
+    _ = answer(single, "toggle")
+    _ = answer(single, "prev")
     test.check(singleController.panel?.selected == 0, "a cycle on one slot keeps it selected")
 }
 
@@ -4078,6 +4104,10 @@ func panelPluginClaimsTheRegion(_ test: inout SelfTest) {
 
     let second = fixture.construct { Feature(context: context) }
     test.check(second.controller == nil, "a second copy of the plugin finds an owner and claims nothing")
+    test.check(
+        Feature.commands[0].run(second, ["on"]).error == "panel: another plugin holds the region",
+        "the command of a plugin that holds no region says so"
+    )
     second.start()
     second.reload(context: context)
     second.stop()

@@ -125,12 +125,6 @@ final class RegionAsks: RegionExtension {
     func regionMonitor(window: WindowId?, at point: Point?) -> MonitorId? {
         ask { $0.regionMonitor(window: window, at: point) }
     }
-    func setOpen(_ open: RegionOpen) {
-        ask { $0.setOpen(_: open) }
-    }
-    func cycle(_ delta: Int) {
-        ask { $0.cycle(_: delta) }
-    }
     func windowForgotten(_ id: WindowId) {
         ask { $0.windowForgotten(_: id) }
     }

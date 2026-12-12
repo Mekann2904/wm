@@ -3,8 +3,19 @@ import Foundation
 import WmCore
 
 /// The side panel: a dock of marked windows on the edge of a display. The plugin claims the
-/// kernel's reserved region in its construction, and owns the edge button while it runs.
+/// kernel's reserved region in its construction, and owns the edge button and the `panel`
+/// command while it runs.
 public final class Feature: WmPlugin {
+    /// The command the panel kept when it moved out of the daemon: `panel` takes at most one
+    /// word and reads `toggle` when the word is missing.
+    public static let commands: [PluginCommandSpec] = [
+        PluginCommandSpec(usage: "panel <toggle|on|off|next|prev>", arguments: .oneWord(missing: "toggle")) {
+            plugin, words in
+            (plugin as? Feature)?.panel(words[0])
+                ?? .failure("panel: the plugin of this build does not answer it")
+        }
+    ]
+
     private let button = SidePanelButtonController()
     private(set) var controller: PanelController?
     /// Whether `start` ran and `stop` did not since: only a running plugin moves its button.
@@ -24,8 +35,8 @@ public final class Feature: WmPlugin {
         running = true
         guard let controller else { return }
         button.start(
-            onToggle: { [weak controller] in controller?.setOpen(.toggle) },
-            onScroll: { [weak controller] delta in controller?.cycle(delta) }
+            onToggle: { [weak controller] in controller?.setPanel(.toggle) },
+            onScroll: { [weak controller] delta in controller?.cyclePanel(delta) }
         )
         refreshButton()
     }
@@ -38,6 +49,20 @@ public final class Feature: WmPlugin {
     /// A reload may have moved the gaps the strip is laid out with.
     public func reload(context: PluginContext) {
         refreshButton()
+    }
+
+    /// `panel <toggle|on|off|next|prev>`: the dock opens, closes or shows the next slot's window.
+    func panel(_ action: String) -> Ipc.Response {
+        guard let controller else { return .failure("panel: another plugin holds the region") }
+        switch action {
+        case "on": controller.setPanel(.on)
+        case "off": controller.setPanel(.off)
+        case "toggle": controller.setPanel(.toggle)
+        case "next": controller.cyclePanel(1)
+        case "prev", "previous": controller.cyclePanel(-1)
+        default: return .failure("panel: expected toggle|on|off|next|prev, got `\(action)`")
+        }
+        return .success()
     }
 
     private func refreshButton() {

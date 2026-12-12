@@ -73,11 +73,6 @@ public enum RegionDisposition: Equatable {
     case claim(MonitorId)
 }
 
-/// What the user asks of the region: to open, to close, or to switch.
-public enum RegionOpen {
-    case on, off, toggle
-}
-
 /// What a fill of the region asks: the cover of the tiling area, set or toggled.
 public enum RegionFill {
     case on
@@ -257,10 +252,6 @@ public protocol RegionExtension: AnyObject {
     func displaysWillChange(from old: [MonitorInfo], to new: [MonitorInfo], affected: inout Set<MonitorId>, retired: inout Set<MonitorId>)
     /// The monitor whose region is `window`'s or holds `point`, when there is one.
     func regionMonitor(window: WindowId?, at point: Point?) -> MonitorId?
-    /// Opens or closes the region where the owner keeps it: the user's button and command.
-    func setOpen(_ open: RegionOpen)
-    /// Moves the region `delta` slots on, when the owner has more than one.
-    func cycle(_ delta: Int)
     /// The kernel forgot `id`: the owner lets go of whatever it kept for that window.
     func windowForgotten(_ id: WindowId)
     /// `id`, a window the owner owns, was reported destroyed: the owner decides whether it
@@ -349,8 +340,6 @@ public extension RegionExtension {
     public func regionMonitor(window: WindowId?, at point: Point?) -> MonitorId? {
         nil
     }
-    public func setOpen(_ open: RegionOpen) {}
-    public func cycle(_ delta: Int) {}
     public func windowForgotten(_ id: WindowId) {}
     public func windowDestroyed(_ id: WindowId) {}
     public func cover(of workArea: Box, on monitor: MonitorInfo) -> Box? {

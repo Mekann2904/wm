@@ -89,14 +89,14 @@ The bundle identifier and the signature of the broker app are separate from the 
 | `fullscreen [toggle\|on\|off]` | Maximize. A `Maximize` plugin command that keeps its core name |
 | `overview <toggle\|on\|off>` | The overview |
 | `close` | Close the focused window |
-| `panel <toggle\|on\|off\|next\|prev>` | The side panel |
+| `panel <toggle\|on\|off\|next\|prev>` | The side panel. A `Panel` plugin command that keeps its core name |
 | `zen <toggle\|on\|off\|swap window-id>` | Zen mode. A `Zen` plugin command that keeps its core name |
 | `reload-config` | Read the configuration again |
 | `prepare-restart` | Put the parked windows back before a restart |
 
 One table holds the commands of a build: the core commands, and the commands the linked plugins declare. The CLI, `check-config`, the binds and the daemon's dispatch read it, so a command one of them refuses, all of them refuse. A command that takes no word refuses one: `wm status extra` prints the reason with the usage and exits 2. A command of a plugin the build does not link is an unknown command, and exits 2 the same way.
 
-Plugin commands are `<plugin>:<verb>`, as in `wallpaper:toggle` and `launcher:double-tap`. Core command names contain no `:`. `fullscreen`, `zen` and `measure-corners` moved from the core to plugins and keep their names without `:`. Drop the plugin from `plugins`, and its command becomes `unknown command`.
+Plugin commands are `<plugin>:<verb>`, as in `wallpaper:toggle` and `launcher:double-tap`. Core command names contain no `:`. `fullscreen`, `zen`, `overview` and `panel` moved from the core to plugins and keep their names without `:`. Drop the plugin from `plugins`, and its command becomes `unknown command`.
 
 Every command takes `--config PATH` as its first two arguments. Only `daemon`, `bar` and `check-config` read `PATH`. It stands at the front, once: after the command, a second time, or without `PATH`, the usage goes to stderr and the exit is 2. Without it the file is the one `WM_CONFIG` names, else the one of the home directory.
 

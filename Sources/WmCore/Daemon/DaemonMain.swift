@@ -244,14 +244,14 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
 
     func perform(_ request: Ipc.Request) -> Ipc.Response {
         let args = request.args
+        if let refusal = engine.commands.refusal(for: [request.command] + args) {
+            return .failure("\(request.command) \(refusal)")
+        }
         if let command = engine.commands.command(named: request.command) {
             guard let plugin = plugins.first(where: { $0.name == command.owner }) else {
                 return .failure("\(request.command): no plugin owns this command")
             }
             return command.spec.run(plugin.plugin, args)
-        }
-        if let refusal = engine.commands.refusal(for: [request.command] + args) {
-            return .failure("\(request.command) \(refusal)")
         }
         switch CoreCommand(rawValue: request.command) {
         case .status:
@@ -393,24 +393,6 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
                 return .failure("grid: expected on|off|toggle")
             }
             return answer(engine.setGrid(target, monitorID: monitorID), request.command)
-
-        case .panel:
-            let action = args.first ?? "toggle"
-            switch action {
-            case "on":
-                engine.region.setOpen(.on)
-            case "off":
-                engine.region.setOpen(.off)
-            case "toggle":
-                engine.region.setOpen(.toggle)
-            case "next":
-                engine.region.cycle(1)
-            case "prev", "previous":
-                engine.region.cycle(-1)
-            default:
-                return .failure("panel: expected toggle|on|off|next|prev, got `\(action)`")
-            }
-            return .success()
 
         case .prepareRestart:
             handoverRequested = engine.prepareHandover()

@@ -35,6 +35,7 @@ WmCore	Contract	plugin	init	ChordModifiers.init	public init(flags: CGEventFlags)
 WmCore	Contract	plugin	init	ChordModifiers.init	public init(rawValue: Int)
 WmCore	Contract	plugin	let	ChordModifiers.rawValue	public let rawValue: Int
 WmCore	Contract	plugin	let	ChordModifiers.shift	public static let shift = ChordModifiers(rawValue: 1)
+WmCore	Contract	plugin	type	CommandArguments	public enum CommandArguments: Equatable
 WmCore	Contract	plugin	type	DeadlineScheduler	public struct DeadlineScheduler
 WmCore	Contract	plugin	var	DeadlineScheduler.cancel	public var cancel: (AnyObject) -> Void
 WmCore	Contract	plugin	init	DeadlineScheduler.init	public init(schedule: @escaping (TimeInterval, @escaping () -> Void) -> AnyObject, cancel: @escaping (AnyObject) -> Void)
@@ -144,7 +145,9 @@ WmCore	Contract	plugin	let	PluginChordSpec.modifiers	public let modifiers: Chord
 WmCore	Contract	plugin	let	PluginChordSpec.request	public let request: Ipc.Request
 WmCore	Contract	plugin	type	PluginCommandSpec	public struct PluginCommandSpec
 WmCore	Contract	plugin	let	PluginCommandSpec.answersLater	public let answersLater: ((any WmPlugin, [String], @escaping (Ipc.Response) -> Void) -> Void)?
+WmCore	Contract	plugin	let	PluginCommandSpec.arguments	public let arguments: CommandArguments
 WmCore	Contract	plugin	init	PluginCommandSpec.init	public init(usage: String, answersLater: @escaping (any WmPlugin, [String], @escaping (Ipc.Response) -> Void) -> Void)
+WmCore	Contract	plugin	init	PluginCommandSpec.init	public init(usage: String, arguments: CommandArguments, run: @escaping (any WmPlugin, [String]) -> Ipc.Response)
 WmCore	Contract	plugin	init	PluginCommandSpec.init	public init(usage: String, run: @escaping (any WmPlugin, [String]) -> Ipc.Response)
 WmCore	Contract	plugin	var	PluginCommandSpec.name	public var name: String
 WmCore	Contract	plugin	let	PluginCommandSpec.run	public let run: (any WmPlugin, [String]) -> Ipc.Response
@@ -237,8 +240,6 @@ WmCore	Contract	plugin	func	RegionExtension.contextWithoutWindows	func contextWi
 WmCore	Contract	plugin	func	RegionExtension.contextWithoutWindows	public func contextWithoutWindows(on display: DisplayIdentity?) -> RegionContextState?
 WmCore	Contract	plugin	func	RegionExtension.cover	func cover(of workArea: Box, on monitor: MonitorInfo) -> Box?
 WmCore	Contract	plugin	func	RegionExtension.cover	public func cover(of workArea: Box, on monitor: MonitorInfo) -> Box?
-WmCore	Contract	plugin	func	RegionExtension.cycle	func cycle(_ delta: Int)
-WmCore	Contract	plugin	func	RegionExtension.cycle	public func cycle(_ delta: Int)
 WmCore	Contract	plugin	func	RegionExtension.dismissRegion	func dismissRegion(on monitor: MonitorId)
 WmCore	Contract	plugin	func	RegionExtension.dismissRegion	public func dismissRegion(on monitor: MonitorId)
 WmCore	Contract	plugin	func	RegionExtension.displaysWillChange	func displaysWillChange(from old: [MonitorInfo], to new: [MonitorInfo], affected: inout Set<MonitorId>, retired: inout Set<MonitorId>)
@@ -277,8 +278,6 @@ WmCore	Contract	plugin	func	RegionExtension.restoreWidth	func restoreWidth(_ wid
 WmCore	Contract	plugin	func	RegionExtension.restoreWidth	public func restoreWidth(_ width: Double, for display: DisplayIdentity)
 WmCore	Contract	plugin	func	RegionExtension.restoreWidths	func restoreWidths(_ widths: [DisplayIdentity: Double])
 WmCore	Contract	plugin	func	RegionExtension.restoreWidths	public func restoreWidths(_ widths: [DisplayIdentity: Double])
-WmCore	Contract	plugin	func	RegionExtension.setOpen	func setOpen(_ open: RegionOpen)
-WmCore	Contract	plugin	func	RegionExtension.setOpen	public func setOpen(_ open: RegionOpen)
 WmCore	Contract	plugin	func	RegionExtension.setRegionFill	func setRegionFill(_ fill: RegionFill, on monitor: MonitorId)
 WmCore	Contract	plugin	func	RegionExtension.setRegionFill	public func setRegionFill(_ fill: RegionFill, on monitor: MonitorId)
 WmCore	Contract	plugin	func	RegionExtension.settingsChanged	func settingsChanged()
@@ -294,7 +293,6 @@ WmCore	Contract	plugin	func	RegionExtension.windowDestroyed	public func windowDe
 WmCore	Contract	plugin	func	RegionExtension.windowForgotten	func windowForgotten(_ id: WindowId)
 WmCore	Contract	plugin	func	RegionExtension.windowForgotten	public func windowForgotten(_ id: WindowId)
 WmCore	Contract	plugin	type	RegionFill	public enum RegionFill
-WmCore	Contract	plugin	type	RegionOpen	public enum RegionOpen
 WmCore	Contract	plugin	type	RegionReservation	public struct RegionReservation: Equatable
 WmCore	Contract	plugin	init	RegionReservation.init	public init(monitor: MonitorId, width: Double, open: Bool, reserves: Bool, maximized: Bool, selected: WindowId?)
 WmCore	Contract	plugin	let	RegionReservation.maximized	public let maximized: Bool

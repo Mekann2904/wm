@@ -335,8 +335,12 @@ PROBES
       cat usage-probe.log
       exit 1
     fi
-    for probe in "status extra|status takes no argument" "panel on off|panel takes one argument" \
-                 "no-such-command|unknown command: no-such-command"; do
+    probes=("status extra|status takes no argument" "no-such-command|unknown command: no-such-command")
+    case " ''${plugins[*]} " in
+      *" Panel "*) probes+=("panel on off|panel takes one argument") ;;
+      *) probes+=("panel on off|unknown command: panel on off") ;;
+    esac
+    for probe in "''${probes[@]}"; do
       arguments=''${probe%%|*}
       expected=''${probe#*|}
       status=0

@@ -529,18 +529,6 @@ final class PanelController {
         }
     }
 
-    func setOpen(_ open: RegionOpen) {
-        switch open {
-        case .on: setPanel(.on)
-        case .off: setPanel(.off)
-        case .toggle: setPanel(.toggle)
-        }
-    }
-
-    func cycle(_ delta: Int) {
-        cyclePanel(delta)
-    }
-
     func windowForgotten(_ id: WindowId) {
         endPanelDestroyGrace(id)
     }

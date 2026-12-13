@@ -855,7 +855,6 @@ WmSelfTests	WmSelfTests	plugin	var	BenchKernel.ScanScript.updates	public var upd
 WmSelfTests	WmSelfTests	plugin	let	BenchKernel.all	public let all: [WindowId]
 WmSelfTests	WmSelfTests	plugin	var	BenchKernel.configuration	public var configuration: Config
 WmSelfTests	WmSelfTests	plugin	func	BenchKernel.construct	public func construct<T>(_ body: () -> T) -> T
-WmSelfTests	WmSelfTests	plugin	let	BenchKernel.engine	public let engine: Engine
 WmSelfTests	WmSelfTests	plugin	let	BenchKernel.host	public let host: any PluginHost
 WmSelfTests	WmSelfTests	plugin	init	BenchKernel.init	public convenience init(windows: Int, monitors: [MonitorInfo]? = nil)
 WmSelfTests	WmSelfTests	plugin	init	BenchKernel.init	public convenience init(windows: Int, monitors: [MonitorInfo]? = nil, slowWallpaperDecodeSeconds seconds: Double)
@@ -978,6 +977,7 @@ WmSelfTests	WmSelfTests	plugin	func	FakePluginHost.zenArea	public func zenArea(f
 WmSelfTests	WmSelfTests	plugin	var	FakePluginHost.zenRequests	public var zenRequests: [Bool] = []
 WmSelfTests	WmSelfTests	plugin	type	Footprint	public enum Footprint
 WmSelfTests	WmSelfTests	plugin	func	Footprint.now	public static func now() -> UInt64
+WmSelfTests	WmSelfTests	plugin	type	KernelSnapshot	public struct KernelSnapshot
 WmSelfTests	WmSelfTests	plugin	type	OverviewKernelFixture	public final class OverviewKernelFixture
 WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.activeWorkspaceID	public func activeWorkspaceID() -> Int
 WmSelfTests	WmSelfTests	plugin	func	OverviewKernelFixture.captureFrameArrives	public func captureFrameArrives(_ id: WindowId)
@@ -1097,10 +1097,9 @@ WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.releaseFloatingWindow	pu
 WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.reload	public func reload(_ config: Config)
 WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.reload	public func reload(_ load: ConfigLoad, plugins: [(name: String, plugin: any WmPlugin, host: any PluginHost)]) -> [PluginSettings]
 WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.replaceMonitorsPreservingContexts	public func replaceMonitorsPreservingContexts(_ monitors: [MonitorInfo])
-WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.requestFocus	@discardableResult public func requestFocus(_ window: WindowId) -> Engine.MutationOutcome
 WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.resign	public func resign(_ owner: any RegionExtension)
 WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.resolveTargetBoxes	public func resolveTargetBoxes(monitor: MonitorInfo, workspaceIndex: Int) -> [WindowId: Box]
-WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.restore	public func restore(from snapshot: StatePersistence.Snapshot)
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.restore	public func restore(from snapshot: KernelSnapshot)
 WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.restoreContext	public func restoreContext(_ archived: ArchivedContext?, on monitor: MonitorId)
 WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.restoreContext	public func restoreContext(on monitor: MonitorInfo, region: RegionContextState?, focusing window: WindowId?)
 WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.retireFocusLane	public func retireFocusLane(for pid: pid_t)
@@ -1108,7 +1107,7 @@ WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.sessionSpaceDidChange	pu
 WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.setRegionWidth	public func setRegionWidth(_ width: Double?, for monitor: MonitorInfo)
 WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.settle	public func settle(now: CFAbsoluteTime = 0, changed: Bool = true)
 WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.shutdownRestore	public func shutdownRestore()
-WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.snapshotForPersistence	public func snapshotForPersistence() -> StatePersistence.Snapshot
+WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.snapshotForPersistence	public func snapshotForPersistence() -> KernelSnapshot
 WmSelfTests	WmSelfTests	plugin	var	RegionKernelFixture.spaceOfDisplay	public var spaceOfDisplay: [MonitorId: Int]
 WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.stopTransitions	public func stopTransitions(on monitor: MonitorId? = nil)
 WmSelfTests	WmSelfTests	plugin	var	RegionKernelFixture.suspendedDisplays	public var suspendedDisplays: Set<MonitorId>
@@ -1182,7 +1181,7 @@ WmSelfTests	WmSelfTests	plugin	func	TransitionKernelFixture.passDeadlines	public
 WmSelfTests	WmSelfTests	plugin	func	TransitionKernelFixture.pump	public func pump(until condition: @escaping () -> Bool)
 WmSelfTests	WmSelfTests	plugin	func	TransitionKernelFixture.stir	public func stir()
 WmSelfTests	WmSelfTests	plugin	func	TransitionKernelFixture.stopTransitions	public func stopTransitions()
-WmSelfTests	WmSelfTests	plugin	func	TransitionKernelFixture.switchWorkspace	@discardableResult public func switchWorkspace(toIndex: Int, forceInstant: Bool = false) -> Engine.MutationOutcome
+WmSelfTests	WmSelfTests	plugin	func	TransitionKernelFixture.switchWorkspace	public func switchWorkspace(toIndex: Int, forceInstant: Bool = false)
 WmSelfTests	WmSelfTests	plugin	let	TransitionKernelFixture.windows	public let windows: [WindowId]
 WmSelfTests	WmSelfTests	plugin	func	commandParser	public func commandParser(accepting names: [String]) -> ([String]) -> Ipc.Request?
 WmSelfTests	WmSelfTests	plugin	func	fixtureWorkspace	public func fixtureWorkspace(id: Int, state: WorkspaceState) -> Workspace

@@ -1,5 +1,5 @@
-@testable import WmCore
 import Foundation
+import WmCore
 
 extension SelfTest {
     mutating func pluginSettingsAreReadThroughTheCursor() {

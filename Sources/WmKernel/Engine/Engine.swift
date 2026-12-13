@@ -3,114 +3,120 @@ import CoreGraphics
 import Foundation
 import WmCore
 
-final class Engine {
+package final class Engine {
     public let catalog: WindowCatalog
     public let observer = WindowObserver()
     public let applier = FrameApplier()
     public let store: WorkspaceStore
-    var activeSpaceID: Int?
-    var spaceOfDisplay: [MonitorId: Int] = [:] {
+    package var activeSpaceID: Int?
+    package var spaceOfDisplay: [MonitorId: Int] = [:] {
         didSet { visibleSpaceIDs = Set(spaceOfDisplay.values) }
     }
     private(set) var visibleSpaceIDs: Set<Int> = []
-    var spaceContexts: [SpaceContextKey: SpaceContextBox] = [:] {
+    package var spaceContexts: [SpaceContextKey: SpaceContextBox] = [:] {
         didSet {
             hibernatedWindowIDs = spaceContexts.values.reduce(into: []) { $0.formUnion($1.windowIDs) }
         }
     }
-    private(set) var hibernatedWindowIDs: Set<WindowId> = []
+    package private(set) var hibernatedWindowIDs: Set<WindowId> = []
     var contextGenerations: [MonitorId: UInt64] = [:]
     var spaceTracker: SpaceTracker?
-    var spaceChangeConfirmTimer: Timer?
+    package var spaceChangeConfirmTimer: Timer?
     var pendingSpaceSnapshot: SpaceSight.Snapshot?
-    var suspendedDisplays = SuspendedDisplays()
-    let parker = Parker()
+    package var suspendedDisplays = SuspendedDisplays()
+    package let parker = Parker()
     /// The desktop pictures, decoded for the overview and for the plugins that ask the host.
     let wallpaperCache: WallpaperCache
     public internal(set) var config: Config
-    var transitionExtension: (any TransitionExtension)?
+    package var transitionExtension: (any TransitionExtension)?
     public let capture: CaptureManager
     /// The overview's outlet, taken by `claim(overview:)` alone and let go by `release(overview:)`.
-    internal(set) var overlay: (any OverviewPresenting)?
+    package var overlay: (any OverviewPresenting)?
     /// The source the overview's claim answered; it ends with the claim.
-    var overviewClaim: (any OverviewClaim)?
+    package var overviewClaim: (any OverviewClaim)?
     private var askingOverlay = false
-    var decorationPorts: [WindowDecorationObserver] = []
-    weak var input: (any InputExtensionClaiming)?
+    package var decorationPorts: [WindowDecorationObserver] = []
+    package weak var input: (any InputExtensionClaiming)?
 
-    lazy var focusArbiter = FocusArbiter(engine: self)
-    lazy var changes = WindowChangeInterpreter(engine: self)
+    package lazy var focusArbiter = FocusArbiter(engine: self)
+    package lazy var changes = WindowChangeInterpreter(engine: self)
     /// Where a dragged window would land, for the plugins that asked to hear it.
-    let dropTargets = ObserversOf<DropTarget?>()
+    package let dropTargets = ObserversOf<DropTarget?>()
     /// A body that re-enters the preview path must not report inside its own report.
     var reportingDropTarget = false
-    lazy var stateWriter = StateWriter()
+    package lazy var stateWriter = StateWriter()
 
-    struct PinnedPlacement {
-        var monitor: MonitorId
-        var frame: Box
+    package struct PinnedPlacement {
+        package var monitor: MonitorId
+        package var frame: Box
+
+        package init(monitor: MonitorId, frame: Box) {
+            self.monitor = monitor
+            self.frame = frame
+        }
+
     }
-    var pinnedPlacements: [WindowId: PinnedPlacement] = [:]
+    package var pinnedPlacements: [WindowId: PinnedPlacement] = [:]
 
-    var titleReads: [WindowId: TitleRead] = [:]
+    package var titleReads: [WindowId: TitleRead] = [:]
     var reconcile = ReconcileCoalescer()
     /// The kernel's answers to the owner of its region.
-    lazy var regionSource = KernelRegionSource(engine: self)
+    package lazy var regionSource = KernelRegionSource(engine: self)
     /// The kernel's door to the owner of its region; every question passes `ask`. The region
     /// is vacant until a plugin claims it during its construction.
-    lazy var regionAsks = RegionAsks(engine: self, owner: VacantRegion())
+    package lazy var regionAsks = RegionAsks(engine: self, owner: VacantRegion())
     /// The region's owner, asked through the door.
-    var region: any RegionExtension { regionAsks }
+    package var region: any RegionExtension { regionAsks }
     /// How many answers of the region's owner the kernel is inside.
-    var askingRegion = 0
+    package var askingRegion = 0
     /// What the owner asked of the kernel from inside an answer; run once the outermost ends.
-    var queuedRegionEffects = QueuedRegionEffects()
+    package var queuedRegionEffects = QueuedRegionEffects()
     /// Tells its observers the reserved region or its windows changed.
-    let regionChanged = Observers()
+    package let regionChanged = Observers()
     /// Every command a request may name; the daemon fills it once from the installed plugins.
     var commands = CommandRegistry()
-    let chords = PluginChords()
-    let pins = LayoutPins()
-    let optionTaps = PluginTaps()
-    let holds = PluginHolds()
-    var pluginBeingServed: String?
-    var layoutExtension: (any LayoutExtension)?
+    package let chords = PluginChords()
+    package let pins = LayoutPins()
+    package let optionTaps = PluginTaps()
+    package let holds = PluginHolds()
+    package var pluginBeingServed: String?
+    package var layoutExtension: (any LayoutExtension)?
 
-    var lastApplied: [WindowId: Box] = [:]
+    package var lastApplied: [WindowId: Box] = [:]
     var lastGlideFrameAt: [MonitorId: CFTimeInterval] = [:]
 
-    var gaveUpWrites: Set<WindowId> = []
+    package var gaveUpWrites: Set<WindowId> = []
 
-    var readNativeFullscreen: (AXUIElement) -> Bool? = { AXKernel.boolValue($0, kAXFullScreenAttribute as String) }
-    var livenessProbe: (WindowId) -> CGWindowSnapshot? = { id in
+    package var readNativeFullscreen: (AXUIElement) -> Bool? = { AXKernel.boolValue($0, kAXFullScreenAttribute as String) }
+    package var livenessProbe: (WindowId) -> CGWindowSnapshot? = { id in
         guard let info = AXKernel.windowServerInfo(id) else { return nil }
         return CGWindowSnapshot(
             id: id, pid: info.ownerPID, layer: info.layer, ownerName: info.ownerName,
             bounds: info.bounds, onScreen: true)
     }
-    var nativeFullscreenProbes: Set<WindowId> = []
-    var nativeFullscreenBlindPids: Set<pid_t> = []
+    package var nativeFullscreenProbes: Set<WindowId> = []
+    package var nativeFullscreenBlindPids: Set<pid_t> = []
 
-    var readWindowServerFrames: (Set<WindowId>) -> [WindowId: Box] = AXKernel.windowServerFrames
+    package var readWindowServerFrames: (Set<WindowId>) -> [WindowId: Box] = AXKernel.windowServerFrames
 
-    public internal(set) var focusedWindowID: WindowId? {
+    public package(set) var focusedWindowID: WindowId? {
         didSet { if oldValue != focusedWindowID { noteDecoration(.changed) } }
     }
 
     public internal(set) var overviewOpenMonitorID: MonitorId?
 
-    var visibleColumnsByDisplay: [DisplayIdentity: Int] = [:]
+    package var visibleColumnsByDisplay: [DisplayIdentity: Int] = [:]
     /// The reserved region's width per display: what its owner last set, and what the state file
     /// holds under the names `panelWidthsByDisplay` and `panelWidth` it had before the region
     /// had an owner. The kernel keeps the value and reads none of it: the owner says what a
     /// missing width means.
-    var regionWidthsByDisplay: [DisplayIdentity: Double] = [:]
+    package var regionWidthsByDisplay: [DisplayIdentity: Double] = [:]
 
-    func visibleColumns(for display: DisplayIdentity?) -> Int {
+    package func visibleColumns(for display: DisplayIdentity?) -> Int {
         max(display.flatMap { visibleColumnsByDisplay[$0] } ?? config.visibleColumns, 1)
     }
 
-    func visibleColumns(on monitor: MonitorId?) -> Int {
+    package func visibleColumns(on monitor: MonitorId?) -> Int {
         visibleColumns(for: monitor.flatMap { store.monitor(with: $0)?.display })
     }
 
@@ -118,11 +124,11 @@ final class Engine {
         LayoutPolicy(visibleColumns: visibleColumns(for: display))
     }
 
-    func modelPolicy(on monitor: MonitorId? = nil) -> LayoutPolicy {
+    package func modelPolicy(on monitor: MonitorId? = nil) -> LayoutPolicy {
         modelPolicy(for: monitor.flatMap { store.monitor(with: $0)?.display })
     }
 
-    func setDisplayedPage(_ page: DisplayedPage?, on monitor: MonitorId, index: Int) {
+    package func setDisplayedPage(_ page: DisplayedPage?, on monitor: MonitorId, index: Int) {
         guard let context = workspaceContext(monitorID: monitor, index: index) else { return }
         context.workspace.state.displayedPage = page
         Model.normalizeDisplayedPage(&context.workspace.state, policy: modelPolicy(on: monitor))
@@ -168,9 +174,15 @@ final class Engine {
     }
 
     private var reconcileTimer: Timer?
-    struct LaunchProbe: Equatable {
+    package struct LaunchProbe: Equatable {
         let generation: UInt64
         var attempt: Int
+
+        package init(generation: UInt64, attempt: Int) {
+            self.generation = generation
+            self.attempt = attempt
+        }
+
     }
     struct LaunchScanResult {
         let drafts: [NewWindowDraft]
@@ -189,19 +201,19 @@ final class Engine {
         }
         return newest
     }
-    private(set) var inputSerial: UInt64 = 0
+    package private(set) var inputSerial: UInt64 = 0
 
     func noteFocusInput(on monitor: MonitorId) {
         inputSerial &+= 1
         work(on: monitor).lastInputSerial = inputSerial
     }
 
-    var lastLayoutBoxes: [WindowId: Box] = [:]
+    package var lastLayoutBoxes: [WindowId: Box] = [:]
     var lastPublishedViewport: [MonitorId: Double] = [:]
     private(set) var layoutGeneration: UInt = 0
-    var frameEvidenceVersion: UInt = 0
-    var followMouseMemo: (key: EngineFocusSupport.FollowMouseKey, context: EngineFocusSupport.FollowMouseContext)?
-    var followMouseProbe: (point: Point, key: EngineFocusSupport.FollowMouseKey)?
+    package var frameEvidenceVersion: UInt = 0
+    package var followMouseMemo: (key: EngineFocusSupport.FollowMouseKey, context: EngineFocusSupport.FollowMouseContext)?
+    package var followMouseProbe: (point: Point, key: EngineFocusSupport.FollowMouseKey)?
     var followMouseBails = FollowMouseBails()
     private var lastLayoutBoxOwners: [MonitorId: Set<WindowId>] = [:]
 
@@ -228,55 +240,55 @@ final class Engine {
     }
 
     var lastWanted: Set<WindowId> = []
-    struct DeferredIntake {
-        var adoptions: [WindowId] = []
-        var parks: [(MonitorId, workspaceID: Int)] = []
-        var prunes: Set<MonitorId> = []
+    package struct DeferredIntake {
+        package var adoptions: [WindowId] = []
+        package var parks: [(MonitorId, workspaceID: Int)] = []
+        package var prunes: Set<MonitorId> = []
         var reveals: Set<MonitorId> = []
         var floaterRaises: Set<WindowId> = []
-        var tilingModeRestores: [WindowId: TilingMode] = [:]
-        var floatingRestores: [WindowId: StatePersistence.FloatingDisposition] = [:]
-        var createdPlacements: [WindowId: ContextEpoch] = [:]
-        var regionClaims: [WindowId] = []
+        package var tilingModeRestores: [WindowId: TilingMode] = [:]
+        package var floatingRestores: [WindowId: StatePersistence.FloatingDisposition] = [:]
+        package var createdPlacements: [WindowId: ContextEpoch] = [:]
+        package var regionClaims: [WindowId] = []
         /// The windows the region's owner waits for the title of, and the deadline that ends
         /// each wait.
-        var regionHolds: Set<WindowId> = []
+        package var regionHolds: Set<WindowId> = []
         var regionHoldDeadlines: [WindowId: AnyObject] = [:]
     }
 
     /// Whether the region's owner still waits for `id`'s title; the kernel holds the window out
     /// of its layout until the wait ends.
-    func regionHolds(_ id: WindowId) -> Bool {
+    package func regionHolds(_ id: WindowId) -> Bool {
         deferred.regionHolds.contains(id)
     }
-    var deferred = DeferredIntake()
+    package var deferred = DeferredIntake()
     var floaterRaiseCoalescer = StackingPass.Coalescer()
-    var displayWork: [MonitorId: DisplayWork] = [:]
-    var lastCrossWorkspaceAt: [MonitorId: CFAbsoluteTime] = [:]
+    package var displayWork: [MonitorId: DisplayWork] = [:]
+    package var lastCrossWorkspaceAt: [MonitorId: CFAbsoluteTime] = [:]
     #if DEBUG
     var commitDepth = 0
     var auditCount = 0
     static var auditObserver: ((CommitPoint, AuditReport) -> Void)?
     #endif
 
-    let clock: () -> CFAbsoluteTime
+    package let clock: () -> CFAbsoluteTime
     /// Monotonic time for the transition deadlines: the wall clock can jump.
     let uptime: () -> TimeInterval
     let deadlines: DeadlineScheduler
-    var transitionDeadlineTimer: AnyObject?
+    package var transitionDeadlineTimer: AnyObject?
     /// A test seam: told of every end the kernel decides for a live transition, by reason.
-    var transitionEndObserver: ((TransitionKind, TransitionTermination) -> Void)?
-    var readSpaceSnapshot: ([MonitorInfo]) -> SpaceSight.Snapshot?
-    var nativeSpaceSession: String? = NativeSpaceSession.current
+    package var transitionEndObserver: ((TransitionKind, TransitionTermination) -> Void)?
+    package var readSpaceSnapshot: ([MonitorInfo]) -> SpaceSight.Snapshot?
+    package var nativeSpaceSession: String? = NativeSpaceSession.current
 
-    var repairAttentionRequired = true
+    package var repairAttentionRequired = true
 
-    var reconcileQuietTicks = 0
+    package var reconcileQuietTicks = 0
     // Nothing in this process sets its environment after start, and each read rebuilds the
     // whole dictionary.
     let benchForceDrift = ProcessInfo.processInfo.environment["BENCH_FORCE_DRIFT"] != nil
-    var lastExternalActivityAt: CFAbsoluteTime?
-    var sessionSuspended = false
+    package var lastExternalActivityAt: CFAbsoluteTime?
+    package var sessionSuspended = false
 
     public convenience init(config: Config, monitors: [MonitorInfo] = MonitorInfo.all(),
                             clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent,
@@ -291,7 +303,7 @@ final class Engine {
 
     /// `uptime` and `deadlines` are the clock and the timer of the transition deadlines;
     /// a suite moves the first by hand and records the second.
-    init(config: Config, monitors: [MonitorInfo] = MonitorInfo.all(),
+    package init(config: Config, monitors: [MonitorInfo] = MonitorInfo.all(),
          clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent,
          uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
          deadlines: DeadlineScheduler = .mainLoop,
@@ -346,7 +358,7 @@ final class Engine {
         }
     }
 
-    static func shouldDeferReconcile(
+    package static func shouldDeferReconcile(
         lastInputActivityAt: CFAbsoluteTime?,
         pendingFrameWrites: Bool
     ) -> Bool {
@@ -405,7 +417,7 @@ final class Engine {
     /// reports from inside cancel finds nothing live. With `settle` the kernel runs each
     /// operation's handling at once, so nothing waits for the provider; shutdown passes
     /// false because it restores every window anyway.
-    func stopTransitions(on monitor: MonitorId? = nil, except windows: Set<WindowId> = [], settle: Bool = true) {
+    package func stopTransitions(on monitor: MonitorId? = nil, except windows: Set<WindowId> = [], settle: Bool = true) {
         for operation in publicationCoordinator.live(on: monitor).map(\.operation) {
             if settle {
                 transitionEnded(operation, .cancelled)
@@ -440,7 +452,7 @@ final class Engine {
 
     /// Asks the owner of the region what its windows take when the daemon stops. The daemon
     /// asks before it stops the plugins; `shutdownRestore()` restores from the answer.
-    func captureRegionRestoration() {
+    package func captureRegionRestoration() {
         regionRestoration = restoredRegion()
     }
 
@@ -543,7 +555,7 @@ final class Engine {
         )
     }
 
-    static func alignBoxPreservingSize(_ box: Box) -> Box {
+    package static func alignBoxPreservingSize(_ box: Box) -> Box {
         Box(
             x: box.x.rounded(),
             y: box.y.rounded(),
@@ -557,7 +569,7 @@ final class Engine {
         let parked: Set<WindowId>
     }
 
-    func resolveTargetBoxes(
+    package func resolveTargetBoxes(
         monitor: MonitorInfo,
         workspaceIndex: Int,
         pinViewport: Bool = false
@@ -662,17 +674,17 @@ final class Engine {
         return resolveTargetBoxes(monitor: monitor, workspaceIndex: workspaceIndex)[id]
     }
 
-    struct DropPlanContext {
-        let targets: [WindowId: Box]
-        let dropArea: Box
-        let viewport: Double
+    package struct DropPlanContext {
+        package let targets: [WindowId: Box]
+        package let dropArea: Box
+        package let viewport: Double
 
-        func contentPoint(_ screen: Point) -> Point {
+        package func contentPoint(_ screen: Point) -> Point {
             Point(x: screen.x + viewport, y: screen.y)
         }
     }
 
-    func dropPlanContext(
+    package func dropPlanContext(
         monitor: MonitorInfo,
         workspaceIndex: Int,
         pinViewport: Bool = false
@@ -699,14 +711,14 @@ final class Engine {
         )
     }
 
-    func relayoutAll(animated: Bool) {
+    package func relayoutAll(animated: Bool) {
         for monitor in store.monitors {
             relayout(monitor: monitor, animated: animated)
         }
         refreshCaptureWanted()
     }
 
-    func relayout(monitor: MonitorInfo, animated: Bool, snap: Set<WindowId> = [], opening: Set<WindowId> = []) {
+    package func relayout(monitor: MonitorInfo, animated: Bool, snap: Set<WindowId> = [], opening: Set<WindowId> = []) {
         let index = store.activeWorkspaceIndex(for: monitor.id)
         healModel(monitorID: monitor.id, workspaceIndex: index)
         selectFocusedPage(monitor: monitor, workspaceIndex: index)
@@ -715,7 +727,7 @@ final class Engine {
         raiseReservedRegionAboveSolitaryPin()
     }
 
-    func forgetWindowRecord(_ id: WindowId) {
+    package func forgetWindowRecord(_ id: WindowId) {
         let pid = catalog.records[id]?.pid
         catalog.forget(id)
         gaveUpWrites.remove(id)
@@ -737,11 +749,11 @@ final class Engine {
 
     /// Whether `id` belongs to the region's owner or to a plugin's floating claim: the windows
     /// the kernel's placement, recovery and adoption leave alone.
-    func isOwned(_ id: WindowId) -> Bool {
+    package func isOwned(_ id: WindowId) -> Bool {
         region.regionWindow(id) || catalog.floatingWindowIDs.contains(id)
     }
 
-    func forgetWindow(_ id: WindowId) {
+    package func forgetWindow(_ id: WindowId) {
         region.windowForgotten(id)
         endRegionHold(id)
         deferred.adoptions.removeAll { $0 == id }
@@ -753,7 +765,7 @@ final class Engine {
         removeWindow(id: id)
     }
 
-    func removeWindow(id: WindowId) {
+    package func removeWindow(id: WindowId) {
         if let location = tiledAssignment(of: id),
             let context = workspaceContext(monitorID: location.monitor, index: location.index)
         {
@@ -876,7 +888,7 @@ final class Engine {
         relayoutAll(animated: false)
     }
 
-    func workspaceContext(
+    package func workspaceContext(
         monitorID: MonitorId,
         index: Int
     ) -> (monitor: MonitorInfo, workspace: Workspace)? {
@@ -886,15 +898,15 @@ final class Engine {
         return (monitor, store.workspaces(for: monitorID)[index])
     }
 
-    enum DragGate {
-        static let minimumAge: CFAbsoluteTime = 0.65
+    package enum DragGate {
+        package static let minimumAge: CFAbsoluteTime = 0.65
     }
 
-    var readPointerLocation: (() -> Point?)?
-    var readFrontmostPid: (() -> pid_t?)?
-    var readTitle: (AXUIElement, String) -> String? = AXKernel.stringValue
+    package var readPointerLocation: (() -> Point?)?
+    package var readFrontmostPid: (() -> pid_t?)?
+    package var readTitle: (AXUIElement, String) -> String? = AXKernel.stringValue
 
-    func currentFrontmostPid() -> pid_t? {
+    package func currentFrontmostPid() -> pid_t? {
         if let readFrontmostPid { return readFrontmostPid() }
         return NSWorkspace.shared.frontmostApplication?.processIdentifier
     }
@@ -904,12 +916,12 @@ final class Engine {
     /// window server sixty times a second.
     private(set) var pointerLocationSeen: Point?
 
-    func notePointerEvent(_ point: Point) {
+    package func notePointerEvent(_ point: Point) {
         pointerLocationSeen = point
         noteDecoration(.changed)
     }
 
-    func pointerLocation() -> Point? {
+    package func pointerLocation() -> Point? {
         if let readPointerLocation { return readPointerLocation() }
         let location = NSEvent.mouseLocation
         guard let primary = NSScreen.screens.first else { return nil }

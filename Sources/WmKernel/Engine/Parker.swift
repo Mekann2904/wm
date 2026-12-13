@@ -1,6 +1,6 @@
 import Foundation
 import WmCore
-struct Parker {
+package struct Parker {
     public init() {}
 
     public func parkedFrame(

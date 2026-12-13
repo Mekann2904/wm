@@ -532,7 +532,7 @@ def self_test():
         os.makedirs(os.path.join(root, "Sources", "WmExtra"))
         os.makedirs(os.path.join(root, "tools"))
         write_text(os.path.join(root, "Sources", "WmExtra", "Widget.swift"), "enum Widget {}\n")
-        write_text(os.path.join(root, layout.MODULE_TABLE), "name\tpath\tdepends\tflags\twhen\nWmCore\tSources/WmCore\t-\ttesting public\talways\n"
+        write_text(os.path.join(root, layout.MODULE_TABLE), "name\tpath\tdepends\tflags\twhen\nWmCore\tSources/WmCore\t-\tpublic\talways\n"
                     "WmExtra\tSources/WmExtra\tWmCore\tpublic\talways\n")
         layout._module_cache.pop(root, None)
         checks.append(structure(read(os.path.join(root, FILES)), root)[1] == ["WmExtra/Widget.swift"])

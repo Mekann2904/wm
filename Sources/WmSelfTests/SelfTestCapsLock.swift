@@ -1,7 +1,7 @@
-@testable import WmCore
 import CoreGraphics
 import Foundation
-@testable import WmKernel
+import WmCore
+import WmKernel
 
 extension SelfTest {
     mutating func capsLockKeyPolicy() {

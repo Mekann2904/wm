@@ -1,14 +1,14 @@
 import Foundation
 import WmCore
 
-final class StateWriter {
+package final class StateWriter {
     private let queue = DispatchQueue(label: "wm.state-writer", qos: .utility)
     private let lock = NSLock()
     private var pending: StatePersistence.Snapshot?
     private var lastWritten: StatePersistence.Snapshot?
     private let save: (StatePersistence.Snapshot) -> Bool
 
-    init(save: @escaping (StatePersistence.Snapshot) -> Bool = { StatePersistence.save($0) }) {
+    package init(save: @escaping (StatePersistence.Snapshot) -> Bool = { StatePersistence.save($0) }) {
         self.save = save
     }
 
@@ -27,7 +27,7 @@ final class StateWriter {
         return ok
     }
 
-    func enqueue(_ snapshot: StatePersistence.Snapshot) {
+    package func enqueue(_ snapshot: StatePersistence.Snapshot) {
         lock.lock()
         if pending == nil, lastWritten == snapshot {
             lock.unlock()
@@ -41,7 +41,7 @@ final class StateWriter {
     }
 
     @discardableResult
-    func flushNow(_ snapshot: StatePersistence.Snapshot) -> Bool {
+    package func flushNow(_ snapshot: StatePersistence.Snapshot) -> Bool {
         lock.lock()
         pending = nil
         lock.unlock()
@@ -272,7 +272,7 @@ extension Engine {
         stateWriter.enqueue(snapshotForPersistence())
     }
 
-    func persistStateNow() {
+    package func persistStateNow() {
         _ = commit(.applied, at: .persistence)
         guard !SessionSight.blind, !catalog.lastScanFailed,
             !suspendedDisplays.hasUnknownTopology
@@ -285,7 +285,7 @@ extension Engine {
     }
 
     @discardableResult
-    func restoreOrRebuild() -> Bool {
+    package func restoreOrRebuild() -> Bool {
         if let snapshot = StatePersistence.load() {
             if restore(from: snapshot) {
                 return true
@@ -297,7 +297,7 @@ extension Engine {
         return false
     }
 
-    static func restorePlan(
+    package static func restorePlan(
         monitor: StatePersistence.MonitorSnapshot,
         sighted: Bool,
         awaitingAX: Set<WindowId> = [],
@@ -359,7 +359,7 @@ extension Engine {
         return (workspaces, pinned, deferredModes)
     }
 
-    func restorationMonitor(for saved: StatePersistence.MonitorSnapshot) -> MonitorInfo? {
+    package func restorationMonitor(for saved: StatePersistence.MonitorSnapshot) -> MonitorInfo? {
         let monitor: MonitorInfo?
         if let uuid = saved.displayUUID.flatMap({ UUID(uuidString: $0)?.uuidString }) {
             monitor = store.monitors.first { $0.uuid.flatMap { UUID(uuidString: $0)?.uuidString } == uuid }
@@ -485,7 +485,7 @@ extension Engine {
     }
 
     @discardableResult
-    func restore(from snapshot: StatePersistence.Snapshot) -> Bool {
+    package func restore(from snapshot: StatePersistence.Snapshot) -> Bool {
         if let reason = StatePersistence.rejection(of: snapshot) {
             Trace.log("restore rejected: \(reason)")
             return false

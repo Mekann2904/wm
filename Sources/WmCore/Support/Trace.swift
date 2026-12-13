@@ -1,14 +1,22 @@
 import Foundation
 
 public enum Trace {
-    struct Destination {
+    package struct Destination {
         var directory: String
-        var byteCap: Int = 8 << 20
-        var generations: Int = 3
+        package var byteCap: Int = 8 << 20
+        package var generations: Int = 3
         var isFixture: Bool = false
         var markerPath: String { directory + "/trace.enabled" }
-        var logPath: String { directory + "/trace.log" }
-        func generationPath(_ index: Int) -> String {
+        package var logPath: String { directory + "/trace.log" }
+
+        package init(directory: String, byteCap: Int = 8 << 20, generations: Int = 3, isFixture: Bool = false) {
+            self.directory = directory
+            self.byteCap = byteCap
+            self.generations = generations
+            self.isFixture = isFixture
+        }
+
+        package func generationPath(_ index: Int) -> String {
             index == 0 ? logPath : "\(logPath).\(index)"
         }
     }
@@ -16,7 +24,7 @@ public enum Trace {
     private static let live = Destination(
         directory: NSHomeDirectory() + "/Library/Application Support/mac-overflow-overview"
     )
-    static var destinationOverride: Destination? {
+    package static var destinationOverride: Destination? {
         didSet { rotationBlocked = false }
     }
     private static var destination: Destination { destinationOverride ?? live }

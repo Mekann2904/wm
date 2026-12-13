@@ -1,15 +1,16 @@
 import Foundation
 import WmCore
 
-final class PluginHolds {
+package final class PluginHolds {
+    package init() {}
     struct Entry {
-        let owner: String
+        package let owner: String
         let spec: PluginHoldSpec
     }
 
     private var entry: Entry?
 
-    @discardableResult func add(_ spec: PluginHoldSpec, owner: String) -> Bool {
+    @discardableResult package func add(_ spec: PluginHoldSpec, owner: String) -> Bool {
         if let first = entry {
             refusePluginRegistration(
                 "plugin \(owner): hold \(KeyNames.name(of: spec.keyCode)) refused: plugin \(first.owner) "
@@ -28,7 +29,7 @@ final class PluginHolds {
         return true
     }
 
-    var spec: PluginHoldSpec? {
+    package var spec: PluginHoldSpec? {
         entry?.spec
     }
 }

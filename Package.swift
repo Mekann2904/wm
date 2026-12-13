@@ -73,12 +73,9 @@ let package = Package(
         .executable(name: "wm-diagnostics", targets: ["wm-diagnostics"]),
     ],
     targets: [
-        .target(
-            name: "WmCore",
-            swiftSettings: [.unsafeFlags(["-enable-testing"])]
-        ),
-        .target(name: "WmKernel", dependencies: ["WmCore"], swiftSettings: [.unsafeFlags(["-enable-testing"])]),
-        .target(name: "WmWidgets", dependencies: ["WmCore"], swiftSettings: [.unsafeFlags(["-enable-testing"])]),
+        .target(name: "WmCore"),
+        .target(name: "WmKernel", dependencies: ["WmCore"]),
+        .target(name: "WmWidgets", dependencies: ["WmCore"]),
         .target(name: "WmSelfTests", dependencies: ["WmCore", "WmWidgets", "WmKernel"]),
         .executableTarget(
             name: "WmCLI",

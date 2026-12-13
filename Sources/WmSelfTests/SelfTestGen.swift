@@ -1,5 +1,5 @@
-@testable import WmCore
 import Foundation
+import WmCore
 
 struct SplitMix64: RandomNumberGenerator {
     private var state: UInt64

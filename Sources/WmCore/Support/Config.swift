@@ -164,7 +164,7 @@ public struct Config: Equatable {
         key("capture", "idle-frame-interval-ms", \Config.captureIdleFrameIntervalMs, doubleValue),
     ]
 
-    static let coreSections: Set<String> = Set(schema.map(\.section))
+    package static let coreSections: Set<String> = Set(schema.map(\.section))
 
     /// The older name of a plugin's section: a file may write `[panel]` for `[plugin.panel]` and
     /// `[panel.<table>]` for a table under it. It counts only while the plugin is linked; without
@@ -327,7 +327,7 @@ public struct Config: Equatable {
 
     /// The longest animation a key may ask for, in milliseconds. The kernel's latency policy
     /// holds the same bound; the kit's latency suite holds the two equal.
-    static let maximumAnimationDurationMs: Double = 100
+    package static let maximumAnimationDurationMs: Double = 100
 
     private mutating func validate(_ lines: [String: [String: Int]]) -> [ConfigIssue] {
         var issues: [ConfigIssue] = []

@@ -6,17 +6,17 @@ func refusePluginRegistration(_ message: String) {
     FileHandle.standardError.write(Data("[wm] \(message)\n".utf8))
 }
 
-protocol InputExtensionClaiming: AnyObject {
+package protocol InputExtensionClaiming: AnyObject {
     func claim(inputExtension: any InputExtension) -> Bool
     @discardableResult func release(inputExtension: any InputExtension) -> Bool
 }
 
 /// One plugin's host: every registration it makes is the daemon's to end.
-final class PluginHostHandle: PluginHost {
+package final class PluginHostHandle: PluginHost {
     private let engine: Engine
     private let owner: String
     private var decorations: WindowDecorationObserver?
-    private(set) var layoutOverride: (any LayoutOverride)?
+    package private(set) var layoutOverride: (any LayoutOverride)?
     private var layout: (any LayoutExtension)?
     private var input: (any InputExtension)?
     private var transitions: (any TransitionExtension)?
@@ -28,7 +28,7 @@ final class PluginHostHandle: PluginHost {
     /// True once `resign()` ran: the host registers nothing from then on.
     private(set) var isResigned = false
 
-    init(engine: Engine, owner: String) {
+    package init(engine: Engine, owner: String) {
         self.engine = engine
         self.owner = owner
     }
@@ -37,7 +37,7 @@ final class PluginHostHandle: PluginHost {
     /// transitions revoked first), its chords, taps, hold and layout override with its pins,
     /// its drop observation, its decoration port and its floating claims. The daemon calls it
     /// after `stop()`; from then on the host answers false to every registration.
-    func resign() {
+    package func resign() {
         guard !isResigned else { return }
         isResigned = true
         if let transitions { engine.release(transitionExtension: transitions) }
@@ -68,30 +68,30 @@ final class PluginHostHandle: PluginHost {
         return body()
     }
 
-    var monitors: [MonitorInfo] {
+    package var monitors: [MonitorInfo] {
         engine.store.monitors
     }
 
-    var windowDecorations: any WindowDecorationObservation {
+    package var windowDecorations: any WindowDecorationObservation {
         if let decorations { return decorations }
         let port = WindowDecorationObserver(engine: engine)
         decorations = port
         return port
     }
 
-    var focusedWindowID: WindowId? {
+    package var focusedWindowID: WindowId? {
         engine.focusedWindowID
     }
 
-    var records: [WindowId: WindowRecord] {
+    package var records: [WindowId: WindowRecord] {
         engine.catalog.records
     }
 
-    func workspaces(for monitor: MonitorId) -> [Workspace] {
+    package func workspaces(for monitor: MonitorId) -> [Workspace] {
         engine.store.workspaces(for: monitor)
     }
 
-    func claim(layoutExtension entry: any LayoutExtension) -> Bool {
+    package func claim(layoutExtension entry: any LayoutExtension) -> Bool {
         register(false) {
             guard engine.claim(layoutExtension: entry) else { return false }
             layout = entry
@@ -99,7 +99,7 @@ final class PluginHostHandle: PluginHost {
         }
     }
 
-    func claim(inputExtension entry: any InputExtension) -> Bool {
+    package func claim(inputExtension entry: any InputExtension) -> Bool {
         register(false) {
             guard engine.claim(inputExtension: entry) else { return false }
             input = entry
@@ -107,7 +107,7 @@ final class PluginHostHandle: PluginHost {
         }
     }
 
-    func claim(transitionExtension entry: any TransitionExtension) -> Bool {
+    package func claim(transitionExtension entry: any TransitionExtension) -> Bool {
         register(false) {
             guard engine.claim(transitionExtension: entry) else { return false }
             transitions = entry
@@ -115,7 +115,7 @@ final class PluginHostHandle: PluginHost {
         }
     }
 
-    func claim(overview outlet: any OverviewPresenting) -> (any OverviewSource)? {
+    package func claim(overview outlet: any OverviewPresenting) -> (any OverviewSource)? {
         register(nil) {
             guard let source = engine.claim(overview: outlet) else { return nil }
             self.outlet = outlet
@@ -123,7 +123,7 @@ final class PluginHostHandle: PluginHost {
         }
     }
 
-    func claim<Owner: RegionExtension>(region make: (any RegionSource) -> Owner) -> Owner? {
+    package func claim<Owner: RegionExtension>(region make: (any RegionSource) -> Owner) -> Owner? {
         register(nil) {
             guard let owner = engine.claim(region: make) else { return nil }
             region = owner
@@ -131,7 +131,7 @@ final class PluginHostHandle: PluginHost {
         }
     }
 
-    func claim(region owner: any RegionExtension) -> (any RegionSource)? {
+    package func claim(region owner: any RegionExtension) -> (any RegionSource)? {
         register(nil) {
             guard let source = engine.claim(region: owner) else { return nil }
             region = owner
@@ -139,7 +139,7 @@ final class PluginHostHandle: PluginHost {
         }
     }
 
-    @discardableResult func add(layoutOverride provider: any LayoutOverride) -> Bool {
+    @discardableResult package func add(layoutOverride provider: any LayoutOverride) -> Bool {
         register(false) {
             guard engine.add(layoutOverride: provider) else { return false }
             layoutOverride = provider
@@ -147,23 +147,23 @@ final class PluginHostHandle: PluginHost {
         }
     }
 
-    func layoutPin(monitor: MonitorId, workspaceIndex: Int) -> LayoutPin? {
+    package func layoutPin(monitor: MonitorId, workspaceIndex: Int) -> LayoutPin? {
         engine.layoutPin(monitor: monitor, workspaceIndex: workspaceIndex)
     }
 
-    @discardableResult func setLayoutPinFill(_ action: FillAction, monitor: MonitorId, workspaceIndex: Int) -> Bool {
+    @discardableResult package func setLayoutPinFill(_ action: FillAction, monitor: MonitorId, workspaceIndex: Int) -> Bool {
         engine.setLayoutPinFill(action, monitor: monitor, workspaceIndex: workspaceIndex)
     }
 
-    @discardableResult func displaceLayoutPins(monitor: MonitorId, workspaceIndex: Int) -> Bool {
+    @discardableResult package func displaceLayoutPins(monitor: MonitorId, workspaceIndex: Int) -> Bool {
         engine.releaseLayoutPins(monitor: monitor, workspaceIndex: workspaceIndex, except: layoutOverride)
     }
 
-    @discardableResult func releaseLayoutPins(monitor: MonitorId, workspaceIndex: Int) -> Bool {
+    @discardableResult package func releaseLayoutPins(monitor: MonitorId, workspaceIndex: Int) -> Bool {
         engine.releaseLayoutPins(monitor: monitor, workspaceIndex: workspaceIndex)
     }
 
-    func assignment(of window: WindowId) -> (monitor: MonitorId, index: Int)? {
+    package func assignment(of window: WindowId) -> (monitor: MonitorId, index: Int)? {
         guard let location = engine.assignment(of: window),
             let context = engine.workspaceContext(
                 monitorID: location.monitor, index: location.index),
@@ -172,33 +172,33 @@ final class PluginHostHandle: PluginHost {
         return location
     }
 
-    func spaceID(for monitor: MonitorId) -> Int? {
+    package func spaceID(for monitor: MonitorId) -> Int? {
         engine.spaceOfDisplay[monitor] ?? (engine.store.monitors.count == 1 ? engine.activeSpaceID : nil)
     }
 
-    func alignInputFocusToPointer() {
+    package func alignInputFocusToPointer() {
         engine.alignInputFocusToPointer()
     }
 
-    func pointerLocation() -> Point? {
+    package func pointerLocation() -> Point? {
         engine.pointerLocation()
     }
 
-    func relayout(monitor: MonitorId) {
+    package func relayout(monitor: MonitorId) {
         guard let info = engine.store.monitor(with: monitor) else { return }
         engine.noteInput(on: monitor)
         engine.relayout(monitor: info, animated: engine.transitionsAnimate)
     }
 
-    @discardableResult func requestFocus(_ window: WindowId) -> Bool {
+    @discardableResult package func requestFocus(_ window: WindowId) -> Bool {
         engine.requestFocus(window).didApply
     }
 
-    func reservedRegionMonitor(window: WindowId?, at point: Point?) -> MonitorId? {
+    package func reservedRegionMonitor(window: WindowId?, at point: Point?) -> MonitorId? {
         engine.region.regionMonitor(window: window, at: point)
     }
 
-    func setReservedRegionFill(_ action: FillAction, on monitor: MonitorId) {
+    package func setReservedRegionFill(_ action: FillAction, on monitor: MonitorId) {
         let fill: RegionFill = switch action {
         case .on: .on
         case .off: .off
@@ -207,19 +207,19 @@ final class PluginHostHandle: PluginHost {
         engine.region.setRegionFill(fill, on: monitor)
     }
 
-    @discardableResult func add(chord: PluginChordSpec) -> Bool {
+    @discardableResult package func add(chord: PluginChordSpec) -> Bool {
         register(false) { engine.add(chord: chord) }
     }
 
-    @discardableResult func add(optionTap: PluginTapSpec) -> Bool {
+    @discardableResult package func add(optionTap: PluginTapSpec) -> Bool {
         register(false) { engine.add(optionTap: optionTap) }
     }
 
-    @discardableResult func add(hold: PluginHoldSpec) -> Bool {
+    @discardableResult package func add(hold: PluginHoldSpec) -> Bool {
         register(false) { engine.add(hold: hold) }
     }
 
-    func parkFrame(
+    package func parkFrame(
         windowSize: (width: Double, height: Double),
         monitor: MonitorInfo,
         corner: ParkCorner?
@@ -227,34 +227,34 @@ final class PluginHostHandle: PluginHost {
         engine.parkFrame(windowSize: windowSize, monitor: monitor, corner: corner)
     }
 
-    func focusedMonitor() -> MonitorId? {
+    package func focusedMonitor() -> MonitorId? {
         engine.store.monitors.isEmpty ? nil : engine.focusedMonitorID()
     }
 
-    func activeWorkspaceIndex(for monitor: MonitorId) -> Int? {
+    package func activeWorkspaceIndex(for monitor: MonitorId) -> Int? {
         let index = engine.store.activeWorkspaceIndex(for: monitor)
         return engine.store.workspaces(for: monitor).indices.contains(index) ? index : nil
     }
 
-    @discardableResult func releaseSolitaryLayoutPins() -> Bool {
+    @discardableResult package func releaseSolitaryLayoutPins() -> Bool {
         engine.releaseSolitaryPins()
     }
 
-    func dismissReservedRegion(on monitor: MonitorId) {
+    package func dismissReservedRegion(on monitor: MonitorId) {
         engine.region.dismissRegion(on: monitor)
     }
 
-    func isPanelWindow(_ id: WindowId) -> Bool {
+    package func isPanelWindow(_ id: WindowId) -> Bool {
         engine.region.regionWindow(id)
     }
 
-    func desktopImage(for screen: NSScreen) -> CGImage? {
+    package func desktopImage(for screen: NSScreen) -> CGImage? {
         guard let request = engine.wallpaperCache.request(for: screen) else { return nil }
         return engine.wallpaperCache.image(for: request)
     }
 
     /// One observation per plugin: a new one ends the previous.
-    @discardableResult func observeDropTargets(_ body: @escaping (DropTarget?) -> Void) -> DropObservation {
+    @discardableResult package func observeDropTargets(_ body: @escaping (DropTarget?) -> Void) -> DropObservation {
         dropObservation?.end()
         guard !isResigned else {
             refusePluginRegistration("plugin \(owner) registers nothing after it stopped")
@@ -271,7 +271,7 @@ final class PluginHostHandle: PluginHost {
         return observation
     }
 
-    func claimFloatingWindow(_ id: WindowId) -> OwnedWindow? {
+    package func claimFloatingWindow(_ id: WindowId) -> OwnedWindow? {
         register(nil) {
             guard transitions == nil else {
                 refusePluginRegistration(
@@ -301,12 +301,12 @@ final class PluginHostHandle: PluginHost {
         }
     }
 
-    func releaseFloatingWindow(_ id: WindowId) {
+    package func releaseFloatingWindow(_ id: WindowId) {
         owned.removeValue(forKey: id)?.end()
         engine.releaseFloatingWindow(id, owner: owner)
     }
 
-    func setOverlayRetreat(on: Bool, monitorID: MonitorId) {
+    package func setOverlayRetreat(on: Bool, monitorID: MonitorId) {
         engine.setOverlayRetreat(on: on, monitorID: monitorID)
     }
 }
@@ -338,7 +338,7 @@ extension Engine {
     }
 
     /// Ends the claim of `entry` while it is the owner.
-    func release(layoutExtension entry: any LayoutExtension) {
+    package func release(layoutExtension entry: any LayoutExtension) {
         if layoutExtension === entry { layoutExtension = nil }
     }
 
@@ -365,7 +365,7 @@ extension Engine {
 
     /// Ends the claim of `entry`: the operations still live are revoked without their
     /// handling, then the extension is the next claimant's to take.
-    func release(transitionExtension entry: any TransitionExtension) {
+    package func release(transitionExtension entry: any TransitionExtension) {
         guard transitionExtension === entry else { return }
         dropTransitions(on: nil, except: [])
         transitionExtension = nil
@@ -404,7 +404,7 @@ extension Engine {
 
     /// Ends the claim of `owner` while it is the owner: the region is vacant from now on and
     /// the layout composes no reservation.
-    func release(region owner: any RegionExtension) {
+    package func release(region owner: any RegionExtension) {
         guard regionAsks.owner === owner else { return }
         changes.endRegionRestores()
         regionAsks.install(VacantRegion())
@@ -421,7 +421,7 @@ extension Engine {
         return true
     }
 
-    func serving<T>(_ owner: String, _ body: () throws -> T) rethrows -> T {
+    package func serving<T>(_ owner: String, _ body: () throws -> T) rethrows -> T {
         let previous = pluginBeingServed
         pluginBeingServed = owner
         defer { pluginBeingServed = previous }
@@ -459,7 +459,7 @@ extension Engine {
         return holds.add(hold, owner: owner)
     }
 
-    @discardableResult func claimFloatingWindow(_ id: WindowId, owner: String) -> Bool {
+    @discardableResult package func claimFloatingWindow(_ id: WindowId, owner: String) -> Bool {
         guard !owner.isEmpty else {
             refusePluginRegistration("floating window \(id) refused: a claim is made under a plugin's name")
             return false
@@ -468,7 +468,7 @@ extension Engine {
         return true
     }
 
-    func releaseFloatingWindow(_ id: WindowId, owner: String) {
+    package func releaseFloatingWindow(_ id: WindowId, owner: String) {
         catalog.releaseFloating(id, owner: owner)
     }
 
@@ -477,7 +477,7 @@ extension Engine {
         catalog.releaseFloating(owner: owner)
     }
 
-    func isFloatingWindow(_ id: WindowId) -> Bool {
+    package func isFloatingWindow(_ id: WindowId) -> Bool {
         catalog.floatingWindowIDs.contains(id)
     }
 

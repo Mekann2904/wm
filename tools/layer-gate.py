@@ -238,7 +238,7 @@ def package_targets(root, plugins=()):
         if not name or not IDENTIFIER.fullmatch(name.group(1)):
             continue  # a target Package.swift computes from plugins/ is added below
         targets.append({"name": name.group(1), "path": path.group(1) if path else os.path.join(layout.SOURCES, name.group(1)),
-                        "kind": match.group(1),
+                        "kind": match.group(1), "testing": "-enable-testing" in body,
                         "exclude": listed("exclude", body), "dependencies": listed("dependencies", body)})
     if not targets:
         raise SystemExit("no target found in the Package.swift under %s" % root)
@@ -312,14 +312,18 @@ def compile_sil(root, scratch, plugins=()):
     identity = ["-package-name", package_name(root)]
     for index, target in enumerate(order):
         files = target_files(root, target)
+        # A plugin's product is compiled for testing, for its suite; no in-tree module is.
+        testing = [] if target["path"].startswith(layout.SOURCES + "/") else ["-enable-testing"]
         if index < len(order) - 1:
-            swiftc(["swiftc", "-enable-testing", "-parse-as-library", "-module-name", target["name"], "-swift-version", "5"] + identity + [
-                    "-I", scratch, "-emit-module", "-emit-module-path",
-                    os.path.join(scratch, target["name"] + ".swiftmodule")] + files,
+            swiftc(["swiftc"] + testing
+                   + ["-parse-as-library", "-module-name", target["name"], "-swift-version", "5"] + identity
+                   + ["-I", scratch, "-emit-module", "-emit-module-path",
+                      os.path.join(scratch, target["name"] + ".swiftmodule")] + files,
                    os.path.join(scratch, target["name"] + "-module.log"))
         output = os.path.join(scratch, target["name"] + ".sil")
-        swiftc(["swiftc", "-enable-testing", "-emit-sil", "-wmo", "-parse-as-library", "-module-name", target["name"],
-                "-swift-version", "5"] + identity + ["-I", scratch, "-o", output] + files,
+        swiftc(["swiftc"] + testing
+               + ["-emit-sil", "-wmo", "-parse-as-library", "-module-name", target["name"], "-swift-version", "5"]
+               + identity + ["-I", scratch, "-o", output] + files,
                os.path.join(scratch, target["name"] + "-sil.log"))
         with open(output, encoding="utf-8") as handle:
             texts.append(handle.read())
@@ -729,8 +733,8 @@ def self_test(scratch):
     check.append([(t["name"], t["path"]) for t in package_targets(elsewhere)] == [("Thing", "Sources/Thing")])
     widgets = os.path.join(scratch, "widgets")
     for name, text in [("Package.swift", '.target(name: "Thing")\n'),
-                       ("tools/targets.tsv", "name\tpath\tdepends\tflags\twhen\nWmCore\tSources/WmCore\t-\ttesting public\talways\n"
-                        "WmWidgets\tSources/WmWidgets\tWmCore\ttesting public optional\talways\n"),
+                       ("tools/targets.tsv", "name\tpath\tdepends\tflags\twhen\nWmCore\tSources/WmCore\t-\tpublic\talways\n"
+                        "WmWidgets\tSources/WmWidgets\tWmCore\tpublic optional\talways\n"),
                        ("plugins/Alpha/Plugin.swift", "import WmCore\nimport WmWidgets\nenum Alpha {}\n"),
                        ("plugins/Alpha/Tests/T.swift", "import WmSelfTests\nimport WmWidgets\nfinal class AlphaTests {}\n"),
                        ("plugins/Beta/Plugin.swift", "import WmCore\nenum Beta {}\n")]:

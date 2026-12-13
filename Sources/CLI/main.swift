@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
-@testable import WmCore
-@testable import WmKernel
+import WmCore
+import WmKernel
 
 /// The configuration without `--config PATH`: the file a package's wrapper names in
 /// `WM_CONFIG`, else the file of the home directory. `--config PATH` at the front wins.

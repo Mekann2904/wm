@@ -8,7 +8,7 @@ extension Engine {
         case left, right, up, down
     }
 
-    func acknowledgeFocusReport(
+    package func acknowledgeFocusReport(
         _ id: WindowId,
         acknowledgeWorkspace: Bool,
         reveal: Bool
@@ -54,7 +54,7 @@ extension Engine {
     }
 
     @discardableResult
-    func focusWindow(
+    package func focusWindow(
         at point: Point,
         surfaces: () -> [AXKernel.ScreenSurface],
         frontmostPid: (() -> pid_t?)? = nil
@@ -177,8 +177,8 @@ extension Engine {
         mutating func reset() { logged = [:] }
     }
 
-    enum EngineFocusSupport {
-        struct FollowMouseKey: Equatable {
+    package enum EngineFocusSupport {
+        package struct FollowMouseKey: Equatable {
             var monitor: MonitorId
             var layoutGeneration: UInt
             var frameEvidence: UInt
@@ -198,12 +198,12 @@ extension Engine {
             return targetPid != frontmostPid
         }
 
-        struct FollowMouseContext {
+        package struct FollowMouseContext {
             let floating: [(id: WindowId, frame: Box)]
-            let boxes: [(id: WindowId, box: Box)]
+            package let boxes: [(id: WindowId, box: Box)]
         }
 
-        static func followMouseContext(
+        package static func followMouseContext(
             columns: [[WindowId]],
             layoutBoxes: [WindowId: Box],
             tilingArea: Box,
@@ -289,7 +289,7 @@ extension Engine {
         return store.monitors.first?.id ?? 0
     }
 
-    func inputMonitorID() -> MonitorId {
+    package func inputMonitorID() -> MonitorId {
         if let point = pointerLocation(),
             let monitor = store.monitor(at: point, inFrame: true),
             !suspendedDisplays.contains(monitor.id)
@@ -343,7 +343,7 @@ extension Engine {
     }
 
     @discardableResult
-    func requestFocus(_ id: WindowId) -> MutationOutcome {
+    package func requestFocus(_ id: WindowId) -> MutationOutcome {
         validateTopologyBeforeMutation()
         let requestedLocation = assignment(of: id)
         let target = requestedLocation.flatMap { location in
@@ -407,7 +407,7 @@ extension Engine {
         return .unchanged
     }
 
-    func ringHoverTarget(at point: Point?) -> WindowId? {
+    package func ringHoverTarget(at point: Point?) -> WindowId? {
         guard let point else { return nil }
         if let id = region.regionHoverTarget(at: point) { return id }
         guard let monitor = store.monitor(at: point) else { return nil }
@@ -441,7 +441,7 @@ extension Engine {
             }
     }
 
-    static func followMouseBlocked(
+    package static func followMouseBlocked(
         point: Point,
         target: WindowId,
         surfaces: [AXKernel.ScreenSurface],
@@ -457,7 +457,7 @@ extension Engine {
         return false
     }
 
-    static func window(
+    package static func window(
         at point: Point,
         floating: [(id: WindowId, frame: Box)],
         boxes: [WindowId: Box]
@@ -471,7 +471,7 @@ extension Engine {
         return nil
     }
 
-    static func window(at point: Point, context: EngineFocusSupport.FollowMouseContext) -> WindowId? {
+    package static func window(at point: Point, context: EngineFocusSupport.FollowMouseContext) -> WindowId? {
         for entry in context.floating where entry.frame.contains(point) {
             return entry.id
         }
@@ -481,7 +481,7 @@ extension Engine {
         return nil
     }
 
-    func selectPage(
+    package func selectPage(
         _ page: DisplayedPage?,
         workspace: Workspace,
         monitor: MonitorInfo
@@ -574,7 +574,7 @@ extension Engine {
         relayout(monitor: monitor, animated: transitionsAnimate)
     }
 
-    static func panFocusTarget(
+    package static func panFocusTarget(
         focused: WindowId?,
         visibleOrder: [WindowId],
         pageAnchor: WindowId?,
@@ -590,7 +590,7 @@ extension Engine {
         return anchorOrFirst()
     }
 
-    static func panFocusHandoffNeeded(replacement: WindowId, focused: WindowId?) -> Bool {
+    package static func panFocusHandoffNeeded(replacement: WindowId, focused: WindowId?) -> Bool {
         replacement != focused
     }
 }

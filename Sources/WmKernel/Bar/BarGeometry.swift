@@ -2,8 +2,8 @@ import AppKit
 import Foundation
 import WmCore
 
-enum BarGeometry {
-    static func estimateNotchWidth(
+package enum BarGeometry {
+    package static func estimateNotchWidth(
         screenWidth: Double,
         menuBarBandWindows: [(x: Double, width: Double)]
     ) -> Double {
@@ -27,15 +27,15 @@ enum BarGeometry {
         return max(205.0 * screenWidth / 1512.0, 150)
     }
 
-    static func popupWidth(screenWidth: Double, notchWidth: Double, columns: Int) -> Double {
+    package static func popupWidth(screenWidth: Double, notchWidth: Double, columns: Int) -> Double {
         min(notchWidth * 1.5 * Double(columns), screenWidth)
     }
 
-    static func popupColumnWidth(totalWidth: CGFloat, columns: Int) -> CGFloat {
+    package static func popupColumnWidth(totalWidth: CGFloat, columns: Int) -> CGFloat {
         (totalWidth / CGFloat(columns)).rounded(.down)
     }
 
-    static func popupHeight(bodyExtent: CGFloat, sectionExtents: [CGFloat], titleHeight: CGFloat) -> CGFloat {
+    package static func popupHeight(bodyExtent: CGFloat, sectionExtents: [CGFloat], titleHeight: CGFloat) -> CGFloat {
         if bodyExtent > 0 {
             return titleHeight + bodyExtent
         }
@@ -44,7 +44,7 @@ enum BarGeometry {
         return titleHeight + 14 + shown.reduce(0, +) + 14 * CGFloat(shown.count - 1) + 16
     }
 
-    static func popupColumns(bodyExtent: CGFloat, sectionExtents: [CGFloat], titleHeight: CGFloat) -> Int {
+    package static func popupColumns(bodyExtent: CGFloat, sectionExtents: [CGFloat], titleHeight: CGFloat) -> Int {
         let titleBottom = popupHeight(
             bodyExtent: bodyExtent,
             sectionExtents: sectionExtents,
@@ -54,11 +54,11 @@ enum BarGeometry {
         return (bodyExtent > 0 ? 1 : 0) + (sectionColumn ? 1 : 0)
     }
 
-    static func centerFrame(extent: CGFloat, bounds: NSRect) -> NSRect {
+    package static func centerFrame(extent: CGFloat, bounds: NSRect) -> NSRect {
         NSRect(x: bounds.midX - extent / 2, y: 0, width: extent, height: bounds.height)
     }
 
-    static func leadingFrames(
+    package static func leadingFrames(
         extents: [CGFloat],
         centerMinX: CGFloat?,
         notchLeftEdge: Double?,
@@ -76,7 +76,7 @@ enum BarGeometry {
         }
     }
 
-    static func headingFrames(
+    package static func headingFrames(
         extents: [CGFloat],
         leftColumnWidth: CGFloat,
         titleBottom: CGFloat,
@@ -103,7 +103,7 @@ enum BarGeometry {
         }
     }
 
-    static func sectionFrames(
+    package static func sectionFrames(
         extents: [CGFloat],
         leftColumnWidth: CGFloat,
         titleBottom: CGFloat
@@ -114,11 +114,11 @@ enum BarGeometry {
         }
     }
 
-    static func isNotchedScreen(topInset: Double, deepestScreenTopInset: Double) -> Bool {
+    package static func isNotchedScreen(topInset: Double, deepestScreenTopInset: Double) -> Bool {
         topInset > 0 && topInset >= deepestScreenTopInset
     }
 
-    static func islandBadgePath(in bounds: NSRect) -> CGPath {
+    package static func islandBadgePath(in bounds: NSRect) -> CGPath {
         let path = CGMutablePath()
         path.move(to: CGPoint(x: bounds.minX, y: bounds.maxY))
         path.addLine(to: CGPoint(x: bounds.maxX, y: bounds.maxY))
@@ -138,7 +138,7 @@ enum BarGeometry {
         return path
     }
 
-    static func barFrame(screenFrame: CGRect) -> NSRect {
+    package static func barFrame(screenFrame: CGRect) -> NSRect {
         NSRect(
             x: screenFrame.origin.x,
             y: screenFrame.maxY - MonitorInfo.barHeight,
@@ -148,6 +148,6 @@ enum BarGeometry {
     }
 }
 
-enum PopupBadgeShape {
-    static let bottomRadius: CGFloat = 22
+package enum PopupBadgeShape {
+    package static let bottomRadius: CGFloat = 22
 }

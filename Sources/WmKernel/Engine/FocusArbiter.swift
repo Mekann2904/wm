@@ -1,7 +1,7 @@
 import Foundation
 import WmCore
 
-final class FocusArbiter {
+package final class FocusArbiter {
     static let intentWindow: Double = 3.0
 
     private struct Intent {
@@ -24,7 +24,7 @@ final class FocusArbiter {
     }
     private var closeContext: CloseContext?
 
-    func beginClose(_ id: WindowId) {
+    package func beginClose(_ id: WindowId) {
         guard let location = engine.assignment(of: id),
             let workspace = engine.store.activeWorkspace(for: location.monitor),
             engine.store.activeWorkspaceIndex(for: location.monitor) == location.index else { return }
@@ -66,7 +66,7 @@ final class FocusArbiter {
             engine.focusedWindowID = nil
         }
     }
-    enum Selection {
+    package enum Selection {
         case window(WindowId)
         case application(pid_t)
         case systemPicker
@@ -76,7 +76,7 @@ final class FocusArbiter {
 
     func cancelSelection() { selection = nil }
 
-    func consumeSelection(for id: WindowId) -> Bool {
+    package func consumeSelection(for id: WindowId) -> Bool {
         guard let pending = selection else { return false }
         guard FocusArbiter.recentInteraction(last: pending.at, now: engine.clock()) else {
             selection = nil
@@ -124,7 +124,7 @@ final class FocusArbiter {
         return FocusArbiter.raiseEligible(assignedIndex: location?.index, activeIndex: active)
     }
 
-    static func raiseEligible(assignedIndex: Int?, activeIndex: Int?) -> Bool {
+    package static func raiseEligible(assignedIndex: Int?, activeIndex: Int?) -> Bool {
         guard let assignedIndex, let activeIndex else { return true }
         return assignedIndex == activeIndex
     }
@@ -181,14 +181,14 @@ final class FocusArbiter {
         }
     }
 
-    func shouldSuppressPointerTracking() -> Bool {
+    package func shouldSuppressPointerTracking() -> Bool {
         guard let current = intent else { return false }
         let expired = engine.clock() > current.deadline
         if expired { intent = nil }
         return Self.shouldSuppressPointerTracking(hasIntent: true, expired: expired)
     }
 
-    static func shouldClearIntentAfterReport(
+    package static func shouldClearIntentAfterReport(
         reported: WindowId,
         intentID: WindowId,
         sameApp: Bool?,
@@ -199,11 +199,11 @@ final class FocusArbiter {
         return !sameApp
     }
 
-    static func shouldSuppressPointerTracking(hasIntent: Bool, expired: Bool) -> Bool {
+    package static func shouldSuppressPointerTracking(hasIntent: Bool, expired: Bool) -> Bool {
         hasIntent && !expired
     }
 
-    func noteUserInteraction(selection target: Selection? = nil, on display: MonitorId? = nil) {
+    package func noteUserInteraction(selection target: Selection? = nil, on display: MonitorId? = nil) {
         closeContext = nil
         intent = nil
         repairAttempts = 0
@@ -212,12 +212,12 @@ final class FocusArbiter {
         selection = target.map { ($0, engine.clock()) }
     }
 
-    static func recentInteraction(last: CFAbsoluteTime?, now: CFAbsoluteTime, window: Double = 1.5) -> Bool {
+    package static func recentInteraction(last: CFAbsoluteTime?, now: CFAbsoluteTime, window: Double = 1.5) -> Bool {
         guard let last else { return false }
         return now >= last && now - last <= window
     }
 
-    static func isEchoReport(
+    package static func isEchoReport(
         reported: WindowId,
         intentID: WindowId,
         sameApp: Bool,
@@ -226,7 +226,7 @@ final class FocusArbiter {
         !expired && reported != intentID && sameApp
     }
 
-    static func mayReassertFocus(retries: Int) -> Bool {
+    package static func mayReassertFocus(retries: Int) -> Bool {
         retries > 0
     }
 }

@@ -1,7 +1,7 @@
-@testable import WmCore
 import AppKit
 import Foundation
-@testable import WmKernel
+import WmCore
+import WmKernel
 
 /// The engine's side of a solitary pin: one window takes a frame of its
 /// provider's choosing and every other window parks. Zen is one provider of it.

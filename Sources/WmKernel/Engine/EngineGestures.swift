@@ -2,7 +2,7 @@ import Foundation
 import WmCore
 
 extension Engine {
-    func dragPreview(id: WindowId, at address: WorkspaceAddress) {
+    package func dragPreview(id: WindowId, at address: WorkspaceAddress) {
         let monitorID = address.monitor
         guard let record = catalog.records[id], record.isTiled,
             let workspaceIndex = store.index(ofWorkspace: address.workspaceID, for: monitorID),
@@ -27,7 +27,7 @@ extension Engine {
     }
 
 
-    func applyUserResize(id: WindowId, live: Bool) {
+    package func applyUserResize(id: WindowId, live: Bool) {
         guard let record = catalog.records[id] else { return }
         guard record.isTiled else {
             if !live { saveFloatingFrame(record) }
@@ -154,7 +154,7 @@ extension Engine {
         }
     }
 
-    func dropJudgingPoint(id _: WindowId) -> Point? {
+    package func dropJudgingPoint(id _: WindowId) -> Point? {
         pointerLocation()
     }
 
@@ -221,7 +221,7 @@ extension Engine {
         reportDropTarget(DropTarget(window: id, monitor: monitor.id, slot: screenSlot))
     }
 
-    static func projectedDropViewport(
+    package static func projectedDropViewport(
         planned: WorkspaceState,
         draggedId: WindowId,
         draggedSlot: Box,

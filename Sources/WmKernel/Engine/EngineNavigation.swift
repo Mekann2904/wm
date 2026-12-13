@@ -2,20 +2,20 @@ import Foundation
 import WmCore
 
 extension Engine {
-    enum PanSettle {
+    package enum PanSettle {
         static let isolatedInterval: CFTimeInterval = 0.15
-        static let trailingDelay = InteractionLatencyPolicy.panTrailingDelay
-        static let maxBurstProgress = InteractionLatencyPolicy.panProgressInterval
+        package static let trailingDelay = InteractionLatencyPolicy.panTrailingDelay
+        package static let maxBurstProgress = InteractionLatencyPolicy.panProgressInterval
         static let crossGestureGap: CFTimeInterval = 0.35
     }
 }
 
 extension Engine {
-    static func workspaceSlideOffset(workAreaHeight: Double) -> Double {
+    package static func workspaceSlideOffset(workAreaHeight: Double) -> Double {
         max(workAreaHeight, 0)
     }
 
-    static func workspaceSlideOffsets(
+    package static func workspaceSlideOffsets(
         forward: Bool,
         workAreaHeight: Double
     ) -> (incoming: Double, outgoing: Double) {
@@ -24,7 +24,7 @@ extension Engine {
     }
 
     @discardableResult
-    func crossWorkspace(monitorID: MonitorId, direction: Int, wheelGap: CFTimeInterval? = nil) -> Bool {
+    package func crossWorkspace(monitorID: MonitorId, direction: Int, wheelGap: CFTimeInterval? = nil) -> Bool {
         let now = CFAbsoluteTimeGetCurrent()
         if let previous = lastCrossWorkspaceAt[monitorID], now - previous < 0.1 {
             return false
@@ -311,7 +311,7 @@ extension Engine {
         )
     }
 
-    func focusWorkspaceAnchor(monitorID: MonitorId, workspaceIndex: Int) {
+    package func focusWorkspaceAnchor(monitorID: MonitorId, workspaceIndex: Int) {
         guard let context = workspaceContext(monitorID: monitorID, index: workspaceIndex) else { return }
         let anchor = layoutOverridePin(in: context)?.pin.window
             ?? context.workspace.state.focused

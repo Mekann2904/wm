@@ -52,13 +52,20 @@ public final class WorkspaceStore {
         workspaces(for: monitor).first { $0.id == id }
     }
 
-    struct MonitorContext {
-        let workspaces: [Workspace]
+    package struct MonitorContext {
+        package let workspaces: [Workspace]
         let activeIndex: Int
         let nextID: Int
+
+        package init(workspaces: [Workspace], activeIndex: Int, nextID: Int) {
+            self.workspaces = workspaces
+            self.activeIndex = activeIndex
+            self.nextID = nextID
+        }
+
     }
 
-    func snapshotContext(for monitor: MonitorId) -> MonitorContext {
+    package func snapshotContext(for monitor: MonitorId) -> MonitorContext {
         MonitorContext(
             workspaces: workspaces(for: monitor),
             activeIndex: activeWorkspaceIndex(for: monitor),
@@ -66,14 +73,14 @@ public final class WorkspaceStore {
         )
     }
 
-    func installContext(_ context: MonitorContext?, for monitor: MonitorId) {
+    package func installContext(_ context: MonitorContext?, for monitor: MonitorId) {
         guard self.monitor(with: monitor) != nil else { return }
         workspacesByMonitor[monitor] = context?.workspaces ?? [Workspace(id: 1)]
         activeByMonitor[monitor] = context?.activeIndex ?? 0
         nextWorkspaceID[monitor] = context?.nextID ?? initialWorkspaceCount
     }
 
-    func location(of id: WindowId) -> (monitor: MonitorId, index: Int)? {
+    package func location(of id: WindowId) -> (monitor: MonitorId, index: Int)? {
         for monitor in monitors {
             for (index, workspace) in workspaces(for: monitor.id).enumerated() {
                 if workspace.state.columns.contains(where: { $0.contains(id) })
@@ -86,7 +93,7 @@ public final class WorkspaceStore {
         return nil
     }
 
-    func tiledLocation(of id: WindowId) -> (monitor: MonitorId, index: Int)? {
+    package func tiledLocation(of id: WindowId) -> (monitor: MonitorId, index: Int)? {
         var found: (monitor: MonitorId, index: Int)?
         for monitor in monitors {
             for (index, workspace) in workspaces(for: monitor.id).enumerated() {
@@ -98,7 +105,7 @@ public final class WorkspaceStore {
         return found
     }
 
-    func floatingLocation(of id: WindowId) -> (monitor: MonitorId, index: Int)? {
+    package func floatingLocation(of id: WindowId) -> (monitor: MonitorId, index: Int)? {
         var found: (monitor: MonitorId, index: Int)?
         for monitor in monitors {
             for (index, workspace) in workspaces(for: monitor.id).enumerated() {
@@ -263,7 +270,7 @@ public final class WorkspaceStore {
     }
 
     struct GraftExtraction {
-        let workspaces: [Workspace]
+        package let workspaces: [Workspace]
         let survivorActive: Workspace?
         let holderFrame: Box?
     }
@@ -306,7 +313,7 @@ public final class WorkspaceStore {
         return GraftExtraction(workspaces: extracted, survivorActive: survivorActive, holderFrame: holderFrame)
     }
 
-    func replaceMonitorsPreservingContexts(_ newMonitors: [MonitorInfo]) {
+    package func replaceMonitorsPreservingContexts(_ newMonitors: [MonitorInfo]) {
         guard !newMonitors.isEmpty else { return }
         let survivors = Set(newMonitors.map(\.id))
         workspacesByMonitor = workspacesByMonitor.filter { survivors.contains($0.key) }

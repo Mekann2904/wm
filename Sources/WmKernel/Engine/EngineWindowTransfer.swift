@@ -2,7 +2,7 @@ import Foundation
 import WmCore
 
 extension Engine {
-    func userPlacementTarget(for record: WindowRecord, to monitor: MonitorInfo,
+    package func userPlacementTarget(for record: WindowRecord, to monitor: MonitorInfo,
                              workspace address: WorkspaceAddress? = nil,
                              from sourceID: MonitorId? = nil) -> AdmissionTarget? {
         let workspaceIndex = address.flatMap {

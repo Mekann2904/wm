@@ -1,8 +1,8 @@
-@testable import WmCore
 import CoreGraphics
 import Foundation
 import ImageIO
-@testable import WmKernel
+import WmCore
+import WmKernel
 
 extension SelfTest {
     final class DecodeTally: @unchecked Sendable {

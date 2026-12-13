@@ -2,7 +2,7 @@ import Foundation
 import WmCore
 
 extension Engine {
-    func updateDisplayContexts(to monitors: [MonitorInfo]) -> Set<MonitorId> {
+    package func updateDisplayContexts(to monitors: [MonitorInfo]) -> Set<MonitorId> {
         defer { commit(at: .event) }
         let old = store.monitors
         guard !monitors.isEmpty,

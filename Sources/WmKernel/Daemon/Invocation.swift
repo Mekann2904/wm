@@ -1,11 +1,16 @@
-struct Invocation: Equatable {
-    let configPath: String
-    let arguments: [String]
+package struct Invocation: Equatable {
+    package let configPath: String
+    package let arguments: [String]
+
+    package init(configPath: String, arguments: [String]) {
+        self.configPath = configPath
+        self.arguments = arguments
+    }
 
     /// `--config PATH` is read at the front, once: the first two arguments. A `--config`
     /// anywhere else, a second one, or one without a path is refused (nil), and the caller
     /// prints the usage and exits 2. `defaultConfigPath` is the configuration without it.
-    static func parse(_ arguments: [String], defaultConfigPath: String) -> Invocation? {
+    package static func parse(_ arguments: [String], defaultConfigPath: String) -> Invocation? {
         var rest = Array(arguments)
         var configPath = defaultConfigPath
         if rest.first == "--config" {

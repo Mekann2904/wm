@@ -30,7 +30,7 @@ for the code moved into the new file and for the blocks that stay in the old fil
 
 --before-modules and --after-modules name, for each tree, a directory that holds the
 .swiftmodule files of the modules this one imports, built from that tree
-(swiftc -emit-module -enable-testing); each is passed as -I to the compile of its tree.
+(swiftc -emit-module, under the package name of its tree); each is passed as -I to the compile of its tree.
 A module that imports a sibling module of the package cannot be compiled without them.
 --module is one name for both trees: the sources of a module do not name it, so a
 renamed module is compiled under its new name on both sides.
@@ -260,11 +260,18 @@ def write_probe(root, variant, moved=False, base=False):
             handle.write(text)
 
 
+def package_name(tree):
+    """-package-name and the name Package.swift of the tree gives its package, when it gives one."""
+    with open(os.path.join(tree, "Package.swift"), encoding="utf-8") as handle:
+        found = re.search(r'Package\(\s*name:\s*"([^"]+)"', handle.read())
+    return ["-package-name", found.group(1)] if found else []
+
+
 def emit_module(tree, directory, module, target):
     sdk = subprocess.check_output(["xcrun", "--show-sdk-path"], universal_newlines=True).strip()
     os.makedirs(directory, exist_ok=True)
-    command = ["swiftc", "-emit-module", "-parse-as-library", "-module-name", module, "-swift-version", "5",
-               "-sdk", sdk, "-target", target, "-enable-testing", "-emit-module-path",
+    command = ["swiftc", "-emit-module", "-parse-as-library", "-module-name", module, "-swift-version", "5"] + package_name(tree) + \
+              ["-sdk", sdk, "-target", target, "-emit-module-path",
                os.path.join(directory, module + ".swiftmodule")] + source_files(tree, ["Sources/" + module], [])
     with open(os.path.join(directory, module + ".log"), "w", encoding="utf-8") as handle:
         code = subprocess.call(command, stdout=handle, stderr=subprocess.STDOUT)

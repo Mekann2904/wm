@@ -2,8 +2,8 @@
 // plugin's bench builds the same kernel on the public API alone.
 import ApplicationServices
 import Foundation
-@testable import WmCore
-@testable import WmKernel
+import WmCore
+import WmKernel
 
 public final class BenchKernel {
     public final class ScanScript {
@@ -11,7 +11,7 @@ public final class BenchKernel {
         public var updates: [WindowId: Box] = [:]
     }
 
-    public let engine: Engine
+    package let engine: Engine
     public let script = ScanScript()
     public let all: [WindowId]
     public let nudge: WindowRecord

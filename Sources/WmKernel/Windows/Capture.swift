@@ -101,7 +101,7 @@ public final class CaptureManager {
         private var frames = 0
         private var firstFrameAt: CFAbsoluteTime?
 
-        init(windowID: WindowId, pixelWidth: Int, pixelHeight: Int, streamWidth: Int, streamHeight: Int) {
+        package init(windowID: WindowId, pixelWidth: Int, pixelHeight: Int, streamWidth: Int, streamHeight: Int) {
             self.windowID = windowID
             self.pixelWidth = pixelWidth
             self.pixelHeight = pixelHeight
@@ -109,7 +109,7 @@ public final class CaptureManager {
             self.streamHeight = streamHeight
         }
 
-        func store(_ image: CGImage?) {
+        package func store(_ image: CGImage?) {
             lock.lock()
             latestImage = image
             lock.unlock()
@@ -118,7 +118,7 @@ public final class CaptureManager {
         /// Copies a frame into the card's pixels, or scales it when it came in another size, and
         /// hands out the image over them. A stream is configured at the card's size, so the
         /// copy is the common case.
-        func store(_ frame: CVPixelBuffer) {
+        package func store(_ frame: CVPixelBuffer) {
             lock.lock()
             defer { lock.unlock() }
             if pixels?.width != pixelWidth || pixels?.height != pixelHeight {
@@ -211,20 +211,20 @@ public final class CaptureManager {
         authorized || CGRequestScreenCaptureAccess()
     }
 
-    final class StreamLifetime {
+    package final class StreamLifetime {
         private enum State { case starting, running, retiring, finished }
 
         private var state: State = .starting
         private let activity: DispatchGroup
         private let stop: (@escaping () -> Void) -> Void
 
-        init(activity: DispatchGroup, stop: @escaping (@escaping () -> Void) -> Void) {
+        package init(activity: DispatchGroup, stop: @escaping (@escaping () -> Void) -> Void) {
             self.activity = activity
             self.stop = stop
             activity.enter()
         }
 
-        func didStart(successfully: Bool) {
+        package func didStart(successfully: Bool) {
             if !successfully {
                 state = .finished
                 activity.leave()
@@ -235,7 +235,7 @@ public final class CaptureManager {
             }
         }
 
-        func retire() {
+        package func retire() {
             switch state {
             case .starting: state = .retiring
             case .running: stopRunningStream()
@@ -261,37 +261,43 @@ public final class CaptureManager {
     private var requestedImages: Set<WindowId> = []
     /// The cards of this open whose first image was refused and that no seed or stream
     /// frame has filled since. Main thread only.
-    private(set) var imageRefused: Set<WindowId> = []
-    var onImageRefused: (() -> Void)?
+    package private(set) var imageRefused: Set<WindowId> = []
+    package var onImageRefused: (() -> Void)?
     private var activeInterval: CMTime
     private var idleInterval: CMTime
     private var overviewOpen = false
     private(set) var openedAt: CFAbsoluteTime?
     public var onFrameArrival: ((WindowId) -> Void)?
-    var seedSnapshot: ((WindowId) -> CGImage?)?
+    package var seedSnapshot: ((WindowId) -> CGImage?)?
     private var seededIDs: Set<WindowId> = []
     private var enumerationInFlight = false
     private var enumerationPending = false
-    static let fallbackMaximumPixelDimension = 1600
+    package static let fallbackMaximumPixelDimension = 1600
 
-    struct Size: Hashable {
-        var width: Int
-        var height: Int
+    package struct Size: Hashable {
+        package var width: Int
+        package var height: Int
+
+        package init(width: Int, height: Int) {
+            self.width = width
+            self.height = height
+        }
+
     }
 
-    var slotPixelSizes: [WindowId: Size] = [:]
+    package var slotPixelSizes: [WindowId: Size] = [:]
     /// Native sizes of the wanted windows as the engine last saw them. A stream's configuration
     /// follows its window's native size, and only an enumeration can apply a new one.
-    var nativeSizes: [WindowId: Size] = [:]
+    package var nativeSizes: [WindowId: Size] = [:]
     private var enumeratedWanted: Set<WindowId> = []
     private var enumeratedSlots: [WindowId: Size] = [:]
     private var enumeratedNatives: [WindowId: Size] = [:]
     private var enumerationSatisfied = false
 
-    static let maximumStreamDimension = 4096
+    package static let maximumStreamDimension = 4096
 
-    var wanted: Set<WindowId> = []
-    var startOrder: [WindowId] = []
+    package var wanted: Set<WindowId> = []
+    package var startOrder: [WindowId] = []
 
     /// Enumerating asks replayd for every window on the system and decodes each one; it is only
     /// worth that when something an enumeration could change has changed since the last one.
@@ -309,7 +315,7 @@ public final class CaptureManager {
         captures[id]
     }
 
-    func firstFrameWindowIDs() -> Set<WindowId> {
+    package func firstFrameWindowIDs() -> Set<WindowId> {
         Set(captures.compactMap { id, capture in
             capture.image() == nil ? nil : id
         })
@@ -328,7 +334,7 @@ public final class CaptureManager {
         CMTime(value: 1, timescale: CMTimeScale(1000.0 / milliseconds))
     }
 
-    static func outputDimensions(
+    package static func outputDimensions(
         nativeWidth: Int,
         nativeHeight: Int,
         maximumDimension: Int = fallbackMaximumPixelDimension
@@ -346,7 +352,7 @@ public final class CaptureManager {
         )
     }
 
-    static func outputDimensions(
+    package static func outputDimensions(
         nativeWidth: Int,
         nativeHeight: Int,
         slotWidth: Int?,
@@ -371,7 +377,7 @@ public final class CaptureManager {
     /// server scales the frame, so a frame arrives at the size it is stored at. The daemon
     /// scales only what the window server could not, which is nothing while the stream keeps
     /// its configuration.
-    static func streamDimensions(
+    package static func streamDimensions(
         nativeWidth: Int,
         nativeHeight: Int,
         slotWidth: Int?,
@@ -434,7 +440,7 @@ public final class CaptureManager {
         }
     }
 
-    func installSeededSnapshots(_ seeded: [(WindowId, CGImage)]) {
+    package func installSeededSnapshots(_ seeded: [(WindowId, CGImage)]) {
         for (id, image) in seeded {
             if let capture = captures[id] {
                 if capture.storeIfEmpty(image) { imageArrived(id) }
@@ -457,7 +463,7 @@ public final class CaptureManager {
     /// ScreenCaptureKit starts the streams one after another, so the card that waits for one shows
     /// nothing until then. Ask for every card's image before the first stream of this open. A card
     /// whose image is refused leaves the reveal gate; its stream can still fill it after the reveal.
-    func requestFirstImages() {
+    package func requestFirstImages() {
         let open = openedAt
         for id in orderedWantedIDs {
             let size = Self.imageRequestSize(slot: slotPixelSizes[id])
@@ -491,7 +497,7 @@ public final class CaptureManager {
         )
     }
 
-    func noteFirstImage(_ id: WindowId, _ image: CGImage?) {
+    package func noteFirstImage(_ id: WindowId, _ image: CGImage?) {
         if let image {
             if let capture = captures[id], capture.storeIfEmpty(image) { imageArrived(id) }
         } else if captures[id]?.image() == nil, imageRefused.insert(id).inserted {
@@ -499,14 +505,14 @@ public final class CaptureManager {
         }
     }
 
-    func imageArrived(_ id: WindowId) {
+    package func imageArrived(_ id: WindowId) {
         imageRefused.remove(id)
         onFrameArrival?(id)
     }
 
     /// The stored size of a card's first image: the card's slot, or a plain default before the
     /// engine has laid the card out.
-    static func imageRequestSize(slot: Size?) -> Size {
+    package static func imageRequestSize(slot: Size?) -> Size {
         slot ?? Size(width: 160, height: 200)
     }
 
@@ -520,7 +526,7 @@ public final class CaptureManager {
     )
     static let thumbnailColorSpace = CGColorSpaceCreateDeviceRGB()
 
-    static func downscale(_ image: CGImage, toWidth width: Int, height: Int) -> CGImage {
+    package static func downscale(_ image: CGImage, toWidth width: Int, height: Int) -> CGImage {
         guard width > 0, height > 0, width != image.width || height != image.height else { return image }
         guard
             let bitmap = CGContext(
@@ -582,7 +588,7 @@ public final class CaptureManager {
         for capture in existing { retireStream(in: capture) }
     }
 
-    func overviewCaptures() -> [CaptureStatus] {
+    package func overviewCaptures() -> [CaptureStatus] {
         guard let openedAt else { return [] }
         return captures.values
             .sorted { $0.windowID < $1.windowID }
@@ -867,7 +873,7 @@ public final class CaptureManager {
         )
     }
 
-    static func streamOrder(
+    package static func streamOrder(
         startOrder: [WindowId],
         wanted: Set<WindowId>,
         areas: [WindowId: Int]

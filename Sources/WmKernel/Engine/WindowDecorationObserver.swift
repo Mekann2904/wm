@@ -1,24 +1,24 @@
 import Foundation
 import WmCore
 
-final class WindowDecorationObserver: WindowDecorationObservation {
+package final class WindowDecorationObserver: WindowDecorationObservation {
     private unowned let engine: Engine
     private var handler: ((WindowDecorationEvent) -> Void)?
 
-    init(engine: Engine) {
+    package init(engine: Engine) {
         self.engine = engine
         engine.decorationPorts.append(self)
     }
 
-    var snapshot: WindowDecorationSnapshot {
+    package var snapshot: WindowDecorationSnapshot {
         engine.decorationSnapshot()
     }
 
-    func facts(for id: WindowId?) -> WindowDecorationFacts {
+    package func facts(for id: WindowId?) -> WindowDecorationFacts {
         engine.decorationFacts(for: id)
     }
 
-    func hoverTarget(at point: Point?) -> WindowId? {
+    package func hoverTarget(at point: Point?) -> WindowId? {
         engine.ringHoverTarget(at: point)
     }
 
@@ -26,20 +26,20 @@ final class WindowDecorationObserver: WindowDecorationObservation {
     /// server commit the daemon's pending transactions, and every thread of
     /// the daemon that touches the window server waits behind it meanwhile,
     /// the glide's own commits included.
-    func windowFrame(_ id: WindowId) -> Box? {
+    package func windowFrame(_ id: WindowId) -> Box? {
         guard let record = engine.catalog.records[id] else { return nil }
         return AXKernel.frame(of: record.element)
     }
 
-    func isParked(_ frame: Box) -> Bool {
+    package func isParked(_ frame: Box) -> Bool {
         engine.parker.isParked(frame, monitors: engine.store.monitors)
     }
 
-    func interactionFrame() -> Box? {
+    package func interactionFrame() -> Box? {
         engine.layoutExtension?.interactionFrame()
     }
 
-    func observe(_ handler: @escaping (WindowDecorationEvent) -> Void) {
+    package func observe(_ handler: @escaping (WindowDecorationEvent) -> Void) {
         self.handler = handler
     }
 
@@ -55,11 +55,11 @@ final class WindowDecorationObserver: WindowDecorationObservation {
 }
 
 extension Engine {
-    func noteDecoration(_ event: WindowDecorationEvent) {
+    package func noteDecoration(_ event: WindowDecorationEvent) {
         for port in decorationPorts { port.send(event) }
     }
 
-    func decorationSnapshot() -> WindowDecorationSnapshot {
+    package func decorationSnapshot() -> WindowDecorationSnapshot {
         WindowDecorationSnapshot(
             monitors: store.monitors,
             focusedWindowID: focusedWindowID,
@@ -80,7 +80,7 @@ extension Engine {
         )
     }
 
-    func decorationFacts(for id: WindowId?) -> WindowDecorationFacts {
+    package func decorationFacts(for id: WindowId?) -> WindowDecorationFacts {
         let record = id.flatMap { catalog.records[$0] }
         let overviewOpenOnTarget: Bool
         if let record, let monitor = spaceMonitor(for: record)?.id {

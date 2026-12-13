@@ -59,7 +59,10 @@ Swift file under plugins/ and external/ carries no @testable and
 no @_spi, except @testable import <Name> on the first line of a file under
 the plugin's Tests/ (its own module, nothing else), and names no declaration
 whose tools/plugin-api.tsv row has the audience cli (the declaration followed
-by a dot). The halves and the suite of a plugin come from
+by a dot). Every Swift file under Sources/ and tests/ carries neither at all:
+no in-tree module is compiled for testing, and the kit, the CLI and the tests
+name one plainly; the fixture plugin's suite imports its own module as any
+plugin's does. The halves and the suite of a plugin come from
 tools/plugin_manifest.py, the one reader of plugin.json and of the four
 places (root, Tests/, Assets/, integrations/); a directory without plugin.json
 is refused, and the emitted files name the entry types the manifest names.
@@ -83,6 +86,9 @@ BAR_ENTRY_SOURCE = ("public final class Feature: BarPlugin {\n"
 BANNED = re.compile(r"@\s*(?:testable|_spi)\b")
 RECORD = os.path.join("tools", "plugin-api.tsv")
 NO_TESTABLE = "a plugin file does not contain @testable or @_spi"
+NO_TESTABLE_TREE = "an in-tree file does not contain @testable or @_spi: no in-tree module is compiled for testing"
+IN_TREE = ("Sources", "tests")
+FIXTURE_SUITE = os.path.join("tests", "fixture-plugin", "Tests")
 PUBLIC_NAME = re.compile(r"[a-z][a-z0-9-]*")
 USAGE_LITERAL = re.compile(r'\s*"((?:[^"\\]|\\.)*)"\s*,')
 PLUGIN_TYPE = "[(name: String, daemon: (any WmPlugin.Type)?, bar: (any BarPlugin.Type)?)]"
@@ -213,6 +219,28 @@ def boundary_problems(root):
                     if found:
                         problems.append("%s:%d: a plugin file does not name %s., a declaration of audience cli"
                                         % (place, number, found.group(0)[:-1].strip()))
+    problems += tree_problems(root)
+    return problems
+
+
+def tree_problems(root):
+    """Every @testable and @_spi under Sources/ and tests/, the fixture plugin's own import excepted."""
+    problems = []
+    for base in IN_TREE:
+        for parent, directories, names in os.walk(os.path.join(root, base)):
+            directories.sort()
+            for name in sorted(names):
+                if not name.endswith(".swift"):
+                    continue
+                path = os.path.normpath(os.path.join(parent, name))
+                lines = read(path).split("\n")
+                own = OWN_TESTABLE.match(lines[0]) if lines else None
+                if own and own.group(1) == "Fixture" and os.path.relpath(os.path.dirname(path), root) == FIXTURE_SUITE:
+                    lines[0] = ""
+                place = os.path.relpath(path, root)
+                for number, line in enumerate(lines, 1):
+                    if BANNED.search(line):
+                        problems.append("%s:%d: %s" % (place, number, NO_TESTABLE_TREE))
     return problems
 
 
@@ -449,7 +477,7 @@ def write_fixture(base):
           '    .filter { FileManager.default.isDirectory(atPath: packageRoot.appendingPathComponent("plugins").appendingPathComponent($0).path) }\n'
           '    .sorted()\n'
           'let package = Package(targets: [\n'
-          '    .target(name: "WmCore", swiftSettings: [.unsafeFlags(["-enable-testing"])]),\n'
+          '    .target(name: "WmCore"),\n'
           '    .executableTarget(name: "WmCLI", dependencies: ["WmCore"] + plugins.map { .target(name: $0) }, path: "Sources/CLI"),\n'
           '    .executableTarget(name: "wm-diagnostics", dependencies: ["WmCore", "WmSelfTests"]\n'
           '        + plugins.flatMap { name in [.target(name: name), .target(name: "\\(name)Tests")] }, path: "tests"),\n'
@@ -779,6 +807,28 @@ def self_test():
     code, refusal, said = outcome(lambda: check(root, listed, "declared"))
     write(entry_path, good_entry)
     check_list.append(code == 1 and refusal is None and said == "plugins/Alpha/Plugin.swift:1: %s\n" % NO_TESTABLE)
+    # The kit, the CLI and a file under tests/ carry no @testable and no @_spi; the fixture plugin's suite
+    # imports its own module for testing as any plugin's does.
+    for place in ("Sources/WmSelfTests/Kit.swift", "Sources/CLI/Probe.swift", "tests/Probe.swift"):
+        path = os.path.join(root, place)
+        write(path, "@testable import WmCore\n")
+        code, refusal, said = outcome(lambda: tree_problems(root))
+        write(path, "@_spi(Internal) import WmKernel\n")
+        code_spi, refusal_spi, said_spi = outcome(lambda: tree_problems(root))
+        os.remove(path)
+        check_list.append(code == [place + ":1: %s" % NO_TESTABLE_TREE] and refusal is None
+                          and code_spi == [place + ":1: %s" % NO_TESTABLE_TREE] and refusal_spi is None)
+    fixture = os.path.join(root, FIXTURE_SUITE)
+    os.makedirs(fixture)
+    fixture_file = os.path.join(fixture, "SelfTestFixture.swift")
+    write(fixture_file, "@testable import Fixture\n")
+    code, refusal, said = outcome(lambda: tree_problems(root))
+    write(fixture_file, "@testable import Fixture\n@testable import WmCore\n")
+    code_other, refusal_other, said_other = outcome(lambda: tree_problems(root))
+    shutil.rmtree(os.path.join(root, "tests", "fixture-plugin"))
+    check_list.append(code == [] and refusal is None
+                      and code_other == ["%s/SelfTestFixture.swift:2: %s" % (FIXTURE_SUITE, NO_TESTABLE_TREE)]
+                      and refusal_other is None)
     write(entry_path, good_entry.replace("public func start() {}", "public func start() { _ = App.runBench() }"))
     code, refusal, said = outcome(lambda: check(root, listed, "declared"))
     write(entry_path, good_entry)
@@ -798,8 +848,8 @@ def self_test():
     code_suites, refusal_suites, said = outcome(lambda: check(root, listed, "declared"))
     write(manifest, good)
     table = os.path.join(root, layout.MODULE_TABLE)
-    write(table, "name\tpath\tdepends\tflags\twhen\nWmCore\tSources/WmCore\t-\ttesting public\talways\n"
-                 "WmKernel\tSources/WmKernel\tWmCore\ttesting\talways\nWmWidgets\tSources/WmWidgets\tWmCore\tpublic optional\talways\n"
+    write(table, "name\tpath\tdepends\tflags\twhen\nWmCore\tSources/WmCore\t-\tpublic\talways\n"
+                 "WmKernel\tSources/WmKernel\tWmCore\t\talways\nWmWidgets\tSources/WmWidgets\tWmCore\tpublic optional\talways\n"
                  "WmSelfTests\tSources/WmSelfTests\tWmCore\tkit\talways\n")
     write(manifest, good.replace('dependencies: ["WmCore"] + plugins.map', 'dependencies: ["WmCore", "WmKernel"] + plugins.map'))
     code_table, refusal_table, said = outcome(lambda: check(root, listed, "declared"))
@@ -831,7 +881,8 @@ def self_test():
            "with both imports, and @testable import <Name> on its first line passes where the same line in a product " \
            "file is refused; Package.swift gives the executable the product targets alone and wm-diagnostics every " \
            "suite, and a manifest that gives the executable the test kit or drops the suites from wm-diagnostics is " \
-           "refused; a plugin file with @testable, @_spi or a cli-audience " \
+           "refused; a file of the kit, the CLI or tests/ with @testable or @_spi is refused where the fixture " \
+           "plugin's own testing import passes; a plugin file with @testable, @_spi or a cli-audience " \
            "declaration is refused with its file, line and rule, a missing plugin-api.tsv is refused, and a word that " \
            "merely contains App or a declaration of audience plugin passes; the entry type names are " \
            "the manifest's: a bar-only manifest is emitted with daemon: nil and its bar type, two names as written, and a " \

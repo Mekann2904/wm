@@ -1,5 +1,5 @@
-@testable import WmCore
 import Foundation
+import WmCore
 
 enum ModelOp: Equatable, CustomStringConvertible {
     case insert(WindowId, Insertion?)

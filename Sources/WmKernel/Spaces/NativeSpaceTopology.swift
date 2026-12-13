@@ -3,18 +3,31 @@ import Foundation
 import WmCore
 
 extension SpaceSight {
-    struct DisplaySpace: Equatable {
-        let id: Int
-        let isUserSpace: Bool
+    package struct DisplaySpace: Equatable {
+        package let id: Int
+        package let isUserSpace: Bool
+
+        package init(id: Int, isUserSpace: Bool) {
+            self.id = id
+            self.isUserSpace = isUserSpace
+        }
+
     }
 
-    struct Snapshot: Equatable {
-        let displays: [MonitorId: DisplaySpace]
+    package struct Snapshot: Equatable {
+        package let displays: [MonitorId: DisplaySpace]
         let focusedSpace: Int?
         let separateSpaces: Bool
+
+        package init(displays: [MonitorId: DisplaySpace], focusedSpace: Int?, separateSpaces: Bool) {
+            self.displays = displays
+            self.focusedSpace = focusedSpace
+            self.separateSpaces = separateSpaces
+        }
+
     }
 
-    static func decodeSnapshot(_ payload: [[String: Any]], monitors: [MonitorInfo],
+    package static func decodeSnapshot(_ payload: [[String: Any]], monitors: [MonitorInfo],
                                separateSpaces: Bool, focusedSpace: Int?) -> Snapshot? {
         guard !payload.isEmpty, !monitors.isEmpty else { return nil }
         func integer(_ value: Any?, positive: Bool = false) -> Int? {

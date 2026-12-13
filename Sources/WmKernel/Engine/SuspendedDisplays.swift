@@ -1,8 +1,8 @@
 import Foundation
 import WmCore
 
-struct SuspendedDisplays {
-    enum Cause: String, Equatable {
+package struct SuspendedDisplays {
+    package enum Cause: String, Equatable {
         case awaitingConfirmation
         case nonUserSpace
         case unknownTopology
@@ -12,15 +12,15 @@ struct SuspendedDisplays {
 
     init() {}
 
-    var isEmpty: Bool { causes.isEmpty }
+    package var isEmpty: Bool { causes.isEmpty }
 
-    var ids: Set<MonitorId> { Set(causes.keys) }
+    package var ids: Set<MonitorId> { Set(causes.keys) }
 
-    var hasUnknownTopology: Bool { causes.values.contains(.unknownTopology) }
+    package var hasUnknownTopology: Bool { causes.values.contains(.unknownTopology) }
 
-    func contains(_ id: MonitorId) -> Bool { causes[id] != nil }
+    package func contains(_ id: MonitorId) -> Bool { causes[id] != nil }
 
-    func cause(of id: MonitorId) -> Cause? { causes[id] }
+    package func cause(of id: MonitorId) -> Cause? { causes[id] }
 
     func subtracting(_ other: SuspendedDisplays) -> Set<MonitorId> {
         ids.subtracting(other.ids)
@@ -28,7 +28,7 @@ struct SuspendedDisplays {
 
     func sorted() -> [MonitorId] { causes.keys.sorted() }
 
-    mutating func suspend(_ id: MonitorId, because cause: Cause) {
+    package mutating func suspend(_ id: MonitorId, because cause: Cause) {
         causes[id] = cause
     }
 
@@ -42,13 +42,13 @@ struct SuspendedDisplays {
 }
 
 extension SuspendedDisplays: Equatable {
-    static func == (lhs: SuspendedDisplays, rhs: SuspendedDisplays) -> Bool {
+    package static func == (lhs: SuspendedDisplays, rhs: SuspendedDisplays) -> Bool {
         lhs.causes == rhs.causes
     }
 }
 
 extension SuspendedDisplays: ExpressibleByArrayLiteral {
-    init(arrayLiteral elements: MonitorId...) {
+    package init(arrayLiteral elements: MonitorId...) {
         for id in elements {
             causes[id] = .awaitingConfirmation
         }

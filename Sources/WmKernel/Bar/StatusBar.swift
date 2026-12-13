@@ -9,20 +9,26 @@ let barPopupWindowLevel = NSWindow.Level(
     rawValue: NSWindow.Level.statusBar.rawValue + 2
 )
 
-enum BarBackground {
-    static let backgroundAlpha = 0.0
+package enum BarBackground {
+    package static let backgroundAlpha = 0.0
 }
 
-struct BarItemPlacement {
+package struct BarItemPlacement {
     let item: any BarItem
     let frame: NSRect
+
+    package init(item: any BarItem, frame: NSRect) {
+        self.item = item
+        self.frame = frame
+    }
+
 }
 
 extension BarItem {
-    var isPlaced: Bool { superview != nil }
+    package var isPlaced: Bool { superview != nil }
 }
 
-final class BarController {
+package final class BarController {
     private var panels: [(panel: NSPanel, view: BarPanelView)] = []
     private var screenObserver: NSObjectProtocol?
 
@@ -33,7 +39,7 @@ final class BarController {
     private var watch = BarWatch()
     private let barPlugins: [(name: String, plugin: any BarPlugin)]
 
-    init(barPlugins: [(name: String, plugin: any BarPlugin)] = []) {
+    package init(barPlugins: [(name: String, plugin: any BarPlugin)] = []) {
         self.barPlugins = barPlugins
     }
 
@@ -66,13 +72,13 @@ final class BarController {
         releasePanels()
     }
 
-    func startPlugins() {
+    package func startPlugins() {
         for entry in barPlugins {
             entry.plugin.start()
         }
     }
 
-    func stopPlugins() {
+    package func stopPlugins() {
         for entry in barPlugins.reversed() {
             entry.plugin.stop()
         }
@@ -131,7 +137,7 @@ final class BarController {
         }
     }
 
-    func wirePanelView(_ view: BarPanelView, slotIndex index: Int) {
+    package func wirePanelView(_ view: BarPanelView, slotIndex index: Int) {
         view.onCenterClicked = { [weak self, weak view] _ in
             guard let self, let view else { return }
             self.popup != nil ? self.closePopup() : self.openPopup(aroundView: view)
@@ -141,7 +147,7 @@ final class BarController {
         }
     }
 
-    func makeItems(for slot: BarSlot) -> [any BarItem] {
+    package func makeItems(for slot: BarSlot) -> [any BarItem] {
         barPlugins.compactMap { $0.plugin.makeItem(for: slot) }
     }
 
@@ -168,7 +174,7 @@ final class BarController {
         return panel
     }
 
-    static let watchInterval: TimeInterval = 0.05
+    package static let watchInterval: TimeInterval = 0.05
 
     private func startWatch() {
         watchTimer?.invalidate()
@@ -204,11 +210,11 @@ final class BarController {
         }
     }
 
-    static func centerItemIndex(containing point: NSPoint, frames: [NSRect]) -> Int? {
+    package static func centerItemIndex(containing point: NSPoint, frames: [NSRect]) -> Int? {
         frames.firstIndex { $0 != .zero && $0.contains(point) }
     }
 
-    static func forwardPresses(
+    package static func forwardPresses(
         leftEdge: Bool,
         rightEdge: Bool,
         at point: NSPoint,
@@ -363,23 +369,29 @@ final class BarController {
     }
 }
 
-struct BarWatchOutcome: Equatable {
-    var leftEdge = false
-    var rightEdge = false
-    var openSlot: Int?
-    var close = false
+package struct BarWatchOutcome: Equatable {
+    package var leftEdge = false
+    package var rightEdge = false
+    package var openSlot: Int?
+    package var close = false
 }
 
-struct BarWatch: Equatable {
+package struct BarWatch: Equatable {
     private var wasPressed = false
     private var wasRightPressed = false
     private var suppressOpenUntilRelease = false
 
-    mutating func suppressNextOpen() {
+    package init(wasPressed: Bool = false, wasRightPressed: Bool = false, suppressOpenUntilRelease: Bool = false) {
+        self.wasPressed = wasPressed
+        self.wasRightPressed = wasRightPressed
+        self.suppressOpenUntilRelease = suppressOpenUntilRelease
+    }
+
+    package mutating func suppressNextOpen() {
         suppressOpenUntilRelease = true
     }
 
-    mutating func step(
+    package mutating func step(
         pressed: Bool,
         rightPressed: Bool,
         at point: NSPoint,
@@ -416,7 +428,7 @@ struct BarWatch: Equatable {
     }
 }
 
-final class BarPanelView: NSView {
+package final class BarPanelView: NSView {
     private(set) var leadingItems: [any BarItem] = []
     private(set) var centerItem: (any BarItem)?
 
@@ -431,8 +443,8 @@ final class BarPanelView: NSView {
         }
     }
 
-    var onCenterClicked: ((NSPoint) -> Void)?
-    var onCenterFrameChanged: ((NSRect?) -> Void)?
+    package var onCenterClicked: ((NSPoint) -> Void)?
+    package var onCenterFrameChanged: ((NSRect?) -> Void)?
 
     private var centerHitFrame: NSRect?
 
@@ -442,11 +454,11 @@ final class BarPanelView: NSView {
 
     required init?(coder: NSCoder) { fatalError("unsupported") }
 
-    override init(frame: NSRect) {
+    package override init(frame: NSRect) {
         super.init(frame: frame)
     }
 
-    override func setFrameSize(_ newSize: NSSize) {
+    package override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         performLayout()
         needsDisplay = true
@@ -471,7 +483,7 @@ final class BarPanelView: NSView {
         onCenterFrameChanged?(nil)
     }
 
-    func setLeadingItems(_ items: [any BarItem]) {
+    package func setLeadingItems(_ items: [any BarItem]) {
         removeLeadingItems()
         leadingItems = items
         for item in items {
@@ -480,7 +492,7 @@ final class BarPanelView: NSView {
         layoutLeadingItems()
     }
 
-    func removeLeadingItems() {
+    package func removeLeadingItems() {
         for item in leadingItems {
             item.onExtentChanged = nil
             unplace(item)
@@ -536,7 +548,7 @@ final class BarPanelView: NSView {
         }
     }
 
-    override func draw(_ dirtyRect: NSRect) {
+    package override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
 
         context.setFillColor(
@@ -545,18 +557,18 @@ final class BarPanelView: NSView {
         context.fill(bounds)
     }
 
-    override func mouseDown(with event: NSEvent) {
+    package override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         if let frame = centerHitFrame, frame.contains(point) {
             onCenterClicked?(point)
         }
     }
 
-    override var acceptsFirstResponder: Bool { false }
+    package override var acceptsFirstResponder: Bool { false }
 }
 
-final class PopupPanel: NSPanel {
-    static func size(forScreenWidth screenWidth: CGFloat, notchWidth: CGFloat, columns: Int, height: CGFloat) -> CGSize {
+package final class PopupPanel: NSPanel {
+    package static func size(forScreenWidth screenWidth: CGFloat, notchWidth: CGFloat, columns: Int, height: CGFloat) -> CGSize {
         CGSize(
             width: BarGeometry.popupWidth(screenWidth: screenWidth, notchWidth: notchWidth, columns: columns),
             height: height
@@ -593,8 +605,8 @@ final class PopupPanel: NSPanel {
     }
 }
 
-final class PopupView: NSView {
-    static let titleHeight: CGFloat = 44
+package final class PopupView: NSView {
+    package static let titleHeight: CGFloat = 44
 
     private let contentTopInset: CGFloat
     private let columnCount: Int
@@ -604,7 +616,7 @@ final class PopupView: NSView {
     private var bodyItem: (any BarItem)?
     private var sectionItems: [any BarItem] = []
 
-    init(
+    package init(
         frame: NSRect,
         contentTopInset: CGFloat,
         columns: Int,
@@ -618,9 +630,9 @@ final class PopupView: NSView {
 
     required init?(coder: NSCoder) { fatalError("unsupported") }
 
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    package override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    func setBarItems(heading: [any BarItem], body: (any BarItem)?, section: [any BarItem]) {
+    package func setBarItems(heading: [any BarItem], body: (any BarItem)?, section: [any BarItem]) {
         removeBarItems()
         headingItems = heading
         bodyItem = body
@@ -631,7 +643,7 @@ final class PopupView: NSView {
         layoutBarItems()
     }
 
-    func removeBarItems() {
+    package func removeBarItems() {
         for item in barItems {
             item.onExtentChanged = nil
             if item.isPlaced {
@@ -648,7 +660,7 @@ final class PopupView: NSView {
         [bodyItem].compactMap { $0 } + headingItems + sectionItems
     }
 
-    var title: PopupTitle? {
+    package var title: PopupTitle? {
         if let bodyTitle = bodyItem?.popupTitle { return bodyTitle }
         let sideTitles = (headingItems + sectionItems).map { $0.popupTitle }
         return sideTitles.compactMap { $0 }.first
@@ -691,7 +703,7 @@ final class PopupView: NSView {
         }
     }
 
-    override func draw(_ dirtyRect: NSRect) {
+    package override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let path = BarGeometry.islandBadgePath(in: bounds)
         context.addPath(path)
@@ -719,7 +731,7 @@ final class PopupView: NSView {
         context.fill(CGRect(x: 0, y: titleBottom, width: bounds.width, height: 1))
     }
 
-    override func mouseDown(with event: NSEvent) {
+    package override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         if contentTopInset > 0, point.y >= bounds.height - contentTopInset {
             onCloseRequested()
@@ -735,7 +747,7 @@ final class PopupView: NSView {
 public enum BarMain: BarHost {
     /// The bar's report: every linked plugin claims its section, and the bar halves' cursors
     /// report. The bar binds no key.
-    static func report(load: ConfigLoad, plugins: PluginTable, settings: [PluginSettings]) -> [ConfigIssue] {
+    package static func report(load: ConfigLoad, plugins: PluginTable, settings: [PluginSettings]) -> [ConfigIssue] {
         load.issuesWithPlugins(linked: plugins.map(\.name), settings: settings)
     }
 

@@ -3,7 +3,7 @@ import CoreGraphics
 import Foundation
 import WmCore
 
-final class WindowChangeInterpreter {
+package final class WindowChangeInterpreter {
     private unowned let engine: Engine
 
     private var dragArmed: Set<WindowId> = []
@@ -32,7 +32,7 @@ final class WindowChangeInterpreter {
     private var reassertTimers: [WindowId: Timer] = [:]
     private var dragPollTimer: Timer?
 
-    var hasActiveDrags: Bool {
+    package var hasActiveDrags: Bool {
         !dragArmed.isEmpty || !resizeArmed.isEmpty
     }
 
@@ -44,7 +44,7 @@ final class WindowChangeInterpreter {
         dragArmed.first ?? resizeArmed.first
     }
 
-    func isDragging(_ id: WindowId) -> Bool {
+    package func isDragging(_ id: WindowId) -> Bool {
         dragArmed.contains(id)
     }
 
@@ -52,7 +52,7 @@ final class WindowChangeInterpreter {
         resizeArmed.contains(id)
     }
 
-    static func shouldScheduleReassert(
+    package static func shouldScheduleReassert(
         id: WindowId,
         isTiled: Bool,
         assigned: Bool,
@@ -100,12 +100,12 @@ final class WindowChangeInterpreter {
         interpretNow(id, resized: resized)
     }
 
-    static func mayArmDrag(id: WindowId, dragArmed: Set<WindowId>, resizeArmed: Set<WindowId>) -> Bool {
+    package static func mayArmDrag(id: WindowId, dragArmed: Set<WindowId>, resizeArmed: Set<WindowId>) -> Bool {
         if dragArmed.contains(id) || resizeArmed.contains(id) { return true }
         return dragArmed.isEmpty && resizeArmed.isEmpty
     }
 
-    static func dropLocation(
+    package static func dropLocation(
         assigned: (monitor: MonitorId, index: Int)?,
         origin: (monitor: MonitorId, index: Int, state: WorkspaceState)?
     ) -> (monitor: MonitorId, index: Int)? {
@@ -114,7 +114,7 @@ final class WindowChangeInterpreter {
         return (monitor: origin.monitor, index: origin.index)
     }
 
-    static func isResizeObservation(
+    package static func isResizeObservation(
         previous: Box,
         current: Box,
         appliedTarget: Box?,
@@ -242,7 +242,7 @@ final class WindowChangeInterpreter {
         }
     }
 
-    func beginDrag(_ id: WindowId) {
+    package func beginDrag(_ id: WindowId) {
         guard !dragArmed.contains(id) else { return }
         let location = engine.assignment(of: id)
         let monitor = location?.monitor
@@ -280,7 +280,7 @@ final class WindowChangeInterpreter {
             .union(resizeOriginState.filter { $0.value.monitor == monitor }.keys)
     }
 
-    func cancelContext(on monitor: MonitorId, windowIDs: Set<WindowId> = []) {
+    package func cancelContext(on monitor: MonitorId, windowIDs: Set<WindowId> = []) {
         defer { engine.commit(at: .event) }
         for id in self.windowIDs(on: monitor).union(windowIDs) {
             rollbackDrag(id)
@@ -320,7 +320,7 @@ final class WindowChangeInterpreter {
         dragPollTimer = nil
     }
 
-    func windowRemoved(_ id: WindowId) {
+    package func windowRemoved(_ id: WindowId) {
         cancelReassert(id)
         dragArmed.remove(id)
         resizeArmed.remove(id)
@@ -370,7 +370,7 @@ final class WindowChangeInterpreter {
         engine.relayout(monitor: monitor, animated: false)
     }
 
-    func beginResize(_ id: WindowId) {
+    package func beginResize(_ id: WindowId) {
         resizeArmed.insert(id)
         if engine.region.regionWindow(id) {
             guard let monitor = engine.region.regionMonitor.flatMap({ engine.store.monitor(with: $0) }) else { return }
@@ -430,7 +430,7 @@ final class WindowChangeInterpreter {
         engine.applyUserResize(id: id, live: false)
     }
 
-    func interpretUserDrag(_ id: WindowId) {
+    package func interpretUserDrag(_ id: WindowId) {
         dragArmed.remove(id)
         defer {
             dragOriginState[id] = nil

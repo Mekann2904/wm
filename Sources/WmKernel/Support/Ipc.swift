@@ -131,7 +131,7 @@ extension Ipc {
             }
         }
 
-        func serve(client: Int32) {
+        package func serve(client: Int32) {
             let connection = Connection(fd: client)
             defer { withExtendedLifetime(connection) {} }
             var buffer = Data()

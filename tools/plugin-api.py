@@ -624,16 +624,16 @@ def self_test():
         os.makedirs(os.path.join(root, "Sources", "WmExtra"))
         write(os.path.join(root, "Sources", "WmExtra", "Widget.swift"), "public enum Widget { public static let width = 1 }\n")
         checks.append(("a folder no table names contributes no row", [row for row in rows(root) if row[0] == "WmExtra"] == []))
-        write(os.path.join(root, layout.MODULE_TABLE), "name\tpath\tdepends\tflags\twhen\nWmCore\tSources/WmCore\t-\ttesting public\talways\n"
-              "WmSelfTests\tSources/WmSelfTests\tWmCore\ttesting kit\talways\nWmExtra\tSources/WmExtra\tWmCore\tpublic\talways\n")
+        write(os.path.join(root, layout.MODULE_TABLE), "name\tpath\tdepends\tflags\twhen\nWmCore\tSources/WmCore\t-\tpublic\talways\n"
+              "WmSelfTests\tSources/WmSelfTests\tWmCore\tkit\talways\nWmExtra\tSources/WmExtra\tWmCore\tpublic\talways\n")
         layout._module_cache.pop(root, None)
         extra = [row for row in rows(root) if row[0] == "WmExtra"]
         checks.append(("a module the table names records its public declarations under its name",
                        [row[:3] for row in extra] == [("WmExtra", "WmExtra", "plugin")] * 2 and extra[0][4] == "Widget"
                        and "WmExtra 2" in summary(rows(root))
                        and ("WmExtra", "Widget.swift") in [(unit, os.path.basename(path)) for path, _m, unit in sources(root)]))
-        write(os.path.join(root, layout.MODULE_TABLE), "name\tpath\tdepends\tflags\twhen\nWmCore\tSources/WmCore\t-\ttesting public\talways\n"
-              "WmSelfTests\tSources/WmSelfTests\tWmCore\ttesting kit\talways\nWmExtra\tSources/WmExtra\tWmCore\ttesting\talways\n")
+        write(os.path.join(root, layout.MODULE_TABLE), "name\tpath\tdepends\tflags\twhen\nWmCore\tSources/WmCore\t-\tpublic\talways\n"
+              "WmSelfTests\tSources/WmSelfTests\tWmCore\tkit\talways\nWmExtra\tSources/WmExtra\tWmCore\t\talways\n")
         layout._module_cache.pop(root, None)
         extra = [row for row in rows(root) if row[0] == "WmExtra"]
         checks.append(("a module the table names without the flag public records its public declarations for the package alone",

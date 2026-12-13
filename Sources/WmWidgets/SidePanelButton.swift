@@ -71,15 +71,15 @@ public final class SidePanelButtonController {
         if panel?.isVisible != true { panel?.orderFrontRegardless() }
     }
 
-    static func stripHeight(workAreaHeight: Double) -> Double {
+    package static func stripHeight(workAreaHeight: Double) -> Double {
         max(workAreaHeight - 24, 120)
     }
 
-    static func pillWidth(innerGap: Double) -> Double {
+    package static func pillWidth(innerGap: Double) -> Double {
         max(innerGap, 1)
     }
 
-    static func hitWidth(pillWidth: Double, outerGap: Double) -> Double {
+    package static func hitWidth(pillWidth: Double, outerGap: Double) -> Double {
         min(max(pillWidth, outerGap), 20)
     }
 

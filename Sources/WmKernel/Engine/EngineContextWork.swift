@@ -2,18 +2,18 @@ import Foundation
 import WmCore
 
 extension Engine {
-    struct FocusRequest: Equatable {
+    package struct FocusRequest: Equatable {
         let serial: UInt64
     }
 
-    final class PanState {
-        var timer: Timer?
-        var pending = false
-        var monitorID: MonitorId?
-        var lastFlushAt: CFAbsoluteTime = 0
-        var burstOriginAt: CFAbsoluteTime = 0
+    package final class PanState {
+        package var timer: Timer?
+        package var pending = false
+        package var monitorID: MonitorId?
+        package var lastFlushAt: CFAbsoluteTime = 0
+        package var burstOriginAt: CFAbsoluteTime = 0
         var focusRequest: FocusRequest?
-        func cancel() {
+        package func cancel() {
             timer?.invalidate()
             timer = nil
             pending = false
@@ -23,19 +23,19 @@ extension Engine {
         }
     }
 
-    final class DisplayWork {
-        let pan = PanState()
+    package final class DisplayWork {
+        package let pan = PanState()
         var lastInputActivityAt: CFAbsoluteTime?
-        var lastInputSerial: UInt64 = 0
+        package var lastInputSerial: UInt64 = 0
     }
 
-    func noteInput(on monitor: MonitorId) {
+    package func noteInput(on monitor: MonitorId) {
         focusArbiter.cancelSelection()
         work(on: monitor).lastInputActivityAt = clock()
         noteFocusInput(on: monitor)
     }
 
-    func issueFocusRequest() -> FocusRequest { FocusRequest(serial: inputSerial) }
+    package func issueFocusRequest() -> FocusRequest { FocusRequest(serial: inputSerial) }
 
     func focusRequestDisplay() -> MonitorId {
         focusedWindowID.flatMap { focusScope(of: $0) } ?? focusedMonitorID()
@@ -49,23 +49,23 @@ extension Engine {
         return request.serial >= (displayWork[owner]?.lastInputSerial ?? 0)
     }
 
-    func work(on monitor: MonitorId) -> DisplayWork {
+    package func work(on monitor: MonitorId) -> DisplayWork {
         if let existing = displayWork[monitor] { return existing }
         let work = DisplayWork()
         displayWork[monitor] = work
         return work
     }
 
-    struct ContextEpoch {
-        let monitor: MonitorId
+    package struct ContextEpoch {
+        package let monitor: MonitorId
         let generation: UInt64
     }
 
-    func contextEpoch(on monitor: MonitorId) -> ContextEpoch {
+    package func contextEpoch(on monitor: MonitorId) -> ContextEpoch {
         ContextEpoch(monitor: monitor, generation: contextGenerations[monitor, default: 0])
     }
 
-    func isCurrent(_ epoch: ContextEpoch) -> Bool {
+    package func isCurrent(_ epoch: ContextEpoch) -> Bool {
         store.monitor(with: epoch.monitor) != nil
             && contextGenerations[epoch.monitor, default: 0] == epoch.generation
     }
@@ -94,7 +94,7 @@ extension Engine {
         stopTransitions(on: monitor, except: [id])
     }
 
-    func closeContextWork(on monitor: MonitorId, windowIDs: Set<WindowId>) {
+    package func closeContextWork(on monitor: MonitorId, windowIDs: Set<WindowId>) {
         if let focused = focusedWindowID, windowIDs.contains(focused) { noteDecoration(.hide) }
         contextGenerations[monitor, default: 0] &+= 1
         applier.cancelPending(windowIDs: windowIDs)

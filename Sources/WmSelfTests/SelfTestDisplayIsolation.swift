@@ -1,8 +1,8 @@
-@testable import WmCore
 import AppKit
 import ApplicationServices
 import Foundation
-@testable import WmKernel
+import WmCore
+import WmKernel
 
 extension SelfTest {
     public static func isolatedDisplay(_ id: MonitorId, x: Double) -> MonitorInfo {

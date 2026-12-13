@@ -1,6 +1,6 @@
-@testable import WmCore
 import Foundation
-@testable import WmKernel
+import WmCore
+import WmKernel
 
 extension SelfTest {
     mutating func optionTaps() {

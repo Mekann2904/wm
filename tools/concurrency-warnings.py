@@ -72,15 +72,16 @@ def parse(log):
 def compile_log(root, scratch):
     layer = tools("layer-gate")
     order = layer.library_order(layer.package_targets(root))
+    identity = ["-package-name", layer.package_name(root)]
     logs = []
     for index, target in enumerate(order):
         files = layer.target_files(root, target)
         common = ["swiftc", "-emit-sil", "-wmo", "-swift-version", "5", "-strict-concurrency=complete",
-                  "-enable-testing", "-parse-as-library", "-module-name", target["name"], "-I", scratch,
+                  "-parse-as-library", "-module-name", target["name"]] + identity + ["-I", scratch,
                   "-o", os.path.join(scratch, target["name"] + ".sil")]
         if index < len(order) - 1:
-            subprocess.run(["swiftc", "-enable-testing", "-parse-as-library", "-module-name", target["name"],
-                            "-swift-version", "5", "-I", scratch, "-emit-module", "-emit-module-path",
+            subprocess.run(["swiftc", "-parse-as-library", "-module-name", target["name"],
+                            "-swift-version", "5"] + identity + ["-I", scratch, "-emit-module", "-emit-module-path",
                             os.path.join(scratch, target["name"] + ".swiftmodule")] + files,
                            capture_output=True, text=True)
         result = subprocess.run(common + files, capture_output=True, text=True, cwd=root)

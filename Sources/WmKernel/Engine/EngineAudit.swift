@@ -2,7 +2,7 @@ import Foundation
 import WmCore
 
 extension Engine {
-    enum CommitPoint: String {
+    package enum CommitPoint: String {
         case command
         case event
         case publication
@@ -33,7 +33,7 @@ extension Engine {
         return effect
     }
 
-    func audit() -> AuditReport {
+    package func audit() -> AuditReport {
         var report: AuditReport = []
         var tiled = Set<WindowId>()
         var floating = Set<WindowId>()

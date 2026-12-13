@@ -3,26 +3,26 @@ import Foundation
 import WmCore
 
 extension Engine {
-    struct SpaceContextKey: Hashable {
-        let monitor: MonitorId
+    package struct SpaceContextKey: Hashable {
+        package let monitor: MonitorId
         let space: Int
         let uuid: String?
 
         let display: DisplayIdentity
 
-        init(monitor: MonitorId, space: Int, uuid: String? = nil) {
+        package init(monitor: MonitorId, space: Int, uuid: String? = nil) {
             self.monitor = monitor
             self.space = space
             self.uuid = uuid.flatMap { UUID(uuidString: $0)?.uuidString }
             // Parsed once; every dictionary lookup on this key used to re-parse the UUID.
             display = DisplayIdentity(uuid: self.uuid, runtime: monitor)
         }
-        static func == (lhs: Self, rhs: Self) -> Bool { lhs.display == rhs.display && lhs.space == rhs.space }
-        func hash(into hasher: inout Hasher) { hasher.combine(display); hasher.combine(space) }
+        package static func == (lhs: Self, rhs: Self) -> Bool { lhs.display == rhs.display && lhs.space == rhs.space }
+        package func hash(into hasher: inout Hasher) { hasher.combine(display); hasher.combine(space) }
     }
 
-    struct SpaceContextBox {
-        let workspaces: WorkspaceStore.MonitorContext
+    package struct SpaceContextBox {
+        package let workspaces: WorkspaceStore.MonitorContext
         let monitorFrame: Box?
         let focusedWindowID: WindowId?
         let pinnedPlacements: [WindowId: PinnedPlacement]
@@ -32,6 +32,26 @@ extension Engine {
         let regionWidth: Double?
         /// The region owner's windows of this context: bookkeeping, so the context's windows are whole.
         let ownedWindows: Set<WindowId>
+
+        package init(
+            workspaces: WorkspaceStore.MonitorContext,
+            monitorFrame: Box?,
+            focusedWindowID: WindowId?,
+            pinnedPlacements: [WindowId: PinnedPlacement],
+            floatingDispositions: [WindowId: StatePersistence.FloatingDisposition],
+            region: RegionContextState?,
+            regionWidth: Double?,
+            ownedWindows: Set<WindowId>
+        ) {
+            self.workspaces = workspaces
+            self.monitorFrame = monitorFrame
+            self.focusedWindowID = focusedWindowID
+            self.pinnedPlacements = pinnedPlacements
+            self.floatingDispositions = floatingDispositions
+            self.region = region
+            self.regionWidth = regionWidth
+            self.ownedWindows = ownedWindows
+        }
 
         var windowIDs: Set<WindowId> {
             Set(workspaces.workspaces.flatMap { $0.state.columns.flatMap { $0 } + Array($0.floating.keys) })
@@ -43,7 +63,7 @@ extension Engine {
         FileHandle.standardError.write(Data("[wm] space: \(message)\n".utf8))
     }
 
-    func startSpaceTracking() {
+    package func startSpaceTracking() {
         if let snapshot = readSpaceSnapshot(store.monitors) {
             commitSpaceSnapshot(snapshot)
         } else {
@@ -53,7 +73,7 @@ extension Engine {
         spaceLog("sight active=\(activeSpaceID.map(String.init) ?? "nil") suspended=\(suspendedDisplays.sorted())")
     }
 
-    func sessionSpaceDidChange() {
+    package func sessionSpaceDidChange() {
         observeSpaceTopology()
     }
 
@@ -127,7 +147,7 @@ extension Engine {
         }
     }
 
-    func commitSpaceSnapshot(_ snapshot: SpaceSight.Snapshot) {
+    package func commitSpaceSnapshot(_ snapshot: SpaceSight.Snapshot) {
         defer { commit(at: .event) }
         guard Set(snapshot.displays.keys) == Set(store.monitors.map(\.id)) else {
             handleUnknownSpaceTopology()
@@ -166,7 +186,7 @@ extension Engine {
         if !changed.isEmpty { finishSpaceChanges() }
     }
 
-    func commitSpaceChange(to newID: Int, on display: MonitorId? = nil) {
+    package func commitSpaceChange(to newID: Int, on display: MonitorId? = nil) {
         defer { commit(at: .event) }
         if display == nil, visibleSpaceIDs.contains(newID) {
             guard newID != activeSpaceID else { return }
@@ -232,7 +252,7 @@ extension Engine {
         regionChanged.send()
     }
 
-    func snapshotSpaceContext(for monitor: MonitorId) -> SpaceContextBox {
+    package func snapshotSpaceContext(for monitor: MonitorId) -> SpaceContextBox {
         let focused = focusedWindowID.flatMap { id -> WindowId? in
             if assignment(of: id)?.monitor == monitor
                 || (monitor == region.regionMonitor && region.regionWindow(id)) { return id }
@@ -256,7 +276,7 @@ extension Engine {
         )
     }
 
-    func installSpaceContext(_ box: SpaceContextBox?, for monitor: MonitorId) {
+    package func installSpaceContext(_ box: SpaceContextBox?, for monitor: MonitorId) {
         let survivingFocus = focusedWindowID.flatMap { id -> WindowId? in
             let owner = assignment(of: id)?.monitor ?? (region.regionWindow(id) ? region.regionMonitor : nil)
             guard let owner, owner != monitor, let record = catalog.records[id],
@@ -358,7 +378,7 @@ extension Engine {
     }
 
     private struct ReclaimedGrafts {
-        let workspaces: [Workspace]
+        package let workspaces: [Workspace]
         let preferred: Workspace?
         let holderFrame: Box?
         let pins: [WindowId: Box]
@@ -466,7 +486,7 @@ extension Engine {
         }
     }
 
-    func belongsToActiveSpace(_ record: WindowRecord) -> Bool {
+    package func belongsToActiveSpace(_ record: WindowRecord) -> Bool {
         guard let space = record.spaceID else { return true }
         if !visibleSpaceIDs.isEmpty { return visibleSpaceIDs.contains(space) }
         return activeSpaceID.map { space == $0 } ?? true
@@ -506,7 +526,7 @@ extension Engine {
         return observedWindowMonitor(record)
     }
 
-    func focusScope(of id: WindowId) -> MonitorId? {
+    package func focusScope(of id: WindowId) -> MonitorId? {
         catalog.records[id].flatMap { spaceMonitor(for: $0)?.id }
     }
 
@@ -519,11 +539,11 @@ extension Engine {
         return destination.flatMap { windowRefusal(record, on: $0) }
     }
 
-    func canPublish(_ record: WindowRecord, to monitor: MonitorId? = nil) -> Bool {
+    package func canPublish(_ record: WindowRecord, to monitor: MonitorId? = nil) -> Bool {
         publicationRefusal(record, to: monitor) == nil
     }
 
-    func frameWriteSuppressed(_ record: WindowRecord, to monitor: MonitorId? = nil) -> Bool {
+    package func frameWriteSuppressed(_ record: WindowRecord, to monitor: MonitorId? = nil) -> Bool {
         record.offScreen || record.isNativeFullscreen || !canPublish(record, to: monitor)
     }
 
@@ -548,7 +568,7 @@ extension Engine {
         }
     }
 
-    func pruneForeignWindows(locations: WindowLocations? = nil) {
+    package func pruneForeignWindows(locations: WindowLocations? = nil) {
         guard activeSpaceID != nil else { return }
         let membership = locations ?? placementSnapshot()
         var touched: Set<MonitorId> = []

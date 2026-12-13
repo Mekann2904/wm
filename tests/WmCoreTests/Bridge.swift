@@ -1,6 +1,6 @@
-import XCTest
-@testable import WmCore
+import WmCore
 import WmSelfTests
+import XCTest
 
 final class SelfTestBridge: XCTestCase {
     func testBuiltInSelfTestSuitePasses() {

@@ -1,6 +1,6 @@
 import Foundation
-@testable import WmCore
-@testable import WmKernel
+import WmCore
+import WmKernel
 
 /// The overview's role: the kernel asks one outlet, held by a claim; an outlet that calls the
 /// kernel back from inside an ask, one that stays open after the kernel closed it, and no

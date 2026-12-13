@@ -4,8 +4,13 @@ import CoreGraphics
 import Foundation
 import WmCore
 
-struct RememberedSurface {
-    enum Cause: Equatable {
+package struct RememberedSurface {
+    package init(pid: pid_t, cause: Cause, since: CFAbsoluteTime) {
+        self.pid = pid
+        self.cause = cause
+        self.since = since
+    }
+    package enum Cause: Equatable {
         case awaitingAX
         case unmanagedProcess
         case nonWindowRole(String)
@@ -13,16 +18,16 @@ struct RememberedSurface {
     }
 
     let pid: pid_t
-    let cause: Cause
-    let since: CFAbsoluteTime
+    package let cause: Cause
+    package let since: CFAbsoluteTime
 
-    static let giveUpAfter: CFTimeInterval = 5
+    package static let giveUpAfter: CFTimeInterval = 5
 
-    func isBlocked(at now: CFAbsoluteTime) -> Bool {
+    package func isBlocked(at now: CFAbsoluteTime) -> Bool {
         cause != .awaitingAX || now - since >= Self.giveUpAfter
     }
 
-    func renewed(at now: CFAbsoluteTime, for cause: Cause) -> RememberedSurface {
+    package func renewed(at now: CFAbsoluteTime, for cause: Cause) -> RememberedSurface {
         guard self.cause == .awaitingAX else {
             return RememberedSurface(pid: pid, cause: cause, since: now)
         }
@@ -33,16 +38,16 @@ struct RememberedSurface {
     }
 }
 
-struct SurfaceDelta {
-    var added: [pid_t: [CGWindowSnapshot]] = [:]
-    var evicted: [WindowId] = []
+package struct SurfaceDelta {
+    package var added: [pid_t: [CGWindowSnapshot]] = [:]
+    package var evicted: [WindowId] = []
 }
 
 public final class WindowCatalog {
     public private(set) var records: [WindowId: WindowRecord] = [:]
     private let ownPID = getpid()
 
-    private(set) var floatingOwners: [WindowId: Set<String>] = [:]
+    package private(set) var floatingOwners: [WindowId: Set<String>] = [:]
 
     private let windowList: (Set<WindowId>) -> [CGWindowSnapshot]?
 
@@ -56,7 +61,7 @@ public final class WindowCatalog {
         Set(floatingOwners.keys)
     }
 
-    func claimFloating(_ id: WindowId, owner: String) {
+    package func claimFloating(_ id: WindowId, owner: String) {
         floatingOwners[id, default: []].insert(owner)
     }
 
@@ -73,7 +78,7 @@ public final class WindowCatalog {
         }
     }
 
-    var readScan: ((Set<WindowId>, Set<WindowId>) -> Scan)?
+    package var readScan: ((Set<WindowId>, Set<WindowId>) -> Scan)?
     private(set) var windowServerIDs: Set<WindowId>?
     private(set) var recycledIDs: Set<WindowId> = []
     private(set) var lastScanFailed = false
@@ -100,6 +105,27 @@ public final class WindowCatalog {
         let offScreen: Set<WindowId>
         var listed: Set<WindowId>? = []
         var ownerPIDs: [WindowId: pid_t] = [:]
+
+        package init(
+            knownAtScanStart: Set<WindowId>,
+            seen: Set<WindowId>,
+            frameUpdates: [WindowId: Box],
+            discovered: [WindowRecord],
+            observedAt: CFAbsoluteTime,
+            offScreen: Set<WindowId>,
+            listed: Set<WindowId>? = [],
+            ownerPIDs: [WindowId: pid_t] = [:]
+        ) {
+            self.knownAtScanStart = knownAtScanStart
+            self.seen = seen
+            self.frameUpdates = frameUpdates
+            self.discovered = discovered
+            self.observedAt = observedAt
+            self.offScreen = offScreen
+            self.listed = listed
+            self.ownerPIDs = ownerPIDs
+        }
+
     }
 
     public func refresh() {
@@ -141,7 +167,7 @@ public final class WindowCatalog {
 
     private var scanGeneration = 0
 
-    static func surfaceDelta(
+    package static func surfaceDelta(
         byPID: [pid_t: [CGWindowSnapshot]],
         listed: Set<WindowId>,
         known: Set<WindowId>,
@@ -162,7 +188,7 @@ public final class WindowCatalog {
         return delta
     }
 
-    static func layoutSurfaceIntake(
+    package static func layoutSurfaceIntake(
         _ snapshots: [CGWindowSnapshot],
         ownPID: pid_t
     ) -> (
@@ -202,7 +228,7 @@ public final class WindowCatalog {
         surfaces[id] = existing.renewed(at: now, for: cause)
     }
 
-    static func knownFrameUpdates(
+    package static func knownFrameUpdates(
         _ entries: [CGWindowSnapshot],
         known: Set<WindowId>,
         frameSnapshot: [WindowId: Box]
@@ -361,7 +387,7 @@ public final class WindowCatalog {
         )
     }
 
-    private(set) var lastScanReportedChange = true
+    package private(set) var lastScanReportedChange = true
 
     private func apply(_ scan: Scan) {
         windowServerIDs = scan.listed.map { $0.union(scan.seen) }
@@ -445,15 +471,15 @@ public final class WindowCatalog {
         recycledIDs.contains(id)
     }
 
-    static func fastPathTiled(subrole: String, layer: Int) -> Bool {
+    package static func fastPathTiled(subrole: String, layer: Int) -> Bool {
         subrole == kAXStandardWindowSubrole && isLayoutSurface(layer: layer)
     }
 
-    static func isLayoutSurface(layer: Int) -> Bool {
+    package static func isLayoutSurface(layer: Int) -> Bool {
         layer == 0
     }
 
-    static func creationReadiness(subrole: String, frame: Box?) -> Bool {
+    package static func creationReadiness(subrole: String, frame: Box?) -> Bool {
         guard !subrole.isEmpty else { return false }
         guard let frame, frame.width > 0, frame.height > 0 else { return false }
         return true
@@ -465,17 +491,17 @@ public final class WindowCatalog {
         case warmup
     }
 
-    static func isWineExecutableName(_ basename: String) -> Bool {
+    package static func isWineExecutableName(_ basename: String) -> Bool {
         basename.lowercased().hasPrefix("wine")
     }
 
-    static let systemPromptBundleIdentifiers: Set<String> = [
+    package static let systemPromptBundleIdentifiers: Set<String> = [
         "com.apple.accessibility.universalAccessAuthWarn",
         "com.apple.UserNotificationCenter",
         "com.apple.coreservices.uiagent",
     ]
 
-    static func isUnmanagedProcess(pid: pid_t) -> Bool {
+    package static func isUnmanagedProcess(pid: pid_t) -> Bool {
         guard let app = NSRunningApplication(processIdentifier: pid) else { return false }
         return isSystemPrompt(app) || isWineExecutableName(app.executableURL?.lastPathComponent ?? "")
     }
@@ -489,7 +515,7 @@ public final class WindowCatalog {
         systemPromptBundleIdentifiers.contains(app.bundleIdentifier ?? "")
     }
 
-    static func isNonWindowRole(_ role: String) -> Bool {
+    package static func isNonWindowRole(_ role: String) -> Bool {
         !role.isEmpty && role != kAXWindowRole as String
     }
 
@@ -554,7 +580,7 @@ public final class WindowCatalog {
     private static let themeWidgetControlServiceBundleID =
         "com.apple.appkit.xpc.ThemeWidgetControlViewService"
 
-    static func isThemeWidgetControlMirror(
+    package static func isThemeWidgetControlMirror(
         subrole: String,
         bounds: Box?,
         childBundleIdentifiers: [String]

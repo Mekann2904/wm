@@ -10,7 +10,7 @@ extension Engine {
     /// Tells every body that asked where a dragged window would land. A body that comes
     /// back through a preview would report inside its own report, without end: that report
     /// is dropped.
-    func reportDropTarget(_ target: DropTarget?) {
+    package func reportDropTarget(_ target: DropTarget?) {
         guard !reportingDropTarget else {
             Trace.log("indicator report dropped: a body re-entered the preview path")
             return

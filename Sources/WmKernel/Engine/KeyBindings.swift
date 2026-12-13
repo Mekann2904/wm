@@ -4,13 +4,13 @@ import WmCore
 /// The `[binds]` section: chord text, the user's table, and the issues a bad
 /// line raises. Core binds nothing of its own; a shipped chord table is a
 /// plugin's policy (`input-profile` carries the stock one).
-enum KeyBindings {
-    struct Resolved {
-        var table: [Chord: Ipc.Request?] = [:]
-        var issues: [ConfigIssue] = []
+package enum KeyBindings {
+    package struct Resolved {
+        package var table: [Chord: Ipc.Request?] = [:]
+        package var issues: [ConfigIssue] = []
     }
 
-    static func parseChord(_ text: String) -> Chord? {
+    package static func parseChord(_ text: String) -> Chord? {
         let parts = text.split(separator: "+", omittingEmptySubsequences: false)
             .map { $0.trimmingCharacters(in: .whitespaces) }
         guard let keyCode = KeyNames.keyCode(parts[parts.count - 1]) else { return nil }
@@ -24,7 +24,7 @@ enum KeyBindings {
         return Chord(modifiers: modifiers, keyCode: keyCode)
     }
 
-    static func resolve(_ binds: [ConfigLoad.BindLine], registry: CommandRegistry) -> Resolved {
+    package static func resolve(_ binds: [ConfigLoad.BindLine], registry: CommandRegistry) -> Resolved {
         var resolved = Resolved()
         var firstLines: [Chord: Int] = [:]
         for bind in binds {

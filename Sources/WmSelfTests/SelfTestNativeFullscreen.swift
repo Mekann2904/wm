@@ -1,8 +1,8 @@
-@testable import WmCore
 import AppKit
 import CoreGraphics
 import Foundation
-@testable import WmKernel
+import WmCore
+import WmKernel
 
 extension SelfTest {
     static let fullscreenMonitors: [MonitorInfo] = [

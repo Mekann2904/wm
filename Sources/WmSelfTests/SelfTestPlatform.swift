@@ -1,9 +1,9 @@
-@testable import WmCore
-@testable import WmWidgets
 import AppKit
 import CoreVideo
 import Foundation
-@testable import WmKernel
+import WmCore
+import WmKernel
+import WmWidgets
 
 extension SelfTest {
 

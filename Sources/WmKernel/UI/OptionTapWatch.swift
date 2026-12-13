@@ -1,13 +1,18 @@
 import Foundation
 
-struct OptionTapWatch {
-    enum Step: Equatable {
+package struct OptionTapWatch {
+    package init(pressedAt: CFAbsoluteTime? = nil, chordWasUsed: Bool = false, count: Int = 0) {
+        self.pressedAt = pressedAt
+        self.chordWasUsed = chordWasUsed
+        self.count = count
+    }
+    package enum Step: Equatable {
         case idle
         case wait(Double)
         case fire(Int)
     }
 
-    static let window: Double = 0.3
+    package static let window: Double = 0.3
 
     private var pressedAt: CFAbsoluteTime?
     private var chordWasUsed = false
@@ -15,17 +20,17 @@ struct OptionTapWatch {
 
     var isPressed: Bool { pressedAt != nil }
 
-    mutating func optionPressed(at time: CFAbsoluteTime) {
+    package mutating func optionPressed(at time: CFAbsoluteTime) {
         pressedAt = time
         chordWasUsed = false
     }
 
-    mutating func chordUsed() {
+    package mutating func chordUsed() {
         guard isPressed else { return }
         chordWasUsed = true
     }
 
-    mutating func optionReleased(at time: CFAbsoluteTime, awaitThird: Bool) -> Step {
+    package mutating func optionReleased(at time: CFAbsoluteTime, awaitThird: Bool) -> Step {
         guard let press = pressedAt else { return .idle }
         pressedAt = nil
         let used = chordWasUsed
@@ -42,7 +47,7 @@ struct OptionTapWatch {
         return .wait(Self.window)
     }
 
-    mutating func timerFired(at _: CFAbsoluteTime) -> Step {
+    package mutating func timerFired(at _: CFAbsoluteTime) -> Step {
         // A press that began inside the window ends it: released quickly it is the next tap of
         // the sequence, held it drops what came before, and either way the release decides.
         guard !isPressed else { return .idle }

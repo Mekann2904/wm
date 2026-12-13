@@ -1,6 +1,6 @@
 import Foundation
-@testable import WmCore
-@testable import WmKernel
+import WmCore
+import WmKernel
 
 /// `wm check-config [--config PATH]`: what a configuration's file says, without a daemon, a
 /// bar or a plugin running: an unknown key, a section no installed plugin claims, a bind that

@@ -1,7 +1,7 @@
 import Foundation
 import WmCore
 
-enum StatePersistenceMigration {
+package enum StatePersistenceMigration {
     private struct VersionEnvelope: Decodable { var version: Int }
 
     private struct LegacyMonitorSnapshot: Decodable {
@@ -76,7 +76,7 @@ enum StatePersistenceMigration {
         }
     }
 
-    static func decode(_ data: Data) -> StatePersistence.Snapshot? {
+    package static func decode(_ data: Data) -> StatePersistence.Snapshot? {
         let decoder = JSONDecoder()
         guard let version = try? decoder.decode(VersionEnvelope.self, from: data).version else {
             return nil

@@ -42,7 +42,7 @@ public final class WindowObserver {
     private var appObservedKinds: [pid_t: Set<String>] = [:]
     private var registrationFailures: [pid_t: Int] = [:]
     private var registrationNextAttemptAt: [pid_t: CFAbsoluteTime] = [:]
-    static func registrationRetryDelay(afterFailures failures: Int) -> CFTimeInterval {
+    package static func registrationRetryDelay(afterFailures failures: Int) -> CFTimeInterval {
         guard failures > 0 else { return 0 }
         return min(30, 2 * pow(2, Double(failures - 1)))
     }
@@ -52,12 +52,12 @@ public final class WindowObserver {
     private var destroyTimers: [WindowId: DispatchSourceTimer] = [:]
     private let destroyTimersLock = NSLock()
 
-    enum DestroyProbeOutcome {
+    package enum DestroyProbeOutcome {
         case confirmedClose
         case stillListed
     }
 
-    static func destroyProbeOutcome(listedOwnerPID: pid_t?, destroyedOwnerPID: pid_t) -> DestroyProbeOutcome {
+    package static func destroyProbeOutcome(listedOwnerPID: pid_t?, destroyedOwnerPID: pid_t) -> DestroyProbeOutcome {
         guard let listedOwnerPID else { return .confirmedClose }
         guard destroyedOwnerPID >= 0 else { return .stillListed }
         return listedOwnerPID == destroyedOwnerPID ? .stillListed : .confirmedClose
@@ -339,7 +339,7 @@ public final class WindowObserver {
         CFRunLoopWakeUp(loop)
     }
 
-    static let windowNotificationNames: [String] = [
+    package static let windowNotificationNames: [String] = [
         kAXUIElementDestroyedNotification as String,
         kAXMovedNotification as String,
         kAXResizedNotification as String,
@@ -350,7 +350,7 @@ public final class WindowObserver {
         kAXWindowResizedNotification as String,
     ]
 
-    static func windowNotificationEvent(
+    package static func windowNotificationEvent(
         notification: String,
         id: WindowId,
         echo: (WindowId) -> Bool
@@ -371,7 +371,7 @@ public final class WindowObserver {
         }
     }
 
-    static let appNotificationNames: [String] = [
+    package static let appNotificationNames: [String] = [
         kAXWindowCreatedNotification as String,
         kAXFocusedWindowChangedNotification as String,
         kAXMainWindowChangedNotification as String,
@@ -383,11 +383,11 @@ public final class WindowObserver {
         kAXDrawerCreatedNotification as String,
     ]
 
-    static func missingAppNotifications(registered: Set<String>) -> [String] {
+    package static func missingAppNotifications(registered: Set<String>) -> [String] {
         appNotificationNames.filter { !registered.contains($0) }
     }
 
-    static func appNotificationEvent(
+    package static func appNotificationEvent(
         notification: String,
         windowID: () -> WindowId?,
         pid: pid_t

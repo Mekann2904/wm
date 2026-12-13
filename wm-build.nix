@@ -60,13 +60,12 @@ stdenv.mkDerivation (finalAttrs: {
     python3 tools/plugin-list.py --emit-suites > tests/InstalledPluginSuites.swift
     python3 tools/plugin-list.py --emit-optional-suites > Sources/WmSelfTests/OptionalSuites.swift
     # The in-tree modules are the rows of tools/targets.tsv, in dependency order; target-gate.py
-    # holds the table to the targets of Package.swift. A row flagged testing is compiled with
-    # testing enabled, for its suite or the kit; a row flagged public is emitted once more without
-    # it into modules/public, the only directory a plugin's search path names, so `@testable import`
-    # of it is refused there; a row flagged kit is linked into wm-diagnostics alone; a row flagged
-    # optional is linked only when a selected plugin's files import it. A row whose when is bar is
-    # skipped, with the bar's files, in a build whose profile selects no bar. The
-    # status-bar host lives under WmKernel and the kit, so its folders are skipped by name.
+    # holds the table to the targets of Package.swift. A row flagged public has its module emitted
+    # into modules/public, the only directory a plugin's search path names; a row flagged kit is
+    # linked into wm-diagnostics alone; a row flagged optional is linked only when a selected
+    # plugin's files import it. A row whose when is bar is skipped, with the bar's files, in a build
+    # whose profile selects no bar. The status-bar host lives under WmKernel and the kit, so its
+    # folders are skipped by name.
     module_sources() {
       local file
       find "$1" -name '*.swift' | sort | while read -r file; do
@@ -76,27 +75,25 @@ stdenv.mkDerivation (finalAttrs: {
         esac
       done
     }
-    # Every in-tree module compiles under the package name wm: a declaration marked package is
-    # visible to these modules alone. A plugin compiles without the name and meets it as inaccessible.
+    # Every in-tree module compiles once, under the package name wm: a declaration marked package
+    # is visible to these modules alone. A plugin compiles without the name and meets it as
+    # inaccessible. No module is compiled for testing: the kit, the CLI and the tests import an
+    # in-tree module plainly, and a declaration only they need is marked package. The module of a
+    # row flagged public lands in modules/public and every other row's in modules/api.
     mkdir -p modules/api modules/public modules/plugins lists
     kit_objects=( )
     product_objects=( )
     optional=( )
+    in_tree=( -I modules/public -I modules/api )
     while IFS=$'\t' read -r name path depends flags when; do
       if [ -z "$name" ] || [ "$name" = name ]; then continue; fi
       if [ "$when" = bar ] && [ "$WM_BAR" != 1 ]; then continue; fi
       src=( $(module_sources "$path") )
-      testing=( )
-      case " $flags " in *' testing '*) testing=( -enable-testing ) ;; esac
-      swiftc -O -wmo ''${testing[@]} -parse-as-library -package-name wm -module-name "$name" -I modules/api \
-        -emit-module -emit-module-path "modules/api/$name.swiftmodule" -emit-object -o "$name.o" \
+      modules=modules/api
+      case " $flags " in *' public '*) modules=modules/public ;; esac
+      swiftc -O -wmo -parse-as-library -package-name wm -module-name "$name" ''${in_tree[@]} \
+        -emit-module -emit-module-path "$modules/$name.swiftmodule" -emit-object -o "$name.o" \
         "''${src[@]}" < /dev/null
-      case " $flags " in *' public '*)
-        swiftc -O -wmo -parse-as-library -package-name wm -module-name "$name" -I modules/public \
-          -emit-module -emit-module-path "modules/public/$name.swiftmodule" \
-          "''${src[@]}" < /dev/null
-        ;;
-      esac
       case " $flags " in
         *' kit '*) ;;
         *' optional '*) optional+=( "$name" ) ;;
@@ -104,15 +101,14 @@ stdenv.mkDerivation (finalAttrs: {
       esac
       case " $flags " in *' kit '*) kit_objects+=( "$name.o" ) ;; esac
     done < tools/targets.tsv
-    # A plugin's product compiles against modules/public alone: the plain copies of the rows a
-    # plugin may name. Its suite adds modules/api, where the kit's module is, and modules/plugins,
-    # where its product's module is. Both paths are written down for checkPhase, which probes them.
+    # A plugin's product compiles against modules/public alone, where the rows a plugin may name
+    # are. Its suite adds modules/api, where the kit's module is, and modules/plugins, where its
+    # product's module is. Both paths are written down for checkPhase, which probes them.
     plugin_path=( -I modules/public )
     suite_path=( -I modules/public -I modules/api -I modules/plugins )
     printf '%s\n' ''${plugin_path[@]} > core-path.txt
     printf '%s\n' ''${suite_path[@]} > suite-path.txt
-    # The kit, the CLI and the diagnostics binary use the testing-enabled modules in modules/api
-    # and the objects they were emitted with.
+    # The CLI and the diagnostics binary use the in-tree modules and the objects they were emitted with.
     # A plugin's product and suite are two lists from one reader of its manifest, one path per
     # line in a file each: mapfile keeps a path with a space one path. The product is built with
     # testing enabled, so that its suite, the module <name>Tests, reaches the plugin's internals.
@@ -154,7 +150,7 @@ stdenv.mkDerivation (finalAttrs: {
     for name in ''${optional[@]}; do
       if [ ''${#plugin_files[@]} -gt 0 ] && grep -qs "^import $name$" "''${plugin_files[@]}"; then used+=( "$name.o" ); fi
     done
-    swiftc -O -package-name wm -module-name WmCLI -I modules/api -I modules/plugins \
+    swiftc -O -package-name wm -module-name WmCLI ''${in_tree[@]} -I modules/plugins \
       ''${cli[@]} ''${product_objects[@]} ''${used[@]} ''${plugin_objects[@]} \
       -framework Cocoa \
       -framework CoreVideo \
@@ -162,7 +158,7 @@ stdenv.mkDerivation (finalAttrs: {
       -framework AudioToolbox \
       -framework IOKit \
       -o wm
-    swiftc -O -package-name wm -module-name WmDiagnostics -I modules/api -I modules/plugins \
+    swiftc -O -package-name wm -module-name WmDiagnostics ''${in_tree[@]} -I modules/plugins \
       tests/DiagnosticsMain.swift tests/Bench.swift tests/BenchScan.swift tests/BenchCapture.swift tests/InstalledPluginSuites.swift \
       ''${product_objects[@]} ''${kit_objects[@]} ''${used[@]} ''${plugin_objects[@]} ''${suite_objects[@]} \
       -framework Cocoa \
@@ -225,7 +221,7 @@ stdenv.mkDerivation (finalAttrs: {
     mapfile -t core_path < core-path.txt
     mapfile -t suite_path < suite-path.txt
     # A plugin's search path, as buildPhase wrote it down. A testing import of WmCore is refused
-    # there and a plain one compiles, so the path names the plain copy alone.
+    # there and a plain one compiles, so the path names modules/public alone.
     printf '@testable import WmCore\nfunc probe(_ workspace: Workspace) {}\n' > boundary-probe/TestableImportProbe.swift
     if swiftc -typecheck -parse-as-library -sdk "$sdk" -target "$target" ''${core_path[@]} boundary-probe/TestableImportProbe.swift < /dev/null > boundary-probe/TestableImport.log 2>&1; then
       echo "the search path of a plugin lets it import WmCore for testing"
@@ -236,6 +232,21 @@ stdenv.mkDerivation (finalAttrs: {
       cat boundary-probe/TestableImport.log
       exit 1
     fi
+    # No in-tree module is compiled for testing. A suite's path names the kernel and the kit too,
+    # and a testing import of either is refused there as the plugin's was on its own path.
+    for module in WmKernel WmSelfTests; do
+      printf '@testable import %s\n' "$module" > "boundary-probe/SuiteTestable$module.swift"
+      if swiftc -typecheck -parse-as-library -sdk "$sdk" -target "$target" ''${suite_path[@]} "boundary-probe/SuiteTestable$module.swift" < /dev/null > "boundary-probe/SuiteTestable$module.log" 2>&1; then
+        echo "the search path of a suite lets it import $module for testing"
+        exit 1
+      fi
+      if ! grep -qF "module '$module' was not compiled for testing" "boundary-probe/SuiteTestable$module.log"; then
+        echo "the testing import of $module was refused for another reason"
+        cat "boundary-probe/SuiteTestable$module.log"
+        exit 1
+      fi
+      echo "probe SuiteTestable$module refused: 1"
+    done
     printf 'import WmCore\nfunc probe(_ workspace: Workspace) -> Int { workspace.id }\n' > boundary-probe/ImportProbe.swift
     swiftc -typecheck -parse-as-library -sdk "$sdk" -target "$target" ''${core_path[@]} boundary-probe/ImportProbe.swift < /dev/null
     printf 'import WmCore\nfunc probe(_ engine: Engine) {}\n' > boundary-probe/EngineProbe.swift
@@ -248,6 +259,8 @@ stdenv.mkDerivation (finalAttrs: {
     printf 'import WmCore\nfunc probe() -> String { Trace.ms(0, 0) }\n' > boundary-probe/PackageFuncProbe.swift
     printf 'import WmCore\nfunc probe(_ id: WindowId) -> CGWindowSnapshot { CGWindowSnapshot(id: id, pid: 1, layer: 0, ownerName: nil, bounds: nil, onScreen: false) }\n' > boundary-probe/PackageInitProbe.swift
     printf 'import Foundation\nimport WmCore\nfunc probe(_ observers: Observers) { observers.send() }\n' > boundary-probe/SendProbe.swift
+    # A declaration the kit needed is the in-tree modules': it is package, and a plugin cannot name it.
+    printf 'import WmCore\nfunc probe() -> Trace.Destination { Trace.Destination(directory: "/tmp") }\n' > boundary-probe/KitOpenProbe.swift
     printf 'import WmCore\nfunc probe(_ style: BarStyle) {}\n' > boundary-probe/BarStyleProbe.swift
     # A plugin reads the kernel's model and changes it through the host's operations. Every write
     # form a second module has is refused by access control, each under the message named below.
@@ -286,6 +299,7 @@ Kit no such module 'WmSelfTests'
 Kernel no such module 'WmKernel'
 PackageFunc 'ms' is inaccessible due to 'package' protection level
 PackageInit initializer is inaccessible due to 'package' protection level
+KitOpen 'Destination' is inaccessible due to 'package' protection level
 Send 'send' is inaccessible
 OverlayRetreat cannot assign to property: 'overlayRetreat' setter is inaccessible
 WriteFailures cannot assign to property: 'writeFailures' setter is inaccessible

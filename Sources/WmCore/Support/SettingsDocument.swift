@@ -35,7 +35,7 @@ public struct ConfigLoad {
     public let issues: [ConfigIssue]
     let lines: [String: [String: Int]]
 
-    init(
+    package init(
         config: Config = Config(),
         sections: [String: [String: String]] = [:],
         binds: [BindLine] = [],

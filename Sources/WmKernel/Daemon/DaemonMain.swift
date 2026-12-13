@@ -1,7 +1,7 @@
 import Cocoa
 import WmCore
 
-enum DaemonMain {
+package enum DaemonMain {
 
     static func run(
         configPath: String,
@@ -42,7 +42,7 @@ enum DaemonMain {
         withExtendedLifetime(retainedSignalSources) {}
     }
 
-    static func halves(
+    package static func halves(
         _ plugins: [(name: String, daemon: (any WmPlugin.Type)?, bar: (any BarPlugin.Type)?)]
     ) -> (daemon: [(name: String, type: any WmPlugin.Type)], names: [String]) {
         (
@@ -55,25 +55,25 @@ enum DaemonMain {
     }
 }
 
-final class DaemonDelegate: NSObject, NSApplicationDelegate {
-    let engine: Engine
+package final class DaemonDelegate: NSObject, NSApplicationDelegate {
+    package let engine: Engine
     let server: Ipc.Server
-    var plugins: [(name: String, plugin: any WmPlugin, settings: PluginSettings, host: PluginHostHandle)]
-    var configIssues = ConfigIssueReport()
+    package var plugins: [(name: String, plugin: any WmPlugin, settings: PluginSettings, host: PluginHostHandle)]
+    package var configIssues = ConfigIssueReport()
 
     let configPath: String
     let pluginNames: [String]
-    let input = InputController()
+    package let input = InputController()
     var handoverRequested = false
     private var shuttingDown = false
 
-    final class HandlerBox {
-        var handler: ((Ipc.Request, @escaping (Ipc.Response) -> Void) -> Void)?
+    package final class HandlerBox {
+        package var handler: ((Ipc.Request, @escaping (Ipc.Response) -> Void) -> Void)?
     }
 
-    let handlerBox = HandlerBox()
+    package let handlerBox = HandlerBox()
 
-    init(
+    package init(
         load: ConfigLoad,
         configPath: String,
         plugins installed: [(name: String, daemon: (any WmPlugin.Type)?, bar: (any BarPlugin.Type)?)] = [],
@@ -125,7 +125,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    func applicationDidFinishLaunching(_ notification: Notification) {
+    package func applicationDidFinishLaunching(_ notification: Notification) {
         guard engine.start(promptForAccessibility: false) else {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
                 NSApp.terminate(nil)
@@ -166,7 +166,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         )
     }
 
-    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    package func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         shutDown(handover: false) { sender.reply(toApplicationShouldTerminate: true) }
         return .terminateLater
     }
@@ -195,7 +195,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
     /// Stops every plugin, the last built first, and ends its registrations: nothing the
     /// kernel does after this point asks a plugin that stopped. The shutdown restore of the
     /// region's windows runs from the plan captured above.
-    func stopPlugins() {
+    package func stopPlugins() {
         for installed in plugins.reversed() {
             installed.plugin.stop()
             installed.host.resign()
@@ -244,7 +244,7 @@ final class DaemonDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    func perform(_ request: Ipc.Request) -> Ipc.Response {
+    package func perform(_ request: Ipc.Request) -> Ipc.Response {
         let args = request.args
         if let refusal = engine.commands.refusal(for: [request.command] + args) {
             return .failure("\(request.command) \(refusal)")

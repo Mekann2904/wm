@@ -302,8 +302,8 @@ def self_test():
         write("Sources/WmExtra/Deep/Two.swift", "enum Two {}\n")
         check("a file directly under a folder of Sources that no table names is an orphan",
               lambda: unit(root, full("Sources/WmExtra/One.swift")), None)
-        write(MODULE_TABLE, "name\tpath\tdepends\tflags\twhen\nWmCore\tSources/WmCore\t-\ttesting public\talways\n"
-              "WmSelfTests\tSources/WmSelfTests\tWmCore\ttesting kit\talways\nWmExtra\tSources/WmExtra\tWmCore\tpublic\talways\n")
+        write(MODULE_TABLE, "name\tpath\tdepends\tflags\twhen\nWmCore\tSources/WmCore\t-\tpublic\talways\n"
+              "WmSelfTests\tSources/WmSelfTests\tWmCore\tkit\talways\nWmExtra\tSources/WmExtra\tWmCore\tpublic\talways\n")
         _module_cache.pop(root, None)
         check("a file directly under the folder of a module the table names is a unit of the core, named by the module",
               lambda: (unit(root, full("Sources/WmExtra/One.swift")), directory(root, full("Sources/WmExtra/One.swift"))),

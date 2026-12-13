@@ -2,7 +2,7 @@ import Foundation
 import WmCore
 
 extension Engine {
-    static func resolvedCornerRadius(
+    package static func resolvedCornerRadius(
         defaultRadius: Double,
         overrides: [String: Double],
         serverRadius: Double?,
@@ -21,7 +21,7 @@ extension Engine {
         return defaultRadius
     }
 
-    func cornerRadius(for id: WindowId?) -> Double {
+    package func cornerRadius(for id: WindowId?) -> Double {
         guard let id, let record = catalog.records[id] else {
             return config.border.cornerRadius
         }

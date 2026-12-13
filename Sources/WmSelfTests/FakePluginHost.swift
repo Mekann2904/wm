@@ -1,7 +1,7 @@
 import AppKit
 import ApplicationServices
 import Foundation
-@testable import WmCore
+import WmCore
 
 /// A `PluginHost` a plugin's self-test drives by hand: every registry keeps
 /// what was added, every command records what it was asked, and the pin

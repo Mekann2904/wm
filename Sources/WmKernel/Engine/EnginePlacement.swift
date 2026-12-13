@@ -2,7 +2,7 @@ import Foundation
 import WmCore
 
 extension Engine {
-    func demoteToFloating(_ record: WindowRecord) {
+    package func demoteToFloating(_ record: WindowRecord) {
         guard record.classification == .tiled,
             record.tilingMode == .tiled,
             let location = tiledAssignment(of: record.windowID),
@@ -62,18 +62,18 @@ extension Engine {
         }
     }
 
-    typealias WindowLocations = WmCore.WindowLocations
+    package typealias WindowLocations = WmCore.WindowLocations
 
-    func tiledAssignment(of id: WindowId) -> (monitor: MonitorId, index: Int)? {
+    package func tiledAssignment(of id: WindowId) -> (monitor: MonitorId, index: Int)? {
         store.tiledLocation(of: id)
     }
 
-    func floatingAssignment(of id: WindowId) -> (monitor: MonitorId, index: Int)? {
+    package func floatingAssignment(of id: WindowId) -> (monitor: MonitorId, index: Int)? {
         if let placement = pinnedPlacements[id] { return (placement.monitor, -1) }
         return store.floatingLocation(of: id)
     }
 
-    func tiledPlacements() -> WindowLocations {
+    package func tiledPlacements() -> WindowLocations {
         var result: WindowLocations = [:]
         for monitor in store.monitors {
             for (index, workspace) in store.workspaces(for: monitor.id).enumerated() {
@@ -83,7 +83,7 @@ extension Engine {
         return result
     }
 
-    func floatingPlacements() -> WindowLocations {
+    package func floatingPlacements() -> WindowLocations {
         var result: WindowLocations = [:]
         for monitor in store.monitors {
             for (index, workspace) in store.workspaces(for: monitor.id).enumerated() {
@@ -102,7 +102,7 @@ extension Engine {
         assignment(of: id, in: nil)
     }
 
-    func assignment(of id: WindowId, in locations: WindowLocations?) -> (monitor: MonitorId, index: Int)? {
+    package func assignment(of id: WindowId, in locations: WindowLocations?) -> (monitor: MonitorId, index: Int)? {
         if let locations { return locations[id] }
         if let location = store.location(of: id) { return location }
         return pinnedPlacements[id].map { ($0.monitor, -1) }
@@ -159,7 +159,7 @@ extension Engine {
         applyInsertion(planned, for: id, monitor: destination.monitor, arrival: arrival)
     }
 
-    static func insertionDestination(
+    package static func insertionDestination(
         point: Point?,
         preferred: MonitorInfo?,
         monitors: [MonitorInfo]
@@ -175,7 +175,7 @@ extension Engine {
         return (monitor, point != nil)
     }
 
-    func applyInsertion(
+    package func applyInsertion(
         _ insertion: Insertion?,
         for id: WindowId,
         monitor: MonitorInfo,
@@ -221,7 +221,7 @@ extension Engine {
 }
 
 /// How the relayout that takes a window into a layout moves it.
-enum Arrival {
+package enum Arrival {
     /// From the frame it has: a window moved from another column, workspace or display.
     case fromItsFrame
     /// A new window placed at its target before the rest glide, because where its app

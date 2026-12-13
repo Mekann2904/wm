@@ -135,7 +135,7 @@ extension Engine {
     }
 
     /// Ends the claim of `outlet` while it is the owner, and the source it was answered.
-    func release(overview outlet: any OverviewPresenting) {
+    package func release(overview outlet: any OverviewPresenting) {
         guard overlay === outlet else { return }
         overlay = nil
         overviewClaim?.end()

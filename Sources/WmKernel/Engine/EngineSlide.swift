@@ -2,50 +2,50 @@ import Foundation
 import WmCore
 
 extension Engine {
-    var transitionsAnimate: Bool { transitionExtension?.glidesInstant == false }
+    package var transitionsAnimate: Bool { transitionExtension?.glidesInstant == false }
 
     /// Whether the kernel holds a live transition operation, on one monitor or on any. The
     /// kernel owns this state: the provider's own answer only says what it is drawing.
-    func hasActiveTransition(on monitor: MonitorId? = nil) -> Bool {
+    package func hasActiveTransition(on monitor: MonitorId? = nil) -> Bool {
         !publicationCoordinator.live(on: monitor).isEmpty
     }
 
     /// The live operations, by kind and monitor.
-    func activeTransitions(kind: TransitionKind? = nil, on monitor: MonitorId? = nil) -> [any TransitionOperation] {
+    package func activeTransitions(kind: TransitionKind? = nil, on monitor: MonitorId? = nil) -> [any TransitionOperation] {
         publicationCoordinator.live(on: monitor).filter { kind == nil || $0.kind == kind }.map(\.operation)
     }
 
     /// When the live operation that expires first is due, on the monotonic clock.
-    func nextTransitionDeadline() -> TimeInterval? {
+    package func nextTransitionDeadline() -> TimeInterval? {
         publicationCoordinator.nextDeadline()?.expiresAt
     }
 
-    func hasActiveTransition(forWindow id: WindowId) -> Bool {
+    package func hasActiveTransition(forWindow id: WindowId) -> Bool {
         guard let record = catalog.records[id], let monitor = spaceMonitor(for: record)?.id else { return false }
         return hasActiveTransition(on: monitor)
     }
 
     /// What the provider says it is still drawing: motion or a cover. A visual answer, for
     /// snapshots and the frames on screen; it never decides an operation's end.
-    var slideInFlight: Bool {
+    package var slideInFlight: Bool {
         transitionExtension?.inFlight(on: nil) == true || transitionExtension?.coverActive(on: nil) == true
     }
 
-    func slideInFlight(on monitor: MonitorId) -> Bool {
+    package func slideInFlight(on monitor: MonitorId) -> Bool {
         transitionExtension?.inFlight(on: monitor) == true || transitionExtension?.coverActive(on: monitor) == true
     }
 
-    func slideInFlight(forWindow id: WindowId) -> Bool {
+    package func slideInFlight(forWindow id: WindowId) -> Bool {
         guard let record = catalog.records[id], let monitor = spaceMonitor(for: record)?.id else { return false }
         return slideInFlight(on: monitor)
     }
 
-    func inFlightAppliedFrame(_ id: WindowId) -> Box? {
+    package func inFlightAppliedFrame(_ id: WindowId) -> Box? {
         guard slideInFlight(forWindow: id) else { return nil }
         return lastApplied[id]
     }
 
-    func lastAppliedFrame(_ id: WindowId) -> Box? {
+    package func lastAppliedFrame(_ id: WindowId) -> Box? {
         lastApplied[id]
     }
 
@@ -55,13 +55,13 @@ extension Engine {
         }
     }
 
-    func landCover(on monitor: MonitorId) {
+    package func landCover(on monitor: MonitorId) {
         guard transitionExtension?.coverActive(on: monitor) == true else { return }
         Trace.log("cover landed by publication monitor=\(monitor)")
         transitionExtension?.landCover(on: monitor)
     }
 
-    static func viewportDirection(from old: Double?, to new: Double) -> Int {
+    package static func viewportDirection(from old: Double?, to new: Double) -> Int {
         guard let old, abs(new - old) > 0.5 else { return 0 }
         return new > old ? 1 : -1
     }
@@ -115,7 +115,7 @@ extension Engine {
     /// Registers a transition of `kind` on `monitor`. `onEnd` is the kernel's handling of a
     /// completed, cancelled or expired end; it never runs for a superseded or dropped
     /// operation. A newer operation supersedes the monitor's live one.
-    func beginTransition(
+    package func beginTransition(
         kind: TransitionKind,
         on monitor: MonitorId,
         onEnd: @escaping (TransitionTermination) -> Void
@@ -132,7 +132,7 @@ extension Engine {
 
     /// The provider's word that `operation` ended.
     @discardableResult
-    func transitionSettled(_ operation: any TransitionOperation, cancelled: Bool) -> CompletionAction {
+    package func transitionSettled(_ operation: any TransitionOperation, cancelled: Bool) -> CompletionAction {
         transitionEnded(operation, cancelled ? .cancelled : .completed)
     }
 
@@ -156,7 +156,7 @@ extension Engine {
     /// place, the context closes, or the daemon restores every window. False when it was
     /// not live.
     @discardableResult
-    func transitionRevoked(_ operation: any TransitionOperation, _ termination: TransitionTermination) -> Bool {
+    package func transitionRevoked(_ operation: any TransitionOperation, _ termination: TransitionTermination) -> Bool {
         guard let registration = publicationCoordinator.terminate(operation, termination) else { return false }
         traceEnded(registration, "revoked \(termination)")
         armTransitionDeadline()
@@ -180,7 +180,7 @@ extension Engine {
     /// Ends every operation past its deadline. The deadline timer calls this; a test moves
     /// the clock and calls it by hand. A provider still drawing an expired transition is
     /// told to stop, after the kernel released it.
-    func expireTransitions() {
+    package func expireTransitions() {
         // Taken from a snapshot, so the pass ends however the registry answers.
         let due = publicationCoordinator.live(on: nil).filter { $0.expiresAt <= uptime() }
         let expired = due.compactMap { publicationCoordinator.terminate($0.operation, .expired) }
@@ -215,7 +215,7 @@ extension Engine {
         }
     }
 
-    func publishBoxes(
+    package func publishBoxes(
         monitor: MonitorInfo,
         animated: Bool,
         snap: Set<WindowId> = [],

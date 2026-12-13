@@ -1,42 +1,42 @@
 import Foundation
 
-enum InteractionLatencyPolicy {
-    static let endToEndSeconds: CFTimeInterval = 0.1
+package enum InteractionLatencyPolicy {
+    package static let endToEndSeconds: CFTimeInterval = 0.1
 
-    static let schedulerSlackSeconds: CFTimeInterval = 0.01
-    static let inputBatchInterval: CFTimeInterval = 0.02
+    package static let schedulerSlackSeconds: CFTimeInterval = 0.01
+    package static let inputBatchInterval: CFTimeInterval = 0.02
 
-    static let axMessagingTimeoutSeconds: Float = 0.02
-    static let axCallTimeoutFloorSeconds: Float = 0.008
-    static let framePublicationBudgetSeconds: CFTimeInterval = 0.025
+    package static let axMessagingTimeoutSeconds: Float = 0.02
+    package static let axCallTimeoutFloorSeconds: Float = 0.008
+    package static let framePublicationBudgetSeconds: CFTimeInterval = 0.025
 
-    static let panTrailingDelay: CFTimeInterval =
+    package static let panTrailingDelay: CFTimeInterval =
         endToEndSeconds - inputBatchInterval
         - framePublicationBudgetSeconds - schedulerSlackSeconds
-    static let panProgressInterval = panTrailingDelay
-    static let maximumAnimationDurationMs: Double = 100
+    package static let panProgressInterval = panTrailingDelay
+    package static let maximumAnimationDurationMs: Double = 100
     static let interactionRetryDelay: CFTimeInterval = 0.02
     static let recoveryRetryDelay: CFTimeInterval = 0.1
     static let interactionRetryLimit = 3
     static let hardRetryLimit = 9
 
     static let launchProbeInterval: CFTimeInterval = 0.02
-    static let launchProbeLimit = 38
+    package static let launchProbeLimit = 38
     private static let launchRearmAttempts: Set<Int> = [0, 7, 17, 27]
 
-    static let frameVerificationDelay: CFTimeInterval = 0.05
-    static let frameVerificationRewrites = 2
+    package static let frameVerificationDelay: CFTimeInterval = 0.05
+    package static let frameVerificationRewrites = 2
     static let externalReassertDelay: CFTimeInterval = 0.15
 
-    static func launchProbeDelay(afterAttempt attempt: Int) -> CFTimeInterval? {
+    package static func launchProbeDelay(afterAttempt attempt: Int) -> CFTimeInterval? {
         attempt < launchProbeLimit ? launchProbeInterval : nil
     }
 
-    static func shouldRearmLaunchObserver(attempt: Int) -> Bool {
+    package static func shouldRearmLaunchObserver(attempt: Int) -> Bool {
         launchRearmAttempts.contains(attempt)
     }
 
-    static func warmupRetryDelay(afterAttempt attempt: Int) -> CFTimeInterval? {
+    package static func warmupRetryDelay(afterAttempt attempt: Int) -> CFTimeInterval? {
         switch attempt {
         case 0: return 0.02
         case 1: return 0.04
@@ -45,7 +45,7 @@ enum InteractionLatencyPolicy {
         }
     }
 
-    static func destroyRecheckDelay(afterAttempt attempt: Int) -> CFTimeInterval? {
+    package static func destroyRecheckDelay(afterAttempt attempt: Int) -> CFTimeInterval? {
         switch attempt {
         case 0: return 0.008
         case 1: return 0.016
@@ -56,7 +56,7 @@ enum InteractionLatencyPolicy {
         }
     }
 
-    static func frameCallTimeout(callCount: Int) -> Float {
+    package static func frameCallTimeout(callCount: Int) -> Float {
         guard callCount > 0 else { return axMessagingTimeoutSeconds }
         return min(
             axMessagingTimeoutSeconds,
@@ -67,7 +67,7 @@ enum InteractionLatencyPolicy {
         )
     }
 
-    static func frameRetryDelay(count: Int) -> CFTimeInterval? {
+    package static func frameRetryDelay(count: Int) -> CFTimeInterval? {
         if count <= interactionRetryLimit { return interactionRetryDelay }
         if count <= hardRetryLimit { return recoveryRetryDelay }
         return nil

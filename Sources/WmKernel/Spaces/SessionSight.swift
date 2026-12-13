@@ -1,10 +1,10 @@
 import CoreGraphics
 import Foundation
 
-enum SessionSight {
-    static var blindOverride: Bool?
+package enum SessionSight {
+    package static var blindOverride: Bool?
 
-    static func isUnavailable(sessionDictionary: [String: Any]?) -> Bool {
+    package static func isUnavailable(sessionDictionary: [String: Any]?) -> Bool {
         guard let dict = sessionDictionary else { return false }
         if let locked = dict["CGSSessionScreenIsLocked"] as? Int, locked != 0 {
             return true

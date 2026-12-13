@@ -7,7 +7,7 @@ extension Engine {
     static let fullscreenWidthFraction: Double = 0.98
     static let nativeFullscreenExitRestoreDelay: TimeInterval = 0.6
 
-    static func fullscreenShaped(_ frame: Box, monitors: [MonitorInfo]) -> Bool {
+    package static func fullscreenShaped(_ frame: Box, monitors: [MonitorInfo]) -> Bool {
         for monitor in monitors {
             let mFrame = monitor.frame
             guard mFrame.width > 0, mFrame.height > 0 else { continue }
@@ -27,11 +27,11 @@ extension Engine {
         return false
     }
 
-    static func shouldProbeNativeFullscreen(flagged: Bool, frame: Box, monitors: [MonitorInfo]) -> Bool {
+    package static func shouldProbeNativeFullscreen(flagged: Bool, frame: Box, monitors: [MonitorInfo]) -> Bool {
         flagged || fullscreenShaped(frame, monitors: monitors)
     }
 
-    static func fullscreenFlagDisagrees(
+    package static func fullscreenFlagDisagrees(
         flagged: Bool,
         composited: Bool,
         frame: Box,
@@ -41,7 +41,7 @@ extension Engine {
         return fullscreenShaped(frame, monitors: monitors) != flagged
     }
 
-    func probeNativeFullscreen(id: WindowId, fromBackstop: Bool = false) {
+    package func probeNativeFullscreen(id: WindowId, fromBackstop: Bool = false) {
         guard let record = catalog.records[id],
             !nativeFullscreenProbes.contains(id),
             fromBackstop || !nativeFullscreenBlindPids.contains(record.pid)
@@ -66,7 +66,7 @@ extension Engine {
         }
     }
 
-    func setNativeFullscreen(_ on: Bool, id: WindowId) {
+    package func setNativeFullscreen(_ on: Bool, id: WindowId) {
         guard let record = catalog.records[id], record.isNativeFullscreen != on else { return }
         record.isNativeFullscreen = on
         if on {
@@ -86,7 +86,7 @@ extension Engine {
         }
     }
 
-    func restoreAfterNativeFullscreenExit(id: WindowId, monitorID: MonitorId) {
+    package func restoreAfterNativeFullscreenExit(id: WindowId, monitorID: MonitorId) {
         guard let record = catalog.records[id],
             !record.isNativeFullscreen,
             let monitor = store.monitor(with: monitorID),

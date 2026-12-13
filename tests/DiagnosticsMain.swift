@@ -1,8 +1,8 @@
 import Foundation
 
-@testable import WmCore
+import WmCore
+import WmKernel
 import WmSelfTests
-@testable import WmKernel
 
 // The build-only half of `checkPhase`: the suites and the bench are linked here,
 // never into the installed binary.

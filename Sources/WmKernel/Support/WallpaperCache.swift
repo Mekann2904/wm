@@ -4,23 +4,30 @@ import Foundation
 import ImageIO
 import WmCore
 
-final class WallpaperCache {
-    struct Request: Equatable {
+package final class WallpaperCache {
+    package struct Request: Equatable {
         let url: URL
         let modifiedAt: Date?
         let pixelSize: CGSize
+
+        package init(url: URL, modifiedAt: Date?, pixelSize: CGSize) {
+            self.url = url
+            self.modifiedAt = modifiedAt
+            self.pixelSize = pixelSize
+        }
+
     }
 
     /// CGRect is not Hashable under the apple-sdk 14 overlay the Nix build compiles
     /// against, so the frame is kept as its four numbers.
-    struct ScreenKey: Hashable {
+    package struct ScreenKey: Hashable {
         let x: Double
         let y: Double
         let width: Double
         let height: Double
         let scale: CGFloat
 
-        init(frame: CGRect, scale: CGFloat) {
+        package init(frame: CGRect, scale: CGFloat) {
             x = frame.origin.x
             y = frame.origin.y
             width = frame.width
@@ -33,7 +40,7 @@ final class WallpaperCache {
         }
     }
 
-    static let resolveInterval: TimeInterval = 1
+    package static let resolveInterval: TimeInterval = 1
     /// Decoded pictures stay within this budget, the least recently used going first. A rotating
     /// wallpaper otherwise keeps every picture it ever showed decoded.
     static let byteLimit = 128 * 1024 * 1024
@@ -73,7 +80,7 @@ final class WallpaperCache {
     private var decoding: [Key: DispatchSemaphore] = [:]
     private let lock = NSLock()
 
-    init(
+    package init(
         decode: @escaping (URL, CGSize) -> CGImage? = WallpaperCache.decode(url:pixelSize:),
         now: @escaping () -> Date = Date.init,
         byteLimit: Int = WallpaperCache.byteLimit
@@ -83,11 +90,11 @@ final class WallpaperCache {
         self.byteLimit = byteLimit
     }
 
-    func request(for screen: NSScreen) -> Request? {
+    package func request(for screen: NSScreen) -> Request? {
         request(key: ScreenKey(screen)) { Self.resolve(screen) }
     }
 
-    func request(key: ScreenKey, resolving resolve: () -> Request?) -> Request? {
+    package func request(key: ScreenKey, resolving resolve: () -> Request?) -> Request? {
         let time = now()
         lock.lock()
         if let hit = resolutions[key], time.timeIntervalSince(hit.at) < Self.resolveInterval {
@@ -102,13 +109,13 @@ final class WallpaperCache {
         return request
     }
 
-    func prewarm(for request: Request) {
+    package func prewarm(for request: Request) {
         DispatchQueue.global(qos: .utility).async { [self] in
             _ = image(for: request)
         }
     }
 
-    func image(for request: Request) -> CGImage? {
+    package func image(for request: Request) -> CGImage? {
         let key = Key(request)
         while true {
             lock.lock()
@@ -193,7 +200,7 @@ final class WallpaperCache {
         )
     }
 
-    static func decode(url: URL, pixelSize: CGSize) -> CGImage? {
+    package static func decode(url: URL, pixelSize: CGSize) -> CGImage? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
         let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
         let sourceWidth = (properties?[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0
@@ -210,7 +217,7 @@ final class WallpaperCache {
 
     /// The bound a screen's cover asks for, capped at the picture's own longest side, where a decode
     /// stops adding detail.
-    static func coverBound(sourceWidth: Int, sourceHeight: Int, screen: CGSize) -> CGFloat {
+    package static func coverBound(sourceWidth: Int, sourceHeight: Int, screen: CGSize) -> CGFloat {
         let fallback = max(screen.width, screen.height).rounded(.up)
         guard sourceWidth > 0, sourceHeight > 0 else { return max(fallback, 1) }
         let native = CGFloat(max(sourceWidth, sourceHeight))
@@ -218,7 +225,7 @@ final class WallpaperCache {
         return max(min((native * scale).rounded(.up), native), 1)
     }
 
-    static func pixelSize(width: Double, height: Double, backingScale: Double) -> CGSize {
+    package static func pixelSize(width: Double, height: Double, backingScale: Double) -> CGSize {
         let scale = CGFloat(max(backingScale, 1))
         return CGSize(width: (CGFloat(width) * scale).rounded(), height: (CGFloat(height) * scale).rounded())
     }

@@ -1,6 +1,6 @@
-@testable import WmCore
 import Foundation
-@testable import WmKernel
+import WmCore
+import WmKernel
 
 final class TabsCommandFixture: WmPlugin {
     static let ping = TabsCommandFixture.make("tabs:ping", on: TabsCommandFixture.self) { _, _ in .success("pong") }

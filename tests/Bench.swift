@@ -1,8 +1,8 @@
 import ApplicationServices
 import Foundation
-@testable import WmCore
+import WmCore
+import WmKernel
 import WmSelfTests
-@testable import WmKernel
 
 enum Bench {
     static func run() -> Int32 {

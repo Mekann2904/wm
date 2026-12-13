@@ -1,6 +1,6 @@
 import Foundation
-@testable import WmCore
-@testable import WmKernel
+import WmCore
+import WmKernel
 
 /// A kernel for a plugin suite: one isolated display with tiled windows on two workspaces
 /// and the host handle a plugin gets, so that a transition provider runs against the real
@@ -68,8 +68,8 @@ public final class TransitionKernelFixture {
         engine.setColumns(.next, monitorID: monitor.id)
     }
 
-    @discardableResult public func switchWorkspace(toIndex: Int, forceInstant: Bool = false) -> Engine.MutationOutcome {
-        engine.switchWorkspace(monitorID: monitor.id, toIndex: toIndex, forceInstant: forceInstant)
+    public func switchWorkspace(toIndex: Int, forceInstant: Bool = false) {
+        _ = engine.switchWorkspace(monitorID: monitor.id, toIndex: toIndex, forceInstant: forceInstant)
     }
 
     /// The frames the engine last wrote or queued, per window.

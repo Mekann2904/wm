@@ -2,7 +2,7 @@ import Foundation
 import WmCore
 
 extension Engine {
-    func recoverUnassignedWindows(locations provided: WindowLocations? = nil) -> Set<MonitorId> {
+    package func recoverUnassignedWindows(locations provided: WindowLocations? = nil) -> Set<MonitorId> {
         let locations = provided ?? placementSnapshot()
         let heldFromAdoption = Set(deferred.adoptions)
         var touched = Set<MonitorId>()

@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 import WmCore
 
-enum TitleRead: Equatable {
+package enum TitleRead: Equatable {
     case reading
     case readingWithQueuedChange
 }
@@ -68,7 +68,7 @@ extension Engine {
         }
     }
 
-    func handle(_ event: WindowEvent) {
+    package func handle(_ event: WindowEvent) {
         defer { commit(at: .event) }
         lastExternalActivityAt = CFAbsoluteTimeGetCurrent()
         switch event {
@@ -168,7 +168,7 @@ extension Engine {
         }
     }
 
-    func windowCreated(_ id: WindowId, draft: NewWindowDraft?) {
+    package func windowCreated(_ id: WindowId, draft: NewWindowDraft?) {
         defer { commit(at: .event) }
         if let draft {
             if catalog.records[id] == nil {
@@ -215,7 +215,7 @@ extension Engine {
         }
     }
 
-    func adoptCreatedWindow(_ record: WindowRecord, titleKnown: Bool = true) {
+    package func adoptCreatedWindow(_ record: WindowRecord, titleKnown: Bool = true) {
         validateTopologyBeforeMutation()
         guard let observed = admissionTarget(for: record) else {
             spaceLog("foreign or unseen created id=\(record.windowID) owner=\(record.ownerName)")
@@ -299,11 +299,11 @@ extension Engine {
         windowDestroyedNow(id)
     }
 
-    static func mismatchRewriteForcesSize(target: Box, observed: Box) -> Bool {
+    package static func mismatchRewriteForcesSize(target: Box, observed: Box) -> Bool {
         abs(target.width - observed.width) > 1 || abs(target.height - observed.height) > 1
     }
 
-    func handleFrameMismatch(_ id: WindowId, target: Box, observed: Box) {
+    package func handleFrameMismatch(_ id: WindowId, target: Box, observed: Box) {
         defer { commit(at: .event) }
         repairAttentionRequired = true
         guard lastApplied[id] == target else { return }
@@ -388,7 +388,7 @@ extension Engine {
     /// The title of a window the region's owner waited for is known, or the wait ended: the
     /// owner is asked again and takes the window, or the kernel places it like a window it just
     /// saw. A second wait is not honoured.
-    func regionTitleKnown(_ id: WindowId) {
+    package func regionTitleKnown(_ id: WindowId) {
         guard deferred.regionHolds.contains(id) else { return }
         endRegionHold(id)
         guard let record = catalog.records[id] else { return }
@@ -409,7 +409,7 @@ extension Engine {
         refreshCaptureWanted()
     }
 
-    func windowDestroyedNow(_ id: WindowId) {
+    package func windowDestroyedNow(_ id: WindowId) {
         defer { commit(at: .event) }
         if livenessProbe(id) != nil {
             return

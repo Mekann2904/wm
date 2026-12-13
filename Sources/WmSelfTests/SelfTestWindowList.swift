@@ -1,6 +1,6 @@
-@testable import WmCore
 import CoreGraphics
 import Foundation
+import WmCore
 
 extension SelfTest {
 

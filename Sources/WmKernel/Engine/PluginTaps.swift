@@ -1,15 +1,16 @@
 import Foundation
 import WmCore
 
-final class PluginTaps {
+package final class PluginTaps {
+    package init() {}
     struct Entry {
-        let owner: String
+        package let owner: String
         let spec: PluginTapSpec
     }
 
     private var entries: [Int: Entry] = [:]
 
-    @discardableResult func add(_ spec: PluginTapSpec, owner: String) -> Bool {
+    @discardableResult package func add(_ spec: PluginTapSpec, owner: String) -> Bool {
         guard (2...3).contains(spec.count) else {
             refusePluginRegistration(
                 "plugin \(owner): option tap count \(spec.count) refused: tap counts are 2 or 3"
@@ -34,7 +35,7 @@ final class PluginTaps {
         return entries.count != before
     }
 
-    func request(count: Int) -> Ipc.Request? {
+    package func request(count: Int) -> Ipc.Request? {
         guard let entry = entries[count], entry.spec.isEnabled() else { return nil }
         return entry.spec.request
     }

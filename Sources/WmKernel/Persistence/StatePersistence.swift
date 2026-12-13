@@ -1,10 +1,10 @@
 import Foundation
 import WmCore
 
-enum StatePersistence {
+package enum StatePersistence {
     public static let currentVersion = 10
 
-    static var testPathOverride: String?
+    package static var testPathOverride: String?
 
     public static var path: String {
         testPathOverride ?? (NSHomeDirectory() + "/Library/Application Support/mac-overflow-overview/state.json")

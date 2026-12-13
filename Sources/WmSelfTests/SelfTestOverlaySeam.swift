@@ -1,7 +1,7 @@
-@testable import WmCore
 import ApplicationServices
 import Foundation
-@testable import WmKernel
+import WmCore
+import WmKernel
 
 private final class OverlayFrameFixture: LayoutExtension {
     let frame: Box?

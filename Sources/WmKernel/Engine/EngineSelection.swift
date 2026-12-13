@@ -22,7 +22,7 @@ extension Engine {
     /// relayouts the monitors whose active workspace held one; true when
     /// something ended. No input is noted: a plugin asked on the user's behalf.
     @discardableResult
-    func releaseSolitaryPins() -> Bool {
+    package func releaseSolitaryPins() -> Bool {
         var ended = false
         for monitor in store.monitors {
             let activeIndex = store.activeWorkspaceIndex(for: monitor.id)
@@ -102,7 +102,7 @@ extension Engine {
         return false
     }
 
-    static func selectionIsVisible(
+    package static func selectionIsVisible(
         _ frame: Box,
         area: Box,
         monitors: [MonitorInfo],

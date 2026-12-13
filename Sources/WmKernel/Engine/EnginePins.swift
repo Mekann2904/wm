@@ -3,10 +3,10 @@ import WmCore
 
 /// The layout override providers of an engine, highest precedence first and
 /// in registration order within a precedence.
-final class LayoutPins {
-    private(set) var providers: [any LayoutOverride] = []
+package final class LayoutPins {
+    package private(set) var providers: [any LayoutOverride] = []
 
-    func add(_ provider: any LayoutOverride) {
+    package func add(_ provider: any LayoutOverride) {
         providers.append(provider)
         providers = providers.enumerated()
             .sorted { left, right in
@@ -41,7 +41,7 @@ extension Engine {
     }
 
     /// Releases every pin whose window is no longer a live layout member of the workspace.
-    func releaseStaleLayoutPins(in context: (monitor: MonitorInfo, workspace: Workspace)) {
+    package func releaseStaleLayoutPins(in context: (monitor: MonitorInfo, workspace: Workspace)) {
         for provider in pins.providers {
             if let pin = provider.pin(in: context.workspace, monitor: context.monitor),
                 !isLayoutMember(pin.window, of: context.workspace)
@@ -74,13 +74,13 @@ extension Engine {
         return nil
     }
 
-    func layoutPin(monitor: MonitorId, workspaceIndex: Int) -> LayoutPin? {
+    package func layoutPin(monitor: MonitorId, workspaceIndex: Int) -> LayoutPin? {
         guard let context = workspaceContext(monitorID: monitor, index: workspaceIndex) else { return nil }
         return layoutOverridePin(in: context)?.pin
     }
 
     /// The effective pin of the workspace and the frame its provider gives it.
-    func pinnedFrame(
+    package func pinnedFrame(
         monitor: MonitorId,
         workspaceIndex: Int
     ) -> (pin: LayoutPin, frame: Box)? {
@@ -134,7 +134,7 @@ extension Engine {
     }
 
     /// `fullscreen` reached the pin of the workspace; false when there is none.
-    @discardableResult func setLayoutPinFill(_ action: FillAction, monitor: MonitorId, workspaceIndex: Int) -> Bool {
+    @discardableResult package func setLayoutPinFill(_ action: FillAction, monitor: MonitorId, workspaceIndex: Int) -> Bool {
         guard let context = workspaceContext(monitorID: monitor, index: workspaceIndex),
             let effective = layoutOverridePin(in: context)
         else { return false }

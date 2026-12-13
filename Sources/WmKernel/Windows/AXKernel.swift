@@ -9,7 +9,7 @@ let kAXFullScreenAttribute = "AXFullScreen" as CFString
 extension AXKernel {
     public static let queue = DispatchQueue(label: "wm.ax-coordination")
 
-    final class ApplicationLane {
+    package final class ApplicationLane {
         let pid: pid_t
         private let dispatchQueue: DispatchQueue
         private let lifecycleLock = NSLock()
@@ -23,7 +23,7 @@ extension AXKernel {
             )
         }
 
-        func async(_ work: @escaping () -> Void) {
+        package func async(_ work: @escaping () -> Void) {
             lifecycleLock.lock()
             if acceptingWork { dispatchQueue.async(execute: work) }
             lifecycleLock.unlock()
@@ -39,7 +39,7 @@ extension AXKernel {
             lifecycleLock.unlock()
         }
 
-        func sync(_ work: () -> Void) {
+        package func sync(_ work: () -> Void) {
             dispatchQueue.sync(execute: work)
         }
 
@@ -61,7 +61,7 @@ extension AXKernel {
     }
     #endif
 
-    static func lane(for pid: pid_t) -> ApplicationLane {
+    package static func lane(for pid: pid_t) -> ApplicationLane {
         applicationLanesLock.lock()
         defer { applicationLanesLock.unlock() }
         if let existing = applicationLanes[pid] { return existing }
@@ -70,7 +70,7 @@ extension AXKernel {
         return created
     }
 
-    static func retireLane(for pid: pid_t) {
+    package static func retireLane(for pid: pid_t) {
         applicationLanesLock.lock()
         let lane = applicationLanes[pid]
         applicationLanesLock.unlock()
@@ -166,7 +166,7 @@ extension AXKernel {
     /// (177 descriptions serialized and parsed) to read back a handful of frames.
     /// (`CGWindowListCreateDescriptionFromArray` looked cheaper still but returned nothing
     /// for other apps' windows here, which left frame verification pending.)
-    static func windowServerFrames(_ ids: Set<WindowId>) -> [WindowId: Box] {
+    package static func windowServerFrames(_ ids: Set<WindowId>) -> [WindowId: Box] {
         var frames: [WindowId: Box] = [:]
         let listStartedAt = CFAbsoluteTimeGetCurrent()
         defer { Trace.log("verify probe windows=\(ids.count) \(Trace.ms(listStartedAt))") }
@@ -240,11 +240,19 @@ extension AXKernel {
         return radius
     }
 
-    struct ScreenSurface {
+    package struct ScreenSurface {
         let id: WindowId
         let pid: Int
         let layer: Int
         let frame: Box
+
+        package init(id: WindowId, pid: Int, layer: Int, frame: Box) {
+            self.id = id
+            self.pid = pid
+            self.layer = layer
+            self.frame = frame
+        }
+
     }
 
     static func onScreenSurfacesFrontToBack() -> [ScreenSurface] {
@@ -276,13 +284,13 @@ public enum FocusController {
     private static var focusTarget: (id: WindowId, pid: pid_t)?
     private static var focusHopScheduled = false
 
-    static var livenessCheck: (pid_t) -> Bool = {
+    package static var livenessCheck: (pid_t) -> Bool = {
         NSRunningApplication(processIdentifier: $0) != nil
     }
 
     static var afterFocus: (WindowRecord) -> Void = { _ in }
 
-    static var apply: (WindowRecord, Bool) -> Void = { record, raise in
+    package static var apply: (WindowRecord, Bool) -> Void = { record, raise in
         focus(record, raise: raise)
     }
 
@@ -348,11 +356,11 @@ public enum FocusController {
         )
     }
 
-    static func needsMainFallback(reported: WindowId?, target: WindowId) -> Bool {
+    package static func needsMainFallback(reported: WindowId?, target: WindowId) -> Bool {
         reported != target
     }
 
-    static func focusAsync(
+    package static func focusAsync(
         _ record: WindowRecord,
         raise: Bool,
         apply: @escaping (WindowRecord, Bool) -> Void = { record, raise in
@@ -391,7 +399,7 @@ public enum FocusController {
         }
     }
 
-    static func cancelPendingFocus(windowIDs: Set<WindowId>? = nil) {
+    package static func cancelPendingFocus(windowIDs: Set<WindowId>? = nil) {
         focusLock.lock()
         if let windowIDs, !windowIDs.contains(focusTarget?.id ?? 0) {
             focusLock.unlock()

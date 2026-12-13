@@ -2,7 +2,7 @@ import Foundation
 import WmCore
 
 /// An effect the owner of a region asks of the kernel: what changes the layout or a frame.
-enum RegionEffect {
+package enum RegionEffect {
     case relayoutAll(animated: Bool)
     case relayout(MonitorId)
     case frame(WindowId, Box, MonitorId?, Bool)
@@ -44,8 +44,8 @@ enum RegionEffect {
 
 /// The effects queued during one answer, in the order they were asked; a notice, a save and a
 /// commit are kept once each.
-struct QueuedRegionEffects {
-    private(set) var order: [RegionEffect] = []
+package struct QueuedRegionEffects {
+    package private(set) var order: [RegionEffect] = []
 
     mutating func add(_ effect: RegionEffect) {
         if effect.isKeptOnce, order.contains(where: { $0.sameCase(as: effect) }) { return }
@@ -68,7 +68,7 @@ struct QueuedRegionEffects {
 /// while it stands. An ask made after `end()` is dropped. An effect the
 /// owner asks for from inside an answer the kernel waits for is queued to that answer's end,
 /// so an owner's answer never relayouts under a pass half done.
-final class KernelRegionSource: RegionSource {
+package final class KernelRegionSource: RegionSource {
     private unowned let engine: Engine
     private var live = true
     /// The windows the owner held when the answer it is giving began: the ones it may write
@@ -79,11 +79,11 @@ final class KernelRegionSource: RegionSource {
         self.engine = engine
     }
 
-    var regionChanges: Observers {
+    package var regionChanges: Observers {
         engine.regionChanged
     }
 
-    var configuration: Config {
+    package var configuration: Config {
         engine.config
     }
 
@@ -119,7 +119,7 @@ final class KernelRegionSource: RegionSource {
         }
     }
 
-    func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool) {
+    package func applyFrame(_ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool) {
         guard live else { return drop("applyFrame") }
         guard engine.regionAsks.owner.regionWindow(id) || heldAtAnswerStart.contains(id) else {
             Trace.log("region frame refused id=\(id): the owner does not hold the window")
@@ -128,51 +128,51 @@ final class KernelRegionSource: RegionSource {
         queue(.frame(id, frame, monitor, forceSize))
     }
 
-    func monitor(with id: MonitorId) -> MonitorInfo? {
+    package func monitor(with id: MonitorId) -> MonitorInfo? {
         engine.store.monitor(with: id)
     }
 
-    func monitor(at point: Point) -> MonitorInfo? {
+    package func monitor(at point: Point) -> MonitorInfo? {
         engine.store.monitor(at: point)
     }
 
-    var monitors: [MonitorInfo] { engine.store.monitors }
+    package var monitors: [MonitorInfo] { engine.store.monitors }
 
-    func spaceID(for monitor: MonitorId) -> Int? {
+    package func spaceID(for monitor: MonitorId) -> Int? {
         engine.spaceOfDisplay[monitor]
     }
 
-    var records: [WindowId: WindowRecord] { engine.catalog.records }
+    package var records: [WindowId: WindowRecord] { engine.catalog.records }
 
-    var floatingWindowIDs: Set<WindowId> { engine.catalog.floatingWindowIDs }
+    package var floatingWindowIDs: Set<WindowId> { engine.catalog.floatingWindowIDs }
 
-    func owns(_ id: WindowId) -> Bool {
+    package func owns(_ id: WindowId) -> Bool {
         engine.isOwned(id)
     }
 
-    var focusedWindowID: WindowId? { engine.focusedWindowID }
+    package var focusedWindowID: WindowId? { engine.focusedWindowID }
 
-    func pointerLocation() -> Point? {
+    package func pointerLocation() -> Point? {
         engine.pointerLocation()
     }
 
-    func lastAppliedFrame(of id: WindowId) -> Box? {
+    package func lastAppliedFrame(of id: WindowId) -> Box? {
         engine.lastApplied[id]
     }
 
-    func tiledAssignment(of id: WindowId) -> (monitor: MonitorId, index: Int)? {
+    package func tiledAssignment(of id: WindowId) -> (monitor: MonitorId, index: Int)? {
         engine.tiledAssignment(of: id)
     }
 
-    func assignment(of id: WindowId, in locations: WindowLocations?) -> (monitor: MonitorId, index: Int)? {
+    package func assignment(of id: WindowId, in locations: WindowLocations?) -> (monitor: MonitorId, index: Int)? {
         engine.assignment(of: id, in: locations)
     }
 
-    func placement() -> WindowLocations {
+    package func placement() -> WindowLocations {
         engine.placementSnapshot()
     }
 
-    func isParked(_ frame: Box) -> Bool {
+    package func isParked(_ frame: Box) -> Bool {
         engine.parker.isParked(frame, monitors: engine.store.monitors)
     }
 
@@ -181,92 +181,92 @@ final class KernelRegionSource: RegionSource {
         engine.admissionTarget(for: record, to: monitor, locations: locations)
     }
 
-    func admits(_ record: WindowRecord, on monitor: MonitorInfo?, locations: WindowLocations?) -> Bool {
+    package func admits(_ record: WindowRecord, on monitor: MonitorInfo?, locations: WindowLocations?) -> Bool {
         target(for: record, on: monitor, locations: locations) != nil
     }
 
-    func stampAdmission(_ record: WindowRecord, on monitor: MonitorInfo?, locations: WindowLocations?) {
+    package func stampAdmission(_ record: WindowRecord, on monitor: MonitorInfo?, locations: WindowLocations?) {
         guard live else { return drop("stampAdmission") }
         guard let target = target(for: record, on: monitor, locations: locations) else { return }
         engine.stampAdmission(record, target: target)
     }
 
-    func contextEpoch(on monitor: MonitorId) -> RegionEpoch {
+    package func contextEpoch(on monitor: MonitorId) -> RegionEpoch {
         let epoch = engine.contextEpoch(on: monitor)
         return RegionEpoch(monitor: epoch.monitor, generation: epoch.generation)
     }
 
-    func isCurrent(_ epoch: RegionEpoch) -> Bool {
+    package func isCurrent(_ epoch: RegionEpoch) -> Bool {
         engine.isCurrent(Engine.ContextEpoch(monitor: epoch.monitor, generation: epoch.generation))
     }
 
-    var clock: () -> CFAbsoluteTime { engine.clock }
+    package var clock: () -> CFAbsoluteTime { engine.clock }
 
-    var deadlines: DeadlineScheduler { engine.deadlines }
+    package var deadlines: DeadlineScheduler { engine.deadlines }
 
-    var transitionsAnimate: Bool { engine.transitionsAnimate }
+    package var transitionsAnimate: Bool { engine.transitionsAnimate }
 
-    func windowServerFrames(of ids: Set<WindowId>) -> [WindowId: Box] {
+    package func windowServerFrames(of ids: Set<WindowId>) -> [WindowId: Box] {
         engine.readWindowServerFrames(ids)
     }
 
 
-    func parkFrame(for record: WindowRecord, on monitor: MonitorInfo) -> Box {
+    package func parkFrame(for record: WindowRecord, on monitor: MonitorInfo) -> Box {
         engine.parkFrame(for: record, monitor: monitor, corner: .bottomRight)
     }
 
-    func forget(_ id: WindowId) {
+    package func forget(_ id: WindowId) {
         guard live else { return drop("forget") }
         engine.forgetWindow(id)
     }
 
-    func forgetRecord(of id: WindowId) {
+    package func forgetRecord(of id: WindowId) {
         guard live else { return drop("forgetRecord") }
         engine.forgetWindowRecord(id)
         engine.applier.forget(window: id)
         engine.changes.windowRemoved(id)
     }
 
-    func relayoutAll(animated: Bool) {
+    package func relayoutAll(animated: Bool) {
         guard live else { return drop("relayoutAll") }
         queue(.relayoutAll(animated: animated))
     }
 
-    func relayout(monitor: MonitorId) {
+    package func relayout(monitor: MonitorId) {
         guard live else { return drop("relayout") }
         queue(.relayout(monitor))
     }
 
-    func raiseShownWindow() {
+    package func raiseShownWindow() {
         guard live else { return drop("raiseShownWindow") }
         engine.raiseReservedRegionAboveSolitaryPin()
     }
 
-    func hideDecorations() {
+    package func hideDecorations() {
         guard live else { return drop("hideDecorations") }
         engine.noteDecoration(.hide)
     }
 
-    func regionChanged() {
+    package func regionChanged() {
         guard live else { return drop("regionChanged") }
         queue(.regionChanged)
     }
 
-    func persist() {
+    package func persist() {
         guard live else { return drop("persist") }
         queue(.persist)
     }
 
-    func commit() {
+    package func commit() {
         guard live else { return drop("commit") }
         queue(.commit)
     }
 
-    func regionWidth(on display: DisplayIdentity) -> Double? {
+    package func regionWidth(on display: DisplayIdentity) -> Double? {
         engine.regionWidthsByDisplay[display]
     }
 
-    func setRegionWidth(_ width: Double?, on display: DisplayIdentity) {
+    package func setRegionWidth(_ width: Double?, on display: DisplayIdentity) {
         guard live else { return drop("setRegionWidth") }
         engine.regionWidthsByDisplay[display] = width
     }

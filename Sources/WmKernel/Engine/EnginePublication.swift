@@ -3,7 +3,7 @@ import Foundation
 import WmCore
 
 extension Engine {
-    func healModel(monitorID: MonitorId, workspaceIndex: Int) {
+    package func healModel(monitorID: MonitorId, workspaceIndex: Int) {
         guard let context = workspaceContext(monitorID: monitorID, index: workspaceIndex) else { return }
         let workspace = context.workspace
         let allIds = workspace.state.columns.flatMap { $0 }
@@ -102,7 +102,7 @@ extension Engine {
         return true
     }
 
-    static func frameIsVisiblyNew(_ last: Box?, _ next: Box) -> Bool {
+    package static func frameIsVisiblyNew(_ last: Box?, _ next: Box) -> Bool {
         guard let last else { return true }
         return last.x.rounded() != next.x.rounded()
             || last.y.rounded() != next.y.rounded()
@@ -112,7 +112,7 @@ extension Engine {
 
     /// A glide's frame: newest first, written once, never read back. The
     /// landing is an `applyFrame`, which is verified.
-    func dispatchFrame(
+    package func dispatchFrame(
         id: WindowId, frame: Box, on monitor: MonitorId, forceSize: Bool = false, operation: (any TransitionOperation)? = nil
     ) -> Bool {
         guard let record = catalog.records[id] else { return false }
@@ -132,7 +132,7 @@ extension Engine {
 
     /// The kernel's handling of an ended cover: the switch settles, the focus lands when it
     /// may, and the neighbours of the new workspace warm their snapshots.
-    func coverEnded(focusMonitor: MonitorId, focusRequest: FocusRequest?) {
+    package func coverEnded(focusMonitor: MonitorId, focusRequest: FocusRequest?) {
         settleAfterPublication(on: focusMonitor)
         if mayLandPublicationFocus(on: focusMonitor, request: focusRequest) {
             focusSwitchedWorkspaceAnchor(monitorID: focusMonitor)
@@ -153,7 +153,7 @@ extension Engine {
         transitions.prewarmSnapshots(of: windows)
     }
 
-    func mayLandPublicationFocus(on monitor: MonitorId, request: FocusRequest? = nil) -> Bool {
+    package func mayLandPublicationFocus(on monitor: MonitorId, request: FocusRequest? = nil) -> Bool {
         if let request { return focusRequestIsCurrent(request, on: monitor) }
         guard let focused = focusedWindowID, let owner = assignment(of: focused)?.monitor else { return true }
         return owner == monitor
@@ -175,7 +175,7 @@ extension Engine {
         persistState()
     }
 
-    func drainPendingAdoptions(on monitor: MonitorId? = nil) {
+    package func drainPendingAdoptions(on monitor: MonitorId? = nil) {
         let claims = deferred.regionClaims.filter { id in
             guard let monitor, let record = catalog.records[id] else { return true }
             return spaceMonitor(for: record)?.id == monitor || region.regionMonitor == monitor
@@ -218,7 +218,7 @@ extension Engine {
         if pruned { askOverlay { $0.refresh() } }
     }
 
-    static func raiseOrder(
+    package static func raiseOrder(
         columns: [[WindowId]],
         boxes: [WindowId: Box],
         viewport: Double,
@@ -261,7 +261,7 @@ extension Engine {
         }
     }
 
-    static func captureSlotPixels(for box: Box, scale: Double) -> CaptureManager.Size {
+    package static func captureSlotPixels(for box: Box, scale: Double) -> CaptureManager.Size {
         CaptureManager.Size(
             width: max(Int((box.width * scale).rounded()), 1),
             height: max(Int((box.height * scale).rounded()), 1)
@@ -277,7 +277,7 @@ extension Engine {
         )
     }
 
-    func park(monitorID: MonitorId, workspaceIndex: Int) {
+    package func park(monitorID: MonitorId, workspaceIndex: Int) {
         guard let context = workspaceContext(monitorID: monitorID, index: workspaceIndex) else { return }
         let monitor = context.monitor
         let workspace = context.workspace

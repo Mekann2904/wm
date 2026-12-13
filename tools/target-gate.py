@@ -2,11 +2,12 @@
 """target-gate.py: the modules the nix build compiles are the manifest's, in its dependency order.
 
 tools/targets.tsv has one row per in-tree module that wm-build.nix compiles: name, path,
-depends (the names of other rows, or -), flags and when. A row flagged testing is compiled
-with testing enabled, for its suite or the kit; public is emitted once more without testing
-into modules/public, the only directory a plugin's search path names; kit is linked into
-wm-diagnostics alone; optional is linked only by the plugins whose files import it. when is
-always, or bar for the module the profile's bar selects.
+depends (the names of other rows, or -), flags and when. No module is compiled for testing:
+the kit, the CLI and the tests name an in-tree module plainly, and what only they need is
+package. public has the row's module emitted into modules/public, the only directory a
+plugin's search path names, where every other row's lands in modules/api; kit is linked
+into wm-diagnostics alone; optional is linked only by the plugins whose files import it.
+when is always, or bar for the module the profile's bar selects.
 
 Package.swift is what SwiftPM builds. This gate fails when the two disagree, so neither
 drifts from the other:
@@ -14,6 +15,7 @@ drifts from the other:
     a library target of the manifest under Sources/ with no row, or a row with no target
     a name, a directory or an in-tree dependency that differs between the two
     a row that depends on a row below it, on a name that is no row, or on an unknown flag
+    a library target of the manifest compiled for testing (-enable-testing in its swiftSettings)
     a directory under Sources/ that holds a Swift file and lies on no row's path, outside
     the path of an executable target
 
@@ -40,7 +42,7 @@ def _load(name, path):
 layer_gate = _load("layer_gate", os.path.join(TOOLS, "layer-gate.py"))
 
 HEADER = ["name", "path", "depends", "flags", "when"]
-FLAGS = {"testing", "public", "kit", "optional"}
+FLAGS = {"public", "kit", "optional"}
 WHENS = {"always", "bar"}
 
 
@@ -70,6 +72,7 @@ def manifest_modules(root):
             modules[target["name"]] = {
                 "path": target["path"],
                 "depends": sorted(d for d in target["dependencies"] if d in names),
+                "testing": target["testing"],
             }
     executables = sorted(t["path"] for t in targets if t["kind"] != "target" and t["path"].startswith("Sources/"))
     return modules, executables
@@ -98,6 +101,8 @@ def problems(root, rows, modules=None, executables=None):
             continue
         if row["path"] != module["path"]:
             found.append("row %s: the path is %s in the table and %s in the manifest" % (name, row["path"], module["path"]))
+        if module["testing"]:
+            found.append("target %s: the manifest compiles it for testing; no in-tree module is compiled for testing" % name)
         if sorted(row["depends"]) != module["depends"]:
             found.append("row %s: the in-tree dependencies are %s in the table and %s in the manifest"
                          % (name, " ".join(row["depends"]) or "-", " ".join(module["depends"]) or "-"))
@@ -136,10 +141,7 @@ import PackageDescription
 let package = Package(
     name: "probe",
     targets: [
-        .target(
-            name: "WmCore",
-            swiftSettings: [.unsafeFlags(["-enable-testing"])]
-        ),
+        .target(name: "WmCore"),
         .target(name: "WmSelfTests", dependencies: ["WmCore"]),
         .executableTarget(
             name: "WmCLI",
@@ -149,7 +151,7 @@ let package = Package(
     ]
 )
 """
-SELF_TEST_TABLE = "name\tpath\tdepends\tflags\twhen\nWmCore\tSources/WmCore\t-\ttesting public\talways\nWmSelfTests\tSources/WmSelfTests\tWmCore\ttesting kit\talways\n"
+SELF_TEST_TABLE = "name\tpath\tdepends\tflags\twhen\nWmCore\tSources/WmCore\t-\tpublic\talways\nWmSelfTests\tSources/WmSelfTests\tWmCore\tkit\talways\n"
 
 
 def self_test():
@@ -187,19 +189,28 @@ def self_test():
         checks += 1
         if problems(root, read_table(root)):
             raise SystemExit("target gate: a table that agrees with the manifest has problems: %s" % problems(root, read_table(root)))
-        table("name\tpath\tdepends\tflags\twhen\nWmCore\tSources/WmCore\t-\ttesting public\talways\n",
+        table("name\tpath\tdepends\tflags\twhen\nWmCore\tSources/WmCore\t-\tpublic\talways\n",
               "a missing row", "target WmSelfTests: a library under Sources/ with no row")
         table(SELF_TEST_TABLE.replace("Sources/WmSelfTests\tWmCore", "Sources/Kit\tWmCore"),
               "a path that differs", "row WmSelfTests: the path is Sources/Kit")
-        table("name\tpath\tdepends\tflags\twhen\nWmCore\tSources/WmCore\t-\ttesting public\talways\nWmSelfTests\tSources/WmSelfTests\t-\ttesting kit\talways\n",
+        table("name\tpath\tdepends\tflags\twhen\nWmCore\tSources/WmCore\t-\tpublic\talways\nWmSelfTests\tSources/WmSelfTests\t-\tkit\talways\n",
               "a dependency the table leaves out", "row WmSelfTests: the in-tree dependencies are -")
-        table("name\tpath\tdepends\tflags\twhen\nWmSelfTests\tSources/WmSelfTests\tWmCore\ttesting kit\talways\nWmCore\tSources/WmCore\t-\ttesting public\talways\n",
+        table("name\tpath\tdepends\tflags\twhen\nWmSelfTests\tSources/WmSelfTests\tWmCore\tkit\talways\nWmCore\tSources/WmCore\t-\tpublic\talways\n",
               "a row above its dependency", "row WmSelfTests: depends on WmCore, which is no row above it")
-        table("name\tpath\tdepends\tflags\twhen\nWmCore\tSources/WmCore\t-\ttesting package\talways\nWmSelfTests\tSources/WmSelfTests\tWmCore\ttesting kit\talways\n",
+        table("name\tpath\tdepends\tflags\twhen\nWmCore\tSources/WmCore\t-\tpackage\talways\nWmSelfTests\tSources/WmSelfTests\tWmCore\tkit\talways\n",
               "an unknown flag", "row WmCore: unknown flag package")
-        table("name\tpath\tdepends\tflags\twhen\nWmCore\tSources/WmCore\t-\ttesting public\talways\nWmSelfTests\tSources/WmSelfTests\tWmCore\ttesting kit\tbar2\n",
+        table("name\tpath\tdepends\tflags\twhen\nWmCore\tSources/WmCore\t-\tpublic\talways\nWmSelfTests\tSources/WmSelfTests\tWmCore\tkit\tbar2\n",
               "a when the loop does not know", "row WmSelfTests: when is bar2")
-        table("name\tpath\tdepends\tflags\twhen\nWmCore\tSources/WmCore\t-\ttesting public\talways\nWmSelfTests\tSources/WmSelfTests\tWmCore\ttesting kit\tbar\n",
+        table("name\tpath\tdepends\tflags\twhen\nWmCore\tSources/WmCore\t-\ttesting public\talways\nWmSelfTests\tSources/WmSelfTests\tWmCore\tkit\talways\n",
+              "a row flagged testing", "row WmCore: unknown flag testing")
+        with open(os.path.join(root, "Package.swift"), "w", encoding="utf-8") as handle:
+            handle.write(SELF_TEST_PACKAGE.replace('.target(name: "WmCore"),',
+                '.target(name: "WmCore", swiftSettings: [.unsafeFlags(["-enable-testing"])]),'))
+        table(SELF_TEST_TABLE, "a manifest that compiles a module for testing",
+              "target WmCore: the manifest compiles it for testing")
+        with open(os.path.join(root, "Package.swift"), "w", encoding="utf-8") as handle:
+            handle.write(SELF_TEST_PACKAGE)
+        table("name\tpath\tdepends\tflags\twhen\nWmCore\tSources/WmCore\t-\tpublic\talways\nWmSelfTests\tSources/WmSelfTests\tWmCore\tkit\tbar\n",
               "a row the bar selects", None)
         os.makedirs(os.path.join(root, "Sources", "WmWidgets"))
         open(os.path.join(root, "Sources", "WmWidgets", "C.swift"), "w", encoding="utf-8").close()
@@ -209,7 +220,8 @@ def self_test():
               "a row without a target", "row WmBarHost: the manifest has no library target of that name")
     finally:
         shutil.rmtree(root, ignore_errors=True)
-    print("SELF-TEST PASSED: %d checks; a table that agrees with the manifest has no problem, and each disagreement names its row" % checks)
+    print("SELF-TEST PASSED: %d checks; a table that agrees with the manifest has no problem, a row flagged testing and a "
+          "manifest that compiles a module for testing are refused, and each disagreement names its row" % checks)
     return 0
 
 

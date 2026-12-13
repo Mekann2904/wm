@@ -3,17 +3,17 @@ import ApplicationServices
 import Foundation
 import WmCore
 
-final class FrameApplier {
+package final class FrameApplier {
     struct ApplyOutcome {
         let applied: Bool
         let sizeWritten: Bool
     }
 
-    enum FailurePolicy {
-        static let consecutiveFailureLimit = 3
+    package enum FailurePolicy {
+        package static let consecutiveFailureLimit = 3
     }
 
-    typealias ApplyFrame = (WindowRecord, Box, Box?, Bool, Bool) -> Bool
+    package typealias ApplyFrame = (WindowRecord, Box, Box?, Bool, Bool) -> Bool
 
     private final class WriteTicket {
         private let lock = NSLock()
@@ -638,26 +638,26 @@ final class FrameApplier {
         return access(&seams)
     }
 
-    var probeFrames: (Set<WindowId>) -> [WindowId: Box] {
+    package var probeFrames: (Set<WindowId>) -> [WindowId: Box] {
         get { seam { $0.probeFrames } }
         set { seam { $0.probeFrames = newValue } }
     }
-    var onWrite: ((WindowId, CFString, Box) -> Bool)? {
+    package var onWrite: ((WindowId, CFString, Box) -> Bool)? {
         get { seam { $0.onWrite } }
         set { seam { $0.onWrite = newValue } }
     }
-    var onFrameMismatch: ((WindowId, Box, Box) -> Void)?
+    package var onFrameMismatch: ((WindowId, Box, Box) -> Void)?
 
     private var pendingEchoes: [WindowId: CFAbsoluteTime] = [:]
     private let echoLock = NSLock()
     private let echoDuration: Double = 0.35
 
-    var onWriteResults: (([WindowRecord], [WindowRecord]) -> Void)? {
+    package var onWriteResults: (([WindowRecord], [WindowRecord]) -> Void)? {
         get { seam { $0.onWriteResults } }
         set { seam { $0.onWriteResults = newValue } }
     }
 
-    init(applyFrame: ApplyFrame? = nil) {
+    package init(applyFrame: ApplyFrame? = nil) {
         injectedApplyFrame = applyFrame
     }
 
@@ -721,7 +721,7 @@ final class FrameApplier {
     /// `forceSize` writes the size although the reference holds it already;
     /// `positionFirst` writes it after the position, for a window that may
     /// have been fitted to another display on its way to the frame.
-    func enqueue(
+    package func enqueue(
         _ record: WindowRecord,
         frame: Box,
         verifiable: Bool = true,
@@ -769,7 +769,7 @@ final class FrameApplier {
     }
 
     /// A glide's frame: written once, newest first, never read back.
-    func stream(
+    package func stream(
         _ record: WindowRecord, frame: Box, anchoredRight: Bool = false, forceSize: Bool = false,
         operation: TransitionOperation? = nil
     ) {
@@ -799,7 +799,7 @@ final class FrameApplier {
         )
     }
 
-    func cancelPending(windowIDs: Set<WindowId>) {
+    package func cancelPending(windowIDs: Set<WindowId>) {
         var byPID: [pid_t: Set<WindowId>] = [:]
         cacheLock.lock()
         for id in windowIDs {
@@ -819,7 +819,7 @@ final class FrameApplier {
         for (writer, ids) in affected { writer.forget(windows: ids) }
     }
 
-    func forget(window id: WindowId) {
+    package func forget(window id: WindowId) {
         cacheLock.lock()
         writeTickets.removeValue(forKey: id)?.cancel()
         writeLifetimes.removeValue(forKey: id)?.cancel()
@@ -841,7 +841,7 @@ final class FrameApplier {
         echoLock.unlock()
     }
 
-    func forget(pid: pid_t) {
+    package func forget(pid: pid_t) {
         lanesLock.lock()
         let writer = writers.removeValue(forKey: pid)
         lanesLock.unlock()
@@ -907,7 +907,7 @@ final class FrameApplier {
         return FrameApplier.verificationMatch(target, observed) ? nil : target
     }
 
-    func isConstrained(_ id: WindowId, frame: Box) -> Bool {
+    package func isConstrained(_ id: WindowId, frame: Box) -> Bool {
         cacheLock.lock()
         defer { cacheLock.unlock() }
         guard let constraint = constraints[id] else { return false }
@@ -923,7 +923,7 @@ final class FrameApplier {
         writer(for: id)?.deferVerification(id)
     }
 
-    func accept(_ id: WindowId, infeasible target: Box, shown: Box? = nil) {
+    package func accept(_ id: WindowId, infeasible target: Box, shown: Box? = nil) {
         Trace.log("frame accepted id=\(id) target=(\(target.x),\(target.y),\(target.width)x\(target.height))")
         cacheLock.lock()
         constraints[id] = AcceptedConstraint(target: target, shown: shown)
@@ -948,13 +948,13 @@ final class FrameApplier {
         }
     }
 
-    var hasPendingWork: Bool {
+    package var hasPendingWork: Bool {
         cacheLock.lock()
         defer { cacheLock.unlock() }
         return !pendingFrames.isEmpty
     }
 
-    func unsettledWrites() -> (queued: Set<WindowId>, verifying: Set<WindowId>) {
+    package func unsettledWrites() -> (queued: Set<WindowId>, verifying: Set<WindowId>) {
         cacheLock.lock()
         let queued = pendingFrames
         cacheLock.unlock()
@@ -986,7 +986,7 @@ final class FrameApplier {
         )
     }
 
-    static func ownWriteInFlight(
+    package static func ownWriteInFlight(
         pending: Bool,
         lastWritten: Box?,
         writtenAt: CFAbsoluteTime?,
@@ -1000,7 +1000,7 @@ final class FrameApplier {
         return false
     }
 
-    func flushAndWait() {
+    package func flushAndWait() {
         lanesLock.lock()
         acceptingWrites = false
         let currentWriters = Array(writers.values)
@@ -1014,13 +1014,13 @@ final class FrameApplier {
             && abs(left.height - right.height) < 0.5
     }
 
-    static func verificationMatch(_ target: Box, _ observed: Box) -> Bool {
+    package static func verificationMatch(_ target: Box, _ observed: Box) -> Bool {
         abs(target.x - observed.x) <= 1 && abs(target.y - observed.y) <= 1
             && abs(target.width - observed.width) <= 1
             && abs(target.height - observed.height) <= 1
     }
 
-    static func applyNow(
+    package static func applyNow(
         _ record: WindowRecord,
         _ frame: Box,
         previous: Box?,
@@ -1072,7 +1072,7 @@ final class FrameApplier {
         return ApplyOutcome(applied: applied, sizeWritten: sizeAccepted)
     }
 
-    static func anchoredRightMovesFirst(reference: Box, target: Box) -> Bool {
+    package static func anchoredRightMovesFirst(reference: Box, target: Box) -> Bool {
         target.x > reference.x + 0.5
     }
 }

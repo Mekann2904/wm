@@ -2,15 +2,15 @@ import Foundation
 import WmCore
 
 extension Engine {
-    struct AdmissionTarget {
-        let monitor: MonitorInfo
+    package struct AdmissionTarget {
+        package let monitor: MonitorInfo
         let workspaceIndex: Int
         let workspace: Workspace
-        let space: Int?
+        package let space: Int?
         let epoch: ContextEpoch
     }
 
-    func admissionTarget(for record: WindowRecord, to requested: MonitorInfo? = nil,
+    package func admissionTarget(for record: WindowRecord, to requested: MonitorInfo? = nil,
                          workspaceIndex: Int? = nil, locations: WindowLocations? = nil) -> AdmissionTarget? {
         guard !hibernatedWindowIDs.contains(record.windowID),
             record.classification != .unmanaged, belongsToActiveSpace(record),

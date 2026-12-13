@@ -3,7 +3,7 @@ import Foundation
 import WmCore
 
 extension Engine {
-    func focusReportIsVisible(_ id: WindowId) -> Bool {
+    package func focusReportIsVisible(_ id: WindowId) -> Bool {
         guard let location = assignment(of: id) else { return true }
         if location.index == -1 { return true }
         guard location.index == store.activeWorkspaceIndex(for: location.monitor),
@@ -24,7 +24,7 @@ extension Engine {
             && box.x < workspace.state.viewport + area.width - 1
     }
 
-    func notePointerSelection(at point: Point, systemPicker: Bool,
+    package func notePointerSelection(at point: Point, systemPicker: Bool,
                               surfaces: () -> [AXKernel.ScreenSurface] = AXKernel.onScreenSurfacesFrontToBack,
                               isSystemPickerPID: (Int) -> Bool = {
                                   NSRunningApplication(processIdentifier: pid_t($0))?.bundleIdentifier == "com.apple.dock"
@@ -51,7 +51,7 @@ extension Engine {
             selection: selection, on: store.monitor(at: point, inFrame: true)?.id)
     }
 
-    func acceptFocusObservation(_ id: WindowId, request: FocusRequest, reveal: Bool) {
+    package func acceptFocusObservation(_ id: WindowId, request: FocusRequest, reveal: Bool) {
         defer { commit(at: .event) }
         guard focusRequestIsCurrent(request, on: focusScope(of: id)) else { return }
         acknowledgeFocusReport(id, acknowledgeWorkspace: true, reveal: reveal)

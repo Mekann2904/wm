@@ -10,7 +10,7 @@ private func ioHIDSetModifierLockState(
     _ handle: io_connect_t, _ selector: Int32, _ state: Bool
 ) -> kern_return_t
 
-final class InputController: InputExtensionClaiming {
+package final class InputController: InputExtensionClaiming {
     private var tap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private var pointerTimer: Timer?
@@ -22,18 +22,18 @@ final class InputController: InputExtensionClaiming {
     private var overviewZoneArmed = true
     /// The top-edge zone toggles the overview only while the kernel has an outlet to one; the
     /// daemon says so before the tap starts.
-    var overviewLinked = false
+    package var overviewLinked = false
     private var systemGestureOverlayActive = false
     private var activationObserver: NSObjectProtocol?
-    weak var engine: Engine?
-    var keyHandler: ((Ipc.Request) -> Void)?
-    var inputExtension: (any InputExtension)?
-    var keyMap = KeyMap(plugins: PluginChords())
+    package weak var engine: Engine?
+    package var keyHandler: ((Ipc.Request) -> Void)?
+    package var inputExtension: (any InputExtension)?
+    package var keyMap = KeyMap(plugins: PluginChords())
     var holds = PluginHolds()
 
     public init() {}
 
-    func claim(inputExtension entry: any InputExtension) -> Bool {
+    package func claim(inputExtension entry: any InputExtension) -> Bool {
         guard inputExtension == nil else {
             let line = "[wm] \(type(of: entry)) cannot claim the input extension; it has an owner\n"
             FileHandle.standardError.write(Data(line.utf8))
@@ -44,7 +44,7 @@ final class InputController: InputExtensionClaiming {
     }
 
     /// Ends the claim of `entry` while it is the owner; false when another holds the extension.
-    @discardableResult func release(inputExtension entry: any InputExtension) -> Bool {
+    @discardableResult package func release(inputExtension entry: any InputExtension) -> Bool {
         guard inputExtension === entry else { return false }
         inputExtension = nil
         return true
@@ -52,7 +52,7 @@ final class InputController: InputExtensionClaiming {
 
     static let eisuResendTag: Int64 = 0xEA150001
 
-    static func eisuDecision(
+    package static func eisuDecision(
         keyDown: Bool,
         eisuHeld: Bool,
         flags: CGEventFlags,
@@ -68,7 +68,7 @@ final class InputController: InputExtensionClaiming {
         return (true, true, request)
     }
 
-    static func eisuResendDecision(
+    package static func eisuResendDecision(
         duration: Double?,
         chordUsed: Bool,
         window: Double
@@ -97,7 +97,7 @@ final class InputController: InputExtensionClaiming {
         chord != nil ? (true, true) : (false, false)
     }
 
-    static func overviewZoneTransition(
+    package static func overviewZoneTransition(
         point: Point,
         monitorFrames: [Box],
         armed: Bool,
@@ -120,7 +120,7 @@ final class InputController: InputExtensionClaiming {
 
     /// Whether the zone's trigger reaches the overview: only while the kernel has an outlet
     /// to one. The zone arms the same either way.
-    static func overviewZoneAsk(_ zone: (armed: Bool, trigger: Bool), overviewLinked: Bool) -> (armed: Bool, ask: Bool) {
+    package static func overviewZoneAsk(_ zone: (armed: Bool, trigger: Bool), overviewLinked: Bool) -> (armed: Bool, ask: Bool) {
         (zone.armed, zone.trigger && overviewLinked)
     }
 
@@ -182,7 +182,7 @@ final class InputController: InputExtensionClaiming {
     }
 
     @discardableResult
-    func startPointerTracking(
+    package func startPointerTracking(
         engine: Engine,
         pointer: @escaping () -> Point?,
         buttonsDown: @escaping () -> Bool,
@@ -238,7 +238,7 @@ final class InputController: InputExtensionClaiming {
         request.args.first != "toggle"
     }
 
-    static func relay(
+    package static func relay(
         type: CGEventType,
         event: CGEvent,
         userInfo: UnsafeMutableRawPointer?
@@ -445,7 +445,7 @@ final class InputController: InputExtensionClaiming {
 
     /// A mouse button went down at `point`: the kernel notes where, and the input extension
     /// lets go of the focus it held.
-    func noteClick(at point: Point) {
+    package func noteClick(at point: Point) {
         engine?.notePointerEvent(point)
         engine?.notePointerSelection(at: point, systemPicker: systemGestureOverlayActive)
         inputExtension?.releaseFocusHold()

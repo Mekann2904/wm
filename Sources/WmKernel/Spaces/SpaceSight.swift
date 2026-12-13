@@ -3,7 +3,7 @@ import CoreGraphics
 import Foundation
 import WmCore
 
-enum SpaceSight {
+package enum SpaceSight {
     typealias ConnectionID = Int32
     typealias SpaceID = UInt64
 
@@ -29,9 +29,9 @@ enum SpaceSight {
     private static let copyManaged = function(["CGSCopyManagedDisplaySpaces", "SLSCopyManagedDisplaySpaces"],
         as: (@convention(c) (ConnectionID) -> Unmanaged<CFArray>?).self)
 
-    static var activeSpaceOverride: Int?
+    package static var activeSpaceOverride: Int?
 
-    static func activeSpaceID() -> Int? {
+    package static func activeSpaceID() -> Int? {
         if let activeSpaceOverride { return activeSpaceOverride }
         guard let connection, let active else { return nil }
         let id = active(connection)
@@ -53,7 +53,7 @@ enum SpaceSight {
             .joined(separator: "|")
     }
 
-    static func memoValid(
+    package static func memoValid(
         _ cached: (at: CFTimeInterval, key: String, value: Snapshot?)?,
         key: String,
         now: CFTimeInterval
@@ -82,28 +82,28 @@ enum SpaceSight {
         return value
     }
 
-    enum Membership {
+    package enum Membership {
         case active
         case foreign
         case unknown
     }
 
-    static func membership(recordSpace: Int?, activeSpace: Int?) -> Membership {
+    package static func membership(recordSpace: Int?, activeSpace: Int?) -> Membership {
         guard let activeSpace else { return .unknown }
         guard let recordSpace else { return .unknown }
         return recordSpace == activeSpace ? .active : .foreign
     }
 
-    static func writeAllowed(recordSpace: Int?, activeSpace: Int?) -> Bool {
+    package static func writeAllowed(recordSpace: Int?, activeSpace: Int?) -> Bool {
         membership(recordSpace: recordSpace, activeSpace: activeSpace) != .foreign
     }
 
-    enum SpaceChangeKind {
+    package enum SpaceChangeKind {
         case `switch`
         case flip
     }
 
-    static func classifySpaceChange(
+    package static func classifySpaceChange(
         currentSpace: Int?,
         newSpace: Int,
         spaceOfDisplay: [MonitorId: Int]
@@ -121,7 +121,7 @@ enum SpaceSight {
         return .flip
     }
 
-    static func writeAllowed(
+    package static func writeAllowed(
         recordSpace: Int?,
         recordDisplaySpace: Int?,
         activeSpace: Int?

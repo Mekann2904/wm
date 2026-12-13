@@ -1,19 +1,20 @@
 import Foundation
 import WmCore
 
-final class PluginChords {
-    struct Entry {
-        let owner: String
+package final class PluginChords {
+    package init() {}
+    package struct Entry {
+        package let owner: String
         let spec: PluginChordSpec
     }
 
     private var entries: [Chord: Entry] = [:]
 
-    func entry(for chord: Chord) -> Entry? {
+    package func entry(for chord: Chord) -> Entry? {
         entries[chord]
     }
 
-    @discardableResult func add(_ spec: PluginChordSpec, owner: String) -> Bool {
+    @discardableResult package func add(_ spec: PluginChordSpec, owner: String) -> Bool {
         let chord = Chord(modifiers: spec.modifiers, keyCode: spec.keyCode)
         let text = chord.text
         if chord.keyCode == KeyNames.eisuKeyCode {
@@ -40,7 +41,7 @@ final class PluginChords {
         return entries.count != before
     }
 
-    func request(keyCode: UInt16, modifiers: ChordModifiers) -> Ipc.Request? {
+    package func request(keyCode: UInt16, modifiers: ChordModifiers) -> Ipc.Request? {
         guard let entry = entries[Chord(modifiers: modifiers, keyCode: keyCode)],
             entry.spec.isEnabled()
         else { return nil }

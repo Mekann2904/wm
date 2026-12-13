@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
-@testable import WmCore
-@testable import WmKernel
+import WmCore
+import WmKernel
 
 /// A region extension that overrides nothing: the answers of a region nobody owns.
 final class BareRegion: RegionExtension {}

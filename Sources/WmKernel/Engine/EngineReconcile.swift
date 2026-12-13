@@ -3,7 +3,7 @@ import Foundation
 import WmCore
 
 extension Engine {
-    func rebuildFromWindows() {
+    package func rebuildFromWindows() {
         defer { commit(at: .event) }
         catalog.refresh()
         region.claimVacant(explicit: false, locations: nil)
@@ -122,7 +122,7 @@ extension Engine {
         return drifted
     }
 
-    static func shouldAdoptFrontmostFocus(
+    package static func shouldAdoptFrontmostFocus(
         id: WindowId,
         currentFocus: WindowId?,
         known: Bool,
@@ -132,7 +132,7 @@ extension Engine {
         id != currentFocus && known && (assigned || isPanel)
     }
 
-    static func shouldProbeFrontmostFocus(
+    package static func shouldProbeFrontmostFocus(
         focused: WindowId?,
         focusedPid: Int32?,
         frontmostPid: Int32
@@ -168,23 +168,23 @@ extension Engine {
         }
     }
 
-    func fullReconcile() {
+    package func fullReconcile() {
         catalog.refresh()
         fullReconcileBody()
     }
 
-    static func scanStride(quietTicks: Int) -> Int {
+    package static func scanStride(quietTicks: Int) -> Int {
         if quietTicks < 4 { return 1 }
         if quietTicks < 30 { return 2 }
         return 4
     }
 
-    static func scanLadderStep(current: Int, quietTick: Bool) -> (ticks: Int, runsScan: Bool) {
+    package static func scanLadderStep(current: Int, quietTick: Bool) -> (ticks: Int, runsScan: Bool) {
         let ticks = quietTick ? current + 1 : 0
         return (ticks, ticks % scanStride(quietTicks: ticks) == 0)
     }
 
-    static func scanTickIsQuiet(
+    package static func scanTickIsQuiet(
         scanReportedChange: Bool,
         repairAttention: Bool,
         driftForced: Bool,
@@ -198,16 +198,16 @@ extension Engine {
         return true
     }
 
-    static func externalActivityIsFresh(_ notedAt: CFAbsoluteTime?, now: CFAbsoluteTime) -> Bool {
+    package static func externalActivityIsFresh(_ notedAt: CFAbsoluteTime?, now: CFAbsoluteTime) -> Bool {
         guard let notedAt else { return false }
         return now - notedAt < 3.0
     }
 
-    static func shouldScan(runsScan: Bool, sessionSuspended: Bool) -> Bool {
+    package static func shouldScan(runsScan: Bool, sessionSuspended: Bool) -> Bool {
         runsScan && !sessionSuspended
     }
 
-    func handle(_ event: SessionEvent) {
+    package func handle(_ event: SessionEvent) {
         defer { commit(at: .event) }
         switch event {
         case .willSleep, .willPowerOff:
@@ -220,7 +220,7 @@ extension Engine {
         }
     }
 
-    func reconcileScanTick() {
+    package func reconcileScanTick() {
         defer { commit(at: .event) }
         let now = CFAbsoluteTimeGetCurrent()
         let quiet = Engine.scanTickIsQuiet(
@@ -264,7 +264,7 @@ extension Engine {
         }
     }
 
-    func restampDisplaySpaces(
+    package func restampDisplaySpaces(
         sessionUnavailable: Bool = SessionSight.blind,
         locations: WindowLocations? = nil
     ) {
@@ -395,7 +395,7 @@ extension Engine {
         persistState(sessionUnavailable: sessionUnavailable)
     }
 
-    func anchorFloatingWindow(_ record: WindowRecord, locations: WindowLocations? = nil) {
+    package func anchorFloatingWindow(_ record: WindowRecord, locations: WindowLocations? = nil) {
         guard record.isFloating, assignment(of: record.windowID, in: locations) == nil,
             !isOwned(record.windowID),
             layoutExtension?.expectsNewcomer(record) != true,

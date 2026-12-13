@@ -298,8 +298,8 @@ def self_test(root):
         path = os.path.join(scratch, "Sources", "WmKernel", "Daemon", "DaemonMain.swift")
         write(path, daemon)
         write(os.path.join(scratch, "tools", "targets.tsv"),
-              "name\tpath\tdepends\tflags\twhen\nWmCore\tSources/WmCore\t-\ttesting\talways\n"
-              "WmKernel\tSources/WmKernel\tWmCore\ttesting\talways\n")
+              "name\tpath\tdepends\tflags\twhen\nWmCore\tSources/WmCore\t-\t\talways\n"
+              "WmKernel\tSources/WmKernel\tWmCore\t\talways\n")
         write(os.path.join(scratch, "Sources", "WmElsewhere", "Elsewhere.swift"), "public final class Elsewhere {}\n")
         write(path, daemon.replace("    let engine = Engine()\n", "    let engine = Engine()\n    let elsewhere = Elsewhere()\n"))
         expect("a class of a directory the table does not name is not a component",

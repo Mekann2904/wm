@@ -21,12 +21,12 @@ extension Engine {
     /// How a window joins a workspace. A window that floats for its own reason (its class, a user
     /// choice, a write failure) floats in every workspace. Otherwise the workspace decides: a
     /// column when its grid is on, a float at the frame it arrived with when its grid is off.
-    enum Seat: Equatable {
+    package enum Seat: Equatable {
         case column
         case floating
     }
 
-    static func seat(for record: WindowRecord, in workspace: Workspace) -> Seat {
+    package static func seat(for record: WindowRecord, in workspace: Workspace) -> Seat {
         if record.classification == .floatingTracked { return .floating }
         if record.tilingMode == .userFloating || record.tilingMode == .writeFailureFloating {
             return .floating
@@ -35,17 +35,17 @@ extension Engine {
     }
 
     /// How far one window of a cascade sits right and down from the one before it.
-    static let cascadeStep: Double = 32
+    package static let cascadeStep: Double = 32
 
     /// The share of the tiling area each window of a cascade takes.
-    static let cascadeFraction: Double = 0.6
+    package static let cascadeFraction: Double = 0.6
 
     /// How much of a free window off the grid stays on the display, so it can be dragged back.
-    static let floatingDragStrip: Double = 24
+    package static let floatingDragStrip: Double = 24
 
     /// The order a cascade stacks the members in, back to front: column order, each column top to
     /// bottom, with the focused window last so it is on top and fully visible. Pure.
-    static func cascadeOrder(members: [[WindowId]], focused: WindowId?) -> [WindowId] {
+    package static func cascadeOrder(members: [[WindowId]], focused: WindowId?) -> [WindowId] {
         var order = members.flatMap { $0 }
         if let focused, let index = order.firstIndex(of: focused) {
             order.remove(at: index)
@@ -58,7 +58,7 @@ extension Engine {
     /// stacked from the top-left toward the bottom-right so every title bar stays visible, and
     /// centred in the tiling area. A stack too wide or too tall for the area closes its step to
     /// the largest whole number of points that fits. Pure.
-    static func gridOffCascade(
+    package static func gridOffCascade(
         members: [[WindowId]],
         focused: WindowId?,
         area: Box
@@ -275,7 +275,7 @@ extension Engine {
     /// An app that moves or resizes its own float off the grid is the user moving it: the observed
     /// frame is what the window keeps, so it is stored and nothing is written back. A pin wrote
     /// the frame the app moved, so a window a pin settles keeps the free frame it returns to.
-    func saveFloatingFrame(_ record: WindowRecord) {
+    package func saveFloatingFrame(_ record: WindowRecord) {
         let id = record.windowID
         guard let location = floatingAssignment(of: id), location.index >= 0,
             let context = workspaceContext(monitorID: location.monitor, index: location.index),

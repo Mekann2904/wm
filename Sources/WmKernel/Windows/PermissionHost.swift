@@ -6,12 +6,12 @@ import WmCore
 /// The app the user must trust for the daemon's permissions, and the answers the daemon gives
 /// `PermissionBroker` on its machine: the host in its lines and in Finder beside the pane, the
 /// AX trust check and the screen-recording request of the capture manager.
-enum PermissionHost {
-    struct Host: Equatable {
-        let path: String
+package enum PermissionHost {
+    package struct Host: Equatable {
+        package let path: String
         let bundleIdentifier: String?
 
-        var name: String {
+        package var name: String {
             (path as NSString).lastPathComponent.replacingOccurrences(of: ".app", with: "")
         }
     }
@@ -24,7 +24,7 @@ enum PermissionHost {
         return host(containingExecutable: String(cString: buffer))
     }
 
-    static func host(containingExecutable executable: String) -> Host? {
+    package static func host(containingExecutable executable: String) -> Host? {
         guard let marker = executable.range(of: ".app/Contents/MacOS/") else { return nil }
         let path = String(executable[..<marker.lowerBound]) + ".app"
         return Host(path: path, bundleIdentifier: Bundle(path: path)?.bundleIdentifier)

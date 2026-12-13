@@ -2,8 +2,8 @@ import AppKit
 import CoreGraphics
 import Foundation
 
-@testable import WmCore
-@testable import WmKernel
+import WmCore
+import WmKernel
 
 // Frozen scan harness: one window-server enumeration per iteration, median of N.
 // The work count (windows parsed) is printed so a faster number cannot come from

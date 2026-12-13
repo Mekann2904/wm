@@ -13,7 +13,7 @@ public enum PermissionBroker {
         case accessibility
         case screenRecording
 
-        var paneURL: URL? {
+        package var paneURL: URL? {
             let pane: String
             switch self {
             case .accessibility: pane = "Privacy_Accessibility"

@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
-@testable import WmCore
-@testable import WmKernel
+import WmCore
+import WmKernel
 
 /// A kernel for the suite of a region's owner: isolated displays, a clock and deadlines a test
 /// fires by hand, and the claim a plugin's construction makes. The engine itself is not
@@ -287,9 +287,9 @@ public final class RegionKernelFixture {
         engine.store.workspaces(for: monitor)
     }
 
-    /// What the kernel would save now.
-    public func snapshotForPersistence() -> StatePersistence.Snapshot {
-        engine.snapshotForPersistence()
+    /// What the kernel would save now, for the `restore(from:)` of a later fixture.
+    public func snapshotForPersistence() -> KernelSnapshot {
+        KernelSnapshot(value: engine.snapshotForPersistence())
     }
 
     /// What the kernel would save now, as a suite reads it: the saved focus, each display's
@@ -428,7 +428,7 @@ public final class RegionKernelFixture {
     }
 
     /// Asks the kernel to focus `window`; answers what it made of the request.
-    @discardableResult public func requestFocus(_ window: WindowId) -> Engine.MutationOutcome {
+    @discardableResult package func requestFocus(_ window: WindowId) -> Engine.MutationOutcome {
         engine.requestFocus(window)
     }
 
@@ -499,8 +499,8 @@ public final class RegionKernelFixture {
     }
 
     /// Restores the saved `snapshot`, as the daemon's start does.
-    public func restore(from snapshot: StatePersistence.Snapshot) {
-        engine.restore(from: snapshot)
+    public func restore(from snapshot: KernelSnapshot) {
+        engine.restore(from: snapshot.value)
     }
 
     /// The session committed its change of Space to `space` on `monitor`.
@@ -571,4 +571,9 @@ extension ConfigLoad {
     public func pluginSettings(for plugin: String) -> PluginSettings {
         settings(for: plugin)
     }
+}
+
+/// What the kernel would save now. A suite hands it back to `restore(from:)` and reads nothing in it.
+public struct KernelSnapshot {
+    package let value: StatePersistence.Snapshot
 }

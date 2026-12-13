@@ -480,22 +480,22 @@ public struct OverviewStatus: Codable {
 }
 
 extension Engine: OverviewSource {
-    func activeWorkspace(on monitor: MonitorId) -> OverviewWorkspaceState? {
+    package func activeWorkspace(on monitor: MonitorId) -> OverviewWorkspaceState? {
         store.activeWorkspace(for: monitor).map {
             OverviewWorkspaceState(id: $0.id, state: $0.state, floating: $0.floating)
         }
     }
 
-    func workspaceState(monitor: MonitorId, index: Int) -> WorkspaceState? {
+    package func workspaceState(monitor: MonitorId, index: Int) -> WorkspaceState? {
         let workspaces = store.workspaces(for: monitor)
         return workspaces.indices.contains(index) ? workspaces[index].state : nil
     }
 
-    func isPinned(_ id: WindowId) -> Bool {
+    package func isPinned(_ id: WindowId) -> Bool {
         pinnedPlacements[id] != nil
     }
 
-    func floatingDropContentBox(
+    package func floatingDropContentBox(
         of id: WindowId, monitor: MonitorInfo, contentPoint: Point, contentWidth: Double
     ) -> Box? {
         catalog.records[id].map {
@@ -503,19 +503,19 @@ extension Engine: OverviewSource {
         }
     }
 
-    var captureWanted: Set<WindowId> { capture.wanted }
+    package var captureWanted: Set<WindowId> { capture.wanted }
 
-    var captureRefused: Set<WindowId> { capture.imageRefused }
+    package var captureRefused: Set<WindowId> { capture.imageRefused }
 
-    func captureReady() -> Set<WindowId> {
+    package func captureReady() -> Set<WindowId> {
         capture.firstFrameWindowIDs()
     }
 
-    func capture(of id: WindowId) -> (any OverviewCapture)? {
+    package func capture(of id: WindowId) -> (any OverviewCapture)? {
         capture.capture(for: id)
     }
 
-    func switchToWorkspace(id: Int, monitorID: MonitorId?) {
+    package func switchToWorkspace(id: Int, monitorID: MonitorId?) {
         switchToWorkspace(target: .id(id), monitorID: monitorID)
     }
 }

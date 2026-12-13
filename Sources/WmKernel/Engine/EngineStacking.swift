@@ -2,20 +2,28 @@ import ApplicationServices
 import Foundation
 import WmCore
 
-enum StackingPass {
+package enum StackingPass {
     /// The window server answers a window list query only once it has committed
     /// the writes it is applying, 20-50 ms while a layout lands; the query runs
     /// here so the main queue keeps serving commands and the border meanwhile.
     static let queryQueue = DispatchQueue(label: "wm.stacking-query", qos: .userInteractive)
 
-    struct Surface: Equatable {
-        let id: WindowId
-        let pid: pid_t
-        let tiled: Bool?
-        let systemPrompt: Bool
+    package struct Surface: Equatable {
+        package let id: WindowId
+        package let pid: pid_t
+        package let tiled: Bool?
+        package let systemPrompt: Bool
+
+        package init(id: WindowId, pid: pid_t, tiled: Bool?, systemPrompt: Bool) {
+            self.id = id
+            self.pid = pid
+            self.tiled = tiled
+            self.systemPrompt = systemPrompt
+        }
+
     }
 
-    static func raises(_ frontToBack: [Surface], raised: WindowId) -> [Surface] {
+    package static func raises(_ frontToBack: [Surface], raised: WindowId) -> [Surface] {
         frontToBack.filter { surface in
             guard surface.id != raised else { return false }
             if let tiled = surface.tiled { return !tiled }
@@ -27,7 +35,7 @@ enum StackingPass {
     /// compare only where both show, so a window that reaches none of the displays
     /// `raised` reaches keeps its order. A missing frame or an empty display list
     /// counts as reachable, so nothing is left below by a missing number. Pure.
-    static func sharesDisplay(_ other: Box?, with raised: Box, monitors: [Box]) -> Bool {
+    package static func sharesDisplay(_ other: Box?, with raised: Box, monitors: [Box]) -> Bool {
         guard let other, other.width > 0, other.height > 0, raised.width > 0, raised.height > 0,
             !monitors.isEmpty
         else { return true }
@@ -37,7 +45,7 @@ enum StackingPass {
     /// The pass that raises the given windows in the order given, back to front, for a caller
     /// whose order is the one it stacked: a window the window server does not show is skipped.
     /// Pure.
-    static func inOrder(_ order: [WindowId], onScreen: [WindowId: pid_t]) -> [Surface] {
+    package static func inOrder(_ order: [WindowId], onScreen: [WindowId: pid_t]) -> [Surface] {
         order.compactMap { id in
             guard let pid = onScreen[id] else { return nil }
             return Surface(id: id, pid: pid, tiled: nil, systemPrompt: false)
@@ -51,10 +59,22 @@ enum StackingPass {
     /// window to close, so the last raise still lands last. Requests are queued
     /// by window, so a burst on one window costs one raise and the pass that
     /// takes the queue raises every window waiting in it.
-    struct Coalescer {
+    package struct Coalescer {
         static let window: CFAbsoluteTime = 0.06
 
-        enum Decision: Equatable {
+        package init(
+            windowEnd: CFAbsoluteTime = 0,
+            again: Bool = false,
+            waiting: Bool = false,
+            pending: [WindowId: Box] = [:]
+        ) {
+            self.windowEnd = windowEnd
+            self.again = again
+            self.waiting = waiting
+            self.pending = pending
+        }
+
+        package enum Decision: Equatable {
             case none
             case run
             case wait(until: CFAbsoluteTime)
@@ -65,7 +85,7 @@ enum StackingPass {
         private var waiting = false
         private var pending: [WindowId: Box] = [:]
 
-        mutating func admit(_ raised: WindowId, fallback: Box, now: CFAbsoluteTime) -> Decision {
+        package mutating func admit(_ raised: WindowId, fallback: Box, now: CFAbsoluteTime) -> Decision {
             pending[raised] = fallback
             guard now >= windowEnd else {
                 again = true
@@ -79,7 +99,7 @@ enum StackingPass {
         }
 
         /// Called when a pass has finished.
-        mutating func settled(now: CFAbsoluteTime) -> Decision {
+        package mutating func settled(now: CFAbsoluteTime) -> Decision {
             guard again else { return .none }
             guard now >= windowEnd else {
                 guard !waiting else { return .none }
@@ -93,12 +113,12 @@ enum StackingPass {
         }
 
         /// Called when the wait `settled` armed has fired.
-        mutating func waited(now: CFAbsoluteTime) -> Decision {
+        package mutating func waited(now: CFAbsoluteTime) -> Decision {
             waiting = false
             return settled(now: now)
         }
 
-        mutating func take() -> [WindowId: Box] {
+        package mutating func take() -> [WindowId: Box] {
             defer { pending.removeAll() }
             return pending
         }

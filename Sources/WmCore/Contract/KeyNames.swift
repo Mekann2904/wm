@@ -29,7 +29,7 @@ public enum KeyNames {
         "right-bracket": kVK_ANSI_RightBracket, "backslash": kVK_ANSI_Backslash, "semicolon": kVK_ANSI_Semicolon, "quote": kVK_ANSI_Quote, "comma": kVK_ANSI_Comma,
         "period": kVK_ANSI_Period, "slash": kVK_ANSI_Slash, "caps-lock": kVK_CapsLock,
     ]
-    static let all = codes.keys.sorted()
+    package static let all = codes.keys.sorted()
     private static let names: [UInt16: String] = Dictionary(
         codes.map { (UInt16($0.value), $0.key) }, uniquingKeysWith: { first, _ in first }
     )

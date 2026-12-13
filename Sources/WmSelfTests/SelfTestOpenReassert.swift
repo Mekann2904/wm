@@ -25,14 +25,13 @@ extension SelfTest {
                 ApplicationLane.retire(pid: pid)
                 SelfTest.scriptedWriter(of: engine).write = { _, _, _ in false }
             }
-            FocusController.cancelPendingFocus()
         }
-        pumpOpenReassert(to: CFAbsoluteTimeGetCurrent() + 0.1, pids: pids)
+        pumpOpenReassert(to: CFAbsoluteTimeGetCurrent() + 0.1, pids: pids, engines: [steady, drift])
 
         let startedAt = CFAbsoluteTimeGetCurrent()
         openAdoptedWindow(steady, steadyID, pid: steadyPID)
         openAdoptedWindow(drift, driftID, pid: driftPID)
-        pumpOpenReassert(to: startedAt + 0.3, pids: pids) {
+        pumpOpenReassert(to: startedAt + 0.3, pids: pids, engines: [steady, drift]) {
             probe.hasWritten(steadyID) && probe.hasWritten(driftID)
         }
         let steadyFirst = probe.writes(steadyID)
@@ -52,7 +51,7 @@ extension SelfTest {
         if let driftFrame {
             probe.restore(driftFrame, for: driftID, at: startedAt + 0.55)
         }
-        pumpOpenReassert(to: startedAt + 0.7, pids: pids)
+        pumpOpenReassert(to: startedAt + 0.7, pids: pids, engines: [steady, drift])
         let steadyAfter = probe.writes(steadyID)
         let driftAfter = probe.writes(driftID)
         let steadyProbes = probe.probeCount(steadyID)
@@ -92,9 +91,8 @@ extension SelfTest {
                 ApplicationLane.retire(pid: pid)
                 SelfTest.scriptedWriter(of: engine).write = { _, _, _ in false }
             }
-            FocusController.cancelPendingFocus()
         }
-        pumpOpenReassert(to: CFAbsoluteTimeGetCurrent() + 0.1, pids: pids)
+        pumpOpenReassert(to: CFAbsoluteTimeGetCurrent() + 0.1, pids: pids, engines: [switched, missing])
 
         let monitor = switched.store.monitors[0]
         _ = switched.store.selectWorkspace(id: 2, for: monitor.id)
@@ -102,17 +100,17 @@ extension SelfTest {
         let startedAt = CFAbsoluteTimeGetCurrent()
         openAdoptedWindow(switched, switchID, pid: switchPID)
         openAdoptedWindow(missing, missingID, pid: missingPID)
-        pumpOpenReassert(to: startedAt + 0.3, pids: pids) {
+        pumpOpenReassert(to: startedAt + 0.3, pids: pids, engines: [switched, missing]) {
             probe.hasWritten(switchID) && probe.hasWritten(missingID)
         }
         probe.omitNextProbe(missingID, after: startedAt + 0.5)
         _ = switched.switchWorkspace(monitorID: monitor.id, toIndex: 1, forceInstant: true)
-        pumpOpenReassert(to: startedAt + 0.45, pids: pids) {
+        pumpOpenReassert(to: startedAt + 0.45, pids: pids, engines: [switched, missing]) {
             (probe.writes(switchID)["position"] ?? 0) >= 2
         }
         let switchedWrites = probe.writes(switchID)
         let switchedFrame = probe.writtenFrame(switchID)
-        pumpOpenReassert(to: startedAt + 0.75, pids: pids)
+        pumpOpenReassert(to: startedAt + 0.75, pids: pids, engines: [switched, missing])
         let switchedAfter = probe.writes(switchID)
         let switchedPosition = (switchedAfter["position"] ?? 0) - (switchedWrites["position"] ?? 0)
         let switchedSize = (switchedAfter["size"] ?? 0) - (switchedWrites["size"] ?? 0)
@@ -146,13 +144,13 @@ extension SelfTest {
             ApplicationLane.retire(pid: pid)
             SelfTest.scriptedWriter(of: engine).write = { _, _, _ in false }
         }
-        pumpOpenReassert(to: CFAbsoluteTimeGetCurrent() + 0.1, pids: [pid])
+        pumpOpenReassert(to: CFAbsoluteTimeGetCurrent() + 0.1, pids: [pid], engines: [engine])
         let monitor = engine.store.monitors[0]
         let transitions = ScriptedTransitions()
         engine.transitionExtension = transitions
 
         openAdoptedWindow(engine, newcomerID, pid: pid)
-        pumpOpenReassert(to: CFAbsoluteTimeGetCurrent() + 0.1, pids: [pid])
+        pumpOpenReassert(to: CFAbsoluteTimeGetCurrent() + 0.1, pids: [pid], engines: [engine])
         let publication = transitions.published.last
         check(
             publication.map { $0.opening.contains(newcomerID) && !$0.snap.contains(newcomerID) } == true,
@@ -173,7 +171,7 @@ extension SelfTest {
                 height: opened.height + (target.height - opened.height) * t
             )
             engine.dispatchFrame(id: newcomerID, frame: frame, on: monitor.id)
-            pumpOpenReassert(to: CFAbsoluteTimeGetCurrent() + 0.05, pids: [pid])
+            pumpOpenReassert(to: CFAbsoluteTimeGetCurrent() + 0.05, pids: [pid], engines: [engine])
         }
         let during = probe.writes(newcomerID)
         check(
@@ -181,7 +179,7 @@ extension SelfTest {
             "open glide: the frames the plugin streams for the window reach it (position \(during["position"] ?? 0), size \(during["size"] ?? 0), suppressed \(suppressed))"
         )
         engine.applyFrame(newcomerID, target, on: monitor.id)
-        pumpOpenReassert(to: CFAbsoluteTimeGetCurrent() + 0.1, pids: [pid]) {
+        pumpOpenReassert(to: CFAbsoluteTimeGetCurrent() + 0.1, pids: [pid], engines: [engine]) {
             probe.writtenFrame(newcomerID) == target
         }
         check(probe.writtenFrame(newcomerID) == target, "open glide: the landing writes the target")
@@ -300,11 +298,12 @@ private func makeOpenReassertFixture(
 }
 
 private func pumpOpenReassert(
-    to deadline: CFAbsoluteTime, pids: [pid_t], until predicate: () -> Bool = { false }
+    to deadline: CFAbsoluteTime, pids: [pid_t], engines: [Engine], until predicate: () -> Bool = { false }
 ) {
+    let controllers = engines.map(\.focusController)
     while CFAbsoluteTimeGetCurrent() < deadline {
         RunLoop.main.run(until: Date().addingTimeInterval(0.02))
-        AXKernel.queue.sync {}
+        for controller in controllers { controller.hopQueue.sync {} }
         for pid in pids { ApplicationLane.of(pid: pid).sync {} }
         if predicate() { break }
     }

@@ -824,7 +824,6 @@ WmKernel	WmKernel/Windows	package	type	CaptureStatus	public struct CaptureStatus
 WmKernel	WmKernel/Windows	package	var	CaptureStatus.firstFrameMs	public var firstFrameMs: Double?
 WmKernel	WmKernel/Windows	package	var	CaptureStatus.frames	public var frames: Int
 WmKernel	WmKernel/Windows	package	var	CaptureStatus.id	public var id: WindowId
-WmKernel	WmKernel/Windows	package	type	FocusController	public enum FocusController
 WmKernel	WmKernel/Windows	package	type	SessionEvent	public enum SessionEvent
 WmKernel	WmKernel/Windows	package	type	WindowCatalog	public final class WindowCatalog
 WmKernel	WmKernel/Windows	package	var	WindowCatalog.floatingWindowIDs	public var floatingWindowIDs: Set<WindowId>
@@ -1145,7 +1144,6 @@ WmSelfTests	WmSelfTests	plugin	var	ScriptedRegion.source	public var source: (any
 WmSelfTests	WmSelfTests	plugin	var	ScriptedRegion.waitsForTitles	public var waitsForTitles = false
 WmSelfTests	WmSelfTests	plugin	var	ScriptedRegion.windows	public var windows: Set<WindowId> = []
 WmSelfTests	WmSelfTests	plugin	type	SelfTest	public struct SelfTest
-WmSelfTests	WmSelfTests	plugin	func	SelfTest.cancelPendingFocus	public static func cancelPendingFocus()
 WmSelfTests	WmSelfTests	plugin	func	SelfTest.check	public mutating func check(_ expression: Bool, _ message: @autoclosure () -> String = "", line: Int = #line)
 WmSelfTests	WmSelfTests	plugin	func	SelfTest.draft	public static func draft(windowID: WindowId, pid: pid_t, element: AXUIElement, ownerName: String, title: String?, classification: WindowClass, frame: Box) -> NewWindowDraft
 WmSelfTests	WmSelfTests	plugin	func	SelfTest.drainMainQueue	public static func drainMainQueue()

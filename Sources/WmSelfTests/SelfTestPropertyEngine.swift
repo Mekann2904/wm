@@ -268,8 +268,6 @@ enum EngineRun {
     }
 
     static func replay(seed: UInt64, _ ops: [EngineOp]) -> (reason: String?, step: Int) {
-        let previousApply = FocusController.apply
-        let previousLiveness = FocusController.livenessCheck
         let world = FixtureWorld(seed: seed)
         var config = Config()
         config.animationDurationMs = 0
@@ -284,14 +282,11 @@ enum EngineRun {
         platform.info = { world.snapshot(for: $0) }
         SelfTest.scriptedWriter(of: engine).write = { _, _, _ in true }
         SelfTest.scriptedWriter(of: engine).frames = { world.frames($0) }
-        FocusController.apply = { _, _ in }
-        FocusController.livenessCheck = { _ in true }
+        platform.runningApplication = { _ in true }
 
         func finish(_ reason: String?, _ step: Int) -> (String?, Int) {
             let pids = world.state().pids
-            EngineRun.releaseLanes(pids)
-            FocusController.apply = previousApply
-            FocusController.livenessCheck = previousLiveness
+            EngineRun.releaseLanes(pids, of: engine)
             #if DEBUG
             if pids.contains(where: ApplicationLane.isLive) {
                 return ("invariant=liveLane", step)
@@ -330,8 +325,8 @@ enum EngineRun {
         return finish(nil, -1)
     }
 
-    static func releaseLanes(_ pids: Set<pid_t>) {
-        AXKernel.queue.sync {}
+    static func releaseLanes(_ pids: Set<pid_t>, of engine: Engine) {
+        engine.focusController.hopQueue.sync {}
         for pid in pids { ApplicationLane.retire(pid: pid) }
     }
 
@@ -466,36 +461,31 @@ extension SelfTest {
 
     #if DEBUG
     mutating func teardownRetiresTheLaneAFocusInFlightCreates() {
-        let previousApply = FocusController.apply
-        let previousLiveness = FocusController.livenessCheck
-        FocusController.cancelPendingFocus()
-        AXKernel.queue.sync {}
+        let engine = Self.isolatedEngine(config: Config())
+        let controller = engine.focusController
         let entered = DispatchSemaphore(value: 0)
         let resume = DispatchSemaphore(value: 0)
-        FocusController.apply = { _, _ in }
-        FocusController.livenessCheck = { _ in entered.signal(); resume.wait(); return true }
+        Self.scriptedPlatform(of: engine).runningApplication = { _ in entered.signal(); resume.wait(); return true }
         defer {
-            FocusController.apply = previousApply
-            FocusController.livenessCheck = previousLiveness
-            FocusController.cancelPendingFocus()
-            AXKernel.queue.sync {}
+            controller.cancelPendingFocus()
+            controller.hopQueue.sync {}
         }
         let pid: pid_t = 1_700_011
         let record = Self.isolatedRecord(WindowId(1_700_111), on: Self.isolatedDisplay(1_700_012, x: 100_000),
                                          space: 7, pid: pid)
         let reached = DispatchSemaphore(value: 0)
         let finished = DispatchSemaphore(value: 0)
-        FocusController.focusAsync(record, raise: false)
+        controller.focusAsync(record, raise: false)
         Thread.detachNewThread {
             reached.signal()
-            EngineRun.releaseLanes([pid])
+            EngineRun.releaseLanes([pid], of: engine)
             finished.signal()
         }
         check(reached.wait(timeout: .now() + 2) == .success && entered.wait(timeout: .now() + 2) == .success,
               "fixture: the queued focus is inside its liveness probe while the teardown starts")
         resume.signal()
         check(finished.wait(timeout: .now() + 2) == .success, "fixture: the teardown returned")
-        AXKernel.queue.sync {}
+        controller.hopQueue.sync {}
         check(!ApplicationLane.isLive(pid: pid), "the lane a focus in flight creates is retired after the queue drains")
     }
     #endif

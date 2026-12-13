@@ -149,11 +149,10 @@ extension SelfTest {
     }
 
     mutating func nativeSwitchPreservesQueuedNeighbourFocus() {
-        FocusController.livenessCheck = { _ in true }
-        defer { FocusController.livenessCheck = { NSRunningApplication(processIdentifier: $0) != nil } }
         let a = Self.isolatedDisplay(901, x: 100_000)
         let b = Self.isolatedDisplay(902, x: 101_000)
         let engine = Self.isolatedEngine(config: Config(), monitors: [a, b])
+        Self.scriptedPlatform(of: engine).runningApplication = { _ in true }
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [a.id: 7, b.id: 8]
         let record = Self.isolatedRecord(993_710, on: b, space: 8)
@@ -165,13 +164,15 @@ extension SelfTest {
         lane.async { entered.signal(); release.wait() }
         check(entered.wait(timeout: .now() + 2) == .success, "queued neighbour-focus fixture owns the app lane")
         var applied = false
-        FocusController.focusAsync(record, raise: false) { _, _ in applied = true }
-        AXKernel.queue.sync {}
+        let controller = engine.focusController
+        Self.scriptedWriter(of: engine).focus = { _, _ in applied = true }
+        controller.focusAsync(record, raise: false)
+        controller.hopQueue.sync {}
         engine.commitSpaceChange(to: 9, on: a.id)
         release.signal()
         lane.sync {}
         check(applied, "switching A cannot cancel B focus already waiting on the same app lane")
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func suspendedReconfigurationRetainsItsProjection() {
@@ -388,7 +389,7 @@ extension SelfTest {
         check(engine.lastLayoutBoxes.filter { $0.key >= 993_300 } == held,
               "B's held model state is published even after an A pan")
         for work in engine.displayWork.values { work.pan.cancel() }
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func overviewMoveValidatesNativeSpace() {
@@ -483,7 +484,7 @@ extension SelfTest {
                       "floating workspace move leaves the neighbouring display and native membership intact")
                 check(StatePersistence.isValid(engine.snapshotForPersistence()),
                       "floating workspace move leaves a restorable snapshot (\(scenario))")
-                FocusController.cancelPendingFocus()
+                engine.focusController.cancelPendingFocus()
             }
         }
     }
@@ -523,7 +524,7 @@ extension SelfTest {
                       "non-follow move preserves destination focus; follow selects the moved window")
                 check(StatePersistence.isValid(engine.snapshotForPersistence()),
                       "floating-only source and existing destination retain valid persisted focus")
-                FocusController.cancelPendingFocus()
+                engine.focusController.cancelPendingFocus()
             }
         }
     }
@@ -556,7 +557,7 @@ extension SelfTest {
             "an empty active workspace leaves no window holding the keyboard: focused="
                 + "\(focused.map(String.init) ?? "nil") frame=\(String(describing: frame)) area=\(area)"
         )
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func workspaceMoveUsesStableIdentity() {
@@ -590,7 +591,7 @@ extension SelfTest {
                   "workspace move focuses the correct source/destination anchor after sorting")
             check(engine.store.activeWorkspace(for: b.id) === neighbour,
                   "workspace move does not replace another display's workspace")
-            FocusController.cancelPendingFocus()
+            engine.focusController.cancelPendingFocus()
         }
     }
 }

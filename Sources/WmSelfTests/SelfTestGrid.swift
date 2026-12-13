@@ -782,7 +782,7 @@ extension SelfTest {
         engine.catalog.register(free)
         workspace.floating[free.windowID] = frame
         check(engine.requestFocus(free.windowID).didApply, "fixture: a free window takes the focus")
-        defer { FocusController.cancelPendingFocus() }
+        defer { engine.focusController.cancelPendingFocus() }
         check(
             workspace.state.focused == free.windowID,
             "fixture: the workspace remembers the free window it focuses")

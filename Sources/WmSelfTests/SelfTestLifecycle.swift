@@ -139,7 +139,7 @@ extension SelfTest {
         engine.focusWindow(foreign.windowID)
         check(engine.focusedWindowID == local.windowID, "explicit focus cannot activate a foreign native Space")
         check(workspace.state.focused == local.windowID, "rejected foreign focus does not mutate workspace focus")
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
 
         let lane = ApplicationLane.of(pid: local.pid)
         let entered = DispatchSemaphore(value: 0)
@@ -150,8 +150,10 @@ extension SelfTest {
         }
         check(entered.wait(timeout: .now() + 2) == .success, "focus fixture owns the app lane")
         var applied = false
-        FocusController.focusAsync(local, raise: false) { _, _ in applied = true }
-        AXKernel.queue.sync {}
+        let controller = engine.focusController
+        Self.scriptedWriter(of: engine).focus = { _, _ in applied = true }
+        controller.focusAsync(local, raise: false)
+        controller.hopQueue.sync {}
         engine.commitSpaceChange(to: 8)
         release.signal()
         lane.sync {}
@@ -301,7 +303,7 @@ extension SelfTest {
         check(engine.transitionSettled(cover, cancelled: false) == .commit, "the cover's settle runs its handling")
         check(Set(Self.transitions(of: engine).prewarmed) == [below.windowID, above.windowID],
               "a settled slide captures the neighboring workspaces' windows for the next switch")
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func coverLandsBeforePublicationRules() {
@@ -577,7 +579,7 @@ extension SelfTest {
         defer {
             engine.stopTransitions()
             Self.transitions(of: engine).cancel(on: nil, except: [])
-            FocusController.cancelPendingFocus()
+            engine.focusController.cancelPendingFocus()
         }
         let element = AXUIElementCreateSystemWide()
         for id: WindowId in [11, 12, 13] {

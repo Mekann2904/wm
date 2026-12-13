@@ -39,6 +39,11 @@ package final class Engine {
     package weak var input: (any InputExtensionClaiming)?
 
     package lazy var focusArbiter = FocusArbiter(engine: self)
+    /// The ports the engine asks: what it reads and what it asks of an application's windows.
+    package let ports: KernelPorts
+    package lazy var focusController = FocusController(ports: ports) { [weak self] record in
+        DispatchQueue.main.async { self?.raiseFloatersAboveTiled(after: record) }
+    }
     package lazy var changes = WindowChangeInterpreter(engine: self)
     /// Where a dragged window would land, for the plugins that asked to hear it.
     package let dropTargets = ObserversOf<DropTarget?>()
@@ -295,6 +300,7 @@ package final class Engine {
          wallpaperCache: WallpaperCache = WallpaperCache()) {
         let platform = ports.platform
         self.platform = platform
+        self.ports = ports
         applier = FrameApplier(writer: ports.writer)
         self.clock = clock
         self.uptime = uptime
@@ -335,9 +341,6 @@ package final class Engine {
         }
         applier.onFrameMismatch = { [weak self] id, target, observed in
             self?.handleFrameMismatch(id, target: target, observed: observed)
-        }
-        FocusController.afterFocus = { [weak self] record in
-            DispatchQueue.main.async { self?.raiseFloatersAboveTiled(after: record) }
         }
     }
 

@@ -86,8 +86,8 @@ kAXConfirmAction	excluded	widget	window の中の部品の action。
 kAXDecrementAction	excluded	widget	window の中の部品の action。
 kAXIncrementAction	excluded	widget	window の中の部品の action。
 kAXPickAction	excluded	widget	window の中の部品の action。
-kAXPressAction	handled	WmKernel/Engine/EngineFocus.swift	close command が close button を press する。
-kAXRaiseAction	handled	WmKernel/Engine/EngineSelection.swift WmKernel/Engine/EngineStacking.swift WmKernel/Windows/AXKernel.swift	focus command と stacking pass が window を raise する。
+kAXPressAction	handled	WmKernel/Windows/DarwinWindowWriter.swift	close command が close button を press する。
+kAXRaiseAction	handled	WmKernel/Windows/DarwinWindowWriter.swift	focus command と stacking pass が window を raise する。
 kAXShowAlternateUIAction	excluded	widget	window の中の部品の action。
 kAXShowDefaultUIAction	excluded	widget	window の中の部品の action。
 kAXShowMenuAction	excluded	widget	window の中の部品の action。
@@ -100,7 +100,7 @@ kAXCancelButtonAttribute	excluded	widget	window の中の部品の属性。WM �
 kAXCellForColumnAndRowParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXChildrenAttribute	handled	WmKernel/Windows/WindowClassification.swift	作成時に ThemeWidget の mirror を判別するために子の pid を読む。
 kAXClearButtonAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
-kAXCloseButtonAttribute	handled	WmKernel/Engine/EngineFocus.swift	close command が press する button。
+kAXCloseButtonAttribute	handled	WmKernel/Windows/DarwinWindowWriter.swift	close command が press する button。
 kAXColumnCountAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXColumnHeaderUIElementsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXColumnIndexRangeAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
@@ -128,7 +128,7 @@ kAXFilenameAttribute	excluded	content	window が開く file。WM は app と sub
 kAXFocusedApplicationAttribute	covered	kAXFocusedWindowChangedNotification	frontmost は通知の pid で受け、属性では読まない。
 kAXFocusedAttribute	covered	kAXFocusedWindowAttribute	どの window が focus しているかは app の AXFocusedWindow で読む。
 kAXFocusedUIElementAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
-kAXFocusedWindowAttribute	handled	Windows/AXKernel.swift WmKernel/Engine/EngineFocus.swift WmKernel/Windows/AXKernel.swift	frontmost の app の focused window を読む。
+kAXFocusedWindowAttribute	handled	Windows/AXKernel.swift WmKernel/Windows/DarwinWindowWriter.swift	frontmost の app の focused window を読む。
 kAXFrontmostAttribute	covered	kAXRaiseAction	app の活性化は NSRunningApplication.activate と AXRaise で行う。
 kAXFullScreenButtonAttribute	excluded	no-command	native fullscreen への切り替えを button からしない。状態は SDK 外の AXFullScreen 属性で読む。
 kAXGrowAreaAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
@@ -153,7 +153,7 @@ kAXLayoutPointForScreenPointParameterizedAttribute	excluded	widget	window の中
 kAXLayoutSizeForScreenSizeParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXLineForIndexParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXLinkedUIElementsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
-kAXMainAttribute	handled	WmKernel/Windows/AXKernel.swift	Chromium の app は AXFocusedWindow を書けないので、main window でキーウィンドウを移す。
+kAXMainAttribute	handled	WmKernel/Windows/DarwinWindowWriter.swift	Chromium の app は AXFocusedWindow を書けないので、main window でキーウィンドウを移す。
 kAXMainWindowAttribute	excluded	no-command	app の main window を読む command がない。
 kAXMarkerTypeAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXMarkerTypeDescriptionAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。

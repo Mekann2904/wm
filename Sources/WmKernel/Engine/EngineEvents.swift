@@ -26,7 +26,7 @@ extension Engine {
         }
         observer.onAppTerminated = { [weak self] pid in
             self?.launchProbes[pid] = nil
-            FocusController.forget(pid: pid)
+            self?.focusController.forget(pid: pid)
             self?.applier.forget(pid: pid)
         }
         observer.start()

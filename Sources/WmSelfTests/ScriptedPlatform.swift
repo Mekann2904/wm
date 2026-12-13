@@ -40,6 +40,11 @@ package final class ScriptedPlatform {
         LaunchScanResult(drafts: [], needsAnotherProbe: false)
     }
     package var reportedFrame: (WindowRecord) -> Box? = { _ in nil }
+    /// Read where the caller stands. No fixture application is running and none names a focused window
+    /// until a suite says so. The table is not named `isApplicationRunning`: a call of that name with an
+    /// unlabelled argument would find the conformance, which calls the table, and never return.
+    package var runningApplication: (pid_t) -> Bool = { _ in false }
+    package var focusedWindowID: (pid_t) -> WindowId? = { _ in nil }
 
     package init() {}
 
@@ -90,6 +95,8 @@ extension ScriptedPlatform: PlatformPort {
         onLane({ self.launchedWindows(pid) }, then: then)
     }
     package func reportedFrame(of record: WindowRecord) -> Box? { reportedFrame(record) }
+    package func isApplicationRunning(_ pid: pid_t) -> Bool { runningApplication(pid) }
+    package func focusedWindowID(ofApplication pid: pid_t) -> WindowId? { focusedWindowID(pid) }
 
     private func onLane<T>(_ read: @escaping () -> T, then: @escaping (T) -> Void) {
         lane.async {

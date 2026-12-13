@@ -406,7 +406,7 @@ extension SelfTest {
         let workspace = engine.store.activeWorkspace(for: monitor.id)!
         workspace.floating[floating.windowID] = floating.frame
         check(engine.requestFocus(floating.windowID).didApply, "fixture focuses a real workspace-owned floating placement")
-        defer { FocusController.cancelPendingFocus() }
+        defer { engine.focusController.cancelPendingFocus() }
 
         let snapshot = engine.snapshotForPersistence()
         check(snapshot.monitors[0].workspaces[0].state.focused == floating.windowID,
@@ -906,7 +906,7 @@ extension SelfTest {
         Model.insert(&workspace.state, tiled.windowID, nil, policy: engine.modelPolicy(on: monitor.id))
         workspace.floating[free.windowID] = free.frame
         check(engine.requestFocus(free.windowID).didApply, "fixture: a free window takes the focus")
-        defer { FocusController.cancelPendingFocus() }
+        defer { engine.focusController.cancelPendingFocus() }
         check(
             workspace.state.focused == free.windowID,
             "fixture: the workspace remembers the free window it focuses"

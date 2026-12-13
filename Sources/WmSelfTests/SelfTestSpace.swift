@@ -288,7 +288,6 @@ extension SelfTest {
                 "the snapshot writes the pruned projection, not the ghost"
             )
         }
-        FocusController.cancelPendingFocus()
     }
 
     mutating func foreignPruneDestroysTheEmptiedInactiveWorkspace() {
@@ -332,6 +331,6 @@ extension SelfTest {
                 && active.state.columns == [[kept.windowID]],
             "the landing prune leaves the active workspace untouched"
         )
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 }

@@ -55,7 +55,7 @@ extension SelfTest {
               "unplugging the newcomer grafts its workspace onto the survivor")
         check(engine.assignment(of: resident.windowID)?.monitor == a.id,
               "the survivor's own windows keep their display")
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func originShiftDoesNotParkSurvivingDisplays() {
@@ -94,7 +94,7 @@ extension SelfTest {
         check(engine.store.workspaces(for: aShifted.id).contains {
             $0.state.columns == [[resident.windowID]]
         }, "the shifted display's membership survives the reconfiguration")
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func archiveRestoreRetagsStaleSpaces() {
@@ -128,7 +128,7 @@ extension SelfTest {
         check(engine.store.workspaces(for: aShifted.id).contains {
             $0.state.columns == [[resident.windowID]]
         }, "the restored workspace keeps the stale-tagged member's column")
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func instantPublicationDrainsParkObligation() {
@@ -152,7 +152,7 @@ extension SelfTest {
               "an instant publication parks the killed slide's outgoing workspace")
         check(engine.deferred.parks.isEmpty,
               "the inherited park obligation is consumed, not left queued")
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func instantPublicationDrainsDeferredAdoption() {
@@ -213,7 +213,7 @@ extension SelfTest {
               && pruned.lastApplied[kept.windowID] == keptTarget[kept.windowID],
               "an inherited prune publishes the active workspace's frames, not the shifted index's")
         check(pruned.deferred.prunes.isEmpty, "the inherited prune obligation is consumed")
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func externalDisplayAcceptsUserWindows() {
@@ -279,7 +279,7 @@ extension SelfTest {
                           "reconcile preserves the destination instead of bouncing the window back")
                     check(StatePersistence.isValid(engine.snapshotForPersistence()),
                           "\(path) ownership remains persistable after moving to \(b.id) (floating=\(floating))")
-                    FocusController.cancelPendingFocus()
+                    engine.focusController.cancelPendingFocus()
                 }
             }
         }
@@ -330,7 +330,7 @@ extension SelfTest {
               "a grafted window accepts deliberate placement into the survivor's own workspace")
         check(engine.assignment(of: record.windowID)?.monitor == b.id && record.spaceID == 8,
               "the deliberate move takes ownership and the survivor's Space tag")
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func deferredCreationKeepsRequestedDisplay() {
@@ -379,6 +379,6 @@ extension SelfTest {
         engine.fullReconcile()
         check(engine.assignment(of: record.windowID)?.monitor == a.id && record.spaceID == 7,
               "background reconcile never uses the pointer as permission to transfer a window")
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 }

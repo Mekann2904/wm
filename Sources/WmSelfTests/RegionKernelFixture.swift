@@ -17,6 +17,11 @@ public final class RegionKernelFixture {
 
     let engine: Engine
 
+    /// A focus the kernel asked for and not yet reported is cancelled with the fixture, as a click does.
+    deinit {
+        engine.focusController.cancelPendingFocus()
+    }
+
     /// A kernel on `monitors` under `config`; nothing in it waits for time to pass.
     public init(
         monitors: [MonitorInfo] = MonitorInfo.all(), config: Config = Config(),
@@ -222,7 +227,7 @@ public final class RegionKernelFixture {
 
     /// Cancels a focus the kernel asked for and not yet reported, as a click does.
     public func cancelPendingFocus() {
-        SelfTest.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     /// Retires the lane of process `pid`, as its last window leaving does.
@@ -540,11 +545,6 @@ extension SelfTest {
     /// Retires the lane of process `pid`, as its last window leaving does.
     public static func retireFocusLane(for pid: pid_t) {
         ApplicationLane.retire(pid: pid)
-    }
-
-    /// Cancels a focus the kernel asked for and not yet reported, as a click does.
-    public static func cancelPendingFocus() {
-        FocusController.cancelPendingFocus()
     }
 
     /// The window server's frames of `windows`, as a plugin's sweep reads them.

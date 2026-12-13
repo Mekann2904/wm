@@ -34,7 +34,7 @@ extension Engine {
         cancelWindowTransferWork(id: id, from: source)
         changes.windowRemoved(id)
         applier.invalidate(id)
-        FocusController.cancelPendingFocus(windowIDs: [id])
+        focusController.cancelPendingFocus(windowIDs: [id])
         removeWindow(id: id)
         if let source {
             for workspace in store.workspaces(for: source) where workspace.state.focused == id {

@@ -134,37 +134,234 @@ extension SelfTest {
                          ownerName: "retired-lane", title: "", classification: .tiled,
                          frame: Box(x: 0, y: 0, width: 100, height: 100))
         }
-        let deadPID = (900_000..<900_100).first {
-            NSRunningApplication(processIdentifier: $0) == nil
-        } ?? 900_099
-        let deadDone = DispatchSemaphore(value: 0)
-        AXKernel.queue.sync {
-            FocusController.focusAsync(record(900_101, pid: deadPID), raise: false) { _, _ in
-                deadDone.signal()
-            }
+        let engine = Self.isolatedEngine(config: Config())
+        let controller = engine.focusController
+        let deadPID: pid_t = 900_099
+        let livePID: pid_t = 900_100
+        Self.scriptedPlatform(of: engine).runningApplication = { $0 == livePID }
+        var focused: [WindowId] = []
+        Self.scriptedWriter(of: engine).focus = { record, _ in focused.append(record.windowID) }
+
+        controller.hopQueue.sync {
+            controller.focusAsync(record(900_101, pid: deadPID), raise: false)
         }
-        AXKernel.queue.sync {}
+        controller.hopQueue.sync {}
         ApplicationLane.of(pid: deadPID).sync {}
         check(
-            deadDone.wait(timeout: .now() + 0.2) == .timedOut,
-            "focus: a request for a terminated process never reaches the writer"
+            focused.isEmpty,
+            "focus: a request for an application that is not running never reaches the writer"
         )
         ApplicationLane.retire(pid: deadPID)
 
-        let liveDone = DispatchSemaphore(value: 0)
-        let livePID = getpid()
-        AXKernel.queue.sync {
-            FocusController.focusAsync(record(900_102, pid: livePID), raise: false) { _, _ in
-                liveDone.signal()
-            }
+        controller.hopQueue.sync {
+            controller.focusAsync(record(900_102, pid: livePID), raise: false)
         }
-        AXKernel.queue.sync {}
+        controller.hopQueue.sync {}
         ApplicationLane.of(pid: livePID).sync {}
         check(
-            liveDone.wait(timeout: .now() + 1) == .success,
+            focused == [WindowId(900_102)],
             "focus: a live process request still reaches the writer after a dead one was dropped"
         )
         ApplicationLane.retire(pid: livePID)
+    }
+
+    /// A raise reaches the writer on the application's lane, back to front: by the record the kernel
+    /// holds, or by the window's id when it holds none.
+    mutating func raisesAskTheWriter() {
+        let monitor = Self.isolatedDisplay(901, x: 100_000)
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        let platform = Self.scriptedPlatform(of: engine)
+        let writer = Self.scriptedWriter(of: engine)
+        let pid: pid_t = 998_101
+        let held = Self.isolatedRecord(998_001, on: monitor, space: 7, pid: pid)
+        engine.catalog.register(held)
+        let other = WindowId(998_002)
+        func listed(_ id: WindowId) -> CGWindowSnapshot {
+            CGWindowSnapshot(id: id, pid: pid, layer: 0, ownerName: "x", bounds: held.frame, onScreen: true)
+        }
+        platform.onScreen = { [listed(other), listed(held.windowID)] }
+        let lane = ApplicationLane.of(pid: pid)
+        let laneHeld = DispatchSemaphore(value: 0)
+        let laneGo = DispatchSemaphore(value: 0)
+        lane.async {
+            laneHeld.signal()
+            _ = laneGo.wait(timeout: .now() + 5)
+        }
+        check(laneHeld.wait(timeout: .now() + 2) == .success, "raise fixture owns the application's lane")
+        engine.raiseInOrder([other, held.windowID])
+        Self.drainMainQueue()
+        check(writer.raises.isEmpty, "raise: a raise waits for the application's lane")
+        laneGo.signal()
+        lane.sync {}
+        check(writer.raises.map(\.window) == [other, held.windowID],
+              "raise: the cascade raises in the order asked, back to front (\(writer.raises.map(\.window)))")
+        check(writer.raises.map(\.byRecord) == [false, true],
+              "raise: a window the catalog holds is raised by its record, another by its id")
+
+        let before = writer.raises.count
+        engine.raise([held.windowID, other])
+        lane.sync {}
+        check(writer.raises.dropFirst(before).map(\.window) == [held.windowID, other],
+              "raise: an edge raise lifts what the window server lists, from the back (\(writer.raises.dropFirst(before).map(\.window)))")
+        check(writer.raises.count == before + 2, "raise: an edge raise asks once per window")
+    }
+
+    /// A focus that lands raises the floaters sharing the window's display: what follows a focus is
+    /// the engine's, and it asks the writer as every raise does.
+    mutating func aFocusRaisesTheFloatersAboveIt() {
+        let monitor = Self.isolatedDisplay(901, x: 100_000)
+        // Every read of the engine's clock once the focus is asked is noted with the thread it came
+        // from: the pass that follows a focus decides on the main queue.
+        let clockLock = NSLock()
+        var clockReads: [Bool] = []
+        var observeClock = false
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor], clock: {
+            clockLock.lock()
+            defer { clockLock.unlock() }
+            if observeClock { clockReads.append(Thread.isMainThread) }
+            return CFAbsoluteTimeGetCurrent()
+        })
+        let platform = Self.scriptedPlatform(of: engine)
+        let writer = Self.scriptedWriter(of: engine)
+        platform.runningApplication = { _ in true }
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [monitor.id: 7]
+        let tiled = Self.isolatedRecord(998_021, on: monitor, space: 7)
+        let floating = Self.isolatedRecord(998_022, on: monitor, space: 7)
+        floating.tilingMode = .userFloating
+        for record in [tiled, floating] { engine.catalog.register(record) }
+        let workspace = engine.store.activeWorkspace(for: monitor.id)!
+        workspace.state = WorkspaceState(columns: [[tiled.windowID]], focused: tiled.windowID)
+        workspace.floating[floating.windowID] = floating.frame
+        engine.focusedWindowID = tiled.windowID
+        func listed(_ record: WindowRecord) -> CGWindowSnapshot {
+            CGWindowSnapshot(id: record.windowID, pid: record.pid, layer: 0, ownerName: "x", bounds: record.frame, onScreen: true)
+        }
+        platform.onScreen = { [listed(floating), listed(tiled)] }
+
+        clockLock.lock()
+        observeClock = true
+        clockLock.unlock()
+        engine.focusController.focusAsync(tiled, raise: false)
+        engine.focusController.hopQueue.sync {}
+        let lane = ApplicationLane.of(pid: tiled.pid)
+        lane.sync {}
+        check(writer.focuses.map(\.window) == [tiled.windowID], "focus: the hop asks the writer for the window")
+        check(writer.raises.isEmpty, "focus: what follows a focus waits for the main queue")
+        Self.drainMainQueue()
+        StackingPass.queryQueue.sync {}
+        Self.drainMainQueue()
+        lane.sync {}
+        check(writer.raises.map(\.window) == [floating.windowID],
+              "focus: the floaters sharing the focused window's display are raised after it (\(writer.raises.map(\.window)))")
+        clockLock.lock()
+        let reads = clockReads
+        clockLock.unlock()
+        check(!reads.isEmpty && reads.allSatisfy { $0 },
+              "focus: the pass that follows a focus decides on the main queue (main-thread reads \(reads))")
+        lane.sync {}
+        ApplicationLane.retire(pid: tiled.pid)
+    }
+
+    /// Closing the focused window asks the writer for the window the frontmost application names, and
+    /// only while that application is still the frontmost one; a refused press cancels the close, and
+    /// beginning one cancels the focus asked for the window.
+    mutating func closeAsksTheWriter() {
+        let monitor = Self.isolatedDisplay(901, x: 100_000)
+        let pid: pid_t = 998_301
+        func world() -> (Engine, ScriptedPlatform, ScriptedWriter, WindowRecord) {
+            let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+            let platform = Self.scriptedPlatform(of: engine)
+            let writer = Self.scriptedWriter(of: engine)
+            let first = Self.isolatedRecord(998_311, on: monitor, space: 7, pid: pid)
+            let second = Self.isolatedRecord(998_312, on: monitor, space: 7, pid: pid)
+            engine.activeSpaceID = 7
+            engine.spaceOfDisplay = [monitor.id: 7]
+            for record in [first, second] { engine.catalog.register(record) }
+            let workspace = engine.store.activeWorkspace(for: monitor.id)!
+            workspace.state = WorkspaceState(columns: [[first.windowID], [second.windowID]], focused: first.windowID)
+            engine.focusedWindowID = first.windowID
+            platform.frontmost = { pid }
+            platform.focusedWindowID = { _ in first.windowID }
+            platform.runningApplication = { _ in true }
+            return (engine, platform, writer, first)
+        }
+        func settle(_ writer: ScriptedWriter) {
+            writer.lane(for: pid).sync {}
+            Self.drainMainQueue()
+            writer.lane(for: pid).sync {}
+            Self.drainMainQueue()
+        }
+
+        // A close the application takes; a focus asked before it is cancelled by its beginning.
+        var (engine, platform, writer, first) = world()
+        var frontmostReads = 0
+        platform.frontmost = {
+            frontmostReads += 1
+            return pid
+        }
+        writer.pressClose = { _, _ in true }
+        let hopHeld = DispatchSemaphore(value: 0)
+        let hopGo = DispatchSemaphore(value: 0)
+        engine.focusController.hopQueue.async {
+            hopHeld.signal()
+            _ = hopGo.wait(timeout: .now() + 5)
+        }
+        check(hopHeld.wait(timeout: .now() + 2) == .success, "close fixture holds the focus hop")
+        engine.focusController.focusAsync(first, raise: false)
+        engine.closeFocusedWindow()
+        writer.lane(for: pid).sync {}
+        Self.drainMainQueue()
+        check(engine.focusArbiter.closingWindow == first.windowID, "close: the close of the focused window begins")
+        hopGo.signal()
+        engine.focusController.hopQueue.sync {}
+        writer.lane(for: pid).sync {}
+        check(writer.closes.count == 1 && writer.closes.first?.window == first.windowID && writer.closes.first?.pid == pid,
+              "close: the writer is asked to press the window of the frontmost application (\(writer.closes))")
+        check(frontmostReads >= 3, "close: the frontmost application is asked again before the press (\(frontmostReads) reads)")
+        check(writer.focuses.isEmpty, "close: beginning a close cancels the focus asked for the window")
+        check(engine.focusArbiter.closingWindow == first.windowID, "close: a taken press leaves the close open until the window is gone")
+        writer.lane(for: pid).sync {}
+        ApplicationLane.retire(pid: pid)
+
+        // A press the application refuses.
+        (engine, platform, writer, first) = world()
+        writer.pressClose = { _, _ in false }
+        engine.closeFocusedWindow()
+        settle(writer)
+        check(writer.closes.count == 1 && engine.focusArbiter.closingWindow == nil,
+              "close: a refused press cancels the close (closing \(String(describing: engine.focusArbiter.closingWindow)))")
+
+        // The frontmost application changed before the press.
+        (engine, platform, writer, first) = world()
+        frontmostReads = 0
+        platform.frontmost = {
+            frontmostReads += 1
+            return frontmostReads == 1 ? pid : 998_399
+        }
+        writer.pressClose = { _, _ in true }
+        engine.closeFocusedWindow()
+        settle(writer)
+        check(writer.closes.isEmpty && engine.focusArbiter.closingWindow == nil,
+              "close: an application that stopped being frontmost is not pressed and its close is cancelled")
+
+        // No window is named focused.
+        (engine, platform, writer, first) = world()
+        platform.focusedWindowID = { _ in nil }
+        engine.closeFocusedWindow()
+        settle(writer)
+        check(writer.closes.isEmpty && engine.focusArbiter.closingWindow == nil,
+              "close: nothing is asked when the application names no focused window")
+
+        // The engine's own process.
+        (engine, platform, writer, first) = world()
+        platform.frontmost = { getpid() }
+        engine.closeFocusedWindow()
+        writer.lane(for: pid).sync {}
+        Self.drainMainQueue()
+        check(writer.closes.isEmpty, "close: the engine's own process is never pressed")
+        writer.lane(for: pid).sync {}
+        ApplicationLane.retire(pid: pid)
     }
 
     mutating func createdAdoptionIdempotence() {
@@ -204,7 +401,7 @@ extension SelfTest {
             duplicateWrites == 0,
             "created: a duplicate created event for a live record never re-runs placement"
         )
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
         engine.applier.onWriteResults = engineResults
         engine.applier.forget(pid: 993_001)
         ApplicationLane.retire(pid: 993_001)

@@ -36,7 +36,7 @@ extension SelfTest {
                 engine.acknowledgeFocusReport(parked.windowID, acknowledgeWorkspace: true, reveal: false)
                 check(engine.store.activeWorkspace(for: monitor.id) === background,
                       "a deliberate selection after close still switches workspaces")
-                FocusController.cancelPendingFocus()
+                engine.focusController.cancelPendingFocus()
             }
         }
     }
@@ -59,7 +59,7 @@ extension SelfTest {
         engine.acknowledgeFocusReport(ids[0], acknowledgeWorkspace: true, reveal: true)
         check(near(workspace.state.viewport, viewport) && engine.focusedWindowID == ids[1],
               "Cmd+Q keeps the current page instead of following an off-page automatic focus")
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func retiredDisplayWindowsParkOnSurvivor() {
@@ -128,7 +128,7 @@ extension SelfTest {
         check(engine.store.workspaces(for: a.id).count == 1
               && engine.store.workspaces(for: a.id).allSatisfy { $0.graftedFrom == nil },
               "reclaim leaves the survivor with exactly its own workspaces")
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func stateWriterSkipsIdenticalSnapshots() {
@@ -203,7 +203,7 @@ extension SelfTest {
         check(engine.store.workspaces(for: a.id).allSatisfy { $0.graftedFrom != b.uuid }
             && returnedList.allSatisfy { $0.graftedFrom != b.uuid },
               "reclaim clears every graft marker, dropped empties included")
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func reclaimReturnsPinnedPlacements() {
@@ -251,7 +251,7 @@ extension SelfTest {
               "the returned placement translates into the returning display's coordinates")
         check(engine.assignment(of: pinned.windowID)?.monitor == returned.id,
               "the pinned window's membership returns with the graft")
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func retiredWorkspacesRemainUsableOnSurvivor() {
@@ -322,7 +322,7 @@ extension SelfTest {
               "reconnection reclaims both workspaces with the origin ids and Space tags")
         check(engine.store.workspaces(for: a.id).map(\.id) == [1],
               "the survivor is left with exactly its own workspace")
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func displayDisconnectKeepsWorkspaceOwnership() {
@@ -390,7 +390,7 @@ extension SelfTest {
                   && restarted.store.activeWorkspace(for: returned.id)?.state == secondWorkspace.state,
                   "detached display workspaces survive both rebuild and reattachment")
         } else { check(false, "detached display snapshot encodes and validates") }
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func restartPreservesInactiveDisplayContexts() {
@@ -429,7 +429,6 @@ extension SelfTest {
         after.commitSpaceChange(to: 7, on: monitor.id)
         check(after.snapshotForPersistence().monitors == expected,
               "darwin-rebuild must preserve inactive native Space workspace structure, not only the visible projection")
-        FocusController.cancelPendingFocus()
     }
 
     mutating func restartGraftsDetachedVisibleContexts() {
@@ -526,7 +525,7 @@ extension SelfTest {
         check(engine.hibernatedWindowIDs.contains(parkedDetachedWindowID)
               && engine.store.location(of: parkedDetachedWindowID) == nil,
               "a parked window from a detached display does not trigger a graft")
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func restartReclaimsGraftArchivedBySpaceSwitch() {
@@ -600,7 +599,6 @@ extension SelfTest {
                 && box.y + box.height <= returned.workArea.y + returned.workArea.height + 0.5
         } == true,
               "the reclaimed window is written inside the returning display's work area, not the dormant sliver")
-        FocusController.cancelPendingFocus()
     }
 
     mutating func restartReclaimsGraftWithItsOverrides() {
@@ -684,7 +682,6 @@ extension SelfTest {
             near(after.regionWidthsByDisplay[returned.display] ?? 0, 600),
             "the restart reclaim keeps the width the owner kept for the display"
         )
-        FocusController.cancelPendingFocus()
     }
 
     mutating func dormantContextKeepsWorkspaceAfterReclaim() {
@@ -762,7 +759,6 @@ extension SelfTest {
         let temporary = NSTemporaryDirectory() + "wm-test-state-\(getpid()).json"
         defer { try? FileManager.default.removeItem(atPath: temporary) }
         check(StatePersistence.save(next, to: temporary), "persistence keeps running after the reclaim")
-        FocusController.cancelPendingFocus()
     }
 
     mutating func restartWaitsForAXReadiness() {
@@ -812,7 +808,6 @@ extension SelfTest {
         after.stateWriter = StateWriter { _ in writes += 1; return true }
         check(after.prepareHandover() && writes == 0,
               "handover during a failed server scan keeps the last good checkpoint")
-        FocusController.cancelPendingFocus()
     }
 
     mutating func restartWaitsForSpaceTopology() {
@@ -844,7 +839,6 @@ extension SelfTest {
             check(after.snapshotForPersistence().monitors == saved.monitors,
                   "confirmed topology installs the deferred projection, including a previously known suspended owner")
         }
-        FocusController.cancelPendingFocus()
     }
 
     mutating func rebuildHandoverPreservesLayout() {
@@ -889,6 +883,5 @@ extension SelfTest {
               "rebuild must preserve columns, active workspace, viewport and displayed-page anchor")
         check(after.resolveTargetBoxes(monitor: monitor, workspaceIndex: 0) == expectedBoxes,
               "rebuild must preserve visible window target frames, not just workspace membership")
-        FocusController.cancelPendingFocus()
     }
 }

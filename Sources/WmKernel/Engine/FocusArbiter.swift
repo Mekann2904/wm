@@ -16,6 +16,8 @@ package final class FocusArbiter {
 
     var pendingFocusIntent: WindowId? { intent?.id }
     var remainingFocusRetries: Int? { intent?.retries }
+    /// The window whose close began and has not been cancelled or finished.
+    package var closingWindow: WindowId? { closeContext?.windowID }
     private struct CloseContext {
         let epoch: Engine.ContextEpoch
         let workspaceID: Int
@@ -31,7 +33,7 @@ package final class FocusArbiter {
         closeContext = CloseContext(epoch: engine.contextEpoch(on: location.monitor), workspaceID: workspace.id, windowID: id)
         intent = nil
         selection = nil
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     func cancelClose(_ id: WindowId? = nil) {
@@ -98,7 +100,7 @@ package final class FocusArbiter {
             engine.focusReportIsVisible(id), let record = engine.catalog.records[id],
             engine.canPublish(record) else { return }
         repairAttempts += 1
-        FocusController.focusAsync(record, raise: raiseEligible(id))
+        engine.focusController.focusAsync(record, raise: raiseEligible(id))
     }
 
     init(engine: Engine) {
@@ -115,7 +117,7 @@ package final class FocusArbiter {
             retries: 2,
             monitor: engine.spaceMonitor(for: record)?.id
         )
-        FocusController.focusAsync(record, raise: raiseEligible(id))
+        engine.focusController.focusAsync(record, raise: raiseEligible(id))
     }
 
     private func raiseEligible(_ id: WindowId) -> Bool {
@@ -152,7 +154,7 @@ package final class FocusArbiter {
             engine.canPublish(record), engine.focusReportIsVisible(current.id)
         {
             intent = Intent(id: current.id, deadline: current.deadline, retries: current.retries - 1, monitor: current.monitor)
-            FocusController.focusAsync(record, raise: raiseEligible(current.id))
+            engine.focusController.focusAsync(record, raise: raiseEligible(current.id))
         }
         return isEcho
     }
@@ -163,7 +165,7 @@ package final class FocusArbiter {
         if let monitor, intent?.monitor != monitor { return }
         let ids = monitor == nil ? nil : intent.map { Set([$0.id]) }
         intent = nil
-        FocusController.cancelPendingFocus(windowIDs: ids)
+        engine.focusController.cancelPendingFocus(windowIDs: ids)
     }
 
     func settleOrClear(reported id: WindowId, pid: pid_t?) {
@@ -208,7 +210,7 @@ package final class FocusArbiter {
         intent = nil
         repairAttempts = 0
         engine.noteFocusInput(on: display ?? engine.focusRequestDisplay())
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
         selection = target.map { ($0, engine.clock()) }
     }
 

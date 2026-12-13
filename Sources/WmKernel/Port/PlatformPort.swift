@@ -126,6 +126,10 @@ package protocol PlatformPort: AnyObject {
     func launchedWindows(ofApplication pid: pid_t, then: @escaping (LaunchScanResult) -> Void)
     /// The frame the window `record` holds reports to its application, read where the caller stands.
     func reportedFrame(of record: WindowRecord) -> Box?
+    /// True while the application `pid` is running.
+    func isApplicationRunning(_ pid: pid_t) -> Bool
+    /// The window the application `pid` names focused, read where the caller stands; nil when it names none.
+    func focusedWindowID(ofApplication pid: pid_t) -> WindowId?
 }
 
 /// What a caller hands the kernel: the ports it asks.

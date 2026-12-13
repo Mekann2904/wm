@@ -1,12 +1,38 @@
+import AppKit
 import ApplicationServices
 import CoreGraphics
 import Foundation
 import WmCore
 
-/// The machine's answer to a frame write: accessibility for the write and its timeout, the window
-/// server for a read-back, the lane registry for the application's lane.
+/// The machine's answer to what the kernel asks of an application's windows: accessibility for a frame
+/// write, a raise, a focus and a close, the window server for a read-back, the lane registry for the
+/// application's lane.
 package final class DarwinWindowWriter: WindowWriter {
     package init() {}
+
+    /// Activation goes through RunningBoard; the focused-window write goes to the app's own AX server.
+    /// In flight together the write lands first (1 to 2 ms where the app answers at once), so the app
+    /// comes forward with the target already key instead of keying it 10 to 20 ms later.
+    private static let activateQueue = DispatchQueue(label: "wm.activate", qos: .userInteractive)
+
+    package func raise(_ record: WindowRecord) -> Bool {
+        AXUIElementPerformAction(record.element, kAXRaiseAction as CFString) == .success
+    }
+
+    package func raise(windowID: WindowId, pid: pid_t) -> Bool {
+        guard let element = AXKernel.windowElement(pid: pid, windowID: windowID) else { return false }
+        return AXUIElementPerformAction(element, kAXRaiseAction as CFString) == .success
+    }
+
+    package func pressClose(windowID: WindowId, of pid: pid_t) -> Bool {
+        let app = AXUIElementCreateApplication(pid)
+        AXKernel.applyMessagingTimeout(app)
+        guard AXKernel.focusedWindow(of: app) == windowID,
+            let window = AXKernel.elementValue(app, kAXFocusedWindowAttribute as String),
+            let button = AXKernel.elementValue(window, kAXCloseButtonAttribute as String)
+        else { return false }
+        return AXUIElementPerformAction(button, kAXPressAction as CFString) == .success
+    }
 
     package func setAttribute(_ attribute: WriteAttribute, of record: WindowRecord, to frame: Box) -> Bool {
         let name: CFString
@@ -35,5 +61,67 @@ package final class DarwinWindowWriter: WindowWriter {
 
     package func lane(for pid: pid_t) -> ApplicationLane {
         ApplicationLane.of(pid: pid)
+    }
+
+    package func focus(_ record: WindowRecord, raise: Bool) {
+        let activateStart = CFAbsoluteTimeGetCurrent()
+        var activated = false
+        if let running = NSRunningApplication(processIdentifier: record.pid),
+            !running.isActive
+        {
+            activated = true
+            let windowID = record.windowID
+            let pid = record.pid
+            Self.activateQueue.async {
+                running.activate(options: [])
+                Trace.log("focus activate id=\(windowID) pid=\(pid) \(Trace.ms(activateStart, CFAbsoluteTimeGetCurrent()))")
+            }
+        }
+        let raiseStart = CFAbsoluteTimeGetCurrent()
+        var raised = false
+        if raise {
+            AXUIElementPerformAction(record.element, kAXRaiseAction as CFString)
+            raised = true
+        }
+        let writeStart = CFAbsoluteTimeGetCurrent()
+        AXUIElementSetAttributeValue(
+            record.appElement,
+            kAXFocusedWindowAttribute as CFString,
+            record.element
+        )
+        let readStart = CFAbsoluteTimeGetCurrent()
+        // Chromium apps expose AXFocusedWindow as read-only and answer a write
+        // with success, so the app's own report is the only evidence it moved.
+        var forcedMain = false
+        let reported = AXKernel.elementValue(record.appElement, kAXFocusedWindowAttribute as String)
+            .flatMap { AXKernel.windowIDIfWindow($0) }
+        let mainStart = CFAbsoluteTimeGetCurrent()
+        if Self.needsMainFallback(reported: reported, target: record.windowID) {
+            AXUIElementSetAttributeValue(
+                record.element,
+                kAXMainAttribute as CFString,
+                kCFBooleanTrue
+            )
+            forcedMain = true
+        }
+        let writeEnd = CFAbsoluteTimeGetCurrent()
+        let activateText = activated ? "async" : "skip"
+        let raiseText = raised ? Trace.ms(raiseStart, writeStart) : "skip"
+        let writeText = Trace.ms(writeStart, writeEnd)
+        let reportedText = reported.map(String.init) ?? "nil"
+        Trace.log(
+            "focus apply id=\(record.windowID) pid=\(record.pid) owner=\(record.ownerName)"
+                + " activate=\(activateText) raise=\(raiseText) write=\(writeText)"
+                + " reported=\(reportedText) main=\(forcedMain)"
+                + " set=\(Trace.ms(writeStart, readStart)) read=\(Trace.ms(readStart, mainStart))"
+                + " fallback=\(Trace.ms(mainStart, writeEnd))"
+        )
+    }
+
+    /// Chromium apps expose AXFocusedWindow as read-only and answer a write with success, so the app's
+    /// own report is the only evidence the focused window moved; when it names another, the window is
+    /// made main instead.
+    package static func needsMainFallback(reported: WindowId?, target: WindowId) -> Bool {
+        reported != target
     }
 }

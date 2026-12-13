@@ -104,7 +104,7 @@ extension Engine {
         }
         changes.cancelContext(on: monitor, windowIDs: windowIDs)
         focusArbiter.discardIntent(on: monitor)
-        FocusController.cancelPendingFocus(windowIDs: windowIDs)
+        focusController.cancelPendingFocus(windowIDs: windowIDs)
         askOverlay { $0.contextWillChange(on: monitor) }
         dropTransitions(on: monitor, except: windowIDs)
         work(on: monitor).pan.cancel()

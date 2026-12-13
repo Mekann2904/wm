@@ -141,18 +141,11 @@ extension SelfTest {
     }
 
     mutating func partialListingKeepsRecords() {
-        let priorApply = FocusController.apply
-        let priorLiveness = FocusController.livenessCheck
-        defer {
-            FocusController.apply = priorApply
-            FocusController.livenessCheck = priorLiveness
-        }
-        FocusController.apply = { _, _ in }
-        FocusController.livenessCheck = { _ in true }
         let monitor = Self.isolatedDisplay(921, x: 920_000)
         let ids: [WindowId] = [1_610_101, 1_610_102, 1_610_103]
         let world = CatalogWorld(monitor: monitor, live: Set(ids), basePID: 1_600_000)
         let engine = Self.catalogEngine(world)
+        Self.scriptedPlatform(of: engine).runningApplication = { _ in true }
         for id in ids {
             engine.catalog.register(Self.catalogRecord(id, world, title: "title \(id)"))
         }
@@ -186,18 +179,11 @@ extension SelfTest {
     }
 
     mutating func liveWindowMissingFromTheListingKeepsItsRecord() {
-        let priorApply = FocusController.apply
-        let priorLiveness = FocusController.livenessCheck
-        defer {
-            FocusController.apply = priorApply
-            FocusController.livenessCheck = priorLiveness
-        }
-        FocusController.apply = { _, _ in }
-        FocusController.livenessCheck = { _ in true }
         let monitor = Self.isolatedDisplay(922, x: 921_000)
         let ids: [WindowId] = [1_610_201, 1_610_202]
         let world = CatalogWorld(monitor: monitor, live: Set(ids), basePID: 1_601_000)
         let engine = Self.catalogEngine(world)
+        Self.scriptedPlatform(of: engine).runningApplication = { _ in true }
         for id in ids {
             engine.catalog.register(Self.catalogRecord(id, world, title: "title \(id)"))
         }
@@ -276,18 +262,11 @@ extension SelfTest {
     }
 
     mutating func deadRowDiesAfterTheScanThatListsNothing() {
-        let priorApply = FocusController.apply
-        let priorLiveness = FocusController.livenessCheck
-        defer {
-            FocusController.apply = priorApply
-            FocusController.livenessCheck = priorLiveness
-        }
-        FocusController.apply = { _, _ in }
-        FocusController.livenessCheck = { _ in true }
         let monitor = Self.isolatedDisplay(924, x: 923_000)
         let id = WindowId(1_610_401)
         let world = CatalogWorld(monitor: monitor, live: [id], basePID: 1_603_000)
         let engine = Self.catalogEngine(world)
+        Self.scriptedPlatform(of: engine).runningApplication = { _ in true }
         engine.catalog.register(Self.catalogRecord(id, world, title: "title \(id)"))
         let workspace = engine.store.activeWorkspace(for: monitor.id)!
         workspace.state = WorkspaceState(columns: [[id]], focused: id)
@@ -403,20 +382,15 @@ extension SelfTest {
     }
 
     mutating func destroyedThenCreatedForOneIdLeavesOneRow() {
-        let priorApply = FocusController.apply
-        let priorLiveness = FocusController.livenessCheck
-        defer {
-            FocusController.apply = priorApply
-            FocusController.livenessCheck = priorLiveness
-            FocusController.cancelPendingFocus()
-            for pid in 0..<8 { ApplicationLane.retire(pid: pid_t(1_605_000 + pid)) }
-        }
-        FocusController.apply = { _, _ in }
-        FocusController.livenessCheck = { _ in true }
         let monitor = Self.isolatedDisplay(926, x: 925_000)
         let id = WindowId(1_610_601)
         let world = CatalogWorld(monitor: monitor, live: [id], basePID: 1_605_000)
         let engine = Self.catalogEngine(world)
+        Self.scriptedPlatform(of: engine).runningApplication = { _ in true }
+        defer {
+            engine.focusController.cancelPendingFocus()
+            for pid in 0..<8 { ApplicationLane.retire(pid: pid_t(1_605_000 + pid)) }
+        }
 
         engine.handle(.created(id, draft: world.draft(id)))
         check(
@@ -460,16 +434,6 @@ extension SelfTest {
     }
 
     mutating func displayDetachedInsideAScanAdoptsNothing() {
-        let priorApply = FocusController.apply
-        let priorLiveness = FocusController.livenessCheck
-        defer {
-            FocusController.apply = priorApply
-            FocusController.livenessCheck = priorLiveness
-            FocusController.cancelPendingFocus()
-            for pid in 0..<8 { ApplicationLane.retire(pid: pid_t(1_606_000 + pid)) }
-        }
-        FocusController.apply = { _, _ in }
-        FocusController.livenessCheck = { _ in true }
         let a = Self.isolatedDisplay(927, x: 926_000)
         let b = Self.isolatedDisplay(928, x: 927_000)
         let id = WindowId(1_610_701)
@@ -478,6 +442,11 @@ extension SelfTest {
         let world = CatalogWorld(
             monitors: [a, b], live: [id, retired, pinned], basePID: 1_606_000)
         let engine = Self.catalogEngine(world)
+        Self.scriptedPlatform(of: engine).runningApplication = { _ in true }
+        defer {
+            engine.focusController.cancelPendingFocus()
+            for pid in 0..<8 { ApplicationLane.retire(pid: pid_t(1_606_000 + pid)) }
+        }
         for window in [id, retired, pinned] {
             engine.catalog.register(Self.catalogRecord(window, world, title: "title \(window)"))
         }

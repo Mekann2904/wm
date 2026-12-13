@@ -107,7 +107,7 @@ extension SelfTest {
             engine.lastApplied[id] == saved,
             "the dropped floating frame survives the next publication"
         )
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func overviewFloatingDropFollowsThePannedPage() {
@@ -154,7 +154,7 @@ extension SelfTest {
                 && engine.lastApplied[id] == saved,
             "the dropped floating window lands under the cursor on the visible page (got \(saved))"
         )
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func overviewCommitSelectionSwitchesWorkspace() {
@@ -692,7 +692,6 @@ extension SelfTest {
         checks(drop(configDefault: 2, density: 2), density: 2, label: "at the config default")
         checks(drop(configDefault: 2, density: 3), density: 3, label: "above the config default")
         checks(drop(configDefault: 3, density: 2), density: 2, label: "below the config default")
-        FocusController.cancelPendingFocus()
     }
 
     mutating func overviewZoneDecisions() {
@@ -1624,7 +1623,7 @@ extension SelfTest {
         engine.stateWriter = StateWriter { _ in true }
         Self.scriptedPlatform(of: engine).pointer = { Point(x: monitor.frame.x + 200, y: 200) }
         defer {
-            FocusController.cancelPendingFocus()
+            engine.focusController.cancelPendingFocus()
             ApplicationLane.retire(pid: 993_001)
         }
         let element = AXUIElementCreateApplication(993_001)
@@ -1739,7 +1738,7 @@ extension SelfTest {
         let deadPID: pid_t = 993_201
         let freshPID: pid_t = 993_202
         defer {
-            FocusController.cancelPendingFocus()
+            engine.focusController.cancelPendingFocus()
             ApplicationLane.retire(pid: deadPID)
             ApplicationLane.retire(pid: freshPID)
         }
@@ -1947,7 +1946,7 @@ extension SelfTest {
         let deadPID: pid_t = 993_601
         let newcomerPID: pid_t = 993_602
         defer {
-            FocusController.cancelPendingFocus()
+            engine.focusController.cancelPendingFocus()
             ApplicationLane.retire(pid: deadPID)
             ApplicationLane.retire(pid: newcomerPID)
         }

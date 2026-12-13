@@ -3671,7 +3671,6 @@ func panelKnownTitleDecidesAtIntake(_ test: inout SelfTest) {
         )
     }
     defer {
-        SelfTest.cancelPendingFocus()
         SelfTest.retireFocusLane(for: 993_002)
     }
 

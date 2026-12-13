@@ -1,4 +1,3 @@
-import ApplicationServices
 import Foundation
 import WmCore
 
@@ -6,7 +5,7 @@ package enum StackingPass {
     /// The window server answers a window list query only once it has committed
     /// the writes it is applying, 20-50 ms while a layout lands; the query runs
     /// here so the main queue keeps serving commands and the border meanwhile.
-    static let queryQueue = DispatchQueue(label: "wm.stacking-query", qos: .userInteractive)
+    package static let queryQueue = DispatchQueue(label: "wm.stacking-query", qos: .userInteractive)
 
     package struct Surface: Equatable {
         package let id: WindowId
@@ -185,14 +184,14 @@ extension Engine {
     private func raiseFloaters(_ snapshots: [CGWindowSnapshot], raised: WindowId, fallback: Box) {
         let raisedFrame = snapshots.first { $0.id == raised }?.bounds ?? fallback
         let monitors = store.monitors.map(\.frame)
-        var elements: [WindowId: AXUIElement] = [:]
+        var records: [WindowId: WindowRecord] = [:]
         var frontToBack: [StackingPass.Surface] = []
         for snapshot in snapshots {
             guard snapshot.onScreen, snapshot.layer == 0, snapshot.pid > 0, snapshot.pid != getpid(),
                 StackingPass.sharesDisplay(snapshot.bounds, with: raisedFrame, monitors: monitors)
             else { continue }
             let known = catalog.records[snapshot.id]
-            elements[snapshot.id] = known?.element
+            records[snapshot.id] = known
             frontToBack.append(
                 StackingPass.Surface(
                     id: snapshot.id,
@@ -202,55 +201,55 @@ extension Engine {
                 )
             )
         }
-        raise(StackingPass.raises(frontToBack, raised: raised), elements: elements)
+        raise(StackingPass.raises(frontToBack, raised: raised), records: records)
     }
 
     /// Raises the given normal on-screen windows back to front, so their order
     /// among themselves survives. A window that stays put while the page slides
     /// over it, or away from it, needs them in front; nothing can be lowered.
-    func raise(_ windows: [WindowId]) {
+    package func raise(_ windows: [WindowId]) {
         let wanted = Set(windows)
         guard !wanted.isEmpty, let snapshots = platform.onScreenWindowList() else { return }
-        var elements: [WindowId: AXUIElement] = [:]
+        var records: [WindowId: WindowRecord] = [:]
         var frontToBack: [StackingPass.Surface] = []
         for snapshot in snapshots {
             guard wanted.contains(snapshot.id), snapshot.onScreen, snapshot.layer == 0, snapshot.pid > 0,
                 snapshot.pid != getpid()
             else { continue }
-            elements[snapshot.id] = catalog.records[snapshot.id]?.element
+            records[snapshot.id] = catalog.records[snapshot.id]
             frontToBack.append(.init(id: snapshot.id, pid: snapshot.pid, tiled: nil, systemPrompt: false))
         }
-        raise(frontToBack.reversed(), elements: elements, caller: "edge")
+        raise(frontToBack.reversed(), records: records, caller: "edge")
     }
 
     /// Raises the given windows in the order given, back to front, so the last one ends on top
     /// even where the window server had an earlier one above it. The grid cascade stacks the same
     /// windows in the same order, so each one keeps the title bar it was given.
-    func raiseInOrder(_ windows: [WindowId]) {
+    package func raiseInOrder(_ windows: [WindowId]) {
         guard !windows.isEmpty, let snapshots = platform.onScreenWindowList() else { return }
-        var elements: [WindowId: AXUIElement] = [:]
+        var records: [WindowId: WindowRecord] = [:]
         var onScreen: [WindowId: pid_t] = [:]
         for snapshot in snapshots {
             guard snapshot.onScreen, snapshot.layer == 0, snapshot.pid > 0, snapshot.pid != getpid()
             else { continue }
-            elements[snapshot.id] = catalog.records[snapshot.id]?.element
+            records[snapshot.id] = catalog.records[snapshot.id]
             onScreen[snapshot.id] = snapshot.pid
         }
-        raise(StackingPass.inOrder(windows, onScreen: onScreen), elements: elements, caller: "cascade")
+        raise(StackingPass.inOrder(windows, onScreen: onScreen), records: records, caller: "cascade")
     }
 
+    /// A window the catalog holds is raised by its record, one call; any other by its id, which costs the
+    /// writer a walk of the application's windows.
     private func raise(
-        _ backToFront: [StackingPass.Surface], elements: [WindowId: AXUIElement], caller: String = "stacking"
+        _ backToFront: [StackingPass.Surface], records: [WindowId: WindowRecord], caller: String = "stacking"
     ) {
+        let writer = ports.writer
         for surface in backToFront {
-            let element = elements[surface.id]
-            ApplicationLane.of(pid: surface.pid).async {
-                let target = element ?? AXKernel.windowElement(pid: surface.pid, windowID: surface.id)
-                var outcome = "no element"
-                if let target {
-                    outcome = "raise=\(AXUIElementPerformAction(target, kAXRaiseAction as CFString).rawValue)"
-                }
-                Trace.log("\(caller) raise id=\(surface.id) pid=\(surface.pid) \(outcome)")
+            let record = records[surface.id]
+            writer.lane(for: surface.pid).async {
+                let raised = record.map { writer.raise($0) }
+                    ?? writer.raise(windowID: surface.id, pid: surface.pid)
+                Trace.log("\(caller) raise id=\(surface.id) pid=\(surface.pid) raised=\(raised)")
             }
         }
     }

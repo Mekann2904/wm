@@ -1,5 +1,4 @@
 import AppKit
-import ApplicationServices
 import Foundation
 import WmCore
 
@@ -17,7 +16,7 @@ extension Engine {
         if let record = catalog.records[id], !canPublish(record) {
             Trace.log("focus report discarded foreign id=\(id) tag=\(record.spaceID.map(String.init) ?? "nil") active=\(activeSpaceID.map(String.init) ?? "nil")")
             if let monitor = spaceMonitor(for: record)?.id { focusArbiter.discardIntent(on: monitor) }
-            FocusController.cancelPendingFocus(windowIDs: [id])
+            focusController.cancelPendingFocus(windowIDs: [id])
             return
         }
         let selected = focusArbiter.consumeSelection(for: id)
@@ -599,22 +598,16 @@ extension Engine {
 
     public func closeFocusedWindow() {
         guard let pid = platform.frontmostPID, pid != getpid() else { return }
-        let lane = ApplicationLane.of(pid: pid)
-        lane.async { [weak self] in
-            let app = AXUIElementCreateApplication(pid)
-            AXKernel.applyMessagingTimeout(app)
-            guard let window = AXKernel.elementValue(app, kAXFocusedWindowAttribute as String),
-                let id = AXKernel.windowIDIfWindow(window),
-                let button = AXKernel.elementValue(window, kAXCloseButtonAttribute as String)
-            else { return }
+        let ports = self.ports
+        ports.writer.lane(for: pid).async { [weak self] in
+            guard let id = ports.platform.focusedWindowID(ofApplication: pid) else { return }
             DispatchQueue.main.async {
                 guard let self, self.platform.frontmostPID == pid else { return }
                 self.focusArbiter.beginClose(id)
                 self.commit(at: .command)
-                lane.async { [weak self] in
-                    guard AXKernel.focusedWindow(of: app) == id,
-                        self?.platform.frontmostPID == pid,
-                        AXUIElementPerformAction(button, kAXPressAction as CFString) == .success
+                ports.writer.lane(for: pid).async { [weak self] in
+                    guard let self, self.platform.frontmostPID == pid,
+                        ports.writer.pressClose(windowID: id, of: pid)
                     else {
                         DispatchQueue.main.async { self?.focusArbiter.cancelClose(id) }
                         return

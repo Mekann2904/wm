@@ -14,15 +14,7 @@ BEHIND = (
 # A file inside a scope may wait for the slice that moves what it still reads behind a port, with
 # the ports and the reason. The gate leaves those ports' symbols alone and reports the wait as over
 # when the file names none of any port's; what it reads behind another port is reported as usual.
-WAITING = {
-    "Sources/WmKernel/Engine/EngineSelection.swift":
-        (("WindowWriter",), "U08e-3b, the writer: a window is raised on the application's lane"),
-    "Sources/WmKernel/Engine/EngineStacking.swift":
-        (("WindowWriter",), "U08e-3b, the writer: a surface is raised on the application's lane"),
-    "Sources/WmKernel/Engine/EngineFocus.swift":
-        (("WindowWriter", "PlatformPort"),
-         "U08e-3b, the writer: closing a window reads which one is focused and presses it on one lane"),
-}
+WAITING = {}
 # Where each port's protocol is declared. Its requirements are the members a row must name.
 PROTOCOLS = {
     "PlatformPort": "Sources/WmKernel/Port/PlatformPort.swift",
@@ -43,8 +35,8 @@ another port as usual, and a waiting file outside every scope.
 
 The table cannot drift silently. A row whose symbol names no file of Sources/ or plugins/ is
 stale, a requirement of the port's protocol without a row is a read the gate does not see, a row
-for a member the protocol does not require is stale too, and a scope that holds no Swift file is
-empty.
+for a member the protocol does not require is stale too, a scope that holds no Swift file is
+empty, and a port no scope is behind has a table nobody reads.
 
   --check      report every disagreement; exit 1 when there is one
   --self-test  seed one known-bad case per check and confirm each is reported
@@ -147,6 +139,9 @@ def problems(root, rows, behind, waiting=WAITING):
             found.append("%s: %s: a row names %s and the protocol has no such requirement; the row is stale" % (
                 TABLE, port, name))
     scoped = {}
+    for port in sorted(PROTOCOLS):
+        if port in symbols and not any(scope_port == port for _, scope_port in behind):
+            found.append("no file is behind %s: the rows of a port no scope asks are read by nobody" % port)
     for prefix, port in behind:
         files = swift_files(root, prefix)
         if not files:
@@ -273,6 +268,9 @@ def self_test():
                "tools/ports.tsv: PlatformPort: a row names monitors and the protocol has no such requirement")
         code, text = gate(table, BEHIND + (("Sources/WmKernel/Nothing/", "PlatformPort"),), protocol)
         expect("an empty scope", code, text, "Sources/WmKernel/Nothing/: no Swift file is behind PlatformPort here")
+        code, text = gate(table, tuple(scope for scope in BEHIND if scope[1] != "WindowWriter"), protocol)
+        expect("a port nothing is behind", code, text,
+               "no file is behind WindowWriter: the rows of a port no scope asks are read by nobody")
         code, text = gate(table, BEHIND, protocol, dict(WAITING, **{outside: (("PlatformPort",), "a later slice")}))
         expect("a waiting file outside every scope", code, text,
                "Sources/WmKernel/Spaces/OutsideProbe.swift: waits (a later slice) and is in no scope of a port")

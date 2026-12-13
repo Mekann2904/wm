@@ -60,3 +60,19 @@ WindowWriter	setCallTimeout	AXUIElementSetMessagingTimeout	-
 WindowWriter	setCallTimeout	AXKernel\.applyMessagingTimeout\(	-
 WindowWriter	probeFrames	AXKernel\.windowServerFrames\(	-
 WindowWriter	lane	ApplicationLane\.of\(	-
+WindowWriter	raise	AXUIElementPerformAction	-
+WindowWriter	raise	kAXRaiseAction	-
+WindowWriter	raise	AXKernel\.windowElement\(	the walk that finds a window the kernel holds no record of
+WindowWriter	focus	kAXFocusedWindowAttribute	-
+WindowWriter	focus	kAXMainAttribute	the fallback for an application that will not take the write
+WindowWriter	focus	NSRunningApplication\(processIdentifier:	the activation
+WindowWriter	focus	\.activate\(options:	-
+WindowWriter	pressClose	kAXPressAction	-
+WindowWriter	pressClose	AXUIElementPerformAction	-
+WindowWriter	pressClose	kAXCloseButtonAttribute	-
+WindowWriter	pressClose	AXUIElementCreateApplication	-
+WindowWriter	pressClose	AXKernel\.applyMessagingTimeout\(	-
+PlatformPort	isApplicationRunning	NSRunningApplication\(processIdentifier:	-
+PlatformPort	focusedWindowID	AXUIElementCreateApplication	-
+PlatformPort	focusedWindowID	AXKernel\.applyMessagingTimeout\(	-
+PlatformPort	focusedWindowID	AXKernel\.focusedWindow\(of	-

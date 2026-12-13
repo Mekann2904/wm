@@ -114,7 +114,7 @@ extension SelfTest {
         workspace.state = WorkspaceState(columns: [[foreign.windowID]])
         engine.focusWorkspaceAnchor(monitorID: monitor.id, workspaceIndex: 0)
         check(engine.focusedWindowID == nil && workspace.state.focused == nil, "rejected anchor changes neither engine nor workspace focus")
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func nativeSpaceCancelsGestureOrigins() {

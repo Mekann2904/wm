@@ -164,18 +164,19 @@ extension SelfTest {
         check(fixture.tilingArea(for: monitor).width == full, "its asks still reach the kernel")
     }
     mutating func regionFocusIsNotStolen() {
-        FocusController.livenessCheck = { _ in true }
-        defer {
-            AXKernel.queue.sync {}
-            ApplicationLane.of(pid: 111).sync {}
-            FocusController.livenessCheck = { NSRunningApplication(processIdentifier: $0) != nil }
-        }
         let monitor = MonitorInfo(
             id: 1,
             workArea: Box(x: 0, y: 0, width: 1000, height: 800),
             frame: Box(x: 0, y: 0, width: 1000, height: 800)
         )
         let fixture = RegionKernelFixture(monitors: [monitor], config: Config())
+        let engine = fixture.engine
+        let controller = engine.focusController
+        Self.scriptedPlatform(of: engine).runningApplication = { _ in true }
+        defer {
+            controller.hopQueue.sync {}
+            ApplicationLane.of(pid: 111).sync {}
+        }
         let element = AXUIElementCreateSystemWide()
         fixture.register(
             WindowRecord(
@@ -238,22 +239,27 @@ extension SelfTest {
 
         let record = fixture.record(WindowId(10))!
         let lane = ApplicationLane.of(pid: record.pid)
+        // The follow-mouse ask above is let land before the writer's table counts asks.
+        controller.hopQueue.sync {}
+        lane.sync {}
         var coalescedWrites = 0
-        AXKernel.queue.sync {
-            FocusController.focusAsync(record, raise: true, apply: { _, _ in coalescedWrites += 1 })
+        Self.scriptedWriter(of: engine).focus = { _, _ in coalescedWrites += 1 }
+        controller.hopQueue.sync {
+            controller.focusAsync(record, raise: true)
             fixture.noteUserInteraction()
         }
-        AXKernel.queue.sync {}
+        controller.hopQueue.sync {}
         lane.sync {}
         check(coalescedWrites == 0, "mouse-down cancels focus before the coalescing hop")
 
         for cancel in [false, true, false] {
             var writes = 0
             lane.sync {
-                AXKernel.queue.sync {
-                    FocusController.focusAsync(record, raise: true, apply: { _, _ in writes += 1 })
+                Self.scriptedWriter(of: engine).focus = { _, _ in writes += 1 }
+                controller.hopQueue.sync {
+                    controller.focusAsync(record, raise: true)
                 }
-                AXKernel.queue.sync {}
+                controller.hopQueue.sync {}
                 if cancel { fixture.noteUserInteraction() }
             }
             lane.sync {}
@@ -341,15 +347,15 @@ extension SelfTest {
         )
 
         check(
-            FocusController.needsMainFallback(reported: WindowId(10), target: WindowId(11)),
+            DarwinWindowWriter.needsMainFallback(reported: WindowId(10), target: WindowId(11)),
             "a key window the app did not adopt falls back to AXMain"
         )
         check(
-            !FocusController.needsMainFallback(reported: WindowId(11), target: WindowId(11)),
+            !DarwinWindowWriter.needsMainFallback(reported: WindowId(11), target: WindowId(11)),
             "an adopted key window skips the AXMain fallback"
         )
         check(
-            FocusController.needsMainFallback(reported: nil, target: WindowId(11)),
+            DarwinWindowWriter.needsMainFallback(reported: nil, target: WindowId(11)),
             "an app that reports no key window falls back to AXMain"
         )
     }

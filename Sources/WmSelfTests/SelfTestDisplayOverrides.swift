@@ -82,7 +82,6 @@ extension SelfTest {
             "the region width survives an unplug and a new-id replug"
         )
 
-        FocusController.cancelPendingFocus()
     }
 
     mutating func uuidlessDisplayLosesItsOverridesOnIDReissue() {
@@ -106,7 +105,7 @@ extension SelfTest {
             "a UUID-less display's region width does not survive an id reissue"
         )
 
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func reconnectedDisplayKeepsItsOverrides() {
@@ -147,7 +146,7 @@ extension SelfTest {
             "reclaim keeps the region width of the display it returns to"
         )
 
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func dormantContextKeepsItsColumnDensity() {
@@ -168,7 +167,7 @@ extension SelfTest {
             saved?.inactiveMonitors?.first { $0.displayUUID == uuidA }?.visibleColumns == 4,
             "a dormant display context keeps its column count"
         )
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func dormantContextKeepsItsPageGroup() {
@@ -221,6 +220,6 @@ extension SelfTest {
             saved?.displayedPage?.columnCount == 4,
             "a dormant context keeps the page its display's count allows"
         )
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 }

@@ -120,7 +120,7 @@ extension SelfTest {
         suspended.focusedWindowID = internalWindow.windowID
         check(suspended.inputMonitorID() == internalDisplay.id,
               "a suspended pointer display falls back to focused window's display")
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func parkingCornerAvoidsNeighbourDisplays() {
@@ -187,7 +187,7 @@ extension SelfTest {
         check(engine.parker.isParked(applied!, monitors: [internalDisplay, external])
               && engine.parker.parkedMonitor(of: applied!, monitors: [internalDisplay, external]) == external.id,
               "park recognition still attributes the corner to the owning monitor")
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func columnDensityIsPerDisplay() {
@@ -248,7 +248,7 @@ extension SelfTest {
         } else {
             check(false, "density snapshot encodes and validates")
         }
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func pointerAnchorStaysOnTheVisiblePage() {
@@ -301,7 +301,7 @@ extension SelfTest {
               "the direction chord after a density change leaves every written frame in place")
         check(near(workspace.state.viewport, viewport),
               "the stored viewport stays on the page the user was reading")
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func densityIncreaseRecordsTheWiderPage() {
@@ -365,7 +365,7 @@ extension SelfTest {
               "the next page turn lands on the next three-column page (landing=\(String(describing: landing)))")
         check(near(workspace.state.viewport, geometry.boxes[ids[2]]?.x ?? -1),
               "the landing page starts at the viewport")
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func shortWorkspaceKeepsItsPageAndAnchor() {
@@ -463,7 +463,6 @@ extension SelfTest {
                       + "(start=\(String(describing: pageStart)) "
                       + "viewport=\(workspace.state.viewport))")
         }
-        FocusController.cancelPendingFocus()
     }
 
     mutating func focusAcknowledgementKeepsTheShortWorkspacePage() {
@@ -556,7 +555,7 @@ extension SelfTest {
               "the page's profile still applies after the acknowledgement")
         check(engine.lastApplied == written,
               "the acknowledgement leaves every written frame in place")
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func focusAcknowledgementRederivesTheSpanningWorkspacePage() {
@@ -622,7 +621,7 @@ extension SelfTest {
         check(engine.lastApplied[ids[1]].map { near($0.x, area.x) } == true,
               "the written frames start the page at the area's edge "
                   + "(start=\(String(describing: engine.lastApplied[ids[1]]?.x)) area=\(area.x))")
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func focusAcknowledgementKeepsTheNarrowerPageOfASpanningWorkspace() {
@@ -709,7 +708,7 @@ extension SelfTest {
         check(widths.count == 2 && widths[0] > widths[1],
               "the kept page's profile still gives the columns the split boundary's widths "
                   + "(widths=\(widths))")
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func pointerAnchorSurvivesDensityDecrease() {
@@ -764,7 +763,7 @@ extension SelfTest {
               "the direction chord after a density drop leaves every written frame in place")
         check(near(workspace.state.viewport, viewport),
               "the stored viewport stays on the page the user was reading")
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func reloadConfigKeepsTheDisplayedPage() {
@@ -844,7 +843,7 @@ extension SelfTest {
               "the chord after the reload leaves every written frame in place")
         check(near(workspace.state.viewport, viewport),
               "the stored viewport stays on the page the user was reading")
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func switchAnchorLandsOnTheVisiblePage() {
@@ -905,6 +904,6 @@ extension SelfTest {
             "the chord after the switch stays on the page the user was reading: "
                 + "before=\(viewport) after=\(destination.state.viewport)"
         )
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 }

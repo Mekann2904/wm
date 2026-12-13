@@ -74,7 +74,7 @@ extension SelfTest {
                   "stationary pointer regains focus after another window takes focus")
             input.stop()
             check(!timer.isValid, "stopping input cancels stationary pointer tracking")
-            FocusController.cancelPendingFocus()
+            engine.focusController.cancelPendingFocus()
         }
     }
 
@@ -153,7 +153,7 @@ extension SelfTest {
         now += 10
         engine.acknowledgeFocusReport(hidden.windowID, acknowledgeWorkspace: true, reveal: true)
         check(engine.store.activeWorkspace(for: b.id)?.id == 2, "expired selections cannot authorize delayed reports")
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func focusRequestIsScopedToItsDisplay() {
@@ -196,7 +196,7 @@ extension SelfTest {
         engine.acceptFocusObservation(bOther.windowID, request: read, reveal: false)
         check(engine.focusedWindowID == aRecord.windowID,
               "a read that started before focus settled on another display cannot pull focus back")
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func decorationCarriesTheNewestInputTime() {
@@ -273,7 +273,7 @@ extension SelfTest {
         check(
             engine.focusedWindowID == aOther.windowID,
             "a click on the second display leaves the first display's pending observation current")
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func reconcilePreservesExistingLayout() {
@@ -299,7 +299,7 @@ extension SelfTest {
               "recovering multiple orphans never reconstructs or navigates the existing layout")
         check(records.allSatisfy { engine.assignment(of: $0.windowID)?.monitor == monitor.id },
               "layout-preserving recovery still assigns every orphan")
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func reconcileRepairsEscapedParking() {
@@ -343,7 +343,7 @@ extension SelfTest {
         engine.lastApplied.removeAll()
         engine.fullReconcile()
         check(engine.lastApplied.isEmpty, "clamped parked frames do not cause a perpetual heal loop")
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func reconcileDriftGateEvidenceRules() {
@@ -461,7 +461,7 @@ extension SelfTest {
                 )
             ) == (ticks: 5, runsScan: false),
             "a quiet engine past the first rung skips the next scan tick")
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func reconcileTickPersistsWhenStrideSkipsTheScan() {
@@ -558,7 +558,7 @@ extension SelfTest {
         engine.fullReconcile()
 check(engine.lastApplied[tiled.windowID] == nil,
               "a frame on a suspended display is relocation in flight, not drift")
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func offPageParkingDoesNotLeakOntoNeighbour() {
@@ -575,12 +575,11 @@ check(engine.lastApplied[tiled.windowID] == nil,
     }
 
     mutating func noFollowMoveOntoActiveWorkspaceKeepsThePageVisible() {
-        FocusController.livenessCheck = { _ in true }
-        defer { FocusController.livenessCheck = { NSRunningApplication(processIdentifier: $0) != nil } }
         let monitor = Self.isolatedDisplay(901, x: 100_000)
         var config = Config()
         config.animationDurationMs = 220
         let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        Self.scriptedPlatform(of: engine).runningApplication = { _ in true }
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
@@ -632,7 +631,7 @@ check(engine.lastApplied[tiled.windowID] == nil,
             },
             "both page windows settle on screen after the move"
         )
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func reconcileRecoversUnownedDispositions() {
@@ -675,6 +674,6 @@ check(engine.lastApplied[tiled.windowID] == nil,
         engine.fullReconcile()
         check(snapshot.monitors == engine.snapshotForPersistence().monitors,
               "ownership repair is idempotent and never follows the pointer to another display")
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 }

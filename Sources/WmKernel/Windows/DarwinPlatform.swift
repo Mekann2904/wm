@@ -221,6 +221,16 @@ package final class DarwinPlatform: PlatformPort {
         }
     }
 
+    package func isApplicationRunning(_ pid: pid_t) -> Bool {
+        NSRunningApplication(processIdentifier: pid) != nil
+    }
+
+    package func focusedWindowID(ofApplication pid: pid_t) -> WindowId? {
+        let appElement = AXUIElementCreateApplication(pid)
+        AXKernel.applyMessagingTimeout(appElement)
+        return AXKernel.focusedWindow(of: appElement)
+    }
+
     package func launchedWindows(ofApplication pid: pid_t, then: @escaping (LaunchScanResult) -> Void) {
         let appElement = AXUIElementCreateApplication(pid)
         AXKernel.applyMessagingTimeout(appElement)

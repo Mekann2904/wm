@@ -61,10 +61,11 @@ extension SelfTest {
         config.innerGap = 5
         config.outerGap = 10
         let fixture = SolitaryFixture(
-            config: config, monitor: monitor, windows: [1, 2, 3, 4], columns: [[1, 2, 3, 4]]
+            config: config, monitor: monitor, windows: [1, 2, 3, 4, 99], columns: [[1, 2, 3, 4]]
         )
         let engine = fixture.engine
         let workspace = fixture.workspaces[0]
+        let writer = SelfTest.scriptedWriter(of: engine)
 
         let ordinary = engine.resolveTargetBoxes(monitor: monitor, workspaceIndex: 0)
         check(ordinary.count == 4, "solitary setup: ordinary publication covers every window")
@@ -107,8 +108,18 @@ extension SelfTest {
                              y: dockArea.y.rounded(), width: (dockArea.width * 0.6).rounded(), height: dockArea.height.rounded()),
             "solitary + dock: the provider sees the reserved tiling area, and may center in it or ignore it"
         )
+        let raisesBeforeDock = writer.raises.count
+        engine.raiseReservedRegionAboveSolitaryPin()
+        ApplicationLane.of(pid: 111).sync {}
+        check(writer.raises.count == raisesBeforeDock + 1 && writer.raises.last?.window == WindowId(99)
+              && writer.raises.last?.byRecord == true,
+              "solitary + dock: the dock's window is raised above the solitary pin")
         zen.pin = nil
         region?.reservation = nil
+        engine.raiseReservedRegionAboveSolitaryPin()
+        ApplicationLane.of(pid: 111).sync {}
+        check(writer.raises.count == raisesBeforeDock + 1,
+              "solitary + dock: nothing is raised once the pin or the reservation is gone")
 
         zen.pin = LayoutPin(window: 2, solitary: true, releasedByPan: true)
         let lingering = StaticLayoutPins(precedence: 0)
@@ -437,7 +448,7 @@ extension SelfTest {
             slot != nil && engine.lastApplied[WindowId(3)] == slot,
             "the selected window is written at its stored slot, not a corner park"
         )
-        FocusController.cancelPendingFocus()
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func selectionRevealRules() {

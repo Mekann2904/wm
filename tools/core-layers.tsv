@@ -92,6 +92,7 @@ Sources/WmKernel/Engine/WindowChangeInterpreter.swift	L1		no	interpretation of w
 Sources/WmKernel/Engine/WindowDecorationObserver.swift	L2		no	observation of window decorations	U7
 Sources/WmKernel/Model/Presence.swift	L1		yes	presence policy values	-
 Sources/WmKernel/Port/ApplicationLane.swift	L0		no	an application's serial lane and its registry	-
+Sources/WmKernel/Port/KernelInbox.swift	L0		yes	what the machine tells the kernel, and its watch port	-
 Sources/WmKernel/Port/KernelPorts.swift	L0		yes	the ports a caller hands the kernel	-
 Sources/WmKernel/Port/PlatformPort.swift	L0		yes	what the kernel reads of the machine, as values	-
 Sources/WmKernel/Port/PicturePort.swift	L0		yes	what the kernel asks of the machine for pictures	-

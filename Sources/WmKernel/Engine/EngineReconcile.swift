@@ -203,19 +203,6 @@ extension Engine {
         runsScan && !sessionSuspended
     }
 
-    package func handle(_ event: SessionEvent) {
-        defer { commit(at: .event) }
-        switch event {
-        case .willSleep, .willPowerOff:
-            persistState()
-        case .didWake, .screensDidWake, .sessionDidBecomeActive:
-            sessionSuspended = false
-            fullReconcileAsync(topologyFresh: true)
-        case .screensDidSleep, .sessionDidResignActive:
-            sessionSuspended = true
-        }
-    }
-
     package func reconcileScanTick() {
         defer { commit(at: .event) }
         let now = CFAbsoluteTimeGetCurrent()
@@ -404,12 +391,12 @@ extension Engine {
     }
 
     func observeKnownApps() {
-        var byPID: [pid_t: (AXUIElement, [WindowId])] = [:]
+        var byPID: [pid_t: [WindowRecord]] = [:]
         for record in catalog.records.values {
-            byPID[record.pid, default: (record.appElement, [])].1.append(record.windowID)
+            byPID[record.pid, default: []].append(record)
         }
-        for (pid, entry) in byPID {
-            observer.observeApp(pid: pid, appElement: entry.0, windowIDs: entry.1, catalog: catalog)
+        for (pid, records) in byPID {
+            ports.watch.observeApplication(pid, windows: records)
         }
     }
 

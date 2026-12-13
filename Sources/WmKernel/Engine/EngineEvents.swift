@@ -7,29 +7,36 @@ package enum TitleRead: Equatable {
     case readingWithQueuedChange
 }
 
-extension Engine {
-    func wireObserver() {
-        observer.addHandler { [weak self] event in
-            self?.handle(event)
+extension Engine: KernelInbox {
+    package func attachObservation() {
+        guard !observationAttached else { return }
+        observationAttached = true
+        ports.watch.start()
+    }
+
+    package func stopObservation() {
+        guard observationAttached else { return }
+        observationAttached = false
+        ports.watch.stop()
+    }
+
+    package func isWriteEcho(_ id: WindowId) -> Bool {
+        applier.consumeEcho(id)
+    }
+
+    /// Whether an event says the world under the model moved: windows and applications, not
+    /// lifecycle or session transitions. Listed whole so no new case falls into a default.
+    private static func notesActivity(_ event: PlatformEvent) -> Bool {
+        switch event {
+        case .applicationLaunched, .applicationTerminated, .willSleep, .didWake,
+            .screensDidSleep, .screensDidWake, .willPowerOff,
+            .sessionDidBecomeActive, .sessionDidResignActive:
+            return false
+        case .created, .windowGone, .focused, .moved, .resized, .minimized, .deminiaturized,
+            .titleChanged, .mainChanged, .focusedAppChanged, .appActivated, .appDeactivated,
+            .appHidden, .appShown:
+            return true
         }
-        observer.addSessionHandler { [weak self] event in
-            self?.handle(event)
-        }
-        observer.echoCheck = { [weak self] id in
-            self?.applier.consumeEcho(id) ?? false
-        }
-        observer.destroyCheck = { [weak self] id in
-            self?.windowDestroyed(id)
-        }
-        observer.onAppLaunched = { [weak self] pid in
-            self?.beginLaunchProbes(pid: pid)
-        }
-        observer.onAppTerminated = { [weak self] pid in
-            self?.launchProbes[pid] = nil
-            self?.focusController.forget(pid: pid)
-            self?.applier.forget(pid: pid)
-        }
-        observer.start()
     }
 
     private func beginLaunchProbes(pid: pid_t) {
@@ -58,7 +65,7 @@ extension Engine {
                 if InteractionLatencyPolicy.shouldRearmLaunchObserver(
                     attempt: probe.attempt
                 ) {
-                    self.observer.rearmApp(pid: pid)
+                    self.ports.watch.rearmApp(pid: pid)
                 }
                 var next = probe
                 next.attempt += 1
@@ -68,12 +75,16 @@ extension Engine {
         }
     }
 
-    package func handle(_ event: WindowEvent) {
+    package func tell(_ event: PlatformEvent) {
         defer { commit(at: .event) }
-        lastExternalActivityAt = CFAbsoluteTimeGetCurrent()
+        if Engine.notesActivity(event) {
+            lastExternalActivityAt = CFAbsoluteTimeGetCurrent()
+        }
         switch event {
         case .created(let id, let draft):
             windowCreated(id, draft: draft)
+        case .windowGone(let id):
+            windowDestroyedNow(id)
         case .focused(let id), .mainChanged(let id):
             guard catalog.records[id] != nil else { break }
             acknowledgeFocusReport(
@@ -97,8 +108,19 @@ extension Engine {
             break
         case .titleChanged(let id):
             refreshTitle(id)
-        case .destroyed:
-            break
+        case .applicationLaunched(let pid):
+            beginLaunchProbes(pid: pid)
+        case .applicationTerminated(let pid):
+            launchProbes[pid] = nil
+            focusController.forget(pid: pid)
+            applier.forget(pid: pid)
+        case .willSleep, .willPowerOff:
+            persistState()
+        case .didWake, .screensDidWake, .sessionDidBecomeActive:
+            sessionSuspended = false
+            fullReconcileAsync(topologyFresh: true)
+        case .screensDidSleep, .sessionDidResignActive:
+            sessionSuspended = true
         }
     }
 
@@ -249,10 +271,6 @@ extension Engine {
             self.applier.invalidate(adoptedID)
             self.applyFrame(adoptedID, pending)
         }
-    }
-
-    func windowDestroyed(_ id: WindowId) {
-        windowDestroyedNow(id)
     }
 
     package static func mismatchRewriteForcesSize(target: Box, observed: Box) -> Bool {

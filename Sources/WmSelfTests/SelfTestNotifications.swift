@@ -4,11 +4,11 @@ import WmCore
 import WmKernel
 
 extension SelfTest {
-    static func windowEventLabel(_ event: WindowEvent?) -> String {
+    static func eventLabel(_ event: PlatformEvent?) -> String {
         guard let event else { return "none" }
         switch event {
         case .created(let id, _): return "created \(id)"
-        case .destroyed(let id): return "destroyed \(id)"
+        case .windowGone(let id): return "windowGone \(id)"
         case .focused(let id): return "focused \(id)"
         case .moved(let id): return "moved \(id)"
         case .resized(let id): return "resized \(id)"
@@ -21,6 +21,15 @@ extension SelfTest {
         case .appDeactivated(let pid): return "appDeactivated \(pid)"
         case .appHidden(let pid): return "appHidden \(pid)"
         case .appShown(let pid): return "appShown \(pid)"
+        case .applicationLaunched(let pid): return "applicationLaunched \(pid)"
+        case .applicationTerminated(let pid): return "applicationTerminated \(pid)"
+        case .willSleep: return "willSleep"
+        case .didWake: return "didWake"
+        case .screensDidSleep: return "screensDidSleep"
+        case .screensDidWake: return "screensDidWake"
+        case .willPowerOff: return "willPowerOff"
+        case .sessionDidBecomeActive: return "sessionDidBecomeActive"
+        case .sessionDidResignActive: return "sessionDidResignActive"
         }
     }
 
@@ -33,7 +42,7 @@ extension SelfTest {
     mutating func windowNotificationMapping() {
         let id = WindowId(901)
         func event(_ name: String, echo: Bool = false) -> String {
-            Self.windowEventLabel(
+            Self.eventLabel(
                 WindowObserver.windowNotificationEvent(
                     notification: name,
                     id: id,
@@ -111,8 +120,8 @@ extension SelfTest {
         )
         engine.catalog.register(record)
         engine.deferred.regionHolds.insert(id)
-        engine.handle(.titleChanged(id))
-        engine.handle(.titleChanged(WindowId(993_902)))
+        engine.tell(.titleChanged(id))
+        engine.tell(.titleChanged(WindowId(993_902)))
         ApplicationLane.of(pid: record.pid).sync {}
         Self.drainMainQueue()
         check(
@@ -203,13 +212,13 @@ extension SelfTest {
             }
             return "AXTitle after \(landing)"
         }
-        engine.handle(.titleChanged(id))
+        engine.tell(.titleChanged(id))
         check(
             started.wait(timeout: .now() + 2) == .success,
             "the first title change reads the title on the app lane"
         )
         for _ in 0 ..< 5 {
-            engine.handle(.titleChanged(id))
+            engine.tell(.titleChanged(id))
         }
         check(
             reads.value == 1,
@@ -282,7 +291,7 @@ extension SelfTest {
         check(engine.focusedWindowID == nil, "a window the engine does not hold is not adopted")
 
         platform.focusedWindow = { _ in 55 }
-        engine.handle(.appActivated(996_001))
+        engine.tell(.appActivated(996_001))
         land()
         check(engine.focusedWindowID == 55, "an application that comes forward hands focus to the window it names")
 
@@ -291,7 +300,7 @@ extension SelfTest {
             platform.frontmost = { 996_002 }
             return 55
         }
-        engine.handle(.appActivated(996_001))
+        engine.tell(.appActivated(996_001))
         land()
         check(engine.focusedWindowID == nil, "an answer that lands after another application came forward is dropped")
 
@@ -311,7 +320,7 @@ extension SelfTest {
     mutating func appNotificationMapping() {
         let id = WindowId(902)
         func event(_ name: String, window: WindowId? = nil, pid: pid_t = 7) -> String {
-            Self.windowEventLabel(
+            Self.eventLabel(
                 WindowObserver.appNotificationEvent(
                     notification: name,
                     windowID: { window },
@@ -388,18 +397,6 @@ extension SelfTest {
             "a pid that registered every name attempts none"
         )
     }
-    static func sessionEventLabel(_ event: SessionEvent) -> String {
-        switch event {
-        case .willSleep: return "willSleep"
-        case .didWake: return "didWake"
-        case .screensDidSleep: return "screensDidSleep"
-        case .screensDidWake: return "screensDidWake"
-        case .willPowerOff: return "willPowerOff"
-        case .sessionDidBecomeActive: return "sessionDidBecomeActive"
-        case .sessionDidResignActive: return "sessionDidResignActive"
-        }
-    }
-
     mutating func sessionScanGate() {
         check(
             Engine.shouldScan(runsScan: true, sessionSuspended: false),
@@ -419,33 +416,33 @@ extension SelfTest {
     mutating func sessionEventsSuspendAndResume() {
         let monitor = Self.isolatedDisplay(901, x: 100_000)
         let engine = Self.engineFixture(monitors: [monitor])
-        for event in [SessionEvent.screensDidSleep, .sessionDidResignActive] {
+        for event in [PlatformEvent.screensDidSleep, .sessionDidResignActive] {
             engine.sessionSuspended = false
-            engine.handle(event)
+            engine.tell(event)
             check(
                 engine.sessionSuspended,
-                "\(Self.sessionEventLabel(event)) suspends the scans"
+                "\(Self.eventLabel(event)) suspends the scans"
             )
         }
-        for event in [SessionEvent.didWake, .screensDidWake, .sessionDidBecomeActive] {
+        for event in [PlatformEvent.didWake, .screensDidWake, .sessionDidBecomeActive] {
             engine.sessionSuspended = true
-            engine.handle(event)
+            engine.tell(event)
             check(
                 !engine.sessionSuspended,
-                "\(Self.sessionEventLabel(event)) resumes the scans"
+                "\(Self.eventLabel(event)) resumes the scans"
             )
         }
-        for event in [SessionEvent.willSleep, .willPowerOff] {
+        for event in [PlatformEvent.willSleep, .willPowerOff] {
             let sleeps = DispatchSemaphore(value: 0)
             engine.sessionSuspended = true
             engine.stateWriter = StateWriter { _ in
                 sleeps.signal()
                 return true
             }
-            engine.handle(event)
+            engine.tell(event)
             check(
                 sleeps.wait(timeout: .now() + 2) == .success && engine.sessionSuspended,
-                "\(Self.sessionEventLabel(event)) persists the state and keeps the scans suspended"
+                "\(Self.eventLabel(event)) persists the state and keeps the scans suspended"
             )
         }
     }
@@ -457,7 +454,7 @@ extension SelfTest {
             _ = scans.next()
             return Self.fixtureWindowList(known)
         })
-        engine.handle(.screensDidSleep)
+        engine.tell(.screensDidSleep)
         engine.reconcileScanTick()
         WindowScan.scanQueue.sync {}
         Self.drainMainQueue()
@@ -465,7 +462,7 @@ extension SelfTest {
             scans.value == 0,
             "a suspended engine's scan tick reads no window list"
         )
-        engine.handle(.screensDidWake)
+        engine.tell(.screensDidWake)
         WindowScan.scanQueue.sync {}
         Self.drainMainQueue()
         check(
@@ -511,12 +508,12 @@ extension SelfTest {
             _ = scans.next()
             return Self.fixtureWindowList(known)
         })
-        engine.handle(.minimized(WindowId(1)))
+        engine.tell(.minimized(WindowId(1)))
         WindowScan.scanQueue.sync {}
         Self.drainMainQueue()
         check(scans.value == 1, "one minimize reads the window list once")
         for id in 2 ... 9 {
-            engine.handle(.minimized(WindowId(id)))
+            engine.tell(.minimized(WindowId(id)))
         }
         WindowScan.scanQueue.sync {}
         Self.drainMainQueue()
@@ -535,7 +532,7 @@ extension SelfTest {
             _ = scans.next()
             return Self.fixtureWindowList(known)
         })
-        engine.handle(.deminiaturized(WindowId(1)))
+        engine.tell(.deminiaturized(WindowId(1)))
         engine.catalog.refreshAsync { _ in }
         WindowScan.scanQueue.sync {}
         Self.drainMainQueue()
@@ -543,7 +540,7 @@ extension SelfTest {
             scans.value == 3,
             "a reconcile whose scan a newer scan discards scans again instead of stopping"
         )
-        engine.handle(.deminiaturized(WindowId(2)))
+        engine.tell(.deminiaturized(WindowId(2)))
         WindowScan.scanQueue.sync {}
         Self.drainMainQueue()
         check(scans.value == 4, "the engine still reconciles after a discarded scan")

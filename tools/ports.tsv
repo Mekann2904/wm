@@ -104,3 +104,26 @@ PicturePort	wallpaper	kCGImagePropertyPixelWidth	the picture's own size
 PicturePort	wallpaper	WallpaperCache\b	the machine's decoded pictures; a kernel file builds none
 PlatformPort	monitors	DarwinPlatform\b	the machine's answer; a kernel file builds no platform
 WindowWriter	raise	DarwinWindowWriter\b	the machine's answer; a kernel file builds no writer
+WindowWatch	inbox	AXObserver\b	the observer handle that receives notifications
+WindowWatch	inbox	@convention\(c\)	the C callback that receives AX notifications
+WindowWatch	inbox	AXUIElementGetPid	owner pid read in the notification callback
+WindowWatch	inbox	kAX(UIElementDestroyed|Moved|Resized|WindowMiniaturized|WindowDeminiaturized|TitleChanged|WindowMoved|WindowResized)Notification	the eight window AX notification names
+WindowWatch	inbox	kAX(WindowCreated|FocusedWindowChanged|MainWindowChanged|ApplicationActivated|ApplicationDeactivated|ApplicationHidden|ApplicationShown|SheetCreated|DrawerCreated)Notification	the nine application AX notification names
+WindowWatch	inbox	WindowClassification\.classifyCreated\(	new-window classification before delivery
+WindowWatch	inbox	InteractionLatencyPolicy\.(warmupRetryDelay|destroyRecheckDelay)	creation warmup and destroy recheck ladders
+WindowWatch	start	WindowObserver\b	the machine's answer to the watch port
+WindowWatch	start	AXObserverCreate	-
+WindowWatch	start	AXUIElementCreateSystemWide	system-wide element for focus changes
+WindowWatch	start	AXObserverGetRunLoopSource	-
+WindowWatch	start	CFRunLoopAddSource	attach observer source to the AX run loop
+WindowWatch	start	kAXFocusedApplicationChangedNotification	legacy system-wide focus notification
+WindowWatch	start	NSWorkspace\.shared\.notificationCenter	launch and session notification centre
+WindowWatch	start	NSWorkspace\.(willSleep|didWake|screensDidSleep|screensDidWake|willPowerOff|sessionDidBecomeActive|sessionDidResignActive)Notification	the seven session notifications
+WindowWatch	start	NSWorkspace\.(didLaunchApplication|didTerminateApplication|didHideApplication|didUnhideApplication|didDeactivateApplication)Notification	the five application workspace notifications
+WindowWatch	stop	CFRunLoopRemoveSource	detach observer source from the AX run loop
+WindowWatch	stop	removeObserver	remove workspace notification tokens
+WindowWatch	observeApplication	AXObserverAddNotification	-
+WindowWatch	observeApplication	AXUIElement\b	the kernel holds no raw AX element type
+WindowWatch	rearmApp	AXObserverRemoveNotification	remove before re-adding during launch probe
+WindowWatch	rearmApp	registrationRetryDelay	registration retry backoff
+WindowWatch	forget	DispatchSourceTimer	destroy recheck timer cancelled on forget

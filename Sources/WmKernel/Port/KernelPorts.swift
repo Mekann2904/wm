@@ -7,12 +7,15 @@ package struct KernelPorts {
     package let platform: any PlatformPort
     package let writer: any WindowWriter
     package let pictures: any PicturePort
+    package let watch: any WindowWatch
 
     package init(
-        platform: any PlatformPort, writer: any WindowWriter, pictures: any PicturePort
+        platform: any PlatformPort, writer: any WindowWriter, pictures: any PicturePort,
+        watch: any WindowWatch
     ) {
         self.platform = platform
         self.writer = writer
         self.pictures = pictures
+        self.watch = watch
     }
 }

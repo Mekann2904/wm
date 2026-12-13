@@ -402,7 +402,7 @@ extension SelfTest {
             ApplicationLane.of(pid: pid).sync {}
             ApplicationLane.retire(pid: pid)
         }
-        engine.handle(.titleChanged(id))
+        engine.tell(.titleChanged(id))
         check(entered.wait(timeout: .now() + 2) == .success, "H17 fixture: the title read owns the app lane")
         engine.focusedWindowID = nil
         engine.windowDestroyedNow(id)

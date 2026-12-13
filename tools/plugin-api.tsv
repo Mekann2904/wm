@@ -813,7 +813,6 @@ WmKernel	WmKernel/Support	package	var	Ipc.socketPath	public static var socketPat
 WmKernel	WmKernel/Windows	package	let	AXKernel.queue	public static let queue = DispatchQueue(label: "wm.ax-coordination")
 WmKernel	WmKernel/Windows	package	func	AXKernel.windowCornerRadius	public static func windowCornerRadius(_ id: WindowId) -> Double?
 WmKernel	WmKernel/Windows	package	func	AXKernel.windowList	public static func windowList() -> [CGWindowSnapshot]?
-WmKernel	WmKernel/Windows	package	type	SessionEvent	public enum SessionEvent
 WmKernel	WmKernel/Windows	package	type	WindowCatalog	public final class WindowCatalog
 WmKernel	WmKernel/Windows	package	var	WindowCatalog.floatingWindowIDs	public var floatingWindowIDs: Set<WindowId>
 WmKernel	WmKernel/Windows	package	func	WindowCatalog.forget	public func forget(_ id: WindowId)
@@ -821,18 +820,6 @@ WmKernel	WmKernel/Windows	package	var	WindowCatalog.records	public private(set) 
 WmKernel	WmKernel/Windows	package	func	WindowCatalog.refresh	public func refresh()
 WmKernel	WmKernel/Windows	package	func	WindowCatalog.refreshAsync	public func refreshAsync(completion: @escaping (Bool) -> Void)
 WmKernel	WmKernel/Windows	package	func	WindowCatalog.register	public func register(_ record: WindowRecord)
-WmKernel	WmKernel/Windows	package	type	WindowEvent	public enum WindowEvent
-WmKernel	WmKernel/Windows	package	type	WindowObserver	public final class WindowObserver
-WmKernel	WmKernel/Windows	package	func	WindowObserver.addHandler	public func addHandler(_ handler: @escaping (WindowEvent) -> Void)
-WmKernel	WmKernel/Windows	package	func	WindowObserver.addSessionHandler	public func addSessionHandler(_ handler: @escaping (SessionEvent) -> Void)
-WmKernel	WmKernel/Windows	package	var	WindowObserver.destroyCheck	public var destroyCheck: ((WindowId) -> Void)?
-WmKernel	WmKernel/Windows	package	var	WindowObserver.echoCheck	public var echoCheck: ((WindowId) -> Bool)?
-WmKernel	WmKernel/Windows	package	func	WindowObserver.forget	public func forget(window id: WindowId)
-WmKernel	WmKernel/Windows	package	init	WindowObserver.init	public init()
-WmKernel	WmKernel/Windows	package	func	WindowObserver.observeApp	public func observeApp(pid: pid_t, appElement: AXUIElement, windowIDs: [WindowId], catalog: WindowCatalog)
-WmKernel	WmKernel/Windows	package	var	WindowObserver.onAppLaunched	public var onAppLaunched: ((pid_t) -> Void)?
-WmKernel	WmKernel/Windows	package	var	WindowObserver.onAppTerminated	public var onAppTerminated: ((pid_t) -> Void)?
-WmKernel	WmKernel/Windows	package	func	WindowObserver.start	public func start()
 WmSelfTests	WmSelfTests	plugin	type	ArchivedContext	public final class ArchivedContext
 WmSelfTests	WmSelfTests	plugin	type	BenchKernel	public final class BenchKernel
 WmSelfTests	WmSelfTests	plugin	type	BenchKernel.ScanScript	public final class ScanScript

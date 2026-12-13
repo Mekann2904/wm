@@ -392,15 +392,15 @@ extension SelfTest {
             for pid in 0..<8 { ApplicationLane.retire(pid: pid_t(1_605_000 + pid)) }
         }
 
-        engine.handle(.created(id, draft: world.draft(id)))
+        engine.tell(.created(id, draft: world.draft(id)))
         check(
             engine.catalog.records.count == 1,
             "H24: the created event registers one record"
         )
         check(Self.catalogRows(engine, id) == 1, "H24: the created event places one row")
 
-        engine.handle(.destroyed(id))
-        engine.handle(.created(id, draft: world.draft(id)))
+        engine.tell(.windowGone(id))
+        engine.tell(.created(id, draft: world.draft(id)))
         check(
             engine.catalog.records.count == 1,
             "H24: a destroyed event followed by a created event keeps one record"
@@ -420,7 +420,7 @@ extension SelfTest {
 
         world.live.insert(id)
         world.dead.remove(id)
-        engine.handle(.created(id, draft: world.draft(id)))
+        engine.tell(.created(id, draft: world.draft(id)))
         check(
             engine.catalog.records.count == 1,
             "H24: the recreated id registers exactly one record"

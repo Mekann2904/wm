@@ -274,7 +274,9 @@ enum EngineRun {
         let platform = ScriptedPlatform()
         platform.monitorList = world.state().monitors
         let engine = Engine(
-            ports: KernelPorts(platform: platform, writer: ScriptedWriter(), pictures: ScriptedPictures()),
+            ports: KernelPorts(
+                platform: platform, writer: ScriptedWriter(), pictures: ScriptedPictures(),
+                watch: ScriptedWatch()),
             config: config, clock: { 1_000 })
         platform.listKnownWindows(of: engine) { world.windowList(known: $0) }
         engine.stateWriter = StateWriter { _ in true }
@@ -374,7 +376,7 @@ enum EngineRun {
             world.update { state in
                 if on { state.offScreen.insert(id) } else { state.offScreen.remove(id) }
             }
-            engine.handle(on ? .minimized(id) : .deminiaturized(id))
+            engine.tell(on ? .minimized(id) : .deminiaturized(id))
         }
     }
 }

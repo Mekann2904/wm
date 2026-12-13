@@ -5,37 +5,8 @@ import WmCore
 
 let kAXFocusedApplicationChangedNotification = "AXFocusedApplicationChanged" as CFString
 
-public enum WindowEvent {
-    case created(WindowId, draft: NewWindowDraft?)
-    case destroyed(WindowId)
-    case focused(WindowId)
-    case moved(WindowId)
-    case resized(WindowId)
-    case focusedAppChanged(pid_t)
-    case minimized(WindowId)
-    case deminiaturized(WindowId)
-    case titleChanged(WindowId)
-    case mainChanged(WindowId)
-    case appActivated(pid_t)
-    case appDeactivated(pid_t)
-    case appHidden(pid_t)
-    case appShown(pid_t)
-}
-
-public enum SessionEvent {
-    case willSleep
-    case didWake
-    case screensDidSleep
-    case screensDidWake
-    case willPowerOff
-    case sessionDidBecomeActive
-    case sessionDidResignActive
-}
-
-public final class WindowObserver {
-    private var handlers: [(WindowEvent) -> Void] = []
-    private var sessionHandlers: [(SessionEvent) -> Void] = []
-    private let handlersLock = NSLock()
+package final class WindowObserver: WindowWatch {
+    package weak var inbox: (any KernelInbox)?
     private var observers: [pid_t: AXObserver] = [:]
     private var observedWindowKinds: [WindowId: Set<String>] = [:]
     private var observedPidWindows: [pid_t: Set<WindowId>] = [:]
@@ -67,14 +38,7 @@ public final class WindowObserver {
         label: "wm.window-probe", qos: .userInteractive
     )
 
-    public var echoCheck: ((WindowId) -> Bool)?
-
-    public var destroyCheck: ((WindowId) -> Void)?
-
-    public var onAppLaunched: ((pid_t) -> Void)?
-    public var onAppTerminated: ((pid_t) -> Void)?
-
-    public init() {}
+    package init() {}
 
     private static let registryLock = NSLock()
     private static var registry: [UnsafeMutableRawPointer: WindowObserver] = [:]
@@ -153,41 +117,13 @@ public final class WindowObserver {
         return box.loop ?? CFRunLoopGetMain()
     }()
 
-    public func addHandler(_ handler: @escaping (WindowEvent) -> Void) {
-        handlersLock.lock()
-        handlers.append(handler)
-        handlersLock.unlock()
-    }
-
-    private func emit(_ event: WindowEvent) {
-        handlersLock.lock()
-        let currentHandlers = handlers
-        handlersLock.unlock()
-        DispatchQueue.main.async {
-            for handler in currentHandlers {
-                handler(event)
-            }
+    package func emit(_ event: PlatformEvent) {
+        DispatchQueue.main.async { [weak self] in
+            self?.inbox?.tell(event)
         }
     }
 
-    public func addSessionHandler(_ handler: @escaping (SessionEvent) -> Void) {
-        handlersLock.lock()
-        sessionHandlers.append(handler)
-        handlersLock.unlock()
-    }
-
-    private func emit(_ event: SessionEvent) {
-        handlersLock.lock()
-        let currentHandlers = sessionHandlers
-        handlersLock.unlock()
-        DispatchQueue.main.async {
-            for handler in currentHandlers {
-                handler(event)
-            }
-        }
-    }
-
-    public func start() {
+    package func start() {
         let systemWide = AXUIElementCreateSystemWide()
         var observer: AXObserver?
         if AXObserverCreate(getpid(), WindowObserver.callback, &observer) == .success, let observer {
@@ -209,12 +145,54 @@ public final class WindowObserver {
         observeSession()
     }
 
+    package func stop() {
+        let center = NSWorkspace.shared.notificationCenter
+        for token in launchObservers { center.removeObserver(token) }
+        for token in sessionObservers { center.removeObserver(token) }
+        launchObservers.removeAll()
+        sessionObservers.removeAll()
+
+        var leaving: [AXObserver] = []
+        if let systemObserver {
+            leaving.append(systemObserver)
+            self.systemObserver = nil
+        }
+        leaving.append(contentsOf: observers.values)
+        observers.removeAll()
+        for observer in leaving {
+            WindowObserver.unregister(observer)
+        }
+        if !leaving.isEmpty {
+            let loop = WindowObserver.axRunLoop
+            CFRunLoopPerformBlock(loop, CFRunLoopMode.commonModes.rawValue) {
+                for observer in leaving {
+                    CFRunLoopRemoveSource(loop, AXObserverGetRunLoopSource(observer), .commonModes)
+                }
+            }
+            CFRunLoopWakeUp(loop)
+        }
+
+        destroyTimersLock.lock()
+        for timer in destroyTimers.values { timer.cancel() }
+        destroyTimers.removeAll()
+        destroyTimersLock.unlock()
+
+        pendingAppPids.removeAll()
+        pendingWindowIds.removeAll()
+        observedWindowKinds.removeAll()
+        observedPidWindows.removeAll()
+        appObservedKinds.removeAll()
+        registrationFailures.removeAll()
+        registrationNextAttemptAt.removeAll()
+        inbox = nil
+    }
+
     private var launchObservers: [NSObjectProtocol] = []
     private var sessionObservers: [NSObjectProtocol] = []
 
     private func observeSession() {
         let center = NSWorkspace.shared.notificationCenter
-        let names: [(Notification.Name, SessionEvent)] = [
+        let names: [(Notification.Name, PlatformEvent)] = [
             (NSWorkspace.willSleepNotification, .willSleep),
             (NSWorkspace.didWakeNotification, .didWake),
             (NSWorkspace.screensDidSleepNotification, .screensDidSleep),
@@ -248,7 +226,7 @@ public final class WindowObserver {
             let appElement = AXUIElementCreateApplication(pid)
             AXKernel.applyMessagingTimeout(appElement)
             self?.ensureAppObserved(pid: pid, appElement: appElement)
-            self?.onAppLaunched?(pid)
+            self?.emit(.applicationLaunched(pid))
         })
         launchObservers.append(center.addObserver(
             forName: NSWorkspace.didTerminateApplicationNotification,
@@ -289,7 +267,7 @@ public final class WindowObserver {
             .processIdentifier
     }
 
-    func rearmApp(pid: pid_t) {
+    package func rearmApp(pid: pid_t) {
         guard let observer = observers[pid], !pendingAppPids.contains(pid) else { return }
         guard CFAbsoluteTimeGetCurrent() >= registrationNextAttemptAt[pid] ?? 0 else { return }
         let appElement = AXUIElementCreateApplication(pid)
@@ -328,7 +306,7 @@ public final class WindowObserver {
             destroyTimers[id] = nil
             destroyTimersLock.unlock()
         }
-        onAppTerminated?(pid)
+        emit(.applicationTerminated(pid))
         ApplicationLane.retire(pid: pid)
         guard let observer = observers.removeValue(forKey: pid) else { return }
         WindowObserver.unregister(observer)
@@ -354,7 +332,7 @@ public final class WindowObserver {
         notification: String,
         id: WindowId,
         echo: (WindowId) -> Bool
-    ) -> WindowEvent? {
+    ) -> PlatformEvent? {
         switch notification {
         case kAXWindowMiniaturizedNotification:
             return .minimized(id)
@@ -391,7 +369,7 @@ public final class WindowObserver {
         notification: String,
         windowID: () -> WindowId?,
         pid: pid_t
-    ) -> WindowEvent? {
+    ) -> PlatformEvent? {
         switch notification {
         case kAXFocusedWindowChangedNotification:
             return windowID().map { .focused($0) }
@@ -410,15 +388,16 @@ public final class WindowObserver {
         }
     }
 
-    public func observeApp(pid: pid_t, appElement: AXUIElement, windowIDs: [WindowId], catalog: WindowCatalog) {
-        ensureAppObserved(pid: pid, appElement: appElement)
+    package func observeApplication(_ pid: pid_t, windows: [WindowRecord]) {
+        guard let first = windows.first else { return }
+        ensureAppObserved(pid: pid, appElement: first.appElement)
         guard let observer = observers[pid] else { return }
 
-        for id in windowIDs {
+        for record in windows {
+            let id = record.windowID
             let registered = observedWindowKinds[id] ?? []
             let missing = Self.windowNotificationNames.filter { !registered.contains($0) }
             guard !missing.isEmpty, !pendingWindowIds.contains(id) else { continue }
-            guard let record = catalog.records[id] else { continue }
             let refcon = UnsafeMutableRawPointer(bitPattern: Int(id))
             pendingWindowIds.insert(id)
             observedPidWindows[record.pid, default: []].insert(id)
@@ -430,7 +409,12 @@ public final class WindowObserver {
                     }
                 }
                 DispatchQueue.main.async {
-                    guard let self, self.pendingWindowIds.remove(id) != nil else { return }
+                    guard let self else { return }
+                    guard self.observers[pid] === observer else {
+                        self.pendingWindowIds.remove(id)
+                        return
+                    }
+                    guard self.pendingWindowIds.remove(id) != nil else { return }
                     guard !succeeded.isEmpty else { return }
                     self.observedWindowKinds[id] = registered.union(succeeded)
                 }
@@ -561,7 +545,7 @@ public final class WindowObserver {
         if let event = WindowObserver.windowNotificationEvent(
             notification: notification as String,
             id: id,
-            echo: { self.echoCheck?($0) ?? false }
+            echo: { self.inbox?.isWriteEcho($0) ?? false }
         ) {
             emit(event)
         }
@@ -583,9 +567,7 @@ public final class WindowObserver {
             destroyTimers[id]?.cancel()
             destroyTimers[id] = nil
             destroyTimersLock.unlock()
-            DispatchQueue.main.async { [weak self] in
-                self?.destroyCheck?(id)
-            }
+            self.emit(.windowGone(id))
             return
         }
         guard let delay = InteractionLatencyPolicy.destroyRecheckDelay(afterAttempt: attempt) else {
@@ -608,7 +590,7 @@ public final class WindowObserver {
         timer.resume()
     }
 
-    public func forget(window id: WindowId) {
+    package func forget(window id: WindowId) {
         pendingWindowIds.remove(id)
         observedWindowKinds[id] = nil
         for pid in observedPidWindows.keys {

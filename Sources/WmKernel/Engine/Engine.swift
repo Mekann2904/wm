@@ -5,7 +5,6 @@ import WmCore
 
 package final class Engine {
     public let catalog: WindowCatalog
-    public let observer = WindowObserver()
     public let applier: FrameApplier
     public let store: WorkspaceStore
     package var activeSpaceID: Int?
@@ -283,6 +282,7 @@ package final class Engine {
     let benchForceDrift = ProcessInfo.processInfo.environment["BENCH_FORCE_DRIFT"] != nil
     package var lastExternalActivityAt: CFAbsoluteTime?
     package var sessionSuspended = false
+    var observationAttached = false
 
     /// `ports` answer for the machine. `uptime` and `deadlines` are the clock and the timer of the
     /// transition deadlines; a suite moves the first by hand and records the second.
@@ -303,6 +303,7 @@ package final class Engine {
         publicationCoordinator = LayoutPublicationCoordinator(sequence: publicationSequence)
         store = WorkspaceStore(monitors: monitors ?? platform.monitors())
         pictures.arrivals = self
+        ports.watch.inbox = self
         applier.onWriteResults = { [weak self] succeeded, failed in
             guard let self else { return }
             defer { self.commit(at: .event) }
@@ -347,7 +348,7 @@ package final class Engine {
             return false
         }
 
-        wireObserver()
+        attachObservation()
         startSpaceTracking()
         restoreOrRebuild()
 
@@ -699,7 +700,7 @@ package final class Engine {
         let pid = catalog.records[id]?.pid
         catalog.forget(id)
         gaveUpWrites.remove(id)
-        observer.forget(window: id)
+        ports.watch.forget(window: id)
         lastApplied[id] = nil
         if let pid, !catalog.records.values.contains(where: { $0.pid == pid }) {
             nativeFullscreenBlindPids.remove(pid)

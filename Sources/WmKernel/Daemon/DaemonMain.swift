@@ -78,7 +78,8 @@ package final class DaemonDelegate: NSObject, NSApplicationDelegate {
         configPath: String,
         plugins installed: [(name: String, daemon: (any WmPlugin.Type)?, bar: (any BarPlugin.Type)?)] = [],
         ports: KernelPorts = KernelPorts(
-            platform: DarwinPlatform(), writer: DarwinWindowWriter(), pictures: DarwinPictures()),
+            platform: DarwinPlatform(), writer: DarwinWindowWriter(), pictures: DarwinPictures(),
+            watch: WindowObserver()),
         monitors: [MonitorInfo]? = nil
     ) {
         let config = load.config
@@ -188,6 +189,7 @@ package final class DaemonDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func stopServices() {
+        engine.stopObservation()
         engine.captureRegionRestoration()
         input.stop()
         server.stop()

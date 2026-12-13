@@ -10,6 +10,7 @@ BEHIND = (
     ("Sources/WmKernel/Engine/", "PlatformPort"),
     ("Sources/WmKernel/Engine/", "WindowWriter"),
     ("Sources/WmKernel/Engine/", "PicturePort"),
+    ("Sources/WmKernel/Engine/", "WindowWatch"),
     ("Sources/WmKernel/Windows/WindowCatalog.swift", "PlatformPort"),
 )
 # A file inside a scope may wait for the slice that moves what it still reads behind a port, with
@@ -21,6 +22,7 @@ PROTOCOLS = {
     "PlatformPort": "Sources/WmKernel/Port/PlatformPort.swift",
     "WindowWriter": "Sources/WmKernel/Port/WindowWriter.swift",
     "PicturePort": "Sources/WmKernel/Port/PicturePort.swift",
+    "WindowWatch": "Sources/WmKernel/Port/KernelInbox.swift",
 }
 COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.S)
 REQUIREMENT = re.compile(r"^\s*(?:var|func)\s+([A-Za-z_][A-Za-z0-9_]*)", re.M)
@@ -126,6 +128,9 @@ def problems(root, rows, behind, waiting=WAITING):
             found.append("%s: %r names no file of Sources/ or plugins/; the row is stale" % (where, row["symbol"]))
         symbols.setdefault(row["port"], []).append(row)
         members.setdefault(row["port"], set()).add(row["member"])
+    for port in sorted(set(symbols) | {p for _, p in behind}):
+        if port not in PROTOCOLS:
+            found.append("%s: %s has no entry in PROTOCOLS" % (TABLE, port))
     for port, path in PROTOCOLS.items():
         if not os.path.exists(os.path.join(root, path)):
             found.append("%s: the protocol of %s is not there" % (path, port))
@@ -299,6 +304,17 @@ def self_test():
         check.append("a picture read behind the port" if "PictureProbe.swift:1: SCShareableContent is PicturePort.want's to answer" in text
                      else "NOT REPORTED: an enumeration behind the picture port: %s" % text)
         os.remove(os.path.join(root, picture))
+        watch = "Sources/WmKernel/Engine/WatchProbe.swift"
+        write(watch, "enum WatchProbe { static let observer = WindowObserver(); static let ax: AXUIElement? = nil }\n")
+        code, text = gate(table, BEHIND, protocol)
+        expect("the kernel builds no watch machine", code, text,
+               "Sources/WmKernel/Engine/WatchProbe.swift:1: WindowObserver\\b is WindowWatch.start's to answer")
+        check.append("an AX element behind the watch port" if "WatchProbe.swift:1: AXUIElement\\b is WindowWatch.observeApplication's to answer" in text
+                     else "NOT REPORTED: an AX element behind the watch port: %s" % text)
+        os.remove(os.path.join(root, watch))
+        code, text = gate(table + [dict(port="GhostPort", member="ask", symbol="MonitorInfo\\.all\\(", note="-", _line=99)], BEHIND, protocol)
+        expect("a port with no PROTOCOLS entry", code, text,
+               "tools/ports.tsv: GhostPort has no entry in PROTOCOLS")
         os.rename(os.path.join(root, TABLE), os.path.join(root, TABLE + ".kept"))
         sink = Sink()
         code = run(sink, root)
@@ -323,7 +339,7 @@ def self_test():
            "is not a regular expression, a requirement without a row, a row without a requirement, an empty " \
            "scope, a missing table and an empty cell are each refused, a file behind two ports answers" \
            " to both, a wait excuses the ports it names and no other, and a kernel file that names the " \
-           "machine's own answer or one of its reads behind the picture port is refused" % len(check)
+           "machine's own answer or one of its reads behind the picture or watch port, or a port missing from PROTOCOLS, is refused" % len(check)
 
 
 def main():

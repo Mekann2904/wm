@@ -244,7 +244,7 @@ extension Engine {
     ) {
         for surface in backToFront {
             let element = elements[surface.id]
-            AXKernel.lane(for: surface.pid).async {
+            ApplicationLane.of(pid: surface.pid).async {
                 let target = element ?? AXKernel.windowElement(pid: surface.pid, windowID: surface.id)
                 var outcome = "no element"
                 if let target {

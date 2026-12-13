@@ -158,7 +158,7 @@ extension SelfTest {
         let monitor = Self.isolatedDisplay(943, x: 112_000)
         let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         engine.stateWriter = StateWriter { _ in true }
-        engine.applier.onWrite = { _, _, _ in true }
+        SelfTest.scriptedWriter(of: engine).write = { _, _, _ in true }
         engine.transitionExtension = nil
         let input = InputController()
         engine.input = input

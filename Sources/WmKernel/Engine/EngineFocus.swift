@@ -599,7 +599,7 @@ extension Engine {
 
     public func closeFocusedWindow() {
         guard let pid = platform.frontmostPID, pid != getpid() else { return }
-        let lane = AXKernel.lane(for: pid)
+        let lane = ApplicationLane.of(pid: pid)
         lane.async { [weak self] in
             let app = AXUIElementCreateApplication(pid)
             AXKernel.applyMessagingTimeout(app)

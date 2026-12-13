@@ -13,7 +13,7 @@ extension Engine {
             let pin = layoutPin(monitor: monitor.id, workspaceIndex: store.activeWorkspaceIndex(for: monitor.id)),
             pin.solitary
         else { return }
-        AXKernel.lane(for: record.pid).async {
+        ApplicationLane.of(pid: record.pid).async {
             AXUIElementPerformAction(record.element, kAXRaiseAction as CFString)
         }
     }

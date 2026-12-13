@@ -71,7 +71,7 @@ extension SelfTest {
         record.offScreen = false
         engine.catalog.register(record)
         engine.store.activeWorkspace(for: monitor.id)!.state.columns = [[record.windowID]]
-        let lane = AXKernel.lane(for: record.pid)
+        let lane = ApplicationLane.of(pid: record.pid)
         let entered = DispatchSemaphore(value: 0)
         let release = DispatchSemaphore(value: 0)
         lane.async { entered.signal(); release.wait() }
@@ -169,8 +169,8 @@ extension SelfTest {
     mutating func frameCancellationSuppressesLateResults() {
         let monitor = MonitorInfo(id: 901, workArea: Box(), frame: Box())
         let record = Self.routingRecord(992_171, monitor: monitor, space: 7)
-        let applier = FrameApplier(applyFrame: { _, _, _, _, _ in true })
-        let lane = AXKernel.lane(for: record.pid)
+        let applier = FrameApplier(writer: ScriptedWriter(), applyFrame: { _, _, _, _, _ in true })
+        let lane = ApplicationLane.of(pid: record.pid)
         let target = Box(x: 100, y: 100, width: 400, height: 400)
         var reports = 0
         applier.onWriteResults = { _, _ in reports += 1 }

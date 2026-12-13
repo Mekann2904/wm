@@ -92,16 +92,15 @@ extension SelfTest {
                 ownerName: "retry size fixture", title: "", classification: .tiled,
                 frame: Box(x: 100, y: 100, width: 400, height: 300)
             )
-            let applier = FrameApplier()
+            let writer = ScriptedWriter()
+            let applier = FrameApplier(writer: writer)
             let probe = FrameRetrySizeProbe(id: id)
-            probe.attach(to: applier)
+            probe.attach(to: writer)
             probe.refuseSize()
             probe.acceptPosition(after: 0)
             defer {
-                applier.onWrite = nil
-                applier.probeFrames = AXKernel.windowServerFrames
                 applier.forget(pid: pid)
-                AXKernel.retireLane(for: pid)
+                ApplicationLane.retire(pid: pid)
             }
 
             applier.enqueue(
@@ -171,10 +170,10 @@ extension SelfTest {
     }
 
     private static func tearDownRetrySizeFixture(_ engine: Engine, pid: pid_t) {
-        engine.applier.onWrite = nil
-        engine.applier.probeFrames = AXKernel.windowServerFrames
+        SelfTest.scriptedWriter(of: engine).write = { _, _, _ in false }
+        SelfTest.scriptedWriter(of: engine).frames = { _ in [:] }
         engine.applier.forget(pid: pid)
-        AXKernel.retireLane(for: pid)
+        ApplicationLane.retire(pid: pid)
     }
 
     private static func pumpRetrySize(_ seconds: TimeInterval, until ready: () -> Bool = { false }) {
@@ -198,25 +197,25 @@ private final class FrameRetrySizeProbe {
     }
 
     func attach(to engine: Engine) {
-        attach(to: engine.applier)
+        attach(to: SelfTest.scriptedWriter(of: engine))
     }
 
-    func attach(to applier: FrameApplier) {
-        applier.onWrite = { [self] id, attribute, _ in
-            guard id == self.id else { return true }
+    func attach(to writer: ScriptedWriter) {
+        writer.write = { [self] attribute, record, _ in
+            guard record.windowID == self.id else { return true }
             lock.lock()
             defer { lock.unlock() }
-            if attribute == (kAXPositionAttribute as CFString) {
+            if attribute == .position {
                 positionWrites += 1
                 return positionWrites > acceptsAfter
             }
-            if attribute == (kAXSizeAttribute as CFString) {
+            if attribute == .size {
                 sizeWrites += 1
                 return acceptsSize
             }
             return true
         }
-        applier.probeFrames = { _ in [:] }
+        writer.frames = { _ in [:] }
     }
 
     func acceptPosition(after count: Int) {

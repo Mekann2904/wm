@@ -8,18 +8,26 @@ COLUMNS = ["port", "member", "symbol", "note"]
 # the directory it emptied here.
 BEHIND = (
     ("Sources/WmKernel/Engine/", "PlatformPort"),
+    ("Sources/WmKernel/Engine/", "WindowWriter"),
     ("Sources/WmKernel/Windows/WindowCatalog.swift", "PlatformPort"),
 )
-# A file inside a scope may wait for the slice that moves what it still reads, with the reason. The
-# gate skips it and reports it when it names none of its port's symbols: the wait is over.
+# A file inside a scope may wait for the slice that moves what it still reads behind a port, with
+# the ports and the reason. The gate leaves those ports' symbols alone and reports the wait as over
+# when the file names none of any port's; what it reads behind another port is reported as usual.
 WAITING = {
-    "Sources/WmKernel/Engine/FrameApplier.swift":
-        "U08e-3, the writer: a frame write sets its element's messaging timeout around its own write",
+    "Sources/WmKernel/Engine/EngineSelection.swift":
+        (("WindowWriter",), "U08e-3b, the writer: a window is raised on the application's lane"),
+    "Sources/WmKernel/Engine/EngineStacking.swift":
+        (("WindowWriter",), "U08e-3b, the writer: a surface is raised on the application's lane"),
     "Sources/WmKernel/Engine/EngineFocus.swift":
-        "U08e-3, the writer: closing a window reads which one is focused and presses it on one lane",
+        (("WindowWriter", "PlatformPort"),
+         "U08e-3b, the writer: closing a window reads which one is focused and presses it on one lane"),
 }
 # Where each port's protocol is declared. Its requirements are the members a row must name.
-PROTOCOLS = {"PlatformPort": "Sources/WmKernel/Port/PlatformPort.swift"}
+PROTOCOLS = {
+    "PlatformPort": "Sources/WmKernel/Port/PlatformPort.swift",
+    "WindowWriter": "Sources/WmKernel/Port/WindowWriter.swift",
+}
 COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.S)
 REQUIREMENT = re.compile(r"^\s*(?:var|func)\s+([A-Za-z_][A-Za-z0-9_]*)", re.M)
 
@@ -29,8 +37,9 @@ tools/ports.tsv gives each read a port answers the machine symbols it stands for
 symbol, an extended regular expression. A file in a scope of BEHIND may not name a symbol of the
 port it asks: the answer comes through the port, or the file is not behind it yet. A comment does
 not count; a string does, because the Dock is named by its bundle identifier. A file of a scope
-may wait in WAITING for the slice that moves its reads, with the reason; the gate reports it when
-it names none of its port's symbols any more, and a waiting file outside every scope.
+may wait in WAITING for the slice that moves its reads behind its ports, with the reason; the gate
+reports the wait as over when it names none of any port's symbols any more, what it reads behind
+another port as usual, and a waiting file outside every scope.
 
 The table cannot drift silently. A row whose symbol names no file of Sources/ or plugins/ is
 stale, a requirement of the port's protocol without a row is a read the gate does not see, a row
@@ -144,21 +153,25 @@ def problems(root, rows, behind, waiting=WAITING):
             found.append("%s: no Swift file is behind %s here" % (prefix, port))
             continue
         for path in files:
-            scoped[path] = port
+            scoped.setdefault(path, []).append(port)
     for path, reason in sorted(waiting.items()):
         if path not in scoped:
-            found.append("%s: waits (%s) and is in no scope of a port" % (path, reason))
-    for path, port in sorted(scoped.items()):
+            found.append("%s: waits (%s) and is in no scope of a port" % (path, reason[1]))
+    for path, ports in sorted(scoped.items()):
         text = COMMENT.sub(lambda match: re.sub(r"[^\n]", " ", match.group(0)), read(root, path))
-        hits = ["%s:%d: %s is %s.%s's to answer" % (path, number, row["symbol"], port, row["member"])
+        hits = [(port, "%s:%d: %s is %s.%s's to answer" % (
+                    path, number, row["symbol"], port, row["member"]))
+                for port in ports
                 for number, line in enumerate(text.split("\n"), 1)
                 for row in symbols.get(port, []) if re.search(row["symbol"], line)]
         if path in waiting:
+            excused, reason = waiting[path]
             if not hits:
                 found.append("%s: waits for %s and names none of %s's symbols; the wait is over" % (
-                    path, waiting[path], port))
+                    path, reason, " or ".join(excused)))
+            found.extend(hit for port, hit in hits if port not in excused)
             continue
-        found.extend(hits)
+        found.extend(hit for _, hit in hits)
     return found
 
 
@@ -235,7 +248,7 @@ def self_test():
                      else "NOT REPORTED: the Dock's bundle identifier in a string")
         check.append("a comment behind the port is free" if text.count("MachineProbe.swift:") == 2
                      else "NOT FREE: a comment behind the port: %s" % text)
-        waiting = dict(WAITING, **{probe: "a later slice"})
+        waiting = dict(WAITING, **{probe: (("PlatformPort",), "a later slice")})
         code, text = gate(table, BEHIND, protocol, waiting)
         expect("a waiting file is free", code, text, None)
         write(probe, "enum MachineProbe { static let a = 1 }\n")
@@ -260,9 +273,24 @@ def self_test():
                "tools/ports.tsv: PlatformPort: a row names monitors and the protocol has no such requirement")
         code, text = gate(table, BEHIND + (("Sources/WmKernel/Nothing/", "PlatformPort"),), protocol)
         expect("an empty scope", code, text, "Sources/WmKernel/Nothing/: no Swift file is behind PlatformPort here")
-        code, text = gate(table, BEHIND, protocol, dict(WAITING, **{outside: "a later slice"}))
+        code, text = gate(table, BEHIND, protocol, dict(WAITING, **{outside: (("PlatformPort",), "a later slice")}))
         expect("a waiting file outside every scope", code, text,
                "Sources/WmKernel/Spaces/OutsideProbe.swift: waits (a later slice) and is in no scope of a port")
+        lane = "Sources/WmKernel/Engine/LaneProbe.swift"
+        write(lane, "enum LaneProbe { static let lane = ApplicationLane.of(pid: 1) }\n")
+        code, text = gate(table, BEHIND, protocol)
+        expect("a write behind the writer", code, text,
+               "Sources/WmKernel/Engine/LaneProbe.swift:1: ApplicationLane\\.of\\( is WindowWriter.lane's to answer")
+        write(lane, "enum LaneProbe { static let lane = ApplicationLane.of(pid: 1); static let all = MonitorInfo.all() }\n")
+        code, text = gate(table, BEHIND, protocol, dict(WAITING, **{lane: (("WindowWriter",), "a later slice")}))
+        expect("a file waiting for the writer still answers for the platform", code, text,
+               "Sources/WmKernel/Engine/LaneProbe.swift:1: MonitorInfo\\.all\\( is PlatformPort.monitors's to answer")
+        check.append("a wait excuses its own port alone" if "ApplicationLane" not in text
+                     else "NOT EXCUSED: a waiting file's write is reported: %s" % text)
+        code, text = gate(table, BEHIND, protocol, dict(WAITING, **{lane: (("PlatformPort",), "a later slice")}))
+        expect("a wait for another port excuses no write", code, text,
+               "Sources/WmKernel/Engine/LaneProbe.swift:1: ApplicationLane\\.of\\( is WindowWriter.lane's to answer")
+        os.remove(os.path.join(root, lane))
         os.rename(os.path.join(root, TABLE), os.path.join(root, TABLE + ".kept"))
         sink = Sink()
         code = run(sink, root)
@@ -285,7 +313,8 @@ def self_test():
            "comment is not, a string is a read, a file outside the scope is free, a waiting file is free until it " \
            "reads no more and one outside every scope is refused, a stale symbol, a symbol that " \
            "is not a regular expression, a requirement without a row, a row without a requirement, an empty " \
-           "scope, a missing table and an empty cell are each refused" % len(check)
+           "scope, a missing table and an empty cell are each refused; a file behind two ports answers" \
+           " to both, and a wait excuses the ports it names and no other" % len(check)
 
 
 def main():

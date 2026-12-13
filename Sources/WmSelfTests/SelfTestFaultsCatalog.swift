@@ -98,8 +98,8 @@ extension SelfTest {
         SelfTest.scriptedPlatform(of: engine).nativeFullscreen = { _ in false }
         Self.scriptedPlatform(of: engine).spaces = { _ in world.spaceSnapshot() }
         Self.scriptedPlatform(of: engine).info = { world.probe($0) }
-        engine.applier.onWrite = { _, _, _ in true }
-        engine.applier.probeFrames = { world.frames($0) }
+        SelfTest.scriptedWriter(of: engine).write = { _, _, _ in true }
+        SelfTest.scriptedWriter(of: engine).frames = { world.frames($0) }
         return engine
     }
 
@@ -409,7 +409,7 @@ extension SelfTest {
             FocusController.apply = priorApply
             FocusController.livenessCheck = priorLiveness
             FocusController.cancelPendingFocus()
-            for pid in 0..<8 { AXKernel.retireLane(for: pid_t(1_605_000 + pid)) }
+            for pid in 0..<8 { ApplicationLane.retire(pid: pid_t(1_605_000 + pid)) }
         }
         FocusController.apply = { _, _ in }
         FocusController.livenessCheck = { _ in true }
@@ -466,7 +466,7 @@ extension SelfTest {
             FocusController.apply = priorApply
             FocusController.livenessCheck = priorLiveness
             FocusController.cancelPendingFocus()
-            for pid in 0..<8 { AXKernel.retireLane(for: pid_t(1_606_000 + pid)) }
+            for pid in 0..<8 { ApplicationLane.retire(pid: pid_t(1_606_000 + pid)) }
         }
         FocusController.apply = { _, _ in }
         FocusController.livenessCheck = { _ in true }

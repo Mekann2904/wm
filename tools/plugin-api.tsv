@@ -777,6 +777,7 @@ WmKernel	WmKernel/Model	package	let	PresencePolicy.Verdict.allowsRemoval	public 
 WmKernel	WmKernel/Model	package	init	PresencePolicy.Verdict.init	public init(allowsRemoval: Bool, streak: Int)
 WmKernel	WmKernel/Model	package	let	PresencePolicy.Verdict.streak	public let streak: Int
 WmKernel	WmKernel/Model	package	func	PresencePolicy.verdict	public static func verdict(missing: Int, total: Int, sessionUnavailable: Bool, streak: Int) -> Verdict
+WmKernel	WmKernel/Port	package	type	WriteAttribute	public enum WriteAttribute
 WmKernel	WmKernel/Spaces	package	func	Workspace.audit	public func audit(_ policy: LayoutPolicy = LayoutPolicy()) -> AuditReport
 WmKernel	WmKernel/Spaces	package	type	WorkspaceStore	public final class WorkspaceStore
 WmKernel	WmKernel/Spaces	package	func	WorkspaceStore.activeWorkspace	public func activeWorkspace(for monitor: MonitorId) -> Workspace?
@@ -1070,7 +1071,7 @@ WmSelfTests	WmSelfTests	plugin	let	RegionKernelFixture.monitors	public let monit
 WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.newcomer	public func newcomer(_ record: WindowRecord, titleKnown: Bool = true)
 WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.noteAppliedFrame	public func noteAppliedFrame(_ frame: Box?, of window: WindowId)
 WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.noteUserInteraction	public func noteUserInteraction()
-WmSelfTests	WmSelfTests	plugin	var	RegionKernelFixture.onWrite	public var onWrite: ((WindowId, CFString, Box) -> Bool)?
+WmSelfTests	WmSelfTests	plugin	var	RegionKernelFixture.onWrite	public var onWrite: ((WriteAttribute, WindowRecord, Box) -> Bool)?
 WmSelfTests	WmSelfTests	plugin	var	RegionKernelFixture.pendingRegionClaims	public var pendingRegionClaims: [WindowId]
 WmSelfTests	WmSelfTests	plugin	func	RegionKernelFixture.persistedState	public func persistedState() -> PersistedState
 WmSelfTests	WmSelfTests	plugin	var	RegionKernelFixture.probeFrames	public var probeFrames: ((Set<WindowId>) -> [WindowId: Box])?

@@ -1,5 +1,4 @@
 import AppKit
-import ApplicationServices
 import Foundation
 import WmCore
 
@@ -12,6 +11,9 @@ package final class FrameApplier {
     package enum FailurePolicy {
         package static let consecutiveFailureLimit = 3
     }
+
+    /// The messaging timeout a window's calls take when no batch of writes sets its own.
+    private static let defaultCallTimeout = Double(InteractionLatencyPolicy.axMessagingTimeoutSeconds)
 
     package typealias ApplyFrame = (WindowRecord, Box, Box?, Bool, Bool) -> Bool
 
@@ -47,7 +49,8 @@ package final class FrameApplier {
 
     private final class ApplicationWriter {
         private weak var owner: FrameApplier?
-        private let lane: AXKernel.ApplicationLane
+        private let lane: ApplicationLane
+        private let windowWriter: any WindowWriter
         private let stateLock = NSLock()
         private var desired: [WindowId: Item] = [:]
         private var latest: [WindowId: Item] = [:]
@@ -68,9 +71,10 @@ package final class FrameApplier {
         private var streamScheduled = false
         private var stopped = false
 
-        init(owner: FrameApplier, lane: AXKernel.ApplicationLane) {
+        init(owner: FrameApplier, lane: ApplicationLane, writer: any WindowWriter) {
             self.owner = owner
             self.lane = lane
+            self.windowWriter = writer
         }
 
         func enqueue(_ item: Item) {
@@ -171,7 +175,7 @@ package final class FrameApplier {
                 let item = entry.item
                 guard let owner else { continue }
                 let previous = owner.lastWrittenBox(id)
-                AXKernel.applyMessagingTimeout(item.record.element, seconds: callTimeout)
+                windowWriter.setCallTimeout(item.record, seconds: Double(callTimeout))
                 let outcome = owner.applyFrame(
                     item.record,
                     item.frame,
@@ -181,7 +185,7 @@ package final class FrameApplier {
                     item.forceSize,
                     false
                 )
-                AXKernel.applyMessagingTimeout(item.record.element)
+                windowWriter.setCallTimeout(item.record, seconds: FrameApplier.defaultCallTimeout)
                 if outcome.applied {
                     owner.recordLastWritten(id, item.frame)
                 } else {
@@ -267,9 +271,9 @@ package final class FrameApplier {
                 drainScheduled = false
                 stateLock.unlock()
 
+                // Every write before this one gave the default timeout back, so this one runs under it.
                 for (id, item) in ordered(pending) {
                     guard item.isLive else { continue }
-                    AXKernel.applyMessagingTimeout(item.record.element)
                     let previous = owner?.lastWrittenBox(id)
                     let ok = owner?.applyFrame(
                         item.record,
@@ -349,7 +353,7 @@ package final class FrameApplier {
 
                 let writeStart = CFAbsoluteTimeGetCurrent()
                 let previous = owner?.lastWrittenBox(id)
-                AXKernel.applyMessagingTimeout(item.record.element, seconds: callTimeout)
+                windowWriter.setCallTimeout(item.record, seconds: Double(callTimeout))
                 let outcome = owner?.applyFrame(
                     item.record,
                     item.frame,
@@ -363,7 +367,7 @@ package final class FrameApplier {
                     item.forceSize,
                     item.sizeWritten
                 ) ?? ApplyOutcome(applied: false, sizeWritten: item.sizeWritten)
-                AXKernel.applyMessagingTimeout(item.record.element)
+                windowWriter.setCallTimeout(item.record, seconds: FrameApplier.defaultCallTimeout)
                 if outcome.applied {
                     owner?.recordLastWritten(id, item.frame, ticket: item.lifetime)
                     if item.verifiable {
@@ -548,7 +552,7 @@ package final class FrameApplier {
             stateLock.unlock()
             guard !comparable.isEmpty, !stopped else { return }
 
-            let observed = owner?.probeFrames(Set(comparable.keys)) ?? [:]
+            let observed = owner?.windowWriter.probeFrames(Set(comparable.keys)) ?? [:]
             var mismatches: [(WindowId, Item, Box)] = []
             stateLock.lock()
             for (id, item) in comparable {
@@ -620,32 +624,20 @@ package final class FrameApplier {
 
     private var constraints: [WindowId: AcceptedConstraint] = [:]
 
-    /// The seams a suite stands in for the window server and the write: the frame probe, the
-    /// write and the result report. A lane reads one as it writes while a suite swaps it, so
-    /// every access goes through one lock and a read keeps the closure it answers.
-    private struct Seams {
-        var probeFrames: (Set<WindowId>) -> [WindowId: Box] = AXKernel.windowServerFrames
-        var onWrite: ((WindowId, CFString, Box) -> Bool)?
-        var onWriteResults: (([WindowRecord], [WindowRecord]) -> Void)?
+    /// Where a write, its timeout, a read-back and the application's lane come from.
+    package let windowWriter: any WindowWriter
+
+    /// A lane reports a write's result while the engine says where the report goes, so the closure
+    /// is read and swapped under one lock.
+    private let resultLock = NSLock()
+    private var resultSink: (([WindowRecord], [WindowRecord]) -> Void)?
+
+    private func withResultSink<T>(_ access: (inout (([WindowRecord], [WindowRecord]) -> Void)?) -> T) -> T {
+        resultLock.lock()
+        defer { resultLock.unlock() }
+        return access(&resultSink)
     }
 
-    private let seamLock = NSLock()
-    private var seams = Seams()
-
-    private func seam<T>(_ access: (inout Seams) -> T) -> T {
-        seamLock.lock()
-        defer { seamLock.unlock() }
-        return access(&seams)
-    }
-
-    package var probeFrames: (Set<WindowId>) -> [WindowId: Box] {
-        get { seam { $0.probeFrames } }
-        set { seam { $0.probeFrames = newValue } }
-    }
-    package var onWrite: ((WindowId, CFString, Box) -> Bool)? {
-        get { seam { $0.onWrite } }
-        set { seam { $0.onWrite = newValue } }
-    }
     package var onFrameMismatch: ((WindowId, Box, Box) -> Void)?
 
     private var pendingEchoes: [WindowId: CFAbsoluteTime] = [:]
@@ -653,11 +645,13 @@ package final class FrameApplier {
     private let echoDuration: Double = 0.35
 
     package var onWriteResults: (([WindowRecord], [WindowRecord]) -> Void)? {
-        get { seam { $0.onWriteResults } }
-        set { seam { $0.onWriteResults = newValue } }
+        get { withResultSink { $0 } }
+        set { withResultSink { $0 = newValue } }
     }
 
-    package init(applyFrame: ApplyFrame? = nil) {
+    /// `applyFrame` stands in for the whole write when a suite scripts what the application took.
+    package init(writer: any WindowWriter, applyFrame: ApplyFrame? = nil) {
+        self.windowWriter = writer
         injectedApplyFrame = applyFrame
     }
 
@@ -681,9 +675,8 @@ package final class FrameApplier {
             record, frame, reference: reference,
             positionFirst: positionFirst, forceSize: forceSize,
             sizeWritten: sizeWritten
-        ) { element, attribute, value in
-            if onWrite?(record.windowID, attribute, frame) ?? false { return .success }
-            return AXUIElementSetAttributeValue(element, attribute, value)
+        ) { attribute, value in
+            windowWriter.setAttribute(attribute, of: record, to: value)
         }
     }
 
@@ -739,7 +732,7 @@ package final class FrameApplier {
         if let existing = writers[record.pid] {
             writer = existing
         } else {
-            writer = ApplicationWriter(owner: self, lane: AXKernel.lane(for: record.pid))
+            writer = ApplicationWriter(owner: self, lane: windowWriter.lane(for: record.pid), writer: windowWriter)
             writers[record.pid] = writer
         }
         lanesLock.unlock()
@@ -782,7 +775,7 @@ package final class FrameApplier {
         if let existing = writers[record.pid] {
             writer = existing
         } else {
-            writer = ApplicationWriter(owner: self, lane: AXKernel.lane(for: record.pid))
+            writer = ApplicationWriter(owner: self, lane: windowWriter.lane(for: record.pid), writer: windowWriter)
             writers[record.pid] = writer
         }
         lanesLock.unlock()
@@ -903,7 +896,7 @@ package final class FrameApplier {
     }
 
     func adoptionReassertTarget(_ id: WindowId, target: Box) -> Box? {
-        guard let observed = probeFrames([id])[id] else { return target }
+        guard let observed = windowWriter.probeFrames([id])[id] else { return target }
         return FrameApplier.verificationMatch(target, observed) ? nil : target
     }
 
@@ -1020,13 +1013,15 @@ package final class FrameApplier {
             && abs(target.height - observed.height) <= 1
     }
 
+    /// Writes `frame` to the window `record` holds through `setAttribute`, the size before the
+    /// position unless `positionFirst`; a size `reference` already has is left alone unless `forceSize`.
     package static func applyNow(
         _ record: WindowRecord,
         _ frame: Box,
         previous: Box?,
         positionFirst: Bool = false,
         forceSize: Bool = false,
-        setAttribute: (AXUIElement, CFString, CFTypeRef) -> AXError
+        setAttribute: (WriteAttribute, Box) -> Bool
     ) -> Bool {
         applyStrike(
             record, frame, reference: previous ?? record.frame,
@@ -1042,31 +1037,19 @@ package final class FrameApplier {
         positionFirst: Bool = false,
         forceSize: Bool = false,
         sizeWritten: Bool = false,
-        setAttribute: (AXUIElement, CFString, CFTypeRef) -> AXError
+        setAttribute: (WriteAttribute, Box) -> Bool
     ) -> ApplyOutcome {
         let sizeChanges = reference.width != frame.width || reference.height != frame.height
-        var size = CGSize(width: frame.width, height: frame.height)
-        guard let sizeValue = AXValueCreate(.cgSize, &size) else {
-            return ApplyOutcome(applied: false, sizeWritten: sizeWritten)
-        }
-        var point = CGPoint(x: frame.x, y: frame.y)
-        guard let positionValue = AXValueCreate(.cgPoint, &point) else {
-            return ApplyOutcome(applied: false, sizeWritten: sizeWritten)
-        }
         var sizeAccepted = sizeWritten
         func writeSize() -> Bool {
             if sizeWritten && !forceSize { return true }
             guard sizeChanges || forceSize else { return true }
-            guard setAttribute(
-                record.element, kAXSizeAttribute as CFString, sizeValue
-            ) == .success else { return false }
+            guard setAttribute(.size, frame) else { return false }
             sizeAccepted = true
             return true
         }
         func writePosition() -> Bool {
-            setAttribute(
-                record.element, kAXPositionAttribute as CFString, positionValue
-            ) == .success
+            setAttribute(.position, frame)
         }
         let applied = positionFirst ? writePosition() && writeSize() : writeSize() && writePosition()
         return ApplyOutcome(applied: applied, sizeWritten: sizeAccepted)

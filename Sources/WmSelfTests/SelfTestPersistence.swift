@@ -755,7 +755,7 @@ extension SelfTest {
         Self.scriptedPlatform(of: engine).session = nil
         engine.activeSpaceID = nil
         engine.spaceOfDisplay = [:]
-        engine.applier.onWrite = { _, _, _ in true }
+        SelfTest.scriptedWriter(of: engine).write = { _, _, _ in true }
         let first = Self.isolatedRecord(10, on: monitor, space: 0)
         let second = Self.isolatedRecord(11, on: monitor, space: 0)
         SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
@@ -896,7 +896,7 @@ extension SelfTest {
     mutating func aFreeWindowInFocusStillLetsAnOffWorkspaceSaveItsFile() {
         let monitor = Self.isolatedDisplay(994, x: 994_000)
         let engine = Self.engineFixture(monitors: [monitor])
-        engine.applier.onWrite = { _, _, _ in true }
+        SelfTest.scriptedWriter(of: engine).write = { _, _, _ in true }
         let tiled = Self.isolatedRecord(994_001, on: monitor, space: 0)
         let free = Self.isolatedRecord(994_002, on: monitor, space: 0)
         free.tilingMode = .userFloating
@@ -956,7 +956,7 @@ extension SelfTest {
         Self.scriptedPlatform(of: engine).session = nil
         engine.activeSpaceID = nil
         engine.spaceOfDisplay = [:]
-        engine.applier.onWrite = { _, _, _ in true }
+        SelfTest.scriptedWriter(of: engine).write = { _, _, _ in true }
         SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
             CatalogScan(
                 knownAtScanStart: known, seen: Set(ids), frameUpdates: [:],

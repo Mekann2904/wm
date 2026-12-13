@@ -118,7 +118,7 @@ extension SelfTest {
             "created: the probe's answer flags the restored window"
         )
         created.applier.forget(window: id)
-        AXKernel.retireLane(for: pid)
+        ApplicationLane.retire(pid: pid)
     }
 
     mutating func nativeFullscreenShapeBoundRules() {
@@ -359,7 +359,7 @@ extension SelfTest {
         engine.catalog.register(record)
         engine.store.activeWorkspace(for: monitor.id)!.state = WorkspaceState(columns: [[record.windowID]])
 
-        let lane = AXKernel.lane(for: record.pid)
+        let lane = ApplicationLane.of(pid: record.pid)
         let entered = DispatchSemaphore(value: 0)
         let release = DispatchSemaphore(value: 0)
         lane.async { entered.signal(); release.wait() }

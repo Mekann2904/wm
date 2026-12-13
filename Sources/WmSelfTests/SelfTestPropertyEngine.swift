@@ -275,15 +275,15 @@ enum EngineRun {
         config.animationDurationMs = 0
         let platform = ScriptedPlatform()
         platform.monitorList = world.state().monitors
-        let engine = Engine(ports: KernelPorts(platform: platform), config: config, clock: { 1_000 })
+        let engine = Engine(ports: KernelPorts(platform: platform, writer: ScriptedWriter()), config: config, clock: { 1_000 })
         platform.listKnownWindows(of: engine) { world.windowList(known: $0) }
         engine.stateWriter = StateWriter { _ in true }
         SelfTest.scriptedPlatform(of: engine).title = { _ in nil }
         SelfTest.scriptedPlatform(of: engine).nativeFullscreen = { _ in false }
         platform.spaces = { _ in world.spaceSnapshot() }
         platform.info = { world.snapshot(for: $0) }
-        engine.applier.onWrite = { _, _, _ in true }
-        engine.applier.probeFrames = { world.frames($0) }
+        SelfTest.scriptedWriter(of: engine).write = { _, _, _ in true }
+        SelfTest.scriptedWriter(of: engine).frames = { world.frames($0) }
         FocusController.apply = { _, _ in }
         FocusController.livenessCheck = { _ in true }
 
@@ -293,7 +293,7 @@ enum EngineRun {
             FocusController.apply = previousApply
             FocusController.livenessCheck = previousLiveness
             #if DEBUG
-            if pids.contains(where: AXKernel.hasLiveLane) {
+            if pids.contains(where: ApplicationLane.isLive) {
                 return ("invariant=liveLane", step)
             }
             #endif
@@ -332,7 +332,7 @@ enum EngineRun {
 
     static func releaseLanes(_ pids: Set<pid_t>) {
         AXKernel.queue.sync {}
-        for pid in pids { AXKernel.retireLane(for: pid) }
+        for pid in pids { ApplicationLane.retire(pid: pid) }
     }
 
     static func apply(_ op: EngineOp, _ world: FixtureWorld, _ engine: Engine) {
@@ -496,7 +496,7 @@ extension SelfTest {
         resume.signal()
         check(finished.wait(timeout: .now() + 2) == .success, "fixture: the teardown returned")
         AXKernel.queue.sync {}
-        check(!AXKernel.hasLiveLane(for: pid), "the lane a focus in flight creates is retired after the queue drains")
+        check(!ApplicationLane.isLive(pid: pid), "the lane a focus in flight creates is retired after the queue drains")
     }
     #endif
 }

@@ -141,7 +141,7 @@ extension SelfTest {
         check(workspace.state.focused == local.windowID, "rejected foreign focus does not mutate workspace focus")
         FocusController.cancelPendingFocus()
 
-        let lane = AXKernel.lane(for: local.pid)
+        let lane = ApplicationLane.of(pid: local.pid)
         let entered = DispatchSemaphore(value: 0)
         let release = DispatchSemaphore(value: 0)
         lane.async {
@@ -442,7 +442,7 @@ extension SelfTest {
         defer {
             engine.stopTransitions()
             Self.transitions(of: engine).cancel(on: nil, except: [])
-            engine.applier.onWrite = nil
+            SelfTest.scriptedWriter(of: engine).write = { _, _, _ in false }
         }
         let element = AXUIElementCreateSystemWide()
         for id: WindowId in [11, 12] {
@@ -464,15 +464,16 @@ extension SelfTest {
         let transitions = Self.transitions(of: engine)
         let writeLock = NSLock()
         var writes: [(id: WindowId, frame: Box, covered: Bool)] = []
-        engine.applier.probeFrames = { _ in [:] }
-        engine.applier.onWrite = { id, _, frame in
+        SelfTest.scriptedWriter(of: engine).frames = { _ in [:] }
+        SelfTest.scriptedWriter(of: engine).write = { _, record, frame in
+            let id = record.windowID
             writeLock.lock()
             writes.append((id, frame, transitions.coverActive(on: monitor.id)))
             writeLock.unlock()
             return true
         }
         engine.relayout(monitor: monitor, animated: false)
-        AXKernel.lane(for: 112).sync {}
+        ApplicationLane.of(pid: 112).sync {}
 
         func cover() {
             _ = Self.transitions(of: engine).cover(
@@ -506,14 +507,14 @@ extension SelfTest {
         )
 
         engine.setOverlayRetreat(on: false, monitorID: monitor.id)
-        AXKernel.lane(for: 112).sync {}
+        ApplicationLane.of(pid: 112).sync {}
         Self.transitions(of: engine).cancel(on: nil, except: [])
         cover()
         writeLock.lock()
         writes.removeAll()
         writeLock.unlock()
         engine.setOverlayRetreat(on: true, monitorID: monitor.id)
-        AXKernel.lane(for: 112).sync {}
+        ApplicationLane.of(pid: 112).sync {}
         writeLock.lock()
         let covered = writes.filter(\.covered)
         let tiled = writes.filter { $0.id == 11 || $0.id == 12 }

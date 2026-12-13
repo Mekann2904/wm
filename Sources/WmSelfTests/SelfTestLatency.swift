@@ -144,12 +144,12 @@ extension SelfTest {
             }
         }
         AXKernel.queue.sync {}
-        AXKernel.lane(for: deadPID).sync {}
+        ApplicationLane.of(pid: deadPID).sync {}
         check(
             deadDone.wait(timeout: .now() + 0.2) == .timedOut,
             "focus: a request for a terminated process never reaches the writer"
         )
-        AXKernel.retireLane(for: deadPID)
+        ApplicationLane.retire(pid: deadPID)
 
         let liveDone = DispatchSemaphore(value: 0)
         let livePID = getpid()
@@ -159,12 +159,12 @@ extension SelfTest {
             }
         }
         AXKernel.queue.sync {}
-        AXKernel.lane(for: livePID).sync {}
+        ApplicationLane.of(pid: livePID).sync {}
         check(
             liveDone.wait(timeout: .now() + 1) == .success,
             "focus: a live process request still reaches the writer after a dead one was dropped"
         )
-        AXKernel.retireLane(for: livePID)
+        ApplicationLane.retire(pid: livePID)
     }
 
     mutating func createdAdoptionIdempotence() {
@@ -207,7 +207,7 @@ extension SelfTest {
         FocusController.cancelPendingFocus()
         engine.applier.onWriteResults = engineResults
         engine.applier.forget(pid: 993_001)
-        AXKernel.retireLane(for: 993_001)
+        ApplicationLane.retire(pid: 993_001)
     }
 
     mutating func framePublicationDoesNotExposeStaleSize() {
@@ -222,18 +222,18 @@ extension SelfTest {
             classification: .tiled,
             frame: Box(x: -842, y: 1060, width: 843, height: 768)
         )
-        var attributes: [String] = []
+        var attributes: [WriteAttribute] = []
         let applied = FrameApplier.applyNow(
             record,
             Box(x: 10, y: 48, width: 843, height: 1054),
             previous: record.frame
-        ) { _, attribute, _ in
-            attributes.append(attribute as String)
-            return .success
+        ) { attribute, _ in
+            attributes.append(attribute)
+            return true
         }
         check(applied, "frame publication succeeds through the AX boundary")
         check(
-            attributes == [kAXSizeAttribute as String, kAXPositionAttribute as String],
+            attributes == [.size, .position],
             "resize lands while parked before the window moves on-screen"
         )
 
@@ -247,33 +247,33 @@ extension SelfTest {
             !FrameApplier.anchoredRightMovesFirst(reference: dock, target: maximized),
             "anchored order: a leftward (growing) move keeps resize-first"
         )
-        var unmaximizeOrder: [String] = []
+        var unmaximizeOrder: [WriteAttribute] = []
         let unmaximized = FrameApplier.applyNow(
             record,
             dock,
             previous: maximized,
             positionFirst: true
-        ) { _, attribute, _ in
-            unmaximizeOrder.append(attribute as String)
-            return .success
+        ) { attribute, _ in
+            unmaximizeOrder.append(attribute)
+            return true
         }
         check(
             unmaximized
-                && unmaximizeOrder == [kAXPositionAttribute as String, kAXSizeAttribute as String],
+                && unmaximizeOrder == [.position, .size],
             "un-maximize moves the docked window before resizing it"
         )
-        var maximizeOrder: [String] = []
+ var maximizeOrder: [WriteAttribute] = []
         let maximizedApply = FrameApplier.applyNow(
             record,
             maximized,
             previous: dock
-        ) { _, attribute, _ in
-            maximizeOrder.append(attribute as String)
-            return .success
+        ) { attribute, _ in
+            maximizeOrder.append(attribute)
+            return true
         }
         check(
             maximizedApply
-                && maximizeOrder == [kAXSizeAttribute as String, kAXPositionAttribute as String],
+                && maximizeOrder == [.size, .position],
             "maximize keeps the resize-first default (grows rightward from the dock)"
         )
 
@@ -309,7 +309,8 @@ extension SelfTest {
         )
         let lock = NSLock()
         var calls = 0
-        let applier = FrameApplier { _, _, _, _, _ in
+        let writer = ScriptedWriter()
+        let applier = FrameApplier(writer: writer) { _, _, _, _, _ in
             lock.lock()
             calls += 1
             let succeeds = calls > 1
@@ -323,8 +324,15 @@ extension SelfTest {
         lock.unlock()
         check(appliedCalls == 2, "flush retries a pending failed target synchronously before return")
         check(!applier.hasPendingWork, "flush returns with no queued, active or delayed retry")
+        // The fixture moves the window without resizing it: one call a write.
+        let defaultTimeout = Double(InteractionLatencyPolicy.axMessagingTimeoutSeconds)
+        check(
+            writer.callTimeouts.map(\.1)
+                == [Double(InteractionLatencyPolicy.frameCallTimeout(callCount: 1)), defaultTimeout],
+            "flush: the write a flush makes runs under the default timeout, the write before it having given it back; set=\(Self.shown(writer.callTimeouts))"
+        )
         applier.forget(pid: record.pid)
-        AXKernel.retireLane(for: record.pid)
+        ApplicationLane.retire(pid: record.pid)
     }
 
     mutating func frameApplierSchedulingContracts() {
@@ -344,10 +352,10 @@ extension SelfTest {
 
         let pid: pid_t = 401
         let laneGate = DispatchSemaphore(value: 0)
-        AXKernel.lane(for: pid).async { laneGate.wait() }
+        ApplicationLane.of(pid: pid).async { laneGate.wait() }
         let callsLock = NSLock()
         var calls: [(WindowId, Box)] = []
-        let latestApplier = FrameApplier { item, frame, _, _, _ in
+        let latestApplier = FrameApplier(writer: ScriptedWriter()) { item, frame, _, _, _ in
             callsLock.lock(); calls.append((item.windowID, frame)); callsLock.unlock()
             return true
         }
@@ -362,19 +370,19 @@ extension SelfTest {
         check(latestCalls.map(\.0) == [left.windowID, right.windowID], "same-PID drain is ordered and coalesces superseded targets")
         check(latestCalls.last?.1.x == 500, "latest target, never the superseded frame, is published")
         latestApplier.forget(pid: pid)
-        AXKernel.retireLane(for: pid)
+        ApplicationLane.retire(pid: pid)
 
         let burstPID: pid_t = 403
         let burstGate = DispatchSemaphore(value: 0)
         let burstDone = DispatchSemaphore(value: 0)
-        AXKernel.lane(for: burstPID).async { burstGate.wait() }
+        ApplicationLane.of(pid: burstPID).async { burstGate.wait() }
         let burstRecords = (0..<3).map { record(WindowId(4_010 + $0), pid: burstPID, x: Double($0 * 200)) }
         let burstLock = NSLock()
         var burstCalls: [WindowId] = []
         var burstFrames: [WindowId: Box] = [:]
         var generation = 0
         var burstApplier: FrameApplier!
-        burstApplier = FrameApplier { item, frame, _, _, _ in
+        burstApplier = FrameApplier(writer: ScriptedWriter()) { item, frame, _, _, _ in
             burstLock.lock()
             burstCalls.append(item.windowID)
             burstFrames[item.windowID] = frame
@@ -408,7 +416,7 @@ extension SelfTest {
         check(Set(observedBurst.prefix(3)).count == 3,
               "continuous pan: all same-app windows advance in the first drain, not only after the burst (calls=\(observedBurst))")
         burstApplier.forget(pid: burstPID)
-        AXKernel.retireLane(for: burstPID)
+        ApplicationLane.retire(pid: burstPID)
         burstApplier = nil
 
         for direction in [-1, 1] {
@@ -416,14 +424,14 @@ extension SelfTest {
                 let overlapPID: pid_t = 404
                 let gate = DispatchSemaphore(value: 0)
                 let done = DispatchSemaphore(value: 0)
-                AXKernel.lane(for: overlapPID).async { gate.wait() }
+                ApplicationLane.of(pid: overlapPID).async { gate.wait() }
                 let pair = [record(4_020, pid: overlapPID, x: 0), record(4_021, pid: overlapPID, x: 108)]
                 var physical = Dictionary(uniqueKeysWithValues: pair.map { ($0.windowID, $0.frame) })
                 var overlaps = 0
                 var writes = 0
                 var mover: FrameApplier!
                 let distance = Double(direction * 40)
-                mover = FrameApplier { item, frame, _, _, _ in
+                mover = FrameApplier(writer: ScriptedWriter()) { item, frame, _, _, _ in
                     physical[item.windowID] = frame
                     writes += 1
                     if physical[pair[0].windowID]!.overlaps(physical[pair[1].windowID]!) { overlaps += 1 }
@@ -450,7 +458,7 @@ extension SelfTest {
                 check(overlaps == 0,
                       "pan writes never overlap adjacent windows (direction=\(direction), retarget=\(retarget), overlaps=\(overlaps))")
                 mover.forget(pid: overlapPID)
-                AXKernel.retireLane(for: overlapPID)
+                ApplicationLane.retire(pid: overlapPID)
                 mover = nil
             }
         }
@@ -458,11 +466,11 @@ extension SelfTest {
         let retiredPID: pid_t = 405
         let retiredGate = DispatchSemaphore(value: 0)
         let retiredDone = DispatchSemaphore(value: 0)
-        AXKernel.lane(for: retiredPID).async { retiredGate.wait() }
+        ApplicationLane.of(pid: retiredPID).async { retiredGate.wait() }
         let retiring = [record(4_030, pid: retiredPID, x: 0), record(4_031, pid: retiredPID, x: 108)]
         var retiredWrites: [Double] = []
         var retiringApplier: FrameApplier!
-        retiringApplier = FrameApplier { item, frame, _, _, _ in
+        retiringApplier = FrameApplier(writer: ScriptedWriter()) { item, frame, _, _, _ in
             if item.windowID == retiring[0].windowID {
                 retiringApplier.enqueue(retiring[1], frame: Box(x: 200, y: 0, width: 100, height: 100), verifiable: false)
                 retiringApplier.cancelPending(windowIDs: [retiring[1].windowID])
@@ -481,15 +489,15 @@ extension SelfTest {
         retiringApplier.flushAndWait()
         check(retirementFinished && retiredWrites == [300], "coherent pan batch never writes a retired context's snapshot")
         retiringApplier.forget(pid: retiredPID)
-        AXKernel.retireLane(for: retiredPID)
+        ApplicationLane.retire(pid: retiredPID)
         retiringApplier = nil
 
         let forgottenPID: pid_t = 402
         let forgottenGate = DispatchSemaphore(value: 0)
-        AXKernel.lane(for: forgottenPID).async { forgottenGate.wait() }
+        ApplicationLane.of(pid: forgottenPID).async { forgottenGate.wait() }
         let forgottenLock = NSLock()
         var forgottenCalls = 0
-        let forgottenApplier = FrameApplier { _, _, _, _, _ in
+        let forgottenApplier = FrameApplier(writer: ScriptedWriter()) { _, _, _, _, _ in
             forgottenLock.lock(); forgottenCalls += 1; forgottenLock.unlock()
             return true
         }
@@ -502,11 +510,11 @@ extension SelfTest {
         check(callsAfterForget == 0, "window teardown removes queued targets before the PID exits")
         check(!forgottenApplier.hasPendingWork, "window teardown clears publication caches")
         forgottenApplier.forget(pid: forgottenPID)
-        AXKernel.retireLane(for: forgottenPID)
+        ApplicationLane.retire(pid: forgottenPID)
 
         let entered = DispatchSemaphore(value: 0)
         let release = DispatchSemaphore(value: 0)
-        let parallelApplier = FrameApplier { _, _, _, _, _ in
+        let parallelApplier = FrameApplier(writer: ScriptedWriter()) { _, _, _, _, _ in
             entered.signal()
             release.wait()
             return true
@@ -519,18 +527,18 @@ extension SelfTest {
         release.signal(); release.signal()
         parallelApplier.flushAndWait()
         parallelApplier.forget(pid: 411); parallelApplier.forget(pid: 412)
-        AXKernel.retireLane(for: 411); AXKernel.retireLane(for: 412)
+        ApplicationLane.retire(pid: 411); ApplicationLane.retire(pid: 412)
 
         let retryPID: pid_t = 421
         let retryGate = DispatchSemaphore(value: 0)
-        AXKernel.lane(for: retryPID).async { retryGate.wait() }
+        ApplicationLane.of(pid: retryPID).async { retryGate.wait() }
         let retryLock = NSLock()
         var attempts: [WindowId: Int] = [:]
         var quickRetryObserved = false
         var slowAttemptsAtQuickRetry: Int?
         let slowID: WindowId = 4_301
         let quickID: WindowId = 4_302
-        let retryApplier = FrameApplier { item, _, _, _, _ in
+        let retryApplier = FrameApplier(writer: ScriptedWriter()) { item, _, _, _, _ in
             retryLock.lock()
             attempts[item.windowID, default: 0] += 1
             let count = attempts[item.windowID, default: 0]
@@ -559,7 +567,7 @@ extension SelfTest {
             "a first retry is not promoted behind another window's recovery cadence"
         )
         retryApplier.forget(pid: retryPID)
-        AXKernel.retireLane(for: retryPID)
+        ApplicationLane.retire(pid: retryPID)
     }
 
     mutating func frameVerificationContracts() {
@@ -593,11 +601,12 @@ extension SelfTest {
         let enforced = Box(x: 10, y: 10, width: 400, height: 100)
         let callsLock = NSLock()
         var calls = 0
-        let applier = FrameApplier { _, _, _, _, _ in
+        let writer = ScriptedWriter()
+        let applier = FrameApplier(writer: writer) { _, _, _, _, _ in
             callsLock.lock(); calls += 1; callsLock.unlock()
             return true
         }
-        applier.probeFrames = { [enforced] ids in
+        writer.frames = { [enforced] ids in
             ids.reduce(into: [WindowId: Box]()) { result, id in result[id] = enforced }
         }
         let mismatchesLock = NSLock()
@@ -650,7 +659,7 @@ extension SelfTest {
             "verification: an accepted constraint skips the identical frame and retries a different one"
         )
         applier.forget(pid: pid)
-        AXKernel.retireLane(for: pid)
+        ApplicationLane.retire(pid: pid)
 
         check(
             Engine.mismatchRewriteForcesSize(
@@ -668,18 +677,18 @@ extension SelfTest {
         )
         var wroteSizeAttribute = false
         var wrotePositionAttribute = false
-        var forcedOrder: [CFString] = []
+        var forcedOrder: [WriteAttribute] = []
         _ = FrameApplier.applyNow(
             record(id, pid: pid),
             wanted,
             previous: wanted,
             positionFirst: true,
             forceSize: true,
-            setAttribute: { _, attribute, _ in
-                if attribute == (kAXSizeAttribute as CFString) { wroteSizeAttribute = true }
-                if attribute == (kAXPositionAttribute as CFString) { wrotePositionAttribute = true }
+            setAttribute: { attribute, _ in
+                if attribute == .size { wroteSizeAttribute = true }
+                if attribute == .position { wrotePositionAttribute = true }
                 forcedOrder.append(attribute)
-                return .success
+                return true
             }
         )
         check(
@@ -687,7 +696,7 @@ extension SelfTest {
             "verification: a forced rewrite writes kAXSize even when the reference matches the target"
         )
         check(
-            forcedOrder == [kAXPositionAttribute as CFString, kAXSizeAttribute as CFString],
+            forcedOrder == [.position, .size],
             "verification: a rewrite flagged position first moves the window before it writes the size, so AppKit fits it to the display it landed on"
         )
         wroteSizeAttribute = false
@@ -695,9 +704,9 @@ extension SelfTest {
             record(id, pid: pid),
             wanted,
             previous: wanted,
-            setAttribute: { _, attribute, _ in
-                if attribute == (kAXSizeAttribute as CFString) { wroteSizeAttribute = true }
-                return .success
+            setAttribute: { attribute, _ in
+                if attribute == .size { wroteSizeAttribute = true }
+                return true
             }
         )
         check(
@@ -707,7 +716,7 @@ extension SelfTest {
         let forcedFlagsLock = NSLock()
         var forcedFlags: [Bool] = []
         let forcedPid: pid_t = 442
-        let forcedApplier = FrameApplier { _, _, _, _, forced in
+        let forcedApplier = FrameApplier(writer: ScriptedWriter()) { _, _, _, _, forced in
             forcedFlagsLock.lock(); forcedFlags.append(forced); forcedFlagsLock.unlock()
             return true
         }
@@ -719,19 +728,28 @@ extension SelfTest {
             "verification: enqueued force-size rewrites reach the AX write boundary flagged"
         )
         forcedApplier.forget(pid: forcedPid)
-        AXKernel.retireLane(for: forcedPid)
+        ApplicationLane.retire(pid: forcedPid)
 
         let repeatedPid: pid_t = 444
         let repeatedID: WindowId = 4_404
         let repeatedFlagsLock = NSLock()
         var repeatedFlags: [(forced: Bool, positionFirst: Bool)] = []
-        let repeatedApplier = FrameApplier { _, _, _, positionFirst, forced in
+        let repeatedApplier = FrameApplier(writer: ScriptedWriter()) { _, _, _, positionFirst, forced in
             repeatedFlagsLock.lock(); repeatedFlags.append((forced, positionFirst)); repeatedFlagsLock.unlock()
             return true
         }
         let repeatedRecord = record(repeatedID, pid: repeatedPid)
+        // The lane is held, so the first write waits in `desired` until the second has superseded it.
+        let repeatedHeld = DispatchSemaphore(value: 0)
+        let repeatedGo = DispatchSemaphore(value: 0)
+        ApplicationLane.of(pid: repeatedPid).async {
+            repeatedHeld.signal()
+            _ = repeatedGo.wait(timeout: .now() + 5)
+        }
+        check(repeatedHeld.wait(timeout: .now() + 2) == .success, "verification: the lane is held for the pair")
         repeatedApplier.enqueue(repeatedRecord, frame: wanted, forceSize: true, positionFirst: true)
         repeatedApplier.enqueue(repeatedRecord, frame: wanted)
+        repeatedGo.signal()
         repeatedApplier.flushAndWait()
         repeatedFlagsLock.lock(); let repeated = repeatedFlags; repeatedFlagsLock.unlock()
         check(
@@ -739,7 +757,7 @@ extension SelfTest {
             "verification: a later write of the same frame waiting in the lane keeps the forced size and its order (\(repeated.count) writes)"
         )
         repeatedApplier.forget(pid: repeatedPid)
-        AXKernel.retireLane(for: repeatedPid)
+        ApplicationLane.retire(pid: repeatedPid)
 
         // The lane takes both writes, then holds on the first: the second write of `handed` that
         // follows cancels the first before the lane checks it. The one that supersedes it writes
@@ -751,7 +769,7 @@ extension SelfTest {
         let laneGo = DispatchSemaphore(value: 0)
         let handedLock = NSLock()
         var handedFlags: [(forced: Bool, positionFirst: Bool)] = []
-        let handedApplier = FrameApplier { _, frame, _, positionFirst, forced in
+        let handedApplier = FrameApplier(writer: ScriptedWriter()) { _, frame, _, positionFirst, forced in
             if frame == holderFrame {
                 laneHeld.signal()
                 _ = laneGo.wait(timeout: .now() + 5)
@@ -775,7 +793,7 @@ extension SelfTest {
             "verification: a write superseded after the lane took it hands its forced size and order to the write that supersedes it (lane held: \(held), \(handedWrites.count) writes)"
         )
         handedApplier.forget(pid: handedPid)
-        AXKernel.retireLane(for: handedPid)
+        ApplicationLane.retire(pid: handedPid)
 
         let glidingPid: pid_t = 445
         let glidingID: WindowId = 4_405
@@ -783,7 +801,7 @@ extension SelfTest {
         var glideFrames: [(x: Double, forced: Bool, positionFirst: Bool)] = []
         let laneBusy = DispatchSemaphore(value: 0)
         let laneRelease = DispatchSemaphore(value: 0)
-        let glidingApplier = FrameApplier { _, frame, _, positionFirst, forced in
+        let glidingApplier = FrameApplier(writer: ScriptedWriter()) { _, frame, _, positionFirst, forced in
             if frame.x == 10 {
                 laneBusy.signal()
                 laneRelease.wait()
@@ -805,18 +823,19 @@ extension SelfTest {
             "verification: a glide frame superseded before its forced size was written passes the size on to the newest frame (\(glided.map { Int($0.x) }))"
         )
         glidingApplier.forget(pid: glidingPid)
-        AXKernel.retireLane(for: glidingPid)
+        ApplicationLane.retire(pid: glidingPid)
 
         let stalePid: pid_t = 443
         let staleID: WindowId = 4_403
         let staleEntered = DispatchSemaphore(value: 0)
         let staleRelease = DispatchSemaphore(value: 0)
-        let staleApplier = FrameApplier { _, _, _, _, _ in
+        let staleWriter = ScriptedWriter()
+        let staleApplier = FrameApplier(writer: staleWriter) { _, _, _, _, _ in
             staleEntered.signal()
             staleRelease.wait()
             return true
         }
-        staleApplier.probeFrames = { _ in
+        staleWriter.frames = { _ in
             [staleID: Box(x: 10, y: 10, width: 100, height: 71)]
         }
         let staleReportLock = NSLock()
@@ -846,7 +865,7 @@ extension SelfTest {
         )
         staleApplier.flushAndWait()
         staleApplier.forget(pid: stalePid)
-        AXKernel.retireLane(for: stalePid)
+        ApplicationLane.retire(pid: stalePid)
 
         check(
             WindowChangeInterpreter.shouldScheduleReassert(
@@ -878,6 +897,119 @@ extension SelfTest {
             ),
             "reassert: unassigned windows have no model target"
         )
+    }
+
+    /// A frame write names the timeout its calls run under and gives the default back afterwards,
+    /// for a publication and for a glide's frame alike.
+    mutating func aWriteRunsUnderItsCallTimeout() {
+        let pid: pid_t = 998_970
+        let id: WindowId = 998_971
+        let element = AXUIElementCreateSystemWide()
+        let record = WindowRecord(
+            windowID: id, pid: pid, element: element, appElement: element,
+            ownerName: "call timeout fixture", title: "", classification: .tiled,
+            frame: Box(x: 0, y: 0, width: 400, height: 300)
+        )
+        let writer = ScriptedWriter()
+        let lock = NSLock()
+        var timeoutsAtWrite: [Double] = []
+        writer.write = { _, written, _ in
+            guard written.windowID == id else { return true }
+            lock.lock()
+            timeoutsAtWrite.append(writer.callTimeouts.last!.1)
+            lock.unlock()
+            return true
+        }
+        let applier = FrameApplier(writer: writer)
+        defer {
+            applier.forget(pid: pid)
+            ApplicationLane.retire(pid: pid)
+        }
+        // A publication of a new size is two calls, the size and the position; a glide's frame that
+        // keeps its size is one.
+        let twoCalls = Double(InteractionLatencyPolicy.frameCallTimeout(callCount: 2))
+        let oneCall = Double(InteractionLatencyPolicy.frameCallTimeout(callCount: 1))
+        let defaultTimeout = Double(InteractionLatencyPolicy.axMessagingTimeoutSeconds)
+
+        applier.enqueue(record, frame: Box(x: 40, y: 40, width: 500, height: 400))
+        Self.pumpRunLoop { !applier.hasPendingWork }
+        ApplicationLane.of(pid: pid).sync {}
+        lock.lock()
+        let publicationWrites = timeoutsAtWrite
+        lock.unlock()
+        check(
+            writer.callTimeouts.map(\.1) == [twoCalls, defaultTimeout],
+            "write timeout: a publication writes under its calls' shared timeout and gives the default back; set=\(Self.shown(writer.callTimeouts))"
+        )
+        check(
+            publicationWrites == [twoCalls, twoCalls],
+            "write timeout: the size and the position are each written while that timeout is set; at write=\(Self.shown(publicationWrites.map { (id, $0) }))"
+        )
+
+        applier.stream(record, frame: Box(x: 80, y: 40, width: 500, height: 400))
+        Self.pumpRunLoop { writer.callTimeouts.count == 4 }
+        ApplicationLane.of(pid: pid).sync {}
+        lock.lock()
+        let glideWrites = timeoutsAtWrite.dropFirst(publicationWrites.count)
+        lock.unlock()
+        check(
+            writer.callTimeouts.map(\.1) == [twoCalls, defaultTimeout, oneCall, defaultTimeout],
+            "write timeout: a glide's frame writes under its one call's timeout and gives the default back; set=\(Self.shown(writer.callTimeouts))"
+        )
+        check(
+            Array(glideWrites) == [oneCall],
+            "write timeout: a glide's frame is moved while its call timeout is set; at write=\(Self.shown(Array(glideWrites).map { (id, $0) }))"
+        )
+    }
+
+    /// A retired lane lets what it queued finish and takes no more work; the next ask makes a new one.
+    mutating func aRetiredLaneTakesNoMoreWork() {
+        let pid: pid_t = 998_980
+        let lane = ApplicationLane.of(pid: pid)
+        let queued = DispatchSemaphore(value: 0)
+        lane.async { queued.signal() }
+        ApplicationLane.retire(pid: pid)
+        check(queued.wait(timeout: .now() + 2) == .success, "retired lane: what it had queued still runs")
+
+        // A block the lane accepted would run before the barrier; one it refused never runs.
+        let lock = NSLock()
+        var lateRuns = 0
+        lane.async {
+            lock.lock()
+            lateRuns += 1
+            lock.unlock()
+        }
+        lane.asyncAfter(deadline: .now(), execute: DispatchWorkItem {
+            lock.lock()
+            lateRuns += 1
+            lock.unlock()
+        })
+        lane.sync {}
+        lock.lock()
+        let refused = lateRuns
+        lock.unlock()
+        check(refused == 0, "retired lane: work queued after the retire never runs")
+
+        let next = ApplicationLane.of(pid: pid)
+        check(next !== lane, "retired lane: the next ask makes a new lane")
+        next.async {
+            lock.lock()
+            lateRuns += 1
+            lock.unlock()
+        }
+        next.sync {}
+        lock.lock()
+        let taken = lateRuns
+        lock.unlock()
+        check(taken == 1, "retired lane: the new lane takes work")
+        ApplicationLane.retire(pid: pid)
+        #if DEBUG
+        check(!ApplicationLane.isLive(pid: pid), "retired lane: retiring the new lane empties the registry")
+        #endif
+    }
+
+    private static func shown(_ timeouts: [(WindowId, Double)]) -> String {
+        timeouts.map { "\($0.0):\($0.1)" }.joined(separator: " ")
     }
 
     mutating func observerRegistrationBackoffRules() {
@@ -980,15 +1112,15 @@ extension SelfTest {
             "the healthy-write floor covers measured multi-window write tails (5–8 ms)"
         )
         check(
-            AXKernel.lane(for: 101) === AXKernel.lane(for: 101),
+            ApplicationLane.of(pid: 101) === ApplicationLane.of(pid: 101),
             "AX lanes serialize calls to the same application"
         )
         check(
-            AXKernel.lane(for: 101) !== AXKernel.lane(for: 202),
+            ApplicationLane.of(pid: 101) !== ApplicationLane.of(pid: 202),
             "AX lanes let independent applications publish concurrently"
         )
-        AXKernel.retireLane(for: 101)
-        AXKernel.retireLane(for: 202)
+        ApplicationLane.retire(pid: 101)
+        ApplicationLane.retire(pid: 202)
 
         check(InteractionLatencyPolicy.frameRetryDelay(count: 1) == 0.02, "retry: fast lane for the first attempts")
         check(InteractionLatencyPolicy.frameRetryDelay(count: 3) == 0.02, "retry: fast lane up to the drain limit")

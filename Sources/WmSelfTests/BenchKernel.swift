@@ -42,7 +42,7 @@ public final class BenchKernel {
         // The fixture's pid does not exist: without this the applier would spend
         // ~1 ms per write in bootstrap_look_up2 on the ax lane, and that noise
         // would reach the main thread's timings through the applier's locks.
-        engine.applier.onWrite = { _, _, _ in true }
+        SelfTest.scriptedWriter(of: engine).write = { _, _, _ in true }
 
         let tiledA: Int
         let floatingA: Int

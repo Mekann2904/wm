@@ -129,7 +129,7 @@ extension SelfTest {
             frame: Box(x: 0, y: 0, width: 1000, height: 800)
         )
         let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
-        engine.applier.onWrite = { _, _, _ in true }
+        SelfTest.scriptedWriter(of: engine).write = { _, _, _ in true }
         engine.store.activeWorkspace(for: monitor.id)!.state = WorkspaceState(columns: [[WindowId(771_010)]])
         let host = PluginHostHandle(engine: engine, owner: "caps-overlay")
         let frame = Box(x: 10, y: 20, width: 300, height: 200)

@@ -296,7 +296,7 @@ public final class WindowObserver {
         AXKernel.applyMessagingTimeout(appElement)
         appObservedKinds[pid] = nil
         pendingAppPids.insert(pid)
-        AXKernel.lane(for: pid).async { [weak self] in
+        ApplicationLane.of(pid: pid).async { [weak self] in
             var succeeded: Set<String> = []
             var failures = 0
             for name in WindowObserver.appNotificationNames {
@@ -329,7 +329,7 @@ public final class WindowObserver {
             destroyTimersLock.unlock()
         }
         onAppTerminated?(pid)
-        AXKernel.retireLane(for: pid)
+        ApplicationLane.retire(pid: pid)
         guard let observer = observers.removeValue(forKey: pid) else { return }
         WindowObserver.unregister(observer)
         let loop = WindowObserver.axRunLoop
@@ -422,7 +422,7 @@ public final class WindowObserver {
             let refcon = UnsafeMutableRawPointer(bitPattern: Int(id))
             pendingWindowIds.insert(id)
             observedPidWindows[record.pid, default: []].insert(id)
-            AXKernel.lane(for: record.pid).async { [weak self] in
+            ApplicationLane.of(pid: record.pid).async { [weak self] in
                 var succeeded: Set<String> = []
                 for name in missing {
                     if AXObserverAddNotification(observer, record.element, name as CFString, refcon) == .success {
@@ -458,7 +458,7 @@ public final class WindowObserver {
             !missing.isEmpty
         else { return }
         pendingAppPids.insert(pid)
-        AXKernel.lane(for: pid).async { [weak self] in
+        ApplicationLane.of(pid: pid).async { [weak self] in
             var succeeded: Set<String> = []
             var failures = 0
             for name in missing {

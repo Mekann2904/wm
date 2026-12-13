@@ -9,81 +9,6 @@ let kAXFullScreenAttribute = "AXFullScreen" as CFString
 extension AXKernel {
     public static let queue = DispatchQueue(label: "wm.ax-coordination")
 
-    package final class ApplicationLane {
-        let pid: pid_t
-        private let dispatchQueue: DispatchQueue
-        private let lifecycleLock = NSLock()
-        private var acceptingWork = true
-
-        init(pid: pid_t) {
-            self.pid = pid
-            dispatchQueue = DispatchQueue(
-                label: "wm.ax.pid-\(pid)",
-                qos: .userInteractive
-            )
-        }
-
-        package func async(_ work: @escaping () -> Void) {
-            lifecycleLock.lock()
-            if acceptingWork { dispatchQueue.async(execute: work) }
-            lifecycleLock.unlock()
-        }
-
-        func asyncAfter(deadline: DispatchTime, execute workItem: DispatchWorkItem) {
-            lifecycleLock.lock()
-            if acceptingWork {
-                dispatchQueue.asyncAfter(deadline: deadline, execute: workItem)
-            } else {
-                workItem.cancel()
-            }
-            lifecycleLock.unlock()
-        }
-
-        package func sync(_ work: () -> Void) {
-            dispatchQueue.sync(execute: work)
-        }
-
-        func closeAndWait() {
-            lifecycleLock.lock()
-            acceptingWork = false
-            lifecycleLock.unlock()
-            dispatchQueue.sync {}
-        }
-    }
-
-    private static let applicationLanesLock = NSLock()
-    private static var applicationLanes: [pid_t: ApplicationLane] = [:]
-    #if DEBUG
-    package static func hasLiveLane(for pid: pid_t) -> Bool {
-        applicationLanesLock.lock()
-        defer { applicationLanesLock.unlock() }
-        return applicationLanes[pid] != nil
-    }
-    #endif
-
-    package static func lane(for pid: pid_t) -> ApplicationLane {
-        applicationLanesLock.lock()
-        defer { applicationLanesLock.unlock() }
-        if let existing = applicationLanes[pid] { return existing }
-        let created = ApplicationLane(pid: pid)
-        applicationLanes[pid] = created
-        return created
-    }
-
-    package static func retireLane(for pid: pid_t) {
-        applicationLanesLock.lock()
-        let lane = applicationLanes[pid]
-        applicationLanesLock.unlock()
-        guard let lane else { return }
-
-        lane.closeAndWait()
-        applicationLanesLock.lock()
-        if applicationLanes[pid] === lane {
-            applicationLanes[pid] = nil
-        }
-        applicationLanesLock.unlock()
-    }
-
     static func windowID(_ element: AXUIElement) -> WindowId? {
         windowID(of: element)
     }
@@ -356,7 +281,7 @@ public enum FocusController {
                     focusLock.unlock()
                     return
                 }
-                AXKernel.lane(for: pending.record.pid).async {
+                ApplicationLane.of(pid: pending.record.pid).async {
                     focusLock.lock()
                     let current = focusGeneration == pending.generation
                     if current { focusTarget = nil }

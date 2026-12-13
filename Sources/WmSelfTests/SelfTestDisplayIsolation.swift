@@ -93,7 +93,7 @@ extension SelfTest {
         let platform = ScriptedPlatform()
         platform.monitorList = monitors ?? [isolatedDisplay(901, x: 100_000)]
         let engine = Engine(
-            ports: KernelPorts(platform: platform), config: config, clock: clock, uptime: uptime,
+            ports: KernelPorts(platform: platform, writer: ScriptedWriter()), config: config, clock: clock, uptime: uptime,
             deadlines: deadlines, wallpaperCache: wallpaperCache
         )
         platform.listKnownWindows(of: engine, through: windowList)
@@ -113,7 +113,7 @@ extension SelfTest {
         platform.monitorList = monitors ?? [isolatedDisplay(901, x: 100_000)]
         let delegate = DaemonDelegate(
             load: load, configPath: configPath, plugins: plugins,
-            ports: KernelPorts(platform: platform), monitors: platform.monitorList)
+            ports: KernelPorts(platform: platform, writer: ScriptedWriter()), monitors: platform.monitorList)
         platform.listKnownWindows(of: delegate.engine, through: fixtureWindowList)
         return delegate
     }
@@ -159,7 +159,7 @@ extension SelfTest {
         let record = Self.isolatedRecord(993_710, on: b, space: 8)
         engine.catalog.register(record)
         engine.store.activeWorkspace(for: b.id)!.state.columns = [[record.windowID]]
-        let lane = AXKernel.lane(for: record.pid)
+        let lane = ApplicationLane.of(pid: record.pid)
         let entered = DispatchSemaphore(value: 0)
         let release = DispatchSemaphore(value: 0)
         lane.async { entered.signal(); release.wait() }

@@ -1348,7 +1348,7 @@ extension SelfTest {
 
         for closed in [failing, recovering] {
             engine.applier.forget(window: closed.windowID)
-            AXKernel.retireLane(for: closed.pid)
+            ApplicationLane.retire(pid: closed.pid)
         }
     }
 
@@ -1625,7 +1625,7 @@ extension SelfTest {
         Self.scriptedPlatform(of: engine).pointer = { Point(x: monitor.frame.x + 200, y: 200) }
         defer {
             FocusController.cancelPendingFocus()
-            AXKernel.retireLane(for: 993_001)
+            ApplicationLane.retire(pid: 993_001)
         }
         let element = AXUIElementCreateApplication(993_001)
         func windowRecord(_ id: WindowId, title: String) -> WindowRecord {
@@ -1740,8 +1740,8 @@ extension SelfTest {
         let freshPID: pid_t = 993_202
         defer {
             FocusController.cancelPendingFocus()
-            AXKernel.retireLane(for: deadPID)
-            AXKernel.retireLane(for: freshPID)
+            ApplicationLane.retire(pid: deadPID)
+            ApplicationLane.retire(pid: freshPID)
         }
         let element = AXUIElementCreateSystemWide()
         func windowRecord(
@@ -1948,8 +1948,8 @@ extension SelfTest {
         let newcomerPID: pid_t = 993_602
         defer {
             FocusController.cancelPendingFocus()
-            AXKernel.retireLane(for: deadPID)
-            AXKernel.retireLane(for: newcomerPID)
+            ApplicationLane.retire(pid: deadPID)
+            ApplicationLane.retire(pid: newcomerPID)
         }
         let dead = WindowRecord(
             windowID: id, pid: deadPID, element: element, appElement: element,
@@ -2286,7 +2286,8 @@ extension SelfTest {
         engine.stateWriter = StateWriter { _ in true }
         let writeLock = NSLock()
         var writes: [WindowId: Int] = [:]
-        engine.applier.onWrite = { id, _, _ in
+        SelfTest.scriptedWriter(of: engine).write = { _, record, _ in
+            let id = record.windowID
             writeLock.lock()
             writes[id, default: 0] += 1
             writeLock.unlock()

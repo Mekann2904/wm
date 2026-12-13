@@ -1345,16 +1345,16 @@ func panelSpuriousDestroyKeepsTheLiveWindow(_ test: inout SelfTest) {
         defer { lock.unlock() }
         return writes
     }
-    fixture.onWrite = { window, _, _ in
+    fixture.onWrite = { _, record, _ in
         lock.lock()
         defer { lock.unlock() }
-        writes.append(window)
+        writes.append(record.windowID)
         return true
     }
     fixture.probeFrames = { _ in [:] }
     defer {
         fixture.onWrite = nil
-        fixture.probeFrames = SelfTest.liveWindowServerFrames
+        fixture.probeFrames = nil
         fixture.forgetWrites(pid: pid)
         SelfTest.retireFocusLane(for: pid)
     }

@@ -6,7 +6,7 @@ import WmCore
 package final class Engine {
     public let catalog: WindowCatalog
     public let observer = WindowObserver()
-    public let applier = FrameApplier()
+    public let applier: FrameApplier
     public let store: WorkspaceStore
     package var activeSpaceID: Int?
     package var spaceOfDisplay: [MonitorId: Int] = [:] {
@@ -281,7 +281,8 @@ package final class Engine {
     public convenience init(config: Config, monitors: [MonitorInfo]? = nil,
                             clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent) {
         self.init(
-            ports: KernelPorts(platform: DarwinPlatform()), config: config, monitors: monitors,
+            ports: KernelPorts(platform: DarwinPlatform(), writer: DarwinWindowWriter()),
+            config: config, monitors: monitors,
             clock: clock)
     }
 
@@ -294,6 +295,7 @@ package final class Engine {
          wallpaperCache: WallpaperCache = WallpaperCache()) {
         let platform = ports.platform
         self.platform = platform
+        applier = FrameApplier(writer: ports.writer)
         self.clock = clock
         self.uptime = uptime
         self.deadlines = deadlines

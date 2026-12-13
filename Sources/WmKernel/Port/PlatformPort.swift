@@ -131,8 +131,10 @@ package protocol PlatformPort: AnyObject {
 /// What a caller hands the kernel: the ports it asks.
 package struct KernelPorts {
     package let platform: any PlatformPort
+    package let writer: any WindowWriter
 
-    package init(platform: any PlatformPort) {
+    package init(platform: any PlatformPort, writer: any WindowWriter) {
         self.platform = platform
+        self.writer = writer
     }
 }

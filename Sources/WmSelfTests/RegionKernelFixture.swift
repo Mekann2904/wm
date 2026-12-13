@@ -327,16 +327,17 @@ public final class RegionKernelFixture {
         set { SelfTest.scriptedPlatform(of: engine).pointer = newValue }
     }
 
-    /// What answers each frame write before it is made; false refuses it.
-    public var onWrite: ((WindowId, CFString, Box) -> Bool)? {
-        get { engine.applier.onWrite }
-        set { engine.applier.onWrite = newValue }
+    /// What answers each frame write: the attribute, the window's record and the frame written;
+    /// false refuses it. nil refuses every write, as no application owns a fixture window.
+    public var onWrite: ((WriteAttribute, WindowRecord, Box) -> Bool)? {
+        get { SelfTest.scriptedWriter(of: engine).write }
+        set { SelfTest.scriptedWriter(of: engine).write = newValue ?? { _, _, _ in false } }
     }
 
-    /// What answers when the applier reads a frame back; nil leaves the window server's read.
+    /// What answers when a written frame is read back; nil lists none.
     public var probeFrames: ((Set<WindowId>) -> [WindowId: Box])? {
-        get { engine.applier.probeFrames }
-        set { engine.applier.probeFrames = newValue ?? AXKernel.windowServerFrames }
+        get { SelfTest.scriptedWriter(of: engine).frames }
+        set { SelfTest.scriptedWriter(of: engine).frames = newValue ?? { _ in [:] } }
     }
 
     /// Forgets every frame write the kernel queued for the process `pid`.
@@ -538,7 +539,7 @@ public final class RegionKernelFixture {
 extension SelfTest {
     /// Retires the lane of process `pid`, as its last window leaving does.
     public static func retireFocusLane(for pid: pid_t) {
-        AXKernel.retireLane(for: pid)
+        ApplicationLane.retire(pid: pid)
     }
 
     /// Cancels a focus the kernel asked for and not yet reported, as a click does.

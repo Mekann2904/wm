@@ -204,7 +204,7 @@ extension SelfTest {
     ) -> (engine: Engine, monitor: MonitorInfo, workspace: Workspace, records: [WindowRecord]) {
         let monitor = Self.isolatedDisplay(id, x: x)
         let engine = Self.engineFixture(monitors: [monitor])
-        engine.applier.onWrite = { _, _, _ in true }
+        SelfTest.scriptedWriter(of: engine).write = { _, _, _ in true }
         var records: [WindowRecord] = []
         for window in windows {
             let record = Self.isolatedRecord(window, on: monitor, space: 0)
@@ -341,8 +341,8 @@ extension SelfTest {
         let area = engine.tilingArea(for: monitor)
         let kept = workspace.state
         let refused = fixture.records[1]
-        AXKernel.lane(for: refused.pid).sync {}
-        engine.applier.onWrite = { id, _, _ in id != refused.windowID }
+        ApplicationLane.of(pid: refused.pid).sync {}
+        SelfTest.scriptedWriter(of: engine).write = { _, record, _ in record.windowID != refused.windowID }
         defer { engine.applier.forget(pid: refused.pid) }
         refused.writeFailures = FrameApplier.FailurePolicy.consecutiveFailureLimit - 1
         check(
@@ -364,7 +364,7 @@ extension SelfTest {
         for _ in 0..<FrameApplier.FailurePolicy.consecutiveFailureLimit {
             engine.applier.onWriteResults?([], [refused])
         }
-        AXKernel.lane(for: refused.pid).sync {}
+        ApplicationLane.of(pid: refused.pid).sync {}
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
 
         check(
@@ -395,7 +395,7 @@ extension SelfTest {
         let monitor = Self.isolatedDisplay(962, x: 962_000)
         let other = Self.isolatedDisplay(963, x: 963_000)
         let engine = Self.engineFixture(monitors: [monitor, other])
-        engine.applier.onWrite = { _, _, _ in true }
+        SelfTest.scriptedWriter(of: engine).write = { _, _, _ in true }
         let first = Self.isolatedRecord(962_001, on: monitor, space: 0)
         first.offScreen = false
         engine.catalog.register(first)
@@ -563,7 +563,7 @@ extension SelfTest {
     mutating func switchingIntoAnOffWorkspaceAnchorsOnOneOfItsFloats() {
         let monitor = Self.isolatedDisplay(966, x: 966_000)
         let engine = Self.engineFixture(monitors: [monitor])
-        engine.applier.onWrite = { _, _, _ in true }
+        SelfTest.scriptedWriter(of: engine).write = { _, _, _ in true }
         _ = engine.store.ensureWorkspace(id: 2, for: monitor.id)
         let first = Self.isolatedRecord(966_001, on: monitor, space: 0)
         first.offScreen = false
@@ -921,7 +921,7 @@ extension SelfTest {
         let delegate = Self.isolatedDaemon(load: ConfigLoad(), configPath: "", monitors: [monitor])
         let engine = delegate.engine
         engine.stateWriter = StateWriter { _ in true }
-        engine.applier.onWrite = { _, _, _ in true }
+        SelfTest.scriptedWriter(of: engine).write = { _, _, _ in true }
         Self.scriptedPlatform(of: engine).pointer = { Point(x: monitor.frame.x + 500, y: 400) }
         guard let workspace = engine.store.activeWorkspace(for: monitor.id) else { return }
         workspace.state = WorkspaceState(
@@ -1026,7 +1026,7 @@ extension SelfTest {
         let a = Self.isolatedDisplay(982, x: 982_000)
         let b = Self.isolatedDisplay(983, x: 983_000)
         let engine = Self.engineFixture(monitors: [a, b])
-        engine.applier.onWrite = { _, _, _ in true }
+        SelfTest.scriptedWriter(of: engine).write = { _, _, _ in true }
         let record = Self.isolatedRecord(982_001, on: a, space: 0)
         record.offScreen = false
         engine.catalog.register(record)
@@ -1059,7 +1059,7 @@ extension SelfTest {
         let a = Self.isolatedDisplay(984, x: 984_000)
         let b = Self.isolatedDisplay(985, x: 985_000)
         let engine = Self.engineFixture(monitors: [a, b])
-        engine.applier.onWrite = { _, _, _ in true }
+        SelfTest.scriptedWriter(of: engine).write = { _, _, _ in true }
         let source = engine.store.activeWorkspace(for: a.id)!
         let record = Self.isolatedRecord(984_001, on: a, space: 0)
         record.offScreen = false
@@ -1094,7 +1094,7 @@ extension SelfTest {
     mutating func aFreeWindowDroppedInsideItsOwnWorkspaceStaysFree() {
         let monitor = Self.isolatedDisplay(986, x: 986_000)
         let engine = Self.engineFixture(monitors: [monitor])
-        engine.applier.onWrite = { _, _, _ in true }
+        SelfTest.scriptedWriter(of: engine).write = { _, _, _ in true }
         let record = Self.isolatedRecord(986_001, on: monitor, space: 0)
         record.offScreen = false
         record.frame = Box(x: monitor.frame.x + 120, y: 90, width: 300, height: 200)
@@ -1124,7 +1124,7 @@ extension SelfTest {
     mutating func aWindowDroppedFromTheOverviewOntoAFreeWorkspaceFloats() {
         let monitor = Self.isolatedDisplay(987, x: 987_000)
         let engine = Self.engineFixture(monitors: [monitor])
-        engine.applier.onWrite = { _, _, _ in true }
+        SelfTest.scriptedWriter(of: engine).write = { _, _, _ in true }
         let record = Self.isolatedRecord(987_001, on: monitor, space: 0)
         record.offScreen = false
         engine.catalog.register(record)
@@ -1166,7 +1166,7 @@ extension SelfTest {
     mutating func anOrphanRecoveredIntoAFreeWorkspaceFloatsAtItsOwnFrame() {
         let monitor = Self.isolatedDisplay(988, x: 988_000)
         let engine = Self.engineFixture(monitors: [monitor])
-        engine.applier.onWrite = { _, _, _ in true }
+        SelfTest.scriptedWriter(of: engine).write = { _, _, _ in true }
         let record = Self.isolatedRecord(988_001, on: monitor, space: 0)
         record.frame = Box(x: monitor.frame.x + 140, y: 120, width: 340, height: 260)
         engine.catalog.register(record)
@@ -1187,7 +1187,7 @@ extension SelfTest {
 
         let grounded = Self.isolatedDisplay(989, x: 989_000)
         let onGrid = Self.engineFixture(monitors: [grounded])
-        onGrid.applier.onWrite = { _, _, _ in true }
+        SelfTest.scriptedWriter(of: onGrid).write = { _, _, _ in true }
         let gridOffRecord = Self.isolatedRecord(989_001, on: grounded, space: 0)
         gridOffRecord.tilingMode = .gridOffFloating
         onGrid.catalog.register(gridOffRecord)
@@ -1235,7 +1235,7 @@ extension SelfTest {
         Self.scriptedPlatform(of: engine).session = nil
         engine.activeSpaceID = nil
         engine.spaceOfDisplay = [:]
-        engine.applier.onWrite = { _, _, _ in true }
+        SelfTest.scriptedWriter(of: engine).write = { _, _, _ in true }
         return engine
     }
 
@@ -1369,7 +1369,7 @@ extension SelfTest {
     mutating func anOffWorkspaceParkedWithItsSpaceComesBackOffTheGrid() {
         let monitor = Self.isolatedDisplay(995, x: 995_000)
         let engine = Self.engineFixture(monitors: [monitor])
-        engine.applier.onWrite = { _, _, _ in true }
+        SelfTest.scriptedWriter(of: engine).write = { _, _, _ in true }
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         let first = Self.isolatedRecord(995_001, on: monitor, space: 7)

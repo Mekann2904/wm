@@ -181,6 +181,8 @@ public struct SelfTest {
         test.frameApplierFlushContract()
         test.frameApplierSchedulingContracts()
         test.frameVerificationContracts()
+        test.aWriteRunsUnderItsCallTimeout()
+        test.aRetiredLaneTakesNoMoreWork()
         test.refusedFrameRetriesOnNextPublication()
         test.giveUpKeepsANewerPublicationInTheCache()
         test.glideDropsThePendingVerification()

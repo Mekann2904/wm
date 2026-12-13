@@ -36,7 +36,8 @@ extension SelfTest {
         var refusing = false
         var attempts = 0
         var shown = appOwned
-        engine.applier.onWrite = { id, _, frame in
+        SelfTest.scriptedWriter(of: engine).write = { _, record, frame in
+            let id = record.windowID
             lock.lock()
             defer { lock.unlock() }
             guard id == target else { return true }
@@ -45,12 +46,12 @@ extension SelfTest {
             shown = frame
             return true
         }
-        engine.applier.probeFrames = { _ in [:] }
+        SelfTest.scriptedWriter(of: engine).frames = { _ in [:] }
         defer {
-            engine.applier.onWrite = nil
-            engine.applier.probeFrames = AXKernel.windowServerFrames
+            SelfTest.scriptedWriter(of: engine).write = { _, _, _ in false }
+            SelfTest.scriptedWriter(of: engine).frames = { _ in [:] }
             engine.applier.forget(pid: pid)
-            AXKernel.retireLane(for: pid)
+            ApplicationLane.retire(pid: pid)
         }
 
         func pump(_ seconds: TimeInterval, until ready: () -> Bool = { false }) {
@@ -149,7 +150,8 @@ extension SelfTest {
     }
 
     mutating func giveUpKeepsANewerPublicationInTheCache() {
-        let applier = FrameApplier()
+        let writer = ScriptedWriter()
+        let applier = FrameApplier(writer: writer)
         let pid: pid_t = 998_950
         let id: WindowId = 998_951
         let element = AXUIElementCreateSystemWide()
@@ -177,16 +179,13 @@ extension SelfTest {
             release.signal()
             Trace.destinationOverride = previousDestination
             try? FileManager.default.removeItem(atPath: traceDirectory)
-            applier.onWrite = nil
-            applier.probeFrames = AXKernel.windowServerFrames
             applier.forget(pid: pid)
-            AXKernel.retireLane(for: pid)
+            ApplicationLane.retire(pid: pid)
         }
 
-        applier.probeFrames = { _ in [:] }
-        applier.onWrite = { id, attribute, frame in
-            guard id == record.windowID else { return true }
-            if frame == refused, attribute == (kAXPositionAttribute as CFString) {
+        writer.frames = { _ in [:] }
+        writer.write = { attribute, record, frame in
+            if frame == refused, attribute == .position {
                 lock.lock()
                 strikes += 1
                 let strike = strikes
@@ -262,7 +261,8 @@ extension SelfTest {
     }
 
     mutating func glideDropsThePendingVerification() {
-        let applier = FrameApplier(applyFrame: { _, frame, _, _, _ in
+        let writer = ScriptedWriter()
+        let applier = FrameApplier(writer: writer, applyFrame: { _, frame, _, _, _ in
             FrameApplierGlideFixture.land(frame)
             return true
         })
@@ -277,13 +277,12 @@ extension SelfTest {
         let stage = Box(x: -1000, y: 100, width: 400, height: 300)
         let glide = Box(x: -600, y: 100, width: 400, height: 300)
         FrameApplierGlideFixture.reset()
-        applier.probeFrames = { _ in [id: FrameApplierGlideFixture.server] }
+        writer.frames = { _ in [id: FrameApplierGlideFixture.server] }
         applier.onFrameMismatch = { _, _, _ in FrameApplierGlideFixture.noteMismatch() }
         defer {
             applier.onFrameMismatch = nil
-            applier.probeFrames = AXKernel.windowServerFrames
             applier.forget(pid: pid)
-            AXKernel.retireLane(for: pid)
+            ApplicationLane.retire(pid: pid)
         }
 
         applier.enqueue(record, frame: stage)

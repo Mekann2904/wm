@@ -22,8 +22,8 @@ extension SelfTest {
         defer {
             for (engine, pid) in [(steady, steadyPID), (drift, driftPID)] {
                 engine.applier.forget(pid: pid)
-                AXKernel.retireLane(for: pid)
-                engine.applier.onWrite = nil
+                ApplicationLane.retire(pid: pid)
+                SelfTest.scriptedWriter(of: engine).write = { _, _, _ in false }
             }
             FocusController.cancelPendingFocus()
         }
@@ -89,8 +89,8 @@ extension SelfTest {
         defer {
             for (engine, pid) in [(switched, switchPID), (missing, missingPID)] {
                 engine.applier.forget(pid: pid)
-                AXKernel.retireLane(for: pid)
-                engine.applier.onWrite = nil
+                ApplicationLane.retire(pid: pid)
+                SelfTest.scriptedWriter(of: engine).write = { _, _, _ in false }
             }
             FocusController.cancelPendingFocus()
         }
@@ -143,8 +143,8 @@ extension SelfTest {
         )
         defer {
             engine.applier.forget(pid: pid)
-            AXKernel.retireLane(for: pid)
-            engine.applier.onWrite = nil
+            ApplicationLane.retire(pid: pid)
+            SelfTest.scriptedWriter(of: engine).write = { _, _, _ in false }
         }
         pumpOpenReassert(to: CFAbsoluteTimeGetCurrent() + 0.1, pids: [pid])
         let monitor = engine.store.monitors[0]
@@ -198,8 +198,9 @@ private final class OpenReassertProbe {
     private var omittedProbes: [WindowId: CFAbsoluteTime] = [:]
 
     func attach(to engine: Engine) {
-        engine.applier.onWrite = { [self] id, attribute, frame in
-            let kind = attribute == (kAXSizeAttribute as CFString) ? "size" : "position"
+        SelfTest.scriptedWriter(of: engine).write = { [self] attribute, record, frame in
+            let id = record.windowID
+            let kind = attribute == .size ? "size" : "position"
             lock.lock()
             frames[id] = frame
             writeCounts[id, default: [:]][kind, default: 0] += 1
@@ -207,7 +208,7 @@ private final class OpenReassertProbe {
             lock.unlock()
             return true
         }
-        engine.applier.probeFrames = { [self] ids in
+        SelfTest.scriptedWriter(of: engine).frames = { [self] ids in
             lock.lock()
             defer { lock.unlock() }
             let now = CFAbsoluteTimeGetCurrent()
@@ -304,11 +305,11 @@ private func pumpOpenReassert(
     while CFAbsoluteTimeGetCurrent() < deadline {
         RunLoop.main.run(until: Date().addingTimeInterval(0.02))
         AXKernel.queue.sync {}
-        for pid in pids { AXKernel.lane(for: pid).sync {} }
+        for pid in pids { ApplicationLane.of(pid: pid).sync {} }
         if predicate() { break }
     }
     RunLoop.main.run(until: Date().addingTimeInterval(0.03))
-    for pid in pids { AXKernel.lane(for: pid).sync {} }
+    for pid in pids { ApplicationLane.of(pid: pid).sync {} }
 }
 
 private func openAdoptedWindow(_ engine: Engine, _ id: WindowId, pid: pid_t) {

@@ -52,3 +52,11 @@ PlatformPort	launchedWindows	AXUIElementCopyAttributeValue	-
 PlatformPort	launchedWindows	kAXWindowsAttribute	-
 PlatformPort	launchedWindows	WindowClassification\.classifyCreated\(	-
 PlatformPort	reportedFrame	AXKernel\.frame\(of	-
+WindowWriter	setAttribute	AXUIElementSetAttributeValue	-
+WindowWriter	setAttribute	kAXSizeAttribute	-
+WindowWriter	setAttribute	kAXPositionAttribute	-
+WindowWriter	setAttribute	AXValueCreate	-
+WindowWriter	setCallTimeout	AXUIElementSetMessagingTimeout	-
+WindowWriter	setCallTimeout	AXKernel\.applyMessagingTimeout\(	-
+WindowWriter	probeFrames	AXKernel\.windowServerFrames\(	-
+WindowWriter	lane	ApplicationLane\.of\(	-

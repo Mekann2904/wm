@@ -12,7 +12,7 @@ extension SelfTest {
         var config = Config()
         let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         engine.stateWriter = StateWriter { _ in true }
-        engine.applier.onWrite = { _, _, _ in true }
+        SelfTest.scriptedWriter(of: engine).write = { _, _, _ in true }
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
 
@@ -167,7 +167,7 @@ extension SelfTest {
         FocusController.livenessCheck = { _ in true }
         defer {
             AXKernel.queue.sync {}
-            AXKernel.lane(for: 111).sync {}
+            ApplicationLane.of(pid: 111).sync {}
             FocusController.livenessCheck = { NSRunningApplication(processIdentifier: $0) != nil }
         }
         let monitor = MonitorInfo(
@@ -237,7 +237,7 @@ extension SelfTest {
         )
 
         let record = fixture.record(WindowId(10))!
-        let lane = AXKernel.lane(for: record.pid)
+        let lane = ApplicationLane.of(pid: record.pid)
         var coalescedWrites = 0
         AXKernel.queue.sync {
             FocusController.focusAsync(record, raise: true, apply: { _, _ in coalescedWrites += 1 })

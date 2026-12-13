@@ -22,7 +22,7 @@ public final class DropTargetKernelFixture {
         engine.stateWriter = StateWriter { _ in true }
         // Every frame write answers at once: a window the display cannot write is demoted to
         // floating after repeated failures, on the lanes' own time.
-        engine.applier.onWrite = { _, _, _ in true }
+        SelfTest.scriptedWriter(of: engine).write = { _, _, _ in true }
         let windows = (0..<3).map { WindowId(998_501 + UInt64($0)) }
         for id in windows {
             let record = SelfTest.isolatedRecord(id, on: monitor, space: 7, pid: 998_501)

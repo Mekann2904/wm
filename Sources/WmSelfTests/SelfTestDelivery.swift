@@ -55,7 +55,7 @@ extension SelfTest {
         )
         engine.focusedWindowID = ids[0]
 
-        let lane = AXKernel.lane(for: pid)
+        let lane = ApplicationLane.of(pid: pid)
         let entered = DispatchSemaphore(value: 0)
         let release = DispatchSemaphore(value: 0)
         lane.async { entered.signal(); release.wait() }
@@ -64,18 +64,19 @@ extension SelfTest {
         let writeLock = NSLock()
         var written: [WindowId: Box] = [:]
         var positionWrites: [WindowId: Int] = [:]
-        engine.applier.onWrite = { id, attribute, frame in
+        SelfTest.scriptedWriter(of: engine).write = { attribute, record, frame in
+            let id = record.windowID
             writeLock.lock()
             written[id] = frame
-            if attribute == kAXPositionAttribute as CFString {
+            if attribute == .position {
                 positionWrites[id, default: 0] += 1
             }
             writeLock.unlock()
             return true
         }
-        defer { engine.applier.onWrite = nil }
+        defer { SelfTest.scriptedWriter(of: engine).write = { _, _, _ in false } }
 
-        engine.applier.probeFrames = { _ in [:] }
+        SelfTest.scriptedWriter(of: engine).frames = { _ in [:] }
         engine.relayout(monitor: monitor, animated: false)
         let queued = deliveryProbe(engine)
         check(
@@ -143,7 +144,7 @@ extension SelfTest {
         check(deliveryProbe(engine)?.settling == true, "an armed proxy cover settles the snapshot")
         transitions.cancel(on: monitor.id, except: [])
 
-        engine.applier.probeFrames = { requested in
+        SelfTest.scriptedWriter(of: engine).frames = { requested in
             writeLock.lock()
             defer { writeLock.unlock() }
             return requested.reduce(into: [WindowId: Box]()) { result, id in
@@ -165,7 +166,7 @@ extension SelfTest {
         {
             RunLoop.main.run(until: Date().addingTimeInterval(0.01))
         }
-        engine.applier.probeFrames = { requested in
+        SelfTest.scriptedWriter(of: engine).frames = { requested in
             writeLock.lock()
             defer { writeLock.unlock() }
             return requested.reduce(into: [WindowId: Box]()) { result, id in
@@ -217,7 +218,7 @@ extension SelfTest {
 
         lane.sync {}
         engine.applier.forget(pid: pid)
-        AXKernel.retireLane(for: pid)
+        ApplicationLane.retire(pid: pid)
 
         let requested = Box(x: 102_300, y: 100, width: 300, height: 200)
         let shown = Box(x: 102_300, y: 100, width: 300, height: 260)
@@ -262,16 +263,17 @@ extension SelfTest {
         var attempts = 0
         var written: Box?
         var omit = true
-        engine.applier.onWrite = { writtenID, attribute, frame in
-            guard writtenID == id, attribute == kAXPositionAttribute as CFString else { return true }
+        SelfTest.scriptedWriter(of: engine).write = { attribute, record, frame in
+            let writtenID = record.windowID
+            guard writtenID == id, attribute == .position else { return true }
             writeLock.lock()
             attempts += 1
             written = frame
             writeLock.unlock()
             return true
         }
-        defer { engine.applier.onWrite = nil }
-        engine.applier.probeFrames = { requested in
+        defer { SelfTest.scriptedWriter(of: engine).write = { _, _, _ in false } }
+        SelfTest.scriptedWriter(of: engine).frames = { requested in
             writeLock.lock()
             defer { writeLock.unlock() }
             if omit {
@@ -333,16 +335,17 @@ extension SelfTest {
         var writes = 0
         var written: Box?
         var misses = 0
-        engine.applier.onWrite = { writtenID, attribute, frame in
-            guard writtenID == id, attribute == kAXPositionAttribute as CFString else { return true }
+        SelfTest.scriptedWriter(of: engine).write = { attribute, record, frame in
+            let writtenID = record.windowID
+            guard writtenID == id, attribute == .position else { return true }
             writeLock.lock()
             writes += 1
             written = frame
             writeLock.unlock()
             return true
         }
-        defer { engine.applier.onWrite = nil }
-        engine.applier.probeFrames = { requested in
+        defer { SelfTest.scriptedWriter(of: engine).write = { _, _, _ in false } }
+        SelfTest.scriptedWriter(of: engine).frames = { requested in
             guard requested.contains(id) else { return [:] }
             writeLock.lock()
             misses += 1
@@ -417,14 +420,15 @@ extension SelfTest {
             release.signal()
             Trace.destinationOverride = previousDestination
             try? FileManager.default.removeItem(atPath: traceDirectory)
-            engine.applier.onWrite = nil
+            SelfTest.scriptedWriter(of: engine).write = { _, _, _ in false }
             engine.applier.forget(pid: pid)
-            AXKernel.retireLane(for: pid)
+            ApplicationLane.retire(pid: pid)
         }
 
-        engine.applier.onWrite = { writtenID, attribute, frame in
+        SelfTest.scriptedWriter(of: engine).write = { attribute, record, frame in
+            let writtenID = record.windowID
             guard writtenID == id else { return true }
-            if frame == refused, attribute == kAXPositionAttribute as CFString {
+            if frame == refused, attribute == .position {
                 lock.lock()
                 strikes += 1
                 let strike = strikes
@@ -557,8 +561,8 @@ extension SelfTest {
         )
         check(refused?.settling == false, "a given-up target write still settles the snapshot")
 
-        engine.applier.onWrite = { _, _, _ in true }
-        defer { engine.applier.onWrite = nil }
+        SelfTest.scriptedWriter(of: engine).write = { _, _, _ in true }
+        defer { SelfTest.scriptedWriter(of: engine).write = { _, _, _ in false } }
         engine.store.activeWorkspace(for: monitor.id)!.state = WorkspaceState(
             columns: [[ids[0]]], focused: ids[0]
         )

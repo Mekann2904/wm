@@ -181,7 +181,7 @@ kAXOrientationAttribute	excluded	widget	window の中の部品の属性。WM は
 kAXOverflowButtonAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXParentAttribute	covered	kAXWindowsAttribute	階層を辿らず、pid から app 要素を作って AXWindows を読む。
 kAXPlaceholderValueAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
-kAXPositionAttribute	handled	Windows/AXKernel.swift WmKernel/Engine/FrameApplier.swift	frame の読み書き。
+kAXPositionAttribute	handled	Windows/AXKernel.swift WmKernel/Windows/DarwinWindowWriter.swift	frame の読み書き。
 kAXPreviousContentsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXProxyAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXRTFForRangeParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
@@ -211,7 +211,7 @@ kAXSharedCharacterRangeAttribute	excluded	widget	window の中の部品の属性
 kAXSharedFocusElementsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXSharedTextUIElementsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXShownMenuUIElementAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
-kAXSizeAttribute	handled	Windows/AXKernel.swift WmKernel/Engine/FrameApplier.swift	frame の読み書き。
+kAXSizeAttribute	handled	Windows/AXKernel.swift WmKernel/Windows/DarwinWindowWriter.swift	frame の読み書き。
 kAXSortDirectionAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXSplittersAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXStringForRangeParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。

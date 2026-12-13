@@ -411,7 +411,7 @@ extension SelfTest {
                 publication,
                 landing ? "a landing queued before its operation ends" : "a motion frame queued before its operation ends")
             let probe = probeRecord.windowID
-            let lane = AXKernel.lane(for: probeRecord.pid)
+            let lane = ApplicationLane.of(pid: probeRecord.pid)
             let entered = DispatchSemaphore(value: 0)
             let release = DispatchSemaphore(value: 0)
             lane.async { entered.signal(); release.wait() }
@@ -430,8 +430,10 @@ extension SelfTest {
                 check(engine.transitionRevoked(operation, .cancelled), "the kernel ends the operation without handling")
             }
             let written = LaneWrites()
-            engine.applier.onWrite = { id, _, frame in written.append(id, frame); return true }
-            defer { engine.applier.onWrite = nil }
+            SelfTest.scriptedWriter(of: engine).write = { _, record, frame in
+                written.append(record.windowID, frame); return true
+            }
+            defer { SelfTest.scriptedWriter(of: engine).write = { _, _, _ in false } }
             var drained = false
             lane.async { DispatchQueue.main.async { drained = true } }
             release.signal()

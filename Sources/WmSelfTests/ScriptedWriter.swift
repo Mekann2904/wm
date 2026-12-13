@@ -1,0 +1,82 @@
+import Foundation
+import WmCore
+import WmKernel
+
+/// The machine as a suite writes to it: every call `WindowWriter` asks for is a table here. The
+/// defaults refuse every write and list no frame back, as no application owns a fixture window; the
+/// lanes are the registry's own, so a suite drains a write where it always did. A lane reads a table
+/// as it writes while a suite swaps it, so each table lives under one lock.
+package final class ScriptedWriter: WindowWriter {
+    private let lock = NSLock()
+    private var storedWrite: (WriteAttribute, WindowRecord, Box) -> Bool = { _, _, _ in false }
+    private var storedFrames: (Set<WindowId>) -> [WindowId: Box] = { _ in [:] }
+    private var storedCallTimeouts: [(WindowId, Double)] = []
+
+    /// Whether the application took the write.
+    package var write: (WriteAttribute, WindowRecord, Box) -> Bool {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return storedWrite
+        }
+        set {
+            lock.lock()
+            storedWrite = newValue
+            lock.unlock()
+        }
+    }
+
+    /// What a read-back finds: the frames the window server lists, by window.
+    package var frames: (Set<WindowId>) -> [WindowId: Box] {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return storedFrames
+        }
+        set {
+            lock.lock()
+            storedFrames = newValue
+            lock.unlock()
+        }
+    }
+
+    /// The timeouts set around the writes so far, oldest first: the window and the seconds.
+    package var callTimeouts: [(WindowId, Double)] {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return storedCallTimeouts
+        }
+    }
+
+    package init() {}
+
+    package func setAttribute(_ attribute: WriteAttribute, of record: WindowRecord, to frame: Box) -> Bool {
+        write(attribute, record, frame)
+    }
+
+    package func setCallTimeout(_ record: WindowRecord, seconds: Double) {
+        lock.lock()
+        storedCallTimeouts.append((record.windowID, seconds))
+        lock.unlock()
+    }
+
+    package func probeFrames(_ ids: Set<WindowId>) -> [WindowId: Box] {
+        frames(ids)
+    }
+
+    package func lane(for pid: pid_t) -> ApplicationLane {
+        ApplicationLane.of(pid: pid)
+    }
+}
+
+extension SelfTest {
+    /// The tables a kit-built engine's frame writes go through. Every engine the kit builds writes
+    /// through a `ScriptedWriter`; asking for those of the real machine's engine is a trap.
+    package static func scriptedWriter(of engine: Engine) -> ScriptedWriter {
+        guard let writer = engine.applier.windowWriter as? ScriptedWriter else {
+            preconditionFailure("only a kit-built engine writes through tables")
+        }
+        return writer
+    }
+}

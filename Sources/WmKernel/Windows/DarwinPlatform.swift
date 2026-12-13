@@ -191,7 +191,7 @@ package final class DarwinPlatform: PlatformPort {
 
     package func title(of record: WindowRecord, then: @escaping (String?) -> Void) {
         let element = record.element
-        AXKernel.lane(for: record.pid).async {
+        ApplicationLane.of(pid: record.pid).async {
             let title = AXKernel.stringValue(element, kAXTitleAttribute as String)
             DispatchQueue.main.async { then(title) }
         }
@@ -199,7 +199,7 @@ package final class DarwinPlatform: PlatformPort {
 
     package func isMinimized(_ record: WindowRecord, then: @escaping (Bool) -> Void) {
         let element = record.element
-        AXKernel.lane(for: record.pid).async {
+        ApplicationLane.of(pid: record.pid).async {
             let minimized = AXKernel.isMinimized(element)
             DispatchQueue.main.async { then(minimized) }
         }
@@ -207,7 +207,7 @@ package final class DarwinPlatform: PlatformPort {
 
     package func isNativeFullscreen(of record: WindowRecord, then: @escaping (Bool?) -> Void) {
         let element = record.element
-        AXKernel.lane(for: record.pid).async {
+        ApplicationLane.of(pid: record.pid).async {
             let answer = AXKernel.boolValue(element, kAXFullScreenAttribute as String)
             DispatchQueue.main.async { then(answer) }
         }
@@ -215,7 +215,7 @@ package final class DarwinPlatform: PlatformPort {
 
     package func focusedWindow(of record: WindowRecord, then: @escaping (WindowId?) -> Void) {
         let appElement = record.appElement
-        AXKernel.lane(for: record.pid).async {
+        ApplicationLane.of(pid: record.pid).async {
             let focused = AXKernel.focusedWindow(of: appElement)
             DispatchQueue.main.async { then(focused) }
         }

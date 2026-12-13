@@ -55,7 +55,7 @@ public final class OverviewKernelFixture {
             }
         }
         SelfTest.scriptedPlatform(of: engine).pointer = { pointer }
-        engine.applier.onWrite = { _, _, _ in true }
+        SelfTest.scriptedWriter(of: engine).write = { _, _, _ in true }
         self.engine = engine
         let handle = PluginHostHandle(engine: engine, owner: "fixture")
         self.handle = handle

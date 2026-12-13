@@ -143,7 +143,7 @@ extension SelfTest {
     private static func overviewRoleEngine() -> (engine: Engine, monitor: MonitorInfo, first: WindowId, second: WindowId) {
         let monitor = Self.isolatedDisplay(929, x: 107_000)
         let engine = Self.engineFixture(monitors: [monitor])
-        engine.applier.onWrite = { _, _, _ in true }
+        SelfTest.scriptedWriter(of: engine).write = { _, _, _ in true }
         engine.activeSpaceID = 8
         engine.spaceOfDisplay = [monitor.id: 8]
         let first = Self.isolatedRecord(999_701, on: monitor, space: 8, pid: 999_701)

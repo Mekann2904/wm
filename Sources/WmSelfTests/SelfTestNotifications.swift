@@ -113,7 +113,7 @@ extension SelfTest {
         engine.deferred.regionHolds.insert(id)
         engine.handle(.titleChanged(id))
         engine.handle(.titleChanged(WindowId(993_902)))
-        AXKernel.lane(for: record.pid).sync {}
+        ApplicationLane.of(pid: record.pid).sync {}
         Self.drainMainQueue()
         check(
             engine.catalog.records[id]?.title == "before",
@@ -161,7 +161,7 @@ extension SelfTest {
                 engine.catalog.register(fresh)
                 successor = fresh
             }
-            AXKernel.lane(for: 993_001).sync {}
+            ApplicationLane.of(pid: 993_001).sync {}
             Self.drainMainQueue()
             if let successor {
                 check(engine.catalog.records[id] === successor && successor.title == "fresh",
@@ -520,9 +520,11 @@ extension SelfTest {
         }
         WindowScan.scanQueue.sync {}
         Self.drainMainQueue()
+        // The follow-up scan is queued on the main queue as the second one lands; wait for it to run.
+        WindowScan.scanQueue.sync {}
         check(
             scans.value == 3,
-            "eight minimize events during one scan add one follow-up scan, not eight"
+            "eight minimize events during one scan add one follow-up scan, not eight (scans \(scans.value))"
         )
     }
 

@@ -267,8 +267,8 @@ package final class Engine {
     package var lastCrossWorkspaceAt: [MonitorId: CFAbsoluteTime] = [:]
     #if DEBUG
     var commitDepth = 0
-    var auditCount = 0
-    static var auditObserver: ((CommitPoint, AuditReport) -> Void)?
+    package var auditCount = 0
+    package static var auditObserver: ((CommitPoint, AuditReport) -> Void)?
     #endif
 
     package let clock: () -> CFAbsoluteTime
@@ -801,7 +801,7 @@ package final class Engine {
         pinnedPlacements[id] = nil
     }
 
-    @objc func screensChanged() {
+    @objc package func screensChanged() {
         defer { commit(at: .event) }
         let monitors = MonitorInfo.all()
         guard !monitors.isEmpty else { return }

@@ -54,7 +54,7 @@ extension AXKernel {
     private static let applicationLanesLock = NSLock()
     private static var applicationLanes: [pid_t: ApplicationLane] = [:]
     #if DEBUG
-    static func hasLiveLane(for pid: pid_t) -> Bool {
+    package static func hasLiveLane(for pid: pid_t) -> Bool {
         applicationLanesLock.lock()
         defer { applicationLanesLock.unlock() }
         return applicationLanes[pid] != nil

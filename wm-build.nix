@@ -85,6 +85,8 @@ stdenv.mkDerivation (finalAttrs: {
     product_objects=( )
     optional=( )
     in_tree=( -I modules/public -I modules/api )
+    printf '%s\n' ''${in_tree[@]} > in-tree-path.txt
+    debug_rows=0
     while IFS=$'\t' read -r name path depends flags when; do
       if [ -z "$name" ] || [ "$name" = name ]; then continue; fi
       if [ "$when" = bar ] && [ "$WM_BAR" != 1 ]; then continue; fi
@@ -100,6 +102,12 @@ stdenv.mkDerivation (finalAttrs: {
         *) product_objects+=( "$name.o" ) ;;
       esac
       case " $flags " in *' kit '*) kit_objects+=( "$name.o" ) ;; esac
+      # No cell is built in debug. checkPhase compiles each module with a DEBUG block once more with
+      # DEBUG defined; the row's order is the file name's, so each meets the debug modules before it.
+      if grep -qs '^[[:space:]]*#if DEBUG' ''${src[@]}; then
+        debug_rows=$((debug_rows + 1))
+        printf '%s\n' "''${src[@]}" > "$(printf 'debug-sources-%02d-%s.txt' "$debug_rows" "$name")"
+      fi
     done < tools/targets.tsv
     # A plugin's product compiles against modules/public alone, where the rows a plugin may name
     # are. Its suite adds modules/api, where the kit's module is, and modules/plugins, where its
@@ -246,6 +254,26 @@ stdenv.mkDerivation (finalAttrs: {
         exit 1
       fi
       echo "probe SuiteTestable$module refused: 1"
+    done
+    # The DEBUG blocks of an in-tree module, compiled as a debug build compiles them: on an in-tree
+    # path, under the package name, with DEBUG defined, each module emitted into modules/debug after the
+    # debug modules of the rows before it. The kit's debug-only checks name declarations the kernel
+    # declares under DEBUG alone, and names only @testable used to open fail here.
+    mapfile -t in_tree < in-tree-path.txt
+    mkdir -p modules/debug
+    for list in debug-sources-*.txt; do
+      [ -e "$list" ] || continue
+      mapfile -t sources < "$list"
+      module=''${list#debug-sources-*-}
+      module=''${module%.txt}
+      if ! swiftc -emit-module -parse-as-library -D DEBUG -package-name wm -module-name "$module" \
+          -sdk "$sdk" -target "$target" -I modules/debug ''${in_tree[@]} \
+          -emit-module-path "modules/debug/$module.swiftmodule" ''${sources[@]} < /dev/null > "boundary-probe/Debug$module.log" 2>&1; then
+        echo "$module does not compile with DEBUG defined"
+        cat "boundary-probe/Debug$module.log"
+        exit 1
+      fi
+      echo "$module with DEBUG defined: compiles"
     done
     printf 'import WmCore\nfunc probe(_ workspace: Workspace) -> Int { workspace.id }\n' > boundary-probe/ImportProbe.swift
     swiftc -typecheck -parse-as-library -sdk "$sdk" -target "$target" ''${core_path[@]} boundary-probe/ImportProbe.swift < /dev/null

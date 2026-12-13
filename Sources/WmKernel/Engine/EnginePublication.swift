@@ -159,7 +159,7 @@ extension Engine {
         return owner == monitor
     }
 
-    func settleAfterPublication(on monitorID: MonitorId) {
+    package func settleAfterPublication(on monitorID: MonitorId) {
         defer { commit(at: .event) }
         lastGlideFrameAt[monitorID] = nil
         guard let monitor = store.monitor(with: monitorID) else { return }

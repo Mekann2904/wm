@@ -16,8 +16,22 @@ PlatformPort	pointerLocation	CGEvent\(source: nil\)	where an event tap's read pu
 PlatformPort	mouseButtonDown	CGEventSource\.buttonState	-
 PlatformPort	mouseButtonDown	NSEvent\.pressedMouseButtons	-
 PlatformPort	isSystemPicker	com\.apple\.dock	-
-PlatformPort	windowList	AXKernel\.windowList\(	-
-PlatformPort	windowList	CGWindowListCopyWindowInfo	-
+PlatformPort	scanWindows	AXKernel\.windowList\(	the listing a scan begins with
+PlatformPort	scanWindows	CGWindowListCopyWindowInfo	-
+PlatformPort	scanWindows	AXUIElementCreateApplication	an application asked for its windows
+PlatformPort	scanWindows	AXKernel\.applyMessagingTimeout\(	-
+PlatformPort	scanWindows	AXUIElementCopyAttributeValue	-
+PlatformPort	scanWindows	kAXWindowsAttribute	-
+PlatformPort	scanWindows	kAXRoleAttribute	-
+PlatformPort	scanWindows	kAXSubroleAttribute	-
+PlatformPort	scanWindows	kAXTitleAttribute	-
+PlatformPort	scanWindows	kAXFullScreenAttribute	-
+PlatformPort	scanWindows	AXKernel\.stringValue\(	-
+PlatformPort	scanWindows	AXKernel\.windowID\(	-
+PlatformPort	scanWindows	AXKernel\.boolValue\(	-
+PlatformPort	scanWindows	WindowClassification\.classify\(	a class read from an element
+PlatformPort	scanWindows	WindowClassification\.isUnmanagedProcess\(	-
+PlatformPort	scanWindows	NSRunningApplication	-
 PlatformPort	onScreenWindowList	AXKernel\.windowList\(	-
 PlatformPort	onScreenWindowList	CGWindowListCopyWindowInfo	-
 PlatformPort	onScreenSurfacesFrontToBack	CGWindowListCopyWindowInfo	-
@@ -26,3 +40,15 @@ PlatformPort	windowServerInfo	CGWindowListCopyWindowInfo	-
 PlatformPort	windowServerFrames	AXKernel\.windowServerFrames\(	-
 PlatformPort	windowServerFrames	CGWindowListCopyWindowInfo	-
 PlatformPort	windowCornerRadius	AXKernel\.windowCornerRadius\(	-
+PlatformPort	title	AXKernel\.stringValue\(	-
+PlatformPort	title	kAXTitleAttribute	-
+PlatformPort	isMinimized	AXKernel\.isMinimized\(	-
+PlatformPort	isNativeFullscreen	AXKernel\.boolValue\(	-
+PlatformPort	isNativeFullscreen	kAXFullScreenAttribute	-
+PlatformPort	focusedWindow	AXKernel\.focusedWindow\(	-
+PlatformPort	launchedWindows	AXUIElementCreateApplication	-
+PlatformPort	launchedWindows	AXKernel\.applyMessagingTimeout\(	-
+PlatformPort	launchedWindows	AXUIElementCopyAttributeValue	-
+PlatformPort	launchedWindows	kAXWindowsAttribute	-
+PlatformPort	launchedWindows	WindowClassification\.classifyCreated\(	-
+PlatformPort	reportedFrame	AXKernel\.frame\(of	-

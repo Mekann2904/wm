@@ -93,7 +93,7 @@ extension SelfTest {
         created.spaceOfDisplay = [monitor.id: 7]
         created.stateWriter = StateWriter { _ in true }
         Self.scriptedPlatform(of: created).pointer = { Point(x: monitor.frame.x + 40, y: 120) }
-        created.readNativeFullscreen = { _ in true }
+        SelfTest.scriptedPlatform(of: created).nativeFullscreen = { _ in true }
         let element = AXUIElementCreateSystemWide()
         let id: WindowId = 996_061
         let pid: pid_t = 996_060
@@ -181,7 +181,7 @@ extension SelfTest {
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
-        engine.readNativeFullscreen = { _ in false }
+        SelfTest.scriptedPlatform(of: engine).nativeFullscreen = { _ in false }
         let record = Self.fullscreenRecord(
             996_051, pid: 996_050,
             frame: Box(x: monitor.frame.x + 100, y: 100, width: 400, height: 300), space: 7
@@ -213,7 +213,7 @@ extension SelfTest {
             "menu-bar-less display: a maximized window is never flagged native fullscreen"
         )
 
-        engine.catalog.readScan = { known, _ in
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
             .init(
                 knownAtScanStart: known, seen: [record.windowID],
                 frameUpdates: [record.windowID: stored],
@@ -305,7 +305,7 @@ extension SelfTest {
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
-        engine.readNativeFullscreen = { _ in true }
+        SelfTest.scriptedPlatform(of: engine).nativeFullscreen = { _ in true }
         let record = Self.fullscreenRecord(996_001, pid: 996_000, frame: Box(x: 100_050, y: 50, width: 400, height: 300), space: 7)
         engine.catalog.register(record)
         engine.store.activeWorkspace(for: monitor.id)!.state = WorkspaceState(columns: [[record.windowID]])
@@ -387,7 +387,7 @@ extension SelfTest {
         )
         engine.applier.forget(window: record.windowID)
 
-        engine.readNativeFullscreen = { _ in true }
+        SelfTest.scriptedPlatform(of: engine).nativeFullscreen = { _ in true }
         engine.probeNativeFullscreen(id: record.windowID)
         check(engine.nativeFullscreenProbes.contains(record.windowID), "probe registers single-flight before the hop")
         let deadline = Date().addingTimeInterval(5)
@@ -401,14 +401,14 @@ extension SelfTest {
         engine.catalog.forget(record.windowID)
         engine.catalog.register(blind)
         engine.store.activeWorkspace(for: monitor.id)!.state = WorkspaceState(columns: [[blind.windowID]])
-        engine.catalog.readScan = { known, _ in
-            WindowCatalog.Scan(
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
+            CatalogScan(
                 knownAtScanStart: known, seen: [blind.windowID], frameUpdates: [:],
                 discovered: [], observedAt: CFAbsoluteTimeGetCurrent(),
                 offScreen: [], listed: [blind.windowID]
             )
         }
-        engine.readNativeFullscreen = { _ in nil }
+        SelfTest.scriptedPlatform(of: engine).nativeFullscreen = { _ in nil }
         engine.probeNativeFullscreen(id: blind.windowID)
         let blindDeadline = Date().addingTimeInterval(5)
         while !engine.nativeFullscreenBlindPids.contains(blind.pid), Date() < blindDeadline {
@@ -423,7 +423,7 @@ extension SelfTest {
         )
 
         blind.isNativeFullscreen = true
-        engine.readNativeFullscreen = { _ in false }
+        SelfTest.scriptedPlatform(of: engine).nativeFullscreen = { _ in false }
         engine.fullReconcile()
         let rearmDeadline = Date().addingTimeInterval(5)
         while blind.isNativeFullscreen, Date() < rearmDeadline {
@@ -450,7 +450,7 @@ extension SelfTest {
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
-        engine.readNativeFullscreen = { _ in true }
+        SelfTest.scriptedPlatform(of: engine).nativeFullscreen = { _ in true }
         let record = Self.fullscreenRecord(996_021, pid: 996_020, frame: Box(x: 100_050, y: 50, width: 400, height: 300), space: 7)
         record.isNativeFullscreen = true
         engine.catalog.register(record)
@@ -480,7 +480,7 @@ extension SelfTest {
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [a.id: 7, b.id: 8]
         engine.stateWriter = StateWriter { _ in true }
-        engine.readNativeFullscreen = { _ in true }
+        SelfTest.scriptedPlatform(of: engine).nativeFullscreen = { _ in true }
         let plain = Self.fullscreenRecord(996_031, pid: 996_030, frame: Box(x: b.frame.x + 100, y: 100, width: 300, height: 200), space: 8)
         let flagged = Self.fullscreenRecord(996_032, pid: 996_030, frame: Box(x: b.frame.x, y: 0, width: 1000, height: 800), space: 8)
         plain.offScreen = false
@@ -488,7 +488,7 @@ extension SelfTest {
         flagged.isNativeFullscreen = true
         for record in [plain, flagged] { engine.catalog.register(record) }
         let ids: Set<WindowId> = [plain.windowID, flagged.windowID]
-        engine.catalog.readScan = { known, _ in
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
             .init(knownAtScanStart: known, seen: ids, frameUpdates: [:], discovered: [],
                   observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: ids)
         }
@@ -520,10 +520,10 @@ extension SelfTest {
         )
         let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         engine.stateWriter = StateWriter { _ in true }
-        engine.readNativeFullscreen = { _ in true }
+        SelfTest.scriptedPlatform(of: engine).nativeFullscreen = { _ in true }
         let discovered = Self.fullscreenRecord(996_041, pid: 996_040, frame: monitor.frame, space: nil)
         discovered.isNativeFullscreen = true
-        engine.catalog.readScan = { known, _ in
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
             .init(knownAtScanStart: known, seen: [discovered.windowID], frameUpdates: [:],
                   discovered: [discovered], observedAt: CFAbsoluteTimeGetCurrent(),
                   offScreen: [], listed: [discovered.windowID])

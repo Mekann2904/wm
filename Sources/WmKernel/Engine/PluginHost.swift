@@ -74,7 +74,7 @@ package final class PluginHostHandle: PluginHost {
 
     package var windowDecorations: any WindowDecorationObservation {
         if let decorations { return decorations }
-        let port = WindowDecorationObserver(engine: engine)
+        let port = WindowDecorationObserver(engine: engine, platform: engine.platform)
         decorations = port
         return port
     }

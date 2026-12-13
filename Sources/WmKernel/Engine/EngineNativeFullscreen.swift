@@ -47,22 +47,17 @@ extension Engine {
             fromBackstop || !nativeFullscreenBlindPids.contains(record.pid)
         else { return }
         nativeFullscreenProbes.insert(id)
-        let read = readNativeFullscreen
-        let element = record.element
         let pid = record.pid
-        AXKernel.lane(for: pid).async { [weak self] in
-            let answer = read(element)
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.nativeFullscreenProbes.remove(id)
-                guard self.catalog.records[id] === record else { return }
-                guard let value = answer else {
-                    self.nativeFullscreenBlindPids.insert(pid)
-                    return
-                }
-                self.nativeFullscreenBlindPids.remove(pid)
-                self.setNativeFullscreen(value, id: id)
+        platform.isNativeFullscreen(of: record) { [weak self] answer in
+            guard let self else { return }
+            self.nativeFullscreenProbes.remove(id)
+            guard self.catalog.records[id] === record else { return }
+            guard let value = answer else {
+                self.nativeFullscreenBlindPids.insert(pid)
+                return
             }
+            self.nativeFullscreenBlindPids.remove(pid)
+            self.setNativeFullscreen(value, id: id)
         }
     }
 

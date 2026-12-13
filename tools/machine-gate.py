@@ -10,6 +10,14 @@ BEHIND = (
     ("Sources/WmKernel/Engine/", "PlatformPort"),
     ("Sources/WmKernel/Windows/WindowCatalog.swift", "PlatformPort"),
 )
+# A file inside a scope may wait for the slice that moves what it still reads, with the reason. The
+# gate skips it and reports it when it names none of its port's symbols: the wait is over.
+WAITING = {
+    "Sources/WmKernel/Engine/FrameApplier.swift":
+        "U08e-3, the writer: a frame write sets its element's messaging timeout around its own write",
+    "Sources/WmKernel/Engine/EngineFocus.swift":
+        "U08e-3, the writer: closing a window reads which one is focused and presses it on one lane",
+}
 # Where each port's protocol is declared. Its requirements are the members a row must name.
 PROTOCOLS = {"PlatformPort": "Sources/WmKernel/Port/PlatformPort.swift"}
 COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.S)
@@ -20,7 +28,9 @@ USAGE = """machine-gate.py: a file behind a port names none of the machine the p
 tools/ports.tsv gives each read a port answers the machine symbols it stands for: one row per
 symbol, an extended regular expression. A file in a scope of BEHIND may not name a symbol of the
 port it asks: the answer comes through the port, or the file is not behind it yet. A comment does
-not count; a string does, because the Dock is named by its bundle identifier.
+not count; a string does, because the Dock is named by its bundle identifier. A file of a scope
+may wait in WAITING for the slice that moves its reads, with the reason; the gate reports it when
+it names none of its port's symbols any more, and a waiting file outside every scope.
 
 The table cannot drift silently. A row whose symbol names no file of Sources/ or plugins/ is
 stale, a requirement of the port's protocol without a row is a read the gate does not see, a row
@@ -98,7 +108,7 @@ def protocol_body(text, port):
     return None
 
 
-def problems(root, rows, behind):
+def problems(root, rows, behind, waiting=WAITING):
     found = []
     corpus = [read(root, path) for base in ("Sources", "plugins") for path in swift_files(root, base)]
     symbols, members = {}, {}
@@ -127,25 +137,35 @@ def problems(root, rows, behind):
         for name in sorted(members.get(port, set()) - required):
             found.append("%s: %s: a row names %s and the protocol has no such requirement; the row is stale" % (
                 TABLE, port, name))
+    scoped = {}
     for prefix, port in behind:
         files = swift_files(root, prefix)
         if not files:
             found.append("%s: no Swift file is behind %s here" % (prefix, port))
             continue
         for path in files:
-            text = COMMENT.sub(lambda match: re.sub(r"[^\n]", " ", match.group(0)), read(root, path))
-            for number, line in enumerate(text.split("\n"), 1):
-                for row in symbols.get(port, []):
-                    if re.search(row["symbol"], line):
-                        found.append("%s:%d: %s is %s.%s's to answer" % (
-                            path, number, row["symbol"], port, row["member"]))
+            scoped[path] = port
+    for path, reason in sorted(waiting.items()):
+        if path not in scoped:
+            found.append("%s: waits (%s) and is in no scope of a port" % (path, reason))
+    for path, port in sorted(scoped.items()):
+        text = COMMENT.sub(lambda match: re.sub(r"[^\n]", " ", match.group(0)), read(root, path))
+        hits = ["%s:%d: %s is %s.%s's to answer" % (path, number, row["symbol"], port, row["member"])
+                for number, line in enumerate(text.split("\n"), 1)
+                for row in symbols.get(port, []) if re.search(row["symbol"], line)]
+        if path in waiting:
+            if not hits:
+                found.append("%s: waits for %s and names none of %s's symbols; the wait is over" % (
+                    path, waiting[path], port))
+            continue
+        found.extend(hits)
     return found
 
 
-def run(out, root, behind=BEHIND):
+def run(out, root, behind=BEHIND, waiting=WAITING):
     try:
         rows = read_tsv(os.path.join(root, TABLE), COLUMNS)
-        found = problems(root, rows, behind)
+        found = problems(root, rows, behind, waiting)
     except Fail as error:
         rows, found = [], [str(error)]
     for line in found:
@@ -179,7 +199,7 @@ def self_test():
         monitors = "    func monitors() -> [MonitorInfo]"
         assert protocol.count(monitors) == 1
 
-        def gate(rows, behind, protocol_text):
+        def gate(rows, behind, protocol_text, waiting=WAITING):
             path = os.path.join(root, PROTOCOLS["PlatformPort"])
             with open(path, "w", encoding="utf-8") as handle:
                 handle.write(protocol_text)
@@ -188,7 +208,7 @@ def self_test():
                 for row in rows:
                     handle.write("\t".join(row[c] for c in COLUMNS) + "\n")
             sink = Sink()
-            return run(sink, root, behind), sink.text
+            return run(sink, root, behind, waiting), sink.text
 
         def expect(name, code, text, want):
             passed = code == (0 if want is None else 1) and (want is None or want in text) \
@@ -215,6 +235,13 @@ def self_test():
                      else "NOT REPORTED: the Dock's bundle identifier in a string")
         check.append("a comment behind the port is free" if text.count("MachineProbe.swift:") == 2
                      else "NOT FREE: a comment behind the port: %s" % text)
+        waiting = dict(WAITING, **{probe: "a later slice"})
+        code, text = gate(table, BEHIND, protocol, waiting)
+        expect("a waiting file is free", code, text, None)
+        write(probe, "enum MachineProbe { static let a = 1 }\n")
+        code, text = gate(table, BEHIND, protocol, waiting)
+        expect("a wait that is over", code, text,
+               "Sources/WmKernel/Engine/MachineProbe.swift: waits for a later slice and names none of PlatformPort's symbols; the wait is over")
         os.remove(os.path.join(root, probe))
         outside = "Sources/WmKernel/Spaces/OutsideProbe.swift"
         write(outside, "enum OutsideProbe { static let a = MonitorInfo.all() }\n")
@@ -233,6 +260,9 @@ def self_test():
                "tools/ports.tsv: PlatformPort: a row names monitors and the protocol has no such requirement")
         code, text = gate(table, BEHIND + (("Sources/WmKernel/Nothing/", "PlatformPort"),), protocol)
         expect("an empty scope", code, text, "Sources/WmKernel/Nothing/: no Swift file is behind PlatformPort here")
+        code, text = gate(table, BEHIND, protocol, dict(WAITING, **{outside: "a later slice"}))
+        expect("a waiting file outside every scope", code, text,
+               "Sources/WmKernel/Spaces/OutsideProbe.swift: waits (a later slice) and is in no scope of a port")
         os.rename(os.path.join(root, TABLE), os.path.join(root, TABLE + ".kept"))
         sink = Sink()
         code = run(sink, root)
@@ -252,7 +282,8 @@ def self_test():
     if bad:
         raise SystemExit("SELF-TEST FAILED: %s" % bad)
     return "SELF-TEST PASSED: %d checks; a clean tree passes, a read behind the port is reported and a " \
-           "comment is not, a string is a read, a file outside the scope is free, a stale symbol, a symbol that " \
+           "comment is not, a string is a read, a file outside the scope is free, a waiting file is free until it " \
+           "reads no more and one outside every scope is refused, a stale symbol, a symbol that " \
            "is not a regular expression, a requirement without a row, a row without a requirement, an empty " \
            "scope, a missing table and an empty cell are each refused" % len(check)
 

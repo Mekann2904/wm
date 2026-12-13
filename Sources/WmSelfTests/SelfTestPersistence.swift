@@ -758,8 +758,8 @@ extension SelfTest {
         engine.applier.onWrite = { _, _, _ in true }
         let first = Self.isolatedRecord(10, on: monitor, space: 0)
         let second = Self.isolatedRecord(11, on: monitor, space: 0)
-        engine.catalog.readScan = { known, _ in
-            WindowCatalog.Scan(
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
+            CatalogScan(
                 knownAtScanStart: known, seen: [10, 11], frameUpdates: [:],
                 discovered: [first, second], observedAt: CFAbsoluteTimeGetCurrent(),
                 offScreen: [], listed: [10, 11])
@@ -957,8 +957,8 @@ extension SelfTest {
         engine.activeSpaceID = nil
         engine.spaceOfDisplay = [:]
         engine.applier.onWrite = { _, _, _ in true }
-        engine.catalog.readScan = { known, _ in
-            WindowCatalog.Scan(
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
+            CatalogScan(
                 knownAtScanStart: known, seen: Set(ids), frameUpdates: [:],
                 discovered: records, observedAt: CFAbsoluteTimeGetCurrent(),
                 offScreen: [], listed: Set(ids))

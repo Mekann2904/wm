@@ -78,6 +78,7 @@ public struct SelfTest {
         test.windowNotificationMapping()
         test.titleChangeWithUnreadableElement()
         test.titleBurstCoalescesToOneReadPerLanding()
+        test.frontmostApplicationNamesItsFocusedWindow()
         test.intakeTitleReadBelongsToItsRecord()
         test.appNotificationMapping()
         test.appRegistrationTable()

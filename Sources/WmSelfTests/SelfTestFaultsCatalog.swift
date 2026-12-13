@@ -94,8 +94,8 @@ extension SelfTest {
         let engine = Self.engineFixture(
             monitors: world.monitors, config: config,
             windowList: { world.windowList(known: $0) })
-        engine.readTitle = { _, _ in nil }
-        engine.readNativeFullscreen = { _ in false }
+        SelfTest.scriptedPlatform(of: engine).title = { _ in nil }
+        SelfTest.scriptedPlatform(of: engine).nativeFullscreen = { _ in false }
         Self.scriptedPlatform(of: engine).spaces = { _ in world.spaceSnapshot() }
         Self.scriptedPlatform(of: engine).info = { world.probe($0) }
         engine.applier.onWrite = { _, _, _ in true }
@@ -131,6 +131,7 @@ extension SelfTest {
         partialListingKeepsRecords()
         liveWindowMissingFromTheListingKeepsItsRecord()
         massVanishingHoldsForThreeScansThenForgets()
+        scansThatShareAClockTickBothCount()
         deadRowDiesAfterTheScanThatListsNothing()
         discoveredRecordNeedsTheListingToConfirmIt()
         discoveredRecordOffScreenIsStoredOffScreen()
@@ -251,6 +252,29 @@ extension SelfTest {
         )
     }
 
+    /// Two scans are two observations, even when the clock does not move between them: a verdict
+    /// ladder counts scans, not clock ticks. A scripted scan is faster than the clock's tick.
+    mutating func scansThatShareAClockTickBothCount() {
+        let monitor = Self.isolatedDisplay(924, x: 922_000)
+        let ids: Set<WindowId> = [1_620_301, 1_620_302]
+        let world = CatalogWorld(monitor: monitor, live: ids, basePID: 1_602_000)
+        let engine = Self.catalogEngine(world)
+        for id in ids {
+            engine.catalog.register(Self.catalogRecord(id, world, title: "title \(id)"))
+        }
+        engine.catalog.refresh()
+        world.kill(ids)
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
+            CatalogScan(knownAtScanStart: known, seen: [], frameUpdates: [:], discovered: [],
+                 observedAt: 1_000, offScreen: [], listed: [])
+        }
+        for _ in 0 ..< 4 { engine.catalog.refresh() }
+        check(
+            engine.catalog.records.isEmpty,
+            "H1: four scans at one clock tick forget a vanished pair (\(engine.catalog.records.count))"
+        )
+    }
+
     mutating func deadRowDiesAfterTheScanThatListsNothing() {
         let priorApply = FocusController.apply
         let priorLiveness = FocusController.livenessCheck
@@ -297,8 +321,9 @@ extension SelfTest {
             monitor: monitor, live: [1_610_501], basePID: 1_604_000)
         let id = WindowId(1_610_501)
         let record = Self.catalogRecord(id, world, title: "title \(id)")
-        let catalog = WindowCatalog(platform: ScriptedPlatform())
-        catalog.readScan = { _, _ in
+        let platform = ScriptedPlatform()
+        let catalog = WindowCatalog(platform: platform)
+        platform.readScan = { _, _ in
             .init(
                 knownAtScanStart: [], seen: [], frameUpdates: [:], discovered: [record],
                 observedAt: 1, offScreen: [], listed: [])
@@ -308,7 +333,7 @@ extension SelfTest {
             catalog.records[id] == nil,
             "H2: a discovered record the same scan did not list is not stored"
         )
-        catalog.readScan = { _, _ in
+        platform.readScan = { _, _ in
             .init(
                 knownAtScanStart: [], seen: [id], frameUpdates: [:], discovered: [record],
                 observedAt: 2, offScreen: [], listed: [id])
@@ -326,8 +351,9 @@ extension SelfTest {
             monitor: monitor, live: [1_610_502], basePID: 1_604_000)
         let id = WindowId(1_610_502)
         let record = Self.catalogRecord(id, world, title: "title \(id)")
-        let catalog = WindowCatalog(platform: ScriptedPlatform())
-        catalog.readScan = { _, _ in
+        let platform = ScriptedPlatform()
+        let catalog = WindowCatalog(platform: platform)
+        platform.readScan = { _, _ in
             .init(
                 knownAtScanStart: [], seen: [id], frameUpdates: [:], discovered: [record],
                 observedAt: 1, offScreen: [id], listed: [id])
@@ -358,7 +384,7 @@ extension SelfTest {
         // First sighting: the listing says which windows are on the shown Space; neither is tagged yet.
         shown.spaceID = nil
         hidden.spaceID = nil
-        engine.catalog.readScan = { _, _ in
+        SelfTest.scriptedPlatform(of: engine).readScan = { _, _ in
             .init(
                 knownAtScanStart: [], seen: [here, elsewhere], frameUpdates: [:],
                 discovered: [shown, hidden], observedAt: 1, offScreen: [elsewhere], listed: [here, elsewhere])

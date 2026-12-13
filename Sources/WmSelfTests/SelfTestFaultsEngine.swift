@@ -392,7 +392,7 @@ extension SelfTest {
             WorkspaceState(columns: [[id]], focused: id)
         let entered = DispatchSemaphore(value: 0)
         let release = DispatchSemaphore(value: 0)
-        engine.readTitle = { _, _ in
+        SelfTest.scriptedPlatform(of: engine).title = { _ in
             entered.signal()
             release.wait()
             return "old"
@@ -411,7 +411,7 @@ extension SelfTest {
         fresh.title = "new"
         engine.catalog.register(fresh)
         release.signal()
-        AXKernel.lane(for: pid).sync {}
+        SelfTest.scriptedPlatform(of: engine).lane.sync {}
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
         check(engine.catalog.records[id] === fresh, "H17: the recreated record keeps its identity")
         check(fresh.title == "new", "H17: a stale title read never writes the recreated record")

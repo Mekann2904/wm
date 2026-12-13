@@ -1,0 +1,249 @@
+import AppKit
+import ApplicationServices
+import CoreGraphics
+import Foundation
+import WmCore
+
+/// The machine's answers to `PlatformPort`: what `AXKernel`, `SpaceSight` and AppKit read, in one place.
+package final class DarwinPlatform: PlatformPort {
+    package init() {}
+
+    // The scan. `WindowScan.listing` reads the listing's half; the walk below asks each application
+    // whose windows are new, on the caller's thread, and remembers what it could not resolve yet.
+    private var surfaces: [WindowId: RememberedSurface] = [:]
+
+    package func scanWindows(
+        known: Set<WindowId>, frames: [WindowId: Box], floating: Set<WindowId>
+    ) -> CatalogScan {
+        let observedAt = CFAbsoluteTimeGetCurrent()
+        guard let list = AXKernel.windowList() else {
+            return CatalogScan(knownAtScanStart: known, observedAt: observedAt)
+        }
+        let listing = WindowScan.listing(
+            list, known: known, frames: frames, remembered: surfaces, observedAt: observedAt)
+        for id in listing.evicted { surfaces[id] = nil }
+        var scan = listing.scan
+        var addedCount = 0
+        var walked = 0
+        for (pid, entries) in listing.added.sorted(by: { $0.key < $1.key }) {
+            let ids = Set(entries.map(\.id))
+            addedCount += ids.count
+            if WindowClassification.isUnmanagedProcess(pid: pid) {
+                for id in ids {
+                    remember(id, pid: pid, now: observedAt, cause: .unmanagedProcess)
+                }
+                continue
+            }
+            walked += 1
+            var boundsFallback: [WindowId: Box] = [:]
+            for entry in entries {
+                if let bounds = entry.bounds { boundsFallback[entry.id] = bounds }
+            }
+            let appElement = AXUIElementCreateApplication(pid)
+            AXKernel.applyMessagingTimeout(appElement)
+            var windowsRef: CFTypeRef?
+            let axWindows: [AXUIElement]
+            if AXUIElementCopyAttributeValue(
+                appElement, kAXWindowsAttribute as CFString, &windowsRef
+            ) == .success, let windowsRef {
+                axWindows = windowsRef as? [AXUIElement] ?? []
+            } else {
+                axWindows = []
+            }
+            let owner = entries.first?.ownerName
+                ?? AXKernel.stringValue(appElement, kAXTitleAttribute as String)
+                ?? "pid \(pid)"
+            var resolved = Set<WindowId>()
+            for element in axWindows {
+                guard let id = AXKernel.windowID(element), ids.contains(id) else { continue }
+                resolved.insert(id)
+                let role = AXKernel.stringValue(element, kAXRoleAttribute as String) ?? ""
+                let subrole = AXKernel.stringValue(element, kAXSubroleAttribute as String) ?? ""
+                let bounds = boundsFallback[id]
+                guard !WindowClassification.isNonWindowRole(role) else {
+                    remember(id, pid: pid, now: observedAt, cause: .nonWindowRole(role))
+                    continue
+                }
+                guard WindowClassification.creationReadiness(subrole: subrole, frame: bounds) else {
+                    remember(id, pid: pid, now: observedAt, cause: .awaitingAX)
+                    continue
+                }
+                var classification = WindowClassification.classify(
+                    subrole: subrole, layer: listing.layers[id] ?? 0, bounds: bounds, element: element)
+                Trace.log(
+                    "scan classify id=\(id) pid=\(pid) owner=\(owner) subrole=\(subrole) layer=\(listing.layers[id] ?? 0) -> \(classification)"
+                )
+                guard classification != .unmanaged else {
+                    remember(id, pid: pid, now: observedAt, cause: .unclassifiableSubrole(subrole))
+                    continue
+                }
+                if classification == .tiled, floating.contains(id) {
+                    classification = .floatingTracked
+                }
+                AXKernel.applyMessagingTimeout(element)
+                let record = WindowRecord(
+                    windowID: id,
+                    pid: pid,
+                    element: element,
+                    appElement: appElement,
+                    ownerName: owner,
+                    title: AXKernel.stringValue(element, kAXTitleAttribute as String) ?? "",
+                    classification: classification,
+                    frame: bounds ?? Box(),
+                    isNativeFullscreen: AXKernel.boolValue(element, kAXFullScreenAttribute as String) == true
+                )
+                scan.discovered.append(record)
+                scan.seen.insert(id)
+                surfaces[id] = nil
+            }
+            for id in ids.subtracting(resolved) {
+                remember(id, pid: pid, now: observedAt, cause: .awaitingAX)
+            }
+        }
+
+        Trace.log(
+            "scan diff listed=\(scan.listed?.count ?? 0) added=\(addedCount) walked=\(walked)"
+                + " discovered=\(scan.discovered.count) total=\(Trace.ms(observedAt, CFAbsoluteTimeGetCurrent()))"
+        )
+        return scan
+    }
+
+    private func remember(
+        _ id: WindowId, pid: pid_t, now: CFAbsoluteTime, cause: RememberedSurface.Cause
+    ) {
+        guard let existing = surfaces[id], existing.pid == pid else {
+            surfaces[id] = RememberedSurface(pid: pid, cause: cause, since: now)
+            return
+        }
+        surfaces[id] = existing.renewed(at: now, for: cause)
+    }
+
+    package var sessionIsBlind: Bool {
+        SessionSight.isUnavailable(sessionDictionary: CGSessionCopyCurrentDictionary() as? [String: Any])
+    }
+
+    package var nativeSpaceSession: String? {
+        NativeSpaceSession.current
+    }
+
+    package func accessibilityTrusted(prompt: Bool) -> Bool {
+        AXKernel.isTrusted(prompt: prompt)
+    }
+
+    package func monitors() -> [MonitorInfo] {
+        MonitorInfo.all()
+    }
+
+    package func spaceSnapshot(for monitors: [MonitorInfo]) -> SpaceSight.Snapshot? {
+        SpaceSight.snapshot(monitors)
+    }
+
+    package var activeSpaceID: Int? {
+        SpaceSight.activeSpaceID()
+    }
+
+    package var frontmostPID: pid_t? {
+        NSWorkspace.shared.frontmostApplication?.processIdentifier
+    }
+
+    package var pointerLocation: Point? {
+        let location = NSEvent.mouseLocation
+        guard let primary = NSScreen.screens.first else { return nil }
+        let maxY = primary.frame.origin.y + primary.frame.height
+        return Point(x: Double(location.x), y: Double(maxY - location.y))
+    }
+
+    package var mouseButtonDown: Bool {
+        CGEventSource.buttonState(.combinedSessionState, button: .left)
+            || CGEventSource.buttonState(.combinedSessionState, button: .right)
+    }
+
+    package func isSystemPicker(pid: pid_t) -> Bool {
+        NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "com.apple.dock"
+    }
+
+    package func onScreenWindowList() -> [CGWindowSnapshot]? {
+        AXKernel.windowList([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+    }
+
+    package func onScreenSurfacesFrontToBack() -> [ScreenSurface] {
+        guard let snapshots = AXKernel.windowList([.optionOnScreenOnly], kCGNullWindowID) else { return [] }
+        return snapshots.compactMap { snapshot in
+            guard let frame = snapshot.bounds, snapshot.pid >= 0 else { return nil }
+            return ScreenSurface(id: snapshot.id, pid: Int(snapshot.pid), layer: snapshot.layer, frame: frame)
+        }
+    }
+
+    package func windowServerInfo(_ id: WindowId) -> CGWindowSnapshot? {
+        guard let info = AXKernel.windowServerInfo(id) else { return nil }
+        return CGWindowSnapshot(
+            id: id, pid: info.ownerPID, layer: info.layer, ownerName: info.ownerName,
+            bounds: info.bounds, onScreen: true)
+    }
+
+    package func windowServerFrames(_ ids: Set<WindowId>) -> [WindowId: Box] {
+        AXKernel.windowServerFrames(ids)
+    }
+
+    package func windowCornerRadius(_ id: WindowId) -> Double? {
+        AXKernel.windowCornerRadius(id)
+    }
+
+    package func title(of record: WindowRecord, then: @escaping (String?) -> Void) {
+        let element = record.element
+        AXKernel.lane(for: record.pid).async {
+            let title = AXKernel.stringValue(element, kAXTitleAttribute as String)
+            DispatchQueue.main.async { then(title) }
+        }
+    }
+
+    package func isMinimized(_ record: WindowRecord, then: @escaping (Bool) -> Void) {
+        let element = record.element
+        AXKernel.lane(for: record.pid).async {
+            let minimized = AXKernel.isMinimized(element)
+            DispatchQueue.main.async { then(minimized) }
+        }
+    }
+
+    package func isNativeFullscreen(of record: WindowRecord, then: @escaping (Bool?) -> Void) {
+        let element = record.element
+        AXKernel.lane(for: record.pid).async {
+            let answer = AXKernel.boolValue(element, kAXFullScreenAttribute as String)
+            DispatchQueue.main.async { then(answer) }
+        }
+    }
+
+    package func focusedWindow(of record: WindowRecord, then: @escaping (WindowId?) -> Void) {
+        let appElement = record.appElement
+        AXKernel.lane(for: record.pid).async {
+            let focused = AXKernel.focusedWindow(of: appElement)
+            DispatchQueue.main.async { then(focused) }
+        }
+    }
+
+    package func launchedWindows(ofApplication pid: pid_t, then: @escaping (LaunchScanResult) -> Void) {
+        let appElement = AXUIElementCreateApplication(pid)
+        AXKernel.applyMessagingTimeout(appElement)
+        WindowScan.scanQueue.async {
+            var windowsRef: CFTypeRef?
+            let copied = AXUIElementCopyAttributeValue(
+                appElement, kAXWindowsAttribute as CFString, &windowsRef) == .success
+            let elements = copied ? (windowsRef as? [AXUIElement] ?? []) : []
+            var drafts: [NewWindowDraft] = []
+            var hasWarmup = !copied || elements.isEmpty
+            for element in elements {
+                switch WindowClassification.classifyCreated(element) {
+                case .draft(let draft): drafts.append(draft)
+                case .warmup: hasWarmup = true
+                case .unmanaged: break
+                }
+            }
+            let result = LaunchScanResult(drafts: drafts, needsAnotherProbe: hasWarmup)
+            DispatchQueue.main.async { then(result) }
+        }
+    }
+
+    package func reportedFrame(of record: WindowRecord) -> Box? {
+        AXKernel.frame(of: record.element)
+    }
+}

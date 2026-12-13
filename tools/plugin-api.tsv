@@ -826,14 +826,12 @@ WmKernel	WmKernel/Windows	package	var	CaptureStatus.id	public var id: WindowId
 WmKernel	WmKernel/Windows	package	type	FocusController	public enum FocusController
 WmKernel	WmKernel/Windows	package	type	SessionEvent	public enum SessionEvent
 WmKernel	WmKernel/Windows	package	type	WindowCatalog	public final class WindowCatalog
-WmKernel	WmKernel/Windows	package	type	WindowCatalog.Scan	public struct Scan
 WmKernel	WmKernel/Windows	package	var	WindowCatalog.floatingWindowIDs	public var floatingWindowIDs: Set<WindowId>
 WmKernel	WmKernel/Windows	package	func	WindowCatalog.forget	public func forget(_ id: WindowId)
 WmKernel	WmKernel/Windows	package	var	WindowCatalog.records	public private(set) var records: [WindowId: WindowRecord] = [:]
 WmKernel	WmKernel/Windows	package	func	WindowCatalog.refresh	public func refresh()
 WmKernel	WmKernel/Windows	package	func	WindowCatalog.refreshAsync	public func refreshAsync(completion: @escaping (Bool) -> Void)
 WmKernel	WmKernel/Windows	package	func	WindowCatalog.register	public func register(_ record: WindowRecord)
-WmKernel	WmKernel/Windows	package	let	WindowCatalog.scanQueue	public static let scanQueue = DispatchQueue(label: "wm.catalog-scan", qos: .utility)
 WmKernel	WmKernel/Windows	package	type	WindowEvent	public enum WindowEvent
 WmKernel	WmKernel/Windows	package	type	WindowObserver	public final class WindowObserver
 WmKernel	WmKernel/Windows	package	func	WindowObserver.addHandler	public func addHandler(_ handler: @escaping (WindowEvent) -> Void)

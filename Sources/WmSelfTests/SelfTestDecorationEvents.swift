@@ -8,7 +8,7 @@ extension SelfTest {
     mutating func decorationEventRules() {
         let a = Self.isolatedDisplay(901, x: 100_000)
         let engine = Self.isolatedEngine(config: Config(), monitors: [a])
-        let port = WindowDecorationObserver(engine: engine)
+        let port = WindowDecorationObserver(engine: engine, platform: SelfTest.scriptedPlatform(of: engine))
         var events: [WindowDecorationEvent] = []
         port.observe { events.append($0) }
         func changed(_ event: WindowDecorationEvent) -> Bool {

@@ -873,23 +873,23 @@ extension SelfTest {
     mutating func creationReadinessRules() {
         let real = Box(x: 100, y: 100, width: 800, height: 600)
         check(
-            WindowCatalog.creationReadiness(subrole: "AXStandardWindow", frame: real),
+            WindowClassification.creationReadiness(subrole: "AXStandardWindow", frame: real),
             "readiness: answered subrole and real frame classify immediately"
         )
         check(
-            WindowCatalog.creationReadiness(subrole: "AXDialog", frame: real),
+            WindowClassification.creationReadiness(subrole: "AXDialog", frame: real),
             "readiness: dialog subroles classify immediately (the button probe decides tiling)"
         )
         check(
-            !WindowCatalog.creationReadiness(subrole: "", frame: real),
+            !WindowClassification.creationReadiness(subrole: "", frame: real),
             "readiness: unanswered subrole is warm-up, not a verdict"
         )
         check(
-            !WindowCatalog.creationReadiness(subrole: "AXStandardWindow", frame: nil),
+            !WindowClassification.creationReadiness(subrole: "AXStandardWindow", frame: nil),
             "readiness: unreadable frame defers classification"
         )
         check(
-            !WindowCatalog.creationReadiness(
+            !WindowClassification.creationReadiness(
                 subrole: "AXStandardWindow",
                 frame: Box(x: 0, y: 0, width: 0, height: 0)
             ),
@@ -1112,7 +1112,7 @@ extension SelfTest {
                 bounds: bounds, onScreen: onScreen
             )
         }
-        let intake = WindowCatalog.layoutSurfaceIntake([
+        let intake = WindowScan.layoutSurfaceIntake([
             snap(10, 500, 0, true, Box(x: 0, y: 0, width: 10, height: 10)),
             snap(11, 500, 3, true),
             snap(12, own, 0, true),
@@ -1140,7 +1140,7 @@ extension SelfTest {
             intake.ownerPIDs == [10: 500, 11: 500, 12: own, 13: -1, 14: 501],
             "scan intake: every listed id keeps its window-server owner, every layer and the unreadable pid too"
         )
-        let known = WindowCatalog.knownFrameUpdates(
+        let known = WindowScan.knownFrameUpdates(
             [snap(20, 500, 0, true, Box(x: 5, y: 0, width: 10, height: 10)),
              snap(21, 500, 0, true, Box(x: 0, y: 0, width: 10, height: 10))],
             known: [20, 21, 22],
@@ -1170,7 +1170,7 @@ extension SelfTest {
             6: RememberedSurface(pid: pid + 1, cause: .nonWindowRole("AXSheet"), since: 0),
             9: RememberedSurface(pid: pid, cause: .unmanagedProcess, since: 0),
         ]
-        let delta = WindowCatalog.surfaceDelta(
+        let delta = WindowScan.surfaceDelta(
             byPID: [pid: [1, 2, 4, 5, 6].map(snap)],
             listed: [1, 2, 4, 5, 6],
             known: [1],
@@ -1402,39 +1402,39 @@ extension SelfTest {
 
     mutating func fastPathGateRules() {
         check(
-            WindowCatalog.isLayoutSurface(layer: 0),
+            WindowClassification.isLayoutSurface(layer: 0),
             "fast-path: layer 0 is the layout surface the engine may place"
         )
         check(
-            !WindowCatalog.isLayoutSurface(layer: 3),
+            !WindowClassification.isLayoutSurface(layer: 3),
             "fast-path: floating layer 3 (Vivaldi PiP measured) is chrome, never a layout surface"
         )
         check(
-            !WindowCatalog.isLayoutSurface(layer: 25),
+            !WindowClassification.isLayoutSurface(layer: 25),
             "fast-path: status-bar layer 25 is chrome"
         )
         check(
-            WindowCatalog.fastPathTiled(subrole: "AXStandardWindow", layer: 0),
+            WindowClassification.fastPathTiled(subrole: "AXStandardWindow", layer: 0),
             "fast-path: standard windows on a layout layer emit after the single subrole read"
         )
         check(
-            !WindowCatalog.fastPathTiled(subrole: "AXStandardWindow", layer: 3),
+            !WindowClassification.fastPathTiled(subrole: "AXStandardWindow", layer: 3),
             "fast-path: a floating-level standard window (Vivaldi PiP) never takes the tiled fast path"
         )
         check(
-            !WindowCatalog.fastPathTiled(subrole: "AXDialog", layer: 0),
+            !WindowClassification.fastPathTiled(subrole: "AXDialog", layer: 0),
             "fast-path: dialog subroles take the full read set (button probe decides)"
         )
         check(
-            !WindowCatalog.fastPathTiled(subrole: "AXSystemDialog", layer: 0),
+            !WindowClassification.fastPathTiled(subrole: "AXSystemDialog", layer: 0),
             "fast-path: system dialogs take the full read set"
         )
         check(
-            !WindowCatalog.fastPathTiled(subrole: "AXSheet", layer: 0),
+            !WindowClassification.fastPathTiled(subrole: "AXSheet", layer: 0),
             "fast-path: sheets never tile"
         )
         check(
-            !WindowCatalog.fastPathTiled(subrole: "", layer: 0),
+            !WindowClassification.fastPathTiled(subrole: "", layer: 0),
             "fast-path: unanswered subrole is warm-up, not fast-path fodder"
         )
     }
@@ -1668,7 +1668,7 @@ extension SelfTest {
             "sweep fixture: the dead member carries an accepted constraint and an armed drag"
         )
 
-        engine.catalog.readScan = { known, _ in
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
             .init(
                 knownAtScanStart: known, seen: [], frameUpdates: [:], discovered: [],
                 observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: []
@@ -1790,7 +1790,7 @@ extension SelfTest {
                 frame: Box(x: monitor.frame.x + 60, y: 140, width: 500, height: 400)
             ),
         ]
-        engine.catalog.readScan = { known, _ in
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
             var seen = Set<WindowId>()
             var frames: [WindowId: Box] = [:]
             var discovered: [WindowRecord] = []
@@ -1859,8 +1859,8 @@ extension SelfTest {
             return frame
         }
         func sweep(_ engine: Engine, id: WindowId, listedOwner: pid_t) {
-            engine.catalog.readScan = { known, _ in
-                WindowCatalog.Scan(
+            SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
+                CatalogScan(
                     knownAtScanStart: known, seen: [id], frameUpdates: [:], discovered: [],
                     observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: [id],
                     ownerPIDs: [id: listedOwner]
@@ -1915,10 +1915,10 @@ extension SelfTest {
         )
         newcomer.spaceID = 7
         let workspace = engine.store.activeWorkspace(for: monitor.id)!
-        engine.catalog.readScan = { known, _ in
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
             engine.catalog.register(newcomer)
             workspace.floating[id] = frame
-            return WindowCatalog.Scan(
+            return CatalogScan(
                 knownAtScanStart: known, seen: [id], frameUpdates: [:], discovered: [],
                 observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: [id],
                 ownerPIDs: [id: 993_501]
@@ -1963,7 +1963,7 @@ extension SelfTest {
         )
         engine.focusedWindowID = id
         var fixtureBoundTheNewcomer = false
-        engine.catalog.readScan = { known, _ in
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
             let observedAt = CFAbsoluteTimeGetCurrent()
             engine.windowDestroyedNow(id)
             engine.windowCreated(
@@ -1976,7 +1976,7 @@ extension SelfTest {
                 )
             )
             fixtureBoundTheNewcomer = engine.catalog.records[id]?.pid == newcomerPID
-            return WindowCatalog.Scan(
+            return CatalogScan(
                 knownAtScanStart: known, seen: [id], frameUpdates: [:], discovered: [],
                 observedAt: observedAt, offScreen: [], listed: [id],
                 ownerPIDs: [id: deadPID]
@@ -2296,7 +2296,7 @@ extension SelfTest {
         let policy = LayoutPolicy(visibleColumns: 2)
         let ids: Set<WindowId> = [1, 2, 3]
         var updates: [WindowId: Box] = [:]
-        engine.catalog.readScan = { known, _ in
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
             .init(knownAtScanStart: known, seen: ids, frameUpdates: updates,
                   discovered: [], observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: ids)
         }
@@ -2470,8 +2470,8 @@ extension SelfTest {
         engine.store.activeWorkspace(for: a.id)!.state.columns = [[55]]
         engine.focusedWindowID = 55
         let seen: Set<WindowId> = [55]
-        engine.catalog.readScan = { known, _ in
-            WindowCatalog.Scan(knownAtScanStart: known, seen: seen, frameUpdates: [:],
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
+            CatalogScan(knownAtScanStart: known, seen: seen, frameUpdates: [:],
                  discovered: [], observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: seen)
         }
         engine.fullReconcile()
@@ -2514,8 +2514,8 @@ extension SelfTest {
         engine.catalog.register(record)
         engine.focusedWindowID = 55
         let seen: Set<WindowId> = [55]
-        engine.catalog.readScan = { known, _ in
-            WindowCatalog.Scan(knownAtScanStart: known, seen: seen, frameUpdates: [:],
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
+            CatalogScan(knownAtScanStart: known, seen: seen, frameUpdates: [:],
                  discovered: [], observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: seen)
         }
         engine.fullReconcile()
@@ -2568,8 +2568,8 @@ extension SelfTest {
         engine.store.activeWorkspace(for: a.id)!.state.columns = [[55], [56]]
         engine.focusedWindowID = 55
         let seen: Set<WindowId> = [55, 56]
-        engine.catalog.readScan = { known, _ in
-            WindowCatalog.Scan(knownAtScanStart: known, seen: seen, frameUpdates: [:],
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
+            CatalogScan(knownAtScanStart: known, seen: seen, frameUpdates: [:],
                  discovered: [], observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: seen)
         }
         engine.fullReconcile()
@@ -2625,8 +2625,8 @@ extension SelfTest {
         tile(61, Box(x: 0, y: 38, width: 500, height: 762))
         tile(62, Box(x: 500, y: 38, width: 500, height: 762))
         let seen: Set<WindowId> = [61, 62]
-        engine.catalog.readScan = { known, _ in
-            WindowCatalog.Scan(knownAtScanStart: known, seen: seen, frameUpdates: [:],
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
+            CatalogScan(knownAtScanStart: known, seen: seen, frameUpdates: [:],
                  discovered: [], observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: seen)
         }
         engine.fullReconcile()

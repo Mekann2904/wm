@@ -285,7 +285,7 @@ extension SelfTest {
         let records = (0..<6).map { Self.isolatedRecord(WindowId(997_851 + $0), on: monitor, space: 7) }
         let ids = Set(records.map(\.windowID))
         for record in records { engine.catalog.register(record) }
-        engine.catalog.readScan = { known, _ in
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
             .init(knownAtScanStart: known, seen: ids, frameUpdates: [:], discovered: records,
                   observedAt: CFAbsoluteTimeGetCurrent(), offScreen: ids, listed: ids)
         }
@@ -320,7 +320,7 @@ extension SelfTest {
         let records = [tiled, floating]
         let ids = Set(records.map(\.windowID))
         for record in records { engine.catalog.register(record) }
-        engine.catalog.readScan = { known, _ in
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
             .init(knownAtScanStart: known, seen: ids, frameUpdates: [:], discovered: records,
                   observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: ids)
         }
@@ -357,7 +357,7 @@ extension SelfTest {
         let ids: Set<WindowId> = [resident.windowID]
         var updates: [WindowId: Box] = [resident.windowID: resident.frame]
         engine.catalog.register(resident)
-        engine.catalog.readScan = { known, _ in
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
             .init(knownAtScanStart: known, seen: ids, frameUpdates: updates,
                   discovered: [], observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: ids)
         }
@@ -481,7 +481,7 @@ extension SelfTest {
         engine.focusedWindowID = first.windowID
         let seen: Set<WindowId> = [first.windowID, second.windowID]
         let scans = SelfTestCounter()
-        engine.catalog.readScan = { known, _ in
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
             _ = scans.next()
             return .init(knownAtScanStart: known, seen: seen, frameUpdates: [:], discovered: [],
                          observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: seen)
@@ -536,7 +536,7 @@ extension SelfTest {
         tiled.offScreen = false
         engine.catalog.register(tiled)
         let ids: Set<WindowId> = [tiled.windowID]
-        engine.catalog.readScan = { known, _ in
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
             .init(knownAtScanStart: known, seen: ids, frameUpdates: [:], discovered: [],
                   observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: ids)
         }
@@ -656,7 +656,7 @@ check(engine.lastApplied[tiled.windowID] == nil,
         let records = [tiled, userFloat, failedFloat, tracked, excluded, overlay, foreign]
         let ids = Set(records.map(\.windowID))
         for record in records { engine.catalog.register(record) }
-        engine.catalog.readScan = { known, _ in
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
             .init(knownAtScanStart: known, seen: ids, frameUpdates: [:], discovered: records,
                   observedAt: CFAbsoluteTimeGetCurrent(), offScreen: ids, listed: ids)
         }

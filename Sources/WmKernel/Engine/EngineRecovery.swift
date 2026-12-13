@@ -72,26 +72,22 @@ extension Engine {
 
     private func verifyOcclusionSuspects(_ suspects: [(WindowRecord, Int)], monitor: MonitorInfo) {
         for (record, workspaceIndex) in suspects {
-            let element = record.element
             let id = record.windowID
             let epoch = contextEpoch(on: monitor.id)
-            AXKernel.lane(for: record.pid).async { [weak self] in
-                let minimized = AXKernel.isMinimized(element)
-                DispatchQueue.main.async {
-                    guard let self, self.isCurrent(epoch),
-                        let live = self.catalog.records[id],
-                        live.offScreen,
-                        !minimized,
-                        self.store.activeWorkspaceIndex(for: monitor.id) != workspaceIndex,
-                        self.store.workspaces(for: monitor.id).indices.contains(workspaceIndex),
-                        (self.store.workspaces(for: monitor.id)[workspaceIndex].floating[id] != nil
-                            || self.store.workspaces(for: monitor.id)[workspaceIndex]
-                                .state.columns.contains { $0.contains(id) }) else { return }
-                    live.offScreen = false
-                    Trace.log("occlusion flag cleared id=\(id) owner=\(live.ownerName)")
-                    self.applier.invalidate(id)
-                    self.applyFrame(id, self.parkFrame(for: live, monitor: monitor), on: monitor.id)
-                }
+            platform.isMinimized(record) { [weak self] minimized in
+                guard let self, self.isCurrent(epoch),
+                    let live = self.catalog.records[id],
+                    live.offScreen,
+                    !minimized,
+                    self.store.activeWorkspaceIndex(for: monitor.id) != workspaceIndex,
+                    self.store.workspaces(for: monitor.id).indices.contains(workspaceIndex),
+                    (self.store.workspaces(for: monitor.id)[workspaceIndex].floating[id] != nil
+                        || self.store.workspaces(for: monitor.id)[workspaceIndex]
+                            .state.columns.contains { $0.contains(id) }) else { return }
+                live.offScreen = false
+                Trace.log("occlusion flag cleared id=\(id) owner=\(live.ownerName)")
+                self.applier.invalidate(id)
+                self.applyFrame(id, self.parkFrame(for: live, monitor: monitor), on: monitor.id)
             }
         }
     }

@@ -195,13 +195,13 @@ extension SelfTest {
         let reads = SelfTestCounter()
         let started = DispatchSemaphore(value: 0)
         let release = DispatchSemaphore(value: 0)
-        engine.readTitle = { _, attribute in
+        SelfTest.scriptedPlatform(of: engine).title = { _ in
             let landing = reads.next()
             if landing == 1 {
                 started.signal()
                 release.wait()
             }
-            return "\(attribute) after \(landing)"
+            return "AXTitle after \(landing)"
         }
         engine.handle(.titleChanged(id))
         check(
@@ -239,6 +239,73 @@ extension SelfTest {
             engine.regionHolds(id),
             "a title change does not resolve the pending panel decision, which would adopt and write frames"
         )
+    }
+
+    /// The application says which of its windows is focused. The engine asks it through the platform
+    /// and adopts the window it names while the application is the frontmost one.
+    mutating func frontmostApplicationNamesItsFocusedWindow() {
+        let a = MonitorInfo(id: 976, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+                            frame: Box(x: 0, y: 0, width: 1000, height: 800))
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a])
+        engine.activeSpaceID = 1
+        engine.spaceOfDisplay = [a.id: 1]
+        engine.stateWriter = StateWriter { _ in true }
+        engine.catalog.register(Self.isolatedRecord(55, on: a, space: 1, pid: 996_001))
+        engine.store.activeWorkspace(for: a.id)!.state.columns = [[55]]
+        let seen: Set<WindowId> = [55]
+        let platform = SelfTest.scriptedPlatform(of: engine)
+        platform.readScan = { known, _ in
+            CatalogScan(knownAtScanStart: known, seen: seen, frameUpdates: [:],
+                 discovered: [], observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: seen)
+        }
+        func land() {
+            platform.lane.sync {}
+            Self.drainMainQueue()
+        }
+        engine.fullReconcile()
+        engine.relayout(monitor: a, animated: false)
+
+        platform.frontmost = { 996_001 }
+        platform.focusedWindow = { $0.windowID == 55 ? 55 : nil }
+        engine.fullReconcile()
+        land()
+        check(engine.focusedWindowID == 55, "reconcile adopts the window the frontmost application names")
+
+        engine.focusedWindowID = nil
+        platform.focusedWindow = { _ in nil }
+        engine.fullReconcile()
+        land()
+        check(engine.focusedWindowID == nil, "an application that names no window moves no focus")
+        platform.focusedWindow = { _ in 56 }
+        engine.fullReconcile()
+        land()
+        check(engine.focusedWindowID == nil, "a window the engine does not hold is not adopted")
+
+        platform.focusedWindow = { _ in 55 }
+        engine.handle(.appActivated(996_001))
+        land()
+        check(engine.focusedWindowID == 55, "an application that comes forward hands focus to the window it names")
+
+        engine.focusedWindowID = nil
+        platform.focusedWindow = { _ in
+            platform.frontmost = { 996_002 }
+            return 55
+        }
+        engine.handle(.appActivated(996_001))
+        land()
+        check(engine.focusedWindowID == nil, "an answer that lands after another application came forward is dropped")
+
+        let created = WindowId(56)
+        platform.frontmost = { 996_001 }
+        platform.focusedWindow = { $0.windowID == created ? created : nil }
+        let element = AXUIElementCreateApplication(996_001)
+        engine.windowCreated(created, draft: NewWindowDraft(
+            windowID: created, pid: 996_001, element: element, appElement: element,
+            ownerName: "Focus fixture", title: "titled", classification: .tiled,
+            frame: Box(x: a.frame.x + 100, y: 100, width: 400, height: 400)))
+        land()
+        check(engine.focusedWindowID == created,
+              "a window created while its application is frontmost is adopted as the focused one")
     }
 
     mutating func appNotificationMapping() {
@@ -392,14 +459,14 @@ extension SelfTest {
         })
         engine.handle(.screensDidSleep)
         engine.reconcileScanTick()
-        WindowCatalog.scanQueue.sync {}
+        WindowScan.scanQueue.sync {}
         Self.drainMainQueue()
         check(
             scans.value == 0,
             "a suspended engine's scan tick reads no window list"
         )
         engine.handle(.screensDidWake)
-        WindowCatalog.scanQueue.sync {}
+        WindowScan.scanQueue.sync {}
         Self.drainMainQueue()
         check(
             scans.value == 1,
@@ -428,11 +495,11 @@ final class SelfTestCounter {
 
 extension SelfTest {
     mutating func createdNonWindowIsUnmanaged() {
-        check(WindowCatalog.isNonWindowRole(kAXSheetRole as String), "a sheet role is not a window role")
-        check(WindowCatalog.isNonWindowRole(kAXDrawerRole as String), "a drawer role is not a window role")
-        check(WindowCatalog.isNonWindowRole(kAXUnknownRole as String), "an unknown role is not a window role")
-        check(!WindowCatalog.isNonWindowRole(kAXWindowRole as String), "the window role is a window role")
-        check(!WindowCatalog.isNonWindowRole(""), "a role that could not be read is not judged yet")
+        check(WindowClassification.isNonWindowRole(kAXSheetRole as String), "a sheet role is not a window role")
+        check(WindowClassification.isNonWindowRole(kAXDrawerRole as String), "a drawer role is not a window role")
+        check(WindowClassification.isNonWindowRole(kAXUnknownRole as String), "an unknown role is not a window role")
+        check(!WindowClassification.isNonWindowRole(kAXWindowRole as String), "the window role is a window role")
+        check(!WindowClassification.isNonWindowRole(""), "a role that could not be read is not judged yet")
     }
 }
 
@@ -445,13 +512,13 @@ extension SelfTest {
             return Self.fixtureWindowList(known)
         })
         engine.handle(.minimized(WindowId(1)))
-        WindowCatalog.scanQueue.sync {}
+        WindowScan.scanQueue.sync {}
         Self.drainMainQueue()
         check(scans.value == 1, "one minimize reads the window list once")
         for id in 2 ... 9 {
             engine.handle(.minimized(WindowId(id)))
         }
-        WindowCatalog.scanQueue.sync {}
+        WindowScan.scanQueue.sync {}
         Self.drainMainQueue()
         check(
             scans.value == 3,
@@ -468,14 +535,14 @@ extension SelfTest {
         })
         engine.handle(.deminiaturized(WindowId(1)))
         engine.catalog.refreshAsync { _ in }
-        WindowCatalog.scanQueue.sync {}
+        WindowScan.scanQueue.sync {}
         Self.drainMainQueue()
         check(
             scans.value == 3,
             "a reconcile whose scan a newer scan discards scans again instead of stopping"
         )
         engine.handle(.deminiaturized(WindowId(2)))
-        WindowCatalog.scanQueue.sync {}
+        WindowScan.scanQueue.sync {}
         Self.drainMainQueue()
         check(scans.value == 4, "the engine still reconciles after a discarded scan")
     }

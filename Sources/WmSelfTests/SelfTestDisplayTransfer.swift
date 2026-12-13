@@ -15,7 +15,7 @@ extension SelfTest {
         resident.offScreen = false
         engine.catalog.register(resident)
         var liveIDs: Set<WindowId> = [resident.windowID]
-        engine.catalog.readScan = { known, _ in
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
             .init(knownAtScanStart: known, seen: liveIDs, frameUpdates: [:], discovered: [],
                   observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: liveIDs)
         }
@@ -70,7 +70,7 @@ extension SelfTest {
         resident.offScreen = false
         engine.catalog.register(resident)
         let ids: Set<WindowId> = [resident.windowID]
-        engine.catalog.readScan = { known, _ in
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
             .init(knownAtScanStart: known, seen: ids, frameUpdates: [:], discovered: [],
                   observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: ids)
         }
@@ -109,7 +109,7 @@ extension SelfTest {
         resident.offScreen = false
         engine.catalog.register(resident)
         let ids: Set<WindowId> = [resident.windowID]
-        engine.catalog.readScan = { known, _ in
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
             .init(knownAtScanStart: known, seen: ids, frameUpdates: [:], discovered: [],
                   observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: ids)
         }
@@ -270,7 +270,7 @@ extension SelfTest {
                     record.offScreen = false
                     engine.restampDisplaySpaces()
                     check(record.spaceID == targetSpace, "a stale source frame cannot undo the committed display transfer")
-                    engine.catalog.readScan = { known, _ in
+                    SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
                         .init(knownAtScanStart: known, seen: [record.windowID], frameUpdates: [:], discovered: [record],
                               observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [record.windowID])
                     }
@@ -372,7 +372,7 @@ extension SelfTest {
         engine.spaceOfDisplay = [a.id: 7, b.id: 8]
         Self.scriptedPlatform(of: engine).pointer = { Point(x: b.frame.x + 200, y: 200) }
         let record = Self.isolatedRecord(996_131, on: a, space: 7)
-        engine.catalog.readScan = { known, _ in
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
             .init(knownAtScanStart: known, seen: [record.windowID], frameUpdates: [:], discovered: [record],
                   observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [record.windowID])
         }

@@ -17,12 +17,29 @@ package final class ScriptedPlatform {
     package var pointer: (() -> Point?)?
     package var mouseDown: () -> Bool = { false }
     package var systemPicker: (pid_t) -> Bool = { _ in false }
+    /// The listing the scan reads; nil when the window server does not answer.
     package var windows: () -> [CGWindowSnapshot]? = { nil }
+    /// A scan's whole answer when a test writes it; nil lets the scan list through `windows`. No
+    /// application is asked either way: a fixture world's applications have no elements.
+    package var readScan: ((Set<WindowId>, Set<WindowId>) -> CatalogScan)?
     package var onScreen: () -> [CGWindowSnapshot]? = { nil }
     package var surfaces: () -> [ScreenSurface] = { [] }
     package var info: (WindowId) -> CGWindowSnapshot? = { _ in nil }
     package var frames: (Set<WindowId>) -> [WindowId: Box] = { _ in [:] }
     package var radius: (WindowId) -> Double? = { _ in nil }
+
+    // Applications, asked on their lanes. A table is read on `lane`, off the main thread, and its
+    // answer reaches the engine on the main queue, as the machine's does; a table may hold a read by
+    // blocking. The defaults say the application cannot answer.
+    package let lane = DispatchQueue(label: "wm.self-test.lane", qos: .userInteractive)
+    package var title: (WindowRecord) -> String? = { _ in nil }
+    package var minimized: (WindowRecord) -> Bool = { _ in false }
+    package var nativeFullscreen: (WindowRecord) -> Bool? = { _ in nil }
+    package var focusedWindow: (WindowRecord) -> WindowId? = { _ in nil }
+    package var launchedWindows: (pid_t) -> LaunchScanResult = { _ in
+        LaunchScanResult(drafts: [], needsAnotherProbe: false)
+    }
+    package var reportedFrame: (WindowRecord) -> Box? = { _ in nil }
 
     package init() {}
 
@@ -45,12 +62,41 @@ extension ScriptedPlatform: PlatformPort {
     package var pointerLocation: Point? { pointer?() }
     package var mouseButtonDown: Bool { mouseDown() }
     package func isSystemPicker(pid: pid_t) -> Bool { systemPicker(pid) }
-    package func windowList() -> [CGWindowSnapshot]? { windows() }
     package func onScreenWindowList() -> [CGWindowSnapshot]? { onScreen() }
     package func onScreenSurfacesFrontToBack() -> [ScreenSurface] { surfaces() }
+    package func scanWindows(known: Set<WindowId>, frames: [WindowId: Box], floating: Set<WindowId>) -> CatalogScan {
+        if let readScan { return readScan(known, floating) }
+        let observedAt = CFAbsoluteTimeGetCurrent()
+        guard let list = windows() else { return CatalogScan(knownAtScanStart: known, observedAt: observedAt) }
+        return WindowScan.listing(
+            list, known: known, frames: frames, remembered: [:], observedAt: observedAt).scan
+    }
     package func windowServerInfo(_ id: WindowId) -> CGWindowSnapshot? { info(id) }
     package func windowServerFrames(_ ids: Set<WindowId>) -> [WindowId: Box] { frames(ids) }
     package func windowCornerRadius(_ id: WindowId) -> Double? { radius(id) }
+    package func title(of record: WindowRecord, then: @escaping (String?) -> Void) {
+        onLane({ self.title(record) }, then: then)
+    }
+    package func isMinimized(_ record: WindowRecord, then: @escaping (Bool) -> Void) {
+        onLane({ self.minimized(record) }, then: then)
+    }
+    package func isNativeFullscreen(of record: WindowRecord, then: @escaping (Bool?) -> Void) {
+        onLane({ self.nativeFullscreen(record) }, then: then)
+    }
+    package func focusedWindow(of record: WindowRecord, then: @escaping (WindowId?) -> Void) {
+        onLane({ self.focusedWindow(record) }, then: then)
+    }
+    package func launchedWindows(ofApplication pid: pid_t, then: @escaping (LaunchScanResult) -> Void) {
+        onLane({ self.launchedWindows(pid) }, then: then)
+    }
+    package func reportedFrame(of record: WindowRecord) -> Box? { reportedFrame(record) }
+
+    private func onLane<T>(_ read: @escaping () -> T, then: @escaping (T) -> Void) {
+        lane.async {
+            let answer = read()
+            DispatchQueue.main.async { then(answer) }
+        }
+    }
 }
 
 extension SelfTest {

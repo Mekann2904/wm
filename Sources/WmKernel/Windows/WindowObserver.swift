@@ -527,7 +527,7 @@ public final class WindowObserver {
 
     private func emitCreated(from element: AXUIElement, attempt: Int = 0) {
         let receivedAt = CFAbsoluteTimeGetCurrent()
-        switch WindowCatalog.classifyCreated(element) {
+        switch WindowClassification.classifyCreated(element) {
         case .draft(let draft):
             Trace.log(
                 "created notify id=\(draft.windowID) pid=\(draft.pid) subrole-classified gate-reads=\(Trace.ms(receivedAt))"

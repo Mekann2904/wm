@@ -46,7 +46,7 @@ extension Engine {
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self, self.launchProbes[pid] == probe else { return }
-            self.adoptWindowsOfLaunchedApp(pid: pid) { [weak self] result in
+            self.platform.launchedWindows(ofApplication: pid) { [weak self] result in
                 guard let self, self.launchProbes[pid] == probe else { return }
                 for draft in result.drafts where self.catalog.records[draft.windowID] == nil {
                     self.windowCreated(draft.windowID, draft: draft)
@@ -116,18 +116,13 @@ extension Engine {
         case nil:
             titleReads[id] = .reading
         }
-        let element = record.element
-        let read = readTitle
-        AXKernel.lane(for: record.pid).async { [weak self] in
-            let title = read(element, kAXTitleAttribute as String)
-            DispatchQueue.main.async {
-                guard let self, self.catalog.records[id] === record else { return }
-                let queued = self.titleReads[id] == .readingWithQueuedChange
-                self.titleReads[id] = nil
-                self.applyTitle(title, to: id)
-                guard queued else { return }
-                self.refreshTitle(id)
-            }
+        platform.title(of: record) { [weak self] title in
+            guard let self, self.catalog.records[id] === record else { return }
+            let queued = self.titleReads[id] == .readingWithQueuedChange
+            self.titleReads[id] = nil
+            self.applyTitle(title, to: id)
+            guard queued else { return }
+            self.refreshTitle(id)
         }
     }
 
@@ -135,37 +130,6 @@ extension Engine {
         guard let title, let live = catalog.records[id], live.title != title else { return }
         live.title = title
         Trace.log("title changed id=\(id) owner=\(live.ownerName)")
-    }
-
-    private func adoptWindowsOfLaunchedApp(
-        pid: pid_t,
-        completion: @escaping (LaunchScanResult) -> Void
-    ) {
-        let appElement = AXUIElementCreateApplication(pid)
-        AXKernel.applyMessagingTimeout(appElement)
-        WindowCatalog.scanQueue.async {
-            var windowsRef: CFTypeRef?
-            let copied = AXUIElementCopyAttributeValue(
-                appElement,
-                kAXWindowsAttribute as CFString,
-                &windowsRef
-            ) == .success
-            let elements = copied ? (windowsRef as? [AXUIElement] ?? []) : []
-            var drafts: [NewWindowDraft] = []
-            var hasWarmup = !copied || elements.isEmpty
-            for element in elements {
-                switch WindowCatalog.classifyCreated(element) {
-                case .draft(let draft): drafts.append(draft)
-                case .warmup: hasWarmup = true
-                case .unmanaged: break
-                }
-            }
-            let result = LaunchScanResult(
-                drafts: drafts,
-                needsAnotherProbe: hasWarmup
-            )
-            DispatchQueue.main.async { completion(result) }
-        }
     }
 
     package func windowCreated(_ id: WindowId, draft: NewWindowDraft?) {
@@ -192,15 +156,11 @@ extension Engine {
             let titleKnown = draft.title.map { !$0.isEmpty } ?? false
             adoptCreatedWindow(record, titleKnown: titleKnown)
             if !titleKnown {
-                let element = draft.element
-                AXKernel.lane(for: draft.pid).async { [weak self] in
-                    let title = AXKernel.stringValue(element, kAXTitleAttribute as String) ?? ""
-                    DispatchQueue.main.async {
-                        // The id may name another window by now: the title belongs to the record read.
-                        guard let self, self.catalog.records[id] === record else { return }
-                        record.title = title
-                        self.regionTitleKnown(id)
-                    }
+                platform.title(of: record) { [weak self] title in
+                    // The id may name another window by now: the title belongs to the record read.
+                    guard let self, self.catalog.records[id] === record else { return }
+                    record.title = title ?? ""
+                    self.regionTitleKnown(id)
                 }
             }
             return
@@ -251,21 +211,17 @@ extension Engine {
         _ = adoptCreatedPlacement(record, target: target)
         let appIsFrontmost = platform.frontmostPID == record.pid
         let adoptedWindowID = record.windowID
-        let appElement = record.appElement
         let focusRequest = issueFocusRequest()
         if appIsFrontmost {
-            AXKernel.lane(for: record.pid).async { [weak self] in
-                let focused = AXKernel.focusedWindow(of: appElement)
+            platform.focusedWindow(of: record) { [weak self] focused in
                 guard focused == adoptedWindowID else { return }
-                DispatchQueue.main.async {
-                    guard let self, self.isCurrent(epoch),
-                        self.focusedWindowID == nil || self.focusedWindowID == adoptedWindowID,
-                        let live = self.catalog.records[adoptedWindowID],
-                        self.belongsToActiveSpace(live),
-                        !self.hasActiveTransition(on: epoch.monitor)
-                    else { return }
-                    self.acceptFocusObservation(adoptedWindowID, request: focusRequest, reveal: true)
-                }
+                guard let self, self.isCurrent(epoch),
+                    self.focusedWindowID == nil || self.focusedWindowID == adoptedWindowID,
+                    let live = self.catalog.records[adoptedWindowID],
+                    self.belongsToActiveSpace(live),
+                    !self.hasActiveTransition(on: epoch.monitor)
+                else { return }
+                self.acceptFocusObservation(adoptedWindowID, request: focusRequest, reveal: true)
             }
         }
         observeKnownApps()
@@ -436,14 +392,10 @@ extension Engine {
 
     private func focusedAppChanged(_ pid: pid_t) {
         guard let record = catalog.records.values.first(where: { $0.pid == pid }) else { return }
-        let appElement = record.appElement
         let request = issueFocusRequest()
-        AXKernel.lane(for: pid).async { [weak self] in
-            guard let id = AXKernel.focusedWindow(of: appElement) else { return }
-            DispatchQueue.main.async {
-                guard let self, self.platform.frontmostPID == pid else { return }
-                self.acceptFocusObservation(id, request: request, reveal: false)
-            }
+        platform.focusedWindow(of: record) { [weak self] id in
+            guard let self, self.platform.frontmostPID == pid, let id else { return }
+            self.acceptFocusObservation(id, request: request, reveal: false)
         }
     }
 

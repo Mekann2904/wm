@@ -3,10 +3,12 @@ import WmCore
 
 package final class WindowDecorationObserver: WindowDecorationObservation {
     private unowned let engine: Engine
+    private let platform: any PlatformPort
     private var handler: ((WindowDecorationEvent) -> Void)?
 
-    package init(engine: Engine) {
+    package init(engine: Engine, platform: any PlatformPort) {
         self.engine = engine
+        self.platform = platform
         engine.decorationPorts.append(self)
     }
 
@@ -28,7 +30,7 @@ package final class WindowDecorationObserver: WindowDecorationObservation {
     /// the glide's own commits included.
     package func windowFrame(_ id: WindowId) -> Box? {
         guard let record = engine.catalog.records[id] else { return nil }
-        return AXKernel.frame(of: record.element)
+        return platform.reportedFrame(of: record)
     }
 
     package func isParked(_ frame: Box) -> Bool {

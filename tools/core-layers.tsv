@@ -90,7 +90,6 @@ Sources/WmKernel/Engine/VacantRegion.swift	L1		no	the owner of an unclaimed regi
 Sources/WmKernel/Engine/WindowChangeInterpreter.swift	L1		no	interpretation of window changes	U6
 Sources/WmKernel/Engine/WindowDecorationObserver.swift	L2		no	observation of window decorations	U7
 Sources/WmKernel/Model/Presence.swift	L1		yes	presence policy values	-
-Sources/WmKernel/Port/DarwinPlatform.swift	L0		no	the machine's answers to the platform port	-
 Sources/WmKernel/Port/PlatformPort.swift	L0		yes	what the kernel reads of the machine, as values	-
 Sources/WmKernel/Persistence/StatePersistence.swift	L1		no	reading and writing the state file	-
 Sources/WmKernel/Persistence/StatePersistenceMigration.swift	L1		no	migration of the state file	-
@@ -110,7 +109,9 @@ Sources/WmKernel/UI/KeyMap.swift	L0		no	key-code mapping	-
 Sources/WmKernel/UI/OptionTapWatch.swift	L0		no	option-tap watch	-
 Sources/WmKernel/Windows/AXKernel.swift	L0	L1	no	AX lanes, timeouts and window-server queries of the kernel	-
 Sources/WmKernel/Windows/Capture.swift	L0		no	window capture	-
+Sources/WmKernel/Windows/DarwinPlatform.swift	L0		no	the machine's answers to the platform port	-
 Sources/WmKernel/Windows/PermissionHost.swift	L0		no	broker app of the grants; installs the daemon's permission answers	-
+Sources/WmKernel/Windows/WindowScan.swift	L0		no	the listing's half of a scan and what it remembers	-
 Sources/WmKernel/Windows/WindowCatalog.swift	L1		no	window catalog and ownership	U6
 Sources/WmKernel/Windows/WindowClassification.swift	L0		no	how AX and the window server class a created window	-
 Sources/WmKernel/Windows/WindowObserver.swift	L0		no	window observation	-

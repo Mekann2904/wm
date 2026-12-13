@@ -29,7 +29,7 @@ extension SelfTest {
     mutating func themeWidgetControlMirrorClassification() {
         let service = "com.apple.appkit.xpc.ThemeWidgetControlViewService"
         check(
-            WindowCatalog.isThemeWidgetControlMirror(
+            WindowClassification.isThemeWidgetControlMirror(
                 subrole: "AXDialog",
                 bounds: Box(x: 20, y: 52, width: 66, height: 20),
                 childBundleIdentifiers: [service]
@@ -37,7 +37,7 @@ extension SelfTest {
             "macOS 26 title-bar control mirror is unmanaged"
         )
         check(
-            !WindowCatalog.isThemeWidgetControlMirror(
+            !WindowClassification.isThemeWidgetControlMirror(
                 subrole: "AXDialog",
                 bounds: Box(x: 20, y: 52, width: 600, height: 400),
                 childBundleIdentifiers: [service]
@@ -45,7 +45,7 @@ extension SelfTest {
             "ordinary dialog embedding themed controls remains manageable"
         )
         check(
-            WindowCatalog.isThemeWidgetControlMirror(
+            WindowClassification.isThemeWidgetControlMirror(
                 subrole: "AXDialog",
                 bounds: Box(x: 20, y: 52, width: 66, height: 20),
                 childBundleIdentifiers: ["net.kovidgoyal.kitty"]
@@ -53,7 +53,7 @@ extension SelfTest {
             "creation-time title-bar mirror is identified before child service settles"
         )
         check(
-            !WindowCatalog.isThemeWidgetControlMirror(
+            !WindowClassification.isThemeWidgetControlMirror(
                 subrole: "AXDialog",
                 bounds: Box(x: 20, y: 52, width: 80, height: 30),
                 childBundleIdentifiers: ["com.example.Helper"]
@@ -63,18 +63,18 @@ extension SelfTest {
     }
 
     mutating func unmanagedWineOwnerRule() {
-        check(WindowCatalog.isWineExecutableName("wine"), "wine loader is excluded")
-        check(WindowCatalog.isWineExecutableName("wine64"), "wine64 loader is excluded")
-        check(WindowCatalog.isWineExecutableName("wine.real"), "wine.real loader is excluded")
-        check(WindowCatalog.isWineExecutableName("wine-preloader"), "wine-preloader is excluded")
-        check(WindowCatalog.isWineExecutableName("wineserver"), "wineserver is excluded")
-        check(WindowCatalog.isWineExecutableName("wineserver.real"), "wineserver.real is excluded")
-        check(!WindowCatalog.isWineExecutableName("kitty"), "kitty stays managed")
-        check(!WindowCatalog.isWineExecutableName("Vivaldi"), "Vivaldi stays managed")
-        check(!WindowCatalog.isWineExecutableName("Obsidian"), "Obsidian stays managed")
-        check(!WindowCatalog.isWineExecutableName("Steam Helper"), "window-server owner names are not executable names")
-        check(!WindowCatalog.isUnmanagedProcess(pid: -1), "absent pid is not wine")
-        check(!WindowCatalog.isUnmanagedProcess(pid: getpid()), "self is not wine")
+        check(WindowClassification.isWineExecutableName("wine"), "wine loader is excluded")
+        check(WindowClassification.isWineExecutableName("wine64"), "wine64 loader is excluded")
+        check(WindowClassification.isWineExecutableName("wine.real"), "wine.real loader is excluded")
+        check(WindowClassification.isWineExecutableName("wine-preloader"), "wine-preloader is excluded")
+        check(WindowClassification.isWineExecutableName("wineserver"), "wineserver is excluded")
+        check(WindowClassification.isWineExecutableName("wineserver.real"), "wineserver.real is excluded")
+        check(!WindowClassification.isWineExecutableName("kitty"), "kitty stays managed")
+        check(!WindowClassification.isWineExecutableName("Vivaldi"), "Vivaldi stays managed")
+        check(!WindowClassification.isWineExecutableName("Obsidian"), "Obsidian stays managed")
+        check(!WindowClassification.isWineExecutableName("Steam Helper"), "window-server owner names are not executable names")
+        check(!WindowClassification.isUnmanagedProcess(pid: -1), "absent pid is not wine")
+        check(!WindowClassification.isUnmanagedProcess(pid: getpid()), "self is not wine")
     }
 
     mutating func overviewCaptureBuffersMatchDrawnRects() {

@@ -62,11 +62,11 @@ extension SelfTest {
             "a missing frame, or no display at all, puts the window back"
         )
         check(
-            WindowCatalog.systemPromptBundleIdentifiers.contains("com.apple.accessibility.universalAccessAuthWarn"),
+            WindowClassification.systemPromptBundleIdentifiers.contains("com.apple.accessibility.universalAccessAuthWarn"),
             "the Accessibility prompt's agent is a system prompt owner"
         )
         check(
-            !WindowCatalog.systemPromptBundleIdentifiers.contains("com.apple.finder"),
+            !WindowClassification.systemPromptBundleIdentifiers.contains("com.apple.finder"),
             "an app is never a system prompt owner"
         )
         coalescerRules()

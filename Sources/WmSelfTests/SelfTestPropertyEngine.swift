@@ -278,8 +278,8 @@ enum EngineRun {
         let engine = Engine(ports: KernelPorts(platform: platform), config: config, clock: { 1_000 })
         platform.listKnownWindows(of: engine) { world.windowList(known: $0) }
         engine.stateWriter = StateWriter { _ in true }
-        engine.readTitle = { _, _ in nil }
-        engine.readNativeFullscreen = { _ in false }
+        SelfTest.scriptedPlatform(of: engine).title = { _ in nil }
+        SelfTest.scriptedPlatform(of: engine).nativeFullscreen = { _ in false }
         platform.spaces = { _ in world.spaceSnapshot() }
         platform.info = { world.snapshot(for: $0) }
         engine.applier.onWrite = { _, _, _ in true }

@@ -42,22 +42,18 @@ extension Engine {
 
     func demoteUnlessMinimized(_ record: WindowRecord) {
         let id = record.windowID
-        let element = record.element
         let epoch = assignment(of: id).map { contextEpoch(on: $0.monitor) }
-        AXKernel.lane(for: record.pid).async { [weak self] in
-            let minimized = AXKernel.isMinimized(element)
-            DispatchQueue.main.async {
-                guard let self, epoch.map({ self.isCurrent($0) }) ?? true,
-                    let live = self.catalog.records[id],
-                    live.writeFailures >= FrameApplier.FailurePolicy.consecutiveFailureLimit
-                else { return }
-                if minimized {
-                    live.writeFailures = 0
-                    live.offScreen = true
-                    Trace.log("demotion skipped (minimized) id=\(id)")
-                } else {
-                    self.demoteToFloating(live)
-                }
+        platform.isMinimized(record) { [weak self] minimized in
+            guard let self, epoch.map({ self.isCurrent($0) }) ?? true,
+                let live = self.catalog.records[id],
+                live.writeFailures >= FrameApplier.FailurePolicy.consecutiveFailureLimit
+            else { return }
+            if minimized {
+                live.writeFailures = 0
+                live.offScreen = true
+                Trace.log("demotion skipped (minimized) id=\(id)")
+            } else {
+                self.demoteToFloating(live)
             }
         }
     }

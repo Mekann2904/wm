@@ -87,7 +87,6 @@ package final class Engine {
 
     package var gaveUpWrites: Set<WindowId> = []
 
-    package var readNativeFullscreen: (AXUIElement) -> Bool? = { AXKernel.boolValue($0, kAXFullScreenAttribute as String) }
     package var nativeFullscreenProbes: Set<WindowId> = []
     package var nativeFullscreenBlindPids: Set<pid_t> = []
 
@@ -175,10 +174,6 @@ package final class Engine {
             self.attempt = attempt
         }
 
-    }
-    struct LaunchScanResult {
-        let drafts: [NewWindowDraft]
-        let needsAnotherProbe: Bool
     }
     var launchProbes: [pid_t: LaunchProbe] = [:]
     var nextLaunchProbeGeneration: UInt64 = 1
@@ -887,8 +882,6 @@ package final class Engine {
     package enum DragGate {
         package static let minimumAge: CFAbsoluteTime = 0.65
     }
-
-    package var readTitle: (AXUIElement, String) -> String? = AXKernel.stringValue
 
     package func currentFrontmostPid() -> pid_t? {
         platform.frontmostPID

@@ -188,7 +188,7 @@ kAXRTFForRangeParameterizedAttribute	excluded	widget	window の中の部品の�
 kAXRangeForIndexParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXRangeForLineParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXRangeForPositionParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
-kAXRoleAttribute	handled	Windows/AXKernel.swift WmKernel/Windows/WindowCatalog.swift WmKernel/Windows/WindowClassification.swift	window かどうかの判別。
+kAXRoleAttribute	handled	Windows/AXKernel.swift WmKernel/Windows/DarwinPlatform.swift WmKernel/Windows/WindowClassification.swift	window かどうかの判別。
 kAXRoleDescriptionAttribute	excluded	assistive-tech	支援技術向けの role の説明。
 kAXRowCountAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXRowHeaderUIElementsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
@@ -216,10 +216,10 @@ kAXSortDirectionAttribute	excluded	widget	window の中の部品の属性。WM �
 kAXSplittersAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXStringForRangeParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXStyleRangeForIndexParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
-kAXSubroleAttribute	handled	WmKernel/Windows/WindowCatalog.swift WmKernel/Windows/WindowClassification.swift	tiled、floating、unmanaged の分類。
+kAXSubroleAttribute	handled	WmKernel/Windows/DarwinPlatform.swift WmKernel/Windows/WindowClassification.swift	tiled、floating、unmanaged の分類。
 kAXTabsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXTextAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
-kAXTitleAttribute	handled	WmKernel/Engine/EngineEvents.swift WmKernel/Windows/WindowCatalog.swift WmKernel/Windows/WindowClassification.swift	title を読む。
+kAXTitleAttribute	handled	WmKernel/Windows/DarwinPlatform.swift WmKernel/Windows/WindowClassification.swift	title を読む。
 kAXTitleUIElementAttribute	excluded	assistive-tech	支援技術向けの title の要素。
 kAXToolbarButtonAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXTopLevelUIElementAttribute	covered	kAXWindowsAttribute	階層を辿らず、pid から app 要素を作って AXWindows を読む。
@@ -241,7 +241,7 @@ kAXVisibleRowsAttribute	excluded	widget	window の中の部品の属性。WM は
 kAXVisibleTextAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXWarningValueAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXWindowAttribute	covered	kAXWindowsAttribute	階層を辿らず、pid から app 要素を作って AXWindows を読む。値は role の AXWindow と同じ文字列。
-kAXWindowsAttribute	handled	WmKernel/Engine/EngineEvents.swift WmKernel/Windows/AXKernel.swift WmKernel/Windows/WindowCatalog.swift	app の window 一覧。
+kAXWindowsAttribute	handled	WmKernel/Windows/AXKernel.swift WmKernel/Windows/DarwinPlatform.swift	app の window 一覧。
 kAXYearFieldAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXZoomButtonAttribute	handled	WmKernel/Windows/AXKernel.swift	window が main window の操作を持つかの判別。
 kAXApplicationRole	covered	kAXWindowsAttribute	app 要素は pid から作る。

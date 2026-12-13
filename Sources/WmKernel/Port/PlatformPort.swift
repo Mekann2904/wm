@@ -17,6 +17,59 @@ package struct ScreenSurface {
     }
 }
 
+/// What one walk of the machine found, to be judged against the windows the ledger held when it began.
+package struct CatalogScan {
+    package var knownAtScanStart: Set<WindowId>
+    package var seen: Set<WindowId>
+    package var frameUpdates: [WindowId: Box]
+    /// The records met for the first time.
+    package var discovered: [WindowRecord]
+    package var observedAt: CFAbsoluteTime
+    package var offScreen: Set<WindowId>
+    /// The windows the listing named; nil when the window server did not answer.
+    package var listed: Set<WindowId>?
+    package var ownerPIDs: [WindowId: pid_t]
+
+    /// A walk at which nothing answered: no window is seen and none is missing.
+    package init(knownAtScanStart: Set<WindowId>, observedAt: CFAbsoluteTime) {
+        self.init(
+            knownAtScanStart: knownAtScanStart, seen: [], frameUpdates: [:], discovered: [],
+            observedAt: observedAt, offScreen: [], listed: nil, ownerPIDs: [:])
+    }
+
+    package init(
+        knownAtScanStart: Set<WindowId>,
+        seen: Set<WindowId>,
+        frameUpdates: [WindowId: Box],
+        discovered: [WindowRecord],
+        observedAt: CFAbsoluteTime,
+        offScreen: Set<WindowId>,
+        listed: Set<WindowId>? = [],
+        ownerPIDs: [WindowId: pid_t] = [:]
+    ) {
+        self.knownAtScanStart = knownAtScanStart
+        self.seen = seen
+        self.frameUpdates = frameUpdates
+        self.discovered = discovered
+        self.observedAt = observedAt
+        self.offScreen = offScreen
+        self.listed = listed
+        self.ownerPIDs = ownerPIDs
+    }
+}
+
+/// What a probe of a launched application found: its windows so far, and whether another probe is due
+/// because the application was not ready to list them.
+package struct LaunchScanResult {
+    package let drafts: [NewWindowDraft]
+    package let needsAnotherProbe: Bool
+
+    package init(drafts: [NewWindowDraft], needsAnotherProbe: Bool) {
+        self.drafts = drafts
+        self.needsAnotherProbe = needsAnotherProbe
+    }
+}
+
 /// What the kernel reads of the machine, as values. A method answers from what the window server, the
 /// accessibility tree and the session publish, and the protocol names no element. `DarwinPlatform`
 /// answers from the machine and the kit's `ScriptedPlatform` from tables; the kernel decides what an
@@ -43,8 +96,10 @@ package protocol PlatformPort: AnyObject {
     func isSystemPicker(pid: pid_t) -> Bool
 
     // The window server, as values.
-    /// Every window the server lists, for the kernel's scan; nil when it does not answer.
-    func windowList() -> [CGWindowSnapshot]?
+    /// Walks the machine for what changed since the ledger held `known` with `frames`, on the caller's
+    /// thread: the listing first, then every application whose windows are new. `floating` names the
+    /// windows a plugin claims, which a tiled window stays out of.
+    func scanWindows(known: Set<WindowId>, frames: [WindowId: Box], floating: Set<WindowId>) -> CatalogScan
     /// The windows on screen, the desktop elements left out.
     func onScreenWindowList() -> [CGWindowSnapshot]?
     /// The on-screen surfaces front to back, for focus by pointer position.
@@ -54,6 +109,23 @@ package protocol PlatformPort: AnyObject {
     /// The frames the server lists for `ids`.
     func windowServerFrames(_ ids: Set<WindowId>) -> [WindowId: Box]
     func windowCornerRadius(_ id: WindowId) -> Double?
+
+    // Applications, asked on their own lanes. Each call hops to the lane, reads, and answers on the
+    // main queue; the kernel decides what an answer means and whether the record is still the one it
+    // asked about.
+    /// The title of the window `record` holds, as its application spells it; nil when it cannot be read.
+    func title(of record: WindowRecord, then: @escaping (String?) -> Void)
+    /// Whether the window `record` holds is minimized.
+    func isMinimized(_ record: WindowRecord, then: @escaping (Bool) -> Void)
+    /// Whether the window `record` holds is in its application's own fullscreen; nil when the
+    /// application cannot say.
+    func isNativeFullscreen(of record: WindowRecord, then: @escaping (Bool?) -> Void)
+    /// The window the application of `record` has focused; nil when it names none.
+    func focusedWindow(of record: WindowRecord, then: @escaping (WindowId?) -> Void)
+    /// The windows the application `pid` lists, for a probe after its launch.
+    func launchedWindows(ofApplication pid: pid_t, then: @escaping (LaunchScanResult) -> Void)
+    /// The frame the window `record` holds reports to its application, read where the caller stands.
+    func reportedFrame(of record: WindowRecord) -> Box?
 }
 
 /// What a caller hands the kernel: the ports it asks.

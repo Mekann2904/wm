@@ -108,8 +108,8 @@ public final class BenchKernel {
 
         let script = self.script
         script.ids = Set(ids)
-        engine.catalog.readScan = { known, _ in
-            WindowCatalog.Scan(knownAtScanStart: known, seen: script.ids, frameUpdates: script.updates,
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
+            CatalogScan(knownAtScanStart: known, seen: script.ids, frameUpdates: script.updates,
                  discovered: [], observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: script.ids)
         }
 

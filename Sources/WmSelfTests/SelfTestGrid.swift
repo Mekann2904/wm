@@ -1242,9 +1242,9 @@ extension SelfTest {
     private func gridRestartScan(
         _ ids: [WindowId],
         records: [WindowRecord]
-    ) -> (Set<WindowId>, Set<WindowId>) -> WindowCatalog.Scan {
+    ) -> (Set<WindowId>, Set<WindowId>) -> CatalogScan {
         { known, _ in
-            WindowCatalog.Scan(
+            CatalogScan(
                 knownAtScanStart: known,
                 seen: Set(ids),
                 frameUpdates: [:],
@@ -1328,7 +1328,7 @@ extension SelfTest {
         let monitor = Self.isolatedDisplay(992, x: 992_000)
         let after = gridRestartEngine(monitor)
         let fresh = ids.map { Self.isolatedRecord($0, on: monitor, space: 0) }
-        after.catalog.readScan = gridRestartScan(ids, records: fresh)
+        SelfTest.scriptedPlatform(of: after).readScan = gridRestartScan(ids, records: fresh)
         check(after.restore(from: loaded), "a daemon restart restores the workspace whose grid was off")
         guard let workspace = after.store.activeWorkspace(for: monitor.id) else { return }
         check(
@@ -1436,7 +1436,7 @@ extension SelfTest {
         let monitor = Self.isolatedDisplay(993, x: 993_000)
         let after = gridRestartEngine(monitor)
         let fresh = live.map { Self.isolatedRecord($0, on: monitor, space: 0) }
-        after.catalog.readScan = gridRestartScan(live, records: fresh)
+        SelfTest.scriptedPlatform(of: after).readScan = gridRestartScan(live, records: fresh)
         check(after.restore(from: fixture.snapshot), "a restart whose file names a window that died restores")
         guard let workspace = after.store.activeWorkspace(for: monitor.id) else { return }
         check(
@@ -1499,7 +1499,7 @@ extension SelfTest {
         )
 
         let after = gridRestartEngine(monitor)
-        after.catalog.readScan = gridRestartScan(
+        SelfTest.scriptedPlatform(of: after).readScan = gridRestartScan(
             [kept.windowID, free.windowID],
             records: [Self.isolatedRecord(kept.windowID, on: monitor, space: 0)])
         check(
@@ -1535,7 +1535,7 @@ extension SelfTest {
 
         let late = Self.isolatedRecord(free.windowID, on: monitor, space: 0)
         late.offScreen = false
-        after.catalog.readScan = gridRestartScan(
+        SelfTest.scriptedPlatform(of: after).readScan = gridRestartScan(
             [kept.windowID, free.windowID], records: [late])
         after.fullReconcile()
         check(
@@ -1582,7 +1582,7 @@ extension SelfTest {
         )
 
         let after = gridRestartEngine(monitor)
-        after.catalog.readScan = gridRestartScan(
+        SelfTest.scriptedPlatform(of: after).readScan = gridRestartScan(
             [first.windowID, second.windowID],
             records: [Self.isolatedRecord(first.windowID, on: monitor, space: 0)])
         check(
@@ -1622,7 +1622,7 @@ extension SelfTest {
 
         let late = Self.isolatedRecord(second.windowID, on: monitor, space: 0)
         late.offScreen = false
-        after.catalog.readScan = gridRestartScan([first.windowID, second.windowID], records: [late])
+        SelfTest.scriptedPlatform(of: after).readScan = gridRestartScan([first.windowID, second.windowID], records: [late])
         after.fullReconcile()
         check(
             after.catalog.records[second.windowID]?.tilingMode == .gridOffFloating,

@@ -66,15 +66,15 @@ enum BenchScan {
         var intakeTime: [Double] = [], knownTime: [Double] = [], deltaTime: [Double] = []
         for _ in 0..<iterations {
             var start = CFAbsoluteTimeGetCurrent()
-            let intake = WindowCatalog.layoutSurfaceIntake(windows, ownPID: getpid())
+            let intake = WindowScan.layoutSurfaceIntake(windows, ownPID: getpid())
             intakeTime.append((CFAbsoluteTimeGetCurrent() - start) * 1000)
             start = CFAbsoluteTimeGetCurrent()
             for (_, entries) in intake.byPID {
-                _ = WindowCatalog.knownFrameUpdates(entries, known: known, frameSnapshot: frames)
+                _ = WindowScan.knownFrameUpdates(entries, known: known, frameSnapshot: frames)
             }
             knownTime.append((CFAbsoluteTimeGetCurrent() - start) * 1000)
             start = CFAbsoluteTimeGetCurrent()
-            _ = WindowCatalog.surfaceDelta(
+            _ = WindowScan.surfaceDelta(
                 byPID: intake.byPID, listed: Set(intake.ownerPIDs.keys), known: known, remembered: [:],
                 now: CFAbsoluteTimeGetCurrent()
             )

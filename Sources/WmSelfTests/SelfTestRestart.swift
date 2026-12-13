@@ -82,7 +82,7 @@ extension SelfTest {
         }
         let fixtureRecords = [tiled, floating]
         let fixtureIDs = Set(fixtureRecords.map(\.windowID))
-        engine.catalog.readScan = { known, _ in
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
             .init(knownAtScanStart: known, seen: fixtureIDs, frameUpdates: [:], discovered: fixtureRecords,
                   observedAt: CFAbsoluteTimeGetCurrent(), offScreen: fixtureIDs, listed: fixtureIDs)
         }
@@ -167,7 +167,7 @@ extension SelfTest {
             engine.catalog.register(record)
         }
         var liveIDs: Set<WindowId> = [active.windowID, retiring.windowID]
-        engine.catalog.readScan = { known, _ in
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
             .init(knownAtScanStart: known, seen: liveIDs, frameUpdates: [:], discovered: [],
                   observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: liveIDs)
         }
@@ -222,7 +222,7 @@ extension SelfTest {
         pinned.offScreen = false
         engine.catalog.register(pinned)
         let ids: Set<WindowId> = [pinned.windowID]
-        engine.catalog.readScan = { known, _ in
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
             .init(knownAtScanStart: known, seen: ids, frameUpdates: [:], discovered: [],
                   observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: ids)
         }
@@ -273,7 +273,7 @@ extension SelfTest {
         }
         let fixtureRecords = [active, background]
         let fixtureIDs = Set(fixtureRecords.map(\.windowID))
-        engine.catalog.readScan = { known, _ in
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
             .init(knownAtScanStart: known, seen: fixtureIDs, frameUpdates: [:], discovered: fixtureRecords,
                   observedAt: CFAbsoluteTimeGetCurrent(), offScreen: fixtureIDs, listed: fixtureIDs)
         }
@@ -353,7 +353,7 @@ extension SelfTest {
         first.frame = neighbour.frame
         second.frame = neighbour.frame
         let ids = Set(records.map(\.windowID))
-        engine.catalog.readScan = { known, _ in
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
             .init(knownAtScanStart: known, seen: ids, frameUpdates: [:], discovered: records,
                   observedAt: CFAbsoluteTimeGetCurrent(), offScreen: ids)
         }
@@ -377,7 +377,7 @@ extension SelfTest {
         Self.scriptedPlatform(of: restarted).session = Self.scriptedPlatform(of: engine).session
         restarted.activeSpaceID = 7
         restarted.spaceOfDisplay = [b.id: 7]
-        restarted.catalog.readScan = engine.catalog.readScan
+        SelfTest.scriptedPlatform(of: restarted).readScan = SelfTest.scriptedPlatform(of: engine).readScan
         restarted.stateWriter = StateWriter { _ in true }
         if let data = try? JSONEncoder().encode(saved), let decoded = StatePersistenceMigration.decode(data) {
             check(restarted.restore(from: decoded), "rebuild while a display is detached restores the remaining display")
@@ -408,7 +408,7 @@ extension SelfTest {
             engine.activeSpaceID = space
             engine.spaceOfDisplay = [monitor.id: space]
             engine.stateWriter = StateWriter { _ in true }
-            engine.catalog.readScan = { known, _ in
+            SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
                 .init(knownAtScanStart: known, seen: ids, frameUpdates: [:], discovered: records,
                       observedAt: CFAbsoluteTimeGetCurrent(), offScreen: ids)
             }
@@ -505,7 +505,7 @@ extension SelfTest {
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [survivor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
-        engine.catalog.readScan = { known, _ in
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
             .init(knownAtScanStart: known, seen: [windowID, parkedDetachedWindowID], frameUpdates: [:],
                   discovered: [record, parkedRecord], observedAt: CFAbsoluteTimeGetCurrent(),
                   offScreen: [], listed: [windowID, parkedDetachedWindowID])
@@ -544,7 +544,7 @@ extension SelfTest {
         let window = Self.isolatedRecord(995_836, on: retired, space: 8)
         window.offScreen = false
         let live: Set<WindowId> = [window.windowID]
-        func scan(_ known: Set<WindowId>) -> WindowCatalog.Scan {
+        func scan(_ known: Set<WindowId>) -> CatalogScan {
             .init(knownAtScanStart: known, seen: live, frameUpdates: [:], discovered: [window],
                   observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: live)
         }
@@ -555,7 +555,7 @@ extension SelfTest {
         before.spaceOfDisplay = [survivor.id: 7, retired.id: 8]
         before.stateWriter = StateWriter { _ in true }
         before.catalog.register(window)
-        before.catalog.readScan = { known, _ in scan(known) }
+        SelfTest.scriptedPlatform(of: before).readScan = { known, _ in scan(known) }
         before.store.activeWorkspace(for: retired.id)!.state =
             WorkspaceState(columns: [[window.windowID]], focused: window.windowID)
         before.focusedWindowID = nil
@@ -578,7 +578,7 @@ extension SelfTest {
         after.activeSpaceID = 9
         after.spaceOfDisplay = [survivor.id: 9]
         after.stateWriter = StateWriter { _ in true }
-        after.catalog.readScan = { known, _ in scan(known) }
+        SelfTest.scriptedPlatform(of: after).readScan = { known, _ in scan(known) }
         check(after.restore(from: saved), "the successor restores the snapshot")
 
         let returned = MonitorInfo(id: 903, workArea: retired.workArea, frame: retired.frame, uuid: retired.uuid)
@@ -618,7 +618,7 @@ extension SelfTest {
         let window = Self.isolatedRecord(995_860, on: retired, space: 8)
         window.offScreen = false
         let live: Set<WindowId> = [window.windowID]
-        func scan(_ known: Set<WindowId>) -> WindowCatalog.Scan {
+        func scan(_ known: Set<WindowId>) -> CatalogScan {
             .init(knownAtScanStart: known, seen: live, frameUpdates: [:], discovered: [window],
                   observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: live)
         }
@@ -631,7 +631,7 @@ extension SelfTest {
         before.spaceOfDisplay = [survivor.id: 7, retired.id: 8]
         before.stateWriter = StateWriter { _ in true }
         before.catalog.register(window)
-        before.catalog.readScan = { known, _ in scan(known) }
+        SelfTest.scriptedPlatform(of: before).readScan = { known, _ in scan(known) }
         before.store.activeWorkspace(for: retired.id)!.state =
             WorkspaceState(columns: [[window.windowID]], focused: window.windowID)
         before.focusedWindowID = nil
@@ -662,7 +662,7 @@ extension SelfTest {
         after.activeSpaceID = 9
         after.spaceOfDisplay = [survivor.id: 9]
         after.stateWriter = StateWriter { _ in true }
-        after.catalog.readScan = { known, _ in scan(known) }
+        SelfTest.scriptedPlatform(of: after).readScan = { known, _ in scan(known) }
         _ = Self.claimScriptedRegion(after, monitor: survivor.id, width: 250, open: false)
         check(after.restore(from: saved), "the successor restores the snapshot")
 
@@ -702,7 +702,7 @@ extension SelfTest {
         let window = Self.isolatedRecord(995_847, on: retired, space: 8)
         window.offScreen = false
         let live: Set<WindowId> = [window.windowID]
-        func scan(_ known: Set<WindowId>) -> WindowCatalog.Scan {
+        func scan(_ known: Set<WindowId>) -> CatalogScan {
             .init(knownAtScanStart: known, seen: live, frameUpdates: [:], discovered: [window],
                   observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: live)
         }
@@ -713,7 +713,7 @@ extension SelfTest {
         before.spaceOfDisplay = [survivor.id: 7, retired.id: 8]
         before.stateWriter = StateWriter { _ in true }
         before.catalog.register(window)
-        before.catalog.readScan = { known, _ in scan(known) }
+        SelfTest.scriptedPlatform(of: before).readScan = { known, _ in scan(known) }
         before.store.activeWorkspace(for: retired.id)!.state =
             WorkspaceState(columns: [[window.windowID]], focused: window.windowID)
         before.focusedWindowID = window.windowID
@@ -740,7 +740,7 @@ extension SelfTest {
         after.activeSpaceID = 9
         after.spaceOfDisplay = [survivor.id: 9]
         after.stateWriter = StateWriter { _ in true }
-        after.catalog.readScan = { known, _ in scan(known) }
+        SelfTest.scriptedPlatform(of: after).readScan = { known, _ in scan(known) }
         check(after.restore(from: saved), "the successor restores the snapshot")
 
         let returned = MonitorInfo(id: 903, workArea: retired.workArea, frame: retired.frame, uuid: retired.uuid)
@@ -788,7 +788,7 @@ extension SelfTest {
         after.stateWriter = StateWriter { _ in true }
         var ready = false
         let live = Set([first.windowID, delayed.windowID, floating.windowID])
-        after.catalog.readScan = { known, _ in
+        SelfTest.scriptedPlatform(of: after).readScan = { known, _ in
             let records = ready ? [first, delayed, floating] : [first]
             return .init(knownAtScanStart: known, seen: Set(records.map(\.windowID)), frameUpdates: [:],
                          discovered: records, observedAt: CFAbsoluteTimeGetCurrent(), offScreen: live, listed: live)
@@ -800,7 +800,7 @@ extension SelfTest {
         after.fullReconcile()
         check(after.snapshotForPersistence().monitors == saved.monitors,
               "late AX readiness must fill the original slot, not readopt into the active workspace")
-        after.catalog.readScan = { known, _ in
+        SelfTest.scriptedPlatform(of: after).readScan = { known, _ in
             .init(knownAtScanStart: known, seen: [], frameUpdates: [:], discovered: [],
                   observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: nil)
         }
@@ -833,7 +833,7 @@ extension SelfTest {
             if alreadyBound { after.spaceOfDisplay = before.spaceOfDisplay }
             after.suspendedDisplays = [a.id, b.id]
             after.stateWriter = StateWriter { _ in true }
-            after.catalog.readScan = { known, _ in
+            SelfTest.scriptedPlatform(of: after).readScan = { known, _ in
                 .init(knownAtScanStart: known, seen: [record.windowID], frameUpdates: [:], discovered: [record],
                       observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [record.windowID])
             }
@@ -859,7 +859,7 @@ extension SelfTest {
             Self.scriptedPlatform(of: engine).session = "restart-fixture-session"
             Self.scriptedPlatform(of: engine).spaces = { _ in .init(displays: [monitor.id: .init(id: 5, isUserSpace: true)],
                 focusedSpace: 5, separateSpaces: false) }
-            engine.catalog.readScan = { known, _ in
+            SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
                 .init(knownAtScanStart: known, seen: Set(ids), frameUpdates: [:], discovered: records,
                       observedAt: CFAbsoluteTimeGetCurrent(), offScreen: Set(ids))
             }

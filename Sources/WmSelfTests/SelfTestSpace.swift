@@ -302,7 +302,7 @@ extension SelfTest {
         let records = [kept, foreign]
         let ids = Set(records.map(\.windowID))
         for record in records { engine.catalog.register(record) }
-        engine.catalog.readScan = { known, _ in
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
             .init(knownAtScanStart: known, seen: ids, frameUpdates: [:], discovered: [],
                   observedAt: CFAbsoluteTimeGetCurrent(), offScreen: ids, listed: ids)
         }

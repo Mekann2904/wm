@@ -149,22 +149,18 @@ extension Engine {
             frontmostPid: pid
         ) else { return }
         guard let anyRecord = catalog.records.values.first(where: { $0.pid == pid }) else { return }
-        let appElement = anyRecord.appElement
         let request = issueFocusRequest()
-        AXKernel.lane(for: anyRecord.pid).async { [weak self] in
-            guard let id = AXKernel.focusedWindow(of: appElement) else { return }
-            DispatchQueue.main.async {
-                guard let self, self.platform.frontmostPID == pid,
-                    Engine.shouldAdoptFrontmostFocus(
-                        id: id,
-                        currentFocus: self.focusedWindowID,
-                        known: self.catalog.records[id] != nil,
-                        assigned: self.tiledAssignment(of: id) != nil,
-                        isPanel: self.region.regionWindow(id)
-                    )
-                else { return }
-                self.acceptFocusObservation(id, request: request, reveal: true)
-            }
+        platform.focusedWindow(of: anyRecord) { [weak self] id in
+            guard let self, self.platform.frontmostPID == pid, let id,
+                Engine.shouldAdoptFrontmostFocus(
+                    id: id,
+                    currentFocus: self.focusedWindowID,
+                    known: self.catalog.records[id] != nil,
+                    assigned: self.tiledAssignment(of: id) != nil,
+                    isPanel: self.region.regionWindow(id)
+                )
+            else { return }
+            self.acceptFocusObservation(id, request: request, reveal: true)
         }
     }
 

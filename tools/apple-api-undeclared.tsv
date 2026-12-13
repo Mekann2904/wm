@@ -1,4 +1,4 @@
 name	kind	value	status	evidence	note
 kAXFocusedApplicationChangedNotification	ax-notification	AXFocusedApplicationChanged	legacy	WmKernel/Windows/WindowObserver.swift	SDK 27.2 の header にはないが、system-wide 要素はこれを出す。SDK が宣言する代替は kAXApplicationActivatedNotification、kAXApplicationDeactivatedNotification、NSWorkspace.didActivateApplicationNotification、NSWorkspace.didDeactivateApplicationNotification で、WM はどちらも受ける。
-kAXFullScreenAttribute	ax-attribute	AXFullScreen	undocumented	WmKernel/Engine/Engine.swift WmKernel/Windows/AXKernel.swift WmKernel/Windows/WindowCatalog.swift	SDK にはないが AppKit の window は出す。native fullscreen の判定に読むだけ。書き込みはしない。
+kAXFullScreenAttribute	ax-attribute	AXFullScreen	undocumented	WmKernel/Windows/AXKernel.swift WmKernel/Windows/DarwinPlatform.swift	SDK にはないが AppKit の window は出す。native fullscreen の判定に読むだけ。書き込みはしない。
 AXUtilityWindow	ax-subrole	AXUtilityWindow	undocumented	WmKernel/Windows/WindowClassification.swift	SDK は subrole を宣言しないが、utility window はこの値を出す。main window の操作を持てば tiled、持たなければ floating に追う。

@@ -80,16 +80,16 @@ extension SelfTest {
         )
 
         var scanned: Set<WindowId>?
-        engine.catalog.readScan = { known, floating in
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, floating in
             scanned = floating
-            return WindowCatalog.Scan(
+            return CatalogScan(
                 knownAtScanStart: known, seen: [], frameUpdates: [:], discovered: [],
                 observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: []
             )
         }
         engine.catalog.refresh()
         check(scanned == [window, other], "the scan is given the union of every owner's claim")
-        engine.catalog.readScan = nil
+        SelfTest.scriptedPlatform(of: engine).readScan = nil
 
         let element = AXUIElementCreateSystemWide()
         let pinned = WindowRecord(

@@ -2,9 +2,9 @@ import AppKit
 import ApplicationServices
 import WmCore
 
-/// How a window is classed from what the accessibility tree and the window server say of it. These
-/// reads still name the machine: the lane slice moves them behind the port.
-extension WindowCatalog {
+/// How a window is classed from what the accessibility tree and the window server say of it. This is
+/// the machine's side: the platform's scan asks, and the observer's path for a created window.
+package enum WindowClassification {
     package static func fastPathTiled(subrole: String, layer: Int) -> Bool {
         subrole == kAXStandardWindowSubrole && isLayoutSurface(layer: layer)
     }
@@ -61,7 +61,7 @@ extension WindowCatalog {
         guard AXUIElementGetPid(element, &pid) == .success, pid > 0, pid != getpid() else {
             return .warmup
         }
-        if WindowCatalog.isUnmanagedProcess(pid: pid) {
+        if isUnmanagedProcess(pid: pid) {
             return .unmanaged
         }
         let appElement = AXUIElementCreateApplication(pid)
@@ -69,10 +69,10 @@ extension WindowCatalog {
         AXKernel.applyMessagingTimeout(element)
         let subrole = AXKernel.stringValue(element, kAXSubroleAttribute as String) ?? ""
         guard let info = AXKernel.windowServerInfo(id),
-            WindowCatalog.creationReadiness(subrole: subrole, frame: info.bounds)
+            creationReadiness(subrole: subrole, frame: info.bounds)
         else { return .warmup }
         let ownerName = info.ownerName.isEmpty ? "pid \(pid)" : info.ownerName
-        if WindowCatalog.fastPathTiled(subrole: subrole, layer: info.layer) {
+        if fastPathTiled(subrole: subrole, layer: info.layer) {
             return .draft(
                 NewWindowDraft(
                     windowID: id,
@@ -86,7 +86,7 @@ extension WindowCatalog {
                 )
             )
         }
-        let classification = WindowCatalog.classify(
+        let classification = classify(
             subrole: subrole,
             layer: info.layer,
             bounds: info.bounds,

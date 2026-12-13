@@ -4,6 +4,7 @@ import Foundation
 
 import WmCore
 import WmKernel
+import WmSelfTests
 
 // Frozen scan harness: one window-server enumeration per iteration, median of N.
 // The work count (windows parsed) is printed so a faster number cannot come from
@@ -121,7 +122,7 @@ enum BenchScan {
             _ = NSScreen.screens.first?.frame.maxY
             screens.append(micros(start))
             start = now()
-            _ = engine.focusWindow(at: point, surfaces: { [] })
+            _ = engine.focusWindow(at: point)
             tick.append(micros(start))
             start = now()
             _ = engine.tiledPlacements()[probe]
@@ -205,7 +206,7 @@ enum BenchScan {
         var constant: [Double] = []
         var read: [Double] = []
         var facts: [Double] = []
-        engine.readPointerLocation = { Point(x: 1, y: 1) }
+        SelfTest.scriptedPlatform(of: engine).pointer = { Point(x: 1, y: 1) }
         for _ in 0..<iterations {
             var start = now()
             _ = engine.decorationSnapshot()
@@ -214,7 +215,7 @@ enum BenchScan {
             _ = engine.decorationFacts(for: target)
             facts.append(micros(start))
         }
-        engine.readPointerLocation = nil
+        SelfTest.scriptedPlatform(of: engine).pointer = nil
         for _ in 0..<iterations {
             let start = now()
             _ = engine.decorationSnapshot()

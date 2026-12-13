@@ -176,7 +176,7 @@ extension Engine {
                     panelWidth: regionWidthsByDisplay[monitor.display],
                     displayUUID: monitor.uuid,
                     nativeSpaceID: spaceOfDisplay[monitor.id] ?? (store.monitors.count == 1 ? activeSpaceID : nil),
-                    windowServerSession: nativeSpaceSession,
+                    windowServerSession: platform.nativeSpaceSession,
                     monitorFrame: monitor.frame,
                     visibleColumns: visibleColumns(on: monitor.id)
                 )
@@ -187,7 +187,7 @@ extension Engine {
             monitor.pinned.map(\.id) + monitor.workspaces.flatMap { $0.state.columns.flatMap { $0 } + $0.floating.map(\.id) }
         })
         var inactive: [StatePersistence.MonitorSnapshot] = []
-        if nativeSpaceSession != nil {
+        if platform.nativeSpaceSession != nil {
             let ordered = spaceContexts.sorted {
                 ($0.key.display.value, $0.key.space)
                     < ($1.key.display.value, $1.key.space)
@@ -230,7 +230,7 @@ extension Engine {
                 inactive.append(.init(monitorID: key.monitor,
                     activeWorkspaceID: dormantActiveID,
                     workspaces: keptWorkspaces, pinned: pinned, panelWidth: box.regionWidth,
-                    displayUUID: key.uuid, nativeSpaceID: key.space, windowServerSession: nativeSpaceSession,
+                    displayUUID: key.uuid, nativeSpaceID: key.space, windowServerSession: platform.nativeSpaceSession,
                     monitorFrame: box.monitorFrame,
                     visibleColumns: visibleColumns(for: key.display)))
             }
@@ -264,7 +264,8 @@ extension Engine {
         table.isEmpty ? nil : Dictionary(uniqueKeysWithValues: table.map { ($0.key.value, $0.value) })
     }
 
-    func persistState(sessionUnavailable: Bool = SessionSight.blind) {
+    func persistState(sessionUnavailable: Bool? = nil) {
+        let sessionUnavailable = sessionUnavailable ?? platform.sessionIsBlind
         _ = commit(.applied, at: .persistence)
         guard !sessionUnavailable, !catalog.lastScanFailed,
             !suspendedDisplays.hasUnknownTopology
@@ -274,7 +275,7 @@ extension Engine {
 
     package func persistStateNow() {
         _ = commit(.applied, at: .persistence)
-        guard !SessionSight.blind, !catalog.lastScanFailed,
+        guard !platform.sessionIsBlind, !catalog.lastScanFailed,
             !suspendedDisplays.hasUnknownTopology
         else { return }
         if !stateWriter.flushNow(snapshotForPersistence()) {
@@ -292,7 +293,7 @@ extension Engine {
             }
             store.resetToDefaults()
         }
-        guard !SessionSight.blind else { return false }
+        guard !platform.sessionIsBlind else { return false }
         rebuildFromWindows()
         return false
     }
@@ -367,10 +368,10 @@ extension Engine {
             monitor = store.monitor(with: saved.monitorID)
         }
         guard let monitor, !suspendedDisplays.contains(monitor.id) else { return nil }
-        if let session = saved.windowServerSession, session != nativeSpaceSession { return nil }
+        if let session = saved.windowServerSession, session != platform.nativeSpaceSession { return nil }
         let currentSpace = spaceOfDisplay[monitor.id] ?? (store.monitors.count == 1 ? activeSpaceID : nil)
         if let savedSpace = saved.nativeSpaceID {
-            guard savedSpace == currentSpace, let session = nativeSpaceSession,
+            guard savedSpace == currentSpace, let session = platform.nativeSpaceSession,
                 saved.windowServerSession == session,
                 saved.displayUUID != nil || monitor.uuid == nil else { return nil }
         } else {
@@ -380,7 +381,7 @@ extension Engine {
     }
 
     private func hibernateSavedContext(_ saved: StatePersistence.MonitorSnapshot) -> Bool {
-        guard let session = nativeSpaceSession, saved.windowServerSession == session,
+        guard let session = platform.nativeSpaceSession, saved.windowServerSession == session,
             let space = saved.nativeSpaceID, space > 0 else { return false }
         let frame = saved.monitorFrame
         let store = WorkspaceStore(monitors: [MonitorInfo(id: saved.monitorID, workArea: frame ?? Box(), frame: frame ?? Box(), uuid: saved.displayUUID)])
@@ -407,8 +408,9 @@ extension Engine {
     @discardableResult
     func graftRelocatedDetachedContexts(
         focusedWindowID requestedFocus: WindowId?,
-        sessionUnavailable: Bool = SessionSight.blind
+        sessionUnavailable: Bool? = nil
     ) -> Set<MonitorId> {
+        let sessionUnavailable = sessionUnavailable ?? platform.sessionIsBlind
         guard !sessionUnavailable,
             let survivor = store.monitors.first,
             !suspendedDisplays.contains(survivor.id),
@@ -498,12 +500,12 @@ extension Engine {
         }
         catalog.refresh()
         let savedContexts = snapshot.monitors + (snapshot.inactiveMonitors ?? [])
-        for saved in savedContexts where nativeSpaceSession != nil && saved.windowServerSession == nativeSpaceSession {
+        for saved in savedContexts where platform.nativeSpaceSession != nil && saved.windowServerSession == platform.nativeSpaceSession {
             guard let space = saved.nativeSpaceID else { continue }
             let ids = saved.workspaces.flatMap { $0.state.columns.flatMap { $0 } + $0.floating.map(\.id) } + saved.pinned.map(\.id)
             for id in ids where catalog.records[id]?.spaceID == nil { catalog.records[id]?.spaceID = space }
         }
-        let sighted = !SessionSight.blind
+        let sighted = !platform.sessionIsBlind
         let recordedIDs = Set(catalog.records.keys)
         let savedIDs = Set(savedContexts.flatMap {
             $0.workspaces.flatMap { $0.state.columns.flatMap { $0 } + $0.floating.map(\.id) } + $0.pinned.map(\.id)
@@ -608,7 +610,7 @@ extension Engine {
     public func prepareHandover() -> Bool {
         defer { commit(at: .command) }
         askOverlay { $0.close(immediate: true) }
-        guard !SessionSight.blind, !catalog.lastScanFailed,
+        guard !platform.sessionIsBlind, !catalog.lastScanFailed,
             !suspendedDisplays.hasUnknownTopology
         else { return true }
         let saved = stateWriter.flushNow(snapshotForPersistence())

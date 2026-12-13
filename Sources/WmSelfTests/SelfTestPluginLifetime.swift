@@ -289,7 +289,7 @@ extension SelfTest {
     /// a late answer of a stopped plugin reaches nobody, and the restore asks nothing of it.
     mutating func daemonStopsPluginsBeforeTheRestore() {
         let monitor = Self.isolatedDisplay(944, x: 113_000)
-        let daemon = DaemonDelegate(
+        let daemon = Self.isolatedDaemon(
             load: ConfigLoad(), configPath: "", plugins: [("lifetime", LifetimePlugin.self, nil)], monitors: [monitor]
         )
         guard let plugin = daemon.plugins.first?.plugin as? LifetimePlugin else {

@@ -92,7 +92,7 @@ extension SelfTest {
         created.activeSpaceID = 7
         created.spaceOfDisplay = [monitor.id: 7]
         created.stateWriter = StateWriter { _ in true }
-        created.readPointerLocation = { Point(x: monitor.frame.x + 40, y: 120) }
+        Self.scriptedPlatform(of: created).pointer = { Point(x: monitor.frame.x + 40, y: 120) }
         created.readNativeFullscreen = { _ in true }
         let element = AXUIElementCreateSystemWide()
         let id: WindowId = 996_061

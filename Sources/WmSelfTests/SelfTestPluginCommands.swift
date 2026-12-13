@@ -275,7 +275,7 @@ extension SelfTest {
     /// refused before the plugin runs.
     mutating func daemonHandsAPluginTheWordsOfItsRule() {
         let monitor = Self.isolatedDisplay(949, x: 115_000)
-        let daemon = DaemonDelegate(
+        let daemon = Self.isolatedDaemon(
             load: ConfigLoad(), configPath: "", plugins: [("panel", PluginWordsFixture.self, nil)], monitors: [monitor]
         )
         guard let plugin = daemon.plugins.first?.plugin as? PluginWordsFixture else {

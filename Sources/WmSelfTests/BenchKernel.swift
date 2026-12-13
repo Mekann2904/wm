@@ -148,7 +148,7 @@ public final class BenchKernel {
 
     /// The pointer sits at `point` from now on.
     public func pointer(at point: Point) {
-        engine.readPointerLocation = { point }
+        SelfTest.scriptedPlatform(of: engine).pointer = { point }
     }
 
     /// The kernel's first full pass over its windows, as the daemon's after it started.

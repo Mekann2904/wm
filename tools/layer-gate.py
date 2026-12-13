@@ -55,8 +55,12 @@ Exit status is 0 when the gate passes and 1 when it rejects.
 # WmWidgets is the module of a widget plugins share: it names the core and the kit and the plugins name it.
 CORE_LAYERS = ("Model", "Support", "Spaces", "Windows|Persistence", "Contract", "Bar", "Engine", "UI")
 # A folder of a module tools/targets.tsv names is the unit <module>/<folder>. The kernel's folders keep
-# the order the core's folders have, above all of them; nothing of the core imports the kernel.
-KERNEL_LAYERS = tuple("WmKernel/" + group.replace("|", "|WmKernel/") for group in CORE_LAYERS)
+# the order the core's folders have, above all of them; nothing of the core imports the kernel. The kernel
+# alone has Port, what it asks of the machine and the machine's answers: above the Spaces it names,
+# below the Windows that answer it and the Engine that asks.
+KERNEL_LAYERS = tuple("WmKernel/" + group.replace("|", "|WmKernel/") for group in CORE_LAYERS[:3]) \
+    + ("WmKernel/Port",) \
+    + tuple("WmKernel/" + group.replace("|", "|WmKernel/") for group in CORE_LAYERS[3:])
 LAYERS = ",".join(CORE_LAYERS + KERNEL_LAYERS + ("Daemon|WmKernel/Daemon|WmWidgets|WmSelfTests", "Plugins", "CLI"))
 DECLARATION = re.compile(r"^(?:@[A-Za-z_][A-Za-z0-9_.]*(?:\((?:[^()\n]|\([^()\n]*\))*\))?\s+)*"
                          r"(?:(?:public|package|internal|final|private|fileprivate|indirect|open|required|nonisolated)\s+)*"
@@ -472,7 +476,7 @@ def live_engines(root, files):
         with open(os.path.join(root, path), encoding="utf-8") as handle:
             text = handle.read()
         for match in re.finditer(r"(?<![A-Za-z0-9_])Engine\(", text):
-            if "windowList:" not in text[match.end():match.end() + 400]:
+            if "ports:" not in text[match.end():match.end() + 400]:
                 found.append("%s:%d" % (path, text.count("\n", 0, match.start()) + 1))
     return found
 
@@ -748,7 +752,10 @@ def self_test(scratch):
                  and rank_of(LAYERS)["WmWidgets"] == rank_of(LAYERS)["Daemon"] == rank_of(LAYERS)["WmSelfTests"] == rank_of(LAYERS)["Plugins"] - 1)
     ranks = rank_of(LAYERS)
     check.append(ranks["UI"] + 1 == ranks["WmKernel/Model"] == ranks["WmKernel/Support"] - 1
-                 and all(ranks["WmKernel/" + name] == ranks["WmKernel/Model"] + ranks[name] for name in CORE_LAYERS if "|" not in name)
+                 and all(ranks["WmKernel/" + low] < ranks["WmKernel/" + high]
+                         for group, following in zip(CORE_LAYERS, CORE_LAYERS[1:])
+                         for low in group.split("|") for high in following.split("|"))
+                 and ranks["WmKernel/Spaces"] < ranks["WmKernel/Port"] < ranks["WmKernel/Windows"]
                  and ranks["WmKernel/Daemon"] == ranks["Daemon"] and ranks["Daemon"] + 1 == ranks["Plugins"])
     a = {"name": "A", "kind": "target", "dependencies": ["B"]}
     b = {"name": "B", "kind": "target", "dependencies": ["tool"]}
@@ -842,8 +849,8 @@ def self_test(scratch):
                 "plugins/Alpha/SelfTestA.swift": "Alpha", core + "/Daemon/DaemonMain.swift": "Daemon"}
     contents = {
         tests + "/A.swift": "let engine = Engine(config: Config(), monitors: [])\n",
-        tests + "/B.swift": "let a = Self.isolatedEngine(config: Config())\nlet b = Engine(\n    config: Config(), windowList: { _ in [] }\n)\n",
-        tests + "/SelfTestDisplayIsolation.swift": "Engine(config: c, monitors: m, windowList: { _ in [] })\n",
+        tests + "/B.swift": "let a = Self.isolatedEngine(config: Config())\nlet b = Engine(\n    ports: KernelPorts(platform: ScriptedPlatform()), config: Config()\n)\n",
+        tests + "/SelfTestDisplayIsolation.swift": "Engine(ports: p, config: c, monitors: m)\n",
         "plugins/Alpha/SelfTestA.swift": "let engine = Engine(config: Config(), monitors: [])\n",
         core + "/Daemon/DaemonMain.swift": "let engine = Engine(config: config)\n",
     }
@@ -864,7 +871,7 @@ def self_test(scratch):
            "an orphan is refused, a plugin under external/ is a plugin for layout.py and is not read by the gate, " \
            "a half of a plugin depends on each module of the target table its files import, the default order ranks the " \
            "widget module with the kit, above every folder of the core, " \
-           "and a block of a plugin's own module stays in that plugin, and a test that builds Engine without a window list is reported" % len(check)
+           "and a block of a plugin's own module stays in that plugin, and a test that builds Engine without ports is reported" % len(check)
 
 
 def main():

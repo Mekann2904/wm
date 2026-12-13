@@ -183,6 +183,8 @@ stdenv.mkDerivation (finalAttrs: {
     runHook preCheck
     python3 embed-svg.py --check
     python3 tools/layer-gate.py
+    python3 tools/machine-gate.py --check
+    python3 tools/machine-gate.py --self-test
     python3 tools/readme-tables.py --check
     python3 tools/readme-tables.py --self-test
     python3 tools/contract-snapshot.py --self-test
@@ -223,6 +225,15 @@ stdenv.mkDerivation (finalAttrs: {
     grep -q "Model uses WmKernel/Engine: 1, NEW" gate-probe.log || { echo "the gate probe's report lacks: Model uses WmKernel/Engine"; cat gate-probe.log; exit 1; }
     grep -q "Model uses Launcher: 1, NEW" gate-probe.log || { echo "the gate probe's report lacks: Model uses Launcher"; cat gate-probe.log; exit 1; }
     grep -q "plugin Wallpaper uses plugin Launcher: 1" gate-probe.log
+    # A file behind the platform port that reads the machine itself is refused.
+    printf '\nenum MachineProbe { static let all = MonitorInfo.all() }\n' >> gate-probe/Sources/WmKernel/Engine/Engine.swift
+    cp tools/ports.tsv gate-probe/tools/ports.tsv
+    if python3 tools/machine-gate.py --root gate-probe --check > machine-probe.log 2>&1; then
+      echo "machine gate accepted a machine read in WmKernel/Engine/"
+      exit 1
+    fi
+    grep -qF "MonitorInfo\\.all\\( is PlatformPort.monitors's to answer" machine-probe.log
+    echo "machine gate refused a machine read behind the platform port: 1"
     target=$(swiftc -print-target-info | python3 -c 'import json, sys; print(json.load(sys.stdin)["target"]["triple"])')
     sdk=$(xcrun --show-sdk-path)
     mkdir -p boundary-probe

@@ -96,8 +96,8 @@ extension SelfTest {
             windowList: { world.windowList(known: $0) })
         engine.readTitle = { _, _ in nil }
         engine.readNativeFullscreen = { _ in false }
-        engine.readSpaceSnapshot = { _ in world.spaceSnapshot() }
-        engine.livenessProbe = { world.probe($0) }
+        Self.scriptedPlatform(of: engine).spaces = { _ in world.spaceSnapshot() }
+        Self.scriptedPlatform(of: engine).info = { world.probe($0) }
         engine.applier.onWrite = { _, _, _ in true }
         engine.applier.probeFrames = { world.frames($0) }
         return engine
@@ -205,7 +205,7 @@ extension SelfTest {
         engine.focusedWindowID = ids[0]
         engine.fullReconcile()
         var probed = Set<WindowId>()
-        engine.livenessProbe = { id in
+        Self.scriptedPlatform(of: engine).info = { id in
             probed.insert(id)
             return world.probe(id)
         }
@@ -297,7 +297,7 @@ extension SelfTest {
             monitor: monitor, live: [1_610_501], basePID: 1_604_000)
         let id = WindowId(1_610_501)
         let record = Self.catalogRecord(id, world, title: "title \(id)")
-        let catalog = WindowCatalog(windowList: { _ in [] })
+        let catalog = WindowCatalog(platform: ScriptedPlatform())
         catalog.readScan = { _, _ in
             .init(
                 knownAtScanStart: [], seen: [], frameUpdates: [:], discovered: [record],
@@ -326,7 +326,7 @@ extension SelfTest {
             monitor: monitor, live: [1_610_502], basePID: 1_604_000)
         let id = WindowId(1_610_502)
         let record = Self.catalogRecord(id, world, title: "title \(id)")
-        let catalog = WindowCatalog(windowList: { _ in [] })
+        let catalog = WindowCatalog(platform: ScriptedPlatform())
         catalog.readScan = { _, _ in
             .init(
                 knownAtScanStart: [], seen: [id], frameUpdates: [:], discovered: [record],

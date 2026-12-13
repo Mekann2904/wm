@@ -77,10 +77,11 @@ package final class DaemonDelegate: NSObject, NSApplicationDelegate {
         load: ConfigLoad,
         configPath: String,
         plugins installed: [(name: String, daemon: (any WmPlugin.Type)?, bar: (any BarPlugin.Type)?)] = [],
-        monitors: [MonitorInfo] = MonitorInfo.all()
+        ports: KernelPorts = KernelPorts(platform: DarwinPlatform()),
+        monitors: [MonitorInfo]? = nil
     ) {
         let config = load.config
-        let engine = Engine(config: config, monitors: monitors)
+        let engine = Engine(ports: ports, config: config, monitors: monitors)
         self.engine = engine
         engine.input = input
         self.configPath = configPath

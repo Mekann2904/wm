@@ -374,7 +374,7 @@ extension SelfTest {
         _ = engine.updateDisplayContexts(to: [b])
         let saved = engine.snapshotForPersistence()
         let restarted = Self.isolatedEngine(config: Config(), monitors: [b])
-        restarted.nativeSpaceSession = engine.nativeSpaceSession
+        Self.scriptedPlatform(of: restarted).session = Self.scriptedPlatform(of: engine).session
         restarted.activeSpaceID = 7
         restarted.spaceOfDisplay = [b.id: 7]
         restarted.catalog.readScan = engine.catalog.readScan
@@ -404,7 +404,7 @@ extension SelfTest {
         let ids = Set(records.map(\.windowID))
         func makeEngine(space: Int) -> Engine {
             let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
-            engine.nativeSpaceSession = "restart-all-contexts-fixture"
+            Self.scriptedPlatform(of: engine).session = "restart-all-contexts-fixture"
             engine.activeSpaceID = space
             engine.spaceOfDisplay = [monitor.id: space]
             engine.stateWriter = StateWriter { _ in true }
@@ -501,7 +501,7 @@ extension SelfTest {
             )]
         )
         let engine = Self.isolatedEngine(config: Config(), monitors: [survivor])
-        engine.nativeSpaceSession = session
+        Self.scriptedPlatform(of: engine).session = session
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [survivor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
@@ -550,7 +550,7 @@ extension SelfTest {
         }
 
         let before = Self.isolatedEngine(config: Config(), monitors: [survivor, retired])
-        before.nativeSpaceSession = session
+        Self.scriptedPlatform(of: before).session = session
         before.activeSpaceID = 8
         before.spaceOfDisplay = [survivor.id: 7, retired.id: 8]
         before.stateWriter = StateWriter { _ in true }
@@ -574,7 +574,7 @@ extension SelfTest {
               "fixture: the grafted list persists as a dormant context")
 
         let after = Self.isolatedEngine(config: Config(), monitors: [survivor])
-        after.nativeSpaceSession = session
+        Self.scriptedPlatform(of: after).session = session
         after.activeSpaceID = 9
         after.spaceOfDisplay = [survivor.id: 9]
         after.stateWriter = StateWriter { _ in true }
@@ -626,7 +626,7 @@ extension SelfTest {
         config.visibleColumns = 3
 
         let before = Self.isolatedEngine(config: config, monitors: [survivor, retired])
-        before.nativeSpaceSession = session
+        Self.scriptedPlatform(of: before).session = session
         before.activeSpaceID = 8
         before.spaceOfDisplay = [survivor.id: 7, retired.id: 8]
         before.stateWriter = StateWriter { _ in true }
@@ -658,7 +658,7 @@ extension SelfTest {
         let saved = before.snapshotForPersistence()
 
         let after = Self.isolatedEngine(config: config, monitors: [survivor])
-        after.nativeSpaceSession = session
+        Self.scriptedPlatform(of: after).session = session
         after.activeSpaceID = 9
         after.spaceOfDisplay = [survivor.id: 9]
         after.stateWriter = StateWriter { _ in true }
@@ -708,7 +708,7 @@ extension SelfTest {
         }
 
         let before = Self.isolatedEngine(config: Config(), monitors: [survivor, retired])
-        before.nativeSpaceSession = session
+        Self.scriptedPlatform(of: before).session = session
         before.activeSpaceID = 8
         before.spaceOfDisplay = [survivor.id: 7, retired.id: 8]
         before.stateWriter = StateWriter { _ in true }
@@ -736,7 +736,7 @@ extension SelfTest {
               "fixture: the dormant context holds the graft alone")
 
         let after = Self.isolatedEngine(config: Config(), monitors: [survivor])
-        after.nativeSpaceSession = session
+        Self.scriptedPlatform(of: after).session = session
         after.activeSpaceID = 9
         after.spaceOfDisplay = [survivor.id: 9]
         after.stateWriter = StateWriter { _ in true }
@@ -772,7 +772,7 @@ extension SelfTest {
         let floating = Self.isolatedRecord(995_833, on: monitor, space: 7)
         floating.tilingMode = .userFloating
         let before = Self.isolatedEngine(config: Config(), monitors: [monitor])
-        before.nativeSpaceSession = "readiness-fixture"
+        Self.scriptedPlatform(of: before).session = "readiness-fixture"
         before.activeSpaceID = 7
         before.spaceOfDisplay = [monitor.id: 7]
         for record in [first, delayed, floating] { before.catalog.register(record) }
@@ -782,7 +782,7 @@ extension SelfTest {
         before.store.activeWorkspace(for: monitor.id)!.floating[floating.windowID] = floating.frame
         let saved = before.snapshotForPersistence()
         let after = Self.isolatedEngine(config: Config(), monitors: [monitor])
-        after.nativeSpaceSession = before.nativeSpaceSession
+        Self.scriptedPlatform(of: after).session = Self.scriptedPlatform(of: before).session
         after.activeSpaceID = 7
         after.spaceOfDisplay = [monitor.id: 7]
         after.stateWriter = StateWriter { _ in true }
@@ -820,7 +820,7 @@ extension SelfTest {
         let b = Self.isolatedDisplay(902, x: 101_000)
         let record = Self.isolatedRecord(995_841, on: a, space: 7)
         let before = Self.isolatedEngine(config: Config(), monitors: [a, b])
-        before.nativeSpaceSession = "topology-readiness-fixture"
+        Self.scriptedPlatform(of: before).session = "topology-readiness-fixture"
         before.activeSpaceID = 7
         before.spaceOfDisplay = [a.id: 7, b.id: 8]
         before.catalog.register(record)
@@ -829,7 +829,7 @@ extension SelfTest {
         let saved = before.snapshotForPersistence()
         for alreadyBound in [false, true] {
             let after = Self.isolatedEngine(config: Config(), monitors: [a, b])
-            after.nativeSpaceSession = before.nativeSpaceSession
+            Self.scriptedPlatform(of: after).session = Self.scriptedPlatform(of: before).session
             if alreadyBound { after.spaceOfDisplay = before.spaceOfDisplay }
             after.suspendedDisplays = [a.id, b.id]
             after.stateWriter = StateWriter { _ in true }
@@ -856,8 +856,8 @@ extension SelfTest {
         let records = ids.map { Self.isolatedRecord($0, on: monitor, space: 5) }
         func engine() -> Engine {
             let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
-            engine.nativeSpaceSession = "restart-fixture-session"
-            engine.readSpaceSnapshot = { _ in .init(displays: [monitor.id: .init(id: 5, isUserSpace: true)],
+            Self.scriptedPlatform(of: engine).session = "restart-fixture-session"
+            Self.scriptedPlatform(of: engine).spaces = { _ in .init(displays: [monitor.id: .init(id: 5, isUserSpace: true)],
                 focusedSpace: 5, separateSpaces: false) }
             engine.catalog.readScan = { known, _ in
                 .init(knownAtScanStart: known, seen: Set(ids), frameUpdates: [:], discovered: records,

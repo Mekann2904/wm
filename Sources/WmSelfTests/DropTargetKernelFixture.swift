@@ -63,7 +63,7 @@ public final class DropTargetKernelFixture {
 
     /// The pointer, in the engine's screen coordinates; nil when it cannot be read.
     public func movePointer(to point: Point?) {
-        engine.readPointerLocation = { point }
+        SelfTest.scriptedPlatform(of: engine).pointer = { point }
     }
 
     /// Starts dragging `window` if it is not dragged yet, and previews it on the active
@@ -77,7 +77,7 @@ public final class DropTargetKernelFixture {
     /// Lets go: the window's body is where the pointer is, and the kernel lands it where the
     /// pointer judges.
     public func drop(_ window: WindowId) {
-        if let point = engine.readPointerLocation?() {
+        if let point = SelfTest.scriptedPlatform(of: engine).pointer?() {
             engine.catalog.records[window]?.frame = Box(x: point.x - 200, y: point.y - 150, width: 400, height: 300)
         }
         engine.changes.interpretUserDrag(window)

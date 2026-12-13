@@ -50,15 +50,7 @@ extension Engine {
 
     @discardableResult
     public func focusWindow(at point: Point) -> WindowId? {
-        focusWindow(at: point, surfaces: AXKernel.onScreenSurfacesFrontToBack)
-    }
-
-    @discardableResult
-    package func focusWindow(
-        at point: Point,
-        surfaces: () -> [AXKernel.ScreenSurface],
-        frontmostPid: (() -> pid_t?)? = nil
-    ) -> WindowId? {
+        let surfaces = platform.onScreenSurfacesFrontToBack
         defer { commit(at: .command) }
         func bail(_ why: String) -> WindowId? {
             if followMouseBails.shouldLog(why, at: clock()) {
@@ -127,11 +119,7 @@ extension Engine {
         // takes it back, so a fresh target never pays for the Launch Services read.
         let frontPid: pid_t?
         if let target, target == focusedWindowID {
-            if let frontmostPid {
-                frontPid = frontmostPid()
-            } else {
-                frontPid = currentFrontmostPid()
-            }
+            frontPid = platform.frontmostPID
         } else {
             frontPid = nil
         }
@@ -444,7 +432,7 @@ extension Engine {
     package static func followMouseBlocked(
         point: Point,
         target: WindowId,
-        surfaces: [AXKernel.ScreenSurface],
+        surfaces: [ScreenSurface],
         ownPID: Int
     ) -> Bool {
         for surface in surfaces {
@@ -610,7 +598,7 @@ extension Engine {
     }
 
     public func closeFocusedWindow() {
-        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier, pid != getpid() else { return }
+        guard let pid = platform.frontmostPID, pid != getpid() else { return }
         let lane = AXKernel.lane(for: pid)
         lane.async { [weak self] in
             let app = AXUIElementCreateApplication(pid)
@@ -620,12 +608,12 @@ extension Engine {
                 let button = AXKernel.elementValue(window, kAXCloseButtonAttribute as String)
             else { return }
             DispatchQueue.main.async {
-                guard let self, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
+                guard let self, self.platform.frontmostPID == pid else { return }
                 self.focusArbiter.beginClose(id)
                 self.commit(at: .command)
                 lane.async { [weak self] in
                     guard AXKernel.focusedWindow(of: app) == id,
-                        NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+                        self?.platform.frontmostPID == pid,
                         AXUIElementPerformAction(button, kAXPressAction as CFString) == .success
                     else {
                         DispatchQueue.main.async { self?.focusArbiter.cancelClose(id) }

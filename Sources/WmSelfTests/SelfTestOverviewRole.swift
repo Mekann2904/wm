@@ -93,20 +93,20 @@ extension SelfTest {
     /// claims the role and routes `overview` there, and a build without a claimant has neither.
     mutating func overviewRoleIsTheDaemonsToLink() {
         let monitor = Self.isolatedDisplay(940, x: 109_000)
-        let bare = DaemonDelegate(load: ConfigLoad(), configPath: "", monitors: [monitor])
+        let bare = Self.isolatedDaemon(load: ConfigLoad(), configPath: "", monitors: [monitor])
         check(bare.engine.overlay == nil && !bare.input.overviewLinked,
               "a daemon with no claimant holds no overview and links no zone")
         let refused = bare.perform(Ipc.Request(command: "overview", args: ["toggle"]))
         check(!refused.ok && refused.error?.contains("unknown command") == true,
               "and `overview` is no command of its own")
         ClaimantPlugin.claimsOverview = false
-        let silent = DaemonDelegate(
+        let silent = Self.isolatedDaemon(
             load: ConfigLoad(), configPath: "", plugins: [("claimant", ClaimantPlugin.self, nil)],
             monitors: [monitor])
         check(silent.engine.overlay == nil && !silent.input.overviewLinked,
               "a plugin that does not claim links nothing")
         ClaimantPlugin.claimsOverview = true
-        let linked = DaemonDelegate(
+        let linked = Self.isolatedDaemon(
             load: ConfigLoad(), configPath: "", plugins: [("claimant", ClaimantPlugin.self, nil)],
             monitors: [monitor])
         guard let claimant = linked.plugins.first?.plugin as? ClaimantPlugin else {
@@ -120,7 +120,7 @@ extension SelfTest {
         check(claimant.closes == 1, "the kernel's restore closes the outlet once, through the claimant")
         var second: DaemonDelegate?
         let lines = capturedStderr {
-            second = DaemonDelegate(
+            second = Self.isolatedDaemon(
                 load: ConfigLoad(), configPath: "",
                 plugins: [("first", ClaimantPlugin.self, nil), ("second", ClaimantPlugin.self, nil)],
                 monitors: [monitor])

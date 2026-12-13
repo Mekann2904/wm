@@ -24,18 +24,14 @@ extension Engine {
             && box.x < workspace.state.viewport + area.width - 1
     }
 
-    package func notePointerSelection(at point: Point, systemPicker: Bool,
-                              surfaces: () -> [AXKernel.ScreenSurface] = AXKernel.onScreenSurfacesFrontToBack,
-                              isSystemPickerPID: (Int) -> Bool = {
-                                  NSRunningApplication(processIdentifier: pid_t($0))?.bundleIdentifier == "com.apple.dock"
-                              }) {
+    package func notePointerSelection(at point: Point, systemPicker: Bool) {
         let selection: FocusArbiter.Selection?
         if systemPicker {
             selection = .systemPicker
-        } else if let surface = surfaces().first(where: {
+        } else if let surface = platform.onScreenSurfacesFrontToBack().first(where: {
             $0.pid != Int(getpid()) && $0.layer >= 0 && $0.frame.contains(point)
         }) {
-            if isSystemPickerPID(surface.pid) {
+            if platform.isSystemPicker(pid: pid_t(surface.pid)) {
                 selection = .systemPicker
             } else if catalog.records[surface.id] != nil {
                 selection = .window(surface.id)

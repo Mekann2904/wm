@@ -384,7 +384,7 @@ extension SelfTest {
         )
         let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         engine.stateWriter = StateWriter { _ in true }
-        engine.readPointerLocation = { Point(x: 120, y: 120) }
+        Self.scriptedPlatform(of: engine).pointer = { Point(x: 120, y: 120) }
         let element = AXUIElementCreateSystemWide()
         for id: WindowId in [1, 2, 3, 4] {
             engine.catalog.register(

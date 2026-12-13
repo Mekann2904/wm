@@ -43,7 +43,8 @@ extension Engine {
         return touched
     }
 
-    func repairInactiveParking(on monitor: MonitorInfo, sessionUnavailable: Bool = SessionSight.blind) {
+    func repairInactiveParking(on monitor: MonitorInfo, sessionUnavailable: Bool? = nil) {
+        let sessionUnavailable = sessionUnavailable ?? platform.sessionIsBlind
         guard !sessionUnavailable, !suspendedDisplays.contains(monitor.id),
             !hasActiveTransition(on: monitor.id), !work(on: monitor.id).pan.pending else { return }
         let active = store.activeWorkspaceIndex(for: monitor.id)

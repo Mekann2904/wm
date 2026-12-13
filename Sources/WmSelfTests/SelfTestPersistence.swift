@@ -232,7 +232,7 @@ extension SelfTest {
         let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         engine.spaceOfDisplay = [monitor.id: 5]
         engine.activeSpaceID = 5
-        engine.nativeSpaceSession = "fixture-session"
+        Self.scriptedPlatform(of: engine).session = "fixture-session"
         for id in [10, 11, 12, 20, 21] {
             engine.catalog.register(Self.isolatedRecord(WindowId(id), on: monitor, space: 5))
         }
@@ -752,7 +752,7 @@ extension SelfTest {
 
         let monitor = Self.isolatedDisplay(7, x: 0)
         let engine = Self.engineFixture(monitors: [monitor])
-        engine.nativeSpaceSession = nil
+        Self.scriptedPlatform(of: engine).session = nil
         engine.activeSpaceID = nil
         engine.spaceOfDisplay = [:]
         engine.applier.onWrite = { _, _, _ in true }
@@ -953,7 +953,7 @@ extension SelfTest {
         check(StatePersistence.load() == nil, "a state file that does not decode is not restored")
 
         let engine = Self.engineFixture(monitors: [monitor])
-        engine.nativeSpaceSession = nil
+        Self.scriptedPlatform(of: engine).session = nil
         engine.activeSpaceID = nil
         engine.spaceOfDisplay = [:]
         engine.applier.onWrite = { _, _, _ in true }

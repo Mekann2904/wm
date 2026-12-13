@@ -661,7 +661,7 @@ extension SelfTest {
                 engine.setColumns(.count(density), monitorID: monitor.id)
             }
             let dragged = ids[0]
-            engine.readPointerLocation = { Point(x: 900, y: 400) }
+            Self.scriptedPlatform(of: engine).pointer = { Point(x: 900, y: 400) }
             engine.changes.beginDrag(dragged)
             engine.changes.interpretUserDrag(dragged)
             let page = workspace.state.displayedPage
@@ -1446,7 +1446,7 @@ extension SelfTest {
         config.animationDurationMs = 100
         let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         engine.stateWriter = StateWriter { _ in true }
-        engine.readPointerLocation = { Point(x: 500, y: 400) }
+        Self.scriptedPlatform(of: engine).pointer = { Point(x: 500, y: 400) }
         let element = AXUIElementCreateSystemWide()
         for (id, x) in [(WindowId(61), 10.0), (WindowId(62), 510.0)] {
             let record = WindowRecord(
@@ -1622,7 +1622,7 @@ extension SelfTest {
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
-        engine.readPointerLocation = { Point(x: monitor.frame.x + 200, y: 200) }
+        Self.scriptedPlatform(of: engine).pointer = { Point(x: monitor.frame.x + 200, y: 200) }
         defer {
             FocusController.cancelPendingFocus()
             AXKernel.retireLane(for: 993_001)
@@ -1735,7 +1735,7 @@ extension SelfTest {
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
-        engine.readPointerLocation = { Point(x: monitor.frame.x + 200, y: 200) }
+        Self.scriptedPlatform(of: engine).pointer = { Point(x: monitor.frame.x + 200, y: 200) }
         let deadPID: pid_t = 993_201
         let freshPID: pid_t = 993_202
         defer {
@@ -1841,7 +1841,7 @@ extension SelfTest {
             engine.activeSpaceID = 7
             engine.spaceOfDisplay = [monitor.id: 7]
             engine.stateWriter = StateWriter { _ in true }
-            engine.readPointerLocation = { Point(x: monitor.frame.x + 200, y: 200) }
+            Self.scriptedPlatform(of: engine).pointer = { Point(x: monitor.frame.x + 200, y: 200) }
             return (engine, monitor)
         }
         func member(
@@ -1904,7 +1904,7 @@ extension SelfTest {
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
-        engine.readPointerLocation = { Point(x: monitor.frame.x + 200, y: 200) }
+        Self.scriptedPlatform(of: engine).pointer = { Point(x: monitor.frame.x + 200, y: 200) }
         let element = AXUIElementCreateSystemWide()
         let id: WindowId = 997_301
         let frame = Box(x: monitor.frame.x + 60, y: 100, width: 400, height: 300)
@@ -1941,7 +1941,7 @@ extension SelfTest {
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
-        engine.readPointerLocation = { Point(x: monitor.frame.x + 200, y: 200) }
+        Self.scriptedPlatform(of: engine).pointer = { Point(x: monitor.frame.x + 200, y: 200) }
         let element = AXUIElementCreateSystemWide()
         let id: WindowId = 997_401
         let deadPID: pid_t = 993_601
@@ -2262,12 +2262,12 @@ extension SelfTest {
         // A second of pointer travel through the gaps: ten polls and a mouseMoved between each.
         for step in 0..<10 {
             now = 100 + Double(step) / 10
-            engine.focusWindow(at: gap, surfaces: { [] })
-            engine.focusWindow(at: Point(x: gap.x + Double(step), y: gap.y), surfaces: { [] })
+            engine.focusWindow(at: gap)
+            engine.focusWindow(at: Point(x: gap.x + Double(step), y: gap.y))
         }
         check(bailLines(since: before) == 1, "a bail for one reason is one trace line a second, however often the pointer asks (wrote \(bailLines(since: before)))")
         now = 101
-        engine.focusWindow(at: gap, surfaces: { [] })
+        engine.focusWindow(at: gap)
         check(bailLines(since: before) == 2, "the same bail is logged again once a second has passed (wrote \(bailLines(since: before)))")
     }
 
@@ -2442,7 +2442,7 @@ extension SelfTest {
         let a = MonitorInfo(id: 901, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
                             frame: Box(x: 0, y: 0, width: 1000, height: 800))
         let engine = Self.isolatedEngine(config: Config(), monitors: [a])
-        engine.readPointerLocation = { Point(x: 990, y: 400) }
+        Self.scriptedPlatform(of: engine).pointer = { Point(x: 990, y: 400) }
         let element = AXUIElementCreateApplication(993_001)
         let record = WindowRecord(windowID: 77, pid: 993_001, element: element, appElement: element,
                                   ownerName: "drop", title: "", classification: .tiled,
@@ -2478,23 +2478,23 @@ extension SelfTest {
         engine.relayout(monitor: a, animated: false)
         let inside = Point(x: 120, y: 140)
 
-        _ = engine.focusWindow(at: inside, surfaces: { [] })
+        _ = engine.focusWindow(at: inside)
         check(engine.followMouseMemo != nil, "follow memo: the first event builds the context")
         let built = engine.followMouseMemo
-        _ = engine.focusWindow(at: inside, surfaces: { [] })
+        _ = engine.focusWindow(at: inside)
         check(engine.followMouseMemo?.key == built?.key, "follow memo: an identical key reuses the cached context")
 
         let outside = Point(x: 120, y: 700)
-        check(engine.focusWindow(at: outside, surfaces: { [] }) == nil && engine.followMouseProbe?.point == outside,
+        check(engine.focusWindow(at: outside) == nil && engine.followMouseProbe?.point == outside,
               "pointer poll: a pointer over no window is remembered with the state it saw")
         engine.frameEvidenceVersion &+= 1
-        _ = engine.focusWindow(at: inside, surfaces: { [] })
+        _ = engine.focusWindow(at: inside)
         check(engine.followMouseMemo?.key != built?.key, "follow memo: a frame-evidence bump rebuilds")
 
         engine.store.setActiveWorkspace(index: 0, for: a.id)
         _ = engine.store.ensureWorkspace(id: 2, for: a.id)
         engine.store.setActiveWorkspace(index: 1, for: a.id)
-        _ = engine.focusWindow(at: Point(x: 120, y: 700), surfaces: { [] })
+        _ = engine.focusWindow(at: Point(x: 120, y: 700))
         check(engine.followMouseProbe?.key != built?.key, "follow memo: a workspace routing change rebuilds")
     }
 
@@ -2522,20 +2522,28 @@ extension SelfTest {
         engine.relayout(monitor: a, animated: false)
         let inside = Point(x: 120, y: 140)
 
+        Self.scriptedPlatform(of: engine).surfaces = { [] }
+        Self.scriptedPlatform(of: engine).frontmost = { 995_002 }
         check(
-            engine.focusWindow(at: inside, surfaces: { [] }, frontmostPid: { 995_002 }) == 55,
+            engine.focusWindow(at: inside) == 55,
             "follow mouse: a model-focused window takes the focus back when another app is frontmost")
         engine.followMouseProbe = nil
+        Self.scriptedPlatform(of: engine).surfaces = { [] }
+        Self.scriptedPlatform(of: engine).frontmost = { 995_001 }
         check(
-            engine.focusWindow(at: inside, surfaces: { [] }, frontmostPid: { 995_001 }) == nil,
+            engine.focusWindow(at: inside) == nil,
             "follow mouse: a still pointer over the frontmost app's window sends no focus")
         engine.followMouseProbe = nil
+        Self.scriptedPlatform(of: engine).surfaces = { [] }
+        Self.scriptedPlatform(of: engine).frontmost = { nil }
         check(
-            engine.focusWindow(at: inside, surfaces: { [] }, frontmostPid: { nil }) == nil,
+            engine.focusWindow(at: inside) == nil,
             "follow mouse: an unknown frontmost app keeps the no-op")
         engine.followMouseProbe = nil
+        Self.scriptedPlatform(of: engine).surfaces = { [] }
+        Self.scriptedPlatform(of: engine).frontmost = { getpid() }
         check(
-            engine.focusWindow(at: inside, surfaces: { [] }, frontmostPid: { getpid() }) == nil,
+            engine.focusWindow(at: inside) == nil,
             "follow mouse: the daemon's own panel keeps the focus it has")
     }
 
@@ -2576,23 +2584,25 @@ extension SelfTest {
         let otherPoint = Point(x: other.x + other.width / 2, y: other.y + other.height / 2)
         let gapPoint = Point(x: (held.x + held.width + other.x) / 2, y: heldPoint.y)
         var reads = 0
-        engine.readFrontmostPid = { reads += 1; return 995_002 }
+        Self.scriptedPlatform(of: engine).frontmost = { reads += 1; return 995_002 }
 
-        check(engine.focusWindow(at: gapPoint, surfaces: { [] }) == nil && reads == 0,
+        check(engine.focusWindow(at: gapPoint) == nil && reads == 0,
               "follow mouse: a pointer over no window does not ask who is frontmost")
         engine.followMouseProbe = nil
-        check(engine.focusWindow(at: otherPoint, surfaces: { [] }) == 56 && reads == 0,
+        check(engine.focusWindow(at: otherPoint) == 56 && reads == 0,
               "follow mouse: a pointer over another window takes the focus without that read")
         engine.focusedWindowID = 55
         engine.followMouseProbe = nil
-        check(engine.focusWindow(at: heldPoint, surfaces: { [] }) == 55 && reads == 1,
+        check(engine.focusWindow(at: heldPoint) == 55 && reads == 1,
               "follow mouse: the held window takes the focus back and asks who is frontmost")
         engine.followMouseProbe = nil
-        engine.readFrontmostPid = { reads += 1; return 995_001 }
-        check(engine.focusWindow(at: heldPoint, surfaces: { [] }) == nil && reads == 2,
+        Self.scriptedPlatform(of: engine).frontmost = { reads += 1; return 995_001 }
+        check(engine.focusWindow(at: heldPoint) == nil && reads == 2,
               "follow mouse: the held window whose app is frontmost is left alone")
         engine.followMouseProbe = nil
-        check(engine.focusWindow(at: heldPoint, surfaces: { [] }, frontmostPid: { nil }) == nil
+        Self.scriptedPlatform(of: engine).surfaces = { [] }
+        Self.scriptedPlatform(of: engine).frontmost = { nil }
+        check(engine.focusWindow(at: heldPoint) == nil
                 && reads == 2,
               "follow mouse: a frontmost read that answers nil keeps the no-op without the live read")
     }
@@ -2624,22 +2634,24 @@ extension SelfTest {
         engine.relayout(monitor: a, animated: false)
         engine.focusedWindowID = 61
         let over62 = Point(x: 700, y: 300)
-        let menu = [AXKernel.ScreenSurface(id: 70, pid: 994_700, layer: 101, frame: Box(x: 600, y: 200, width: 300, height: 300))]
-        check(engine.focusWindow(at: over62, surfaces: { menu }) == nil && engine.focusedWindowID == 61,
+        let menu = [ScreenSurface(id: 70, pid: 994_700, layer: 101, frame: Box(x: 600, y: 200, width: 300, height: 300))]
+        Self.scriptedPlatform(of: engine).surfaces = { menu }
+        check(engine.focusWindow(at: over62) == nil && engine.focusedWindowID == 61,
               "pointer poll: a popup over the window under the pointer keeps the focus")
-        check(engine.focusWindow(at: over62, surfaces: { [] }) == 62,
+        Self.scriptedPlatform(of: engine).surfaces = { [] }
+        check(engine.focusWindow(at: over62) == 62,
               "pointer poll: the same pointer is evaluated again once the popup is gone")
-        check(engine.focusWindow(at: over62, surfaces: { [] }) == nil && engine.focusedWindowID == 62,
+        check(engine.focusWindow(at: over62) == nil && engine.focusedWindowID == 62,
               "pointer poll: a pointer over the focused window has nothing to follow")
         engine.store.activeWorkspace(for: a.id)!.state.columns = [[61]]
         engine.store.activeWorkspace(for: a.id)!.state.focused = 61
         engine.relayout(monitor: a, animated: false)
         engine.focusedWindowID = 61
-        check(engine.focusWindow(at: over62, surfaces: { [] }) == nil && engine.focusedWindowID == 61,
+        check(engine.focusWindow(at: over62) == nil && engine.focusedWindowID == 61,
               "pointer poll: a pointer over the focused window after a relayout has nothing to follow")
         engine.store.activeWorkspace(for: a.id)!.state.columns = [[61], [62]]
         engine.relayout(monitor: a, animated: false)
-        _ = engine.focusWindow(at: over62, surfaces: { [] })
+        _ = engine.focusWindow(at: over62)
         check(engine.focusedWindowID == 62,
               "pointer poll: a window arriving under a still pointer is followed")
     }
@@ -2648,8 +2660,8 @@ extension SelfTest {
         let managed = Box(x: 0, y: 38, width: 850, height: 1000)
         let below = Box(x: 858, y: 38, width: 850, height: 1000)
         let menu = Box(x: 700, y: 300, width: 400, height: 300)
-        func surface(_ id: WindowId, _ pid: Int, _ layer: Int, _ frame: Box) -> AXKernel.ScreenSurface {
-            AXKernel.ScreenSurface(id: id, pid: pid, layer: layer, frame: frame)
+        func surface(_ id: WindowId, _ pid: Int, _ layer: Int, _ frame: Box) -> ScreenSurface {
+            ScreenSurface(id: id, pid: pid, layer: layer, frame: frame)
         }
         let ownPID = 501
         let menuPID = 502

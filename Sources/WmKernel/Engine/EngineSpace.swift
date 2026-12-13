@@ -64,7 +64,7 @@ extension Engine {
     }
 
     package func startSpaceTracking() {
-        if let snapshot = readSpaceSnapshot(store.monitors) {
+        if let snapshot = platform.spaceSnapshot(for: store.monitors) {
             commitSpaceSnapshot(snapshot)
         } else {
             handleUnknownSpaceTopology()
@@ -82,7 +82,7 @@ extension Engine {
     }
 
     func observeSpaceTopology() {
-        guard let snapshot = readSpaceSnapshot(store.monitors) else {
+        guard let snapshot = platform.spaceSnapshot(for: store.monitors) else {
             spaceChangeConfirmTimer?.invalidate()
             spaceChangeConfirmTimer = nil
             pendingSpaceSnapshot = nil
@@ -110,7 +110,7 @@ extension Engine {
             guard let self, self.pendingSpaceSnapshot?.displays == snapshot.displays else { return }
             self.spaceChangeConfirmTimer = nil
             self.pendingSpaceSnapshot = nil
-            guard let confirmed = self.readSpaceSnapshot(self.store.monitors) else {
+            guard let confirmed = self.platform.spaceSnapshot(for: self.store.monitors) else {
                 self.handleUnknownSpaceTopology()
                 return
             }
@@ -137,7 +137,7 @@ extension Engine {
     private func handleUnknownSpaceTopology() {
         if store.monitors.count == 1, let monitor = store.monitors.first {
             suspendedDisplays.resume(monitor.id)
-            if let space = SpaceSight.activeSpaceID() { commitSpaceChange(to: space, on: monitor.id) }
+            if let space = platform.activeSpaceID { commitSpaceChange(to: space, on: monitor.id) }
         } else {
             let previous = suspendedDisplays
             suspendDisplayWork(on: Set(store.monitors.map(\.id)), because: .unknownTopology)

@@ -156,9 +156,7 @@ extension Engine {
         let raised = floaterRaiseCoalescer.take()
         guard !raised.isEmpty else { return }
         StackingPass.queryQueue.async { [weak self] in
-            let snapshots = AXKernel.windowList(
-                [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID, caller: "raiseFloaters"
-            ) ?? []
+            let snapshots = self?.platform.onScreenWindowList() ?? []
             DispatchQueue.main.async { self?.floaterRaiseLanded(snapshots, raised: raised) }
         }
     }
@@ -212,9 +210,7 @@ extension Engine {
     /// over it, or away from it, needs them in front; nothing can be lowered.
     func raise(_ windows: [WindowId]) {
         let wanted = Set(windows)
-        guard !wanted.isEmpty,
-            let snapshots = AXKernel.windowList([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-        else { return }
+        guard !wanted.isEmpty, let snapshots = platform.onScreenWindowList() else { return }
         var elements: [WindowId: AXUIElement] = [:]
         var frontToBack: [StackingPass.Surface] = []
         for snapshot in snapshots {
@@ -231,9 +227,7 @@ extension Engine {
     /// even where the window server had an earlier one above it. The grid cascade stacks the same
     /// windows in the same order, so each one keeps the title bar it was given.
     func raiseInOrder(_ windows: [WindowId]) {
-        guard !windows.isEmpty,
-            let snapshots = AXKernel.windowList([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-        else { return }
+        guard !windows.isEmpty, let snapshots = platform.onScreenWindowList() else { return }
         var elements: [WindowId: AXUIElement] = [:]
         var onScreen: [WindowId: pid_t] = [:]
         for snapshot in snapshots {

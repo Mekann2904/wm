@@ -87,7 +87,7 @@ extension SelfTest {
             ConfigurationReview.review(Config.parse("visible-columns = 3"), linked: [], settings: [], registry: CommandRegistry()).issues.isEmpty,
             "a clean configuration reviews to nothing"
         )
-        let delegate = DaemonDelegate(load: load, configPath: "", plugins: [], monitors: [])
+        let delegate = Self.isolatedDaemon(load: load, configPath: "", plugins: [], monitors: [])
         check(
             delegate.configIssues == ConfigIssueReport(bare.issues),
             "the daemon notes the review's issues at start"
@@ -96,7 +96,7 @@ extension SelfTest {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("wm-review-\(UUID().uuidString).toml")
         try? "[plugin.solo]\ncolour = \"blue\"\n".write(to: file, atomically: true, encoding: .utf8)
         defer { try? FileManager.default.removeItem(at: file) }
-        let soloDaemon = DaemonDelegate(
+        let soloDaemon = Self.isolatedDaemon(
             load: Config.parse("[plugin.solo]\ncolour = \"red\"\n"), configPath: file.path, plugins: solo, monitors: []
         )
         let chord = soloDaemon.input.keyMap.request(keyCode: 40, modifiers: [.command, .alternate])

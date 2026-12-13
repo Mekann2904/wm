@@ -163,7 +163,7 @@ extension SelfTest {
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
-        engine.readPointerLocation = { Point(x: monitor.frame.x + 200, y: 200) }
+        Self.scriptedPlatform(of: engine).pointer = { Point(x: monitor.frame.x + 200, y: 200) }
         let resident = Self.isolatedRecord(996_221, on: monitor, space: 7)
         resident.offScreen = false
         engine.catalog.register(resident)
@@ -227,7 +227,7 @@ extension SelfTest {
                     let engine = Self.isolatedEngine(config: Config(), monitors: [primary, external])
                     engine.activeSpaceID = sourceSpace
                     engine.spaceOfDisplay = [a.id: sourceSpace, b.id: targetSpace]
-                    engine.readPointerLocation = { Point(x: b.workArea.x + 200, y: b.workArea.y + 200) }
+                    Self.scriptedPlatform(of: engine).pointer = { Point(x: b.workArea.x + 200, y: b.workArea.y + 200) }
                     engine.stateWriter = StateWriter { _ in true }
                     let record = Self.isolatedRecord(996_101, on: a, space: sourceSpace)
                     if floating { record.tilingMode = .userFloating }
@@ -345,7 +345,7 @@ extension SelfTest {
             engine.activeSpaceID = 7
             engine.spaceOfDisplay = [a.id: 7, b.id: 8]
             var point = Point(x: b.frame.x + 200, y: 200)
-            engine.readPointerLocation = { point }
+            Self.scriptedPlatform(of: engine).pointer = { point }
             let record = Self.isolatedRecord(996_121, on: a, space: 7)
             engine.catalog.register(record)
             if deferral == "slide" {
@@ -370,7 +370,7 @@ extension SelfTest {
         let engine = Self.isolatedEngine(config: Config(), monitors: [a, b])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [a.id: 7, b.id: 8]
-        engine.readPointerLocation = { Point(x: b.frame.x + 200, y: 200) }
+        Self.scriptedPlatform(of: engine).pointer = { Point(x: b.frame.x + 200, y: 200) }
         let record = Self.isolatedRecord(996_131, on: a, space: 7)
         engine.catalog.readScan = { known, _ in
             .init(knownAtScanStart: known, seen: [record.windowID], frameUpdates: [:], discovered: [record],

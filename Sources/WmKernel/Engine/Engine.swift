@@ -88,16 +88,8 @@ package final class Engine {
     package var gaveUpWrites: Set<WindowId> = []
 
     package var readNativeFullscreen: (AXUIElement) -> Bool? = { AXKernel.boolValue($0, kAXFullScreenAttribute as String) }
-    package var livenessProbe: (WindowId) -> CGWindowSnapshot? = { id in
-        guard let info = AXKernel.windowServerInfo(id) else { return nil }
-        return CGWindowSnapshot(
-            id: id, pid: info.ownerPID, layer: info.layer, ownerName: info.ownerName,
-            bounds: info.bounds, onScreen: true)
-    }
     package var nativeFullscreenProbes: Set<WindowId> = []
     package var nativeFullscreenBlindPids: Set<pid_t> = []
-
-    package var readWindowServerFrames: (Set<WindowId>) -> [WindowId: Box] = AXKernel.windowServerFrames
 
     public package(set) var focusedWindowID: WindowId? {
         didSet { if oldValue != focusedWindowID { noteDecoration(.changed) } }
@@ -278,8 +270,8 @@ package final class Engine {
     package var transitionDeadlineTimer: AnyObject?
     /// A test seam: told of every end the kernel decides for a live transition, by reason.
     package var transitionEndObserver: ((TransitionKind, TransitionTermination) -> Void)?
-    package var readSpaceSnapshot: ([MonitorInfo]) -> SpaceSight.Snapshot?
-    package var nativeSpaceSession: String? = NativeSpaceSession.current
+    /// What the kernel reads of the machine; the kit hands an engine one that answers from tables.
+    package let platform: any PlatformPort
 
     package var repairAttentionRequired = true
 
@@ -290,36 +282,31 @@ package final class Engine {
     package var lastExternalActivityAt: CFAbsoluteTime?
     package var sessionSuspended = false
 
-    public convenience init(config: Config, monitors: [MonitorInfo] = MonitorInfo.all(),
-                            clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent,
-                            windowList: @escaping (Set<WindowId>) -> [CGWindowSnapshot]? = { _ in
-                                AXKernel.windowList()
-                            }) {
+    /// The real machine: `DarwinPlatform` answers what the kernel reads.
+    public convenience init(config: Config, monitors: [MonitorInfo]? = nil,
+                            clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent) {
         self.init(
-            config: config, monitors: monitors, clock: clock,
-            uptime: { ProcessInfo.processInfo.systemUptime }, deadlines: .mainLoop,
-            windowList: windowList)
+            ports: KernelPorts(platform: DarwinPlatform()), config: config, monitors: monitors,
+            clock: clock)
     }
 
-    /// `uptime` and `deadlines` are the clock and the timer of the transition deadlines;
-    /// a suite moves the first by hand and records the second.
-    package init(config: Config, monitors: [MonitorInfo] = MonitorInfo.all(),
+    /// `ports` answer for the machine. `uptime` and `deadlines` are the clock and the timer of the
+    /// transition deadlines; a suite moves the first by hand and records the second.
+    package init(ports: KernelPorts, config: Config, monitors: [MonitorInfo]? = nil,
          clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent,
          uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
          deadlines: DeadlineScheduler = .mainLoop,
-         wallpaperCache: WallpaperCache = WallpaperCache(),
-         windowList: @escaping (Set<WindowId>) -> [CGWindowSnapshot]? = { _ in
-             AXKernel.windowList()
-         }) {
+         wallpaperCache: WallpaperCache = WallpaperCache()) {
+        let platform = ports.platform
+        self.platform = platform
         self.clock = clock
         self.uptime = uptime
         self.deadlines = deadlines
         self.wallpaperCache = wallpaperCache
-        catalog = WindowCatalog(windowList: windowList)
-        self.readSpaceSnapshot = SpaceSight.snapshot
+        catalog = WindowCatalog(platform: platform)
         self.config = config
         publicationCoordinator = LayoutPublicationCoordinator(sequence: publicationSequence)
-        store = WorkspaceStore(monitors: monitors)
+        store = WorkspaceStore(monitors: monitors ?? platform.monitors())
         capture = CaptureManager(
             activeIntervalMs: config.captureFrameIntervalMs,
             idleIntervalMs: config.captureIdleFrameIntervalMs
@@ -340,7 +327,7 @@ package final class Engine {
             }
             let identified = failed.filter { self.catalog.records[$0.windowID] === $0 }
             self.gaveUpWrites.formUnion(identified.map(\.windowID))
-            guard failed.isEmpty || !SessionSight.blind else { return }
+            guard failed.isEmpty || !self.platform.sessionIsBlind else { return }
             if !failed.isEmpty { repairAttentionRequired = true }
             for record in identified {
                 record.writeFailures += 1
@@ -352,7 +339,6 @@ package final class Engine {
         applier.onFrameMismatch = { [weak self] id, target, observed in
             self?.handleFrameMismatch(id, target: target, observed: observed)
         }
-        catalog.livenessProbe = { [weak self] id in self?.livenessProbe(id) ?? nil }
         FocusController.afterFocus = { [weak self] record in
             DispatchQueue.main.async { self?.raiseFloatersAboveTiled(after: record) }
         }
@@ -368,7 +354,7 @@ package final class Engine {
     }
 
     public func start(promptForAccessibility: Bool = false) -> Bool {
-        guard AXKernel.isTrusted(prompt: promptForAccessibility) else {
+        guard platform.accessibilityTrusted(prompt: promptForAccessibility) else {
             if promptForAccessibility {
                 FileHandle.standardError.write(
                     Data(
@@ -803,7 +789,7 @@ package final class Engine {
 
     @objc package func screensChanged() {
         defer { commit(at: .event) }
-        let monitors = MonitorInfo.all()
+        let monitors = platform.monitors()
         guard !monitors.isEmpty else { return }
         let affected = updateDisplayContexts(to: monitors)
         validateTopologyBeforeMutation()
@@ -902,13 +888,10 @@ package final class Engine {
         package static let minimumAge: CFAbsoluteTime = 0.65
     }
 
-    package var readPointerLocation: (() -> Point?)?
-    package var readFrontmostPid: (() -> pid_t?)?
     package var readTitle: (AXUIElement, String) -> String? = AXKernel.stringValue
 
     package func currentFrontmostPid() -> pid_t? {
-        if let readFrontmostPid { return readFrontmostPid() }
-        return NSWorkspace.shared.frontmostApplication?.processIdentifier
+        platform.frontmostPID
     }
 
     /// Where the pointer was last seen, by a mouse event on the tap or by a
@@ -922,18 +905,14 @@ package final class Engine {
     }
 
     package func pointerLocation() -> Point? {
-        if let readPointerLocation { return readPointerLocation() }
-        let location = NSEvent.mouseLocation
-        guard let primary = NSScreen.screens.first else { return nil }
-        let maxY = primary.frame.origin.y + primary.frame.height
-        let point = Point(x: Double(location.x), y: Double(maxY - location.y))
+        guard let point = platform.pointerLocation else { return nil }
         pointerLocationSeen = point
         return point
     }
 
+    /// The pointer the decoration reads: where an event last put it, else where the machine has it.
     func decorationPointer() -> Point? {
-        if readPointerLocation != nil { return pointerLocation() }
-        return pointerLocationSeen ?? pointerLocation()
+        pointerLocationSeen ?? pointerLocation()
     }
 
     func isParkedTarget(_ id: WindowId, actual: Box) -> Bool {

@@ -44,7 +44,7 @@ extension SelfTest {
         engine.commitSpaceChange(to: 8)
         check(engine.isCurrent(primaryEpoch), "focus flips do not expire an unchanged context's work")
         var primarySpace = 9
-        engine.readSpaceSnapshot = { _ in SpaceSight.Snapshot(displays: [
+        Self.scriptedPlatform(of: engine).spaces = { _ in SpaceSight.Snapshot(displays: [
             primary.id: .init(id: primarySpace, isUserSpace: true),
             secondary.id: .init(id: 8, isUserSpace: true)
         ], focusedSpace: 8, separateSpaces: true) }

@@ -209,7 +209,7 @@ extension SelfTest {
             "overview: the non-triggering monitor keeps its desktop (no extra borders)"
         )
         check(
-            engine.focusWindow(at: Point(x: 100, y: 400), surfaces: { [] }) == 10,
+            engine.focusWindow(at: Point(x: 100, y: 400)) == 10,
             "overview: follow-mouse still focuses windows on the monitor without the overview"
         )
         check(

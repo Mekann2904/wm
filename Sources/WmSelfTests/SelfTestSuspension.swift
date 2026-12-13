@@ -6,12 +6,12 @@ extension SelfTest {
     mutating func suspendedCommandsAnswerFailure() {
         let a = Self.isolatedDisplay(931, x: 400_000)
         let b = Self.isolatedDisplay(932, x: 401_000)
-        let delegate = DaemonDelegate(load: ConfigLoad(), configPath: "", monitors: [a, b])
+        let delegate = Self.isolatedDaemon(load: ConfigLoad(), configPath: "", monitors: [a, b])
         let engine = delegate.engine
         engine.activeSpaceID = 5
         engine.spaceOfDisplay = [a.id: 5, b.id: 5]
         engine.stateWriter = StateWriter { _ in true }
-        engine.readPointerLocation = { Point(x: a.frame.x + 500, y: 400) }
+        Self.scriptedPlatform(of: engine).pointer = { Point(x: a.frame.x + 500, y: 400) }
         let record = Self.isolatedRecord(972, on: a, space: 5)
         record.offScreen = false
         engine.catalog.register(record)
@@ -46,7 +46,7 @@ extension SelfTest {
 
     mutating func staleDisplayAndWindowIDsAnswerFailure() {
         let a = Self.isolatedDisplay(931, x: 400_000)
-        let delegate = DaemonDelegate(load: ConfigLoad(), configPath: "", monitors: [a])
+        let delegate = Self.isolatedDaemon(load: ConfigLoad(), configPath: "", monitors: [a])
         let engine = delegate.engine
         engine.activeSpaceID = 5
         engine.spaceOfDisplay = [a.id: 5]

@@ -172,33 +172,25 @@ package final class InputController: InputExtensionClaiming {
             let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
             self?.systemGestureOverlayActive = app?.bundleIdentifier == "com.apple.dock"
         }
-        startPointerTracking(
-            engine: engine,
-            pointer: { [weak engine] in engine?.pointerLocation() },
-            buttonsDown: { NSEvent.pressedMouseButtons != 0 },
-            surfaces: AXKernel.onScreenSurfacesFrontToBack
-        )
+        startPointerTracking(engine: engine)
         return true
     }
 
+    /// The daemon's stationary pointer tracking: a tick focuses the window under the pointer
+    /// unless a button is down, a drag runs or the arbitration holds the focus.
     @discardableResult
-    package func startPointerTracking(
-        engine: Engine,
-        pointer: @escaping () -> Point?,
-        buttonsDown: @escaping () -> Bool,
-        surfaces: @escaping () -> [AXKernel.ScreenSurface]
-    ) -> Timer {
+    package func startPointerTracking(engine: Engine) -> Timer {
         pointerTimer?.invalidate()
         let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self, weak engine] _ in
             guard let self, let engine,
                 !self.systemGestureOverlayActive,
                 !engine.focusArbiter.shouldSuppressPointerTracking(),
                 self.inputExtension?.holdsFocus() != true,
-                !buttonsDown(),
+                !engine.platform.mouseButtonDown,
                 !engine.changes.hasActiveDrags,
-                let point = pointer()
+                let point = engine.pointerLocation()
             else { return }
-            engine.focusWindow(at: point, surfaces: surfaces)
+            engine.focusWindow(at: point)
         }
         pointerTimer = timer
         RunLoop.main.add(timer, forMode: .common)

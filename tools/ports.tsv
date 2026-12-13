@@ -1,0 +1,28 @@
+port	member	symbol	note
+PlatformPort	sessionIsBlind	SessionSight\.	the session's availability; the engine is handed no dictionary to judge
+PlatformPort	sessionIsBlind	CGSessionCopyCurrentDictionary	-
+PlatformPort	nativeSpaceSession	NativeSpaceSession\.current	-
+PlatformPort	accessibilityTrusted	AXKernel\.isTrusted\(	-
+PlatformPort	accessibilityTrusted	AXIsProcessTrusted	the plain call and the one with options
+PlatformPort	monitors	MonitorInfo\.all\(	-
+PlatformPort	monitors	NSScreen\.screens	-
+PlatformPort	spaceSnapshot	SpaceSight\.snapshot\(	-
+PlatformPort	spaceSnapshot	CGSCopyManagedDisplaySpaces	the private call and its SLS name
+PlatformPort	activeSpaceID	SpaceSight\.activeSpaceID\(	-
+PlatformPort	activeSpaceID	CGSGetActiveSpace	-
+PlatformPort	frontmostPID	NSWorkspace\.shared\.frontmostApplication	-
+PlatformPort	pointerLocation	NSEvent\.mouseLocation	-
+PlatformPort	pointerLocation	CGEvent\(source: nil\)	where an event tap's read puts the pointer
+PlatformPort	mouseButtonDown	CGEventSource\.buttonState	-
+PlatformPort	mouseButtonDown	NSEvent\.pressedMouseButtons	-
+PlatformPort	isSystemPicker	com\.apple\.dock	-
+PlatformPort	windowList	AXKernel\.windowList\(	-
+PlatformPort	windowList	CGWindowListCopyWindowInfo	-
+PlatformPort	onScreenWindowList	AXKernel\.windowList\(	-
+PlatformPort	onScreenWindowList	CGWindowListCopyWindowInfo	-
+PlatformPort	onScreenSurfacesFrontToBack	CGWindowListCopyWindowInfo	-
+PlatformPort	windowServerInfo	AXKernel\.windowServerInfo\(	-
+PlatformPort	windowServerInfo	CGWindowListCopyWindowInfo	-
+PlatformPort	windowServerFrames	AXKernel\.windowServerFrames\(	-
+PlatformPort	windowServerFrames	CGWindowListCopyWindowInfo	-
+PlatformPort	windowCornerRadius	AXKernel\.windowCornerRadius\(	-

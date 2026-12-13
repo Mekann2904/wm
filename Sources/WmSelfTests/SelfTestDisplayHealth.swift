@@ -36,14 +36,14 @@ extension SelfTest {
                 let created = Self.isolatedRecord(997_804, on: b, space: 8)
                 created.offScreen = false
                 engine.catalog.register(created)
-                engine.readPointerLocation = { Point(x: b.frame.x + 200, y: 200) }
+                Self.scriptedPlatform(of: engine).pointer = { Point(x: b.frame.x + 200, y: 200) }
                 engine.focusArbiter.noteUserInteraction()
                 engine.adoptCreatedWindow(created)
             }
             engine.relayout(monitor: a, animated: false)
             let pointer = Point(x: a.frame.x + 200, y: 200)
-            engine.readPointerLocation = { pointer }
-            check(engine.focusWindow(at: pointer, surfaces: { [] }) == local.windowID,
+            Self.scriptedPlatform(of: engine).pointer = { pointer }
+            check(engine.focusWindow(at: pointer) == local.windowID,
                   "fixture crosses the pointer from the external display to the internal tile")
             engine.acknowledgeFocusReport(local.windowID, acknowledgeWorkspace: true, reveal: false)
             let before = currentWorkspace.state
@@ -56,8 +56,9 @@ extension SelfTest {
             let focusHold = FocusHoldFixture()
             input.inputExtension = focusHold
             var dragging = false
-            let timer = input.startPointerTracking(
-                engine: engine, pointer: { pointer }, buttonsDown: { dragging }, surfaces: { [] })
+            Self.scriptedPlatform(of: engine).pointer = { pointer }
+            Self.scriptedPlatform(of: engine).mouseDown = { dragging }
+            let timer = input.startPointerTracking(engine: engine)
             engine.focusArbiter.noteUserInteraction()
             engine.focusedWindowID = current.windowID
             dragging = true
@@ -107,20 +108,23 @@ extension SelfTest {
                   "passive floating reports cannot navigate, including mid-slide")
         }
         let pointer = Point(x: a.frame.x + 200, y: 200)
-        engine.notePointerSelection(at: pointer, systemPicker: false, surfaces: {
+        Self.scriptedPlatform(of: engine).surfaces = {
             [.init(id: local.windowID, pid: Int(local.pid), layer: 0, frame: local.frame)]
-        }, isSystemPickerPID: { _ in false })
+        }
+        engine.notePointerSelection(at: pointer, systemPicker: false)
         engine.acknowledgeFocusReport(hidden.windowID, acknowledgeWorkspace: true, reveal: true)
         check(engine.store.activeWorkspace(for: b.id)?.id == 2, "clicking an internal window grants no external selection")
-        engine.notePointerSelection(at: pointer, systemPicker: false, surfaces: {
+        Self.scriptedPlatform(of: engine).surfaces = {
             [.init(id: 997_849, pid: Int(local.pid), layer: 101, frame: local.frame)]
-        }, isSystemPickerPID: { _ in false })
+        }
+        engine.notePointerSelection(at: pointer, systemPicker: false)
         engine.acknowledgeFocusReport(hidden.windowID, acknowledgeWorkspace: true, reveal: true)
         check(engine.store.activeWorkspace(for: b.id)?.id == 2,
               "one app's menu click cannot select another app's hidden window")
-        engine.notePointerSelection(at: pointer, systemPicker: false, surfaces: {
+        Self.scriptedPlatform(of: engine).surfaces = {
             [.init(id: 997_849, pid: Int(hidden.pid), layer: 101, frame: local.frame)]
-        }, isSystemPickerPID: { _ in false })
+        }
+        engine.notePointerSelection(at: pointer, systemPicker: false)
         engine.acknowledgeFocusReport(hidden.windowID, acknowledgeWorkspace: true, reveal: true)
         check(engine.store.activeWorkspace(for: b.id)?.id == 1 && engine.focusedWindowID == hidden.windowID,
               "the app's own Window-menu selection still reveals its parked window")
@@ -137,9 +141,11 @@ extension SelfTest {
               "deliberate selection still reveals a floating window's workspace")
         engine.acknowledgeFocusReport(visible.windowID, acknowledgeWorkspace: true, reveal: true)
         check(engine.store.activeWorkspace(for: b.id)?.id == 1, "one selection cannot authorize a second workspace hop")
-        engine.notePointerSelection(at: pointer, systemPicker: false, surfaces: {
+        Self.scriptedPlatform(of: engine).surfaces = {
             [.init(id: 997_849, pid: 993_100, layer: 20, frame: local.frame)]
-        }, isSystemPickerPID: { $0 == 993_100 })
+        }
+        Self.scriptedPlatform(of: engine).systemPicker = { $0 == 993_100 }
+        engine.notePointerSelection(at: pointer, systemPicker: false)
         engine.acknowledgeFocusReport(visible.windowID, acknowledgeWorkspace: true, reveal: true)
         check(engine.store.activeWorkspace(for: b.id)?.id == 2,
               "a recognized Dock/system-picker selection can still reveal a hidden workspace")
@@ -258,9 +264,8 @@ extension SelfTest {
         engine.catalog.register(aOther)
         engine.focusedWindowID = aRecord.windowID
         let clickRead = engine.issueFocusRequest()
-        engine.notePointerSelection(
-            at: Point(x: b.frame.x + 200, y: 200), systemPicker: false, surfaces: { [] },
-            isSystemPickerPID: { _ in false })
+        Self.scriptedPlatform(of: engine).surfaces = { [] }
+        engine.notePointerSelection(at: Point(x: b.frame.x + 200, y: 200), systemPicker: false)
         check(
             engine.displayWork[b.id]?.lastInputSerial == engine.inputSerial,
             "a click on the second display stamps that display's input serial")
@@ -637,7 +642,7 @@ check(engine.lastApplied[tiled.windowID] == nil,
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [a.id: 7, b.id: 8]
         engine.stateWriter = StateWriter { _ in true }
-        engine.readPointerLocation = { Point(x: a.frame.x + 200, y: 200) }
+        Self.scriptedPlatform(of: engine).pointer = { Point(x: a.frame.x + 200, y: 200) }
         let tiled = Self.isolatedRecord(997_811, on: b, space: 8)
         let userFloat = Self.isolatedRecord(997_812, on: b, space: 8)
         userFloat.tilingMode = .userFloating

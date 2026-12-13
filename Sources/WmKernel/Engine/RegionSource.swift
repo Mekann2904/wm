@@ -207,7 +207,7 @@ package final class KernelRegionSource: RegionSource {
     package var transitionsAnimate: Bool { engine.transitionsAnimate }
 
     package func windowServerFrames(of ids: Set<WindowId>) -> [WindowId: Box] {
-        engine.readWindowServerFrames(ids)
+        engine.platform.windowServerFrames(ids)
     }
 
 

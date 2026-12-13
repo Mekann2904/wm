@@ -273,7 +273,7 @@ public final class RegionKernelFixture {
 
     /// The session shows `space` on every display, as the kernel's Space sight would report it.
     public func readSpaceSnapshot(showing space: Int, on monitors: [MonitorId], separateSpaces: Bool = true) {
-        engine.readSpaceSnapshot = { _ in
+        SelfTest.scriptedPlatform(of: engine).spaces = { _ in
             SpaceSight.Snapshot(
                 displays: Dictionary(uniqueKeysWithValues: monitors.map { ($0, .init(id: space, isUserSpace: true)) }),
                 focusedSpace: space,
@@ -313,18 +313,18 @@ public final class RegionKernelFixture {
         engine.regionWidthsByDisplay[monitor.display] = width
     }
 
-    // MARK: Seams
+    // MARK: Scripted answers
 
     /// What answers when the kernel reads the frames the window server holds.
     public var readWindowServerFrames: (Set<WindowId>) -> [WindowId: Box] {
-        get { engine.readWindowServerFrames }
-        set { engine.readWindowServerFrames = newValue }
+        get { SelfTest.scriptedPlatform(of: engine).frames }
+        set { SelfTest.scriptedPlatform(of: engine).frames = newValue }
     }
 
     /// What answers when the kernel asks where the pointer is.
     public var readPointerLocation: (() -> Point?)? {
-        get { engine.readPointerLocation }
-        set { engine.readPointerLocation = newValue }
+        get { SelfTest.scriptedPlatform(of: engine).pointer }
+        set { SelfTest.scriptedPlatform(of: engine).pointer = newValue }
     }
 
     /// What answers each frame write before it is made; false refuses it.
@@ -439,15 +439,16 @@ public final class RegionKernelFixture {
 
     /// A click at `point`: the kernel's focus-by-click path, with no screen surfaces to read.
     @discardableResult public func click(at point: Point) -> WindowId? {
-        engine.focusWindow(at: point, surfaces: { [] })
+        engine.focusWindow(at: point)
     }
 
     /// A click at `point` over the surfaces `surfaces` names, the region's among them.
     @discardableResult public func click(at point: Point, over region: (any RegionExtension)?) -> WindowId? {
         let surfaces = region?.regionWindows.compactMap { id in
-            engine.lastApplied[id].map { AXKernel.ScreenSurface(id: id, pid: 0, layer: 0, frame: $0) }
+            engine.lastApplied[id].map { ScreenSurface(id: id, pid: 0, layer: 0, frame: $0) }
         } ?? []
-        return engine.focusWindow(at: point, surfaces: { surfaces })
+        SelfTest.scriptedPlatform(of: engine).surfaces = { surfaces }
+        return engine.focusWindow(at: point)
     }
 
     /// The user interacted: the kernel's focus arbiter notes it.

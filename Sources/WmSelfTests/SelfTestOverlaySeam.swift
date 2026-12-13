@@ -109,11 +109,11 @@ extension SelfTest {
             frame: Box(x: 400, y: 0, width: 600, height: 800)
         )
         check(
-            engine.focusWindow(at: Point(x: 950, y: 400), surfaces: { [] }) == nil,
+            engine.focusWindow(at: Point(x: 950, y: 400)) == nil,
             "pointer inside the overlay frame focuses nothing"
         )
         check(
-            engine.focusWindow(at: Point(x: 50, y: 400), surfaces: { [] }) == WindowId(7),
+            engine.focusWindow(at: Point(x: 50, y: 400)) == WindowId(7),
             "pointer outside the overlay frame follows the mouse"
         )
         let overlayFrame = Box(x: 400, y: 0, width: 600, height: 800)
@@ -301,9 +301,7 @@ extension SelfTest {
     }
 
     mutating func capsOverlayClaimsRefuseASecondOwner() {
-        let engine = Engine(
-            config: Config(), monitors: [], windowList: { _ in [] }
-        )
+        let engine = Self.isolatedEngine(config: Config(), monitors: [], windowList: { _ in [] })
         let first = OverlayClaimant()
         let second = OverlayClaimant()
         check(engine.serving("caps-overlay") { engine.claim(layoutExtension: first) }, "the first layout claimant owns the extension")

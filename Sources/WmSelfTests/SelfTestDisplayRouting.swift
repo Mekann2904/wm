@@ -17,7 +17,7 @@ extension SelfTest {
         let engine = Self.isolatedEngine(config: Config(), monitors: [internalDisplay, external])
         engine.activeSpaceID = 3
         engine.spaceOfDisplay = [internalDisplay.id: 3, external.id: 1027]
-        engine.readPointerLocation = { Point(x: external.workArea.x + 100, y: external.workArea.y + 100) }
+        Self.scriptedPlatform(of: engine).pointer = { Point(x: external.workArea.x + 100, y: external.workArea.y + 100) }
         engine.stateWriter = StateWriter { _ in true }
         for record in [internalWindow, externalWindow] { engine.catalog.register(record) }
         engine.store.activeWorkspace(for: internalDisplay.id)!.state =
@@ -50,7 +50,7 @@ extension SelfTest {
             let engine = Self.isolatedEngine(config: Config(), monitors: [internalDisplay, external])
             engine.activeSpaceID = 3
             engine.spaceOfDisplay = [internalDisplay.id: 3, external.id: 1027]
-            engine.readPointerLocation = { pointer }
+            Self.scriptedPlatform(of: engine).pointer = { pointer }
             engine.stateWriter = StateWriter { _ in true }
             for record in [internalWindow, externalWindow] { engine.catalog.register(record) }
             let mainWorkspace = engine.store.activeWorkspace(for: internalDisplay.id)!
@@ -197,12 +197,12 @@ extension SelfTest {
             let engine = Self.isolatedEngine(config: Config(), monitors: [a, b])
             engine.activeSpaceID = 7
             engine.spaceOfDisplay = [a.id: 7, b.id: 7]
-            engine.nativeSpaceSession = "density-fixture"
+            Self.scriptedPlatform(of: engine).session = "density-fixture"
             engine.stateWriter = StateWriter { _ in true }
             return engine
         }
         let engine = freshEngine()
-        engine.readPointerLocation = { Point(x: b.frame.x + 100, y: 100) }
+        Self.scriptedPlatform(of: engine).pointer = { Point(x: b.frame.x + 100, y: 100) }
         let bases: [(MonitorInfo, WindowId)] = [(a, 997_301), (b, 997_401)]
         for (monitor, base) in bases {
             for offset in 0..<3 {
@@ -258,7 +258,7 @@ extension SelfTest {
         let engine = Self.isolatedEngine(config: Config(), monitors: [internalDisplay, external], clock: { now })
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [internalDisplay.id: 7, external.id: 7]
-        engine.readPointerLocation = { Point(x: external.frame.x + 100, y: 100) }
+        Self.scriptedPlatform(of: engine).pointer = { Point(x: external.frame.x + 100, y: 100) }
         engine.stateWriter = StateWriter { _ in true }
         let elsewhere = Self.isolatedRecord(997_501, on: internalDisplay, space: 7)
         engine.catalog.register(elsewhere)
@@ -311,7 +311,7 @@ extension SelfTest {
         let engine = Self.isolatedEngine(config: Config(), monitors: [internalDisplay, external], clock: { now })
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [internalDisplay.id: 7, external.id: 7]
-        engine.readPointerLocation = { Point(x: external.frame.x + 100, y: 100) }
+        Self.scriptedPlatform(of: engine).pointer = { Point(x: external.frame.x + 100, y: 100) }
         engine.stateWriter = StateWriter { _ in true }
         let elsewhere = Self.isolatedRecord(997_801, on: internalDisplay, space: 7)
         engine.catalog.register(elsewhere)
@@ -381,7 +381,7 @@ extension SelfTest {
             let engine = Self.isolatedEngine(config: config, monitors: [internalDisplay, external], clock: { 1_000 })
             engine.activeSpaceID = 7
             engine.spaceOfDisplay = [internalDisplay.id: 7, external.id: 7]
-            engine.readPointerLocation = { Point(x: external.frame.x + 100, y: 100) }
+            Self.scriptedPlatform(of: engine).pointer = { Point(x: external.frame.x + 100, y: 100) }
             engine.stateWriter = StateWriter { _ in true }
             engine.catalog.register(elsewhere)
             engine.store.activeWorkspace(for: internalDisplay.id)!.state =
@@ -478,7 +478,7 @@ extension SelfTest {
         let engine = Self.isolatedEngine(config: config, monitors: [internalDisplay, external], clock: { 1_000 })
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [internalDisplay.id: 7, external.id: 7]
-        engine.readPointerLocation = { Point(x: external.frame.x + 100, y: 100) }
+        Self.scriptedPlatform(of: engine).pointer = { Point(x: external.frame.x + 100, y: 100) }
         engine.stateWriter = StateWriter { _ in true }
         engine.catalog.register(elsewhere)
         engine.store.activeWorkspace(for: internalDisplay.id)!.state =
@@ -571,7 +571,7 @@ extension SelfTest {
         let engine = Self.isolatedEngine(config: config, monitors: [internalDisplay, external], clock: { now })
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [internalDisplay.id: 7, external.id: 7]
-        engine.readPointerLocation = { Point(x: external.frame.x + 100, y: 100) }
+        Self.scriptedPlatform(of: engine).pointer = { Point(x: external.frame.x + 100, y: 100) }
         engine.stateWriter = StateWriter { _ in true }
         engine.catalog.register(elsewhere)
         engine.store.activeWorkspace(for: internalDisplay.id)!.state =
@@ -636,7 +636,7 @@ extension SelfTest {
         let engine = Self.isolatedEngine(config: config, monitors: [internalDisplay, external], clock: { 1_000 })
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [internalDisplay.id: 7, external.id: 7]
-        engine.readPointerLocation = { Point(x: external.frame.x + 100, y: 100) }
+        Self.scriptedPlatform(of: engine).pointer = { Point(x: external.frame.x + 100, y: 100) }
         engine.stateWriter = StateWriter { _ in true }
         engine.catalog.register(elsewhere)
         engine.store.activeWorkspace(for: internalDisplay.id)!.state =
@@ -719,7 +719,7 @@ extension SelfTest {
         let engine = Self.isolatedEngine(config: Config(), monitors: [internalDisplay, external], clock: { now })
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [internalDisplay.id: 7, external.id: 7]
-        engine.readPointerLocation = { Point(x: external.frame.x + 100, y: 100) }
+        Self.scriptedPlatform(of: engine).pointer = { Point(x: external.frame.x + 100, y: 100) }
         engine.stateWriter = StateWriter { _ in true }
         let elsewhere = Self.isolatedRecord(997_601, on: internalDisplay, space: 7)
         engine.catalog.register(elsewhere)
@@ -776,7 +776,7 @@ extension SelfTest {
         let engine = Self.isolatedEngine(config: config, monitors: [internalDisplay, external], clock: { now })
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [internalDisplay.id: 7, external.id: 7]
-        engine.readPointerLocation = { Point(x: external.frame.x + 100, y: 100) }
+        Self.scriptedPlatform(of: engine).pointer = { Point(x: external.frame.x + 100, y: 100) }
         engine.stateWriter = StateWriter { _ in true }
         let elsewhere = Self.isolatedRecord(998_501, on: internalDisplay, space: 7)
         engine.catalog.register(elsewhere)
@@ -856,7 +856,7 @@ extension SelfTest {
         let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
-        engine.readPointerLocation = { Point(x: monitor.frame.x + 100, y: 100) }
+        Self.scriptedPlatform(of: engine).pointer = { Point(x: monitor.frame.x + 100, y: 100) }
         engine.stateWriter = StateWriter { _ in true }
         let home = Self.isolatedRecord(997_701, on: monitor, space: 7)
         home.offScreen = false

@@ -240,7 +240,7 @@ extension SelfTest {
         let engine = Self.isolatedEngine(config: config, monitors: [primary, secondary])
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [primary.id: 7, secondary.id: 8]
-        engine.readPointerLocation = { Point(x: 1200, y: 200) }
+        Self.scriptedPlatform(of: engine).pointer = { Point(x: 1200, y: 200) }
         let frame = Box(x: 1100, y: 100, width: 400, height: 400)
         for (offset, space) in [Int?(8), nil].enumerated() {
             let created = Self.lifecycleRecord(WindowId(991_031 + offset), frame: frame, space: space)

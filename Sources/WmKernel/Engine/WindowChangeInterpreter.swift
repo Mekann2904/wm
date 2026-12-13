@@ -136,8 +136,8 @@ package final class WindowChangeInterpreter {
         guard let record = engine.catalog.records[id], engine.belongsToActiveSpace(record) else { return }
         guard !engine.slideInFlight else { return }
         let previousFrame = record.frame
-        if let info = AXKernel.windowServerInfo(id) {
-            record.frame = info.bounds
+        if let info = engine.platform.windowServerInfo(id), let bounds = info.bounds {
+            record.frame = bounds
             record.frameObservedAt = CFAbsoluteTimeGetCurrent()
         }
         if let target = engine.lastApplied[id],
@@ -567,7 +567,6 @@ package final class WindowChangeInterpreter {
     }
 
     private var mouseButtonDown: Bool {
-        CGEventSource.buttonState(.combinedSessionState, button: .left)
-            || CGEventSource.buttonState(.combinedSessionState, button: .right)
+        engine.platform.mouseButtonDown
     }
 }

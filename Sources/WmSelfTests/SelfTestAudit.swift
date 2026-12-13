@@ -191,10 +191,9 @@ extension SelfTest {
         let stale = StaticLayoutPins()
         stale.pin = LayoutPin(window: 9, solitary: true, releasedByPan: true)
         blindPin.pins.add(stale)
-        let previousBlind = SessionSight.blindOverride
-        SessionSight.blindOverride = true
+        Self.scriptedPlatform(of: blindPin).blind = true
         check(blindPin.audit().isEmpty, "a stale pin while blind is a legal transient")
-        SessionSight.blindOverride = previousBlind
+        Self.scriptedPlatform(of: blindPin).blind = false
         check(
             blindPin.audit().map { $0.invariant } == [.pinNotMember],
             "the same stale pin is a finding once sight returns"

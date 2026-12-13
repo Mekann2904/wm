@@ -10,7 +10,7 @@ extension Engine {
         let known = Set(catalog.records.keys).union(catalog.windowServerIDs ?? Set(allIds))
         let stale = allIds.filter { !known.contains($0) }
         guard !stale.isEmpty else { return }
-        if SessionSight.blind { return }
+        if platform.sessionIsBlind { return }
 
         let present = allIds.filter { known.contains($0) }
         _ = Model.reconcile(

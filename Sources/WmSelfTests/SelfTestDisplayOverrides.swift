@@ -156,7 +156,7 @@ extension SelfTest {
         let a = overrideDisplay(901, uuid: uuidA, x: 0)
         let b = overrideDisplay(902, uuid: uuidB, x: 1000)
         let engine = overridesEngine(a, b)
-        engine.nativeSpaceSession = "dormant-density-fixture"
+        Self.scriptedPlatform(of: engine).session = "dormant-density-fixture"
         engine.commitSpaceChange(to: 9, on: a.id)
         _ = engine.updateDisplayContexts(to: [b])
 
@@ -203,7 +203,7 @@ extension SelfTest {
             "fixture: the workspace carries a four-column page group"
         )
 
-        engine.nativeSpaceSession = "dormant-page-group-fixture"
+        Self.scriptedPlatform(of: engine).session = "dormant-page-group-fixture"
         engine.commitSpaceChange(to: 9, on: a.id)
         _ = engine.updateDisplayContexts(to: [b])
 

@@ -54,7 +54,7 @@ public final class OverviewKernelFixture {
                 engine.catalog.register(record)
             }
         }
-        engine.readPointerLocation = { pointer }
+        SelfTest.scriptedPlatform(of: engine).pointer = { pointer }
         engine.applier.onWrite = { _, _, _ in true }
         self.engine = engine
         let handle = PluginHostHandle(engine: engine, owner: "fixture")
@@ -152,8 +152,9 @@ public final class OverviewKernelFixture {
     /// One tick of the daemon's stationary pointer tracking at `point`.
     public func pointerTick(at point: Point, buttonsDown: Bool = false) {
         guard let input else { return }
-        let timer = input.startPointerTracking(
-            engine: engine, pointer: { point }, buttonsDown: { buttonsDown }, surfaces: { [] })
+        SelfTest.scriptedPlatform(of: engine).pointer = { point }
+        SelfTest.scriptedPlatform(of: engine).mouseDown = { buttonsDown }
+        let timer = input.startPointerTracking(engine: engine)
         timer.fire()
         timer.invalidate()
     }
@@ -173,7 +174,7 @@ public final class OverviewKernelFixture {
 
     /// A click at `point`: the kernel's focus-by-click path, with no screen surfaces to read.
     @discardableResult public func click(at point: Point) -> WindowId? {
-        engine.focusWindow(at: point, surfaces: { [] })
+        engine.focusWindow(at: point)
     }
 
     /// The kernel's grid on the first display's active workspace.

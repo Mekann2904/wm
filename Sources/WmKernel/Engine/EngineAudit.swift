@@ -57,7 +57,7 @@ extension Engine {
                                 window: window))
                     }
                 }
-                for provider in pins.providers where !SessionSight.blind {
+                for provider in pins.providers where !platform.sessionIsBlind {
                     if let pin = provider.pin(in: workspace, monitor: monitor),
                         !isLayoutMember(pin.window, of: workspace)
                     {

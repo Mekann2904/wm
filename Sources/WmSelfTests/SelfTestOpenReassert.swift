@@ -283,7 +283,6 @@ private func makeOpenReassertFixture(
     engine.activeSpaceID = 7
     engine.spaceOfDisplay = [monitor.id: 7]
     engine.stateWriter = StateWriter { _ in true }
-    engine.readPointerLocation = { nil }
     probe.attach(to: engine)
     let policy = LayoutPolicy(visibleColumns: 2)
     let workspace = engine.store.workspaces(for: monitor.id)[0]

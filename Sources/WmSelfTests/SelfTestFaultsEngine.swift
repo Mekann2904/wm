@@ -343,7 +343,7 @@ extension SelfTest {
             }
         )
         scanned.stateWriter = StateWriter { _ in true }
-        scanned.readPointerLocation = { nil }
+        Self.scriptedPlatform(of: scanned).pointer = { nil }
         scanned.activeSpaceID = 3
         scanned.spaceOfDisplay = [monitor.id: 3]
         let stale = Self.isolatedRecord(950_803, on: monitor, space: 3, pid: 995_811)

@@ -72,7 +72,7 @@ extension SelfTest {
             let newcomer = Self.isolatedRecord(998_203, on: a, space: 7)
             newcomer.offScreen = false
             engine.catalog.register(newcomer)
-            engine.readPointerLocation = { Point(x: destination.frame.x + 500, y: 400) }
+            Self.scriptedPlatform(of: engine).pointer = { Point(x: destination.frame.x + 500, y: 400) }
             let published = Self.transitions(of: engine).published.count
             engine.adoptCreatedWindow(newcomer)
 

@@ -270,31 +270,28 @@ enum EngineRun {
     static func replay(seed: UInt64, _ ops: [EngineOp]) -> (reason: String?, step: Int) {
         let previousApply = FocusController.apply
         let previousLiveness = FocusController.livenessCheck
-        let previousBlind = SessionSight.blindOverride
         let world = FixtureWorld(seed: seed)
         var config = Config()
         config.animationDurationMs = 0
-        let engine = Engine(
-            config: config, monitors: world.state().monitors, clock: { 1_000 },
-            windowList: { world.windowList(known: $0) })
+        let platform = ScriptedPlatform()
+        platform.monitorList = world.state().monitors
+        let engine = Engine(ports: KernelPorts(platform: platform), config: config, clock: { 1_000 })
+        platform.listKnownWindows(of: engine) { world.windowList(known: $0) }
         engine.stateWriter = StateWriter { _ in true }
-        engine.readPointerLocation = { nil }
         engine.readTitle = { _, _ in nil }
         engine.readNativeFullscreen = { _ in false }
-        engine.readSpaceSnapshot = { _ in world.spaceSnapshot() }
-        engine.livenessProbe = { world.snapshot(for: $0) }
+        platform.spaces = { _ in world.spaceSnapshot() }
+        platform.info = { world.snapshot(for: $0) }
         engine.applier.onWrite = { _, _, _ in true }
         engine.applier.probeFrames = { world.frames($0) }
         FocusController.apply = { _, _ in }
         FocusController.livenessCheck = { _ in true }
-        SessionSight.blindOverride = false
 
         func finish(_ reason: String?, _ step: Int) -> (String?, Int) {
             let pids = world.state().pids
             EngineRun.releaseLanes(pids)
             FocusController.apply = previousApply
             FocusController.livenessCheck = previousLiveness
-            SessionSight.blindOverride = previousBlind
             #if DEBUG
             if pids.contains(where: AXKernel.hasLiveLane) {
                 return ("invariant=liveLane", step)

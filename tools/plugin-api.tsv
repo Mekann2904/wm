@@ -829,7 +829,6 @@ WmKernel	WmKernel/Windows	package	type	WindowCatalog	public final class WindowCa
 WmKernel	WmKernel/Windows	package	type	WindowCatalog.Scan	public struct Scan
 WmKernel	WmKernel/Windows	package	var	WindowCatalog.floatingWindowIDs	public var floatingWindowIDs: Set<WindowId>
 WmKernel	WmKernel/Windows	package	func	WindowCatalog.forget	public func forget(_ id: WindowId)
-WmKernel	WmKernel/Windows	package	init	WindowCatalog.init	public init(windowList: @escaping (Set<WindowId>) -> [CGWindowSnapshot]? = { _ in AXKernel.windowList() })
 WmKernel	WmKernel/Windows	package	var	WindowCatalog.records	public private(set) var records: [WindowId: WindowRecord] = [:]
 WmKernel	WmKernel/Windows	package	func	WindowCatalog.refresh	public func refresh()
 WmKernel	WmKernel/Windows	package	func	WindowCatalog.refreshAsync	public func refreshAsync(completion: @escaping (Bool) -> Void)

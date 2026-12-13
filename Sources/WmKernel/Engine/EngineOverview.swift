@@ -421,7 +421,7 @@ extension Engine {
         let accessibilityGranted = PermissionHost.granted(.accessibility)
         let status = Status(
             executablePath: Bundle.main.executableURL?.resolvingSymlinksInPath().path ?? CommandLine.arguments[0],
-            accessibilityTrusted: AXKernel.isTrusted(),
+            accessibilityTrusted: platform.accessibilityTrusted(prompt: false),
             screenCaptureAuthorized: captureAuthorized,
             space: activeSpaceID,
             visibleColumns: config.visibleColumns,

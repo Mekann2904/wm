@@ -512,7 +512,7 @@ extension SelfTest {
         let overSecond = Point(x: second.x + second.width / 2, y: second.y + second.height / 2)
         _ = engine.requestFocus(965_001)
         check(
-            engine.focusWindow(at: overSecond, surfaces: { [] }) == 965_002,
+            engine.focusWindow(at: overSecond) == 965_002,
             "on the grid the pointer over a window focuses it"
         )
         check(
@@ -521,7 +521,7 @@ extension SelfTest {
         )
         _ = engine.requestFocus(965_001)
         check(
-            engine.focusWindow(at: overSecond, surfaces: { [] }) == nil,
+            engine.focusWindow(at: overSecond) == nil,
             "off the grid the pointer over a window does not focus it"
         )
         check(engine.focusedWindowID == 965_001, "off the grid the focus stays where the user put it")
@@ -544,7 +544,7 @@ extension SelfTest {
         let overDock = Point(x: dockFrame.x + dockFrame.width / 2, y: 400)
         _ = engine.requestFocus(968_001)
         check(
-            engine.focusWindow(at: overDock, surfaces: { [] }) == nil
+            engine.focusWindow(at: overDock) == nil
                 && engine.focusedWindowID == docked.windowID,
             "on the grid the pointer over the side panel focuses the window the panel shows"
         )
@@ -554,7 +554,7 @@ extension SelfTest {
         )
         _ = engine.requestFocus(968_001)
         check(
-            engine.focusWindow(at: overDock, surfaces: { [] }) == nil
+            engine.focusWindow(at: overDock) == nil
                 && engine.focusedWindowID == docked.windowID,
             "while the grid is off the pointer over the side panel still focuses the window it shows"
         )
@@ -918,11 +918,11 @@ extension SelfTest {
 
     mutating func theGridCommandTakesItsArgumentsThroughTheDaemon() {
         let monitor = Self.isolatedDisplay(978, x: 978_000)
-        let delegate = DaemonDelegate(load: ConfigLoad(), configPath: "", monitors: [monitor])
+        let delegate = Self.isolatedDaemon(load: ConfigLoad(), configPath: "", monitors: [monitor])
         let engine = delegate.engine
         engine.stateWriter = StateWriter { _ in true }
         engine.applier.onWrite = { _, _, _ in true }
-        engine.readPointerLocation = { Point(x: monitor.frame.x + 500, y: 400) }
+        Self.scriptedPlatform(of: engine).pointer = { Point(x: monitor.frame.x + 500, y: 400) }
         guard let workspace = engine.store.activeWorkspace(for: monitor.id) else { return }
         workspace.state = WorkspaceState(
             columns: [[978_001]], focused: 978_001)
@@ -1037,7 +1037,7 @@ extension SelfTest {
         engine.relayout(monitor: a, animated: false)
         let destination = engine.store.activeWorkspace(for: b.id)!
         destination.grid = .off(kept: WorkspaceState())
-        engine.readPointerLocation = { Point(x: b.frame.x + 300, y: 300) }
+        Self.scriptedPlatform(of: engine).pointer = { Point(x: b.frame.x + 300, y: 300) }
         engine.changes.beginDrag(record.windowID)
         record.frame = Box(x: b.frame.x + 240, y: 180, width: 420, height: 320)
         engine.changes.interpretUserDrag(record.windowID)
@@ -1073,7 +1073,7 @@ extension SelfTest {
         engine.relayout(monitor: a, animated: false)
         guard let destination = engine.store.activeWorkspace(for: b.id) else { return }
         check(destination.grid.isOn, "fixture: the display the window is dropped on is on the grid")
-        engine.readPointerLocation = { Point(x: b.frame.x + 300, y: 300) }
+        Self.scriptedPlatform(of: engine).pointer = { Point(x: b.frame.x + 300, y: 300) }
         engine.changes.beginDrag(record.windowID)
         record.frame = Box(x: b.frame.x + 260, y: 160, width: 360, height: 280)
         engine.changes.interpretUserDrag(record.windowID)
@@ -1106,7 +1106,7 @@ extension SelfTest {
         workspace.state.focused = record.windowID
         engine.focusedWindowID = record.windowID
         engine.relayout(monitor: monitor, animated: false)
-        engine.readPointerLocation = { Point(x: monitor.frame.x + 400, y: 400) }
+        Self.scriptedPlatform(of: engine).pointer = { Point(x: monitor.frame.x + 400, y: 400) }
         engine.changes.beginDrag(record.windowID)
         let dragged = Box(x: monitor.frame.x + 460, y: 240, width: 300, height: 200)
         record.frame = dragged
@@ -1232,7 +1232,7 @@ extension SelfTest {
     /// An engine a restart starts from: no native Space, so the file's monitor is matched by id.
     private func gridRestartEngine(_ monitor: MonitorInfo) -> Engine {
         let engine = Self.engineFixture(monitors: [monitor])
-        engine.nativeSpaceSession = nil
+        Self.scriptedPlatform(of: engine).session = nil
         engine.activeSpaceID = nil
         engine.spaceOfDisplay = [:]
         engine.applier.onWrite = { _, _, _ in true }

@@ -82,7 +82,7 @@ extension SelfTest {
         let neighbour = engine.store.activeWorkspace(for: b.id)!
         source.state = WorkspaceState(columns: [[record.windowID]])
         let before = source.state
-        engine.readSpaceSnapshot = { _ in nil }
+        Self.scriptedPlatform(of: engine).spaces = { _ in nil }
         engine.sessionSpaceDidChange()
         engine.pruneForeignWindows()
         engine.switchToWorkspace(target: .id(3), monitorID: a.id)
@@ -96,7 +96,7 @@ extension SelfTest {
         let known = SpaceSight.Snapshot(displays: [a.id: .init(id: 7, isUserSpace: true),
             b.id: .init(id: 8, isUserSpace: true)], focusedSpace: 7, separateSpaces: true)
         record.offScreen = true
-        engine.readSpaceSnapshot = { _ in known }
+        Self.scriptedPlatform(of: engine).spaces = { _ in known }
         engine.sessionSpaceDidChange()
         check(engine.suspendedDisplays.isEmpty && engine.store.activeWorkspace(for: a.id) === source,
               "valid same-owner observation resumes the retained projection rather than rebuilding it")
@@ -112,7 +112,7 @@ extension SelfTest {
             a.id: .init(id: 7, isUserSpace: true),
             b.id: .init(id: 9, isUserSpace: true),
         ], focusedSpace: 7, separateSpaces: true)
-        engine.readSpaceSnapshot = { _ in observed }
+        Self.scriptedPlatform(of: engine).spaces = { _ in observed }
         engine.sessionSpaceDidChange()
         check(
             engine.suspendedDisplays.cause(of: b.id) == .awaitingConfirmation,
@@ -147,7 +147,7 @@ extension SelfTest {
             a.id: .init(id: 7, isUserSpace: true),
             b.id: .init(id: 9, isUserSpace: true),
         ], focusedSpace: 7, separateSpaces: true)
-        engine.readSpaceSnapshot = { _ in nil }
+        Self.scriptedPlatform(of: engine).spaces = { _ in nil }
         engine.sessionSpaceDidChange()
         check(
             engine.suspendedDisplays.cause(of: a.id) == .unknownTopology,
@@ -164,7 +164,7 @@ extension SelfTest {
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [a.id: 7, b.id: 8]
         var observed = 9
-        engine.readSpaceSnapshot = { _ in SpaceSight.Snapshot(displays: [
+        Self.scriptedPlatform(of: engine).spaces = { _ in SpaceSight.Snapshot(displays: [
             a.id: .init(id: 7, isUserSpace: true), b.id: .init(id: observed, isUserSpace: true)
         ], focusedSpace: 7, separateSpaces: true) }
         engine.sessionSpaceDidChange()

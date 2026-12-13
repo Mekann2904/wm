@@ -249,7 +249,7 @@ extension Engine {
             return
         }
         _ = adoptCreatedPlacement(record, target: target)
-        let appIsFrontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier == record.pid
+        let appIsFrontmost = platform.frontmostPID == record.pid
         let adoptedWindowID = record.windowID
         let appElement = record.appElement
         let focusRequest = issueFocusRequest()
@@ -411,7 +411,7 @@ extension Engine {
 
     package func windowDestroyedNow(_ id: WindowId) {
         defer { commit(at: .event) }
-        if livenessProbe(id) != nil {
+        if platform.windowServerInfo(id) != nil {
             return
         }
         lastExternalActivityAt = CFAbsoluteTimeGetCurrent()
@@ -441,8 +441,8 @@ extension Engine {
         AXKernel.lane(for: pid).async { [weak self] in
             guard let id = AXKernel.focusedWindow(of: appElement) else { return }
             DispatchQueue.main.async {
-                guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
-                self?.acceptFocusObservation(id, request: request, reveal: false)
+                guard let self, self.platform.frontmostPID == pid else { return }
+                self.acceptFocusObservation(id, request: request, reveal: false)
             }
         }
     }

@@ -220,16 +220,17 @@ extension SelfTest {
 
         fixture.focusedWindowID = WindowId(10)
         let panelSurfaces = [
-            AXKernel.ScreenSurface(
+            ScreenSurface(
                 id: WindowId(100), pid: 111, layer: 101,
                 frame: Box(x: 850, y: 300, width: 140, height: 200)
             ),
-            AXKernel.ScreenSurface(
+            ScreenSurface(
                 id: WindowId(99), pid: 111, layer: 0,
                 frame: Box(x: 660, y: 8, width: 332, height: 784)
             ),
         ]
-        fixture.engine.focusWindow(at: Point(x: 900, y: 400), surfaces: { panelSurfaces })
+        Self.scriptedPlatform(of: fixture.engine).surfaces = { panelSurfaces }
+        fixture.engine.focusWindow(at: Point(x: 900, y: 400))
         check(
             fixture.focusedWindowID == WindowId(10),
             "follow-mouse over a panel popup does not focus the dock underneath"
@@ -265,12 +266,14 @@ extension SelfTest {
         }
 
         fixture.focusedWindowID = WindowId(10)
-        fixture.engine.focusWindow(at: Point(x: 900, y: 400), surfaces: { Array(panelSurfaces.dropFirst()) })
+        Self.scriptedPlatform(of: fixture.engine).surfaces = { Array(panelSurfaces.dropFirst()) }
+        fixture.engine.focusWindow(at: Point(x: 900, y: 400))
         check(
             fixture.focusedWindowID == WindowId(99),
             "pointer over the dock focuses the docked window"
         )
-        fixture.engine.focusWindow(at: Point(x: 900, y: 400), surfaces: { Array(panelSurfaces.dropFirst()) })
+        Self.scriptedPlatform(of: fixture.engine).surfaces = { Array(panelSurfaces.dropFirst()) }
+        fixture.engine.focusWindow(at: Point(x: 900, y: 400))
         check(
             fixture.focusedWindowID == WindowId(99),
             "pointer over the dock is idempotent once the dock holds focus"

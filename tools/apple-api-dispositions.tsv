@@ -98,7 +98,7 @@ kAXAttributedStringForRangeParameterizedAttribute	excluded	widget	window の中�
 kAXBoundsForRangeParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXCancelButtonAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXCellForColumnAndRowParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
-kAXChildrenAttribute	handled	WmKernel/Windows/WindowCatalog.swift	作成時に ThemeWidget の mirror を判別するために子の pid を読む。
+kAXChildrenAttribute	handled	WmKernel/Windows/WindowClassification.swift	作成時に ThemeWidget の mirror を判別するために子の pid を読む。
 kAXClearButtonAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXCloseButtonAttribute	handled	WmKernel/Engine/EngineFocus.swift	close command が press する button。
 kAXColumnCountAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
@@ -188,7 +188,7 @@ kAXRTFForRangeParameterizedAttribute	excluded	widget	window の中の部品の�
 kAXRangeForIndexParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXRangeForLineParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXRangeForPositionParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
-kAXRoleAttribute	handled	Windows/AXKernel.swift WmKernel/Windows/WindowCatalog.swift	window かどうかの判別。
+kAXRoleAttribute	handled	Windows/AXKernel.swift WmKernel/Windows/WindowCatalog.swift WmKernel/Windows/WindowClassification.swift	window かどうかの判別。
 kAXRoleDescriptionAttribute	excluded	assistive-tech	支援技術向けの role の説明。
 kAXRowCountAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXRowHeaderUIElementsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
@@ -216,10 +216,10 @@ kAXSortDirectionAttribute	excluded	widget	window の中の部品の属性。WM �
 kAXSplittersAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXStringForRangeParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXStyleRangeForIndexParameterizedAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
-kAXSubroleAttribute	handled	WmKernel/Windows/WindowCatalog.swift	tiled、floating、unmanaged の分類。
+kAXSubroleAttribute	handled	WmKernel/Windows/WindowCatalog.swift WmKernel/Windows/WindowClassification.swift	tiled、floating、unmanaged の分類。
 kAXTabsAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXTextAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
-kAXTitleAttribute	handled	WmKernel/Engine/EngineEvents.swift WmKernel/Windows/WindowCatalog.swift	title を読む。
+kAXTitleAttribute	handled	WmKernel/Engine/EngineEvents.swift WmKernel/Windows/WindowCatalog.swift WmKernel/Windows/WindowClassification.swift	title を読む。
 kAXTitleUIElementAttribute	excluded	assistive-tech	支援技術向けの title の要素。
 kAXToolbarButtonAttribute	excluded	widget	window の中の部品の属性。WM は window 要素の属性だけを読む。
 kAXTopLevelUIElementAttribute	covered	kAXWindowsAttribute	階層を辿らず、pid から app 要素を作って AXWindows を読む。
@@ -287,7 +287,7 @@ kAXRulerMarkerRole	excluded	widget	window の中の部品。
 kAXRulerRole	excluded	widget	window の中の部品。
 kAXScrollAreaRole	excluded	widget	window の中の部品。
 kAXScrollBarRole	excluded	widget	window の中の部品。
-kAXSheetRole	handled	WmKernel/Windows/WindowCatalog.swift	subrole の分類で AXSheet が来た場合の保険。sheet は普通 role が AXSheet で subrole ではない。
+kAXSheetRole	handled	WmKernel/Windows/WindowClassification.swift	subrole の分類で AXSheet が来た場合の保険。sheet は普通 role が AXSheet で subrole ではない。
 kAXSliderRole	excluded	widget	window の中の部品。
 kAXSplitGroupRole	excluded	widget	window の中の部品。
 kAXSplitterRole	excluded	widget	window の中の部品。
@@ -301,7 +301,7 @@ kAXTimeFieldRole	excluded	widget	window の中の部品。
 kAXToolbarRole	excluded	widget	window の中の部品。
 kAXUnknownRole	excluded	not-window	role が不明な要素。WM は role が AXWindow の要素だけを window として扱う。
 kAXValueIndicatorRole	excluded	widget	window の中の部品。
-kAXWindowRole	handled	Windows/AXKernel.swift WmKernel/Windows/WindowCatalog.swift	role が AXWindow の要素だけを window として扱う。
+kAXWindowRole	handled	Windows/AXKernel.swift WmKernel/Windows/WindowClassification.swift	role が AXWindow の要素だけを window として扱う。
 kAXApplicationDockItemSubrole	excluded	not-window	Dock の item。
 kAXCloseButtonSubrole	covered	kAXCloseButtonAttribute	値が同じ。WM は属性名として使う。
 kAXContentListSubrole	excluded	widget	window の中の部品、または window の button の subrole。
@@ -310,10 +310,10 @@ kAXDecrementArrowSubrole	excluded	widget	window の中の部品、または wind
 kAXDecrementPageSubrole	excluded	widget	window の中の部品、または window の button の subrole。
 kAXDefinitionListSubrole	excluded	widget	window の中の部品、または window の button の subrole。
 kAXDescriptionListSubrole	excluded	widget	window の中の部品、または window の button の subrole。
-kAXDialogSubrole	handled	WmKernel/Windows/WindowCatalog.swift	main window の操作を持てば tiled、持たなければ floating に追う。
+kAXDialogSubrole	handled	WmKernel/Windows/WindowClassification.swift	main window の操作を持てば tiled、持たなければ floating に追う。
 kAXDockExtraDockItemSubrole	excluded	not-window	Dock の item。
 kAXDocumentDockItemSubrole	excluded	not-window	Dock の item。
-kAXFloatingWindowSubrole	handled	WmKernel/Windows/WindowCatalog.swift	main window の操作を持てば tiled、持たなければ floating に追う。
+kAXFloatingWindowSubrole	handled	WmKernel/Windows/WindowClassification.swift	main window の操作を持てば tiled、持たなければ floating に追う。
 kAXFolderDockItemSubrole	excluded	not-window	Dock の item。
 kAXFullScreenButtonSubrole	excluded	no-command	native fullscreen への切り替えを button からしない。
 kAXIncrementArrowSubrole	excluded	widget	window の中の部品、または window の button の subrole。
@@ -327,9 +327,9 @@ kAXSearchFieldSubrole	excluded	widget	window の中の部品、または window 
 kAXSecureTextFieldSubrole	excluded	widget	window の中の部品、または window の button の subrole。
 kAXSeparatorDockItemSubrole	excluded	not-window	Dock の item。
 kAXSortButtonSubrole	excluded	widget	window の中の部品、または window の button の subrole。
-kAXStandardWindowSubrole	handled	WmKernel/Windows/WindowCatalog.swift	tiled に分類する。
+kAXStandardWindowSubrole	handled	WmKernel/Windows/WindowClassification.swift	tiled に分類する。
 kAXSwitchSubrole	excluded	widget	window の中の部品、または window の button の subrole。
-kAXSystemDialogSubrole	handled	WmKernel/Windows/WindowCatalog.swift	main window の操作を持てば tiled、持たなければ floating に追う。
+kAXSystemDialogSubrole	handled	WmKernel/Windows/WindowClassification.swift	main window の操作を持てば tiled、持たなければ floating に追う。
 kAXSystemFloatingWindowSubrole	covered	kAXSubroleAttribute	subrole の switch の default で unmanaged になる。
 kAXTableRowSubrole	excluded	widget	window の中の部品、または window の button の subrole。
 kAXTimelineSubrole	excluded	widget	window の中の部品、または window の button の subrole。

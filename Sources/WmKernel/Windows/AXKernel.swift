@@ -240,38 +240,6 @@ extension AXKernel {
         return radius
     }
 
-    package struct ScreenSurface {
-        let id: WindowId
-        let pid: Int
-        let layer: Int
-        let frame: Box
-
-        package init(id: WindowId, pid: Int, layer: Int, frame: Box) {
-            self.id = id
-            self.pid = pid
-            self.layer = layer
-            self.frame = frame
-        }
-
-    }
-
-    static func onScreenSurfacesFrontToBack() -> [ScreenSurface] {
-        guard let snapshots = windowList([.optionOnScreenOnly], kCGNullWindowID) else { return [] }
-        var surfaces: [ScreenSurface] = []
-        for snapshot in snapshots {
-            guard let frame = snapshot.bounds, snapshot.pid >= 0 else { continue }
-            surfaces.append(
-                ScreenSurface(
-                    id: snapshot.id,
-                    pid: Int(snapshot.pid),
-                    layer: snapshot.layer,
-                    frame: frame
-                )
-            )
-        }
-        return surfaces
-    }
-
 }
 
 public enum FocusController {

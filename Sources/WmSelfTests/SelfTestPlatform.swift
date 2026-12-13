@@ -123,7 +123,7 @@ extension SelfTest {
         heightBoundSidebar: Bool = false
     ) {
         let engine = Self.isolatedEngine(config: Config(), monitors: [a, b])
-        engine.readPointerLocation = { Point(x: 500, y: 400) }
+        Self.scriptedPlatform(of: engine).pointer = { Point(x: 500, y: 400) }
         let element = AXUIElementCreateSystemWide()
         for (monitor, id) in [(a, windows.presented), (b, windows.sidebar)] {
             let record = WindowRecord(

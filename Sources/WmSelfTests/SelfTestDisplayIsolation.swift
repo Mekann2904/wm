@@ -81,23 +81,41 @@ extension SelfTest {
         }
     }
 
-    static func isolatedEngine(config: Config, monitors: [MonitorInfo] = MonitorInfo.all(),
+    /// An engine that answers from the kit's tables: it reads nothing of the session, and a suite
+    /// writes what its test is about through `Self.scriptedPlatform(of:)`.
+    static func isolatedEngine(config: Config, monitors: [MonitorInfo]? = nil,
                                clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent,
                                uptime: @escaping () -> TimeInterval = { 0 },
                                windowList: @escaping (Set<WindowId>) -> [CGWindowSnapshot]?
                                    = Self.fixtureWindowList,
                                deadlines: DeadlineScheduler = .never,
                                wallpaperCache: WallpaperCache = WallpaperCache()) -> Engine {
+        let platform = ScriptedPlatform()
+        platform.monitorList = monitors ?? [isolatedDisplay(901, x: 100_000)]
         let engine = Engine(
-            config: config, monitors: monitors, clock: clock, uptime: uptime, deadlines: deadlines,
-            wallpaperCache: wallpaperCache, windowList: windowList
+            ports: KernelPorts(platform: platform), config: config, clock: clock, uptime: uptime,
+            deadlines: deadlines, wallpaperCache: wallpaperCache
         )
-        engine.readPointerLocation = { nil }
-        engine.readFrontmostPid = { nil }
+        platform.listKnownWindows(of: engine, through: windowList)
         if config.animationDurationMs > 0 {
             engine.transitionExtension = ScriptedTransitions()
         }
         return engine
+    }
+
+    /// A daemon delegate whose engine answers from the kit's tables, as `isolatedEngine` does.
+    static func isolatedDaemon(
+        load: ConfigLoad, configPath: String,
+        plugins: [(name: String, daemon: (any WmPlugin.Type)?, bar: (any BarPlugin.Type)?)] = [],
+        monitors: [MonitorInfo]? = nil
+    ) -> DaemonDelegate {
+        let platform = ScriptedPlatform()
+        platform.monitorList = monitors ?? [isolatedDisplay(901, x: 100_000)]
+        let delegate = DaemonDelegate(
+            load: load, configPath: configPath, plugins: plugins,
+            ports: KernelPorts(platform: platform), monitors: platform.monitorList)
+        platform.listKnownWindows(of: delegate.engine, through: fixtureWindowList)
+        return delegate
     }
 
     /// A fixture engine whose deadlines the test fires by hand, the region owner's timers
@@ -172,7 +190,7 @@ extension SelfTest {
         source.state = WorkspaceState(columns: [[tiled.windowID]], focused: tiled.windowID)
         source.floating[floating.windowID] = floating.frame
         engine.focusedWindowID = tiled.windowID
-        engine.readSpaceSnapshot = { _ in .init(displays: [a.id: .init(id: 9, isUserSpace: true),
+        Self.scriptedPlatform(of: engine).spaces = { _ in .init(displays: [a.id: .init(id: 9, isUserSpace: true),
             b.id: .init(id: 8, isUserSpace: true)], focusedSpace: 7, separateSpaces: true) }
         engine.sessionSpaceDidChange()
         let moved = MonitorInfo(id: 903, workArea: Box(x: 100_050, width: 950, height: 800),
@@ -229,7 +247,7 @@ extension SelfTest {
         let a = MonitorInfo(id: 901, workArea: Box(x: 100_000, y: 0, width: 1000, height: 800),
                             frame: Box(x: 100_000, y: 0, width: 1000, height: 800), uuid: uuid)
         let engine = Self.isolatedEngine(config: Config(), monitors: [a])
-        engine.nativeSpaceSession = "fixture-window-server-lifetime"
+        Self.scriptedPlatform(of: engine).session = "fixture-window-server-lifetime"
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [a.id: 7]
         let saved = engine.snapshotForPersistence().monitors[0]
@@ -300,7 +318,7 @@ extension SelfTest {
         let unchanged = engine.store.activeWorkspace(for: a.id)!
         let retired = engine.store.activeWorkspace(for: b.id)!
         engine.store.ensureWorkspace(id: 9, for: b.id)
-        engine.readSpaceSnapshot = { _ in SpaceSight.Snapshot(displays: [
+        Self.scriptedPlatform(of: engine).spaces = { _ in SpaceSight.Snapshot(displays: [
             a.id: .init(id: 7, isUserSpace: true), b.id: .init(id: 10, isUserSpace: true)
         ], focusedSpace: 7, separateSpaces: true) }
         engine.sessionSpaceDidChange()

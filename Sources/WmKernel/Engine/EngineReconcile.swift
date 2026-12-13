@@ -68,7 +68,7 @@ extension Engine {
         let verdict = PresencePolicy.verdict(
             missing: missing,
             total: totalCount,
-            sessionUnavailable: missing > 0 && SessionSight.blind,
+            sessionUnavailable: missing > 0 && platform.sessionIsBlind,
             streak: catalog.lastScanVerdict.streak
         )
         return verdict.allowsRemoval
@@ -142,7 +142,7 @@ extension Engine {
     }
 
     private func adoptFrontmostFocus() {
-        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return }
+        guard let pid = platform.frontmostPID else { return }
         guard Engine.shouldProbeFrontmostFocus(
             focused: focusedWindowID,
             focusedPid: focusedWindowID.flatMap { catalog.records[$0]?.pid },
@@ -154,7 +154,7 @@ extension Engine {
         AXKernel.lane(for: anyRecord.pid).async { [weak self] in
             guard let id = AXKernel.focusedWindow(of: appElement) else { return }
             DispatchQueue.main.async {
-                guard let self, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+                guard let self, self.platform.frontmostPID == pid,
                     Engine.shouldAdoptFrontmostFocus(
                         id: id,
                         currentFocus: self.focusedWindowID,
@@ -265,9 +265,10 @@ extension Engine {
     }
 
     package func restampDisplaySpaces(
-        sessionUnavailable: Bool = SessionSight.blind,
+        sessionUnavailable: Bool? = nil,
         locations: WindowLocations? = nil
     ) {
+        let sessionUnavailable = sessionUnavailable ?? platform.sessionIsBlind
         guard !spaceOfDisplay.isEmpty, !sessionUnavailable else { return }
         var healed = 0
         for (_, record) in catalog.records {
@@ -296,7 +297,7 @@ extension Engine {
 
     private func fullReconcileBody(topologyFresh: Bool = false) {
         defer { commit(at: .event) }
-        let sessionUnavailable = SessionSight.blind
+        let sessionUnavailable = platform.sessionIsBlind
         if spaceTracker != nil, !topologyFresh { observeSpaceTopology() }
         let rehostedDisplays = graftRelocatedDetachedContexts(
             focusedWindowID: focusedWindowID, sessionUnavailable: sessionUnavailable)
@@ -340,7 +341,7 @@ extension Engine {
             var gone = Set<WindowId>()
             for (id, location) in locations
             where !suspendedDisplays.contains(location.monitor)
-                && (catalog.isRecycled(id) || (!known.contains(id) && livenessProbe(id) == nil)) {
+                && (catalog.isRecycled(id) || (!known.contains(id) && platform.windowServerInfo(id) == nil)) {
                 gone.insert(id)
                 touchedMonitors.insert(location.monitor)
             }

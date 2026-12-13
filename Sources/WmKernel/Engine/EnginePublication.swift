@@ -261,8 +261,8 @@ extension Engine {
         }
     }
 
-    package static func captureSlotPixels(for box: Box, scale: Double) -> CaptureManager.Size {
-        CaptureManager.Size(
+    package static func captureSlotPixels(for box: Box, scale: Double) -> PictureSize {
+        PictureSize(
             width: max(Int((box.width * scale).rounded()), 1),
             height: max(Int((box.height * scale).rounded()), 1)
         )

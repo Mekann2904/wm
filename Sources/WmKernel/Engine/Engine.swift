@@ -25,11 +25,10 @@ package final class Engine {
     var pendingSpaceSnapshot: SpaceSight.Snapshot?
     package var suspendedDisplays = SuspendedDisplays()
     package let parker = Parker()
-    /// The desktop pictures, decoded for the overview and for the plugins that ask the host.
-    let wallpaperCache: WallpaperCache
     public internal(set) var config: Config
     package var transitionExtension: (any TransitionExtension)?
-    public let capture: CaptureManager
+    /// The machine's pictures: the overview's cards and the desktop picture a plugin asks the host for.
+    package let pictures: any PicturePort
     /// The overview's outlet, taken by `claim(overview:)` alone and let go by `release(overview:)`.
     package var overlay: (any OverviewPresenting)?
     /// The source the overview's claim answered; it ends with the claim.
@@ -231,7 +230,10 @@ package final class Engine {
         noteDecoration(.changed)
     }
 
-    var lastWanted: Set<WindowId> = []
+    /// The windows the kernel wants a picture of while the overview is open, and the ones whose first
+    /// picture the machine refused at this open; the overview's reads answer from them.
+    var wantedPictures: Set<WindowId> = []
+    var refusedPictures: Set<WindowId> = []
     package struct DeferredIntake {
         package var adoptions: [WindowId] = []
         package var parks: [(MonitorId, workspaceID: Int)] = []
@@ -282,22 +284,12 @@ package final class Engine {
     package var lastExternalActivityAt: CFAbsoluteTime?
     package var sessionSuspended = false
 
-    /// The real machine: `DarwinPlatform` answers what the kernel reads.
-    public convenience init(config: Config, monitors: [MonitorInfo]? = nil,
-                            clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent) {
-        self.init(
-            ports: KernelPorts(platform: DarwinPlatform(), writer: DarwinWindowWriter()),
-            config: config, monitors: monitors,
-            clock: clock)
-    }
-
     /// `ports` answer for the machine. `uptime` and `deadlines` are the clock and the timer of the
     /// transition deadlines; a suite moves the first by hand and records the second.
     package init(ports: KernelPorts, config: Config, monitors: [MonitorInfo]? = nil,
          clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent,
          uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
-         deadlines: DeadlineScheduler = .mainLoop,
-         wallpaperCache: WallpaperCache = WallpaperCache()) {
+         deadlines: DeadlineScheduler = .mainLoop) {
         let platform = ports.platform
         self.platform = platform
         self.ports = ports
@@ -305,22 +297,12 @@ package final class Engine {
         self.clock = clock
         self.uptime = uptime
         self.deadlines = deadlines
-        self.wallpaperCache = wallpaperCache
+        self.pictures = ports.pictures
         catalog = WindowCatalog(platform: platform)
         self.config = config
         publicationCoordinator = LayoutPublicationCoordinator(sequence: publicationSequence)
         store = WorkspaceStore(monitors: monitors ?? platform.monitors())
-        capture = CaptureManager(
-            activeIntervalMs: config.captureFrameIntervalMs,
-            idleIntervalMs: config.captureIdleFrameIntervalMs
-        )
-        capture.seedSnapshot = { [weak self] id in self?.transitionExtension?.snapshot(of: id) }
-        capture.onFrameArrival = { [weak self] id in
-            self?.askOverlay { $0.captureFrameArrived(id: id) }
-        }
-        capture.onImageRefused = { [weak self] in
-            self?.askOverlay { $0.captureImageRefused() }
-        }
+        pictures.arrivals = self
         applier.onWriteResults = { [weak self] succeeded, failed in
             guard let self else { return }
             defer { self.commit(at: .event) }
@@ -851,11 +833,7 @@ package final class Engine {
         askOverlay { $0.close(immediate: false) }
         stopTransitions()
         noteDecoration(.appearanceChanged(config))
-        capture.updateIntervals(
-            activeMs: config.captureFrameIntervalMs,
-            idleMs: config.captureIdleFrameIntervalMs
-        )
-        capture.setOverview(open: false)
+        closePictures()
         for monitor in store.monitors {
             let active = store.activeWorkspaceIndex(for: monitor.id)
             for (index, workspace) in store.workspaces(for: monitor.id).enumerated() {

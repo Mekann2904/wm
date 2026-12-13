@@ -249,7 +249,7 @@ enum BenchScan {
             total += DispatchTime.now().uptimeNanoseconds - start
             if json.count < 100 { return 1 }
             start = DispatchTime.now().uptimeNanoseconds
-            _ = CaptureManager.authorized
+            _ = DarwinPictures.authorized
             preflight += DispatchTime.now().uptimeNanoseconds - start
             start = DispatchTime.now().uptimeNanoseconds
             _ = AXKernel.isTrusted()

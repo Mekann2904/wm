@@ -76,3 +76,31 @@ PlatformPort	isApplicationRunning	NSRunningApplication\(processIdentifier:	-
 PlatformPort	focusedWindowID	AXUIElementCreateApplication	-
 PlatformPort	focusedWindowID	AXKernel\.applyMessagingTimeout\(	-
 PlatformPort	focusedWindowID	AXKernel\.focusedWindow\(of	-
+PicturePort	authorization	CGPreflightScreenCaptureAccess	the plain preflight
+PicturePort	want	SCShareableContent	an enumeration
+PicturePort	want	SCContentFilter	a card's filter, and the scale it reports
+PicturePort	want	SCStreamConfiguration	a stream's size, format and interval
+PicturePort	want	SCStream\(	the stream per card
+PicturePort	want	kCVPixelFormatType_32BGRA	the frame's format
+PicturePort	want	CGWindowListOption	the first image's options
+PicturePort	want	CGWindowListCreateImage	resolved by name: the SDK obsoletes it
+PicturePort	want	dlsym	the resolution above
+PicturePort	want	startCapture	a stream started
+PicturePort	want	DarwinPictures\b	the machine's answer; a kernel file builds no picture machine
+PicturePort	drain	stopCapture	a stream stopped, and the drain waiting for it
+PicturePort	arrivals	StreamOutputBox	the object ScreenCaptureKit calls with a frame
+PicturePort	arrivals	SCStreamOutput	the protocol that box conforms to
+PicturePort	arrivals	SCFrameStatus	a frame that is complete
+PicturePort	picture	CVPixelBufferLockBaseAddress	a frame's pixels copied in
+PicturePort	ready	ThumbnailPixels	the buffer a card's image refers to
+PicturePort	status	CMSampleBufferGetSampleAttachmentsArray	a frame's status
+PicturePort	status	CMSampleBufferGetImageBuffer	the frame's pixels
+PicturePort	wallpaper	NSWorkspace\.shared\.desktopImageURL	the screen's picture path
+PicturePort	wallpaper	attributesOfItem	the picture's modification date
+PicturePort	wallpaper	CGImageSourceCreateWithURL	the decode
+PicturePort	wallpaper	CGImageSourceCreateThumbnailAtIndex	the decode at the cover bound
+PicturePort	wallpaper	kCGImageSourceCreateThumbnailFromImageAlways	the decode's options
+PicturePort	wallpaper	kCGImagePropertyPixelWidth	the picture's own size
+PicturePort	wallpaper	WallpaperCache\b	the machine's decoded pictures; a kernel file builds none
+PlatformPort	monitors	DarwinPlatform\b	the machine's answer; a kernel file builds no platform
+WindowWriter	raise	DarwinWindowWriter\b	the machine's answer; a kernel file builds no writer

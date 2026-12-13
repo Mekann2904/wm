@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import CoreMedia
 import CoreVideo
@@ -46,7 +47,7 @@ final class ThumbnailPixels {
     func draw(_ image: CGImage) -> CGImage {
         guard let context = CGContext(
             data: bytes, width: width, height: height, bitsPerComponent: 8, bytesPerRow: rowBytes,
-            space: CaptureManager.thumbnailColorSpace, bitmapInfo: CaptureManager.thumbnailLayout.rawValue
+            space: DarwinPictures.thumbnailColorSpace, bitmapInfo: DarwinPictures.thumbnailLayout.rawValue
         ) else { return image }
         context.interpolationQuality = .high
         context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
@@ -67,8 +68,8 @@ final class ThumbnailPixels {
             bitsPerComponent: 8,
             bitsPerPixel: 32,
             bytesPerRow: rowBytes,
-            space: CaptureManager.thumbnailColorSpace,
-            bitmapInfo: CaptureManager.thumbnailLayout,
+            space: DarwinPictures.thumbnailColorSpace,
+            bitmapInfo: DarwinPictures.thumbnailLayout,
             provider: provider,
             decode: nil,
             shouldInterpolate: true,
@@ -77,16 +78,11 @@ final class ThumbnailPixels {
     }
 }
 
-/// What `wm status` says about one window capture: how many frames it has
-/// delivered and when its first one arrived, in milliseconds since the open.
-public struct CaptureStatus: Codable {
-    public var id: WindowId
-    public var frames: Int
-    public var firstFrameMs: Double?
-}
-
-public final class CaptureManager {
-    public final class WindowCapture: OverviewCapture {
+/// The machine's answer to the picture port: ScreenCaptureKit streams for the cards, the window
+/// server's first image of each, and the decoded desktop pictures. The kernel's want is kept as it
+/// came; what the machine does with it is decided here.
+package final class DarwinPictures: PicturePort {
+    package final class WindowCapture: OverviewCapture {
         let windowID: WindowId
         fileprivate var stream: SCStream?
         fileprivate var streamLifetime: StreamLifetime?
@@ -137,7 +133,7 @@ public final class CaptureManager {
                 dataInfo: nil, data: base, size: rowBytes * height, releaseData: { _, _, _ in }
             ), let source = CGImage(
                 width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: rowBytes,
-                space: CaptureManager.thumbnailColorSpace, bitmapInfo: CaptureManager.thumbnailLayout,
+                space: DarwinPictures.thumbnailColorSpace, bitmapInfo: DarwinPictures.thumbnailLayout,
                 provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent
             ) {
                 latestImage = pixels.draw(source)
@@ -174,10 +170,10 @@ public final class CaptureManager {
             lock.unlock()
         }
 
-        func status(since open: CFAbsoluteTime) -> CaptureStatus {
+        func status(since open: CFAbsoluteTime) -> PictureStatus {
             lock.lock()
             defer { lock.unlock() }
-            return CaptureStatus(
+            return PictureStatus(
                 id: windowID,
                 frames: frames,
                 firstFrameMs: firstFrameAt.map { ($0 - open) * 1000.0 }
@@ -259,75 +255,78 @@ public final class CaptureManager {
         attributes: .concurrent
     )
     private var requestedImages: Set<WindowId> = []
-    /// The cards of this open whose first image was refused and that no seed or stream
-    /// frame has filled since. Main thread only.
-    package private(set) var imageRefused: Set<WindowId> = []
-    package var onImageRefused: (() -> Void)?
-    private var activeInterval: CMTime
-    private var idleInterval: CMTime
-    private var overviewOpen = false
+    /// The cards of this open whose first image was refused and that no seed or stream frame has
+    /// filled since. The kernel hears each once; the capture image trace names it.
+    private var refusedImages: Set<WindowId> = []
+    private let wallpapers: WallpaperCache
+    /// The kernel's last want, as it came.
+    private var demand: PictureWant?
+    private var isOpen = false
     private(set) var openedAt: CFAbsoluteTime?
-    public var onFrameArrival: ((WindowId) -> Void)?
-    package var seedSnapshot: ((WindowId) -> CGImage?)?
     private var seededIDs: Set<WindowId> = []
     private var enumerationInFlight = false
     private var enumerationPending = false
     package static let fallbackMaximumPixelDimension = 1600
 
-    package struct Size: Hashable {
-        package var width: Int
-        package var height: Int
-
-        package init(width: Int, height: Int) {
-            self.width = width
-            self.height = height
-        }
-
-    }
-
-    package var slotPixelSizes: [WindowId: Size] = [:]
-    /// Native sizes of the wanted windows as the engine last saw them. A stream's configuration
-    /// follows its window's native size, and only an enumeration can apply a new one.
-    package var nativeSizes: [WindowId: Size] = [:]
     private var enumeratedWanted: Set<WindowId> = []
-    private var enumeratedSlots: [WindowId: Size] = [:]
-    private var enumeratedNatives: [WindowId: Size] = [:]
+    private var enumeratedSlots: [WindowId: PictureSize] = [:]
+    private var enumeratedNatives: [WindowId: PictureSize] = [:]
     private var enumerationSatisfied = false
 
     package static let maximumStreamDimension = 4096
 
-    package var wanted: Set<WindowId> = []
-    package var startOrder: [WindowId] = []
+    /// Where what the machine delivers is said; the kernel, weakly.
+    package weak var arrivals: (any PictureArrivals)?
 
-    /// Enumerating asks replayd for every window on the system and decodes each one; it is only
-    /// worth that when something an enumeration could change has changed since the last one.
-    private var needsEnumeration: Bool {
-        !enumerationSatisfied || wanted != enumeratedWanted
-            || slotPixelSizes != enumeratedSlots || nativeSizes != enumeratedNatives
+    package init(wallpaper: WallpaperCache = WallpaperCache()) {
+        wallpapers = wallpaper
     }
 
-    public init(activeIntervalMs: Double, idleIntervalMs: Double) {
-        activeInterval = CMTime(value: 1, timescale: CMTimeScale(1000.0 / activeIntervalMs))
-        idleInterval = CMTime(value: 1, timescale: CMTimeScale(1000.0 / idleIntervalMs))
-    }
-
-    public func capture(for id: WindowId) -> WindowCapture? {
-        captures[id]
-    }
-
-    package func firstFrameWindowIDs() -> Set<WindowId> {
+    package func ready() -> Set<WindowId> {
         Set(captures.compactMap { id, capture in
             capture.image() == nil ? nil : id
         })
     }
 
-    public func updateIntervals(activeMs: Double, idleMs: Double) {
-        activeInterval = Self.interval(milliseconds: activeMs)
-        idleInterval = Self.interval(milliseconds: idleMs)
-        guard overviewOpen else { return }
-        for capture in captures.values {
-            applyConfiguration(to: capture, interval: activeInterval)
+    package func picture(_ id: WindowId) -> (any OverviewCapture)? {
+        captures[id]
+    }
+
+    /// The memoized preflight; a status reply asks at most this often.
+    package func authorization() -> Bool {
+        Self.authorizedRecently
+    }
+
+    package func wallpaper(for screen: NSScreen) -> CGImage? {
+        guard let request = wallpapers.request(for: screen) else { return nil }
+        return wallpapers.image(for: request)
+    }
+
+    private var wanted: Set<WindowId> {
+        Set((demand?.cards ?? [:]).keys)
+    }
+
+    private var slotSizes: [WindowId: PictureSize] {
+        var sizes: [WindowId: PictureSize] = [:]
+        for (id, card) in demand?.cards ?? [:] {
+            if let slot = card.slot { sizes[id] = slot }
         }
+        return sizes
+    }
+
+    private var nativeSizes: [WindowId: PictureSize] {
+        var sizes: [WindowId: PictureSize] = [:]
+        for (id, card) in demand?.cards ?? [:] {
+            if let native = card.native { sizes[id] = native }
+        }
+        return sizes
+    }
+
+    /// Enumerating asks replayd for every window on the system and decodes each one; it is only
+    /// worth that when something an enumeration could change has changed since the last one.
+    private var needsEnumeration: Bool {
+        !enumerationSatisfied || wanted != enumeratedWanted
+            || slotSizes != enumeratedSlots || nativeSizes != enumeratedNatives
     }
 
     private static func interval(milliseconds: Double) -> CMTime {
@@ -401,40 +400,54 @@ public final class CaptureManager {
         )
     }
 
-    public func setOverview(open: Bool) {
-        guard open != overviewOpen else { return }
-        overviewOpen = open
-        if open {
-            openedAt = CFAbsoluteTimeGetCurrent()
-            requestedImages.removeAll()
-            imageRefused.removeAll()
-            seedFromSnapshotCache()
-            requestFirstImages()
-            enumerationSatisfied = false
-            refresh()
-        } else {
-            stopAllStreams()
+    package func want(_ want: PictureWant) {
+        demand = want
+        switch want.stage {
+        case .open(let seeds):
+            if !isOpen {
+                open(seeds: seeds)
+                return
+            }
+        case .closed:
+            if isOpen { close() }
+            return
+        case .none:
+            break
         }
+        guard isOpen else { return }
+        refresh()
     }
 
-    private func seedFromSnapshotCache() {
-        guard let seedSnapshot else { return }
-        var candidates: [(WindowId, CGImage)] = []
-        for id in wanted where captures[id] == nil {
-            if let image = seedSnapshot(id) {
-                candidates.append((id, image))
-            }
-        }
+    private func open(seeds: [WindowId: CGImage]) {
+        isOpen = true
+        openedAt = CFAbsoluteTimeGetCurrent()
+        requestedImages.removeAll()
+        refusedImages.removeAll()
+        seedFromSnapshots(seeds)
+        requestFirstImages()
+        enumerationSatisfied = false
+        refresh()
+    }
+
+    private func close() {
+        isOpen = false
+        stopAllStreams()
+    }
+
+    /// The seeds are fitted to their cards off the main thread and installed on the main queue,
+    /// while the open they belong to still stands.
+    private func seedFromSnapshots(_ seeds: [WindowId: CGImage]) {
+        let candidates = seeds.filter { captures[$0.key] == nil }
         guard !candidates.isEmpty else { return }
-        let slots = slotPixelSizes
+        let slots = slotSizes
         queue.async { [weak self] in
             let seeded = candidates.map { id, image -> (WindowId, CGImage) in
                 let fitted = Self.outputDimensions(nativeWidth: image.width, nativeHeight: image.height)
-                let slot = slots[id] ?? Size(width: fitted.width, height: fitted.height)
+                let slot = slots[id] ?? PictureSize(width: fitted.width, height: fitted.height)
                 return (id, Self.downscale(image, toWidth: slot.width, height: slot.height))
             }
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.overviewOpen else { return }
+                guard let self, self.isOpen else { return }
                 self.installSeededSnapshots(seeded)
             }
         }
@@ -465,8 +478,9 @@ public final class CaptureManager {
     /// whose image is refused leaves the reveal gate; its stream can still fill it after the reveal.
     package func requestFirstImages() {
         let open = openedAt
+        let slots = slotSizes
         for id in orderedWantedIDs {
-            let size = Self.imageRequestSize(slot: slotPixelSizes[id])
+            let size = Self.imageRequestSize(slot: slots[id])
             if captures[id] == nil {
                 captures[id] = WindowCapture(
                     windowID: id,
@@ -487,12 +501,12 @@ public final class CaptureManager {
     }
 
     private func firstImageLanded(_ id: WindowId, image: CGImage?, open: CFAbsoluteTime?) {
-        if overviewOpen, openedAt == open {
+        if isOpen, openedAt == open {
             noteFirstImage(id, image)
         }
         let after = open.map { Trace.ms($0) } ?? "-"
         Trace.log(
-            "capture image id=\(id) ok=\(image != nil) refused=\(imageRefused.contains(id)) "
+            "capture image id=\(id) ok=\(image != nil) refused=\(refusedImages.contains(id)) "
                 + "w=\(image?.width ?? 0) h=\(image?.height ?? 0) after_ms=\(after)"
         )
     }
@@ -500,20 +514,20 @@ public final class CaptureManager {
     package func noteFirstImage(_ id: WindowId, _ image: CGImage?) {
         if let image {
             if let capture = captures[id], capture.storeIfEmpty(image) { imageArrived(id) }
-        } else if captures[id]?.image() == nil, imageRefused.insert(id).inserted {
-            onImageRefused?()
+        } else if captures[id]?.image() == nil, refusedImages.insert(id).inserted {
+            arrivals?.pictureRefused(id)
         }
     }
 
     package func imageArrived(_ id: WindowId) {
-        imageRefused.remove(id)
-        onFrameArrival?(id)
+        refusedImages.remove(id)
+        arrivals?.pictureArrived(id)
     }
 
     /// The stored size of a card's first image: the card's slot, or a plain default before the
     /// engine has laid the card out.
-    package static func imageRequestSize(slot: Size?) -> Size {
-        slot ?? Size(width: 160, height: 200)
+    package static func imageRequestSize(slot: PictureSize?) -> PictureSize {
+        slot ?? PictureSize(width: 160, height: 200)
     }
 
     /// The pixel layout of every bitmap a card shows: the stream frames, the first images and the
@@ -588,7 +602,7 @@ public final class CaptureManager {
         for capture in existing { retireStream(in: capture) }
     }
 
-    package func overviewCaptures() -> [CaptureStatus] {
+    package func status() -> [PictureStatus] {
         guard let openedAt else { return [] }
         return captures.values
             .sorted { $0.windowID < $1.windowID }
@@ -601,8 +615,8 @@ public final class CaptureManager {
         capture.stream = nil
     }
 
-    func drainForShutdown(_ completed: @escaping (_ drained: Bool) -> Void) {
-        setOverview(open: false)
+    package func drain(_ completed: @escaping (Bool) -> Void) {
+        if isOpen { close() }
         let timeout = DispatchWorkItem { completed(false) }
         streamActivity.notify(queue: .main) {
             guard !timeout.isCancelled else { return }
@@ -652,18 +666,19 @@ public final class CaptureManager {
         }
     }
 
-    public func refresh() {
-        guard overviewOpen, Self.authorized else { return }
+    private func refresh() {
+        guard isOpen, Self.authorized, let demand else { return }
         if enumerationInFlight {
             enumerationPending = true
             return
         }
         guard needsEnumeration else { return }
         enumeratedWanted = wanted
-        enumeratedSlots = slotPixelSizes
+        enumeratedSlots = slotSizes
         enumeratedNatives = nativeSizes
         enumerationInFlight = true
         let wanted = self.wanted
+        let interval = Self.interval(milliseconds: demand.frameIntervalMs)
         Task(priority: .userInitiated) { [weak self] in
             do {
                 let content = try await SCShareableContent.excludingDesktopWindows(
@@ -674,20 +689,20 @@ public final class CaptureManager {
                     wanted.contains(WindowId(window.windowID))
                 }
                 DispatchQueue.main.async { [weak self] in
-                    self?.finishEnumeration(with: windows)
+                    self?.finishEnumeration(with: windows, interval: interval)
                 }
             } catch {
                 FileHandle.standardError.write(
                     Data("[wm] SCShareableContent failed: \(error)\n".utf8)
                 )
                 DispatchQueue.main.async { [weak self] in
-                    self?.finishEnumeration(with: [])
+                    self?.finishEnumeration(with: [], interval: interval)
                 }
             }
         }
     }
 
-    private func finishEnumeration(with windows: [SCWindow]) {
+    private func finishEnumeration(with windows: [SCWindow], interval: CMTime) {
         enumerationInFlight = false
         enumerationSatisfied = wanted.isSubset(of: windows.map { WindowId($0.windowID) })
         let pending = enumerationPending
@@ -695,18 +710,18 @@ public final class CaptureManager {
         defer {
             if pending { refresh() }
         }
-        guard overviewOpen else {
+        guard isOpen else {
             stopAllStreams()
             return
         }
-        syncStreams(with: windows)
+        syncStreams(with: windows, interval: interval)
     }
 
     private final class StreamOutputBox: NSObject, SCStreamOutput {
-        weak var owner: CaptureManager?
+        weak var owner: DarwinPictures?
         weak var capture: WindowCapture?
 
-        init(owner: CaptureManager, capture: WindowCapture) {
+        init(owner: DarwinPictures, capture: WindowCapture) {
             self.owner = owner
             self.capture = capture
         }
@@ -756,8 +771,8 @@ public final class CaptureManager {
         }
     }
 
-    private func syncStreams(with windows: [SCWindow]) {
-        guard overviewOpen else {
+    private func syncStreams(with windows: [SCWindow], interval: CMTime) {
+        guard isOpen else {
             stopAllStreams()
             return
         }
@@ -765,6 +780,7 @@ public final class CaptureManager {
             windows.map { (WindowId($0.windowID), $0) },
             uniquingKeysWith: { first, _ in first }
         )
+        let slots = slotSizes
 
         for id in orderedWantedIDs {
             guard let scWindow = available[id] else { continue }
@@ -775,14 +791,14 @@ public final class CaptureManager {
             let target = Self.outputDimensions(
                 nativeWidth: nativeWidth,
                 nativeHeight: nativeHeight,
-                slotWidth: slotPixelSizes[id]?.width,
-                slotHeight: slotPixelSizes[id]?.height
+                slotWidth: slots[id]?.width,
+                slotHeight: slots[id]?.height
             )
             let streamSize = Self.streamDimensions(
                 nativeWidth: nativeWidth,
                 nativeHeight: nativeHeight,
-                slotWidth: slotPixelSizes[id]?.width,
-                slotHeight: slotPixelSizes[id]?.height
+                slotWidth: slots[id]?.width,
+                slotHeight: slots[id]?.height
             )
 
             if let capture = captures[id], capture.stream != nil {
@@ -795,14 +811,14 @@ public final class CaptureManager {
                     capture.streamHeight = streamSize.height
                     applyConfiguration(
                         to: capture,
-                        interval: activeInterval
+                        interval: interval
                     )
                 }
                 continue
             }
 
             let configuration = streamConfiguration(
-                interval: activeInterval,
+                interval: interval,
                 pixelWidth: streamSize.width,
                 pixelHeight: streamSize.height
             )
@@ -867,9 +883,9 @@ public final class CaptureManager {
 
     private var orderedWantedIDs: [WindowId] {
         Self.streamOrder(
-            startOrder: startOrder,
+            startOrder: demand?.order ?? [],
             wanted: wanted,
-            areas: slotPixelSizes.mapValues { $0.width * $0.height }
+            areas: slotSizes.mapValues { $0.width * $0.height }
         )
     }
 

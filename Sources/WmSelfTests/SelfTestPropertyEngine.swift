@@ -273,7 +273,9 @@ enum EngineRun {
         config.animationDurationMs = 0
         let platform = ScriptedPlatform()
         platform.monitorList = world.state().monitors
-        let engine = Engine(ports: KernelPorts(platform: platform, writer: ScriptedWriter()), config: config, clock: { 1_000 })
+        let engine = Engine(
+            ports: KernelPorts(platform: platform, writer: ScriptedWriter(), pictures: ScriptedPictures()),
+            config: config, clock: { 1_000 })
         platform.listKnownWindows(of: engine) { world.windowList(known: $0) }
         engine.stateWriter = StateWriter { _ in true }
         SelfTest.scriptedPlatform(of: engine).title = { _ in nil }

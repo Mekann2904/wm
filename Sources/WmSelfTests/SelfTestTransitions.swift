@@ -31,7 +31,8 @@ extension SelfTest {
               "no in-flight frame without transitions")
         let snapshot = bare.decorationSnapshot()
         check(!snapshot.slideInFlight && !snapshot.slideProxyActive, "the decoration snapshot reports no motion and no cover")
-        check(bare.capture.seedSnapshot?(first.windowID) == nil, "the overview's snapshot seed has no port to ask")
+        check(bare.pictureSeeds(for: [first.windowID]).isEmpty,
+              "the overview's seed has no transition extension to ask")
         check(bare.pan(monitorID: monitor.id, direction: 1) == .applied && !bare.slideInFlight(on: monitor.id),
               "a pan without transitions leaves nothing in flight")
         let target = bare.store.activeWorkspaceIndex(for: monitor.id) == 0 ? 1 : 0
@@ -276,7 +277,8 @@ extension SelfTest {
             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         )?.makeImage()
         transitions.snapshots[resident.windowID] = image
-        check(engine.capture.seedSnapshot?(resident.windowID) === image, "the overview's snapshot seed asks the extension")
+        check(engine.pictureSeeds(for: [resident.windowID])[resident.windowID] === image,
+              "the overview's seed asks the transition extension for the window")
     }
 
     /// The kernel ends a transition itself: by the provider's settle, by a newer operation,

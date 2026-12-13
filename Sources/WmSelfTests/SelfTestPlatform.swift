@@ -177,7 +177,7 @@ extension SelfTest {
 
         engine.setOverview(open: true, monitorID: a.id)
         for (monitor, id) in [(a, windows.presented), (b, windows.sidebar)] {
-            let slot = engine.capture.slotPixelSizes[id]
+            let slot = Self.scriptedPictures(of: engine).want?.cards[id]?.slot
             let drawn = drawnRect(id, on: monitor)
             check(
                 slot != nil && drawn != nil,
@@ -199,21 +199,18 @@ extension SelfTest {
     }
 
     mutating func overviewSeedsSnapshotsAtOpen() {
-        let manager = CaptureManager(activeIntervalMs: 33, idleIntervalMs: 2000)
+        let pictures = DarwinPictures()
         let id = WindowId(991_082)
-        manager.wanted = [id]
-        manager.slotPixelSizes = [id: CaptureManager.Size(width: 120, height: 80)]
-        manager.seedSnapshot = { requested in
-            requested == id ? Self.plainImage(width: 480, height: 320) : nil
-        }
+        pictures.want(PictureWant(
+            cards: [id: PictureCard(slot: PictureSize(width: 120, height: 80))], order: [id], frameIntervalMs: 33))
         let original = Self.plainImage(width: 480, height: 320)
-        let downscaled = CaptureManager.downscale(original, toWidth: 120, height: 80)
+        let downscaled = DarwinPictures.downscale(original, toWidth: 120, height: 80)
         check(downscaled.width == 120 && downscaled.height == 80,
               "snapshot seeding downscales to the slot size")
-        manager.installSeededSnapshots([(id, downscaled)])
-        check(manager.capture(for: id)?.image()?.width == 120,
+        pictures.installSeededSnapshots([(id, downscaled)])
+        check(pictures.picture(id)?.image()?.width == 120,
               "a seeded window exposes its thumbnail without a stream")
-        check(manager.firstFrameWindowIDs().contains(id),
+        check(pictures.ready().contains(id),
               "the reveal predicate counts a seeded window as ready")
     }
 
@@ -245,7 +242,7 @@ extension SelfTest {
     mutating func overviewCaptureDrainWaitsForStopAcknowledgement() {
         let activity = DispatchGroup()
         var stops: [() -> Void] = []
-        let capture = CaptureManager.StreamLifetime(activity: activity) { stops.append($0) }
+        let capture = DarwinPictures.StreamLifetime(activity: activity) { stops.append($0) }
 
         capture.retire()
         check(stops.isEmpty, "closing during startup must not stop a stream that has not started")
@@ -259,7 +256,7 @@ extension SelfTest {
         stops.first?()
         check(activity.wait(timeout: .now()) == .success, "the daemon may exit after the stop is acknowledged")
 
-        let failed = CaptureManager.StreamLifetime(activity: activity) { stops.append($0) }
+        let failed = DarwinPictures.StreamLifetime(activity: activity) { stops.append($0) }
         failed.retire()
         failed.didStart(successfully: false)
         check(stops.count == 1 && activity.wait(timeout: .now()) == .success,
@@ -267,9 +264,9 @@ extension SelfTest {
     }
 
     mutating func captureThumbnailBudget() {
-        let large = CaptureManager.outputDimensions(nativeWidth: 3420, nativeHeight: 2224)
+        let large = DarwinPictures.outputDimensions(nativeWidth: 3420, nativeHeight: 2224)
         check(
-            max(large.width, large.height) == CaptureManager.fallbackMaximumPixelDimension,
+            max(large.width, large.height) == DarwinPictures.fallbackMaximumPixelDimension,
             "fallback capture sizing caps the longest pixel dimension"
         )
         check(
@@ -277,13 +274,13 @@ extension SelfTest {
             "fallback capture cap preserves window aspect within pixel rounding"
         )
 
-        let small = CaptureManager.outputDimensions(nativeWidth: 800, nativeHeight: 600)
+        let small = DarwinPictures.outputDimensions(nativeWidth: 800, nativeHeight: 600)
         check(
             small.width == 800 && small.height == 600,
             "fallback capture sizing does not upscale small windows"
         )
 
-        let slotSized = CaptureManager.outputDimensions(
+        let slotSized = DarwinPictures.outputDimensions(
             nativeWidth: 3420,
             nativeHeight: 2224,
             slotWidth: 1346,
@@ -294,7 +291,7 @@ extension SelfTest {
             "slot-provided capture sizing matches the drawn slot exactly"
         )
 
-        let clamped = CaptureManager.outputDimensions(
+        let clamped = DarwinPictures.outputDimensions(
             nativeWidth: 1000,
             nativeHeight: 600,
             slotWidth: 2000,
@@ -305,29 +302,29 @@ extension SelfTest {
             "oversized slots clamp to the native longest side at the slot aspect"
         )
 
-        let invalid = CaptureManager.outputDimensions(
+        let invalid = DarwinPictures.outputDimensions(
             nativeWidth: 3420,
             nativeHeight: 2224,
             slotWidth: 0,
             slotHeight: 0
         )
         check(
-            max(invalid.width, invalid.height) == CaptureManager.fallbackMaximumPixelDimension,
+            max(invalid.width, invalid.height) == DarwinPictures.fallbackMaximumPixelDimension,
             "invalid slot entries fall back to the capped native sizing"
         )
 
         check(
             Engine.captureSlotPixels(for: Box(x: 0, y: 0, width: 673.2, height: 872.9), scale: 2.0)
-                == CaptureManager.Size(width: 1346, height: 1746),
+                == PictureSize(width: 1346, height: 1746),
             "capture slot pixels round the scaled logical box"
         )
         check(
             Engine.captureSlotPixels(for: Box(x: 0, y: 0, width: 0, height: 0), scale: 2.0)
-                == CaptureManager.Size(width: 1, height: 1),
+                == PictureSize(width: 1, height: 1),
             "capture slot pixels floor degenerate boxes at 1 px"
         )
 
-        let cardStream = CaptureManager.streamDimensions(
+        let cardStream = DarwinPictures.streamDimensions(
             nativeWidth: 2992,
             nativeHeight: 1932,
             slotWidth: 640,
@@ -337,7 +334,7 @@ extension SelfTest {
             cardStream.width == 640 && cardStream.height == 400,
             "a stream comes at its card's size, not at the window's"
         )
-        let unsizedStream = CaptureManager.streamDimensions(
+        let unsizedStream = DarwinPictures.streamDimensions(
             nativeWidth: 2992,
             nativeHeight: 1932,
             slotWidth: nil,
@@ -347,7 +344,7 @@ extension SelfTest {
             unsizedStream.width == 2992 && unsizedStream.height == 1932,
             "a card without a slot streams at the window's native resolution"
         )
-        let smallWindowStream = CaptureManager.streamDimensions(
+        let smallWindowStream = DarwinPictures.streamDimensions(
             nativeWidth: 1000,
             nativeHeight: 600,
             slotWidth: 2000,
@@ -357,24 +354,24 @@ extension SelfTest {
             smallWindowStream.width == 1000 && smallWindowStream.height == 750,
             "a stream never upscales a window smaller than its card"
         )
-        let cappedStream = CaptureManager.streamDimensions(
+        let cappedStream = DarwinPictures.streamDimensions(
             nativeWidth: 6016,
             nativeHeight: 3384,
             slotWidth: 8000,
             slotHeight: 6000
         )
         check(
-            max(cappedStream.width, cappedStream.height) == CaptureManager.maximumStreamDimension,
+            max(cappedStream.width, cappedStream.height) == DarwinPictures.maximumStreamDimension,
             "stream sizing caps a card larger than the cap on the longest side"
         )
-        let cappedNative = CaptureManager.streamDimensions(
+        let cappedNative = DarwinPictures.streamDimensions(
             nativeWidth: 6016,
             nativeHeight: 3384,
             slotWidth: nil,
             slotHeight: nil
         )
         check(
-            max(cappedNative.width, cappedNative.height) == CaptureManager.maximumStreamDimension,
+            max(cappedNative.width, cappedNative.height) == DarwinPictures.maximumStreamDimension,
             "stream sizing caps pathological native sizes on the longest side"
         )
     }
@@ -415,7 +412,7 @@ extension SelfTest {
             return Array(data[at..<(at + 4)])
         }
 
-        let card = CaptureManager.WindowCapture(
+        let card = DarwinPictures.WindowCapture(
             windowID: 77, pixelWidth: 4, pixelHeight: 2, streamWidth: 4, streamHeight: 2
         )
         check(card.withImage { $0.width } == nil, "a card without a frame has no image")
@@ -444,7 +441,7 @@ extension SelfTest {
 
     mutating func captureStreamOrder() {
         check(
-            CaptureManager.streamOrder(
+            DarwinPictures.streamOrder(
                 startOrder: [5, 3, 5],
                 wanted: [3, 5, 9],
                 areas: [5: 60, 3: 50, 9: 100]
@@ -452,7 +449,7 @@ extension SelfTest {
             "prioritized windows keep their order and duplicates are dropped"
         )
         check(
-            CaptureManager.streamOrder(
+            DarwinPictures.streamOrder(
                 startOrder: [],
                 wanted: [1, 2, 3],
                 areas: [1: 10, 2: 30, 3: 20]
@@ -460,7 +457,7 @@ extension SelfTest {
             "the remaining windows start largest first"
         )
         check(
-            CaptureManager.streamOrder(
+            DarwinPictures.streamOrder(
                 startOrder: [],
                 wanted: [7, 4, 6, 8],
                 areas: [7: 10, 8: 10]
@@ -468,7 +465,7 @@ extension SelfTest {
             "ties and windows without a slot size fall back to ascending id"
         )
         check(
-            CaptureManager.streamOrder(
+            DarwinPictures.streamOrder(
                 startOrder: [5, 99],
                 wanted: [5],
                 areas: [:]
@@ -476,7 +473,7 @@ extension SelfTest {
             "windows that are not wanted are dropped"
         )
         let wanted: Set<WindowId> = [1, 2, 3, 4]
-        let ordered = CaptureManager.streamOrder(
+        let ordered = DarwinPictures.streamOrder(
             startOrder: [4, 1],
             wanted: wanted,
             areas: [1: 50, 2: 80, 3: 20]
@@ -488,43 +485,50 @@ extension SelfTest {
     }
 
     mutating func captureImageRequestSize() {
-        let slot = CaptureManager.Size(width: 436, height: 260)
+        let slot = PictureSize(width: 436, height: 260)
         check(
-            CaptureManager.imageRequestSize(slot: slot) == slot,
+            DarwinPictures.imageRequestSize(slot: slot) == slot,
             "an image requested before the streams stores at the card's slot size"
         )
         check(
-            CaptureManager.imageRequestSize(slot: nil)
-                == CaptureManager.Size(width: 160, height: 200),
+            DarwinPictures.imageRequestSize(slot: nil)
+                == PictureSize(width: 160, height: 200),
             "a card without a slot size stores its image at a plain default"
         )
     }
 
     mutating func captureRefusedImageIsReportedOnce() {
-        let manager = CaptureManager(activeIntervalMs: 33, idleIntervalMs: 2000)
+        final class Arrivals: PictureArrivals {
+            var arrived: [WindowId] = []
+            var refused: [WindowId] = []
+            func pictureArrived(_ id: WindowId) { arrived.append(id) }
+            func pictureRefused(_ id: WindowId) { refused.append(id) }
+        }
+        let pictures = DarwinPictures()
         let refused = WindowId(991_083)
         let imaged = WindowId(991_084)
-        var arrivals: [WindowId] = []
-        var refusals = 0
-        manager.onFrameArrival = { arrivals.append($0) }
-        manager.onImageRefused = { refusals += 1 }
-        manager.wanted = [refused, imaged]
-        manager.requestFirstImages()
-        manager.noteFirstImage(refused, nil)
-        check(manager.imageRefused == [refused] && refusals == 1,
-              "a refused first image is reported once for its open")
-        manager.noteFirstImage(refused, nil)
-        check(refusals == 1, "a second refusal of the same card is not news")
-        manager.noteFirstImage(imaged, Self.plainImage(width: 120, height: 80))
-        check(manager.firstFrameWindowIDs() == [imaged] && manager.imageRefused == [refused],
-              "an image that lands makes its card ready and leaves the refused card refused")
-        manager.capture(for: refused)?.store(Self.plainImage(width: 120, height: 80))
-        manager.imageArrived(refused)
-        check(manager.imageRefused.isEmpty && arrivals == [imaged, refused],
+        let log = Arrivals()
+        pictures.arrivals = log
+        let cards = [refused: PictureCard(), imaged: PictureCard()]
+        let open = PictureWant(cards: cards, order: [refused, imaged], frameIntervalMs: 33, stage: .open(seeds: [:]))
+        pictures.want(open)
+        pictures.noteFirstImage(refused, nil)
+        check(log.refused == [refused], "a refused first image is reported once for its open")
+        pictures.noteFirstImage(refused, nil)
+        check(log.refused == [refused], "a second refusal of the same card is not news")
+        pictures.want(open)
+        pictures.noteFirstImage(refused, nil)
+        check(log.refused == [refused], "an open asked again keeps the open's refusals")
+        pictures.noteFirstImage(imaged, Self.plainImage(width: 120, height: 80))
+        check(pictures.ready() == [imaged], "an image that lands makes its card ready")
+        (pictures.picture(refused) as? DarwinPictures.WindowCapture)?.store(Self.plainImage(width: 120, height: 80))
+        pictures.imageArrived(refused)
+        check(log.arrived == [imaged, refused],
               "a stream frame for a refused card puts it back in play")
-        manager.noteFirstImage(refused, nil)
-        check(manager.imageRefused.isEmpty, "a card that holds an image is never refused")
-
+        pictures.noteFirstImage(refused, nil)
+        check(log.refused == [refused], "a card that holds an image is never refused")
+        pictures.want(PictureWant(cards: [:], order: [], frameIntervalMs: 33, stage: .closed))
+        check(pictures.picture(imaged) == nil && pictures.status().isEmpty, "a close lets every picture go")
     }
 
     mutating func bezierPort() {

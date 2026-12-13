@@ -77,7 +77,8 @@ package final class DaemonDelegate: NSObject, NSApplicationDelegate {
         load: ConfigLoad,
         configPath: String,
         plugins installed: [(name: String, daemon: (any WmPlugin.Type)?, bar: (any BarPlugin.Type)?)] = [],
-        ports: KernelPorts = KernelPorts(platform: DarwinPlatform(), writer: DarwinWindowWriter()),
+        ports: KernelPorts = KernelPorts(
+            platform: DarwinPlatform(), writer: DarwinWindowWriter(), pictures: DarwinPictures()),
         monitors: [MonitorInfo]? = nil
     ) {
         let config = load.config
@@ -180,7 +181,7 @@ package final class DaemonDelegate: NSObject, NSApplicationDelegate {
             engine.shutdownRestore()
             engine.waitForWrites()
         }
-        engine.capture.drainForShutdown { drained in
+        engine.pictures.drain { drained in
             Trace.log(drained ? "overview capture drained before exit" : "overview capture drain timed out")
             finish()
         }

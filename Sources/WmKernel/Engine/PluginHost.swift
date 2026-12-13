@@ -249,8 +249,7 @@ package final class PluginHostHandle: PluginHost {
     }
 
     package func desktopImage(for screen: NSScreen) -> CGImage? {
-        guard let request = engine.wallpaperCache.request(for: screen) else { return nil }
-        return engine.wallpaperCache.image(for: request)
+        engine.pictures.wallpaper(for: screen)
     }
 
     /// One observation per plugin: a new one ends the previous.

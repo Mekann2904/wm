@@ -133,9 +133,9 @@ public final class OverviewKernelFixture {
         engine.shutdownRestore()
     }
 
-    /// A frame of `id`'s capture arrived at the kernel's capture manager.
+    /// A frame of `id`'s capture arrived at the kernel's pictures.
     public func captureFrameArrives(_ id: WindowId) {
-        engine.capture.onFrameArrival?(id)
+        SelfTest.scriptedPictures(of: engine).frameArrives(id)
     }
 
     /// Gives this kernel the input controller the daemon installs: a plugin can claim the

@@ -5,7 +5,7 @@ import WmCore
 
 /// The app the user must trust for the daemon's permissions, and the answers the daemon gives
 /// `PermissionBroker` on its machine: the host in its lines and in Finder beside the pane, the
-/// AX trust check and the screen-recording request of the capture manager.
+/// AX trust check and the screen-recording request the daemon's permission answers make.
 package enum PermissionHost {
     package struct Host: Equatable {
         package let path: String
@@ -33,7 +33,7 @@ package enum PermissionHost {
     static func granted(_ permission: PermissionBroker.Permission) -> Bool {
         switch permission {
         case .accessibility: AXKernel.isTrusted()
-        case .screenRecording: CaptureManager.authorized
+        case .screenRecording: DarwinPictures.authorized
         }
     }
 
@@ -55,7 +55,7 @@ package enum PermissionHost {
     static func install() {
         PermissionBroker.check = granted
         PermissionBroker.ask = { permission in
-            permission == .screenRecording ? CaptureManager.requestAuthorization() : granted(permission)
+            permission == .screenRecording ? DarwinPictures.requestAuthorization() : granted(permission)
         }
         PermissionBroker.describe = line
         PermissionBroker.revealHostApp = reveal

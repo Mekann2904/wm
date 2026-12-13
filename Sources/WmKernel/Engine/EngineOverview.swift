@@ -234,11 +234,15 @@ extension Engine {
 
     public func setOverview(open: Bool, monitorID: MonitorId?) {
         defer { commit(at: .command) }
+        let wasPresenting = overviewOpenMonitorID != nil
         overviewOpenMonitorID = open ? (monitorID ?? store.monitors.first?.id) : nil
         if open {
-            updateCaptureSlotSizes()
+            if !wasPresenting { refusedPictures.removeAll() }
+            let demand = pictureDemand()
+            askPictures(demand, slots: captureSlots(), stage: .open(seeds: pictureSeeds(for: demand.wanted)))
+        } else {
+            closePictures()
         }
-        capture.setOverview(open: open)
     }
 
     public func overviewOpen(on monitor: MonitorId) -> Bool {
@@ -417,7 +421,7 @@ extension Engine {
 
         // Each screen-capture preflight is a privacy daemon round trip of about a
         // millisecond; the status used to make three per reply.
-        let captureAuthorized = CaptureManager.authorizedRecently
+        let captureAuthorized = pictures.authorization()
         let accessibilityGranted = PermissionHost.granted(.accessibility)
         let status = Status(
             executablePath: Bundle.main.executableURL?.resolvingSymlinksInPath().path ?? CommandLine.arguments[0],
@@ -433,7 +437,7 @@ extension Engine {
             overview: OverviewStatus(
                 openMs: overviewStatusOpenMs(),
                 reveal: overlay?.lastReveal,
-                captures: capture.overviewCaptures()
+                captures: pictures.status()
             ),
             delivery: deliveryStatus(),
             panel: region.regionStatus.map { region in
@@ -476,7 +480,7 @@ extension Engine {
 public struct OverviewStatus: Codable {
     public var openMs: Double?
     public var reveal: OverviewReveal?
-    public var captures: [CaptureStatus]
+    public var captures: [PictureStatus]
 }
 
 extension Engine: OverviewSource {
@@ -503,19 +507,31 @@ extension Engine: OverviewSource {
         }
     }
 
-    package var captureWanted: Set<WindowId> { capture.wanted }
+    package var captureWanted: Set<WindowId> { wantedPictures }
 
-    package var captureRefused: Set<WindowId> { capture.imageRefused }
+    package var captureRefused: Set<WindowId> { refusedPictures }
 
     package func captureReady() -> Set<WindowId> {
-        capture.firstFrameWindowIDs()
+        pictures.ready()
     }
 
     package func capture(of id: WindowId) -> (any OverviewCapture)? {
-        capture.capture(for: id)
+        pictures.picture(id)
     }
 
     package func switchToWorkspace(id: Int, monitorID: MonitorId?) {
         switchToWorkspace(target: .id(id), monitorID: monitorID)
+    }
+}
+
+extension Engine: PictureArrivals {
+    package func pictureArrived(_ id: WindowId) {
+        refusedPictures.remove(id)
+        askOverlay { $0.captureFrameArrived(id: id) }
+    }
+
+    package func pictureRefused(_ id: WindowId) {
+        refusedPictures.insert(id)
+        askOverlay { $0.captureImageRefused() }
     }
 }

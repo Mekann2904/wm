@@ -96,6 +96,8 @@ public struct SelfTest {
         test.overviewCaptureDrainWaitsForStopAcknowledgement()
         test.spaceSnapshotMemoRules()
         test.overviewSeedsSnapshotsAtOpen()
+        test.picturesAskThePort()
+        test.picturesCloseOnReload()
         test.overviewCaptureBuffersMatchDrawnRects()
         test.overviewTallSidebarCaptureBuffersMatchDrawnRects()
         test.overviewRetinaCaptureBuffersMatchDrawnRects()

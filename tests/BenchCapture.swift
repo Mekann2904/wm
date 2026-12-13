@@ -88,7 +88,7 @@ enum BenchCapture {
         if mode == "fixture" {
             return fixture(settings, screen: screen)
         }
-        guard CaptureManager.authorized else {
+        guard DarwinPictures.authorized else {
             FileHandle.standardError.write(
                 Data("wm-diagnostics: --bench-capture needs the screen recording grant; run it through tools/launch-trusted.sh\n".utf8)
             )
@@ -179,19 +179,21 @@ enum BenchCapture {
             return 1
         }
 
-        let manager = CaptureManager(activeIntervalMs: settings.activeMs, idleIntervalMs: settings.idleMs)
+        let pictures = DarwinPictures()
         let lock = NSLock()
         var frames = 0
-        manager.onFrameArrival = { _ in
+        let counter = FrameCounter()
+        counter.onFrame = { _ in
             lock.lock()
             frames += 1
             lock.unlock()
         }
+        pictures.arrivals = counter
+        var cards: [WindowId: PictureCard] = [:]
         for id in ids {
-            manager.slotPixelSizes[id] = .init(width: settings.slot.width, height: settings.slot.height)
-            manager.nativeSizes[id] = .init(width: settings.native.width, height: settings.native.height)
-            manager.wanted.insert(id)
-            manager.startOrder.append(id)
+            cards[id] = PictureCard(
+                slot: PictureSize(width: settings.slot.width, height: settings.slot.height),
+                native: PictureSize(width: settings.native.width, height: settings.native.height))
         }
 
         func sample(_ name: String, since open: CFAbsoluteTime) {
@@ -208,7 +210,7 @@ enum BenchCapture {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
             let open = CFAbsoluteTimeGetCurrent()
             sample("windows", since: open)
-            manager.setOverview(open: true)
+            pictures.want(PictureWant(cards: cards, order: ids, frameIntervalMs: settings.activeMs, stage: .open(seeds: [:])))
             var at = 0.25
             while at < settings.hold - 0.1 {
                 DispatchQueue.main.asyncAfter(deadline: .now() + at) {
@@ -218,8 +220,9 @@ enum BenchCapture {
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + settings.hold) {
                 sample("open-end", since: open)
-                let statuses = manager.overviewCaptures()
-                manager.setOverview(open: false)
+                let statuses = pictures.status()
+                pictures.want(
+                    PictureWant(cards: cards, order: ids, frameIntervalMs: settings.activeMs, stage: .closed))
                 sample("closed", since: open)
                 let delivered = statuses.reduce(0) { $0 + $1.frames }
                 let firsts = statuses.compactMap(\.firstFrameMs)
@@ -245,4 +248,15 @@ enum BenchCapture {
         NSApplication.shared.run()
         return 0
     }
+}
+
+/// Counts the frames the picture port says arrived.
+private final class FrameCounter: PictureArrivals {
+    var onFrame: ((WindowId) -> Void)?
+
+    func pictureArrived(_ id: WindowId) {
+        onFrame?(id)
+    }
+
+    func pictureRefused(_ id: WindowId) {}
 }

@@ -232,8 +232,8 @@ extension SelfTest {
             "the trailing read leaves no title read outstanding"
         )
         check(
-            engine.capture.wanted.isEmpty,
-            "a title change requests no thumbnail recapture"
+            engine.captureWanted.isEmpty && Self.scriptedPictures(of: engine).wants == 0,
+            "a title change with the overview closed asks the pictures nothing"
         )
         check(
             engine.regionHolds(id),

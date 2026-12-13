@@ -89,12 +89,12 @@ extension SelfTest {
                                windowList: @escaping (Set<WindowId>) -> [CGWindowSnapshot]?
                                    = Self.fixtureWindowList,
                                deadlines: DeadlineScheduler = .never,
-                               wallpaperCache: WallpaperCache = WallpaperCache()) -> Engine {
+                               pictures: any PicturePort = ScriptedPictures()) -> Engine {
         let platform = ScriptedPlatform()
         platform.monitorList = monitors ?? [isolatedDisplay(901, x: 100_000)]
         let engine = Engine(
-            ports: KernelPorts(platform: platform, writer: ScriptedWriter()), config: config, clock: clock, uptime: uptime,
-            deadlines: deadlines, wallpaperCache: wallpaperCache
+            ports: KernelPorts(platform: platform, writer: ScriptedWriter(), pictures: pictures), config: config,
+            clock: clock, uptime: uptime, deadlines: deadlines
         )
         platform.listKnownWindows(of: engine, through: windowList)
         if config.animationDurationMs > 0 {
@@ -113,7 +113,9 @@ extension SelfTest {
         platform.monitorList = monitors ?? [isolatedDisplay(901, x: 100_000)]
         let delegate = DaemonDelegate(
             load: load, configPath: configPath, plugins: plugins,
-            ports: KernelPorts(platform: platform, writer: ScriptedWriter()), monitors: platform.monitorList)
+            ports: KernelPorts(
+                platform: platform, writer: ScriptedWriter(), pictures: ScriptedPictures()),
+            monitors: platform.monitorList)
         platform.listKnownWindows(of: delegate.engine, through: fixtureWindowList)
         return delegate
     }

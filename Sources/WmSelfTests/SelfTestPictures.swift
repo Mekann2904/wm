@@ -1,0 +1,143 @@
+import AppKit
+import CoreGraphics
+import Foundation
+import WmCore
+import WmKernel
+
+extension SelfTest {
+    /// One display with a tiled column, a floating window and a transition extension holding a
+    /// picture of the first window.
+    private static func picturesEngine() -> (
+        engine: Engine, monitor: MonitorInfo, first: WindowRecord, second: WindowRecord, floating: WindowRecord
+    ) {
+        let monitor = Self.isolatedDisplay(939, x: 109_000)
+        var config = Config()
+        config.captureFrameIntervalMs = 50
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        SelfTest.scriptedWriter(of: engine).write = { _, _, _ in true }
+        engine.activeSpaceID = 9
+        engine.spaceOfDisplay = [monitor.id: 9]
+        let first = Self.isolatedRecord(999_801, on: monitor, space: 9)
+        let second = Self.isolatedRecord(999_802, on: monitor, space: 9)
+        let floating = Self.isolatedRecord(999_803, on: monitor, space: 9)
+        for record in [first, second, floating] {
+            record.offScreen = false
+            engine.catalog.register(record)
+        }
+        engine.store.activeWorkspace(for: monitor.id)!.state = WorkspaceState(
+            columns: [[first.windowID, second.windowID]], focused: first.windowID)
+        engine.store.activeWorkspace(for: monitor.id)!.floating[floating.windowID] = floating.frame
+        floating.tilingMode = .userFloating
+        engine.focusedWindowID = first.windowID
+        let transitions = ScriptedTransitions()
+        engine.transitionExtension = transitions
+        transitions.snapshots[first.windowID] = Self.plainImage(width: 480, height: 320)
+        return (engine, monitor, first, second, floating)
+    }
+
+    private static func statusField(_ engine: Engine, _ key: String) -> Any? {
+        guard let data = engine.statusJSON().data(using: .utf8),
+              let status = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return nil }
+        return status[key]
+    }
+
+    /// The kernel asks the pictures for what it wants and hears what the machine delivers; nothing
+    /// else is said between them.
+    mutating func picturesAskThePort() {
+        let (engine, monitor, first, second, floating) = Self.picturesEngine()
+        let pictures = Self.scriptedPictures(of: engine)
+        check(pictures.wants == 0, "a closed kernel asks the pictures nothing")
+
+        let outlet = RecordingOutlet()
+        _ = engine.serving("recorder") { engine.claim(overview: outlet) }
+        outlet.isOpen = true
+        engine.setOverview(open: true, monitorID: monitor.id)
+        check(pictures.opens.count == 1, "an open is one ask")
+        if let seeds = pictures.opens.first {
+            check(seeds.count == 1 && seeds[first.windowID] != nil,
+                  "the open carries the transition extension's picture of each wanted window as its seed")
+        }
+        let wanted: Set<WindowId> = [first.windowID, second.windowID, floating.windowID]
+        check(!pictures.asked.isEmpty && pictures.asked.allSatisfy { Set($0.cards.keys) == wanted },
+              "every want names each window the layout holds, tiled or floating (\(pictures.asked.map { Set($0.cards.keys) }))")
+        let presented = pictures.asked.last
+        check(presented?.order == [first.windowID, second.windowID],
+              "the presented workspace's windows start first (\(presented?.order ?? []))")
+        check(presented?.cards[first.windowID]?.native
+              == PictureSize(width: Int(first.frame.width.rounded()), height: Int(first.frame.height.rounded())),
+              "a card carries its window's own size")
+        check(presented?.cards[first.windowID]?.slot?.width ?? 0 > 0, "a card carries the slot the overview draws it in")
+        check(presented?.frameIntervalMs == engine.config.captureFrameIntervalMs, "the want carries the stream cadence")
+        check(engine.captureWanted == wanted, "the kernel keeps the set it wants")
+        check(pictures.asked.first?.stage != nil && pictures.asked.dropFirst().allSatisfy { $0.stage == nil },
+              "only the open carries a stage: what follows it applies cards and nothing else")
+
+        let image = Self.plainImage(width: 40, height: 30)
+        pictures.frameArrives(first.windowID, image)
+        check(engine.captureReady() == [first.windowID] && engine.capture(of: first.windowID)?.image() === image,
+              "a frame that arrives makes its card ready and readable")
+        check(outlet.asks.frames == [first.windowID], "the kernel tells its overview a frame arrived")
+        pictures.pictureWasRefused(second.windowID)
+        check(engine.captureRefused == [second.windowID] && outlet.asks.refusals == 1,
+              "a refused first picture is the kernel's to report")
+        pictures.frameArrives(second.windowID, image)
+        check(engine.captureRefused.isEmpty && outlet.asks.frames == [first.windowID, second.windowID],
+              "a frame that arrives takes the card out of the refused set")
+        pictures.pictureWasRefused(floating.windowID)
+        let opens = pictures.opens.count
+        engine.setOverview(open: true, monitorID: monitor.id)
+        check(pictures.opens.count == opens && engine.captureRefused == [floating.windowID],
+              "an open asked again changes nothing: no new open, the refusals kept")
+
+        if let screen = NSScreen.screens.first {
+            let host = PluginHostHandle(engine: engine, owner: "recorder")
+            check(host.desktopImage(for: screen) == nil, "a plugin gets no picture of a screen until the machine has one")
+            pictures.wallpaper = { _ in image }
+            check(host.desktopImage(for: screen) === image, "a plugin's picture of a screen comes through the pictures")
+        }
+
+        pictures.authorized = true
+        pictures.reported = [PictureStatus(id: first.windowID, frames: 3, firstFrameMs: 12)]
+        let captures = (Self.statusField(engine, "overview") as? [String: Any])?["captures"] as? [[String: Any]]
+        check(Self.statusField(engine, "screenCaptureAuthorized") as? Bool == true
+              && captures?.count == 1 && (captures?.first?["frames"] as? Int) == 3,
+              "a status reply reads the pictures' authorization and how the open's cards went")
+        pictures.authorized = false
+        pictures.reported = []
+
+        let before = pictures.asked.count
+        engine.relayoutAll(animated: false)
+        let relaid = pictures.asked.dropFirst(before).filter { $0.stage == nil }
+        check(!relaid.isEmpty && relaid.allSatisfy { $0.cards[first.windowID]?.slot != nil },
+              "a relayout while presenting asks again, with the slots it draws (\(relaid.count))")
+        check(pictures.opens.count == 1 && pictures.closes == 0, "a relayout while presenting opens and closes nothing")
+        pictures.drained = false
+        var answered: Bool?
+        engine.pictures.drain { answered = $0 }
+        check(pictures.drains == 1 && pictures.closes == 1 && answered == false,
+              "a drain closes the pictures and answers what the machine said")
+        check(engine.capture(of: first.windowID) == nil && engine.captureReady().isEmpty,
+              "a closed overview holds no picture")
+        let closed = (Self.statusField(engine, "overview") as? [String: Any])?["captures"] as? [[String: Any]]
+        check(closed?.isEmpty == true, "a status reply after a close reports no card")
+        _ = engine.serving("recorder") { engine.release(overview: outlet) }
+    }
+
+    /// A reload while the overview presents closes the pictures; a reload while they are closed
+    /// asks nothing but the close.
+    mutating func picturesCloseOnReload() {
+        let (engine, monitor, first, _, _) = Self.picturesEngine()
+        let pictures = Self.scriptedPictures(of: engine)
+        engine.setOverview(open: true, monitorID: monitor.id)
+        check(pictures.opens.count == 1, "the overview opened")
+        engine.reloadConfig(engine.config)
+        check(pictures.closes == 1 && engine.capture(of: first.windowID) == nil, "a reload closes the pictures")
+        let asked = pictures.asked.count
+        engine.reloadConfig(engine.config)
+        check(pictures.closes == 1 && pictures.asked.count == asked + 1,
+              "a reload while closed asks the pictures only to stay closed")
+        engine.setOverview(open: false, monitorID: nil)
+        check(pictures.closes == 1, "a close of closed pictures changes nothing")
+    }
+}

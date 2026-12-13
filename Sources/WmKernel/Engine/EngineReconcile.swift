@@ -413,7 +413,16 @@ extension Engine {
         }
     }
 
-    func refreshCaptureWanted() {
+    /// What the kernel wants pictures of: the windows, the order their cards start in and each
+    /// window's own size.
+    package struct PictureDemand {
+        package var wanted: Set<WindowId>
+        package var ordered: [WindowId]
+        package var natives: [WindowId: PictureSize]
+    }
+
+    /// The demand, read from the store and the catalog.
+    func pictureDemand() -> PictureDemand {
         var wanted = Set<WindowId>()
         var ordered: [WindowId] = []
         for monitor in store.monitors {
@@ -425,30 +434,58 @@ extension Engine {
             }
         }
         wanted.formUnion(floatingPlacements().keys)
-        let changed = wanted != lastWanted
-        if changed { lastWanted = wanted }
-        var natives: [WindowId: CaptureManager.Size] = [:]
+        var natives: [WindowId: PictureSize] = [:]
         for id in wanted {
             if let record = catalog.records[id] {
-                natives[id] = CaptureManager.Size(
+                natives[id] = PictureSize(
                     width: Int(record.frame.width.rounded()),
                     height: Int(record.frame.height.rounded())
                 )
             }
         }
-        capture.wanted = wanted
-        capture.startOrder = ordered
-        capture.nativeSizes = natives
-        if overlay?.isOpen == true {
-            updateCaptureSlotSizes()
-        }
-        if changed || overlay?.isOpen == true {
-            capture.refresh()
-        }
+        return PictureDemand(wanted: wanted, ordered: ordered, natives: natives)
     }
 
-    func updateCaptureSlotSizes() {
-        var sizes: [WindowId: CaptureManager.Size] = [:]
+    /// Sends the kernel's whole want of the pictures in one value and keeps it: the windows the
+    /// kernel wants are the last want's. The open's want carries the cards, so the machine never
+    /// waits for an order the kernel forgot to send.
+    func askPictures(_ demand: PictureDemand, slots: [WindowId: PictureSize], stage: PictureStage? = nil) {
+        wantedPictures = demand.wanted
+        pictures.want(pictureWant(demand, slots: slots, stage: stage))
+    }
+
+    /// A relayout while the overview presents asks again; a closed overview asks nothing.
+    func refreshCaptureWanted() {
+        guard overlay?.isOpen == true else { return }
+        askPictures(pictureDemand(), slots: captureSlots())
+    }
+
+    func pictureWant(_ demand: PictureDemand, slots: [WindowId: PictureSize], stage: PictureStage? = nil) -> PictureWant {
+        var cards: [WindowId: PictureCard] = [:]
+        for id in demand.wanted {
+            cards[id] = PictureCard(slot: slots[id], native: demand.natives[id])
+        }
+        return PictureWant(
+            cards: cards, order: demand.ordered, frameIntervalMs: config.captureFrameIntervalMs, stage: stage)
+    }
+
+    /// The pictures the transition extension already holds of `wanted`: what their cards start from.
+    package func pictureSeeds(for wanted: Set<WindowId>) -> [WindowId: CGImage] {
+        var seeds: [WindowId: CGImage] = [:]
+        guard let transitions = transitionExtension else { return seeds }
+        for id in wanted {
+            if let image = transitions.snapshot(of: id) { seeds[id] = image }
+        }
+        return seeds
+    }
+
+    func closePictures() {
+        askPictures(PictureDemand(wanted: [], ordered: [], natives: [:]), slots: [:], stage: .closed)
+    }
+
+    /// The pixel box of every card the overview draws, by window; empty where it draws none.
+    func captureSlots() -> [WindowId: PictureSize] {
+        var sizes: [WindowId: PictureSize] = [:]
         let presented = overviewOpenMonitorID
         let sidebar = presented.flatMap { id -> OverviewModel.SidebarLayout? in
             store.monitor(with: id).map { monitor in
@@ -485,16 +522,14 @@ extension Engine {
             guard scale > 0 else { continue }
             for workspace in snapshot.workspaces {
                 for (id, box) in workspace.tiledBoxes {
-                    let pixels = Engine.captureSlotPixels(for: box, scale: scale)
-                sizes[id] = CaptureManager.Size(width: pixels.width, height: pixels.height)
+                    sizes[id] = Engine.captureSlotPixels(for: box, scale: scale)
                 }
                 for (id, box) in workspace.floatingBoxes {
-                    let pixels = Engine.captureSlotPixels(for: box, scale: scale)
-                sizes[id] = CaptureManager.Size(width: pixels.width, height: pixels.height)
+                    sizes[id] = Engine.captureSlotPixels(for: box, scale: scale)
                 }
             }
         }
-        capture.slotPixelSizes = sizes
+        return sizes
     }
 }
 

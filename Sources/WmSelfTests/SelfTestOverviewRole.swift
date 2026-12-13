@@ -170,7 +170,7 @@ extension SelfTest {
             engine.switchToWorkspace(target: .next, monitorID: monitor.id)
             engine.reloadConfig(engine.config)
             engine.shutdownRestore()
-            engine.capture.onFrameArrival?(1)
+            Self.scriptedPictures(of: engine).frameArrives(1)
             check(engine.overlay == nil, "no outlet: every kernel ask went to nobody")
         }
 
@@ -202,10 +202,10 @@ extension SelfTest {
         check(outlet.asks.contextChanges == [monitor.id], "a context rebuild reaches the outlet")
         engine.reloadConfig(engine.config)
         check(outlet.asks.refreshes == 0 && outlet.asks.closes == [false], "a reload closes the overview")
-        engine.capture.onFrameArrival?(second)
-        engine.capture.onImageRefused?()
+        Self.scriptedPictures(of: engine).frameArrives(second)
+        Self.scriptedPictures(of: engine).pictureWasRefused(second)
         check(outlet.asks.frames == [second] && outlet.asks.refusals == 1,
-              "the capture manager's callbacks reach the outlet")
+              "a frame and a refusal reach the outlet, past a close")
         engine.switchToWorkspace(target: .previous, monitorID: monitor.id)
         check(outlet.asks.workspaceChanges == [monitor.id, monitor.id], "the switch back reaches the outlet")
         engine.windowDestroyedNow(second)

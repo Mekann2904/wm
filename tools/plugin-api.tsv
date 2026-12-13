@@ -768,7 +768,7 @@ WmKernel	WmKernel/Bar	package	func	BarMain.run	public static func run(configPath
 WmKernel	WmKernel/Daemon	cli	type	App	public enum App
 WmKernel	WmKernel/Daemon	cli	func	App.runDaemon	public static func runDaemon(configPath: String, lockPath: String, plugins: PluginTable)
 WmKernel	WmKernel/Engine	package	type	OverviewStatus	public struct OverviewStatus: Codable
-WmKernel	WmKernel/Engine	package	var	OverviewStatus.captures	public var captures: [CaptureStatus]
+WmKernel	WmKernel/Engine	package	var	OverviewStatus.captures	public var captures: [PictureStatus]
 WmKernel	WmKernel/Engine	package	var	OverviewStatus.openMs	public var openMs: Double?
 WmKernel	WmKernel/Engine	package	var	OverviewStatus.reveal	public var reveal: OverviewReveal?
 WmKernel	WmKernel/Model	package	type	PresencePolicy	public enum PresencePolicy
@@ -777,6 +777,10 @@ WmKernel	WmKernel/Model	package	let	PresencePolicy.Verdict.allowsRemoval	public 
 WmKernel	WmKernel/Model	package	init	PresencePolicy.Verdict.init	public init(allowsRemoval: Bool, streak: Int)
 WmKernel	WmKernel/Model	package	let	PresencePolicy.Verdict.streak	public let streak: Int
 WmKernel	WmKernel/Model	package	func	PresencePolicy.verdict	public static func verdict(missing: Int, total: Int, sessionUnavailable: Bool, streak: Int) -> Verdict
+WmKernel	WmKernel/Port	package	type	PictureStatus	public struct PictureStatus: Codable
+WmKernel	WmKernel/Port	package	var	PictureStatus.firstFrameMs	public var firstFrameMs: Double?
+WmKernel	WmKernel/Port	package	var	PictureStatus.frames	public var frames: Int
+WmKernel	WmKernel/Port	package	var	PictureStatus.id	public var id: WindowId
 WmKernel	WmKernel/Port	package	type	WriteAttribute	public enum WriteAttribute
 WmKernel	WmKernel/Spaces	package	func	Workspace.audit	public func audit(_ policy: LayoutPolicy = LayoutPolicy()) -> AuditReport
 WmKernel	WmKernel/Spaces	package	type	WorkspaceStore	public final class WorkspaceStore
@@ -809,21 +813,6 @@ WmKernel	WmKernel/Support	package	var	Ipc.socketPath	public static var socketPat
 WmKernel	WmKernel/Windows	package	let	AXKernel.queue	public static let queue = DispatchQueue(label: "wm.ax-coordination")
 WmKernel	WmKernel/Windows	package	func	AXKernel.windowCornerRadius	public static func windowCornerRadius(_ id: WindowId) -> Double?
 WmKernel	WmKernel/Windows	package	func	AXKernel.windowList	public static func windowList() -> [CGWindowSnapshot]?
-WmKernel	WmKernel/Windows	package	type	CaptureManager	public final class CaptureManager
-WmKernel	WmKernel/Windows	package	type	CaptureManager.WindowCapture	public final class WindowCapture: OverviewCapture
-WmKernel	WmKernel/Windows	package	func	CaptureManager.WindowCapture.image	public func image() -> CGImage?
-WmKernel	WmKernel/Windows	package	func	CaptureManager.WindowCapture.withImage	@discardableResult public func withImage<T>(_ body: (CGImage) -> T) -> T?
-WmKernel	WmKernel/Windows	package	var	CaptureManager.authorized	public static var authorized: Bool
-WmKernel	WmKernel/Windows	package	func	CaptureManager.capture	public func capture(for id: WindowId) -> WindowCapture?
-WmKernel	WmKernel/Windows	package	init	CaptureManager.init	public init(activeIntervalMs: Double, idleIntervalMs: Double)
-WmKernel	WmKernel/Windows	package	var	CaptureManager.onFrameArrival	public var onFrameArrival: ((WindowId) -> Void)?
-WmKernel	WmKernel/Windows	package	func	CaptureManager.refresh	public func refresh()
-WmKernel	WmKernel/Windows	package	func	CaptureManager.setOverview	public func setOverview(open: Bool)
-WmKernel	WmKernel/Windows	package	func	CaptureManager.updateIntervals	public func updateIntervals(activeMs: Double, idleMs: Double)
-WmKernel	WmKernel/Windows	package	type	CaptureStatus	public struct CaptureStatus: Codable
-WmKernel	WmKernel/Windows	package	var	CaptureStatus.firstFrameMs	public var firstFrameMs: Double?
-WmKernel	WmKernel/Windows	package	var	CaptureStatus.frames	public var frames: Int
-WmKernel	WmKernel/Windows	package	var	CaptureStatus.id	public var id: WindowId
 WmKernel	WmKernel/Windows	package	type	SessionEvent	public enum SessionEvent
 WmKernel	WmKernel/Windows	package	type	WindowCatalog	public final class WindowCatalog
 WmKernel	WmKernel/Windows	package	var	WindowCatalog.floatingWindowIDs	public var floatingWindowIDs: Set<WindowId>

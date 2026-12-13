@@ -92,7 +92,9 @@ Sources/WmKernel/Engine/WindowChangeInterpreter.swift	L1		no	interpretation of w
 Sources/WmKernel/Engine/WindowDecorationObserver.swift	L2		no	observation of window decorations	U7
 Sources/WmKernel/Model/Presence.swift	L1		yes	presence policy values	-
 Sources/WmKernel/Port/ApplicationLane.swift	L0		no	an application's serial lane and its registry	-
+Sources/WmKernel/Port/KernelPorts.swift	L0		yes	the ports a caller hands the kernel	-
 Sources/WmKernel/Port/PlatformPort.swift	L0		yes	what the kernel reads of the machine, as values	-
+Sources/WmKernel/Port/PicturePort.swift	L0		yes	what the kernel asks of the machine for pictures	-
 Sources/WmKernel/Port/WindowWriter.swift	L0		yes	what the kernel asks of an application's windows	-
 Sources/WmKernel/Persistence/StatePersistence.swift	L1		no	reading and writing the state file	-
 Sources/WmKernel/Persistence/StatePersistenceMigration.swift	L1		no	migration of the state file	-
@@ -106,12 +108,12 @@ Sources/WmKernel/Spaces/WorkspaceStoreAudit.swift	L1		no	audit helper of the wor
 Sources/WmKernel/Support/InteractionLatencyPolicy.swift	L1		no	latency policy of interaction	-
 Sources/WmKernel/Support/Ipc.swift	L5		no	the IPC socket, server and command names	-
 Sources/WmKernel/Support/SingleInstance.swift	L5		no	single-instance lock of the daemon	-
-Sources/WmKernel/Support/WallpaperCache.swift	L2		no	wallpaper cache component	-
+Sources/WmKernel/Support/WallpaperCache.swift	L0		no	the desktop pictures a screen shows, decoded and kept	-
 Sources/WmKernel/UI/InputController.swift	L0	L5	no	keep input acquisition and normalization; split the mapping of input to operations	later
 Sources/WmKernel/UI/KeyMap.swift	L0		no	key-code mapping	-
 Sources/WmKernel/UI/OptionTapWatch.swift	L0		no	option-tap watch	-
 Sources/WmKernel/Windows/AXKernel.swift	L0	L1	no	AX timeouts, element reads and window-server queries of the kernel	-
-Sources/WmKernel/Windows/Capture.swift	L0		no	window capture	-
+Sources/WmKernel/Windows/DarwinPictures.swift	L0		no	the machine's answers to the picture port	-
 Sources/WmKernel/Windows/DarwinPlatform.swift	L0		no	the machine's answers to the platform port	-
 Sources/WmKernel/Windows/DarwinWindowWriter.swift	L0		no	the machine's answers to the write port	-
 Sources/WmKernel/Windows/PermissionHost.swift	L0		no	broker app of the grants; installs the daemon's permission answers	-

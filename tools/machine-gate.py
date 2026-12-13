@@ -9,6 +9,7 @@ COLUMNS = ["port", "member", "symbol", "note"]
 BEHIND = (
     ("Sources/WmKernel/Engine/", "PlatformPort"),
     ("Sources/WmKernel/Engine/", "WindowWriter"),
+    ("Sources/WmKernel/Engine/", "PicturePort"),
     ("Sources/WmKernel/Windows/WindowCatalog.swift", "PlatformPort"),
 )
 # A file inside a scope may wait for the slice that moves what it still reads behind a port, with
@@ -19,6 +20,7 @@ WAITING = {}
 PROTOCOLS = {
     "PlatformPort": "Sources/WmKernel/Port/PlatformPort.swift",
     "WindowWriter": "Sources/WmKernel/Port/WindowWriter.swift",
+    "PicturePort": "Sources/WmKernel/Port/PicturePort.swift",
 }
 COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.S)
 REQUIREMENT = re.compile(r"^\s*(?:var|func)\s+([A-Za-z_][A-Za-z0-9_]*)", re.M)
@@ -289,6 +291,14 @@ def self_test():
         expect("a wait for another port excuses no write", code, text,
                "Sources/WmKernel/Engine/LaneProbe.swift:1: ApplicationLane\\.of\\( is WindowWriter.lane's to answer")
         os.remove(os.path.join(root, lane))
+        picture = "Sources/WmKernel/Engine/PictureProbe.swift"
+        write(picture, "enum PictureProbe { static let pictures = DarwinPictures(); static let image = SCShareableContent() }\n")
+        code, text = gate(table, BEHIND, protocol)
+        expect("the kernel builds no picture machine", code, text,
+               "Sources/WmKernel/Engine/PictureProbe.swift:1: DarwinPictures\\b is PicturePort.want's to answer")
+        check.append("a picture read behind the port" if "PictureProbe.swift:1: SCShareableContent is PicturePort.want's to answer" in text
+                     else "NOT REPORTED: an enumeration behind the picture port: %s" % text)
+        os.remove(os.path.join(root, picture))
         os.rename(os.path.join(root, TABLE), os.path.join(root, TABLE + ".kept"))
         sink = Sink()
         code = run(sink, root)
@@ -311,8 +321,9 @@ def self_test():
            "comment is not, a string is a read, a file outside the scope is free, a waiting file is free until it " \
            "reads no more and one outside every scope is refused, a stale symbol, a symbol that " \
            "is not a regular expression, a requirement without a row, a row without a requirement, an empty " \
-           "scope, a missing table and an empty cell are each refused; a file behind two ports answers" \
-           " to both, and a wait excuses the ports it names and no other" % len(check)
+           "scope, a missing table and an empty cell are each refused, a file behind two ports answers" \
+           " to both, a wait excuses the ports it names and no other, and a kernel file that names the " \
+           "machine's own answer or one of its reads behind the picture port is refused" % len(check)
 
 
 def main():

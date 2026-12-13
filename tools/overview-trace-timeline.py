@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """First-frame ramp of overview opens, read from the daemon's trace log.
 
-With `trace.enabled` in place, CaptureManager logs one `capture stream` line per
+With `trace.enabled` in place, `DarwinPictures` logs one `capture stream` line per
 stream it creates, one `capture image` line per window whose image it asked for
 before the streams started, and one `capture frame` line per window and surface
 size, so once per open unless a window is resized. This groups the stream and frame

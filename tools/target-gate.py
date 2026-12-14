@@ -2,7 +2,7 @@
 """target-gate.py: the modules the nix build compiles are the manifest's, in its dependency order.
 
 tools/targets.tsv has one row per in-tree module that wm-build.nix compiles: name, path,
-depends (the names of other rows, or -), flags and when. No module is compiled for testing:
+depends (the names of other rows, or -), flags (space-separated, or - for none) and when. No module is compiled for testing:
 the kit, the CLI and the tests name an in-tree module plainly, and what only they need is
 package. public has the row's module emitted into modules/public, the only directory a
 plugin's search path names, where every other row's lands in modules/api; kit is linked
@@ -14,7 +14,8 @@ drifts from the other:
 
     a library target of the manifest under Sources/ with no row, or a row with no target
     a name, a directory or an in-tree dependency that differs between the two
-    a row that depends on a row below it, on a name that is no row, or on an unknown flag
+    a row that depends on a row below it, on a name that is no row, on an unknown flag, or on an empty flags cell
+    a Swift file under a row's path that imports an in-tree module not in that row's depends
     a library target of the manifest compiled for testing (-enable-testing in its swiftSettings)
     a directory under Sources/ that holds a Swift file and lies on no row's path, outside
     the path of an executable target
@@ -25,6 +26,7 @@ drifts from the other:
 import argparse
 import importlib.util
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -44,6 +46,7 @@ layer_gate = _load("layer_gate", os.path.join(TOOLS, "layer-gate.py"))
 HEADER = ["name", "path", "depends", "flags", "when"]
 FLAGS = {"public", "kit", "optional"}
 WHENS = {"always", "bar"}
+IMPORT = re.compile(r"^\s*(?:@testable\s+|@_spi\([^)]*\)\s+)?import\s+(?:(?:class|struct|enum|protocol|func|var|let|typealias)\s+)?([A-Za-z_][A-Za-z0-9_]*)", re.M)
 
 
 def read_table(root):
@@ -58,7 +61,8 @@ def read_table(root):
             raise SystemExit("tools/targets.tsv: a row has %d fields, not %d: %s" % (len(fields), len(HEADER), line))
         row = dict(zip(HEADER, fields))
         row["depends"] = [] if row["depends"] == "-" else row["depends"].split(" ")
-        row["flags"] = row["flags"].split(" ") if row["flags"] else []
+        row["empty_flags"] = (row["flags"] == "")
+        row["flags"] = [] if row["flags"] in ("", "-") else row["flags"].split(" ")
         rows.append(row)
     return rows
 
@@ -78,6 +82,22 @@ def manifest_modules(root):
     return modules, executables
 
 
+def imported_modules(root, relative_path):
+    base = os.path.join(root, relative_path)
+    if not os.path.isdir(base):
+        return set()
+    found = set()
+    for directory, _, names in os.walk(base):
+        for name in names:
+            if not name.endswith(".swift"):
+                continue
+            with open(os.path.join(directory, name), encoding="utf-8") as handle:
+                text = handle.read()
+            for match in IMPORT.finditer(text):
+                found.add(match.group(1))
+    return found
+
+
 def swift_directories(root):
     found = []
     base = os.path.join(root, "Sources")
@@ -91,6 +111,7 @@ def problems(root, rows, modules=None, executables=None):
     if modules is None:
         modules, executables = manifest_modules(root)
     found = []
+    in_tree = {row["name"] for row in rows}
     seen = []
     for row in rows:
         name = row["name"]
@@ -109,11 +130,16 @@ def problems(root, rows, modules=None, executables=None):
         for dependency in row["depends"]:
             if dependency not in seen:
                 found.append("row %s: depends on %s, which is no row above it" % (name, dependency))
+        if row.get("empty_flags"):
+            found.append("row %s: flags is empty; write - for none" % name)
         for flag in row["flags"]:
             if flag not in FLAGS:
                 found.append("row %s: unknown flag %s" % (name, flag))
         if row["when"] not in WHENS:
             found.append("row %s: when is %s, not always or bar" % (name, row["when"]))
+        allowed = set(row["depends"]) | {name}
+        for imported in sorted(imported_modules(root, row["path"]) & in_tree - allowed):
+            found.append("row %s: its files import %s, which is not one of its dependencies" % (name, imported))
     for name in sorted(set(modules) - set(seen)):
         found.append("target %s: a library under Sources/ with no row in the table" % name)
     for directory in swift_directories(root):
@@ -216,8 +242,17 @@ def self_test():
         open(os.path.join(root, "Sources", "WmWidgets", "C.swift"), "w", encoding="utf-8").close()
         table(SELF_TEST_TABLE, "a directory on no row's path", "directory Sources/WmWidgets: it holds a Swift file")
         shutil.rmtree(os.path.join(root, "Sources", "WmWidgets"))
-        table(SELF_TEST_TABLE + "WmBarHost\tSources/CLI/Bar\t-\t\talways\n",
+        table(SELF_TEST_TABLE + "WmBarHost\tSources/CLI/Bar\t-\t-\talways\n",
               "a row without a target", "row WmBarHost: the manifest has no library target of that name")
+        table("name\tpath\tdepends\tflags\twhen\nWmCore\tSources/WmCore\t-\t-\talways\nWmSelfTests\tSources/WmSelfTests\tWmCore\tkit\talways\n",
+              "a row whose flags are -", None)
+        table("name\tpath\tdepends\tflags\twhen\nWmCore\tSources/WmCore\t-\t\talways\nWmSelfTests\tSources/WmSelfTests\tWmCore\tkit\talways\n",
+              "a row with an empty flags cell", "row WmCore: flags is empty; write - for none")
+        with open(os.path.join(root, "Sources/WmCore/Engine/A.swift"), "w", encoding="utf-8") as handle:
+            handle.write("import WmSelfTests\n")
+        table(SELF_TEST_TABLE, "a file importing an undeclared in-tree module",
+              "row WmCore: its files import WmSelfTests, which is not one of its dependencies")
+        open(os.path.join(root, "Sources/WmCore/Engine/A.swift"), "w", encoding="utf-8").close()
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print("SELF-TEST PASSED: %d checks; a table that agrees with the manifest has no problem, a row flagged testing and a "

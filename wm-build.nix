@@ -68,14 +68,14 @@ stdenv.mkDerivation (finalAttrs: {
     # holds the table to the targets of Package.swift. A row flagged public has its module emitted
     # into modules/public, the only directory a plugin's search path names; a row flagged kit is
     # linked into wm-diagnostics alone; a row flagged optional is linked only when a selected
-    # plugin's files import it. A row whose when is bar is skipped, with the bar's files, in a build
-    # whose profile selects no bar. The status-bar host lives under WmKernel and the kit, so its
-    # folders are skipped by name.
+    # plugin's files import it. A row whose when is bar is skipped, with its files, in a build
+    # whose profile selects no bar; the kit's bar folder is skipped by name because the kit is
+    # always.
     module_sources() {
       local file
       find "$1" -name '*.swift' | sort | while read -r file; do
         case "$file" in
-          Sources/WmKernel/Bar/*|Sources/WmSelfTests/Bar/*) if [ "$WM_BAR" = 1 ]; then printf '%s\n' "$file"; fi ;;
+          Sources/WmSelfTests/Bar/*) if [ "$WM_BAR" = 1 ]; then printf '%s\n' "$file"; fi ;;
           *) printf '%s\n' "$file" ;;
         esac
       done
@@ -94,6 +94,10 @@ stdenv.mkDerivation (finalAttrs: {
     debug_rows=0
     while IFS=$'\t' read -r name path depends flags when; do
       if [ -z "$name" ] || [ "$name" = name ]; then continue; fi
+      if [ -z "$flags" ] || [ -z "$when" ]; then
+        echo "tools/targets.tsv: the row of $name has an empty flags or when field"
+        exit 1
+      fi
       if [ "$when" = bar ] && [ "$WM_BAR" != 1 ]; then continue; fi
       src=( $(module_sources "$path") )
       modules=modules/api
@@ -298,6 +302,8 @@ stdenv.mkDerivation (finalAttrs: {
     printf 'import Launcher\n' > boundary-probe/LauncherProbe.swift
     printf 'import WmSelfTests\n' > boundary-probe/KitProbe.swift
     printf 'import WmKernel\n' > boundary-probe/KernelProbe.swift
+    printf 'import WmBarHost\n' > boundary-probe/BarHostProbe.swift
+    printf 'import WmCore\nfunc probe() -> Bool { SingleInstance.becomePrimaryIfFree(lockPath: "/tmp/probe.lock") }\n' > boundary-probe/SingleInstanceProbe.swift
     # A declaration marked package is for the in-tree modules, which compile under the package
     # name; a plugin compiles without it and finds the declaration inaccessible.
     printf 'import WmCore\nfunc probe() -> String { Trace.ms(0, 0) }\n' > boundary-probe/PackageFuncProbe.swift
@@ -341,6 +347,8 @@ DaemonMain cannot find type 'DaemonMain' in scope
 Launcher no such module 'Launcher'
 Kit no such module 'WmSelfTests'
 Kernel no such module 'WmKernel'
+BarHost no such module 'WmBarHost'
+SingleInstance cannot find 'SingleInstance' in scope
 PackageFunc 'ms' is inaccessible due to 'package' protection level
 PackageInit initializer is inaccessible due to 'package' protection level
 KitOpen 'Destination' is inaccessible due to 'package' protection level

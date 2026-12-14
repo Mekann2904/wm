@@ -35,11 +35,12 @@ Sources/WmCore/Support/PermissionBroker.swift	API		yes	the permissions a plugin 
 Sources/WmCore/Support/PluginSettings.swift	API		yes	settings of one plugin	-
 Sources/WmCore/Support/PluginState.swift	API		yes	state values shared with the CLI	-
 Sources/WmCore/Support/SettingsDocument.swift	API		yes	the loaded settings and their issues, handed to the composition and to plugins	-
+Sources/WmCore/Support/SingleInstance.swift	L0		no	one-instance lock of a process: the daemon's and the bar's	-
 Sources/WmCore/Support/Trace.swift	L1		no	trace recording	-
 Sources/WmCore/Windows/AXKernel.swift	L0		no	accessibility reads a plugin may make itself: questions to one element	-
 Sources/WmCore/Windows/OverviewCapture.swift	API		yes	a window's picture stream, as the overview draws it	-
-Sources/WmKernel/Bar/BarGeometry.swift	L2		no	math of the status-bar segments and the strip geometry	-
-Sources/WmKernel/Bar/StatusBar.swift	L2		no	status-bar host: panel, items, drawing, clicks	-
+Sources/WmBarHost/BarGeometry.swift	L2		no	math of the status-bar segments and the strip geometry	-
+Sources/WmBarHost/StatusBar.swift	L2		no	status-bar host: panel, items, drawing, clicks	-
 Sources/WmKernel/Daemon/App.swift	L5		no	entry that names the daemon delegate	-
 Sources/WmKernel/Daemon/ConfigurationReview.swift	L5		no	the review of a configuration the daemon notes at start and after a reload; the CLI runs it without a daemon	U9
 Sources/WmKernel/Daemon/DaemonMain.swift	L5	L4	no	keep composition, registration and start; split the start decisions of the strip	later
@@ -109,7 +110,6 @@ Sources/WmKernel/Spaces/WorkspaceStore.swift	L1		no	workspace store	-
 Sources/WmKernel/Spaces/WorkspaceStoreAudit.swift	L1		no	audit helper of the workspace store	-
 Sources/WmKernel/Support/InteractionLatencyPolicy.swift	L1		no	latency policy of interaction	-
 Sources/WmKernel/Support/Ipc.swift	L5		no	the IPC socket, server and command names	-
-Sources/WmKernel/Support/SingleInstance.swift	L5		no	single-instance lock of the daemon	-
 Sources/WmKernel/Support/WallpaperCache.swift	L0		no	the desktop pictures a screen shows, decoded and kept	-
 Sources/WmKernel/UI/InputController.swift	L0	L5	no	keep input acquisition and normalization; split the mapping of input to operations	later
 Sources/WmKernel/UI/KeyMap.swift	L0		no	key-code mapping	-

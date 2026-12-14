@@ -53,7 +53,7 @@ Exit status is 0 when the gate passes and 1 when it rejects.
 """
 
 # WmWidgets is the module of a widget plugins share: it names the core and the kit and the plugins name it.
-CORE_LAYERS = ("Model", "Support", "Spaces", "Windows|Persistence", "Contract", "Bar", "Engine", "UI")
+CORE_LAYERS = ("Model", "Support", "Spaces", "Windows|Persistence", "Contract", "Engine", "UI")
 # A folder of a module tools/targets.tsv names is the unit <module>/<folder>. The kernel's folders keep
 # the order the core's folders have, above all of them; nothing of the core imports the kernel. The kernel
 # alone has Port, what it asks of the machine and the machine's answers: above the Spaces it names,
@@ -61,7 +61,7 @@ CORE_LAYERS = ("Model", "Support", "Spaces", "Windows|Persistence", "Contract", 
 KERNEL_LAYERS = tuple("WmKernel/" + group.replace("|", "|WmKernel/") for group in CORE_LAYERS[:3]) \
     + ("WmKernel/Port",) \
     + tuple("WmKernel/" + group.replace("|", "|WmKernel/") for group in CORE_LAYERS[3:])
-LAYERS = ",".join(CORE_LAYERS + KERNEL_LAYERS + ("Daemon|WmKernel/Daemon|WmWidgets|WmSelfTests", "Plugins", "CLI"))
+LAYERS = ",".join(CORE_LAYERS + KERNEL_LAYERS + ("Daemon|WmKernel/Daemon|WmWidgets|WmBarHost|WmSelfTests", "Plugins", "CLI"))
 DECLARATION = re.compile(r"^(?:@[A-Za-z_][A-Za-z0-9_.]*(?:\((?:[^()\n]|\([^()\n]*\))*\))?\s+)*"
                          r"(?:(?:public|package|internal|final|private|fileprivate|indirect|open|required|nonisolated)\s+)*"
                          r"(class|struct|enum|protocol|actor|typealias|func|let|var)\s+(`[^`]+`|[A-Za-z_][A-Za-z0-9_]*)")
@@ -690,9 +690,8 @@ def self_test(scratch):
     default = rank_of(expand_layers(LAYERS, []))
     groups = LAYERS.split(",")
     check.append(groups.index("Contract") == groups.index("Windows|Persistence") + 1
-                 and groups.index("Bar") == groups.index("Contract") + 1
-                 and groups.index("Engine") == groups.index("Bar") + 1
-                 and default["Model"] < default["Contract"] < default["Bar"] < default["Engine"] < default["UI"]
+                 and groups.index("Engine") == groups.index("Contract") + 1
+                 and default["Model"] < default["Contract"] < default["Engine"] < default["UI"]
                  and expand_layers(LAYERS, ["PluginAlpha"]) == LAYERS.replace("Plugins", "PluginAlpha"))
     contract_edges = Counter({("Model", "Contract"): 1, ("Contract", "Model"): 1, ("Engine", "Contract"): 1})
     up, new, stale, outside, cross = evaluate(contract_edges, default, [], sorted(default))
@@ -749,7 +748,8 @@ def self_test(scratch):
     check.append([(t["name"], t["dependencies"]) for t in package_targets(widgets)]
                  == [("Thing", []), ("Alpha", ["WmCore", "WmWidgets"]), ("AlphaTests", ["Alpha", "WmSelfTests", "WmWidgets"]),
                      ("Beta", ["WmCore"])]
-                 and rank_of(LAYERS)["WmWidgets"] == rank_of(LAYERS)["Daemon"] == rank_of(LAYERS)["WmSelfTests"] == rank_of(LAYERS)["Plugins"] - 1)
+                 and rank_of(LAYERS)["WmWidgets"] == rank_of(LAYERS)["WmBarHost"] == rank_of(LAYERS)["Daemon"] == rank_of(LAYERS)["WmSelfTests"] == rank_of(LAYERS)["Plugins"] - 1
+                 and "Bar" not in rank_of(LAYERS) and "WmKernel/Bar" not in rank_of(LAYERS))
     ranks = rank_of(LAYERS)
     check.append(ranks["UI"] + 1 == ranks["WmKernel/Model"] == ranks["WmKernel/Support"] - 1
                  and all(ranks["WmKernel/" + low] < ranks["WmKernel/" + high]

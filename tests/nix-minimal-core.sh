@@ -37,7 +37,7 @@ done
 
 # feature<TAB>demangled symbol regex<TAB>command it kept under its moved core name, or -
 features=$'active-border\tActiveBorder\\.(ActiveBorderController|ActiveBorderView)\t-\n'
-features+=$'bar\tBarController\t-\n'
+features+=$'bar\tWmBarHost\\.(BarController|BarMain)\t-\n'
 features+=$'drop-indicator\tDropIndicator\\.Feature\t-\n'
 features+=$'transitions\tTransitions\\.(TransitionController|WorkspaceSlideProxy|Animator)\t-\n'
 features+=$'input-profile\tInputProfile\t-\n'

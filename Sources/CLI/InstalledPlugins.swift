@@ -10,7 +10,7 @@ import Transitions
 import Wallpaper
 import Zen
 import WmCore
-import WmKernel
+import WmBarHost
 
 enum InstalledPlugins {
     static let plugins: [(name: String, daemon: (any WmPlugin.Type)?, bar: (any BarPlugin.Type)?)] = [

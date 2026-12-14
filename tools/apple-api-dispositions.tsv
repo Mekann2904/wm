@@ -63,7 +63,7 @@ NSWorkspaceWillSleepNotification	handled	WmKernel/Windows/WindowObserver.swift	s
 NSWorkspaceWillUnmountNotification	excluded	file-volume	file と volume の操作。
 NSApplicationDidBecomeActiveNotification	excluded	own-process	自プロセスの NSApplication の通知。WM は他アプリの窓を対象にし、自プロセスの起動と終了は CLI が担う。
 NSApplicationDidChangeOcclusionStateNotification	excluded	own-process	自プロセスの NSApplication の通知。WM は他アプリの窓を対象にし、自プロセスの起動と終了は CLI が担う。
-NSApplicationDidChangeScreenParametersNotification	handled	Wallpaper/WallpaperPanel.swift WmKernel/Bar/StatusBar.swift WmKernel/Windows/WindowObserver.swift WmWidgets/SidePanelButton.swift	display の構成の変化。
+NSApplicationDidChangeScreenParametersNotification	handled	Wallpaper/WallpaperPanel.swift WmBarHost/StatusBar.swift WmKernel/Windows/WindowObserver.swift WmWidgets/SidePanelButton.swift	display の構成の変化。
 NSApplicationDidFinishLaunchingNotification	excluded	own-process	自プロセスの NSApplication の通知。WM は他アプリの窓を対象にし、自プロセスの起動と終了は CLI が担う。
 NSApplicationDidHideNotification	excluded	own-process	自プロセスの NSApplication の通知。WM は他アプリの窓を対象にし、自プロセスの起動と終了は CLI が担う。
 NSApplicationDidResignActiveNotification	excluded	own-process	自プロセスの NSApplication の通知。WM は他アプリの窓を対象にし、自プロセスの起動と終了は CLI が担う。

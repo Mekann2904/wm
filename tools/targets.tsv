@@ -1,5 +1,6 @@
 name	path	depends	flags	when
 WmCore	Sources/WmCore	-	public	always
-WmKernel	Sources/WmKernel	WmCore		always
+WmKernel	Sources/WmKernel	WmCore	-	always
+WmBarHost	Sources/WmBarHost	WmCore	-	bar
 WmWidgets	Sources/WmWidgets	WmCore	public optional	always
-WmSelfTests	Sources/WmSelfTests	WmCore WmWidgets WmKernel	kit	always
+WmSelfTests	Sources/WmSelfTests	WmCore WmWidgets WmKernel WmBarHost	kit	always

@@ -1,5 +1,4 @@
 from_file	to_layer	count
-Sources/WmKernel/Bar/StatusBar.swift	L5	2
 Sources/WmKernel/Engine/EngineEvents.swift	L3	6
 Sources/WmKernel/Engine/EngineFocus.swift	L3	1
 Sources/WmKernel/Engine/EngineFocus.swift	L4	1

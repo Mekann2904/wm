@@ -1,4 +1,6 @@
 module	unit	audience	kind	name	signature
+WmBarHost	WmBarHost	package	type	BarMain	public enum BarMain: BarHost
+WmBarHost	WmBarHost	package	func	BarMain.run	public static func run(configPath: String, plugins: PluginTable)
 WmCore	Contract	plugin	type	BarContext	public struct BarContext
 WmCore	Contract	plugin	init	BarContext.init	public init(settings: PluginSettings)
 WmCore	Contract	plugin	let	BarContext.settings	public let settings: PluginSettings
@@ -763,8 +765,6 @@ WmCore	Windows	plugin	func	AXKernel.windowIDIfWindow	public static func windowID
 WmCore	Windows	plugin	type	OverviewCapture	public protocol OverviewCapture: AnyObject
 WmCore	Windows	plugin	func	OverviewCapture.image	func image() -> CGImage?
 WmCore	Windows	plugin	func	OverviewCapture.withImage	func withImage<T>(_ body: (CGImage) -> T) -> T?
-WmKernel	WmKernel/Bar	package	type	BarMain	public enum BarMain: BarHost
-WmKernel	WmKernel/Bar	package	func	BarMain.run	public static func run(configPath: String, plugins: PluginTable)
 WmKernel	WmKernel/Daemon	cli	type	App	public enum App
 WmKernel	WmKernel/Daemon	cli	func	App.runDaemon	public static func runDaemon(configPath: String, lockPath: String, plugins: PluginTable)
 WmKernel	WmKernel/Engine	package	type	OverviewStatus	public struct OverviewStatus: Codable

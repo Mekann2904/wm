@@ -326,7 +326,7 @@ def composition(root, names, bar=True):
             "%s.%s.self" % (name, daemon) if daemon else "nil",
             "%s.%s.self" % (name, bar_plugin) if bar_plugin else "nil"))
     lines = ["import %s" % name for name in names]
-    lines += ["import WmCore", "import WmKernel", "", "enum InstalledPlugins {"]
+    lines += ["import WmCore"] + (["import WmBarHost"] if bar else []) + ["", "enum InstalledPlugins {"]
     if entries:
         lines.append("    static let plugins: %s = [" % PLUGIN_TYPE)
         lines += [line + "," for line in entries]
@@ -385,15 +385,15 @@ def target_bodies(root):
 
 
 def linked_modules(root):
-    """The modules tools/targets.tsv links into both binaries by themselves: every row but the kit,
-    the optional widgets and the status-bar host. Without the table the executable has the core alone."""
+    """The modules tools/targets.tsv links into the executable by themselves: every row but the kit
+    and the optional widgets (a row whose when is bar is linked by Package.swift and skipped by nix
+    when WM_BAR is 0). Without the table the executable has the core alone."""
     try:
         with open(os.path.join(root, layout.MODULE_TABLE), encoding="utf-8") as handle:
             rows = [line.rstrip("\n").split("\t") for line in handle if line.strip()]
     except OSError:
         return ["WmCore"]
-    return [row[0] for row in rows[1:] if len(row) == 5 and "kit" not in row[3].split() and "optional" not in row[3].split()
-            and row[4] == "always"] or ["WmCore"]
+    return [row[0] for row in rows[1:] if len(row) == 5 and "kit" not in row[3].split() and "optional" not in row[3].split()] or ["WmCore"]
 
 
 def package_globs(root):
@@ -555,17 +555,17 @@ def self_test():
     check_list.append(check(root, listed, "declared") == 0)
     check_list.append("Alpha.Feature.selfTests" in suite_composition(root, listed)
                       and "Beta.Feature.selfTests" not in suite_composition(root, listed))
-    check_list.append(composition(root, []) == "import WmCore\nimport WmKernel\n\nenum InstalledPlugins {\n" + table + full_block
-                      and composition(root, [], bar=False) == "import WmCore\nimport WmKernel\n\nenum InstalledPlugins {\n" + table + bare_block
+    check_list.append(composition(root, []) == "import WmCore\nimport WmBarHost\n\nenum InstalledPlugins {\n" + table + full_block
+                      and composition(root, [], bar=False) == "import WmCore\n\nenum InstalledPlugins {\n" + table + bare_block
                       and suite_composition(root, []) ==
                       "import WmSelfTests\n\nenum InstalledPluginSuites {\n"
                       "    static let selfTestSuites: [SelfTestSuite] = []\n"
                       "    static let benches: [PluginBench] = []\n}\n")
     hosted = composition(root, listed)
     unhosted = composition(root, listed, bar=False)
-    check_list.append(hosted.count("import WmCore\n") == 1 and hosted.endswith(full_block)
-                      and unhosted.count("import WmCore\n") == 1 and unhosted.endswith(bare_block)
-                      and hosted[:-len(full_block)] == unhosted[:-len(bare_block)])
+    check_list.append(hosted.count("import WmCore\n") == 1 and hosted.count("import WmBarHost\n") == 1 and hosted.endswith(full_block)
+                      and unhosted.count("import WmCore\n") == 1 and "import WmBarHost" not in unhosted and unhosted.endswith(bare_block)
+                      and hosted.replace("import WmBarHost\n", "")[:-len(full_block)] == unhosted[:-len(bare_block)])
     check_list.append(optional_suites() ==
                       "extension SelfTest {\n"
                       "    /// Suites that cover the optional status-bar host; empty without it.\n"
@@ -674,7 +674,7 @@ def self_test():
     gone(server)
     check_list.append([layout.plugin_name(name) for name in ("CapsOverlay", "KittyTint", "Wallpaper", "Tabs2", "HTTPServer")]
                       == ["caps-overlay", "kitty-tint", "wallpaper", "tabs2", "httpserver"]
-                      and named.startswith("import Alpha\nimport Beta\nimport HTTPServer\nimport WmCore\nimport WmKernel\n\n"
+                      and named.startswith("import Alpha\nimport Beta\nimport HTTPServer\nimport WmCore\nimport WmBarHost\n\n"
                                            "enum InstalledPlugins {\n"
                                            "    static let plugins: [(name: String, daemon: (any WmPlugin.Type)?, "
                                            "bar: (any BarPlugin.Type)?)] = [\n"
@@ -715,7 +715,7 @@ def self_test():
     emitted = composition(root, ["Beta", "Gamma"])
     emitted_suites = suite_composition(root, ["Beta", "Gamma"])
     check_list.append(plugin_directories(root) == ["Alpha", "Beta", "Gamma"]
-                      and emitted.startswith("import Beta\nimport Gamma\nimport WmCore\nimport WmKernel\n\n")
+                      and emitted.startswith("import Beta\nimport Gamma\nimport WmCore\nimport WmBarHost\n\n")
                       and '        (name: "gamma", daemon: Gamma.Feature.self, bar: nil),\n' in emitted
                       and "selfTestSuites" not in emitted
                       and emitted_suites.startswith("import Gamma\nimport GammaTests\nimport WmSelfTests\n\n")
@@ -849,12 +849,13 @@ def self_test():
     write(manifest, good)
     table = os.path.join(root, layout.MODULE_TABLE)
     write(table, "name\tpath\tdepends\tflags\twhen\nWmCore\tSources/WmCore\t-\tpublic\talways\n"
-                 "WmKernel\tSources/WmKernel\tWmCore\t\talways\nWmWidgets\tSources/WmWidgets\tWmCore\tpublic optional\talways\n"
+                 "WmKernel\tSources/WmKernel\tWmCore\t-\talways\nWmBarHost\tSources/WmBarHost\tWmCore\t-\tbar\n"
+                 "WmWidgets\tSources/WmWidgets\tWmCore\tpublic optional\talways\n"
                  "WmSelfTests\tSources/WmSelfTests\tWmCore\tkit\talways\n")
-    write(manifest, good.replace('dependencies: ["WmCore"] + plugins.map', 'dependencies: ["WmCore", "WmKernel"] + plugins.map'))
+    write(manifest, good.replace('dependencies: ["WmCore"] + plugins.map', 'dependencies: ["WmCore", "WmKernel", "WmBarHost"] + plugins.map'))
     code_table, refusal_table, said = outcome(lambda: check(root, listed, "declared"))
     with_kernel = ('Package.swift does not make the executable depend on the product targets alone: '
-                   'dependencies: ["WmCore", "WmKernel"] + plugins.map { .target(name: $0) }, and no suite')
+                   'dependencies: ["WmCore", "WmKernel", "WmBarHost"] + plugins.map { .target(name: $0) }, and no suite')
     write(manifest, good.replace('dependencies: ["WmCore"] + plugins.map', 'dependencies: ["WmCore"] + plugins.map'))
     code_table_alone, refusal_table_alone, said = outcome(lambda: check(root, listed, "declared"))
     os.remove(table)

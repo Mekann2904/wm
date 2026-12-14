@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 import WmCore
-import WmKernel
+import WmBarHost
 
 private enum PluginOrderLog {
     static var entries: [String] = []

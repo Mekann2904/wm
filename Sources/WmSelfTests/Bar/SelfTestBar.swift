@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 import WmCore
-import WmKernel
+import WmBarHost
 
 extension SelfTest {
     mutating func barDisplayRules() {

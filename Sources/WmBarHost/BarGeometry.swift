@@ -3,6 +3,8 @@ import Foundation
 import WmCore
 
 package enum BarGeometry {
+    package static let titleHeight: CGFloat = 44
+
     package static func estimateNotchWidth(
         screenWidth: Double,
         menuBarBandWindows: [(x: Double, width: Double)]
@@ -88,7 +90,7 @@ package enum BarGeometry {
         return extents.map { extent in
             guard extent > 0 else { return nil }
             defer { x += extent + gap }
-            return NSRect(x: x, y: titleBottom, width: extent, height: PopupView.titleHeight)
+            return NSRect(x: x, y: titleBottom, width: extent, height: Self.titleHeight)
         }
     }
 

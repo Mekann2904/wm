@@ -46,6 +46,11 @@ stdenv.mkDerivation (finalAttrs: {
   buildInputs = [ apple-sdk_14 ];
   settingsSchema = ./wm-settings.nix;
   plugins = selected;
+  # The wrapper hands swiftc its arguments as a response file that the driver reads from a process
+  # substitution (`@/dev/fd/63`); once, in the judge of a75efd2, that read failed with a bad file
+  # descriptor and took the build with it. No command line here comes near the argument limit, so
+  # the wrapper passes the arguments plainly.
+  NIX_CC_USE_RESPONSE_FILE = "0";
 
   buildPhase = ''
     runHook preBuild

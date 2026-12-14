@@ -86,9 +86,8 @@ extension SelfTest {
         do {
             let pid: pid_t = 998_930
             let id: WindowId = 998_931
-            let element = AXUIElementCreateSystemWide()
             let record = WindowRecord(
-                windowID: id, pid: pid, element: element, appElement: element,
+                windowID: id, pid: pid,
                 ownerName: "retry size fixture", title: "", classification: .tiled,
                 frame: Box(x: 100, y: 100, width: 400, height: 300)
             )

@@ -174,14 +174,11 @@ extension SelfTest {
         let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         _ = engine.store.selectWorkspace(id: 2, for: monitor.id)
         engine.store.setActiveWorkspace(index: 0, for: monitor.id)
-        let element = AXUIElementCreateSystemWide()
         for id in [WindowId(1), WindowId(2)] {
             engine.catalog.register(
                 WindowRecord(
                     windowID: id,
                     pid: 111,
-                    element: element,
-                    appElement: element,
                     ownerName: "Test",
                     title: "",
                     classification: .tiled,
@@ -232,14 +229,11 @@ extension SelfTest {
         var config = Config()
         config.visibleColumns = 2
         let engine = Self.isolatedEngine(config: config, monitors: [first, second])
-        let element = AXUIElementCreateSystemWide()
         for id in [WindowId(1), WindowId(2), WindowId(3)] {
             engine.catalog.register(
                 WindowRecord(
                     windowID: id,
                     pid: 111,
-                    element: element,
-                    appElement: element,
                     ownerName: "Test",
                     title: "",
                     classification: .tiled,
@@ -512,7 +506,6 @@ extension SelfTest {
 
         func fixture() -> (Engine, Workspace) {
             let engine = Self.isolatedEngine(config: config, monitors: [monitor])
-            let element = AXUIElementCreateSystemWide()
             let workspace = engine.store.workspaces(for: monitor.id)[0]
             for index in 0..<3 {
                 let id = WindowId(index + 1)
@@ -520,8 +513,6 @@ extension SelfTest {
                     WindowRecord(
                         windowID: id,
                         pid: 111,
-                        element: element,
-                        appElement: element,
                         ownerName: "Test",
                         title: "window \(id)",
                         classification: .tiled,
@@ -644,11 +635,10 @@ extension SelfTest {
             engine.activeSpaceID = 7
             engine.spaceOfDisplay = [monitor.id: 7]
             engine.stateWriter = StateWriter { _ in true }
-            let element = AXUIElementCreateSystemWide()
             let ids = (0..<6).map { 7_000 + WindowId($0) }
             for id in ids {
                 let record = WindowRecord(
-                    windowID: id, pid: 994_001, element: element, appElement: element,
+                    windowID: id, pid: 994_001,
                     ownerName: "density fixture", title: "", classification: .tiled,
                     frame: Box(x: 100, y: 100, width: 400, height: 400)
                 )
@@ -973,14 +963,11 @@ extension SelfTest {
         let policy = LayoutPolicy(visibleColumns: 2)
         Model.insert(&workspace.state, WindowId(1), nil, policy: policy)
         Model.insert(&workspace.state, WindowId(2), nil, policy: policy)
-        let element = AXUIElementCreateSystemWide()
         for id in [WindowId(1), WindowId(2)] {
             engine.catalog.register(
                 WindowRecord(
                     windowID: id,
                     pid: 111,
-                    element: element,
-                    appElement: element,
                     ownerName: "kitty",
                     title: "",
                     classification: .tiled,
@@ -1219,12 +1206,9 @@ extension SelfTest {
     }
 
     mutating func minimizedWindowRules() {
-        let element = AXUIElementCreateSystemWide()
         let record = WindowRecord(
             windowID: WindowId(1),
             pid: 111,
-            element: element,
-            appElement: element,
             ownerName: "kitty",
             title: "",
             classification: .tiled,
@@ -1268,12 +1252,9 @@ extension SelfTest {
         engine.applier.flushAndWait()
 
         func makeRecord(_ id: WindowId, pid: pid_t, x: Double) -> WindowRecord {
-            let element = AXUIElementCreateSystemWide()
             let record = WindowRecord(
                 windowID: id,
                 pid: pid,
-                element: element,
-                appElement: element,
                 ownerName: "unwritable",
                 title: "",
                 classification: .tiled,
@@ -1365,12 +1346,9 @@ extension SelfTest {
         engine.stateWriter = StateWriter { _ in true }
         engine.applier.flushAndWait()
 
-        let element = AXUIElementCreateSystemWide()
         let demoted = WindowRecord(
             windowID: 999_001,
             pid: 999_000,
-            element: element,
-            appElement: element,
             ownerName: "unwritable",
             title: "",
             classification: .tiled,
@@ -1448,10 +1426,9 @@ extension SelfTest {
         let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         engine.stateWriter = StateWriter { _ in true }
         Self.scriptedPlatform(of: engine).pointer = { Point(x: 500, y: 400) }
-        let element = AXUIElementCreateSystemWide()
         for (id, x) in [(WindowId(61), 10.0), (WindowId(62), 510.0)] {
             let record = WindowRecord(
-                windowID: id, pid: 994_001, element: element, appElement: element,
+                windowID: id, pid: 994_001,
                 ownerName: "Fixture", title: "", classification: .tiled,
                 frame: Box(x: x, y: 10, width: 400, height: 700)
             )
@@ -1490,9 +1467,8 @@ extension SelfTest {
         var edgeConfig = Config()
         edgeConfig.visibleColumns = 1
         let edge = Self.engineFixture(monitors: [monitor], config: edgeConfig)
-        let element = AXUIElementCreateSystemWide()
         let record = WindowRecord(
-            windowID: 71, pid: 995_001, element: element, appElement: element,
+            windowID: 71, pid: 995_001,
             ownerName: "Fixture", title: "", classification: .tiled,
             frame: Box(x: 8, y: 8, width: 400, height: 700)
         )
@@ -1628,13 +1604,10 @@ extension SelfTest {
             engine.focusController.cancelPendingFocus()
             ApplicationLane.retire(pid: 993_001)
         }
-        let element = AXUIElementCreateApplication(993_001)
         func windowRecord(_ id: WindowId, title: String) -> WindowRecord {
             let record = WindowRecord(
                 windowID: id,
                 pid: 993_001,
-                element: element,
-                appElement: element,
                 ownerName: "Scan sweep fixture",
                 title: title,
                 classification: .tiled,
@@ -1744,13 +1717,12 @@ extension SelfTest {
             ApplicationLane.retire(pid: deadPID)
             ApplicationLane.retire(pid: freshPID)
         }
-        let element = AXUIElementCreateSystemWide()
         func windowRecord(
             _ id: WindowId, pid: pid_t, title: String, frame: Box,
             classification: WindowClass = .tiled
         ) -> WindowRecord {
             let record = WindowRecord(
-                windowID: id, pid: pid, element: element, appElement: element,
+                windowID: id, pid: pid,
                 ownerName: "Recycle fixture", title: title,
                 classification: classification, frame: frame
             )
@@ -1835,7 +1807,6 @@ extension SelfTest {
     }
 
     mutating func scanRemovalKeepsRecordsWithAnUnreadablePID() {
-        let element = AXUIElementCreateSystemWide()
         func fixture(_ displayID: MonitorId) -> (Engine, MonitorInfo) {
             let monitor = Self.isolatedDisplay(displayID, x: Double(displayID) * 1_000)
             let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
@@ -1850,7 +1821,7 @@ extension SelfTest {
         ) -> Box {
             let frame = Box(x: monitor.frame.x + 20, y: 20, width: 100, height: 100)
             let record = WindowRecord(
-                windowID: id, pid: pid, element: element, appElement: element,
+                windowID: id, pid: pid,
                 ownerName: "Unreadable pid fixture", title: "w",
                 classification: .floatingTracked, frame: frame
             )
@@ -1906,11 +1877,10 @@ extension SelfTest {
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
         Self.scriptedPlatform(of: engine).pointer = { Point(x: monitor.frame.x + 200, y: 200) }
-        let element = AXUIElementCreateSystemWide()
         let id: WindowId = 997_301
         let frame = Box(x: monitor.frame.x + 60, y: 100, width: 400, height: 300)
         let newcomer = WindowRecord(
-            windowID: id, pid: 993_502, element: element, appElement: element,
+            windowID: id, pid: 993_502,
             ownerName: "Fresh fixture", title: "new", classification: .floatingTracked,
             frame: frame
         )
@@ -1943,7 +1913,6 @@ extension SelfTest {
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
         Self.scriptedPlatform(of: engine).pointer = { Point(x: monitor.frame.x + 200, y: 200) }
-        let element = AXUIElementCreateSystemWide()
         let id: WindowId = 997_401
         let deadPID: pid_t = 993_601
         let newcomerPID: pid_t = 993_602
@@ -1953,7 +1922,7 @@ extension SelfTest {
             ApplicationLane.retire(pid: newcomerPID)
         }
         let dead = WindowRecord(
-            windowID: id, pid: deadPID, element: element, appElement: element,
+            windowID: id, pid: deadPID,
             ownerName: "Recreated id fixture", title: "old", classification: .tiled,
             frame: Box(x: monitor.frame.x + 40, y: 120, width: 300, height: 300)
         )
@@ -1970,8 +1939,7 @@ extension SelfTest {
             engine.windowCreated(
                 id,
                 draft: NewWindowDraft(
-                    windowID: id, pid: newcomerPID, element: element,
-                    appElement: element, ownerName: "Recreated id fixture", title: "new",
+                    windowID: id, pid: newcomerPID,ownerName: "Recreated id fixture", title: "new",
                     classification: .tiled,
                     frame: Box(x: monitor.frame.x + 80, y: 160, width: 640, height: 480)
                 )
@@ -2038,12 +2006,11 @@ extension SelfTest {
         let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         engine.stateWriter = StateWriter { _ in true }
         let workspace = engine.store.workspaces(for: monitor.id)[0]
-        let element = AXUIElementCreateSystemWide()
         for id: WindowId in [1, 2] {
             Model.insert(&workspace.state, id, nil, policy: LayoutPolicy())
             engine.catalog.register(
                 WindowRecord(
-                    windowID: id, pid: 111, element: element, appElement: element,
+                    windowID: id, pid: 111,
                     ownerName: "kitty", title: "", classification: .tiled,
                     frame: Box()
                 )
@@ -2081,13 +2048,10 @@ extension SelfTest {
         let workspace = engine.store.workspaces(for: monitor.id)[0]
         let policy = LayoutPolicy(visibleColumns: 2)
         Model.insert(&workspace.state, WindowId(1), nil, policy: policy)
-        let element = AXUIElementCreateSystemWide()
         engine.catalog.register(
             WindowRecord(
                 windowID: WindowId(1),
                 pid: 111,
-                element: element,
-                appElement: element,
                 ownerName: "kitty",
                 title: "",
                 classification: .tiled,
@@ -2116,9 +2080,8 @@ extension SelfTest {
         let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
         engine.stateWriter = StateWriter { _ in true }
         let saved = Box(x: 300, y: 200, width: 400, height: 300)
-        let element = AXUIElementCreateSystemWide()
         let record = WindowRecord(
-            windowID: WindowId(30), pid: 111, element: element, appElement: element,
+            windowID: WindowId(30), pid: 111,
             ownerName: "kitty", title: "", classification: .tiled, frame: saved)
         record.tilingMode = .userFloating
         engine.catalog.register(record)
@@ -2151,10 +2114,9 @@ extension SelfTest {
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
-        let element = AXUIElementCreateSystemWide()
         func record(_ id: Int, space: Int) -> WindowRecord {
             let record = WindowRecord(
-                windowID: WindowId(id), pid: 111, element: element, appElement: element,
+                windowID: WindowId(id), pid: 111,
                 ownerName: "kitty", title: "", classification: .tiled,
                 frame: Box(x: 0, y: 0, width: 1000, height: 800)
             )
@@ -2210,10 +2172,9 @@ extension SelfTest {
         var config = Config()
         let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         engine.stateWriter = StateWriter { _ in true }
-        let element = AXUIElementCreateSystemWide()
         func record(_ id: Int) -> WindowRecord {
             WindowRecord(
-                windowID: WindowId(id), pid: 111, element: element, appElement: element,
+                windowID: WindowId(id), pid: 111,
                 ownerName: "kitty", title: "", classification: .tiled,
                 frame: Box(x: 0, y: 0, width: 1000, height: 800)
             )
@@ -2448,8 +2409,7 @@ extension SelfTest {
                             frame: Box(x: 0, y: 0, width: 1000, height: 800))
         let engine = Self.isolatedEngine(config: Config(), monitors: [a])
         Self.scriptedPlatform(of: engine).pointer = { Point(x: 990, y: 400) }
-        let element = AXUIElementCreateApplication(993_001)
-        let record = WindowRecord(windowID: 77, pid: 993_001, element: element, appElement: element,
+        let record = WindowRecord(windowID: 77, pid: 993_001,
                                   ownerName: "drop", title: "", classification: .tiled,
                                   frame: Box(x: 100, y: 100, width: 400, height: 300))
         record.spaceID = 1
@@ -2465,8 +2425,7 @@ extension SelfTest {
         engine.activeSpaceID = 1
         engine.spaceOfDisplay = [a.id: 1]
         engine.stateWriter = StateWriter { _ in true }
-        let element = AXUIElementCreateApplication(993_001)
-        let record = WindowRecord(windowID: 55, pid: 993_001, element: element, appElement: element,
+        let record = WindowRecord(windowID: 55, pid: 993_001,
                                   ownerName: "memo", title: "", classification: .tiled,
                                   frame: Box(x: 20, y: 60, width: 200, height: 160))
         record.spaceID = 1
@@ -2510,8 +2469,7 @@ extension SelfTest {
         engine.activeSpaceID = 1
         engine.spaceOfDisplay = [a.id: 1]
         engine.stateWriter = StateWriter { _ in true }
-        let element = AXUIElementCreateApplication(995_001)
-        let record = WindowRecord(windowID: 55, pid: 995_001, element: element, appElement: element,
+        let record = WindowRecord(windowID: 55, pid: 995_001,
                                   ownerName: "front", title: "", classification: .tiled,
                                   frame: Box(x: 20, y: 60, width: 200, height: 160))
         record.spaceID = 1
@@ -2560,8 +2518,7 @@ extension SelfTest {
         engine.spaceOfDisplay = [a.id: 1]
         engine.stateWriter = StateWriter { _ in true }
         func tile(_ id: WindowId, pid: pid_t) {
-            let element = AXUIElementCreateApplication(pid)
-            let record = WindowRecord(windowID: id, pid: pid, element: element, appElement: element,
+            let record = WindowRecord(windowID: id, pid: pid,
                                       ownerName: "frontmost", title: "", classification: .tiled,
                                       frame: Box(x: 20, y: 60, width: 200, height: 160))
             record.spaceID = 1
@@ -2620,8 +2577,7 @@ extension SelfTest {
         engine.spaceOfDisplay = [a.id: 1]
         engine.stateWriter = StateWriter { _ in true }
         func tile(_ id: WindowId, _ box: Box) {
-            let element = AXUIElementCreateApplication(pid_t(994_000 + Int(id)))
-            let record = WindowRecord(windowID: id, pid: pid_t(994_000 + Int(id)), element: element, appElement: element,
+            let record = WindowRecord(windowID: id, pid: pid_t(994_000 + Int(id)),
                                       ownerName: "poll", title: "", classification: .tiled, frame: box)
             record.spaceID = 1
             record.offScreen = true

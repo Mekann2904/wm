@@ -94,13 +94,12 @@ extension SelfTest {
         created.stateWriter = StateWriter { _ in true }
         Self.scriptedPlatform(of: created).pointer = { Point(x: monitor.frame.x + 40, y: 120) }
         SelfTest.scriptedPlatform(of: created).nativeFullscreen = { _ in true }
-        let element = AXUIElementCreateSystemWide()
         let id: WindowId = 996_061
         let pid: pid_t = 996_060
         created.windowCreated(
             id,
             draft: NewWindowDraft(
-                windowID: id, pid: pid, element: element, appElement: element,
+                windowID: id, pid: pid,
                 ownerName: "restored-fullscreen", title: "restored", classification: .tiled,
                 frame: Box(x: monitor.frame.x, y: 0, width: 2560, height: 1439)
             )
@@ -280,12 +279,9 @@ extension SelfTest {
         frame: Box,
         space: Int? = nil
     ) -> WindowRecord {
-        let element = AXUIElementCreateSystemWide()
         let record = WindowRecord(
             windowID: id,
             pid: pid,
-            element: element,
-            appElement: element,
             ownerName: "Vivaldi",
             title: "",
             classification: .tiled,

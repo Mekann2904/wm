@@ -232,6 +232,7 @@ public struct SelfTest {
         test.floatingClaims()
         test.pluginLifetime()
         test.ownershipRules()
+        test.windowElementsRegistryRules()
         test.regionOwnerRules()
         test.overviewRoleRules()
         test.overviewOutletReEntryRules()

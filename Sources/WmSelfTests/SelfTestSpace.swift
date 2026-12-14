@@ -45,14 +45,11 @@ extension SelfTest {
         config.visibleColumns = 2
         let policy = LayoutPolicy(visibleColumns: 2)
         let engine = Self.isolatedEngine(config: config, monitors: [monitor])
-        let element = AXUIElementCreateSystemWide()
         for id in [WindowId(1), WindowId(2)] {
             engine.catalog.register(
                 WindowRecord(
                     windowID: id,
                     pid: 111,
-                    element: element,
-                    appElement: element,
                     ownerName: "Test",
                     title: "",
                     classification: .tiled,
@@ -170,15 +167,12 @@ extension SelfTest {
         config.visibleColumns = 2
         let policy = LayoutPolicy(visibleColumns: 2)
         let engine = Self.isolatedEngine(config: config, monitors: [monitor])
-        let element = AXUIElementCreateSystemWide()
         engine.activeSpaceID = 7
         for id in [WindowId(1), WindowId(2)] {
             engine.catalog.register(
                 WindowRecord(
                     windowID: id,
                     pid: 111,
-                    element: element,
-                    appElement: element,
                     ownerName: "Test",
                     title: "",
                     classification: .tiled,
@@ -221,14 +215,11 @@ extension SelfTest {
 
         func freshEngine() -> (Engine, WindowId) {
             let engine = Self.isolatedEngine(config: config, monitors: [monitor])
-            let element = AXUIElementCreateSystemWide()
             let id = WindowId(1)
             engine.catalog.register(
                 WindowRecord(
                     windowID: id,
                     pid: 111,
-                    element: element,
-                    appElement: element,
                     ownerName: "Test",
                     title: "",
                     classification: .tiled,

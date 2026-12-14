@@ -38,9 +38,8 @@ final class CatalogWorld {
     }
 
     func draft(_ id: WindowId) -> NewWindowDraft {
-        let element = AXUIElementCreateApplication(pid(for: id))
         return NewWindowDraft(
-            windowID: id, pid: pid(for: id), element: element, appElement: element,
+            windowID: id, pid: pid(for: id),
             ownerName: "Catalog fixture", title: "title \(id)", classification: .tiled,
             frame: frame(for: id))
     }
@@ -117,9 +116,8 @@ extension SelfTest {
     static func catalogRecord(
         _ id: WindowId, _ world: CatalogWorld, title: String
     ) -> WindowRecord {
-        let element = AXUIElementCreateApplication(world.pid(for: id))
         let record = WindowRecord(
-            windowID: id, pid: world.pid(for: id), element: element, appElement: element,
+            windowID: id, pid: world.pid(for: id),
             ownerName: "Catalog fixture", title: title, classification: .tiled,
             frame: world.frame(for: id))
         record.spaceID = world.spaceID

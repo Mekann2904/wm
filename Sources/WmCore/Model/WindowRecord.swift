@@ -1,5 +1,4 @@
 import AppKit
-import ApplicationServices
 import Foundation
 
 /// What the kernel knows of one window, read from the accessibility tree and the window
@@ -22,8 +21,6 @@ public enum WindowClass {
 public final class WindowRecord {
     public let windowID: WindowId
     public let pid: pid_t
-    public let element: AXUIElement
-    public let appElement: AXUIElement
     public internal(set) var ownerName: String
     public package(set) var title: String
     public let classification: WindowClass
@@ -69,8 +66,6 @@ public final class WindowRecord {
     package init(
         windowID: WindowId,
         pid: pid_t,
-        element: AXUIElement,
-        appElement: AXUIElement,
         ownerName: String,
         title: String,
         classification: WindowClass,
@@ -79,8 +74,6 @@ public final class WindowRecord {
     ) {
         self.windowID = windowID
         self.pid = pid
-        self.element = element
-        self.appElement = appElement
         self.ownerName = ownerName
         self.title = title
         self.classification = classification

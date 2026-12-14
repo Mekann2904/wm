@@ -76,14 +76,11 @@ extension SelfTest {
             frame: Box(x: 0, y: 0, width: 1000, height: 800)
         )
         let engine = Self.isolatedEngine(config: config, monitors: [monitor])
-        let element = AXUIElementCreateSystemWide()
         for index in 0..<3 {
             engine.catalog.register(
                 WindowRecord(
                     windowID: WindowId(index + 1),
                     pid: 111,
-                    element: element,
-                    appElement: element,
                     ownerName: "Test",
                     title: "",
                     classification: .tiled,

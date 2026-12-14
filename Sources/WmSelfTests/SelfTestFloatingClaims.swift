@@ -91,9 +91,8 @@ extension SelfTest {
         check(scanned == [window, other], "the scan is given the union of every owner's claim")
         SelfTest.scriptedPlatform(of: engine).readScan = nil
 
-        let element = AXUIElementCreateSystemWide()
         let pinned = WindowRecord(
-            windowID: WindowId(771_003), pid: 222, element: element, appElement: element,
+            windowID: WindowId(771_003), pid: 222,
             ownerName: "kitty", title: "", classification: .tiled,
             frame: Box(x: 0, y: 0, width: 100, height: 100)
         )

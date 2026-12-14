@@ -112,7 +112,6 @@ final class FixtureWorld {
 
     func draft(_ id: WindowId) -> NewWindowDraft {
         let pid = pid(for: id)
-        let element = AXUIElementCreateApplication(pid)
         let monitor = update { state -> MonitorInfo in
             state.pids.insert(pid)
             return state.monitors.first ?? Self.display(seed, 0)
@@ -120,8 +119,6 @@ final class FixtureWorld {
         return NewWindowDraft(
             windowID: id,
             pid: pid,
-            element: element,
-            appElement: element,
             ownerName: "Property fixture",
             title: "window \(id)",
             classification: .tiled,

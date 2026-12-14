@@ -109,13 +109,10 @@ extension SelfTest {
     mutating func titleChangeWithUnreadableElement() {
         let monitor = Self.isolatedDisplay(901, x: 100_000)
         let engine = Self.engineFixture(monitors: [monitor])
-        let element = AXUIElementCreateApplication(993_001)
         let id = WindowId(993_901)
         let record = WindowRecord(
             windowID: id,
             pid: 993_001,
-            element: element,
-            appElement: element,
             ownerName: "Title fixture",
             title: "before",
             classification: .tiled,
@@ -155,18 +152,17 @@ extension SelfTest {
         Self.scriptedRegion(of: engine).waitsForTitles = true
             engine.activeSpaceID = 7
             engine.spaceOfDisplay = [monitor.id: 7]
-            let element = AXUIElementCreateApplication(993_001)
             let id = WindowId(replaced ? 993_941 : 993_942)
             let frame = Box(x: monitor.frame.x + 100, y: 100, width: 400, height: 400)
             engine.windowCreated(id, draft: NewWindowDraft(
-                windowID: id, pid: 993_001, element: element, appElement: element,
+                windowID: id, pid: 993_001,
                 ownerName: "Title fixture", title: nil, classification: .tiled, frame: frame
             ))
             check(engine.regionHolds(id), "fixture: a window without a title waits for one")
             var successor: WindowRecord?
             if replaced {
                 let fresh = WindowRecord(
-                    windowID: id, pid: 993_001, element: element, appElement: element,
+                    windowID: id, pid: 993_001,
                     ownerName: "Title fixture", title: "fresh", classification: .tiled, frame: frame
                 )
                 engine.catalog.forget(id)
@@ -190,13 +186,10 @@ extension SelfTest {
     mutating func titleBurstCoalescesToOneReadPerLanding() {
         let monitor = Self.isolatedDisplay(901, x: 100_000)
         let engine = Self.engineFixture(monitors: [monitor])
-        let element = AXUIElementCreateApplication(993_001)
         let id = WindowId(993_921)
         let record = WindowRecord(
             windowID: id,
             pid: 993_001,
-            element: element,
-            appElement: element,
             ownerName: "Title burst fixture",
             title: "before",
             classification: .tiled,
@@ -310,9 +303,8 @@ extension SelfTest {
         let created = WindowId(56)
         platform.frontmost = { 996_001 }
         platform.focusedWindow = { $0.windowID == created ? created : nil }
-        let element = AXUIElementCreateApplication(996_001)
         engine.windowCreated(created, draft: NewWindowDraft(
-            windowID: created, pid: 996_001, element: element, appElement: element,
+            windowID: created, pid: 996_001,
             ownerName: "Focus fixture", title: "titled", classification: .tiled,
             frame: Box(x: a.frame.x + 100, y: 100, width: 400, height: 400)))
         land()

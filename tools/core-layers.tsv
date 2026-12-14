@@ -122,6 +122,7 @@ Sources/WmDarwin/PermissionHost.swift	L0		no	broker app of the grants; installs 
 Sources/WmKernel/Windows/WindowScan.swift	L0		no	the listing's half of a scan and what it remembers	-
 Sources/WmKernel/Windows/WindowCatalog.swift	L1		no	window catalog and ownership	U6
 Sources/WmDarwin/WindowClassification.swift	L0		no	how AX and the window server class a created window	-
+Sources/WmDarwin/WindowElements.swift	L0		no	the machine's held window elements by window id and pid	-
 Sources/WmDarwin/WindowObserver.swift	L0		no	window observation	-
 Sources/WmWidgets/BorderDrawing.swift	L2		no	the border two plugins draw around a preview	-
 Sources/WmWidgets/SidePanelButton.swift	L2		no	edge strip button the panel and wallpaper plugins share	-

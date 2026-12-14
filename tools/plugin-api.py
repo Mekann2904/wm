@@ -43,6 +43,12 @@ _spec.loader.exec_module(layout)
 COLUMNS = ("module", "unit", "audience", "kind", "name", "signature")
 RECORD = os.path.join("tools", "plugin-api.tsv")
 MODULES = ((layout.KIND_CORE, "WmCore"), (layout.KIND_TESTS, "WmSelfTests"))
+# The SDK names no AX element type: the machine's elements are WmDarwin's, and the one shell that wraps the
+# type for the kernel's ports may name it.
+SDK_ROOT = os.path.join(layout.CORE)
+SDK_SHELL = os.path.join(layout.CORE, "Windows", "AXKernel.swift")
+SDK_AX = re.compile(r"\bAXUIElement[A-Za-z0-9_]*\b")
+SDK_MESSAGE = "is the accessibility machine's type; the SDK names none outside Windows/AXKernel.swift"
 
 
 def modules(root):
@@ -377,7 +383,29 @@ def summary(found):
         ", ".join("%s %d" % (name, by_audience[name]) for name in ("cli", "plugin", "package") if name in by_audience) or "none")
 
 
+def sdk_findings(root):
+    """Every Swift file of the SDK but the shell, read with its comments masked."""
+    findings = []
+    for directory, _, names in os.walk(os.path.join(root, SDK_ROOT)):
+        for name in sorted(names):
+            path = os.path.join(directory, name)
+            if not name.endswith(".swift") or os.path.relpath(path, root) == SDK_SHELL:
+                continue
+            for number, line in enumerate(mask(read(path)).split("\n"), 1):
+                found = SDK_AX.search(line)
+                if found:
+                    findings.append("%s:%d: %s %s" % (
+                        os.path.relpath(path, root), number, found.group(0), SDK_MESSAGE))
+    return findings
+
+
 def check(root, say=print):
+    findings = sdk_findings(root)
+    if findings:
+        for finding in findings:
+            say(finding)
+        say("plugin-api: FAIL (%d AX element name(s) in the SDK)" % len(findings))
+        return 1
     path = os.path.join(root, RECORD)
     if not os.path.exists(path):
         say("%s is missing; run `python3 tools/plugin-api.py --write`" % RECORD)
@@ -615,6 +643,31 @@ def self_test():
         said.clear()
         code = check(root, said.append)
         checks.append(("the restored fixture passes again", code == 0))
+        ax_probe = os.path.join(root, layout.CORE, "Daemon", "AXProbe.swift")
+        write(ax_probe, "public struct AXProbe { public let element: AXUIElement }\n")
+        said.clear()
+        code = check(root, said.append)
+        refusing("an AX element type anywhere in the SDK, outside the model too", [
+            "Sources/WmCore/Daemon/AXProbe.swift:1: AXUIElement " + SDK_MESSAGE,
+            "plugin-api: FAIL (1 AX element name(s) in the SDK)"])
+        write(ax_probe, "let probe = AXUIElementCreateApplication(1)\n")
+        said.clear()
+        code = check(root, said.append)
+        refusing("an AX function whose name begins with the element type", [
+            "Sources/WmCore/Daemon/AXProbe.swift:1: AXUIElementCreateApplication " + SDK_MESSAGE])
+        write(ax_probe, "// AXUIElement in a comment is not a name\n")
+        said.clear()
+        code = check(root, said.append)
+        checks.append(("a comment that names AXUIElement in the SDK is not a name", code == 0))
+        os.remove(ax_probe)
+        shell = os.path.join(root, SDK_SHELL)
+        os.makedirs(os.path.dirname(shell), exist_ok=True)
+        write(shell, "enum AXKernel { static func frame(of element: AXUIElement) {} }\n")
+        said.clear()
+        code = check(root, said.append)
+        checks.append(("the shell that wraps the element type for the ports may name it", code == 0))
+        os.remove(shell)
+        os.rmdir(os.path.dirname(shell))
         write(record, read(record).replace("module\tunit", "modules\tunit"))
         try:
             check(root, lambda _line: None)
@@ -652,7 +705,9 @@ def self_test():
               "internal type, a string with braces, a nested interpolation and a raw string ending on a backslash, "
               "a tests file and a cli-audience App are told apart and sorted; a missing record, "
               "a wrong header, a hand-edited row, a removed declaration, a declaration that lost or gained public, "
-              "a protocol that lost its public and a new declaration each fail --check and are named; a module the "
+              "a protocol that lost its public and a new declaration each fail --check and are named; an AX element "
+              "type outside the shell, anywhere in the SDK and under a prefixed name too, fails --check and is named "
+              "where a comment and the shell pass; a module the "
               "target table names records under its name, and without the table its file contributes none" % len(checks))
         return 0
 

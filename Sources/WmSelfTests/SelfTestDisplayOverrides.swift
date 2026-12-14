@@ -21,9 +21,8 @@ extension SelfTest {
         engine.activeSpaceID = 8
         engine.stateWriter = StateWriter { _ in true }
 
-        let element = AXUIElementCreateSystemWide()
         let dock = WindowRecord(
-            windowID: WindowId(996_001), pid: 111, element: element, appElement: element,
+            windowID: WindowId(996_001), pid: 111,
             ownerName: "Vivaldi", title: "", classification: .tiled,
             frame: Box(x: 742, y: 8, width: 250, height: 784)
         )

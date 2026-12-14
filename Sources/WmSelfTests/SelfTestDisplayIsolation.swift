@@ -1,5 +1,4 @@
 import AppKit
-import ApplicationServices
 import Foundation
 import WmCore
 import WmKernel
@@ -13,8 +12,7 @@ extension SelfTest {
 
     public static func isolatedRecord(_ id: WindowId, on monitor: MonitorInfo, space: Int,
                                classification: WindowClass = .tiled, pid: pid_t = 993_001) -> WindowRecord {
-        let element = AXUIElementCreateApplication(993_001)
-        let record = WindowRecord(windowID: id, pid: pid, element: element, appElement: element,
+        let record = WindowRecord(windowID: id, pid: pid,
                                   ownerName: "Display fixture", title: "", classification: classification,
                                   frame: Box(x: monitor.frame.x + 100, y: 100, width: 400, height: 400))
         record.spaceID = space
@@ -24,21 +22,21 @@ extension SelfTest {
 
     /// A window as a suite describes it, before the kernel has seen it.
     public static func record(
-        windowID: WindowId, pid: pid_t, element: AXUIElement, ownerName: String, title: String,
+        windowID: WindowId, pid: pid_t, ownerName: String, title: String,
         classification: WindowClass, frame: Box
     ) -> WindowRecord {
         WindowRecord(
-            windowID: windowID, pid: pid, element: element, appElement: element, ownerName: ownerName,
+            windowID: windowID, pid: pid, ownerName: ownerName,
             title: title, classification: classification, frame: frame)
     }
 
     /// A new window as the daemon's first sight of one hands it to the kernel.
     public static func draft(
-        windowID: WindowId, pid: pid_t, element: AXUIElement, ownerName: String, title: String?,
+        windowID: WindowId, pid: pid_t, ownerName: String, title: String?,
         classification: WindowClass, frame: Box
     ) -> NewWindowDraft {
         NewWindowDraft(
-            windowID: windowID, pid: pid, element: element, appElement: element, ownerName: ownerName,
+            windowID: windowID, pid: pid, ownerName: ownerName,
             title: title, classification: classification, frame: frame)
     }
 

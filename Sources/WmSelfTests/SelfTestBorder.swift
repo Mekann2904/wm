@@ -33,9 +33,8 @@ extension SelfTest {
         config.animationDurationMs = 100
         let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         engine.stateWriter = StateWriter { _ in true }
-        let element = AXUIElementCreateSystemWide()
         let record = WindowRecord(
-            windowID: 71, pid: 995_001, element: element, appElement: element,
+            windowID: 71, pid: 995_001,
             ownerName: "Fixture", title: "", classification: .tiled,
             frame: Box(x: 10, y: 10, width: 400, height: 700)
         )

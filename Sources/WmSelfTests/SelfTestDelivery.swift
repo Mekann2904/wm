@@ -105,14 +105,11 @@ extension SelfTest {
             "a frame written and applied but not yet verified reports stage verify"
         )
 
-        let stranger = AXUIElementCreateSystemWide()
         let strangerID: WindowId = 994_104
         engine.applier.enqueue(
             WindowRecord(
                 windowID: strangerID,
                 pid: pid,
-                element: stranger,
-                appElement: stranger,
                 ownerName: "stranger",
                 title: "",
                 classification: .tiled,

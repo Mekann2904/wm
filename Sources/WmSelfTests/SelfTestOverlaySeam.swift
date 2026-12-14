@@ -60,11 +60,10 @@ extension SelfTest {
             frame: Box(x: 0, y: 0, width: 1000, height: 800)
         )
         let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
-        let element = AXUIElementCreateSystemWide()
         let releasedID = WindowId(41)
         engine.catalog.claimFloating(releasedID, owner: "overlay")
         let recycled = WindowRecord(
-            windowID: releasedID, pid: 222, element: element, appElement: element,
+            windowID: releasedID, pid: 222,
             ownerName: "kitty", title: "", classification: .tiled,
             frame: Box(x: 0, y: 0, width: 100, height: 100)
         )
@@ -94,10 +93,9 @@ extension SelfTest {
             frame: Box(x: 0, y: 0, width: 1000, height: 800)
         )
         let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
-        let element = AXUIElementCreateSystemWide()
         engine.catalog.register(
             WindowRecord(
-                windowID: WindowId(7), pid: 111, element: element, appElement: element,
+                windowID: WindowId(7), pid: 111,
                 ownerName: "kitty", title: "", classification: .tiled,
                 frame: Box(x: 0, y: 0, width: 400, height: 800)
             )
@@ -129,7 +127,7 @@ extension SelfTest {
         engine.layoutExtension = nil
 
         let newcomer = WindowRecord(
-            windowID: WindowId(8), pid: 222, element: element, appElement: element,
+            windowID: WindowId(8), pid: 222,
             ownerName: "Vivaldi", title: "", classification: .tiled,
             frame: Box(x: 0, y: 0, width: 100, height: 100)
         )
@@ -155,14 +153,11 @@ extension SelfTest {
         let policy = LayoutPolicy(visibleColumns: 2)
 
         let engine = Self.isolatedEngine(config: config, monitors: [monitor])
-        let element = AXUIElementCreateSystemWide()
         for index in 0..<2 {
             engine.catalog.register(
                 WindowRecord(
                     windowID: WindowId(index + 1),
                     pid: 111,
-                    element: element,
-                    appElement: element,
                     ownerName: "Test",
                     title: "window \(index + 1)",
                     classification: .tiled,
@@ -247,7 +242,6 @@ extension SelfTest {
         config.outerGap = 10
         let policy = LayoutPolicy(visibleColumns: 2)
         let engine = Self.isolatedEngine(config: config, monitors: [summon, other])
-        let element = AXUIElementCreateSystemWide()
         for (monitorIndex, monitor) in [summon, other].enumerated() {
             let workspace = engine.store.workspaces(for: monitor.id)[0]
             for offset in 0..<2 {
@@ -256,8 +250,6 @@ extension SelfTest {
                     WindowRecord(
                         windowID: id,
                         pid: pid_t(880_001 + monitorIndex * 2 + offset),
-                        element: element,
-                        appElement: element,
                         ownerName: "Test",
                         title: "window \(id)",
                         classification: .tiled,
@@ -316,9 +308,8 @@ extension SelfTest {
             frame: Box(x: 0, y: 0, width: 1000, height: 800)
         )
         let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
-        let element = AXUIElementCreateSystemWide()
         let record = WindowRecord(
-            windowID: WindowId(7), pid: 111, element: element, appElement: element,
+            windowID: WindowId(7), pid: 111,
             ownerName: "kitty", title: "", classification: .tiled,
             frame: Box(x: 10, y: 20, width: 400, height: 300)
         )

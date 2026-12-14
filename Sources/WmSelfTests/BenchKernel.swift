@@ -61,10 +61,9 @@ public final class BenchKernel {
         let wsB1 = engine.store.activeWorkspace(for: b.id)!
 
         func record(_ id: WindowId, on monitor: MonitorInfo, space: Int, classification: WindowClass) -> WindowRecord {
-            let element = AXUIElementCreateApplication(993_001)
             let frame = Box(x: monitor.frame.x + 20 + Double(id % 4) * 220, y: 60 + Double(id % 3) * 180,
                             width: 200, height: 160)
-            let record = WindowRecord(windowID: id, pid: 993_001, element: element, appElement: element,
+            let record = WindowRecord(windowID: id, pid: 993_001,
                                       ownerName: "Bench fixture", title: "", classification: classification,
                                       frame: frame)
             record.spaceID = space

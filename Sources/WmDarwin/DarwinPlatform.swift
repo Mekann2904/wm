@@ -40,8 +40,7 @@ package final class DarwinPlatform: PlatformPort {
             for entry in entries {
                 if let bounds = entry.bounds { boundsFallback[entry.id] = bounds }
             }
-            let appElement = AXUIElementCreateApplication(pid)
-            AXKernel.applyMessagingTimeout(appElement, seconds: InteractionLatencyPolicy.axMessagingTimeoutSeconds)
+            let appElement = WindowElements.applicationElement(pid: pid)
             var windowsRef: CFTypeRef?
             let axWindows: [AXUIElement]
             if AXUIElementCopyAttributeValue(
@@ -58,6 +57,7 @@ package final class DarwinPlatform: PlatformPort {
             for element in axWindows {
                 guard let id = AXKernel.windowID(element), ids.contains(id) else { continue }
                 resolved.insert(id)
+                AXKernel.applyMessagingTimeout(element, seconds: InteractionLatencyPolicy.axMessagingTimeoutSeconds)
                 let role = AXKernel.stringValue(element, kAXRoleAttribute as String) ?? ""
                 let subrole = AXKernel.stringValue(element, kAXSubroleAttribute as String) ?? ""
                 let bounds = boundsFallback[id]
@@ -81,12 +81,10 @@ package final class DarwinPlatform: PlatformPort {
                 if classification == .tiled, floating.contains(id) {
                     classification = .floatingTracked
                 }
-                AXKernel.applyMessagingTimeout(element, seconds: InteractionLatencyPolicy.axMessagingTimeoutSeconds)
+                WindowElements.shared.remember(element, windowID: id, pid: pid)
                 let record = WindowRecord(
                     windowID: id,
                     pid: pid,
-                    element: element,
-                    appElement: appElement,
                     ownerName: owner,
                     title: AXKernel.stringValue(element, kAXTitleAttribute as String) ?? "",
                     classification: classification,
@@ -191,33 +189,39 @@ package final class DarwinPlatform: PlatformPort {
     }
 
     package func title(of record: WindowRecord, then: @escaping (String?) -> Void) {
-        let element = record.element
-        ApplicationLane.of(pid: record.pid).async {
-            let title = AXKernel.stringValue(element, kAXTitleAttribute as String)
+        let id = record.windowID
+        let pid = record.pid
+        ApplicationLane.of(pid: pid).async {
+            let title = WindowElements.shared.element(windowID: id, pid: pid)
+                .flatMap { AXKernel.stringValue($0, kAXTitleAttribute as String) }
             DispatchQueue.main.async { then(title) }
         }
     }
 
     package func isMinimized(_ record: WindowRecord, then: @escaping (Bool) -> Void) {
-        let element = record.element
-        ApplicationLane.of(pid: record.pid).async {
-            let minimized = AXKernel.isMinimized(element)
+        let id = record.windowID
+        let pid = record.pid
+        ApplicationLane.of(pid: pid).async {
+            let minimized = WindowElements.shared.element(windowID: id, pid: pid)
+                .map { AXKernel.isMinimized($0) } ?? false
             DispatchQueue.main.async { then(minimized) }
         }
     }
 
     package func isNativeFullscreen(of record: WindowRecord, then: @escaping (Bool?) -> Void) {
-        let element = record.element
-        ApplicationLane.of(pid: record.pid).async {
-            let answer = AXKernel.boolValue(element, kAXFullScreenAttribute as String)
+        let id = record.windowID
+        let pid = record.pid
+        ApplicationLane.of(pid: pid).async {
+            let answer = WindowElements.shared.element(windowID: id, pid: pid)
+                .flatMap { AXKernel.boolValue($0, kAXFullScreenAttribute as String) }
             DispatchQueue.main.async { then(answer) }
         }
     }
 
     package func focusedWindow(of record: WindowRecord, then: @escaping (WindowId?) -> Void) {
-        let appElement = record.appElement
-        ApplicationLane.of(pid: record.pid).async {
-            let focused = AXKernel.focusedWindow(of: appElement)
+        let pid = record.pid
+        ApplicationLane.of(pid: pid).async {
+            let focused = AXKernel.focusedWindow(of: WindowElements.applicationElement(pid: pid))
             DispatchQueue.main.async { then(focused) }
         }
     }
@@ -227,14 +231,11 @@ package final class DarwinPlatform: PlatformPort {
     }
 
     package func focusedWindowID(ofApplication pid: pid_t) -> WindowId? {
-        let appElement = AXUIElementCreateApplication(pid)
-        AXKernel.applyMessagingTimeout(appElement, seconds: InteractionLatencyPolicy.axMessagingTimeoutSeconds)
-        return AXKernel.focusedWindow(of: appElement)
+        AXKernel.focusedWindow(of: WindowElements.applicationElement(pid: pid))
     }
 
     package func launchedWindows(ofApplication pid: pid_t, then: @escaping (LaunchScanResult) -> Void) {
-        let appElement = AXUIElementCreateApplication(pid)
-        AXKernel.applyMessagingTimeout(appElement, seconds: InteractionLatencyPolicy.axMessagingTimeoutSeconds)
+        let appElement = WindowElements.applicationElement(pid: pid)
         WindowScan.scanQueue.async {
             var windowsRef: CFTypeRef?
             let copied = AXUIElementCopyAttributeValue(
@@ -255,7 +256,8 @@ package final class DarwinPlatform: PlatformPort {
     }
 
     package func reportedFrame(of record: WindowRecord) -> Box? {
-        AXKernel.frame(of: record.element)
+        WindowElements.shared.element(windowID: record.windowID, pid: record.pid)
+            .flatMap { AXKernel.frame(of: $0) }
     }
 
     package func isSystemPrompt(pid: pid_t) -> Bool {

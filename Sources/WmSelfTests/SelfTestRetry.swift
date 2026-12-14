@@ -154,9 +154,8 @@ extension SelfTest {
         let applier = FrameApplier(writer: writer)
         let pid: pid_t = 998_950
         let id: WindowId = 998_951
-        let element = AXUIElementCreateSystemWide()
         let record = WindowRecord(
-            windowID: id, pid: pid, element: element, appElement: element,
+            windowID: id, pid: pid,
             ownerName: "give-up cache fixture", title: "", classification: .tiled,
             frame: Box(x: 100, y: 100, width: 400, height: 300)
         )
@@ -268,9 +267,8 @@ extension SelfTest {
         })
         let pid: pid_t = 998_960
         let id: WindowId = 998_961
-        let element = AXUIElementCreateSystemWide()
         let record = WindowRecord(
-            windowID: id, pid: pid, element: element, appElement: element,
+            windowID: id, pid: pid,
             ownerName: "glide verification fixture", title: "", classification: .tiled,
             frame: Box(x: 0, y: 0, width: 400, height: 300)
         )

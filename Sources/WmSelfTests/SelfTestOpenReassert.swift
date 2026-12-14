@@ -313,11 +313,10 @@ private func pumpOpenReassert(
 
 private func openAdoptedWindow(_ engine: Engine, _ id: WindowId, pid: pid_t) {
     let monitor = engine.store.monitors[0]
-    let element = AXUIElementCreateApplication(993_001)
     engine.windowCreated(
         id,
         draft: NewWindowDraft(
-            windowID: id, pid: pid, element: element, appElement: element,
+            windowID: id, pid: pid,
             ownerName: "open-reassert fixture", title: "adopted", classification: .tiled,
             frame: Box(x: monitor.frame.x + 200, y: 150, width: 400, height: 300)
         )

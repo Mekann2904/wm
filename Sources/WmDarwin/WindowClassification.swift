@@ -55,6 +55,7 @@ package enum WindowClassification {
     }
 
     static func classifyCreated(_ element: AXUIElement) -> CreatedWindowOutcome {
+        AXKernel.applyMessagingTimeout(element, seconds: InteractionLatencyPolicy.axMessagingTimeoutSeconds)
         let role = AXKernel.stringValue(element, kAXRoleAttribute as String) ?? ""
         if isNonWindowRole(role) { return .unmanaged }
         guard let id = AXKernel.windowIDIfWindow(role: role, element) else { return .warmup }
@@ -65,21 +66,17 @@ package enum WindowClassification {
         if isUnmanagedProcess(pid: pid) {
             return .unmanaged
         }
-        let appElement = AXUIElementCreateApplication(pid)
-        AXKernel.applyMessagingTimeout(appElement, seconds: InteractionLatencyPolicy.axMessagingTimeoutSeconds)
-        AXKernel.applyMessagingTimeout(element, seconds: InteractionLatencyPolicy.axMessagingTimeoutSeconds)
         let subrole = AXKernel.stringValue(element, kAXSubroleAttribute as String) ?? ""
         guard let info = AXKernel.windowServerInfo(id),
             creationReadiness(subrole: subrole, frame: info.bounds)
         else { return .warmup }
         let ownerName = info.ownerName.isEmpty ? "pid \(pid)" : info.ownerName
         if fastPathTiled(subrole: subrole, layer: info.layer) {
+            WindowElements.shared.remember(element, windowID: id, pid: pid)
             return .draft(
                 NewWindowDraft(
                     windowID: id,
                     pid: pid,
-                    element: element,
-                    appElement: appElement,
                     ownerName: ownerName,
                     title: nil,
                     classification: .tiled,
@@ -98,12 +95,11 @@ package enum WindowClassification {
         )
         guard classification != .unmanaged else { return .unmanaged }
         let title = AXKernel.stringValue(element, kAXTitleAttribute as String)
+        WindowElements.shared.remember(element, windowID: id, pid: pid)
         return .draft(
             NewWindowDraft(
                 windowID: id,
                 pid: pid,
-                element: element,
-                appElement: appElement,
                 ownerName: ownerName,
                 title: title,
                 classification: classification,

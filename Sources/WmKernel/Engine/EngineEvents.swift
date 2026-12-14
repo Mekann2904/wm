@@ -166,8 +166,6 @@ extension Engine: KernelInbox {
                     WindowRecord(
                         windowID: id,
                         pid: draft.pid,
-                        element: draft.element,
-                        appElement: draft.appElement,
                         ownerName: draft.ownerName,
                         title: draft.title ?? "",
                         classification: draft.classification,

@@ -55,8 +55,8 @@ package protocol WindowWatch: AnyObject {
     /// Detach observation, cancel pending destroy probes and release the inbox.
     func stop()
 
-    /// Ensure notifications are registered for `pid` and its `windows`.
-    func observeApplication(_ pid: pid_t, windows: [WindowRecord])
+    /// Ensure notifications are registered for `pid` and its `windowIDs`.
+    func observeApplication(_ pid: pid_t, windowIDs: [WindowId])
 
     /// Re-register application notifications for `pid` during launch probing.
     func rearmApp(pid: pid_t)

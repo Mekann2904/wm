@@ -5,9 +5,8 @@ import WmKernel
 
 extension SelfTest {
     private static func routingRecord(_ id: WindowId, monitor: MonitorInfo, space: Int) -> WindowRecord {
-        let element = AXUIElementCreateSystemWide()
         let record = WindowRecord(
-            windowID: id, pid: 992_001, element: element, appElement: element,
+            windowID: id, pid: 992_001,
             ownerName: "Routing fixture", title: "", classification: .tiled,
             frame: Box(x: monitor.frame.x + 100, y: monitor.frame.y + 100, width: 400, height: 400)
         )

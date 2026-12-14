@@ -1,4 +1,12 @@
 from_file	to_layer	count
+Sources/WmDarwin/AXKernel.swift	L1	8
+Sources/WmDarwin/DarwinPictures.swift	L1	10
+Sources/WmDarwin/DarwinPlatform.swift	L1	8
+Sources/WmDarwin/DarwinWindowWriter.swift	L1	18
+Sources/WmDarwin/WallpaperCache.swift	L1	4
+Sources/WmDarwin/WindowClassification.swift	L1	4
+Sources/WmDarwin/WindowElements.swift	L1	6
+Sources/WmDarwin/WindowObserver.swift	L1	20
 Sources/WmKernel/Engine/EngineEvents.swift	L3	6
 Sources/WmKernel/Engine/EngineFocus.swift	L3	1
 Sources/WmKernel/Engine/EngineFocus.swift	L4	1
@@ -16,13 +24,6 @@ Sources/WmKernel/Engine/WindowChangeInterpreter.swift	L3	11
 Sources/WmKernel/Engine/WindowDecorationObserver.swift	L1	47
 Sources/WmKernel/Engine/WindowDecorationObserver.swift	L3	1
 Sources/WmKernel/Engine/WindowDecorationObserver.swift	L4	1
-Sources/WmDarwin/WallpaperCache.swift	L1	4
 Sources/WmRuntime/InputController.swift	L1	38
 Sources/WmRuntime/InputController.swift	L3	1
 Sources/WmRuntime/KeyMap.swift	L1	3
-Sources/WmDarwin/AXKernel.swift	L1	8
-Sources/WmDarwin/DarwinPictures.swift	L1	10
-Sources/WmDarwin/DarwinPlatform.swift	L1	14
-Sources/WmDarwin/DarwinWindowWriter.swift	L1	20
-Sources/WmDarwin/WindowClassification.swift	L1	6
-Sources/WmDarwin/WindowObserver.swift	L1	24

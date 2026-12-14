@@ -180,11 +180,9 @@ func budgetConfig() -> PanelTestConfig {
     }
 
 func budgetWindow(_ id: Int) -> WindowRecord {
-        let element = AXUIElementCreateSystemWide()
         return SelfTest.record(
             windowID: WindowId(id),
             pid: 111,
-            element: element,
             ownerName: "Vivaldi",
             title: "",
             classification: .tiled,
@@ -204,9 +202,8 @@ private func panelSuiteRecord(
     _ id: WindowId, on monitor: MonitorInfo, space: Int? = nil, owner: String = "Panel suite",
     title: String = "", frame: Box? = nil, pid: pid_t = 993_001
 ) -> WindowRecord {
-    let element = AXUIElementCreateApplication(pid)
     let record = SelfTest.record(
-        windowID: id, pid: pid, element: element, ownerName: owner, title: title,
+        windowID: id, pid: pid, ownerName: owner, title: title,
         classification: .tiled,
         frame: frame ?? Box(x: monitor.frame.x + 100, y: monitor.frame.y + 100, width: 400, height: 400))
     SelfTest.update(record, space: space)
@@ -219,12 +216,10 @@ private func panelSuiteDisplay(_ id: MonitorId, x: Double) -> MonitorInfo {
 }
 
 func panelRecordMatchingRules(_ test: inout SelfTest) {
-    let element = AXUIElementCreateSystemWide()
     func record(owner: String) -> WindowRecord {
         SelfTest.record(
             windowID: WindowId(1),
             pid: 111,
-            element: element,
             ownerName: owner,
             title: "",
             classification: .tiled,
@@ -276,12 +271,10 @@ func panelWaitsForALateTitleMarker(_ test: inout SelfTest) {
         )
     ]
     let display = SelfTest.isolatedDisplay(911, x: 300_000)
-    let element = AXUIElementCreateApplication(993_002)
     func launchWindow(_ id: WindowId) -> WindowRecord {
         let record = SelfTest.record(
             windowID: id,
             pid: 993_002,
-            element: element,
             ownerName: "kitty",
             title: "",
             classification: .tiled,
@@ -350,12 +343,10 @@ func panelClaimsWaitForTheTransition(_ test: inout SelfTest) {
     let controller = panel(fixture, settings: config.panel)
     fixture.activeSpaceID = 7
     fixture.spaceOfDisplay = [display.id: 7]
-    let element = AXUIElementCreateApplication(993_003)
     func launchWindow(_ id: WindowId) -> WindowRecord {
         let record = SelfTest.record(
             windowID: id,
             pid: 993_003,
-            element: element,
             ownerName: "kitty",
             title: "overflow-panel",
             classification: .tiled,
@@ -403,9 +394,8 @@ func regionAnswersWithoutADock(_ test: inout SelfTest) {
     let fixture = RegionKernelFixture(monitors: [display], config: config.core)
     let controller = panel(fixture, settings: config.panel)
     controller.panelLaunch = { _, _ in }
-    let element = AXUIElementCreateApplication(993_004)
     let dock = SelfTest.record(
-        windowID: WindowId(9_930_001), pid: 993_004, element: element,
+        windowID: WindowId(9_930_001), pid: 993_004,
         ownerName: "kitty", title: "overflow-panel", classification: .tiled,
         frame: Box(x: 330_000 + 660, y: 8, width: 332, height: 784)
     )
@@ -449,10 +439,9 @@ func regionClaimsWaitOnTheWindowsDisplay(_ test: inout SelfTest) {
     fixture.activeSpaceID = 7
     fixture.spaceOfDisplay = [dockDisplay.id: 7, farDisplay.id: 7]
     controller.panelLaunch = { _, _ in }
-    let element = AXUIElementCreateApplication(993_005)
     func window(_ id: WindowId, on display: MonitorInfo) -> WindowRecord {
         let record = SelfTest.record(
-            windowID: id, pid: 993_005, element: element,
+            windowID: id, pid: 993_005,
             ownerName: "kitty", title: "overflow-panel", classification: .tiled,
             frame: Box(x: display.frame.x + 100, y: 100, width: 300, height: 300)
         )
@@ -495,11 +484,9 @@ func panelVacantClaims(_ test: inout SelfTest) {
         return config
     }
     func scanWindow(_ id: WindowId, title: String) -> WindowRecord {
-        let element = AXUIElementCreateApplication(993_004)
         let record = SelfTest.record(
             windowID: id,
             pid: 993_004,
-            element: element,
             ownerName: "kitty",
             title: title,
             classification: .tiled,
@@ -545,11 +532,9 @@ func panelResizeKeepsItsOrigin(_ test: inout SelfTest) {
     let controller = panel(fixture, settings: config.panel)
     fixture.activeSpaceID = 7
     fixture.spaceOfDisplay = [display.id: 7]
-    let element = AXUIElementCreateApplication(993_005)
     let record = SelfTest.record(
         windowID: WindowId(9_940_001),
         pid: 993_005,
-        element: element,
         ownerName: "kitty",
         title: "overflow-panel",
         classification: .tiled,
@@ -596,11 +581,9 @@ func panelContextRoundTrips(_ test: inout SelfTest) {
     let controller = panel(fixture, settings: config.panel)
     fixture.activeSpaceID = 7
     fixture.spaceOfDisplay = [display.id: 7, other.id: 7]
-    let element = AXUIElementCreateApplication(993_006)
     let record = SelfTest.record(
         windowID: WindowId(9_950_001),
         pid: 993_006,
-        element: element,
         ownerName: "kitty",
         title: "overflow-panel",
         classification: .tiled,
@@ -641,12 +624,10 @@ func panelCommandsThroughThePlugin(_ test: inout SelfTest) {
         return config
     }
     func docked(_ fixture: RegionKernelFixture, _ controller: PanelController, _ ids: [WindowId]) -> [WindowRecord] {
-        let element = AXUIElementCreateApplication(993_007)
         return ids.map { id in
             let record = SelfTest.record(
                 windowID: id,
                 pid: 993_007,
-                element: element,
                 ownerName: "kitty",
                 title: "overflow-panel",
                 classification: .tiled,
@@ -825,12 +806,10 @@ func panelTilingReservation(_ test: inout SelfTest) {
     ]
     let fixture = RegionKernelFixture(monitors: [monitor, other], config: config.core)
     let controller = panel(fixture, settings: config.panel)
-    let element = AXUIElementCreateSystemWide()
     fixture.register(
         SelfTest.record(
             windowID: WindowId(1),
             pid: 111,
-            element: element,
             ownerName: "kitty",
             title: "",
             classification: .tiled,
@@ -917,12 +896,10 @@ func panelContentRecovery(_ test: inout SelfTest) {
     ]
     let fixture = RegionKernelFixture(monitors: [monitor], config: config.core)
     let controller = panel(fixture, settings: config.panel)
-    let element = AXUIElementCreateSystemWide()
     func vivaldi(_ id: WindowId, frame: Box) -> WindowRecord {
         SelfTest.record(
             windowID: id,
             pid: 111,
-            element: element,
             ownerName: "Vivaldi",
             title: "",
             classification: .tiled,
@@ -1044,12 +1021,10 @@ func panelRefillSurvivesDisplayRebuild(_ test: inout SelfTest) {
     config.panel.apps = [
         PanelApp(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
     ]
-    let element = AXUIElementCreateSystemWide()
     func dockWindow(_ id: WindowId, frame: Box) -> WindowRecord {
         SelfTest.record(
             windowID: id,
             pid: 111,
-            element: element,
             ownerName: "Vivaldi",
             title: "",
             classification: .tiled,
@@ -1505,10 +1480,9 @@ func panelRefillFillsTheLostSlot(_ test: inout SelfTest) {
     let fixture = timed.fixture
     let controller = timed.controller
     controller.panelLaunch = { _, _ in }
-    let element = AXUIElementCreateApplication(993_007)
     func window(_ id: WindowId) -> WindowRecord {
         let record = SelfTest.record(
-            windowID: id, pid: 993_007, element: element,
+            windowID: id, pid: 993_007,
             ownerName: "kitty", title: "overflow-panel", classification: .tiled,
             frame: Box(x: display.frame.x + 100, y: 100, width: 300, height: 300)
         )
@@ -1549,11 +1523,10 @@ func panelTitleWaitEndsWithTheWindow(_ test: inout SelfTest) {
     let controller = timed.controller
     fixture.activeSpaceID = 7
     fixture.spaceOfDisplay = [display.id: 7]
-    let element = AXUIElementCreateApplication(993_006)
     let id = WindowId(9_950_001)
     func titleless() -> WindowRecord {
         let record = SelfTest.record(
-            windowID: id, pid: 993_006, element: element,
+            windowID: id, pid: 993_006,
             ownerName: "kitty", title: "", classification: .tiled,
             frame: Box(x: display.frame.x + 100, y: 100, width: 300, height: 300)
         )
@@ -1601,12 +1574,10 @@ func panelLaunchThrottleYieldsToRecovery(_ test: inout SelfTest) {
     config.panel.apps = [
         PanelApp(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
     ]
-    let element = AXUIElementCreateSystemWide()
     func vivaldi(_ id: WindowId) -> WindowRecord {
         SelfTest.record(
             windowID: id,
             pid: 111,
-            element: element,
             ownerName: "Vivaldi",
             title: "",
             classification: .tiled,
@@ -1733,12 +1704,10 @@ func panelLaunchThatCannotRefillGivesUp(_ test: inout SelfTest) {
 
     let refilledFixture = RegionKernelFixture(monitors: [monitor], config: config.core)
     let refilledController = panel(refilledFixture, settings: config.panel)
-    let element = AXUIElementCreateSystemWide()
     refilledFixture.register(
         SelfTest.record(
             windowID: WindowId(30),
             pid: 111,
-            element: element,
             ownerName: "Vivaldi",
             title: "",
             classification: .tiled,
@@ -1805,12 +1774,10 @@ func panelCloseBudgetStopsTheRelaunchLoop(_ test: inout SelfTest) {
             bundleIdentifier: "com.vivaldi.Vivaldi", ownerName: "Vivaldi", titleContains: "", launchArgument: ""
         )
     ]
-    let element = AXUIElementCreateSystemWide()
     func vivaldi(_ id: Int) -> WindowRecord {
         SelfTest.record(
             windowID: WindowId(id),
             pid: 111,
-            element: element,
             ownerName: "Vivaldi",
             title: "",
             classification: .tiled,
@@ -2524,11 +2491,9 @@ func panelAdoptionAndToggle(_ test: inout SelfTest) {
     ]
     let fixture = RegionKernelFixture(monitors: [monitor], config: config.core)
     let controller = panel(fixture, settings: config.panel)
-    let element = AXUIElementCreateSystemWide()
     let docked = SelfTest.record(
         windowID: WindowId(10),
         pid: 111,
-        element: element,
         ownerName: "Vivaldi",
         title: "",
         classification: .tiled,
@@ -2537,7 +2502,6 @@ func panelAdoptionAndToggle(_ test: inout SelfTest) {
     let parked = SelfTest.record(
         windowID: WindowId(11),
         pid: 111,
-        element: element,
         ownerName: "Vivaldi",
         title: "",
         classification: .tiled,
@@ -2629,12 +2593,10 @@ func panelBackgroundClaimRules(_ test: inout SelfTest) {
     ]
     let fixture = RegionKernelFixture(monitors: [monitor], config: config.core)
     let controller = panel(fixture, settings: config.panel)
-    let element = AXUIElementCreateSystemWide()
     fixture.register(
         SelfTest.record(
             windowID: WindowId(7),
             pid: 111,
-            element: element,
             ownerName: "Vivaldi",
             title: "",
             classification: .tiled,
@@ -2667,13 +2629,11 @@ func panelNeverStealsAssignedWindow(_ test: inout SelfTest) {
     ]
     let fixture = RegionKernelFixture(monitors: [monitor], config: config.core)
     let controller = panel(fixture, settings: config.panel)
-    let element = AXUIElementCreateSystemWide()
     for (id, owner) in [(WindowId(1), "kitty"), (WindowId(2), "Vivaldi")] {
         fixture.register(
             SelfTest.record(
                 windowID: id,
                 pid: 111,
-                element: element,
                 ownerName: owner,
                 title: "",
                 classification: .tiled,
@@ -2697,7 +2657,6 @@ func panelNeverStealsAssignedWindow(_ test: inout SelfTest) {
         SelfTest.record(
             windowID: WindowId(3),
             pid: 111,
-            element: element,
             ownerName: "Vivaldi",
             title: "",
             classification: .tiled,
@@ -2728,12 +2687,10 @@ func panelAdoptionDoorsLeaveForeignWindowsAlone(_ test: inout SelfTest) {
             bundleIdentifier: "com.vivaldi.Vivaldi", ownerName: "Vivaldi", titleContains: "", launchArgument: ""
         )
     ]
-    let element = AXUIElementCreateSystemWide()
     func window(_ id: WindowId, owner: String, frame: Box) -> WindowRecord {
         SelfTest.record(
             windowID: id,
             pid: 111,
-            element: element,
             ownerName: owner,
             title: "",
             classification: .tiled,
@@ -2828,11 +2785,9 @@ func panelUserResizeIsRemembered(_ test: inout SelfTest) {
     ]
     let fixture = RegionKernelFixture(monitors: [monitor], config: config.core)
     let controller = panel(fixture, settings: config.panel)
-    let element = AXUIElementCreateSystemWide()
     let record = SelfTest.record(
         windowID: WindowId(10),
         pid: 111,
-        element: element,
         ownerName: "Vivaldi",
         title: "",
         classification: .tiled,
@@ -2914,10 +2869,9 @@ func panelSavedWidthFitsTheCurrentWorkArea(_ test: inout SelfTest) {
     config.panel.apps = [
         PanelApp(bundleIdentifier: "", ownerName: "Vivaldi", titleContains: "", launchArgument: "")
     ]
-    let element = AXUIElementCreateSystemWide()
     func dockWindow(frame: Box) -> WindowRecord {
         SelfTest.record(
-            windowID: WindowId(10), pid: 111, element: element,
+            windowID: WindowId(10), pid: 111,
             ownerName: "Vivaldi", title: "", classification: .tiled, frame: frame
         )
     }
@@ -2993,9 +2947,8 @@ func panelConfiguredWidthFitsTheCurrentWorkArea(_ test: inout SelfTest) {
     ]
     let fixture = RegionKernelFixture(monitors: [monitor], config: config.core)
     let controller = panel(fixture, settings: config.panel)
-    let element = AXUIElementCreateSystemWide()
     let record = SelfTest.record(
-        windowID: WindowId(10), pid: 111, element: element,
+        windowID: WindowId(10), pid: 111,
         ownerName: "Vivaldi", title: "", classification: .tiled,
         frame: Box(x: 1400, y: 8, width: 500, height: 1064)
     )
@@ -3087,11 +3040,9 @@ func panelUserResizePreviewsLive(_ test: inout SelfTest) {
     ]
     let fixture = RegionKernelFixture(monitors: [monitor], config: config.core)
     let controller = panel(fixture, settings: config.panel)
-    let element = AXUIElementCreateSystemWide()
     let record = SelfTest.record(
         windowID: WindowId(10),
         pid: 111,
-        element: element,
         ownerName: "Vivaldi",
         title: "",
         classification: .tiled,
@@ -3168,11 +3119,9 @@ func panelBoundarySplitterWorksFromTilingSide(_ test: inout SelfTest) {
     ]
     let fixture = RegionKernelFixture(monitors: [monitor], config: config.core)
     let controller = panel(fixture, settings: config.panel)
-    let element = AXUIElementCreateSystemWide()
     let tiled = SelfTest.record(
         windowID: WindowId(1),
         pid: 111,
-        element: element,
         ownerName: "kitty",
         title: "",
         classification: .tiled,
@@ -3181,7 +3130,6 @@ func panelBoundarySplitterWorksFromTilingSide(_ test: inout SelfTest) {
     let docked = SelfTest.record(
         windowID: WindowId(10),
         pid: 222,
-        element: element,
         ownerName: "Vivaldi",
         title: "",
         classification: .tiled,
@@ -3258,11 +3206,9 @@ func cornerResizeMovesBothAxes(_ test: inout SelfTest) {
     ]
     let fixture = RegionKernelFixture(monitors: [monitor], config: config.core)
     let controller = panel(fixture, settings: config.panel)
-    let element = AXUIElementCreateSystemWide()
     let top = SelfTest.record(
         windowID: WindowId(1),
         pid: 111,
-        element: element,
         ownerName: "kitty",
         title: "",
         classification: .tiled,
@@ -3271,7 +3217,6 @@ func cornerResizeMovesBothAxes(_ test: inout SelfTest) {
     let bottom = SelfTest.record(
         windowID: WindowId(2),
         pid: 111,
-        element: element,
         ownerName: "kitty",
         title: "",
         classification: .tiled,
@@ -3280,7 +3225,6 @@ func cornerResizeMovesBothAxes(_ test: inout SelfTest) {
     let docked = SelfTest.record(
         windowID: WindowId(10),
         pid: 222,
-        element: element,
         ownerName: "Vivaldi",
         title: "",
         classification: .tiled,
@@ -3361,12 +3305,10 @@ func panelMultiSlotCycle(_ test: inout SelfTest) {
     ]
     let fixture = RegionKernelFixture(monitors: [monitor], config: config.core)
     let controller = panel(fixture, settings: config.panel)
-    let element = AXUIElementCreateSystemWide()
     func record(_ id: WindowId, _ owner: String, _ title: String, parked: Bool) -> WindowRecord {
         SelfTest.record(
             windowID: id,
             pid: 111,
-            element: element,
             ownerName: owner,
             title: title,
             classification: .tiled,
@@ -3445,12 +3387,10 @@ func panelReloadReconcilesSlots(_ test: inout SelfTest) {
         config.panel.apps = apps
         return config
     }
-    let element = AXUIElementCreateSystemWide()
     func record(_ id: WindowId, _ owner: String, _ title: String) -> WindowRecord {
         SelfTest.record(
             windowID: id,
             pid: 111,
-            element: element,
             ownerName: owner,
             title: title,
             classification: .tiled,
@@ -3581,11 +3521,9 @@ func panelTitleDecisionHoldsTiling(_ test: inout SelfTest) {
     ]
     let fixture = RegionKernelFixture(monitors: [monitor], config: config.core)
     let controller = panel(fixture, settings: config.panel)
-    let element = AXUIElementCreateSystemWide()
     let record = SelfTest.record(
         windowID: WindowId(10),
         pid: 111,
-        element: element,
         ownerName: "kitty",
         title: "",
         classification: .tiled,
@@ -3617,7 +3555,6 @@ func panelTitleDecisionHoldsTiling(_ test: inout SelfTest) {
     let ordinary = SelfTest.record(
         windowID: WindowId(11),
         pid: 111,
-        element: element,
         ownerName: "kitty",
         title: "",
         classification: .tiled,
@@ -3653,7 +3590,6 @@ func panelKnownTitleDecidesAtIntake(_ test: inout SelfTest) {
             launchArgument: "--single-instance --title overflow-panel"
         )
     ]
-    let element = AXUIElementCreateApplication(993_002)
     func kernel() -> (fixture: RegionKernelFixture, controller: PanelController) {
         let fixture = RegionKernelFixture(monitors: [monitor], config: config.core)
         fixture.readPointerLocation = { Point(x: 200, y: 200) }
@@ -3663,7 +3599,6 @@ func panelKnownTitleDecidesAtIntake(_ test: inout SelfTest) {
         SelfTest.draft(
             windowID: id,
             pid: 993_002,
-            element: element,
             ownerName: "kitty",
             title: title,
             classification: .tiled,
@@ -3697,7 +3632,6 @@ func panelKnownTitleDecidesAtIntake(_ test: inout SelfTest) {
     let record = SelfTest.record(
         windowID: found,
         pid: 993_002,
-        element: element,
         ownerName: "kitty",
         title: "~/github/dotfiles",
         classification: .tiled,
@@ -3777,7 +3711,6 @@ func panelMaximizeCoversTiling(_ test: inout SelfTest) {
     ]
     let fixture = RegionKernelFixture(monitors: [monitor], config: config.core)
     let controller = panel(fixture, settings: config.panel)
-    let element = AXUIElementCreateSystemWide()
     for (id, owner, title) in [
         (WindowId(10), "Vivaldi", ""),
         (WindowId(21), "kitty", "overflow-panel second"),
@@ -3786,7 +3719,6 @@ func panelMaximizeCoversTiling(_ test: inout SelfTest) {
             SelfTest.record(
                 windowID: id,
                 pid: 111,
-                element: element,
                 ownerName: owner,
                 title: title,
                 classification: .tiled,
@@ -3829,7 +3761,6 @@ func panelMaximizeCoversTiling(_ test: inout SelfTest) {
     let witness = SelfTest.record(
         windowID: WindowId(31),
         pid: 333,
-        element: element,
         ownerName: "kitty",
         title: "witness",
         classification: .tiled,
@@ -4195,7 +4126,6 @@ func panelReloadFindsTheNewSlots(_ test: inout SelfTest) {
         config.panel.apps = apps
         return config
     }
-    let element = AXUIElementCreateSystemWide()
     let two = config([kitty])
     let fixture = RegionKernelFixture(monitors: [monitor], config: two.core)
     func context(_ config: PanelTestConfig) -> PluginContext {
@@ -4211,7 +4141,7 @@ func panelReloadFindsTheNewSlots(_ test: inout SelfTest) {
     }
     test.check(controller.settings.apps == [kitty], "the plugin read its slots from its section when it was built")
     fixture.register(SelfTest.record(
-        windowID: WindowId(13), pid: 111, element: element, ownerName: "kitty", title: "overflow-panel",
+        windowID: WindowId(13), pid: 111, ownerName: "kitty", title: "overflow-panel",
         classification: .tiled, frame: Box(x: 660, y: 8, width: 332, height: 784)))
     test.check(controller.adoptPanelWindowsIfVacant(), "fixture: the marked window docks")
     test.check(fixture.regionReservation != nil, "fixture: the dock reserves its strip")

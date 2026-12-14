@@ -126,10 +126,9 @@ extension SelfTest {
     ) {
         let engine = Self.isolatedEngine(config: Config(), monitors: [a, b])
         Self.scriptedPlatform(of: engine).pointer = { Point(x: 500, y: 400) }
-        let element = AXUIElementCreateSystemWide()
         for (monitor, id) in [(a, windows.presented), (b, windows.sidebar)] {
             let record = WindowRecord(
-                windowID: id, pid: 993_001, element: element, appElement: element,
+                windowID: id, pid: 993_001,
                 ownerName: "Fixture", title: "", classification: .tiled,
                 frame: Box(x: monitor.frame.x + 8, y: 8, width: 400, height: 700)
             )

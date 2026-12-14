@@ -27,8 +27,8 @@ package final class ScriptedWatch: WindowWatch {
         inbox = nil
     }
 
-    package func observeApplication(_ pid: pid_t, windows: [WindowRecord]) {
-        observed.append((pid: pid, windowIDs: windows.map(\.windowID)))
+    package func observeApplication(_ pid: pid_t, windowIDs: [WindowId]) {
+        observed.append((pid: pid, windowIDs: windowIDs))
     }
 
     package func rearmApp(pid: pid_t) { rearms.append(pid) }

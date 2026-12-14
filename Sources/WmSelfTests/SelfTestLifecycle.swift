@@ -11,9 +11,8 @@ extension SelfTest {
         classification: WindowClass = .tiled,
         owner: String = "Lifecycle fixture"
     ) -> WindowRecord {
-        let element = AXUIElementCreateSystemWide()
         let record = WindowRecord(
-            windowID: id, pid: 991_001, element: element, appElement: element,
+            windowID: id, pid: 991_001,
             ownerName: owner, title: "", classification: classification, frame: frame
         )
         record.spaceID = space
@@ -320,11 +319,10 @@ extension SelfTest {
             engine.stopTransitions()
             Self.transitions(of: engine).cancel(on: nil, except: [])
         }
-        let element = AXUIElementCreateSystemWide()
         for id: WindowId in [11, 12] {
             engine.catalog.register(
                 WindowRecord(
-                    windowID: id, pid: 112, element: element, appElement: element,
+                    windowID: id, pid: 112,
                     ownerName: "cover-close", title: "w\(id)",
                     classification: .tiled,
                     frame: Box(x: 0, y: 0, width: 100, height: 100)
@@ -446,11 +444,10 @@ extension SelfTest {
             Self.transitions(of: engine).cancel(on: nil, except: [])
             SelfTest.scriptedWriter(of: engine).write = { _, _, _ in false }
         }
-        let element = AXUIElementCreateSystemWide()
         for id: WindowId in [11, 12] {
             engine.catalog.register(
                 WindowRecord(
-                    windowID: id, pid: 112, element: element, appElement: element,
+                    windowID: id, pid: 112,
                     ownerName: "caps-settle", title: "w\(id)",
                     classification: .tiled,
                     frame: Box(x: 0, y: 0, width: 100, height: 100)
@@ -581,11 +578,10 @@ extension SelfTest {
             Self.transitions(of: engine).cancel(on: nil, except: [])
             engine.focusController.cancelPendingFocus()
         }
-        let element = AXUIElementCreateSystemWide()
         for id: WindowId in [11, 12, 13] {
             engine.catalog.register(
                 WindowRecord(
-                    windowID: id, pid: 113, element: element, appElement: element,
+                    windowID: id, pid: 113,
                     ownerName: "cover-chord", title: "w\(id)",
                     classification: .tiled,
                     frame: Box(x: 0, y: 0, width: 100, height: 100)
@@ -632,11 +628,10 @@ extension SelfTest {
             engine.stopTransitions()
             Self.transitions(of: engine).cancel(on: nil, except: [])
         }
-        let element = AXUIElementCreateSystemWide()
         for id: WindowId in [11, 12] {
             engine.catalog.register(
                 WindowRecord(
-                    windowID: id, pid: 112, element: element, appElement: element,
+                    windowID: id, pid: 112,
                     ownerName: "native-space", title: "w\(id)",
                     classification: .tiled,
                     frame: Box(x: 0, y: 0, width: 100, height: 100)
@@ -703,11 +698,10 @@ extension SelfTest {
             engine.stopTransitions()
             Self.transitions(of: engine).cancel(on: nil, except: [])
         }
-        let element = AXUIElementCreateSystemWide()
         for id: WindowId in [11, 12] {
             engine.catalog.register(
                 WindowRecord(
-                    windowID: id, pid: 112, element: element, appElement: element,
+                    windowID: id, pid: 112,
                     ownerName: "native-space", title: "w\(id)",
                     classification: .tiled,
                     frame: Box(x: 0, y: 0, width: 100, height: 100)

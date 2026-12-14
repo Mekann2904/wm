@@ -17,7 +17,8 @@ package final class DarwinWindowWriter: WindowWriter {
     private static let activateQueue = DispatchQueue(label: "wm.activate", qos: .userInteractive)
 
     package func raise(_ record: WindowRecord) -> Bool {
-        AXUIElementPerformAction(record.element, kAXRaiseAction as CFString) == .success
+        guard let element = WindowElements.shared.element(windowID: record.windowID, pid: record.pid) else { return false }
+        return AXUIElementPerformAction(element, kAXRaiseAction as CFString) == .success
     }
 
     package func raise(windowID: WindowId, pid: pid_t) -> Bool {
@@ -26,8 +27,7 @@ package final class DarwinWindowWriter: WindowWriter {
     }
 
     package func pressClose(windowID: WindowId, of pid: pid_t) -> Bool {
-        let app = AXUIElementCreateApplication(pid)
-        AXKernel.applyMessagingTimeout(app, seconds: InteractionLatencyPolicy.axMessagingTimeoutSeconds)
+        let app = WindowElements.applicationElement(pid: pid)
         guard AXKernel.focusedWindow(of: app) == windowID,
             let window = AXKernel.elementValue(app, kAXFocusedWindowAttribute as String),
             let button = AXKernel.elementValue(window, kAXCloseButtonAttribute as String)
@@ -49,11 +49,13 @@ package final class DarwinWindowWriter: WindowWriter {
             value = AXValueCreate(.cgPoint, &point)
         }
         guard let value else { return false }
-        return AXUIElementSetAttributeValue(record.element, name, value) == .success
+        guard let element = WindowElements.shared.cached(windowID: record.windowID, pid: record.pid) else { return false }
+        return AXUIElementSetAttributeValue(element, name, value) == .success
     }
 
     package func setCallTimeout(_ record: WindowRecord, seconds: Double) {
-        AXKernel.applyMessagingTimeout(record.element, seconds: Float(seconds))
+        guard let element = WindowElements.shared.cached(windowID: record.windowID, pid: record.pid) else { return }
+        AXKernel.applyMessagingTimeout(element, seconds: Float(seconds))
     }
 
     package func probeFrames(_ ids: Set<WindowId>) -> [WindowId: Box] {
@@ -65,6 +67,8 @@ package final class DarwinWindowWriter: WindowWriter {
     }
 
     package func focus(_ record: WindowRecord, raise: Bool) {
+        guard let window = WindowElements.shared.element(windowID: record.windowID, pid: record.pid) else { return }
+        let appElement = WindowElements.applicationElement(pid: record.pid)
         let activateStart = CFAbsoluteTimeGetCurrent()
         var activated = false
         if let running = NSRunningApplication(processIdentifier: record.pid),
@@ -81,25 +85,25 @@ package final class DarwinWindowWriter: WindowWriter {
         let raiseStart = CFAbsoluteTimeGetCurrent()
         var raised = false
         if raise {
-            AXUIElementPerformAction(record.element, kAXRaiseAction as CFString)
+            AXUIElementPerformAction(window, kAXRaiseAction as CFString)
             raised = true
         }
         let writeStart = CFAbsoluteTimeGetCurrent()
         AXUIElementSetAttributeValue(
-            record.appElement,
+            appElement,
             kAXFocusedWindowAttribute as CFString,
-            record.element
+            window
         )
         let readStart = CFAbsoluteTimeGetCurrent()
         // Chromium apps expose AXFocusedWindow as read-only and answer a write
         // with success, so the app's own report is the only evidence it moved.
         var forcedMain = false
-        let reported = AXKernel.elementValue(record.appElement, kAXFocusedWindowAttribute as String)
+        let reported = AXKernel.elementValue(appElement, kAXFocusedWindowAttribute as String)
             .flatMap { AXKernel.windowIDIfWindow($0) }
         let mainStart = CFAbsoluteTimeGetCurrent()
         if Self.needsMainFallback(reported: reported, target: record.windowID) {
             AXUIElementSetAttributeValue(
-                record.element,
+                window,
                 kAXMainAttribute as CFString,
                 kCFBooleanTrue
             )

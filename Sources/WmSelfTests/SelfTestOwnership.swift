@@ -178,13 +178,10 @@ extension SelfTest {
             controller.hopQueue.sync {}
             ApplicationLane.of(pid: 111).sync {}
         }
-        let element = AXUIElementCreateSystemWide()
         fixture.register(
             WindowRecord(
                 windowID: WindowId(10),
                 pid: 111,
-                element: element,
-                appElement: element,
                 ownerName: "Vivaldi",
                 title: "",
                 classification: .tiled,
@@ -195,8 +192,6 @@ extension SelfTest {
             WindowRecord(
                 windowID: WindowId(99),
                 pid: 111,
-                element: element,
-                appElement: element,
                 ownerName: "Vivaldi",
                 title: "",
                 classification: .tiled,
@@ -466,4 +461,116 @@ extension SelfTest {
             )
         }
     }
+    mutating func windowElementsRegistryRules() {
+        for failure in windowElementsRegistryCheck() {
+            check(false, failure)
+        }
+    }
+}
+
+/// The window element store's key, miss, overwrite and forget decisions, over opaque elements
+/// and an injected loader: no application is asked and no element is queried.
+func windowElementsRegistryCheck() -> [String] {
+    var failures: [String] = []
+    let pinned = AXUIElementCreateApplication(993_001)
+    let otherApp = AXUIElementCreateApplication(993_002)
+    let loaded = AXUIElementCreateApplication(993_003)
+    let replacement = AXUIElementCreateApplication(993_004)
+    let id = WindowId(70_001)
+    let otherID = WindowId(70_002)
+    let pid: pid_t = 991_001
+    let otherPID: pid_t = 991_002
+    var loads: [(WindowId, pid_t)] = []
+    let registry = WindowElements { windowID, asked in
+        loads.append((windowID, asked))
+        return windowID == id && asked == otherPID ? loaded : nil
+    }
+
+    registry.remember(pinned, windowID: id, pid: pid)
+    if !(registry.cached(windowID: id, pid: pid).map { CFEqual($0, pinned) } ?? false) {
+        failures.append("registry: a remembered window element is returned for its window id and pid")
+    }
+    if registry.cached(windowID: id, pid: otherPID) != nil {
+        failures.append("registry: the same window id of another pid is not that window's element")
+    }
+    if !loads.isEmpty {
+        failures.append("registry: a strict frame-path lookup never calls the loader")
+    }
+    guard let walked = registry.element(windowID: id, pid: otherPID) else {
+        failures.append("registry: a miss walks once for a window the store does not hold")
+        return failures
+    }
+    if !CFEqual(walked, loaded) || loads.count != 1 {
+        failures.append("registry: the walk answers and runs once: loads=\(loads.count)")
+    }
+    _ = registry.element(windowID: id, pid: otherPID)
+    if loads.count != 1 {
+        failures.append("registry: the element a walk found is held for the next lookup")
+    }
+    if registry.cached(windowID: id, pid: otherPID).map({ CFEqual($0, loaded) }) != true {
+        failures.append("registry: the element a walk found is cached under its key")
+    }
+    registry.remember(replacement, windowID: id, pid: pid)
+    if !(registry.cached(windowID: id, pid: pid).map { CFEqual($0, replacement) } ?? false) {
+        failures.append("registry: a later birth for the same key replaces the element")
+    }
+    registry.remember(otherApp, windowID: otherID, pid: pid)
+    registry.forget(window: id)
+    if registry.cached(windowID: id, pid: pid) != nil
+        || registry.cached(windowID: id, pid: otherPID) != nil
+    {
+        failures.append("registry: forgetting a window drops its element for every pid")
+    }
+    if registry.cached(windowID: otherID, pid: pid) == nil {
+        failures.append("registry: forgetting one window leaves another window's element")
+    }
+    _ = registry.element(windowID: id, pid: pid)
+    if registry.cached(windowID: id, pid: pid) != nil || loads.count != 2 {
+        failures.append("registry: a lookup after forget is a miss, not a stale element")
+    }
+    registry.remember(pinned, windowID: otherID, pid: otherPID)
+    registry.forget(pid: pid)
+    if registry.cached(windowID: otherID, pid: pid) != nil {
+        failures.append("registry: forgetting an application drops every window element of its pid")
+    }
+    if registry.cached(windowID: otherID, pid: otherPID) == nil {
+        failures.append("registry: forgetting an application leaves another pid's element")
+    }
+    let entered = DispatchSemaphore(value: 0)
+    let release = DispatchSemaphore(value: 0)
+    let answered = DispatchSemaphore(value: 0)
+    let walkEnded = DispatchSemaphore(value: 0)
+    let blocking = WindowElements { _, asked in
+        if asked == otherPID {
+            entered.signal()
+            _ = release.wait(timeout: .now() + 10)
+        }
+        return asked == otherPID ? loaded : nil
+    }
+    blocking.remember(pinned, windowID: id, pid: pid)
+    DispatchQueue.global().async {
+        _ = blocking.element(windowID: id, pid: otherPID)
+        walkEnded.signal()
+    }
+    if entered.wait(timeout: .now() + 2) != .success {
+        failures.append("registry: a miss enters the loader")
+        release.signal()
+        return failures
+    }
+    DispatchQueue.global().async {
+        let hit = blocking.cached(windowID: id, pid: pid).map { CFEqual($0, pinned) } ?? false
+        let miss = blocking.cached(windowID: otherID, pid: pid) == nil
+        if hit && miss { answered.signal() }
+    }
+    let answeredWhileLoading = answered.wait(timeout: .now() + 2) == .success
+    release.signal()
+    if !answeredWhileLoading {
+        failures.append("registry: a lookup answers while the loader walks, so the lock covers the dictionary alone")
+    }
+    let walkReturned = walkEnded.wait(timeout: .now() + 2) == DispatchTimeoutResult.success
+    if !walkReturned
+        || blocking.cached(windowID: id, pid: otherPID).map({ CFEqual($0, loaded) }) != true {
+        failures.append("registry: the element a walk found is held once the walk returns")
+    }
+    return failures
 }

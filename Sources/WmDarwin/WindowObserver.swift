@@ -242,9 +242,7 @@ package final class WindowObserver: WindowWatch {
                 app.processIdentifier != getpid()
             else { return }
             let pid = app.processIdentifier
-            let appElement = AXUIElementCreateApplication(pid)
-            AXKernel.applyMessagingTimeout(appElement, seconds: InteractionLatencyPolicy.axMessagingTimeoutSeconds)
-            self?.ensureAppObserved(pid: pid, appElement: appElement)
+            self?.ensureAppObserved(pid: pid, appElement: WindowElements.applicationElement(pid: pid))
             self?.emit(.applicationLaunched(pid))
         })
         launchObservers.append(center.addObserver(
@@ -289,8 +287,7 @@ package final class WindowObserver: WindowWatch {
     package func rearmApp(pid: pid_t) {
         guard let observer = observers[pid], !pendingAppPids.contains(pid) else { return }
         guard CFAbsoluteTimeGetCurrent() >= registrationNextAttemptAt[pid] ?? 0 else { return }
-        let appElement = AXUIElementCreateApplication(pid)
-        AXKernel.applyMessagingTimeout(appElement, seconds: InteractionLatencyPolicy.axMessagingTimeoutSeconds)
+        let appElement = WindowElements.applicationElement(pid: pid)
         appObservedKinds[pid] = nil
         pendingAppPids.insert(pid)
         ApplicationLane.of(pid: pid).async { [weak self] in
@@ -313,6 +310,7 @@ package final class WindowObserver: WindowWatch {
     }
 
     private func forgetApp(pid: pid_t) {
+        WindowElements.shared.forget(pid: pid)
         pendingAppPids.remove(pid)
         appObservedKinds[pid] = nil
         registrationFailures[pid] = nil
@@ -407,23 +405,33 @@ package final class WindowObserver: WindowWatch {
         }
     }
 
-    package func observeApplication(_ pid: pid_t, windows: [WindowRecord]) {
-        guard let first = windows.first else { return }
-        ensureAppObserved(pid: pid, appElement: first.appElement)
+    package func observeApplication(_ pid: pid_t, windowIDs: [WindowId]) {
+        guard !windowIDs.isEmpty else { return }
+        ensureAppObserved(pid: pid, appElement: WindowElements.applicationElement(pid: pid))
         guard let observer = observers[pid] else { return }
 
-        for record in windows {
-            let id = record.windowID
+        for id in windowIDs {
             let registered = observedWindowKinds[id] ?? []
             let missing = Self.windowNotificationNames.filter { !registered.contains($0) }
             guard !missing.isEmpty, !pendingWindowIds.contains(id) else { continue }
             let refcon = UnsafeMutableRawPointer(bitPattern: Int(id))
             pendingWindowIds.insert(id)
-            observedPidWindows[record.pid, default: []].insert(id)
-            ApplicationLane.of(pid: record.pid).async { [weak self] in
+            observedPidWindows[pid, default: []].insert(id)
+            ApplicationLane.of(pid: pid).async { [weak self] in
+                guard let element = WindowElements.shared.element(windowID: id, pid: pid) else {
+                    DispatchQueue.main.async {
+                        guard let self else { return }
+                        guard self.observers[pid] === observer else {
+                            self.pendingWindowIds.remove(id)
+                            return
+                        }
+                        self.pendingWindowIds.remove(id)
+                    }
+                    return
+                }
                 var succeeded: Set<String> = []
                 for name in missing {
-                    if AXObserverAddNotification(observer, record.element, name as CFString, refcon) == .success {
+                    if AXObserverAddNotification(observer, element, name as CFString, refcon) == .success {
                         succeeded.insert(name)
                     }
                 }
@@ -610,6 +618,7 @@ package final class WindowObserver: WindowWatch {
     }
 
     package func forget(window id: WindowId) {
+        WindowElements.shared.forget(window: id)
         pendingWindowIds.remove(id)
         observedWindowKinds[id] = nil
         for pid in observedPidWindows.keys {

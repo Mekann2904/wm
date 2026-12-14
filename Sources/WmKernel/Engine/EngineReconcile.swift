@@ -396,7 +396,7 @@ extension Engine {
             byPID[record.pid, default: []].append(record)
         }
         for (pid, records) in byPID {
-            ports.watch.observeApplication(pid, windows: records)
+            ports.watch.observeApplication(pid, windowIDs: records.map(\.windowID))
         }
     }
 

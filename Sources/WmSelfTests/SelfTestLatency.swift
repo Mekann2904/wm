@@ -129,9 +129,8 @@ extension SelfTest {
     }
 
     mutating func focusRetiredLaneRules() {
-        let element = AXUIElementCreateSystemWide()
         func record(_ id: WindowId, pid: pid_t) -> WindowRecord {
-            WindowRecord(windowID: id, pid: pid, element: element, appElement: element,
+            WindowRecord(windowID: id, pid: pid,
                          ownerName: "retired-lane", title: "", classification: .tiled,
                          frame: Box(x: 0, y: 0, width: 100, height: 100))
         }
@@ -374,9 +373,8 @@ extension SelfTest {
         }
         engine.activeSpaceID = 5
         engine.spaceOfDisplay = [monitor.id: 5]
-        let element = AXUIElementCreateApplication(993_001)
         func draft(_ id: WindowId) -> NewWindowDraft {
-            NewWindowDraft(windowID: id, pid: 993_001, element: element, appElement: element,
+            NewWindowDraft(windowID: id, pid: 993_001,
                            ownerName: "adoption-fixture", title: nil, classification: .tiled,
                            frame: Box(x: 100_100, y: 100, width: 400, height: 400))
         }
@@ -409,12 +407,9 @@ extension SelfTest {
     }
 
     mutating func framePublicationDoesNotExposeStaleSize() {
-        let element = AXUIElementCreateSystemWide()
         let record = WindowRecord(
             windowID: 9_000,
             pid: 302,
-            element: element,
-            appElement: element,
             ownerName: "publication-order-test",
             title: "",
             classification: .tiled,
@@ -494,12 +489,9 @@ extension SelfTest {
     }
 
     mutating func frameApplierFlushContract() {
-        let element = AXUIElementCreateSystemWide()
         let record = WindowRecord(
             windowID: 9_001,
             pid: 303,
-            element: element,
-            appElement: element,
             ownerName: "self-test",
             title: "",
             classification: .tiled,
@@ -535,12 +527,9 @@ extension SelfTest {
 
     mutating func frameApplierSchedulingContracts() {
         func record(_ id: WindowId, pid: pid_t, x: Double) -> WindowRecord {
-            let element = AXUIElementCreateSystemWide()
             return WindowRecord(
                 windowID: id,
                 pid: pid,
-                element: element,
-                appElement: element,
                 ownerName: "scheduler-test",
                 title: "",
                 classification: .tiled,
@@ -780,12 +769,9 @@ extension SelfTest {
         )
 
         func record(_ id: WindowId, pid: pid_t) -> WindowRecord {
-            let element = AXUIElementCreateSystemWide()
             return WindowRecord(
                 windowID: id,
                 pid: pid,
-                element: element,
-                appElement: element,
                 ownerName: "verify-test",
                 title: "",
                 classification: .tiled,
@@ -1102,9 +1088,8 @@ extension SelfTest {
     mutating func aWriteRunsUnderItsCallTimeout() {
         let pid: pid_t = 998_970
         let id: WindowId = 998_971
-        let element = AXUIElementCreateSystemWide()
         let record = WindowRecord(
-            windowID: id, pid: pid, element: element, appElement: element,
+            windowID: id, pid: pid,
             ownerName: "call timeout fixture", title: "", classification: .tiled,
             frame: Box(x: 0, y: 0, width: 400, height: 300)
         )

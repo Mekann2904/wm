@@ -549,9 +549,7 @@ WmCore	Model	plugin	func	MonitorInfo.showsBar	public static func showsBar(isBuil
 WmCore	Model	plugin	let	MonitorInfo.uuid	public let uuid: String?
 WmCore	Model	plugin	let	MonitorInfo.workArea	public let workArea: Box
 WmCore	Model	plugin	type	NewWindowDraft	public struct NewWindowDraft
-WmCore	Model	plugin	let	NewWindowDraft.appElement	public let appElement: AXUIElement
 WmCore	Model	plugin	let	NewWindowDraft.classification	public let classification: WindowClass
-WmCore	Model	plugin	let	NewWindowDraft.element	public let element: AXUIElement
 WmCore	Model	plugin	let	NewWindowDraft.frame	public let frame: Box
 WmCore	Model	plugin	let	NewWindowDraft.ownerName	public let ownerName: String
 WmCore	Model	plugin	let	NewWindowDraft.pid	public let pid: pid_t
@@ -607,10 +605,8 @@ WmCore	Model	plugin	typealias	WindowId	public typealias WindowId = UInt64
 WmCore	Model	plugin	type	WindowList	public enum WindowList
 WmCore	Model	plugin	func	WindowList.parse	public static func parse(_ raw: CFArray) -> [CGWindowSnapshot]
 WmCore	Model	plugin	type	WindowRecord	public final class WindowRecord
-WmCore	Model	plugin	let	WindowRecord.appElement	public let appElement: AXUIElement
 WmCore	Model	plugin	let	WindowRecord.classification	public let classification: WindowClass
 WmCore	Model	plugin	let	WindowRecord.createdAt	public let createdAt: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()
-WmCore	Model	plugin	let	WindowRecord.element	public let element: AXUIElement
 WmCore	Model	plugin	var	WindowRecord.frame	public package(set) var frame: Box
 WmCore	Model	plugin	var	WindowRecord.frameObservedAt	public package(set) var frameObservedAt: CFAbsoluteTime
 WmCore	Model	plugin	var	WindowRecord.isFloating	public var isFloating: Bool
@@ -1121,14 +1117,14 @@ WmSelfTests	WmSelfTests	plugin	var	ScriptedRegion.waitsForTitles	public var wait
 WmSelfTests	WmSelfTests	plugin	var	ScriptedRegion.windows	public var windows: Set<WindowId> = []
 WmSelfTests	WmSelfTests	plugin	type	SelfTest	public struct SelfTest
 WmSelfTests	WmSelfTests	plugin	func	SelfTest.check	public mutating func check(_ expression: Bool, _ message: @autoclosure () -> String = "", line: Int = #line)
-WmSelfTests	WmSelfTests	plugin	func	SelfTest.draft	public static func draft(windowID: WindowId, pid: pid_t, element: AXUIElement, ownerName: String, title: String?, classification: WindowClass, frame: Box) -> NewWindowDraft
+WmSelfTests	WmSelfTests	plugin	func	SelfTest.draft	public static func draft(windowID: WindowId, pid: pid_t, ownerName: String, title: String?, classification: WindowClass, frame: Box) -> NewWindowDraft
 WmSelfTests	WmSelfTests	plugin	func	SelfTest.drainMainQueue	public static func drainMainQueue()
 WmSelfTests	WmSelfTests	plugin	let	SelfTest.fixtureWindowList	public static let fixtureWindowList: (Set<WindowId>) -> [CGWindowSnapshot]? =
 WmSelfTests	WmSelfTests	plugin	func	SelfTest.isolatedDisplay	public static func isolatedDisplay(_ id: MonitorId, x: Double) -> MonitorInfo
 WmSelfTests	WmSelfTests	plugin	func	SelfTest.isolatedRecord	public static func isolatedRecord(_ id: WindowId, on monitor: MonitorInfo, space: Int, classification: WindowClass = .tiled, pid: pid_t = 993_001) -> WindowRecord
 WmSelfTests	WmSelfTests	plugin	let	SelfTest.liveWindowServerFrames	public static let liveWindowServerFrames: (Set<WindowId>) -> [WindowId: Box] = AXKernel.windowServerFrames
 WmSelfTests	WmSelfTests	plugin	func	SelfTest.near	public func near(_ left: Double, _ right: Double) -> Bool
-WmSelfTests	WmSelfTests	plugin	func	SelfTest.record	public static func record(windowID: WindowId, pid: pid_t, element: AXUIElement, ownerName: String, title: String, classification: WindowClass, frame: Box) -> WindowRecord
+WmSelfTests	WmSelfTests	plugin	func	SelfTest.record	public static func record(windowID: WindowId, pid: pid_t, ownerName: String, title: String, classification: WindowClass, frame: Box) -> WindowRecord
 WmSelfTests	WmSelfTests	plugin	func	SelfTest.restore	public static func restore(_ state: WorkspaceState, to workspace: Workspace)
 WmSelfTests	WmSelfTests	plugin	func	SelfTest.retireFocusLane	public static func retireFocusLane(for pid: pid_t)
 WmSelfTests	WmSelfTests	plugin	func	SelfTest.run	public static func run(pluginSuites: [SelfTestSuite] = []) -> Int

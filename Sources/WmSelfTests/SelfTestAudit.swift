@@ -314,8 +314,6 @@ extension SelfTest {
         let draft = NewWindowDraft(
             windowID: 943_003,
             pid: 994_003,
-            element: AXUIElementCreateApplication(994_003),
-            appElement: AXUIElementCreateApplication(994_003),
             ownerName: "Audit fixture",
             title: "Draft",
             classification: .tiled,

@@ -238,12 +238,9 @@ public class FakePluginHost: PluginHost {
     }
 
     public func register(window id: WindowId, frame: Box, pid: pid_t = 111) {
-        let element = AXUIElementCreateSystemWide()
         records[id] = WindowRecord(
             windowID: id,
             pid: pid,
-            element: element,
-            appElement: element,
             ownerName: "Test",
             title: "",
             classification: .tiled,

@@ -16,11 +16,10 @@ extension SelfTest {
             self.monitor = monitor
             var config = config
             let engine = SelfTest.isolatedEngine(config: config, monitors: [monitor])
-            let element = AXUIElementCreateSystemWide()
             for id in windows {
                 engine.catalog.register(
                     WindowRecord(
-                        windowID: id, pid: 111, element: element, appElement: element,
+                        windowID: id, pid: 111,
                         ownerName: "Test", title: "window \(id)", classification: .tiled,
                         frame: Box(x: 0, y: 0, width: 100, height: 100)
                     )
@@ -194,11 +193,10 @@ extension SelfTest {
         config.outerGap = 10
         config.animationDurationMs = 300
         let engine = Self.isolatedEngine(config: config, monitors: [a, b])
-        let element = AXUIElementCreateSystemWide()
         for id: WindowId in [1, 3, 4, 5, 6] {
             engine.catalog.register(
                 WindowRecord(
-                    windowID: id, pid: 111, element: element, appElement: element,
+                    windowID: id, pid: 111,
                     ownerName: "Test", title: "window \(id)", classification: .tiled,
                     frame: Box(x: 0, y: 0, width: 100, height: 100)
                 )
@@ -396,11 +394,10 @@ extension SelfTest {
         let engine = Self.isolatedEngine(config: config, monitors: [monitor])
         engine.stateWriter = StateWriter { _ in true }
         Self.scriptedPlatform(of: engine).pointer = { Point(x: 120, y: 120) }
-        let element = AXUIElementCreateSystemWide()
         for id: WindowId in [1, 2, 3, 4] {
             engine.catalog.register(
                 WindowRecord(
-                    windowID: id, pid: 994_101, element: element, appElement: element,
+                    windowID: id, pid: 994_101,
                     ownerName: "Selection fixture", title: "", classification: .tiled,
                     frame: Box(x: 40, y: 40, width: 400, height: 400)
                 )
@@ -463,11 +460,10 @@ extension SelfTest {
         config.outerGap = 10
         let policy = LayoutPolicy(visibleColumns: 2)
         let engine = Self.isolatedEngine(config: config, monitors: [monitor])
-        let element = AXUIElementCreateSystemWide()
         for index in 0..<5 {
             engine.catalog.register(
                 WindowRecord(
-                    windowID: WindowId(index + 1), pid: 111, element: element, appElement: element,
+                    windowID: WindowId(index + 1), pid: 111,
                     ownerName: "Test", title: "window \(index + 1)", classification: .tiled,
                     frame: Box(x: 0, y: 0, width: 100, height: 100)
                 )

@@ -127,3 +127,10 @@ WindowWatch	observeApplication	AXUIElement\b	the kernel holds no raw AX element 
 WindowWatch	rearmApp	AXObserverRemoveNotification	remove before re-adding during launch probe
 WindowWatch	rearmApp	registrationRetryDelay	registration retry backoff
 WindowWatch	forget	DispatchSourceTimer	destroy recheck timer cancelled on forget
+PlatformPort	isSystemPrompt	WindowClassification\.isSystemPrompt\(	system prompt check for stacking
+PlatformPort	permissionBrokerPath	PermissionHost\.current	broker app path in status
+PlatformPort	permissionBrokerPath	PermissionHost\b	no kernel file names PermissionHost directly
+PlatformPort	permissionMissingLine	PermissionHost\.line	missing-permission guidance text
+WindowWatch	start	NSWorkspace\.activeSpaceDidChangeNotification	active Space change notification
+WindowWatch	start	NSApplication\.didChangeScreenParametersNotification	display configuration change notification
+WindowWatch	start	SpaceSight\.invalidateSnapshotMemo\(	invalidate Space snapshot cache on Space change

@@ -1,4 +1,4 @@
-import AppKit
+import CoreGraphics
 import Foundation
 import WmCore
 
@@ -281,7 +281,7 @@ extension Engine {
     private func fullReconcileBody(topologyFresh: Bool = false) {
         defer { commit(at: .event) }
         let sessionUnavailable = platform.sessionIsBlind
-        if spaceTracker != nil, !topologyFresh { observeSpaceTopology() }
+        if spaceTrackingStarted, !topologyFresh { observeSpaceTopology() }
         let rehostedDisplays = graftRelocatedDetachedContexts(
             focusedWindowID: focusedWindowID, sessionUnavailable: sessionUnavailable)
         let locations = placementSnapshot()

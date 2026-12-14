@@ -157,6 +157,44 @@ extension SelfTest {
         check(saves.value == 1, "an unknown topology blocks the save")
     }
 
+    /// A mutation re-reads the topology before it changes anything, from the moment the kernel's
+    /// Space tracking has started; before it there is no observation to check against.
+    mutating func aMutationReReadsTheTopologyOnceTrackingHasStarted() {
+        let a = Self.isolatedDisplay(919, x: 934_000)
+        let b = Self.isolatedDisplay(920, x: 935_000)
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a, b])
+        var observed = SpaceSight.Snapshot(displays: [
+            a.id: .init(id: 7, isUserSpace: true),
+            b.id: .init(id: 8, isUserSpace: true),
+        ], focusedSpace: 7, separateSpaces: true)
+        var spaceAsks = 0
+        Self.scriptedPlatform(of: engine).spaces = { _ in
+            spaceAsks += 1
+            return observed
+        }
+        let asksAtBirth = spaceAsks
+        _ = engine.pan(monitorID: a.id, direction: 1)
+        check(spaceAsks == asksAtBirth, "before the Space tracking starts, a mutation reads no topology")
+        engine.startSpaceTracking()
+        check(
+            engine.spaceOfDisplay == [a.id: 7, b.id: 8],
+            "startSpaceTracking commits the topology it reads"
+        )
+        let asksWhenStarted = spaceAsks
+        observed = SpaceSight.Snapshot(displays: [
+            a.id: .init(id: 7, isUserSpace: true),
+            b.id: .init(id: 11, isUserSpace: true),
+        ], focusedSpace: 7, separateSpaces: true)
+        _ = engine.pan(monitorID: a.id, direction: 1)
+        check(
+            spaceAsks > asksWhenStarted
+                && engine.suspendedDisplays.cause(of: b.id) == .awaitingConfirmation,
+            "once the tracking has started, a mutation re-reads the topology first"
+        )
+        engine.spaceChangeConfirmTimer?.invalidate()
+        engine.spaceChangeConfirmTimer = nil
+    }
+
     mutating func topologyConfirmationKeepsItsDeadlineAndRejectsFlaps() {
         let a = Self.isolatedDisplay(901, x: 100_000)
         let b = Self.isolatedDisplay(902, x: 101_000)

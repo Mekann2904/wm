@@ -30,6 +30,8 @@ extension SelfTest {
         case .willPowerOff: return "willPowerOff"
         case .sessionDidBecomeActive: return "sessionDidBecomeActive"
         case .sessionDidResignActive: return "sessionDidResignActive"
+        case .activeSpaceDidChange: return "activeSpaceDidChange"
+        case .screensDidChange: return "screensDidChange"
         }
     }
 

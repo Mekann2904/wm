@@ -82,6 +82,11 @@ package protocol PlatformPort: AnyObject {
     var nativeSpaceSession: String? { get }
     /// Whether the process may use accessibility; `prompt` lets the system ask the user.
     func accessibilityTrusted(prompt: Bool) -> Bool
+    /// The app that holds the daemon's grants in place of the daemon, or nil when there is none.
+    var permissionBrokerPath: String? { get }
+    /// What to tell the user about a missing `permission`: the pane to open, and the app to add
+    /// when the grants are held by one.
+    func permissionMissingLine(for permission: PermissionBroker.Permission) -> String
 
     // The machine.
     func monitors() -> [MonitorInfo]
@@ -94,6 +99,9 @@ package protocol PlatformPort: AnyObject {
     var mouseButtonDown: Bool { get }
     /// True for the process through which the system picks a window itself (the Dock).
     func isSystemPicker(pid: pid_t) -> Bool
+    /// True for the process behind one of the system's prompts; stacking keeps its windows above
+    /// the tiled ones, so a prompt never ends up under the window it is about.
+    func isSystemPrompt(pid: pid_t) -> Bool
 
     // The window server, as values.
     /// Walks the machine for what changed since the ledger held `known` with `frames`, on the caller's

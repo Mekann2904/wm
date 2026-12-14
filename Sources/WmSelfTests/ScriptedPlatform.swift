@@ -45,6 +45,11 @@ package final class ScriptedPlatform {
     /// unlabelled argument would find the conformance, which calls the table, and never return.
     package var runningApplication: (pid_t) -> Bool = { _ in false }
     package var focusedWindowID: (pid_t) -> WindowId? = { _ in nil }
+    package var systemPrompt: (pid_t) -> Bool = { _ in false }
+    package var brokerPath: String?
+    package var missingPermissionLine: (PermissionBroker.Permission) -> String = {
+        PermissionBroker.line(for: $0)
+    }
 
     package init() {}
 
@@ -97,6 +102,11 @@ extension ScriptedPlatform: PlatformPort {
     package func reportedFrame(of record: WindowRecord) -> Box? { reportedFrame(record) }
     package func isApplicationRunning(_ pid: pid_t) -> Bool { runningApplication(pid) }
     package func focusedWindowID(ofApplication pid: pid_t) -> WindowId? { focusedWindowID(pid) }
+    package func isSystemPrompt(pid: pid_t) -> Bool { systemPrompt(pid) }
+    package var permissionBrokerPath: String? { brokerPath }
+    package func permissionMissingLine(for permission: PermissionBroker.Permission) -> String {
+        missingPermissionLine(permission)
+    }
 
     private func onLane<T>(_ read: @escaping () -> T, then: @escaping (T) -> Void) {
         lane.async {

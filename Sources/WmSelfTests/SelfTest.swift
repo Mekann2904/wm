@@ -450,6 +450,7 @@ public struct SelfTest {
         test.reconnectedDisplayDoesNotRetireUnchangedNeighbour()
         test.managedDisplaySnapshotDecoding()
         test.unknownTopologyPreservesModelsWithoutAuthorizingWork()
+        test.aMutationReReadsTheTopologyOnceTrackingHasStarted()
         test.suspendedCommandsAnswerFailure()
         test.staleDisplayAndWindowIDsAnswerFailure()
         test.commandOutcomeMatchesWhatItWrote()

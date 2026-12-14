@@ -115,9 +115,11 @@ extension SelfTest {
         )
         watch.deliver(.applicationLaunched(pidA))
         watch.deliver(.applicationTerminated(pidA))
+        watch.deliver(.activeSpaceDidChange)
+        watch.deliver(.screensDidChange)
         check(
             engine.lastExternalActivityAt == nil,
-            "lifecycle events do not stamp external window activity"
+            "lifecycle, Space and screen events do not stamp external window activity"
         )
         watch.deliver(.titleChanged(idB))
         check(
@@ -217,6 +219,85 @@ extension SelfTest {
         check(
             recorded.events.count == 1,
             "a stopped WindowObserver delivers no further events"
+        )
+
+        // Status permissions and display/Space events flow through the ports.
+        let statusPlatform = Self.scriptedPlatform(of: engine)
+        statusPlatform.trust = false
+        statusPlatform.brokerPath = "/Applications/Broker.app"
+        statusPlatform.missingPermissionLine = { "missing \($0.rawValue) via broker" }
+        let status = engine.statusJSON().data(using: .utf8)
+            .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        let permissions = status?["permissions"] as? [String: Any]
+        check(
+            (permissions?["brokerApp"] as? String) == "/Applications/Broker.app"
+                && (permissions?["accessibility"] as? Bool) == false
+                && (permissions?["missing"] as? [String]) == [
+                    "missing accessibility via broker", "missing screenRecording via broker"
+                ],
+            "status permissions read the broker path and missing lines through PlatformPort"
+        )
+
+        let promptID = WindowId(914_555)
+        let promptPID: pid_t = 1_914_555
+        var promptAsked: [pid_t] = []
+        statusPlatform.systemPrompt = { asked in
+            promptAsked.append(asked)
+            return asked == promptPID
+        }
+        statusPlatform.onScreen = {
+            [
+                CGWindowSnapshot(
+                    id: promptID, pid: promptPID, layer: 0, ownerName: "Prompt",
+                    bounds: monitor.frame, onScreen: true),
+                CGWindowSnapshot(
+                    id: id, pid: pid, layer: 0, ownerName: "AppE",
+                    bounds: monitor.frame, onScreen: true),
+            ]
+        }
+        statusPlatform.runningApplication = { _ in true }
+        statusPlatform.nativeFullscreen = { _ in false }
+        engine.focusController.focusAsync(engine.catalog.records[id]!, raise: false)
+        engine.focusController.hopQueue.sync {}
+        Self.scriptedWriter(of: engine).lane(for: pid).sync {}
+        Self.drainMainQueue()
+        StackingPass.queryQueue.sync {}
+        Self.drainMainQueue()
+        check(
+            promptAsked == [promptPID],
+            "stacking restoral asks PlatformPort.isSystemPrompt once per unknown on-screen owner (\(promptAsked))"
+        )
+        ApplicationLane.retire(pid: promptPID)
+
+        let secondMonitor = Self.isolatedDisplay(915, x: 102_000)
+        statusPlatform.monitorList = [monitor, secondMonitor]
+        watch.deliver(.screensDidChange)
+        check(
+            engine.store.monitors.map(\.id) == [monitor.id, secondMonitor.id],
+            "screensDidChange delivered through the inbox updates engine display contexts"
+        )
+
+        var spaceAsks = 0
+        statusPlatform.spaces = { _ in
+            spaceAsks += 1
+            return SpaceSight.Snapshot(
+                displays: [
+                    monitor.id: SpaceSight.DisplaySpace(id: 42, isUserSpace: true),
+                    secondMonitor.id: SpaceSight.DisplaySpace(id: 43, isUserSpace: true),
+                ],
+                focusedSpace: 42, separateSpaces: false)
+        }
+        let asksBefore = spaceAsks
+        watch.deliver(.activeSpaceDidChange)
+        check(
+            spaceAsks > asksBefore
+                && engine.suspendedDisplays.cause(of: monitor.id) == .awaitingConfirmation,
+            "activeSpaceDidChange delivered through the inbox re-reads the Space topology"
+        )
+        engine.spaceChangeConfirmTimer?.fire()
+        check(
+            engine.activeSpaceID == 42 && engine.suspendedDisplays.cause(of: monitor.id) == nil,
+            "a Space change the machine confirms twice commits through the kernel's own rule"
         )
     }
 }

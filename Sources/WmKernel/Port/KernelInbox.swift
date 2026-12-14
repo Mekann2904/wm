@@ -2,8 +2,8 @@ import Foundation
 import WmCore
 
 /// What the machine tells the kernel: a window notification, a confirmed window close, an
-/// application's start or end, or a session transition. Delivered on the main queue through
-/// `KernelInbox.tell(_:)`.
+/// application's start or end, a session transition, or a change of Space or display. Delivered
+/// on the main queue through `KernelInbox.tell(_:)`.
 package enum PlatformEvent {
     case created(WindowId, draft: NewWindowDraft?)
     /// The destroy probe confirmed that the window left the window server (not a raw notification).
@@ -29,6 +29,8 @@ package enum PlatformEvent {
     case willPowerOff
     case sessionDidBecomeActive
     case sessionDidResignActive
+    case activeSpaceDidChange
+    case screensDidChange
 }
 
 /// The kernel's intake: what the machine tells it, and the one synchronous question the machine
@@ -47,7 +49,7 @@ package protocol WindowWatch: AnyObject {
     /// The kernel that hears every event this watch emits. Weak on the machine side.
     var inbox: (any KernelInbox)? { get set }
 
-    /// Attach system-wide, launch and session observation.
+    /// Attach system-wide, launch, session, Space and display observation.
     func start()
 
     /// Detach observation, cancel pending destroy probes and release the inbox.

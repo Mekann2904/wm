@@ -151,6 +151,8 @@ package final class WindowObserver: WindowWatch {
         for token in sessionObservers { center.removeObserver(token) }
         launchObservers.removeAll()
         sessionObservers.removeAll()
+        for token in appObservers { NotificationCenter.default.removeObserver(token) }
+        appObservers.removeAll()
 
         var leaving: [AXObserver] = []
         if let systemObserver {
@@ -189,6 +191,7 @@ package final class WindowObserver: WindowWatch {
 
     private var launchObservers: [NSObjectProtocol] = []
     private var sessionObservers: [NSObjectProtocol] = []
+    private var appObservers: [NSObjectProtocol] = []
 
     private func observeSession() {
         let center = NSWorkspace.shared.notificationCenter
@@ -210,6 +213,21 @@ package final class WindowObserver: WindowWatch {
                 self?.emit(event)
             })
         }
+        sessionObservers.append(center.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            SpaceSight.invalidateSnapshotMemo()
+            self?.emit(.activeSpaceDidChange)
+        })
+        appObservers.append(NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.emit(.screensDidChange)
+        })
     }
 
     private func observeLaunches() {

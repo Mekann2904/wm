@@ -97,7 +97,25 @@ def read_tsv(path, columns):
     return rows
 
 
-def validate_behaviour(rows, by_project):
+OWN = ("Sources/", "plugins/", "tools/", "tests/", "docs/", "accessibility-host/", "Package.swift")
+
+
+def own_evidence(where, evidence, root, own):
+    """A path:line of this repository's own files names the file, and a line it has."""
+    path, _, line = evidence.rpartition(":")
+    if not own or not path.startswith(OWN):
+        return
+    full = os.path.join(root, path)
+    if not os.path.isfile(full):
+        raise Fail("%s: evidence %s names no file of this repository; a moved or renamed file leaves a stale anchor" % (
+            where, evidence))
+    with open(full, encoding="utf-8") as h:
+        count = sum(1 for _ in h)
+    if int(line) > count:
+        raise Fail("%s: evidence %s: %s has %d lines" % (where, evidence, path, count))
+
+
+def validate_behaviour(rows, by_project, root):
     seen = {}
     for r in rows:
         where = "%s:%d" % (BEHAVIOUR, r["_line"])
@@ -116,6 +134,7 @@ def validate_behaviour(rows, by_project):
             for e in [x.strip() for x in r["evidence"].split(";")]:
                 if not re.fullmatch(r"[A-Za-z0-9_./-]+:\d+", e) or int(e.rsplit(":", 1)[1]) < 1:
                     raise Fail("%s: evidence %r is not path:line" % (where, e))
+                own_evidence(where, e, root, by_project[r["project"]]["sources"]["repository"] == "-")
             for t in r["anchors"].split(" "):
                 if not re.fullmatch(r"[A-Za-z0-9]{4,}", t):
                     raise Fail("%s: anchor %r is not a run of 4 or more letters and digits" % (where, t))
@@ -139,7 +158,7 @@ def validate_behaviour(rows, by_project):
     return [seen[(p, aspect)] for p in by_project for aspect in ASPECTS]
 
 
-def validate(sources, apis, behaviour):
+def validate(sources, apis, behaviour, root):
     projects = []
     for s in sources:
         where = "%s:%d" % (SOURCES, s["_line"])
@@ -228,6 +247,7 @@ def validate(sources, apis, behaviour):
                 raise Fail("%s: evidence %r is not path:line" % (where, e))
             if int(e.rsplit(":", 1)[1]) < 1:
                 raise Fail("%s: evidence %r" % (where, e))
+            own_evidence(where, e, root, by_project[r["project"]]["sources"]["repository"] == "-")
     for p in projects:
         entry = by_project[p]
         for node, r in entry["process"].items():
@@ -239,7 +259,7 @@ def validate(sources, apis, behaviour):
             raise Fail("%s: %s has no row for %s" % (SOURCES, p, ", ".join(missing)))
         if len(entry["process"]) < 2:
             raise Fail("%s: %s has %d process rows, expected at least a daemon and a CLI" % (SOURCES, p, len(entry["process"])))
-    rows = validate_behaviour(behaviour, by_project)
+    rows = validate_behaviour(behaviour, by_project, root)
     return {"order": projects, "projects": by_project, "behaviour": {(r["project"], r["aspect"]): r for r in rows}}
 
 
@@ -474,7 +494,7 @@ def current_blocks(text, markers):
 def load(package):
     return validate(read_tsv(os.path.join(package, SOURCES), SOURCE_COLUMNS),
                     read_tsv(os.path.join(package, APIS), API_COLUMNS),
-                    read_tsv(os.path.join(package, BEHAVIOUR), BEHAVIOUR_COLUMNS))
+                    read_tsv(os.path.join(package, BEHAVIOUR), BEHAVIOUR_COLUMNS), package)
 
 
 def check(package):
@@ -620,6 +640,8 @@ def self_test():
     os.makedirs(os.path.join(tmp, "docs", "diagrams"))
     md = "# Compare\n\nintro\n\n<!-- wm-diagram-alpha -->\nold\n<!-- /wm-diagram-alpha -->\n\n<!-- wm-diagram-beta -->\nold\n<!-- /wm-diagram-beta -->\n\n<!-- wm-matrix -->\nold\n<!-- /wm-matrix -->\n\n<!-- wm-detail-alpha -->\nold\n<!-- /wm-detail-alpha -->\n\n<!-- wm-detail-beta -->\nold\n<!-- /wm-detail-beta -->\n\n<!-- wm-private -->\nold\n<!-- /wm-private -->\n\n<!-- wm-sources -->\nold\n<!-- /wm-sources -->\n\n<!-- wm-behaviour -->\nold\n<!-- /wm-behaviour -->\n"
     open(os.path.join(tmp, MD), "w").write(md)
+    os.makedirs(os.path.join(tmp, "Sources"))
+    open(os.path.join(tmp, "Sources", "A.swift"), "w").write("import Foundation\n")
     clone = os.path.join(tmp, "clone")
     os.makedirs(os.path.join(clone, "src"))
     open(os.path.join(clone, "src", "a.c"), "w").write("int x;\n// AXUIElementCopyAttributeValue in a comment\nint f(void) { return AXUIElementCopyAttributeValue(0); }\n")
@@ -702,6 +724,12 @@ def self_test():
     def noevidence(rows_):
         rows_[:] = [r if r[:3] != ["api", "ax-read", "alpha"] else r[:13] + ["-"] + r[14:] for r in rows_]
     mutation("a used row without evidence", noevidence, False)
+    def gonewhole(rows_):
+        rows_[:] = [r if r[:3] != ["api", "ax-read", "beta"] else r[:13] + ["Sources/Gone.swift:1"] + r[14:] for r in rows_]
+    mutation("an own anchor that names a file the repository no longer has", gonewhole, False)
+    def pastend(rows_):
+        rows_[:] = [r if r[:3] != ["api", "ax-read", "beta"] else r[:13] + ["Sources/A.swift:2"] + r[14:] for r in rows_]
+    mutation("an own anchor past the last line of its file", pastend, False)
     def badenum(rows_):
         rows_[:] = [r if r[:3] != ["api", "ax-read", "alpha"] else r[:5] + ["dlopen"] + r[6:] for r in rows_]
     mutation("an unknown binding", badenum, False)
@@ -853,7 +881,7 @@ def main():
     args = ap.parse_args()
     if args.self_test:
         n = self_test()
-        print("SELF-TEST PASSED: %d checks; every project has one row per family and per aspect, a used or cited row cites a code line, a behaviour row with a missing aspect or an unknown kind fails, a url row without an access date, a stale block or diagram, an absence pattern that matches and an anchor that is not on the line all fail" % n)
+        print("SELF-TEST PASSED: %d checks; every project has one row per family and per aspect, a used or cited row cites a code line and an own anchor names a file and a line it has, a behaviour row with a missing aspect or an unknown kind fails, a url row without an access date, a stale block or diagram, an absence pattern that matches and an anchor that is not on the line all fail" % n)
         return 0
     if not args.check and not args.write:
         ap.error("pass --check or --write (or --self-test)")

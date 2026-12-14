@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import WmCore
 
@@ -30,7 +29,8 @@ extension Engine: KernelInbox {
         switch event {
         case .applicationLaunched, .applicationTerminated, .willSleep, .didWake,
             .screensDidSleep, .screensDidWake, .willPowerOff,
-            .sessionDidBecomeActive, .sessionDidResignActive:
+            .sessionDidBecomeActive, .sessionDidResignActive,
+            .activeSpaceDidChange, .screensDidChange:
             return false
         case .created, .windowGone, .focused, .moved, .resized, .minimized, .deminiaturized,
             .titleChanged, .mainChanged, .focusedAppChanged, .appActivated, .appDeactivated,
@@ -121,6 +121,10 @@ extension Engine: KernelInbox {
             fullReconcileAsync(topologyFresh: true)
         case .screensDidSleep, .sessionDidResignActive:
             sessionSuspended = true
+        case .activeSpaceDidChange:
+            sessionSpaceDidChange()
+        case .screensDidChange:
+            screensChanged()
         }
     }
 

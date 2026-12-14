@@ -99,10 +99,11 @@ Sources/WmKernel/Port/PicturePort.swift	L0		yes	what the kernel asks of the mach
 Sources/WmKernel/Port/WindowWriter.swift	L0		yes	what the kernel asks of an application's windows	-
 Sources/WmKernel/Persistence/StatePersistence.swift	L1		no	reading and writing the state file	-
 Sources/WmKernel/Persistence/StatePersistenceMigration.swift	L1		no	migration of the state file	-
+Sources/WmKernel/Spaces/DarwinSpaceSight.swift	L0		no	SkyLight and AppKit Space queries for DarwinPlatform	-
 Sources/WmKernel/Spaces/NativeSpaceSession.swift	L0		no	native space session calls	-
 Sources/WmKernel/Spaces/NativeSpaceTopology.swift	L0		no	native space topology calls	-
 Sources/WmKernel/Spaces/SessionSight.swift	L0		no	session observation calls	-
-Sources/WmKernel/Spaces/SpaceSight.swift	L0		no	space observation calls	-
+Sources/WmKernel/Spaces/SpaceSight.swift	L0		no	pure Space membership, write-guard and transition rules	-
 Sources/WmKernel/Spaces/WorkspaceAudit.swift	L1		no	audit findings of the workspace store	-
 Sources/WmKernel/Spaces/WorkspaceStore.swift	L1		no	workspace store	-
 Sources/WmKernel/Spaces/WorkspaceStoreAudit.swift	L1		no	audit helper of the workspace store	-

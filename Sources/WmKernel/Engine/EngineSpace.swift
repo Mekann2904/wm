@@ -1,4 +1,3 @@
-import CoreGraphics
 import Foundation
 import WmCore
 
@@ -69,7 +68,7 @@ extension Engine {
         } else {
             handleUnknownSpaceTopology()
         }
-        spaceTracker = SpaceTracker { [weak self] in self?.sessionSpaceDidChange() }
+        spaceTrackingStarted = true
         spaceLog("sight active=\(activeSpaceID.map(String.init) ?? "nil") suspended=\(suspendedDisplays.sorted())")
     }
 
@@ -78,7 +77,7 @@ extension Engine {
     }
 
     func validateTopologyBeforeMutation() {
-        if spaceTracker != nil { observeSpaceTopology() }
+        if spaceTrackingStarted { observeSpaceTopology() }
     }
 
     func observeSpaceTopology() {

@@ -63,6 +63,7 @@ package final class DaemonDelegate: NSObject, NSApplicationDelegate {
 
     let configPath: String
     let pluginNames: [String]
+    let commands: CommandRegistry
     package let input = InputController()
     var handoverRequested = false
     private var shuttingDown = false
@@ -93,7 +94,7 @@ package final class DaemonDelegate: NSObject, NSApplicationDelegate {
         }
         let halves = DaemonMain.halves(installed)
         pluginNames = halves.names
-        engine.commands = CommandRegistry(
+        commands = CommandRegistry(
             halves.daemon.map { (name: $0.name, daemon: $0.type) },
             report: { refusePluginRegistration($0.line) }
         )
@@ -111,7 +112,7 @@ package final class DaemonDelegate: NSObject, NSApplicationDelegate {
             self?.handle(request, respond: respond) ?? respond(.failure("daemon gone"))
         }
         let review = ConfigurationReview.review(
-            load, linked: halves.names, settings: plugins.map(\.settings), registry: engine.commands
+            load, linked: halves.names, settings: plugins.map(\.settings), registry: commands
         )
         input.keyMap = KeyMap(user: review.binds.table, plugins: engine.chords)
         input.holds = engine.holds
@@ -210,7 +211,7 @@ package final class DaemonDelegate: NSObject, NSApplicationDelegate {
     private func handle(_ request: Ipc.Request, respond: @escaping (Ipc.Response) -> Void) {
         DispatchQueue.main.async { [weak self] in
             guard let self, !self.shuttingDown else { return respond(.failure("daemon stopping")) }
-            if let command = self.engine.commands.command(named: request.command),
+            if let command = self.commands.command(named: request.command),
                let answersLater = command.spec.answersLater {
                 guard let plugin = self.plugins.first(where: { $0.name == command.owner }) else {
                     return respond(.failure("\(request.command): no plugin owns this command"))
@@ -250,10 +251,10 @@ package final class DaemonDelegate: NSObject, NSApplicationDelegate {
 
     package func perform(_ request: Ipc.Request) -> Ipc.Response {
         let args = request.args
-        if let refusal = engine.commands.refusal(for: [request.command] + args) {
+        if let refusal = commands.refusal(for: [request.command] + args) {
             return .failure("\(request.command) \(refusal)")
         }
-        if let command = engine.commands.command(named: request.command) {
+        if let command = commands.command(named: request.command) {
             guard let plugin = plugins.first(where: { $0.name == command.owner }) else {
                 return .failure("\(request.command): no plugin owns this command")
             }
@@ -418,7 +419,7 @@ package final class DaemonDelegate: NSObject, NSApplicationDelegate {
                 plugins[index].settings = cursor
             }
             let review = ConfigurationReview.review(
-                load, linked: pluginNames, settings: plugins.map(\.settings), registry: engine.commands
+                load, linked: pluginNames, settings: plugins.map(\.settings), registry: commands
             )
             input.keyMap = KeyMap(user: review.binds.table, plugins: engine.chords)
             noteConfigIssues(review.issues)

@@ -197,7 +197,7 @@ extension Engine {
                     id: snapshot.id,
                     pid: snapshot.pid,
                     tiled: known?.isTiled,
-                    systemPrompt: known == nil && WindowClassification.isSystemPrompt(pid: snapshot.pid)
+                    systemPrompt: known == nil && platform.isSystemPrompt(pid: snapshot.pid)
                 )
             )
         }

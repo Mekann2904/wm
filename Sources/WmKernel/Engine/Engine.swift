@@ -1,5 +1,3 @@
-import AppKit
-import CoreGraphics
 import Foundation
 import WmCore
 
@@ -19,7 +17,7 @@ package final class Engine {
     }
     package private(set) var hibernatedWindowIDs: Set<WindowId> = []
     var contextGenerations: [MonitorId: UInt64] = [:]
-    var spaceTracker: SpaceTracker?
+    var spaceTrackingStarted = false
     package var spaceChangeConfirmTimer: Timer?
     var pendingSpaceSnapshot: SpaceSight.Snapshot?
     package var suspendedDisplays = SuspendedDisplays()
@@ -77,7 +75,6 @@ package final class Engine {
     /// Tells its observers the reserved region or its windows changed.
     package let regionChanged = Observers()
     /// Every command a request may name; the daemon fills it once from the installed plugins.
-    var commands = CommandRegistry()
     package let chords = PluginChords()
     package let pins = LayoutPins()
     package let optionTaps = PluginTaps()
@@ -371,13 +368,6 @@ package final class Engine {
             self.reconcileScanTick()
         }
         RunLoop.main.add(reconcileTimer!, forMode: .common)
-
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(screensChanged),
-            name: NSApplication.didChangeScreenParametersNotification,
-            object: nil
-        )
         return true
     }
 
@@ -770,7 +760,7 @@ package final class Engine {
         pinnedPlacements[id] = nil
     }
 
-    @objc package func screensChanged() {
+    package func screensChanged() {
         defer { commit(at: .event) }
         let monitors = platform.monitors()
         guard !monitors.isEmpty else { return }

@@ -256,4 +256,16 @@ package final class DarwinPlatform: PlatformPort {
     package func reportedFrame(of record: WindowRecord) -> Box? {
         AXKernel.frame(of: record.element)
     }
+
+    package func isSystemPrompt(pid: pid_t) -> Bool {
+        WindowClassification.isSystemPrompt(pid: pid)
+    }
+
+    package var permissionBrokerPath: String? {
+        PermissionHost.current?.path
+    }
+
+    package func permissionMissingLine(for permission: PermissionBroker.Permission) -> String {
+        PermissionHost.line(for: permission)
+    }
 }

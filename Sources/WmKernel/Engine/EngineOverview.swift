@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import WmCore
 
@@ -422,10 +421,10 @@ extension Engine {
         // Each screen-capture preflight is a privacy daemon round trip of about a
         // millisecond; the status used to make three per reply.
         let captureAuthorized = pictures.authorization()
-        let accessibilityGranted = PermissionHost.granted(.accessibility)
+        let accessibilityGranted = platform.accessibilityTrusted(prompt: false)
         let status = Status(
             executablePath: Bundle.main.executableURL?.resolvingSymlinksInPath().path ?? CommandLine.arguments[0],
-            accessibilityTrusted: platform.accessibilityTrusted(prompt: false),
+            accessibilityTrusted: accessibilityGranted,
             screenCaptureAuthorized: captureAuthorized,
             space: activeSpaceID,
             visibleColumns: config.visibleColumns,
@@ -452,14 +451,14 @@ extension Engine {
             configIssues: configIssues,
             monitors: monitors,
             permissions: Status.Permissions(
-                brokerApp: PermissionHost.current?.path,
+                brokerApp: platform.permissionBrokerPath,
                 accessibility: accessibilityGranted,
                 screenRecording: captureAuthorized,
                 missing: PermissionBroker.Permission.allCases
                     .filter { permission in
                         permission == .screenRecording ? !captureAuthorized : !accessibilityGranted
                     }
-                    .map(PermissionHost.line)
+                    .map { platform.permissionMissingLine(for: $0) }
             )
         )
 

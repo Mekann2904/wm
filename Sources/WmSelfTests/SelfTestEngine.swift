@@ -2285,7 +2285,8 @@ extension SelfTest {
         engine.stateWriter = StateWriter { _ in true }
         let writeLock = NSLock()
         var writes: [WindowId: Int] = [:]
-        SelfTest.scriptedWriter(of: engine).write = { _, record, _ in
+        let writer = SelfTest.scriptedWriter(of: engine)
+        writer.write = { _, record, _ in
             let id = record.windowID
             writeLock.lock()
             writes[id, default: 0] += 1
@@ -2300,14 +2301,17 @@ extension SelfTest {
             .init(knownAtScanStart: known, seen: ids, frameUpdates: updates,
                   discovered: [], observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: ids)
         }
+        let pid: pid_t = 993_001
         for id in [WindowId(1), WindowId(2), WindowId(3)] {
             Model.insert(&workspace.state, id, nil, policy: policy)
-            let record = Self.isolatedRecord(id, on: monitor, space: 1)
+            let record = Self.isolatedRecord(id, on: monitor, space: 1, pid: pid)
             record.offScreen = false
             engine.catalog.register(record)
         }
         engine.fullReconcile()
         engine.applier.cancelPending(windowIDs: ids)
+        writer.lane(for: pid).sync {}
+        for id in ids { engine.applier.forget(window: id) }
         var settled: [WindowId: Box] = [:]
         for id in ids {
             let box = engine.lastApplied[id]!
@@ -2329,11 +2333,10 @@ extension SelfTest {
             writes = [:]
             writeLock.unlock()
             body()
-            let deadline = CFAbsoluteTimeGetCurrent() + 0.3
-            while writtenCount(parked) == 0, CFAbsoluteTimeGetCurrent() < deadline {
-                Thread.sleep(forTimeInterval: 0.01)
-            }
+            writer.lane(for: pid).sync {}
             engine.applier.cancelPending(windowIDs: ids)
+            writer.lane(for: pid).sync {}
+            for id in ids { engine.applier.forget(window: id) }
             return writtenCount(parked)
         }
         let kept = Box(x: target.x, y: 768, width: target.width, height: target.height)

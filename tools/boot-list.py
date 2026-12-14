@@ -11,8 +11,8 @@ starts and which unit removes it is the review: `--write` adds a row as UNREVIEW
 `--check` refuses it until it is written.
 
 A feature component is a stored property of the daemon whose type is a class declared
-under an in-tree module of tools/targets.tsv, other than the floor's. A Timer, a struct and a private class of
-the daemon file are not components. A closure the boot body hands away (to input, to a
+under an in-tree module of tools/targets.tsv, other than the floor's. A Timer, a struct and a class the daemon file declares are not
+components. A closure the boot body hands away (to input, to a
 timer) is feature wiring and counts; a daemon method such a closure calls runs when the
 closure runs, not at boot, and does not.
 
@@ -39,9 +39,9 @@ FLOOR_CALLS = {("engine", "start"), ("server", "start"), ("input", "start"), ("e
 UNREVIEWED = "UNREVIEWED"
 
 PROPERTY = re.compile(
-    r"^ {4}(?:(?:private|fileprivate|internal|public)\s+)*(?:var|let)\s+(\w+)"
+    r"^ {4}(?:(?:private|fileprivate|internal|public|package)\s+)*(?:var|let)\s+(\w+)"
     r"\s*(?::\s*([^\n=]+?))?\s*(?:=\s*(.+))?$")
-CLASS_DECLARATION = re.compile(r"^\s*(?:@\w+\s+)*(?:(?:open|public|internal|final)\s+)*class\s+(\w+)")
+CLASS_DECLARATION = re.compile(r"^\s*(?:@\w+\s+)*(?:(?:open|public|internal|final|package)\s+)*class\s+(\w+)")
 USE = re.compile(r"(?<!\w)(?:self\s*\??\.\s*)?(\w+)\s*\??\.\s*(\w+)")
 # A method of the daemon called as a statement of the boot body, bare or through self.
 OWN_CALL = re.compile(r"(?<![\w.])(?:self\s*\??\.\s*)?(\w+)\s*\(")
@@ -104,6 +104,8 @@ def core_classes(root):
         for directory, _, files in os.walk(base):
             for name in sorted(files):
                 if not name.endswith(".swift"):
+                    continue
+                if os.path.relpath(os.path.join(directory, name), root) == DAEMON:
                     continue
                 for line in read(os.path.join(directory, name)).splitlines():
                     if "private" in line:
@@ -295,7 +297,7 @@ def self_test(root):
               "public final class SidePanelButtonController {}\n")
         write(os.path.join(scratch, "Sources", "WmCore", "Plugin", "PluginHost.swift"),
               "final class PluginHostHandle {}\nprotocol WmPlugin {}\n")
-        path = os.path.join(scratch, "Sources", "WmKernel", "Daemon", "DaemonMain.swift")
+        path = os.path.join(scratch, DAEMON)
         write(path, daemon)
         write(os.path.join(scratch, "tools", "targets.tsv"),
               "name\tpath\tdepends\tflags\twhen\nWmCore\tSources/WmCore\t-\t\talways\n"
@@ -304,6 +306,15 @@ def self_test(root):
         write(path, daemon.replace("    let engine = Engine()\n", "    let engine = Engine()\n    let elsewhere = Elsewhere()\n"))
         expect("a class of a directory the table does not name is not a component",
                "elsewhere" not in scan(scratch)[0] and scan(scratch)[0]["engine"] == "Engine")
+        write(path, daemon.replace("    let engine = Engine()\n",
+                                   "    package let engine = Engine()\n"))
+        expect("a package property of a module's class is a component",
+               scan(scratch)[0].get("engine") == "Engine")
+        write(path, daemon.replace("    private let box = HandlerBox()\n",
+                                   "    package let box = HandlerBox()\n")
+                         .replace("    private final class HandlerBox {}\n",
+                                  "    package final class HandlerBox {}\n"))
+        expect("a class the daemon file declares is not a feature component", "box" not in scan(scratch)[0])
         write(path, daemon)
         found, uses = scan(scratch)
         expect("components are the daemon's classes of the table's modules by type",

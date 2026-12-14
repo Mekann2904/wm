@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import WmCore
+import WmDarwin
 import WmKernel
 import WmRuntime
 

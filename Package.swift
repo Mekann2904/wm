@@ -75,13 +75,14 @@ let package = Package(
     targets: [
         .target(name: "WmCore"),
         .target(name: "WmKernel", dependencies: ["WmCore"]),
-        .target(name: "WmRuntime", dependencies: ["WmCore", "WmKernel"]),
+        .target(name: "WmDarwin", dependencies: ["WmCore", "WmKernel"]),
+        .target(name: "WmRuntime", dependencies: ["WmCore", "WmKernel", "WmDarwin"]),
         .target(name: "WmBarHost", dependencies: ["WmCore"]),
         .target(name: "WmWidgets", dependencies: ["WmCore"]),
-        .target(name: "WmSelfTests", dependencies: ["WmCore", "WmWidgets", "WmKernel", "WmBarHost", "WmRuntime"]),
+        .target(name: "WmSelfTests", dependencies: ["WmCore", "WmWidgets", "WmKernel", "WmBarHost", "WmRuntime", "WmDarwin"]),
         .executableTarget(
             name: "WmCLI",
-            dependencies: ["WmCore", "WmKernel", "WmRuntime", "WmBarHost"] + plugins.map { .target(name: $0) },
+            dependencies: ["WmCore", "WmKernel", "WmDarwin", "WmRuntime", "WmBarHost"] + plugins.map { .target(name: $0) },
             path: "Sources/CLI"
         ),
         .testTarget(
@@ -91,7 +92,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "wm-diagnostics",
-            dependencies: ["WmCore", "WmKernel", "WmSelfTests"]
+            dependencies: ["WmCore", "WmKernel", "WmDarwin", "WmSelfTests"]
                 + plugins.flatMap { name in [.target(name: name), .target(name: "\(name)Tests")] }
                 + ["Fixture", "FixtureTests"],
             path: "tests",

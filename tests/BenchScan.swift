@@ -3,6 +3,7 @@ import CoreGraphics
 import Foundation
 
 import WmCore
+import WmDarwin
 import WmKernel
 import WmSelfTests
 

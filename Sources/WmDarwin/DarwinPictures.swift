@@ -4,6 +4,7 @@ import CoreMedia
 import CoreVideo
 import Foundation
 import WmCore
+import WmKernel
 @preconcurrency import ScreenCaptureKit
 
 /// The pixels of one card's thumbnail, in the card's size. A frame is copied into them and the

@@ -2,6 +2,7 @@ import AppKit
 import CoreGraphics
 import Foundation
 import WmCore
+import WmKernel
 
 /// The machine's Space answers behind `PlatformPort`: SkyLight's display Spaces and the active
 /// Space, read through a short memo the watch invalidates on a Space change.

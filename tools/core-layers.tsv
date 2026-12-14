@@ -100,8 +100,8 @@ Sources/WmKernel/Port/PicturePort.swift	L0		yes	what the kernel asks of the mach
 Sources/WmKernel/Port/WindowWriter.swift	L0		yes	what the kernel asks of an application's windows	-
 Sources/WmKernel/Persistence/StatePersistence.swift	L1		no	reading and writing the state file	-
 Sources/WmKernel/Persistence/StatePersistenceMigration.swift	L1		no	migration of the state file	-
-Sources/WmKernel/Spaces/DarwinSpaceSight.swift	L0		no	SkyLight and AppKit Space queries for DarwinPlatform	-
-Sources/WmKernel/Spaces/NativeSpaceSession.swift	L0		no	native space session calls	-
+Sources/WmDarwin/DarwinSpaceSight.swift	L0		no	SkyLight and AppKit Space queries for DarwinPlatform	-
+Sources/WmDarwin/NativeSpaceSession.swift	L0		no	native space session calls	-
 Sources/WmKernel/Spaces/NativeSpaceTopology.swift	L0		no	native space topology calls	-
 Sources/WmKernel/Spaces/SessionSight.swift	L0		no	session observation calls	-
 Sources/WmKernel/Spaces/SpaceSight.swift	L0		no	pure Space membership, write-guard and transition rules	-
@@ -110,18 +110,18 @@ Sources/WmKernel/Spaces/WorkspaceStore.swift	L1		no	workspace store	-
 Sources/WmKernel/Spaces/WorkspaceStoreAudit.swift	L1		no	audit helper of the workspace store	-
 Sources/WmKernel/Support/InteractionLatencyPolicy.swift	L1		no	latency policy of interaction	-
 Sources/WmRuntime/Ipc.swift	L5		no	the IPC socket, server and command names	-
-Sources/WmKernel/Support/WallpaperCache.swift	L0		no	the desktop pictures a screen shows, decoded and kept	-
+Sources/WmDarwin/WallpaperCache.swift	L0		no	the desktop pictures a screen shows, decoded and kept	-
 Sources/WmRuntime/InputController.swift	L0	L5	no	keep input acquisition and normalization; split the mapping of input to operations	later
 Sources/WmRuntime/KeyMap.swift	L0		no	key-code mapping	-
 Sources/WmRuntime/OptionTapWatch.swift	L0		no	option-tap watch	-
-Sources/WmKernel/Windows/AXKernel.swift	L0	L1	no	AX timeouts, element reads and window-server queries of the kernel	-
-Sources/WmKernel/Windows/DarwinPictures.swift	L0		no	the machine's answers to the picture port	-
-Sources/WmKernel/Windows/DarwinPlatform.swift	L0		no	the machine's answers to the platform port	-
-Sources/WmKernel/Windows/DarwinWindowWriter.swift	L0		no	the machine's answers to the write port	-
-Sources/WmKernel/Windows/PermissionHost.swift	L0		no	broker app of the grants; installs the daemon's permission answers	-
+Sources/WmDarwin/AXKernel.swift	L0	L1	no	AX element reads and window-server queries of the machine	-
+Sources/WmDarwin/DarwinPictures.swift	L0		no	the machine's answers to the picture port	-
+Sources/WmDarwin/DarwinPlatform.swift	L0		no	the machine's answers to the platform port	-
+Sources/WmDarwin/DarwinWindowWriter.swift	L0		no	the machine's answers to the write port	-
+Sources/WmDarwin/PermissionHost.swift	L0		no	broker app of the grants; installs the daemon's permission answers	-
 Sources/WmKernel/Windows/WindowScan.swift	L0		no	the listing's half of a scan and what it remembers	-
 Sources/WmKernel/Windows/WindowCatalog.swift	L1		no	window catalog and ownership	U6
-Sources/WmKernel/Windows/WindowClassification.swift	L0		no	how AX and the window server class a created window	-
-Sources/WmKernel/Windows/WindowObserver.swift	L0		no	window observation	-
+Sources/WmDarwin/WindowClassification.swift	L0		no	how AX and the window server class a created window	-
+Sources/WmDarwin/WindowObserver.swift	L0		no	window observation	-
 Sources/WmWidgets/BorderDrawing.swift	L2		no	the border two plugins draw around a preview	-
 Sources/WmWidgets/SidePanelButton.swift	L2		no	edge strip button the panel and wallpaper plugins share	-

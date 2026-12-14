@@ -1,5 +1,6 @@
 import Foundation
 import WmCore
+import WmDarwin
 import WmKernel
 
 private final class RecordedInbox: KernelInbox {

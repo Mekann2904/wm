@@ -16,7 +16,7 @@ package struct RememberedSurface {
         case unclassifiableSubrole(String)
     }
 
-    let pid: pid_t
+    package let pid: pid_t
     package let cause: Cause
     package let since: CFAbsoluteTime
 

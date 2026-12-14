@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import WmCore
+import WmDarwin
 import WmKernel
 
 /// A region extension that overrides nothing: the answers of a region nobody owns.

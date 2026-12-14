@@ -2,6 +2,7 @@ import AppKit
 import ApplicationServices
 import Foundation
 import WmCore
+import WmKernel
 
 let kAXFocusedApplicationChangedNotification = "AXFocusedApplicationChanged" as CFString
 
@@ -242,7 +243,7 @@ package final class WindowObserver: WindowWatch {
             else { return }
             let pid = app.processIdentifier
             let appElement = AXUIElementCreateApplication(pid)
-            AXKernel.applyMessagingTimeout(appElement)
+            AXKernel.applyMessagingTimeout(appElement, seconds: InteractionLatencyPolicy.axMessagingTimeoutSeconds)
             self?.ensureAppObserved(pid: pid, appElement: appElement)
             self?.emit(.applicationLaunched(pid))
         })
@@ -289,7 +290,7 @@ package final class WindowObserver: WindowWatch {
         guard let observer = observers[pid], !pendingAppPids.contains(pid) else { return }
         guard CFAbsoluteTimeGetCurrent() >= registrationNextAttemptAt[pid] ?? 0 else { return }
         let appElement = AXUIElementCreateApplication(pid)
-        AXKernel.applyMessagingTimeout(appElement)
+        AXKernel.applyMessagingTimeout(appElement, seconds: InteractionLatencyPolicy.axMessagingTimeoutSeconds)
         appObservedKinds[pid] = nil
         pendingAppPids.insert(pid)
         ApplicationLane.of(pid: pid).async { [weak self] in

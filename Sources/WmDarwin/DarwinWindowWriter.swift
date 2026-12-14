@@ -3,6 +3,7 @@ import ApplicationServices
 import CoreGraphics
 import Foundation
 import WmCore
+import WmKernel
 
 /// The machine's answer to what the kernel asks of an application's windows: accessibility for a frame
 /// write, a raise, a focus and a close, the window server for a read-back, the lane registry for the
@@ -20,13 +21,13 @@ package final class DarwinWindowWriter: WindowWriter {
     }
 
     package func raise(windowID: WindowId, pid: pid_t) -> Bool {
-        guard let element = AXKernel.windowElement(pid: pid, windowID: windowID) else { return false }
+        guard let element = AXKernel.windowElement(pid: pid, windowID: windowID, seconds: InteractionLatencyPolicy.axMessagingTimeoutSeconds) else { return false }
         return AXUIElementPerformAction(element, kAXRaiseAction as CFString) == .success
     }
 
     package func pressClose(windowID: WindowId, of pid: pid_t) -> Bool {
         let app = AXUIElementCreateApplication(pid)
-        AXKernel.applyMessagingTimeout(app)
+        AXKernel.applyMessagingTimeout(app, seconds: InteractionLatencyPolicy.axMessagingTimeoutSeconds)
         guard AXKernel.focusedWindow(of: app) == windowID,
             let window = AXKernel.elementValue(app, kAXFocusedWindowAttribute as String),
             let button = AXKernel.elementValue(window, kAXCloseButtonAttribute as String)

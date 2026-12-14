@@ -1,5 +1,6 @@
 import Cocoa
 import WmCore
+import WmDarwin
 import WmKernel
 
 package enum DaemonMain {

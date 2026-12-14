@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import WmCore
+import WmKernel
 
 /// How a window is classed from what the accessibility tree and the window server say of it. This is
 /// the machine's side: the platform's scan asks, and the observer's path for a created window.
@@ -65,8 +66,8 @@ package enum WindowClassification {
             return .unmanaged
         }
         let appElement = AXUIElementCreateApplication(pid)
-        AXKernel.applyMessagingTimeout(appElement)
-        AXKernel.applyMessagingTimeout(element)
+        AXKernel.applyMessagingTimeout(appElement, seconds: InteractionLatencyPolicy.axMessagingTimeoutSeconds)
+        AXKernel.applyMessagingTimeout(element, seconds: InteractionLatencyPolicy.axMessagingTimeoutSeconds)
         let subrole = AXKernel.stringValue(element, kAXSubroleAttribute as String) ?? ""
         guard let info = AXKernel.windowServerInfo(id),
             creationReadiness(subrole: subrole, frame: info.bounds)

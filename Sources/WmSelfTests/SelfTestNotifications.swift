@@ -1,6 +1,7 @@
 import ApplicationServices
 import Foundation
 import WmCore
+import WmDarwin
 import WmKernel
 
 extension SelfTest {

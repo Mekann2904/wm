@@ -2,6 +2,7 @@ import CoreGraphics
 import Foundation
 import ImageIO
 import WmCore
+import WmDarwin
 import WmKernel
 
 extension SelfTest {

@@ -2,6 +2,7 @@ import AppKit
 import CoreVideo
 import Foundation
 import WmCore
+import WmDarwin
 import WmKernel
 import WmRuntime
 import WmWidgets

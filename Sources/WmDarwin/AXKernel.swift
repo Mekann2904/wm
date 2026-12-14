@@ -13,22 +13,21 @@ extension AXKernel {
         windowID(of: element)
     }
 
-    static func windowElement(pid: pid_t, windowID target: WindowId) -> AXUIElement? {
+    static func windowElement(
+        pid: pid_t, windowID target: WindowId, seconds: Float
+    ) -> AXUIElement? {
         let appElement = AXUIElementCreateApplication(pid)
-        applyMessagingTimeout(appElement)
+        applyMessagingTimeout(appElement, seconds: seconds)
         for element in elementArrayValue(appElement, kAXWindowsAttribute as String) {
             if windowID(element) == target {
-                applyMessagingTimeout(element)
+                applyMessagingTimeout(element, seconds: seconds)
                 return element
             }
         }
         return nil
     }
 
-    static func applyMessagingTimeout(
-        _ element: AXUIElement,
-        seconds: Float = InteractionLatencyPolicy.axMessagingTimeoutSeconds
-    ) {
+    static func applyMessagingTimeout(_ element: AXUIElement, seconds: Float) {
         AXUIElementSetMessagingTimeout(element, seconds)
     }
 

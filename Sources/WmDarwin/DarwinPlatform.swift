@@ -3,6 +3,7 @@ import ApplicationServices
 import CoreGraphics
 import Foundation
 import WmCore
+import WmKernel
 
 /// The machine's answers to `PlatformPort`: what `AXKernel`, `SpaceSight` and AppKit read, in one place.
 package final class DarwinPlatform: PlatformPort {
@@ -40,7 +41,7 @@ package final class DarwinPlatform: PlatformPort {
                 if let bounds = entry.bounds { boundsFallback[entry.id] = bounds }
             }
             let appElement = AXUIElementCreateApplication(pid)
-            AXKernel.applyMessagingTimeout(appElement)
+            AXKernel.applyMessagingTimeout(appElement, seconds: InteractionLatencyPolicy.axMessagingTimeoutSeconds)
             var windowsRef: CFTypeRef?
             let axWindows: [AXUIElement]
             if AXUIElementCopyAttributeValue(
@@ -80,7 +81,7 @@ package final class DarwinPlatform: PlatformPort {
                 if classification == .tiled, floating.contains(id) {
                     classification = .floatingTracked
                 }
-                AXKernel.applyMessagingTimeout(element)
+                AXKernel.applyMessagingTimeout(element, seconds: InteractionLatencyPolicy.axMessagingTimeoutSeconds)
                 let record = WindowRecord(
                     windowID: id,
                     pid: pid,
@@ -227,13 +228,13 @@ package final class DarwinPlatform: PlatformPort {
 
     package func focusedWindowID(ofApplication pid: pid_t) -> WindowId? {
         let appElement = AXUIElementCreateApplication(pid)
-        AXKernel.applyMessagingTimeout(appElement)
+        AXKernel.applyMessagingTimeout(appElement, seconds: InteractionLatencyPolicy.axMessagingTimeoutSeconds)
         return AXKernel.focusedWindow(of: appElement)
     }
 
     package func launchedWindows(ofApplication pid: pid_t, then: @escaping (LaunchScanResult) -> Void) {
         let appElement = AXUIElementCreateApplication(pid)
-        AXKernel.applyMessagingTimeout(appElement)
+        AXKernel.applyMessagingTimeout(appElement, seconds: InteractionLatencyPolicy.axMessagingTimeoutSeconds)
         WindowScan.scanQueue.async {
             var windowsRef: CFTypeRef?
             let copied = AXUIElementCopyAttributeValue(

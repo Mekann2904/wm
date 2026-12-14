@@ -3,6 +3,7 @@ import Foundation
 import WmSelfTests
 
 import WmCore
+import WmDarwin
 import WmKernel
 
 // Drives the capture path on real windows, without the engine or the overlay. A child process,

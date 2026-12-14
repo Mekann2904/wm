@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import WmCore
+import WmDarwin
 import WmKernel
 
 /// A kernel for the suite of a region's owner: isolated displays, a clock and deadlines a test

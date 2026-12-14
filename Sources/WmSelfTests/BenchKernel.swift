@@ -3,6 +3,7 @@
 import ApplicationServices
 import Foundation
 import WmCore
+import WmDarwin
 import WmKernel
 
 public final class BenchKernel {

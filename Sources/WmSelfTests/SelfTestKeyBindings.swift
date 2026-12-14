@@ -2,6 +2,7 @@ import CoreGraphics
 import Foundation
 import WmCore
 import WmKernel
+import WmRuntime
 
 extension SelfTest {
     mutating func keyBindings() {

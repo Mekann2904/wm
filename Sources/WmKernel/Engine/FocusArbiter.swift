@@ -76,7 +76,7 @@ package final class FocusArbiter {
     private var selection: (target: Selection, at: CFAbsoluteTime)?
     private var repairAttempts = 0
 
-    func cancelSelection() { selection = nil }
+    package func cancelSelection() { selection = nil }
 
     package func consumeSelection(for id: WindowId) -> Bool {
         guard let pending = selection else { return false }

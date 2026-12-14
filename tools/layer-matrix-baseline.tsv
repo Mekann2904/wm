@@ -17,9 +17,9 @@ Sources/WmKernel/Engine/WindowDecorationObserver.swift	L1	47
 Sources/WmKernel/Engine/WindowDecorationObserver.swift	L3	1
 Sources/WmKernel/Engine/WindowDecorationObserver.swift	L4	1
 Sources/WmKernel/Support/WallpaperCache.swift	L1	4
-Sources/WmKernel/UI/InputController.swift	L1	38
-Sources/WmKernel/UI/InputController.swift	L3	1
-Sources/WmKernel/UI/KeyMap.swift	L1	3
+Sources/WmRuntime/InputController.swift	L1	38
+Sources/WmRuntime/InputController.swift	L3	1
+Sources/WmRuntime/KeyMap.swift	L1	3
 Sources/WmKernel/Windows/AXKernel.swift	L1	10
 Sources/WmKernel/Windows/DarwinPictures.swift	L1	10
 Sources/WmKernel/Windows/DarwinPlatform.swift	L1	6

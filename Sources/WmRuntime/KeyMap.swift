@@ -1,5 +1,6 @@
 import Foundation
 import WmCore
+import WmKernel
 
 package final class KeyMap {
     private var user: [Chord: Ipc.Request?]

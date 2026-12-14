@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 import WmCore
-func refusePluginRegistration(_ message: String) {
+package func refusePluginRegistration(_ message: String) {
     Trace.log(message)
     FileHandle.standardError.write(Data("[wm] \(message)\n".utf8))
 }
@@ -26,7 +26,7 @@ package final class PluginHostHandle: PluginHost {
     /// The claimed windows, by id: the token a release ends.
     private var owned: [WindowId: OwnedWindow] = [:]
     /// True once `resign()` ran: the host registers nothing from then on.
-    private(set) var isResigned = false
+    package private(set) var isResigned = false
 
     package init(engine: Engine, owner: String) {
         self.engine = engine

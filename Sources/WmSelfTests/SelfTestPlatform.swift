@@ -3,6 +3,7 @@ import CoreVideo
 import Foundation
 import WmCore
 import WmKernel
+import WmRuntime
 import WmWidgets
 
 extension SelfTest {

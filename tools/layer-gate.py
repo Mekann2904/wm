@@ -61,7 +61,7 @@ CORE_LAYERS = ("Model", "Support", "Spaces", "Windows|Persistence", "Contract", 
 KERNEL_LAYERS = tuple("WmKernel/" + group.replace("|", "|WmKernel/") for group in CORE_LAYERS[:3]) \
     + ("WmKernel/Port",) \
     + tuple("WmKernel/" + group.replace("|", "|WmKernel/") for group in CORE_LAYERS[3:])
-LAYERS = ",".join(CORE_LAYERS + KERNEL_LAYERS + ("Daemon|WmKernel/Daemon|WmWidgets|WmBarHost|WmSelfTests", "Plugins", "CLI"))
+LAYERS = ",".join(CORE_LAYERS + KERNEL_LAYERS + ("Daemon|WmKernel/Daemon|WmRuntime|WmWidgets|WmBarHost|WmSelfTests", "Plugins", "CLI"))
 DECLARATION = re.compile(r"^(?:@[A-Za-z_][A-Za-z0-9_.]*(?:\((?:[^()\n]|\([^()\n]*\))*\))?\s+)*"
                          r"(?:(?:public|package|internal|final|private|fileprivate|indirect|open|required|nonisolated)\s+)*"
                          r"(class|struct|enum|protocol|actor|typealias|func|let|var)\s+(`[^`]+`|[A-Za-z_][A-Za-z0-9_]*)")

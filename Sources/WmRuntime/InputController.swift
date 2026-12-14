@@ -4,6 +4,7 @@ import CoreGraphics
 import Foundation
 import IOKit
 import WmCore
+import WmKernel
 
 @_silgen_name("IOHIDSetModifierLockState")
 private func ioHIDSetModifierLockState(

@@ -262,7 +262,7 @@ stdenv.mkDerivation (finalAttrs: {
     fi
     # No in-tree module is compiled for testing. A suite's path names the kernel and the kit too,
     # and a testing import of either is refused there as the plugin's was on its own path.
-    for module in WmKernel WmSelfTests; do
+    for module in WmKernel WmRuntime WmSelfTests; do
       printf '@testable import %s\n' "$module" > "boundary-probe/SuiteTestable$module.swift"
       if swiftc -typecheck -parse-as-library -sdk "$sdk" -target "$target" ''${suite_path[@]} "boundary-probe/SuiteTestable$module.swift" < /dev/null > "boundary-probe/SuiteTestable$module.log" 2>&1; then
         echo "the search path of a suite lets it import $module for testing"
@@ -302,6 +302,7 @@ stdenv.mkDerivation (finalAttrs: {
     printf 'import Launcher\n' > boundary-probe/LauncherProbe.swift
     printf 'import WmSelfTests\n' > boundary-probe/KitProbe.swift
     printf 'import WmKernel\n' > boundary-probe/KernelProbe.swift
+    printf 'import WmRuntime\n' > boundary-probe/RuntimeProbe.swift
     printf 'import WmBarHost\n' > boundary-probe/BarHostProbe.swift
     printf 'import WmCore\nfunc probe() -> Bool { SingleInstance.becomePrimaryIfFree(lockPath: "/tmp/probe.lock") }\n' > boundary-probe/SingleInstanceProbe.swift
     # A declaration marked package is for the in-tree modules, which compile under the package
@@ -347,6 +348,7 @@ DaemonMain cannot find type 'DaemonMain' in scope
 Launcher no such module 'Launcher'
 Kit no such module 'WmSelfTests'
 Kernel no such module 'WmKernel'
+Runtime no such module 'WmRuntime'
 BarHost no such module 'WmBarHost'
 SingleInstance cannot find 'SingleInstance' in scope
 PackageFunc 'ms' is inaccessible due to 'package' protection level
@@ -423,7 +425,7 @@ PROBES
       fi
     done
     # The daemon hands the broker its answers before the first plugin starts.
-    if ! grep -q 'PermissionHost.install()' Sources/WmKernel/Daemon/DaemonMain.swift; then
+    if ! grep -q 'PermissionHost.install()' Sources/WmRuntime/DaemonMain.swift; then
       echo "the daemon does not hand the broker its permission answers"
       exit 1
     fi

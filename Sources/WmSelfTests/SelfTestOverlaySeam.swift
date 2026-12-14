@@ -2,6 +2,7 @@ import ApplicationServices
 import Foundation
 import WmCore
 import WmKernel
+import WmRuntime
 
 private final class OverlayFrameFixture: LayoutExtension {
     let frame: Box?

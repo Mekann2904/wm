@@ -268,8 +268,8 @@ def name_problems(places, core):
     return problems
 
 
-# The daemon's command table: the file the kernel holds it in.
-COMMAND_TABLE = os.path.join(layout.SOURCES, "WmKernel", "Engine", "CommandRegistry.swift")
+# The daemon's command table: the file the runtime holds it in.
+COMMAND_TABLE = os.path.join(layout.SOURCES, "WmRuntime", "CommandRegistry.swift")
 MOVED_NAMES = re.compile(r"movedNames: Set<String> = \[(.*?)\]", re.S)
 
 

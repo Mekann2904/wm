@@ -28,7 +28,7 @@ import sys
 
 TOOLS_DIR = os.path.dirname(os.path.realpath(__file__))
 PACKAGE_DIR = os.path.dirname(TOOLS_DIR)
-DAEMON = os.path.join("Sources", "WmKernel", "Daemon", "DaemonMain.swift")
+DAEMON = os.path.join("Sources", "WmRuntime", "DaemonMain.swift")
 LIST = os.path.join("tools", "boot-list.tsv")
 CLASS = "DaemonDelegate"
 BOOT = "applicationDidFinishLaunching"

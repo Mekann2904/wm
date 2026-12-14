@@ -765,8 +765,6 @@ WmCore	Windows	plugin	func	AXKernel.windowIDIfWindow	public static func windowID
 WmCore	Windows	plugin	type	OverviewCapture	public protocol OverviewCapture: AnyObject
 WmCore	Windows	plugin	func	OverviewCapture.image	func image() -> CGImage?
 WmCore	Windows	plugin	func	OverviewCapture.withImage	func withImage<T>(_ body: (CGImage) -> T) -> T?
-WmKernel	WmKernel/Daemon	cli	type	App	public enum App
-WmKernel	WmKernel/Daemon	cli	func	App.runDaemon	public static func runDaemon(configPath: String, lockPath: String, plugins: PluginTable)
 WmKernel	WmKernel/Engine	package	type	OverviewStatus	public struct OverviewStatus: Codable
 WmKernel	WmKernel/Engine	package	var	OverviewStatus.captures	public var captures: [PictureStatus]
 WmKernel	WmKernel/Engine	package	var	OverviewStatus.openMs	public var openMs: Double?
@@ -803,13 +801,6 @@ WmKernel	WmKernel/Spaces	package	func	WorkspaceStore.setActiveWorkspace	public f
 WmKernel	WmKernel/Spaces	package	func	WorkspaceStore.workspace	public func workspace(id: Int, for monitor: MonitorId) -> Workspace?
 WmKernel	WmKernel/Spaces	package	func	WorkspaceStore.workspaceIDs	public func workspaceIDs(for monitor: MonitorId) -> [Int]
 WmKernel	WmKernel/Spaces	package	func	WorkspaceStore.workspaces	public func workspaces(for monitor: MonitorId) -> [Workspace]
-WmKernel	WmKernel/Support	package	type	Ipc.Server	public final class Server
-WmKernel	WmKernel/Support	package	init	Ipc.Server.init	public init(handler: @escaping (Request, @escaping (Response) -> Void) -> Void)
-WmKernel	WmKernel/Support	package	func	Ipc.Server.start	public func start() -> Bool
-WmKernel	WmKernel/Support	package	func	Ipc.Server.stop	public func stop()
-WmKernel	WmKernel/Support	package	func	Ipc.ensureDirectory	public static func ensureDirectory()
-WmKernel	WmKernel/Support	package	func	Ipc.send	public static func send(_ request: Request, timeout: Double = 2.0) throws -> Response
-WmKernel	WmKernel/Support	package	var	Ipc.socketPath	public static var socketPath: String
 WmKernel	WmKernel/Windows	package	let	AXKernel.queue	public static let queue = DispatchQueue(label: "wm.ax-coordination")
 WmKernel	WmKernel/Windows	package	func	AXKernel.windowCornerRadius	public static func windowCornerRadius(_ id: WindowId) -> Double?
 WmKernel	WmKernel/Windows	package	func	AXKernel.windowList	public static func windowList() -> [CGWindowSnapshot]?
@@ -820,6 +811,15 @@ WmKernel	WmKernel/Windows	package	var	WindowCatalog.records	public private(set) 
 WmKernel	WmKernel/Windows	package	func	WindowCatalog.refresh	public func refresh()
 WmKernel	WmKernel/Windows	package	func	WindowCatalog.refreshAsync	public func refreshAsync(completion: @escaping (Bool) -> Void)
 WmKernel	WmKernel/Windows	package	func	WindowCatalog.register	public func register(_ record: WindowRecord)
+WmRuntime	WmRuntime	cli	type	App	public enum App
+WmRuntime	WmRuntime	cli	func	App.runDaemon	public static func runDaemon(configPath: String, lockPath: String, plugins: PluginTable)
+WmRuntime	WmRuntime	package	type	Ipc.Server	public final class Server
+WmRuntime	WmRuntime	package	init	Ipc.Server.init	public init(handler: @escaping (Request, @escaping (Response) -> Void) -> Void)
+WmRuntime	WmRuntime	package	func	Ipc.Server.start	public func start() -> Bool
+WmRuntime	WmRuntime	package	func	Ipc.Server.stop	public func stop()
+WmRuntime	WmRuntime	package	func	Ipc.ensureDirectory	public static func ensureDirectory()
+WmRuntime	WmRuntime	package	func	Ipc.send	public static func send(_ request: Request, timeout: Double = 2.0) throws -> Response
+WmRuntime	WmRuntime	package	var	Ipc.socketPath	public static var socketPath: String
 WmSelfTests	WmSelfTests	plugin	type	ArchivedContext	public final class ArchivedContext
 WmSelfTests	WmSelfTests	plugin	type	BenchKernel	public final class BenchKernel
 WmSelfTests	WmSelfTests	plugin	type	BenchKernel.ScanScript	public final class ScanScript

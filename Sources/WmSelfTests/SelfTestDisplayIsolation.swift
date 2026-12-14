@@ -3,6 +3,7 @@ import ApplicationServices
 import Foundation
 import WmCore
 import WmKernel
+import WmRuntime
 
 extension SelfTest {
     public static func isolatedDisplay(_ id: MonitorId, x: Double) -> MonitorInfo {

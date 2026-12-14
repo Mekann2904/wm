@@ -41,7 +41,7 @@ kAXPriorityKey	excluded	assistive-tech	読み上げの要求の userInfo。
 kAXUIElementTitleKey	covered	kAXUIElementDestroyedNotification	通知の userInfo の key。WM は callback の element 引数を使う。
 kAXUIElementsKey	covered	kAXUIElementDestroyedNotification	通知の userInfo の key。WM は callback の element 引数を使う。
 NSWorkspaceActiveSpaceDidChangeNotification	handled	WmKernel/Windows/WindowObserver.swift	Space の切替。
-NSWorkspaceDidActivateApplicationNotification	handled	WmKernel/UI/InputController.swift	frontmost の app。Dock が活性化したら Mission Control 等の overlay として扱う。
+NSWorkspaceDidActivateApplicationNotification	handled	WmRuntime/InputController.swift	frontmost の app。Dock が活性化したら Mission Control 等の overlay として扱う。
 NSWorkspaceDidChangeFileLabelsNotification	excluded	file-volume	file と volume の操作。
 NSWorkspaceDidDeactivateApplicationNotification	handled	WmKernel/Windows/WindowObserver.swift	非活性化。activity として記録する。
 NSWorkspaceDidHideApplicationNotification	handled	WmKernel/Windows/WindowObserver.swift	hide。app の window が画面から離れるので即座に scan し直す。

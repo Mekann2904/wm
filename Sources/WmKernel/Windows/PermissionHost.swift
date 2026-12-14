@@ -52,7 +52,7 @@ package enum PermissionHost {
     }
 
     /// Hands the broker the daemon's answers; the composition root calls it once, before a plugin starts.
-    static func install() {
+    package static func install() {
         PermissionBroker.check = granted
         PermissionBroker.ask = { permission in
             permission == .screenRecording ? DarwinPictures.requestAuthorization() : granted(permission)

@@ -75,12 +75,13 @@ let package = Package(
     targets: [
         .target(name: "WmCore"),
         .target(name: "WmKernel", dependencies: ["WmCore"]),
+        .target(name: "WmRuntime", dependencies: ["WmCore", "WmKernel"]),
         .target(name: "WmBarHost", dependencies: ["WmCore"]),
         .target(name: "WmWidgets", dependencies: ["WmCore"]),
-        .target(name: "WmSelfTests", dependencies: ["WmCore", "WmWidgets", "WmKernel", "WmBarHost"]),
+        .target(name: "WmSelfTests", dependencies: ["WmCore", "WmWidgets", "WmKernel", "WmBarHost", "WmRuntime"]),
         .executableTarget(
             name: "WmCLI",
-            dependencies: ["WmCore", "WmKernel", "WmBarHost"] + plugins.map { .target(name: $0) },
+            dependencies: ["WmCore", "WmKernel", "WmRuntime", "WmBarHost"] + plugins.map { .target(name: $0) },
             path: "Sources/CLI"
         ),
         .testTarget(

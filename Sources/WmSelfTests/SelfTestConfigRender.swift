@@ -2,6 +2,7 @@ import Carbon.HIToolbox
 import Foundation
 import WmCore
 import WmKernel
+import WmRuntime
 
 enum ConfigRenderFixture {
     static let rendered = #"""

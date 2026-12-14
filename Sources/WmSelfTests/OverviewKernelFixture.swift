@@ -1,6 +1,7 @@
 import Foundation
 import WmCore
 import WmKernel
+import WmRuntime
 
 /// A kernel for a plugin suite: isolated displays, each showing a workspace of tiled windows,
 /// and the host handle a plugin gets, so that an overview claims the role and runs against

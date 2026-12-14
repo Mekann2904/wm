@@ -1,6 +1,7 @@
 import Foundation
 import WmCore
 import WmKernel
+import WmRuntime
 
 extension SelfTest {
     static let fixtureConfig = """

@@ -5,6 +5,7 @@
 #   nix build .#minimal       the package with no plugin
 #   nix build .#fixture       the package with the fixture plugin
 #   nix flake check           builds those, the verification matrix and the Home Manager module
+#                             (its homes, and the handover of a running daemon against stubs)
 #   lib.wm.mkProfile pkgs     the profile function for a consumer that holds its own `pkgs`
 #   darwinHomeManagerModules  the Home Manager module of home-manager/darwin.nix
 # The legacy entries take the same nixpkgs from NIX_PATH; tools/nix-profile-check.py holds
@@ -51,6 +52,7 @@
           inherit (verify) matrix;
           deployment = verify.personal;
           homeManager = import ./home-manager/check.nix { inherit pkgs home-manager; };
+          activation = import ./home-manager/activation-check.nix { inherit pkgs home-manager; };
         });
     };
 }

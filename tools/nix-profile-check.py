@@ -99,6 +99,17 @@ let
   ours = home: builtins.filter (p: builtins.match "wm.*" (p.pname or "") != null) home.home.packages;
   broker = "/Users/example/Applications/Home Manager Apps/wm-accessibility-host.app/Contents/MacOS/wm-accessibility-host";
   legacy = "mac-overflow-overview/config.toml";
+  # The generation's stamp as the module writes it, and the two blocks' order of calls: x before y.
+  stamp = package: executable: hostPackage: "package ${package}\nexecutable ${executable}\nhost ${hostPackage}";
+  block = home: name: home.home.activation.${name}.data;
+  # The texts carry the store paths they call: the context is dropped for a comparison of letters.
+  plainText = builtins.unsafeDiscardStringContext;
+  has = needle: haystack: pkgs.lib.hasInfix (plainText needle) (plainText haystack);
+  before = x: y: text:
+    let parts = builtins.split "(${x})" (plainText text); in
+    builtins.length parts >= 3 && !has y (builtins.head parts);
+  handover = block homes.plain "wmHandover";
+  start = block homes.plain "wmStart";
   homes = rec {
     off = home { services.wm.enable = false; };
     plain = home (on { });
@@ -203,7 +214,48 @@ in builtins.mapAttrs (_: fact: builtins.tryEval (builtins.deepSeq fact fact)) {
     && !(homes.plain.xdg.configFile ? ${legacy});
   "the flake's homeManager check reads homes built from the module, and its module is the file" =
     flake.darwinHomeManagerModules.default == ./home-manager/darwin.nix
-    && builtins.attrNames flake.checks.${system}.homeManager.passthru.homes == [ "bare" "configured" "example" ];
+    && builtins.attrNames flake.checks.${system}.homeManager.passthru.homes == [ "bare" "configured" "example" "otherHost" ]
+    && (flake.checks.${system}.activation ? outPath);
+  "the generation stamps what it runs, for the next activation: the installed package, its binary and the host" =
+    has "printf '%s\\n' '${stamp plain.package "${plain.package}/bin/wm" homes.host}' > \"$out/wm.stamp\""
+      homes.plain.home.extraBuilderCommands
+    && has "package ${homes.configuredPackage}\nexecutable ${homes.configuredPackage.passthru.bare}/bin/wm\n"
+      homes.configured.home.extraBuilderCommands
+    && has "package ${zenPackage}\n" homes.replaced.home.extraBuilderCommands
+    && !has "wm.stamp" homes.off.home.extraBuilderCommands;
+  "the handover sits before setupLaunchAgents and after the write boundary, the start after it; off, neither is there" =
+    (homes.plain.home.activation ? wmHandover) && homes.plain.home.activation.wmHandover.before == [ "setupLaunchAgents" ]
+    && homes.plain.home.activation.wmHandover.after == [ "writeBoundary" ]
+    && (homes.plain.home.activation ? wmStart) && homes.plain.home.activation.wmStart.after == [ "setupLaunchAgents" ]
+    && homes.plain.home.activation.wmStart.before == [ ] && (homes.plain.home.activation ? setupLaunchAgents)
+    && !(homes.off.home.activation ? wmHandover) && !(homes.off.home.activation ? wmStart);
+  "the handover compares the stamps, asks prepare-restart, waits for the socket to close, and kicks hard only after" =
+    has "cmp -s \"$oldGenPath/wm.stamp\" \"$newGenPath/wm.stamp\"" handover
+    && has "*\"cannot connect\"" handover
+    && has "launchctl' print" handover && has "launchctl' kickstart -k" handover
+    && before "prepare-restart" "launchctl' print" handover
+    && before "launchctl' print" "launchctl' kickstart -k" handover
+    && !has "launchctl' kickstart \"" handover
+    && !has "bootstrap" handover;
+  "the handover says what it saw: a daemon no job holds, with the command to run, and a daemon still answering after launchd's restart" =
+    has "is still there (" handover
+    && has "no job named ${homes.plain.launchd.agents.wm.config.Label} holds it. Stop it, then run: launchctl kickstart gui/$UID/${homes.plain.launchd.agents.wm.config.Label}" handover
+    && has "launchd was asked to restart ${homes.plain.launchd.agents.wm.config.Label}; " handover
+    && before "launchd was asked to restart" "is still there" handover
+    && !has "did not end (" handover;
+  "the start asks the daemon before any launchctl, trusts its answer over kickstart's, and names the job when none comes" =
+    has "launchctl' print" start && has "launchctl' kickstart \"" start && has "launchctl' kickstart -k" start
+    && has "no daemon of this generation answers after $wmTarget was started" start
+    && before "wmUp; then" "launchctl' print" start
+    && before "launchctl' print" "launchctl' kickstart \"" start
+    && before "launchctl' kickstart \"" "launchctl' kickstart -k" start
+    && before "launchctl' kickstart -k" "no daemon of this generation answers after $wmTarget was started" start
+    && has "launchctl' bootstrap \"gui/$UID\" \"$HOME/Library/LaunchAgents/" start
+    && !has "prepare-restart" start;
+  "the bar is kicked hard where the selection has a bar job, and nowhere else" =
+    has "launchctl' kickstart -k \"gui/$UID/${homes.plain.launchd.agents.wm-bar.config.Label}\"" start
+    && has "wm-bar" (block homes.configured "wmStart")
+    && !has "wm-bar" (block homes.empty "wmStart") && !has "wm-bar" (block homes.replaced "wmStart");
 }
 '''
 
@@ -249,8 +301,11 @@ HOME = [
      "services.wm.package was not built by this repository"),
     ("plugins = [ \"Zen\" ]; barHost = true;", "barHost is true and no selected plugin has a bar half"),
 ]
-HOME_AT = ("", "targets.darwin.copyApps.enable = false;")
-HOME_AT_MESSAGE = "services.wm needs targets.darwin.copyApps.enable"
+# What the module needs of the rest of the home, each refused by the option's name.
+HOME_AT = [
+    ("targets.darwin.copyApps.enable = false;", "services.wm needs targets.darwin.copyApps.enable"),
+    ("launchd.enable = false;", "services.wm needs launchd.enable"),
+]
 
 
 def nix(expression):
@@ -318,9 +373,10 @@ def run(evaluate=evaluate_facts, refuse=refusal, refuse_home=home_refusal):
         problem = refused(refuse_home(configuration), expected)
         if problem:
             problems.append("%s: %s" % (expected.split(";")[0], problem))
-    problem = refused(refuse_home(*HOME_AT), HOME_AT_MESSAGE)
-    if problem:
-        problems.append("%s: %s" % (HOME_AT_MESSAGE, problem))
+    for at, message in HOME_AT:
+        problem = refused(refuse_home("", at), message)
+        if problem:
+            problems.append("%s: %s" % (message, problem))
     return len(facts), problems
 
 
@@ -338,11 +394,11 @@ def self_test():
     calls = []
 
     def fake_refuse(*asked):
-        key = asked[0]
+        key = asked[0] or asked[1]
         calls.append(key)
         table = dict(NEGATIVE)
         table.update(dict(HOME))
-        table[HOME_AT[0]] = HOME_AT_MESSAGE
+        table.update(dict(HOME_AT))
         return (1, "error: " + table[key]) if key != NEGATIVE[0][0] else (0, "")
 
     global nix
@@ -353,7 +409,7 @@ def self_test():
     nix = real_nix
     count, problems = run(evaluate=lambda: [("r", True)], refuse=fake_refuse, refuse_home=fake_refuse)
     checks.append(("every bad argument is asked for, and a lost one is reported with its rule",
-                   count == 1 and len(calls) == len(NEGATIVE) + len(HOME) + 1
+                   count == 1 and len(calls) == len(NEGATIVE) + len(HOME) + len(HOME_AT)
                    and problems == ["plugins is a string: evaluated; the rule that stops it is gone"]))
     failed = [name for name, held in checks if not held]
     if failed:
@@ -378,7 +434,7 @@ def main():
         print("profile FAIL: %s" % problem)
     if not problems:
         print("profile PASS: %d rules hold and %d bad arguments are refused by name"
-              % (rules, len(NEGATIVE) + len(HOME) + 1))
+              % (rules, len(NEGATIVE) + len(HOME) + len(HOME_AT)))
     return 1 if problems else 0
 
 

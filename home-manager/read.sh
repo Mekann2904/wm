@@ -1,10 +1,11 @@
 #!/bin/bash
 # One Home Manager activation package against the profile it must hold: the installed package, the
-# accessibility host, the two jobs and the link of the legacy configuration path. A failed check
-# names the file. Arguments: the activation package, the package, the accessibility host, the
-# configuration the package carries (or -), and whether the selection has a bar job (true or false).
+# accessibility host, the two jobs, the link of the legacy configuration path, the stamp and the
+# order of the activation script. A failed check names the file. Arguments: the activation package,
+# the package, the accessibility host, the configuration the package carries (or -), whether the
+# selection has a bar job (true or false), and the binary `wm status` names for this package.
 set -u
-activation=$1 package=$2 hostPackage=$3 config=$4 bar=$5
+activation=$1 package=$2 hostPackage=$3 config=$4 bar=$5 executable=$6
 checks=0
 say() { checks=$((checks + 1)); echo "home manager check: $*"; }
 fail() { echo "home manager check FAIL: $*" >&2; exit 1; }
@@ -65,5 +66,20 @@ else
   cmp -s "$link" "$config" || fail "$link differs from the rendered configuration"
   say "the legacy path links the configuration the package carries"
 fi
+
+# The generation's stamp: what the next activation compares with the one before it.
+stamp="$activation/wm.stamp"
+[ "$(cat "$stamp")" = "package $package
+executable $executable
+host $hostPackage" ] || fail "wm.stamp is: $(tr '\n' ' ' < "$stamp")"
+say "wm.stamp names the package, its binary and the host"
+
+# The activation script: the handover ends the previous daemon before Home Manager touches the
+# jobs, and the start verifies this one after.
+line_of() { grep -n "^_iNote \"Activating %s\" \"$1\"\$" "$activation/activate" | cut -d: -f1; }
+handover=$(line_of wmHandover); agents=$(line_of setupLaunchAgents); start=$(line_of wmStart)
+[ -n "$handover" ] && [ "$handover" -lt "$agents" ] && [ "$agents" -lt "$start" ] \
+  || fail "the activation script orders wmHandover ($handover), setupLaunchAgents ($agents), wmStart ($start)"
+say "the activation script: wmHandover before setupLaunchAgents, wmStart after"
 echo "home manager check: $checks checks"
 exit 0

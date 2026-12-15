@@ -63,7 +63,7 @@ esac
 """
 RECORD_FIXTURE = ("module\tunit\taudience\tkind\tname\tsignature\n"
                  "WmCore\tModel\tplugin\ttype\tBox\tstruct\nWmCore\tContract\tplugin\ttype\tPluginContext\tstruct\n"
-                 "WmCore\tDaemon\tcli\ttype\tApp\tenum\n")
+                 "WmCore\tDaemon\tcli\ttype\tApp\tenum\nWmSelfTests\tKit\tsuite\tfunc\tcheck\tpublic func check()\n")
 
 
 def run(binary, arguments, home, environment=None):
@@ -184,7 +184,7 @@ def self_test():
         checks.append(("the snapshot holds the api digest, the usage, each command's answer and check-config's",
                        text.startswith("# contract snapshot")
                        and "plugin rows: 2\nplugin names sha256: " in text
-                       and "WmCore cli 1; WmCore plugin 2" in text
+                       and "WmCore cli 1; WmCore plugin 2; WmSelfTests suite 1" in text
                        and "\n[one]\nusage: 2\nusage: wm [daemon | bar | <command> ...]\ncommands:\n" in text
                        and "\nclose\t0\tclosed \n" in text and "\nstatus\t1\tcannot connect to $HOME/Library" in text
                        and "\nusage\t2\tusage: wm [daemon | bar | <command> ...]\n" in text
@@ -204,6 +204,10 @@ def self_test():
         renamed = api_section(RECORD_FIXTURE.replace("PluginContext", "PluginFormer"))
         checks.append(("a renamed plugin name changes the digest alone",
                        renamed[1:2] == original[1:2] and renamed[2] != original[2] and renamed[3:] == original[3:]))
+        moved = api_section(RECORD_FIXTURE.replace("\tsuite\t", "\tplugin\t"))
+        checks.append(("a suite row counted as a plugin's changes the digest, the count and the line of modules",
+                       moved[1:3] != original[1:3] and moved[3].endswith("WmSelfTests plugin 1")
+                       and original[3].endswith("WmSelfTests suite 1")))
         wider, calls = take(["one=" + fake], dict(environment, EXTRA="zz"))
         checks.append(("a command one more build lists is asked of every build",
                        "zz\t2\tusage: wm" in wider and "zz" in calls))

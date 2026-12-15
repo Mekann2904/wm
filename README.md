@@ -132,7 +132,6 @@ The table lists each key, the field the key writes, and the number of product fi
 | `border.inactive-color` | `border.inactiveColor` | 1 |
 | `border.size` | `border.size` | 3 |
 | `capture.frame-interval-ms` | `captureFrameIntervalMs` | 1 |
-| `capture.idle-frame-interval-ms` | `captureIdleFrameIntervalMs` | 1 |
 | `layout.inner-gap` | `innerGap` | 7 |
 | `layout.outer-gap` | `outerGap` | 7 |
 | `overview.maximum-scale` | `overviewMaximumScale` | 2 |

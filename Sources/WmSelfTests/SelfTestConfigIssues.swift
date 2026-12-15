@@ -173,12 +173,11 @@ extension SelfTest {
             "an invalid [overview] sidebar-background is reported and reset to the default"
         )
 
-        let cross = Config.parse("[capture]\nframe-interval-ms = 40\nidle-frame-interval-ms = 20")
+        let gone = Config.parse("[capture]\nframe-interval-ms = 40\nidle-frame-interval-ms = 20")
         check(
-            cross.config.captureFrameIntervalMs == Config().captureFrameIntervalMs
-                && cross.config.captureIdleFrameIntervalMs == Config().captureIdleFrameIntervalMs
-                && cross.issues.count == 1,
-            "idle-frame-interval-ms below frame-interval-ms resets both keys and reports once"
+            gone.issues.map(\.description) == ["line 3, [capture]: unknown key `idle-frame-interval-ms` in [capture]"]
+                && gone.config.captureFrameIntervalMs == 40,
+            "the removed idle-frame-interval-ms is refused by name, and frame-interval-ms keeps the file's value"
         )
 
         let hinted = configIssues("[layout]\nduration-ms = 100")
@@ -434,7 +433,7 @@ extension SelfTest {
             issues.map(\.description) == [
                 "line 4, [animation]: invalid value `slow` for `duration-ms`; the line is skipped",
                 "line 7, [layout]: unknown key `duration-ms` in [layout]; the key belongs to [animation]",
-                "line 11, [capture]: idle-frame-interval-ms = 20 is below frame-interval-ms = 40; both keys keep their defaults",
+                "line 11, [capture]: unknown key `idle-frame-interval-ms` in [capture]",
                 "line 13, [panel]: section [panel] belongs to no installed plugin",
                 "line 14, [panel]: cannot parse `nonsense` as `key = value`",
                 "line 17, [panel.app.x]: section [panel.app.x] belongs to no installed plugin",
@@ -451,8 +450,7 @@ extension SelfTest {
         check(
             load.config.visibleColumns == 3
                 && load.config.animationDurationMs == Config().animationDurationMs
-                && load.config.captureFrameIntervalMs == Config().captureFrameIntervalMs
-                && load.config.captureIdleFrameIntervalMs == Config().captureIdleFrameIntervalMs
+                && load.config.captureFrameIntervalMs == 40
                 && load.settings(for: "panel").tables(under: "app").first?.string("bundle-identifier", default: "") == "y"
                 && load.sections["plugin.caps-overlay"] == ["enabled": "false", "colour": "\"red\""]
                 && load.sections["plugin.wallpaper"] == ["directory": "\"~/Pictures\""],

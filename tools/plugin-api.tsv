@@ -663,7 +663,6 @@ WmCore	Support	plugin	var	Config.animationDurationMs	public var animationDuratio
 WmCore	Support	plugin	var	Config.bezier	public var bezier: BezierCurve
 WmCore	Support	plugin	var	Config.border	public var border = BorderConfig()
 WmCore	Support	plugin	var	Config.captureFrameIntervalMs	public var captureFrameIntervalMs: Double = 33
-WmCore	Support	plugin	var	Config.captureIdleFrameIntervalMs	public var captureIdleFrameIntervalMs: Double = 1000
 WmCore	Support	plugin	init	Config.init	public init()
 WmCore	Support	plugin	var	Config.innerGap	public var innerGap: Double = 8
 WmCore	Support	plugin	func	Config.load	public static func load(path: String) throws -> ConfigLoad

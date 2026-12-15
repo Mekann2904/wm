@@ -57,7 +57,6 @@ in
                 type = types.submodule {
                   options = {
                     frame-interval-ms = mkOption { type = types.number; default = 33.0; };
-                    idle-frame-interval-ms = mkOption { type = types.number; default = 1000.0; };
                   };
                 };
                 default = { };

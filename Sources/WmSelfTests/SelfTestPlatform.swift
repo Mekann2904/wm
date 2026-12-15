@@ -628,7 +628,6 @@ extension SelfTest {
 
         [capture]
         frame-interval-ms = 40   # live rate
-        idle-frame-interval-ms = 2000
 
         [panel]
         width-fraction = 0.25
@@ -667,7 +666,6 @@ extension SelfTest {
         check(near(config.animationDurationMs, 100), "duration-ms parsed")
         check(near(config.overviewMaximumScale, 0.8), "maximum-scale parsed")
         check(near(config.captureFrameIntervalMs, 40), "frame-interval-ms parsed")
-        check(near(config.captureIdleFrameIntervalMs, 2000), "idle-frame-interval-ms parsed")
         check(
             load.sections["plugin.wallpaper"] == ["directory": "\"/nix/store/wallpapers\""],
             "the plugin.wallpaper section is stored for the plugin, quotes included"
@@ -745,8 +743,9 @@ extension SelfTest {
             "capture frame-interval-ms has an 8 ms floor"
         )
         check(
-            !configIssues("[capture]\nframe-interval-ms = 20\nidle-frame-interval-ms = 10").isEmpty,
-            "idle-frame-interval-ms below frame-interval-ms is rejected"
+            configIssues("[capture]\nframe-interval-ms = 20\nidle-frame-interval-ms = 2000").map(\.description)
+                == ["line 3, [capture]: unknown key `idle-frame-interval-ms` in [capture]"],
+            "the removed idle-frame-interval-ms is refused by name, whatever its value"
         )
     }
 
@@ -756,7 +755,7 @@ extension SelfTest {
             ("border", "size"), ("border", "corner-radius"), ("border", "active-angle"),
             ("border.corner-radius-overrides", "\"Vivaldi\""),
             ("animation", "duration-ms"), ("overview", "maximum-scale"),
-            ("capture", "frame-interval-ms"), ("capture", "idle-frame-interval-ms"),
+            ("capture", "frame-interval-ms"),
         ]
         for (section, key) in fields {
             for value in ["nan", "inf", "-inf", "1e999"] {

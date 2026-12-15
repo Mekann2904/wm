@@ -27,7 +27,6 @@ public struct Config: Equatable {
     public var overviewMaximumScale: Double = 0.9
     public var overviewSidebarBackground = "#141414"
     public var captureFrameIntervalMs: Double = 33
-    public var captureIdleFrameIntervalMs: Double = 1000
 
     public var border = BorderConfig()
 
@@ -161,7 +160,6 @@ public struct Config: Equatable {
         key("overview", "maximum-scale", \Config.overviewMaximumScale, doubleValue),
         key("overview", "sidebar-background", \Config.overviewSidebarBackground, stringValue),
         key("capture", "frame-interval-ms", \Config.captureFrameIntervalMs, doubleValue),
-        key("capture", "idle-frame-interval-ms", \Config.captureIdleFrameIntervalMs, doubleValue),
     ]
 
     package static let coreSections: Set<String> = Set(schema.map(\.section))
@@ -383,18 +381,6 @@ public struct Config: Equatable {
         }
         color("overview", "sidebar-background", overviewSidebarBackground, \.overviewSidebarBackground)
         atLeast("capture", "frame-interval-ms", captureFrameIntervalMs, 8, \.captureFrameIntervalMs)
-        if captureIdleFrameIntervalMs < captureFrameIntervalMs {
-            let idle = Self.show(captureIdleFrameIntervalMs)
-            let active = Self.show(captureFrameIntervalMs)
-            issues.append(ConfigIssue(
-                line: line("capture", "idle-frame-interval-ms") ?? line("capture", "frame-interval-ms") ?? 0,
-                section: "capture",
-                message: "idle-frame-interval-ms = \(idle) is below frame-interval-ms = \(active); "
-                    + "both keys keep their defaults"
-            ))
-            reset(\.captureFrameIntervalMs)
-            reset(\.captureIdleFrameIntervalMs)
-        }
         return issues
     }
 

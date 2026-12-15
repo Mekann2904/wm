@@ -75,7 +75,9 @@ public struct PictureStatus: Codable {
     }
 }
 
-/// What the machine tells the kernel about the pictures, each said on the main queue.
+/// What the machine tells the kernel about the pictures, each said on the main queue. The machine
+/// says a result only in the open it was made for, and the kernel keeps it only while it still wants
+/// a picture of that window.
 package protocol PictureArrivals: AnyObject {
     /// A picture of `id` arrived: a seed, a first image or a stream's frame.
     func pictureArrived(_ id: WindowId)

@@ -1239,6 +1239,96 @@ extension SelfTest {
         )
     }
 
+    /// The minimized answer behind a demotion is weighed when it lands: it changes nothing for a
+    /// window that left the model, for a record that was recreated, or once the context it was asked
+    /// in closed.
+    mutating func demotionAnswerIsWeighedWhenItLands() {
+        let monitor = MonitorInfo(
+            id: 903,
+            workArea: Box(x: 300_000, y: 0, width: 1200, height: 900),
+            frame: Box(x: 300_000, y: 0, width: 1200, height: 900)
+        )
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [monitor.id: 7]
+        engine.stateWriter = StateWriter { _ in true }
+        let platform = SelfTest.scriptedPlatform(of: engine)
+        let left = Self.isolatedRecord(998_021, on: monitor, space: 7, pid: 998_020)
+        let recreated = Self.isolatedRecord(998_031, on: monitor, space: 7, pid: 998_030)
+        let closed = Self.isolatedRecord(998_041, on: monitor, space: 7, pid: 998_040)
+        for record in [left, recreated, closed] {
+            record.offScreen = false
+            engine.catalog.register(record)
+        }
+        engine.store.activeWorkspace(for: monitor.id)!.state =
+            WorkspaceState(columns: [[left.windowID], [recreated.windowID], [closed.windowID]], focused: left.windowID)
+
+        final class Hold {
+            let entered = DispatchSemaphore(value: 0)
+            let release = DispatchSemaphore(value: 0)
+        }
+        var holds: [WindowId: Hold] = [:]
+        platform.minimized = { record in
+            guard let hold = holds[record.windowID] else { return false }
+            hold.entered.signal()
+            hold.release.wait()
+            return true
+        }
+        func ask(_ record: WindowRecord, _ hold: Hold, _ what: String) {
+            holds[record.windowID] = hold
+            for _ in 0..<FrameApplier.FailurePolicy.consecutiveFailureLimit {
+                engine.applier.onWriteResults?([], [record])
+            }
+            check(hold.entered.wait(timeout: .now() + 2) == .success, "demotion fixture: the ask owns the lane (\(what))")
+        }
+        func land() {
+            SelfTest.scriptedPlatform(of: engine).lane.sync {}
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+        func noAnswer(_ record: WindowRecord, _ what: String) {
+            check(!record.offScreen && record.writeFailures == FrameApplier.FailurePolicy.consecutiveFailureLimit,
+                  "\(what): the answer changes nothing")
+        }
+        func owned(_ hold: Hold) {
+            hold.release.signal()
+            land()
+        }
+        defer {
+            for hold in holds.values { hold.release.signal() }
+            SelfTest.scriptedPlatform(of: engine).lane.sync {}
+            for pid: pid_t in [998_020, 998_030, 998_040] { ApplicationLane.retire(pid: pid) }
+        }
+
+        let leftHold = Hold()
+        ask(left, leftHold, "a window that leaves the model")
+        engine.store.activeWorkspace(for: monitor.id)!.state = WorkspaceState(
+            columns: [[recreated.windowID], [closed.windowID]], focused: recreated.windowID)
+        check(engine.assignment(of: left.windowID) == nil, "demotion fixture: the window left the model")
+        owned(leftHold)
+        noAnswer(left, "a window that left the model")
+
+        let recreatedHold = Hold()
+        ask(recreated, recreatedHold, "a record that is recreated")
+        engine.windowDestroyedNow(recreated.windowID)
+        let fresh = Self.isolatedRecord(recreated.windowID, on: monitor, space: 7, pid: 998_031)
+        fresh.offScreen = false
+        fresh.writeFailures = FrameApplier.FailurePolicy.consecutiveFailureLimit
+        engine.catalog.register(fresh)
+        engine.store.activeWorkspace(for: monitor.id)!.state = WorkspaceState(
+            columns: [[fresh.windowID], [closed.windowID]], focused: fresh.windowID)
+        check(engine.catalog.records[fresh.windowID] === fresh
+              && engine.assignment(of: fresh.windowID) != nil,
+              "demotion fixture: the record was recreated and assigned again")
+        owned(recreatedHold)
+        noAnswer(fresh, "a recreated record")
+
+        let closedHold = Hold()
+        ask(closed, closedHold, "a context that closes")
+        engine.closeContextWork(on: monitor.id, windowIDs: [])
+        owned(closedHold)
+        noAnswer(closed, "a context that closed")
+    }
+
     mutating func writeFailureDemotionRules() {
         let monitor = MonitorInfo(
             id: 903,

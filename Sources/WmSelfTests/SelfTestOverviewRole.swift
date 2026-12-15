@@ -205,8 +205,8 @@ extension SelfTest {
         check(outlet.asks.refreshes == 0 && outlet.asks.closes == [false], "a reload closes the overview")
         Self.scriptedPictures(of: engine).frameArrives(second)
         Self.scriptedPictures(of: engine).pictureWasRefused(second)
-        check(outlet.asks.frames == [second] && outlet.asks.refusals == 1,
-              "a frame and a refusal reach the outlet, past a close")
+        check(outlet.asks.frames.isEmpty && outlet.asks.refusals == 0,
+              "a frame and a refusal reach the outlet no more once the overview is closed")
         engine.switchToWorkspace(target: .previous, monitorID: monitor.id)
         check(outlet.asks.workspaceChanges == [monitor.id, monitor.id], "the switch back reaches the outlet")
         engine.windowDestroyedNow(second)

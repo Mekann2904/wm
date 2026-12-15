@@ -532,6 +532,42 @@ extension SelfTest {
         check(pictures.picture(imaged) == nil && pictures.status().isEmpty, "a close lets every picture go")
     }
 
+    /// A seed, a first image and a stream frame each carry the open they were made for; one of an
+    /// earlier open lands nowhere after a close and an open.
+    mutating func picturesLandInTheOpenTheyWereMadeFor() {
+        final class Arrivals: PictureArrivals {
+            var arrived: [WindowId] = []
+            var refused: [WindowId] = []
+            func pictureArrived(_ id: WindowId) { arrived.append(id) }
+            func pictureRefused(_ id: WindowId) { refused.append(id) }
+        }
+        let pictures = DarwinPictures()
+        let log = Arrivals()
+        pictures.arrivals = log
+        let id = WindowId(991_085)
+        let image = Self.plainImage(width: 120, height: 80)
+        let open = PictureWant(cards: [id: PictureCard()], order: [id], frameIntervalMs: 33, stage: .open(seeds: [:]))
+        let closed = PictureWant(cards: [:], order: [], frameIntervalMs: 33, stage: .closed)
+        pictures.want(open)
+        let first = pictures.openGeneration
+        pictures.want(closed)
+        pictures.want(open)
+        check(pictures.openGeneration == first + 1,
+              "a close and an open make the next generation (\(pictures.openGeneration))")
+        pictures.seedsLanded([(id, image)], generation: first)
+        pictures.frameLanded(id, generation: first)
+        pictures.firstImageLanded(id, image: nil, open: nil, generation: first)
+        check(pictures.picture(id)?.image() == nil && log.arrived.isEmpty && log.refused.isEmpty,
+              "a seed, a frame and a refusal of the earlier open land nowhere in the next")
+        pictures.seedsLanded([(id, image)], generation: pictures.openGeneration)
+        check(pictures.picture(id)?.image() === image, "a seed of this open lands")
+        pictures.frameLanded(id, generation: pictures.openGeneration)
+        pictures.firstImageLanded(id, image: nil, open: nil, generation: pictures.openGeneration)
+        check(log.arrived == [id, id] && log.refused.isEmpty,
+              "the seed and the frame of this open are news, and a card that holds an image is not refused")
+        pictures.want(closed)
+    }
+
     mutating func bezierPort() {
         let curve = BezierCurve.default()
         check(near(curve.value(0), 0), "bezier starts at 0")

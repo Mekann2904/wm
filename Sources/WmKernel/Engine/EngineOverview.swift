@@ -524,12 +524,16 @@ extension Engine: OverviewSource {
 }
 
 extension Engine: PictureArrivals {
+    /// A result counts only for a window the kernel wants a picture of now: one that left the want
+    /// asks the overview nothing and is kept nowhere.
     package func pictureArrived(_ id: WindowId) {
+        guard wantedPictures.contains(id) else { return }
         refusedPictures.remove(id)
         askOverlay { $0.captureFrameArrived(id: id) }
     }
 
     package func pictureRefused(_ id: WindowId) {
+        guard wantedPictures.contains(id) else { return }
         refusedPictures.insert(id)
         askOverlay { $0.captureImageRefused() }
     }

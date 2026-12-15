@@ -124,6 +124,41 @@ extension SelfTest {
         _ = engine.serving("recorder") { engine.release(overview: outlet) }
     }
 
+    /// A result for a window the kernel no longer wants a picture of is not news: the overview is
+    /// not asked and the refused set does not change, for a window that left the want and after a close.
+    mutating func picturesDropWhatTheKernelNoLongerWants() {
+        let (engine, monitor, first, second, floating) = Self.picturesEngine()
+        let pictures = Self.scriptedPictures(of: engine)
+        let outlet = RecordingOutlet()
+        _ = engine.serving("recorder") { engine.claim(overview: outlet) }
+        outlet.isOpen = true
+        engine.setOverview(open: true, monitorID: monitor.id)
+        engine.store.activeWorkspace(for: monitor.id)!.state =
+            WorkspaceState(columns: [[first.windowID]], focused: first.windowID)
+        engine.relayoutAll(animated: false)
+        check(engine.captureWanted == [first.windowID, floating.windowID],
+              "the window that left the columns leaves the want (\(engine.captureWanted))")
+        let image = Self.plainImage(width: 40, height: 30)
+        pictures.pictureWasRefused(second.windowID)
+        pictures.frameArrives(second.windowID, image)
+        check(outlet.asks.frames.isEmpty && outlet.asks.refusals == 0 && engine.captureRefused.isEmpty,
+              "a picture or a refusal for a window the kernel no longer wants asks the overview nothing")
+        pictures.pictureWasRefused(floating.windowID)
+        check(outlet.asks.refusals == 1 && engine.captureRefused == [floating.windowID],
+              "a refusal for a window the kernel wants is kept")
+        pictures.frameArrives(floating.windowID, image)
+        check(outlet.asks.frames == [floating.windowID] && outlet.asks.refusals == 1
+              && engine.captureRefused.isEmpty,
+              "a frame for a window the kernel wants is news and takes the refusal back")
+        engine.setOverview(open: false, monitorID: nil)
+        pictures.pictureWasRefused(first.windowID)
+        pictures.frameArrives(first.windowID, image)
+        check(outlet.asks.frames == [floating.windowID] && outlet.asks.refusals == 1
+              && engine.captureRefused.isEmpty,
+              "after a close the kernel wants nothing, so nothing is news")
+        _ = engine.serving("recorder") { engine.release(overview: outlet) }
+    }
+
     /// A reload while the overview presents closes the pictures; a reload while they are closed
     /// asks nothing but the close.
     mutating func picturesCloseOnReload() {

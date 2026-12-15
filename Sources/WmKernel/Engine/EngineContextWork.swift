@@ -56,7 +56,7 @@ extension Engine {
         return work
     }
 
-    package struct ContextEpoch {
+    package struct ContextEpoch: Equatable {
         package let monitor: MonitorId
         let generation: UInt64
     }

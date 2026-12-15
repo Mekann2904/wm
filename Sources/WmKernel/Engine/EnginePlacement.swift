@@ -40,12 +40,17 @@ extension Engine {
         }
     }
 
+    /// Asks whether a window that failed too many writes is minimized, and demotes it when it is not.
+    /// The answer is weighed when it lands: only the record asked about, still assigned on the context
+    /// the ask was made in, still at the limit. A window that left the model is not asked at all.
     func demoteUnlessMinimized(_ record: WindowRecord) {
         let id = record.windowID
-        let epoch = assignment(of: id).map { contextEpoch(on: $0.monitor) }
+        guard let location = assignment(of: id) else { return }
+        let epoch = contextEpoch(on: location.monitor)
         platform.isMinimized(record) { [weak self] minimized in
-            guard let self, epoch.map({ self.isCurrent($0) }) ?? true,
-                let live = self.catalog.records[id],
+            guard let self,
+                let live = self.catalog.records[id], live === record,
+                let location = self.assignment(of: id), self.contextEpoch(on: location.monitor) == epoch,
                 live.writeFailures >= FrameApplier.FailurePolicy.consecutiveFailureLimit
             else { return }
             if minimized {

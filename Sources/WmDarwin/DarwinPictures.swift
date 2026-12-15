@@ -264,6 +264,9 @@ package final class DarwinPictures: PicturePort {
     private var demand: PictureWant?
     private var isOpen = false
     private(set) var openedAt: CFAbsoluteTime?
+    /// Counts the opens from closed. Everything the machine answers for an open carries the count it
+    /// was asked under, and an answer of an earlier open lands nowhere.
+    package private(set) var openGeneration: UInt64 = 0
     private var seededIDs: Set<WindowId> = []
     private var enumerationInFlight = false
     private var enumerationPending = false
@@ -421,6 +424,7 @@ package final class DarwinPictures: PicturePort {
 
     private func open(seeds: [WindowId: CGImage]) {
         isOpen = true
+        openGeneration &+= 1
         openedAt = CFAbsoluteTimeGetCurrent()
         requestedImages.removeAll()
         refusedImages.removeAll()
@@ -436,11 +440,12 @@ package final class DarwinPictures: PicturePort {
     }
 
     /// The seeds are fitted to their cards off the main thread and installed on the main queue,
-    /// while the open they belong to still stands.
+    /// in the open they were fitted for; a close and an open in between leaves them out.
     private func seedFromSnapshots(_ seeds: [WindowId: CGImage]) {
         let candidates = seeds.filter { captures[$0.key] == nil }
         guard !candidates.isEmpty else { return }
         let slots = slotSizes
+        let generation = openGeneration
         queue.async { [weak self] in
             let seeded = candidates.map { id, image -> (WindowId, CGImage) in
                 let fitted = Self.outputDimensions(nativeWidth: image.width, nativeHeight: image.height)
@@ -448,10 +453,14 @@ package final class DarwinPictures: PicturePort {
                 return (id, Self.downscale(image, toWidth: slot.width, height: slot.height))
             }
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.isOpen else { return }
-                self.installSeededSnapshots(seeded)
+                self?.seedsLanded(seeded, generation: generation)
             }
         }
+    }
+
+    package func seedsLanded(_ seeded: [(WindowId, CGImage)], generation: UInt64) {
+        guard isOpen, openGeneration == generation else { return }
+        installSeededSnapshots(seeded)
     }
 
     package func installSeededSnapshots(_ seeded: [(WindowId, CGImage)]) {
@@ -479,6 +488,7 @@ package final class DarwinPictures: PicturePort {
     /// whose image is refused leaves the reveal gate; its stream can still fill it after the reveal.
     package func requestFirstImages() {
         let open = openedAt
+        let generation = openGeneration
         let slots = slotSizes
         for id in orderedWantedIDs {
             let size = Self.imageRequestSize(slot: slots[id])
@@ -495,14 +505,16 @@ package final class DarwinPictures: PicturePort {
             imageQueue.async { [weak self] in
                 let image = Self.windowImage(for: id, width: size.width, height: size.height)
                 DispatchQueue.main.async {
-                    self?.firstImageLanded(id, image: image, open: open)
+                    self?.firstImageLanded(id, image: image, open: open, generation: generation)
                 }
             }
         }
     }
 
-    private func firstImageLanded(_ id: WindowId, image: CGImage?, open: CFAbsoluteTime?) {
-        if isOpen, openedAt == open {
+    package func firstImageLanded(
+        _ id: WindowId, image: CGImage?, open: CFAbsoluteTime?, generation: UInt64
+    ) {
+        if isOpen, openGeneration == generation {
             noteFirstImage(id, image)
         }
         let after = open.map { Trace.ms($0) } ?? "-"
@@ -518,6 +530,12 @@ package final class DarwinPictures: PicturePort {
         } else if captures[id]?.image() == nil, refusedImages.insert(id).inserted {
             arrivals?.pictureRefused(id)
         }
+    }
+
+    /// A stream's frame reached the main queue: news only in the open the stream was started in.
+    package func frameLanded(_ id: WindowId, generation: UInt64) {
+        guard isOpen, openGeneration == generation else { return }
+        imageArrived(id)
     }
 
     package func imageArrived(_ id: WindowId) {
@@ -721,10 +739,12 @@ package final class DarwinPictures: PicturePort {
     private final class StreamOutputBox: NSObject, SCStreamOutput {
         weak var owner: DarwinPictures?
         weak var capture: WindowCapture?
+        let generation: UInt64
 
-        init(owner: DarwinPictures, capture: WindowCapture) {
+        init(owner: DarwinPictures, capture: WindowCapture, generation: UInt64) {
             self.owner = owner
             self.capture = capture
+            self.generation = generation
         }
 
         func stream(
@@ -756,7 +776,7 @@ package final class DarwinPictures: PicturePort {
                 )
             }
             DispatchQueue.main.async {
-                owner.imageArrived(capture.windowID)
+                owner.frameLanded(capture.windowID, generation: self.generation)
             }
         }
 
@@ -840,7 +860,7 @@ package final class DarwinPictures: PicturePort {
                     streamHeight: streamSize.height
                 )
             }
-            let box = StreamOutputBox(owner: self, capture: capture)
+            let box = StreamOutputBox(owner: self, capture: capture, generation: openGeneration)
             let stream = SCStream(filter: filter, configuration: configuration, delegate: nil)
             do {
                 try stream.addStreamOutput(box, type: .screen, sampleHandlerQueue: queue)

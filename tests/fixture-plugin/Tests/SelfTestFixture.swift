@@ -91,6 +91,8 @@ func fixtureReplacesTheOverview(_ test: inout SelfTest) {
 
     overview.open()
     test.check(overview.isOpen && overview.openedAt != nil, "an open asks the kernel and keeps its own state")
+    kernel.captureFrameArrives(kernel.windows[1])
+    test.check(overview.asks.frames == [kernel.windows[1]], "a capture frame reaches the outlet through the kernel")
 
     kernel.switchWorkspace(to: 2)
     test.check(overview.asks.workspaceChanges == [kernel.monitor.id], "a workspace switch reaches the outlet")
@@ -104,7 +106,8 @@ func fixtureReplacesTheOverview(_ test: inout SelfTest) {
     test.check(overview.asks.refreshes == 1, "a window that goes, and prunes its inactive workspace, asks for one redraw")
     test.check(overview.cards(on: kernel.monitor.id)?.workspaces == 1, "the source gives the pruned store")
     kernel.captureFrameArrives(kernel.windows[1])
-    test.check(overview.asks.frames == [kernel.windows[1]], "a capture frame reaches the outlet through the kernel")
+    test.check(overview.asks.frames == [kernel.windows[1]],
+               "a capture frame after the close reaches the outlet no more: the kernel wants no picture")
     kernel.restore()
     test.check(overview.asks.closes == [false, true] && !overview.isOpen, "a restore closes the outlet at once")
     kernel.switchWorkspace(to: 2)

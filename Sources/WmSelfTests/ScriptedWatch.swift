@@ -12,6 +12,7 @@ package final class ScriptedWatch: WindowWatch {
     package private(set) var rearms: [pid_t] = []
     package private(set) var forgotten: [WindowId] = []
     package private(set) var echoesAsked = 0
+    package private(set) var observedPids: Set<pid_t> = []
 
     /// The union of window ids asked per application: state, not a call count.
     package var observedWindows: [pid_t: Set<WindowId>] {
@@ -29,7 +30,11 @@ package final class ScriptedWatch: WindowWatch {
 
     package func observeApplication(_ pid: pid_t, windowIDs: [WindowId]) {
         observed.append((pid: pid, windowIDs: windowIDs))
+        observedPids.insert(pid)
     }
+
+    /// While started: the system-wide observer and one per application asked so far.
+    package var registrationCount: Int { starts > stops ? 1 + observedPids.count : 0 }
 
     package func rearmApp(pid: pid_t) { rearms.append(pid) }
 

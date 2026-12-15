@@ -104,6 +104,7 @@ public struct SelfTest {
         test.picturesAskThePort()
         test.picturesCloseOnReload()
         test.picturesDropWhatTheKernelNoLongerWants()
+        test.registrationsAreCountedAndReleased()
         test.overviewCaptureBuffersMatchDrawnRects()
         test.overviewTallSidebarCaptureBuffersMatchDrawnRects()
         test.overviewRetinaCaptureBuffersMatchDrawnRects()

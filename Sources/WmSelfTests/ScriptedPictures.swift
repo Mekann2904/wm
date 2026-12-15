@@ -88,6 +88,9 @@ package final class ScriptedPictures: PicturePort {
         isOpen ? reported : []
     }
 
+    /// While open: one stream per card the kernel wants.
+    package var liveStreams: Int { isOpen ? (want?.cards.count ?? 0) : 0 }
+
     package func authorization() -> Bool {
         authorized
     }

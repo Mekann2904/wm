@@ -35,7 +35,7 @@ extension SelfTest {
         return (engine, monitor, first, second, floating)
     }
 
-    private static func statusField(_ engine: Engine, _ key: String) -> Any? {
+    static func statusField(_ engine: Engine, _ key: String) -> Any? {
         guard let data = engine.statusJSON().data(using: .utf8),
               let status = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         else { return nil }

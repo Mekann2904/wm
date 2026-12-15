@@ -118,4 +118,8 @@ package protocol PicturePort: AnyObject {
     /// Stops every stream and answers true once the machine acknowledged each stop, false when the
     /// wait passed its deadline. The caller exits either way.
     func drain(_ completed: @escaping (Bool) -> Void)
+
+    /// The streams the port holds at this read: one per card whose stream is running. The count
+    /// rises with an open and reads zero after a close or a drain.
+    var liveStreams: Int { get }
 }

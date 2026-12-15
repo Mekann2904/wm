@@ -613,6 +613,10 @@ package final class DarwinPictures: PicturePort {
         return downscale(raw.takeRetainedValue(), toWidth: width, height: height)
     }
 
+    package var liveStreams: Int {
+        captures.values.lazy.filter { $0.stream != nil }.count
+    }
+
     private func stopAllStreams() {
         let existing = Array(captures.values)
         captures.removeAll()

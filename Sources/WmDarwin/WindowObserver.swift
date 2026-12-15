@@ -146,6 +146,22 @@ package final class WindowObserver: WindowWatch {
         observeSession()
     }
 
+    package var registrationCount: Int {
+        destroyTimersLock.lock()
+        defer { destroyTimersLock.unlock() }
+        return Self.counted(
+            systemWide: systemObserver != nil, applications: observers.count, launches: launchObservers.count,
+            sessions: sessionObservers.count, apps: appObservers.count, destroyProbes: destroyTimers.count
+        )
+    }
+
+    /// The registrations of one read, each a thing `stop` removes.
+    package static func counted(
+        systemWide: Bool, applications: Int, launches: Int, sessions: Int, apps: Int, destroyProbes: Int
+    ) -> Int {
+        (systemWide ? 1 : 0) + applications + launches + sessions + apps + destroyProbes
+    }
+
     package func stop() {
         let center = NSWorkspace.shared.notificationCenter
         for token in launchObservers { center.removeObserver(token) }

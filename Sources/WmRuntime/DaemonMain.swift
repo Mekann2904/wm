@@ -181,6 +181,15 @@ package final class DaemonDelegate: NSObject, NSApplicationDelegate {
         guard !shuttingDown else { return }
         shuttingDown = true
         stopServices()
+        // Release is read here, after every service stopped and before the drain forces the streams:
+        // the counts say what the stops left behind.
+        let left = engine.registrationCounts
+        FileHandle.standardError.write(
+            Data("[wm] stopped: observers=\(left.observers) streams=\(left.streams)\n".utf8)
+        )
+        if let leak = left.leakLine {
+            FileHandle.standardError.write(Data((leak + "\n").utf8))
+        }
         if !handover {
             engine.shutdownRestore()
             engine.waitForWrites()

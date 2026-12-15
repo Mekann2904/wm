@@ -248,6 +248,32 @@ extension Engine {
         overviewOpenMonitorID == monitor
     }
 
+    /// What the kernel has registered with the machine, each count kept by its owner: the watch
+    /// counts the observers it attached, the pictures the streams they hold. Start is read as a
+    /// count that rose, release as the count after a stop.
+    package var registrationCounts: RegistrationCounts {
+        RegistrationCounts(observers: ports.watch.registrationCount, streams: pictures.liveStreams)
+    }
+
+    /// What is registered with the machine, by owner.
+    package struct RegistrationCounts: Codable, Equatable {
+        package var observers: Int
+        package var streams: Int
+
+        package init(observers: Int, streams: Int) {
+            self.observers = observers
+            self.streams = streams
+        }
+
+        /// The line the daemon writes when it stops with something still registered; nil when
+        /// nothing is.
+        package var leakLine: String? {
+            observers == 0 && streams == 0
+                ? nil
+                : "[wm] stopped with observers=\(observers) streams=\(streams) still registered"
+        }
+    }
+
     public struct Status: Codable {
         public struct WorkspaceStatus: Codable {
             public var id: Int
@@ -339,6 +365,8 @@ extension Engine {
         public var configIssues: ConfigIssueReport?
         public var monitors: [MonitorStatus]
         public var permissions: Permissions?
+        /// What is registered with the machine at this read.
+        package var registrations: RegistrationCounts?
 
         public struct Permissions: Codable {
             public var brokerApp: String?
@@ -459,7 +487,8 @@ extension Engine {
                         permission == .screenRecording ? !captureAuthorized : !accessibilityGranted
                     }
                     .map { platform.permissionMissingLine(for: $0) }
-            )
+            ),
+            registrations: registrationCounts
         )
 
         let encoder = JSONEncoder()

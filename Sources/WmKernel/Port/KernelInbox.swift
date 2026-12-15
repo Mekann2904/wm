@@ -63,4 +63,9 @@ package protocol WindowWatch: AnyObject {
 
     /// Drop registration and pending probe state for `id`.
     func forget(window id: WindowId)
+
+    /// What the watch has registered with the machine at this read: its system-wide observer, one
+    /// observer per application, the launch, session and application notifications and the pending
+    /// destroy probes. The count rises as applications are observed and reads zero after `stop`.
+    var registrationCount: Int { get }
 }

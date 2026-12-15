@@ -60,6 +60,59 @@ extension SelfTest {
         )
     }
 
+    /// What is registered with the machine is counted by its owner and read by the kernel: the
+    /// watch counts its observers, the pictures their streams; a stop leaves none, the status says
+    /// the counts, and the daemon's line names what a stop left behind.
+    mutating func registrationsAreCountedAndReleased() {
+        typealias RegistrationCounts = Engine.RegistrationCounts
+        let monitor = Self.isolatedDisplay(913, x: 100_000)
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        let watch = Self.scriptedWatch(of: engine)
+        let pictures = Self.scriptedPictures(of: engine)
+        check(engine.registrationCounts == RegistrationCounts(observers: 0, streams: 0),
+              "a kernel that observes nothing is registered with nothing")
+
+        engine.attachObservation()
+        check(engine.registrationCounts.observers == 1,
+              "an attached watch counts its system-wide observer (\(engine.registrationCounts.observers))")
+        watch.observeApplication(424_242, windowIDs: [913_801])
+        watch.observeApplication(424_243, windowIDs: [913_802])
+        watch.observeApplication(424_242, windowIDs: [913_803])
+        check(engine.registrationCounts.observers == 3,
+              "each application the watch is asked to observe is one registration, asked once (\(engine.registrationCounts.observers))")
+        engine.stopObservation()
+        check(engine.registrationCounts.observers == 0, "a detached watch is registered with nothing")
+        let real = WindowObserver()
+        check(real.registrationCount == 0, "a watch that never started is registered with nothing")
+        check(WindowObserver.counted(systemWide: true, applications: 2, launches: 2, sessions: 3, apps: 1, destroyProbes: 4) == 13,
+              "the machine's watch counts each thing it attached")
+
+        let outlet = RecordingOutlet()
+        _ = engine.serving("recorder") { engine.claim(overview: outlet) }
+        outlet.isOpen = true
+        let id = Self.isolatedRecord(913_801, on: monitor, space: 1).windowID
+        engine.setOverview(open: true, monitorID: monitor.id)
+        check(engine.registrationCounts.streams == 0 && pictures.opens.count == 1,
+              "an open over an empty layout holds no stream (\(engine.registrationCounts.streams))")
+        pictures.want(PictureWant(cards: [id: PictureCard()], order: [id], frameIntervalMs: 50))
+        check(engine.registrationCounts.streams == 1, "a card the kernel wants is one stream (\(engine.registrationCounts.streams))")
+        let reported = Self.statusField(engine, "registrations") as? [String: Any]
+        check((reported?["observers"] as? Int) == 0 && (reported?["streams"] as? Int) == 1,
+              "a status reply carries the counts (\(String(describing: reported)))")
+        engine.setOverview(open: false, monitorID: nil)
+        check(engine.registrationCounts == RegistrationCounts(observers: 0, streams: 0),
+              "a close leaves no stream (\(engine.registrationCounts.streams))")
+        _ = engine.serving("recorder") { engine.release(overview: outlet) }
+
+        check(RegistrationCounts(observers: 1, streams: 0).leakLine
+              == "[wm] stopped with observers=1 streams=0 still registered",
+              "a stop that leaves an observer registered names it")
+        check(RegistrationCounts(observers: 0, streams: 2).leakLine
+              == "[wm] stopped with observers=0 streams=2 still registered",
+              "a stop that leaves a stream live names it")
+        check(RegistrationCounts(observers: 0, streams: 0).leakLine == nil, "nothing registered is no leak")
+    }
+
     mutating func inboxRoutesEventsAndAsksWatch() {
         let monitor = Self.isolatedDisplay(912, x: 100_000)
         let idA = WindowId(912_001)

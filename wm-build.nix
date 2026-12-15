@@ -83,14 +83,16 @@ stdenv.mkDerivation (finalAttrs: {
     # Every in-tree module compiles once, under the package name wm: a declaration marked package
     # is visible to these modules alone. A plugin compiles without the name and meets it as
     # inaccessible. No module is compiled for testing: the kit, the CLI and the tests import an
-    # in-tree module plainly, and a declaration only they need is marked package. The module of a
-    # row flagged public lands in modules/public and every other row's in modules/api.
-    mkdir -p modules/api modules/public modules/plugins lists
+    # in-tree module plainly, and a declaration only they need is marked package. Each row's module
+    # lands in modules/row/<name>, and a copy of a row flagged public in modules/public, the only
+    # directory a plugin's search path names. A row compiles against the directories of its row's
+    # depends alone: a file of a module that imports a module above it fails here as under SwiftPM.
+    mkdir -p modules/row modules/public modules/plugins lists
     kit_objects=( )
     product_objects=( )
     optional=( )
-    in_tree=( -I modules/public -I modules/api )
-    printf '%s\n' ''${in_tree[@]} > in-tree-path.txt
+    in_tree=( )
+    cli_path=( )
     debug_rows=0
     while IFS=$'\t' read -r name path depends flags when; do
       if [ -z "$name" ] || [ "$name" = name ]; then continue; fi
@@ -100,17 +102,26 @@ stdenv.mkDerivation (finalAttrs: {
       fi
       if [ "$when" = bar ] && [ "$WM_BAR" != 1 ]; then continue; fi
       src=( $(module_sources "$path") )
-      modules=modules/api
-      case " $flags " in *' public '*) modules=modules/public ;; esac
-      swiftc -O -wmo -parse-as-library -package-name wm -module-name "$name" ''${in_tree[@]} \
+      modules=modules/row/$name
+      mkdir -p "$modules"
+      row_path=( )
+      for dep in $depends; do
+        [ "$dep" = - ] || row_path+=( -I "modules/row/$dep" )
+      done
+      for entry in "''${row_path[@]}"; do printf '%s\n' "$entry"; done > "row-path-$name.txt"
+      swiftc -O -wmo -parse-as-library -package-name wm -module-name "$name" ''${row_path[@]} \
         -emit-module -emit-module-path "$modules/$name.swiftmodule" -emit-object -o "$name.o" \
         "''${src[@]}" < /dev/null
+      in_tree+=( -I "$modules" )
+      case " $flags " in *' public '*) cp "$modules/$name.swiftmodule" modules/public/ ;; esac
+      printf '%s\t%s\n' "$name" "$depends" >> rows-depends
       case " $flags " in
         *' kit '*) ;;
         *' optional '*) optional+=( "$name" ) ;;
         *) product_objects+=( "$name.o" ) ;;
       esac
-      case " $flags " in *' kit '*) kit_objects+=( "$name.o" ) ;; esac
+      # The CLI's path is every built row but the kit's: the CLI names no suite helper.
+      case " $flags " in *' kit '*) kit_objects+=( "$name.o" ) ;; *) cli_path+=( -I "$modules" ) ;; esac
       # No cell is built in debug. checkPhase compiles each module with a DEBUG block once more with
       # DEBUG defined; the row's order is the file name's, so each meets the debug modules before it.
       if grep -qs '^[[:space:]]*#if DEBUG' ''${src[@]}; then
@@ -119,12 +130,13 @@ stdenv.mkDerivation (finalAttrs: {
       fi
     done < tools/targets.tsv
     # A plugin's product compiles against modules/public alone, where the rows a plugin may name
-    # are. Its suite adds modules/api, where the kit's module is, and modules/plugins, where its
-    # product's module is. Both paths are written down for checkPhase, which probes them.
+    # are. Its suite adds every row's directory, where the kit's module is, and modules/plugins,
+    # where its product's module is. The paths are written down for checkPhase, which probes them.
     plugin_path=( -I modules/public )
-    suite_path=( -I modules/public -I modules/api -I modules/plugins )
+    suite_path=( -I modules/public ''${in_tree[@]} -I modules/plugins )
     printf '%s\n' ''${plugin_path[@]} > core-path.txt
     printf '%s\n' ''${suite_path[@]} > suite-path.txt
+    printf '%s\n' ''${cli_path[@]} > cli-path.txt
     # The CLI and the diagnostics binary use the in-tree modules and the objects they were emitted with.
     # A plugin's product and suite are two lists from one reader of its manifest, one path per
     # line in a file each: mapfile keeps a path with a space one path. The product is built with
@@ -167,7 +179,7 @@ stdenv.mkDerivation (finalAttrs: {
     for name in ''${optional[@]}; do
       if [ ''${#plugin_files[@]} -gt 0 ] && grep -qs "^import $name$" "''${plugin_files[@]}"; then used+=( "$name.o" ); fi
     done
-    swiftc -O -package-name wm -module-name WmCLI ''${in_tree[@]} -I modules/plugins \
+    swiftc -O -package-name wm -module-name WmCLI ''${cli_path[@]} -I modules/plugins \
       ''${cli[@]} ''${product_objects[@]} ''${used[@]} ''${plugin_objects[@]} \
       -framework Cocoa \
       -framework CoreVideo \
@@ -275,19 +287,48 @@ stdenv.mkDerivation (finalAttrs: {
       fi
       echo "probe SuiteTestable$module refused: 1"
     done
+    # Each in-tree row compiled against its row's depends alone, as buildPhase wrote the path down.
+    # A file of a row that imports a built module the row does not depend on is refused there, and
+    # the CLI's path names no kit.
+    cut -f1 rows-depends > rows-built
+    mapfile -t built < rows-built
+    refused=0
+    while IFS=$'\t' read -r name depends; do
+      mapfile -t row_path < "row-path-$name.txt"
+      for other in "''${built[@]}"; do
+        [ "$other" != "$name" ] || continue
+        case " $depends " in *" $other "*) continue ;; esac
+        printf 'import %s\n' "$other" > boundary-probe/RowProbe.swift
+        if swiftc -typecheck -parse-as-library -sdk "$sdk" -target "$target" ''${row_path[@]} boundary-probe/RowProbe.swift < /dev/null > boundary-probe/RowProbe.log 2>&1; then
+          echo "the search path of row $name lets a file of it import $other"
+          exit 1
+        fi
+        grep -qF "no such module '$other'" boundary-probe/RowProbe.log || { echo "import $other from row $name was refused for another reason"; cat boundary-probe/RowProbe.log; exit 1; }
+        refused=$((refused + 1))
+      done
+    done < rows-depends
+    echo "probe RowPaths refused: $refused"
+    mapfile -t cli_path < cli-path.txt
+    printf 'import WmSelfTests\n' > boundary-probe/CliProbe.swift
+    if swiftc -typecheck -parse-as-library -sdk "$sdk" -target "$target" ''${cli_path[@]} boundary-probe/CliProbe.swift < /dev/null > boundary-probe/CliProbe.log 2>&1; then
+      echo "the search path of the CLI lets it import the kit"
+      exit 1
+    fi
+    grep -qF "no such module 'WmSelfTests'" boundary-probe/CliProbe.log || { echo "the kit was refused on the CLI's path for another reason"; cat boundary-probe/CliProbe.log; exit 1; }
+    echo "probe CliPath refused: 1"
     # The DEBUG blocks of an in-tree module, compiled as a debug build compiles them: on an in-tree
     # path, under the package name, with DEBUG defined, each module emitted into modules/debug after the
     # debug modules of the rows before it. The kit's debug-only checks name declarations the kernel
     # declares under DEBUG alone, and names only @testable used to open fail here.
-    mapfile -t in_tree < in-tree-path.txt
     mkdir -p modules/debug
     for list in debug-sources-*.txt; do
       [ -e "$list" ] || continue
       mapfile -t sources < "$list"
       module=''${list#debug-sources-*-}
       module=''${module%.txt}
+      mapfile -t row_path < "row-path-$module.txt"
       if ! swiftc -emit-module -parse-as-library -D DEBUG -package-name wm -module-name "$module" \
-          -sdk "$sdk" -target "$target" -I modules/debug ''${in_tree[@]} \
+          -sdk "$sdk" -target "$target" -I modules/debug ''${row_path[@]} \
           -emit-module-path "modules/debug/$module.swiftmodule" ''${sources[@]} < /dev/null > "boundary-probe/Debug$module.log" 2>&1; then
         echo "$module does not compile with DEBUG defined"
         cat "boundary-probe/Debug$module.log"

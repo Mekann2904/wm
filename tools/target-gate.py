@@ -4,8 +4,8 @@
 tools/targets.tsv has one row per in-tree module that wm-build.nix compiles: name, path,
 depends (the names of other rows, or -), flags (space-separated, or - for none) and when. No module is compiled for testing:
 the kit, the CLI and the tests name an in-tree module plainly, and what only they need is
-package. public has the row's module emitted into modules/public, the only directory a
-plugin's search path names, where every other row's lands in modules/api; kit is linked
+package. public has a copy of the row's module emitted into modules/public, the only directory
+a plugin's search path names; each row's module lands in modules/row/<name>; kit is linked
 into wm-diagnostics alone; optional is linked only by the plugins whose files import it.
 when is always, or bar for the module the profile's bar selects.
 

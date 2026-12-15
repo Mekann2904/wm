@@ -6,8 +6,11 @@ NIX_PATH and no build, and holds the profile to its rules: the package is the
 deployment check for every argument, settings render apart from the Swift build
 and never rebuild it, the order of a selection is kept, the matrix is the same
 derivation whatever the profile says, and the three entries return that one
-package. Then it passes each bad argument and requires the evaluation to stop
-with a message that names the argument.
+package. flake.nix returns the same derivations from the same files, and the
+nixpkgs of its lock is the one NIX_PATH names (the flake is read as the clean
+Git tree the judge reads; a dirty tree makes the pin rules false). Then it
+passes each bad argument and requires the evaluation to stop with a message
+that names the argument.
 
     python3 tools/nix-profile-check.py
     python3 tools/nix-profile-check.py --self-test
@@ -63,6 +66,17 @@ let
   root = args: pkgs.callPackage ./default.nix args;
   verify = args: pkgs.callPackage ./verify.nix args;
   lib = pkgs.callPackage ./lib.nix { };
+  # flake.nix: its outputs function over this pkgs, and the flake as its lock holds it.
+  system = builtins.currentSystem;
+  flake = (import ./flake.nix).outputs {
+    self = { outPath = ./.; };
+    nixpkgs = { legacyPackages.${system} = pkgs; lib = pkgs.lib; outPath = pkgs.path; source = pkgs.path; };
+  };
+  locked = builtins.getFlake ("git+file://" + toString ./.);
+  # The tree NIX_PATH names, held to the lock's hash: `builtins.path` with the lock's narHash is the
+  # store path of that content, where an import of the search path would copy the tree under another
+  # name and another hash.
+  nixpkgsHere = builtins.path { path = <nixpkgs>; name = "source"; sha256 = locked.inputs.nixpkgs.sourceInfo.narHash; };
 in builtins.mapAttrs (_: fact: builtins.tryEval (builtins.deepSeq fact fact)) {
   "the package is the deployment check: no settings" = plain.package == plain.checks.deployment;
   "the package is the deployment check: empty settings" = empty.package == empty.checks.deployment;
@@ -116,6 +130,15 @@ in builtins.mapAttrs (_: fact: builtins.tryEval (builtins.deepSeq fact fact)) {
     && (verify { }).minimal == (mk { plugins = [ ]; }).package && (verify { }).default == plain.package
     && (verify { }).fixture == (mk { plugins = [ "Fixture" ]; pluginSources.Fixture = fixture; }).package
     && (verify { }).matrix == plain.checks.matrix;
+  "flake.nix's default is the root's package, its minimal and fixture the verification's" =
+    flake.packages.${system}.default == root { } && flake.packages.${system}.minimal == (verify { }).minimal
+    && flake.packages.${system}.fixture == (verify { }).fixture;
+  "flake.nix's checks are the profile's matrix and deployment check" =
+    flake.checks.${system}.matrix == plain.checks.matrix && flake.checks.${system}.deployment == plain.package;
+  "flake.nix's lib.wm.mkProfile is lib.nix's" =
+    (flake.lib.wm.mkProfile pkgs { settings = three; }).package == withThree.package;
+  "the locked flake returns the root's package from the nixpkgs NIX_PATH names" =
+    nixpkgsHere == locked.inputs.nixpkgs.outPath && locked.packages.${system}.default == root { };
 }
 '''
 

@@ -8,7 +8,7 @@
 
 ## Use with nix
 
-The repository root is one profile. `pkgs.callPackage ./wm { … }` returns the package a deployment installs. `pkgs.callPackage ./wm/lib.nix { }` returns `mkProfile`, the same call with the checks beside the package:
+The repository root is one profile. `pkgs.callPackage ./wm { … }` returns the package a deployment installs. The flake builds the same profile: `nix build .#default`, `nix flake check`. `pkgs.callPackage ./wm/lib.nix { }` returns `mkProfile`, the same call with the checks beside the package:
 
 ```nix
 wm = pkgs.callPackage "${wmSrc}/lib.nix" { };

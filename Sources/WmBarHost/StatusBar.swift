@@ -751,7 +751,21 @@ public enum BarMain: BarHost {
         load.issuesWithPlugins(linked: plugins.map(\.name), settings: settings)
     }
 
+    /// Whether a linked plugin has a bar half: the one thing that gives the bar process something to show.
+    package static func hasHalf(in plugins: PluginTable) -> Bool {
+        plugins.contains { $0.bar != nil }
+    }
+
     public static func run(configPath: String, plugins: PluginTable) {
+        // A bar with no bar half to host shows nothing and watches nothing: it exits here, before the lock,
+        // the configuration and NSApplication, so no panel is built and no timer is armed. A launchd job
+        // with KeepAlive.SuccessfulExit = false does not restart an exit 0.
+        guard hasHalf(in: plugins) else {
+            FileHandle.standardError.write(
+                Data("[wm] bar: no linked plugin has a bar half; exiting\n".utf8)
+            )
+            exit(0)
+        }
         guard SingleInstance.becomePrimaryIfFree(
             lockPath: NSHomeDirectory() + "/Library/Application Support/mac-overflow-overview/bar.lock"
         ) else {

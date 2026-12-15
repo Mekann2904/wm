@@ -88,6 +88,22 @@ extension SelfTest {
         barPluginSlotItems()
         barPluginSectionItems()
         barPluginConfigReport()
+        barHostWithoutHalf()
+    }
+
+    private mutating func barHostWithoutHalf() {
+        check(!BarMain.hasHalf(in: []), "a bar with no plugin has no half to host")
+        check(
+            !BarMain.hasHalf(in: [(name: "panel", daemon: PanelCommandFixture.self, bar: nil)]),
+            "a bar whose plugins have no bar half has nothing to show"
+        )
+        check(
+            BarMain.hasHalf(in: [
+                (name: "panel", daemon: PanelCommandFixture.self, bar: nil),
+                (name: "first", daemon: nil, bar: OrderedPlugin.self),
+            ]),
+            "a bar with a bar half has something to show"
+        )
     }
 
     private mutating func barPluginLifecycleOrder() {

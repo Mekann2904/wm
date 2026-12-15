@@ -492,6 +492,24 @@ PROBES
       echo "a build with the status-bar host does not link it"
       exit 1
     fi
+    # The host is linked and no selected plugin has a bar half: `wm bar` has nothing to show and exits at once,
+    # before the lock, the configuration and NSApplication. The watchdog ends a bar that does not.
+    if [ "$WM_BAR" = 1 ] && ! grep -q 'bar: [A-Z]' Sources/CLI/InstalledPlugins.swift; then
+      ./wm bar > bar-idle.log 2>&1 &
+      bar_pid=$!
+      ( sleep 10; kill "$bar_pid" 2>/dev/null ) &
+      watchdog_pid=$!
+      status=0
+      wait "$bar_pid" || status=$?
+      kill "$watchdog_pid" 2>/dev/null || true
+      wait "$watchdog_pid" 2>/dev/null || true
+      if [ "$status" != 0 ] || ! grep -qF '[wm] bar: no linked plugin has a bar half; exiting' bar-idle.log; then
+        echo "the binary with the status-bar host and no bar half does not exit at once (status $status)"
+        cat bar-idle.log
+        exit 1
+      fi
+      echo "the binary with the status-bar host and no bar half: wm bar exits 0 at once: 1"
+    fi
     if [ "$WM_BAR" = 0 ]; then
       status=0
       ./wm bar > bar-probe.log 2>&1 || status=$?

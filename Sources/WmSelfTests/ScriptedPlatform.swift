@@ -12,6 +12,11 @@ package final class ScriptedPlatform {
     package var trust = true
     package var monitorList: [MonitorInfo] = []
     package var spaces: ([MonitorInfo]) -> SpaceSight.Snapshot? = { _ in nil }
+    /// The session asked of the machine at each question, as the daemon's platform answers it;
+    /// nil keeps the table. A bench sets them to measure a tick that costs what the daemon's does.
+    package var sessionBlind: (() -> Bool)?
+    package var spaceSession: (() -> String?)?
+    package var activeSpaceRead: (() -> Int?)?
     package var activeSpace: Int?
     package var frontmost: () -> pid_t? = { nil }
     package var pointer: (() -> Point?)?
@@ -62,12 +67,12 @@ package final class ScriptedPlatform {
 }
 
 extension ScriptedPlatform: PlatformPort {
-    package var sessionIsBlind: Bool { blind }
-    package var nativeSpaceSession: String? { session }
+    package var sessionIsBlind: Bool { sessionBlind?() ?? blind }
+    package var nativeSpaceSession: String? { spaceSession?() ?? session }
     package func accessibilityTrusted(prompt: Bool) -> Bool { trust }
     package func monitors() -> [MonitorInfo] { monitorList }
     package func spaceSnapshot(for monitors: [MonitorInfo]) -> SpaceSight.Snapshot? { spaces(monitors) }
-    package var activeSpaceID: Int? { activeSpace }
+    package var activeSpaceID: Int? { activeSpaceRead?() ?? activeSpace }
     package var frontmostPID: pid_t? { frontmost() }
     package var pointerLocation: Point? { pointer?() }
     package var mouseButtonDown: Bool { mouseDown() }

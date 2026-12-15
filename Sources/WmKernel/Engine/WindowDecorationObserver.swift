@@ -62,14 +62,15 @@ extension Engine {
     }
 
     package func decorationSnapshot() -> WindowDecorationSnapshot {
-        WindowDecorationSnapshot(
+        let status = region.regionStatus
+        return WindowDecorationSnapshot(
             monitors: store.monitors,
             focusedWindowID: focusedWindowID,
             pointer: decorationPointer(),
             overlayOpen: overlay?.isOpen ?? false,
-            panelOpen: region.regionStatus?.open ?? false,
-            panelSelectedWindow: region.regionStatus?.selected,
-            panelMaximized: region.regionStatus?.maximized ?? false,
+            panelOpen: status?.open ?? false,
+            panelSelectedWindow: status?.selected,
+            panelMaximized: status?.maximized ?? false,
             layoutGeneration: layoutGeneration,
             layoutBoxes: lastLayoutBoxes,
             workspaceRouting: decorationWorkspaceRouting(),

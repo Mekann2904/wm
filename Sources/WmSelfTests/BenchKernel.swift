@@ -19,15 +19,21 @@ public final class BenchKernel {
     /// The host handle a plugin's feature gets.
     public let host: any PluginHost
     private let decodeCounter: DecodeCounter
+    /// How many times the engine asked the machine whether the session is blind on the main
+    /// thread. That read is the tick's dearest, so a bench prints it next to its median.
+    package let sessionAsks: SessionAsks
 
     /// `windows` windows, tiled and floating, on `monitors` or two isolated displays; the
     /// catalog reads no live scan (it sees `script.ids`), and the applier writes no frame. The
+    /// session is the machine's: the frontmost application, the pointer and the spaces are read
+    /// where the engine asks, as the daemon's are, so a tick costs what the daemon's costs. The
     /// wallpaper cache decodes through `wallpaperDecode`; `wallpaperDecodes` counts the calls.
     public init(
         windows: Int, monitors: [MonitorInfo]? = nil,
         wallpaperDecode: @escaping (URL, CGSize) -> CGImage?
     ) {
         let counter = DecodeCounter()
+        let asks = SessionAsks()
         let wallpaperCache = WallpaperCache(decode: { url, pixels in
             counter.add(onMain: Thread.isMainThread)
             return wallpaperDecode(url, pixels)
@@ -45,6 +51,17 @@ public final class BenchKernel {
         // ~1 ms per write in bootstrap_look_up2 on the ax lane, and that noise
         // would reach the main thread's timings through the applier's locks.
         SelfTest.scriptedWriter(of: engine).write = { _, _, _ in true }
+        let machine = DarwinPlatform()
+        let platform = SelfTest.scriptedPlatform(of: engine)
+        platform.frontmost = { machine.frontmostPID }
+        platform.pointer = { machine.pointerLocation }
+        platform.spaces = { machine.spaceSnapshot(for: $0) }
+        platform.activeSpaceRead = { machine.activeSpaceID }
+        platform.spaceSession = { machine.nativeSpaceSession }
+        platform.sessionBlind = {
+            if Thread.isMainThread { asks.count += 1 }
+            return machine.sessionIsBlind
+        }
 
         let tiledA: Int
         let floatingA: Int
@@ -119,6 +136,7 @@ public final class BenchKernel {
         self.engine = engine
         host = PluginHostHandle(engine: engine, owner: "bench")
         decodeCounter = counter
+        sessionAsks = asks
     }
 
     /// Builds a plugin on this kernel the way the daemon does: inside its construction window.
@@ -159,6 +177,11 @@ public final class BenchKernel {
 
     /// How many wallpaper decodes ran, and how many of them on the main thread.
     public var wallpaperDecodes: String { decodeCounter.text }
+
+    /// Asked and read on the main thread alone.
+    package final class SessionAsks {
+        package var count = 0
+    }
 
     /// Decodes run on more than one thread and the bench reads on main.
     private final class DecodeCounter {

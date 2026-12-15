@@ -21,7 +21,7 @@ Sources/WmKernel/Engine/EngineSelection.swift	L3	1
 Sources/WmKernel/Engine/FocusArbiter.swift	L3	2
 Sources/WmKernel/Engine/PluginHost.swift	L4	2
 Sources/WmKernel/Engine/WindowChangeInterpreter.swift	L3	11
-Sources/WmKernel/Engine/WindowDecorationObserver.swift	L1	47
+Sources/WmKernel/Engine/WindowDecorationObserver.swift	L1	45
 Sources/WmKernel/Engine/WindowDecorationObserver.swift	L3	1
 Sources/WmKernel/Engine/WindowDecorationObserver.swift	L4	1
 Sources/WmRuntime/InputController.swift	L1	38

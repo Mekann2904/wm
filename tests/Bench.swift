@@ -58,7 +58,9 @@ enum Bench {
     }
 
     private static func measure(label: String, windows: Int, samples: Int, iterations: Int, dirty: Bool) -> Int32 {
-        let (engine, script, all, nudge) = buildFixture(windows: windows)
+        let kernel = BenchKernel(windows: windows)
+        let engine = kernel.engine
+        let (script, all, nudge) = (kernel.script, kernel.all, kernel.nudge)
         let baseFrame = nudge.frame
         let publisher = dirty ? engine.store.monitor(with: 901) : nil
         var flip = 1
@@ -78,6 +80,7 @@ enum Bench {
         engine.fullReconcile()
         script.updates = [:]
         var perSample: [Double] = []
+        let asksBefore = kernel.sessionAsks.count
         for _ in 0..<samples {
             let t0 = DispatchTime.now().uptimeNanoseconds
             for _ in 0..<iterations {
@@ -94,7 +97,8 @@ enum Bench {
         let sorted = perSample.sorted()
         let median = sorted[sorted.count / 2]
         let range = "\(sorted.first!.formatted(.number.precision(.fractionLength(1))))-\(sorted.last!.formatted(.number.precision(.fractionLength(1))))"
-        print("\(label) median_us=\(median.formatted(.number.precision(.fractionLength(1)))) range=\(range) work=\(samples * iterations) ticks windows=\(windows) errors=\(errors)")
+        let asks = Double(kernel.sessionAsks.count - asksBefore) / Double(samples * iterations)
+        print("\(label) median_us=\(median.formatted(.number.precision(.fractionLength(1)))) range=\(range) work=\(samples * iterations) ticks windows=\(windows) errors=\(errors) session_asks=\(asks.formatted(.number.precision(.fractionLength(2))))")
         return errors
     }
 

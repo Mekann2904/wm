@@ -207,7 +207,9 @@ enum BenchScan {
         var constant: [Double] = []
         var read: [Double] = []
         var facts: [Double] = []
-        SelfTest.scriptedPlatform(of: engine).pointer = { Point(x: 1, y: 1) }
+        let platform = SelfTest.scriptedPlatform(of: engine)
+        let machineReads = platform.pointer
+        platform.pointer = { Point(x: 1, y: 1) }
         for _ in 0..<iterations {
             var start = now()
             _ = engine.decorationSnapshot()
@@ -216,7 +218,7 @@ enum BenchScan {
             _ = engine.decorationFacts(for: target)
             facts.append(micros(start))
         }
-        SelfTest.scriptedPlatform(of: engine).pointer = nil
+        platform.pointer = machineReads
         for _ in 0..<iterations {
             let start = now()
             _ = engine.decorationSnapshot()

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import glob
 import importlib.util
 import os
 import re
@@ -43,6 +44,11 @@ The link check holds each anchor against the headings of its own file. A link
 that names another file of the package, as docs/development.md#anchor in
 README.md does, is held against that file's headings. A heading is slugged the
 way GitHub slugs it: lowercase, spaces to hyphens, other punctuation dropped.
+
+The source-path check reads every Markdown file of the package: a
+Sources/...swift path a document names is a file of the tree once the folder
+under Sources/ is one of the tree's. A document may cite another project's
+tree, whose folders under Sources/ are not this tree's.
 
     python3 tools/readme-tables.py [--check | --write [--config DIR] | --list KEY --config DIR] [--package DIR] [--self-test]"""
 
@@ -252,10 +258,45 @@ def table_keys(text):
     return sorted(keys)
 
 
+SOURCE_PATH = re.compile(r"(?<![A-Za-z0-9_./-])(Sources/[A-Za-z0-9_./-]+\.swift)")
+
+
+def source_folders(root):
+    """The folders under Sources/, by their exact names: the disk may be case-insensitive, the tree is not."""
+    try:
+        return set(os.listdir(os.path.join(root, "Sources")))
+    except OSError:
+        return set()
+
+
+def source_path_problems(root, name, text):
+    """A Sources/…swift path a document names is a file of this tree when the folder under Sources/ is one of its
+    own. docs/other-window-managers.md cites other projects' trees, which share no folder under Sources/ with this one."""
+    problems = []
+    for number, line in enumerate(text.split("\n"), 1):
+        for found in SOURCE_PATH.finditer(line):
+            path = found.group(1)
+            parts = path.split("/")
+            if len(parts) > 2 and parts[1] in source_folders(root) \
+                    and not os.path.isfile(os.path.join(root, path)):
+                problems.append("%s:%d names %s, which is not a file of this tree" % (name, number, path))
+    return problems
+
+
 def check(root):
     texts = {name: read(os.path.join(root, name)) for name in DOCUMENTS}
     documents = {name: gloss(text) for name, text in texts.items()}
     problems = []
+    others = sorted(os.path.relpath(path, root) for path in glob.glob(os.path.join(root, "docs", "*.md"))
+                    if os.path.relpath(path, root) not in DOCUMENTS)
+    named = 0
+    paths = []
+    for name in DOCUMENTS + tuple(others):
+        found = source_path_problems(root, name, texts[name] if name in texts else read(os.path.join(root, name)))
+        named += len(SOURCE_PATH.findall(texts[name] if name in texts else read(os.path.join(root, name))))
+        paths += found
+    print("source paths: %d named in %d documents, %d not a file of this tree" % (named, len(DOCUMENTS) + len(others), len(paths)))
+    problems += paths
     files, missing, stale, repeated, rows = structure(texts[FILES], root)
     problems += rows
     if missing:
@@ -538,7 +579,14 @@ def self_test():
         checks.append(structure(read(os.path.join(root, FILES)), root)[1] == ["WmExtra/Widget.swift"])
         rewrite(FILES, "`Three.swift` three。", "`Three.swift` three。\n| `WmExtra/` | `Widget.swift` the widget plugins share. |")
         checks.append(structure(read(os.path.join(root, FILES)), root)[1] == [] and check(root) == 0)
-        checks.append(write(root, os.path.join(root, "config")) == 0 and check(root) == 0)
+        development = read(os.path.join(root, DEVELOPMENT))
+        checks.append(source_path_problems(root, DEVELOPMENT, development) == []
+                      and source_path_problems(root, DEVELOPMENT,
+                                               "See `%s/Gone.swift` and `Sources/OtherProject/Gone.swift`.\n" % FIXTURE_CORE)
+                      == ["%s:1 names %s/Gone.swift, which is not a file of this tree" % (DEVELOPMENT, FIXTURE_CORE)])
+        checks.append(rewrite(DEVELOPMENT, development, development + "See `%s/Gone.swift`.\n" % FIXTURE_CORE))
+        write_text(os.path.join(root, DEVELOPMENT), development)
+        checks.append(check(root) == 0)
         if not all(checks):
             print("SELF-TEST FAILED: check(s) %s of %d" % (
                 [index for index, held in enumerate(checks) if not held], len(checks)))
@@ -551,7 +599,8 @@ def self_test():
               "--config and never writes docs/development.md or docs/files.md, an anchor resolves to a heading slugged the GitHub "
               "way in its own file, a link that names the other file resolves against that file's headings and "
               "fails with its anchor, a README of exactly 22528 bytes passes and one byte more fails with its "
-              "size, and the same for docs/development.md at 40960 and docs/files.md at 32768" % len(checks))
+              "size, and the same for docs/development.md at 40960 and docs/files.md at 32768; a Sources path a document "
+              "names is a file of this tree once the folder under Sources/ is one, and another project's is left alone" % len(checks))
         return 0
 
 

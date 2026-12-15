@@ -1,10 +1,20 @@
 flowchart TB
-    S[fileset src] --> K[WmCore with enable-testing]
-    S --> P[plugins and external plugins against modules/api]
-    K --> L[one binary with the CLI]
-    P --> L
-    L --> PR[api probes: Engine, DaemonMain, Launcher, Send are rejected]
-    L --> ST[self-test and tool checks]
+    S[fileset src] --> T[tools/targets.tsv: one row per in-tree module, in dependency order]
+    T --> R[each row compiled once on the path of its depends alone, under the package name]
+    R --> PUB[modules/public: the rows flagged public]
+    R --> ROW[modules/row: every row]
+    S --> P[a plugin's product against modules/public alone]
+    S --> U[its suite against modules/public, modules/row and modules/plugins]
+    PUB --> P
+    PUB --> U
+    ROW --> U
+    ROW --> C[the CLI against every row but the kit, with the plugins]
+    ROW --> D[wm-diagnostics against every row, with the kit and each suite]
+    P --> L[one binary with the CLI]
+    C --> L
+    U --> D
+    L --> PR[checkPhase: gates, boundary and row-path probes]
+    D --> ST[self-test]
     PR --> OUT[result bin]
     ST --> OUT
     CFG[settings] --> W[wrapper with --config and config.toml]

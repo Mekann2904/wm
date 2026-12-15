@@ -100,8 +100,18 @@ def read_tsv(path, columns):
 OWN = ("Sources/", "plugins/", "tools/", "tests/", "docs/", "accessibility-host/", "Package.swift")
 
 
-def own_evidence(where, evidence, root, own):
-    """A path:line of this repository's own files names the file, and a line it has."""
+def api_tokens(r):
+    """The terms an API row's evidence line names one of: the runs of four or more letters and digits
+    of its symbols and its note."""
+    return [t for t in re.split(r"[^A-Za-z0-9]+", r["symbols"] + " " + r["note"]) if len(t) >= 4]
+
+
+def own_evidence(where, evidence, root, own, tokens):
+    """A path:line of this repository's own files is read in the working tree under the rules
+    --verify-source applies to another project at its commit: the file has the line, the line is not
+    a comment, and it names one of the row's terms. This repository's commit in the sources table is
+    where the comparison began, not a tree to verify against: every --check holds its rows to the tree.
+    """
     path, _, line = evidence.rpartition(":")
     if not own or not path.startswith(OWN):
         return
@@ -110,9 +120,16 @@ def own_evidence(where, evidence, root, own):
         raise Fail("%s: evidence %s names no file of this repository; a moved or renamed file leaves a stale anchor" % (
             where, evidence))
     with open(full, encoding="utf-8") as h:
-        count = sum(1 for _ in h)
-    if int(line) > count:
+        text = h.read()
+    lines = text.split("\n")
+    count = len(lines) - (1 if text.endswith("\n") else 0)
+    n = int(line)
+    if n > count:
         raise Fail("%s: evidence %s: %s has %d lines" % (where, evidence, path, count))
+    if is_comment(lines[n - 1]):
+        raise Fail("%s: evidence %s is a comment line" % (where, evidence))
+    if not any(t in lines[n - 1] for t in tokens):
+        raise Fail("%s: evidence %s names none of %s" % (where, evidence, ", ".join(tokens[:4])))
 
 
 def validate_behaviour(rows, by_project, root):
@@ -134,7 +151,8 @@ def validate_behaviour(rows, by_project, root):
             for e in [x.strip() for x in r["evidence"].split(";")]:
                 if not re.fullmatch(r"[A-Za-z0-9_./-]+:\d+", e) or int(e.rsplit(":", 1)[1]) < 1:
                     raise Fail("%s: evidence %r is not path:line" % (where, e))
-                own_evidence(where, e, root, by_project[r["project"]]["sources"]["repository"] == "-")
+                own_evidence(where, e, root, by_project[r["project"]]["sources"]["repository"] == "-",
+                             r["anchors"].split(" "))
             for t in r["anchors"].split(" "):
                 if not re.fullmatch(r"[A-Za-z0-9]{4,}", t):
                     raise Fail("%s: anchor %r is not a run of 4 or more letters and digits" % (where, t))
@@ -247,7 +265,7 @@ def validate(sources, apis, behaviour, root):
                 raise Fail("%s: evidence %r is not path:line" % (where, e))
             if int(e.rsplit(":", 1)[1]) < 1:
                 raise Fail("%s: evidence %r" % (where, e))
-            own_evidence(where, e, root, by_project[r["project"]]["sources"]["repository"] == "-")
+            own_evidence(where, e, root, by_project[r["project"]]["sources"]["repository"] == "-", api_tokens(r))
     for p in projects:
         entry = by_project[p]
         for node, r in entry["process"].items():
@@ -459,8 +477,9 @@ def blocks(model):
     for p in model["order"]:
         s = model["projects"][p]["sources"]
         repo = "[%s](%s)" % (s["repository"].replace("https://", ""), s["repository"]) if s["repository"] != "-" else "this repository"
-        table.append("| %s | %s | %s | `%s` | %s | %s | `%s` |" % (
-            s["name"], s["language"], repo, s["commit"], s["committed"], esc(s["license"]), s["license_file"]))
+        commit = "`%s`" % s["commit"] if s["repository"] != "-" else "the working tree (`--check`)"
+        table.append("| %s | %s | %s | %s | %s | %s | `%s` |" % (
+            s["name"], s["language"], repo, commit, s["committed"], esc(s["license"]), s["license_file"]))
     out["wm-sources"] = "\n".join(table)
     out["wm-behaviour"] = behaviour_text(model)
     return out
@@ -556,29 +575,23 @@ def verify_sources(model, mapping):
             problems.append("%s is not a project of %s" % (p, SOURCES))
             continue
         s = model["projects"][p]["sources"]
-        head = subprocess.run(["git", "-C", source_dir, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
         if s["repository"] == "-":
-            have = subprocess.run(["git", "-C", source_dir, "cat-file", "-e", s["commit"] + ":" + s["root"]], capture_output=True).returncode == 0
-            if not have:
-                problems.append("%s: commit %s is not in %s" % (p, s["commit"], source_dir))
-                continue
-        elif head != s["commit"]:
+            problems.append("%s is this repository: --check reads its anchors in the working tree" % p)
+            continue
+        head = subprocess.run(["git", "-C", source_dir, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        if head != s["commit"]:
             problems.append("%s: %s is at %s, the table says %s" % (p, source_dir, head or "no commit", s["commit"]))
             continue
         for family, _, _ in FAMILIES:
             r = model["projects"][p]["api"][family]
             if r["used"] != "yes":
                 continue
-            tokens = [t for t in re.split(r"[^A-Za-z0-9]+", r["symbols"] + " " + r["note"]) if len(t) >= 4]
+            tokens = api_tokens(r)
             for e in [x.strip() for x in r["evidence"].split(";")]:
                 path, line = e.rsplit(":", 1)
                 full = os.path.join(s["root"], path) if s["root"] != "-" else path
-                if s["repository"] == "-":
-                    got = subprocess.run(["git", "-C", source_dir, "show", "%s:%s" % (s["commit"], full)], capture_output=True, text=True)
-                    text = got.stdout if got.returncode == 0 else None
-                else:
-                    fp = os.path.join(source_dir, full) if s["root"] != "-" else os.path.join(source_dir, path)
-                    text = open(fp, encoding="utf-8", errors="replace").read() if os.path.exists(fp) else None
+                fp = os.path.join(source_dir, full)
+                text = open(fp, encoding="utf-8", errors="replace").read() if os.path.exists(fp) else None
                 checked += 1
                 where = "%s:%d (%s %s)" % (APIS, r["_line"], p, family)
                 if text is None:
@@ -599,8 +612,6 @@ def verify_sources(model, mapping):
                 continue
             if r["kind"] == "absence":
                 paths = [] if r["anchors"] == "-" else r["anchors"].split(" ")
-                if s["repository"] == "-" and s["root"] != "-":
-                    paths = ["%s/%s" % (s["root"], x) for x in paths]
                 args = ["git", "-C", source_dir, "grep", "-I", "-c", "-E", r["evidence"], s["commit"]]
                 if paths:
                     args += ["--"] + paths
@@ -613,12 +624,8 @@ def verify_sources(model, mapping):
             for e in [x.strip() for x in r["evidence"].split(";")]:
                 path, line = e.rsplit(":", 1)
                 full = os.path.join(s["root"], path) if s["root"] != "-" else path
-                if s["repository"] == "-":
-                    got = subprocess.run(["git", "-C", source_dir, "show", "%s:%s" % (s["commit"], full)], capture_output=True, text=True)
-                    text = got.stdout if got.returncode == 0 else None
-                else:
-                    fp = os.path.join(source_dir, full)
-                    text = open(fp, encoding="utf-8", errors="replace").read() if os.path.exists(fp) else None
+                fp = os.path.join(source_dir, full)
+                text = open(fp, encoding="utf-8", errors="replace").read() if os.path.exists(fp) else None
                 checked += 1
                 if text is None:
                     problems.append("%s: %s does not exist" % (where, e))
@@ -641,7 +648,8 @@ def self_test():
     md = "# Compare\n\nintro\n\n<!-- wm-diagram-alpha -->\nold\n<!-- /wm-diagram-alpha -->\n\n<!-- wm-diagram-beta -->\nold\n<!-- /wm-diagram-beta -->\n\n<!-- wm-matrix -->\nold\n<!-- /wm-matrix -->\n\n<!-- wm-detail-alpha -->\nold\n<!-- /wm-detail-alpha -->\n\n<!-- wm-detail-beta -->\nold\n<!-- /wm-detail-beta -->\n\n<!-- wm-private -->\nold\n<!-- /wm-private -->\n\n<!-- wm-sources -->\nold\n<!-- /wm-sources -->\n\n<!-- wm-behaviour -->\nold\n<!-- /wm-behaviour -->\n"
     open(os.path.join(tmp, MD), "w").write(md)
     os.makedirs(os.path.join(tmp, "Sources"))
-    open(os.path.join(tmp, "Sources", "A.swift"), "w").write("import Foundation\n")
+    open(os.path.join(tmp, "Sources", "A.swift"), "w").write(
+        "func AXUIElementCopyAttributeValue() {}\n// AXUIElementCopyAttributeValue\nimport Foundation\n")
     clone = os.path.join(tmp, "clone")
     os.makedirs(os.path.join(clone, "src"))
     open(os.path.join(clone, "src", "a.c"), "w").write("int x;\n// AXUIElementCopyAttributeValue in a comment\nint f(void) { return AXUIElementCopyAttributeValue(0); }\n")
@@ -672,8 +680,9 @@ def self_test():
                           "zzz_no_such_word" if aspect == "sip" else ("https://example.com/%s" % aspect if aspect == "input" else "src/a.c:3"),
                           "-" if aspect == "sip" else ("2026-01-01" if aspect == "input" else "AXUIElementCopyAttributeValue"),
                           "-"])
-        behaviour.append([aspect, "beta", "beta on %s" % aspect, "url",
-                          "https://example.com/beta/%s" % aspect, "2026-01-02", "-"])
+        behaviour.append([aspect, "beta", "beta on %s" % aspect, "source" if aspect == "layout" else "url",
+                          "Sources/A.swift:1" if aspect == "layout" else "https://example.com/beta/%s" % aspect,
+                          "AXUIElementCopyAttributeValue" if aspect == "layout" else "2026-01-02", "-"])
     def run(rows_, expect_ok, sources_=None, md_=None, step="setup", behaviour_=None):
         nonlocal checks
         shutil.rmtree(os.path.join(tmp, "docs", "window-manager-sources.tsv"), ignore_errors=True)
@@ -705,7 +714,10 @@ def self_test():
         d = os.path.join(tmp, diagram_path(p))
         open(d, "w").write("flowchart TB\n")
     run(rows, expect_ok=False)
-    model, _ = run(rows, expect_ok=False)
+    model, problems = run(rows, expect_ok=False)
+    if model is None:
+        print("SELF-TEST FAILED: the fixture's tables did not validate: %s" % problems)
+        sys.exit(1)
     write(tmp, model)
     run(rows, expect_ok=True)
     checks += 1
@@ -730,6 +742,21 @@ def self_test():
     def pastend(rows_):
         rows_[:] = [r if r[:3] != ["api", "ax-read", "beta"] else r[:13] + ["Sources/A.swift:2"] + r[14:] for r in rows_]
     mutation("an own anchor past the last line of its file", pastend, False)
+    def api_mutation(name, change, contains):
+        nonlocal checks
+        rows_ = [list(r) for r in rows]
+        change(rows_)
+        model_, problems = run(rows_, expect_ok=False, step=name)
+        checks += 1
+        if not any(contains in p for p in problems):
+            print("SELF-TEST FAILED at %s: %r is not in %s" % (name, contains, problems[:2]))
+            sys.exit(1)
+    def owncomment(rows_):
+        rows_[:] = [r if r[:3] != ["api", "ax-read", "beta"] else r[:13] + ["Sources/A.swift:2"] + r[14:] for r in rows_]
+    api_mutation("an own anchor on a comment line", owncomment, "comment line")
+    def ownterms(rows_):
+        rows_[:] = [r if r[:3] != ["api", "ax-read", "beta"] else r[:13] + ["Sources/A.swift:3"] + r[14:] for r in rows_]
+    api_mutation("an own anchor that names none of the row's terms", ownterms, "names none")
     def badenum(rows_):
         rows_[:] = [r if r[:3] != ["api", "ax-read", "alpha"] else r[:5] + ["dlopen"] + r[6:] for r in rows_]
     mutation("an unknown binding", badenum, False)
@@ -785,13 +812,21 @@ def self_test():
     rows_ = [list(rows[0][:-1])] + rows[1:]
     run(rows_, expect_ok=False)
     checks += 1
-    model, _ = run(rows, expect_ok=False)
+    model, problems = run(rows, expect_ok=False)
+    if model is None:
+        print("SELF-TEST FAILED: the fixture's tables did not validate: %s" % problems)
+        sys.exit(1)
     write(tmp, model)
     run(rows, expect_ok=True)
     checked, problems = verify_sources(model, {"alpha": clone})
     checks += 1
     if checked != 8 or problems:
         print("SELF-TEST FAILED: the code lines and the absent pattern should verify: %s" % problems)
+        sys.exit(1)
+    checked, problems = verify_sources(model, {"beta": clone})
+    checks += 1
+    if checked != 0 or not any("is this repository" in p for p in problems):
+        print("SELF-TEST FAILED: this repository's rows are read in the tree, not against a commit: %s" % problems)
         sys.exit(1)
     rows_ = [list(r) for r in rows]
     for r in rows_:
@@ -834,6 +869,9 @@ def self_test():
     def no_date(behaviour_):
         behaviour_[:] = [r if r[:2] != ["input", "alpha"] else r[:5] + ["-"] + r[6:] for r in behaviour_]
     behaviour_mutation("a url row without a date", no_date, "access date")
+    def offown(behaviour_):
+        behaviour_[:] = [r if r[:2] != ["layout", "beta"] else r[:5] + ["NopeAnchor"] + r[6:] for r in behaviour_]
+    behaviour_mutation("an own behaviour anchor that is not on the line", offown, "names none")
     run(rows, expect_ok=True)
     with open(os.path.join(tmp, APIS), "w") as h:
         for r in rows:
@@ -881,7 +919,7 @@ def main():
     args = ap.parse_args()
     if args.self_test:
         n = self_test()
-        print("SELF-TEST PASSED: %d checks; every project has one row per family and per aspect, a used or cited row cites a code line and an own anchor names a file and a line it has, a behaviour row with a missing aspect or an unknown kind fails, a url row without an access date, a stale block or diagram, an absence pattern that matches and an anchor that is not on the line all fail" % n)
+        print("SELF-TEST PASSED: %d checks; every project has one row per family and per aspect, a used or cited row cites a code line, an own anchor names a file and a line it has that is no comment and names a term of its row, a behaviour row with a missing aspect or an unknown kind fails, a url row without an access date, a stale block or diagram, an absence pattern that matches, an anchor that is not on the line and a request to verify this repository against a commit all fail" % n)
         return 0
     if not args.check and not args.write:
         ap.error("pass --check or --write (or --self-test)")

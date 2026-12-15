@@ -107,5 +107,9 @@ in
       sources = pluginSources;
       inherit settings;
       barEnabled = if barHost == null then selected != [ ] else barHost;
+      # For the deployment, beside the build: the selected plugins with a bar half, and those whose
+      # half is not read here (a derivation's manifest is read by the build).
+      barHalves = map (half: half.name) withBar;
+      barUnread = map (half: half.name) unread;
     };
 }

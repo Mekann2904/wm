@@ -643,4 +643,12 @@ PROBES
     mainProgram = "wm";
     platforms = lib.platforms.darwin;
   };
+  # What the build was asked for, for whoever installs it: a Home Manager module starts the bar job
+  # of a selection with a bar half, and not of one without. passthru is no input of the derivation.
+  passthru.selection = {
+    plugins = selected;
+    inherit barEnabled;
+    barHalves = checked.barHalves;
+    barUnread = checked.barUnread;
+  };
 })

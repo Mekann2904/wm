@@ -8,9 +8,11 @@ and never rebuild it, the order of a selection is kept, the matrix is the same
 derivation whatever the profile says, and the three entries return that one
 package. flake.nix returns the same derivations from the same files, and the
 nixpkgs of its lock is the one NIX_PATH names (the flake is read as the clean
-Git tree the judge reads; a dirty tree makes the pin rules false). Then it
-passes each bad argument and requires the evaluation to stop with a message
-that names the argument.
+Git tree the judge reads; a dirty tree makes the pin rules false). The Home
+Manager module (home-manager/darwin.nix) is evaluated with the locked
+home-manager: what it installs, builds first and starts, and each of its
+refusals by the option's name. Then it passes each bad argument and
+requires the evaluation to stop with a message that names the argument.
 
     python3 tools/nix-profile-check.py
     python3 tools/nix-profile-check.py --self-test
@@ -32,6 +34,7 @@ POSITIVE = r'''
 let
   pkgs = import <nixpkgs> {};
   mk = (pkgs.callPackage ./wm-profile.nix { }).mkProfile;
+  locked = builtins.getFlake ("git+file://" + toString ./.);
   drv = profile: profile.package.drvPath;
   three = { core.visible-columns = 3; };
   four = { core.visible-columns = 4; };
@@ -71,12 +74,45 @@ let
   flake = (import ./flake.nix).outputs {
     self = { outPath = ./.; };
     nixpkgs = { legacyPackages.${system} = pkgs; lib = pkgs.lib; outPath = pkgs.path; source = pkgs.path; };
+    home-manager = locked.inputs.home-manager;
   };
-  locked = builtins.getFlake ("git+file://" + toString ./.);
   # The tree NIX_PATH names, held to the lock's hash: `builtins.path` with the lock's narHash is the
   # store path of that content, where an import of the search path would copy the tree under another
   # name and another hash.
   nixpkgsHere = builtins.path { path = <nixpkgs>; name = "source"; sha256 = locked.inputs.nixpkgs.sourceInfo.narHash; };
+  # The Home Manager module, with the locked home-manager: a home is read by its result.
+  home = extra: (locked.inputs.home-manager.lib.homeManagerConfiguration {
+    pkgs = pkgs;
+    modules = [
+      flake.darwinHomeManagerModules.default
+      { home.username = "example"; home.homeDirectory = "/Users/example"; home.stateVersion = "26.05"; }
+      extra
+    ];
+  }).config;
+  on = settings: { services.wm = { enable = true; } // settings; };
+  zenPackage = root { plugins = [ "Zen" ]; };
+  clockPackage = root { plugins = [ "BarClock" ]; };
+  zenProfile = mk { plugins = [ "Zen" ]; };
+  cli = homes.plain.home.profileDirectory + "/bin/wm";
+  # Home Manager installs two packages of its own beside the modules' (the manual page and the
+  # session variables): the rules read what came from wm, by name.
+  ours = home: builtins.filter (p: builtins.match "wm.*" (p.pname or "") != null) home.home.packages;
+  broker = "/Users/example/Applications/Home Manager Apps/wm-accessibility-host.app/Contents/MacOS/wm-accessibility-host";
+  legacy = "mac-overflow-overview/config.toml";
+  homes = rec {
+    off = home { services.wm.enable = false; };
+    plain = home (on { });
+    empty = home (on { plugins = [ ]; });
+    zen = home (on { plugins = [ "Zen" ]; });
+    configuredPackage = root { plugins = [ "Fixture" "Overview" ]; pluginSources.Fixture = fixture; settings = three; };
+    configured = home (on { plugins = [ "Fixture" "Overview" ]; pluginSources.Fixture = fixture; settings = three; });
+    replaced = home (on { package = zenPackage; verification = "deployment"; });
+    replacedBar = home (on { package = clockPackage; verification = "deployment"; });
+    fromProfile = home (on { profile = zenProfile; });
+    unchecked = home (on { verification = "none"; });
+    checked = home (on { verification = "deployment"; });
+    host = plain.services.wm.accessibilityHost;
+  };
 in builtins.mapAttrs (_: fact: builtins.tryEval (builtins.deepSeq fact fact)) {
   "the package is the deployment check: no settings" = plain.package == plain.checks.deployment;
   "the package is the deployment check: empty settings" = empty.package == empty.checks.deployment;
@@ -116,7 +152,7 @@ in builtins.mapAttrs (_: fact: builtins.tryEval (builtins.deepSeq fact fact)) {
   "two evaluations of one profile compare equal, and end" = (mk { }).package == plain.package
     && (mk { settings = three; }).package == withThree.package;
   "nothing in a package's passthru reaches a profile" =
-    builtins.attrNames plain.package.passthru == [ "bare" "config" ]
+    builtins.attrNames plain.package.passthru == [ "bare" "config" "selection" ]
     && builtins.attrNames plain.checks.matrix.passthru == [ "cells" ];
   "a path value goes into the store and the file names it there with its store reference kept" =
     asset.config != null && store;
@@ -139,6 +175,35 @@ in builtins.mapAttrs (_: fact: builtins.tryEval (builtins.deepSeq fact fact)) {
     (flake.lib.wm.mkProfile pkgs { settings = three; }).package == withThree.package;
   "the locked flake returns the root's package from the nixpkgs NIX_PATH names" =
     nixpkgsHere == locked.inputs.nixpkgs.outPath && locked.packages.${system}.default == root { };
+  "the module disabled installs nothing, starts nothing and checks nothing" =
+    ours homes.off == [ ] && homes.off.home.checks == [ ] && homes.off.launchd.agents == { };
+  "the module builds the root's package and installs it beside the accessibility host" =
+    ours homes.plain == [ plain.package homes.host ] && homes.host.pname == "wm-accessibility-host"
+    && builtins.attrNames homes.plain.launchd.agents == [ "wm" "wm-bar" ]
+    && ours homes.empty == [ (mk { plugins = [ ]; }).package homes.host ]
+    && ours homes.replaced == [ zenPackage homes.host ];
+  "the checks a switch builds are the profile's: the matrix beside the package, the package alone, or nothing" =
+    homes.plain.home.checks == [ plain.checks.matrix plain.package ]
+    && homes.checked.home.checks == [ plain.package ] && homes.unchecked.home.checks == [ ]
+    && homes.replaced.home.checks == [ zenPackage ]
+    && homes.fromProfile.home.checks == [ zenProfile.checks.matrix zenProfile.package ];
+  "the daemon job runs the accessibility host of the Applications folder with the home's wm" =
+    (homes.plain.launchd.agents ? wm) && homes.plain.launchd.agents.wm.config.ProgramArguments == [ broker cli ]
+    && homes.plain.launchd.agents.wm.config.RunAtLoad && homes.plain.launchd.agents.wm.config.KeepAlive.SuccessfulExit == false
+    && (homes.replaced.launchd.agents ? wm) && homes.replaced.launchd.agents.wm.config.ProgramArguments == [ broker cli ];
+  "the bar job follows the halves of the selection, not the host alone" =
+    (homes.plain.launchd.agents ? wm-bar) && homes.plain.launchd.agents.wm-bar.config.ProgramArguments == [ cli "bar" ]
+    && !(homes.empty.launchd.agents ? wm-bar) && !(homes.zen.launchd.agents ? wm-bar)
+    && !(homes.replaced.launchd.agents ? wm-bar) && (homes.replacedBar.launchd.agents ? wm-bar)
+    && homes.replacedBar.launchd.agents.wm-bar.config.ProgramArguments == [ cli "bar" ]
+    && (homes.configured.launchd.agents ? wm-bar) && !(homes.off.launchd.agents ? wm-bar);
+  "the legacy path links the configuration the package carries, and is left alone without one" =
+    (homes.configured.xdg.configFile ? ${legacy})
+    && homes.configured.xdg.configFile.${legacy}.source == "${homes.configuredPackage}/share/wm/config.toml"
+    && !(homes.plain.xdg.configFile ? ${legacy});
+  "the flake's homeManager check reads homes built from the module, and its module is the file" =
+    flake.darwinHomeManagerModules.default == ./home-manager/darwin.nix
+    && builtins.attrNames flake.checks.${system}.homeManager.passthru.homes == [ "bare" "configured" "example" ];
 }
 '''
 
@@ -168,6 +233,25 @@ NEGATIVE = [
     ("settings = { plugin.wallpaper.directory = [ ./tests/fixture-plugin ]; };", "is not of type"),
 ]
 
+# The Home Manager module: each configuration must stop the evaluation with the option's name.
+HOME = [
+    ("package = (pkgs.callPackage ./default.nix { plugins = [ \"Zen\" ]; }); settings = {};",
+     "services.wm.package is set and services.wm.settings with it"),
+    ("package = (pkgs.callPackage ./default.nix { plugins = [ \"Zen\" ]; });",
+     "services.wm.verification is all and services.wm.package names no matrix"),
+    ("package = (pkgs.callPackage ./default.nix { plugins = [ \"Zen\" ]; }); barHost = false; verification = \"deployment\";",
+     "services.wm.package is set and services.wm.barHost with it"),
+    ("profile = (pkgs.callPackage ./lib.nix { }).mkProfile { plugins = [ \"Zen\" ]; }; plugins = [ \"Zen\" ];",
+     "services.wm.profile is set and services.wm.plugins with it"),
+    ("package = (pkgs.callPackage ./default.nix { plugins = [ \"Zen\" ]; }); profile = (pkgs.callPackage ./lib.nix { }).mkProfile { plugins = [ \"Zen\" ]; }; verification = \"deployment\";",
+     "services.wm.package and services.wm.profile are both set"),
+    ("package = pkgs.hello; verification = \"deployment\";",
+     "services.wm.package was not built by this repository"),
+    ("plugins = [ \"Zen\" ]; barHost = true;", "barHost is true and no selected plugin has a bar half"),
+]
+HOME_AT = ("", "targets.darwin.copyApps.enable = false;")
+HOME_AT_MESSAGE = "services.wm needs targets.darwin.copyApps.enable"
+
 
 def nix(expression):
     try:
@@ -183,14 +267,28 @@ def evaluate_facts():
     if code != 0:
         raise RuntimeError("the positive evaluation failed: %s" % err.strip()[-600:])
     facts = json.loads(out)
-    # Each rule is evaluated on its own (builtins.tryEval): a rule that could not be evaluated is
-    # false and is named beside the others, where one throwing rule used to hide the rest.
+    # Each rule is evaluated on its own (builtins.tryEval): a rule that throws is false and is named
+    # beside the others. tryEval catches throw and assert alone (Lix 2.94): a rule that mis-types or
+    # selects a missing attribute fails the whole evaluation, red with no rule named; a rule about
+    # absence asks with `?` first.
     return [(name, row["success"] and row["value"] is True) for name, row in sorted(facts.items())]
 
 
 def refusal(arguments):
     expression = ("let pkgs = import <nixpkgs> {}; mk = (pkgs.callPackage ./wm-profile.nix { }).mkProfile;\n"
                   "in (mk { %s }).package.drvPath" % arguments)
+    code, out, err = nix(expression)
+    return code, err
+
+
+def home_refusal(configuration, at=()):
+    expression = (
+        "let pkgs = import <nixpkgs> {}; locked = builtins.getFlake (%s + toString ./.); in "
+        "(locked.inputs.home-manager.lib.homeManagerConfiguration { pkgs = pkgs; modules = ["
+        "  locked.darwinHomeManagerModules.default"
+        "  { home.username = \"example\"; home.homeDirectory = \"/Users/example\"; home.stateVersion = \"26.05\"; }"
+        "  { services.wm = { enable = true; %s }; %s }"
+        "]; }).config.home.activationPackage.drvPath" % ('"git+file://"', configuration, "".join(at)))
     code, out, err = nix(expression)
     return code, err
 
@@ -209,13 +307,20 @@ def refused(outcome, expected):
     return None
 
 
-def run(evaluate=evaluate_facts, refuse=refusal):
+def run(evaluate=evaluate_facts, refuse=refusal, refuse_home=home_refusal):
     facts = evaluate()
     problems = verdict(facts)
     for arguments, expected in NEGATIVE:
         problem = refused(refuse(arguments), expected)
         if problem:
             problems.append("%s: %s" % (expected.split(";")[0], problem))
+    for configuration, expected in HOME:
+        problem = refused(refuse_home(configuration), expected)
+        if problem:
+            problems.append("%s: %s" % (expected.split(";")[0], problem))
+    problem = refused(refuse_home(*HOME_AT), HOME_AT_MESSAGE)
+    if problem:
+        problems.append("%s: %s" % (HOME_AT_MESSAGE, problem))
     return len(facts), problems
 
 
@@ -232,19 +337,23 @@ def self_test():
                    refused((1, "error: plugins is a string; it is null\n"), "plugins is a string") is None))
     calls = []
 
-    def fake_refuse(arguments):
-        calls.append(arguments)
-        return (1, "error: " + dict(NEGATIVE)[arguments]) if arguments != NEGATIVE[0][0] else (0, "")
+    def fake_refuse(*asked):
+        key = asked[0]
+        calls.append(key)
+        table = dict(NEGATIVE)
+        table.update(dict(HOME))
+        table[HOME_AT[0]] = HOME_AT_MESSAGE
+        return (1, "error: " + table[key]) if key != NEGATIVE[0][0] else (0, "")
 
     global nix
     real_nix = nix
     nix = lambda expression: (0, '{"x": {"success": false, "value": null}, "y": {"success": true, "value": true}}', "")
-    checks.append(("a rule whose evaluation fails is false and is named beside the others",
+    checks.append(("a rule that throws is false and is named beside the others",
                    evaluate_facts() == [("x", False), ("y", True)]))
     nix = real_nix
-    count, problems = run(evaluate=lambda: [("r", True)], refuse=fake_refuse)
+    count, problems = run(evaluate=lambda: [("r", True)], refuse=fake_refuse, refuse_home=fake_refuse)
     checks.append(("every bad argument is asked for, and a lost one is reported with its rule",
-                   count == 1 and len(calls) == len(NEGATIVE)
+                   count == 1 and len(calls) == len(NEGATIVE) + len(HOME) + 1
                    and problems == ["plugins is a string: evaluated; the rule that stops it is gone"]))
     failed = [name for name, held in checks if not held]
     if failed:
@@ -268,7 +377,8 @@ def main():
     for problem in problems:
         print("profile FAIL: %s" % problem)
     if not problems:
-        print("profile PASS: %d rules hold and %d bad arguments are refused by name" % (rules, len(NEGATIVE)))
+        print("profile PASS: %d rules hold and %d bad arguments are refused by name"
+              % (rules, len(NEGATIVE) + len(HOME) + 1))
     return 1 if problems else 0
 
 

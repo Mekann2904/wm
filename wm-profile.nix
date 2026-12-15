@@ -49,13 +49,13 @@ rec {
           ''printf '%s' "$text" > "$out"'';
       profile = rec {
         package =
-          if config == null then bare // { passthru = { inherit bare config; }; }
+          if config == null then bare // { passthru = { inherit bare config; inherit (bare) selection; }; }
           else runCommand "${program}-config"
             {
               nativeBuildInputs = [ makeWrapper ];
               bare = bare;
               config = config;
-              passthru = { inherit bare config; };
+              passthru = { inherit bare config; inherit (bare) selection; };
               meta = {
                 description = "${program} with its configuration rendered from nix";
                 inherit (bare.meta) mainProgram platforms;

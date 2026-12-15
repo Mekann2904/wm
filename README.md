@@ -8,7 +8,7 @@
 
 ## Use with nix
 
-The repository root is one profile. `pkgs.callPackage ./wm { … }` returns the package a deployment installs. The flake builds the same profile: `nix build .#default`, `nix flake check`. `pkgs.callPackage ./wm/lib.nix { }` returns `mkProfile`, the same call with the checks beside the package:
+The repository root is one profile. `pkgs.callPackage ./wm { … }` returns the package a deployment installs. The flake builds the same profile (`nix build .#default`, `nix flake check`) and a Home Manager module (`darwinHomeManagerModules`). `pkgs.callPackage ./wm/lib.nix { }` returns `mkProfile`, the same call with the checks beside the package:
 
 ```nix
 wm = pkgs.callPackage "${wmSrc}/lib.nix" { };
@@ -27,22 +27,22 @@ home.checks = [ profile.checks.matrix profile.checks.deployment ];
 
 | Profile | Content |
 |---|---|
-| `package` | What a deployment installs. Without `settings` it is the build output. With `settings` it is an output that carries `share/wm/config.toml`, whose `bin/wm` is a wrapper that names that file in `WM_CONFIG` as the default configuration, and whose build runs `wm check-config` on it. Its `passthru` holds `bare` and `config`. |
+| `package` | What a deployment installs. Without `settings` it is the build output. With `settings` it is an output that carries `share/wm/config.toml`, whose `bin/wm` is a wrapper naming that file in `WM_CONFIG` as the default configuration, and whose build runs `wm check-config` on it. Its `passthru` holds `bare`, `config` and `selection`. |
 | `bare` | The compiled build output. One derivation for every `settings`: a settings change rebuilds `config` and `package`, never the Swift build. |
-| `config` | The store file `settings` render to, or `null`. `settings = null` installs no configuration; `settings = { }` installs an empty one and checks it. |
+| `config` | The store file `settings` render to, or `null`. `settings = null` installs no configuration; `settings = { }` installs and checks an empty one. |
 | `checks.deployment` | `package` itself. Built from one value, the installed package and the checked package are one derivation. |
-| `checks.matrix` | The verification matrix (`verify.nix`): the plugin-free, the default and the fixture-plugin build with the probe that compares them. Your arguments do not reach it. |
-| `cells` | Those three cells as profiles. |
+| `checks.matrix` | The verification matrix (`verify.nix`): the plugin-free, default and fixture-plugin builds with the probe that compares them. Your arguments do not reach it. |
+| `cells` | The three cells as profiles. |
 
 | Argument | Content |
 |---|---|
-| `plugins` | The plugins to link, in this order. When unset, links every directory of `plugins/` and every name of `pluginSources`, each in sort order. `plugins = [ "Wallpaper" "ActiveBorder" ]` selects in that order, and then every name of `pluginSources` must be in the list. `plugins = []` builds the core alone. |
+| `plugins` | The plugins to link, in this order. When unset, links every directory of `plugins/` and every name of `pluginSources`, each in sort order. `plugins = [ "Wallpaper" "ActiveBorder" ]` selects in that order; every name of `pluginSources` must then be in it. `plugins = []` builds the core alone. |
 | `barHost` | Whether the build links the status-bar host. Unset, a non-empty `plugins` links it; `false` links none and refuses a plugin with a bar half. |
 | `settings` | The nix [`settings` argument](#the-nix-settings-argument). |
 
 - `pluginSources.<Name>` is the directory that holds the plugin, laid out as [Writing a plugin](docs/development.md#writing-a-plugin) says, or a derivation whose `$out` is that directory. A framework the plugin imports is linked through its import; there is no framework list. The name is the attribute name, not the end of the store path. It must be a Swift identifier (`[A-Za-z_][A-Za-z0-9_]*`). It cannot be a directory of this repository's `plugins/` (`ActiveBorder`, `BarClock`, `DropIndicator`, `InputProfile`, `Launcher`, `Maximize`, `Overview`, `Panel`, `Transitions`, `Wallpaper`, `Zen`).
 
-`verify.nix` shows the same profile under five attributes: `minimal`, `default` and `fixture` are the three cells, `matrix` is their comparison, and `personal` is the package of the arguments passed to it.
+`verify.nix` shows the profile under five attributes: the cells `minimal`, `default` and `fixture`, their `matrix`, and `personal`, the package of the arguments passed.
 
 A plugin with an `integrations/` directory gets it installed at `share/wm/<Name>/integrations/`.
 

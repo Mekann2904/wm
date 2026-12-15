@@ -7,15 +7,16 @@
   apple-sdk_14,
   plugins ? null,
   pluginSources ? { },
+  barHost ? null,
 }:
 
 let
   inherit (lib) concatStringsSep escapeShellArg escapeShellArgs mapAttrsToList;
-  checked = (import ./wm-arguments.nix { inherit lib; }).check { inherit plugins pluginSources; };
+  checked = (import ./wm-arguments.nix { inherit lib; }).check { inherit plugins pluginSources barHost; };
   external = checked.external;
   selected = checked.selected;
   sources = checked.sources;
-  barEnabled = selected != [ ];
+  barEnabled = checked.barEnabled;
   # What a tool writes beside the sources is not input: a checkout that ran Python, an
   # editor's backup and the Finder's folder picture give the same src as a Git pin.
   junk = file:
@@ -473,8 +474,10 @@ PROBES
       exit 1
     fi
     strings wm > wm.strings
-    if [ ''${#plugins[@]} -eq 0 ] && grep -q 'BarController' wm.strings; then
-      echo "the plugin-free binary links the status-bar host"
+    # The host is linked by WM_BAR alone: a build without it (an empty selection, or barHost = false beside
+    # any other) holds no host and has no bar command, whatever plugins it links.
+    if [ "$WM_BAR" = 0 ] && grep -q 'BarController' wm.strings; then
+      echo "a build without the status-bar host links it"
       exit 1
     fi
     if [ ''${#plugins[@]} -eq 0 ] && grep -q 'PanelController' wm.strings; then
@@ -485,20 +488,24 @@ PROBES
       echo "the plugin-free binary links the widget two plugins share"
       exit 1
     fi
-    if [ ''${#plugins[@]} -gt 0 ] && ! grep -q 'BarController' wm.strings; then
-      echo "the binary with plugins does not link the status-bar host"
+    if [ "$WM_BAR" = 1 ] && ! grep -q 'BarController' wm.strings; then
+      echo "a build with the status-bar host does not link it"
       exit 1
     fi
-    if [ ''${#plugins[@]} -eq 0 ]; then
+    if [ "$WM_BAR" = 0 ]; then
       status=0
       ./wm bar > bar-probe.log 2>&1 || status=$?
       if [ "$status" != 2 ] || ! grep -q 'unknown command: bar' bar-probe.log \
         || ! grep -qF 'usage: wm [--config PATH] [daemon | check-config | <command> ...]' bar-probe.log; then
-        echo "the plugin-free binary does not refuse bar as an unknown command under a usage that names no bar"
+        echo "a build without the status-bar host does not refuse bar as an unknown command under a usage that names no bar"
         cat bar-probe.log
         exit 1
       fi
-      echo "the plugin-free binary has no status-bar host: 1"
+      if [ ''${#plugins[@]} -eq 0 ]; then
+        echo "the plugin-free binary has no status-bar host: 1"
+      else
+        echo "the binary with plugins and barHost false has no status-bar host: 1"
+      fi
     fi
     ./wm usage > usage-probe.log 2>&1
     if [ "$?" != 0 ] || ! head -n 1 usage-probe.log | grep -qF 'usage: wm [--config PATH]'; then

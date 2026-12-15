@@ -35,13 +35,15 @@ same way by --emit-suites and holds only the plugin suites and their benches,
 so the installed binary links the plugin list and never a suite or a bench.
 Sources/WmSelfTests/OptionalSuites.swift is generated the same way by
 --emit-optional-suites: the entry of the self-test suites that cover the
-status-bar host. The host exists iff the plugin set is non-empty, and
-WM_BAR chooses the variant the way WM_PLUGINS chooses the plugins:
+status-bar host. The host exists by the profile's `barHost` argument (unset:
+iff the plugin set is non-empty), and WM_BAR tells this tool which, the way
+WM_PLUGINS tells it the plugins:
 "1", the default, ends InstalledPlugins.swift with an enum InstalledBar whose
 host is BarMain.self and makes barSuites() call the bar suites; "0" writes nil
 there and an empty body here, so a build that subtracts Sources/WmCore/Bar/
 and Sources/WmSelfTests/Bar/ compiles and the CLI has no bar subcommand;
-any other value is refused. The
+any other value is refused, and 0 beside a selected plugin with a bar half is
+refused with its name: that half would be dropped in silence. The
 three comparisons run on every run against the committed files, which are
 the variant with the host, whatever WM_PLUGINS and WM_BAR are. A
 plugin's public name stands beside its type in that
@@ -108,6 +110,8 @@ DISAGREES_SUITES = SUITES + " disagrees with the plugin list %s; run `python3 to
 DISAGREES_OPTIONAL = (OPTIONAL_SUITES + " disagrees with the status-bar host; run `python3 tools/plugin-list.py "
                       "--emit-optional-suites > " + OPTIONAL_SUITES + "`")
 BAR_REFUSED = "%s is `%%s`; it is 1 (the build has the status-bar host) or 0 (it has none)" % BAR_VARIABLE
+BAR_HALF = ("%s is 0 and plugins names %%s, a plugin with a bar half; the evaluation refuses it for a directory of "
+            "plugins/ or a path (wm-arguments.nix), this build for a derivation") % BAR_VARIABLE
 
 
 def read(path):
@@ -315,6 +319,16 @@ def bar_hosted(environ):
     if value not in ("1", "0"):
         raise SystemExit(BAR_REFUSED % value)
     return value == "1"
+
+
+def host_decided(root, names, bar):
+    """WM_BAR decided for a selection: a build without the host may not name a plugin with a bar half."""
+    if bar:
+        return True
+    with_bar = [name for name in names if entry(root, name)[1]]
+    if with_bar:
+        raise SystemExit(BAR_HALF % ", ".join(with_bar))
+    return False
 
 
 def composition(root, names, bar=True):
@@ -577,6 +591,14 @@ def self_test():
     check_list.append([bar_hosted(environ) for environ in ({}, {BAR_VARIABLE: "1"}, {BAR_VARIABLE: "0"})] == [True, True, False])
     code, refusal, said = outcome(lambda: bar_hosted({BAR_VARIABLE: "yes"}))
     check_list.append(code is None and said == "" and refusal == BAR_REFUSED % "yes")
+    manifest = os.path.join(root, "plugins", "Beta", "plugin.json")
+    saved = read(manifest)
+    write(manifest, '{"entry": {"daemon": null, "bar": "Feature"}}\n')
+    code, refusal, said = outcome(lambda: host_decided(root, ["Alpha", "Beta"], False))
+    check_list.append(code is None and refusal == BAR_HALF % "Beta" and said == "")
+    check_list.append(host_decided(root, ["Alpha", "Beta"], True) is True)
+    write(manifest, saved)
+    check_list.append(host_decided(root, ["Alpha", "Beta"], False) is False)
     commit_text(committed, optional=optional_suites(False))
     code, refusal, said = outcome(lambda: check(root, [], "selection"))
     os.remove(optional_path)
@@ -872,7 +894,8 @@ def self_test():
            "the repository's own plugins pass with their committed composition root, " \
            "a selection may name a subset and a missing name is refused with the two roots that were searched; " \
            "the committed composition root ends with the status-bar host and the committed optional suites call the bar " \
-           "suites, WM_BAR=0 emits nil and an empty body, any other value is refused, and a committed variant " \
+           "suites, WM_BAR=0 emits nil and an empty body, any other value is refused, 0 beside a selected plugin with a bar " \
+           "half is refused with its name and 1 beside any selection is hosted, and a committed variant " \
            "without the host or a missing suites file rejects; " \
            "a new directory, a hand-edited composition root and a committed root that names another plugin reject " \
            "in both modes whatever the selection is; a file in the plugin root and a core unit are not plugins, " \
@@ -924,6 +947,7 @@ def main():
     else:
         names = sorted(layout.repo_plugins(options.root))
         mode = "declared"
+    bar = host_decided(options.root, names, bar)
     if options.emit_swift:
         sys.stdout.write(composition(options.root, names, bar))
         return 0

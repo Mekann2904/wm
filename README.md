@@ -36,12 +36,13 @@ home.checks = [ profile.checks.matrix profile.checks.deployment ];
 
 | Argument | Content |
 |---|---|
-| `plugins` | The plugins to link, in this order. When unset, links every directory of `plugins/` and every name of `pluginSources`, each in sort order. `plugins = [ "Wallpaper" "ActiveBorder" ]` selects in that order, and then every name of `pluginSources` must be in the list. `plugins = []` builds the core alone, without the status bar host. |
+| `plugins` | The plugins to link, in this order. When unset, links every directory of `plugins/` and every name of `pluginSources`, each in sort order. `plugins = [ "Wallpaper" "ActiveBorder" ]` selects in that order, and then every name of `pluginSources` must be in the list. `plugins = []` builds the core alone. |
+| `barHost` | Whether the build links the status-bar host. Unset, a non-empty `plugins` links it; `false` links none and refuses a plugin with a bar half. |
 | `settings` | The nix [`settings` argument](#the-nix-settings-argument). |
 
 - `pluginSources.<Name>` is the directory that holds the plugin, laid out as [Writing a plugin](docs/development.md#writing-a-plugin) says, or a derivation whose `$out` is that directory. A framework the plugin imports is linked through its import; there is no framework list. The name is the attribute name, not the end of the store path. It must be a Swift identifier (`[A-Za-z_][A-Za-z0-9_]*`). It cannot be a directory of this repository's `plugins/` (`ActiveBorder`, `BarClock`, `DropIndicator`, `InputProfile`, `Launcher`, `Maximize`, `Overview`, `Panel`, `Transitions`, `Wallpaper`, `Zen`).
 
-`verify.nix` shows the same profile under five attributes: `minimal`, `default` and `fixture` are the three cells, `matrix` is their comparison, and `personal` is the package of `pluginSources` and `settings` passed to it.
+`verify.nix` shows the same profile under five attributes: `minimal`, `default` and `fixture` are the three cells, `matrix` is their comparison, and `personal` is the package of the arguments passed to it.
 
 A plugin with an `integrations/` directory gets it installed at `share/wm/<Name>/integrations/`.
 
@@ -50,9 +51,7 @@ Nix refuses the following at evaluation time, before the build:
 ```text
 plugins[1] is an integer; a plugin is named by a string
 plugins names Nope, which is neither a directory of plugins/ nor a name of pluginSources
-plugins names Overview twice
 pluginSources name '9Tabs' is not a Swift identifier
-pluginSources names Tabs, which is not in plugins
 plugin Overview exists as both a built-in and an external source
 pluginSources.Tabs is neither a path nor a derivation
 settings is a list; it is an attribute set of core, binds and plugin, or null for no configuration
@@ -75,9 +74,9 @@ The bundle identifier and the signature of the broker app are separate from the 
 
 | Command | Content |
 |---|---|
-| `daemon`, `bar` | The daemon and the status bar. They are separate processes. `bar` exists only in a build that links at least one plugin. |
+| `daemon`, `bar` | The daemon and the status bar. They are separate processes. `bar` exists only in a build that links the status-bar host. |
 | `usage` | Every command this build answers, with the usage of each, on stdout. Exit 0. |
-| `check-config` | What the configuration's file says without a daemon, a bar or a plugin running: an unknown key, a section no installed plugin claims, a bind that names no command. Exit status 1 with an issue, so a build can refuse a configuration. |
+| `check-config` | What the configuration's file says without a daemon, a bar or a plugin running: an unknown key, a section no installed plugin claims, a bind that names no command. Exit status 1 with an issue. |
 | `status` | Connection, permissions, configuration issues, frame writes |
 | `focus <left\|right\|up\|down\|window-id>` | Move the focus |
 | `move <left\|right\|up\|down>` | Move the window |

@@ -7,8 +7,9 @@
 , plugins ? null
 , pluginSources ? { }
 , settings ? null
+, barHost ? null
 }:
 let
-  profile = (callPackage ./wm-profile.nix { }).mkProfile { inherit plugins pluginSources settings; };
+  profile = (callPackage ./wm-profile.nix { }).mkProfile { inherit plugins pluginSources settings barHost; };
 in
 profile.package

@@ -8,9 +8,10 @@
 #   nix-build -E 'with import <nixpkgs> {}; callPackage ./verify.nix {}' -A matrix
 #   nix-build -E '... callPackage ./verify.nix {}' -A minimal | -A default | -A fixture
 #   nix-build -E '... callPackage ./verify.nix { pluginSources = {...}; settings = {...}; }' -A personal
-{ callPackage, pluginSources ? { }, settings ? null }:
+#   nix-build -E '... callPackage ./verify.nix { plugins = [ "Zen" ]; barHost = false; }' -A personal
+{ callPackage, plugins ? null, pluginSources ? { }, settings ? null, barHost ? null }:
 let
-  profile = (callPackage ./wm-profile.nix { }).mkProfile { inherit pluginSources settings; };
+  profile = (callPackage ./wm-profile.nix { }).mkProfile { inherit plugins pluginSources settings barHost; };
 in
 {
   minimal = profile.cells.minimal.package;

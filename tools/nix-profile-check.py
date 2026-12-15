@@ -46,6 +46,13 @@ let
   };
   asset = mk { settings = { plugin.wallpaper.directory = fixture; }; };
   named = mk { settings = { plugin.wallpaper.directory = "/Users/nobody/Pictures"; }; };
+  zenOnly = mk { plugins = [ "Zen" ]; };
+  noBar = mk { plugins = [ "Zen" ]; barHost = false; };
+  # callPackage fills an argument it is not given from pkgs when pkgs has a name of it: no argument of
+  # the two entries called through it may be an attribute of pkgs (`pkgs.bar` is a package, so not `bar`).
+  injected = entries:
+    builtins.filter (name: pkgs ? ${name})
+      (builtins.filter (name: name != "callPackage") (builtins.attrNames (builtins.functionArgs (import entries))));
   render = (import ./wm-config.nix { inherit (pkgs) lib; }).toConfigText;
   assetText = render { plugin.wallpaper.directory = fixture; };
   # The dependency itself is proven by a build in judge.sh (stage `asset`): a derivation's
@@ -56,7 +63,7 @@ let
   root = args: pkgs.callPackage ./default.nix args;
   verify = args: pkgs.callPackage ./verify.nix args;
   lib = pkgs.callPackage ./lib.nix { };
-in {
+in builtins.mapAttrs (_: fact: builtins.tryEval (builtins.deepSeq fact fact)) {
   "the package is the deployment check: no settings" = plain.package == plain.checks.deployment;
   "the package is the deployment check: empty settings" = empty.package == empty.checks.deployment;
   "the package is the deployment check: a partial selection" = first.package == first.checks.deployment;
@@ -69,6 +76,16 @@ in {
     withThree.bare == plain.bare && withFour.bare == plain.bare && withThree.package != withFour.package
     && withThree.package != plain.package;
   "a selection keeps its order" = drv first != drv second && first.plugins == [ "Overview" "Wallpaper" ];
+  "barHost unset follows the selection: null, true and the default are one build" =
+    drv (mk { barHost = null; }) == drv plain && drv (mk { barHost = true; }) == drv plain;
+  "barHost false is another build of the same selection, and leaves the matrix alone" =
+    drv noBar != drv zenOnly && noBar.plugins == [ "Zen" ] && noBar.checks.matrix == plain.checks.matrix;
+  "no argument of default.nix or verify.nix is an attribute of pkgs" =
+    injected ./default.nix == [ ] && injected ./verify.nix == [ ];
+  "the three entries take barHost" =
+    (root { plugins = [ "Zen" ]; barHost = false; }).drvPath == noBar.package.drvPath
+    && (lib.mkProfile { plugins = [ "Zen" ]; barHost = false; }).bare == noBar.bare
+    && (verify { plugins = [ "Zen" ]; barHost = false; }).personal == noBar.package;
   "an external plugin with settings is another build" =
     drv extended != drv plain && extended.plugins == [ "Fixture" "Overview" ];
   "the matrix is one derivation whatever the profile says" =
@@ -116,6 +133,14 @@ NEGATIVE = [
     ("pluginSources = { Overview = ./tests/fixture-plugin; };",
      "plugin Overview exists as both a built-in and an external source"),
     ("settings = [ ];", "settings is a list; it is an attribute set of core, binds and plugin, or null"),
+    ("barHost = 1;", "barHost is an integer; it is null, true or false"),
+    ("barHost = false;", "barHost is false and plugins names BarClock, which has a bar half"),
+    ("plugins = [ \"Fixture\" \"Zen\" ]; pluginSources.Fixture = ./tests/fixture-plugin; barHost = false;",
+     "barHost is false and plugins names Fixture, which has a bar half"),
+    ("plugins = [ \"Zen\" ]; barHost = true;", "barHost is true and no selected plugin has a bar half"),
+    ("plugins = [ ]; barHost = true;", "barHost is true and no selected plugin has a bar half"),
+    ("plugins = [ \"Zen\" ]; barHost = false; settings = { plugin.bar-clock.format = 1; };",
+     "barHost is false and settings.plugin.bar-clock configures a plugin with a bar half"),
     ("settings = { core.visible-columns = 9; };", "core.visible-columns"),
     ("settings = { plugin.wallpaper.directory = [ ./tests/fixture-plugin ]; };", "is not of type"),
 ]
@@ -135,7 +160,9 @@ def evaluate_facts():
     if code != 0:
         raise RuntimeError("the positive evaluation failed: %s" % err.strip()[-600:])
     facts = json.loads(out)
-    return [(name, facts[name]) for name in sorted(facts)]
+    # Each rule is evaluated on its own (builtins.tryEval): a rule that could not be evaluated is
+    # false and is named beside the others, where one throwing rule used to hide the rest.
+    return [(name, row["success"] and row["value"] is True) for name, row in sorted(facts.items())]
 
 
 def refusal(arguments):
@@ -186,6 +213,12 @@ def self_test():
         calls.append(arguments)
         return (1, "error: " + dict(NEGATIVE)[arguments]) if arguments != NEGATIVE[0][0] else (0, "")
 
+    global nix
+    real_nix = nix
+    nix = lambda expression: (0, '{"x": {"success": false, "value": null}, "y": {"success": true, "value": true}}', "")
+    checks.append(("a rule whose evaluation fails is false and is named beside the others",
+                   evaluate_facts() == [("x", False), ("y", True)]))
+    nix = real_nix
     count, problems = run(evaluate=lambda: [("r", True)], refuse=fake_refuse)
     checks.append(("every bad argument is asked for, and a lost one is reported with its rule",
                    count == 1 and len(calls) == len(NEGATIVE)

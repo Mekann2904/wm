@@ -30,11 +30,12 @@ rec {
     { plugins ? null
     , pluginSources ? { }
     , settings ? null
+    , barHost ? null
     }:
     let
-      checked = arguments.check { inherit plugins pluginSources settings; };
+      checked = arguments.check { inherit plugins pluginSources settings barHost; };
       bare = callPackage ./wm-build.nix {
-        inherit plugins;
+        inherit plugins barHost;
         pluginSources = checked.sources;
       };
       config =

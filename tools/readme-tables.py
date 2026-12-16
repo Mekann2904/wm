@@ -23,8 +23,9 @@ names no directory or names one twice, when a file appears twice, when a role is
 empty or over the limit, when the configuration table of README.md disagrees with
 the keys of Sources/WmCore/Support/Config.swift and of the PluginSettings
 accessor calls under plugins/, when a link does not resolve, or when a file is
-over its budget: README.md 32768 bytes, docs/development.md 65536 bytes, docs/files.md
-32768 bytes and docs/migration.md 32768 bytes. A budget stops a document from growing without end; it does not make a writer
+over its budget: README.md 32768 bytes, docs/development.md 65536 bytes and docs/files.md
+32768 bytes. The three are in the package's source; a document outside it (migration.md) is
+scanned for Sources paths when the tree has it, and has no budget. A budget stops a document from growing without end; it does not make a writer
 leave out what a reader needs to find a check.
 The tree is this repository's: Sources/, plugins/ and the Swift files directly
 under tests/ (layout.REPO_ROOTS). external/, where the nix build copies the
@@ -60,9 +61,8 @@ _spec.loader.exec_module(layout)
 README = "README.md"
 DEVELOPMENT = os.path.join("docs", "development.md")
 FILES = os.path.join("docs", "files.md")
-MIGRATION = os.path.join("docs", "migration.md")
-DOCUMENTS = (README, DEVELOPMENT, FILES, MIGRATION)
-BUDGETS = {README: 32768, DEVELOPMENT: 65536, FILES: 32768, MIGRATION: 32768}
+DOCUMENTS = (README, DEVELOPMENT, FILES)
+BUDGETS = {README: 32768, DEVELOPMENT: 65536, FILES: 32768}
 DIRECTORY_HEADER = "| Directory | Files and roles |"
 KEY_OPEN, KEY_CLOSE = "<!-- config-keys -->", "<!-- /config-keys -->"
 KEY_HEADER = "| Key | Field | Files that read it |"
@@ -372,7 +372,6 @@ FIXTURE_README = """# probe
 [設定](#入力)、[開発](docs/development.md#pluginを書く)、[構成](docs/files.md#構成)。
 """
 
-FIXTURE_MIGRATION = "# 移行\n\nfixture\n"
 FIXTURE_DEVELOPMENT = """# 開発
 
 ## pluginを書く
@@ -451,7 +450,6 @@ def self_test():
         os.makedirs(os.path.join(root, "docs"))
         write_text(os.path.join(root, "config", "config-usage.tsv"), FIXTURE_USAGE)
         write_text(os.path.join(root, "docs", "development.md"), FIXTURE_DEVELOPMENT)
-        write_text(os.path.join(root, MIGRATION), FIXTURE_MIGRATION)
         write_text(os.path.join(root, "docs", "files.md"), FIXTURE_FILES)
         write_text(os.path.join(root, README), FIXTURE_README)
         checks = []
@@ -496,7 +494,6 @@ def self_test():
         def restore():
             write_text(os.path.join(root, README), FIXTURE_README)
             write_text(os.path.join(root, DEVELOPMENT), FIXTURE_DEVELOPMENT)
-            write_text(os.path.join(root, MIGRATION), FIXTURE_MIGRATION)
             write_text(os.path.join(root, FILES), FIXTURE_FILES)
 
         checks.append(rewrite(FILES, "`TwoMore.swift`", "`Gone.swift`"))
@@ -546,7 +543,6 @@ def self_test():
         write(root, os.path.join(root, "config"))
         clean_readme, clean_development = read(os.path.join(root, README)), read(os.path.join(root, DEVELOPMENT))
         clean_files = read(os.path.join(root, FILES))
-        clean_migration = read(os.path.join(root, MIGRATION))
 
         def pad(name, clean, extra):
             size = len(clean.encode("utf-8"))
@@ -573,13 +569,6 @@ def self_test():
                       and budget_problems(FILES, read(os.path.join(root, FILES)))
                       == ["docs/files.md is %d bytes; the budget is %d" % (BUDGETS[FILES] + 1, BUDGETS[FILES])])
         write_text(os.path.join(root, FILES), clean_files)
-        pad(MIGRATION, clean_migration, 0)
-        checks.append(check(root) == 0 and budget_problems(MIGRATION, read(os.path.join(root, MIGRATION))) == [])
-        pad(MIGRATION, clean_migration, 1)
-        checks.append(check(root) == 1
-                      and budget_problems(MIGRATION, read(os.path.join(root, MIGRATION)))
-                      == ["docs/migration.md is %d bytes; the budget is %d" % (BUDGETS[MIGRATION] + 1, BUDGETS[MIGRATION])])
-        write_text(os.path.join(root, MIGRATION), clean_migration)
 
         write_text(os.path.join(root, FIXTURE_CORE, "Low", "Three.swift"), "enum Three {}\n")
         checks.append(check(root) == 1)
@@ -615,7 +604,7 @@ def self_test():
               "--config and never writes docs/development.md or docs/files.md, an anchor resolves to a heading slugged the GitHub "
               "way in its own file, a link that names the other file resolves against that file's headings and "
               "fails with its anchor, a README of exactly 32768 bytes passes and one byte more fails with its "
-              "size, and the same for docs/development.md at 65536, docs/files.md at 32768 and docs/migration.md at 32768; a Sources path a document "
+              "size, and the same for docs/development.md at 65536 and docs/files.md at 32768; a Sources path a document "
               "names is a file of this tree once the folder under Sources/ is one, another project's is left alone, and one a revision is named before is that revision's" % len(checks))
         return 0
 

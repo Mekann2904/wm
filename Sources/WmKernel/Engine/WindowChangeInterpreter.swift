@@ -401,9 +401,27 @@ package final class WindowChangeInterpreter {
         if let state = origin.state, let workspace = origin.workspace,
             engine.store.contains(workspace, on: origin.monitor)
         {
-            workspace.state = state
+            workspace.state = Self.rebased(state, around: id, as: workspace.state, policy: engine.modelPolicy(on: origin.monitor))
         }
         origin.restoreRegion?()
+    }
+
+    /// The state a resize began with, carried through what the workspace lived meanwhile: a
+    /// window that left stays gone and a window that joined keeps its column. The gestured
+    /// window stays, since its own preview lifts it out of the columns.
+    private static func rebased(
+        _ saved: WorkspaceState, around gestured: WindowId, as live: WorkspaceState, policy: LayoutPolicy
+    ) -> WorkspaceState {
+        var state = saved
+        let savedMembers = Set(saved.columns.flatMap { $0 })
+        let liveMembers = Set(live.columns.flatMap { $0 })
+        for left in savedMembers.subtracting(liveMembers) where left != gestured {
+            Model.remove(&state, left, policy: policy)
+        }
+        for joined in liveMembers.subtracting(savedMembers) {
+            Model.insert(&state, joined, nil, policy: policy)
+        }
+        return state
     }
 
     private func resizePreview(_ id: WindowId) {

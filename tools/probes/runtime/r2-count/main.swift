@@ -53,6 +53,8 @@ do {
     settled { Trace.log(message) }
     let before = size(live.logPath)
     settled { Trace.log(message) }
+    let rotated = size(live.generationPath(1))
     print("B live destination, cap \(4 * line); trace.log replaced by an empty file after 1 line; "
-        + "the line that rotates found \(before) bytes in trace.log and left \(size(live.generationPath(1))) in trace.log.1")
+        + "the line that rotates found \(before) bytes in trace.log and left "
+        + (rotated < 0 ? "no rotation yet, the file holds its cap" : "\(rotated) in trace.log.1"))
 }

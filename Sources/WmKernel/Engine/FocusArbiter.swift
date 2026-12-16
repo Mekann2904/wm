@@ -22,15 +22,29 @@ package final class FocusArbiter {
         let epoch: Engine.ContextEpoch
         let workspaceID: Int
         let windowID: WindowId
+        let deadline: CFAbsoluteTime
         var retries = 2
     }
     private var closeContext: CloseContext?
+
+    /// The close context while it may still act. Past its deadline it is dropped, so a focus
+    /// report a minute after the close is the user's own and is taken.
+    private func liveCloseContext() -> CloseContext? {
+        guard let context = closeContext else { return nil }
+        guard engine.clock() <= context.deadline else {
+            closeContext = nil
+            return nil
+        }
+        return context
+    }
 
     package func beginClose(_ id: WindowId) {
         guard let location = engine.assignment(of: id),
             let workspace = engine.store.activeWorkspace(for: location.monitor),
             engine.store.activeWorkspaceIndex(for: location.monitor) == location.index else { return }
-        closeContext = CloseContext(epoch: engine.contextEpoch(on: location.monitor), workspaceID: workspace.id, windowID: id)
+        closeContext = CloseContext(
+            epoch: engine.contextEpoch(on: location.monitor), workspaceID: workspace.id, windowID: id,
+            deadline: engine.clock() + FocusArbiter.intentWindow)
         intent = nil
         selection = nil
         engine.focusController.cancelPendingFocus()
@@ -41,7 +55,7 @@ package final class FocusArbiter {
     }
 
     func absorbCloseFallout(_ id: WindowId) -> Bool {
-        guard var context = closeContext else { return false }
+        guard var context = liveCloseContext() else { return false }
         let monitor = context.epoch.monitor
         guard engine.isCurrent(context.epoch),
             engine.store.activeWorkspace(for: monitor)?.id == context.workspaceID else {
@@ -60,7 +74,7 @@ package final class FocusArbiter {
     }
 
     func restoreCloseFocus() {
-        guard let context = closeContext, engine.isCurrent(context.epoch),
+        guard let context = liveCloseContext(), engine.isCurrent(context.epoch),
             engine.store.activeWorkspace(for: context.epoch.monitor)?.id == context.workspaceID else { return }
         if let next = engine.closeSuccessors(on: context.epoch.monitor, excluding: context.windowID).first {
             _ = engine.requestFocus(next)

@@ -347,6 +347,60 @@ extension SelfTest {
         engine.focusController.cancelPendingFocus()
     }
 
+    mutating func driftOnTheFirstDisplayKeepsRepairAttentionWhileTheLastIsCalm() {
+        let first = Self.isolatedDisplay(901, x: 100_000)
+        let second = Self.isolatedDisplay(902, x: 101_000)
+        let engine = Self.isolatedEngine(
+            config: Config(), monitors: [first, second], clock: { CFAbsoluteTimeGetCurrent() + 10 })
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [first.id: 7, second.id: 8]
+        engine.stateWriter = StateWriter { _ in true }
+        SelfTest.scriptedWriter(of: engine).write = { _, _, _ in true }
+        let stray = Self.isolatedRecord(997_871, on: first, space: 7)
+        let calm = Self.isolatedRecord(997_872, on: second, space: 8)
+        stray.offScreen = false
+        calm.offScreen = false
+        let ids: Set<WindowId> = [stray.windowID, calm.windowID]
+        var updates: [WindowId: Box] = [stray.windowID: stray.frame, calm.windowID: calm.frame]
+        for record in [stray, calm] { engine.catalog.register(record) }
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
+            .init(knownAtScanStart: known, seen: ids, frameUpdates: updates, discovered: [],
+                  observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: ids)
+        }
+        engine.store.activeWorkspace(for: first.id)!.state = WorkspaceState(
+            columns: [[stray.windowID]], focused: stray.windowID)
+        engine.store.activeWorkspace(for: second.id)!.state = WorkspaceState(
+            columns: [[calm.windowID]], focused: calm.windowID)
+        engine.focusedWindowID = stray.windowID
+        engine.fullReconcile()
+        engine.applier.cancelPending(windowIDs: ids)
+        guard let strayTarget = engine.lastApplied[stray.windowID],
+            let calmTarget = engine.lastApplied[calm.windowID]
+        else {
+            check(false, "two-display drift fixture: the first reconcile publishes both targets")
+            return
+        }
+        updates = [stray.windowID: strayTarget, calm.windowID: calmTarget]
+        stray.frame = strayTarget
+        calm.frame = calmTarget
+        engine.fullReconcile()
+        engine.applier.cancelPending(windowIDs: ids)
+        check(!engine.repairAttentionRequired,
+              "two-display drift fixture: a calm reconcile releases the attention")
+
+        updates = [:]
+        var nudged = strayTarget
+        nudged.x += 40
+        stray.frame = nudged
+        engine.applier.onWriteResults?([], [stray])
+        engine.fullReconcile()
+        engine.applier.cancelPending(windowIDs: ids)
+        check(engine.lastApplied[stray.windowID] == strayTarget,
+              "the stray on the first display is laid out again")
+        check(engine.repairAttentionRequired,
+              "drift found on one display keeps repair attention although the last display is calm")
+    }
+
     mutating func reconcileDriftGateEvidenceRules() {
         let monitor = Self.isolatedDisplay(901, x: 100_000)
         let engine = Self.isolatedEngine(config: Config(), monitors: [monitor], clock: { CFAbsoluteTimeGetCurrent() + 10 })

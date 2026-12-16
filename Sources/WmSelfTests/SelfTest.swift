@@ -157,6 +157,7 @@ public struct SelfTest {
         test.reconcileRecoversUnownedDispositions()
         test.reconcileRepairsEscapedParking()
         test.reconcileDriftGateEvidenceRules()
+        test.driftOnTheFirstDisplayKeepsRepairAttentionWhileTheLastIsCalm()
         test.reconcileTickPersistsWhenStrideSkipsTheScan()
         test.offPageParkingDoesNotLeakOntoNeighbour()
         test.noFollowMoveOntoActiveWorkspaceKeepsThePageVisible()

@@ -10,23 +10,17 @@
 #include <unistd.h>
 
 static atomic_int stop = 0;
+static atomic_int hold = 0;
+static atomic_int paused = 0;
 static atomic_long writes_ok = 0;
 static atomic_long writes_ebadf = 0;
 static atomic_long writes_other = 0;
 static atomic_long sockets_taken = 0;
-static atomic_long rounds_stream_left_fd2 = 0;
+static atomic_long rounds_stream_moved = 0;
+static atomic_long rounds_fd2_log = 0;
 static atomic_long rounds_fd2_closed = 0;
 static atomic_long rounds_fd2_socket = 0;
-static atomic_long rounds_fd2_log = 0;
-
-static const char *kind_of(int fd) {
-    struct stat info;
-    if (fcntl(fd, F_GETFD) < 0) return "closed";
-    if (fstat(fd, &info) != 0) return "unknown";
-    if (S_ISSOCK(info.st_mode)) return "socket";
-    if (S_ISFIFO(info.st_mode)) return "fifo";
-    return "file";
-}
+static atomic_long rounds_fd2_other = 0;
 
 static void *stderr_writer(void *unused) {
     (void)unused;
@@ -46,12 +40,28 @@ static void *stderr_writer(void *unused) {
 static void *fd_taker(void *unused) {
     (void)unused;
     while (!atomic_load(&stop)) {
+        if (atomic_load(&hold)) {
+            atomic_store(&paused, 1);
+            continue;
+        }
+        atomic_store(&paused, 0);
         int fd = socket(AF_UNIX, SOCK_STREAM, 0);
         if (fd < 0) continue;
         atomic_fetch_add(&sockets_taken, 1);
         close(fd);
     }
     return NULL;
+}
+
+static const char *kind_of_descriptor2(const char *path) {
+    struct stat info, loginfo;
+    if (fcntl(2, F_GETFD) < 0) return "closed";
+    if (fstat(2, &info) != 0) return "other";
+    if (S_ISSOCK(info.st_mode)) return "socket";
+    if (stat(path, &loginfo) == 0 && info.st_ino == loginfo.st_ino && info.st_dev == loginfo.st_dev) {
+        return "log";
+    }
+    return "other";
 }
 
 int main(int argc, char **argv) {
@@ -77,15 +87,22 @@ int main(int argc, char **argv) {
             perror("freopen");
             return 1;
         }
-        if (fileno(stderr) != 2) atomic_fetch_add(&rounds_stream_left_fd2, 1);
-        const char *kind = kind_of(2);
-        if (strcmp(kind, "closed") == 0) {
+        if (use_taker) {
+            atomic_store(&hold, 1);
+            while (!atomic_load(&paused)) { }
+        }
+        if (fileno(stderr) != 2) atomic_fetch_add(&rounds_stream_moved, 1);
+        const char *kind = kind_of_descriptor2(path);
+        if (strcmp(kind, "log") == 0) {
+            atomic_fetch_add(&rounds_fd2_log, 1);
+        } else if (strcmp(kind, "closed") == 0) {
             atomic_fetch_add(&rounds_fd2_closed, 1);
         } else if (strcmp(kind, "socket") == 0) {
             atomic_fetch_add(&rounds_fd2_socket, 1);
         } else {
-            atomic_fetch_add(&rounds_fd2_log, 1);
+            atomic_fetch_add(&rounds_fd2_other, 1);
         }
+        atomic_store(&hold, 0);
     }
     atomic_store(&stop, 1);
     if (use_writer) pthread_join(writer, NULL);
@@ -93,11 +110,12 @@ int main(int argc, char **argv) {
     fprintf(stdout, "mode=%s rounds=%d write(2) ok=%ld ebadf=%ld other=%ld sockets taken=%ld\n",
         argv[3], rounds, atomic_load(&writes_ok), atomic_load(&writes_ebadf),
         atomic_load(&writes_other), atomic_load(&sockets_taken));
-    fprintf(stdout, "right after each freopen returned: stderr off descriptor 2 in %ld rounds; "
-        "descriptor 2 closed in %ld, a socket in %ld, the log in %ld\n",
-        atomic_load(&rounds_stream_left_fd2), atomic_load(&rounds_fd2_closed),
-        atomic_load(&rounds_fd2_socket), atomic_load(&rounds_fd2_log));
-    fprintf(stdout, "end of run: fileno(stderr)=%d, descriptor 2 is %s\n", fileno(stderr), kind_of(2));
-    return (atomic_load(&writes_ebadf) > 0 || atomic_load(&rounds_stream_left_fd2) > 0
-        || atomic_load(&rounds_fd2_closed) > 0 || atomic_load(&rounds_fd2_socket) > 0) ? 3 : 0;
+    fprintf(stdout, "right after each freopen returned: stderr on another number in %ld rounds; "
+        "descriptor 2 was the log in %ld, closed in %ld, the other thread's socket in %ld, something else in %ld\n",
+        atomic_load(&rounds_stream_moved), atomic_load(&rounds_fd2_log),
+        atomic_load(&rounds_fd2_closed), atomic_load(&rounds_fd2_socket),
+        atomic_load(&rounds_fd2_other));
+    return (atomic_load(&writes_ebadf) > 0 || atomic_load(&rounds_stream_moved) > 0
+        || atomic_load(&rounds_fd2_closed) > 0 || atomic_load(&rounds_fd2_socket) > 0
+        || atomic_load(&rounds_fd2_other) > 0) ? 3 : 0;
 }

@@ -361,7 +361,7 @@ extension SelfTest {
         stray.offScreen = false
         calm.offScreen = false
         let ids: Set<WindowId> = [stray.windowID, calm.windowID]
-        var updates: [WindowId: Box] = [stray.windowID: stray.frame, calm.windowID: calm.frame]
+        var updates: [WindowId: Box] = [:]
         for record in [stray, calm] { engine.catalog.register(record) }
         SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
             .init(knownAtScanStart: known, seen: ids, frameUpdates: updates, discovered: [],
@@ -373,32 +373,55 @@ extension SelfTest {
             columns: [[calm.windowID]], focused: calm.windowID)
         engine.focusedWindowID = stray.windowID
         engine.fullReconcile()
-        engine.applier.cancelPending(windowIDs: ids)
         guard let strayTarget = engine.lastApplied[stray.windowID],
             let calmTarget = engine.lastApplied[calm.windowID]
         else {
             check(false, "two-display drift fixture: the first reconcile publishes both targets")
             return
         }
-        updates = [stray.windowID: strayTarget, calm.windowID: calmTarget]
         stray.frame = strayTarget
         calm.frame = calmTarget
-        engine.fullReconcile()
-        engine.applier.cancelPending(windowIDs: ids)
-        check(!engine.repairAttentionRequired,
-              "two-display drift fixture: a calm reconcile releases the attention")
+        engine.applier.forget(window: stray.windowID)
+        engine.applier.forget(window: calm.windowID)
+        func disagreeingReadBack(_ record: WindowRecord, _ target: Box) {
+            var observed = target
+            observed.x += 40
+            engine.handleFrameMismatch(record.windowID, target: target, observed: observed)
+            engine.applier.forget(window: record.windowID)
+        }
+        func movedBySomeoneElse(_ record: WindowRecord, _ target: Box) {
+            var moved = target
+            moved.x += 40
+            record.frame = moved
+            updates = [record.windowID: moved]
+        }
 
-        updates = [:]
-        var nudged = strayTarget
-        nudged.x += 40
-        stray.frame = nudged
-        engine.applier.onWriteResults?([], [stray])
+        disagreeingReadBack(calm, calmTarget)
+        check(engine.repairAttentionRequired,
+              "two-display drift fixture: a read-back that disagrees asks for repair attention")
+        engine.lastApplied[calm.windowID] = nil
+        movedBySomeoneElse(calm, calmTarget)
         engine.fullReconcile()
-        engine.applier.cancelPending(windowIDs: ids)
+        check(engine.lastApplied[calm.windowID] == calmTarget && engine.repairAttentionRequired,
+              "two-display drift fixture: drift on the last display is laid out again and keeps the attention")
+        engine.applier.forget(window: calm.windowID)
+
+        calm.frame = calmTarget
+        updates = [:]
+        engine.fullReconcile()
+        check(!engine.repairAttentionRequired,
+              "two-display drift fixture: a calm pass releases the attention")
+
+        disagreeingReadBack(calm, calmTarget)
+        engine.lastApplied[stray.windowID] = nil
+        movedBySomeoneElse(stray, strayTarget)
+        engine.fullReconcile()
         check(engine.lastApplied[stray.windowID] == strayTarget,
               "the stray on the first display is laid out again")
         check(engine.repairAttentionRequired,
-              "drift found on one display keeps repair attention although the last display is calm")
+              "drift found on the first display keeps repair attention although the last display is calm")
+        engine.applier.forget(window: stray.windowID)
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func reconcileDriftGateEvidenceRules() {

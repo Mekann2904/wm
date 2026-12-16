@@ -27,9 +27,40 @@ let
   # script or a Nix file there is run by whoever verifies, from the tree (wm-profile.nix names
   # nix-minimal-core.sh, flake.nix names the checks), never compiled: it is no input of the
   # binary, so the verdict's scripts and the flake's checks change no cell.
-  # tools/nix-input-check.py holds it (its stage E).
+  # tools/nix-input-check.py holds it (its stage E). Under tools/ the source holds what the build
+  # and its check phase run and what those read, their tables and the siblings they load, by name.
+  # A tool only a verifier runs from the tree (the cross-reference, the layer matrix, the gates'
+  # own) is no input of the binary: the input check's stage F holds it.
+  toolsOfTheBuild = [
+    "apple-api-dispositions.tsv"
+    "apple-api-private.tsv"
+    "apple-api-sdk.tsv"
+    "apple-api-undeclared.tsv"
+    "apple-api.py"
+    "boot-list.py"
+    "boot-list.tsv"
+    "config-usage.py"
+    "contract-snapshot.py"
+    "layer-baseline.tsv"
+    "layer-gate.py"
+    "layout.py"
+    "machine-gate.py"
+    "nix-input-check.py"
+    "nix-profile-check.py"
+    "nix-settings.py"
+    "plugin-api.py"
+    "plugin-api.tsv"
+    "plugin-list.py"
+    "plugin_manifest.py"
+    "ports.tsv"
+    "readme-tables.py"
+    "target-gate.py"
+    "targets.tsv"
+  ];
   tracked = entry:
-    if entry == "tests" then
+    if entry == "tools" then
+      lib.fileset.unions (map (name: ./. + "/tools/${name}") toolsOfTheBuild)
+    else if entry == "tests" then
       lib.fileset.unions [
         (lib.fileset.fileFilter (file: !junk file && lib.hasSuffix ".swift" file.name) ./tests)
         (lib.fileset.fileFilter (file: !junk file) ./tests/fixture-plugin)

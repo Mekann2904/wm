@@ -25,7 +25,10 @@ the keys of Sources/WmCore/Support/Config.swift and of the PluginSettings
 accessor calls under plugins/, when a link does not resolve, or when a file is
 over its budget: README.md 32768 bytes, docs/development.md 65536 bytes and docs/files.md
 32768 bytes. The three are in the package's source; a document outside it (migration.md) is
-scanned for Sources paths when the tree has it, and has no budget. A budget stops a document from growing without end; it does not make a writer
+scanned for Sources paths when the tree has it, and has no budget. --check also fails when a
+document names on the host a member the host refuses (PluginHost.dispatchFrame, raise,
+parkFrame(for:), detachOwnedWindow, add(pointer:)); docs/migration.md alone may, since it says
+what was removed. A budget stops a document from growing without end; it does not make a writer
 leave out what a reader needs to find a check.
 The tree is this repository's: Sources/, plugins/ and the Swift files directly
 under tests/ (layout.REPO_ROOTS). external/, where the nix build copies the
@@ -262,6 +265,10 @@ def table_keys(text):
 
 # A path a revision is named before (`d68fc88:Sources/…/Ipc.swift`) is that revision's: docs/migration.md names
 # what is gone on purpose, and tools/breaking-changes.py holds each pointer at its revision.
+# The members the host refuses a plugin: the frame boundary wm-build.nix probes, and the pointer
+# profile 835b835 deleted. A document that names one on the host says what is no longer so.
+HOSTLESS = re.compile(r"\b(?:host|PluginHost|PluginHostHandle)\.(?:applyFrame|dispatchFrame|raise|parkFrame\(for:|detachOwnedWindow|add\(pointer)")
+MIGRATION = os.path.join("docs", "migration.md")
 SOURCE_PATH = re.compile(r"(?<![0-9a-f]{7}:)(?<![A-Za-z0-9_./-])(Sources/[A-Za-z0-9_./-]+\.swift)")
 
 
@@ -287,6 +294,13 @@ def source_path_problems(root, name, text):
     return problems
 
 
+def hostless_problems(name, text):
+    """A line that names on the host a member the host refuses. docs/migration.md is the one document that
+    may: it says what was removed, from the sheet tools/breaking-changes.py holds. The others say what is."""
+    return ["%s:%d names %s on the host, which has no such member" % (name, number, found.group(0))
+            for number, line in enumerate(text.split("\n"), 1) for found in HOSTLESS.finditer(line)]
+
+
 def check(root):
     texts = {name: read(os.path.join(root, name)) for name in DOCUMENTS}
     documents = {name: gloss(text) for name, text in texts.items()}
@@ -295,12 +309,16 @@ def check(root):
                     if os.path.relpath(path, root) not in DOCUMENTS)
     named = 0
     paths = []
+    refused = []
     for name in DOCUMENTS + tuple(others):
-        found = source_path_problems(root, name, texts[name] if name in texts else read(os.path.join(root, name)))
-        named += len(SOURCE_PATH.findall(texts[name] if name in texts else read(os.path.join(root, name))))
-        paths += found
-    print("source paths: %d named in %d documents, %d not a file of this tree" % (named, len(DOCUMENTS) + len(others), len(paths)))
-    problems += paths
+        text = texts[name] if name in texts else read(os.path.join(root, name))
+        named += len(SOURCE_PATH.findall(text))
+        paths += source_path_problems(root, name, text)
+        if name != MIGRATION:
+            refused += hostless_problems(name, text)
+    print("source paths: %d named in %d documents, %d not a file of this tree; %d lines name on the host a member it refuses" % (
+        named, len(DOCUMENTS) + len(others), len(paths), len(refused)))
+    problems += paths + refused
     files, missing, stale, repeated, rows = structure(texts[FILES], root)
     problems += rows
     if missing:
@@ -592,6 +610,17 @@ def self_test():
         checks.append(rewrite(DEVELOPMENT, development, development + "See `%s/Gone.swift`.\n" % FIXTURE_CORE))
         write_text(os.path.join(root, DEVELOPMENT), development)
         checks.append(check(root) == 0)
+        checks.append(hostless_problems(DEVELOPMENT, "The engine's `applyFrame`, the `OwnedWindow.applyFrame` a claim answers and `operation.raise`.\n") == [])
+        checks.append([problem.rsplit(" names ", 1)[1] for problem in hostless_problems(
+            DEVELOPMENT, "Through `PluginHost.dispatchFrame`, `host.raise` and `PluginHostHandle.add(pointer:)`.\n")]
+            == ["PluginHost.dispatchFrame on the host, which has no such member", "host.raise on the host, which has no such member",
+                "PluginHostHandle.add(pointer on the host, which has no such member"])
+        write_text(os.path.join(root, MIGRATION), "`PluginHost.applyFrame` wrote any window's frame; `host.add(pointer:)` answered.\n")
+        checks.append(check(root) == 0)
+        checks.append(rewrite(DEVELOPMENT, development, development + "Reached through `PluginHost.dispatchFrame`.\n"))
+        os.remove(os.path.join(root, MIGRATION))
+        write_text(os.path.join(root, DEVELOPMENT), development)
+        checks.append(check(root) == 0)
         if not all(checks):
             print("SELF-TEST FAILED: check(s) %s of %d" % (
                 [index for index, held in enumerate(checks) if not held], len(checks)))
@@ -605,7 +634,7 @@ def self_test():
               "way in its own file, a link that names the other file resolves against that file's headings and "
               "fails with its anchor, a README of exactly 32768 bytes passes and one byte more fails with its "
               "size, and the same for docs/development.md at 65536 and docs/files.md at 32768; a Sources path a document "
-              "names is a file of this tree once the folder under Sources/ is one, another project's is left alone, and one a revision is named before is that revision's" % len(checks))
+              "names is a file of this tree once the folder under Sources/ is one, another project's is left alone, and one a revision is named before is that revision's; a line that names on the host a member the host refuses fails in every document but the migration one" % len(checks))
         return 0
 
 

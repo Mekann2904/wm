@@ -32,6 +32,8 @@ run plugin-api              python3 tools/plugin-api.py --check
 run boot-list               python3 tools/boot-list.py --check
 run window-managers         python3 tools/window-managers.py --check
 run window-managers-selftest python3 tools/window-managers.py --self-test
+run wait-list               python3 tools/wait-list.py --check
+run wait-list-self-test     python3 tools/wait-list.py --self-test
 run layer-gate              python3 tools/layer-gate.py
 run machine-gate            python3 tools/machine-gate.py --check
 run machine-gate-selftest    python3 tools/machine-gate.py --self-test

@@ -160,6 +160,12 @@ extension SelfTest {
             loneCards.frame.minX == 0 && loneCards.frame.maxX <= lone,
             "a popup with sections and no body lays its sections out inside its one column (\(loneCards.frame), width \(lone))"
         )
+        let loneHeading = FixtureItem(60)
+        oneColumn.setBarItems(heading: [loneHeading], body: nil, section: [loneCards])
+        check(
+            loneHeading.isPlaced && loneHeading.frame.minX >= 0 && loneHeading.frame.maxX <= lone,
+            "a popup with sections and no body lays its heading out inside its one column (\(loneHeading.frame), width \(lone))"
+        )
         oneColumn.removeBarItems()
 
         let bodyTitle = PopupTitle(symbol: "square", label: "Body")

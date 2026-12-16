@@ -271,7 +271,7 @@ extension Engine {
             }),
             region: region.contextWillArchive(on: monitor),
             regionWidth: store.monitor(with: monitor).flatMap { regionWidthsByDisplay[$0.display] },
-            ownedWindows: region.regionWindows
+            ownedWindows: region.regionMonitor == monitor ? region.regionWindows : []
         )
     }
 

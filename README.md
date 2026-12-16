@@ -8,7 +8,7 @@
 
 ## Use with nix
 
-The repository root is one profile. `pkgs.callPackage ./wm { … }` returns the package a deployment installs. The flake builds the same profile (`nix build .#default`, `nix flake check`) and a Home Manager module (`darwinHomeManagerModules`). `pkgs.callPackage ./wm/lib.nix { }` returns `mkProfile`, the same call with the checks beside the package:
+The repository root is one profile. `pkgs.callPackage ./wm { … }` returns the package a deployment installs. The flake builds the same profile (`nix build .#default`, `nix flake check`) and a Home Manager module (`darwinHomeManagerModules`). A consumer on an older revision reads [Migrating from `d68fc88`](docs/migration.md) first. `pkgs.callPackage ./wm/lib.nix { }` returns `mkProfile`, the same call with the checks beside the package:
 
 ### Four ways to take it
 

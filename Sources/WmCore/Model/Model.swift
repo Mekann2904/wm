@@ -533,10 +533,9 @@ public enum Model {
 
     public static func reconstruct(_ boxes: [WindowId: Box], _ workAreaX: Double) -> WorkspaceState {
         let items = boxes.sorted { left, right in
-            if abs(left.value.x - right.value.x) > 1.0 {
-                return left.value.x < right.value.x
-            }
-            return left.value.y < right.value.y
+            if left.value.x != right.value.x { return left.value.x < right.value.x }
+            if left.value.y != right.value.y { return left.value.y < right.value.y }
+            return left.key < right.key
         }
 
         var state = WorkspaceState()
@@ -551,6 +550,12 @@ public enum Model {
                 columnWidth = box.width
             }
             state.columns[state.columns.count - 1].append(id)
+        }
+        for index in state.columns.indices {
+            state.columns[index].sort { lhs, rhs in
+                if boxes[lhs]!.y != boxes[rhs]!.y { return boxes[lhs]!.y < boxes[rhs]!.y }
+                return lhs < rhs
+            }
         }
 
         if let first = items.first {

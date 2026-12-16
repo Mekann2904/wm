@@ -114,6 +114,7 @@ public struct SelfTest {
         test.overviewSingleMonitorRules()
         test.overviewSidebarRules()
         test.cornerRadiusResolutionRules()
+        test.windowServerCornerQueryLeaksNothing()
         test.bezierPort()
         test.configParsing()
         test.configParsesCommaBearingRemoteAgentHost()

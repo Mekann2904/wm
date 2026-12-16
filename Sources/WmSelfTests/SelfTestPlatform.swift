@@ -1001,6 +1001,17 @@ extension SelfTest {
         )
     }
 
+    mutating func windowServerCornerQueryLeaksNothing() {
+        let ids = (AXKernel.windowList() ?? []).map(\.id)
+        guard let id = ids.first(where: { AXKernel.windowCornerRadius($0) != nil }) else { return }
+        let before = Footprint.now()
+        for _ in 0..<20_000 {
+            AXKernel.windowCornerRadius(id)
+        }
+        let growth = Int64(Footprint.now()) - Int64(before)
+        check(growth < 2_000_000, "20000 corner queries grow the footprint by \(growth) bytes")
+    }
+
     mutating func workspaceStoreNavigation() {
         let monitors = [
             MonitorInfo(id: 7, workArea: Box(x: 0, y: 0, width: 1000, height: 800), frame: Box(x: 0, y: 0, width: 1000, height: 800)),

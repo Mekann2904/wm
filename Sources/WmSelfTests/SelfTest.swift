@@ -132,6 +132,7 @@ public struct SelfTest {
         test.monitorWorkAreaBarReservation()
         test.barDisplayPolicy()
         test.stateSnapshotRoundTrip()
+        test.aStateFileThatPlacesAWindowTwiceIsRefusedBeforeItIsReadIntoTables()
         test.persistedLayoutMetadataMustIndexRealColumns()
         test.persistedPageGroupBoundMustNotOverflow()
         test.legacyMigrationRejections()

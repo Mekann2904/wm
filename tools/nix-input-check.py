@@ -7,8 +7,9 @@ and the Finder left their files beside the sources (B), from a Git pin of HEAD (
 and with one Swift file changed (D). A, B and C must agree; D must differ. The
 files the check writes are removed before it returns, also when an evaluation
 fails. It refuses a tree with uncommitted or untracked files: there the pin and
-the checkout are not the same content. A shell script added under tests/ (E) gives the
-same derivation: the build runs no script of tests/ from its source.
+the checkout are not the same content. Files added under tests/ that are neither Swift
+nor the fixture plugin, a script and a Nix file (E), give the same derivation: the build
+reads nothing else under tests/ from its source.
 
     python3 tools/nix-input-check.py
     python3 tools/nix-input-check.py --self-test
@@ -29,7 +30,7 @@ PROBE = "Sources/WmCore/Model/Geometry.swift"
 MARKER = "// nix-input-check: a product file that differs\n"
 JUNK = ["tools/__pycache__/layout.cpython-313.pyc", "Sources/.DS_Store", "tests/nix-input-check~",
         "plugins/nix-input-check.swift.swp"]
-SCRIPT = "tests/nix-input-check.sh"
+UNREAD = ["tests/nix-input-check.sh", "tests/nix-input-check.nix"]
 EXPRESSION = (
     'tree: let product = (import <nixpkgs> {}).callPackage (tree + "/wm-build.nix") { }; in\n'
     '{ src = toString product.src; drv = product.drvPath; }')
@@ -81,7 +82,7 @@ def verdict(a, b, c, d, e):
     if a == d:
         problems.append("D equals A: a changed Swift file gives the same derivation %s" % a["drv"])
     if a != e:
-        problems.append("E differs from A: a shell script under tests/ is no input of the binary: %s against %s" % (e, a))
+        problems.append("E differs from A: a file under tests/ that is neither Swift nor the fixture plugin is no input of the binary: %s against %s" % (e, a))
     return problems
 
 
@@ -117,6 +118,7 @@ def run(root=PACKAGE, evaluate=evaluate, report=print):
         root, head(root), EXPRESSION)
     results = {}
     created = []
+    unread = []
     try:
         results["A"] = evaluate(on_tree(root))
         created = write_junk(root)
@@ -130,11 +132,11 @@ def run(root=PACKAGE, evaluate=evaluate, report=print):
         code, output = git(root, "checkout", "--", PROBE)
         if code != 0:
             raise RuntimeError("%s could not be restored: %s" % (PROBE, output.strip()))
-        script = write_junk(root, [SCRIPT])
+        unread = write_junk(root, UNREAD)
         results["E"] = evaluate(on_tree(root))
     finally:
         remove_junk(root, created)
-        remove_junk(root, [os.path.join(root, SCRIPT)])
+        remove_junk(root, unread)
         code, output = git(root, "checkout", "--", PROBE)
         if code != 0:
             problems.append("%s could not be restored: %s" % (PROBE, output.strip()))
@@ -164,7 +166,7 @@ def self_test():
         def fake_evaluate(expression):
             root = scratch
             calls.append(("fetchGit" in expression, MARKER in open(os.path.join(root, PROBE), encoding="utf-8").read(),
-                          os.path.exists(os.path.join(root, JUNK[1])), os.path.exists(os.path.join(root, SCRIPT))))
+                          os.path.exists(os.path.join(root, JUNK[1])), any(os.path.exists(os.path.join(root, u)) for u in UNREAD)))
             if MARKER in open(os.path.join(root, PROBE), encoding="utf-8").read():
                 return dict(other)
             return dict(same)
@@ -178,7 +180,7 @@ def self_test():
                                      (False, True, False, False), (False, False, False, True)]
                        and MARKER not in open(os.path.join(scratch, PROBE), encoding="utf-8").read()
                        and not os.path.exists(os.path.join(scratch, JUNK[1]))
-                       and not os.path.exists(os.path.join(scratch, SCRIPT))
+                       and not any(os.path.exists(os.path.join(scratch, u)) for u in UNREAD)
                        and os.path.exists(os.path.join(scratch, JUNK[0])) and tree_problems(scratch) == []))
         with open(os.path.join(scratch, "README.md"), "a", encoding="utf-8") as readme:
             readme.write("uncommitted\n")
@@ -236,7 +238,7 @@ def main():
     for problem in problems:
         print("input FAIL: %s" % problem)
     if not problems:
-        print("input PASS: the checkout, the checkout after Python ran and the Git pin of HEAD are one input; a changed Swift file gives another, a shell script under tests/ the same")
+        print("input PASS: the checkout, the checkout after Python ran and the Git pin of HEAD are one input; a changed Swift file gives another, a script and a Nix file under tests/ the same")
     return 1 if problems else 0
 
 

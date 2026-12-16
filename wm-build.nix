@@ -23,12 +23,19 @@ let
     file.name == "__pycache__" || file.name == ".DS_Store"
     || lib.hasSuffix ".pyc" file.name || lib.hasSuffix ".pyo" file.name
     || lib.hasSuffix ".swp" file.name || lib.hasSuffix "~" file.name;
-  # A shell script under tests/ is run by whoever verifies, from the tree (wm-profile.nix names
-  # nix-minimal-core.sh), never compiled: it is no input of the binary, so the verdict's scripts
-  # change no cell. tools/nix-input-check.py holds it (its stage E).
+  # Under tests/ the build and its check phase read Swift files and the fixture plugin alone. A
+  # script or a Nix file there is run by whoever verifies, from the tree (wm-profile.nix names
+  # nix-minimal-core.sh, flake.nix names the checks), never compiled: it is no input of the
+  # binary, so the verdict's scripts and the flake's checks change no cell.
+  # tools/nix-input-check.py holds it (its stage E).
   tracked = entry:
-    lib.fileset.fileFilter (file: !junk file && !(entry == "tests" && lib.hasSuffix ".sh" file.name))
-      (./. + "/${entry}");
+    if entry == "tests" then
+      lib.fileset.unions [
+        (lib.fileset.fileFilter (file: !junk file && lib.hasSuffix ".swift" file.name) ./tests)
+        (lib.fileset.fileFilter (file: !junk file) ./tests/fixture-plugin)
+      ]
+    else
+      lib.fileset.fileFilter (file: !junk file) (./. + "/${entry}");
 in
 stdenv.mkDerivation (finalAttrs: {
   pname = "wm";

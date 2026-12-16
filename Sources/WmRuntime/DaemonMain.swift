@@ -30,7 +30,7 @@ package enum DaemonMain {
         app.delegate = delegate
 
         var retainedSignalSources: [DispatchSourceSignal] = []
-        for sig in [SIGTERM, SIGHUP] {
+        for sig in [SIGTERM, SIGHUP, SIGINT] {
             signal(sig, SIG_IGN)
             let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
             source.setEventHandler {
@@ -221,27 +221,39 @@ package final class DaemonDelegate: NSObject, NSApplicationDelegate {
 
     private func handle(_ request: Ipc.Request, respond: @escaping (Ipc.Response) -> Void) {
         DispatchQueue.main.async { [weak self] in
-            guard let self, !self.shuttingDown else { return respond(.failure("daemon stopping")) }
+            guard let self, !self.shuttingDown else { return Self.deliver(.failure("daemon stopping"), to: respond) }
             if let command = self.commands.command(named: request.command),
                let answersLater = command.spec.answersLater {
                 guard let plugin = self.plugins.first(where: { $0.name == command.owner }) else {
-                    return respond(.failure("\(request.command): no plugin owns this command"))
+                    return Self.deliver(.failure("\(request.command): no plugin owns this command"), to: respond)
                 }
                 answersLater(plugin.plugin, request.args) { response in
-                    guard !plugin.host.isResigned else { return respond(.failure("\(request.command): plugin stopped")) }
-                    respond(response)
+                    guard !plugin.host.isResigned else {
+                        return Self.deliver(.failure("\(request.command): plugin stopped"), to: respond)
+                    }
+                    Self.deliver(response, to: respond)
                 }
                 return
             }
             let response = self.perform(request)
             if request.command == "prepare-restart", self.handoverRequested {
                 self.shutDown(handover: true) {
-                    respond(response)
-                    exit(0)
+                    Self.deliver(response, to: respond) { exit(0) }
                 }
             } else {
-                respond(response)
+                Self.deliver(response, to: respond)
             }
+        }
+    }
+
+    /// A reply leaves from a utility queue. A client that reads late holds the socket for the
+    /// send timeout per buffer, and the main thread runs the event tap and every glide.
+    private static func deliver(
+        _ response: Ipc.Response, to respond: @escaping (Ipc.Response) -> Void, then after: @escaping () -> Void = {}
+    ) {
+        DispatchQueue.global(qos: .utility).async {
+            respond(response)
+            after()
         }
     }
 

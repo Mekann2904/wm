@@ -98,7 +98,7 @@ extension SelfTest {
             config: config,
             clock: clock, uptime: uptime, deadlines: deadlines
         )
-        platform.listKnownWindows(of: engine, through: windowList)
+        platform.listKnownWindows(through: windowList)
         if config.animationDurationMs > 0 {
             engine.transitionExtension = ScriptedTransitions()
         }
@@ -119,7 +119,7 @@ extension SelfTest {
                 platform: platform, writer: ScriptedWriter(), pictures: ScriptedPictures(),
                 watch: ScriptedWatch()),
             monitors: platform.monitorList)
-        platform.listKnownWindows(of: delegate.engine, through: fixtureWindowList)
+        platform.listKnownWindows(through: fixtureWindowList)
         return delegate
     }
 

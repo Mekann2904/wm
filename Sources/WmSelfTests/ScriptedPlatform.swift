@@ -24,6 +24,7 @@ package final class ScriptedPlatform {
     package var systemPicker: (pid_t) -> Bool = { _ in false }
     /// The listing the scan reads; nil when the window server does not answer.
     package var windows: () -> [CGWindowSnapshot]? = { nil }
+    package var knownWindows: ((Set<WindowId>) -> [CGWindowSnapshot]?)?
     /// A scan's whole answer when a test writes it; nil lets the scan list through `windows`. No
     /// application is asked either way: a fixture world's applications have no elements.
     package var readScan: ((Set<WindowId>, Set<WindowId>) -> CatalogScan)?
@@ -58,11 +59,11 @@ package final class ScriptedPlatform {
 
     package init() {}
 
-    /// Lists through `list` the windows `engine` holds at the read, as a fixture world does.
-    package func listKnownWindows(
-        of engine: Engine, through list: @escaping (Set<WindowId>) -> [CGWindowSnapshot]?
-    ) {
-        windows = { [weak engine] in list(Set(engine?.catalog.records.keys ?? [:].keys)) }
+    /// Lists through `list` the windows the scan is told the engine holds, as a fixture world
+    /// does. The scan hands that set in, taken on the caller's thread, so nothing of the engine
+    /// is read on the scan queue.
+    package func listKnownWindows(through list: @escaping (Set<WindowId>) -> [CGWindowSnapshot]?) {
+        knownWindows = list
     }
 }
 
@@ -82,7 +83,8 @@ extension ScriptedPlatform: PlatformPort {
     package func scanWindows(known: Set<WindowId>, frames: [WindowId: Box], floating: Set<WindowId>) -> CatalogScan {
         if let readScan { return readScan(known, floating) }
         let observedAt = CFAbsoluteTimeGetCurrent()
-        guard let list = windows() else { return CatalogScan(knownAtScanStart: known, observedAt: observedAt) }
+        guard let list = knownWindows?(known) ?? windows()
+        else { return CatalogScan(knownAtScanStart: known, observedAt: observedAt) }
         return WindowScan.listing(
             list, known: known, frames: frames, remembered: [:], observedAt: observedAt).scan
     }

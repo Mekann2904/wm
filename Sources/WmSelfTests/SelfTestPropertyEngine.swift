@@ -275,7 +275,7 @@ enum EngineRun {
                 platform: platform, writer: ScriptedWriter(), pictures: ScriptedPictures(),
                 watch: ScriptedWatch()),
             config: config, clock: { 1_000 })
-        platform.listKnownWindows(of: engine) { world.windowList(known: $0) }
+        platform.listKnownWindows { world.windowList(known: $0) }
         engine.stateWriter = StateWriter { _ in true }
         SelfTest.scriptedPlatform(of: engine).title = { _ in nil }
         SelfTest.scriptedPlatform(of: engine).nativeFullscreen = { _ in false }
@@ -405,7 +405,7 @@ extension SelfTest {
         engine.catalog.register(record)
         let platform = ScriptedPlatform()
         var handed: [Set<WindowId>] = []
-        platform.listKnownWindows(of: engine) { known in
+        platform.listKnownWindows { known in
             handed.append(known)
             return nil
         }

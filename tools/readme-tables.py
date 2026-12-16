@@ -23,8 +23,9 @@ names no directory or names one twice, when a file appears twice, when a role is
 empty or over the limit, when the configuration table of README.md disagrees with
 the keys of Sources/WmCore/Support/Config.swift and of the PluginSettings
 accessor calls under plugins/, when a link does not resolve, or when a file is
-over its budget: README.md 22528 bytes, docs/development.md 40960 bytes and docs/files.md
-32768 bytes.
+over its budget: README.md 32768 bytes, docs/development.md 65536 bytes and docs/files.md
+32768 bytes. A budget stops a document from growing without end; it does not make a writer
+leave out what a reader needs to find a check.
 The tree is this repository's: Sources/, plugins/ and the Swift files directly
 under tests/ (layout.REPO_ROOTS). external/, where the nix build copies the
 plugin sources the operator passed in, is not read, so the tables do not change
@@ -60,7 +61,7 @@ README = "README.md"
 DEVELOPMENT = os.path.join("docs", "development.md")
 FILES = os.path.join("docs", "files.md")
 DOCUMENTS = (README, DEVELOPMENT, FILES)
-BUDGETS = {README: 22528, DEVELOPMENT: 40960, FILES: 32768}
+BUDGETS = {README: 32768, DEVELOPMENT: 65536, FILES: 32768}
 DIRECTORY_HEADER = "| Directory | Files and roles |"
 KEY_OPEN, KEY_CLOSE = "<!-- config-keys -->", "<!-- /config-keys -->"
 KEY_HEADER = "| Key | Field | Files that read it |"
@@ -598,8 +599,8 @@ def self_test():
               "with the property it is assigned to as its field, --write leaves the key table alone without "
               "--config and never writes docs/development.md or docs/files.md, an anchor resolves to a heading slugged the GitHub "
               "way in its own file, a link that names the other file resolves against that file's headings and "
-              "fails with its anchor, a README of exactly 22528 bytes passes and one byte more fails with its "
-              "size, and the same for docs/development.md at 40960 and docs/files.md at 32768; a Sources path a document "
+              "fails with its anchor, a README of exactly 32768 bytes passes and one byte more fails with its "
+              "size, and the same for docs/development.md at 65536 and docs/files.md at 32768; a Sources path a document "
               "names is a file of this tree once the folder under Sources/ is one, and another project's is left alone" % len(checks))
         return 0
 

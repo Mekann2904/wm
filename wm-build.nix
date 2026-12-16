@@ -23,7 +23,12 @@ let
     file.name == "__pycache__" || file.name == ".DS_Store"
     || lib.hasSuffix ".pyc" file.name || lib.hasSuffix ".pyo" file.name
     || lib.hasSuffix ".swp" file.name || lib.hasSuffix "~" file.name;
-  tracked = entry: lib.fileset.fileFilter (file: !junk file) (./. + "/${entry}");
+  # A shell script under tests/ is run by whoever verifies, from the tree (wm-profile.nix names
+  # nix-minimal-core.sh), never compiled: it is no input of the binary, so the verdict's scripts
+  # change no cell. tools/nix-input-check.py holds it (its stage E).
+  tracked = entry:
+    lib.fileset.fileFilter (file: !junk file && !(entry == "tests" && lib.hasSuffix ".sh" file.name))
+      (./. + "/${entry}");
 in
 stdenv.mkDerivation (finalAttrs: {
   pname = "wm";

@@ -67,9 +67,11 @@ skip() {  # skip CLASS NAME WHY
 }
 class_of() {  # the classes of a check flake.nix declares; a check with no class fails the verdict
   case "$1" in
-    matrix|deployment) echo "compile runtime" ;;
+    matrix|deployment|cells) echo "compile runtime" ;;
     homeManager) echo "schema runtime" ;;
-    activation) echo "runtime" ;;
+    activation|contract) echo "runtime" ;;
+    asset) echo "schema" ;;
+    spec) echo "model" ;;
     *) echo "" ;;
   esac
 }

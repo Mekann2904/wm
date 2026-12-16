@@ -1,8 +1,11 @@
 # TLA+ models
 
 Model-checked from the repository root with
-`nix-shell --run 'cd spec && tlc -config <cfg> -deadlock <Module>.tla'`. The `shell.nix` there
+`nix-shell --run 'cd spec && tlc -config <cfg> -deadlock <Module>.tla'`: the repository's `shell.nix`
 supplies `tlc` from nixpkgs `tlaplus` (TLC 2.19, its own JDK), so the host needs no Java.
+The flake's `spec` check runs every configuration below on every revision, on any system
+(`tests/nix-spec.nix`): a `-fix` configuration ends with no error, a `-bug` configuration violates
+the property named under it.
 
 ## Ring.tla
 
@@ -230,8 +233,8 @@ Run matrix:
   `store.install` reinstalls any positive-unique id list — the ghost
   survives daemon restarts via state.json.
 - `store-fix.cfg` (all FIX_* TRUE, the shipped code since the
-  fix landed in the Swift sources): 794,084 states generated, 16,343
-  distinct, no error, all four invariants hold. The repairs, each
+  fix landed in the Swift sources): 806,724 states generated (TLC 2.19),
+  16,343 distinct, no error, all four invariants hold. The repairs, each
   named by its constant:
   - `FIX_PruneOnEmpty` — the emptying sites (overview drop,
     move-without-follow and follow-onto-active, window close, the

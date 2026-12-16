@@ -4,8 +4,9 @@
 # Every feature that moved out of the core is probed the same way in all three
 # outputs: its symbols are absent from the plugin-free binary and present in the
 # default one, the commands it took with it are refused by the plugin-free binary
-# and listed once by the default one, and no shipped binary carries the self-test
-# module. `nix-build` is needed unless the three outputs are given.
+# when it is given one (exit 2 and `unknown command: <command>`), absent from its
+# usage and listed once by the default one, and no shipped binary carries the
+# self-test module. `nix-build` is needed unless the three outputs are given.
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -63,6 +64,13 @@ while IFS=$'\t' read -r name symbols command; do
         missing=1
       fi
     done
+    status=0
+    mkdir -p "$scratch/home"
+    CFFIXED_USER_HOME="$scratch/home" "$bare/bin/$program" "$command" > "$scratch/bare-$command.answer" 2>&1 || status=$?
+    if (( status != 2 )) || ! grep -qF "unknown command: $command" "$scratch/bare-$command.answer"; then
+      echo "the plugin-free binary given $command exits $status; expected 2 with 'unknown command: $command'" >&2
+      missing=1
+    fi
     count=$(grep -cE "^\s*$command(\s|$)" "$scratch/full.usage" || true)
     if (( count != 1 )); then
       echo "the default binary lists $command $count times, expected once" >&2
@@ -110,5 +118,5 @@ if (( ${#moved[@]} > 1 )); then
   last=${moved[-1]}
   listed="${listed%, "$last"} and $last"
 fi
-echo "minimal core matrix: PASS ($feature_count features out of the plugin-free binary and into the default one; $listed refused by the plugin-free binary and listed once by the default one; the external plugin listed only by its build; the bar program listed only with a plugin; no shipped binary carries the self-test module;$sizes B)"
+echo "minimal core matrix: PASS ($feature_count features out of the plugin-free binary and into the default one; $listed refused by the plugin-free binary with exit 2 and listed once by the default one; the external plugin listed only by its build; the bar program listed only with a plugin; no shipped binary carries the self-test module;$sizes B)"
 exit 0

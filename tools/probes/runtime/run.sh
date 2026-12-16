@@ -18,6 +18,9 @@ for mode in writer taker; do
   echo "R1  ./probe-r1-freopen work/r1.log 2000 $mode"
   "$out/probe-r1-freopen" "$out/work/r1.log" 2000 "$mode"
   status $?
+  echo "R1  ./probe-r1-freopen work/r1.log 2000 $mode -fixed   (the daemon's cap since ftruncate replaced freopen)"
+  "$out/probe-r1-freopen" "$out/work/r1.log" 2000 "$mode" -fixed
+  status $?
 done
 echo "R1  ./probe-r1-exception work/r1-exc.log 3000"
 "$out/probe-r1-exception" "$out/work/r1-exc.log" 3000

@@ -65,8 +65,8 @@ static const char *kind_of_descriptor2(const char *path) {
 }
 
 int main(int argc, char **argv) {
-    if (argc != 4) {
-        fprintf(stdout, "usage: probe-r1-freopen PATH ROUNDS writer|taker|both\n");
+    if (argc != 4 && argc != 5) {
+        fprintf(stdout, "usage: probe-r1-freopen PATH ROUNDS writer|taker|both [-fixed]\n");
         return 2;
     }
     const char *path = argv[1];
@@ -75,7 +75,9 @@ int main(int argc, char **argv) {
     int use_writer = strcmp(argv[3], "writer") == 0 || strcmp(argv[3], "both") == 0;
     int use_taker = strcmp(argv[3], "taker") == 0 || strcmp(argv[3], "both") == 0;
     if (!use_writer && !use_taker) return 2;
-    if (!freopen(path, "w", stderr)) {
+    int fixed = argc == 5 && strcmp(argv[4], "-fixed") == 0;
+    if (argc == 5 && !fixed) return 2;
+    if (!freopen(path, fixed ? "a" : "w", stderr)) {
         perror("freopen");
         return 1;
     }
@@ -83,7 +85,12 @@ int main(int argc, char **argv) {
     if (use_writer) pthread_create(&writer, NULL, stderr_writer, NULL);
     if (use_taker) pthread_create(&taker, NULL, fd_taker, NULL);
     for (int index = 0; index < rounds; index++) {
-        if (!freopen(path, "w", stderr)) {
+        if (fixed) {
+            if (ftruncate(2, 0) != 0) {
+                perror("ftruncate");
+                return 1;
+            }
+        } else if (!freopen(path, "w", stderr)) {
             perror("freopen");
             return 1;
         }
@@ -110,8 +117,9 @@ int main(int argc, char **argv) {
     fprintf(stdout, "mode=%s rounds=%d write(2) ok=%ld ebadf=%ld other=%ld sockets taken=%ld\n",
         argv[3], rounds, atomic_load(&writes_ok), atomic_load(&writes_ebadf),
         atomic_load(&writes_other), atomic_load(&sockets_taken));
-    fprintf(stdout, "right after each freopen returned: stderr on another number in %ld rounds; "
+    fprintf(stdout, "right after each %s returned: stderr on another number in %ld rounds; "
         "descriptor 2 was the log in %ld, closed in %ld, the other thread's socket in %ld, something else in %ld\n",
+        fixed ? "ftruncate" : "freopen",
         atomic_load(&rounds_stream_moved), atomic_load(&rounds_fd2_log),
         atomic_load(&rounds_fd2_closed), atomic_load(&rounds_fd2_socket),
         atomic_load(&rounds_fd2_other));

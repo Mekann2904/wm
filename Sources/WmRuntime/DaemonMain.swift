@@ -447,24 +447,25 @@ private func redirectStderrToFile() {
     try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
     let path = directory + "/daemon.log"
     let cap = 4 << 20
-    let mode: String
+    freopen(path, "a", stderr)
+    truncateStderrLog(at: path, cap: cap)
+}
+
+/// The cap empties the log in place. freopen closed descriptor 2 for a moment, and a write in
+/// that moment raised a bad-descriptor exception the process cannot catch, while a descriptor
+/// taken by another thread in it moved stderr for good. Descriptor 2 stays append-only, so the
+/// next line starts at the beginning of the emptied file.
+private func truncateStderrLog(at path: String, cap: Int) {
     if let size = try? FileManager.default.attributesOfItem(atPath: path)[.size] as? Int, size >= cap {
-        mode = "w"
-    } else {
-        mode = "a"
+        _ = ftruncate(STDERR_FILENO, 0)
     }
-    freopen(path, mode, stderr)
 }
 
 private func startDaemonLogCapWatch() {
     let path = NSHomeDirectory() + "/Library/Application Support/mac-overflow-overview/daemon.log"
     let cap = 4 << 20
     let timer = Timer(timeInterval: 60, repeats: true) { _ in
-        if let size = try? FileManager.default.attributesOfItem(atPath: path)[.size] as? Int,
-            size >= cap
-        {
-            freopen(path, "w", stderr)
-        }
+        truncateStderrLog(at: path, cap: cap)
     }
     RunLoop.main.add(timer, forMode: .common)
 }

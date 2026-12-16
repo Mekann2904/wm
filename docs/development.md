@@ -88,7 +88,7 @@ The phase then probes the gates: a constant with no disposition, a `Model/` file
 | Step | Class | What it holds |
 |---|---|---|
 | `tests/gates.sh` | structure | the twenty-one gates above that need no build |
-| `tools/nix-input-check.py` | schema | the source input and the product derivation are one on the checkout, after Python ran, and on a Git pin of HEAD; one changed Swift file gives another derivation, and a script or a Nix file added under `tests/` the same: under `tests/` the build reads Swift files and the fixture plugin alone |
+| `tools/nix-input-check.py` | schema | the source input and the product derivation are one on the checkout, after Python ran, and on a Git pin of HEAD; one changed Swift file gives another derivation, and a script or a Nix file added under `tests/` the same: under `tests/` the build reads Swift files and the fixture plugin alone, and under `tools/` the tools of the build and what they read (`toolsOfTheBuild` in `wm-build.nix`) |
 | `tools/nix-profile-check.py` | schema | the 40 rules and the 28 refusals of the Nix entries |
 | `tools/config-render-check.py` | schema | the renderer's fixture is the committed literal, and each refusal names its key path |
 | `tools/xref.py`, then `tools/layer-matrix.py` | structure | the cross-reference once per revision, cached under `~/.cache/wm/verdict/xref/` by the trees it reads (`Sources`, `plugins`, `tests`, `Package.swift`) and by its two tools, then the layer matrix over it; skipped without `sourcekit-lsp` |

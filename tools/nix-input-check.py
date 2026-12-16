@@ -9,7 +9,8 @@ files the check writes are removed before it returns, also when an evaluation
 fails. It refuses a tree with uncommitted or untracked files: there the pin and
 the checkout are not the same content. Files added under tests/ that are neither Swift
 nor the fixture plugin, a script and a Nix file (E), give the same derivation: the build
-reads nothing else under tests/ from its source.
+reads nothing else under tests/ from its source. A tool under tools/ that the build does not
+read (F) gives the same derivation too: the source holds the tools of the build by name.
 
     python3 tools/nix-input-check.py
     python3 tools/nix-input-check.py --self-test
@@ -30,7 +31,9 @@ PROBE = "Sources/WmCore/Model/Geometry.swift"
 MARKER = "// nix-input-check: a product file that differs\n"
 JUNK = ["tools/__pycache__/layout.cpython-313.pyc", "Sources/.DS_Store", "tests/nix-input-check~",
         "plugins/nix-input-check.swift.swp"]
-UNREAD = ["tests/nix-input-check.sh", "tests/nix-input-check.nix"]
+TESTS_UNREAD = ["tests/nix-input-check.sh", "tests/nix-input-check.nix"]
+TOOLS_UNREAD = ["tools/nix-input-check.py"]
+UNREAD = TESTS_UNREAD + TOOLS_UNREAD
 EXPRESSION = (
     'tree: let product = (import <nixpkgs> {}).callPackage (tree + "/wm-build.nix") { }; in\n'
     '{ src = toString product.src; drv = product.drvPath; }')
@@ -73,7 +76,7 @@ def head(root):
     return output.strip()
 
 
-def verdict(a, b, c, d, e):
+def verdict(a, b, c, d, e, f):
     problems = []
     if a != b:
         problems.append("B differs from A: %s against %s" % (b, a))
@@ -83,6 +86,8 @@ def verdict(a, b, c, d, e):
         problems.append("D equals A: a changed Swift file gives the same derivation %s" % a["drv"])
     if a != e:
         problems.append("E differs from A: a file under tests/ that is neither Swift nor the fixture plugin is no input of the binary: %s against %s" % (e, a))
+    if a != f:
+        problems.append("F differs from A: a tool under tools/ that the build does not read is no input of the binary: %s against %s" % (f, a))
     return problems
 
 
@@ -132,26 +137,29 @@ def run(root=PACKAGE, evaluate=evaluate, report=print):
         code, output = git(root, "checkout", "--", PROBE)
         if code != 0:
             raise RuntimeError("%s could not be restored: %s" % (PROBE, output.strip()))
-        unread = write_junk(root, UNREAD)
+        unread = write_junk(root, TESTS_UNREAD)
         results["E"] = evaluate(on_tree(root))
+        remove_junk(root, unread)
+        unread = write_junk(root, TOOLS_UNREAD)
+        results["F"] = evaluate(on_tree(root))
     finally:
         remove_junk(root, created)
         remove_junk(root, unread)
         code, output = git(root, "checkout", "--", PROBE)
         if code != 0:
             problems.append("%s could not be restored: %s" % (PROBE, output.strip()))
-    for stage in "ABCDE":
+    for stage in "ABCDEF":
         report("input %s: src=%s drv=%s" % (stage, results[stage]["src"], results[stage]["drv"]))
-    return problems + verdict(results["A"], results["B"], results["C"], results["D"], results["E"])
+    return problems + verdict(results["A"], results["B"], results["C"], results["D"], results["E"], results["F"])
 
 
 def self_test():
     checks = []
     same = {"src": "/nix/store/aaaa-source", "drv": "/nix/store/1111-wm.drv"}
     other = {"src": "/nix/store/bbbb-source", "drv": "/nix/store/2222-wm.drv"}
-    checks.append(("equal A, B, C, E and another D pass", verdict(same, same, same, other, same) == []))
-    checks.append(("B, C, D and E each name their stage",
-                   [problem[0] for problem in verdict(same, other, other, same, other)] == ["B", "C", "D", "E"]))
+    checks.append(("equal A, B, C, E, F and another D pass", verdict(same, same, same, other, same, same) == []))
+    checks.append(("B, C, D, E and F each name their stage",
+                   [problem[0] for problem in verdict(same, other, other, same, other, other)] == ["B", "C", "D", "E", "F"]))
     with __import__("tempfile").TemporaryDirectory() as scratch:
         # A small package: the files the check reads and writes, nothing of this build's
         # directory, which carries what the build left beside the sources.
@@ -166,7 +174,8 @@ def self_test():
         def fake_evaluate(expression):
             root = scratch
             calls.append(("fetchGit" in expression, MARKER in open(os.path.join(root, PROBE), encoding="utf-8").read(),
-                          os.path.exists(os.path.join(root, JUNK[1])), any(os.path.exists(os.path.join(root, u)) for u in UNREAD)))
+                          os.path.exists(os.path.join(root, JUNK[1])), any(os.path.exists(os.path.join(root, u)) for u in TESTS_UNREAD),
+                          any(os.path.exists(os.path.join(root, u)) for u in TOOLS_UNREAD)))
             if MARKER in open(os.path.join(root, PROBE), encoding="utf-8").read():
                 return dict(other)
             return dict(same)
@@ -174,10 +183,10 @@ def self_test():
         git(scratch, "init", "-q")
         git(scratch, "add", "-A")
         git(scratch, "-c", "user.email=check@example.invalid", "-c", "user.name=check", "commit", "-q", "-m", "fixture")
-        checks.append(("a clean tree passes, B sees the junk, D the changed file, E the script, all are gone after, and a cache that stood stays",
+        checks.append(("a clean tree passes, B sees the junk, D the changed file, E the script, F the tool, all are gone after, and a cache that stood stays",
                        run(scratch, fake_evaluate, lambda line: None) == []
-                       and calls == [(False, False, False, False), (False, False, True, False), (True, False, False, False),
-                                     (False, True, False, False), (False, False, False, True)]
+                       and calls == [(False, False, False, False, False), (False, False, True, False, False), (True, False, False, False, False),
+                                     (False, True, False, False, False), (False, False, False, True, False), (False, False, False, False, True)]
                        and MARKER not in open(os.path.join(scratch, PROBE), encoding="utf-8").read()
                        and not os.path.exists(os.path.join(scratch, JUNK[1]))
                        and not any(os.path.exists(os.path.join(scratch, u)) for u in UNREAD)
@@ -186,12 +195,12 @@ def self_test():
             readme.write("uncommitted\n")
         checks.append(("an uncommitted file stops the check before any evaluation",
                        run(scratch, fake_evaluate) == ["the tree has uncommitted changes: M README.md"]
-                       and len(calls) == 5))
+                       and len(calls) == 6))
         git(scratch, "checkout", "--", "README.md")
         open(os.path.join(scratch, "tools", "stray.txt"), "w").close()
         checks.append(("an untracked file stops the check before any evaluation",
                        run(scratch, fake_evaluate, lambda line: None)
-                       == ["the tree has untracked files: tools/stray.txt"] and len(calls) == 5))
+                       == ["the tree has untracked files: tools/stray.txt"] and len(calls) == 6))
         git(scratch, "add", "tools/stray.txt")
         with open(os.path.join(scratch, "tools", "stray.txt"), "a", encoding="utf-8") as stray:
             stray.write("x")
@@ -238,7 +247,7 @@ def main():
     for problem in problems:
         print("input FAIL: %s" % problem)
     if not problems:
-        print("input PASS: the checkout, the checkout after Python ran and the Git pin of HEAD are one input; a changed Swift file gives another, a script and a Nix file under tests/ the same")
+        print("input PASS: the checkout, the checkout after Python ran and the Git pin of HEAD are one input; a changed Swift file gives another, a script and a Nix file under tests/ and a tool the build does not read the same")
     return 1 if problems else 0
 
 

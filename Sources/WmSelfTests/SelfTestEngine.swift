@@ -1014,6 +1014,56 @@ extension SelfTest {
         )
     }
 
+    mutating func aWindowClosedDuringAResizeStaysClosedWhenTheGestureEnds() {
+        let monitor = MonitorInfo(
+            id: 1,
+            workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+            frame: Box(x: 0, y: 0, width: 1000, height: 800)
+        )
+        var config = Config()
+        config.innerGap = 5
+        config.outerGap = 10
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        let resized = WindowId(1)
+        let closed = WindowId(2)
+        for id in [resized, closed] {
+            engine.catalog.register(
+                WindowRecord(
+                    windowID: id,
+                    pid: 111,
+                    ownerName: "kitty",
+                    title: "",
+                    classification: .tiled,
+                    frame: Box()
+                )
+            )
+        }
+        let workspace = engine.store.workspaces(for: monitor.id)[0]
+        workspace.state = WorkspaceState(columns: [[resized], [closed]], focused: resized)
+        engine.relayout(monitor: monitor, animated: false)
+
+        engine.changes.beginResize(resized)
+        check(engine.changes.hasActiveDrags, "resize-close fixture: the gesture is armed")
+        engine.tell(.windowGone(closed))
+        check(engine.store.tiledLocation(of: closed) == nil,
+              "resize-close fixture: the closed window leaves the columns")
+        let opened = WindowId(3)
+        engine.windowCreated(
+            opened,
+            draft: NewWindowDraft(
+                windowID: opened, pid: 111, ownerName: "kitty", title: "opened mid-resize", classification: .tiled,
+                frame: Box(x: 40, y: 60, width: 300, height: 300)
+            )
+        )
+        check(engine.store.tiledLocation(of: opened) != nil,
+              "resize-close fixture: the opened window joins the columns")
+        engine.changes.cancelContext(on: monitor.id)
+        check(engine.store.tiledLocation(of: closed) == nil,
+              "a window closed during a resize is not written back into the layout when the gesture ends (columns \(engine.store.workspaces(for: monitor.id)[0].state.columns))")
+        check(engine.store.tiledLocation(of: opened) != nil,
+              "a window opened during a resize keeps its place when the gesture ends (columns \(engine.store.workspaces(for: monitor.id)[0].state.columns))")
+    }
+
     mutating func singleDragArmRules() {
         check(
             WindowChangeInterpreter.mayArmDrag(id: 1, dragArmed: [], resizeArmed: []),

@@ -315,6 +315,7 @@ public struct SelfTest {
         test.singleDragArmRules()
         test.resizeObservationRules()
         test.borderResizePreviewsNeighboursLive()
+        test.aWindowClosedDuringAResizeStaysClosedWhenTheGestureEnds()
         test.dropRevealViewportRules()
         test.creationReadinessRules()
         test.fastPathGateRules()

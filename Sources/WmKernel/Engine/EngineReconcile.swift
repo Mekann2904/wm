@@ -362,8 +362,9 @@ extension Engine {
             }
             if touchedMonitors.contains(monitor.id)
                 || (!scanQuiet && ({
-                    driftDetected = hasVisibleDrift(monitor: monitor, workspaceIndex: index)
-                    return driftDetected
+                    let found = hasVisibleDrift(monitor: monitor, workspaceIndex: index)
+                    driftDetected = driftDetected || found
+                    return found
                 })())
             {
                 Trace.log("reconcile relayout monitor=\(monitor.id) touched=\(touchedMonitors.contains(monitor.id)) drift=\(driftDetected)")

@@ -198,6 +198,7 @@ public struct SelfTest {
         test.refusedFrameRetriesOnNextPublication()
         test.giveUpKeepsANewerPublicationInTheCache()
         test.glideDropsThePendingVerification()
+        test.aLandingOnTheLastGlideFrameIsVerifiedAndAForcedSizeIsWritten()
         test.aWriteWhoseTransitionEndedIsNotRearmedForever()
         test.frameRetryKeepsTheSizeThatLanded()
         test.selfTestTraceIsolationContract()

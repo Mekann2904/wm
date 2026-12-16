@@ -363,6 +363,52 @@ extension SelfTest {
         )
     }
 
+    mutating func aLandingOnTheLastGlideFrameIsVerifiedAndAForcedSizeIsWritten() {
+        let pid: pid_t = 998_980
+        let lane = ApplicationLane.of(pid: pid)
+        let id: WindowId = 998_981
+        let record = WindowRecord(
+            windowID: id, pid: pid,
+            ownerName: "cached landing fixture", title: "", classification: .tiled,
+            frame: Box(x: 0, y: 0, width: 400, height: 300)
+        )
+        let stage = Box(x: -1000, y: 100, width: 400, height: 300)
+        let glide = Box(x: -600, y: 100, width: 400, height: 300)
+        let writes = WriteLedger()
+        let writer = ScriptedWriter()
+        writer.frames = { asked in asked.reduce(into: [:]) { $0[$1] = glide } }
+        let applier = FrameApplier(writer: writer, applyFrame: { _, frame, _, _, forceSize in
+            writes.note(frame, forceSize)
+            return true
+        })
+        defer {
+            applier.forget(pid: pid)
+            ApplicationLane.retire(pid: pid)
+        }
+
+        applier.enqueue(record, frame: stage)
+        lane.sync {}
+        check(
+            applier.unsettledWrites().verifying.contains(id),
+            "cached landing fixture: a plain landing waits for its read-back"
+        )
+        applier.stream(record, frame: glide)
+        lane.sync {}
+        applier.enqueue(record, frame: glide)
+        lane.sync {}
+        check(
+            applier.unsettledWrites().verifying.contains(id),
+            "the landing on a glide's last frame is verified like every other landing"
+        )
+
+        let landed = writes.entries.count
+        applier.enqueue(record, frame: glide, verifiable: false, forceSize: true)
+        lane.sync {}
+        check(
+            writes.entries.count == landed + 1 && writes.entries.last?.forceSize == true,
+            "a forced size is written although the cached frame already holds it (writes \(writes.entries.count - landed))"
+        )
+    }
 }
 
 private final class EndedTransitionFixture: TransitionOperation {
@@ -387,6 +433,23 @@ private final class EndedTransitionFixture: TransitionOperation {
     func applyFrame(_ window: WindowId, _ frame: Box, forceSize: Bool) {}
     func dispatchFrame(_ window: WindowId, _ frame: Box, forceSize: Bool) -> Bool { false }
     func raise(_ windows: [WindowId]) {}
+}
+
+private final class WriteLedger {
+    private let lock = NSLock()
+    private var noted: [(frame: Box, forceSize: Bool)] = []
+
+    var entries: [(frame: Box, forceSize: Bool)] {
+        lock.lock()
+        defer { lock.unlock() }
+        return noted
+    }
+
+    func note(_ frame: Box, _ forceSize: Bool) {
+        lock.lock()
+        noted.append((frame, forceSize))
+        lock.unlock()
+    }
 }
 
 private enum FrameApplierGlideFixture {

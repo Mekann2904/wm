@@ -327,6 +327,7 @@ public struct SelfTest {
         test.focusRetiredLaneRules()
         test.raisesAskTheWriter()
         test.aFocusRaisesTheFloatersAboveIt()
+        test.aFocusOfAFloaterRaisesNothing()
         test.closeAsksTheWriter()
         test.createdAdoptionIdempotence()
         test.openReassertProbesBeforeRewriting()

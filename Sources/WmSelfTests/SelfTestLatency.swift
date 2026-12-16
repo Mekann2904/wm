@@ -263,6 +263,49 @@ extension SelfTest {
         ApplicationLane.retire(pid: tiled.pid)
     }
 
+    mutating func aFocusOfAFloaterRaisesNothing() {
+        let monitor = Self.isolatedDisplay(901, x: 100_000)
+        func world(tilingMode: TilingMode) -> (Engine, ScriptedWriter, WindowRecord, WindowRecord) {
+            let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+            let platform = Self.scriptedPlatform(of: engine)
+            let writer = Self.scriptedWriter(of: engine)
+            platform.runningApplication = { _ in true }
+            engine.activeSpaceID = 7
+            engine.spaceOfDisplay = [monitor.id: 7]
+            let first = Self.isolatedRecord(998_051, on: monitor, space: 7)
+            let second = Self.isolatedRecord(998_052, on: monitor, space: 7)
+            first.tilingMode = tilingMode
+            second.tilingMode = tilingMode
+            for record in [first, second] { engine.catalog.register(record) }
+            let workspace = engine.store.activeWorkspace(for: monitor.id)!
+            workspace.state = WorkspaceState()
+            workspace.floating[first.windowID] = first.frame
+            workspace.floating[second.windowID] = second.frame
+            func listed(_ record: WindowRecord) -> CGWindowSnapshot {
+                CGWindowSnapshot(id: record.windowID, pid: record.pid, layer: 0, ownerName: "x", bounds: record.frame, onScreen: true)
+            }
+            platform.onScreen = { [listed(first), listed(second)] }
+            return (engine, writer, first, second)
+        }
+        for mode in [TilingMode.userFloating, .gridOffFloating] {
+            let (engine, writer, first, second) = world(tilingMode: mode)
+            check(engine.requestFocus(first.windowID).didApply, "focus: a floating window is asked for (\(mode.rawValue))")
+            engine.focusController.hopQueue.sync {}
+            let lane = ApplicationLane.of(pid: first.pid)
+            lane.sync {}
+            check(writer.focuses.map(\.window) == [first.windowID],
+                  "focus: the hop asks the writer for the floating window (\(mode.rawValue), \(writer.focuses.map(\.window)))")
+            Self.drainMainQueue()
+            StackingPass.queryQueue.sync {}
+            Self.drainMainQueue()
+            lane.sync {}
+            check(writer.raises.isEmpty,
+                  "focus: nothing is raised over a floating window the window server just raised (\(mode.rawValue), raised \(writer.raises.map(\.window)) over \(first.windowID))")
+            engine.focusController.cancelPendingFocus()
+            ApplicationLane.retire(pid: first.pid)
+        }
+    }
+
     /// Closing the focused window asks the writer for the window the frontmost application names, and
     /// only while that application is still the frontmost one; a refused press cancels the close, and
     /// beginning one cancels the focus asked for the window.

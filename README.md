@@ -10,6 +10,43 @@
 
 The repository root is one profile. `pkgs.callPackage ./wm { … }` returns the package a deployment installs. The flake builds the same profile (`nix build .#default`, `nix flake check`) and a Home Manager module (`darwinHomeManagerModules`). `pkgs.callPackage ./wm/lib.nix { }` returns `mkProfile`, the same call with the checks beside the package:
 
+### Four ways to take it
+
+Each block below is a copy of a file this repository builds or evaluates. `python3 tools/readme-examples.py --check` fails when a copy drifts from its source.
+
+**Home Manager, no argument.** Every built-in plugin, no configuration file, the daemon and the bar job of the selection. This is `home-manager/example.nix`; the flake's `homeManager` check builds this home.
+
+```nix
+{
+  services.wm.enable = true;
+}
+```
+
+**From the flake.** `minimal` links no plugin and `default` links every built-in one. `nix flake check` builds both.
+
+```sh
+nix build .#minimal
+nix build .#default
+```
+
+**Home Manager, with a setting.** The [settings](#the-nix-settings-argument) are the same as the profile's. This is the `configured` home of `home-manager/check.nix`, which the `homeManager` check builds:
+
+```nix
+services.wm.enable = true;
+services.wm.settings.core.visible-columns = 3;
+```
+
+**A plugin of your own.** The directory holds the plugin as [Writing a plugin](docs/development.md#writing-a-plugin) says, and its suite builds with the package's self-tests. These are the arguments of the fixture cell of `wm-profile.nix`, which the `matrix` check builds; `Fixture` is `tests/fixture-plugin`:
+
+```nix
+wm = pkgs.callPackage /path/to/wm {
+  plugins = [ "Fixture" ];
+  pluginSources.Fixture = ./tests/fixture-plugin;
+};
+```
+
+### The profile in plain Nix
+
 ```nix
 wm = pkgs.callPackage "${wmSrc}/lib.nix" { };
 profile = wm.mkProfile {

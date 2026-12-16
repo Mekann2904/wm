@@ -31,9 +31,10 @@ let
     services.wm.enable = true;
     services.wm.plugins = [ ];
   };
+  # The setting is written out: README's third example is a copy of these lines.
   configured = home {
     services.wm.enable = true;
-    services.wm.settings = settings;
+    services.wm.settings.core.visible-columns = 3;
   };
   otherHost = home {
     services.wm.enable = true;

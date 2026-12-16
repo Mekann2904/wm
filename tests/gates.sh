@@ -15,6 +15,8 @@ run() {
   [ $code = 0 ] || rc=1
 }
 run 'readme-tables --check'  python3 tools/readme-tables.py --check
+run 'readme-examples --check' python3 tools/readme-examples.py --check
+run readme-examples-selftest python3 tools/readme-examples.py --self-test
 run contract-snapshot       python3 tools/contract-snapshot.py --self-test
 run nix-input-check         python3 tools/nix-input-check.py --self-test
 run nix-profile-check       python3 tools/nix-profile-check.py --self-test

@@ -1,0 +1,25 @@
+file	waits	what it waits for
+Sources/WmSelfTests/BenchKernel.swift	1	a bench kernel's settle before it samples
+Sources/WmSelfTests/SelfTest.swift	1	pumpRunLoop: the run loop in 5 ms steps to a deadline, the drain every core suite uses
+Sources/WmSelfTests/SelfTestDelivery.swift	19	the run loop advanced between deliveries, and deadlines for a condition to hold
+Sources/WmSelfTests/SelfTestEngine.swift	3	the run loop advanced between the steps of a scenario, and one deadline
+Sources/WmSelfTests/SelfTestFaultsEngine.swift	1	the run loop advanced between the steps of a scenario
+Sources/WmSelfTests/SelfTestGrid.swift	1	the run loop advanced between the steps of a scenario
+Sources/WmSelfTests/SelfTestInbox.swift	2	the run loop advanced between the steps of a scenario
+Sources/WmSelfTests/SelfTestLatency.swift	5	latency scenarios on real timers: a deadline loop with a sleep in it, a sleep, an asyncAfter
+Sources/WmSelfTests/SelfTestNotifications.swift	1	the run loop advanced between the steps of a scenario
+Sources/WmSelfTests/SelfTestOpenReassert.swift	2	the run loop advanced between the steps of a scenario
+Sources/WmSelfTests/SelfTestRetry.swift	10	the retry scenarios: the policy's own delays are real, sleeps and deadlines
+Sources/WmSelfTests/SelfTestRetrySize.swift	2	the run loop advanced to a retry's deadline
+Sources/WmSelfTests/SelfTestSpaceRouting.swift	1	the run loop advanced between the steps of a scenario
+Sources/WmSelfTests/SelfTestTransitions.swift	4	the run loop advanced while a transition runs
+Sources/WmSelfTests/SelfTestWallpaperCache.swift	1	the run loop advanced between the steps of a scenario
+plugins/ActiveBorder/Tests/BenchRing.swift	8	a bench: frames scheduled with asyncAfter; --self-test does not run it
+plugins/Overview/Tests/BenchOverview.swift	7	a bench: frames scheduled with asyncAfter; --self-test does not run it
+plugins/Panel/Tests/SelfTestPanel.swift	6	three deadlines for a panel to settle, two and three seconds
+plugins/Transitions/Tests/SelfTestTransitions.swift	3	sleeps between two frames of a slide
+tests/BenchCapture.swift	8	a bench: frames scheduled with asyncAfter and a settle; --self-test does not run it
+tests/RuntimeLatencyMonitor.swift	1	the live sampling loop; the self-test of it is on an injected clock
+tests/grid-off-focus.swift	2	a manual probe under tests/; no step of the verdict runs it
+tests/pan-bleed.swift	1	a manual probe under tests/; no step of the verdict runs it
+tests/ring-drag-capture.swift	3	a manual capture under tests/; no step of the verdict runs it

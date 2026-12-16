@@ -239,6 +239,10 @@ extension SelfTest {
         check(!engine.hibernatedWindowIDs.contains(held.windowID),
               "region archive fixture: the held window starts outside every archived context")
 
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
+            .init(knownAtScanStart: known, seen: [held.windowID], frameUpdates: [:], discovered: [],
+                  observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: [held.windowID])
+        }
         engine.commitSpaceChange(to: 9, on: second.id)
         check(engine.spaceOfDisplay == [first.id: 7, second.id: 9], "region archive fixture: the neighbour display switched")
         check(!engine.hibernatedWindowIDs.contains(held.windowID),
@@ -246,6 +250,8 @@ extension SelfTest {
 
         region.windows = []
         engine.fullReconcile()
+        check(engine.catalog.records[held.windowID] != nil,
+              "region archive fixture: the scan keeps the window it sees")
         check(engine.assignment(of: held.windowID)?.monitor == first.id,
               "a window the region lets go after the neighbour's switch is placed on its own display (assignment \(String(describing: engine.assignment(of: held.windowID))))")
     }

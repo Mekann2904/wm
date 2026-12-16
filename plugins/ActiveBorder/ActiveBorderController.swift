@@ -345,7 +345,7 @@ final class ActiveBorderController {
             trace(
                 "ring apply target=\(id) rejected=\(stopped ? "stopped" : (targetIsCurrent ? "untrackable" : "stale-target"))"
             )
-            hide()
+            if stopped || targetIsCurrent || shownID == id { hide() }
             return
         }
         let frame = ActiveBorderController.placementFrame(

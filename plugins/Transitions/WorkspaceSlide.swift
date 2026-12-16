@@ -57,13 +57,12 @@ final class WorkspaceSlide {
                 }
                 let display = captured.0
                 let snapshots = captured.1
-                let wallpaper = display ?? self?.desktopImage(monitor)
                 await MainActor.run { [weak self] in
                     self?.beginPresentation(
                         monitor: monitor,
                         viewport: viewport,
                         snapshots: snapshots,
-                        wallpaper: wallpaper,
+                        wallpaper: display ?? self?.desktopImage(monitor),
                         duration: duration,
                         token: token
                     )

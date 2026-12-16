@@ -545,16 +545,20 @@ package final class FrameApplier {
             var comparable: [WindowId: Item] = [:]
             for (id, deadline) in verifyAt where deadline <= now {
                 verifyAt[id] = nil
-                let item = latest[id]
-                guard let item, item.isLive, desired[id] == nil, pendingRetries[id] == nil else {
+                // A write whose transition ended, or whose window was forgotten, is verified by
+                // the write that follows it; re-arming it here woke the lane 20 times a second
+                // for as long as nothing did.
+                guard let item = latest[id], item.isLive else { continue }
+                guard desired[id] == nil, pendingRetries[id] == nil else {
                     verifyAt[id] = now + InteractionLatencyPolicy.frameVerificationDelay
                     continue
                 }
                 comparable[id] = item
             }
             scheduleVerifyWakeLocked()
+            let isStopped = stopped
             stateLock.unlock()
-            guard !comparable.isEmpty, !stopped else { return }
+            guard !comparable.isEmpty, !isStopped else { return }
 
             let observed = owner?.windowWriter.probeFrames(Set(comparable.keys)) ?? [:]
             var mismatches: [(WindowId, Item, Box)] = []

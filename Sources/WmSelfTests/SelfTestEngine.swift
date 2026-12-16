@@ -1602,6 +1602,43 @@ extension SelfTest {
         check(crossed, "keyboard edge traversal crosses without a wheel gap")
     }
 
+    mutating func panStepsThatMeetTheEdgePublishTheColumnsTheyMoved() {
+        let monitor = MonitorInfo(id: 925, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+                                  frame: Box(x: 0, y: 0, width: 1000, height: 800))
+        let ids: [WindowId] = [71, 72, 73]
+        func fixture() -> Engine {
+            let engine = Self.engineFixture(monitors: [monitor])
+            SelfTest.scriptedWriter(of: engine).write = { _, _, _ in true }
+            SelfTest.scriptedPlatform(of: engine).pointer = { Point(x: 500, y: 400) }
+            for id in ids {
+                engine.catalog.register(
+                    WindowRecord(
+                        windowID: id, pid: 994_071,
+                        ownerName: "Fixture", title: "", classification: .tiled,
+                        frame: Box(x: 10, y: 10, width: 400, height: 700)
+                    )
+                )
+            }
+            engine.store.workspaces(for: monitor.id)[0].state = WorkspaceState(
+                columns: ids.map { [$0] }, focused: ids[0])
+            engine.relayout(monitor: monitor, animated: false)
+            return engine
+        }
+        let control = fixture()
+        check(control.pan(monitorID: monitor.id, direction: 1).didApply, "pan-step fixture: one column of travel applies")
+        control.focusController.cancelPendingFocus()
+        let moved = control.lastApplied
+        let before = fixture().lastApplied
+        check(moved != before, "pan-step fixture: one step moves the published frames")
+
+        let engine = fixture()
+        let outcome = engine.pan(monitorID: monitor.id, direction: 1, steps: 2)
+        engine.focusController.cancelPendingFocus()
+        check(outcome.didApply, "pan +2 answers applied")
+        check(engine.lastApplied == moved,
+              "pan +2 that meets the edge after one column publishes that column as pan +1 did (\(engine.lastApplied == before ? "frames unchanged" : "frames moved"))")
+    }
+
     mutating func commandOutcomeMatchesWhatItWrote() {
         let monitor = Self.isolatedDisplay(941, x: 0)
         var edgeConfig = Config()

@@ -338,6 +338,7 @@ public struct SelfTest {
         test.openReassertPageSwitchAndMissingProbeRules()
         test.openingGlideFramesReachTheWindow()
         test.panCrossWaitsForFreshGesture()
+        test.panStepsThatMeetTheEdgePublishTheColumnsTheyMoved()
         test.ghostFloatingCleanup()
         test.scanRemovalDisposesPerWindowState()
         test.scanRemovalDisposesRecycledCGWindowID()

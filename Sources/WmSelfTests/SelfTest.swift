@@ -205,6 +205,7 @@ public struct SelfTest {
         test.deliveryGiveUpContracts()
         test.deliverySilentVerifyProbeRules()
         test.deliverySecondSilentVerifyProbeRules()
+        test.deliveryVerifyWaitsForAnAnimatingFrame()
         test.deliverySupersededGiveUpReportsNoFailure()
         test.removalPlanning()
         test.movePlanning()

@@ -389,6 +389,134 @@ extension SelfTest {
         )
     }
 
+    mutating func deliveryVerifyWaitsForAnAnimatingFrame() {
+        do {
+            let monitor = Self.isolatedDisplay(918, x: 117_000)
+            var config = Config()
+            config.animationDurationMs = 0
+            let engine = Self.engineFixture(monitors: [monitor], config: config)
+            engine.activeSpaceID = 7
+            engine.spaceOfDisplay = [monitor.id: 7]
+            let pid: pid_t = 997_400
+            let id: WindowId = 997_401
+            let record = Self.isolatedRecord(id, on: monitor, space: 7, pid: pid)
+            record.offScreen = false
+            engine.catalog.register(record)
+            engine.store.activeWorkspace(for: monitor.id)!.state = WorkspaceState(
+                columns: [[id]], focused: id
+            )
+            engine.focusedWindowID = id
+            let target = engine.resolveTargetBoxes(monitor: monitor, workspaceIndex: 0)[id]!
+            record.frame = Box(
+                x: target.x - 24, y: target.y + 16,
+                width: target.width - 12, height: target.height - 8
+            )
+
+            let writeLock = NSLock()
+            var shown = record.frame
+            var lastWritten = record.frame
+            var probes = 0
+            var settled = false
+            var positionWrites = 0
+            SelfTest.scriptedWriter(of: engine).write = { attribute, record, frame in
+                guard record.windowID == id else { return true }
+                writeLock.lock()
+                lastWritten = frame
+                if attribute == .position { positionWrites += 1 }
+                writeLock.unlock()
+                return true
+            }
+            defer {
+                SelfTest.scriptedWriter(of: engine).write = { _, _, _ in false }
+                SelfTest.scriptedWriter(of: engine).frames = { _ in [:] }
+                engine.applier.forget(pid: pid)
+                ApplicationLane.retire(pid: pid)
+            }
+            SelfTest.scriptedWriter(of: engine).frames = { requested in
+                guard requested.contains(id) else { return [:] }
+                writeLock.lock()
+                defer { writeLock.unlock() }
+                shown = Box(
+                    x: shown.x + (lastWritten.x - shown.x) / 3,
+                    y: shown.y + (lastWritten.y - shown.y) / 3,
+                    width: shown.width + (lastWritten.width - shown.width) / 3,
+                    height: shown.height + (lastWritten.height - shown.height) / 3
+                )
+                probes += 1
+                settled = FrameApplier.verificationMatch(lastWritten, shown)
+                return [id: shown]
+            }
+
+            engine.relayout(monitor: monitor, animated: false)
+            Self.pumpRunLoop(3) {
+                writeLock.lock()
+                let ready = positionWrites >= 1 && probes >= 1 && settled
+                writeLock.unlock()
+                return ready && !engine.applier.unsettledWrites().verifying.contains(id)
+            }
+            Self.pumpRunLoop(InteractionLatencyPolicy.frameVerificationDelay + 0.02) { false }
+
+            writeLock.lock()
+            let writes = positionWrites
+            let probeCount = probes
+            writeLock.unlock()
+            let verifying = engine.applier.unsettledWrites().verifying.contains(id)
+            check(
+                writes == 1 && !verifying,
+                "an animating window is verified once it settles without a rewrite (probes \(probeCount), position writes \(writes), verifying \(verifying))"
+            )
+        }
+
+        do {
+            let monitor = Self.isolatedDisplay(919, x: 118_000)
+            var config = Config()
+            config.animationDurationMs = 0
+            let engine = Self.engineFixture(monitors: [monitor], config: config)
+            engine.activeSpaceID = 7
+            engine.spaceOfDisplay = [monitor.id: 7]
+            let pid: pid_t = 997_410
+            let id: WindowId = 997_411
+            let record = Self.isolatedRecord(id, on: monitor, space: 7, pid: pid)
+            record.offScreen = false
+            engine.catalog.register(record)
+            engine.store.activeWorkspace(for: monitor.id)!.state = WorkspaceState(
+                columns: [[id]], focused: id
+            )
+            engine.focusedWindowID = id
+            let writeLock = NSLock()
+            var positionWrites = 0
+            let queued = record.frame
+            SelfTest.scriptedWriter(of: engine).write = { attribute, record, _ in
+                guard record.windowID == id else { return true }
+                if attribute == .position {
+                    writeLock.lock()
+                    positionWrites += 1
+                    writeLock.unlock()
+                }
+                return true
+            }
+            defer {
+                SelfTest.scriptedWriter(of: engine).write = { _, _, _ in false }
+                SelfTest.scriptedWriter(of: engine).frames = { _ in [:] }
+                engine.applier.forget(pid: pid)
+                ApplicationLane.retire(pid: pid)
+            }
+            SelfTest.scriptedWriter(of: engine).frames = { requested in
+                requested.contains(id) ? [id: queued] : [:]
+            }
+
+            engine.relayout(monitor: monitor, animated: false)
+            Self.pumpRunLoop(0.3) { false }
+            writeLock.lock()
+            let writes = positionWrites
+            writeLock.unlock()
+            check(
+                writes > 1,
+                "a window that keeps showing its queued frame is still rewritten by the first mismatch (position writes \(writes))"
+            )
+        }
+    }
+
     mutating func deliverySupersededGiveUpReportsNoFailure() {
         let monitor = Self.isolatedDisplay(917, x: 116_000)
         let engine = Self.engineFixture(monitors: [monitor])

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The handover of a running wm at a Home Manager activation, against stubs.
 #
-# The module's two blocks, as four built homes hold them, run here with the wm and the launchctl
+# The module's two blocks, as four of the built homes hold them, run here with the wm and the launchctl
 # they call pointed at this script under two names (activation-check.nix does the pointing): a call
 # is logged, and it moves a world kept in files. In that world the daemon of the previous generation
 # holds the single-instance lock as wm gives it (a daemon launchd starts exits 0 while another one

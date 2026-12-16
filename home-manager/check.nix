@@ -1,8 +1,9 @@
-# The Home Manager module against a Home Manager: four homes are built, never switched, and what
+# The Home Manager module against a Home Manager: five homes are built, never switched, and what
 # each holds is read against the profile it was built from (read.sh reads one):
 # the example (every built-in plugin, no configuration), the plugin-free build, one with a
-# configuration the installed plugins accept, and one with another accessibility host. The
-# activation's handover (activation-check.nix) runs its scenarios over the same homes.
+# configuration the installed plugins accept, one with another accessibility host, and one of
+# another user whose profile is where a Home Manager under nix-darwin puts it. The activation's
+# handover (activation-check.nix) runs its scenarios over the first four.
 {
   pkgs,
   home-manager,
@@ -40,6 +41,15 @@ let
       postInstall = "touch $out/another-build";
     });
   };
+  # Another user, installed as a Home Manager under nix-darwin installs a home (useUserPackages):
+  # the profile is the user's under /etc/profiles, not the home's .nix-profile.
+  otherUser = home {
+    services.wm.enable = true;
+    home.username = lib.mkForce "wm-other";
+    home.homeDirectory = lib.mkForce "/Users/wm-other";
+    submoduleSupport.enable = true;
+    submoduleSupport.externalPackageInstall = true;
+  };
   profiles = {
     example = pkgs.callPackage ../default.nix { };
     bare = pkgs.callPackage ../default.nix { plugins = [ ]; };
@@ -48,23 +58,26 @@ let
   # One home against what it must hold: the activation package, the package, the accessibility
   # host, the configuration file the package carries (or none), whether the selection has a bar
   # job, and the binary the daemon reports.
+  # `places` is the reader's last arguments: the home's directory and its profile directory, or
+  # nothing for the example user's.
   read =
-    name: home: package: config: bar:
+    name: home: package: config: bar: places:
     runCommand "wm-home-manager-${name}" { } ''
       bash ${./read.sh} ${home.config.home.activationPackage} ${package} ${
         home.config.services.wm.accessibilityHost
-      } ${if config == null then "-" else config} ${lib.boolToString bar} ${package.passthru.bare}/bin/wm
+      } ${if config == null then "-" else config} ${lib.boolToString bar} ${package.passthru.bare}/bin/wm ${places}
       touch $out
     '';
   reads = {
-    example = read "example" example profiles.example null true;
-    bare = read "bare" bare profiles.bare null false;
-    configured = read "configured" configured profiles.configured profiles.configured.passthru.config true;
-    otherHost = read "otherHost" otherHost profiles.example null true;
+    example = read "example" example profiles.example null true "";
+    bare = read "bare" bare profiles.bare null false "";
+    configured = read "configured" configured profiles.configured profiles.configured.passthru.config true "";
+    otherHost = read "otherHost" otherHost profiles.example null true "";
+    otherUser = read "otherUser" otherUser profiles.example null true "/Users/wm-other ${otherUser.config.home.profileDirectory}";
   };
 in
-runCommand "wm-home-manager-check" { inherit (reads) example bare configured otherHost; } ''
-  for read in "$example" "$bare" "$configured" "$otherHost"; do
+runCommand "wm-home-manager-check" { inherit (reads) example bare configured otherHost otherUser; } ''
+  for read in "$example" "$bare" "$configured" "$otherHost" "$otherUser"; do
     [ -e "$read" ] || exit 1
   done
   touch "$out"
@@ -72,7 +85,7 @@ runCommand "wm-home-manager-check" { inherit (reads) example bare configured oth
 // {
   passthru = {
     homes = {
-      inherit example bare configured otherHost;
+      inherit example bare configured otherHost otherUser;
     };
     # What each home installs, as the handover's check points the activation's calls at its stubs.
     packages = {

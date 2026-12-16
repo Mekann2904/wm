@@ -3,15 +3,20 @@
 # accessibility host, the two jobs, the link of the legacy configuration path, the stamp and the
 # order of the activation script. A failed check names the file. Arguments: the activation package,
 # the package, the accessibility host, the configuration the package carries (or -), whether the
-# selection has a bar job (true or false), and the binary `wm status` names for this package.
+# selection has a bar job (true or false), the binary `wm status` names for this package, and the
+# home's directory and its profile directory (under nix-darwin the profile is the user's under
+# /etc/profiles; a Home Manager of its own puts it at ~/.nix-profile). The example user's are the
+# default.
 set -u
 activation=$1 package=$2 hostPackage=$3 config=$4 bar=$5 executable=$6
+home=''${7:-/Users/wm-example}
+profile=''${8:-$home/.nix-profile}
 checks=0
 say() { checks=$((checks + 1)); echo "home manager check: $*"; }
 fail() { echo "home manager check FAIL: $*" >&2; exit 1; }
 label=org.nix-community.home
-cli="/Users/wm-example/.nix-profile/bin/wm"
-host="/Users/wm-example/Applications/Home Manager Apps/wm-accessibility-host.app/Contents/MacOS/wm-accessibility-host"
+cli="$profile/bin/wm"
+host="$home/Applications/Home Manager Apps/wm-accessibility-host.app/Contents/MacOS/wm-accessibility-host"
 
 # The command launchd runs: Home Manager rewrites the arguments to a shell that waits for the store
 # and execs the program, quoting an argument only when it has a character to protect.

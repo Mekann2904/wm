@@ -214,8 +214,14 @@ in builtins.mapAttrs (_: fact: builtins.tryEval (builtins.deepSeq fact fact)) {
     && !(homes.plain.xdg.configFile ? ${legacy});
   "the flake's homeManager check reads homes built from the module, and its module is the file" =
     flake.darwinHomeManagerModules.default == ./home-manager/darwin.nix
-    && builtins.attrNames flake.checks.${system}.homeManager.passthru.homes == [ "bare" "configured" "example" "otherHost" ]
+    && builtins.attrNames flake.checks.${system}.homeManager.passthru.homes
+    == [ "bare" "configured" "example" "otherHost" "otherUser" ]
     && (flake.checks.${system}.activation ? outPath);
+  "the check reads a home of another user where a Home Manager under nix-darwin installs it" =
+    flake.checks.${system}.homeManager.passthru.homes.otherUser.config.home.profileDirectory
+    == "/etc/profiles/per-user/wm-other"
+    && flake.checks.${system}.homeManager.passthru.homes.example.config.home.profileDirectory
+    == "/Users/wm-example/.nix-profile";
   "the generation stamps what it runs, for the next activation: the installed package, its binary and the host" =
     has "printf '%s\\n' '${stamp plain.package "${plain.package}/bin/wm" homes.host}' > \"$out/wm.stamp\""
       homes.plain.home.extraBuilderCommands

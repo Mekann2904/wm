@@ -1,4 +1,4 @@
-# The activation's handover of a running wm, proved with stubs: the two blocks of the four homes
+# The activation's handover of a running wm, proved with stubs: the two blocks of four of the homes
 # check.nix builds run with the wm and the launchctl they call pointed at the check's own scripts.
 # Nothing is switched and no launchd is reached; the scenarios, and what each expects, are the
 # script's. The pointing changes the call sites alone: the path `wm status` must report stays.

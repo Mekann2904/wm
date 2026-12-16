@@ -108,6 +108,29 @@ extension SelfTest {
         check(count == 1, "a picture asked for by several callers during one decode is decoded once (\(count) decodes)")
     }
 
+    mutating func wallpaperCacheKeepsAPictureOverTheBudget() {
+        let marker = wallpaperCacheProbeImage(width: 64, height: 64)
+        let pictureBytes = (marker?.bytesPerRow ?? 0) * (marker?.height ?? 0)
+        check(pictureBytes > 0, "the probe image has a byte size (\(pictureBytes))")
+        var decodes = 0
+        let cache = WallpaperCache(
+            decode: { _, _ in
+                decodes += 1
+                return marker
+            },
+            byteLimit: pictureBytes - 1
+        )
+        let request = WallpaperCache.Request(
+            url: URL(fileURLWithPath: "/none/huge.png"),
+            modifiedAt: nil,
+            pixelSize: CGSize(width: 64, height: 64)
+        )
+        let first = cache.image(for: request)
+        let second = cache.image(for: request)
+        check(first === marker && second === marker, "a picture over the budget is still returned to both callers")
+        check(decodes == 1, "a picture larger than the whole budget stays decoded (\(decodes) decodes)")
+    }
+
     mutating func wallpaperCacheRules() {
         check(
             WallpaperCache.pixelSize(width: 1280, height: 832, backingScale: 2) == CGSize(width: 2560, height: 1664),

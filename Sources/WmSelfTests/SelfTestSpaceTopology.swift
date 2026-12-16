@@ -222,4 +222,31 @@ extension SelfTest {
               "the later stable full observation installs the actual owner")
     }
 
+    mutating func twoSwitchesInsideTheConfirmWindowResumeOnTheSecondTimersOwnFire() {
+        let a = Self.isolatedDisplay(901, x: 100_000)
+        let b = Self.isolatedDisplay(902, x: 101_000)
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a, b])
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [a.id: 7, b.id: 8]
+        var observed = 9
+        SelfTest.scriptedPlatform(of: engine).spaces = { _ in SpaceSight.Snapshot(displays: [
+            a.id: .init(id: 7, isUserSpace: true), b.id: .init(id: observed, isUserSpace: true)
+        ], focusedSpace: 7, separateSpaces: true) }
+        engine.sessionSpaceDidChange()
+        let first = engine.spaceChangeConfirmTimer
+        check(first != nil && engine.suspendedDisplays.cause(of: b.id) == .awaitingConfirmation,
+              "two-switch fixture: the first switch suspends its display with a timer armed")
+        engine.sessionSpaceDidChange()
+        check(first?.isValid == true,
+              "a repeat notice of the same switch leaves the armed timer to confirm it")
+        observed = 10
+        engine.sessionSpaceDidChange()
+        check(first?.isValid == false,
+              "a second switch inside the confirm window retires the first timer instead of leaving it to return")
+        engine.spaceChangeConfirmTimer?.fire()
+        check(engine.spaceOfDisplay[b.id] == 10 && !engine.suspendedDisplays.contains(b.id),
+              "the second switch confirms on its own timer and the display resumes (space \(String(describing: engine.spaceOfDisplay[b.id])), suspended \(engine.suspendedDisplays.ids.sorted()))")
+        check(engine.spaceChangeConfirmTimer == nil && !engine.suspendedDisplays.contains(b.id),
+              "two-switch fixture: no timer is left armed after the confirmation")
+    }
 }

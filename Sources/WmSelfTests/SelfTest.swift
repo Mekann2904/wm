@@ -472,6 +472,7 @@ public struct SelfTest {
         test.staleDisplayAndWindowIDsAnswerFailure()
         test.commandOutcomeMatchesWhatItWrote()
         test.topologyConfirmationKeepsItsDeadlineAndRejectsFlaps()
+        test.twoSwitchesInsideTheConfirmWindowResumeOnTheSecondTimersOwnFire()
         test.selfTestEngineIgnoresTheSessionPointer()
         test.nativeSwitchPreservesQueuedNeighbourFocus()
         test.suspendedReconfigurationRetainsItsProjection()

@@ -71,7 +71,7 @@ public struct Config: Equatable {
             }
 
             guard !skipping else { continue }
-            guard let separator = line.firstIndex(of: "="),
+            guard let separator = keyValueSeparator(in: line),
                 !line[..<separator].trimmingCharacters(in: .whitespaces).isEmpty
             else {
                 issues.append(ConfigIssue(
@@ -176,10 +176,12 @@ public struct Config: Equatable {
         case malformed(String, String)
     }
 
-    /// `[layout] # gaps` is the `[layout]` header with a comment after it; a line whose last
-    /// bracket is followed by anything else stays as written, so `[layout` is still malformed.
+    /// `[layout] # gaps` is the `[layout]` header with a comment after it, and the comment may
+    /// hold brackets of its own, as `[layout] # [0..100]`; the header ends at its first one. A
+    /// line whose first bracket is followed by anything else stays as written, so `[layout` is
+    /// still malformed.
     static func headerText(_ line: String) -> String {
-        guard let close = line.lastIndex(of: "]") else { return line }
+        guard let close = line.firstIndex(of: "]") else { return line }
         let rest = line[line.index(after: close)...].trimmingCharacters(in: .whitespaces)
         guard rest.hasPrefix("#") else { return line }
         return String(line[...close])
@@ -228,6 +230,28 @@ public struct Config: Equatable {
         owners.removeAll { $0 == section }
         guard owners.count == 1, let owner = owners.first else { return nil }
         return owner.isEmpty ? "the root section" : "[\(owner)]"
+    }
+
+    /// The `=` that ends the key: the first one outside the key's quotes, so `"A=B" = 12` has
+    /// the key `A=B`.
+    private static func keyValueSeparator(in line: String) -> String.Index? {
+        var quote: Character?
+        var escaped = false
+        for index in line.indices {
+            let character = line[index]
+            if escaped {
+                escaped = false
+            } else if character == "\\", quote != nil {
+                escaped = true
+            } else if let open = quote {
+                if character == open { quote = nil }
+            } else if character == "\"" || character == "'" {
+                quote = character
+            } else if character == "=" {
+                return index
+            }
+        }
+        return nil
     }
 
     // A '#' ends the value unless it sits inside the value's own quotes or brackets.

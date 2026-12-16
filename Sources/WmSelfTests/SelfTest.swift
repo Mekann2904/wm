@@ -201,6 +201,7 @@ public struct SelfTest {
         test.glideDropsThePendingVerification()
         test.aLandingOnTheLastGlideFrameIsVerifiedAndAForcedSizeIsWritten()
         test.aWriteWhoseTransitionEndedIsNotRearmedForever()
+        test.aLandingWhoseWindowLeftBeforeTheSettleIsNotRearmedForever()
         test.frameRetryKeepsTheSizeThatLanded()
         test.selfTestTraceIsolationContract()
         test.traceRotationContracts()

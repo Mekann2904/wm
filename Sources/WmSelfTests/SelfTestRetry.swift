@@ -409,6 +409,47 @@ extension SelfTest {
             "a forced size is written although the cached frame already holds it (writes \(writes.entries.count - landed))"
         )
     }
+    mutating func aLandingWhoseWindowLeftBeforeTheSettleIsNotRearmedForever() {
+        let screen = MonitorInfo(id: 927, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+                                 frame: Box(x: 0, y: 0, width: 1000, height: 800))
+        let pid: pid_t = 994_081
+        let id: WindowId = 81
+        func fixture() -> Engine {
+            let engine = Self.engineFixture(monitors: [screen])
+            engine.transitionExtension = ScriptedTransitions()
+            SelfTest.scriptedWriter(of: engine).write = { _, _, _ in true }
+            SelfTest.scriptedPlatform(of: engine).pointer = { Point(x: 500, y: 400) }
+            engine.catalog.register(
+                WindowRecord(
+                    windowID: id, pid: pid, ownerName: "ended settle fixture", title: "",
+                    classification: .tiled, frame: Box(x: 10, y: 10, width: 400, height: 700)
+                )
+            )
+            engine.store.workspaces(for: screen.id)[0].state = WorkspaceState(columns: [[id]], focused: id)
+            engine.relayout(monitor: screen, animated: false)
+            ApplicationLane.of(pid: pid).sync {}
+            return engine
+        }
+        for leavesBeforeTheSettle in [false, true] {
+            let engine = fixture()
+            let operation = Self.holdTransition([81], on: screen.id, in: engine, onEnd: { _ in
+                engine.settleAfterPublication(on: screen.id)
+            })
+            operation.applyFrame(id, Box(x: 30, y: 20, width: 420, height: 700), forceSize: false)
+            ApplicationLane.of(pid: pid).sync {}
+            if leavesBeforeTheSettle { engine.catalog.records[id]!.offScreen = true }
+            engine.stopTransitions(on: screen.id)
+            ApplicationLane.of(pid: pid).sync {}
+            Self.pumpRunLoop(0.6, until: { engine.applier.unsettledWrites().verifying.isEmpty })
+            let still = engine.applier.unsettledWrites().verifying
+            check(still.isEmpty,
+                  leavesBeforeTheSettle
+                      ? "a landing whose window left before the settle is not re-armed at every wake (still verifying \(still.sorted()))"
+                      : "ended settle fixture: a landing followed by its settle's write is read back once and released (\(still.sorted()))")
+            engine.focusController.cancelPendingFocus()
+            engine.applier.forget(window: id)
+        }
+    }
 }
 
 private final class EndedTransitionFixture: TransitionOperation {

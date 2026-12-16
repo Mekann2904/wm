@@ -425,6 +425,7 @@ public struct SelfTest {
         test.nativeSpaceKeepsOtherDisplayGesture()
         test.frameCancellationSuppressesLateResults()
         test.nativeReturnPrunesOnlyItsTransferredMembers()
+        test.aSpaceSwitchOnANeighbourDisplayLeavesTheRegionsLiveWindowsAdmitted()
         test.workspaceMoveUsesStableIdentity()
         test.floatingWorkspaceMovePreservesPlacement()
         test.workspaceMoveRepairsFloatingFocusAnchors()

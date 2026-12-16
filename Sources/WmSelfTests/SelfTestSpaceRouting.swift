@@ -223,4 +223,30 @@ extension SelfTest {
         check(engine.focusedWindowID == tiled.windowID, "pruning a stale copy preserves visible destination focus")
     }
 
+    mutating func aSpaceSwitchOnANeighbourDisplayLeavesTheRegionsLiveWindowsAdmitted() {
+        let first = MonitorInfo(id: 901, workArea: Box(x: 100_000, y: 0, width: 1000, height: 800), frame: Box(x: 100_000, y: 0, width: 1000, height: 800))
+        let second = MonitorInfo(id: 902, workArea: Box(x: 101_000, y: 0, width: 1000, height: 800), frame: Box(x: 101_000, y: 0, width: 1000, height: 800))
+        let engine = Self.isolatedEngine(config: Config(), monitors: [first, second])
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [first.id: 7, second.id: 8]
+        let held = Self.routingRecord(992_191, monitor: first, space: 7)
+        held.offScreen = false
+        engine.catalog.register(held)
+        guard let region = Self.claimScriptedRegion(engine, monitor: first.id, width: 250, windows: [held.windowID]) else {
+            check(false, "region archive fixture: the scripted owner claims the region")
+            return
+        }
+        check(!engine.hibernatedWindowIDs.contains(held.windowID),
+              "region archive fixture: the held window starts outside every archived context")
+
+        engine.commitSpaceChange(to: 9, on: second.id)
+        check(engine.spaceOfDisplay == [first.id: 7, second.id: 9], "region archive fixture: the neighbour display switched")
+        check(!engine.hibernatedWindowIDs.contains(held.windowID),
+              "a Space switch on the neighbour display does not archive the region's live window (hibernated \(engine.hibernatedWindowIDs.sorted()))")
+
+        region.windows = []
+        engine.fullReconcile()
+        check(engine.assignment(of: held.windowID)?.monitor == first.id,
+              "a window the region lets go after the neighbour's switch is placed on its own display (assignment \(String(describing: engine.assignment(of: held.windowID))))")
+    }
 }

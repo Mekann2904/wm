@@ -112,6 +112,7 @@ final class ZenPins: LayoutOverride {
         if let entry = entries[key] {
             guard entry.workspace === workspace else {
                 entries[key] = nil
+                restored.append(entry.record)
                 return nil
             }
             return entry
@@ -121,14 +122,16 @@ final class ZenPins: LayoutOverride {
         guard let record = restored.first(where: {
             $0.display == display && $0.space == space && $0.workspace == workspace.id
         }) else { return nil }
+        restored.removeAll { $0 == record }
         entries[key] = Entry(workspace: workspace, record: record)
         return entries[key]
     }
 
+    /// Writes the live records and those of the Spaces not visited since launch; a record joins
+    /// the live ones when its Space is first shown, so an operation on another Space keeps it.
     private func persist() {
         entries = entries.filter { $0.value.workspace != nil }
-        restored = records
-        state.write(restored)
+        state.write(records + restored)
     }
 
     private static func pin(_ window: WindowId) -> LayoutPin {

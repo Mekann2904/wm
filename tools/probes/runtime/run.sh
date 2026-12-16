@@ -22,6 +22,10 @@ done
 echo "R1  ./probe-r1-exception work/r1-exc.log 3000"
 "$out/probe-r1-exception" "$out/work/r1-exc.log" 3000
 status $?
+cc -framework Foundation -fobjc-arc -O1 -o "$out/probe-r1-split" "$here/probe-r1-split.m" 2>/dev/null || exit 2
+echo "R1  ./probe-r1-split work/split.log work/split-other.txt"
+"$out/probe-r1-split" "$out/work/split.log" "$out/work/split-other.txt"
+status $?
 echo "R1  ./probe-r1-filehandle work/r1-swift.log 3000   (three runs)"
 for run in 1 2 3; do
   "$out/probe-r1-filehandle" "$out/work/r1-swift.log" 3000 >/dev/null 2>&1

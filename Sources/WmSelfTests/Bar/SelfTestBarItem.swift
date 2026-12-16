@@ -150,6 +150,18 @@ extension SelfTest {
             "a press in the popup's top inset closes it without reaching an item, and the body still starts at the popup's bottom"
         )
 
+        let lone = PopupPanel.size(forScreenWidth: 1512, notchWidth: 347, columns: 1, height: 300).width
+        let loneCards = FixtureItem(164)
+        let oneColumn = PopupView(
+            frame: NSRect(x: 0, y: 0, width: lone, height: 300), contentTopInset: 0, columns: 1, onCloseRequested: {}
+        )
+        oneColumn.setBarItems(heading: [], body: nil, section: [loneCards])
+        check(
+            loneCards.frame.minX == 0 && loneCards.frame.maxX <= lone,
+            "a popup with sections and no body lays its sections out inside its one column (\(loneCards.frame), width \(lone))"
+        )
+        oneColumn.removeBarItems()
+
         let bodyTitle = PopupTitle(symbol: "square", label: "Body")
         let headingTitle = PopupTitle(symbol: "triangle", label: "Heading")
         let sectionTitle = PopupTitle(symbol: "circle", label: "Section")

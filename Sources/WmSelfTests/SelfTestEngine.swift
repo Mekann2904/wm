@@ -2794,6 +2794,52 @@ extension SelfTest {
               "pointer poll: a window arriving under a still pointer is followed")
     }
 
+    mutating func followMouseAsksTheWindowServerForAPopupOncePerTick() {
+        let a = MonitorInfo(id: 781, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+                            frame: Box(x: 0, y: 0, width: 1000, height: 800))
+        var now: CFAbsoluteTime = 1_000
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a], clock: { now })
+        engine.activeSpaceID = 1
+        engine.spaceOfDisplay = [a.id: 1]
+        engine.stateWriter = StateWriter { _ in true }
+        func tile(_ id: WindowId, _ box: Box) {
+            let record = WindowRecord(windowID: id, pid: pid_t(994_000 + Int(id)),
+                                      ownerName: "poll", title: "", classification: .tiled, frame: box)
+            record.spaceID = 1
+            record.offScreen = true
+            engine.catalog.register(record)
+        }
+        tile(61, Box(x: 0, y: 38, width: 500, height: 762))
+        tile(62, Box(x: 500, y: 38, width: 500, height: 762))
+        let seen: Set<WindowId> = [61, 62]
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
+            CatalogScan(knownAtScanStart: known, seen: seen, frameUpdates: [:],
+                 discovered: [], observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: seen)
+        }
+        engine.fullReconcile()
+        engine.store.activeWorkspace(for: a.id)!.state.columns = [[61], [62]]
+        engine.relayout(monitor: a, animated: false)
+        engine.focusedWindowID = 61
+        let menu = [ScreenSurface(id: 70, pid: 994_700, layer: 101, frame: Box(x: 600, y: 200, width: 300, height: 300))]
+        var queries = 0
+        Self.scriptedPlatform(of: engine).surfaces = { queries += 1; return menu }
+        for step in 0..<100 {
+            _ = engine.focusWindow(at: Point(x: 700 + Double(step), y: 300))
+        }
+        check(engine.focusedWindowID == 61 && queries <= 2,
+              "pointer poll: a pointer moving inside a popup asks the window server about it per tick, not per event (queries \(queries))")
+        now += 0.05
+        _ = engine.focusWindow(at: Point(x: 650, y: 300))
+        check(queries <= 2, "pointer poll: inside the tick the popup is not asked about again (queries \(queries))")
+        now += 0.2
+        _ = engine.focusWindow(at: Point(x: 660, y: 300))
+        check(queries == 3, "pointer poll: after the tick the popup is asked about again (queries \(queries))")
+        Self.scriptedPlatform(of: engine).surfaces = { queries += 1; return [] }
+        now += 0.2
+        check(engine.focusWindow(at: Point(x: 660, y: 300)) == 62 && engine.focusedWindowID == 62,
+              "pointer poll: a popup gone is noticed within the tick and the window under the pointer takes the focus")
+    }
+
     mutating func followMousePopupGateDecisions() {
         let managed = Box(x: 0, y: 38, width: 850, height: 1000)
         let below = Box(x: 858, y: 38, width: 850, height: 1000)

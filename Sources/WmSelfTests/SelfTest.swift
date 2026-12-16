@@ -368,6 +368,7 @@ public struct SelfTest {
         test.followMouseTakesFocusBackFromAnotherApp()
         test.followMouseAsksForTheFrontmostAppOnlyForTheHeldWindow()
         test.pointerPollSkipsStillState()
+        test.followMouseAsksTheWindowServerForAPopupOncePerTick()
         test.parkedWindowKeptByThePlatformIsNotDrift()
         test.layoutPinToggleAndGeometry()
         test.layoutPinFocusLock()

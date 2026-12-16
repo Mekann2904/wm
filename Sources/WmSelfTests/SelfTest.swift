@@ -163,6 +163,7 @@ public struct SelfTest {
         test.transitioningDisplayFramesDoNotHealFight()
         test.closeKeepsCurrentWorkspace()
         test.closeKeepsViewportPage()
+        test.aFocusReportLongAfterACloseIsTaken()
         test.displayDisconnectKeepsWorkspaceOwnership()
         test.retiredDisplayWindowsParkOnSurvivor()
         test.emptyGraftDoesNotReturnOnReconnect()

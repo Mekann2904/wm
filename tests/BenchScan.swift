@@ -359,4 +359,236 @@ enum BenchScan {
         )
         return 0
     }
+
+    static func iterations(_ arguments: [String], default fallback: Int) -> Int {
+        if let flag = arguments.firstIndex(of: "--iterations"), arguments.count > flag + 1,
+            let value = Int(arguments[flag + 1]), value > 0
+        {
+            return value
+        }
+        return fallback
+    }
+
+    static func median(_ values: [Double]) -> Double {
+        let ordered = values.sorted()
+        return ordered[ordered.count / 2]
+    }
+
+    static func now() -> UInt64 { DispatchTime.now().uptimeNanoseconds }
+
+    static func micros(_ from: UInt64) -> Double { Double(now() - from) / 1_000 }
+
+    static func archive(
+        _ count: Int, under monitor: MonitorInfo, in engine: Engine, from firstID: WindowId
+    ) -> Bool {
+        var nextID = firstID
+        for space in 1...max(count, 1) where count > 0 {
+            let store = WorkspaceStore(monitors: [monitor])
+            var entries: [(id: Int, state: WorkspaceState, floating: [WindowId: Box], keptGrid: WorkspaceState?)] = []
+            for workspaceID in 1...4 {
+                var columns: [[WindowId]] = []
+                for _ in 0..<3 {
+                    var column: [WindowId] = []
+                    for _ in 0..<3 {
+                        let record = WindowRecord(
+                            windowID: nextID, pid: 993_001, ownerName: "Bench fixture", title: "",
+                            classification: .tiled,
+                            frame: Box(x: 20 + Double(nextID % 4) * 220, y: 60, width: 200, height: 160)
+                        )
+                        record.spaceID = 100 + space
+                        engine.catalog.register(record)
+                        column.append(nextID)
+                        nextID += 1
+                    }
+                    columns.append(column)
+                }
+                var state = WorkspaceState()
+                state.columns = columns
+                state.focused = columns.first?.first
+                entries.append((id: workspaceID, state: state, floating: [:], keptGrid: nil))
+            }
+            guard store.install(workspaces: entries, activeID: 1, for: monitor.id) else { return false }
+            engine.spaceContexts[
+                Engine.SpaceContextKey(monitor: monitor.id, space: 100 + space, uuid: monitor.uuid)
+            ] = Engine.SpaceContextBox(
+                workspaces: store.snapshotContext(for: monitor.id), monitorFrame: monitor.frame,
+                focusedWindowID: nil, pinnedPlacements: [:], floatingDispositions: [:], region: nil,
+                regionWidth: nil, ownedWindows: []
+            )
+        }
+        return true
+    }
+
+    static func members(_ monitors: [StatePersistence.MonitorSnapshot]) -> Int {
+        monitors.reduce(0) {
+            $0 + $1.workspaces.reduce(0) {
+                $0 + $1.state.columns.reduce(0) { $0 + $1.count } + $1.floating.count
+            } + $1.pinned.count
+        }
+    }
+
+    static func runMouseMove(_ arguments: [String]) -> Int32 {
+        let iterations = iterations(arguments, default: 5000)
+        let (engine, script, ids, _) = Bench.buildFixture(windows: 30)
+        for _ in 0..<20 { engine.fullReconcile() }
+        if engine.lastLayoutBoxes.isEmpty, let monitor = engine.store.monitors.first {
+            engine.relayout(monitor: monitor, animated: false)
+        }
+        var landed: [WindowId: Box] = [:]
+        for id in ids {
+            if let frame = engine.lastApplied[id], let record = engine.catalog.records[id] {
+                record.frame = frame
+                landed[id] = frame
+            }
+        }
+        script.updates = landed
+        engine.fullReconcile()
+        script.updates = [:]
+        let boxes = engine.lastLayoutBoxes.count
+        guard boxes > 0, let base = engine.lastLayoutBoxes[ids[0]] else {
+            print("mouse-move: no layout boxes")
+            return 1
+        }
+        let focused = engine.focusedWindowID
+        var note: [Double] = [], frames: [Double] = [], focus: [Double] = [], whole: [Double] = []
+        var focusChanges = 0
+        for index in 0..<(iterations + 200) {
+            let point = Point(
+                x: base.x + 5 + Double(index % 40), y: base.y + 5 + Double((index / 40) % 40)
+            )
+            let start = now()
+            engine.notePointerEvent(point)
+            let afterNote = now()
+            let monitorFrames = engine.store.monitors.map(\.frame)
+            let afterFrames = now()
+            _ = engine.focusWindow(at: point)
+            let afterFocus = now()
+            guard index >= 200 else { continue }
+            note.append(Double(afterNote - start) / 1_000)
+            frames.append(Double(afterFrames - afterNote) / 1_000)
+            focus.append(Double(afterFocus - afterFrames) / 1_000)
+            whole.append(Double(afterFocus - start) / 1_000)
+            if engine.focusedWindowID != focused { focusChanges += 1 }
+            if monitorFrames.count != engine.store.monitors.count { return 1 }
+        }
+        print(
+            String(
+                format: "mouse-move windows=%d boxes=%d iterations=%d note-pointer=%.2fus monitor-frames=%.2fus focus-window=%.2fus whole=%.2fus focus-changes=%d",
+                ids.count, boxes, iterations, median(note), median(frames), median(focus), median(whole),
+                focusChanges
+            )
+        )
+        return 0
+    }
+
+    static func runPersist(_ arguments: [String]) -> Int32 {
+        let iterations = iterations(arguments, default: 2000)
+        var archived = 0
+        if let flag = arguments.firstIndex(of: "--archived"), arguments.count > flag + 1,
+            let value = Int(arguments[flag + 1]), value >= 0
+        {
+            archived = value
+        }
+        let (engine, _, ids, _) = Bench.buildFixture(windows: 30)
+        guard let monitor = engine.store.monitors.first,
+            archive(archived, under: monitor, in: engine, from: 997_000)
+        else { return 1 }
+        let first = engine.snapshotForPersistence()
+        guard (first.inactiveMonitors?.count ?? 0) == archived else {
+            print("persist: archived=\(first.inactiveMonitors?.count ?? -1) wanted \(archived)")
+            return 1
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let bytes = (try? encoder.encode(first))?.count ?? -1
+        var blind: [Double] = [], snapshot: [Double] = [], equal: [Double] = []
+        var placements: [Double] = [], overview: [Double] = [], whole: [Double] = []
+        var changed = 0
+        var blindSessions = 0
+        var floating = 0
+        var last = first
+        for index in 0..<iterations {
+            let start = now()
+            let sessionBlind = engine.platform.sessionIsBlind
+            let afterBlind = now()
+            let current = engine.snapshotForPersistence()
+            let afterSnapshot = now()
+            let same = current == last
+            let afterEqual = now()
+            floating = engine.floatingPlacements().count
+            let afterPlacements = now()
+            let workspaces = engine.overviewWorkspaces(monitorID: monitor.id)?.workspaces.count ?? -1
+            let afterOverview = now()
+            if sessionBlind { blindSessions += 1 }
+            if !same {
+                changed += 1
+                last = current
+            }
+            if workspaces < 0 { return 1 }
+            if index < 100 { continue }
+            blind.append(Double(afterBlind - start) / 1_000)
+            snapshot.append(Double(afterSnapshot - afterBlind) / 1_000)
+            equal.append(Double(afterEqual - afterSnapshot) / 1_000)
+            placements.append(Double(afterPlacements - afterEqual) / 1_000)
+            overview.append(Double(afterOverview - afterPlacements) / 1_000)
+            whole.append(Double(afterOverview - start) / 1_000)
+        }
+        print(
+            String(
+                format: "persist windows=%d members=%d archived=%d archived-members=%d json-bytes=%d iterations=%d session-blind=%.1fus snapshot=%.1fus equal=%.1fus floating-placements=%.1fus overview-workspaces=%.1fus whole=%.1fus floating=%d changed=%d blind=%d",
+                ids.count, members(first.monitors), archived, members(first.inactiveMonitors ?? []), bytes,
+                iterations, median(blind), median(snapshot), median(equal), median(placements), median(overview),
+                median(whole), floating, changed, blindSessions
+            )
+        )
+        return changed == 0 && blindSessions == 0 ? 0 : 1
+    }
+
+    static func runMicro(_ arguments: [String]) -> Int32 {
+        let iterations = iterations(arguments, default: 2000)
+        let config = Config()
+        var curve = config.bezier
+        var table: [Double] = [], value: [Double] = [], buttons: [Double] = [], location: [Double] = []
+        var hex: [Double] = [], listing: [Double] = [], frontmost: [Double] = []
+        var onScreen = 0
+        var pressed: Int = 0
+        var errors = 0
+        for index in 0..<iterations {
+            var start = now()
+            curve = config.bezier
+            table.append(micros(start))
+            start = now()
+            var sum: Double = 0
+            for step in 0..<8 { sum += curve.value(Double(step) / 8) }
+            value.append(micros(start))
+            start = now()
+            pressed = NSEvent.pressedMouseButtons
+            buttons.append(micros(start))
+            start = now()
+            _ = NSEvent.mouseLocation
+            location.append(micros(start))
+            start = now()
+            if Config.rgbaHex("#7aa2f7ff") == nil { errors += 1 }
+            hex.append(micros(start))
+            start = now()
+            if NSWorkspace.shared.frontmostApplication == nil { errors += 1 }
+            frontmost.append(micros(start))
+            if index % 4 == 0 {
+                start = now()
+                onScreen = WindowList.parse(
+                    CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) ?? [] as CFArray
+                ).count
+                listing.append(micros(start))
+            }
+            if sum < 0 || sum > 8 { errors += 1 }
+        }
+        print(
+            String(
+                format: "micro iterations=%d bezier-table=%.2fus bezier-value8=%.2fus pressed-buttons=%.2fus mouse-location=%.2fus frontmost-app=%.2fus rgba-hex=%.2fus on-screen-list=%.1fus listings=%d on-screen-windows=%d buttons-mask=%d errors=%d",
+                iterations, median(table), median(value), median(buttons), median(location), median(frontmost), median(hex),
+                median(listing), listing.count, onScreen, pressed, errors
+            )
+        )
+        return errors == 0 && onScreen > 0 ? 0 : 1
+    }
 }

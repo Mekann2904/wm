@@ -6,6 +6,7 @@ import Foundation
 import QuartzCore
 import WmCore
 import WmSelfTests
+import WmWidgets
 
 // Opens the real overview over the bench fixture and holds it, so the panel backings and the
 // wallpaper cache are visible to `vmmap` and `footprint` from outside the process. The fixture
@@ -153,5 +154,93 @@ enum BenchOverview {
         if let opened { line += " opened=\(opened ? 1 : 0)" }
         print(line)
         fflush(stdout)
+    }
+}
+
+extension BenchOverview {
+    static func runDraw(_ arguments: [String]) -> Int32 {
+        var iterations = 1000
+        if let flag = arguments.firstIndex(of: "--iterations"), arguments.count > flag + 1,
+            let value = Int(arguments[flag + 1]), value > 0
+        {
+            iterations = value
+        }
+        let width = 320, height = 400
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        for index in stride(from: 0, to: pixels.count, by: 4) {
+            pixels[index] = UInt8(index % 251)
+            pixels[index + 1] = UInt8((index / 3) % 241)
+            pixels[index + 2] = UInt8((index / 7) % 239)
+            pixels[index + 3] = 255
+        }
+        let data = Data(pixels) as CFData
+        guard let provider = CGDataProvider(data: data),
+            let image = CGImage(
+                width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent
+            )
+        else {
+            print("overview-draw: no image")
+            return 1
+        }
+        let border = Config().border
+        let rect = CGRect(x: 300, y: 200, width: 200, height: 160)
+        let canvasWidth = 1200, canvasHeight = 900
+        var backing = [UInt8](repeating: 0, count: canvasWidth * canvasHeight * 4)
+        return backing.withUnsafeMutableBytes { raw -> Int32 in
+            guard let context = CGContext(
+                data: raw.baseAddress, width: canvasWidth, height: canvasHeight, bitsPerComponent: 8,
+                bytesPerRow: canvasWidth * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else {
+                print("overview-draw: no context")
+                return 1
+            }
+            func picture() {
+                context.saveGState()
+                context.clip(to: rect)
+                context.translateBy(x: rect.minX, y: rect.maxY)
+                context.scaleBy(x: 1, y: -1)
+                context.interpolationQuality = .high
+                context.draw(image, in: CGRect(x: 0, y: 0, width: rect.width, height: rect.height))
+                context.restoreGState()
+            }
+            func median(_ values: [Double]) -> Double {
+                let ordered = values.sorted()
+                return ordered[ordered.count / 2]
+            }
+            func now() -> UInt64 { DispatchTime.now().uptimeNanoseconds }
+            func micros(_ from: UInt64) -> Double { Double(now() - from) / 1_000 }
+            var active: [Double] = [], inactive: [Double] = [], pictures: [Double] = [], boxes: [Double] = []
+            for index in 0..<(iterations + 100) {
+                let boxStart = now()
+                picture()
+                let pictureEnd = now()
+                BorderDrawing.drawBorder(border, active: true, radius: 10, scale: 0.5, in: context, rect: rect)
+                let activeEnd = now()
+                BorderDrawing.drawBorder(border, active: false, radius: 10, scale: 0.5, in: context, rect: rect)
+                let boxEnd = now()
+                guard index >= 100 else { continue }
+                pictures.append(Double(pictureEnd - boxStart) / 1_000)
+                active.append(Double(activeEnd - pictureEnd) / 1_000)
+                inactive.append(Double(boxEnd - activeEnd) / 1_000)
+                boxes.append(Double(boxEnd - boxStart) / 1_000)
+            }
+            context.clear(CGRect(x: 0, y: 0, width: canvasWidth, height: canvasHeight))
+            picture()
+            let bytes = raw.bindMemory(to: UInt8.self)
+            var ink = 0
+            for offset in stride(from: 3, to: raw.count, by: 4) where bytes[offset] != 0 { ink += 1 }
+            print(
+                String(
+                    format: "overview-draw iterations=%d source=%dx%d box=%.0fx%.0f picture=%.1fus border-active=%.1fus border-inactive=%.1fus whole-box=%.1fus inked-pixels=%d",
+                    iterations, width, height, rect.width, rect.height, median(pictures), median(active),
+                    median(inactive), median(boxes), ink
+                )
+            )
+            return ink >= Int(rect.width * rect.height) ? 0 : 1
+        }
     }
 }

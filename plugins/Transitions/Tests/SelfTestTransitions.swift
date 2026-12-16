@@ -3,8 +3,13 @@ import CoreGraphics
 import Foundation
 import WmCore
 import WmSelfTests
+@preconcurrency import ScreenCaptureKit
 
 extension Feature: PluginSelfTests {
+    public static let benches: [PluginBench] = [
+        PluginBench("--bench-slide-content", BenchSlideContent.run)
+    ]
+
     public static let selfTests: [SelfTestSuite] = [
         { test in animatorTickRules(&test) },
         { test in animatorSupersedeRules(&test) },
@@ -1284,4 +1289,63 @@ private func deadlineRaceRules(_ test: inout SelfTest) {
     test.check(elapsed < 0.4, "the deadline's error is out before the operation ends (\(elapsed * 1000) ms)")
     let thrown = run({ throw Failure.timeout }, seconds: 1)
     test.check(thrown.value == nil && thrown.failure != nil, "an operation's own error is reported")
+}
+
+final class SlideContentSamples {
+    var displays: [Double] = []
+    var windows: [Double] = []
+    var both: [Double] = []
+    var displayCounts: [Int] = []
+    var windowCounts: [Int] = []
+    var mismatches = 0
+}
+
+enum BenchSlideContent {
+    static func run(_ arguments: [String]) -> Int32 {
+        var runs = 5
+        if let flag = arguments.firstIndex(of: "--iterations"), arguments.count > flag + 1,
+            let value = Int(arguments[flag + 1]), value > 0
+        {
+            runs = value
+        }
+        let granted = CGPreflightScreenCaptureAccess()
+        let samples = SlideContentSamples()
+        let done = DispatchSemaphore(value: 0)
+        Task(priority: .userInitiated) {
+            for _ in 0..<runs {
+                let bothStarted = CFAbsoluteTimeGetCurrent()
+                do {
+                    let first = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+                    let displaysLanded = CFAbsoluteTimeGetCurrent()
+                    let second = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+                    let windowsLanded = CFAbsoluteTimeGetCurrent()
+                    samples.displays.append((displaysLanded - bothStarted) * 1000)
+                    samples.windows.append((windowsLanded - displaysLanded) * 1000)
+                    samples.both.append((windowsLanded - bothStarted) * 1000)
+                    samples.displayCounts.append(first.displays.count)
+                    samples.windowCounts.append(second.windows.count)
+                    if second.windows.isEmpty || first.displays.count != second.displays.count {
+                        samples.mismatches += 1
+                    }
+                } catch {
+                    samples.mismatches += 1
+                }
+            }
+            done.signal()
+        }
+        done.wait()
+        func median(_ values: [Double]) -> Double {
+            let ordered = values.sorted()
+            return ordered.isEmpty ? 0 : ordered[ordered.count / 2]
+        }
+        print(
+            String(
+                format: "slide-content runs=%d granted=%d first-both=%.1fms displays-call=%.1fms windows-call=%.1fms both=%.1fms displays=%d windows=%d failures=%d",
+                runs, granted ? 1 : 0, samples.both.first ?? 0, median(samples.displays), median(samples.windows),
+                median(samples.both),
+                samples.displayCounts.last ?? 0, samples.windowCounts.last ?? 0, samples.mismatches
+            )
+        )
+        return samples.mismatches == 0 && granted ? 0 : 1
+    }
 }

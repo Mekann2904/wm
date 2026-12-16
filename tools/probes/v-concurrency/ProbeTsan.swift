@@ -21,8 +21,7 @@ func probeTsanRaces() {
     }
     var i = 0
     while done.wait(timeout: .now()) == .timedOut {
-        capture.pixelWidth = 64 + (i % 2)
-        capture.pixelHeight = 64 + (i % 2)
+        capture.resize(storedWidth: 64 + (i % 2), storedHeight: 64 + (i % 2), streamWidth: 64, streamHeight: 64)
         i += 1
     }
 

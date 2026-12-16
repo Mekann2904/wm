@@ -16,10 +16,6 @@ def patch(path, pairs):
         handle.write(text)
 
 
-patch("Sources/WmDarwin/DarwinPictures.swift", [
-    ("fileprivate var pixelWidth: Int", "package var pixelWidth: Int"),
-    ("fileprivate var pixelHeight: Int", "package var pixelHeight: Int"),
-])
 patch("Sources/WmDarwin/WindowObserver.swift", [
     ("private func handleWindowNotification(", "package func handleWindowNotification("),
 ])

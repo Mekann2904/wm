@@ -29,11 +29,14 @@ static void shut_down(int sig) {
 }
 
 int main(int argc, char **argv) {
-    if (argc != 3) return 2;
+    if (argc != 3 && argc != 4) return 2;
+    int fixed = argc == 4 && strcmp(argv[3], "-fixed") == 0;
+    if (argc == 4 && !fixed) return 2;
     snprintf(marker, sizeof marker, "%s", argv[2]);
-    if (strcmp(argv[1], "child") == 0) {
+    if (strcmp(argv[1], "child") == 0 || strcmp(argv[1], "child-fixed") == 0) {
         signal(SIGTERM, shut_down);
         signal(SIGHUP, shut_down);
+        if (strcmp(argv[1], "child-fixed") == 0) signal(SIGINT, shut_down);
         for (;;) pause();
     }
     unlink(marker);
@@ -41,7 +44,7 @@ int main(int argc, char **argv) {
     signal(SIGHUP, handle_signal);
     signal(SIGINT, handle_signal);
     pid_t pid = -1;
-    char *args[] = { argv[0], "child", argv[2], NULL };
+    char *args[] = { argv[0], fixed ? "child-fixed" : "child", argv[2], NULL };
     if (posix_spawn(&pid, argv[0], NULL, NULL, args, environ) != 0) return 1;
     child_pid = pid;
     usleep(300 * 1000);

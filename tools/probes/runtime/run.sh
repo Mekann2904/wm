@@ -80,4 +80,7 @@ for signal in SIGTERM SIGINT; do
   mkdir -p "$out/work/r4"
   "$out/probe-r4-forward" "$signal" "$out/work/r4/marker.txt"
   status $?
+  echo "R4  ./probe-r4-forward $signal work/r4/marker.txt -fixed   (the daemon's signal set since SIGINT joined it)"
+  "$out/probe-r4-forward" "$signal" "$out/work/r4/marker.txt" -fixed
+  status $?
 done

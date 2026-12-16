@@ -199,6 +199,7 @@ public struct SelfTest {
         test.frameRetryKeepsTheSizeThatLanded()
         test.selfTestTraceIsolationContract()
         test.traceRotationContracts()
+        test.traceRefusedWriteKeepsTheCap()
         test.observerRegistrationBackoffRules()
         test.publicationCoordination()
         test.deliverySnapshotContracts()

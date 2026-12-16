@@ -123,4 +123,53 @@ extension SelfTest {
             descriptors(on: refused.logPath).isEmpty,
             "a refused rotation leaves no descriptor on the trace file")
     }
+
+    mutating func traceRefusedWriteKeepsTheCap() {
+        let runner = Trace.destinationOverride
+        defer { Trace.destinationOverride = runner }
+        let manager = FileManager.default
+        let root = NSTemporaryDirectory() + "mac-overflow-trace-refused-write-\(UUID().uuidString)"
+        defer { try? manager.removeItem(atPath: root) }
+        func fixture(_ name: String, cap: Int) -> Trace.Destination {
+            let destination = Trace.Destination(
+                directory: root + "/" + name, byteCap: cap, generations: 2, isFixture: true
+            )
+            Trace.destinationOverride = destination
+            return destination
+        }
+        func size(_ path: String) -> Int {
+            ((try? manager.attributesOfItem(atPath: path))?[.size] as? Int) ?? -1
+        }
+        let line = "refused"
+        let measured = fixture("measured", cap: 1 << 20)
+        Trace.log(line)
+        let width = size(measured.logPath)
+        guard width > 0 else {
+            check(false, "the trace wrote the line that measures a line's width")
+            return
+        }
+        let destination = fixture("counted", cap: 2 * width)
+        var limit = rlimit()
+        getrlimit(RLIMIT_FSIZE, &limit)
+        let soft = limit.rlim_cur
+        let disposition = signal(SIGXFSZ, SIG_IGN)
+        limit.rlim_cur = 0
+        setrlimit(RLIMIT_FSIZE, &limit)
+        for _ in 0..<3 { Trace.log(line) }
+        limit.rlim_cur = soft
+        setrlimit(RLIMIT_FSIZE, &limit)
+        signal(SIGXFSZ, disposition)
+        let onDisk = size(destination.logPath)
+        var lines = 0
+        while !manager.fileExists(atPath: destination.generationPath(1)), lines < 8 {
+            Trace.log(line)
+            lines += 1
+        }
+        let rotated = size(destination.generationPath(1))
+        check(onDisk == 0, "three refused lines left \(onDisk) bytes in trace.log")
+        check(
+            rotated == 2 * width,
+            "a refused line leaves the byte count alone: trace.log.1 held \(rotated) bytes when it rotated, the cap is \(2 * width), one line is \(width)"
+        )
+    }
 }

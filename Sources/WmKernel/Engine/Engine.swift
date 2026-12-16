@@ -38,6 +38,7 @@ package final class Engine {
     /// The ports the engine asks: what it reads and what it asks of an application's windows.
     package let ports: KernelPorts
     package lazy var focusController = FocusController(ports: ports) { [weak self] record in
+        guard record.isTiled else { return }
         DispatchQueue.main.async { self?.raiseFloatersAboveTiled(after: record) }
     }
     package lazy var changes = WindowChangeInterpreter(engine: self)

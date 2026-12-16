@@ -8,6 +8,7 @@ extension Feature: PluginSelfTests {
         { test in zenCommandRules(&test) },
         { test in zenSettingsRules(&test) },
         { test in zenStateRules(&test) },
+        { test in zenUnvisitedSpaceRules(&test) },
     ]
 }
 
@@ -210,6 +211,40 @@ func zenStateRules(_ test: inout SelfTest) {
     test.check(restored.records.map(\.workspace) == [2], "the state file reflects what remains")
     restored.release(restored.pin(in: other, monitor: monitor)!, in: other, monitor: monitor)
     test.check(restored.records.isEmpty, "an engine release drops the record")
+}
+
+func zenUnvisitedSpaceRules(_ test: inout SelfTest) {
+    let monitor = MonitorInfo(
+        id: 1, workArea: Box(x: 0, y: 0, width: 1000, height: 800), frame: Box(x: 0, y: 0, width: 1000, height: 800),
+        uuid: "1A2B3C4D-5E6F-7000-8000-000000000002"
+    )
+    let directory = URL(fileURLWithPath: NSTemporaryDirectory() + "mac-overflow-zen-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let host = FakePluginHost()
+    host.monitors = [monitor]
+    func launch() -> ZenPins {
+        ZenPins(state: PluginState(directory: directory), host: host, outerGap: 10, widthFraction: 0.6)
+    }
+    let yesterday = launch()
+    let firstSpace = Workspace(id: 1), secondSpace = Workspace(id: 2)
+    host.spaceIDs = [monitor.id: 5]
+    _ = yesterday.start(WindowId(1), in: firstSpace, monitor: monitor)
+    host.spaceIDs = [monitor.id: 6]
+    _ = yesterday.start(WindowId(2), in: secondSpace, monitor: monitor)
+    test.check(yesterday.records.map(\.workspace) == [1, 2], "two Spaces each save a target (\(yesterday.records.map(\.workspace)))")
+
+    let today = launch()
+    host.spaceIDs = [monitor.id: 5]
+    let shown = Workspace(id: 1)
+    test.check(today.pin(in: shown, monitor: monitor)?.window == 1, "the Space shown at launch reads its target back")
+    test.check(today.end(in: shown, monitor: monitor), "an operation on the shown Space persists")
+    let written = (try? String(contentsOf: directory.appendingPathComponent("state.json"), encoding: .utf8)) ?? ""
+    test.check(written.contains("\"workspace\" : 2") && written.contains("\"window\" : 2"),
+               "the target of a Space not visited since launch stays in the file (\(written))")
+    host.spaceIDs = [monitor.id: 6]
+    let later = Workspace(id: 2)
+    test.check(today.pin(in: later, monitor: monitor)?.window == 2,
+               "the target of a Space first visited after that operation still resolves")
 }
 
 private func feature(_ made: ZenFixture) -> Feature { made.feature }

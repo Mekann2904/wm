@@ -7,6 +7,7 @@ extension Feature: PluginSelfTests {
     public static let selfTests: [SelfTestSuite] = [
         { test in fullscreenCommandRules(&test) },
         { test in maximizeStateRules(&test) },
+        { test in unvisitedSpaceRules(&test) },
     ]
 }
 
@@ -143,4 +144,34 @@ func maximizeStateRules(_ test: inout SelfTest) {
                "a carry moves the pin and its record to the destination workspace")
     test.check(restored.unmaximize(in: destination, monitor: monitor) && fresh.relayouts == [1, 1] && restored.records.isEmpty,
                "unmaximize relayouts and clears the state")
+}
+
+func unvisitedSpaceRules(_ test: inout SelfTest) {
+    let uuid = "1A2B3C4D-5E6F-7000-8000-000000000002"
+    let directory = URL(fileURLWithPath: NSTemporaryDirectory() + "mac-overflow-maximize-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    var monitor = FakePluginHost.fixtureMonitor
+    monitor = MonitorInfo(id: 1, workArea: monitor.workArea, frame: monitor.frame, uuid: uuid.lowercased())
+    let host = FakePluginHost()
+    host.monitors = [monitor]
+    let yesterday = MaximizePins(state: PluginState(directory: directory), host: host)
+    let firstSpace = Workspace(id: 1), secondSpace = Workspace(id: 2)
+    host.spaceIDs = [1: 5]
+    _ = yesterday.maximize(1, in: firstSpace, monitor: monitor)
+    host.spaceIDs = [1: 6]
+    _ = yesterday.maximize(2, in: secondSpace, monitor: monitor)
+    test.check(yesterday.records.map(\.workspace) == [1, 2], "two Spaces each save a pin (\(yesterday.records.map(\.workspace)))")
+
+    let today = MaximizePins(state: PluginState(directory: directory), host: host)
+    host.spaceIDs = [1: 5]
+    let shown = Workspace(id: 1)
+    test.check(today.pin(in: shown, monitor: monitor)?.window == 1, "the Space shown at launch reads its pin back")
+    test.check(today.unmaximize(in: shown, monitor: monitor), "an operation on the shown Space persists")
+    let written = (try? String(contentsOf: directory.appendingPathComponent("state.json"), encoding: .utf8)) ?? ""
+    test.check(written.contains("\"workspace\" : 2") && written.contains("\"window\" : 2"),
+               "the pin of a Space not visited since launch stays in the file (\(written))")
+    host.spaceIDs = [1: 6]
+    let later = Workspace(id: 2)
+    test.check(today.pin(in: later, monitor: monitor)?.window == 2,
+               "the pin of a Space first visited after that operation still resolves")
 }

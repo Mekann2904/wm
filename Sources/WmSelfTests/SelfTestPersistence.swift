@@ -80,7 +80,7 @@ extension SelfTest {
 
     mutating func aStateFileThatPlacesAWindowTwiceIsRefusedBeforeItIsReadIntoTables() {
         let monitor = Self.isolatedDisplay(901, x: 100_000)
-        let ids: [WindowId] = [995_881, 995_882, 995_883]
+        let ids: [WindowId] = [995_881, 995_882, 995_883, 995_884]
         func boot() -> Engine {
             let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
             engine.stateWriter = StateWriter { _ in true }
@@ -100,12 +100,15 @@ extension SelfTest {
         if let second = engine.store.ensureWorkspace(id: 2, for: monitor.id) {
             second.state = WorkspaceState(columns: [[ids[2]]], focused: ids[2])
         }
+        engine.catalog.records[ids[3]]!.tilingMode = .userFloating
+        engine.pinnedPlacements[ids[3]] = Engine.PinnedPlacement(
+            monitor: monitor.id, frame: Box(x: monitor.frame.x + 500, y: 500, width: 300, height: 200))
         let saved = engine.snapshotForPersistence()
         check(boot().restore(from: saved), "duplicate placement fixture: the saved state restores into a fresh daemon")
         guard saved.monitors.count == 1, saved.monitors[0].workspaces.count == 2,
-            saved.monitors[0].workspaces[0].floating.count == 1
+            saved.monitors[0].workspaces[0].floating.count == 1, saved.monitors[0].pinned.count == 1
         else {
-            check(false, "duplicate placement fixture: one display, two saved workspaces, one floating placement")
+            check(false, "duplicate placement fixture: one display, two saved workspaces, one float, one pin")
             return
         }
         let placement = saved.monitors[0].workspaces[0].floating[0]
@@ -131,6 +134,21 @@ extension SelfTest {
         check(StatePersistence.rejection(of: floatedInTwoWorkspaces) != nil
                 && !boot().restore(from: floatedInTwoWorkspaces),
               "a file that floats one window in two workspaces is refused")
+
+        let switched = boot()
+        let restored = switched.restore(from: saved)
+        switched.activeSpaceID = 7
+        switched.spaceOfDisplay = [monitor.id: 7]
+        check(restored && switched.pinnedPlacements[ids[3]] != nil,
+              "duplicate placement fixture: the float and the pin restore together")
+        switched.commitSpaceChange(to: 8, on: monitor.id)
+        switched.commitSpaceChange(to: 7, on: monitor.id)
+        let back = switched.store.workspaces(for: monitor.id)
+        check(back[0].floating.keys.sorted() == [ids[1]] && switched.pinnedPlacements.keys.sorted() == [ids[3]]
+                && back.allSatisfy { $0.floating[ids[3]] == nil },
+              "a Space switch and its return keep the float and the pin in one table each")
+        check(StatePersistence.rejection(of: switched.snapshotForPersistence()) == nil,
+              "the state after the round trip saves")
     }
 
     mutating func stateSnapshotRoundTrip() {

@@ -221,4 +221,5 @@ extension SelfTest {
         check(engine.spaceOfDisplay[b.id] == 11 && !engine.suspendedDisplays.contains(b.id),
               "the later stable full observation installs the actual owner")
     }
+
 }

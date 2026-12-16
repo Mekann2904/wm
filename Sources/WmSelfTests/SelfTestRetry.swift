@@ -313,6 +313,80 @@ extension SelfTest {
             "glide: the landing after the glide is verified again (mismatches \(FrameApplierGlideFixture.mismatches))"
         )
     }
+
+    mutating func aWriteWhoseTransitionEndedIsNotRearmedForever() {
+        let pid: pid_t = 998_970
+        let lane = ApplicationLane.of(pid: pid)
+        let ended = EndedTransitionFixture()
+        let id: WindowId = 998_971
+        let neighbour: WindowId = 998_972
+        let latecomer: WindowId = 998_973
+        let frames = [
+            id: Box(x: 100, y: 100, width: 400, height: 300),
+            neighbour: Box(x: 520, y: 100, width: 400, height: 300),
+            latecomer: Box(x: 940, y: 100, width: 400, height: 300),
+        ]
+        func record(_ window: WindowId) -> WindowRecord {
+            WindowRecord(
+                windowID: window, pid: pid,
+                ownerName: "ended transition fixture", title: "", classification: .tiled,
+                frame: Box(x: 0, y: 0, width: 400, height: 300)
+            )
+        }
+        let writer = ScriptedWriter()
+        writer.frames = { asked in asked.reduce(into: [:]) { $0[$1] = frames[$1] } }
+        let applier = FrameApplier(writer: writer, applyFrame: { _, _, _, _, _ in true })
+        defer {
+            applier.forget(pid: pid)
+            ApplicationLane.retire(pid: pid)
+        }
+
+        applier.enqueue(record(id), frame: frames[id]!, operation: ended)
+        applier.enqueue(record(neighbour), frame: frames[neighbour]!)
+        lane.sync {}
+        check(
+            applier.unsettledWrites().verifying == [id, neighbour],
+            "ended transition fixture: both writes wait for their read-back"
+        )
+        ended.isLive = false
+        Self.pumpRunLoop { !applier.unsettledWrites().verifying.contains(neighbour) }
+        check(
+            !applier.unsettledWrites().verifying.contains(neighbour),
+            "ended transition fixture: the lane ran a read-back that cleared the neighbour"
+        )
+        applier.enqueue(record(latecomer), frame: frames[latecomer]!)
+        lane.sync {}
+        Self.pumpRunLoop { !applier.unsettledWrites().verifying.contains(latecomer) }
+        check(
+            applier.unsettledWrites().verifying.isEmpty,
+            "a write whose transition ended is not re-armed at every wake (still verifying \(applier.unsettledWrites().verifying.sorted()))"
+        )
+    }
+
+}
+
+private final class EndedTransitionFixture: TransitionOperation {
+    let id: UInt64 = 0
+    let monitor: MonitorId = 0
+    private let lock = NSLock()
+    private var live = true
+
+    var isLive: Bool {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return live
+        }
+        set {
+            lock.lock()
+            live = newValue
+            lock.unlock()
+        }
+    }
+
+    func applyFrame(_ window: WindowId, _ frame: Box, forceSize: Bool) {}
+    func dispatchFrame(_ window: WindowId, _ frame: Box, forceSize: Bool) -> Bool { false }
+    func raise(_ windows: [WindowId]) {}
 }
 
 private enum FrameApplierGlideFixture {

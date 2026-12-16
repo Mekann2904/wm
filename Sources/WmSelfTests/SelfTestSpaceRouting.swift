@@ -222,4 +222,5 @@ extension SelfTest {
         check(engine.pinnedPlacements[pinned.windowID]?.monitor == second.id, "hibernated pinned placement cannot overwrite its new visible owner")
         check(engine.focusedWindowID == tiled.windowID, "pruning a stale copy preserves visible destination focus")
     }
+
 }

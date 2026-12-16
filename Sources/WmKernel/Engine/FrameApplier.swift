@@ -348,7 +348,17 @@ package final class FrameApplier {
                     owner?.clearPending(id, ticket: item.ticket)
                     continue
                 }
-                if let previous = owner?.lastWrittenBox(id), FrameApplier.boxesEqual(previous, item.frame) {
+                if !item.forceSize,
+                    let previous = owner?.lastWrittenBox(id), FrameApplier.boxesEqual(previous, item.frame)
+                {
+                    if item.verifiable, owner?.lastWrittenWasStreamed(id) == true {
+                        stateLock.lock()
+                        settling[id] = nil
+                        verifyAt[id] = CFAbsoluteTimeGetCurrent()
+                            + InteractionLatencyPolicy.frameVerificationDelay
+                        scheduleVerifyWakeLocked()
+                        stateLock.unlock()
+                    }
                     complete(id, item: item, result: nil)
                     continue
                 }
@@ -638,6 +648,7 @@ package final class FrameApplier {
     private var writeLifetimes: [WindowId: WriteTicket] = [:]
     private var lastWritten: [WindowId: Box] = [:]
     private var lastWrittenAt: [WindowId: CFAbsoluteTime] = [:]
+    private var lastWrittenByStream: Set<WindowId> = []
     package struct AcceptedConstraint {
         let target: Box
         let shown: Box?
@@ -729,6 +740,7 @@ package final class FrameApplier {
         cacheLock.lock()
         lastWritten[id] = nil
         lastWrittenAt[id] = nil
+        lastWrittenByStream.remove(id)
         cacheLock.unlock()
     }
 
@@ -890,11 +902,20 @@ package final class FrameApplier {
         return lastWritten[id]
     }
 
+    /// Whether the cached frame is a glide's, written without a read-back: a landing on it
+    /// is verified, while a landing on a frame the applier verified already is not.
+    private func lastWrittenWasStreamed(_ id: WindowId) -> Bool {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        return lastWrittenByStream.contains(id)
+    }
+
     private func recordLastWritten(_ id: WindowId, _ box: Box, ticket: WriteTicket) {
         cacheLock.lock()
         guard ticket.isValid else { cacheLock.unlock(); return }
         lastWritten[id] = box
         lastWrittenAt[id] = CFAbsoluteTimeGetCurrent()
+        lastWrittenByStream.remove(id)
         cacheLock.unlock()
     }
 
@@ -902,6 +923,7 @@ package final class FrameApplier {
         cacheLock.lock()
         lastWritten[id] = box
         lastWrittenAt[id] = CFAbsoluteTimeGetCurrent()
+        lastWrittenByStream.insert(id)
         cacheLock.unlock()
     }
 

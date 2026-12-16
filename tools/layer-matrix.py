@@ -208,8 +208,13 @@ def gate(out, root, table_path, baseline_path, xref, write):
     directory = xref
     if directory is None:
         directory = tempfile.mkdtemp(prefix="layer-matrix-")
-        subprocess.run([sys.executable, os.path.join(TOOLS, "xref.py"), "--package", root, "--out", directory], check=True,
-                       stdout=subprocess.DEVNULL)
+        done = subprocess.run([sys.executable, os.path.join(TOOLS, "xref.py"), "--package", root, "--out", directory],
+                             stdout=subprocess.DEVNULL)
+        if done.returncode == 3:
+            print("layer-matrix: SKIP, no cross-reference (tools/xref.py skipped)", file=sys.stderr)
+            raise SystemExit(3)
+        if done.returncode != 0:
+            raise SystemExit("tools/xref.py exited %d" % done.returncode)
     edges = load_edges(directory)
     matrix, violations = evaluate(table, edges)
     described = os.path.relpath(directory, root) if xref else "xref run here"

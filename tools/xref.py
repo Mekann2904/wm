@@ -678,6 +678,11 @@ def main():
                         help="directories whose files stay closed; references written inside them still count")
     parser.add_argument("--self-test", action="store_true", help="run against a generated probe package")
     args = parser.parse_args()
+    if shutil.which("sourcekit-lsp") is None:
+        # Nothing is checked without the service. Said so, with a status of its own: a traceback
+        # would read as a failure of the sources, and silence as a pass.
+        print("xref: SKIP, sourcekit-lsp is not on PATH; nothing was checked", file=sys.stderr)
+        return 3
     if args.self_test:
         return self_test()
     if not args.out:

@@ -396,6 +396,27 @@ extension SelfTest {
         }
     }
 
+    mutating func fixtureScanHandsTheKnownSetToItsList() {
+        let monitor = SelfTest.isolatedDisplay(401, x: 0)
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        let record = SelfTest.record(
+            windowID: 701, pid: 7_001, ownerName: "fixture", title: "", classification: .tiled,
+            frame: Box(x: 0, y: 0, width: 400, height: 300))
+        engine.catalog.register(record)
+        let platform = ScriptedPlatform()
+        var handed: [Set<WindowId>] = []
+        platform.listKnownWindows(of: engine) { known in
+            handed.append(known)
+            return nil
+        }
+        let other = WindowId(702)
+        _ = platform.scanWindows(known: [record.windowID, other], frames: [:], floating: [])
+        check(
+            handed.last == [record.windowID, other],
+            "the fixture's list is handed the known set of the scan, so nothing of the engine is read on the scan queue (\(handed.last.map { "\($0.count)" } ?? "nil") of 2)"
+        )
+    }
+
     mutating func fixtureScansReadASnapshot() {
         let world = FixtureWorld(seed: 1)
         for _ in 0..<3 {

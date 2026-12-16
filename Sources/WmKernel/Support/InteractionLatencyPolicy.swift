@@ -26,6 +26,7 @@ package enum InteractionLatencyPolicy {
 
     package static let frameVerificationDelay: CFTimeInterval = 0.05
     package static let frameVerificationRewrites = 2
+    package static let frameSettleLimit: CFTimeInterval = 0.6
     static let externalReassertDelay: CFTimeInterval = 0.15
 
     package static func launchProbeDelay(afterAttempt attempt: Int) -> CFTimeInterval? {

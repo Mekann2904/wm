@@ -63,6 +63,7 @@ package final class FrameApplier {
         private var retryWake: DispatchWorkItem?
         private var verifyAt: [WindowId: CFTimeInterval] = [:]
         private var verifyAttempts: [WindowId: Int] = [:]
+        private var settling: [WindowId: (frame: Box, since: CFTimeInterval)] = [:]
         private var verifyWake: DispatchWorkItem?
         private var drainScheduled = false
         private var streaming: [WindowId: (item: Item, landing: UInt64)] = [:]
@@ -201,7 +202,7 @@ package final class FrameApplier {
         func glide(id: WindowId) {
             stateLock.lock()
             guard desired[id] != nil || latest[id] != nil || pendingRetries[id] != nil
-                || verifyAt[id] != nil || verifyAttempts[id] != nil
+                || verifyAt[id] != nil || verifyAttempts[id] != nil || settling[id] != nil
             else {
                 stateLock.unlock()
                 return
@@ -212,6 +213,7 @@ package final class FrameApplier {
             pendingRetries[id] = nil
             verifyAt[id] = nil
             verifyAttempts[id] = nil
+            settling[id] = nil
             scheduleRetryWakeLocked()
             scheduleVerifyWakeLocked()
             stateLock.unlock()
@@ -228,6 +230,7 @@ package final class FrameApplier {
                 pendingRetries[id] = nil
                 verifyAt[id] = nil
                 verifyAttempts[id] = nil
+                settling[id] = nil
             }
             scheduleRetryWakeLocked()
             scheduleVerifyWakeLocked()
@@ -371,6 +374,7 @@ package final class FrameApplier {
                     owner?.recordLastWritten(id, item.frame, ticket: item.lifetime)
                     if item.verifiable {
                         stateLock.lock()
+                        settling[id] = nil
                         verifyAt[id] = CFAbsoluteTimeGetCurrent()
                             + InteractionLatencyPolicy.frameVerificationDelay
                         scheduleVerifyWakeLocked()
@@ -517,6 +521,7 @@ package final class FrameApplier {
             stateLock.lock()
             verifyAt[id] = nil
             verifyAttempts[id] = nil
+            settling[id] = nil
             scheduleVerifyWakeLocked()
             stateLock.unlock()
         }
@@ -561,7 +566,20 @@ package final class FrameApplier {
                 let target = item.frame
                 if FrameApplier.verificationMatch(target, frame) {
                     verifyAttempts[id] = nil
+                    settling[id] = nil
                 } else {
+                    let settlingSince = settling[id]?.since ?? now
+                    if FrameApplier.frameMoving(frame, settling[id]?.frame ?? item.observed),
+                        now - settlingSince < InteractionLatencyPolicy.frameSettleLimit
+                    {
+                        if settling[id] == nil {
+                            Trace.log("verify settling id=\(id) pid=\(lane.pid)")
+                        }
+                        settling[id] = (frame: frame, since: settlingSince)
+                        verifyAt[id] = now + InteractionLatencyPolicy.frameVerificationDelay
+                        continue
+                    }
+                    settling[id] = nil
                     let attempts = (verifyAttempts[id] ?? 0) + 1
                     verifyAttempts[id] = attempts
                     if attempts <= InteractionLatencyPolicy.frameVerificationRewrites + 1 {
@@ -616,7 +634,7 @@ package final class FrameApplier {
     private var writeLifetimes: [WindowId: WriteTicket] = [:]
     private var lastWritten: [WindowId: Box] = [:]
     private var lastWrittenAt: [WindowId: CFAbsoluteTime] = [:]
-    struct AcceptedConstraint {
+    package struct AcceptedConstraint {
         let target: Box
         let shown: Box?
     }
@@ -960,7 +978,7 @@ package final class FrameApplier {
         return (queued, verifying)
     }
 
-    func acceptedConstraints() -> [WindowId: AcceptedConstraint] {
+    package func acceptedConstraints() -> [WindowId: AcceptedConstraint] {
         cacheLock.lock()
         defer { cacheLock.unlock() }
         return constraints
@@ -1010,6 +1028,11 @@ package final class FrameApplier {
         abs(target.x - observed.x) <= 1 && abs(target.y - observed.y) <= 1
             && abs(target.width - observed.width) <= 1
             && abs(target.height - observed.height) <= 1
+    }
+
+    package static func frameMoving(_ a: Box, _ b: Box) -> Bool {
+        abs(a.x - b.x) >= 0.5 || abs(a.y - b.y) >= 0.5
+            || abs(a.width - b.width) >= 0.5 || abs(a.height - b.height) >= 0.5
     }
 
     /// Writes `frame` to the window `record` holds through `setAttribute`, the size before the

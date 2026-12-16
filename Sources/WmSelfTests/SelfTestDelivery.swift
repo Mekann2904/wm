@@ -460,10 +460,11 @@ extension SelfTest {
             let writes = positionWrites
             let probeCount = probes
             writeLock.unlock()
+            let accepted = engine.applier.acceptedConstraints()[id]
             let verifying = engine.applier.unsettledWrites().verifying.contains(id)
             check(
-                writes == 1 && !verifying,
-                "an animating window is verified once it settles without a rewrite (probes \(probeCount), position writes \(writes), verifying \(verifying))"
+                writes == 1 && accepted == nil && !verifying,
+                "an animating window is verified once it settles without a rewrite (probes \(probeCount), position writes \(writes), accepted \(accepted != nil), verifying \(verifying))"
             )
         }
 
@@ -515,6 +516,21 @@ extension SelfTest {
                 "a window that keeps showing its queued frame is still rewritten by the first mismatch (position writes \(writes))"
             )
         }
+
+        check(
+            !FrameApplier.frameMoving(
+                Box(x: 0, y: 0, width: 100, height: 100),
+                Box(x: 0.4, y: 0, width: 100, height: 100)
+            ),
+            "verification: a frame under half a point from the last look is not moving"
+        )
+        check(
+            FrameApplier.frameMoving(
+                Box(x: 0, y: 0, width: 100, height: 100),
+                Box(x: 0, y: 0, width: 100, height: 99)
+            ),
+            "verification: a frame a point away from the last look is moving"
+        )
     }
 
     mutating func deliverySupersededGiveUpReportsNoFailure() {

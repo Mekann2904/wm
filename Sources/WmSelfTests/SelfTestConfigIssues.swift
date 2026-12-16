@@ -43,6 +43,8 @@ extension SelfTest {
         configIssuesAreReportedPerLine()
         configHeaderCommentKeepsTheSection()
         configCommentAfterAQuotedValueKeepsTheValue()
+        configBracketInsideAHeaderComment()
+        configQuotedKeyHoldsAnEqualsSign()
         unclaimedSectionsAreReportedOnce()
         fixtureConfigIsReportedLineByLine()
         statusCarriesTheConfigIssues()
@@ -254,6 +256,27 @@ extension SelfTest {
             near(broken.config.innerGap, Config().innerGap) && broken.issues.count == 1
                 && broken.issues[0].line == 1,
             "a header that never closes is still reported on its line"
+        )
+    }
+
+    mutating func configBracketInsideAHeaderComment() {
+        let commented = Config.parse("[layout] # [0..100]\ninner-gap = 20\n")
+        check(
+            near(commented.config.innerGap, 20) && commented.issues.isEmpty && commented.sections.isEmpty,
+            "a bracket inside a header's comment leaves the section's keys in force (gap \(commented.config.innerGap), sections \(commented.sections.keys.sorted()), issues \(commented.issues.map(\.message)))"
+        )
+        let silent = Config.parse("[layout] # [note]\ninner-gap = 20\n")
+        check(
+            near(silent.config.innerGap, 20) && silent.issues.isEmpty,
+            "a bracket inside a header's comment is not taken for the header's (gap \(silent.config.innerGap), sections \(silent.sections.keys.sorted()), issues \(silent.issues.map(\.message)))"
+        )
+    }
+
+    mutating func configQuotedKeyHoldsAnEqualsSign() {
+        let quoted = Config.parse("[border.corner-radius-overrides]\n\"A=B\" = 12\n")
+        check(
+            quoted.config.border.cornerRadiusOverrides == ["A=B": 12] && quoted.issues.isEmpty,
+            "a quoted key keeps an equals sign inside it (overrides \(quoted.config.border.cornerRadiusOverrides), issues \(quoted.issues.map(\.message)))"
         )
     }
 

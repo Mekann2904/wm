@@ -233,7 +233,8 @@ public struct Config: Equatable {
     }
 
     /// The `=` that ends the key: the first one outside the key's quotes, so `"A=B" = 12` has
-    /// the key `A=B`.
+    /// the key `A=B`. A key is quoted only where it begins, so an apostrophe inside an unquoted
+    /// key (`don't`) opens nothing.
     private static func keyValueSeparator(in line: String) -> String.Index? {
         var quote: Character?
         var escaped = false
@@ -245,7 +246,7 @@ public struct Config: Equatable {
                 escaped = true
             } else if let open = quote {
                 if character == open { quote = nil }
-            } else if character == "\"" || character == "'" {
+            } else if character == "\"" || character == "'", index == line.startIndex {
                 quote = character
             } else if character == "=" {
                 return index

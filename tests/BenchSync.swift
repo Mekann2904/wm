@@ -211,4 +211,59 @@ enum BenchSync {
         return forgotten == iterations && stillHeld == elements ? 0 : 1
     }
 
+    /// The messaging timeout a drain sets on a window's element before its frame write and
+    /// gives back after: the set alone on the held element of a window of another application,
+    /// and the writer's set and restore, which look the element up first. Each sample times a
+    /// batch of calls and prints the share of one, beside the share of an empty batch, because
+    /// the clock it reads moves in steps of 41.7 ns and the calls are close to one step.
+    static func runTimeout(_ arguments: [String]) -> Int32 {
+        let iterations = BenchScan.iterations(arguments, default: 20000)
+        guard let listing = AXKernel.windowList() else {
+            print("timeout: the window server listed nothing")
+            return 1
+        }
+        func resolve(_ snapshot: CGWindowSnapshot) -> (record: WindowRecord, element: AXUIElement)? {
+            guard snapshot.layer == 0, snapshot.pid > 0, snapshot.pid != getpid(), let bounds = snapshot.bounds,
+                let element = WindowElements.shared.element(windowID: snapshot.id, pid: snapshot.pid)
+            else { return nil }
+            return (
+                WindowRecord(
+                    windowID: snapshot.id, pid: snapshot.pid, ownerName: snapshot.ownerName ?? "", title: "",
+                    classification: .tiled, frame: bounds),
+                element
+            )
+        }
+        guard let (record, element) = listing.lazy.compactMap(resolve).first else {
+            print("timeout: no window of another application gave an element")
+            return 1
+        }
+        let writer = DarwinWindowWriter()
+        let written = Double(InteractionLatencyPolicy.frameCallTimeout(callCount: 1))
+        let restored = Double(InteractionLatencyPolicy.axMessagingTimeoutSeconds)
+        let batch = 24
+        var floors: [Double] = [], raw: [Double] = [], set: [Double] = [], back: [Double] = []
+        for _ in 0..<iterations {
+            var start = BenchScan.now()
+            for _ in 0..<batch { _ = BenchScan.now() }
+            floors.append(BenchScan.micros(start) / Double(batch))
+            start = BenchScan.now()
+            for _ in 0..<batch { _ = AXUIElementSetMessagingTimeout(element, Float(written)) }
+            raw.append(BenchScan.micros(start) / Double(batch))
+            start = BenchScan.now()
+            for _ in 0..<batch { writer.setCallTimeout(record, seconds: written) }
+            set.append(BenchScan.micros(start) / Double(batch))
+            start = BenchScan.now()
+            for _ in 0..<batch { writer.setCallTimeout(record, seconds: restored) }
+            back.append(BenchScan.micros(start) / Double(batch))
+        }
+        let held = WindowElements.shared.cached(windowID: record.windowID, pid: record.pid) === element
+        print(
+            String(
+                format: "timeout iterations=%d batch=%d timer-floor p50=%.4fus set-alone p50=%.4fus set-through-writer p50=%.4fus restore-through-writer p50=%.4fus sets=%d held=%d",
+                iterations, batch, BenchScan.median(floors), BenchScan.median(raw), BenchScan.median(set),
+                BenchScan.median(back), (raw.count + set.count + back.count) * batch, held ? 1 : 0
+            )
+        )
+        return held ? 0 : 1
+    }
 }

@@ -311,7 +311,7 @@ package final class WindowObserver: WindowWatch {
             var failures = 0
             for name in WindowObserver.appNotificationNames {
                 AXObserverRemoveNotification(observer, appElement, name as CFString)
-                if AXObserverAddNotification(observer, appElement, name as CFString, nil) == .success {
+                if Self.settled(AXObserverAddNotification(observer, appElement, name as CFString, nil)) {
                     succeeded.insert(name)
                 } else {
                     failures += 1
@@ -394,6 +394,12 @@ package final class WindowObserver: WindowWatch {
         kAXDrawerCreatedNotification as String,
     ]
 
+    /// `success`, and the two answers that leave nothing to retry: the observer is registered for
+    /// the notification already, or the element does not support it.
+    package static func settled(_ answer: AXError) -> Bool {
+        answer == .success || answer == .notificationAlreadyRegistered || answer == .notificationUnsupported
+    }
+
     package static func missingAppNotifications(registered: Set<String>) -> [String] {
         appNotificationNames.filter { !registered.contains($0) }
     }
@@ -405,9 +411,9 @@ package final class WindowObserver: WindowWatch {
     ) -> PlatformEvent? {
         switch notification {
         case kAXFocusedWindowChangedNotification:
-            return windowID().map { .focused($0) }
+            return windowID().map { .focused($0, pid) }
         case kAXMainWindowChangedNotification:
-            return windowID().map { .mainChanged($0) }
+            return windowID().map { .mainChanged($0, pid) }
         case kAXApplicationActivatedNotification:
             return .appActivated(pid)
         case kAXApplicationDeactivatedNotification:
@@ -421,7 +427,22 @@ package final class WindowObserver: WindowWatch {
         }
     }
 
+    /// The observed applications that are no longer running, the daemon's own aside. NSWorkspace
+    /// tells nothing of agent-policy applications, so without this their observer, lane and
+    /// bookkeeping would stay for the daemon's life (v-discovery-report.md, U5).
+    package static func deadObservedApplications(observed: Set<pid_t>, running: Set<pid_t>) -> Set<pid_t> {
+        observed.subtracting(running).subtracting([getpid()])
+    }
+
+    private func forgetDeadApplications() {
+        let running = Set(NSWorkspace.shared.runningApplications.map(\.processIdentifier))
+        for pid in Self.deadObservedApplications(observed: Set(observers.keys), running: running) {
+            forgetApp(pid: pid)
+        }
+    }
+
     package func observeApplication(_ pid: pid_t, windowIDs: [WindowId]) {
+        forgetDeadApplications()
         guard !windowIDs.isEmpty else { return }
         ensureAppObserved(pid: pid, appElement: WindowElements.applicationElement(pid: pid))
         guard let observer = observers[pid] else { return }
@@ -447,7 +468,7 @@ package final class WindowObserver: WindowWatch {
                 }
                 var succeeded: Set<String> = []
                 for name in missing {
-                    if AXObserverAddNotification(observer, element, name as CFString, refcon) == .success {
+                    if Self.settled(AXObserverAddNotification(observer, element, name as CFString, refcon)) {
                         succeeded.insert(name)
                     }
                 }
@@ -489,7 +510,7 @@ package final class WindowObserver: WindowWatch {
             var succeeded: Set<String> = []
             var failures = 0
             for name in missing {
-                if AXObserverAddNotification(observer, appElement, name as CFString, nil) == .success {
+                if Self.settled(AXObserverAddNotification(observer, appElement, name as CFString, nil)) {
                     succeeded.insert(name)
                 } else {
                     failures += 1

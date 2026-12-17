@@ -71,6 +71,8 @@ package final class WallpaperCache {
     private let decode: (URL, CGSize) -> CGImage?
     private let now: () -> Date
     private let byteLimit: Int
+    /// How long a caller gives the decode it finds running before it decodes too.
+    private let waitTimeout: () -> TimeInterval
     private var entries: [Key: Entry] = [:]
     private var usedBytes = 0
     private var uses: UInt64 = 0
@@ -83,11 +85,13 @@ package final class WallpaperCache {
     package init(
         decode: @escaping (URL, CGSize) -> CGImage? = WallpaperCache.decode(url:pixelSize:),
         now: @escaping () -> Date = Date.init,
-        byteLimit: Int = WallpaperCache.byteLimit
+        byteLimit: Int = WallpaperCache.byteLimit,
+        waitTimeout: @escaping () -> TimeInterval = { 5 }
     ) {
         self.decode = decode
         self.now = now
         self.byteLimit = byteLimit
+        self.waitTimeout = waitTimeout
     }
 
     package func request(for screen: NSScreen) -> Request? {
@@ -134,7 +138,7 @@ package final class WallpaperCache {
             if let running = decoding[key] {
                 lock.unlock()
                 // A decode that never ends must not hold the caller: past the deadline it decodes too.
-                if running.wait(timeout: .now() + 5) == .success { continue }
+                if running.wait(timeout: .now() + waitTimeout()) == .success { continue }
                 lock.lock()
             }
             let done = DispatchGroup()
@@ -146,6 +150,12 @@ package final class WallpaperCache {
             let image = decode(request.url, extent)
             Trace.log("wallpaper decoded \(Trace.ms(startedAt)) size=\(image.map { "\($0.width)x\($0.height)" } ?? "nil")")
             lock.lock()
+            if let landed = entries[key], landed.modifiedAt == request.modifiedAt, covers(extent, landed) {
+                if decoding[key] === done { decoding[key] = nil }
+                lock.unlock()
+                done.leave()
+                continue
+            }
             uses &+= 1
             let entry = Entry(
                 modifiedAt: request.modifiedAt, extent: extent, image: image, bytes: Self.bytes(image),
@@ -155,7 +165,7 @@ package final class WallpaperCache {
             entries[key] = entry
             usedBytes += entry.bytes
             evictOverBudget()
-            decoding[key] = nil
+            if decoding[key] === done { decoding[key] = nil }
             lock.unlock()
             done.leave()
             return image

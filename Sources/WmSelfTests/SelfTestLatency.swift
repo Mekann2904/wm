@@ -1234,6 +1234,31 @@ extension SelfTest {
         #endif
     }
 
+    /// Retiring a lane returns at once: the thread that retires, the main thread in the daemon,
+    /// does not wait for the AX calls the lane still has queued.
+    mutating func retiringALaneDoesNotWaitForItsQueue() {
+        let pid: pid_t = 998_981
+        let lane = ApplicationLane.of(pid: pid)
+        let entered = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        let retired = DispatchSemaphore(value: 0)
+        lane.async {
+            entered.signal()
+            release.wait()
+        }
+        check(entered.wait(timeout: .now() + 2) == .success, "retire: the lane is inside a queued call")
+        DispatchQueue.global(qos: .userInitiated).async {
+            ApplicationLane.retire(pid: pid)
+            retired.signal()
+        }
+        check(
+            retired.wait(timeout: .now() + 2) == .success,
+            "retire: retiring a lane does not wait for the call it has in flight"
+        )
+        release.signal()
+        lane.sync {}
+    }
+
     private static func shown(_ timeouts: [(WindowId, Double)]) -> String {
         timeouts.map { "\($0.0):\($0.1)" }.joined(separator: " ")
     }

@@ -2,6 +2,7 @@ import AppKit
 import ApplicationServices
 import Foundation
 import WmCore
+import WmDarwin
 import WmKernel
 
 final class CatalogWorld {
@@ -429,6 +430,54 @@ extension SelfTest {
         )
         check(engine.store.audit().isEmpty, "H24: the recreated id owns one workspace")
         check(engine.audit().isEmpty, "H24: the recreated id leaves a valid engine")
+    }
+
+    mutating func destroyedEventForAReusedIDForgetsTheOldRecord() {
+        let monitor = Self.isolatedDisplay(945, x: 144_000)
+        let id = WindowId(1_610_801)
+        let world = CatalogWorld(monitor: monitor, live: [id], basePID: 1_607_000)
+        let engine = Self.catalogEngine(world)
+        Self.scriptedPlatform(of: engine).runningApplication = { _ in true }
+        let newOwner: pid_t = 1_607_900
+        defer {
+            engine.focusController.cancelPendingFocus()
+            for pid in 0..<8 { ApplicationLane.retire(pid: pid_t(1_607_000 + pid)) }
+            ApplicationLane.retire(pid: newOwner)
+        }
+
+        engine.tell(.created(id, draft: world.draft(id)))
+        let oldOwner = world.pid(for: id)
+        check(
+            engine.catalog.records[id]?.pid == oldOwner && Self.catalogRows(engine, id) == 1,
+            "N1 fixture: the created event holds the old owner's record in one row"
+        )
+        let reused = CGWindowSnapshot(
+            id: id, pid: newOwner, layer: 0, ownerName: "Catalog fixture",
+            bounds: world.frame(for: id), onScreen: true
+        )
+        Self.scriptedPlatform(of: engine).info = { listed in
+            listed == id ? reused : world.probe(listed)
+        }
+        check(
+            WindowObserver.destroyProbeOutcome(listedOwnerPID: reused.pid, destroyedOwnerPID: oldOwner) == .confirmedClose,
+            "N1: the observer confirms the old owner's close once the id is listed for another owner"
+        )
+
+        engine.tell(.windowGone(id))
+        check(
+            engine.catalog.records[id] == nil,
+            "N1: the destroy event forgets the old owner's record at once"
+        )
+        check(engine.tiledAssignment(of: id) == nil, "N1: the old owner's row goes with it")
+
+        engine.tell(.created(id, draft: NewWindowDraft(
+            windowID: id, pid: newOwner, ownerName: "Catalog fixture", title: "title \(id)",
+            classification: .tiled, frame: world.frame(for: id)
+        )))
+        check(
+            engine.catalog.records[id]?.pid == newOwner && Self.catalogRows(engine, id) == 1,
+            "N1: the new owner's created event holds one record in one row"
+        )
     }
 
     mutating func displayDetachedInsideAScanAdoptsNothing() {

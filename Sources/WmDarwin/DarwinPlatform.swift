@@ -173,8 +173,8 @@ package final class DarwinPlatform: PlatformPort {
         }
     }
 
-    package func windowServerInfo(_ id: WindowId) -> CGWindowSnapshot? {
-        guard let info = AXKernel.windowServerInfo(id) else { return nil }
+    package func windowServerInfo(_ id: WindowId, caller: String = #function) -> CGWindowSnapshot? {
+        guard let info = AXKernel.windowServerInfo(id, caller: caller) else { return nil }
         return CGWindowSnapshot(
             id: id, pid: info.ownerPID, layer: info.layer, ownerName: info.ownerName,
             bounds: info.bounds, onScreen: true)

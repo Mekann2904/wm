@@ -11,6 +11,7 @@ extension SelfTest {
         popupRules()
         dnsPopupRules()
         watchRules()
+        tickRules()
         styleConstantsParity()
         barPanelViewLifetimeRules()
     }
@@ -31,6 +32,17 @@ extension SelfTest {
                 && BarGeometry.popupColumnWidth(totalWidth: 1041, columns: 2) == 520,
             "the default popup keeps its 500 pt height as a 456 pt calendar body beside two sections, two columns of notch * 1.5 at 520 pt each"
         )
+    }
+
+    private mutating func tickRules() {
+        let controller = BarController()
+        controller.stepWatch(pressed: false, rightPressed: false, at: NSPoint(x: 20, y: 28))
+        check(controller.placementBuilds == 0,
+              "a tick that forwards no press builds no press placements (\(controller.placementBuilds))")
+        let pressed = BarController()
+        pressed.stepWatch(pressed: true, rightPressed: false, at: NSPoint(x: 20, y: 28))
+        check(pressed.placementBuilds == 1,
+              "the tick a press begins on builds them once (\(pressed.placementBuilds))")
     }
 
     private mutating func watchRules() {

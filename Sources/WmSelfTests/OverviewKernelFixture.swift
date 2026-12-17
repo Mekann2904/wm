@@ -150,6 +150,27 @@ public final class OverviewKernelFixture {
         }
     }
 
+    /// The kernel published every display's layout at once, as it does while nothing animates.
+    public func publishLayouts() {
+        for display in monitors {
+            engine.relayout(monitor: display, animated: false)
+        }
+    }
+
+    /// The pointer is at each of `points` in turn, one read each, and stays at the last: a pointer
+    /// that crossed a display's edge between two reads the kernel makes back to back.
+    public func pointerReads(_ points: Point...) {
+        let lock = NSLock()
+        var remaining = points
+        SelfTest.scriptedPlatform(of: engine).pointer = {
+            lock.lock()
+            defer { lock.unlock() }
+            guard let point = remaining.first else { return nil }
+            if remaining.count > 1 { remaining.removeFirst() }
+            return point
+        }
+    }
+
     /// One tick of the daemon's stationary pointer tracking at `point`.
     public func pointerTick(at point: Point, buttonsDown: Bool = false) {
         guard let input else { return }

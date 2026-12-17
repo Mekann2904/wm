@@ -133,7 +133,8 @@ extension Engine {
         _ id: WindowId,
         at point: Point?,
         preferring preferred: MonitorInfo? = nil,
-        arrival: Arrival = .fromItsFrame
+        arrival: Arrival = .fromItsFrame,
+        fallback: Insertion? = nil
     ) {
         guard let destination = Engine.insertionDestination(
             point: point,
@@ -157,7 +158,7 @@ extension Engine {
             context.contentPoint(point),
             dropArea: context.dropArea
         )
-        applyInsertion(planned, for: id, monitor: destination.monitor, arrival: arrival)
+        applyInsertion(planned ?? fallback, for: id, monitor: destination.monitor, arrival: arrival)
     }
 
     package static func insertionDestination(
@@ -197,14 +198,15 @@ extension Engine {
         if workspace.state.columns.count > columnsBefore,
             let position = findWindow(id, in: workspace.state)
         {
+            let geometry = layoutGeometry(workspace.state, monitor: monitor)
+            let opensThePage = geometry.boxes[id].map { $0.x <= workspace.state.viewport } ?? false
             let page = Model.pageForColumn(
                 workspace.state,
                 policy: modelPolicy(on: monitor.id),
                 column: position.column,
-                direction: 1
+                direction: opensThePage ? -1 : 1
             )
             if let pageTarget = selectPage(page, workspace: workspace, monitor: monitor) {
-                let geometry = layoutGeometry(workspace.state, monitor: monitor)
                 workspace.state.viewport = Model.clampViewport(
                     pageTarget,
                     geometry.contentWidth,

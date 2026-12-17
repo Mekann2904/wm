@@ -62,7 +62,7 @@ final class WorkspaceSlide {
                         monitor: monitor,
                         viewport: viewport,
                         snapshots: snapshots,
-                        wallpaper: display ?? self?.desktopImage(monitor),
+                        wallpaper: self?.desktopImage(monitor) ?? display,
                         duration: duration,
                         token: token
                     )
@@ -83,17 +83,14 @@ final class WorkspaceSlide {
     }
 
     private static let shareableTTL: CFTimeInterval = 1.0
-    private static var shareableCache: (at: CFAbsoluteTime, windows: [WindowId: SCWindow])?
+    private static var shareableCache: (at: CFAbsoluteTime, windows: [WindowId: SCWindow], displays: [SCDisplay])?
     private static var shareableLock = NSLock()
 
-    private static func shareableWindows() async throws -> [WindowId: SCWindow] {
-        shareableLock.lock()
-        if let cached = shareableCache,
-            CFAbsoluteTimeGetCurrent() - cached.at < shareableTTL {
-            shareableLock.unlock()
-            return cached.windows
+    /// The windows and the displays of one ask, held for `shareableTTL`.
+    private static func shareableContent() async throws -> (windows: [WindowId: SCWindow], displays: [SCDisplay]) {
+        if let cached = shareableLock.withLock(Self.freshShareableCache) {
+            return (cached.windows, cached.displays)
         }
-        shareableLock.unlock()
         let content = try await SCShareableContent.excludingDesktopWindows(
             false,
             onScreenWindowsOnly: false
@@ -102,10 +99,16 @@ final class WorkspaceSlide {
             content.windows.map { (WindowId($0.windowID), $0) },
             uniquingKeysWith: { first, _ in first }
         )
-        shareableLock.lock()
-        shareableCache = (CFAbsoluteTimeGetCurrent(), windows)
-        shareableLock.unlock()
-        return windows
+        shareableLock.withLock { shareableCache = (CFAbsoluteTimeGetCurrent(), windows, content.displays) }
+        return (windows, content.displays)
+    }
+
+    private static func freshShareableCache() -> (at: CFAbsoluteTime, windows: [WindowId: SCWindow], displays: [SCDisplay])? {
+        shareableCache.flatMap { CFAbsoluteTimeGetCurrent() - $0.at < shareableTTL ? $0 : nil }
+    }
+
+    private static func shareableWindows() async throws -> [WindowId: SCWindow] {
+        try await shareableContent().windows
     }
 
     /// Races the operation against the deadline. A task group would wait for
@@ -121,20 +124,8 @@ final class WorkspaceSlide {
         return try await race.run(operation, seconds: seconds, timeout: ProxyError.captureDeadline)
     }
 
-    private static var displayCache: (at: CFAbsoluteTime, displays: [SCDisplay])?
-
     private static func shareableDisplays() async throws -> [SCDisplay] {
-        shareableLock.lock()
-        if let cached = displayCache, CFAbsoluteTimeGetCurrent() - cached.at < shareableTTL {
-            shareableLock.unlock()
-            return cached.displays
-        }
-        shareableLock.unlock()
-        let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
-        shareableLock.lock()
-        displayCache = (CFAbsoluteTimeGetCurrent(), content.displays)
-        shareableLock.unlock()
-        return content.displays
+        try await shareableContent().displays
     }
 
     static func captureDisplay(_ monitor: MonitorInfo) async throws -> CGImage {
@@ -178,7 +169,7 @@ final class WorkspaceSlide {
         return cropped
     }
 
-    private static func captureSnapshots(
+    static func captureSnapshots(
         _ entries: [Entry],
         viewport: Box? = nil,
         monitor: MonitorInfo? = nil,

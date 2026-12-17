@@ -106,7 +106,7 @@ final class OverviewCoordinator: OverviewPresenting {
             selection = firstWindow()
         }
         centeredWorkspaceID.removeAll()
-        source.setOverview(open: true, monitorID: source.inputMonitorID())
+        source.setOverview(open: true, monitorID: openMonitorID)
         prefetchDesktopBackgrounds()
 
         progress = 1

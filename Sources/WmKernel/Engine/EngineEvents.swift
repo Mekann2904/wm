@@ -85,8 +85,11 @@ extension Engine: KernelInbox {
             windowCreated(id, draft: draft)
         case .windowGone(let id):
             windowDestroyedNow(id)
-        case .focused(let id), .mainChanged(let id):
-            guard catalog.records[id] != nil else { break }
+        case .focused(let id, let pid), .mainChanged(let id, let pid):
+            guard catalog.records[id] != nil else {
+                adoptMissedWindow(id, of: pid)
+                break
+            }
             acknowledgeFocusReport(
                 id,
                 acknowledgeWorkspace: !hasActiveTransition(forWindow: id),
@@ -240,7 +243,6 @@ extension Engine: KernelInbox {
             platform.focusedWindow(of: record) { [weak self] focused in
                 guard focused == adoptedWindowID else { return }
                 guard let self, self.isCurrent(epoch),
-                    self.focusedWindowID == nil || self.focusedWindowID == adoptedWindowID,
                     let live = self.catalog.records[adoptedWindowID],
                     self.belongsToActiveSpace(live),
                     !self.hasActiveTransition(on: epoch.monitor)
@@ -387,7 +389,8 @@ extension Engine: KernelInbox {
 
     package func windowDestroyedNow(_ id: WindowId) {
         defer { commit(at: .event) }
-        if platform.windowServerInfo(id) != nil {
+        if let info = platform.windowServerInfo(id, caller: #function),
+           catalog.records[id].map({ $0.pid == info.pid }) ?? true {
             return
         }
         lastExternalActivityAt = CFAbsoluteTimeGetCurrent()
@@ -410,8 +413,25 @@ extension Engine: KernelInbox {
         refreshCaptureWanted()
     }
 
+    /// A window the kernel holds no record of is asked of its application at once, on the
+    /// application's own queue, and adopted as a creation when the application names it. The
+    /// report that led there is not held: the creation's own focus read takes the focus when
+    /// the application is frontmost.
+    private func adoptMissedWindow(_ id: WindowId, of pid: pid_t) {
+        guard pid != getpid() else { return }
+        platform.launchedWindows(ofApplication: pid) { [weak self] result in
+            guard let self, self.catalog.records[id] == nil,
+                let draft = result.drafts.first(where: { $0.windowID == id })
+            else { return }
+            self.windowCreated(id, draft: draft)
+        }
+    }
+
     private func focusedAppChanged(_ pid: pid_t) {
-        guard let record = catalog.records.values.first(where: { $0.pid == pid }) else { return }
+        guard let record = catalog.records.values.first(where: { $0.pid == pid }) else {
+            if pid != getpid(), launchProbes[pid] == nil { beginLaunchProbes(pid: pid) }
+            return
+        }
         let request = issueFocusRequest()
         platform.focusedWindow(of: record) { [weak self] id in
             guard let self, self.platform.frontmostPID == pid, let id else { return }

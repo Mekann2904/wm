@@ -21,9 +21,13 @@ package struct RememberedSurface {
     package let since: CFAbsoluteTime
 
     package static let giveUpAfter: CFTimeInterval = 5
+    package static let reaskEvery: CFTimeInterval = 30
 
     package func isBlocked(at now: CFAbsoluteTime) -> Bool {
-        cause != .awaitingAX || now - since >= Self.giveUpAfter
+        guard cause == .awaitingAX else { return true }
+        let age = now - since
+        return age >= Self.giveUpAfter
+            && age.truncatingRemainder(dividingBy: Self.reaskEvery) >= Self.giveUpAfter
     }
 
     package func renewed(at now: CFAbsoluteTime, for cause: Cause) -> RememberedSurface {

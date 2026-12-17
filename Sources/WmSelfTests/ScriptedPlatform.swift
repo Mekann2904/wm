@@ -88,7 +88,7 @@ extension ScriptedPlatform: PlatformPort {
         return WindowScan.listing(
             list, known: known, frames: frames, remembered: [:], observedAt: observedAt).scan
     }
-    package func windowServerInfo(_ id: WindowId) -> CGWindowSnapshot? { info(id) }
+    package func windowServerInfo(_ id: WindowId, caller: String = #function) -> CGWindowSnapshot? { info(id) }
     package func windowServerFrames(_ ids: Set<WindowId>) -> [WindowId: Box] { frames(ids) }
     package func windowCornerRadius(_ id: WindowId) -> Double? { radius(id) }
     package func title(of record: WindowRecord, then: @escaping (String?) -> Void) {

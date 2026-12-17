@@ -10,14 +10,14 @@ extension SelfTest {
         switch event {
         case .created(let id, _): return "created \(id)"
         case .windowGone(let id): return "windowGone \(id)"
-        case .focused(let id): return "focused \(id)"
+        case .focused(let id, _): return "focused \(id)"
         case .moved(let id): return "moved \(id)"
         case .resized(let id): return "resized \(id)"
         case .focusedAppChanged(let pid): return "focusedAppChanged \(pid)"
         case .minimized(let id): return "minimized \(id)"
         case .deminiaturized(let id): return "deminiaturized \(id)"
         case .titleChanged(let id): return "titleChanged \(id)"
-        case .mainChanged(let id): return "mainChanged \(id)"
+        case .mainChanged(let id, _): return "mainChanged \(id)"
         case .appActivated(let pid): return "appActivated \(pid)"
         case .appDeactivated(let pid): return "appDeactivated \(pid)"
         case .appHidden(let pid): return "appHidden \(pid)"
@@ -40,6 +40,14 @@ extension SelfTest {
         for _ in 0 ..< ticks {
             RunLoop.main.run(until: Date().addingTimeInterval(0.005))
         }
+    }
+
+    mutating func observersOfApplicationsNoLongerRunningAreForgotten() {
+        let mine = getpid()
+        check(
+            WindowObserver.deadObservedApplications(observed: [1, 2, mine, 400_001], running: [2, mine, 3]) == [1, 400_001],
+            "an observed application that is no longer running is forgotten, a running or the daemon's own is kept"
+        )
     }
 
     mutating func windowNotificationMapping() {
@@ -539,5 +547,26 @@ extension SelfTest {
         WindowScan.scanQueue.sync {}
         Self.drainMainQueue()
         check(scans.value == 4, "the engine still reconciles after a discarded scan")
+    }
+
+    mutating func aWindowTheFrontmostApplicationOpensTakesTheFocusFromTheWindowFocusedBefore() {
+        let a = Self.isolatedDisplay(977, x: 977_000)
+        let engine = Self.engineFixture(monitors: [a])
+        let first = Self.isolatedRecord(977_001, on: a, space: 0)
+        first.offScreen = false
+        engine.catalog.register(first)
+        let workspace = engine.store.activeWorkspace(for: a.id)!
+        workspace.state = WorkspaceState(columns: [[first.windowID]], focused: first.windowID)
+        engine.focusedWindowID = first.windowID
+        let platform = SelfTest.scriptedPlatform(of: engine)
+        platform.frontmost = { first.pid }
+        let created = WindowId(977_002)
+        platform.focusedWindow = { $0.windowID == created ? created : nil }
+        Self.open(created, from: first, at: Box(x: a.frame.x + 100, y: 100, width: 400, height: 300), in: engine)
+        platform.lane.sync {}
+        Self.drainMainQueue()
+        check(engine.focusedWindowID == created && workspace.state.focused == created,
+              "a window the frontmost application reports as its focused one takes the model's focus from the window focused before (focus \(String(describing: engine.focusedWindowID)), before \(first.windowID), opened \(created))")
+        engine.focusController.cancelPendingFocus()
     }
 }

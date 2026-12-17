@@ -11,8 +11,12 @@ extension Engine {
             return userPlacementTarget(for: record, to: monitor)
         }
         guard let observed = admissionTarget(for: record) else { return nil }
-        let target = pointerLocation().flatMap { store.monitor(at: $0, inFrame: true) }
-            .flatMap { userPlacementTarget(for: record, to: $0) } ?? observed
+        let besideItsApp = !record.isTiled && catalog.records.values.contains {
+            $0.pid == record.pid && assignment(of: $0.windowID)?.monitor == observed.monitor.id
+        }
+        let target = besideItsApp ? observed
+            : pointerLocation().flatMap { store.monitor(at: $0, inFrame: true) }
+                .flatMap { userPlacementTarget(for: record, to: $0) } ?? observed
         deferred.createdPlacements[record.windowID] = target.epoch
         return target
     }
@@ -30,7 +34,8 @@ extension Engine {
             // neighbours. One arriving from another display lands at once: the
             // window server drags a gliding frame onto the neighbour display.
             insertWindow(record.windowID, at: pointerLocation(), preferring: target.monitor,
-                         arrival: origin?.id == target.monitor.id ? .fromItsOpening : .atOnce)
+                         arrival: origin?.id == target.monitor.id ? .fromItsOpening : .atOnce,
+                         fallback: pointerLocation() == nil ? nil : besideTheFocusedColumn(of: target.workspace))
         } else {
             let anchor = origin?.frame ?? target.monitor.frame
             let frame = floatLanding(
@@ -42,5 +47,10 @@ extension Engine {
             applyFrame(record.windowID, frame, on: target.monitor.id)
         }
         return true
+    }
+
+    /// The column after the focused one of `workspace`, where a window a pointer on no window goes.
+    func besideTheFocusedColumn(of workspace: Workspace) -> Insertion? {
+        workspace.state.focused.flatMap { findWindow($0, in: workspace.state) }.map { Insertion(column: $0.column + 1) }
     }
 }

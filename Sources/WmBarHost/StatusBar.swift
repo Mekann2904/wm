@@ -185,23 +185,32 @@ package final class BarController {
         RunLoop.main.add(watchTimer!, forMode: .common)
     }
 
+    /// How many ticks built the press placements.
+    package private(set) var placementBuilds = 0
+
     private func stepWatch() {
         let buttons = NSEvent.pressedMouseButtons
-        let point = NSEvent.mouseLocation
+        stepWatch(pressed: buttons & (1 << 0) != 0, rightPressed: buttons & (1 << 1) != 0, at: NSEvent.mouseLocation)
+    }
+
+    /// One tick of the watch for the mouse buttons and the point given.
+    package func stepWatch(pressed: Bool, rightPressed: Bool, at point: NSPoint) {
         let outcome = watch.step(
-            pressed: buttons & (1 << 0) != 0,
-            rightPressed: buttons & (1 << 1) != 0,
+            pressed: pressed,
+            rightPressed: rightPressed,
             at: point,
             centerFrames: centerScreenFrames,
             popupFrame: popup?.frame
         )
-        Self.forwardPresses(
-            leftEdge: outcome.leftEdge,
-            rightEdge: outcome.rightEdge,
-            at: point,
-            panels: pressPlacementsOnScreen(),
-            popupFrame: popup?.frame
-        )
+        if outcome.leftEdge || outcome.rightEdge {
+            Self.forwardPresses(
+                leftEdge: outcome.leftEdge,
+                rightEdge: outcome.rightEdge,
+                at: point,
+                panels: pressPlacementsOnScreen(),
+                popupFrame: popup?.frame
+            )
+        }
         if outcome.close {
             closePopup()
         }
@@ -234,7 +243,8 @@ package final class BarController {
     }
 
     private func pressPlacementsOnScreen() -> [[BarItemPlacement]] {
-        panels.map { entry in
+        placementBuilds += 1
+        return panels.map { entry in
             guard let window = entry.view.window else { return [] }
             let origin = window.frame.origin
             return entry.view.placedItems.compactMap { item in

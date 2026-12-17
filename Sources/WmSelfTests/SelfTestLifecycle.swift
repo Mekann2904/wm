@@ -276,6 +276,103 @@ extension SelfTest {
         check(engine.assignment(of: overlayOwned.windowID) == nil, "caps overlay ownership stays outside floating workspace membership")
     }
 
+    /// A display `menuBar` points tall above its work area, as a laptop's is.
+    static func placementDisplay(_ id: MonitorId, x: Double, width: Double = 1000, height: Double = 800,
+                                 menuBar: Double = 0) -> MonitorInfo {
+        MonitorInfo(id: id, workArea: Box(x: x, y: menuBar, width: width, height: height - menuBar),
+                    frame: Box(x: x, y: 0, width: width, height: height))
+    }
+
+    /// A kit engine on `monitors` whose first display tiles `tiled`, one column each, with `focused`
+    /// or the last of them focused and shown, and whose pointer rests at `pointer`.
+    static func creationFixture(
+        monitors: [MonitorInfo], tiled: [WindowId], pointer: Point, focused: WindowId? = nil,
+        config: Config = Config()
+    ) -> (engine: Engine, workspace: Workspace, parent: WindowRecord) {
+        let engine = Self.engineFixture(monitors: monitors, config: config)
+        SelfTest.scriptedWriter(of: engine).write = { _, _, _ in true }
+        let monitor = monitors[0]
+        var records: [WindowRecord] = []
+        for window in tiled {
+            let record = Self.isolatedRecord(window, on: monitor, space: 0)
+            record.offScreen = false
+            engine.catalog.register(record)
+            records.append(record)
+        }
+        let workspace = engine.store.activeWorkspace(for: monitor.id)!
+        for window in tiled {
+            Model.insert(&workspace.state, window, nil, policy: engine.modelPolicy(on: monitor.id))
+        }
+        workspace.state.focused = focused ?? tiled.last
+        engine.focusedWindowID = focused ?? tiled.last
+        Self.scriptedPlatform(of: engine).pointer = { pointer }
+        engine.relayout(monitor: monitor, animated: false)
+        return (engine, workspace, records.last!)
+    }
+
+    /// Opens `id` from `parent`'s application at `frame`, as the daemon's first sight of it does.
+    static func open(_ id: WindowId, from parent: WindowRecord, at frame: Box, in engine: Engine,
+                     classification: WindowClass = .tiled) {
+        engine.windowCreated(id, draft: Self.draft(
+            windowID: id, pid: parent.pid, ownerName: parent.ownerName, title: "opened",
+            classification: classification, frame: frame))
+    }
+
+    /// The columns of `workspace` the engine shows on the display, in order: a window the engine
+    /// parks has a frame off the display, which is not shown.
+    static func shownColumns(_ workspace: Workspace, of engine: Engine, on monitor: MonitorInfo) -> [[WindowId]] {
+        let boxes = engine.resolveTargetBoxes(monitor: monitor, workspaceIndex: 0)
+        return workspace.state.columns.filter { column in
+            column.contains { id in
+                boxes[id].map { !engine.parker.isParked($0, monitors: engine.store.monitors) } == true
+            }
+        }
+    }
+
+    mutating func aWindowOpenedWhileThePointerIsInTheMenuBarTakesTheColumnBesideTheFocusedOne() {
+        let monitor = Self.placementDisplay(983, x: 983_000, width: 1200, height: 900, menuBar: 25)
+        let left = WindowId(983_001), focused = WindowId(983_002), right = WindowId(983_003)
+        let fixture = Self.creationFixture(
+            monitors: [monitor], tiled: [left, focused, right],
+            pointer: Point(x: monitor.frame.x + 600, y: monitor.workArea.y + 400), focused: focused)
+        let engine = fixture.engine
+        let workspace = fixture.workspace
+        _ = engine.pan(monitorID: monitor.id, direction: 1)
+        Self.scriptedPlatform(of: engine).pointer = { Point(x: monitor.frame.x + 600, y: 10) }
+        let before = Self.shownColumns(workspace, of: engine, on: monitor)
+        let opened = WindowId(983_004)
+        Self.open(opened, from: fixture.parent, at: Box(x: monitor.frame.x + 100, y: 100, width: 400, height: 300),
+                   in: engine)
+        let columns = workspace.state.columns
+        let after = Self.shownColumns(workspace, of: engine, on: monitor)
+        let focus = columns.firstIndex(of: [focused])
+        let beside = focus.map { focus in
+            columns.indices.contains { column in abs(column - focus) == 1 && columns[column] == [opened] }
+        } ?? false
+        check(beside,
+              "a window opened while the pointer is in the menu bar takes the column beside the focused one (columns \(columns))")
+        check(after.contains { $0.contains(focused) },
+              "the focused window stays on the display (shown before \(before), after \(after), viewport \(workspace.state.viewport))")
+    }
+
+    mutating func aDialogItsParentOpensOnItsOwnDisplayStaysBesideItsParent() {
+        let a = Self.placementDisplay(985_901, x: 985_000)
+        for (index, b) in [Self.placementDisplay(985_902, x: 986_000),
+                           Self.placementDisplay(985_903, x: 986_000, width: 700, height: 500)].enumerated() {
+            let parent = WindowId(985_001)
+            let fixture = Self.creationFixture(
+                monitors: [a, b], tiled: [parent], pointer: Point(x: b.frame.x + 300, y: 200))
+            let dialog = WindowId(985_002)
+            let opened = Box(x: a.frame.x + 620, y: 300, width: 300, height: 200)
+            Self.open(dialog, from: fixture.parent, at: opened, in: fixture.engine,
+                      classification: .floatingTracked)
+            let landed = fixture.engine.floatingAssignment(of: dialog)?.monitor
+            let frame = fixture.engine.lastApplied[dialog]
+            check(landed == a.id && frame == opened,
+                  "a dialog its parent opens beside it on its own display stays there though the pointer rests on another (display \(index): assignment \(String(describing: landed)), a=\(a.id) b=\(b.id), frame \(String(describing: frame)), opened at \(opened))")
+        }
+    }
+
     mutating func settledSlidePrewarmsAdjacentWorkspaces() {
         let monitor = MonitorInfo(
             id: 901, workArea: Box(x: 0, y: 0, width: 1000, height: 800),

@@ -143,7 +143,7 @@ public final class WindowCatalog {
         lastScanVerdict = verdict
         guard verdict.allowsRemoval else { return }
         for id in missing {
-            guard platform.windowServerInfo(id) == nil else { continue }
+            guard platform.windowServerInfo(id, caller: #function) == nil else { continue }
             records[id] = nil
         }
     }

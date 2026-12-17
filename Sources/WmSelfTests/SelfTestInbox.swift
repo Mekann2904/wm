@@ -354,4 +354,49 @@ extension SelfTest {
             "a Space change the machine confirms twice commits through the kernel's own rule"
         )
     }
+
+    mutating func aFocusReportForAWindowTheKernelHoldsNoRecordOfAsksItsApplication() {
+        let monitor = Self.isolatedDisplay(979_901, x: 979_000)
+        let engine = Self.engineFixture(monitors: [monitor])
+        let first = Self.isolatedRecord(979_801, on: monitor, space: 0)
+        first.offScreen = false
+        engine.catalog.register(first)
+        let workspace = engine.store.activeWorkspace(for: monitor.id)!
+        workspace.state = WorkspaceState(columns: [[first.windowID]], focused: first.windowID)
+        engine.focusedWindowID = first.windowID
+        let missed = Self.record(
+            windowID: 979_802, pid: 993_889, ownerName: "Missed fixture", title: "missed",
+            classification: .tiled, frame: Box(x: monitor.frame.x + 100, y: 100, width: 400, height: 300))
+        let platform = SelfTest.scriptedPlatform(of: engine)
+        platform.frontmost = { missed.pid }
+        platform.focusedWindow = { _ in missed.windowID }
+        platform.launchedWindows = { pid in
+            LaunchScanResult(
+                drafts: pid == missed.pid ? [Self.draft(
+                    windowID: missed.windowID, pid: missed.pid, ownerName: missed.ownerName, title: nil,
+                    classification: .tiled, frame: missed.frame)] : [],
+                needsAnotherProbe: false)
+        }
+        defer { engine.focusController.cancelPendingFocus() }
+        engine.tell(.focused(missed.windowID, missed.pid))
+        platform.lane.sync {}
+        Self.drainMainQueue()
+        check(engine.catalog.records[missed.windowID] != nil,
+              "a focus report for a window the kernel holds no record of asks its application for the window and adopts it (record \(engine.catalog.records[missed.windowID] != nil))")
+        check(engine.focusedWindowID == missed.windowID,
+              "the adopted window takes the focus as the frontmost application's focused one (focus \(engine.focusedWindowID))")
+    }
+
+    mutating func anApplicationWithoutRecordsThatTakesFocusGetsALaunchProbe() {
+        let engine = Self.engineFixture(monitors: [Self.isolatedDisplay(979_903, x: 979_000)])
+        let pid: pid_t = 993_890
+        defer { ApplicationLane.retire(pid: pid) }
+        engine.tell(.focusedAppChanged(pid))
+        check(engine.launchProbes[pid] != nil,
+              "an application the kernel holds no record of gets a launch probe when it takes the focus (probes \(engine.launchProbes.keys.sorted()))")
+        engine.launchProbes[pid] = nil
+        engine.tell(.focusedAppChanged(getpid()))
+        check(engine.launchProbes[getpid()] == nil,
+              "the daemon's own process gets no probe (probes \(engine.launchProbes.keys.sorted()))")
+    }
 }

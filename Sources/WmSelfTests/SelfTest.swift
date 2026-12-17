@@ -330,6 +330,7 @@ public struct SelfTest {
         test.surfaceDeltaAddsUnknownAndEvictsMissing()
         test.surfaceMemoryGivesUpAfterTheDeadline()
         test.gaveUpSurfaceIsAskedAgainOnceItComesOnScreen()
+        test.gaveUpSurfaceIsAskedAgainWhileItStaysOnScreen()
         test.minimizedWindowRules()
         test.writeFailureDemotionRules()
         test.writeFailureDemotionParksAWindowOfAnInactiveWorkspace()

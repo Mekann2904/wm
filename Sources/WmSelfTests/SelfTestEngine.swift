@@ -1386,6 +1386,42 @@ extension SelfTest {
         )
     }
 
+    mutating func gaveUpSurfaceIsAskedAgainWhileItStaysOnScreen() {
+        let monitor = Self.isolatedDisplay(942, x: 141_000)
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [monitor.id: 7]
+        engine.stateWriter = StateWriter { _ in true }
+        let fixture = GaveUpFixture(monitor: monitor)
+        fixture.onScreen = true
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in fixture.scan(known: known) }
+        defer {
+            engine.focusController.cancelPendingFocus()
+            ApplicationLane.retire(pid: fixture.pid)
+        }
+
+        engine.fullReconcile()
+        check(
+            fixture.asked == 1 && engine.catalog.records[fixture.id] == nil,
+            "give-up fixture: the first scan asks the application and holds nothing"
+        )
+        fixture.now += 6
+        engine.fullReconcile()
+        check(fixture.asked == 1, "a surface past its deadline is not asked again while the listing is unchanged")
+
+        fixture.now += 25
+        fixture.answers = true
+        engine.fullReconcile()
+        check(
+            fixture.asked == 2,
+            "a window that stayed on screen is asked again half a minute after its deadline"
+        )
+        check(
+            engine.assignment(of: fixture.id) != nil,
+            "a window whose application answers after the deadline is adopted"
+        )
+    }
+
     mutating func minimizedWindowRules() {
         let record = WindowRecord(
             windowID: WindowId(1),

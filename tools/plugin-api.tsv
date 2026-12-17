@@ -946,6 +946,14 @@ WmSelfTests	WmSelfTests	suite	var	FakePluginHost.zenRequests	public var zenReque
 WmSelfTests	WmSelfTests	suite	type	Footprint	public enum Footprint
 WmSelfTests	WmSelfTests	suite	func	Footprint.now	public static func now() -> UInt64
 WmSelfTests	WmSelfTests	suite	type	KernelSnapshot	public struct KernelSnapshot
+WmSelfTests	WmSelfTests	suite	type	ManualLaneClock	public final class ManualLaneClock
+WmSelfTests	WmSelfTests	suite	func	ManualLaneClock.advance	public func advance(by seconds: TimeInterval)
+WmSelfTests	WmSelfTests	suite	var	ManualLaneClock.armed	public var armed: Int
+WmSelfTests	WmSelfTests	suite	func	ManualLaneClock.fireAll	public func fireAll()
+WmSelfTests	WmSelfTests	suite	func	ManualLaneClock.fireNext	@discardableResult public func fireNext() -> Bool
+WmSelfTests	WmSelfTests	suite	var	ManualLaneClock.firedDelays	public var firedDelays: [TimeInterval]
+WmSelfTests	WmSelfTests	suite	init	ManualLaneClock.init	public init()
+WmSelfTests	WmSelfTests	suite	var	ManualLaneClock.now	public var now: TimeInterval
 WmSelfTests	WmSelfTests	suite	type	OverviewKernelFixture	public final class OverviewKernelFixture
 WmSelfTests	WmSelfTests	suite	func	OverviewKernelFixture.activeWorkspaceID	public func activeWorkspaceID() -> Int
 WmSelfTests	WmSelfTests	suite	func	OverviewKernelFixture.captureFrameArrives	public func captureFrameArrives(_ id: WindowId)
@@ -1119,6 +1127,7 @@ WmSelfTests	WmSelfTests	suite	var	ScriptedRegion.windows	public var windows: Set
 WmSelfTests	WmSelfTests	suite	type	SelfTest	public struct SelfTest
 WmSelfTests	WmSelfTests	suite	func	SelfTest.check	public mutating func check(_ expression: Bool, _ message: @autoclosure () -> String = "", line: Int = #line)
 WmSelfTests	WmSelfTests	suite	func	SelfTest.draft	public static func draft(windowID: WindowId, pid: pid_t, ownerName: String, title: String?, classification: WindowClass, frame: Box) -> NewWindowDraft
+WmSelfTests	WmSelfTests	suite	func	SelfTest.drain	public static func drain(pids: [pid_t])
 WmSelfTests	WmSelfTests	suite	func	SelfTest.drainMainQueue	public static func drainMainQueue()
 WmSelfTests	WmSelfTests	suite	let	SelfTest.fixtureWindowList	public static let fixtureWindowList: (Set<WindowId>) -> [CGWindowSnapshot]? =
 WmSelfTests	WmSelfTests	suite	func	SelfTest.isolatedDisplay	public static func isolatedDisplay(_ id: MonitorId, x: Double) -> MonitorInfo

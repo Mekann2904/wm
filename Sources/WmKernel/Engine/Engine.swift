@@ -286,15 +286,16 @@ package final class Engine {
     var observationAttached = false
 
     /// `ports` answer for the machine. `uptime` and `deadlines` are the clock and the timer of the
-    /// transition deadlines; a suite moves the first by hand and records the second.
+    /// transition deadlines; a suite moves the first by hand and records the second. `laneClock` is
+    /// the clock and the wakes of the retries and the read-backs of the frame writes on their lanes.
     package init(ports: KernelPorts, config: Config, monitors: [MonitorInfo]? = nil,
          clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent,
          uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
-         deadlines: DeadlineScheduler = .mainLoop) {
+         deadlines: DeadlineScheduler = .mainLoop, laneClock: LaneClock = .lane) {
         let platform = ports.platform
         self.platform = platform
         self.ports = ports
-        applier = FrameApplier(writer: ports.writer)
+        applier = FrameApplier(writer: ports.writer, clock: laneClock)
         self.clock = clock
         self.uptime = uptime
         self.deadlines = deadlines

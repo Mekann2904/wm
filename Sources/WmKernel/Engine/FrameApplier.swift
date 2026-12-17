@@ -55,26 +55,28 @@ package final class FrameApplier {
         private var latest: [WindowId: Item] = [:]
         private struct PendingRetry {
             let item: Item
-            let deadline: DispatchTime
+            let deadline: TimeInterval
         }
 
         private var retryCounts: [WindowId: Int] = [:]
         private var pendingRetries: [WindowId: PendingRetry] = [:]
-        private var retryWake: DispatchWorkItem?
-        private var verifyAt: [WindowId: CFTimeInterval] = [:]
+        private var retryWake: AnyObject?
+        private var verifyAt: [WindowId: TimeInterval] = [:]
         private var verifyAttempts: [WindowId: Int] = [:]
-        private var settling: [WindowId: (frame: Box, since: CFTimeInterval)] = [:]
-        private var verifyWake: DispatchWorkItem?
+        private var settling: [WindowId: (frame: Box, since: TimeInterval)] = [:]
+        private var verifyWake: AnyObject?
         private var drainScheduled = false
         private var streaming: [WindowId: (item: Item, landing: UInt64)] = [:]
         private var landings: [WindowId: UInt64] = [:]
         private var streamScheduled = false
         private var stopped = false
+        private let clock: LaneClock
 
-        init(owner: FrameApplier, lane: ApplicationLane, writer: any WindowWriter) {
+        init(owner: FrameApplier, lane: ApplicationLane, writer: any WindowWriter, clock: LaneClock) {
             self.owner = owner
             self.lane = lane
             self.windowWriter = writer
+            self.clock = clock
         }
 
         func enqueue(_ item: Item) {
@@ -247,10 +249,7 @@ package final class FrameApplier {
             pendingRetries.removeAll()
             verifyAt.removeAll()
             verifyAttempts.removeAll()
-            retryWake?.cancel()
-            retryWake = nil
-            verifyWake?.cancel()
-            verifyWake = nil
+            cancelWakesLocked()
             stateLock.unlock()
             for id in ids { owner?.clearPending(id) }
         }
@@ -259,10 +258,7 @@ package final class FrameApplier {
             lane.sync { [self] in
                 stateLock.lock()
                 stopped = true
-                retryWake?.cancel()
-                retryWake = nil
-                verifyWake?.cancel()
-                verifyWake = nil
+                cancelWakesLocked()
                 verifyAt.removeAll()
                 verifyAttempts.removeAll()
                 streaming.removeAll()
@@ -354,8 +350,7 @@ package final class FrameApplier {
                     if item.verifiable, owner?.lastWrittenWasStreamed(id) == true {
                         stateLock.lock()
                         settling[id] = nil
-                        verifyAt[id] = CFAbsoluteTimeGetCurrent()
-                            + InteractionLatencyPolicy.frameVerificationDelay
+                        verifyAt[id] = clock.now() + InteractionLatencyPolicy.frameVerificationDelay
                         scheduleVerifyWakeLocked()
                         stateLock.unlock()
                     }
@@ -385,8 +380,7 @@ package final class FrameApplier {
                     if item.verifiable {
                         stateLock.lock()
                         settling[id] = nil
-                        verifyAt[id] = CFAbsoluteTimeGetCurrent()
-                            + InteractionLatencyPolicy.frameVerificationDelay
+                        verifyAt[id] = clock.now() + InteractionLatencyPolicy.frameVerificationDelay
                         scheduleVerifyWakeLocked()
                         stateLock.unlock()
                     }
@@ -483,35 +477,37 @@ package final class FrameApplier {
             }
             pendingRetries[id] = PendingRetry(
                 item: item,
-                deadline: .now() + delay
+                deadline: clock.now() + delay
             )
             scheduleRetryWakeLocked()
             stateLock.unlock()
         }
 
-        private func scheduleRetryWakeLocked() {
-            retryWake?.cancel()
+        private func cancelWakesLocked() {
+            if let wake = retryWake { clock.cancel(wake) }
+            if let wake = verifyWake { clock.cancel(wake) }
             retryWake = nil
-            guard !stopped,
-                let next = pendingRetries.values.min(by: {
-                    $0.deadline.uptimeNanoseconds < $1.deadline.uptimeNanoseconds
-                })
+            verifyWake = nil
+        }
+
+        private func scheduleRetryWakeLocked() {
+            if let wake = retryWake { clock.cancel(wake) }
+            retryWake = nil
+            guard !stopped, let next = pendingRetries.values.min(by: { $0.deadline < $1.deadline })
             else { return }
-            let work = DispatchWorkItem { [weak self] in self?.fireDueRetries() }
-            retryWake = work
-            lane.asyncAfter(deadline: next.deadline, execute: work)
+            retryWake = clock.schedule(lane, max(0, next.deadline - clock.now())) { [weak self] in
+                self?.fireDueRetries()
+            }
         }
 
         private func scheduleVerifyWakeLocked() {
-            verifyWake?.cancel()
+            if let wake = verifyWake { clock.cancel(wake) }
             verifyWake = nil
-            guard !stopped,
-                let next = verifyAt.values.min()
+            guard !stopped, let next = verifyAt.values.min()
             else { return }
-            let delay = max(0, next - CFAbsoluteTimeGetCurrent())
-            let work = DispatchWorkItem { [weak self] in self?.fireDueVerifications() }
-            verifyWake = work
-            lane.asyncAfter(deadline: .now() + delay, execute: work)
+            verifyWake = clock.schedule(lane, max(0, next - clock.now())) { [weak self] in
+                self?.fireDueVerifications()
+            }
         }
 
         func deferVerification(_ id: WindowId) {
@@ -521,8 +517,7 @@ package final class FrameApplier {
                 return
             }
             verifyAttempts[id] = nil
-            verifyAt[id] = CFAbsoluteTimeGetCurrent()
-                + InteractionLatencyPolicy.frameVerificationDelay
+            verifyAt[id] = clock.now() + InteractionLatencyPolicy.frameVerificationDelay
             scheduleVerifyWakeLocked()
             stateLock.unlock()
         }
@@ -549,7 +544,7 @@ package final class FrameApplier {
         }
 
         private func fireDueVerifications() {
-            let now = CFAbsoluteTimeGetCurrent()
+            let now = clock.now()
             stateLock.lock()
             verifyWake = nil
             var comparable: [WindowId: Item] = [:]
@@ -602,8 +597,7 @@ package final class FrameApplier {
                     let attempts = (verifyAttempts[id] ?? 0) + 1
                     verifyAttempts[id] = attempts
                     if attempts <= InteractionLatencyPolicy.frameVerificationRewrites + 1 {
-                        verifyAt[id] = CFAbsoluteTimeGetCurrent()
-                            + InteractionLatencyPolicy.frameVerificationDelay
+                        verifyAt[id] = clock.now() + InteractionLatencyPolicy.frameVerificationDelay
                         mismatches.append((id, item, frame))
                     }
                 }
@@ -618,10 +612,10 @@ package final class FrameApplier {
         }
 
         private func fireDueRetries() {
-            let now = DispatchTime.now().uptimeNanoseconds
+            let now = clock.now()
             stateLock.lock()
             retryWake = nil
-            let due = pendingRetries.filter { $0.value.deadline.uptimeNanoseconds <= now }
+            let due = pendingRetries.filter { $0.value.deadline <= now }
             for (id, pending) in due {
                 pendingRetries[id] = nil
                 if !stopped, latest[id]?.ticket === pending.item.ticket, pending.item.isLive {
@@ -642,6 +636,7 @@ package final class FrameApplier {
     }
 
     private let injectedApplyFrame: ApplyFrame?
+    private let clock: LaneClock
     private let lanesLock = NSLock()
     private var writers: [pid_t: ApplicationWriter] = [:]
     private var acceptingWrites = true
@@ -687,9 +682,10 @@ package final class FrameApplier {
     }
 
     /// `applyFrame` stands in for the whole write when a suite scripts what the application took.
-    package init(writer: any WindowWriter, applyFrame: ApplyFrame? = nil) {
+    package init(writer: any WindowWriter, applyFrame: ApplyFrame? = nil, clock: LaneClock = .lane) {
         self.windowWriter = writer
         injectedApplyFrame = applyFrame
+        self.clock = clock
     }
 
     /// `reference` is the frame the window last wrote or was seen at when the write was
@@ -770,7 +766,7 @@ package final class FrameApplier {
         if let existing = writers[record.pid] {
             writer = existing
         } else {
-            writer = ApplicationWriter(owner: self, lane: windowWriter.lane(for: record.pid), writer: windowWriter)
+            writer = ApplicationWriter(owner: self, lane: windowWriter.lane(for: record.pid), writer: windowWriter, clock: clock)
             writers[record.pid] = writer
         }
         lanesLock.unlock()
@@ -813,7 +809,7 @@ package final class FrameApplier {
         if let existing = writers[record.pid] {
             writer = existing
         } else {
-            writer = ApplicationWriter(owner: self, lane: windowWriter.lane(for: record.pid), writer: windowWriter)
+            writer = ApplicationWriter(owner: self, lane: windowWriter.lane(for: record.pid), writer: windowWriter, clock: clock)
             writers[record.pid] = writer
         }
         lanesLock.unlock()

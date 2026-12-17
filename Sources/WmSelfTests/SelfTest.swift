@@ -421,6 +421,7 @@ public struct SelfTest {
         test.aWindowOpenedWhileThePointerIsInTheMenuBarTakesTheColumnBesideTheFocusedOne()
         test.aDialogItsParentOpensOnItsOwnDisplayStaysBesideItsParent()
         test.aColumnInsertedAtTheLeftOfTheShownOnesShowsWithTheShownOnes()
+        test.aWindowTheFrontmostApplicationOpensTakesTheFocusFromTheWindowFocusedBefore()
         test.deferredAdoptionRespectsSpaceMembership()
         test.settledSlidePrewarmsAdjacentWorkspaces()
         test.coverLandsBeforePublicationRules()

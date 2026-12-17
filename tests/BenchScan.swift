@@ -429,6 +429,12 @@ enum BenchScan {
 
     static func runMouseMove(_ arguments: [String]) -> Int32 {
         let iterations = iterations(arguments, default: 5000)
+        if arguments.contains("--blocked") {
+            let result = SelfTest.popupBlockedBench(iterations: iterations)
+            print(String(format: "mouse-move blocked iterations=%d surface-queries=%d per-event=%.2fus",
+                         iterations, result.queries, result.microsPerEvent))
+            return 0
+        }
         let (engine, script, ids, _) = Bench.buildFixture(windows: 30)
         for _ in 0..<20 { engine.fullReconcile() }
         if engine.lastLayoutBoxes.isEmpty, let monitor = engine.store.monitors.first {

@@ -1123,6 +1123,7 @@ WmSelfTests	WmSelfTests	suite	func	SelfTest.isolatedDisplay	public static func i
 WmSelfTests	WmSelfTests	suite	func	SelfTest.isolatedRecord	public static func isolatedRecord(_ id: WindowId, on monitor: MonitorInfo, space: Int, classification: WindowClass = .tiled, pid: pid_t = 993_001) -> WindowRecord
 WmSelfTests	WmSelfTests	suite	let	SelfTest.liveWindowServerFrames	public static let liveWindowServerFrames: (Set<WindowId>) -> [WindowId: Box] = AXKernel.windowServerFrames
 WmSelfTests	WmSelfTests	suite	func	SelfTest.near	public func near(_ left: Double, _ right: Double) -> Bool
+WmSelfTests	WmSelfTests	suite	func	SelfTest.popupBlockedBench	public static func popupBlockedBench(iterations: Int) -> (queries: Int, microsPerEvent: Double)
 WmSelfTests	WmSelfTests	suite	func	SelfTest.record	public static func record(windowID: WindowId, pid: pid_t, ownerName: String, title: String, classification: WindowClass, frame: Box) -> WindowRecord
 WmSelfTests	WmSelfTests	suite	func	SelfTest.restore	public static func restore(_ state: WorkspaceState, to workspace: Workspace)
 WmSelfTests	WmSelfTests	suite	func	SelfTest.retireFocusLane	public static func retireFocusLane(for pid: pid_t)

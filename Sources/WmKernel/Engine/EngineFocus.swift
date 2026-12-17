@@ -133,14 +133,7 @@ extension Engine {
             followMouseProbe = (point, key)
             return bail(context.boxes.isEmpty ? "no-boxes" : "no-target")
         }
-        if Engine.followMouseBlocked(
-            point: point,
-            target: target,
-            surfaces: surfaces(),
-            ownPID: Int(getpid())
-        ) {
-            return bail("popup-blocked")
-        }
+        if followMouseBlocked(point: point, target: target, key: key) { return bail("popup-blocked") }
         Trace.log("follow-mouse focus id=\(target) point=(\(Int(point.x)),\(Int(point.y)))")
         followMouseBails.reset()
         guard requestFocus(target).didApply else { return bail("rejected-focus") }
@@ -433,14 +426,40 @@ extension Engine {
         surfaces: [ScreenSurface],
         ownPID: Int
     ) -> Bool {
+        followMouseBlocker(point: point, target: target, surfaces: surfaces, ownPID: ownPID) != nil
+    }
+
+    /// The surface in front of the target that covers the point, if any.
+    package static func followMouseBlocker(
+        point: Point,
+        target: WindowId,
+        surfaces: [ScreenSurface],
+        ownPID: Int
+    ) -> ScreenSurface? {
         for surface in surfaces {
-            if surface.id == target { return false }
+            if surface.id == target { return nil }
             if surface.pid == ownPID { continue }
             if surface.layer < 0 { continue }
             guard surface.frame.contains(point) else { continue }
+            return surface
+        }
+        return nil
+    }
+
+    /// Whether a popup covers the target under the pointer. A pointer moving inside the popup
+    /// asks the window server about it once per tick, since the query is a round trip on the main
+    /// thread for every mouse-moved event otherwise; a popup gone is noticed within the tick.
+    func followMouseBlocked(point: Point, target: WindowId, key: EngineFocusSupport.FollowMouseKey) -> Bool {
+        if let memo = followMouseBlocker, memo.key == key, memo.surface.frame.contains(point),
+            clock() - memo.at < Engine.followMouseBlockerTTL
+        {
             return true
         }
-        return false
+        guard let blocker = Engine.followMouseBlocker(
+            point: point, target: target, surfaces: platform.onScreenSurfacesFrontToBack(), ownPID: Int(getpid())
+        ) else { return false }
+        followMouseBlocker = (key, blocker, clock())
+        return true
     }
 
     package static func window(

@@ -202,6 +202,9 @@ package final class Engine {
     package var frameEvidenceVersion: UInt = 0
     package var followMouseMemo: (key: EngineFocusSupport.FollowMouseKey, context: EngineFocusSupport.FollowMouseContext)?
     package var followMouseProbe: (point: Point, key: EngineFocusSupport.FollowMouseKey)?
+    package var followMouseBlocker: (key: EngineFocusSupport.FollowMouseKey, surface: ScreenSurface, at: CFAbsoluteTime)?
+    /// How long a popup that blocked follow-mouse is trusted without asking the window server again.
+    package static let followMouseBlockerTTL: CFAbsoluteTime = 0.1
     var followMouseBails = FollowMouseBails()
     private var lastLayoutBoxOwners: [MonitorId: Set<WindowId>] = [:]
 

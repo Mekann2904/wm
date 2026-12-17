@@ -57,13 +57,12 @@ final class WorkspaceSlide {
                 }
                 let display = captured.0
                 let snapshots = captured.1
-                let wallpaper = display ?? self?.desktopImage(monitor)
                 await MainActor.run { [weak self] in
                     self?.beginPresentation(
                         monitor: monitor,
                         viewport: viewport,
                         snapshots: snapshots,
-                        wallpaper: wallpaper,
+                        wallpaper: display ?? self?.desktopImage(monitor),
                         duration: duration,
                         token: token
                     )
@@ -337,8 +336,7 @@ final class WorkspaceSlide {
     func cancel() {
         completionWork?.cancel()
         completionWork = nil
-        presentedPanel?.orderOut(nil)
-        presentedPanel = nil
+        dropPresentedPanel()
         animatedLayers.removeAll()
         presentedViewport = nil
         isActive = false
@@ -347,10 +345,19 @@ final class WorkspaceSlide {
         activeCompletion = nil
     }
 
+    /// Hides the panel that showed the slide and empties it. The panel stays for the next slide,
+    /// and without this it held a whole display's capture until then.
+    private func dropPresentedPanel() {
+        guard let panel = presentedPanel else { return }
+        panel.orderOut(nil)
+        panel.contentView?.layer?.sublayers?.forEach { $0.removeFromSuperlayer() }
+        presentedPanel = nil
+    }
+
     private func finishActive() {
+        dropPresentedPanel()
         isActive = false
         activeToken = nil
-        presentedPanel = nil
         animatedLayers.removeAll()
         presentedViewport = nil
         activeRealFrames?()

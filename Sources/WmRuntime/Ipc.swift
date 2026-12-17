@@ -112,7 +112,7 @@ extension Ipc {
             if serverFD >= 0 {
                 shutdown(serverFD, SHUT_RDWR)
                 close(serverFD)
-                serverFD = -1
+                queue.async { [weak self] in self?.serverFD = -1 }
             }
             unlink(Ipc.socketPath)
         }
@@ -202,7 +202,8 @@ extension Ipc {
             )
         }
 
-        var timeoutTimeval = timeval(tv_sec: Int(timeout), tv_usec: 0)
+        var timeoutTimeval = timeval(
+            tv_sec: Int(timeout), tv_usec: Int32((timeout - Double(Int(timeout))) * 1_000_000))
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeoutTimeval, socklen_t(MemoryLayout<timeval>.size))
         setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeoutTimeval, socklen_t(MemoryLayout<timeval>.size))
 

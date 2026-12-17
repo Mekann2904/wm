@@ -313,6 +313,302 @@ extension SelfTest {
             "glide: the landing after the glide is verified again (mismatches \(FrameApplierGlideFixture.mismatches))"
         )
     }
+
+    mutating func aWriteWhoseTransitionEndedIsNotRearmedForever() {
+        let pid: pid_t = 998_970
+        let lane = ApplicationLane.of(pid: pid)
+        let ended = EndedTransitionFixture()
+        let id: WindowId = 998_971
+        let neighbour: WindowId = 998_972
+        let latecomer: WindowId = 998_973
+        let frames = [
+            id: Box(x: 100, y: 100, width: 400, height: 300),
+            neighbour: Box(x: 520, y: 100, width: 400, height: 300),
+            latecomer: Box(x: 940, y: 100, width: 400, height: 300),
+        ]
+        func record(_ window: WindowId) -> WindowRecord {
+            WindowRecord(
+                windowID: window, pid: pid,
+                ownerName: "ended transition fixture", title: "", classification: .tiled,
+                frame: Box(x: 0, y: 0, width: 400, height: 300)
+            )
+        }
+        let writer = ScriptedWriter()
+        writer.frames = { asked in asked.reduce(into: [:]) { $0[$1] = frames[$1] } }
+        let applier = FrameApplier(writer: writer, applyFrame: { _, _, _, _, _ in true })
+        defer {
+            applier.forget(pid: pid)
+            ApplicationLane.retire(pid: pid)
+        }
+
+        applier.enqueue(record(id), frame: frames[id]!, operation: ended)
+        applier.enqueue(record(neighbour), frame: frames[neighbour]!)
+        lane.sync {}
+        check(
+            applier.unsettledWrites().verifying == [id, neighbour],
+            "ended transition fixture: both writes wait for their read-back"
+        )
+        ended.isLive = false
+        Self.pumpRunLoop { !applier.unsettledWrites().verifying.contains(neighbour) }
+        check(
+            !applier.unsettledWrites().verifying.contains(neighbour),
+            "ended transition fixture: the lane ran a read-back that cleared the neighbour"
+        )
+        applier.enqueue(record(latecomer), frame: frames[latecomer]!)
+        lane.sync {}
+        Self.pumpRunLoop { !applier.unsettledWrites().verifying.contains(latecomer) }
+        check(
+            applier.unsettledWrites().verifying.isEmpty,
+            "a write whose transition ended is not re-armed at every wake (still verifying \(applier.unsettledWrites().verifying.sorted()))"
+        )
+    }
+
+    mutating func aLandingOnAVerifiedGlideFrameDoesNotProbeAgain() {
+        let pid: pid_t = 998_990
+        let lane = ApplicationLane.of(pid: pid)
+        let id: WindowId = 998_991
+        let record = WindowRecord(
+            windowID: id, pid: pid,
+            ownerName: "verified glide landing fixture", title: "", classification: .tiled,
+            frame: Box(x: 0, y: 0, width: 400, height: 300)
+        )
+        let stage = Box(x: -1000, y: 100, width: 400, height: 300)
+        let glide = Box(x: -600, y: 100, width: 400, height: 300)
+        let lock = NSLock()
+        var probes = 0
+        let writer = ScriptedWriter()
+        writer.frames = { asked in
+            if asked.contains(id) {
+                lock.lock()
+                probes += 1
+                lock.unlock()
+            }
+            return asked.reduce(into: [:]) { $0[$1] = glide }
+        }
+        let applier = FrameApplier(writer: writer, applyFrame: { _, _, _, _, _ in true })
+        defer {
+            applier.forget(pid: pid)
+            ApplicationLane.retire(pid: pid)
+        }
+        func probeCount() -> Int {
+            lock.lock()
+            defer { lock.unlock() }
+            return probes
+        }
+
+        applier.enqueue(record, frame: stage, verifiable: false)
+        lane.sync {}
+        applier.stream(record, frame: glide)
+        lane.sync {}
+        applier.enqueue(record, frame: glide)
+        lane.sync {}
+        Self.pumpRunLoop { probeCount() >= 1 && applier.unsettledWrites().verifying.isEmpty }
+        check(
+            probeCount() == 1,
+            "verified glide landing fixture: a landing on a glide frame probes once (probes \(probeCount()))"
+        )
+
+        applier.enqueue(record, frame: glide)
+        lane.sync {}
+        Self.pumpRunLoop { probeCount() > 1 }
+        check(
+            probeCount() == 1,
+            "a landing on a glide frame the applier verified already does not probe again (probes \(probeCount()))"
+        )
+    }
+
+    mutating func aLandingOnTheLastGlideFrameIsVerifiedAndAForcedSizeIsWritten() {
+        let pid: pid_t = 998_980
+        let lane = ApplicationLane.of(pid: pid)
+        let id: WindowId = 998_981
+        let record = WindowRecord(
+            windowID: id, pid: pid,
+            ownerName: "cached landing fixture", title: "", classification: .tiled,
+            frame: Box(x: 0, y: 0, width: 400, height: 300)
+        )
+        let stage = Box(x: -1000, y: 100, width: 400, height: 300)
+        let glide = Box(x: -600, y: 100, width: 400, height: 300)
+        let writes = WriteLedger()
+        let writer = ScriptedWriter()
+        writer.frames = { asked in asked.reduce(into: [:]) { $0[$1] = glide } }
+        let applier = FrameApplier(writer: writer, applyFrame: { _, frame, _, _, forceSize in
+            writes.note(frame, forceSize)
+            return true
+        })
+        defer {
+            applier.forget(pid: pid)
+            ApplicationLane.retire(pid: pid)
+        }
+
+        applier.enqueue(record, frame: stage)
+        lane.sync {}
+        check(
+            applier.unsettledWrites().verifying.contains(id),
+            "cached landing fixture: a plain landing waits for its read-back"
+        )
+        applier.stream(record, frame: glide)
+        lane.sync {}
+        applier.enqueue(record, frame: glide)
+        lane.sync {}
+        check(
+            applier.unsettledWrites().verifying.contains(id),
+            "the landing on a glide's last frame is verified like every other landing"
+        )
+
+        let landed = writes.entries.count
+        applier.enqueue(record, frame: glide, verifiable: false, forceSize: true)
+        lane.sync {}
+        check(
+            writes.entries.count == landed + 1 && writes.entries.last?.forceSize == true,
+            "a forced size is written although the cached frame already holds it (writes \(writes.entries.count - landed))"
+        )
+    }
+    mutating func anEndedTransitionDropsItsVerificationAttemptsToo() {
+        let pid: pid_t = 998_996
+        let lane = ApplicationLane.of(pid: pid)
+        let ended = EndedTransitionFixture()
+        let id: WindowId = 998_997
+        let target = Box(x: 100, y: 100, width: 400, height: 300)
+        let observed = Box(x: 140, y: 100, width: 400, height: 300)
+        let record = WindowRecord(
+            windowID: id, pid: pid,
+            ownerName: "ended mismatch fixture", title: "", classification: .tiled,
+            frame: Box(x: 0, y: 0, width: 400, height: 300)
+        )
+        let lock = NSLock()
+        var mismatches = 0
+        var probes = 0
+        let writer = ScriptedWriter()
+        writer.frames = { asked in
+            if asked.contains(id) {
+                lock.lock()
+                probes += 1
+                lock.unlock()
+            }
+            return asked.reduce(into: [:]) { $0[$1] = observed }
+        }
+        let applier = FrameApplier(writer: writer, applyFrame: { _, _, _, _, _ in true })
+        applier.onFrameMismatch = { _, _, _ in
+            lock.lock()
+            mismatches += 1
+            lock.unlock()
+        }
+        defer {
+            applier.onFrameMismatch = nil
+            applier.forget(pid: pid)
+            ApplicationLane.retire(pid: pid)
+        }
+        func count(_ value: (inout Int) -> Int) -> Int {
+            lock.lock()
+            defer { lock.unlock() }
+            return value(&mismatches)
+        }
+
+        applier.enqueue(record, frame: target, operation: ended)
+        lane.sync {}
+        Self.pumpRunLoop { count { $0 } >= 1 }
+        check(count { $0 } >= 1, "ended mismatch fixture: one mismatch lands before the transition ends")
+        lock.lock()
+        let probesAtEnd = probes
+        lock.unlock()
+
+        ended.isLive = false
+        Self.pumpRunLoop(0.2) { false }
+        check(
+            !applier.unsettledWrites().verifying.contains(id),
+            "an item whose transition ended drops its verification attempt state (verifying \(applier.unsettledWrites().verifying.sorted()))"
+        )
+        lock.lock()
+        let probeTotal = probes
+        lock.unlock()
+        check(
+            probeTotal == probesAtEnd,
+            "an ended transition stops probing after its verification is dropped (probes \(probeTotal - probesAtEnd) more)"
+        )
+    }
+
+    mutating func aLandingWhoseWindowLeftBeforeTheSettleIsNotRearmedForever() {
+        let screen = MonitorInfo(id: 927, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+                                 frame: Box(x: 0, y: 0, width: 1000, height: 800))
+        let pid: pid_t = 994_081
+        let id: WindowId = 81
+        func fixture() -> Engine {
+            let engine = Self.engineFixture(monitors: [screen])
+            engine.transitionExtension = ScriptedTransitions()
+            SelfTest.scriptedWriter(of: engine).write = { _, _, _ in true }
+            SelfTest.scriptedPlatform(of: engine).pointer = { Point(x: 500, y: 400) }
+            engine.catalog.register(
+                WindowRecord(
+                    windowID: id, pid: pid, ownerName: "ended settle fixture", title: "",
+                    classification: .tiled, frame: Box(x: 10, y: 10, width: 400, height: 700)
+                )
+            )
+            engine.store.workspaces(for: screen.id)[0].state = WorkspaceState(columns: [[id]], focused: id)
+            engine.relayout(monitor: screen, animated: false)
+            ApplicationLane.of(pid: pid).sync {}
+            return engine
+        }
+        for leavesBeforeTheSettle in [false, true] {
+            let engine = fixture()
+            let operation = Self.holdTransition([81], on: screen.id, in: engine, onEnd: { _ in
+                engine.settleAfterPublication(on: screen.id)
+            })
+            operation.applyFrame(id, Box(x: 30, y: 20, width: 420, height: 700), forceSize: false)
+            ApplicationLane.of(pid: pid).sync {}
+            if leavesBeforeTheSettle { engine.catalog.records[id]!.offScreen = true }
+            engine.stopTransitions(on: screen.id)
+            ApplicationLane.of(pid: pid).sync {}
+            Self.pumpRunLoop(0.6, until: { engine.applier.unsettledWrites().verifying.isEmpty })
+            let still = engine.applier.unsettledWrites().verifying
+            check(still.isEmpty,
+                  leavesBeforeTheSettle
+                      ? "a landing whose window left before the settle is not re-armed at every wake (still verifying \(still.sorted()))"
+                      : "ended settle fixture: a landing followed by its settle's write is read back once and released (\(still.sorted()))")
+            engine.focusController.cancelPendingFocus()
+            engine.applier.forget(window: id)
+        }
+    }
+}
+
+private final class EndedTransitionFixture: TransitionOperation {
+    let id: UInt64 = 0
+    let monitor: MonitorId = 0
+    private let lock = NSLock()
+    private var live = true
+
+    var isLive: Bool {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return live
+        }
+        set {
+            lock.lock()
+            live = newValue
+            lock.unlock()
+        }
+    }
+
+    func applyFrame(_ window: WindowId, _ frame: Box, forceSize: Bool) {}
+    func dispatchFrame(_ window: WindowId, _ frame: Box, forceSize: Bool) -> Bool { false }
+    func raise(_ windows: [WindowId]) {}
+}
+
+private final class WriteLedger {
+    private let lock = NSLock()
+    private var noted: [(frame: Box, forceSize: Bool)] = []
+
+    var entries: [(frame: Box, forceSize: Bool)] {
+        lock.lock()
+        defer { lock.unlock() }
+        return noted
+    }
+
+    func note(_ frame: Box, _ forceSize: Bool) {
+        lock.lock()
+        noted.append((frame, forceSize))
+        lock.unlock()
+    }
 }
 
 private enum FrameApplierGlideFixture {

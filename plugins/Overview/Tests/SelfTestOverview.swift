@@ -28,7 +28,8 @@ extension Feature: PluginSelfTests {
     ]
 
     public static let benches: [PluginBench] = [
-        PluginBench("--bench-overview", BenchOverview.run)
+        PluginBench("--bench-overview", BenchOverview.run),
+        PluginBench("--bench-overview-draw", BenchOverview.runDraw)
     ]
 }
 

@@ -1014,6 +1014,108 @@ extension SelfTest {
         )
     }
 
+    mutating func aWindowOpenedDuringAResizeKeepsTheColumnItJoined() {
+        let monitor = MonitorInfo(
+            id: 1,
+            workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+            frame: Box(x: 0, y: 0, width: 1000, height: 800)
+        )
+        var config = Config()
+        config.innerGap = 5
+        config.outerGap = 10
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        let resized = WindowId(1)
+        let neighbour = WindowId(2)
+        for id in [resized, neighbour] {
+            engine.catalog.register(
+                WindowRecord(
+                    windowID: id,
+                    pid: 111,
+                    ownerName: "kitty",
+                    title: "",
+                    classification: .tiled,
+                    frame: Box()
+                )
+            )
+        }
+        let workspace = engine.store.workspaces(for: monitor.id)[0]
+        workspace.state = WorkspaceState(columns: [[resized], [neighbour]], focused: resized)
+        Self.scriptedPlatform(of: engine).pointer = { Point(x: 200, y: 20) }
+        engine.relayout(monitor: monitor, animated: false)
+
+        engine.changes.beginResize(resized)
+        let opened = WindowId(3)
+        engine.windowCreated(
+            opened,
+            draft: NewWindowDraft(
+                windowID: opened, pid: 111, ownerName: "kitty", title: "opened mid-resize", classification: .tiled,
+                frame: Box(x: 40, y: 20, width: 300, height: 300)
+            )
+        )
+        let live = engine.store.workspaces(for: monitor.id)[0].state.columns
+        check(
+            live.contains { $0.contains(opened) && $0.contains(resized) },
+            "resize-join fixture: the opened window joins the resized window's column (columns \(live))"
+        )
+
+        engine.changes.cancelContext(on: monitor.id)
+        let restored = engine.store.workspaces(for: monitor.id)[0].state.columns
+        check(
+            restored == live,
+            "a window opened during a resize keeps the column it joined when the gesture ends (live \(live) restored \(restored))"
+        )
+    }
+
+    mutating func aWindowClosedDuringAResizeStaysClosedWhenTheGestureEnds() {
+        let monitor = MonitorInfo(
+            id: 1,
+            workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+            frame: Box(x: 0, y: 0, width: 1000, height: 800)
+        )
+        var config = Config()
+        config.innerGap = 5
+        config.outerGap = 10
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        let resized = WindowId(1)
+        let closed = WindowId(2)
+        for id in [resized, closed] {
+            engine.catalog.register(
+                WindowRecord(
+                    windowID: id,
+                    pid: 111,
+                    ownerName: "kitty",
+                    title: "",
+                    classification: .tiled,
+                    frame: Box()
+                )
+            )
+        }
+        let workspace = engine.store.workspaces(for: monitor.id)[0]
+        workspace.state = WorkspaceState(columns: [[resized], [closed]], focused: resized)
+        engine.relayout(monitor: monitor, animated: false)
+
+        engine.changes.beginResize(resized)
+        check(engine.changes.hasActiveDrags, "resize-close fixture: the gesture is armed")
+        engine.tell(.windowGone(closed))
+        check(engine.store.tiledLocation(of: closed) == nil,
+              "resize-close fixture: the closed window leaves the columns")
+        let opened = WindowId(3)
+        engine.windowCreated(
+            opened,
+            draft: NewWindowDraft(
+                windowID: opened, pid: 111, ownerName: "kitty", title: "opened mid-resize", classification: .tiled,
+                frame: Box(x: 40, y: 60, width: 300, height: 300)
+            )
+        )
+        check(engine.store.tiledLocation(of: opened) != nil,
+              "resize-close fixture: the opened window joins the columns")
+        engine.changes.cancelContext(on: monitor.id)
+        check(engine.store.tiledLocation(of: closed) == nil,
+              "a window closed during a resize is not written back into the layout when the gesture ends (columns \(engine.store.workspaces(for: monitor.id)[0].state.columns))")
+        check(engine.store.tiledLocation(of: opened) != nil,
+              "a window opened during a resize keeps its place when the gesture ends (columns \(engine.store.workspaces(for: monitor.id)[0].state.columns))")
+    }
+
     mutating func singleDragArmRules() {
         check(
             WindowChangeInterpreter.mayArmDrag(id: 1, dragArmed: [], resizeArmed: []),
@@ -1550,6 +1652,43 @@ extension SelfTest {
         engine.lastCrossWorkspaceAt[monitor.id] = 0
         crossed = engine.crossWorkspace(monitorID: monitor.id, direction: -1)
         check(crossed, "keyboard edge traversal crosses without a wheel gap")
+    }
+
+    mutating func panStepsThatMeetTheEdgePublishTheColumnsTheyMoved() {
+        let monitor = MonitorInfo(id: 925, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+                                  frame: Box(x: 0, y: 0, width: 1000, height: 800))
+        let ids: [WindowId] = [71, 72, 73]
+        func fixture() -> Engine {
+            let engine = Self.engineFixture(monitors: [monitor])
+            SelfTest.scriptedWriter(of: engine).write = { _, _, _ in true }
+            SelfTest.scriptedPlatform(of: engine).pointer = { Point(x: 500, y: 400) }
+            for id in ids {
+                engine.catalog.register(
+                    WindowRecord(
+                        windowID: id, pid: 994_071,
+                        ownerName: "Fixture", title: "", classification: .tiled,
+                        frame: Box(x: 10, y: 10, width: 400, height: 700)
+                    )
+                )
+            }
+            engine.store.workspaces(for: monitor.id)[0].state = WorkspaceState(
+                columns: ids.map { [$0] }, focused: ids[0])
+            engine.relayout(monitor: monitor, animated: false)
+            return engine
+        }
+        let control = fixture()
+        check(control.pan(monitorID: monitor.id, direction: 1).didApply, "pan-step fixture: one column of travel applies")
+        control.focusController.cancelPendingFocus()
+        let moved = control.lastApplied
+        let before = fixture().lastApplied
+        check(moved != before, "pan-step fixture: one step moves the published frames")
+
+        let engine = fixture()
+        let outcome = engine.pan(monitorID: monitor.id, direction: 1, steps: 2)
+        engine.focusController.cancelPendingFocus()
+        check(outcome.didApply, "pan +2 answers applied")
+        check(engine.lastApplied == moved,
+              "pan +2 that meets the edge after one column publishes that column as pan +1 did (\(engine.lastApplied == before ? "frames unchanged" : "frames moved"))")
     }
 
     mutating func commandOutcomeMatchesWhatItWrote() {
@@ -2662,7 +2801,8 @@ extension SelfTest {
     mutating func pointerPollSkipsStillState() {
         let a = MonitorInfo(id: 771, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
                             frame: Box(x: 0, y: 0, width: 1000, height: 800))
-        let engine = Self.isolatedEngine(config: Config(), monitors: [a])
+        var now: CFAbsoluteTime = 1_000
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a], clock: { now })
         engine.activeSpaceID = 1
         engine.spaceOfDisplay = [a.id: 1]
         engine.stateWriter = StateWriter { _ in true }
@@ -2690,6 +2830,7 @@ extension SelfTest {
         check(engine.focusWindow(at: over62) == nil && engine.focusedWindowID == 61,
               "pointer poll: a popup over the window under the pointer keeps the focus")
         Self.scriptedPlatform(of: engine).surfaces = { [] }
+        now += Engine.followMouseBlockerTTL
         check(engine.focusWindow(at: over62) == 62,
               "pointer poll: the same pointer is evaluated again once the popup is gone")
         check(engine.focusWindow(at: over62) == nil && engine.focusedWindowID == 62,
@@ -2705,6 +2846,88 @@ extension SelfTest {
         _ = engine.focusWindow(at: over62)
         check(engine.focusedWindowID == 62,
               "pointer poll: a window arriving under a still pointer is followed")
+    }
+
+    /// The blocked follow-mouse path: a pointer moving by a pixel per event inside a popup over
+    /// an unfocused window. Counts the window-server queries and the time per event.
+    public static func popupBlockedBench(iterations: Int) -> (queries: Int, microsPerEvent: Double) {
+        let a = MonitorInfo(id: 782, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+                            frame: Box(x: 0, y: 0, width: 1000, height: 800))
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a])
+        engine.activeSpaceID = 1
+        engine.spaceOfDisplay = [a.id: 1]
+        engine.stateWriter = StateWriter { _ in true }
+        for id in [WindowId(61), WindowId(62)] {
+            let record = WindowRecord(windowID: id, pid: pid_t(994_000 + Int(id)),
+                                      ownerName: "poll", title: "", classification: .tiled, frame: Box())
+            record.spaceID = 1
+            record.offScreen = true
+            engine.catalog.register(record)
+        }
+        let seen: Set<WindowId> = [61, 62]
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
+            CatalogScan(knownAtScanStart: known, seen: seen, frameUpdates: [:],
+                 discovered: [], observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: seen)
+        }
+        engine.fullReconcile()
+        engine.store.activeWorkspace(for: a.id)!.state.columns = [[61], [62]]
+        engine.relayout(monitor: a, animated: false)
+        engine.focusedWindowID = 61
+        let menu = [ScreenSurface(id: 70, pid: 994_700, layer: 101, frame: a.frame)]
+        var queries = 0
+        SelfTest.scriptedPlatform(of: engine).surfaces = { queries += 1; return menu }
+        let started = CFAbsoluteTimeGetCurrent()
+        for step in 0..<iterations {
+            _ = engine.focusWindow(at: Point(x: 700 + Double(step % 280), y: 300 + Double((step / 280) % 280)))
+        }
+        let micros = (CFAbsoluteTimeGetCurrent() - started) / Double(iterations) * 1_000_000
+        return (queries, micros)
+    }
+
+    mutating func followMouseAsksTheWindowServerForAPopupOncePerTick() {
+        let a = MonitorInfo(id: 781, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+                            frame: Box(x: 0, y: 0, width: 1000, height: 800))
+        var now: CFAbsoluteTime = 1_000
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a], clock: { now })
+        engine.activeSpaceID = 1
+        engine.spaceOfDisplay = [a.id: 1]
+        engine.stateWriter = StateWriter { _ in true }
+        func tile(_ id: WindowId, _ box: Box) {
+            let record = WindowRecord(windowID: id, pid: pid_t(994_000 + Int(id)),
+                                      ownerName: "poll", title: "", classification: .tiled, frame: box)
+            record.spaceID = 1
+            record.offScreen = true
+            engine.catalog.register(record)
+        }
+        tile(61, Box(x: 0, y: 38, width: 500, height: 762))
+        tile(62, Box(x: 500, y: 38, width: 500, height: 762))
+        let seen: Set<WindowId> = [61, 62]
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
+            CatalogScan(knownAtScanStart: known, seen: seen, frameUpdates: [:],
+                 discovered: [], observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: seen)
+        }
+        engine.fullReconcile()
+        engine.store.activeWorkspace(for: a.id)!.state.columns = [[61], [62]]
+        engine.relayout(monitor: a, animated: false)
+        engine.focusedWindowID = 61
+        let menu = [ScreenSurface(id: 70, pid: 994_700, layer: 101, frame: Box(x: 600, y: 200, width: 300, height: 300))]
+        var queries = 0
+        Self.scriptedPlatform(of: engine).surfaces = { queries += 1; return menu }
+        for step in 0..<100 {
+            _ = engine.focusWindow(at: Point(x: 700 + Double(step), y: 300))
+        }
+        check(engine.focusedWindowID == 61 && queries == 1,
+              "pointer poll: a pointer moving inside a popup asks the window server about it per tick, not per event (queries \(queries))")
+        now += 0.05
+        _ = engine.focusWindow(at: Point(x: 650, y: 300))
+        check(queries == 1, "pointer poll: inside the tick the popup is not asked about again (queries \(queries))")
+        now += 0.2
+        _ = engine.focusWindow(at: Point(x: 660, y: 300))
+        check(queries == 2, "pointer poll: after the tick the popup is asked about again (queries \(queries))")
+        Self.scriptedPlatform(of: engine).surfaces = { queries += 1; return [] }
+        now += 0.2
+        check(engine.focusWindow(at: Point(x: 660, y: 300)) == 62 && engine.focusedWindowID == 62,
+              "pointer poll: a popup gone is noticed within the tick and the window under the pointer takes the focus")
     }
 
     mutating func followMousePopupGateDecisions() {

@@ -5,6 +5,10 @@ import WmCore
 import WmSelfTests
 
 extension Feature: PluginSelfTests {
+    public static let benches: [PluginBench] = [
+        PluginBench("--bench-clock", BenchClock.run)
+    ]
+
     public static let selfTests: [SelfTestSuite] = [
         { test in clockFormatting(&test) },
         { test in clockGeometryRules(&test) },
@@ -174,4 +178,91 @@ private func clockItemRules(_ test: inout SelfTest) {
         empty && item.extent == (ceil(ClockItem.textWidth(of: label)) + ClockStyle.labelGap * 2) * 2,
         "a clock item with no label takes no space, and its extent doubles the label's hit width"
     )
+}
+
+enum BenchClock {
+    static func run(_ arguments: [String]) -> Int32 {
+        var iterations = 200
+        if let flag = arguments.firstIndex(of: "--iterations"), arguments.count > flag + 1,
+            let value = Int(arguments[flag + 1]), value > 0
+        {
+            iterations = value
+        }
+        let item = CalendarItem()
+        item.frame = NSRect(x: 0, y: 0, width: 520, height: 500)
+        guard let bitmap = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 1040, pixelsHigh: 1000, bitsPerSample: 8,
+            samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+            bytesPerRow: 0, bitsPerPixel: 0
+        ) else {
+            print("clock: no bitmap")
+            return 1
+        }
+        bitmap.size = NSSize(width: 520, height: 500)
+        func draw() -> Bool {
+            NSGraphicsContext.saveGraphicsState()
+            defer { NSGraphicsContext.restoreGraphicsState() }
+            guard let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return false }
+            NSGraphicsContext.current = context
+            item.draw(item.bounds)
+            return true
+        }
+        func inked() -> Int {
+            guard let data = bitmap.bitmapData else { return -1 }
+            var count = 0
+            var offset = 3
+            let end = bitmap.bytesPerRow * bitmap.pixelsHigh
+            while offset < end {
+                if data[offset] != 0 { count += 1 }
+                offset += 4
+            }
+            return count
+        }
+        func median(_ values: [Double]) -> Double {
+            let ordered = values.sorted()
+            return ordered[ordered.count / 2]
+        }
+        func now() -> UInt64 { DispatchTime.now().uptimeNanoseconds }
+        func micros(_ from: UInt64) -> Double { Double(now() - from) / 1_000 }
+        var labels: [Double] = [], refreshes: [Double] = [], draws: [Double] = [], arrows: [Double] = []
+        var moment = Date()
+        var errors = 0
+        var steps = 0
+        var pixels = 0
+        for index in 0..<(iterations + 20) {
+            let labelStart = now()
+            let label = ClockFormat.clock(moment)
+            let refreshStart = now()
+            item.refresh(now: moment)
+            let drawStart = now()
+            guard draw() else {
+                print("clock: no graphics context")
+                return 1
+            }
+            let drawEnd = now()
+            if index % 7 == 6 {
+                let arrowStart = now()
+                item.press(.left, at: NSPoint(x: 495, y: 310))
+                item.press(.left, at: NSPoint(x: 410, y: 310))
+                arrows.append(micros(arrowStart))
+                steps += 1
+                if item.month != CalendarItem.currentMonth() { errors += 1 }
+            }
+            if index == 20 { pixels = inked() }
+            guard index >= 20 else { continue }
+            labels.append(Double(refreshStart - labelStart) / 1_000)
+            refreshes.append(Double(drawStart - refreshStart) / 1_000)
+            draws.append(Double(drawEnd - drawStart) / 1_000)
+            if label.count != 19 { errors += 1 }
+            moment = moment.addingTimeInterval(1)
+        }
+        print(
+            String(
+                format: "clock iterations=%d frame=%.0fx%.0f label=%.1fus refresh=%.1fus draw=%.1fus arrows=%.1fus inked=%d errors=%d",
+                iterations, item.frame.width, item.frame.height, median(labels), median(refreshes), median(draws),
+                median(arrows), pixels, errors
+            )
+        )
+        return errors == 0 && pixels > 0 ? 0 : 1
+    }
 }

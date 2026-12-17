@@ -348,7 +348,17 @@ package final class FrameApplier {
                     owner?.clearPending(id, ticket: item.ticket)
                     continue
                 }
-                if let previous = owner?.lastWrittenBox(id), FrameApplier.boxesEqual(previous, item.frame) {
+                if !item.forceSize,
+                    let previous = owner?.lastWrittenBox(id), FrameApplier.boxesEqual(previous, item.frame)
+                {
+                    if item.verifiable, owner?.lastWrittenWasStreamed(id) == true {
+                        stateLock.lock()
+                        settling[id] = nil
+                        verifyAt[id] = CFAbsoluteTimeGetCurrent()
+                            + InteractionLatencyPolicy.frameVerificationDelay
+                        scheduleVerifyWakeLocked()
+                        stateLock.unlock()
+                    }
                     complete(id, item: item, result: nil)
                     continue
                 }
@@ -545,16 +555,24 @@ package final class FrameApplier {
             var comparable: [WindowId: Item] = [:]
             for (id, deadline) in verifyAt where deadline <= now {
                 verifyAt[id] = nil
-                let item = latest[id]
-                guard let item, item.isLive, desired[id] == nil, pendingRetries[id] == nil else {
+                // A write whose transition ended, or whose window was forgotten, is verified by
+                // the write that follows it; re-arming it here woke the lane 20 times a second
+                // for as long as nothing did.
+                guard let item = latest[id], item.isLive else {
+                    verifyAttempts[id] = nil
+                    settling[id] = nil
+                    continue
+                }
+                guard desired[id] == nil, pendingRetries[id] == nil else {
                     verifyAt[id] = now + InteractionLatencyPolicy.frameVerificationDelay
                     continue
                 }
                 comparable[id] = item
             }
             scheduleVerifyWakeLocked()
+            let isStopped = stopped
             stateLock.unlock()
-            guard !comparable.isEmpty, !stopped else { return }
+            guard !comparable.isEmpty, !isStopped else { return }
 
             let observed = owner?.windowWriter.probeFrames(Set(comparable.keys)) ?? [:]
             var mismatches: [(WindowId, Item, Box)] = []
@@ -567,6 +585,7 @@ package final class FrameApplier {
                 if FrameApplier.verificationMatch(target, frame) {
                     verifyAttempts[id] = nil
                     settling[id] = nil
+                    owner?.verified(id)
                 } else {
                     let settlingSince = settling[id]?.since ?? now
                     if FrameApplier.frameMoving(frame, settling[id]?.frame ?? item.observed),
@@ -634,6 +653,7 @@ package final class FrameApplier {
     private var writeLifetimes: [WindowId: WriteTicket] = [:]
     private var lastWritten: [WindowId: Box] = [:]
     private var lastWrittenAt: [WindowId: CFAbsoluteTime] = [:]
+    private var lastWrittenByStream: Set<WindowId> = []
     package struct AcceptedConstraint {
         let target: Box
         let shown: Box?
@@ -725,6 +745,7 @@ package final class FrameApplier {
         cacheLock.lock()
         lastWritten[id] = nil
         lastWrittenAt[id] = nil
+        lastWrittenByStream.remove(id)
         cacheLock.unlock()
     }
 
@@ -837,6 +858,7 @@ package final class FrameApplier {
         pendingFrames.remove(id)
         lastWritten[id] = nil
         lastWrittenAt[id] = nil
+        lastWrittenByStream.remove(id)
         constraints[id] = nil
         cacheLock.unlock()
 
@@ -866,6 +888,7 @@ package final class FrameApplier {
             pendingFrames.remove(id)
             lastWritten[id] = nil
             lastWrittenAt[id] = nil
+            lastWrittenByStream.remove(id)
             constraints[id] = nil
         }
         cacheLock.unlock()
@@ -886,11 +909,27 @@ package final class FrameApplier {
         return lastWritten[id]
     }
 
+    /// Whether the cached frame is a glide's, written without a read-back: a landing on it
+    /// is verified, while a landing on a frame the applier verified already is not.
+    private func lastWrittenWasStreamed(_ id: WindowId) -> Bool {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        return lastWrittenByStream.contains(id)
+    }
+
+    /// A read-back confirmed the window at its cached frame: a landing on it needs no new one.
+    private func verified(_ id: WindowId) {
+        cacheLock.lock()
+        lastWrittenByStream.remove(id)
+        cacheLock.unlock()
+    }
+
     private func recordLastWritten(_ id: WindowId, _ box: Box, ticket: WriteTicket) {
         cacheLock.lock()
         guard ticket.isValid else { cacheLock.unlock(); return }
         lastWritten[id] = box
         lastWrittenAt[id] = CFAbsoluteTimeGetCurrent()
+        lastWrittenByStream.remove(id)
         cacheLock.unlock()
     }
 
@@ -898,6 +937,7 @@ package final class FrameApplier {
         cacheLock.lock()
         lastWritten[id] = box
         lastWrittenAt[id] = CFAbsoluteTimeGetCurrent()
+        lastWrittenByStream.insert(id)
         cacheLock.unlock()
     }
 

@@ -36,6 +36,7 @@ final class MaximizePins: LayoutOverride {
         if let entry = entries[key] {
             guard entry.workspace === workspace else {
                 entries[key] = nil
+                restored.append(entry.record)
                 return nil
             }
             return Self.pin(entry.record.window)
@@ -45,6 +46,7 @@ final class MaximizePins: LayoutOverride {
         guard let record = restored.first(where: {
             $0.display == identity.display && $0.space == identity.space && $0.workspace == identity.workspace
         }) else { return nil }
+        restored.removeAll { $0 == record }
         entries[key] = Entry(workspace: workspace, record: record)
         return Self.pin(record.window)
     }
@@ -78,7 +80,21 @@ final class MaximizePins: LayoutOverride {
         var record = entry.record
         record.workspace = to.id
         entries[ObjectIdentifier(to)] = Entry(workspace: to, record: record)
+        replaceRestored(with: record)
         persist()
+    }
+
+    /// A record written for a workspace replaces the one a launch restored for it, so the old
+    /// pin cannot resurface when the new one ends.
+    private func replaceRestored(with record: Record) {
+        restored.removeAll { $0.display == record.display && $0.space == record.space && $0.workspace == record.workspace }
+    }
+
+    /// Writes the live records and those of the Spaces not visited since launch; a record joins
+    /// the live ones when its Space is first shown, so an operation on another Space keeps it.
+    private func persist() {
+        entries = entries.filter { $0.value.workspace != nil }
+        state.write(records + restored)
     }
 
     /// Maximizes `window` in `workspace` and relayouts; false when it already is maximized there.
@@ -88,6 +104,7 @@ final class MaximizePins: LayoutOverride {
         let record = Record(display: monitor.displayIdentity, space: host?.spaceID(for: monitor.id),
                             workspace: workspace.id, window: window)
         entries[key] = Entry(workspace: workspace, record: record)
+        replaceRestored(with: record)
         persist()
         host?.relayout(monitor: monitor.id)
         return true
@@ -107,12 +124,6 @@ final class MaximizePins: LayoutOverride {
         entries.values.filter { $0.workspace != nil }.map(\.record).sorted {
             ($0.display, $0.space ?? 0, $0.workspace) < ($1.display, $1.space ?? 0, $1.workspace)
         }
-    }
-
-    private func persist() {
-        entries = entries.filter { $0.value.workspace != nil }
-        restored = records
-        state.write(restored)
     }
 
     private static func pin(_ window: WindowId) -> LayoutPin {

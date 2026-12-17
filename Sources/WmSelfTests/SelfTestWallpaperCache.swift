@@ -65,6 +65,72 @@ extension SelfTest {
         check(tally.count == 1, "a picture asked for while its prewarm decodes is decoded once (\(tally.count))")
     }
 
+    mutating func wallpaperCacheReleasesEveryWaiter() {
+        let started = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        let returned = DispatchGroup()
+        let lock = NSLock()
+        var decodes = 0
+        let cache = WallpaperCache { _, _ in
+            lock.lock()
+            decodes += 1
+            let first = decodes == 1
+            lock.unlock()
+            if first {
+                started.signal()
+                release.wait()
+            }
+            return wallpaperCacheProbeImage()
+        }
+        let request = WallpaperCache.Request(
+            url: URL(fileURLWithPath: "/none/shared.png"),
+            modifiedAt: nil,
+            pixelSize: CGSize(width: 10, height: 10)
+        )
+        cache.prewarm(for: request)
+        check(started.wait(timeout: .now() + 5) == .success, "the prewarm's decode starts")
+        for _ in 0..<4 {
+            returned.enter()
+            DispatchQueue.global().async {
+                _ = cache.image(for: request)
+                returned.leave()
+            }
+        }
+        check(
+            returned.wait(timeout: .now() + 0.3) == .timedOut,
+            "every caller waits for the running decode instead of racing it"
+        )
+        release.signal()
+        check(returned.wait(timeout: .now() + 10) == .success, "every caller returns once the decode is done")
+        lock.lock()
+        let count = decodes
+        lock.unlock()
+        check(count == 1, "a picture asked for by several callers during one decode is decoded once (\(count) decodes)")
+    }
+
+    mutating func wallpaperCacheKeepsAPictureOverTheBudget() {
+        let marker = wallpaperCacheProbeImage(width: 64, height: 64)
+        let pictureBytes = (marker?.bytesPerRow ?? 0) * (marker?.height ?? 0)
+        check(pictureBytes > 0, "the probe image has a byte size (\(pictureBytes))")
+        var decodes = 0
+        let cache = WallpaperCache(
+            decode: { _, _ in
+                decodes += 1
+                return marker
+            },
+            byteLimit: pictureBytes - 1
+        )
+        let request = WallpaperCache.Request(
+            url: URL(fileURLWithPath: "/none/huge.png"),
+            modifiedAt: nil,
+            pixelSize: CGSize(width: 64, height: 64)
+        )
+        let first = cache.image(for: request)
+        let second = cache.image(for: request)
+        check(first === marker && second === marker, "a picture over the budget is still returned to both callers")
+        check(decodes == 1, "a picture larger than the whole budget stays decoded (\(decodes) decodes)")
+    }
+
     mutating func wallpaperCacheRules() {
         check(
             WallpaperCache.pixelSize(width: 1280, height: 832, backingScale: 2) == CGSize(width: 2560, height: 1664),

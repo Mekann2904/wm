@@ -353,6 +353,16 @@ extension SelfTest {
         let state = Model.reconstruct(boxes, 0)
         check(state.columns.count == 1, "an x gap of exactly 1 pt stacks into one column")
         check(state.columns[0] == [2, 1], "the stack order follows y, not x, inside the tolerance")
+
+        let jittered: [WindowId: Box] = [
+            1: Box(x: 0, y: 12, width: 100, height: 100),
+            2: Box(x: 0.75, y: 19, width: 100, height: 100),
+            3: Box(x: 1.25, y: 1, width: 100, height: 100),
+        ]
+        check(
+            Model.reconstruct(jittered, 0).columns == [[3, 1, 2]],
+            "three windows with x inside a quarter width stack in y order, whatever their x jitter"
+        )
     }
 
     mutating func stackedGeometryGaps() {

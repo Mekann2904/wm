@@ -105,10 +105,10 @@ extension AXKernel {
 
     private struct WindowServerCornerQuery {
         let connectionID: () -> Int32
-        let queryWindows: (Int32, CFArray, UInt32) -> CFTypeRef?
-        let copyIterator: (CFTypeRef) -> CFTypeRef?
+        let queryWindows: (Int32, CFArray, UInt32) -> Unmanaged<CFTypeRef>?
+        let copyIterator: (CFTypeRef) -> Unmanaged<CFTypeRef>?
         let advance: (CFTypeRef) -> Bool
-        let cornerRadii: (CFTypeRef) -> CFArray?
+        let cornerRadii: (CFTypeRef) -> Unmanaged<CFArray>?
     }
 
     private static let windowServerCornerQuery: WindowServerCornerQuery? = {
@@ -120,12 +120,12 @@ extension AXKernel {
         }
         guard
             let connectionID: (@convention(c) () -> Int32) = symbol("SLSMainConnectionID"),
-            let queryWindows: (@convention(c) (Int32, CFArray, UInt32) -> CFTypeRef?) =
+            let queryWindows: (@convention(c) (Int32, CFArray, UInt32) -> Unmanaged<CFTypeRef>?) =
                 symbol("SLSWindowQueryWindows"),
-            let copyIterator: (@convention(c) (CFTypeRef) -> CFTypeRef?) =
+            let copyIterator: (@convention(c) (CFTypeRef) -> Unmanaged<CFTypeRef>?) =
                 symbol("SLSWindowQueryResultCopyWindows"),
             let advance: (@convention(c) (CFTypeRef) -> Bool) = symbol("SLSWindowIteratorAdvance"),
-            let cornerRadii: (@convention(c) (CFTypeRef) -> CFArray?) =
+            let cornerRadii: (@convention(c) (CFTypeRef) -> Unmanaged<CFArray>?) =
                 symbol("SLSWindowIteratorGetCornerRadii")
         else { return nil }
         return WindowServerCornerQuery(
@@ -149,10 +149,10 @@ extension AXKernel {
         }
         guard
             let list,
-            let queryResult = query.queryWindows(query.connectionID(), list, 0),
-            let iterator = query.copyIterator(queryResult),
+            let queryResult = query.queryWindows(query.connectionID(), list, 0)?.takeRetainedValue(),
+            let iterator = query.copyIterator(queryResult)?.takeRetainedValue(),
             query.advance(iterator),
-            let radii = query.cornerRadii(iterator),
+            let radii = query.cornerRadii(iterator)?.takeRetainedValue(),
             CFArrayGetCount(radii) > 0,
             let first = CFArrayGetValueAtIndex(radii, 0)
         else { return nil }

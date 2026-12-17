@@ -399,12 +399,13 @@ extension Engine {
                     columnGap: config.innerGap
                 )
             else {
+                if moved { break }
                 let crossed = crossWorkspace(
                     monitorID: monitorID,
                     direction: direction,
                     wheelGap: panStart - panState.lastFlushAt
                 )
-                return commit(crossed || moved ? .applied : .unchanged)
+                return commit(crossed ? .applied : .unchanged)
             }
             let selectedPage = Model.pageAtViewport(
                 workspace.state,

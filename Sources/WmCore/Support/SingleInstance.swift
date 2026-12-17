@@ -7,7 +7,7 @@ package enum SingleInstance {
     package static func becomePrimaryIfFree(lockPath: String) -> Bool {
         let parent = (lockPath as NSString).deletingLastPathComponent
         mkdir(parent, 0o700)
-        let fd = open(lockPath, O_CREAT | O_RDWR | O_NOFOLLOW, 0o644)
+        let fd = open(lockPath, O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0o644)
         guard fd >= 0 else {
             FileHandle.standardError.write(
                 "[wm] cannot open single-instance lock \(lockPath): \(String(cString: strerror(errno)))\n".data(using: .utf8)!

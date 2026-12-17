@@ -5,6 +5,10 @@ import WmCore
 import WmSelfTests
 
 extension Feature: PluginSelfTests {
+    public static let benches: [PluginBench] = [
+        PluginBench("--bench-wallpaper-row", BenchWallpaperRow.run)
+    ]
+
     public static let selfTests: [SelfTestSuite] = [
         { test in wallpaperPanelRules(&test) },
         { test in wallpaperEmptyListingRules(&test) },
@@ -215,4 +219,62 @@ func wallpaperEmptyListingRules(_ test: inout SelfTest) {
         "an empty listing stores a drawer with an 11 pt label line inside the padding "
             + "(height \(frame.height) pt)"
     )
+}
+
+enum BenchWallpaperRow {
+    static func run(_ arguments: [String]) -> Int32 {
+        var iterations = 2000
+        if let flag = arguments.firstIndex(of: "--iterations"), arguments.count > flag + 1,
+            let value = Int(arguments[flag + 1]), value > 0
+        {
+            iterations = value
+        }
+        let pictures = "/System/Library/Desktop Pictures/"
+        let listed = pictures + "Big Sur Coastline.madesktop"
+        let current = pictures + "Big Sur Horizon.madesktop"
+        let temporary = NSTemporaryDirectory() + "/wallpaper-bench-\(UUID().uuidString)"
+        guard (try? FileManager.default.createDirectory(atPath: temporary, withIntermediateDirectories: true)) != nil,
+            (try? "x".write(toFile: temporary + "/target.png", atomically: true, encoding: .utf8)) != nil,
+            (try? FileManager.default.createSymbolicLink(
+                atPath: temporary + "/00-target.png", withDestinationPath: temporary + "/target.png"
+            )) != nil
+        else {
+            print("wallpaper-row: no fixture")
+            return 1
+        }
+        defer { try? FileManager.default.removeItem(atPath: temporary) }
+        func median(_ values: [Double]) -> Double {
+            let ordered = values.sorted()
+            return ordered[ordered.count / 2]
+        }
+        func now() -> UInt64 { DispatchTime.now().uptimeNanoseconds }
+        func micros(_ from: UInt64) -> Double { Double(now() - from) / 1_000 }
+        var rows: [Double] = [], links: [Double] = [], resolves: [Double] = []
+        var matches = 0
+        for index in 0..<(iterations + 200) {
+            let rowStart = now()
+            if WallpaperPanelController.sameWallpaper(listed, current) { matches += 1 }
+            let linkStart = now()
+            guard WallpaperPanelController.sameWallpaper(temporary + "/00-target.png", temporary + "/target.png") else {
+                print("wallpaper-row: the symlinked row stopped matching")
+                return 1
+            }
+            let resolveStart = now()
+            let resolved = URL(fileURLWithPath: listed).resolvingSymlinksInPath().standardizedFileURL.path
+            let resolveEnd = now()
+            guard index >= 200 else { continue }
+            rows.append(Double(linkStart - rowStart) / 1_000)
+            links.append(Double(resolveStart - linkStart) / 1_000)
+            resolves.append(Double(resolveEnd - resolveStart) / 1_000)
+            if resolved.isEmpty { return 1 }
+        }
+        let depth = listed.split(separator: "/").count
+        print(
+            String(
+                format: "wallpaper-row iterations=%d path-components=%d row=%.1fus symlink-row=%.1fus resolve-once=%.1fus mismatches=%d errors=0",
+                iterations, depth, median(rows), median(links), median(resolves), matches
+            )
+        )
+        return 0
+    }
 }

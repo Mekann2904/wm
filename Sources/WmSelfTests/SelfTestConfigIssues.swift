@@ -43,6 +43,8 @@ extension SelfTest {
         configIssuesAreReportedPerLine()
         configHeaderCommentKeepsTheSection()
         configCommentAfterAQuotedValueKeepsTheValue()
+        configBracketInsideAHeaderComment()
+        configQuotedKeyHoldsAnEqualsSign()
         unclaimedSectionsAreReportedOnce()
         fixtureConfigIsReportedLineByLine()
         statusCarriesTheConfigIssues()
@@ -254,6 +256,38 @@ extension SelfTest {
             near(broken.config.innerGap, Config().innerGap) && broken.issues.count == 1
                 && broken.issues[0].line == 1,
             "a header that never closes is still reported on its line"
+        )
+    }
+
+    mutating func configBracketInsideAHeaderComment() {
+        let commented = Config.parse("[layout] # [0..100]\ninner-gap = 20\n")
+        check(
+            near(commented.config.innerGap, 20) && commented.issues.isEmpty && commented.sections.isEmpty,
+            "a bracket inside a header's comment leaves the section's keys in force (gap \(commented.config.innerGap), sections \(commented.sections.keys.sorted()), issues \(commented.issues.map(\.message)))"
+        )
+        let silent = Config.parse("[layout] # [note]\ninner-gap = 20\n")
+        check(
+            near(silent.config.innerGap, 20) && silent.issues.isEmpty,
+            "a bracket inside a header's comment is not taken for the header's (gap \(silent.config.innerGap), sections \(silent.sections.keys.sorted()), issues \(silent.issues.map(\.message)))"
+        )
+    }
+
+    mutating func configQuotedKeyHoldsAnEqualsSign() {
+        let quoted = Config.parse("[border.corner-radius-overrides]\n\"A=B\" = 12\n")
+        check(
+            quoted.config.border.cornerRadiusOverrides == ["A=B": 12] && quoted.issues.isEmpty,
+            "a quoted key keeps an equals sign inside it (overrides \(quoted.config.border.cornerRadiusOverrides), issues \(quoted.issues.map(\.message)))"
+        )
+        let single = Config.parse("[border.corner-radius-overrides]\n'A=B' = 12\n")
+        check(
+            single.config.border.cornerRadiusOverrides == ["A=B": 12] && single.issues.isEmpty,
+            "a single-quoted key keeps an equals sign inside it (overrides \(single.config.border.cornerRadiusOverrides), issues \(single.issues.map(\.message)))"
+        )
+        let apostrophe = Config.parse("[border]\ndon't = 12\ncorner-radius = 8\n")
+        check(
+            near(apostrophe.config.border.cornerRadius, 8)
+                && apostrophe.issues.map(\.message) == ["unknown key `don't` in [border]"],
+            "an apostrophe inside an unquoted key is part of the key (radius \(apostrophe.config.border.cornerRadius), issues \(apostrophe.issues.map(\.message)))"
         )
     }
 

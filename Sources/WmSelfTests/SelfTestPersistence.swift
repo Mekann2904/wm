@@ -78,6 +78,79 @@ extension SelfTest {
         )
     }
 
+    mutating func aStateFileThatPlacesAWindowTwiceIsRefusedBeforeItIsReadIntoTables() {
+        let monitor = Self.isolatedDisplay(901, x: 100_000)
+        let ids: [WindowId] = [995_881, 995_882, 995_883, 995_884]
+        func boot() -> Engine {
+            let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+            engine.stateWriter = StateWriter { _ in true }
+            for id in ids {
+                let record = Self.isolatedRecord(id, on: monitor, space: 7)
+                record.offScreen = false
+                engine.catalog.register(record)
+            }
+            return engine
+        }
+        let engine = boot()
+        let first = engine.store.workspaces(for: monitor.id)[0]
+        first.state = WorkspaceState(columns: [[ids[0]]], focused: ids[0])
+        let floating = engine.catalog.records[ids[1]]!
+        floating.tilingMode = .userFloating
+        first.floating[ids[1]] = Box(x: monitor.frame.x + 40, y: 40, width: 300, height: 200)
+        if let second = engine.store.ensureWorkspace(id: 2, for: monitor.id) {
+            second.state = WorkspaceState(columns: [[ids[2]]], focused: ids[2])
+        }
+        engine.catalog.records[ids[3]]!.tilingMode = .userFloating
+        engine.pinnedPlacements[ids[3]] = Engine.PinnedPlacement(
+            monitor: monitor.id, frame: Box(x: monitor.frame.x + 500, y: 500, width: 300, height: 200))
+        let saved = engine.snapshotForPersistence()
+        check(boot().restore(from: saved), "duplicate placement fixture: the saved state restores into a fresh daemon")
+        guard saved.monitors.count == 1, saved.monitors[0].workspaces.count == 2,
+            saved.monitors[0].workspaces[0].floating.count == 1, saved.monitors[0].pinned.count == 1
+        else {
+            check(false, "duplicate placement fixture: one display, two saved workspaces, one float, one pin")
+            return
+        }
+        let placement = saved.monitors[0].workspaces[0].floating[0]
+
+        var floatedTwice = saved
+        floatedTwice.monitors[0].workspaces[0].floating = [placement, placement]
+        check(StatePersistence.rejection(of: floatedTwice) != nil && !boot().restore(from: floatedTwice),
+              "a file that floats one window twice is refused, not read into a dictionary of its frames")
+
+        var pinnedTwice = saved
+        pinnedTwice.monitors[0].workspaces[0].floating = []
+        pinnedTwice.monitors[0].pinned = [placement, placement]
+        check(StatePersistence.rejection(of: pinnedTwice) != nil && !boot().restore(from: pinnedTwice),
+              "a file that pins one window twice is refused")
+
+        var pinnedAndFloated = saved
+        pinnedAndFloated.monitors[0].pinned = [placement]
+        check(StatePersistence.rejection(of: pinnedAndFloated) != nil && !boot().restore(from: pinnedAndFloated),
+              "a file that both floats and pins one window is refused")
+
+        var floatedInTwoWorkspaces = saved
+        floatedInTwoWorkspaces.monitors[0].workspaces[1].floating = [placement]
+        check(StatePersistence.rejection(of: floatedInTwoWorkspaces) != nil
+                && !boot().restore(from: floatedInTwoWorkspaces),
+              "a file that floats one window in two workspaces is refused")
+
+        let switched = boot()
+        let restored = switched.restore(from: saved)
+        switched.activeSpaceID = 7
+        switched.spaceOfDisplay = [monitor.id: 7]
+        check(restored && switched.pinnedPlacements[ids[3]] != nil,
+              "duplicate placement fixture: the float and the pin restore together")
+        switched.commitSpaceChange(to: 8, on: monitor.id)
+        switched.commitSpaceChange(to: 7, on: monitor.id)
+        let back = switched.store.workspaces(for: monitor.id)
+        check(back[0].floating.keys.sorted() == [ids[1]] && switched.pinnedPlacements.keys.sorted() == [ids[3]]
+                && back.allSatisfy { $0.floating[ids[3]] == nil },
+              "a Space switch and its return keep the float and the pin in one table each")
+        check(StatePersistence.rejection(of: switched.snapshotForPersistence()) == nil,
+              "the state after the round trip saves")
+    }
+
     mutating func stateSnapshotRoundTrip() {
         let monitor = MonitorInfo(
             id: 7,

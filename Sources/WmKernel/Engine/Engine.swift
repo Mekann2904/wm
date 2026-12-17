@@ -38,6 +38,7 @@ package final class Engine {
     /// The ports the engine asks: what it reads and what it asks of an application's windows.
     package let ports: KernelPorts
     package lazy var focusController = FocusController(ports: ports) { [weak self] record in
+        guard record.isTiled else { return }
         DispatchQueue.main.async { self?.raiseFloatersAboveTiled(after: record) }
     }
     package lazy var changes = WindowChangeInterpreter(engine: self)
@@ -201,6 +202,9 @@ package final class Engine {
     package var frameEvidenceVersion: UInt = 0
     package var followMouseMemo: (key: EngineFocusSupport.FollowMouseKey, context: EngineFocusSupport.FollowMouseContext)?
     package var followMouseProbe: (point: Point, key: EngineFocusSupport.FollowMouseKey)?
+    package var followMouseBlocker: (key: EngineFocusSupport.FollowMouseKey, surface: ScreenSurface, at: CFAbsoluteTime)?
+    /// How long a popup that blocked follow-mouse is trusted without asking the window server again.
+    package static let followMouseBlockerTTL: CFAbsoluteTime = 0.1
     var followMouseBails = FollowMouseBails()
     private var lastLayoutBoxOwners: [MonitorId: Set<WindowId>] = [:]
 

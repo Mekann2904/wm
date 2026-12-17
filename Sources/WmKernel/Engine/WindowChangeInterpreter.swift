@@ -401,9 +401,50 @@ package final class WindowChangeInterpreter {
         if let state = origin.state, let workspace = origin.workspace,
             engine.store.contains(workspace, on: origin.monitor)
         {
-            workspace.state = state
+            workspace.state = Self.rebased(state, around: id, as: workspace.state, policy: engine.modelPolicy(on: origin.monitor))
         }
         origin.restoreRegion?()
+    }
+
+    /// The state a resize began with, carried through what the workspace lived meanwhile: a
+    /// window that left stays gone, and a window that joined keeps the column and the place it
+    /// joined at. The gestured window stays, since its own preview lifts it out of the columns.
+    private static func rebased(
+        _ saved: WorkspaceState, around gestured: WindowId, as live: WorkspaceState, policy: LayoutPolicy
+    ) -> WorkspaceState {
+        var state = saved
+        let savedMembers = Set(saved.columns.flatMap { $0 })
+        for left in savedMembers.subtracting(live.columns.flatMap { $0 }) where left != gestured {
+            Model.remove(&state, left, policy: policy)
+        }
+        func place(_ id: WindowId) -> (column: Int, slot: Int)? {
+            for (column, members) in state.columns.enumerated() {
+                if let slot = members.firstIndex(of: id) { return (column, slot) }
+            }
+            return nil
+        }
+        var nextColumn = 0
+        for liveColumn in live.columns {
+            let anchors = liveColumn.enumerated().compactMap { liveSlot, id -> (liveSlot: Int, column: Int, slot: Int)? in
+                guard savedMembers.contains(id), let at = place(id) else { return nil }
+                return (liveSlot, at.column, at.slot)
+            }
+            let joined = liveColumn.enumerated().filter { !savedMembers.contains($0.element) }
+            guard let first = anchors.first, let last = anchors.last else {
+                for (_, id) in joined {
+                    Model.insert(&state, id, Insertion(column: nextColumn, slot: 0), policy: policy)
+                }
+                nextColumn += 1
+                continue
+            }
+            for (liveSlot, id) in joined.reversed() {
+                let anchor = anchors.last { $0.liveSlot <= liveSlot } ?? first
+                let slot = max(0, anchor.slot + liveSlot - anchor.liveSlot)
+                Model.insert(&state, id, Insertion(column: anchor.column, slot: slot, vertical: true), policy: policy)
+            }
+            nextColumn = last.column + 1
+        }
+        return state
     }
 
     private func resizePreview(_ id: WindowId) {

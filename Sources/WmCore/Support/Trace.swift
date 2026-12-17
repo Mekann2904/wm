@@ -29,7 +29,7 @@ public enum Trace {
     }
     private static var destination: Destination { destinationOverride ?? live }
 
-    private static let ioLock = NSLock()
+    private static let ioLock = NSRecursiveLock()
     private static var bytesWritten = 0
     private static var seededPath: String?
     private static var rotationBlocked = false
@@ -80,6 +80,7 @@ public enum Trace {
         guard fd >= 0 else { return false }
         logFD = fd
         logFDPath = destination.logPath
+        bytesWritten = Int(lseek(fd, 0, SEEK_END))
         return true
     }
 
@@ -97,17 +98,15 @@ public enum Trace {
                     atPath: destination.directory, withIntermediateDirectories: true
                 )
                 seededPath = destination.logPath
-                let attrs = try? FileManager.default.attributesOfItem(atPath: destination.logPath)
-                bytesWritten = (attrs?[.size] as? Int) ?? 0
                 if logFDPath != destination.logPath { closeLog() }
             }
             if logFD < 0, !openLog(destination) { return }
             if bytesWritten >= destination.byteCap {
                 guard rotate(destination), openLog(destination) else { return }
                 var note = "[wm-trace] trace rotated; previous lines are in trace.log.1\n"
-                note.withUTF8 { bytesWritten += write(logFD, $0.baseAddress, $0.count) }
+                note.withUTF8 { bytesWritten += max(0, write(logFD, $0.baseAddress, $0.count)) }
             }
-            bytesWritten += write(logFD, buffer.baseAddress, buffer.count)
+            bytesWritten += max(0, write(logFD, buffer.baseAddress, buffer.count))
         }
     }
 

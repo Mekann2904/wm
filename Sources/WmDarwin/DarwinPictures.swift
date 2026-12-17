@@ -112,6 +112,27 @@ package final class DarwinPictures: PicturePort {
             lock.unlock()
         }
 
+        /// Moves the card to another size while frames may be arriving, and says whether anything
+        /// changed. The four sizes move as one under the lock the frame copy takes.
+        package func resize(storedWidth: Int, storedHeight: Int, streamWidth: Int, streamHeight: Int) -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            guard pixelWidth != storedWidth || pixelHeight != storedHeight
+                || self.streamWidth != streamWidth || self.streamHeight != streamHeight
+            else { return false }
+            pixelWidth = storedWidth
+            pixelHeight = storedHeight
+            self.streamWidth = streamWidth
+            self.streamHeight = streamHeight
+            return true
+        }
+
+        package var storedSize: (width: Int, height: Int) {
+            lock.lock()
+            defer { lock.unlock() }
+            return (pixelWidth, pixelHeight)
+        }
+
         /// Copies a frame into the card's pixels, or scales it when it came in another size, and
         /// hands out the image over them. A stream is configured at the card's size, so the
         /// copy is the common case.
@@ -776,7 +797,7 @@ package final class DarwinPictures: PicturePort {
                 Trace.log(
                     "capture frame id=\(capture.windowID) "
                         + "surface=\(surfaceWidth)x\(surfaceHeight) "
-                        + "stored=\(capture.pixelWidth)x\(capture.pixelHeight) convert=\(Trace.ms(arrived))"
+                        + "stored=\(capture.storedSize.width)x\(capture.storedSize.height) convert=\(Trace.ms(arrived))"
                 )
             }
             DispatchQueue.main.async {
@@ -827,13 +848,12 @@ package final class DarwinPictures: PicturePort {
             )
 
             if let capture = captures[id], capture.stream != nil {
-                if capture.pixelWidth != target.width || capture.pixelHeight != target.height
-                    || capture.streamWidth != streamSize.width || capture.streamHeight != streamSize.height
-                {
-                    capture.pixelWidth = target.width
-                    capture.pixelHeight = target.height
-                    capture.streamWidth = streamSize.width
-                    capture.streamHeight = streamSize.height
+                if capture.resize(
+                    storedWidth: target.width,
+                    storedHeight: target.height,
+                    streamWidth: streamSize.width,
+                    streamHeight: streamSize.height
+                ) {
                     applyConfiguration(
                         to: capture,
                         interval: interval
@@ -850,10 +870,12 @@ package final class DarwinPictures: PicturePort {
 
             let capture: WindowCapture
             if let seeded = captures[id] {
-                seeded.pixelWidth = target.width
-                seeded.pixelHeight = target.height
-                seeded.streamWidth = streamSize.width
-                seeded.streamHeight = streamSize.height
+                seeded.resize(
+                    storedWidth: target.width,
+                    storedHeight: target.height,
+                    streamWidth: streamSize.width,
+                    streamHeight: streamSize.height
+                )
                 capture = seeded
             } else {
                 capture = WindowCapture(

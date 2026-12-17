@@ -6,7 +6,6 @@ final class WorkspaceSlideProxy {
     typealias Entry = WorkspaceSlide.Entry
     private let desktopImage: (MonitorInfo) -> CGImage?
     private var slides: [MonitorId: WorkspaceSlide] = [:]
-    // The Accessibility observer and the write lanes ask about slides; main starts and ends them.
     private let lock = NSLock()
 
     init(desktopImage: @escaping (MonitorInfo) -> CGImage?) { self.desktopImage = desktopImage }

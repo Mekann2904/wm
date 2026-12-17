@@ -678,15 +678,16 @@ package final class PopupView: NSView {
         if bodyItem != nil {
             frames.append(NSRect(x: 0, y: 0, width: columnWidth, height: contentTopY))
         }
+        let leftColumnWidth: CGFloat = bodyItem == nil ? 0 : columnWidth
         frames += BarGeometry.headingFrames(
             extents: headingItems.map(\.extent),
-            leftColumnWidth: columnWidth,
+            leftColumnWidth: leftColumnWidth,
             titleBottom: titleBottom,
-            sideColumn: columnCount > 1
+            sideColumn: columnCount > 1 || bodyItem == nil
         )
         frames += BarGeometry.sectionFrames(
             extents: sectionItems.map(\.extent),
-            leftColumnWidth: columnWidth,
+            leftColumnWidth: leftColumnWidth,
             titleBottom: titleBottom
         )
         for (item, frame) in zip(barItems, frames) {

@@ -30,7 +30,7 @@ package enum DaemonMain {
         app.delegate = delegate
 
         var retainedSignalSources: [DispatchSourceSignal] = []
-        for sig in [SIGTERM, SIGHUP] {
+        for sig in [SIGTERM, SIGHUP, SIGINT] {
             signal(sig, SIG_IGN)
             let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
             source.setEventHandler {
@@ -221,27 +221,39 @@ package final class DaemonDelegate: NSObject, NSApplicationDelegate {
 
     private func handle(_ request: Ipc.Request, respond: @escaping (Ipc.Response) -> Void) {
         DispatchQueue.main.async { [weak self] in
-            guard let self, !self.shuttingDown else { return respond(.failure("daemon stopping")) }
+            guard let self, !self.shuttingDown else { return Self.deliver(.failure("daemon stopping"), to: respond) }
             if let command = self.commands.command(named: request.command),
                let answersLater = command.spec.answersLater {
                 guard let plugin = self.plugins.first(where: { $0.name == command.owner }) else {
-                    return respond(.failure("\(request.command): no plugin owns this command"))
+                    return Self.deliver(.failure("\(request.command): no plugin owns this command"), to: respond)
                 }
                 answersLater(plugin.plugin, request.args) { response in
-                    guard !plugin.host.isResigned else { return respond(.failure("\(request.command): plugin stopped")) }
-                    respond(response)
+                    guard !plugin.host.isResigned else {
+                        return Self.deliver(.failure("\(request.command): plugin stopped"), to: respond)
+                    }
+                    Self.deliver(response, to: respond)
                 }
                 return
             }
             let response = self.perform(request)
             if request.command == "prepare-restart", self.handoverRequested {
                 self.shutDown(handover: true) {
-                    respond(response)
-                    exit(0)
+                    Self.deliver(response, to: respond) { exit(0) }
                 }
             } else {
-                respond(response)
+                Self.deliver(response, to: respond)
             }
+        }
+    }
+
+    /// A reply leaves from a utility queue. A client that reads late holds the socket for the
+    /// send timeout per buffer, and the main thread runs the event tap and every glide.
+    private static func deliver(
+        _ response: Ipc.Response, to respond: @escaping (Ipc.Response) -> Void, then after: @escaping () -> Void = {}
+    ) {
+        DispatchQueue.global(qos: .utility).async {
+            respond(response)
+            after()
         }
     }
 
@@ -447,24 +459,33 @@ private func redirectStderrToFile() {
     try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
     let path = directory + "/daemon.log"
     let cap = 4 << 20
-    let mode: String
-    if let size = try? FileManager.default.attributesOfItem(atPath: path)[.size] as? Int, size >= cap {
-        mode = "w"
-    } else {
-        mode = "a"
-    }
-    freopen(path, mode, stderr)
+    freopen(path, "a", stderr)
+    truncateStderrLog(at: path, cap: cap)
+}
+
+/// The cap empties the log in place. freopen closed descriptor 2 for a moment, and a write in
+/// that moment raised a bad-descriptor exception the process cannot catch, while a descriptor
+/// taken by another thread in it moved stderr for good. Descriptor 2 stays append-only, so the
+/// next line starts at the beginning of the emptied file. Only the log itself is emptied: when
+/// the redirect failed, descriptor 2 is closed or taken, and whatever holds it is left alone.
+private func truncateStderrLog(at path: String, cap: Int) {
+    guard let size = try? FileManager.default.attributesOfItem(atPath: path)[.size] as? Int, size >= cap,
+        descriptor(STDERR_FILENO, isFileAt: path)
+    else { return }
+    _ = ftruncate(STDERR_FILENO, 0)
+}
+
+private func descriptor(_ fd: Int32, isFileAt path: String) -> Bool {
+    var ofDescriptor = stat(), ofPath = stat()
+    guard fstat(fd, &ofDescriptor) == 0, stat(path, &ofPath) == 0 else { return false }
+    return ofDescriptor.st_ino == ofPath.st_ino && ofDescriptor.st_dev == ofPath.st_dev
 }
 
 private func startDaemonLogCapWatch() {
     let path = NSHomeDirectory() + "/Library/Application Support/mac-overflow-overview/daemon.log"
     let cap = 4 << 20
     let timer = Timer(timeInterval: 60, repeats: true) { _ in
-        if let size = try? FileManager.default.attributesOfItem(atPath: path)[.size] as? Int,
-            size >= cap
-        {
-            freopen(path, "w", stderr)
-        }
+        truncateStderrLog(at: path, cap: cap)
     }
     RunLoop.main.add(timer, forMode: .common)
 }

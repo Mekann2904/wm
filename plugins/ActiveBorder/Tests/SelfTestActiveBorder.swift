@@ -445,6 +445,7 @@ private final class FixtureDecorations: WindowDecorationObservation {
     var frames: [WindowId: Box] = [:]
     var hovered: WindowId?
     var parked: (Box) -> Bool = { _ in false }
+    var frameGate: ((WindowId) -> Void)?
     private(set) var hoverCalls = 0
     private(set) var handler: ((WindowDecorationEvent) -> Void)?
 
@@ -462,7 +463,8 @@ private final class FixtureDecorations: WindowDecorationObservation {
     }
 
     func windowFrame(_ id: WindowId) -> Box? {
-        frames[id]
+        frameGate?(id)
+        return frames[id]
     }
 
     func isParked(_ frame: Box) -> Bool {
@@ -864,6 +866,65 @@ private func replyGateRules(_ test: inout SelfTest) {
         ),
         "reply: a stopped controller's reply never places the ring"
     )
+
+    guard !NSScreen.screens.isEmpty else { return }
+    let first: WindowId = 998_061, second: WindowId = 998_062
+    let screen = Box(x: 100_000, y: 0, width: 1000, height: 800)
+    let monitor = MonitorInfo(id: 901, workArea: screen, frame: screen)
+    let boxA = Box(x: 100_100, y: 100, width: 400, height: 400)
+    let boxB = Box(x: 100_500, y: 300, width: 400, height: 400)
+    let decorations = FixtureDecorations()
+    decorations.snapshotValue = WindowDecorationSnapshot(
+        monitors: [monitor], focusedWindowID: first, layoutGeneration: 1, layoutBoxes: [first: boxA, second: boxB]
+    )
+    decorations.factsValue = WindowDecorationFacts(isManaged: true, cornerRadius: 10, layoutBox: boxA)
+    decorations.frames = [first: boxA, second: boxB]
+    let parkedA = DispatchSemaphore(value: 0), releaseA = DispatchSemaphore(value: 0)
+    let parkedB = DispatchSemaphore(value: 0), releaseB = DispatchSemaphore(value: 0)
+    decorations.frameGate = { id in
+        let (parked, release) = id == first ? (parkedA, releaseA) : (parkedB, releaseB)
+        parked.signal()
+        _ = release.wait(timeout: .now() + 10)
+    }
+    let controller = ActiveBorderController(
+        observations: decorations, config: Config(), settings: fixtureSettings()
+    )
+    controller.start()
+    defer { controller.stop() }
+    func drained(until parked: DispatchSemaphore) -> Bool {
+        for _ in 0..<200 {
+            if parked.wait(timeout: .now()) == .success { return true }
+            SelfTest.drainMainQueue()
+        }
+        return false
+    }
+    let aQueried = drained(until: parkedA)
+    let aRing = controller.shownPanelFrame
+    test.check(
+        aQueried && aRing != nil,
+        "late reply: the first target's ring shows from the layout while its query is out"
+    )
+    decorations.snapshotValue = WindowDecorationSnapshot(
+        monitors: [monitor], focusedWindowID: second, layoutGeneration: 2,
+        layoutBoxes: [first: boxA, second: boxB]
+    )
+    var bRing = controller.shownPanelFrame
+    for _ in 0..<200 where bRing == aRing || bRing == nil {
+        SelfTest.drainMainQueue()
+        bRing = controller.shownPanelFrame
+    }
+    test.check(
+        bRing != nil && bRing != aRing,
+        "late reply: the new target's ring shows while the old query is still out"
+    )
+    releaseA.signal()
+    let bQueried = drained(until: parkedB)
+    test.check(
+        bQueried && controller.shownPanelFrame == bRing,
+        "late reply: the old target's late reply leaves the new target's ring on screen (shown \(controller.shownPanelFrame.map { "\($0)" } ?? "nil"), wanted \(bRing.map { "\($0)" } ?? "nil"))"
+    )
+    releaseB.signal()
+    SelfTest.drainMainQueue()
 }
 
 private func placementFrameRules(_ test: inout SelfTest) {

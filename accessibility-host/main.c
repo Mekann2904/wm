@@ -13,8 +13,10 @@ static volatile sig_atomic_t child_pid = -1;
 static volatile sig_atomic_t terminating = 0;
 
 static void handle_signal(int sig) {
+    int saved = errno;
     terminating = 1;
     if (child_pid > 0) kill((pid_t)child_pid, sig);
+    errno = saved;
 }
 
 static bool trusted(bool prompt) {
@@ -29,7 +31,7 @@ static bool trusted(bool prompt) {
         &kCFTypeDictionaryValueCallBacks
     );
     bool result = AXIsProcessTrustedWithOptions(options);
-    CFRelease(options);
+    if (options) CFRelease(options);
     return result;
 }
 

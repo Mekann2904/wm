@@ -62,6 +62,50 @@ extension SelfTest {
         engine.focusController.cancelPendingFocus()
     }
 
+    mutating func aFocusReportLongAfterACloseIsTaken() {
+        let a = Self.isolatedDisplay(901, x: 100_000)
+        let b = Self.isolatedDisplay(902, x: 101_000)
+        var now: CFAbsoluteTime = 1_000
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a, b], clock: { now })
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [a.id: 7, b.id: 8]
+        let closing = Self.isolatedRecord(995_871, on: a, space: 7)
+        let survivor = Self.isolatedRecord(995_872, on: a, space: 7)
+        let elsewhere = Self.isolatedRecord(995_873, on: b, space: 8)
+        for record in [closing, survivor, elsewhere] {
+            record.offScreen = false
+            engine.catalog.register(record)
+        }
+        let origin = engine.store.activeWorkspace(for: a.id)!
+        origin.state = WorkspaceState(columns: [[closing.windowID, survivor.windowID]], focused: closing.windowID)
+        let neighbour = engine.store.activeWorkspace(for: b.id)!
+        neighbour.state = WorkspaceState(columns: [[elsewhere.windowID]], focused: elsewhere.windowID)
+        engine.focusedWindowID = closing.windowID
+        let lane = ApplicationLane.of(pid: closing.pid)
+        let writer = SelfTest.scriptedWriter(of: engine)
+        SelfTest.scriptedPlatform(of: engine).runningApplication = { _ in true }
+        func settle() {
+            engine.focusController.hopQueue.sync {}
+            lane.sync {}
+        }
+        defer { engine.focusController.cancelPendingFocus() }
+
+        engine.focusArbiter.beginClose(closing.windowID)
+        engine.windowDestroyedNow(closing.windowID)
+        settle()
+        check(engine.focusedWindowID == survivor.windowID && writer.focuses.count == 1,
+              "close fallout fixture: the successor is asked for the focus once")
+        let asks = writer.focuses.count
+
+        now += 60
+        engine.acknowledgeFocusReport(elsewhere.windowID, acknowledgeWorkspace: true, reveal: false)
+        settle()
+        check(engine.focusedWindowID == elsewhere.windowID,
+              "a focus report a minute after the close is taken, not swallowed as its fallout (focused \(String(describing: engine.focusedWindowID)))")
+        check(writer.focuses.count == asks,
+              "a focus report a minute after the close does not pull the focus back to the successor (asks \(writer.focuses.count - asks))")
+    }
+
     mutating func retiredDisplayWindowsParkOnSurvivor() {
         let a = MonitorInfo(id: 901, workArea: Box(x: 100_000, width: 1000, height: 800),
                             frame: Box(x: 100_000, width: 1000, height: 800),

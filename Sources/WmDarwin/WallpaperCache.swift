@@ -77,7 +77,7 @@ package final class WallpaperCache {
     private var resolutions: [ScreenKey: Resolution] = [:]
     /// The decodes running, one per picture. A caller that finds one waits for its entry instead
     /// of decoding the same pixels again beside it, which at start cost each picture two decodes.
-    private var decoding: [Key: DispatchSemaphore] = [:]
+    private var decoding: [Key: DispatchGroup] = [:]
     private let lock = NSLock()
 
     package init(
@@ -137,7 +137,8 @@ package final class WallpaperCache {
                 if running.wait(timeout: .now() + 5) == .success { continue }
                 lock.lock()
             }
-            let done = DispatchSemaphore(value: 0)
+            let done = DispatchGroup()
+            done.enter()
             decoding[key] = done
             lock.unlock()
 
@@ -156,7 +157,7 @@ package final class WallpaperCache {
             evictOverBudget()
             decoding[key] = nil
             lock.unlock()
-            done.signal()
+            done.leave()
             return image
         }
     }
@@ -180,7 +181,9 @@ package final class WallpaperCache {
 
     // Called with the lock held.
     private func evictOverBudget() {
-        while usedBytes > byteLimit, let oldest = entries.min(by: { $0.value.used < $1.value.used }) {
+        while usedBytes > byteLimit, entries.count > 1,
+            let oldest = entries.min(by: { $0.value.used < $1.value.used })
+        {
             entries[oldest.key] = nil
             usedBytes -= oldest.value.bytes
         }

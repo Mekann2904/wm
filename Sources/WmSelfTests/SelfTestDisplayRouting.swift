@@ -906,4 +906,26 @@ extension SelfTest {
         )
         engine.focusController.cancelPendingFocus()
     }
+
+    mutating func aColumnInsertedAtTheLeftOfTheShownOnesShowsWithTheShownOnes() {
+        let monitor = Self.isolatedDisplay(984, x: 984_000)
+        let left = WindowId(984_001), shown = WindowId(984_002), right = WindowId(984_003)
+        let fixture = Self.creationFixture(
+            monitors: [monitor], tiled: [left, shown, right],
+            pointer: Point(x: monitor.frame.x + 500, y: 400))
+        let engine = fixture.engine
+        let workspace = fixture.workspace
+        _ = engine.pan(monitorID: monitor.id, direction: 1)
+        let before = Self.shownColumns(workspace, of: engine, on: monitor)
+        let inserted = WindowId(984_004)
+        engine.catalog.register(Self.record(
+            windowID: inserted, pid: fixture.parent.pid, ownerName: fixture.parent.ownerName,
+            title: "inserted", classification: .tiled, frame: Box()))
+        engine.applyInsertion(Insertion(column: 1, slot: 0), for: inserted, monitor: monitor)
+        let after = Self.shownColumns(workspace, of: engine, on: monitor)
+        check(workspace.state.columns == [[left], [inserted], [shown], [right]],
+              "fixture: the column is inserted before the first shown one (columns \(workspace.state.columns))")
+        check(before == [[shown], [right]] && after == [[inserted], [shown]],
+              "a column inserted at the left of the shown ones shows beside the window that was shown first, with no scroll to the parked one (shown before \(before), after \(after), viewport \(workspace.state.viewport))")
+    }
 }

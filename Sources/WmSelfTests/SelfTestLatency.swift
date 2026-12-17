@@ -760,6 +760,7 @@ extension SelfTest {
         ApplicationLane.retire(pid: 411); ApplicationLane.retire(pid: 412)
 
         let retryPID: pid_t = 421
+        let retryClock = ManualLaneClock()
         let retryGate = DispatchSemaphore(value: 0)
         ApplicationLane.of(pid: retryPID).async { retryGate.wait() }
         let retryLock = NSLock()
@@ -768,7 +769,7 @@ extension SelfTest {
         var slowAttemptsAtQuickRetry: Int?
         let slowID: WindowId = 4_301
         let quickID: WindowId = 4_302
-        let retryApplier = FrameApplier(writer: ScriptedWriter()) { item, _, _, _, _ in
+        let retryApplier = FrameApplier(writer: ScriptedWriter(), applyFrame: { item, _, _, _, _ in
             retryLock.lock()
             attempts[item.windowID, default: 0] += 1
             let count = attempts[item.windowID, default: 0]
@@ -778,15 +779,15 @@ extension SelfTest {
             }
             retryLock.unlock()
             return item.windowID == quickID && count >= 2
-        }
+        }, clock: retryClock.clock)
         retryApplier.enqueue(record(slowID, pid: retryPID, x: 0), frame: Box(x: 10, y: 0, width: 100, height: 100))
         retryApplier.enqueue(record(quickID, pid: retryPID, x: 100), frame: Box(x: 110, y: 0, width: 100, height: 100))
         retryGate.signal()
-        let deadline = CFAbsoluteTimeGetCurrent() + 0.5
-        while CFAbsoluteTimeGetCurrent() < deadline {
+        Self.drain(pids: [retryPID])
+        while true {
             retryLock.lock(); let done = quickRetryObserved; retryLock.unlock()
             if done { break }
-            usleep(1_000)
+            if !Self.step(retryClock, pids: [retryPID]) { break }
         }
         retryLock.lock()
         let quickObserved = quickRetryObserved

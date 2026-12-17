@@ -311,7 +311,7 @@ package final class WindowObserver: WindowWatch {
             var failures = 0
             for name in WindowObserver.appNotificationNames {
                 AXObserverRemoveNotification(observer, appElement, name as CFString)
-                if AXObserverAddNotification(observer, appElement, name as CFString, nil) == .success {
+                if Self.settled(AXObserverAddNotification(observer, appElement, name as CFString, nil)) {
                     succeeded.insert(name)
                 } else {
                     failures += 1
@@ -394,6 +394,12 @@ package final class WindowObserver: WindowWatch {
         kAXDrawerCreatedNotification as String,
     ]
 
+    /// `success`, and the two answers that leave nothing to retry: the observer is registered for
+    /// the notification already, or the element does not support it.
+    package static func settled(_ answer: AXError) -> Bool {
+        answer == .success || answer == .notificationAlreadyRegistered || answer == .notificationUnsupported
+    }
+
     package static func missingAppNotifications(registered: Set<String>) -> [String] {
         appNotificationNames.filter { !registered.contains($0) }
     }
@@ -447,7 +453,7 @@ package final class WindowObserver: WindowWatch {
                 }
                 var succeeded: Set<String> = []
                 for name in missing {
-                    if AXObserverAddNotification(observer, element, name as CFString, refcon) == .success {
+                    if Self.settled(AXObserverAddNotification(observer, element, name as CFString, refcon)) {
                         succeeded.insert(name)
                     }
                 }
@@ -489,7 +495,7 @@ package final class WindowObserver: WindowWatch {
             var succeeded: Set<String> = []
             var failures = 0
             for name in missing {
-                if AXObserverAddNotification(observer, appElement, name as CFString, nil) == .success {
+                if Self.settled(AXObserverAddNotification(observer, appElement, name as CFString, nil)) {
                     succeeded.insert(name)
                 } else {
                     failures += 1

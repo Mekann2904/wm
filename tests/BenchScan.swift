@@ -150,8 +150,10 @@ enum BenchScan {
         {
             iterations = value
         }
-        guard let one = AXKernel.windowList()?.filter({ $0.layer == 0 }).prefix(9).map(\.id), !one.isEmpty else {
-            print("probe: no layer-0 windows")
+        guard let one = AXKernel.windowList()?.filter({ $0.layer == 0 && $0.onScreen }).prefix(9).map(\.id),
+            !one.isEmpty
+        else {
+            print("probe: no layer-0 window is on screen")
             return 1
         }
         let single = Set([one[0]])

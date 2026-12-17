@@ -201,15 +201,34 @@ stdenv.mkDerivation (finalAttrs: {
         echo "plugin $name has no Swift file outside $dir/Tests"
         exit 1
       fi
-      swiftc -O -wmo -enable-testing -parse-as-library -module-name "$name" ''${plugin_path[@]} \
-        -emit-module -emit-module-path "modules/plugins/$name.swiftmodule" \
-        -emit-object -o "$name.o" \
-        "''${product[@]}"
+    done
+    cat > compile-plugin.sh <<'PLUGIN'
+#!/bin/bash
+set -eu
+name=$1
+mapfile -t plugin_path < core-path.txt
+mapfile -t suite_path < suite-path.txt
+mapfile -t product < "lists/$name.product"
+mapfile -t suite < "lists/$name.suite"
+swiftc -O -wmo -enable-testing -parse-as-library -module-name "$name" "''${plugin_path[@]}" \
+  -emit-module -emit-module-path "modules/plugins/$name.swiftmodule" \
+  -emit-object -o "$name.o" \
+  "''${product[@]}"
+if [ "''${#suite[@]}" -gt 0 ]; then
+  swiftc -O -wmo -parse-as-library -module-name "''${name}Tests" "''${suite_path[@]}" \
+    -emit-module -emit-module-path "modules/plugins/''${name}Tests.swiftmodule" \
+    -emit-object -o "$name-tests.o" \
+    "''${suite[@]}"
+fi
+PLUGIN
+    cores="''${NIX_BUILD_CORES:-1}"
+    if [ -z "$cores" ] || [ "$cores" -lt 1 ] 2>/dev/null; then cores=1; fi
+    if [ ''${#plugins[@]} -gt 0 ]; then
+      printf '%s\n' "''${plugins[@]}" | xargs -P "$cores" -n 1 bash ./compile-plugin.sh
+    fi
+    for name in ''${plugins[@]}; do
+      mapfile -t suite < "lists/$name.suite"
       if [ ''${#suite[@]} -gt 0 ]; then
-        swiftc -O -wmo -parse-as-library -module-name "''${name}Tests" ''${suite_path[@]} \
-          -emit-module -emit-module-path "modules/plugins/''${name}Tests.swiftmodule" \
-          -emit-object -o "$name-tests.o" \
-          "''${suite[@]}"
         suite_objects+=( "$name-tests.o" )
         echo "$name" >> suite-names
       fi

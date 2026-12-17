@@ -240,6 +240,31 @@ extension BenchOverview {
                     median(inactive), median(boxes), ink
                 )
             )
+            let canvas = CGRect(x: 0, y: 0, width: canvasWidth, height: canvasHeight)
+            var direct: [Double] = [], copies: [Double] = []
+            var start = now()
+            var backdrop = OverviewAppearance.BackdropCache()
+            backdrop.update(
+                to: .init(
+                    picture: image, size: canvas.size, scale: 1,
+                    opacity: OverviewAppearance.backdropOpacity(progress: 1)))
+            let composition = micros(start)
+            for index in 0..<(iterations + 100) {
+                start = now()
+                OverviewAppearance.drawBackdrop(image, in: canvas, backingScale: 1, progress: 1, context: context)
+                let drawn = now()
+                backdrop.draw(in: canvas, context: context)
+                let copied = now()
+                guard index >= 100 else { continue }
+                direct.append(Double(drawn - start) / 1_000)
+                copies.append(Double(copied - drawn) / 1_000)
+            }
+            print(
+                String(
+                    format: "overview-backdrop canvas=%dx%d source=%dx%d direct=%.1fus compose=%.1fus copy=%.1fus",
+                    canvasWidth, canvasHeight, width, height, median(direct), composition, median(copies)
+                )
+            )
             return ink >= Int(rect.width * rect.height) ? 0 : 1
         }
     }

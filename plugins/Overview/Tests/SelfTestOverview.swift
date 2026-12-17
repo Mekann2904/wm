@@ -22,6 +22,7 @@ extension Feature: PluginSelfTests {
         { test in appearanceRules(&test) },
         { test in revealGateRules(&test) },
         { test in backdropRules(&test) },
+        { test in backdropCacheRules(&test) },
         { test in dragGestureRules(&test) },
         { test in presenterRules(&test) },
         { test in presentedMonitorRules(&test) },
@@ -467,6 +468,133 @@ private func backdropRules(_ test: inout SelfTest) {
         test.check(false, "the panorama image builds")
     }
 }
+/// The backdrop a view holds is composed once and copied: the copy is what a direct draw writes,
+/// a draw or an unchanged update composes nothing, a new picture composes, and a release lets it go.
+private func backdropCacheRules(_ test: inout SelfTest) {
+    let side = 64
+    func canvas() -> (context: CGContext, bytes: UnsafeBufferPointer<UInt8>) {
+        let pixels = UnsafeMutablePointer<UInt8>.allocate(capacity: side * side * 4)
+        pixels.initialize(repeating: 7, count: side * side * 4)
+        let context = CGContext(
+            data: pixels, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!
+        return (context, UnsafeBufferPointer(start: pixels, count: side * side * 4))
+    }
+    let bounds = CGRect(x: 0, y: 0, width: side, height: side)
+    guard let picture = backdropPanorama(width: 64, height: 16) else {
+        test.check(false, "the panorama image builds")
+        return
+    }
+    for scale in [1, 2] {
+        let direct = canvas()
+        direct.context.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
+        OverviewAppearance.drawBackdrop(
+            picture, in: bounds, backingScale: CGFloat(scale), progress: 1, context: direct.context)
+        var cache = OverviewAppearance.BackdropCache()
+        cache.update(
+            to: .init(
+                picture: picture, size: bounds.size, scale: CGFloat(scale),
+                opacity: OverviewAppearance.backdropOpacity(progress: 1)))
+        let copied = canvas()
+        copied.context.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
+        cache.draw(in: bounds, context: copied.context)
+        test.check(
+            direct.bytes.elementsEqual(copied.bytes),
+            "at scale \(scale) the copied backdrop is pixel for pixel the drawn one"
+        )
+    }
+
+    var compositions = 0
+    var cache = OverviewAppearance.BackdropCache(compose: { _ in
+        compositions += 1
+        return picture
+    })
+    let key = OverviewAppearance.BackdropCache.Key(
+        picture: picture, size: bounds.size, scale: 1,
+        opacity: OverviewAppearance.backdropOpacity(progress: 1))
+    let other = OverviewAppearance.BackdropCache.Key(
+        picture: backdropPanorama(width: 64, height: 16), size: bounds.size, scale: 1,
+        opacity: OverviewAppearance.backdropOpacity(progress: 1))
+    cache.update(to: key)
+    test.check(compositions == 1, "a new backdrop is composed once")
+    let scratch = canvas()
+    for _ in 0..<5 { cache.draw(in: bounds, context: scratch.context) }
+    cache.update(to: key)
+    test.check(compositions == 1, "five draws and an update to the same key compose nothing")
+    cache.update(to: other)
+    test.check(compositions == 2, "another decode of the picture composes again")
+    cache.update(
+        to: .init(
+            picture: picture, size: CGSize(width: 32, height: 64), scale: 1,
+            opacity: OverviewAppearance.backdropOpacity(progress: 1)))
+    test.check(compositions == 3, "another size composes again")
+    cache.release()
+    test.check(cache.key == nil, "a release holds no backdrop")
+    cache.update(to: other)
+    test.check(compositions == 4, "after a release the next update composes")
+
+    let counted = countedPicture(width: 64, height: 64)
+    var real = OverviewAppearance.BackdropCache()
+    real.update(
+        to: .init(
+            picture: counted.image, size: bounds.size, scale: 1,
+            opacity: OverviewAppearance.backdropOpacity(progress: 1)))
+    let composed = counted.reads.reads
+    for _ in 0..<5 { real.draw(in: bounds, context: scratch.context) }
+    test.check(
+        composed > 0 && counted.reads.reads == composed,
+        "the compose reads the picture (\(composed) reads) and five draws read it no more (\(counted.reads.reads))"
+    )
+}
+
+/// The reads of one counted picture and the pixels its provider hands out.
+private final class ReadCounter {
+    var reads = 0
+    let pixels: UnsafeMutablePointer<UInt8>
+
+    init(bytes: Int) {
+        pixels = .allocate(capacity: bytes)
+        pixels.initialize(repeating: 90, count: bytes)
+    }
+
+    deinit {
+        pixels.deallocate()
+    }
+}
+
+/// A picture whose data provider counts its reads: Core Graphics reads a provider-backed image
+/// at every draw that resamples it.
+private func countedPicture(width: Int, height: Int) -> (image: CGImage, reads: ReadCounter) {
+    let counter = ReadCounter(bytes: width * height * 4)
+    let retained = Unmanaged.passRetained(counter).toOpaque()
+    var callbacks = CGDataProviderDirectCallbacks(
+        version: 0,
+        getBytePointer: { info in
+            let counter = Unmanaged<ReadCounter>.fromOpaque(info!).takeUnretainedValue()
+            counter.reads += 1
+            return UnsafeRawPointer(counter.pixels)
+        },
+        releaseBytePointer: { _, _ in },
+        getBytesAtPosition: { info, buffer, position, count in
+            let counter = Unmanaged<ReadCounter>.fromOpaque(info!).takeUnretainedValue()
+            counter.reads += 1
+            memcpy(buffer, counter.pixels.advanced(by: Int(position)), count)
+            return count
+        },
+        releaseInfo: { info in Unmanaged<ReadCounter>.fromOpaque(info!).release() }
+    )
+    let provider = CGDataProvider(
+        directInfo: retained, size: Int64(width * height * 4), callbacks: &callbacks)!
+    let image = CGImage(
+        width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
+        space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+        provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)!
+    return (image, counter)
+}
+
 /// A press that travels further than the threshold is a drag and drops; a jitter is a click.
 private func dragGestureRules(_ test: inout SelfTest) {
     var gesture = OverviewDragGesture()

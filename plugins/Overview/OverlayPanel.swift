@@ -74,6 +74,7 @@ final class OverlayView: NSView {
     private var dragWindowID: WindowId?
     private var dragGesture = OverviewDragGesture()
     private var drawingHeld = false
+    private var backdrop = OverviewAppearance.BackdropCache()
 
     init(coordinator: OverviewCoordinator, monitorID: MonitorId) {
         self.coordinator = coordinator
@@ -101,6 +102,7 @@ final class OverlayView: NSView {
         needsDisplay = true
         displayIfNeeded()
         drawingHeld = false
+        backdrop.release()
     }
 
     override var isFlipped: Bool { true }
@@ -211,13 +213,14 @@ final class OverlayView: NSView {
 
     private func drawDesktopBackground(context: CGContext, progress: Double) {
         let image = window?.screen.flatMap { coordinator?.desktopImage(for: $0) }
-        OverviewAppearance.drawBackdrop(
-            image,
-            in: bounds,
-            backingScale: window?.backingScaleFactor ?? 1,
-            progress: progress,
-            context: context
-        )
+        backdrop.update(
+            to: OverviewAppearance.BackdropCache.Key(
+                picture: image,
+                size: bounds.size,
+                scale: window?.backingScaleFactor ?? 1,
+                opacity: OverviewAppearance.backdropOpacity(progress: progress)
+            ))
+        backdrop.draw(in: bounds, context: context)
     }
 
     private func drawSidebarSlice(

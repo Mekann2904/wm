@@ -19,18 +19,12 @@ package final class ApplicationLane {
     }
 
     /// Closes the application's lane and lets what it queued finish; the next ask makes a new one.
+    /// The caller does not wait for that work.
     package static func retire(pid: pid_t) {
         registryLock.lock()
-        let lane = live[pid]
-        registryLock.unlock()
-        guard let lane else { return }
-
-        lane.closeAndWait()
-        registryLock.lock()
-        if live[pid] === lane {
-            live[pid] = nil
-        }
-        registryLock.unlock()
+        defer { registryLock.unlock() }
+        live[pid]?.close()
+        live[pid] = nil
     }
 
     #if DEBUG
@@ -74,10 +68,9 @@ package final class ApplicationLane {
         dispatchQueue.sync(execute: work)
     }
 
-    func closeAndWait() {
+    func close() {
         lifecycleLock.lock()
         acceptingWork = false
         lifecycleLock.unlock()
-        dispatchQueue.sync {}
     }
 }

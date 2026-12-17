@@ -150,6 +150,12 @@ package final class WallpaperCache {
             let image = decode(request.url, extent)
             Trace.log("wallpaper decoded \(Trace.ms(startedAt)) size=\(image.map { "\($0.width)x\($0.height)" } ?? "nil")")
             lock.lock()
+            if let landed = entries[key], landed.modifiedAt == request.modifiedAt, covers(extent, landed) {
+                if decoding[key] === done { decoding[key] = nil }
+                lock.unlock()
+                done.leave()
+                continue
+            }
             uses &+= 1
             let entry = Entry(
                 modifiedAt: request.modifiedAt, extent: extent, image: image, bytes: Self.bytes(image),
@@ -159,7 +165,7 @@ package final class WallpaperCache {
             entries[key] = entry
             usedBytes += entry.bytes
             evictOverBudget()
-            decoding[key] = nil
+            if decoding[key] === done { decoding[key] = nil }
             lock.unlock()
             done.leave()
             return image

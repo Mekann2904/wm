@@ -8,6 +8,7 @@ extension Feature: PluginSelfTests {
         { test in fullscreenCommandRules(&test) },
         { test in maximizeStateRules(&test) },
         { test in unvisitedSpaceRules(&test) },
+        { test in unvisitedCarryReplacesTheDestinationRecord(&test) },
     ]
 }
 
@@ -174,4 +175,33 @@ func unvisitedSpaceRules(_ test: inout SelfTest) {
     let later = Workspace(id: 2)
     test.check(today.pin(in: later, monitor: monitor)?.window == 2,
                "the pin of a Space first visited after that operation still resolves")
+}
+
+func unvisitedCarryReplacesTheDestinationRecord(_ test: inout SelfTest) {
+    let uuid = "1A2B3C4D-5E6F-7000-8000-000000000003"
+    let directory = URL(fileURLWithPath: NSTemporaryDirectory() + "mac-overflow-maximize-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    var monitor = FakePluginHost.fixtureMonitor
+    monitor = MonitorInfo(id: monitor.id, workArea: monitor.workArea, frame: monitor.frame, uuid: uuid.lowercased())
+    let host = FakePluginHost()
+    host.monitors = [monitor]
+    host.spaceIDs = [monitor.id: 5]
+    let yesterday = MaximizePins(state: PluginState(directory: directory), host: host)
+    let first = Workspace(id: 1), second = Workspace(id: 2)
+    _ = yesterday.maximize(1, in: first, monitor: monitor)
+    _ = yesterday.maximize(2, in: second, monitor: monitor)
+
+    let today = MaximizePins(state: PluginState(directory: directory), host: host)
+    let shown = Workspace(id: 1)
+    test.check(today.pin(in: shown, monitor: monitor)?.window == 1,
+               "unvisited carry fixture: the shown workspace promotes its own record")
+    let destination = Workspace(id: 2)
+    today.carry(LayoutPin(window: 1, solitary: false, releasedByPan: false),
+                from: shown, to: destination, monitor: monitor)
+    _ = today.unmaximize(in: destination, monitor: monitor)
+
+    let later = MaximizePins(state: PluginState(directory: directory), host: host)
+    let surfaced = later.pin(in: Workspace(id: 2), monitor: monitor)
+    test.check(surfaced == nil,
+               "a carried pin replaces the destination's unvisited record instead of letting it resurface after unmaximize (pin \(String(describing: surfaced)))")
 }

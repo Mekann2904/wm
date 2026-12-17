@@ -363,6 +363,60 @@ extension SelfTest {
         )
     }
 
+    mutating func aLandingOnAVerifiedGlideFrameDoesNotProbeAgain() {
+        let pid: pid_t = 998_990
+        let lane = ApplicationLane.of(pid: pid)
+        let id: WindowId = 998_991
+        let record = WindowRecord(
+            windowID: id, pid: pid,
+            ownerName: "verified glide landing fixture", title: "", classification: .tiled,
+            frame: Box(x: 0, y: 0, width: 400, height: 300)
+        )
+        let stage = Box(x: -1000, y: 100, width: 400, height: 300)
+        let glide = Box(x: -600, y: 100, width: 400, height: 300)
+        let lock = NSLock()
+        var probes = 0
+        let writer = ScriptedWriter()
+        writer.frames = { asked in
+            if asked.contains(id) {
+                lock.lock()
+                probes += 1
+                lock.unlock()
+            }
+            return asked.reduce(into: [:]) { $0[$1] = glide }
+        }
+        let applier = FrameApplier(writer: writer, applyFrame: { _, _, _, _, _ in true })
+        defer {
+            applier.forget(pid: pid)
+            ApplicationLane.retire(pid: pid)
+        }
+        func probeCount() -> Int {
+            lock.lock()
+            defer { lock.unlock() }
+            return probes
+        }
+
+        applier.enqueue(record, frame: stage, verifiable: false)
+        lane.sync {}
+        applier.stream(record, frame: glide)
+        lane.sync {}
+        applier.enqueue(record, frame: glide)
+        lane.sync {}
+        Self.pumpRunLoop { probeCount() >= 1 && applier.unsettledWrites().verifying.isEmpty }
+        check(
+            probeCount() == 1,
+            "verified glide landing fixture: a landing on a glide frame probes once (probes \(probeCount()))"
+        )
+
+        applier.enqueue(record, frame: glide)
+        lane.sync {}
+        Self.pumpRunLoop { probeCount() > 1 }
+        check(
+            probeCount() == 1,
+            "a landing on a glide frame the applier verified already does not probe again (probes \(probeCount()))"
+        )
+    }
+
     mutating func aLandingOnTheLastGlideFrameIsVerifiedAndAForcedSizeIsWritten() {
         let pid: pid_t = 998_980
         let lane = ApplicationLane.of(pid: pid)
@@ -409,6 +463,70 @@ extension SelfTest {
             "a forced size is written although the cached frame already holds it (writes \(writes.entries.count - landed))"
         )
     }
+    mutating func anEndedTransitionDropsItsVerificationAttemptsToo() {
+        let pid: pid_t = 998_996
+        let lane = ApplicationLane.of(pid: pid)
+        let ended = EndedTransitionFixture()
+        let id: WindowId = 998_997
+        let target = Box(x: 100, y: 100, width: 400, height: 300)
+        let observed = Box(x: 140, y: 100, width: 400, height: 300)
+        let record = WindowRecord(
+            windowID: id, pid: pid,
+            ownerName: "ended mismatch fixture", title: "", classification: .tiled,
+            frame: Box(x: 0, y: 0, width: 400, height: 300)
+        )
+        let lock = NSLock()
+        var mismatches = 0
+        var probes = 0
+        let writer = ScriptedWriter()
+        writer.frames = { asked in
+            if asked.contains(id) {
+                lock.lock()
+                probes += 1
+                lock.unlock()
+            }
+            return asked.reduce(into: [:]) { $0[$1] = observed }
+        }
+        let applier = FrameApplier(writer: writer, applyFrame: { _, _, _, _, _ in true })
+        applier.onFrameMismatch = { _, _, _ in
+            lock.lock()
+            mismatches += 1
+            lock.unlock()
+        }
+        defer {
+            applier.onFrameMismatch = nil
+            applier.forget(pid: pid)
+            ApplicationLane.retire(pid: pid)
+        }
+        func count(_ value: (inout Int) -> Int) -> Int {
+            lock.lock()
+            defer { lock.unlock() }
+            return value(&mismatches)
+        }
+
+        applier.enqueue(record, frame: target, operation: ended)
+        lane.sync {}
+        Self.pumpRunLoop { count { $0 } >= 1 }
+        check(count { $0 } >= 1, "ended mismatch fixture: one mismatch lands before the transition ends")
+        lock.lock()
+        let probesAtEnd = probes
+        lock.unlock()
+
+        ended.isLive = false
+        Self.pumpRunLoop(0.2) { false }
+        check(
+            !applier.unsettledWrites().verifying.contains(id),
+            "an item whose transition ended drops its verification attempt state (verifying \(applier.unsettledWrites().verifying.sorted()))"
+        )
+        lock.lock()
+        let probeTotal = probes
+        lock.unlock()
+        check(
+            probeTotal == probesAtEnd,
+            "an ended transition stops probing after its verification is dropped (probes \(probeTotal - probesAtEnd) more)"
+        )
+    }
+
     mutating func aLandingWhoseWindowLeftBeforeTheSettleIsNotRearmedForever() {
         let screen = MonitorInfo(id: 927, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
                                  frame: Box(x: 0, y: 0, width: 1000, height: 800))

@@ -1014,6 +1014,58 @@ extension SelfTest {
         )
     }
 
+    mutating func aWindowOpenedDuringAResizeKeepsTheColumnItJoined() {
+        let monitor = MonitorInfo(
+            id: 1,
+            workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+            frame: Box(x: 0, y: 0, width: 1000, height: 800)
+        )
+        var config = Config()
+        config.innerGap = 5
+        config.outerGap = 10
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        let resized = WindowId(1)
+        let neighbour = WindowId(2)
+        for id in [resized, neighbour] {
+            engine.catalog.register(
+                WindowRecord(
+                    windowID: id,
+                    pid: 111,
+                    ownerName: "kitty",
+                    title: "",
+                    classification: .tiled,
+                    frame: Box()
+                )
+            )
+        }
+        let workspace = engine.store.workspaces(for: monitor.id)[0]
+        workspace.state = WorkspaceState(columns: [[resized], [neighbour]], focused: resized)
+        Self.scriptedPlatform(of: engine).pointer = { Point(x: 200, y: 20) }
+        engine.relayout(monitor: monitor, animated: false)
+
+        engine.changes.beginResize(resized)
+        let opened = WindowId(3)
+        engine.windowCreated(
+            opened,
+            draft: NewWindowDraft(
+                windowID: opened, pid: 111, ownerName: "kitty", title: "opened mid-resize", classification: .tiled,
+                frame: Box(x: 40, y: 20, width: 300, height: 300)
+            )
+        )
+        let live = engine.store.workspaces(for: monitor.id)[0].state.columns
+        check(
+            live.contains { $0.contains(opened) && $0.contains(resized) },
+            "resize-join fixture: the opened window joins the resized window's column (columns \(live))"
+        )
+
+        engine.changes.cancelContext(on: monitor.id)
+        let restored = engine.store.workspaces(for: monitor.id)[0].state.columns
+        check(
+            restored == live,
+            "a window opened during a resize keeps the column it joined when the gesture ends (live \(live) restored \(restored))"
+        )
+    }
+
     mutating func aWindowClosedDuringAResizeStaysClosedWhenTheGestureEnds() {
         let monitor = MonitorInfo(
             id: 1,

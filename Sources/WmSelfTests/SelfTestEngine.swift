@@ -1307,6 +1307,85 @@ extension SelfTest {
         )
     }
 
+    /// One window read through the kernel's listing and remembered-surface rules, the way the
+    /// platform's scan reads it, with the application's answer under the test's control.
+    private final class GaveUpFixture {
+        let id = WindowId(996_411)
+        let pid: pid_t = 996_412
+        var now: CFAbsoluteTime = 1_000
+        var onScreen = false
+        var answers = false
+        private(set) var asked = 0
+        let record: WindowRecord
+        private var remembered: [WindowId: RememberedSurface] = [:]
+
+        init(monitor: MonitorInfo) {
+            record = WindowRecord(
+                windowID: id, pid: pid, ownerName: "Give-up fixture", title: "",
+                classification: .tiled,
+                frame: Box(x: monitor.frame.x + 100, y: 100, width: 400, height: 400)
+            )
+            record.spaceID = 7
+        }
+
+        func scan(known: Set<WindowId>) -> CatalogScan {
+            let entry = CGWindowSnapshot(
+                id: id, pid: pid, layer: 0, ownerName: record.ownerName, bounds: record.frame, onScreen: onScreen
+            )
+            let listing = WindowScan.listing(
+                [entry], known: known, frames: [:], remembered: remembered, observedAt: now)
+            for id in listing.evicted { remembered[id] = nil }
+            for entry in listing.added[pid] ?? [] {
+                asked += 1
+                remembered[entry.id] = remembered[entry.id]?.renewed(at: now, for: .awaitingAX)
+                    ?? RememberedSurface(pid: pid, cause: .awaitingAX, since: now)
+            }
+            var scan = listing.scan
+            if answers, listing.added[pid] != nil {
+                scan.discovered = [record]
+                scan.seen.insert(id)
+                remembered[id] = nil
+            }
+            return scan
+        }
+    }
+
+    mutating func gaveUpSurfaceIsAskedAgainOnceItComesOnScreen() {
+        let monitor = Self.isolatedDisplay(941, x: 140_000)
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [monitor.id: 7]
+        engine.stateWriter = StateWriter { _ in true }
+        let fixture = GaveUpFixture(monitor: monitor)
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in fixture.scan(known: known) }
+        defer {
+            engine.focusController.cancelPendingFocus()
+            ApplicationLane.retire(pid: fixture.pid)
+        }
+
+        engine.fullReconcile()
+        check(
+            fixture.asked == 1 && engine.catalog.records[fixture.id] == nil,
+            "give-up fixture: the first scan asks the application and holds nothing"
+        )
+        fixture.now += 6
+        engine.fullReconcile()
+        check(fixture.asked == 1, "a surface past its deadline is not asked again while nothing changed")
+
+        fixture.now += 25
+        fixture.onScreen = true
+        fixture.answers = true
+        engine.fullReconcile()
+        check(
+            fixture.asked == 2,
+            "a window that comes on screen after its deadline is asked again"
+        )
+        check(
+            engine.assignment(of: fixture.id) != nil,
+            "a window that comes on screen after its deadline is adopted once its application answers"
+        )
+    }
+
     mutating func minimizedWindowRules() {
         let record = WindowRecord(
             windowID: WindowId(1),

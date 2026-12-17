@@ -329,6 +329,7 @@ public struct SelfTest {
         test.scanIntakeRules()
         test.surfaceDeltaAddsUnknownAndEvictsMissing()
         test.surfaceMemoryGivesUpAfterTheDeadline()
+        test.gaveUpSurfaceIsAskedAgainOnceItComesOnScreen()
         test.minimizedWindowRules()
         test.writeFailureDemotionRules()
         test.writeFailureDemotionParksAWindowOfAnInactiveWorkspace()

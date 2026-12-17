@@ -85,7 +85,7 @@ extension Engine: KernelInbox {
             windowCreated(id, draft: draft)
         case .windowGone(let id):
             windowDestroyedNow(id)
-        case .focused(let id), .mainChanged(let id):
+        case .focused(let id, _), .mainChanged(let id, _):
             guard catalog.records[id] != nil else { break }
             acknowledgeFocusReport(
                 id,

@@ -176,7 +176,7 @@ package final class Engine {
         }
 
     }
-    var launchProbes: [pid_t: LaunchProbe] = [:]
+    package var launchProbes: [pid_t: LaunchProbe] = [:]
     var nextLaunchProbeGeneration: UInt64 = 1
     private let publicationSequence = LayoutGenerationSequence()
     var publicationCoordinator: LayoutPublicationCoordinator!

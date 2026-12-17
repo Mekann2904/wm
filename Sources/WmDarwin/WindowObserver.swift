@@ -411,9 +411,9 @@ package final class WindowObserver: WindowWatch {
     ) -> PlatformEvent? {
         switch notification {
         case kAXFocusedWindowChangedNotification:
-            return windowID().map { .focused($0) }
+            return windowID().map { .focused($0, pid) }
         case kAXMainWindowChangedNotification:
-            return windowID().map { .mainChanged($0) }
+            return windowID().map { .mainChanged($0, pid) }
         case kAXApplicationActivatedNotification:
             return .appActivated(pid)
         case kAXApplicationDeactivatedNotification:

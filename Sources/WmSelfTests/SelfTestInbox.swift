@@ -186,7 +186,10 @@ extension SelfTest {
         let monitor = Self.isolatedDisplay(913, x: 100_000)
         var config = Config()
         config.animationDurationMs = 0
-        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        let deadlines = RecordingDeadlines()
+        let engine = Self.isolatedEngine(
+            config: config, monitors: [monitor], deadlines: deadlines.scheduler
+        )
         let watch = Self.scriptedWatch(of: engine)
         let pid: pid_t = 1_913_101
         defer {
@@ -200,23 +203,29 @@ extension SelfTest {
             return LaunchScanResult(drafts: [], needsAnotherProbe: true)
         }
         watch.deliver(.applicationLaunched(pid))
-        for _ in 0 ..< 400 where watch.rearms.isEmpty {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.005))
-        }
+        check(
+            deadlines.armedDelays == [InteractionLatencyPolicy.launchProbeDelay(afterAttempt: 0)],
+            "a launch probe arms its first deadline through the engine's scheduler (\(deadlines.armedDelays))"
+        )
+        deadlines.fireOldest()
+        Self.scriptedPlatform(of: engine).lane.sync {}
+        Self.drainMainQueue()
         check(
             watch.rearms == [pid],
             "a launch probe that still needs windows asks the watch to rearm the application"
         )
+        check(
+            deadlines.armedDelays.count == 2
+                && deadlines.armedDelays.last == InteractionLatencyPolicy.launchProbeDelay(afterAttempt: 1),
+            "a probe that still needs windows arms the next launch deadline (\(deadlines.armedDelays))"
+        )
 
         watch.deliver(.applicationTerminated(pid))
+        deadlines.fireOldest()
         Self.scriptedPlatform(of: engine).lane.sync {}
-        Self.drainMainQueue(ticks: 4)
-        let probesAfterTerminate = probeCount.value
-        let rearmsAfterTerminate = watch.rearms.count
-        Self.drainMainQueue(ticks: 30)
-        Self.scriptedPlatform(of: engine).lane.sync {}
+        Self.drainMainQueue()
         check(
-            probeCount.value == probesAfterTerminate && watch.rearms.count == rearmsAfterTerminate,
+            probeCount.value == 1 && watch.rearms == [pid] && deadlines.armedDelays.count == 2,
             "applicationTerminated cancels pending launch probes for that pid"
         )
     }
@@ -240,7 +249,7 @@ extension SelfTest {
         watch.deliver(.created(id, draft: world.draft(id)))
         engine.applyFrame(id, Box(x: 0, y: 0, width: 400, height: 300))
         Self.scriptedWriter(of: engine).lane(for: pid).sync {}
-        Self.drainMainQueue(ticks: 10)
+        Self.drainMainQueue()
         check(
             watch.askEcho(id) && watch.askEcho(id),
             "a frame change inside the write echo window is reported as an echo"
@@ -255,12 +264,10 @@ extension SelfTest {
         let observer = WindowObserver()
         let recorded = RecordedInbox()
         observer.inbox = recorded
-        DispatchQueue.global().async {
+        DispatchQueue.global().sync {
             observer.emit(.didWake)
         }
-        for _ in 0 ..< 400 where recorded.events.isEmpty {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.005))
-        }
+        Self.drainMainQueue()
         check(
             recorded.events.count == 1 && recorded.arrivedOnMain == [true],
             "WindowObserver.emit lands on the main queue regardless of caller queue"
@@ -269,7 +276,7 @@ extension SelfTest {
         observer.stop()
         check(observer.inbox == nil, "WindowObserver.stop releases its inbox")
         observer.emit(.titleChanged(id))
-        Self.drainMainQueue(ticks: 10)
+        Self.drainMainQueue()
         check(
             recorded.events.count == 1,
             "a stopped WindowObserver delivers no further events"

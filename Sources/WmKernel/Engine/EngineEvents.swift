@@ -51,7 +51,7 @@ extension Engine: KernelInbox {
             if launchProbes[pid] == probe { launchProbes[pid] = nil }
             return
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+        _ = deadlines.schedule(delay) { [weak self] in
             guard let self, self.launchProbes[pid] == probe else { return }
             self.platform.launchedWindows(ofApplication: pid) { [weak self] result in
                 guard let self, self.launchProbes[pid] == probe else { return }

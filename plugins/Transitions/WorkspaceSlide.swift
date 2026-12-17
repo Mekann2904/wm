@@ -62,7 +62,7 @@ final class WorkspaceSlide {
                         monitor: monitor,
                         viewport: viewport,
                         snapshots: snapshots,
-                        wallpaper: display ?? self?.desktopImage(monitor),
+                        wallpaper: self?.desktopImage(monitor) ?? display,
                         duration: duration,
                         token: token
                     )

@@ -13,7 +13,8 @@ extension SelfTest {
 
         do {
             let monitor = Self.isolatedDisplay(930, x: 106_500)
-            let engine = Self.engineFixture(monitors: [monitor], config: config)
+            let laneClock = ManualLaneClock()
+            let engine = Self.engineFixture(monitors: [monitor], config: config, laneClock: laneClock.clock)
             let pid: pid_t = 998_900
             let id: WindowId = 998_901
             let record = Self.retrySizeFixtureRecord(id, on: monitor, pid: pid, engine: engine)
@@ -23,8 +24,7 @@ extension SelfTest {
 
             let target = Box(x: monitor.frame.x + 300, y: 120, width: 600, height: 460)
             engine.applyFrame(id, target, on: monitor.id)
-            Self.pumpRetrySize(2.5) { probe.counts().position >= 10 }
-            Self.pumpRetrySize(0.3)
+            Self.settle(laneClock, pids: [pid])
             let refused = probe.counts()
             check(
                 refused == (size: 1, position: 10),
@@ -38,7 +38,8 @@ extension SelfTest {
 
         do {
             let monitor = Self.isolatedDisplay(931, x: 107_500)
-            let engine = Self.engineFixture(monitors: [monitor], config: config)
+            let laneClock = ManualLaneClock()
+            let engine = Self.engineFixture(monitors: [monitor], config: config, laneClock: laneClock.clock)
             let pid: pid_t = 998_910
             let id: WindowId = 998_911
             _ = Self.retrySizeFixtureRecord(id, on: monitor, pid: pid, engine: engine)
@@ -49,8 +50,7 @@ extension SelfTest {
 
             let target = Box(x: monitor.frame.x + 300, y: 120, width: 600, height: 460)
             engine.applyFrame(id, target, on: monitor.id)
-            Self.pumpRetrySize(1.0) { probe.counts().position >= 2 }
-            Self.pumpRetrySize(0.2)
+            Self.settle(laneClock, pids: [pid])
             let once = probe.counts()
             check(
                 once == (size: 1, position: 2),
@@ -64,7 +64,8 @@ extension SelfTest {
 
         do {
             let monitor = Self.isolatedDisplay(932, x: 108_500)
-            let engine = Self.engineFixture(monitors: [monitor], config: config)
+            let laneClock = ManualLaneClock()
+            let engine = Self.engineFixture(monitors: [monitor], config: config, laneClock: laneClock.clock)
             let pid: pid_t = 998_920
             let id: WindowId = 998_921
             let record = Self.retrySizeFixtureRecord(id, on: monitor, pid: pid, engine: engine)
@@ -74,8 +75,7 @@ extension SelfTest {
 
             let target = Box(x: monitor.frame.x + 260, y: 160, width: record.frame.width, height: record.frame.height)
             engine.applyFrame(id, target, on: monitor.id, forceSize: true)
-            Self.pumpRetrySize(2.5) { probe.counts().position >= 10 }
-            Self.pumpRetrySize(0.3)
+            Self.settle(laneClock, pids: [pid])
             let forced = probe.counts()
             check(
                 forced == (size: 10, position: 10),
@@ -91,8 +91,9 @@ extension SelfTest {
                 ownerName: "retry size fixture", title: "", classification: .tiled,
                 frame: Box(x: 100, y: 100, width: 400, height: 300)
             )
+            let laneClock = ManualLaneClock()
             let writer = ScriptedWriter()
-            let applier = FrameApplier(writer: writer)
+            let applier = FrameApplier(writer: writer, clock: laneClock.clock)
             let probe = FrameRetrySizeProbe(id: id)
             probe.attach(to: writer)
             probe.refuseSize()
@@ -108,8 +109,7 @@ extension SelfTest {
                 verifiable: false,
                 anchoredRight: true
             )
-            Self.pumpRetrySize(2.5) { probe.counts().size >= 10 }
-            Self.pumpRetrySize(0.3)
+            Self.settle(laneClock, pids: [pid])
             let refused = probe.counts()
             check(
                 refused == (size: 10, position: 10),
@@ -119,7 +119,8 @@ extension SelfTest {
 
         do {
             let monitor = Self.isolatedDisplay(933, x: 109_500)
-            let engine = Self.engineFixture(monitors: [monitor], config: config)
+            let laneClock = ManualLaneClock()
+            let engine = Self.engineFixture(monitors: [monitor], config: config, laneClock: laneClock.clock)
             let pid: pid_t = 998_940
             let id: WindowId = 998_941
             _ = Self.retrySizeFixtureRecord(id, on: monitor, pid: pid, engine: engine)
@@ -132,8 +133,7 @@ extension SelfTest {
                 Box(x: monitor.frame.x + 300, y: 120, width: 600, height: 460),
                 on: monitor.id
             )
-            Self.pumpRetrySize(2.5) { probe.counts().position >= 10 }
-            Self.pumpRetrySize(0.3)
+            Self.settle(laneClock, pids: [pid])
             let givenUp = probe.counts()
 
             probe.acceptPosition(after: 0)
@@ -142,8 +142,7 @@ extension SelfTest {
                 Box(x: monitor.frame.x + 360, y: 140, width: 640, height: 520),
                 on: monitor.id
             )
-            Self.pumpRetrySize(0.6) { probe.counts().position > givenUp.position }
-            Self.pumpRetrySize(0.2)
+            Self.settle(laneClock, pids: [pid])
             let republished = probe.counts()
             check(
                 republished == (size: givenUp.size + 1, position: givenUp.position + 1),
@@ -175,12 +174,6 @@ extension SelfTest {
         ApplicationLane.retire(pid: pid)
     }
 
-    private static func pumpRetrySize(_ seconds: TimeInterval, until ready: () -> Bool = { false }) {
-        let deadline = Date().addingTimeInterval(seconds)
-        while Date() < deadline, !ready() {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.005))
-        }
-    }
 }
 
 private final class FrameRetrySizeProbe {

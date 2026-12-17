@@ -10,7 +10,6 @@ Sources/WmSelfTests/SelfTestLatency.swift	5	latency scenarios on real timers: a 
 Sources/WmSelfTests/SelfTestNotifications.swift	1	the run loop advanced between the steps of a scenario
 Sources/WmSelfTests/SelfTestOpenReassert.swift	2	the run loop advanced between the steps of a scenario
 Sources/WmSelfTests/SelfTestRetry.swift	1	the superseded give-up's park: its lane stops on the trace lock, which nothing observes
-Sources/WmSelfTests/SelfTestRetrySize.swift	2	the run loop advanced to a retry's deadline
 Sources/WmSelfTests/SelfTestSpaceRouting.swift	1	the run loop advanced between the steps of a scenario
 Sources/WmSelfTests/SelfTestTransitions.swift	4	the run loop advanced while a transition runs
 Sources/WmSelfTests/SelfTestWallpaperCache.swift	1	the run loop advanced between the steps of a scenario

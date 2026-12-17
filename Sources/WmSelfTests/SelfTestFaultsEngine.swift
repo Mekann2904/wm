@@ -412,7 +412,7 @@ extension SelfTest {
         engine.catalog.register(fresh)
         release.signal()
         SelfTest.scriptedPlatform(of: engine).lane.sync {}
-        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        Self.drainMainQueue()
         check(engine.catalog.records[id] === fresh, "H17: the recreated record keeps its identity")
         check(fresh.title == "new", "H17: a stale title read never writes the recreated record")
         check(engine.titleReads[id] == nil, "H17: forgetting a window retires its title read")

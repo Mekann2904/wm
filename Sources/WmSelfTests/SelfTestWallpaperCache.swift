@@ -27,7 +27,6 @@ extension SelfTest {
         )
         cache.prewarm(for: request)
         check(decoded.wait(timeout: .now() + 5) == .success, "a prewarm decodes the picture")
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         check(tally.thread != Thread.main, "the prewarm decodes off the calling thread")
         _ = cache.image(for: request)
         check(tally.count == 1, "the picture asked for afterwards comes from the cache")

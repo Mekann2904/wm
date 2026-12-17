@@ -24,15 +24,29 @@ public final class RegionKernelFixture {
     }
 
     /// A kernel on `monitors` under `config`; nothing in it waits for time to pass.
-    public init(
+    public convenience init(
         monitors: [MonitorInfo] = MonitorInfo.all(), config: Config = Config(),
         clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent,
         windowList: @escaping (Set<WindowId>) -> [CGWindowSnapshot]? = SelfTest.fixtureWindowList,
         deadlines: RecordingDeadlines = RecordingDeadlines()
     ) {
+        self.init(
+            monitors: monitors, config: config, clock: clock, windowList: windowList,
+            deadlines: deadlines, laneClock: .lane
+        )
+    }
+
+    /// The same kernel, timing its app lanes' retries and read-backs on `laneClock`.
+    package init(
+        monitors: [MonitorInfo], config: Config,
+        clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent,
+        windowList: @escaping (Set<WindowId>) -> [CGWindowSnapshot]? = SelfTest.fixtureWindowList,
+        deadlines: RecordingDeadlines = RecordingDeadlines(),
+        laneClock: LaneClock
+    ) {
         let engine = SelfTest.isolatedEngine(
             config: config, monitors: monitors, clock: clock, windowList: windowList,
-            deadlines: deadlines.scheduler
+            deadlines: deadlines.scheduler, laneClock: laneClock
         )
         engine.stateWriter = StateWriter { _ in true }
         self.engine = engine

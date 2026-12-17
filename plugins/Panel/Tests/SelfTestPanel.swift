@@ -4000,7 +4000,8 @@ func panelWidthSurvivesDisplayLoss(_ test: inout SelfTest) {
 /// forgets the record, frees the slot and drops the report.
 func deliveryPanelDestroyDropsGiveUp(_ test: inout SelfTest) {
     let monitor = panelSuiteDisplay(913, x: 109_000)
-    let fixture = RegionKernelFixture(monitors: [monitor], config: Config())
+    let laneClock = ManualLaneClock()
+    let fixture = RegionKernelFixture(monitors: [monitor], config: Config(), laneClock: laneClock.clock)
     let controller = panel(fixture)
     fixture.activeSpaceID = 7
     fixture.spaceOfDisplay = [monitor.id: 7]
@@ -4010,10 +4011,7 @@ func deliveryPanelDestroyDropsGiveUp(_ test: inout SelfTest) {
     controller.panel = PanelState(windows: [0: id], selected: 0, open: true)
 
     fixture.relayout(monitor, animated: false)
-    let deadline = Date().addingTimeInterval(3)
-    while Date() < deadline, fixture.gaveUpWrites != [id] {
-        RunLoop.main.run(until: Date().addingTimeInterval(0.005))
-    }
+    SelfTest.settle(laneClock, pids: [999_100])
     test.check(
         fixture.gaveUpWrites == [id],
         "a docked window whose frame never lands reports its give-up"
@@ -4033,7 +4031,8 @@ func deliveryPanelDestroyDropsGiveUp(_ test: inout SelfTest) {
 /// The record going drops the give-up with it, so the rebuilt window starts clean.
 func deliveryRebuiltPanelWindowDropsGiveUp(_ test: inout SelfTest) {
     let monitor = panelSuiteDisplay(914, x: 110_000)
-    let fixture = RegionKernelFixture(monitors: [monitor], config: Config())
+    let laneClock = ManualLaneClock()
+    let fixture = RegionKernelFixture(monitors: [monitor], config: Config(), laneClock: laneClock.clock)
     let controller = panel(fixture)
     fixture.activeSpaceID = 7
     fixture.spaceOfDisplay = [monitor.id: 7]
@@ -4044,10 +4043,7 @@ func deliveryRebuiltPanelWindowDropsGiveUp(_ test: inout SelfTest) {
     controller.panel = PanelState(windows: [0: id], selected: 0, open: true)
 
     fixture.relayout(monitor, animated: false)
-    let deadline = Date().addingTimeInterval(3)
-    while Date() < deadline, fixture.gaveUpWrites != [id] {
-        RunLoop.main.run(until: Date().addingTimeInterval(0.005))
-    }
+    SelfTest.settle(laneClock, pids: [pid])
     test.check(
         fixture.gaveUpWrites == [id],
         "a rebuilt docked window's frame never lands and reports its give-up"

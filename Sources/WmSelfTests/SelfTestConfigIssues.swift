@@ -278,6 +278,17 @@ extension SelfTest {
             quoted.config.border.cornerRadiusOverrides == ["A=B": 12] && quoted.issues.isEmpty,
             "a quoted key keeps an equals sign inside it (overrides \(quoted.config.border.cornerRadiusOverrides), issues \(quoted.issues.map(\.message)))"
         )
+        let single = Config.parse("[border.corner-radius-overrides]\n'A=B' = 12\n")
+        check(
+            single.config.border.cornerRadiusOverrides == ["A=B": 12] && single.issues.isEmpty,
+            "a single-quoted key keeps an equals sign inside it (overrides \(single.config.border.cornerRadiusOverrides), issues \(single.issues.map(\.message)))"
+        )
+        let apostrophe = Config.parse("[border]\ndon't = 12\ncorner-radius = 8\n")
+        check(
+            near(apostrophe.config.border.cornerRadius, 8)
+                && apostrophe.issues.map(\.message) == ["unknown key `don't` in [border]"],
+            "an apostrophe inside an unquoted key is part of the key (radius \(apostrophe.config.border.cornerRadius), issues \(apostrophe.issues.map(\.message)))"
+        )
     }
 
     mutating func statusCarriesTheConfigIssues() {

@@ -396,6 +396,7 @@ public struct SelfTest {
         test.wallpaperCacheLargePictureDecodesAtTheCover()
         test.wallpaperCacheReleasesEveryWaiter()
         test.wallpaperCacheKeepsAPictureOverTheBudget()
+        test.wallpaperCacheWaitsForTheDecodeStillRunning()
         test.wallpaperPrewarmRules()
         test.wallpaperPrewarmDecodesOnce()
         test.permissionBrokerRules()

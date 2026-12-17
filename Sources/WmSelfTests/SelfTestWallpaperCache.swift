@@ -131,6 +131,73 @@ extension SelfTest {
         check(decodes == 1, "a picture larger than the whole budget stays decoded (\(decodes) decodes)")
     }
 
+    mutating func wallpaperCacheWaitsForTheDecodeStillRunning() {
+        let lock = NSLock()
+        var decodes = 0
+        var waits = 0
+        let started = [DispatchSemaphore(value: 0), DispatchSemaphore(value: 0)]
+        let release = [DispatchSemaphore(value: 0), DispatchSemaphore(value: 0)]
+        let returned = [DispatchSemaphore(value: 0), DispatchSemaphore(value: 0), DispatchSemaphore(value: 0)]
+        let marker = wallpaperCacheProbeImage()
+        let cache = WallpaperCache(
+            decode: { _, _ in
+                lock.lock()
+                decodes += 1
+                let held = decodes <= 2
+                let index = decodes - 1
+                lock.unlock()
+                if held {
+                    started[index].signal()
+                    release[index].wait()
+                }
+                return marker
+            },
+            waitTimeout: {
+                lock.lock()
+                waits += 1
+                let ranOut = waits == 1
+                lock.unlock()
+                if ranOut { return 0 }
+                release[1].signal()
+                return 5
+            })
+        func picture(_ side: CGFloat) -> WallpaperCache.Request {
+            WallpaperCache.Request(
+                url: URL(fileURLWithPath: "/none/slow.png"),
+                modifiedAt: nil,
+                pixelSize: CGSize(width: side, height: side)
+            )
+        }
+        func ask(_ request: WallpaperCache.Request, then signal: DispatchSemaphore) {
+            DispatchQueue.global().async {
+                _ = cache.image(for: request)
+                signal.signal()
+            }
+        }
+        let small = picture(10)
+        let large = picture(40)
+        ask(small, then: returned[0])
+        check(started[0].wait(timeout: .now() + 5) == .success, "the first decode starts")
+        ask(large, then: returned[1])
+        check(
+            started[1].wait(timeout: .now() + 5) == .success,
+            "fixture: a caller whose wait ran out decodes beside the running decode"
+        )
+        release[0].signal()
+        check(returned[0].wait(timeout: .now() + 5) == .success, "fixture: the first decode lands")
+        ask(large, then: returned[2])
+        check(returned[2].wait(timeout: .now() + 5) == .success, "fixture: a later caller returns")
+        release[1].signal()
+        check(returned[1].wait(timeout: .now() + 5) == .success, "fixture: the second decode lands")
+        lock.lock()
+        let count = decodes
+        lock.unlock()
+        check(
+            count == 2,
+            "a caller that arrives once the first of two decodes landed waits for the second (\(count) decodes)"
+        )
+    }
+
     mutating func wallpaperCacheRules() {
         check(
             WallpaperCache.pixelSize(width: 1280, height: 832, backingScale: 2) == CGSize(width: 2560, height: 1664),

@@ -196,6 +196,7 @@ public struct SelfTest {
         test.frameVerificationContracts()
         test.aWriteRunsUnderItsCallTimeout()
         test.aRetiredLaneTakesNoMoreWork()
+        test.retiringALaneDoesNotWaitForItsQueue()
         test.refusedFrameRetriesOnNextPublication()
         test.giveUpKeepsANewerPublicationInTheCache()
         test.glideDropsThePendingVerification()

@@ -23,12 +23,12 @@ let
     file.name == "__pycache__" || file.name == ".DS_Store"
     || lib.hasSuffix ".pyc" file.name || lib.hasSuffix ".pyo" file.name
     || lib.hasSuffix ".swp" file.name || lib.hasSuffix "~" file.name;
-  # Under tests/ the build and its check phase read Swift files and the fixture plugin alone. A
+  # Under tests/ the build and its checks read Swift files and the fixture plugin alone. A
   # script or a Nix file there is run by whoever verifies, from the tree (wm-profile.nix names
   # nix-minimal-core.sh, flake.nix names the checks), never compiled: it is no input of the
   # binary, so the verdict's scripts and the flake's checks change no cell.
   # tools/nix-input-check.py holds it (its stage E). Under tools/ the source holds what the build
-  # and its check phase run and what those read, their tables and the siblings they load, by name.
+  # and its checks run and what those read, their tables and the siblings they load, by name.
   # A tool only a verifier runs from the tree (the cross-reference, the layer matrix, the gates'
   # own) is no input of the binary: the input check's stage F holds it.
   toolsOfTheBuild = [
@@ -67,11 +67,7 @@ let
       ]
     else
       lib.fileset.fileFilter (file: !junk file) (./. + "/${entry}");
-in
-stdenv.mkDerivation (finalAttrs: {
-  pname = "wm";
-  version = "0.1.0";
-  src = lib.fileset.toSource {
+  source = lib.fileset.toSource {
     root = ./.;
     fileset = lib.fileset.unions (map tracked [
       "Sources"
@@ -85,25 +81,8 @@ stdenv.mkDerivation (finalAttrs: {
       "embed-svg.py"
     ]);
   };
-
-  nativeBuildInputs = [ swift python3 git ];
-  buildInputs = [ apple-sdk_14 ];
-  settingsSchema = ./wm-settings.nix;
-  plugins = selected;
-  # The wrapper hands swiftc its arguments as a response file that the driver reads from a process
-  # substitution (`@/dev/fd/63`); once, in the judge of a75efd2, that read failed with a bad file
-  # descriptor and took the build with it. No command line here comes near the argument limit, so
-  # the wrapper passes the arguments plainly.
-  NIX_CC_USE_RESPONSE_FILE = "0";
-
-  buildPhase = ''
-    runHook preBuild
-
-    install -d external
-    ${concatStringsSep "\n" (mapAttrsToList (name: source: "cp -R -L ${source} external/${name}") sources)}
-    plugins=( ${escapeShellArgs selected} )
-    export WM_PLUGINS="''${plugins[*]}"
-    export WM_BAR=${if barEnabled then "1" else "0"}
+  settingsSchemaPath = ./wm-settings.nix;
+  inTreeRows = ''
     python3 tools/plugin-list.py --check
     python3 tools/plugin-list.py --emit-swift > Sources/CLI/InstalledPlugins.swift
     python3 tools/plugin-list.py --emit-suites > tests/InstalledPluginSuites.swift
@@ -166,7 +145,7 @@ stdenv.mkDerivation (finalAttrs: {
       esac
       # The CLI's path is every built row but the kit's: the CLI names no suite helper.
       case " $flags " in *' kit '*) kit_objects+=( "$name.o" ) ;; *) cli_path+=( -I "$modules" ) ;; esac
-      # No cell is built in debug. checkPhase compiles each module with a DEBUG block once more with
+      # No cell is built in debug. The gates check compiles each module with a DEBUG block once more with
       # DEBUG defined; the row's order is the file name's, so each meets the debug modules before it.
       if grep -qs '^[[:space:]]*#if DEBUG' ''${src[@]}; then
         debug_rows=$((debug_rows + 1))
@@ -175,96 +154,14 @@ stdenv.mkDerivation (finalAttrs: {
     done < tools/targets.tsv
     # A plugin's product compiles against modules/public alone, where the rows a plugin may name
     # are. Its suite adds every row's directory, where the kit's module is, and modules/plugins,
-    # where its product's module is. The paths are written down for checkPhase, which probes them.
+    # where its product's module is. The paths are written down for the boundary probes.
     plugin_path=( -I modules/public )
     suite_path=( -I modules/public ''${in_tree[@]} -I modules/plugins )
     printf '%s\n' ''${plugin_path[@]} > core-path.txt
     printf '%s\n' ''${suite_path[@]} > suite-path.txt
     printf '%s\n' ''${cli_path[@]} > cli-path.txt
-    # The CLI and the diagnostics binary use the in-tree modules and the objects they were emitted with.
-    # A plugin's product and suite are two lists from one reader of its manifest, one path per
-    # line in a file each: mapfile keeps a path with a space one path. The product is built with
-    # testing enabled, so that its suite, the module <name>Tests, reaches the plugin's internals.
-    # A framework a plugin imports is linked through its import; the core's are named below.
-    suite_objects=()
-    plugin_files=( )
-    : > suite-names
-    printf '%s\n' "''${plugins[@]}" > selected
-    for name in ''${plugins[@]}; do
-      dir=plugins/$name
-      [ -d "$dir" ] || dir=external/$name
-      python3 tools/plugin_manifest.py --lists "$dir" "lists/$name"
-      mapfile -t product < "lists/$name.product"
-      mapfile -t suite < "lists/$name.suite"
-      plugin_files+=( "''${product[@]}" "''${suite[@]}" )
-      if [ ''${#product[@]} -eq 0 ]; then
-        echo "plugin $name has no Swift file outside $dir/Tests"
-        exit 1
-      fi
-    done
-    cat > compile-plugin.sh <<'PLUGIN'
-#!/bin/bash
-set -eu
-name=$1
-mapfile -t plugin_path < core-path.txt
-mapfile -t suite_path < suite-path.txt
-mapfile -t product < "lists/$name.product"
-mapfile -t suite < "lists/$name.suite"
-swiftc -O -wmo -enable-testing -parse-as-library -module-name "$name" "''${plugin_path[@]}" \
-  -emit-module -emit-module-path "modules/plugins/$name.swiftmodule" \
-  -emit-object -o "$name.o" \
-  "''${product[@]}"
-if [ "''${#suite[@]}" -gt 0 ]; then
-  swiftc -O -wmo -parse-as-library -module-name "''${name}Tests" "''${suite_path[@]}" \
-    -emit-module -emit-module-path "modules/plugins/''${name}Tests.swiftmodule" \
-    -emit-object -o "$name-tests.o" \
-    "''${suite[@]}"
-fi
-PLUGIN
-    cores="''${NIX_BUILD_CORES:-1}"
-    if [ -z "$cores" ] || [ "$cores" -lt 1 ] 2>/dev/null; then cores=1; fi
-    if [ ''${#plugins[@]} -gt 0 ]; then
-      printf '%s\n' "''${plugins[@]}" | xargs -P "$cores" -n 1 bash ./compile-plugin.sh
-    fi
-    for name in ''${plugins[@]}; do
-      mapfile -t suite < "lists/$name.suite"
-      if [ ''${#suite[@]} -gt 0 ]; then
-        suite_objects+=( "$name-tests.o" )
-        echo "$name" >> suite-names
-      fi
-    done
-    plugin_objects=( ''${plugins[@]/%/.o} )
-    # The CLI's files are its directory's, as Package.swift has the target: a file added
-    # under Sources/CLI is compiled without a second list to keep.
-    cli=( $(find Sources/CLI -name '*.swift' | sort) )
-    # An optional row is linked by the plugins that import it, into both binaries, and by none other.
-    used=( )
-    for name in ''${optional[@]}; do
-      if [ ''${#plugin_files[@]} -gt 0 ] && grep -qs "^import $name$" "''${plugin_files[@]}"; then used+=( "$name.o" ); fi
-    done
-    swiftc -O -package-name wm -module-name WmCLI ''${cli_path[@]} -I modules/plugins \
-      ''${cli[@]} ''${product_objects[@]} ''${used[@]} ''${plugin_objects[@]} \
-      -framework Cocoa \
-      -framework CoreVideo \
-      -framework ScreenCaptureKit \
-      -framework AudioToolbox \
-      -framework IOKit \
-      -o wm
-    swiftc -O -package-name wm -module-name WmDiagnostics ''${in_tree[@]} -I modules/plugins \
-      tests/DiagnosticsMain.swift tests/Bench.swift tests/BenchScan.swift tests/BenchCapture.swift tests/BenchSync.swift tests/InstalledPluginSuites.swift \
-      ''${product_objects[@]} ''${kit_objects[@]} ''${used[@]} ''${plugin_objects[@]} ''${suite_objects[@]} \
-      -framework Cocoa \
-      -framework CoreVideo \
-      -framework ScreenCaptureKit \
-      -framework AudioToolbox \
-      -framework IOKit \
-      -o wm-diagnostics
-    runHook postBuild
   '';
-
-  doCheck = true;
-  checkPhase = ''
-    runHook preCheck
+  staticChecks = ''
     python3 embed-svg.py --check
     python3 tools/layer-gate.py
     python3 tools/machine-gate.py --check
@@ -323,7 +220,7 @@ PLUGIN
     mkdir -p boundary-probe
     mapfile -t core_path < core-path.txt
     mapfile -t suite_path < suite-path.txt
-    # A plugin's search path, as buildPhase wrote it down. A testing import of WmCore is refused
+    # A plugin's search path, as the build wrote it down. A testing import of WmCore is refused
     # there and a plain one compiles, so the path names modules/public alone.
     printf '@testable import WmCore\nfunc probe(_ workspace: Workspace) {}\n' > boundary-probe/TestableImportProbe.swift
     if swiftc -typecheck -parse-as-library -sdk "$sdk" -target "$target" ''${core_path[@]} boundary-probe/TestableImportProbe.swift < /dev/null > boundary-probe/TestableImport.log 2>&1; then
@@ -350,7 +247,7 @@ PLUGIN
       fi
       echo "probe SuiteTestable$module refused: 1"
     done
-    # Each in-tree row compiled against its row's depends alone, as buildPhase wrote the path down.
+    # Each in-tree row compiled against its row's depends alone, as the build wrote the path down.
     # A file of a row that imports a built module the row does not depend on is refused there, and
     # the CLI's path names no kit.
     cut -f1 rows-depends > rows-built
@@ -493,6 +390,145 @@ PROBES
     python3 tools/plugin-api.py --check
     python3 tools/boot-list.py --self-test
     python3 tools/boot-list.py --check
+    swiftc -O tests/RuntimeLatencyMonitor.swift -framework CoreGraphics -o runtime-latency-monitor
+    ./runtime-latency-monitor --self-test
+  '';
+  gates = stdenv.mkDerivation {
+    pname = "wm-gates";
+    version = "0.1.0";
+    src = source;
+    nativeBuildInputs = [ swift python3 git ];
+    buildInputs = [ apple-sdk_14 ];
+    settingsSchema = settingsSchemaPath;
+    NIX_CC_USE_RESPONSE_FILE = "0";
+    doCheck = false;
+    buildPhase = ''
+      runHook preBuild
+      export WM_BAR=1
+      ${inTreeRows}
+      ${staticChecks}
+      runHook postBuild
+    '';
+    installPhase = ''
+      runHook preInstall
+      mkdir -p "$out"
+      echo "static gates: PASS" > "$out/static-gates"
+      runHook postInstall
+    '';
+    meta = {
+      description = "The static gates and boundary probes of wm";
+      platforms = lib.platforms.darwin;
+    };
+  };
+in
+stdenv.mkDerivation (finalAttrs: {
+  pname = "wm";
+  version = "0.1.0";
+  src = source;
+  nativeBuildInputs = [ swift python3 git ];
+  buildInputs = [ apple-sdk_14 ];
+  settingsSchema = settingsSchemaPath;
+  plugins = selected;
+  # The wrapper hands swiftc its arguments as a response file that the driver reads from a process
+  # substitution (`@/dev/fd/63`); once, in the judge of a75efd2, that read failed with a bad file
+  # descriptor and took the build with it. No command line here comes near the argument limit, so
+  # the wrapper passes the arguments plainly.
+  NIX_CC_USE_RESPONSE_FILE = "0";
+
+  buildPhase = ''
+    runHook preBuild
+
+    install -d external
+    ${concatStringsSep "\n" (mapAttrsToList (name: source: "cp -R -L ${source} external/${name}") sources)}
+    plugins=( ${escapeShellArgs selected} )
+    export WM_PLUGINS="''${plugins[*]}"
+    export WM_BAR=${if barEnabled then "1" else "0"}
+    ${inTreeRows}
+    # The CLI and the diagnostics binary use the in-tree modules and the objects they were emitted with.
+    # A plugin's product and suite are two lists from one reader of its manifest, one path per
+    # line in a file each: mapfile keeps a path with a space one path. The product is built with
+    # testing enabled, so that its suite, the module <name>Tests, reaches the plugin's internals.
+    # A framework a plugin imports is linked through its import; the core's are named below.
+    suite_objects=()
+    plugin_files=( )
+    : > suite-names
+    printf '%s\n' "''${plugins[@]}" > selected
+    for name in ''${plugins[@]}; do
+      dir=plugins/$name
+      [ -d "$dir" ] || dir=external/$name
+      python3 tools/plugin_manifest.py --lists "$dir" "lists/$name"
+      mapfile -t product < "lists/$name.product"
+      mapfile -t suite < "lists/$name.suite"
+      plugin_files+=( "''${product[@]}" "''${suite[@]}" )
+      if [ ''${#product[@]} -eq 0 ]; then
+        echo "plugin $name has no Swift file outside $dir/Tests"
+        exit 1
+      fi
+    done
+    cat > compile-plugin.sh <<'PLUGIN'
+#!/bin/bash
+set -eu
+name=$1
+mapfile -t plugin_path < core-path.txt
+mapfile -t suite_path < suite-path.txt
+mapfile -t product < "lists/$name.product"
+mapfile -t suite < "lists/$name.suite"
+swiftc -O -wmo -enable-testing -parse-as-library -module-name "$name" "''${plugin_path[@]}" \
+  -emit-module -emit-module-path "modules/plugins/$name.swiftmodule" \
+  -emit-object -o "$name.o" \
+  "''${product[@]}"
+if [ "''${#suite[@]}" -gt 0 ]; then
+  swiftc -O -wmo -parse-as-library -module-name "''${name}Tests" "''${suite_path[@]}" \
+    -emit-module -emit-module-path "modules/plugins/''${name}Tests.swiftmodule" \
+    -emit-object -o "$name-tests.o" \
+    "''${suite[@]}"
+fi
+PLUGIN
+    cores="''${NIX_BUILD_CORES:-1}"
+    if [ -z "$cores" ] || [ "$cores" -lt 1 ] 2>/dev/null; then cores=1; fi
+    if [ ''${#plugins[@]} -gt 0 ]; then
+      printf '%s\n' "''${plugins[@]}" | xargs -P "$cores" -n 1 bash ./compile-plugin.sh
+    fi
+    for name in ''${plugins[@]}; do
+      mapfile -t suite < "lists/$name.suite"
+      if [ ''${#suite[@]} -gt 0 ]; then
+        suite_objects+=( "$name-tests.o" )
+        echo "$name" >> suite-names
+      fi
+    done
+    plugin_objects=( ''${plugins[@]/%/.o} )
+    # The CLI's files are its directory's, as Package.swift has the target: a file added
+    # under Sources/CLI is compiled without a second list to keep.
+    cli=( $(find Sources/CLI -name '*.swift' | sort) )
+    # An optional row is linked by the plugins that import it, into both binaries, and by none other.
+    used=( )
+    for name in ''${optional[@]}; do
+      if [ ''${#plugin_files[@]} -gt 0 ] && grep -qs "^import $name$" "''${plugin_files[@]}"; then used+=( "$name.o" ); fi
+    done
+    swiftc -O -package-name wm -module-name WmCLI ''${cli_path[@]} -I modules/plugins \
+      ''${cli[@]} ''${product_objects[@]} ''${used[@]} ''${plugin_objects[@]} \
+      -framework Cocoa \
+      -framework CoreVideo \
+      -framework ScreenCaptureKit \
+      -framework AudioToolbox \
+      -framework IOKit \
+      -o wm
+    swiftc -O -package-name wm -module-name WmDiagnostics ''${in_tree[@]} -I modules/plugins \
+      tests/DiagnosticsMain.swift tests/Bench.swift tests/BenchScan.swift tests/BenchCapture.swift tests/BenchSync.swift tests/InstalledPluginSuites.swift \
+      ''${product_objects[@]} ''${kit_objects[@]} ''${used[@]} ''${plugin_objects[@]} ''${suite_objects[@]} \
+      -framework Cocoa \
+      -framework CoreVideo \
+      -framework ScreenCaptureKit \
+      -framework AudioToolbox \
+      -framework IOKit \
+      -o wm-diagnostics
+    runHook postBuild
+  '';
+
+  doCheck = true;
+  checkPhase = ''
+    runHook preCheck
+    python3 embed-svg.py --check
     symbols() {
       local binary=$1 tool
       for tool in "xcrun nm" "llvm-nm" "nm"; do
@@ -680,8 +716,6 @@ PROBES
     fi
     echo "wm check-config reports an unclaimed section and a missing file, and accepts an empty configuration: 1"
     ./wm-diagnostics --self-test
-    swiftc -O tests/RuntimeLatencyMonitor.swift -framework CoreGraphics -o runtime-latency-monitor
-    ./runtime-latency-monitor --self-test
     runHook postCheck
   '';
 
@@ -713,4 +747,5 @@ PROBES
     barHalves = checked.barHalves;
     barUnread = checked.barUnread;
   };
+  passthru.gates = gates;
 })

@@ -254,7 +254,7 @@ extension Engine: KernelInbox {
         refreshCaptureWanted()
 
         let adoptedID = record.windowID
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+        _ = deadlines.schedule(0.6) { [weak self] in
             guard let self, self.isCurrent(epoch) else { return }
             guard !self.hasActiveTransition(on: epoch.monitor),
                 let location = self.tiledAssignment(of: adoptedID), location.monitor == epoch.monitor,

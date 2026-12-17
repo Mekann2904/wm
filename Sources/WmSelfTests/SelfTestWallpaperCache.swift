@@ -198,6 +198,57 @@ extension SelfTest {
         )
     }
 
+    mutating func wallpaperCacheKeepsTheEntryThatCoversMore() {
+        let lock = NSLock()
+        var decodes = 0
+        let firstStarted = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        let landed = [DispatchSemaphore(value: 0), DispatchSemaphore(value: 0)]
+        let marker = wallpaperCacheProbeImage()
+        let cache = WallpaperCache(
+            decode: { _, _ in
+                lock.lock()
+                decodes += 1
+                let first = decodes == 1
+                lock.unlock()
+                if first {
+                    firstStarted.signal()
+                    release.wait()
+                }
+                return marker
+            },
+            waitTimeout: { 0 })
+        func picture(_ side: CGFloat) -> WallpaperCache.Request {
+            WallpaperCache.Request(
+                url: URL(fileURLWithPath: "/none/slow.png"),
+                modifiedAt: nil,
+                pixelSize: CGSize(width: side, height: side)
+            )
+        }
+        func ask(_ request: WallpaperCache.Request, then signal: DispatchSemaphore) {
+            DispatchQueue.global().async {
+                _ = cache.image(for: request)
+                signal.signal()
+            }
+        }
+        let small = picture(10)
+        let large = picture(40)
+        ask(small, then: landed[0])
+        check(firstStarted.wait(timeout: .now() + 5) == .success, "the first decode starts")
+        ask(large, then: landed[1])
+        check(landed[1].wait(timeout: .now() + 5) == .success, "fixture: the caller that ran out lands its own decode")
+        release.signal()
+        check(landed[0].wait(timeout: .now() + 5) == .success, "fixture: the first decode lands after it")
+        check(cache.image(for: large) === marker, "fixture: a later caller gets the picture")
+        lock.lock()
+        let count = decodes
+        lock.unlock()
+        check(
+            count == 2,
+            "the first of two decodes to land does not replace an entry that covers more (\(count) decodes)"
+        )
+    }
+
     mutating func wallpaperCacheRules() {
         check(
             WallpaperCache.pixelSize(width: 1280, height: 832, backingScale: 2) == CGSize(width: 2560, height: 1664),

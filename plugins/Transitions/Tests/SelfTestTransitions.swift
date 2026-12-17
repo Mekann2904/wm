@@ -1303,12 +1303,9 @@ final class SlideContentSamples {
 
 enum BenchSlideContent {
     static func run(_ arguments: [String]) -> Int32 {
-        var runs = 5
-        if let flag = arguments.firstIndex(of: "--iterations"), arguments.count > flag + 1,
-            let value = Int(arguments[flag + 1]), value > 0
-        {
-            runs = value
-        }
+        let runs = arguments.firstIndex(of: "--iterations")
+            .flatMap { arguments.count > $0 + 1 ? Int(arguments[$0 + 1]) : nil }
+            .flatMap { $0 > 0 ? $0 : nil } ?? 5
         let granted = CGPreflightScreenCaptureAccess()
         let samples = SlideContentSamples()
         let done = DispatchSemaphore(value: 0)

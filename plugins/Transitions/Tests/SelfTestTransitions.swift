@@ -7,7 +7,8 @@ import WmSelfTests
 
 extension Feature: PluginSelfTests {
     public static let benches: [PluginBench] = [
-        PluginBench("--bench-slide-content", BenchSlideContent.run)
+        PluginBench("--bench-slide-content", BenchSlideContent.run),
+        PluginBench("--bench-slide-ask", BenchSlideAsk.run)
     ]
 
     public static let selfTests: [SelfTestSuite] = [
@@ -1353,5 +1354,54 @@ enum BenchSlideContent {
             )
         )
         return samples.mismatches == 0 && granted ? 0 : 1
+    }
+}
+
+/// The content asks of one slide on the slide's own path: captureDisplay asks for the shareable
+/// content and takes the display's screenshot, captureSnapshots asks again when the content is not
+/// held. The slide's own caches start cold in every process. Before the timing, one ask and one
+/// screenshot of the display open the connections to the capture service, as the daemon's are open;
+/// what is timed is what one slide costs on top. One sample a process;
+/// tools/probes/v-plugins2/slide-ask.sh takes a median.
+enum BenchSlideAsk {
+    static func run(_ arguments: [String]) -> Int32 {
+        guard CGPreflightScreenCaptureAccess(), let monitor = MonitorInfo.all().first else {
+            print("slide-ask: no display, or no screen recording grant")
+            return 1
+        }
+        var status: Int32 = 1
+        let done = DispatchSemaphore(value: 0)
+        Task(priority: .userInitiated) {
+            guard let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true),
+                let screen = content.displays.first(where: { $0.displayID == monitor.id }),
+                (try? await SCScreenshotManager.captureImage(
+                    contentFilter: SCContentFilter(display: screen, excludingWindows: []), configuration: SCStreamConfiguration()
+                )) != nil,
+                let window = content.windows.first(where: { $0.frame.width >= 400 && $0.frame.height >= 300 })
+            else {
+                print("slide-ask: no window to snapshot on the first display")
+                done.signal()
+                return
+            }
+            let entry = TransitionEntry(
+                id: WindowId(window.windowID),
+                from: Box(x: monitor.frame.x + 100, y: monitor.frame.y + 100, width: 400, height: 300),
+                to: Box(x: monitor.frame.x + 500, y: monitor.frame.y + 100, width: 400, height: 300))
+            let started = CFAbsoluteTimeGetCurrent()
+            let displayImage = try? await WorkspaceSlide.captureDisplay(monitor)
+            let displayAt = CFAbsoluteTimeGetCurrent()
+            let snapshots = (try? await WorkspaceSlide.captureSnapshots(
+                [entry], viewport: monitor.frame, monitor: monitor, display: displayImage)) ?? []
+            let ended = CFAbsoluteTimeGetCurrent()
+            print(
+                String(
+                    format: "slide-ask display-capture=%.1fms snapshots=%.1fms total=%.1fms snapshots=%d",
+                    (displayAt - started) * 1000, (ended - displayAt) * 1000, (ended - started) * 1000, snapshots.count
+                ))
+            status = snapshots.isEmpty ? 1 : 0
+            done.signal()
+        }
+        done.wait()
+        return status
     }
 }

@@ -178,7 +178,7 @@ final class WorkspaceSlide {
         return cropped
     }
 
-    private static func captureSnapshots(
+    static func captureSnapshots(
         _ entries: [Entry],
         viewport: Box? = nil,
         monitor: MonitorInfo? = nil,

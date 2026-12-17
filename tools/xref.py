@@ -51,6 +51,13 @@ The index store under .build/index-build is built from nothing on every run: a
 store left by an interrupted index build answers some references with silence,
 the same every run, and nothing else shows it.
 
+A server that has just started answers a reference query with nothing, without
+an error and without waiting, until it has loaded the index store (measured
+2026-12-17 on this repository: up to 1.1 s after initialize, 1.8 s under load;
+the one reference of a CLI function was missing, the same in every run). While
+a server is new, an empty answer is asked again until one query finds something;
+after ten seconds without an answer the empty answer is taken as it is.
+
 --sources defaults to this repository's roots, Sources/ and plugins/, and tests/.
 external/, where the nix build copies the plugin sources the operator passed in,
 is scanned only when it is named."""
@@ -66,6 +73,8 @@ ERROR_LINE = re.compile(r"^.*? (?=(?:/|<)[^ ]*?(?::\d+:\d+)?: error: )")
 # A failure the run tolerates: the exit status is 0 while every failure is one of these.
 TOLERATED = re.compile(r"not part of any target|crashes SourceKit")
 CRASHED = re.compile(r"connectionInterrupted|requestFailed|Failed to find snapshot")
+# How long into a server's life an empty reference answer is asked again (see LanguageServer.references).
+INDEX_WAIT = 10
 DECL_KEYWORD = re.compile(r"(class|struct|enum|protocol|typealias|actor)\s+$")
 EXTENSION_KEYWORD = re.compile(r"extension\s+$")
 
@@ -83,6 +92,7 @@ class LanguageServer:
         self.messages = queue.Queue()
         threading.Thread(target=self.read, args=(self.messages, self.process.stdout), daemon=True).start()
         self.next_id = 0
+        self.answered, self.index_deadline = False, time.time() + INDEX_WAIT
         self.request("initialize", {
             "processId": os.getpid(),
             "rootUri": "file://" + self.root,
@@ -150,9 +160,16 @@ class LanguageServer:
         return self.request("textDocument/documentSymbol", {"textDocument": self.document_uri(path)}) or []
 
     def references(self, path, position):
-        return self.request("textDocument/references", {
-            "textDocument": self.document_uri(path), "position": position,
-            "context": {"includeDeclaration": False}}) or []
+        params = {"textDocument": self.document_uri(path), "position": position,
+                  "context": {"includeDeclaration": False}}
+        found = self.request("textDocument/references", params) or []
+        # An empty answer from a new server may be the index store not loaded yet. One that finds
+        # something ends the asking, and so does the wait running out without an answer.
+        while not found and not self.answered and time.time() < self.index_deadline:
+            time.sleep(0.1)
+            found = self.request("textDocument/references", params) or []
+        self.answered = True
+        return found
 
     def close_document(self, path):
         self.notify("textDocument/didClose", {"textDocument": self.document_uri(path)})
@@ -606,6 +623,34 @@ PROBE_EDGES = {
 
 
 def self_test():
+    server = LanguageServer.__new__(LanguageServer)
+    server.answered, server.index_deadline = False, time.time() + 10
+    asks = []
+
+    def first_two_empty(method, params, timeout=600):
+        asks.append(method)
+        return [{"uri": "file:///use.swift"}] if len(asks) >= 3 else []
+    server.request = first_two_empty
+    position = {"line": 0, "character": 0}
+    found = server.references("/probe/Sources/A/Decl.swift", position)
+    if found != [{"uri": "file:///use.swift"}] or asks != ["textDocument/references"] * 3:
+        print("SELF-TEST FAILED: a new server expected to ask a reference query that came back empty again until one "
+              "answered (three asks here), got %d ask(s) and %s" % (len(asks), found))
+        return 1
+    server.request = lambda method, params, timeout=600: asks.append(method) or []
+    found = server.references("/probe/Sources/A/Decl.swift", position)
+    if found != [] or len(asks) != 4:
+        print("SELF-TEST FAILED: a server that was answered once expected to take an empty answer as it is (one ask), "
+              "got %d ask(s) and %s" % (len(asks) - 3, found))
+        return 1
+    server.answered, server.index_deadline = False, time.time() - 1
+    found = server.references("/probe/Sources/A/Decl.swift", position)
+    if found != [] or len(asks) != 5:
+        print("SELF-TEST FAILED: a server past its wait expected to take an empty answer as it is (one ask), "
+              "got %d ask(s) and %s" % (len(asks) - 4, found))
+        return 1
+    print("probe 5 passed: a new server asks a reference query that came back empty again until one answers, "
+          "then takes an empty answer as it is")
     with tempfile.TemporaryDirectory(prefix="xref-probe-") as temporary:
         root = os.path.realpath(temporary)
         write_probe(root, SELF_TEST_SOURCES)

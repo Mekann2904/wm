@@ -6,9 +6,9 @@
 #   nix build .#fixture       the package with the fixture plugin
 #   nix flake check           builds those, the verification matrix, the Home Manager module
 #                             (its homes, and the handover of a running daemon against stubs), the
-#                             daemon-only and host-idle cells, the contract of three builds against
-#                             its committed snapshot, a path value kept in the store, and the TLA+
-#                             models (the last on any system)
+#                             static gates and boundary probes once, the daemon-only and host-idle
+#                             cells, the contract of three builds against its committed snapshot, a
+#                             path value kept in the store, and the TLA+ models (the last on any system)
 #   lib.wm.mkProfile pkgs     the profile function for a consumer that holds its own `pkgs`
 #   darwinHomeManagerModules  the Home Manager module of home-manager/darwin.nix
 # The legacy entries take the same nixpkgs from NIX_PATH; tools/nix-profile-check.py holds
@@ -50,8 +50,8 @@
 
       # The spec check is the one check any system can run: the models need Java alone. The rest build
       # Swift, on the system the checks were judged on. Each check's class, for tests/verdict.sh:
-      # compile and runtime (matrix, deployment, cells), schema and runtime (homeManager), runtime
-      # (activation, contract), schema (asset), model (spec).
+      # structure and compile (gates), compile and runtime (matrix, deployment, cells), schema and
+      # runtime (homeManager), runtime (activation, contract), schema (asset), model (spec).
       checks = everySystem (system:
         let
           pkgs = nixpkgs.legacyPackages.${system};
@@ -61,6 +61,7 @@
         {
           spec = import ./tests/nix-spec.nix { inherit pkgs; };
         } // nixpkgs.lib.optionalAttrs (judged system) {
+          gates = (pkgs.callPackage ./wm-build.nix { }).passthru.gates;
           inherit (verify) matrix;
           deployment = verify.personal;
           homeManager = import ./home-manager/check.nix { inherit pkgs home-manager; };

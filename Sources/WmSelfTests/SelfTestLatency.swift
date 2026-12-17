@@ -760,6 +760,7 @@ extension SelfTest {
         ApplicationLane.retire(pid: 411); ApplicationLane.retire(pid: 412)
 
         let retryPID: pid_t = 421
+        let retryClock = ManualLaneClock()
         let retryGate = DispatchSemaphore(value: 0)
         ApplicationLane.of(pid: retryPID).async { retryGate.wait() }
         let retryLock = NSLock()
@@ -768,7 +769,7 @@ extension SelfTest {
         var slowAttemptsAtQuickRetry: Int?
         let slowID: WindowId = 4_301
         let quickID: WindowId = 4_302
-        let retryApplier = FrameApplier(writer: ScriptedWriter()) { item, _, _, _, _ in
+        let retryApplier = FrameApplier(writer: ScriptedWriter(), applyFrame: { item, _, _, _, _ in
             retryLock.lock()
             attempts[item.windowID, default: 0] += 1
             let count = attempts[item.windowID, default: 0]
@@ -778,15 +779,15 @@ extension SelfTest {
             }
             retryLock.unlock()
             return item.windowID == quickID && count >= 2
-        }
+        }, clock: retryClock.clock)
         retryApplier.enqueue(record(slowID, pid: retryPID, x: 0), frame: Box(x: 10, y: 0, width: 100, height: 100))
         retryApplier.enqueue(record(quickID, pid: retryPID, x: 100), frame: Box(x: 110, y: 0, width: 100, height: 100))
         retryGate.signal()
-        let deadline = CFAbsoluteTimeGetCurrent() + 0.5
-        while CFAbsoluteTimeGetCurrent() < deadline {
+        Self.drain(pids: [retryPID])
+        while true {
             retryLock.lock(); let done = quickRetryObserved; retryLock.unlock()
             if done { break }
-            usleep(1_000)
+            if !Self.step(retryClock, pids: [retryPID]) { break }
         }
         retryLock.lock()
         let quickObserved = quickRetryObserved
@@ -829,10 +830,11 @@ extension SelfTest {
         let callsLock = NSLock()
         var calls = 0
         let writer = ScriptedWriter()
-        let applier = FrameApplier(writer: writer) { _, _, _, _, _ in
+        let verificationClock = ManualLaneClock()
+        let applier = FrameApplier(writer: writer, applyFrame: { _, _, _, _, _ in
             callsLock.lock(); calls += 1; callsLock.unlock()
             return true
-        }
+        }, clock: verificationClock.clock)
         writer.frames = { [enforced] ids in
             ids.reduce(into: [WindowId: Box]()) { result, id in result[id] = enforced }
         }
@@ -843,21 +845,9 @@ extension SelfTest {
             mismatches.append((id, target, observed))
             mismatchesLock.unlock()
         }
-        func pumpMainQueue(_ seconds: TimeInterval, until predicate: () -> Bool) {
-            let deadline = Date().addingTimeInterval(seconds)
-            while Date() < deadline {
-                RunLoop.main.run(until: Date().addingTimeInterval(0.005))
-                if predicate() { break }
-            }
-        }
 
         applier.enqueue(record(id, pid: pid), frame: wanted)
-        pumpMainQueue(1.0) {
-            mismatchesLock.lock()
-            let done = mismatches.count >= InteractionLatencyPolicy.frameVerificationRewrites + 1
-            mismatchesLock.unlock()
-            return done
-        }
+        Self.settle(verificationClock, pids: [pid])
         mismatchesLock.lock()
         let reportCount = mismatches.count
         let firstReport = mismatches.first
@@ -1043,7 +1033,7 @@ extension SelfTest {
         glidingApplier.stream(glidingRecord, frame: Box(x: 30, y: 0, width: 500, height: 800))
         glidingApplier.stream(glidingRecord, frame: Box(x: 40, y: 0, width: 500, height: 800))
         laneRelease.signal()
-        Thread.sleep(forTimeInterval: 0.2)
+        glidingApplier.flushAndWait()
         glideLock.lock(); let glided = glideFrames; glideLock.unlock()
         check(
             glided.count == 2 && glided.last?.x == 40 && glided.last?.forced == true && glided.last?.positionFirst == true,
@@ -1057,11 +1047,12 @@ extension SelfTest {
         let staleEntered = DispatchSemaphore(value: 0)
         let staleRelease = DispatchSemaphore(value: 0)
         let staleWriter = ScriptedWriter()
-        let staleApplier = FrameApplier(writer: staleWriter) { _, _, _, _, _ in
+        let staleClock = ManualLaneClock()
+        let staleApplier = FrameApplier(writer: staleWriter, applyFrame: { _, _, _, _, _ in
             staleEntered.signal()
             staleRelease.wait()
             return true
-        }
+        }, clock: staleClock.clock)
         staleWriter.frames = { _ in
             [staleID: Box(x: 10, y: 10, width: 100, height: 71)]
         }
@@ -1077,12 +1068,7 @@ extension SelfTest {
         )
         staleApplier.enqueue(record(staleID, pid: stalePid), frame: wanted)
         staleRelease.signal()
-        pumpMainQueue(1.0) {
-            staleReportLock.lock()
-            let done = staleReports >= 1
-            staleReportLock.unlock()
-            return done
-        }
+        Self.settle(staleClock, pids: [stalePid])
         staleReportLock.lock()
         let staleProbed = staleReports >= 1
         staleReportLock.unlock()

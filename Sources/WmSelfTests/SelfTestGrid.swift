@@ -365,7 +365,7 @@ extension SelfTest {
             engine.applier.onWriteResults?([], [refused])
         }
         ApplicationLane.of(pid: refused.pid).sync {}
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        Self.drainMainQueue()
 
         check(
             refused.writeFailures >= FrameApplier.FailurePolicy.consecutiveFailureLimit,

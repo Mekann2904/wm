@@ -206,8 +206,6 @@ def self_test():
     check = []
     try:
         root = os.path.join(scratch, "root")
-        shutil.copytree(os.path.join(real, "Sources"), os.path.join(root, "Sources"))
-        shutil.copytree(os.path.join(real, "plugins"), os.path.join(root, "plugins"))
         os.makedirs(os.path.join(root, "tools"))
         table = read_tsv(os.path.join(TOOLS, "ports.tsv"), COLUMNS)
         protocol = read(real, PROTOCOLS["PlatformPort"])
@@ -231,11 +229,31 @@ def self_test():
             check.append(name if passed else "NOT REPORTED: %s: %s" % (name, text.strip()))
 
         def write(path, text):
-            with open(os.path.join(root, path), "w", encoding="utf-8") as handle:
+            full = os.path.join(root, path)
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            with open(full, "w", encoding="utf-8") as handle:
                 handle.write(text)
 
         def row(member, symbol, line):
             return dict(port="PlatformPort", member=member, symbol=symbol, note="-", _line=line)
+
+        for path in PROTOCOLS.values():
+            write(path, read(real, path))
+        write("Sources/WmKernel/Engine/Scope.swift", "enum Scope {}\n")
+        write("Sources/WmKernel/Windows/WindowCatalog.swift", "enum WindowCatalog {}\n")
+        corpus = [read(real, path) for base in ("Sources", "plugins") for path in swift_files(real, base)]
+        hits = []
+        for item in table:
+            try:
+                pattern = re.compile(item["symbol"])
+            except re.error:
+                continue
+            for text in corpus:
+                hit = next((line for line in text.splitlines() if pattern.search(line)), None)
+                if hit is not None:
+                    hits.append(hit)
+                    break
+        write("Sources/WmCore/Fixture.swift", "\n".join(hits) + "\n")
 
         code, text = gate(table, BEHIND, protocol)
         expect("a clean tree passes", code, text, None)

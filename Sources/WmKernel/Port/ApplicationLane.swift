@@ -74,3 +74,34 @@ package final class ApplicationLane {
         lifecycleLock.unlock()
     }
 }
+
+/// Monotonic seconds on a write lane and its one-shot wakes, together: a wake is due when the clock
+/// reaches the time it was armed for. The daemon reads the system's uptime and arms the lane itself;
+/// a suite moves the first by hand and fires the second itself, so a ladder of retries or a
+/// read-back's wait takes no real time.
+package struct LaneClock {
+    package var now: () -> TimeInterval
+    package var schedule: (ApplicationLane, TimeInterval, @escaping () -> Void) -> AnyObject
+    package var cancel: (AnyObject) -> Void
+
+    package init(
+        now: @escaping () -> TimeInterval,
+        schedule: @escaping (ApplicationLane, TimeInterval, @escaping () -> Void) -> AnyObject,
+        cancel: @escaping (AnyObject) -> Void
+    ) {
+        self.now = now
+        self.schedule = schedule
+        self.cancel = cancel
+    }
+
+    /// The system's uptime, each wake armed on its lane.
+    package static let lane = LaneClock(
+        now: { ProcessInfo.processInfo.systemUptime },
+        schedule: { lane, delay, fire in
+            let work = DispatchWorkItem(block: fire)
+            lane.asyncAfter(deadline: .now() + delay, execute: work)
+            return work
+        },
+        cancel: { ($0 as? DispatchWorkItem)?.cancel() }
+    )
+}

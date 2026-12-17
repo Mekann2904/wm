@@ -31,7 +31,7 @@ public final class WindowRecord {
     public package(set) var isNativeFullscreen = false
     public package(set) var spaceID: Int?
     public package(set) var writeFailures: Int = 0
-    public let createdAt: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()
+    public let createdAt: CFAbsoluteTime
     private var cachedBundleIdentifier: String?
     private var cachedServerCornerRadius: Double??
 
@@ -70,7 +70,8 @@ public final class WindowRecord {
         title: String,
         classification: WindowClass,
         frame: Box,
-        isNativeFullscreen: Bool = false
+        isNativeFullscreen: Bool = false,
+        createdAt: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()
     ) {
         self.windowID = windowID
         self.pid = pid
@@ -80,5 +81,6 @@ public final class WindowRecord {
         self.frame = frame
         self.frameObservedAt = CFAbsoluteTimeGetCurrent()
         self.isNativeFullscreen = isNativeFullscreen
+        self.createdAt = createdAt
     }
 }

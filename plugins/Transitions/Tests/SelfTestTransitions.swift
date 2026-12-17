@@ -90,8 +90,10 @@ private final class Applied {
     var frames: [(WindowId, Box)] = []
 }
 
-private func fixtureAnimator(_ applied: Applied) -> Animator {
-    Animator(duration: 0.5, easing: BezierCurve.default()) { entry, frame, _ in
+private func fixtureAnimator(
+    _ applied: Applied, now: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent
+) -> Animator {
+    Animator(duration: 0.5, easing: BezierCurve.default(), now: now) { entry, frame, _ in
         applied.frames.append((entry.id, frame))
         return true
     }
@@ -768,14 +770,15 @@ func windowsMoveRules(_ test: inout SelfTest) {
 
 func landingRules(_ test: inout SelfTest) {
     let applied = Applied()
-    let animator = fixtureAnimator(applied)
+    var now: CFAbsoluteTime = 100
+    let animator = fixtureAnimator(applied, now: { now })
     let park = Box(x: -499, y: 799, width: 500, height: 800)
     let step = PanSlidePlan.Step(
         id: 1, from: Box(x: 500, y: 0, width: 500, height: 800),
         to: Box(x: 1500, y: 0, width: 500, height: 800), edge: .exiting(.right),
         limit: .lands(park, hiddenAtX: 999))
     animator.animate(entries: [Animator.Entry(step)], kind: .glide, on: fixtureMonitor)
-    Thread.sleep(forTimeInterval: 0.3)
+    now += 0.3
     animator.lastTickAt = 0
     animator.tick()
     test.check(
@@ -783,7 +786,7 @@ func landingRules(_ test: inout SelfTest) {
             && applied.frames.count == 1,
         "a leaving column lands at its park from the first frame that would hide it, never past the display's edge"
     )
-    Thread.sleep(forTimeInterval: 0.3)
+    now += 0.3
     animator.lastTickAt = 0
     animator.tick()
     test.check(

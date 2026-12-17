@@ -36,12 +36,6 @@ extension SelfTest {
         }
     }
 
-    static func drainMainQueue(ticks: Int = 40) {
-        for _ in 0 ..< ticks {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.005))
-        }
-    }
-
     mutating func observersOfApplicationsNoLongerRunningAreForgotten() {
         let mine = getpid()
         check(

@@ -11,10 +11,12 @@ extension SelfTest {
     }
 
     public static func isolatedRecord(_ id: WindowId, on monitor: MonitorInfo, space: Int,
-                               classification: WindowClass = .tiled, pid: pid_t = 993_001) -> WindowRecord {
+                               classification: WindowClass = .tiled, pid: pid_t = 993_001,
+                               createdAt: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()) -> WindowRecord {
         let record = WindowRecord(windowID: id, pid: pid,
                                   ownerName: "Display fixture", title: "", classification: classification,
-                                  frame: Box(x: monitor.frame.x + 100, y: 100, width: 400, height: 400))
+                                  frame: Box(x: monitor.frame.x + 100, y: 100, width: 400, height: 400),
+                                  createdAt: createdAt)
         record.spaceID = space
         record.offScreen = true
         return record
@@ -88,6 +90,7 @@ extension SelfTest {
                                windowList: @escaping (Set<WindowId>) -> [CGWindowSnapshot]?
                                    = Self.fixtureWindowList,
                                deadlines: DeadlineScheduler = .never,
+                               laneClock: LaneClock = .lane,
                                pictures: any PicturePort = ScriptedPictures(),
                                watch: any WindowWatch = ScriptedWatch()) -> Engine {
         let platform = ScriptedPlatform()
@@ -96,7 +99,7 @@ extension SelfTest {
             ports: KernelPorts(
                 platform: platform, writer: ScriptedWriter(), pictures: pictures, watch: watch),
             config: config,
-            clock: clock, uptime: uptime, deadlines: deadlines
+            clock: clock, uptime: uptime, deadlines: deadlines, laneClock: laneClock
         )
         platform.listKnownWindows(through: windowList)
         if config.animationDurationMs > 0 {
@@ -127,11 +130,13 @@ extension SelfTest {
     /// included: nothing in it waits for time to pass.
     static func timedFixture(
         monitors: [MonitorInfo], config: Config = Config(),
-        windowList: @escaping (Set<WindowId>) -> [CGWindowSnapshot]? = Self.fixtureWindowList
+        windowList: @escaping (Set<WindowId>) -> [CGWindowSnapshot]? = Self.fixtureWindowList,
+        laneClock: LaneClock = .lane
     ) -> (engine: Engine, deadlines: RecordingDeadlines) {
         let deadlines = RecordingDeadlines()
         let engine = Self.isolatedEngine(
-            config: config, monitors: monitors, windowList: windowList, deadlines: deadlines.scheduler
+            config: config, monitors: monitors, windowList: windowList, deadlines: deadlines.scheduler,
+            laneClock: laneClock
         )
         engine.stateWriter = StateWriter { _ in true }
         return (engine, deadlines)
@@ -145,9 +150,10 @@ extension SelfTest {
     static func engineFixture(monitors: [MonitorInfo], config: Config = Config(),
                               clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent,
                               windowList: @escaping (Set<WindowId>) -> [CGWindowSnapshot]?
-                                  = Self.fixtureWindowList) -> Engine {
+                                  = Self.fixtureWindowList,
+                              laneClock: LaneClock = .lane) -> Engine {
         let engine = Self.isolatedEngine(
-            config: config, monitors: monitors, clock: clock, windowList: windowList
+            config: config, monitors: monitors, clock: clock, windowList: windowList, laneClock: laneClock
         )
         engine.stateWriter = StateWriter { _ in true }
         return engine

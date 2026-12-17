@@ -7,7 +7,8 @@ import WmKernel
 extension SelfTest {
     mutating func refusedFrameRetriesOnNextPublication() {
         let monitor = Self.isolatedDisplay(924, x: 106_000)
-        let engine = Self.engineFixture(monitors: [monitor])
+        let laneClock = ManualLaneClock()
+        let engine = Self.engineFixture(monitors: [monitor], laneClock: laneClock.clock)
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         let pid: pid_t = 998_700
@@ -54,12 +55,6 @@ extension SelfTest {
             ApplicationLane.retire(pid: pid)
         }
 
-        func pump(_ seconds: TimeInterval, until ready: () -> Bool = { false }) {
-            let deadline = Date().addingTimeInterval(seconds)
-            while Date() < deadline, !ready() {
-                RunLoop.main.run(until: Date().addingTimeInterval(0.005))
-            }
-        }
         func snapshot() -> (attempts: Int, shown: Box) {
             lock.lock()
             defer { lock.unlock() }
@@ -67,7 +62,7 @@ extension SelfTest {
         }
 
         engine.relayout(monitor: monitor, animated: false)
-        pump(1.0) { snapshot().attempts > 0 && !engine.applier.hasPendingWork }
+        Self.settle(laneClock, pids: [pid])
         let landed = engine.lastApplied[target]
         check(
             landed.map { FrameApplier.verificationMatch($0, snapshot().shown) } == true,
@@ -93,8 +88,7 @@ extension SelfTest {
             refused != nil && refused != landed,
             "retry fixture: the refused publication carries a different target"
         )
-        pump(2.5) { snapshot().attempts >= ladderBase + 10 }
-        pump(0.2)
+        Self.settle(laneClock, pids: [pid])
         check(
             snapshot().attempts == ladderBase + 10,
             "retry: a refused target walks the ladder to its give-up (attempts \(snapshot().attempts - ladderBase))"
@@ -106,7 +100,7 @@ extension SelfTest {
         lock.unlock()
         engine.visibleColumnsByDisplay[monitor.display] = 2
         engine.relayout(monitor: monitor, animated: false)
-        pump(0.6) { snapshot().attempts > retryBase }
+        Self.settle(laneClock, pids: [pid])
         check(
             snapshot().attempts > retryBase,
             "retry: the next publication of the given-up frame writes again (attempts \(snapshot().attempts - retryBase))"
@@ -126,8 +120,7 @@ extension SelfTest {
         lock.unlock()
         engine.visibleColumnsByDisplay[monitor.display] = 3
         engine.relayout(monitor: monitor, animated: false)
-        pump(2.5) { snapshot().attempts >= ladder2Base + 10 }
-        pump(0.2)
+        Self.settle(laneClock, pids: [pid])
         check(
             snapshot().attempts == ladder2Base + 10,
             "retry: a second refused target walks a full second ladder (attempts \(snapshot().attempts - ladder2Base))"
@@ -138,7 +131,7 @@ extension SelfTest {
         lock.unlock()
         engine.visibleColumnsByDisplay[monitor.display] = 2
         engine.relayout(monitor: monitor, animated: false)
-        pump(0.6) { snapshot().attempts > retry2Base }
+        Self.settle(laneClock, pids: [pid])
         check(
             snapshot().attempts > retry2Base,
             "retry: the next publication after the second give-up writes again (attempts \(snapshot().attempts - retry2Base))"
@@ -150,8 +143,9 @@ extension SelfTest {
     }
 
     mutating func giveUpKeepsANewerPublicationInTheCache() {
+        let laneClock = ManualLaneClock()
         let writer = ScriptedWriter()
-        let applier = FrameApplier(writer: writer)
+        let applier = FrameApplier(writer: writer, clock: laneClock.clock)
         let pid: pid_t = 998_950
         let id: WindowId = 998_951
         let record = WindowRecord(
@@ -165,7 +159,8 @@ extension SelfTest {
         let lock = NSLock()
         var writes = 0
         var strikes = 0
-        var blockerReady = false
+        var newestWrites = 0
+        let struck = DispatchSemaphore(value: 0)
         let parked = DispatchSemaphore(value: 0)
         let release = DispatchSemaphore(value: 0)
         let traceDirectory = NSTemporaryDirectory()
@@ -189,6 +184,7 @@ extension SelfTest {
                 strikes += 1
                 let strike = strikes
                 lock.unlock()
+                struck.signal()
                 if strike == 10 {
                     DispatchQueue.global().async {
                         Trace.log({
@@ -197,10 +193,7 @@ extension SelfTest {
                             return "give-up park"
                         }())
                     }
-                    let ready = parked.wait(timeout: .now() + 2) == .success
-                    lock.lock()
-                    blockerReady = ready
-                    lock.unlock()
+                    _ = parked.wait(timeout: .now() + 2)
                 }
                 return false
             }
@@ -211,32 +204,26 @@ extension SelfTest {
         }
 
         applier.enqueue(record, frame: landed, verifiable: false)
-        let deadline = Date().addingTimeInterval(5)
-        while Date() < deadline, applier.hasPendingWork {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.005))
-        }
-
+        Self.drain(pids: [pid])
         applier.enqueue(record, frame: refused, verifiable: false)
-        var newestWrites = 0
-        var queuedNewer = false
-        while Date() < deadline {
-            lock.lock()
-            let ready = blockerReady
-            let strike = strikes
-            let queued = queuedNewer
-            lock.unlock()
-            if strike == 10, ready, !queued {
-                Thread.sleep(forTimeInterval: 0.5)
-                applier.enqueue(record, frame: landed, verifiable: false)
-                lock.lock()
-                newestWrites = writes
-                queuedNewer = true
-                lock.unlock()
-                release.signal()
-            }
-            if queuedNewer, !applier.hasPendingWork { break }
-            RunLoop.main.run(until: Date().addingTimeInterval(0.005))
+        check(struck.wait(timeout: .now() + 2) == .success, "give-up fixture: the first refusal is written")
+        func refusal(_ strike: Int) -> Bool {
+            ApplicationLane.of(pid: pid).sync {}
+            return laneClock.fireNext() && struck.wait(timeout: .now() + 2) == .success
         }
+        /// The tenth refusal returns and the lane stops at the give-up's trace line, on the lock the
+        /// parked block holds. Nothing observable says when it has, so the test gives it time.
+        func letTheLaneReachTheGiveUp() {
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        check((2...10).allSatisfy(refusal), "give-up fixture: the ladder's waits bring the tenth refusal")
+        letTheLaneReachTheGiveUp()
+        applier.enqueue(record, frame: landed, verifiable: false)
+        lock.lock()
+        newestWrites = writes
+        lock.unlock()
+        release.signal()
+        Self.settle(laneClock, pids: [pid])
 
         lock.lock()
         let after = writes
@@ -246,12 +233,12 @@ extension SelfTest {
             contentsOfFile: traceDirectory + "/trace.log", encoding: .utf8
         )) ?? ""
         check(
-            finalStrikes == 10 && queuedNewer,
+            finalStrikes == 10,
             "give-up: the newer publication is queued after the latest check (strikes \(finalStrikes))"
         )
         check(
             trace.contains("write FAILED id=\(id)"),
-            "give-up: the parked lane reaches the give-up branch"
+            "give-up: the refused lane reaches the give-up branch"
         )
         check(
             after == newestWrites,
@@ -260,11 +247,12 @@ extension SelfTest {
     }
 
     mutating func glideDropsThePendingVerification() {
+        let laneClock = ManualLaneClock()
         let writer = ScriptedWriter()
         let applier = FrameApplier(writer: writer, applyFrame: { _, frame, _, _, _ in
             FrameApplierGlideFixture.land(frame)
             return true
-        })
+        }, clock: laneClock.clock)
         let pid: pid_t = 998_960
         let id: WindowId = 998_961
         let record = WindowRecord(
@@ -284,11 +272,11 @@ extension SelfTest {
         }
 
         applier.enqueue(record, frame: stage)
-        Self.pumpRunLoop { FrameApplierGlideFixture.server == stage && !applier.hasPendingWork }
+        Self.drain(pids: [pid])
         applier.stream(record, frame: glide)
-        Self.pumpRunLoop { FrameApplierGlideFixture.server == glide && !applier.hasPendingWork }
-        RunLoop.main.run(until: Date().addingTimeInterval(InteractionLatencyPolicy.frameVerificationDelay * 6))
-        RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        Self.drain(pids: [pid])
+        laneClock.advance(by: InteractionLatencyPolicy.frameVerificationDelay * 6)
+        Self.drain(pids: [pid])
 
         check(
             FrameApplierGlideFixture.mismatches == 0 && FrameApplierGlideFixture.writes == [stage, glide],
@@ -301,13 +289,9 @@ extension SelfTest {
 
         let landing = Box(x: 100, y: 100, width: 400, height: 300)
         applier.enqueue(record, frame: landing)
-        Self.pumpRunLoop { FrameApplierGlideFixture.server == landing }
+        Self.drain(pids: [pid])
         FrameApplierGlideFixture.server = Box(x: 130, y: 100, width: 400, height: 300)
-        Self.pumpRunLoop {
-            FrameApplierGlideFixture.mismatches
-                >= InteractionLatencyPolicy.frameVerificationRewrites + 1
-        }
-        RunLoop.main.run(until: Date().addingTimeInterval(InteractionLatencyPolicy.frameVerificationDelay * 3))
+        Self.settle(laneClock, pids: [pid])
         check(
             FrameApplierGlideFixture.mismatches == InteractionLatencyPolicy.frameVerificationRewrites + 1,
             "glide: the landing after the glide is verified again (mismatches \(FrameApplierGlideFixture.mismatches))"
@@ -316,7 +300,6 @@ extension SelfTest {
 
     mutating func aWriteWhoseTransitionEndedIsNotRearmedForever() {
         let pid: pid_t = 998_970
-        let lane = ApplicationLane.of(pid: pid)
         let ended = EndedTransitionFixture()
         let id: WindowId = 998_971
         let neighbour: WindowId = 998_972
@@ -333,9 +316,10 @@ extension SelfTest {
                 frame: Box(x: 0, y: 0, width: 400, height: 300)
             )
         }
+        let laneClock = ManualLaneClock()
         let writer = ScriptedWriter()
         writer.frames = { asked in asked.reduce(into: [:]) { $0[$1] = frames[$1] } }
-        let applier = FrameApplier(writer: writer, applyFrame: { _, _, _, _, _ in true })
+        let applier = FrameApplier(writer: writer, applyFrame: { _, _, _, _, _ in true }, clock: laneClock.clock)
         defer {
             applier.forget(pid: pid)
             ApplicationLane.retire(pid: pid)
@@ -343,20 +327,19 @@ extension SelfTest {
 
         applier.enqueue(record(id), frame: frames[id]!, operation: ended)
         applier.enqueue(record(neighbour), frame: frames[neighbour]!)
-        lane.sync {}
+        Self.drain(pids: [pid])
         check(
             applier.unsettledWrites().verifying == [id, neighbour],
             "ended transition fixture: both writes wait for their read-back"
         )
         ended.isLive = false
-        Self.pumpRunLoop { !applier.unsettledWrites().verifying.contains(neighbour) }
+        Self.settle(laneClock, pids: [pid])
         check(
             !applier.unsettledWrites().verifying.contains(neighbour),
             "ended transition fixture: the lane ran a read-back that cleared the neighbour"
         )
         applier.enqueue(record(latecomer), frame: frames[latecomer]!)
-        lane.sync {}
-        Self.pumpRunLoop { !applier.unsettledWrites().verifying.contains(latecomer) }
+        Self.settle(laneClock, pids: [pid])
         check(
             applier.unsettledWrites().verifying.isEmpty,
             "a write whose transition ended is not re-armed at every wake (still verifying \(applier.unsettledWrites().verifying.sorted()))"
@@ -365,7 +348,6 @@ extension SelfTest {
 
     mutating func aLandingOnAVerifiedGlideFrameDoesNotProbeAgain() {
         let pid: pid_t = 998_990
-        let lane = ApplicationLane.of(pid: pid)
         let id: WindowId = 998_991
         let record = WindowRecord(
             windowID: id, pid: pid,
@@ -376,6 +358,7 @@ extension SelfTest {
         let glide = Box(x: -600, y: 100, width: 400, height: 300)
         let lock = NSLock()
         var probes = 0
+        let laneClock = ManualLaneClock()
         let writer = ScriptedWriter()
         writer.frames = { asked in
             if asked.contains(id) {
@@ -385,7 +368,7 @@ extension SelfTest {
             }
             return asked.reduce(into: [:]) { $0[$1] = glide }
         }
-        let applier = FrameApplier(writer: writer, applyFrame: { _, _, _, _, _ in true })
+        let applier = FrameApplier(writer: writer, applyFrame: { _, _, _, _, _ in true }, clock: laneClock.clock)
         defer {
             applier.forget(pid: pid)
             ApplicationLane.retire(pid: pid)
@@ -397,22 +380,18 @@ extension SelfTest {
         }
 
         applier.enqueue(record, frame: stage, verifiable: false)
-        lane.sync {}
         applier.stream(record, frame: glide)
-        lane.sync {}
         applier.enqueue(record, frame: glide)
-        lane.sync {}
-        Self.pumpRunLoop { probeCount() >= 1 && applier.unsettledWrites().verifying.isEmpty }
+        Self.settle(laneClock, pids: [pid])
         check(
             probeCount() == 1,
             "verified glide landing fixture: a landing on a glide frame probes once (probes \(probeCount()))"
         )
 
         applier.enqueue(record, frame: glide)
-        lane.sync {}
-        Self.pumpRunLoop { probeCount() > 1 }
+        Self.settle(laneClock, pids: [pid])
         check(
-            probeCount() == 1,
+            probeCount() == 1 && applier.unsettledWrites().verifying.isEmpty,
             "a landing on a glide frame the applier verified already does not probe again (probes \(probeCount()))"
         )
     }
@@ -465,7 +444,6 @@ extension SelfTest {
     }
     mutating func anEndedTransitionDropsItsVerificationAttemptsToo() {
         let pid: pid_t = 998_996
-        let lane = ApplicationLane.of(pid: pid)
         let ended = EndedTransitionFixture()
         let id: WindowId = 998_997
         let target = Box(x: 100, y: 100, width: 400, height: 300)
@@ -478,6 +456,7 @@ extension SelfTest {
         let lock = NSLock()
         var mismatches = 0
         var probes = 0
+        let laneClock = ManualLaneClock()
         let writer = ScriptedWriter()
         writer.frames = { asked in
             if asked.contains(id) {
@@ -487,7 +466,7 @@ extension SelfTest {
             }
             return asked.reduce(into: [:]) { $0[$1] = observed }
         }
-        let applier = FrameApplier(writer: writer, applyFrame: { _, _, _, _, _ in true })
+        let applier = FrameApplier(writer: writer, applyFrame: { _, _, _, _, _ in true }, clock: laneClock.clock)
         applier.onFrameMismatch = { _, _, _ in
             lock.lock()
             mismatches += 1
@@ -505,15 +484,15 @@ extension SelfTest {
         }
 
         applier.enqueue(record, frame: target, operation: ended)
-        lane.sync {}
-        Self.pumpRunLoop { count { $0 } >= 1 }
+        Self.drain(pids: [pid])
+        while Self.step(laneClock, pids: [pid]), count { $0 } == 0 {}
         check(count { $0 } >= 1, "ended mismatch fixture: one mismatch lands before the transition ends")
         lock.lock()
         let probesAtEnd = probes
         lock.unlock()
 
         ended.isLive = false
-        Self.pumpRunLoop(0.2) { false }
+        Self.settle(laneClock, pids: [pid])
         check(
             !applier.unsettledWrites().verifying.contains(id),
             "an item whose transition ended drops its verification attempt state (verifying \(applier.unsettledWrites().verifying.sorted()))"
@@ -532,8 +511,9 @@ extension SelfTest {
                                  frame: Box(x: 0, y: 0, width: 1000, height: 800))
         let pid: pid_t = 994_081
         let id: WindowId = 81
+        let laneClock = ManualLaneClock()
         func fixture() -> Engine {
-            let engine = Self.engineFixture(monitors: [screen])
+            let engine = Self.engineFixture(monitors: [screen], laneClock: laneClock.clock)
             engine.transitionExtension = ScriptedTransitions()
             SelfTest.scriptedWriter(of: engine).write = { _, _, _ in true }
             SelfTest.scriptedPlatform(of: engine).pointer = { Point(x: 500, y: 400) }
@@ -558,7 +538,7 @@ extension SelfTest {
             if leavesBeforeTheSettle { engine.catalog.records[id]!.offScreen = true }
             engine.stopTransitions(on: screen.id)
             ApplicationLane.of(pid: pid).sync {}
-            Self.pumpRunLoop(0.6, until: { engine.applier.unsettledWrites().verifying.isEmpty })
+            Self.settle(laneClock, pids: [pid])
             let still = engine.applier.unsettledWrites().verifying
             check(still.isEmpty,
                   leavesBeforeTheSettle

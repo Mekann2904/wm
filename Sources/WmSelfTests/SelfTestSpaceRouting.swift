@@ -178,7 +178,7 @@ extension SelfTest {
         applier.cancelPending(windowIDs: [record.windowID])
         applier.enqueue(record, frame: target, verifiable: false)
         lane.sync {}
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+        Self.drainMainQueue()
         check(reports == 0, "cancelled write's delayed success cannot affect an equal-frame new request")
         applier.forget(window: record.windowID)
     }

@@ -176,13 +176,13 @@ extension SelfTest {
               "the leaving windows glide to the parking corner")
         check(engine.focusedWindowID == leaving.windowID, "the focus waits for the glide")
         transitions.commitGlides(on: monitor.id)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        Self.drainMainQueue()
         check(engine.focusedWindowID == arriving.windowID && !engine.slideInFlight(on: monitor.id),
               "the settled glide lands the focus on the new workspace")
 
         _ = engine.switchWorkspace(monitorID: monitor.id, toIndex: 0)
         transitions.commitGlides(on: monitor.id)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        Self.drainMainQueue()
         let home = engine.store.activeWorkspace(for: monitor.id)!
         Model.remove(&home.state, leaving.windowID, policy: engine.modelPolicy())
         home.floating[leavingFloating.windowID] = nil
@@ -195,7 +195,7 @@ extension SelfTest {
                 && only.map { Set($0.targets.keys) == $0.snap } == true,
               "with nothing leaving, every target lands at once")
         transitions.commitGlides(on: monitor.id)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        Self.drainMainQueue()
         check(engine.focusedWindowID == arriving.windowID, "the switch off an empty workspace lands the focus")
     }
 
@@ -238,7 +238,7 @@ extension SelfTest {
         check(engineFrames(engine, [resident.windowID])[resident.windowID]
                 == engine.resolveTargetBoxes(monitor: monitor, workspaceIndex: 0)[resident.windowID],
               "the direct relayout writes the final frame itself")
-        RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        Self.drainMainQueue()
         check(!engine.slideInFlight(on: monitor.id), "the superseded glide settles cancelled without a second publication")
 
         transitions.glidesInstant = true

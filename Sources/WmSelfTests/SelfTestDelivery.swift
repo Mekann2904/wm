@@ -38,14 +38,16 @@ extension SelfTest {
         let monitor = Self.isolatedDisplay(903, x: 102_000)
         var config = Config()
         config.visibleColumns = 3
-        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        let laneClock = ManualLaneClock()
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor], laneClock: laneClock.clock)
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
         let pid: pid_t = 994_100
         let ids: [WindowId] = [994_101, 994_102, 994_103]
+        let opened = CFAbsoluteTimeGetCurrent() - Engine.DragGate.minimumAge * 3
         let records = ids.map { id -> WindowRecord in
-            let record = Self.isolatedRecord(id, on: monitor, space: 7, pid: pid)
+            let record = Self.isolatedRecord(id, on: monitor, space: 7, pid: pid, createdAt: opened)
             record.offScreen = false
             engine.catalog.register(record)
             return record
@@ -149,20 +151,12 @@ extension SelfTest {
             }
         }
         releaseVerify.signal()
-        let deadline = Date().addingTimeInterval(3)
-        while Date() < deadline, deliveryProbe(engine)?.outstanding.isEmpty != true {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.005))
-        }
+        Self.settle(laneClock, pids: [pid])
         check(
             deliveryProbe(engine)?.outstanding.isEmpty == true,
             "a drained and answered write leaves nothing outstanding"
         )
 
-        while CFAbsoluteTimeGetCurrent() - records[1].createdAt
-            < Engine.DragGate.minimumAge * 2 + 0.05
-        {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
-        }
         SelfTest.scriptedWriter(of: engine).frames = { requested in
             writeLock.lock()
             defer { writeLock.unlock() }
@@ -175,12 +169,7 @@ extension SelfTest {
         }
         engine.removeWindow(id: ids[2])
         engine.relayout(monitor: monitor, animated: false)
-        let acceptDeadline = Date().addingTimeInterval(3)
-        while Date() < acceptDeadline,
-            deliveryProbe(engine)?.unplaced.first(where: { $0.id == ids[1] })?.reason != "app-frame"
-        {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.005))
-        }
+        Self.settle(laneClock, pids: [pid])
         let refused = deliveryProbe(engine)?.unplaced.first { $0.id == ids[1] }
         writeLock.lock()
         let target = written[ids[1]]
@@ -199,7 +188,7 @@ extension SelfTest {
         )
 
         engine.relayout(monitor: monitor, animated: false)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        Self.settle(laneClock, pids: [pid])
         writeLock.lock()
         let afterRepublish = positionWrites[ids[1]]
         writeLock.unlock()
@@ -243,7 +232,8 @@ extension SelfTest {
         let monitor = Self.isolatedDisplay(906, x: 105_000)
         var config = Config()
         config.animationDurationMs = 0
-        let engine = Self.engineFixture(monitors: [monitor], config: config)
+        let laneClock = ManualLaneClock()
+        let engine = Self.engineFixture(monitors: [monitor], config: config, laneClock: laneClock.clock)
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         let pid: pid_t = 996_000
@@ -283,15 +273,8 @@ extension SelfTest {
             }
         }
         engine.relayout(monitor: monitor, animated: false)
-        let deadline = Date().addingTimeInterval(1)
-        while Date() < deadline {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
-            writeLock.lock()
-            let firstWriteLanded = attempts >= 1
-            writeLock.unlock()
-            if firstWriteLanded, !engine.applier.hasPendingWork { break }
-        }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        Self.settle(laneClock, pids: [pid])
+        Self.settle(laneClock, pids: [pid])
 
         writeLock.lock()
         let landed = attempts
@@ -311,7 +294,8 @@ extension SelfTest {
         let monitor = Self.isolatedDisplay(916, x: 115_000)
         var config = Config()
         config.animationDurationMs = 0
-        let engine = Self.engineFixture(monitors: [monitor], config: config)
+        let laneClock = ManualLaneClock()
+        let engine = Self.engineFixture(monitors: [monitor], config: config, laneClock: laneClock.clock)
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         let pid: pid_t = 996_200
@@ -350,27 +334,11 @@ extension SelfTest {
             return [:]
         }
 
-        func pump(until ready: () -> Bool) {
-            let deadline = Date().addingTimeInterval(2)
-            while Date() < deadline, !ready() {
-                RunLoop.main.run(until: Date().addingTimeInterval(0.005))
-            }
-        }
-
         engine.relayout(monitor: monitor, animated: false)
-        pump {
-            writeLock.lock()
-            defer { writeLock.unlock() }
-            return writes >= 1 && misses >= 1
-        }
+        Self.settle(laneClock, pids: [pid])
         engine.removeWindow(id: other)
         engine.relayout(monitor: monitor, animated: false)
-        pump {
-            writeLock.lock()
-            defer { writeLock.unlock() }
-            return writes >= 2 && misses >= 2
-        }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+        Self.settle(laneClock, pids: [pid])
 
         writeLock.lock()
         let landed = writes
@@ -394,7 +362,8 @@ extension SelfTest {
             let monitor = Self.isolatedDisplay(918, x: 117_000)
             var config = Config()
             config.animationDurationMs = 0
-            let engine = Self.engineFixture(monitors: [monitor], config: config)
+            let laneClock = ManualLaneClock()
+            let engine = Self.engineFixture(monitors: [monitor], config: config, laneClock: laneClock.clock)
             engine.activeSpaceID = 7
             engine.spaceOfDisplay = [monitor.id: 7]
             let pid: pid_t = 997_400
@@ -448,13 +417,8 @@ extension SelfTest {
             }
 
             engine.relayout(monitor: monitor, animated: false)
-            Self.pumpRunLoop(3) {
-                writeLock.lock()
-                let ready = positionWrites >= 1 && probes >= 1 && settled
-                writeLock.unlock()
-                return ready && !engine.applier.unsettledWrites().verifying.contains(id)
-            }
-            Self.pumpRunLoop(InteractionLatencyPolicy.frameVerificationDelay + 0.02) { false }
+            Self.settle(laneClock, pids: [pid])
+            Self.settle(laneClock, pids: [pid])
 
             writeLock.lock()
             let writes = positionWrites
@@ -472,7 +436,8 @@ extension SelfTest {
             let monitor = Self.isolatedDisplay(919, x: 118_000)
             var config = Config()
             config.animationDurationMs = 0
-            let engine = Self.engineFixture(monitors: [monitor], config: config)
+            let laneClock = ManualLaneClock()
+            let engine = Self.engineFixture(monitors: [monitor], config: config, laneClock: laneClock.clock)
             engine.activeSpaceID = 7
             engine.spaceOfDisplay = [monitor.id: 7]
             let pid: pid_t = 997_410
@@ -506,8 +471,14 @@ extension SelfTest {
                 requested.contains(id) ? [id: queued] : [:]
             }
 
+            func rewritten() -> Bool {
+                writeLock.lock()
+                defer { writeLock.unlock() }
+                return positionWrites > 1
+            }
             engine.relayout(monitor: monitor, animated: false)
-            Self.pumpRunLoop(0.3) { false }
+            SelfTest.drain(pids: [pid])
+            while SelfTest.step(laneClock, pids: [pid]), !rewritten() {}
             writeLock.lock()
             let writes = positionWrites
             writeLock.unlock()
@@ -535,7 +506,8 @@ extension SelfTest {
 
     mutating func deliverySupersededGiveUpReportsNoFailure() {
         let monitor = Self.isolatedDisplay(917, x: 116_000)
-        let engine = Self.engineFixture(monitors: [monitor])
+        let laneClock = ManualLaneClock()
+        let engine = Self.engineFixture(monitors: [monitor], laneClock: laneClock.clock)
         let pid: pid_t = 997_200
         let id: WindowId = 997_201
         let record = Self.isolatedRecord(id, on: monitor, space: 7, pid: pid)
@@ -566,6 +538,7 @@ extension SelfTest {
             ApplicationLane.retire(pid: pid)
         }
 
+        let struck = DispatchSemaphore(value: 0)
         SelfTest.scriptedWriter(of: engine).write = { attribute, record, frame in
             let writtenID = record.windowID
             guard writtenID == id else { return true }
@@ -574,6 +547,7 @@ extension SelfTest {
                 strikes += 1
                 let strike = strikes
                 lock.unlock()
+                struck.signal()
                 if strike == 10 {
                     DispatchQueue.global().async {
                         Trace.log({
@@ -595,34 +569,28 @@ extension SelfTest {
             return true
         }
 
-        func pump(until ready: () -> Bool) {
-            let deadline = Date().addingTimeInterval(5)
-            while Date() < deadline, !ready() {
-                RunLoop.main.run(until: Date().addingTimeInterval(0.005))
-            }
+        /// The tenth refusal returns and the lane stops at the give-up's trace line, on the lock the
+        /// parked block holds. Nothing observable says when it has, so the test gives it time.
+        func letTheLaneReachTheGiveUp() {
+            _ = DispatchSemaphore(value: 0).wait(timeout: .now() + 0.5)
         }
 
         engine.applier.enqueue(record, frame: landed, verifiable: false)
-        pump { !engine.applier.hasPendingWork }
+        Self.drain(pids: [pid])
         engine.applier.enqueue(record, frame: refused, verifiable: false)
-        var queuedNewer = false
-        pump {
-            lock.lock()
-            let ready = blockerReady
-            let strike = strikes
-            let queued = queuedNewer
-            lock.unlock()
-            if strike == 10, ready, !queued {
-                _ = DispatchSemaphore(value: 0).wait(timeout: .now() + 0.5)
-                engine.applier.enqueue(record, frame: landed, verifiable: false)
-                lock.lock()
-                newestWrites = writes
-                lock.unlock()
-                release.signal()
-                queuedNewer = true
-            }
-            return queuedNewer && !engine.applier.hasPendingWork
+        check(struck.wait(timeout: .now() + 2) == .success, "superseded give-up fixture: the first refusal is written")
+        func refusal(_ strike: Int) -> Bool {
+            ApplicationLane.of(pid: pid).sync {}
+            return laneClock.fireNext() && struck.wait(timeout: .now() + 2) == .success
         }
+        check((2...10).allSatisfy(refusal), "superseded give-up fixture: the ladder's waits bring the tenth refusal")
+        letTheLaneReachTheGiveUp()
+        engine.applier.enqueue(record, frame: landed, verifiable: false)
+        lock.lock()
+        newestWrites = writes
+        lock.unlock()
+        release.signal()
+        Self.settle(laneClock, pids: [pid])
 
         lock.lock()
         let after = writes
@@ -633,7 +601,7 @@ extension SelfTest {
         )) ?? ""
         let delivery = deliveryProbe(engine)
         check(
-            blockerReady && finalStrikes == 10 && queuedNewer
+            blockerReady && finalStrikes == 10
                 && trace.contains("write FAILED id=\(id)")
                 && after == newestWrites
                 && delivery?.gaveUp == []
@@ -670,7 +638,8 @@ extension SelfTest {
 
     mutating func deliveryGiveUpContracts() {
         let monitor = Self.isolatedDisplay(905, x: 104_000)
-        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        let laneClock = ManualLaneClock()
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor], laneClock: laneClock.clock)
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         engine.stateWriter = StateWriter { _ in true }
@@ -687,10 +656,7 @@ extension SelfTest {
         engine.focusedWindowID = ids[0]
         engine.relayout(monitor: monitor, animated: false)
 
-        let deadline = Date().addingTimeInterval(3)
-        while Date() < deadline, (deliveryProbe(engine)?.gaveUp ?? []).count < ids.count {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.005))
-        }
+        Self.settle(laneClock, pids: [pid])
         let refused = deliveryProbe(engine)
         check(
             refused?.gaveUp == ids,
@@ -708,11 +674,8 @@ extension SelfTest {
             columns: [[ids[0]]], focused: ids[0]
         )
         engine.relayout(monitor: monitor, animated: false)
-        let landedDeadline = Date().addingTimeInterval(3)
-        while Date() < landedDeadline, deliveryProbe(engine)?.outstanding.isEmpty != true {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.005))
-        }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        Self.settle(laneClock, pids: [pid])
+        Self.settle(laneClock, pids: [pid])
         check(
             deliveryProbe(engine)?.gaveUp == [ids[1]],
             "a later write that lands clears that window from gaveUp"

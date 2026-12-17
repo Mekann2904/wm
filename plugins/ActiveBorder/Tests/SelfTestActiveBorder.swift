@@ -26,6 +26,7 @@ extension Feature: PluginSelfTests {
         { test in ringClipRendering(&test) },
         { test in maskChainRules(&test) },
         { test in pauseRules(&test) },
+        { test in tickerDisplayRules(&test) },
         { test in ringReplayRules(&test) },
     ]
 
@@ -78,6 +79,23 @@ private func pauseRules(_ test: inout SelfTest) {
     ticker.stop()
     test.check(!ticker.isPaused, "stop clears a pause")
     _ = fired
+}
+
+func tickerDisplayRules(_ test: inout SelfTest) {
+    let ticker = ActiveBorderTicker()
+    var told: MonitorId? = 1
+    ticker.displayID = { told }
+    ticker.start()
+    test.check(ticker.boundDisplayID == 1, "a ticker starting keeps time with the display it is told")
+    told = 2
+    ticker.start()
+    test.check(ticker.boundDisplayID == 2,
+               "a running ticker asked again follows the display it is now told (still \(String(describing: ticker.boundDisplayID)))")
+    told = 3
+    ticker.stop()
+    ticker.start()
+    test.check(ticker.boundDisplayID == 3, "a stopped ticker starting again keeps time with the display it is told")
+    ticker.stop()
 }
 
 private func drawKeyRules(_ test: inout SelfTest) {

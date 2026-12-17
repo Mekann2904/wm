@@ -19,6 +19,9 @@ drifts from the other:
     a library target of the manifest compiled for testing (-enable-testing in its swiftSettings)
     a directory under Sources/ that holds a Swift file and lies on no row's path, outside
     the path of an executable target
+    a Swift file the manifest's wm-diagnostics target compiles that the swiftc call wm-build.nix
+    makes for WmDiagnostics does not name, or a file that call names and the manifest does not
+    compile (its target excludes it)
 
     python3 tools/target-gate.py --check [--root DIR]
     python3 tools/target-gate.py --self-test
@@ -46,6 +49,7 @@ layer_gate = _load("layer_gate", os.path.join(TOOLS, "layer-gate.py"))
 HEADER = ["name", "path", "depends", "flags", "when"]
 FLAGS = {"public", "kit", "optional"}
 WHENS = {"always", "bar"}
+DIAGNOSTICS = "wm-diagnostics"
 IMPORT = re.compile(r"^\s*(?:@testable\s+|@_spi\([^)]*\)\s+)?import\s+(?:(?:class|struct|enum|protocol|func|var|let|typealias)\s+)?([A-Za-z_][A-Za-z0-9_]*)", re.M)
 
 
@@ -68,7 +72,10 @@ def read_table(root):
 
 
 def manifest_modules(root):
-    targets = layer_gate.package_targets(root)
+    return modules_of(layer_gate.package_targets(root))
+
+
+def modules_of(targets):
     names = {t["name"] for t in targets if t["kind"] == "target" and t["path"].startswith("Sources/")}
     modules = {}
     for target in targets:
@@ -80,6 +87,69 @@ def manifest_modules(root):
             }
     executables = sorted(t["path"] for t in targets if t["kind"] != "target" and t["path"].startswith("Sources/"))
     return modules, executables
+
+
+def diagnostics_target(root):
+    """The path and the excludes of the manifest's wm-diagnostics target, or None without that target. The name holds a
+    hyphen, so package_targets, which reads the plugins' computed names there, leaves it out."""
+    with open(os.path.join(root, "Package.swift"), encoding="utf-8") as handle:
+        text = handle.read()
+    for match in layer_gate.TARGET.finditer(text):
+        depth, index = 1, match.end()
+        while depth and index < len(text):
+            depth += {"(": 1, ")": -1}.get(text[index], 0)
+            index += 1
+        body = text[match.end():index - 1]
+        name = re.search(r'\bname:\s*"([^"]+)"', body)
+        if name and name.group(1) == DIAGNOSTICS:
+            path = re.search(r'\bpath:\s*"([^"]+)"', body)
+            return (path.group(1) if path else DIAGNOSTICS, layer_gate.listed("exclude", body))
+    return None
+
+
+def manifest_diagnostics_sources(root):
+    """The Swift files the manifest's wm-diagnostics target compiles, or None without that target."""
+    target = diagnostics_target(root)
+    if target is None:
+        return None
+    base = os.path.join(root, target[0])
+    excluded = set(target[1])
+    found = []
+    for directory, _, names in os.walk(base):
+        relative = os.path.relpath(directory, base)
+        if any(relative == entry or relative.startswith(entry + os.sep) for entry in excluded):
+            continue
+        for name in names:
+            if name.endswith(".swift") and os.path.normpath(os.path.join(relative, name)) not in excluded:
+                found.append(os.path.normpath(os.path.join(target[0], relative, name)))
+    return sorted(found)
+
+
+def nix_diagnostics_sources(root):
+    """The Swift files under tests/ that the swiftc call wm-build.nix makes for WmDiagnostics names, or None
+    without that call."""
+    path = os.path.join(root, "wm-build.nix")
+    if not os.path.isfile(path):
+        return None
+    with open(path, encoding="utf-8") as handle:
+        text = handle.read()
+    call = re.search(r"-module-name WmDiagnostics\b(.*?)\s-o ", text, re.S)
+    if not call:
+        return None
+    return sorted(set(re.findall(r"\btests/[\w./-]+\.swift", call.group(1))))
+
+
+def diagnostics_problems(root):
+    manifest = manifest_diagnostics_sources(root)
+    nix = nix_diagnostics_sources(root)
+    found = []
+    if manifest is None or nix is None:
+        return found
+    for path in sorted(set(manifest) - set(nix)):
+        found.append("%s: the manifest compiles it for %s and wm-build.nix does not name it" % (path, DIAGNOSTICS))
+    for path in sorted(set(nix) - set(manifest)):
+        found.append("%s: wm-build.nix names it for %s and the manifest does not compile it" % (path, DIAGNOSTICS))
+    return found
 
 
 def imported_modules(root, relative_path):
@@ -147,6 +217,7 @@ def problems(root, rows, modules=None, executables=None):
                 and not any(directory.startswith(row["path"] + os.sep) for row in rows)
                 and directory not in executables):
             found.append("directory %s: it holds a Swift file and is on no row's path" % directory)
+    found += diagnostics_problems(root)
     return found
 
 
@@ -178,6 +249,13 @@ let package = Package(
 )
 """
 SELF_TEST_TABLE = "name\tpath\tdepends\tflags\twhen\nWmCore\tSources/WmCore\t-\tpublic\talways\nWmSelfTests\tSources/WmSelfTests\tWmCore\tkit\talways\n"
+SELF_TEST_DIAGNOSTICS = """        .executableTarget(
+            name: "wm-diagnostics",
+            dependencies: ["WmCore"],
+            path: "tests",
+            exclude: ["WmCoreTests", "probe.swift"]
+        ),
+"""
 
 
 def self_test():
@@ -253,10 +331,40 @@ def self_test():
         table(SELF_TEST_TABLE, "a file importing an undeclared in-tree module",
               "row WmCore: its files import WmSelfTests, which is not one of its dependencies")
         open(os.path.join(root, "Sources/WmCore/Engine/A.swift"), "w", encoding="utf-8").close()
+
+        with open(os.path.join(root, "Package.swift"), "w", encoding="utf-8") as handle:
+            handle.write(SELF_TEST_PACKAGE.replace("    ]\n)", SELF_TEST_DIAGNOSTICS + "    ]\n)"))
+        os.makedirs(os.path.join(root, "tests", "WmCoreTests"))
+        for path in ("tests/Main.swift", "tests/WmCoreTests/X.swift", "tests/probe.swift"):
+            open(os.path.join(root, path), "w", encoding="utf-8").close()
+
+        def nix(names, label, wanted):
+            nonlocal checks
+            with open(os.path.join(root, "wm-build.nix"), "w", encoding="utf-8") as handle:
+                handle.write("    swiftc -O -module-name WmDiagnostics ''${in_tree[@]} -I modules/plugins \\\n"
+                             "      %s \\\n      ''${product_objects[@]} -o wm-diagnostics\n" % " ".join(names))
+            found = problems(root, read_table(root))
+            checks += 1
+            if wanted is None:
+                if found:
+                    raise SystemExit("target gate: %s has problems: %s" % (label, found))
+            elif not any(wanted in line for line in found):
+                raise SystemExit("target gate: %s was accepted; its problems are %s" % (label, found))
+
+        nix(["tests/Main.swift"], "a diagnostics list that agrees with the manifest", None)
+        open(os.path.join(root, "tests", "BenchNew.swift"), "w", encoding="utf-8").close()
+        nix(["tests/Main.swift"], "a file the manifest compiles and wm-build.nix does not name",
+            "tests/BenchNew.swift: the manifest compiles it for wm-diagnostics and wm-build.nix does not name it")
+        nix(["tests/Main.swift", "tests/BenchNew.swift", "tests/WmCoreTests/X.swift"], "a file the manifest excludes and wm-build.nix names",
+            "tests/WmCoreTests/X.swift: wm-build.nix names it for wm-diagnostics and the manifest does not compile it")
+        nix(["tests/Main.swift", "tests/BenchNew.swift"], "a diagnostics list that agrees again, an excluded directory and file aside", None)
+        nix(["tests/Main.swift", "tests/BenchNew.swift", "tests/probe.swift"], "a file the manifest excludes and wm-build.nix names",
+            "tests/probe.swift: wm-build.nix names it for wm-diagnostics and the manifest does not compile it")
     finally:
         shutil.rmtree(root, ignore_errors=True)
     print("SELF-TEST PASSED: %d checks; a table that agrees with the manifest has no problem, a row flagged testing and a "
-          "manifest that compiles a module for testing are refused, and each disagreement names its row" % checks)
+          "manifest that compiles a module for testing are refused, each disagreement names its row, and the files "
+          "wm-build.nix names for wm-diagnostics are the manifest's" % checks)
     return 0
 
 

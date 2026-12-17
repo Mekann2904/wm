@@ -549,6 +549,10 @@ final class ActiveBorderTicker {
     private var timer: Timer?
     private var fallback: Timer?
     private(set) var isPaused = false
+    /// The display the ticks are to keep time with.
+    var displayID: () -> MonitorId? = { NSScreen.main.flatMap(tickerDisplayID(of:)) }
+    /// The display the last start kept time with.
+    private(set) var boundDisplayID: MonitorId?
 
     func setHandler(_ handler: @escaping () -> Void) {
         target.handler = handler
@@ -578,6 +582,7 @@ final class ActiveBorderTicker {
 
     func start() {
         guard link == nil, timer == nil, !isPaused else { return }
+        boundDisplayID = displayID()
         if let screen = NSScreen.main {
             let link = screen.displayLink(target: target, selector: #selector(Target.fire))
             link.add(to: RunLoop.main, forMode: RunLoop.Mode.common)
@@ -604,6 +609,10 @@ final class ActiveBorderTicker {
         fallback = nil
         isPaused = false
     }
+}
+
+func tickerDisplayID(of screen: NSScreen) -> MonitorId? {
+    (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
 }
 
 /// The first input `fastPoll` would have stopped at, named for the trace line.

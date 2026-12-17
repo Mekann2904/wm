@@ -30,7 +30,8 @@ extension Engine {
             // neighbours. One arriving from another display lands at once: the
             // window server drags a gliding frame onto the neighbour display.
             insertWindow(record.windowID, at: pointerLocation(), preferring: target.monitor,
-                         arrival: origin?.id == target.monitor.id ? .fromItsOpening : .atOnce)
+                         arrival: origin?.id == target.monitor.id ? .fromItsOpening : .atOnce,
+                         fallback: pointerLocation() == nil ? nil : besideTheFocusedColumn(of: target.workspace))
         } else {
             let anchor = origin?.frame ?? target.monitor.frame
             let frame = floatLanding(
@@ -42,5 +43,10 @@ extension Engine {
             applyFrame(record.windowID, frame, on: target.monitor.id)
         }
         return true
+    }
+
+    /// The column after the focused one of `workspace`, where a window a pointer on no window goes.
+    func besideTheFocusedColumn(of workspace: Workspace) -> Insertion? {
+        workspace.state.focused.flatMap { findWindow($0, in: workspace.state) }.map { Insertion(column: $0.column + 1) }
     }
 }

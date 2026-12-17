@@ -133,7 +133,8 @@ extension Engine {
         _ id: WindowId,
         at point: Point?,
         preferring preferred: MonitorInfo? = nil,
-        arrival: Arrival = .fromItsFrame
+        arrival: Arrival = .fromItsFrame,
+        fallback: Insertion? = nil
     ) {
         guard let destination = Engine.insertionDestination(
             point: point,
@@ -157,7 +158,7 @@ extension Engine {
             context.contentPoint(point),
             dropArea: context.dropArea
         )
-        applyInsertion(planned, for: id, monitor: destination.monitor, arrival: arrival)
+        applyInsertion(planned ?? fallback, for: id, monitor: destination.monitor, arrival: arrival)
     }
 
     package static func insertionDestination(

@@ -948,12 +948,8 @@ WmSelfTests	WmSelfTests	suite	func	Footprint.now	public static func now() -> UIn
 WmSelfTests	WmSelfTests	suite	type	KernelSnapshot	public struct KernelSnapshot
 WmSelfTests	WmSelfTests	suite	type	ManualLaneClock	public final class ManualLaneClock
 WmSelfTests	WmSelfTests	suite	func	ManualLaneClock.advance	public func advance(by seconds: TimeInterval)
-WmSelfTests	WmSelfTests	suite	var	ManualLaneClock.armed	public var armed: Int
-WmSelfTests	WmSelfTests	suite	func	ManualLaneClock.fireAll	public func fireAll()
 WmSelfTests	WmSelfTests	suite	func	ManualLaneClock.fireNext	@discardableResult public func fireNext() -> Bool
-WmSelfTests	WmSelfTests	suite	var	ManualLaneClock.firedDelays	public var firedDelays: [TimeInterval]
 WmSelfTests	WmSelfTests	suite	init	ManualLaneClock.init	public init()
-WmSelfTests	WmSelfTests	suite	var	ManualLaneClock.now	public var now: TimeInterval
 WmSelfTests	WmSelfTests	suite	type	OverviewKernelFixture	public final class OverviewKernelFixture
 WmSelfTests	WmSelfTests	suite	func	OverviewKernelFixture.activeWorkspaceID	public func activeWorkspaceID() -> Int
 WmSelfTests	WmSelfTests	suite	func	OverviewKernelFixture.captureFrameArrives	public func captureFrameArrives(_ id: WindowId)
@@ -1139,7 +1135,9 @@ WmSelfTests	WmSelfTests	suite	func	SelfTest.record	public static func record(win
 WmSelfTests	WmSelfTests	suite	func	SelfTest.restore	public static func restore(_ state: WorkspaceState, to workspace: Workspace)
 WmSelfTests	WmSelfTests	suite	func	SelfTest.retireFocusLane	public static func retireFocusLane(for pid: pid_t)
 WmSelfTests	WmSelfTests	suite	func	SelfTest.run	public static func run(pluginSuites: [SelfTestSuite] = []) -> Int
+WmSelfTests	WmSelfTests	suite	func	SelfTest.settle	public static func settle(_ clock: ManualLaneClock, pids: [pid_t])
 WmSelfTests	WmSelfTests	suite	func	SelfTest.stack	public static func stack(_ window: WindowId, inColumn index: Int, of workspace: Workspace)
+WmSelfTests	WmSelfTests	suite	func	SelfTest.step	@discardableResult public static func step(_ clock: ManualLaneClock, pids: [pid_t]) -> Bool
 WmSelfTests	WmSelfTests	suite	func	SelfTest.tile	public static func tile(_ windows: [WindowId], in workspace: Workspace, policy: LayoutPolicy)
 WmSelfTests	WmSelfTests	suite	func	SelfTest.update	public static func update(_ record: WindowRecord, frame: Box? = nil, offScreen: Bool? = nil, tilingMode: TilingMode? = nil, title: String? = nil)
 WmSelfTests	WmSelfTests	suite	func	SelfTest.update	public static func update(_ record: WindowRecord, space: Int?)

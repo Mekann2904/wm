@@ -606,7 +606,7 @@ WmCore	Model	plugin	type	WindowList	public enum WindowList
 WmCore	Model	plugin	func	WindowList.parse	public static func parse(_ raw: CFArray) -> [CGWindowSnapshot]
 WmCore	Model	plugin	type	WindowRecord	public final class WindowRecord
 WmCore	Model	plugin	let	WindowRecord.classification	public let classification: WindowClass
-WmCore	Model	plugin	let	WindowRecord.createdAt	public let createdAt: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()
+WmCore	Model	plugin	let	WindowRecord.createdAt	public let createdAt: CFAbsoluteTime
 WmCore	Model	plugin	var	WindowRecord.frame	public package(set) var frame: Box
 WmCore	Model	plugin	var	WindowRecord.frameObservedAt	public package(set) var frameObservedAt: CFAbsoluteTime
 WmCore	Model	plugin	var	WindowRecord.isFloating	public var isFloating: Bool
@@ -1127,7 +1127,7 @@ WmSelfTests	WmSelfTests	suite	func	SelfTest.drain	public static func drain(pids:
 WmSelfTests	WmSelfTests	suite	func	SelfTest.drainMainQueue	public static func drainMainQueue()
 WmSelfTests	WmSelfTests	suite	let	SelfTest.fixtureWindowList	public static let fixtureWindowList: (Set<WindowId>) -> [CGWindowSnapshot]? =
 WmSelfTests	WmSelfTests	suite	func	SelfTest.isolatedDisplay	public static func isolatedDisplay(_ id: MonitorId, x: Double) -> MonitorInfo
-WmSelfTests	WmSelfTests	suite	func	SelfTest.isolatedRecord	public static func isolatedRecord(_ id: WindowId, on monitor: MonitorInfo, space: Int, classification: WindowClass = .tiled, pid: pid_t = 993_001) -> WindowRecord
+WmSelfTests	WmSelfTests	suite	func	SelfTest.isolatedRecord	public static func isolatedRecord(_ id: WindowId, on monitor: MonitorInfo, space: Int, classification: WindowClass = .tiled, pid: pid_t = 993_001, createdAt: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()) -> WindowRecord
 WmSelfTests	WmSelfTests	suite	let	SelfTest.liveWindowServerFrames	public static let liveWindowServerFrames: (Set<WindowId>) -> [WindowId: Box] = AXKernel.windowServerFrames
 WmSelfTests	WmSelfTests	suite	func	SelfTest.near	public func near(_ left: Double, _ right: Double) -> Bool
 WmSelfTests	WmSelfTests	suite	func	SelfTest.popupBlockedBench	public static func popupBlockedBench(iterations: Int) -> (queries: Int, microsPerEvent: Double)

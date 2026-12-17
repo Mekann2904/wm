@@ -11,10 +11,12 @@ extension SelfTest {
     }
 
     public static func isolatedRecord(_ id: WindowId, on monitor: MonitorInfo, space: Int,
-                               classification: WindowClass = .tiled, pid: pid_t = 993_001) -> WindowRecord {
+                               classification: WindowClass = .tiled, pid: pid_t = 993_001,
+                               createdAt: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()) -> WindowRecord {
         let record = WindowRecord(windowID: id, pid: pid,
                                   ownerName: "Display fixture", title: "", classification: classification,
-                                  frame: Box(x: monitor.frame.x + 100, y: 100, width: 400, height: 400))
+                                  frame: Box(x: monitor.frame.x + 100, y: 100, width: 400, height: 400),
+                                  createdAt: createdAt)
         record.spaceID = space
         record.offScreen = true
         return record

@@ -540,4 +540,25 @@ extension SelfTest {
         Self.drainMainQueue()
         check(scans.value == 4, "the engine still reconciles after a discarded scan")
     }
+
+    mutating func aWindowTheFrontmostApplicationOpensTakesTheFocusFromTheWindowFocusedBefore() {
+        let a = Self.isolatedDisplay(977, x: 977_000)
+        let engine = Self.engineFixture(monitors: [a])
+        let first = Self.isolatedRecord(977_001, on: a, space: 0)
+        first.offScreen = false
+        engine.catalog.register(first)
+        let workspace = engine.store.activeWorkspace(for: a.id)!
+        workspace.state = WorkspaceState(columns: [[first.windowID]], focused: first.windowID)
+        engine.focusedWindowID = first.windowID
+        let platform = SelfTest.scriptedPlatform(of: engine)
+        platform.frontmost = { first.pid }
+        let created = WindowId(977_002)
+        platform.focusedWindow = { $0.windowID == created ? created : nil }
+        Self.open(created, from: first, at: Box(x: a.frame.x + 100, y: 100, width: 400, height: 300), in: engine)
+        platform.lane.sync {}
+        Self.drainMainQueue()
+        check(engine.focusedWindowID == created && workspace.state.focused == created,
+              "a window the frontmost application reports as its focused one takes the model's focus from the window focused before (focus \(String(describing: engine.focusedWindowID)), before \(first.windowID), opened \(created))")
+        engine.focusController.cancelPendingFocus()
+    }
 }

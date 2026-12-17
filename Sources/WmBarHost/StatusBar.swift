@@ -202,13 +202,15 @@ package final class BarController {
             centerFrames: centerScreenFrames,
             popupFrame: popup?.frame
         )
-        Self.forwardPresses(
-            leftEdge: outcome.leftEdge,
-            rightEdge: outcome.rightEdge,
-            at: point,
-            panels: pressPlacementsOnScreen(),
-            popupFrame: popup?.frame
-        )
+        if outcome.leftEdge || outcome.rightEdge {
+            Self.forwardPresses(
+                leftEdge: outcome.leftEdge,
+                rightEdge: outcome.rightEdge,
+                at: point,
+                panels: pressPlacementsOnScreen(),
+                popupFrame: popup?.frame
+            )
+        }
         if outcome.close {
             closePopup()
         }

@@ -80,7 +80,14 @@ final class MaximizePins: LayoutOverride {
         var record = entry.record
         record.workspace = to.id
         entries[ObjectIdentifier(to)] = Entry(workspace: to, record: record)
+        replaceRestored(with: record)
         persist()
+    }
+
+    /// A record written for a workspace replaces the one a launch restored for it, so the old
+    /// pin cannot resurface when the new one ends.
+    private func replaceRestored(with record: Record) {
+        restored.removeAll { $0.display == record.display && $0.space == record.space && $0.workspace == record.workspace }
     }
 
     /// Writes the live records and those of the Spaces not visited since launch; a record joins
@@ -97,6 +104,7 @@ final class MaximizePins: LayoutOverride {
         let record = Record(display: monitor.displayIdentity, space: host?.spaceID(for: monitor.id),
                             workspace: workspace.id, window: window)
         entries[key] = Entry(workspace: workspace, record: record)
+        replaceRestored(with: record)
         persist()
         host?.relayout(monitor: monitor.id)
         return true

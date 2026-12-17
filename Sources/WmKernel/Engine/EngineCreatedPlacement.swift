@@ -11,8 +11,12 @@ extension Engine {
             return userPlacementTarget(for: record, to: monitor)
         }
         guard let observed = admissionTarget(for: record) else { return nil }
-        let target = pointerLocation().flatMap { store.monitor(at: $0, inFrame: true) }
-            .flatMap { userPlacementTarget(for: record, to: $0) } ?? observed
+        let besideItsApp = !record.isTiled && catalog.records.values.contains {
+            $0.pid == record.pid && assignment(of: $0.windowID)?.monitor == observed.monitor.id
+        }
+        let target = besideItsApp ? observed
+            : pointerLocation().flatMap { store.monitor(at: $0, inFrame: true) }
+                .flatMap { userPlacementTarget(for: record, to: $0) } ?? observed
         deferred.createdPlacements[record.windowID] = target.epoch
         return target
     }

@@ -427,7 +427,22 @@ package final class WindowObserver: WindowWatch {
         }
     }
 
+    /// The observed applications that are no longer running, the daemon's own aside. NSWorkspace
+    /// tells nothing of agent-policy applications, so without this their observer, lane and
+    /// bookkeeping would stay for the daemon's life (v-discovery-report.md, U5).
+    package static func deadObservedApplications(observed: Set<pid_t>, running: Set<pid_t>) -> Set<pid_t> {
+        observed.subtracting(running).subtracting([getpid()])
+    }
+
+    private func forgetDeadApplications() {
+        let running = Set(NSWorkspace.shared.runningApplications.map(\.processIdentifier))
+        for pid in Self.deadObservedApplications(observed: Set(observers.keys), running: running) {
+            forgetApp(pid: pid)
+        }
+    }
+
     package func observeApplication(_ pid: pid_t, windowIDs: [WindowId]) {
+        forgetDeadApplications()
         guard !windowIDs.isEmpty else { return }
         ensureAppObserved(pid: pid, appElement: WindowElements.applicationElement(pid: pid))
         guard let observer = observers[pid] else { return }

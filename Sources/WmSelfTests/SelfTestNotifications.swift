@@ -42,6 +42,14 @@ extension SelfTest {
         }
     }
 
+    mutating func observersOfApplicationsNoLongerRunningAreForgotten() {
+        let mine = getpid()
+        check(
+            WindowObserver.deadObservedApplications(observed: [1, 2, mine, 400_001], running: [2, mine, 3]) == [1, 400_001],
+            "an observed application that is no longer running is forgotten, a running or the daemon's own is kept"
+        )
+    }
+
     mutating func windowNotificationMapping() {
         let id = WindowId(901)
         func event(_ name: String, echo: Bool = false) -> String {

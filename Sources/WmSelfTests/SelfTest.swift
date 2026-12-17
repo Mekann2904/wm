@@ -75,6 +75,7 @@ public struct SelfTest {
         test.overviewInverseMapping()
         test.themeWidgetControlMirrorClassification()
         test.unmanagedWineOwnerRule()
+        test.observersOfApplicationsNoLongerRunningAreForgotten()
         test.windowNotificationMapping()
         test.titleChangeWithUnreadableElement()
         test.titleBurstCoalescesToOneReadPerLanding()

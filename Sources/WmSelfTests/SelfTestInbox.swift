@@ -354,4 +354,39 @@ extension SelfTest {
             "a Space change the machine confirms twice commits through the kernel's own rule"
         )
     }
+
+    mutating func aFocusReportForAWindowTheKernelHoldsNoRecordOfAsksItsApplication() {
+        let monitor = Self.isolatedDisplay(979_901, x: 979_000)
+        let engine = Self.engineFixture(monitors: [monitor])
+        let first = Self.isolatedRecord(979_801, on: monitor, space: 0)
+        first.offScreen = false
+        engine.catalog.register(first)
+        let workspace = engine.store.activeWorkspace(for: monitor.id)!
+        workspace.state = WorkspaceState(columns: [[first.windowID]], focused: first.windowID)
+        engine.focusedWindowID = first.windowID
+        let missed = Self.record(
+            windowID: 979_802, pid: 993_889, ownerName: "Missed fixture", title: "missed",
+            classification: .tiled, frame: Box(x: monitor.frame.x + 100, y: 100, width: 400, height: 300))
+        let platform = SelfTest.scriptedPlatform(of: engine)
+        platform.frontmost = { missed.pid }
+        platform.focusedWindow = { _ in missed.windowID }
+        platform.info = { id in
+            id == missed.windowID
+                ? CGWindowSnapshot(id: id, pid: missed.pid, layer: 0, ownerName: missed.ownerName,
+                                   bounds: missed.frame, onScreen: true) : nil
+        }
+        platform.launchedWindows = { pid in
+            LaunchScanResult(
+                drafts: pid == missed.pid ? [Self.draft(
+                    windowID: missed.windowID, pid: missed.pid, ownerName: missed.ownerName, title: nil,
+                    classification: .tiled, frame: missed.frame)] : [],
+                needsAnotherProbe: false)
+        }
+        engine.tell(.focused(missed.windowID))
+        platform.lane.sync {}
+        Self.drainMainQueue()
+        check(engine.catalog.records[missed.windowID] != nil && engine.focusedWindowID == missed.windowID,
+              "a focus report for a window the kernel holds no record of asks its application for the window and keeps the report (record \(engine.catalog.records[missed.windowID] != nil), focus \(String(describing: engine.focusedWindowID)))")
+        engine.focusController.cancelPendingFocus()
+    }
 }

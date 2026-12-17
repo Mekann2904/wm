@@ -198,14 +198,15 @@ extension Engine {
         if workspace.state.columns.count > columnsBefore,
             let position = findWindow(id, in: workspace.state)
         {
+            let geometry = layoutGeometry(workspace.state, monitor: monitor)
+            let opensThePage = geometry.boxes[id].map { $0.x <= workspace.state.viewport } ?? false
             let page = Model.pageForColumn(
                 workspace.state,
                 policy: modelPolicy(on: monitor.id),
                 column: position.column,
-                direction: 1
+                direction: opensThePage ? -1 : 1
             )
             if let pageTarget = selectPage(page, workspace: workspace, monitor: monitor) {
-                let geometry = layoutGeometry(workspace.state, monitor: monitor)
                 workspace.state.viewport = Model.clampViewport(
                     pageTarget,
                     geometry.contentWidth,

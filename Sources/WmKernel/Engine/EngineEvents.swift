@@ -240,7 +240,6 @@ extension Engine: KernelInbox {
             platform.focusedWindow(of: record) { [weak self] focused in
                 guard focused == adoptedWindowID else { return }
                 guard let self, self.isCurrent(epoch),
-                    self.focusedWindowID == nil || self.focusedWindowID == adoptedWindowID,
                     let live = self.catalog.records[adoptedWindowID],
                     self.belongsToActiveSpace(live),
                     !self.hasActiveTransition(on: epoch.monitor)

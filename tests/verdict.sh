@@ -116,17 +116,46 @@ else
   fi
 fi
 
-# The flake's checks, one build each, without NIX_PATH: no <nixpkgs> of a channel can be reached.
+# The flake's checks in one build, without NIX_PATH: no <nixpkgs> of a channel can be reached. Nix
+# builds what the checks share where it is first needed, and --keep-going lets a check that does
+# not depend on a failed one finish (measured 2026-12-17: in one nix build, four cells ran their
+# buildPhase at once, 5 min 35 s each; one build a step ran them one after another). After a failed
+# build each check is read in the store, so the verdict still says which built and which did not.
 names=$(cd "$wt" && env -u NIX_PATH nix eval --json ".#checks.$system" --apply builtins.attrNames 2>/dev/null | tr -d '[]"' | tr ',' ' ')
 [ -n "$names" ] || { echo "verdict: REFUSED, the flake declares no checks for $system" >&2; exit 2; }
+installables=( )
+for name in $names; do
+  [ -z "$(class_of "$name")" ] || installables+=( ".#checks.$system.$name" )
+done
+code=0
+if [ ${#installables[@]} -gt 0 ]; then
+  out=$(cd "$wt" && env -u NIX_PATH nix build "${installables[@]}" --no-link --no-write-lock-file --keep-going 2>&1); code=$?
+fi
+states='{}'
+if [ $code != 0 ]; then
+  printf '%s\n' "$out" > "$tmp/nix-build.log"
+  states=$(cd "$wt" && env -u NIX_PATH nix eval --json ".#checks.$system" \
+    --apply 'checks: builtins.mapAttrs (_: check: { out = check.outPath; drv = check.drvPath; }) checks' 2>/dev/null || echo '{}')
+fi
+store_path() {  # NAME FIELD: where a check's output or derivation is, from the flake's evaluation
+  printf '%s' "$states" | python3 -c 'import json, sys; print(json.load(sys.stdin).get(sys.argv[1], {}).get(sys.argv[2], ""))' "$1" "$2"
+}
 for name in $names; do
   classes=$(class_of "$name")
   if [ -z "$classes" ]; then
     echo "[-] FAIL flake $name: tests/verdict.sh names no class for this check; a check is not judged until it has one"
     failed=$((failed + 1))
-    continue
+  elif [ $code = 0 ]; then
+    echo "[$classes] PASS flake $name: built with every check of the flake in one nix build"
+    count $classes
+  elif [ -e "$(store_path "$name" out)" ]; then
+    echo "[$classes] PASS flake $name: built while another check did not; its output is $(store_path "$name" out)"
+    count $classes
+  else
+    why=$(grep -F "$(store_path "$name" drv)" "$tmp/nix-build.log" | grep -m1 'error:' | cut -c1-300)
+    echo "[$classes] FAIL flake $name (exit $code): ${why:-$(printf '%s' "$out" | tail -3 | cut -c1-400 | tr '\n' ' ')}"
+    failed=$((failed + 1))
   fi
-  step "$classes" "flake $name" env -u NIX_PATH nix build ".#checks.$system.$name" --no-link --no-write-lock-file
 done
 out=$(cd "$wt" && env -u NIX_PATH nix flake check --no-write-lock-file 2>&1); code=$?
 if [ $code = 0 ]; then

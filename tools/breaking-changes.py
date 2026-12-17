@@ -23,6 +23,7 @@ Exit status is 0 when every pointer holds and the document holds the sheet.
 from __future__ import annotations
 
 import argparse
+import functools
 import os
 import re
 import subprocess
@@ -47,6 +48,7 @@ END = "<!-- breaking-changes: end -->"
 POINTER = re.compile(r"^(?:([0-9a-f]{7,40}):(\S+?)(?::([\d,-]+))?|(HEAD )?([A-Za-z0-9_./-]+?)(?::([\d,-]+))?)$")
 
 
+@functools.lru_cache(maxsize=None)
 def git(root, *arguments):
     return subprocess.run(["git", *arguments], cwd=root, capture_output=True, text=True, errors="replace")
 
@@ -157,6 +159,7 @@ def document_problems(document, rendered):
 
 
 def run(root=ROOT, pin=PIN, write=False, report=print):
+    git.cache_clear()
     rows = sheet(read(root, SHEET))
     if rows is None or (rows and isinstance(rows[0], str)):
         problems = rows or ["%s has no header 'area old new since evidence'" % SHEET]

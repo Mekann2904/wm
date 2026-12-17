@@ -25,6 +25,7 @@ extension Feature: PluginSelfTests {
         { test in dragGestureRules(&test) },
         { test in presenterRules(&test) },
         { test in presentedMonitorRules(&test) },
+        { test in presentingDisplayRules(&test) },
     ]
 
     public static let benches: [PluginBench] = [
@@ -530,6 +531,34 @@ private func presentedMonitorRules(_ test: inout SelfTest) {
         OverviewCoordinator.presentedMonitor(trigger: 999, available: [a.id, b.id]) == a.id,
         "a detached trigger monitor falls back instead of vanishing"
     )
+}
+
+/// The display the overview covers is the one the kernel holds as presenting. The trigger is read
+/// once; a pointer that crossed a display's edge between two reads must not split them.
+private func presentingDisplayRules(_ test: inout SelfTest) {
+    let a = display(960, x: 0)
+    let b = display(961, x: 1000)
+    let left = Point(x: 150, y: 400)
+    let right = Point(x: 750, y: 400)
+    let away = Point(x: 1500, y: 400)
+    let kernel = OverviewKernelFixture(
+        displays: [(a, [[991_781], [991_782]]), (b, [[991_783]])], pointer: left)
+    kernel.publishLayouts()
+    guard let (feature, c) = overviewOn(kernel, &test) else { return }
+    test.check(kernel.click(at: left) == 991_781 && kernel.click(at: away) == 991_783,
+               "fixture: a click focuses the window under it on either display")
+    kernel.pointerReads(away, left)
+    c.open()
+    test.check(c.openMonitorID == b.id, "fixture: the overview presents on the display the first read named")
+    test.check(kernel.click(at: away) == nil, "the presenting display takes no focus by click")
+    let uncovered = kernel.click(at: right)
+    test.check(
+        uncovered == 991_782,
+        "a display the overview does not cover takes focus by click while another one presents (got \(named(uncovered)))"
+    )
+    c.close()
+    test.check(kernel.click(at: left) == 991_781, "fixture: the closed overview leaves the click free")
+    withExtendedLifetime(feature) {}
 }
 
 /// The reveal gate: a card whose image was refused does not hold the overview back, and a

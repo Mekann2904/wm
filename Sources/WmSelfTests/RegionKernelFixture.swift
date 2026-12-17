@@ -23,16 +23,18 @@ public final class RegionKernelFixture {
         engine.focusController.cancelPendingFocus()
     }
 
-    /// A kernel on `monitors` under `config`; nothing in it waits for time to pass.
+    /// A kernel on `monitors` under `config`, its app lanes on `laneClock` when one is given;
+    /// nothing in it waits for time to pass.
     public convenience init(
         monitors: [MonitorInfo] = MonitorInfo.all(), config: Config = Config(),
         clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent,
         windowList: @escaping (Set<WindowId>) -> [CGWindowSnapshot]? = SelfTest.fixtureWindowList,
-        deadlines: RecordingDeadlines = RecordingDeadlines()
+        deadlines: RecordingDeadlines = RecordingDeadlines(),
+        laneClock: ManualLaneClock? = nil
     ) {
         self.init(
             monitors: monitors, config: config, clock: clock, windowList: windowList,
-            deadlines: deadlines, laneClock: .lane
+            deadlines: deadlines, laneClock: laneClock?.clock ?? .lane
         )
     }
 

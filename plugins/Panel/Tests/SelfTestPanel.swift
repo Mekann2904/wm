@@ -4001,7 +4001,7 @@ func panelWidthSurvivesDisplayLoss(_ test: inout SelfTest) {
 func deliveryPanelDestroyDropsGiveUp(_ test: inout SelfTest) {
     let monitor = panelSuiteDisplay(913, x: 109_000)
     let laneClock = ManualLaneClock()
-    let fixture = RegionKernelFixture(monitors: [monitor], config: Config(), laneClock: laneClock.clock)
+    let fixture = RegionKernelFixture(monitors: [monitor], config: Config(), laneClock: laneClock)
     let controller = panel(fixture)
     fixture.activeSpaceID = 7
     fixture.spaceOfDisplay = [monitor.id: 7]
@@ -4032,7 +4032,7 @@ func deliveryPanelDestroyDropsGiveUp(_ test: inout SelfTest) {
 func deliveryRebuiltPanelWindowDropsGiveUp(_ test: inout SelfTest) {
     let monitor = panelSuiteDisplay(914, x: 110_000)
     let laneClock = ManualLaneClock()
-    let fixture = RegionKernelFixture(monitors: [monitor], config: Config(), laneClock: laneClock.clock)
+    let fixture = RegionKernelFixture(monitors: [monitor], config: Config(), laneClock: laneClock)
     let controller = panel(fixture)
     fixture.activeSpaceID = 7
     fixture.spaceOfDisplay = [monitor.id: 7]

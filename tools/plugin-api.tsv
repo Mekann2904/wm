@@ -1036,7 +1036,7 @@ WmSelfTests	WmSelfTests	suite	var	RegionKernelFixture.hasActiveDrags	public var 
 WmSelfTests	WmSelfTests	suite	var	RegionKernelFixture.heldRegionWindows	public var heldRegionWindows: Set<WindowId>
 WmSelfTests	WmSelfTests	suite	func	RegionKernelFixture.holdTransition	public func holdTransition(_ windows: [WindowId], on monitor: MonitorId)
 WmSelfTests	WmSelfTests	suite	let	RegionKernelFixture.host	public let host: any PluginHost
-WmSelfTests	WmSelfTests	suite	init	RegionKernelFixture.init	public convenience init(monitors: [MonitorInfo] = MonitorInfo.all(), config: Config = Config(), clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent, windowList: @escaping (Set<WindowId>) -> [CGWindowSnapshot]? = SelfTest.fixtureWindowList, deadlines: RecordingDeadlines = RecordingDeadlines())
+WmSelfTests	WmSelfTests	suite	init	RegionKernelFixture.init	public convenience init(monitors: [MonitorInfo] = MonitorInfo.all(), config: Config = Config(), clock: @escaping () -> CFAbsoluteTime = CFAbsoluteTimeGetCurrent, windowList: @escaping (Set<WindowId>) -> [CGWindowSnapshot]? = SelfTest.fixtureWindowList, deadlines: RecordingDeadlines = RecordingDeadlines(), laneClock: ManualLaneClock? = nil)
 WmSelfTests	WmSelfTests	suite	func	RegionKernelFixture.installScriptedTransitions	public func installScriptedTransitions()
 WmSelfTests	WmSelfTests	suite	func	RegionKernelFixture.isOwned	public func isOwned(_ window: WindowId) -> Bool
 WmSelfTests	WmSelfTests	suite	func	RegionKernelFixture.isParked	public func isParked(_ window: WindowId) -> Bool

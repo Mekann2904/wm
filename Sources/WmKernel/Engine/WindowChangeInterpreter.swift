@@ -134,7 +134,7 @@ package final class WindowChangeInterpreter {
         guard let record = engine.catalog.records[id], engine.belongsToActiveSpace(record) else { return }
         guard !engine.slideInFlight else { return }
         let previousFrame = record.frame
-        if let info = engine.platform.windowServerInfo(id), let bounds = info.bounds {
+        if let info = engine.platform.windowServerInfo(id, caller: #function), let bounds = info.bounds {
             record.frame = bounds
             record.frameObservedAt = CFAbsoluteTimeGetCurrent()
         }

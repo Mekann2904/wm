@@ -112,8 +112,9 @@ package protocol PlatformPort: AnyObject {
     func onScreenWindowList() -> [CGWindowSnapshot]?
     /// The on-screen surfaces front to back, for focus by pointer position.
     func onScreenSurfacesFrontToBack() -> [ScreenSurface]
-    /// What the server says of one window; nil when it lists none.
-    func windowServerInfo(_ id: WindowId) -> CGWindowSnapshot?
+    /// What the server says of one window; nil when it lists none. The caller's name rides along
+    /// to the trace, so a slow read is attributed to the site that made it.
+    func windowServerInfo(_ id: WindowId, caller: String) -> CGWindowSnapshot?
     /// The frames the server lists for `ids`.
     func windowServerFrames(_ ids: Set<WindowId>) -> [WindowId: Box]
     func windowCornerRadius(_ id: WindowId) -> Double?
@@ -140,3 +141,7 @@ package protocol PlatformPort: AnyObject {
     func focusedWindowID(ofApplication pid: pid_t) -> WindowId?
 }
 
+
+extension PlatformPort {
+    func windowServerInfo(_ id: WindowId) -> CGWindowSnapshot? { windowServerInfo(id, caller: "windowServerInfo") }
+}

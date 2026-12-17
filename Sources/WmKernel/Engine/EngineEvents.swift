@@ -387,7 +387,7 @@ extension Engine: KernelInbox {
 
     package func windowDestroyedNow(_ id: WindowId) {
         defer { commit(at: .event) }
-        if platform.windowServerInfo(id) != nil {
+        if platform.windowServerInfo(id, caller: #function) != nil {
             return
         }
         lastExternalActivityAt = CFAbsoluteTimeGetCurrent()

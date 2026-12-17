@@ -324,7 +324,7 @@ extension Engine {
             var gone = Set<WindowId>()
             for (id, location) in locations
             where !suspendedDisplays.contains(location.monitor)
-                && (catalog.isRecycled(id) || (!known.contains(id) && platform.windowServerInfo(id) == nil)) {
+                && (catalog.isRecycled(id) || (!known.contains(id) && platform.windowServerInfo(id, caller: #function) == nil)) {
                 gone.insert(id)
                 touchedMonitors.insert(location.monitor)
             }

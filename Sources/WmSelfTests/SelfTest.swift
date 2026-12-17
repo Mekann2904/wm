@@ -426,6 +426,7 @@ public struct SelfTest {
         test.aWindowTheFrontmostApplicationOpensTakesTheFocusFromTheWindowFocusedBefore()
         test.aWindowTheReconcileFindsIsShownAndFocused()
         test.aWindowOpenedWhileAPinHoldsTheWorkspaceIsNotHidden()
+        test.aWindowDroppedBetweenTheColumnsOfAFullPageGoesBetweenThem()
         test.deferredAdoptionRespectsSpaceMembership()
         test.settledSlidePrewarmsAdjacentWorkspaces()
         test.coverLandsBeforePublicationRules()

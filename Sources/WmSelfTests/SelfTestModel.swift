@@ -976,4 +976,18 @@ extension SelfTest {
         check(near(heightConstrained.width, 250), "height-constrained card scales x")
         check(near(heightConstrained.height, 200), "height-constrained card scales y")
     }
+
+    mutating func aWindowDroppedBetweenTheColumnsOfAFullPageGoesBetweenThem() {
+        let policy = LayoutPolicy(visibleColumns: 2)
+        var state = WorkspaceState(
+            columns: [[1], [2]],
+            pageGroups: [PageGroup(id: 1, firstColumn: 0, columnShares: [0.7, 0.3], rowShares: [[1], [1]])],
+            nextGroupId: 2)
+        Model.insert(
+            &state, 3,
+            Insertion(column: 1, slot: 0, vertical: false, group: 1, referenceColumn: 0),
+            policy: policy)
+        check(state.columns == [[1], [3], [2]],
+              "a horizontal insert between the two columns of a page that shows all its columns goes between them (columns \(state.columns), shares \(state.pageGroups.first?.columnShares ?? []))")
+    }
 }

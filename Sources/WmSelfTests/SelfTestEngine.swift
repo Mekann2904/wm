@@ -1500,7 +1500,7 @@ extension SelfTest {
         }
         func land() {
             SelfTest.scriptedPlatform(of: engine).lane.sync {}
-            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            Self.drainMainQueue()
         }
         func noAnswer(_ record: WindowRecord, _ what: String) {
             check(!record.offScreen && record.writeFailures == FrameApplier.FailurePolicy.consecutiveFailureLimit,
@@ -1588,10 +1588,8 @@ extension SelfTest {
         }
 
         func demoted(_ record: WindowRecord) -> Bool {
-            let deadline = Date().addingTimeInterval(1)
-            while Date() < deadline, engine.tiledAssignment(of: record.windowID) != nil {
-                RunLoop.main.run(until: Date().addingTimeInterval(0.005))
-            }
+            Self.scriptedPlatform(of: engine).lane.sync {}
+            Self.drainMainQueue()
             return engine.tiledAssignment(of: record.windowID) == nil
         }
 

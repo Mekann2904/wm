@@ -1,7 +1,6 @@
 file	waits	what it waits for
 Sources/WmSelfTests/BenchKernel.swift	1	a bench kernel's settle before it samples
 Sources/WmSelfTests/SelfTest.swift	1	pumpRunLoop: the run loop in 5 ms steps to a deadline, the drain every core suite uses
-Sources/WmSelfTests/SelfTestEngine.swift	3	the run loop advanced between the steps of a scenario, and one deadline
 Sources/WmSelfTests/SelfTestFaultsEngine.swift	1	the run loop advanced between the steps of a scenario
 Sources/WmSelfTests/SelfTestGrid.swift	1	the run loop advanced between the steps of a scenario
 Sources/WmSelfTests/SelfTestLatency.swift	2	a retry poll's 1 ms sleep and a zero-delay asyncAfter on a retired lane

@@ -1363,13 +1363,17 @@ enum BenchSlideContent {
 /// screenshot of the display open the connections to the capture service, as the daemon's are open;
 /// what is timed is what one slide costs on top. One sample a process;
 /// tools/probes/v-plugins2/slide-ask.sh takes a median.
+final class SlideAskResult {
+    var status: Int32 = 1
+}
+
 enum BenchSlideAsk {
     static func run(_ arguments: [String]) -> Int32 {
         guard CGPreflightScreenCaptureAccess(), let monitor = MonitorInfo.all().first else {
             print("slide-ask: no display, or no screen recording grant")
             return 1
         }
-        var status: Int32 = 1
+        let result = SlideAskResult()
         let done = DispatchSemaphore(value: 0)
         Task(priority: .userInitiated) {
             guard let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true),
@@ -1398,10 +1402,10 @@ enum BenchSlideAsk {
                     format: "slide-ask display-capture=%.1fms snapshots=%.1fms total=%.1fms snapshots=%d",
                     (displayAt - started) * 1000, (ended - displayAt) * 1000, (ended - started) * 1000, snapshots.count
                 ))
-            status = snapshots.isEmpty ? 1 : 0
+            result.status = snapshots.isEmpty ? 1 : 0
             done.signal()
         }
         done.wait()
-        return status
+        return result.status
     }
 }

@@ -232,7 +232,7 @@ stdenv.mkDerivation (finalAttrs: {
       -framework IOKit \
       -o wm
     swiftc -O -package-name wm -module-name WmDiagnostics ''${in_tree[@]} -I modules/plugins \
-      tests/DiagnosticsMain.swift tests/Bench.swift tests/BenchScan.swift tests/BenchCapture.swift tests/InstalledPluginSuites.swift \
+      tests/DiagnosticsMain.swift tests/Bench.swift tests/BenchScan.swift tests/BenchCapture.swift tests/BenchSync.swift tests/InstalledPluginSuites.swift \
       ''${product_objects[@]} ''${kit_objects[@]} ''${used[@]} ''${plugin_objects[@]} ''${suite_objects[@]} \
       -framework Cocoa \
       -framework CoreVideo \

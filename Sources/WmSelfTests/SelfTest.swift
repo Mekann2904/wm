@@ -426,6 +426,8 @@ public struct SelfTest {
         test.createdAndFloatingWindowsRespectDisplaySpaces()
         test.aWindowOpenedWhileThePointerIsInTheMenuBarTakesTheColumnBesideTheFocusedOne()
         test.aDialogItsParentOpensOnItsOwnDisplayStaysBesideItsParent()
+        test.aFocusReportForAWindowTheKernelHoldsNoRecordOfAsksItsApplication()
+        test.anApplicationWithoutRecordsThatTakesFocusGetsALaunchProbe()
         test.aColumnInsertedAtTheLeftOfTheShownOnesShowsWithTheShownOnes()
         test.aWindowTheFrontmostApplicationOpensTakesTheFocusFromTheWindowFocusedBefore()
         test.deferredAdoptionRespectsSpaceMembership()

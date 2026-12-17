@@ -351,6 +351,7 @@ public struct SelfTest {
         test.ghostFloatingCleanup()
         test.scanRemovalDisposesPerWindowState()
         test.scanRemovalDisposesRecycledCGWindowID()
+        test.destroyedEventForAReusedIDForgetsTheOldRecord()
         test.scanRemovalKeepsRecordsWithAnUnreadablePID()
         test.scanRemovalKeepsARecordRegisteredDuringTheRead()
         test.scanRemovalKeepsAKnownIDRecreatedDuringTheRead()

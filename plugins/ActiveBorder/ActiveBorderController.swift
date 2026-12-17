@@ -57,7 +57,13 @@ final class ActiveBorderController {
         ticker.setHandler { [weak self] in
             self?.tick()
         }
+        ticker.displayID = { [weak self] in self?.ringDisplayID() }
         ticker.start()
+    }
+
+    /// The display the ring's panel is on, else the main screen's.
+    private func ringDisplayID() -> MonitorId? {
+        panel.flatMap(\.screen).flatMap(tickerDisplayID(of:)) ?? NSScreen.main.flatMap(tickerDisplayID(of:))
     }
 
     func wake() {
@@ -189,6 +195,7 @@ final class ActiveBorderController {
     }
 
     private func tick() {
+        ticker.start()
         let snapshot = observations.snapshot
         let previous = lastSnapshot
         if ticker.isPaused {
@@ -580,10 +587,21 @@ final class ActiveBorderTicker {
         start()
     }
 
+    /// Starts the ticks, or moves a running ticker's display link to the display it is now told: a
+    /// link keeps time with the screen it was made from.
     func start() {
-        guard link == nil, timer == nil, !isPaused else { return }
-        boundDisplayID = displayID()
-        if let screen = NSScreen.main {
+        guard !isPaused else { return }
+        let wanted = displayID()
+        if link != nil || timer != nil {
+            guard wanted != boundDisplayID else { return }
+            link?.invalidate()
+            link = nil
+            timer?.invalidate()
+            timer = nil
+        }
+        boundDisplayID = wanted
+        let screen = wanted.flatMap { id in NSScreen.screens.first { tickerDisplayID(of: $0) == id } } ?? NSScreen.main
+        if let screen {
             let link = screen.displayLink(target: target, selector: #selector(Target.fire))
             link.add(to: RunLoop.main, forMode: RunLoop.Mode.common)
             self.link = link

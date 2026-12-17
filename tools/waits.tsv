@@ -3,7 +3,6 @@ Sources/WmSelfTests/BenchKernel.swift	1	a bench kernel's settle before it sample
 Sources/WmSelfTests/SelfTest.swift	1	pumpRunLoop: the run loop in 5 ms steps to a deadline, the drain every core suite uses
 Sources/WmSelfTests/SelfTestLatency.swift	2	a retry poll's 1 ms sleep and a zero-delay asyncAfter on a retired lane
 Sources/WmSelfTests/SelfTestRetry.swift	1	the superseded give-up's park: its lane stops on the trace lock, which nothing observes
-Sources/WmSelfTests/SelfTestSpaceRouting.swift	1	the run loop advanced between the steps of a scenario
 plugins/ActiveBorder/Tests/BenchRing.swift	8	a bench: frames scheduled with asyncAfter; --self-test does not run it
 plugins/Overview/Tests/BenchOverview.swift	7	a bench: frames scheduled with asyncAfter; --self-test does not run it
 plugins/Panel/Tests/SelfTestPanel.swift	2	three deadlines for a panel to settle, two and three seconds

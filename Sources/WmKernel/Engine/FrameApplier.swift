@@ -558,7 +558,11 @@ package final class FrameApplier {
                 // A write whose transition ended, or whose window was forgotten, is verified by
                 // the write that follows it; re-arming it here woke the lane 20 times a second
                 // for as long as nothing did.
-                guard let item = latest[id], item.isLive else { continue }
+                guard let item = latest[id], item.isLive else {
+                    verifyAttempts[id] = nil
+                    settling[id] = nil
+                    continue
+                }
                 guard desired[id] == nil, pendingRetries[id] == nil else {
                     verifyAt[id] = now + InteractionLatencyPolicy.frameVerificationDelay
                     continue
@@ -581,6 +585,7 @@ package final class FrameApplier {
                 if FrameApplier.verificationMatch(target, frame) {
                     verifyAttempts[id] = nil
                     settling[id] = nil
+                    owner?.verified(id)
                 } else {
                     let settlingSince = settling[id]?.since ?? now
                     if FrameApplier.frameMoving(frame, settling[id]?.frame ?? item.observed),
@@ -853,6 +858,7 @@ package final class FrameApplier {
         pendingFrames.remove(id)
         lastWritten[id] = nil
         lastWrittenAt[id] = nil
+        lastWrittenByStream.remove(id)
         constraints[id] = nil
         cacheLock.unlock()
 
@@ -882,6 +888,7 @@ package final class FrameApplier {
             pendingFrames.remove(id)
             lastWritten[id] = nil
             lastWrittenAt[id] = nil
+            lastWrittenByStream.remove(id)
             constraints[id] = nil
         }
         cacheLock.unlock()
@@ -908,6 +915,13 @@ package final class FrameApplier {
         cacheLock.lock()
         defer { cacheLock.unlock() }
         return lastWrittenByStream.contains(id)
+    }
+
+    /// A read-back confirmed the window at its cached frame: a landing on it needs no new one.
+    private func verified(_ id: WindowId) {
+        cacheLock.lock()
+        lastWrittenByStream.remove(id)
+        cacheLock.unlock()
     }
 
     private func recordLastWritten(_ id: WindowId, _ box: Box, ticket: WriteTicket) {

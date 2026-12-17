@@ -419,6 +419,7 @@ public struct SelfTest {
         test.parkedWindowsKeepDisplaySpaceMembership()
         test.createdAndFloatingWindowsRespectDisplaySpaces()
         test.aWindowOpenedWithThePointerAtTheCentreOfAColumnTakesTheColumnBesideIt()
+        test.aWindowTheFocusedApplicationOpensStaysOnTheFocusedWindowsDisplay()
         test.deferredAdoptionRespectsSpaceMembership()
         test.settledSlidePrewarmsAdjacentWorkspaces()
         test.coverLandsBeforePublicationRules()

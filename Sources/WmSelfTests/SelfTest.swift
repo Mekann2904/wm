@@ -425,6 +425,7 @@ public struct SelfTest {
         test.aColumnInsertedAtTheLeftOfTheShownOnesShowsWithTheShownOnes()
         test.aWindowTheFrontmostApplicationOpensTakesTheFocusFromTheWindowFocusedBefore()
         test.aWindowTheReconcileFindsIsShownAndFocused()
+        test.aWindowOpenedWhileAPinHoldsTheWorkspaceIsNotHidden()
         test.deferredAdoptionRespectsSpaceMembership()
         test.settledSlidePrewarmsAdjacentWorkspaces()
         test.coverLandsBeforePublicationRules()

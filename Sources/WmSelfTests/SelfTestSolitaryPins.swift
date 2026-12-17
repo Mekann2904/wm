@@ -509,4 +509,46 @@ extension SelfTest {
             "the revealed page puts the selected window inside the viewport"
         )
     }
+
+    mutating func aWindowOpenedWhileAPinHoldsTheWorkspaceIsNotHidden() {
+        let pins: [(name: String, pin: LayoutPin)] = [
+            ("zen", LayoutPin(window: WindowId(979_001), solitary: true, releasedByPan: true)),
+            ("maximize", LayoutPin(window: WindowId(979_001), solitary: false, releasedByPan: false))
+        ]
+        for kind in pins {
+            let monitor = Self.isolatedDisplay(979, x: 979_000)
+            let held = WindowId(979_001)
+            let pointer = Point(x: monitor.frame.x + 500, y: 400)
+            let fixture = Self.creationFixture(monitors: [monitor], tiled: [held, WindowId(979_002)], pointer: pointer)
+            let engine = fixture.engine
+            let workspace = fixture.workspace
+            let provider = StaticLayoutPins(precedence: 1)
+            provider.fillsArea = true
+            engine.pins.add(provider)
+            provider.pin = kind.pin
+            workspace.state.focused = held
+            engine.focusedWindowID = held
+            engine.relayout(monitor: monitor, animated: false)
+            let platform = SelfTest.scriptedPlatform(of: engine)
+            platform.frontmost = { fixture.parent.pid }
+            platform.focusedWindow = { _ in WindowId(979_003) }
+            let opened = WindowId(979_003)
+            Self.open(opened, from: fixture.parent,
+                       at: Box(x: monitor.frame.x + 100, y: 100, width: 400, height: 300), in: engine)
+            platform.lane.sync {}
+            Self.drainMainQueue()
+            let frame = engine.lastApplied[opened]
+            let pin = engine.layoutPin(monitor: monitor.id, workspaceIndex: 0)
+            let parked = frame.map { engine.parker.isParked($0, monitors: engine.store.monitors) } ?? true
+            let cover = pin.flatMap { engine.lastApplied[$0.window] }
+            let covered = frame.map { opened in
+                cover.map { $0.x <= opened.x && $0.y <= opened.y
+                    && $0.x + $0.width >= opened.x + opened.width
+                    && $0.y + $0.height >= opened.y + opened.height } ?? false
+            } ?? false
+            check(!parked && !(covered && pin != nil),
+                  "a window opened while \(kind.name) holds the workspace is on the display, clear of the pinned window or with the pin released (columns \(workspace.state.columns), frame \(String(describing: frame)), parked \(parked), covered \(covered), focus \(String(describing: engine.focusedWindowID)), pin \(String(describing: pin)))")
+            engine.focusController.cancelPendingFocus()
+        }
+    }
 }

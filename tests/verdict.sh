@@ -82,10 +82,21 @@ step schema nix-profile-check env NIX_PATH="nixpkgs=$nixpkgs" python3 tools/nix-
 step schema config-render-check env NIX_PATH="nixpkgs=$nixpkgs" python3 tools/config-render-check.py
 
 # The cross-reference and the layer matrix, once per revision: cached by what the xref reads (the
-# Swift files under Sources, plugins and tests, and Package.swift) and by its two tools, so a
-# revision that changes none of them reuses it and one that changes any gets a fresh one.
+# Swift files under Sources, plugins and tests, and Package.swift), by its two tools and by the
+# directory it keeps closed, so a revision that changes none of them reuses it and one that changes
+# any gets a fresh one.
+#
+# The kit (Sources/WmSelfTests) stays closed. The layer matrix gates the references of the layered
+# files, and none of them writes into the kit, so what the closure gives up is what no gate reads:
+# the references written into the kit (on 3465d9d: 34 file pairs from the plugins' suites, 13 from
+# tests/, 229 inside the kit). What it saves is the crashes: 26 of the kit's 76 files crash
+# SourceKit on a reference query, and the waits around their 43 crashes and restarts were 418 s of
+# a 568 s run (measured 2026-12-17 on a 10-core machine: 527-569 s with the kit open, 85-95 s
+# closed, the same layer matrix). Sources/WmRuntime/InputController.swift crashes too, and
+# tools/xref.py's tolerance stays for it.
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/wm/verdict
-key=$({ git ls-tree -r HEAD -- Sources plugins tests | grep -E '\.swift$'; git rev-parse HEAD:Package.swift HEAD:tools/xref.py HEAD:tools/layer-matrix.py; } | shasum -a 256 | cut -c1-16)
+closed=Sources/WmSelfTests
+key=$({ git ls-tree -r HEAD -- Sources plugins tests | grep -E '\.swift$'; git rev-parse HEAD:Package.swift HEAD:tools/xref.py HEAD:tools/layer-matrix.py; echo "$closed"; } | shasum -a 256 | cut -c1-16)
 xref=$cache/xref/$key
 if ! command -v sourcekit-lsp >/dev/null 2>&1; then
   skip structure xref "sourcekit-lsp is not on PATH; the revision's cross-reference is not read"
@@ -96,7 +107,7 @@ else
     count structure
   else
     rm -rf "$xref"
-    step structure xref python3 tools/xref.py --package "$wt" --out "$xref"
+    step structure xref python3 tools/xref.py --package "$wt" --out "$xref" --skip "$closed"
   fi
   if [ -s "$xref/xref-summary.txt" ]; then
     step structure layer-matrix python3 tools/layer-matrix.py --root "$wt" --xref "$xref"

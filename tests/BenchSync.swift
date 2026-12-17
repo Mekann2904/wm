@@ -74,4 +74,80 @@ enum BenchSync {
         )
         return found == present.count && nils == absent.count && lastCount > 0 ? 0 : 1
     }
+
+    /// The store's three location scans over the windows and workspaces given: the one that
+    /// returns at its first match (`location`) and the two that keep the last match
+    /// (`tiledLocation`, `floatingLocation`), each for a window of the first workspace, one of
+    /// the last and one that is in none. Every workspace ends with one floating window. Each
+    /// sample times a batch of calls and prints the share of one, because the clock it reads
+    /// moves in steps of 41.7 ns.
+    static func runLocation(_ arguments: [String]) -> Int32 {
+        let iterations = BenchScan.iterations(arguments, default: 20000)
+        guard let windows = count(arguments, "--windows", 30),
+            let spaces = count(arguments, "--workspaces", 4), windows >= spaces
+        else {
+            print("location: --windows must be at least --workspaces, both above zero")
+            return 1
+        }
+        let monitor = MonitorInfo(
+            id: 1, workArea: Box(x: 0, y: 30, width: 1920, height: 1050),
+            frame: Box(x: 0, y: 0, width: 1920, height: 1080))
+        let store = WorkspaceStore(monitors: [monitor])
+        var entries: [(id: Int, state: WorkspaceState, floating: [WindowId: Box], keptGrid: WorkspaceState?)] = []
+        var next: WindowId = 1
+        var first: WindowId?, lastTiled: WindowId?, lastFloating: WindowId?
+        let perSpace = windows / spaces
+        let remainder = windows % spaces
+        for space in 1...spaces {
+            var columns: [[WindowId]] = []
+            for index in 0..<(perSpace + (space <= remainder ? 1 : 0)) {
+                if index % 3 == 0 { columns.append([]) }
+                columns[columns.count - 1].append(next)
+                if first == nil { first = next }
+                lastTiled = next
+                next += 1
+            }
+            var state = WorkspaceState()
+            state.columns = columns
+            state.focused = columns.first?.first
+            lastFloating = next
+            entries.append(
+                (
+                    id: space, state: state,
+                    floating: [next: Box(x: 100, y: 100, width: 400, height: 300)], keptGrid: nil
+                ))
+            next += 1
+        }
+        guard store.install(workspaces: entries, activeID: 1, for: monitor.id), let first, let lastTiled,
+            let lastFloating
+        else { return 1 }
+        var firstTimes: [Double] = [], lastTimes: [Double] = [], floatingTimes: [Double] = []
+        var absentTimes: [Double] = []
+        let batch = 24
+        var found = 0, stray = 0
+        for _ in 0..<iterations {
+            var start = BenchScan.now()
+            for _ in 0..<batch where store.location(of: first) != nil { found += 1 }
+            firstTimes.append(BenchScan.micros(start) / Double(batch))
+            start = BenchScan.now()
+            for _ in 0..<batch where store.tiledLocation(of: lastTiled)?.index == spaces - 1 { found += 1 }
+            lastTimes.append(BenchScan.micros(start) / Double(batch))
+            start = BenchScan.now()
+            for _ in 0..<batch where store.floatingLocation(of: lastFloating)?.index == spaces - 1 { found += 1 }
+            floatingTimes.append(BenchScan.micros(start) / Double(batch))
+            start = BenchScan.now()
+            for _ in 0..<batch where store.tiledLocation(of: 0) != nil { stray += 1 }
+            absentTimes.append(BenchScan.micros(start) / Double(batch))
+        }
+        print(
+            String(
+                format: "location windows=%d floating=%d workspaces=%d iterations=%d batch=%d location-first=%.3fus tiled-last=%.3fus floating-last=%.3fus tiled-absent=%.3fus found=%d stray=%d",
+                windows, spaces, spaces, iterations, batch, BenchScan.median(firstTimes),
+                BenchScan.median(lastTimes), BenchScan.median(floatingTimes), BenchScan.median(absentTimes),
+                found, stray
+            )
+        )
+        return found == 3 * iterations * batch && stray == 0 ? 0 : 1
+    }
+
 }

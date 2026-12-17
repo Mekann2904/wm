@@ -220,84 +220,43 @@ let
     mkdir -p boundary-probe
     mapfile -t core_path < core-path.txt
     mapfile -t suite_path < suite-path.txt
+    mapfile -t cli_path < cli-path.txt
+    cut -f1 rows-depends > rows-built
+    mapfile -t built < rows-built
+    jobs=( )
+    probe_names=( )
+    add_job() {
+      local label=$1 source=$2 paths=$3 expect=$4
+      jobs+=( "$label" )
+      printf '%s\n%s\n%s\n' "$source" "$paths" "$expect" > "boundary-probe/$label.meta"
+    }
     # A plugin's search path, as the build wrote it down. A testing import of WmCore is refused
     # there and a plain one compiles, so the path names modules/public alone.
     printf '@testable import WmCore\nfunc probe(_ workspace: Workspace) {}\n' > boundary-probe/TestableImportProbe.swift
-    if swiftc -typecheck -parse-as-library -sdk "$sdk" -target "$target" ''${core_path[@]} boundary-probe/TestableImportProbe.swift < /dev/null > boundary-probe/TestableImport.log 2>&1; then
-      echo "the search path of a plugin lets it import WmCore for testing"
-      exit 1
-    fi
-    if ! grep -qF "module 'WmCore' was not compiled for testing" boundary-probe/TestableImport.log; then
-      echo "the testing import was refused for another reason"
-      cat boundary-probe/TestableImport.log
-      exit 1
-    fi
+    add_job TestableImport boundary-probe/TestableImportProbe.swift core-path.txt "module 'WmCore' was not compiled for testing"
     # No in-tree module is compiled for testing. A suite's path names the kernel and the kit too,
     # and a testing import of either is refused there as the plugin's was on its own path.
     for module in WmKernel WmDarwin WmRuntime WmSelfTests; do
       printf '@testable import %s\n' "$module" > "boundary-probe/SuiteTestable$module.swift"
-      if swiftc -typecheck -parse-as-library -sdk "$sdk" -target "$target" ''${suite_path[@]} "boundary-probe/SuiteTestable$module.swift" < /dev/null > "boundary-probe/SuiteTestable$module.log" 2>&1; then
-        echo "the search path of a suite lets it import $module for testing"
-        exit 1
-      fi
-      if ! grep -qF "module '$module' was not compiled for testing" "boundary-probe/SuiteTestable$module.log"; then
-        echo "the testing import of $module was refused for another reason"
-        cat "boundary-probe/SuiteTestable$module.log"
-        exit 1
-      fi
-      echo "probe SuiteTestable$module refused: 1"
+      add_job "SuiteTestable$module" "boundary-probe/SuiteTestable$module.swift" suite-path.txt "module '$module' was not compiled for testing"
     done
     # Each in-tree row compiled against its row's depends alone, as the build wrote the path down.
     # A file of a row that imports a built module the row does not depend on is refused there, and
     # the CLI's path names no kit.
-    cut -f1 rows-depends > rows-built
-    mapfile -t built < rows-built
     refused=0
     while IFS=$'\t' read -r name depends; do
-      mapfile -t row_path < "row-path-$name.txt"
       for other in "''${built[@]}"; do
         [ "$other" != "$name" ] || continue
         case " $depends " in *" $other "*) continue ;; esac
-        printf 'import %s\n' "$other" > boundary-probe/RowProbe.swift
-        if swiftc -typecheck -parse-as-library -sdk "$sdk" -target "$target" ''${row_path[@]} boundary-probe/RowProbe.swift < /dev/null > boundary-probe/RowProbe.log 2>&1; then
-          echo "the search path of row $name lets a file of it import $other"
-          exit 1
-        fi
-        grep -qF "no such module '$other'" boundary-probe/RowProbe.log || { echo "import $other from row $name was refused for another reason"; cat boundary-probe/RowProbe.log; exit 1; }
+        printf 'import %s\n' "$other" > "boundary-probe/RowProbe-$name-$other.swift"
+        add_job "RowProbe-$name-$other" "boundary-probe/RowProbe-$name-$other.swift" "row-path-$name.txt" "no such module '$other'"
         refused=$((refused + 1))
       done
     done < rows-depends
-    echo "probe RowPaths refused: $refused"
-    mapfile -t cli_path < cli-path.txt
     printf 'import WmSelfTests\n' > boundary-probe/CliProbe.swift
-    if swiftc -typecheck -parse-as-library -sdk "$sdk" -target "$target" ''${cli_path[@]} boundary-probe/CliProbe.swift < /dev/null > boundary-probe/CliProbe.log 2>&1; then
-      echo "the search path of the CLI lets it import the kit"
-      exit 1
-    fi
-    grep -qF "no such module 'WmSelfTests'" boundary-probe/CliProbe.log || { echo "the kit was refused on the CLI's path for another reason"; cat boundary-probe/CliProbe.log; exit 1; }
-    echo "probe CliPath refused: 1"
-    # The DEBUG blocks of an in-tree module, compiled as a debug build compiles them: on an in-tree
-    # path, under the package name, with DEBUG defined, each module emitted into modules/debug after the
-    # debug modules of the rows before it. The kit's debug-only checks name declarations the kernel
-    # declares under DEBUG alone, and names only @testable used to open fail here.
-    mkdir -p modules/debug
-    for list in debug-sources-*.txt; do
-      [ -e "$list" ] || continue
-      mapfile -t sources < "$list"
-      module=''${list#debug-sources-*-}
-      module=''${module%.txt}
-      mapfile -t row_path < "row-path-$module.txt"
-      if ! swiftc -emit-module -parse-as-library -D DEBUG -package-name wm -module-name "$module" \
-          -sdk "$sdk" -target "$target" -I modules/debug ''${row_path[@]} \
-          -emit-module-path "modules/debug/$module.swiftmodule" ''${sources[@]} < /dev/null > "boundary-probe/Debug$module.log" 2>&1; then
-        echo "$module does not compile with DEBUG defined"
-        cat "boundary-probe/Debug$module.log"
-        exit 1
-      fi
-      echo "$module with DEBUG defined: compiles"
-    done
+    add_job CliPath boundary-probe/CliProbe.swift cli-path.txt "no such module 'WmSelfTests'"
     printf 'import WmCore\nfunc probe(_ workspace: Workspace) -> Int { workspace.id }\n' > boundary-probe/ImportProbe.swift
-    swiftc -typecheck -parse-as-library -sdk "$sdk" -target "$target" ''${core_path[@]} boundary-probe/ImportProbe.swift < /dev/null
+    add_job ImportProbe boundary-probe/ImportProbe.swift core-path.txt ok
     printf 'import WmCore\nfunc probe(_ engine: Engine) {}\n' > boundary-probe/EngineProbe.swift
     printf 'import WmCore\nfunc probe(_ main: DaemonMain) {}\n' > boundary-probe/DaemonMainProbe.swift
     printf 'import Launcher\n' > boundary-probe/LauncherProbe.swift
@@ -331,19 +290,10 @@ let
     printf 'import WmCore\nfunc probe(_ host: any PluginHost, _ record: WindowRecord) { host.detachOwnedWindow(record) }\n' > boundary-probe/HostDetachProbe.swift
     printf 'import WmCore\nfunc probe(_ id: WindowId) { _ = OwnedWindow(id: id) }\n' > boundary-probe/OwnedInitProbe.swift
     printf 'import WmCore\nfunc probe(_ window: OwnedWindow, _ m: MonitorInfo) { _ = window.applyFrame(Box(), on: nil, forceSize: false); _ = window.parkFrame(monitor: m); _ = window.detach() }\n' > boundary-probe/OwnedUseProbe.swift
-    swiftc -typecheck -parse-as-library -sdk "$sdk" -target "$target" ''${core_path[@]} boundary-probe/OwnedUseProbe.swift < /dev/null
+    add_job OwnedUseProbe boundary-probe/OwnedUseProbe.swift core-path.txt ok
     while read -r probe want; do
-      log="boundary-probe/$probe.log"
-      if swiftc -typecheck -parse-as-library -sdk "$sdk" -target "$target" ''${core_path[@]} "boundary-probe/$probe""Probe.swift" < /dev/null > "$log" 2>&1; then
-        echo "probe $probe compiled on the search path of a plugin"
-        exit 1
-      fi
-      if ! grep -qF "$want" "$log"; then
-        echo "probe $probe refused for another reason; its log lacks: $want"
-        cat "$log"
-        exit 1
-      fi
-      echo "probe $probe refused: 1"
+      probe_names+=( "$probe" )
+      add_job "$probe" "boundary-probe/''${probe}Probe.swift" core-path.txt "$want"
     done <<'PROBES'
 Engine cannot find type 'Engine' in scope
 DaemonMain cannot find type 'DaemonMain' in scope
@@ -371,6 +321,69 @@ HostDetach value of type 'any PluginHost' has no member 'detachOwnedWindow'
 OwnedInit 'OwnedWindow' initializer is inaccessible due to 'package' protection level
 BarStyle cannot find type 'BarStyle' in scope
 PROBES
+
+    export sdk target
+    cat > boundary-worker.sh <<'WORKER'
+#!/bin/bash
+set -u
+label=$1
+{ IFS= read -r source; IFS= read -r paths; IFS= read -r expect; } < "boundary-probe/$label.meta"
+mapfile -t path < "$paths"
+log="boundary-probe/$label.log"
+if swiftc -typecheck -parse-as-library -sdk "$sdk" -target "$target" "''${path[@]}" "$source" < /dev/null > "$log" 2>&1; then
+  if [ "$expect" != ok ]; then
+    printf '%s\n' "$label compiled where it must be refused" > "boundary-probe/$label.err"
+    exit 1
+  fi
+else
+  if [ "$expect" = ok ]; then
+    { printf '%s\n' "$label does not compile"; cat "$log"; } > "boundary-probe/$label.err"
+    exit 1
+  fi
+  if ! grep -qF "$expect" "$log"; then
+    { printf '%s\n' "$label refused for another reason; its log lacks: $expect"; cat "$log"; } > "boundary-probe/$label.err"
+    exit 1
+  fi
+fi
+WORKER
+    cores="''${NIX_BUILD_CORES:-1}"
+    if [ -z "$cores" ] || [ "$cores" -lt 1 ] 2>/dev/null; then cores=1; fi
+    printf '%s\n' "''${jobs[@]}" > boundary-probe/jobs
+    if ! xargs -P "$cores" -n 1 bash ./boundary-worker.sh < boundary-probe/jobs; then
+      for err in boundary-probe/*.err; do
+        if [ -e "$err" ]; then cat "$err"; fi
+      done
+      exit 1
+    fi
+    for module in WmKernel WmDarwin WmRuntime WmSelfTests; do
+      echo "probe SuiteTestable$module refused: 1"
+    done
+    echo "probe RowPaths refused: $refused"
+    echo "probe CliPath refused: 1"
+    for probe in "''${probe_names[@]}"; do
+      echo "probe $probe refused: 1"
+    done
+
+    # The DEBUG blocks of an in-tree module, compiled as a debug build compiles them: on an in-tree
+    # path, under the package name, with DEBUG defined, each module emitted into modules/debug after the
+    # debug modules of the rows before it. The kit's debug-only checks name declarations the kernel
+    # declares under DEBUG alone, and names only @testable used to open fail here.
+    mkdir -p modules/debug
+    for list in debug-sources-*.txt; do
+      [ -e "$list" ] || continue
+      mapfile -t sources < "$list"
+      module=''${list#debug-sources-*-}
+      module=''${module%.txt}
+      mapfile -t row_path < "row-path-$module.txt"
+      if ! swiftc -emit-module -parse-as-library -D DEBUG -package-name wm -module-name "$module" \
+          -sdk "$sdk" -target "$target" -I modules/debug ''${row_path[@]} \
+          -emit-module-path "modules/debug/$module.swiftmodule" ''${sources[@]} < /dev/null > "boundary-probe/Debug$module.log" 2>&1; then
+        echo "$module does not compile with DEBUG defined"
+        cat "boundary-probe/Debug$module.log"
+        exit 1
+      fi
+      echo "$module with DEBUG defined: compiles"
+    done
     mkdir -p fixture-probe
     python3 tools/plugin_manifest.py --lists tests/fixture-plugin lists/fixture
     mapfile -t fixture_product < lists/fixture.product

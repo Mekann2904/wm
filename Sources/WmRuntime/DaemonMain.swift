@@ -466,11 +466,19 @@ private func redirectStderrToFile() {
 /// The cap empties the log in place. freopen closed descriptor 2 for a moment, and a write in
 /// that moment raised a bad-descriptor exception the process cannot catch, while a descriptor
 /// taken by another thread in it moved stderr for good. Descriptor 2 stays append-only, so the
-/// next line starts at the beginning of the emptied file.
+/// next line starts at the beginning of the emptied file. Only the log itself is emptied: when
+/// the redirect failed, descriptor 2 is closed or taken, and whatever holds it is left alone.
 private func truncateStderrLog(at path: String, cap: Int) {
-    if let size = try? FileManager.default.attributesOfItem(atPath: path)[.size] as? Int, size >= cap {
-        _ = ftruncate(STDERR_FILENO, 0)
-    }
+    guard let size = try? FileManager.default.attributesOfItem(atPath: path)[.size] as? Int, size >= cap,
+        descriptor(STDERR_FILENO, isFileAt: path)
+    else { return }
+    _ = ftruncate(STDERR_FILENO, 0)
+}
+
+private func descriptor(_ fd: Int32, isFileAt path: String) -> Bool {
+    var ofDescriptor = stat(), ofPath = stat()
+    guard fstat(fd, &ofDescriptor) == 0, stat(path, &ofPath) == 0 else { return false }
+    return ofDescriptor.st_ino == ofPath.st_ino && ofDescriptor.st_dev == ofPath.st_dev
 }
 
 private func startDaemonLogCapWatch() {

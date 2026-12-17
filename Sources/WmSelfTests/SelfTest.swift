@@ -424,6 +424,7 @@ public struct SelfTest {
         test.aDialogItsParentOpensOnItsOwnDisplayStaysBesideItsParent()
         test.aColumnInsertedAtTheLeftOfTheShownOnesShowsWithTheShownOnes()
         test.aWindowTheFrontmostApplicationOpensTakesTheFocusFromTheWindowFocusedBefore()
+        test.aWindowTheReconcileFindsIsShownAndFocused()
         test.deferredAdoptionRespectsSpaceMembership()
         test.settledSlidePrewarmsAdjacentWorkspaces()
         test.coverLandsBeforePublicationRules()

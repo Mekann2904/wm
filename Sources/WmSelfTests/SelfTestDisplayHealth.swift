@@ -754,4 +754,39 @@ check(engine.lastApplied[tiled.windowID] == nil,
               "ownership repair is idempotent and never follows the pointer to another display")
         engine.focusController.cancelPendingFocus()
     }
+
+    mutating func aWindowTheReconcileFindsIsShownAndFocused() {
+        let monitor = Self.isolatedDisplay(978, x: 978_000)
+        let left = WindowId(978_001), shown = WindowId(978_002), right = WindowId(978_003)
+        let fixture = Self.creationFixture(
+            monitors: [monitor], tiled: [left, shown, right],
+            pointer: Point(x: monitor.frame.x + 500, y: 400))
+        let engine = fixture.engine
+        let workspace = fixture.workspace
+        _ = engine.pan(monitorID: monitor.id, direction: 1)
+        let before = Self.shownColumns(workspace, of: engine, on: monitor)
+        let late = Self.record(
+            windowID: 978_004, pid: 993_778, ownerName: "Late fixture", title: "found by the scan",
+            classification: .tiled, frame: Box(x: monitor.frame.x + 100, y: 100, width: 400, height: 300))
+        let ids: Set<WindowId> = [left, shown, right, late.windowID]
+        let platform = SelfTest.scriptedPlatform(of: engine)
+        platform.readScan = { known, _ in
+            CatalogScan(knownAtScanStart: known, seen: ids, frameUpdates: [:], discovered: [late],
+                        observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: ids)
+        }
+        platform.frontmost = { late.pid }
+        platform.focusedWindow = { _ in late.windowID }
+        engine.fullReconcile()
+        platform.lane.sync {}
+        Self.drainMainQueue()
+        let after = Self.shownColumns(workspace, of: engine, on: monitor)
+        let frame = engine.lastApplied[late.windowID]
+        check(engine.tiledAssignment(of: late.windowID)?.monitor == monitor.id,
+              "fixture: the reconcile places the window it found (columns \(workspace.state.columns))")
+        check(frame.map { !engine.parker.isParked($0, monitors: engine.store.monitors) } == true,
+              "a window the reconcile finds is shown on its display, not parked (shown before \(before), after \(after), frame \(String(describing: frame)))")
+        check(engine.focusedWindowID == late.windowID,
+              "and takes the focus its frontmost application reports for it (focus \(String(describing: engine.focusedWindowID)), found \(late.windowID))")
+        engine.focusController.cancelPendingFocus()
+    }
 }

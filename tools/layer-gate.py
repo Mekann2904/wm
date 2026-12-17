@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 
 TOOLS = os.path.dirname(os.path.realpath(__file__))
 _spec = importlib.util.spec_from_file_location("layout", os.path.join(TOOLS, "layout.py"))
@@ -27,8 +28,8 @@ external plugin is refused by its compile and by tools/plugin-list.py, and a
 tree that holds one gives the same report.
 
 The references come from the SIL of the library targets of Package.swift
-(swiftc -emit-sil, one compile per target in dependency order, here unless --sil
-or --text-only is given) plus the type names each file writes. A
+(swiftc -emit-sil -wmo, one compile per target, a wave of targets that depend on none of
+its own at once, here unless --sil or --text-only is given) plus the type names each file writes. A
 SIL block belongs to the directory that declares its outermost type or function
 at column 0, and it uses every directory named by the mangled symbols, member
 references and type names inside it. A constant the compiler folds away is not
@@ -310,28 +311,66 @@ def package_name(root):
     return found.group(1)
 
 
+def sil_text(name, command, log, output):
+    swiftc(command, log)
+    with open(output, encoding="utf-8") as handle:
+        return name, handle.read()
+
+
+def compile_workers():
+    """How many swiftc run at once: the cores a Nix build is given, else the machine's."""
+    return int(os.environ.get("NIX_BUILD_CORES", "0")) or os.cpu_count() or 1
+
+
+def compile_plan(order):
+    """The compiles of a dependency order: the targets in waves, each wave the targets that depend
+    on no target of it, and the targets whose module another target loads."""
+    wave_of, loads, waves = {}, {}, []
+    for target in order:
+        depends = [name for name in target["dependencies"] if name in wave_of]
+        wave_of[target["name"]] = max((wave_of[name] for name in depends), default=-1) + 1
+        loads[target["name"]] = set(depends).union(*(loads[name] for name in depends))
+        if wave_of[target["name"]] == len(waves):
+            waves.append([])
+        waves[wave_of[target["name"]]].append(target)
+    return waves, set().union(*loads.values())
+
+
 def compile_sil(root, scratch, plugins=()):
+    """The name and SIL of each library target, in dependency order. The targets compile in waves,
+    all of a wave at once; a target whose module another target loads is emitted as a module before
+    the next wave begins, and every target is compiled once with -emit-sil -wmo."""
     order = library_order(package_targets(root, plugins))
-    texts = []
     identity = ["-package-name", package_name(root)]
-    for index, target in enumerate(order):
-        files = target_files(root, target)
-        # A plugin's product is compiled for testing, for its suite; no in-tree module is.
-        testing = [] if target["path"].startswith(layout.SOURCES + "/") else ["-enable-testing"]
-        if index < len(order) - 1:
-            swiftc(["swiftc"] + testing
-                   + ["-parse-as-library", "-module-name", target["name"], "-swift-version", "5"] + identity
-                   + ["-I", scratch, "-emit-module", "-emit-module-path",
-                      os.path.join(scratch, target["name"] + ".swiftmodule")] + files,
-                   os.path.join(scratch, target["name"] + "-module.log"))
-        output = os.path.join(scratch, target["name"] + ".sil")
-        swiftc(["swiftc"] + testing
-               + ["-emit-sil", "-wmo", "-parse-as-library", "-module-name", target["name"], "-swift-version", "5"]
-               + identity + ["-I", scratch, "-o", output] + files,
-               os.path.join(scratch, target["name"] + "-sil.log"))
-        with open(output, encoding="utf-8") as handle:
-            texts.append(handle.read())
-    return [(t["name"], text) for t, text in zip(order, texts)]
+    waves, loaded = compile_plan(order)
+    texts = {}
+    with ThreadPoolExecutor(max_workers=compile_workers()) as pool:
+        try:
+            for wave in waves:
+                modules, sil = [], []
+                for target in wave:
+                    files = target_files(root, target)
+                    # A plugin's product is compiled for testing, for its suite; no in-tree module is.
+                    testing = [] if target["path"].startswith(layout.SOURCES + "/") else ["-enable-testing"]
+                    flags = ["-parse-as-library", "-module-name", target["name"], "-swift-version", "5"] + identity \
+                        + ["-I", scratch]
+                    if target["name"] in loaded:
+                        modules.append(pool.submit(
+                            swiftc, ["swiftc"] + testing + flags
+                            + ["-emit-module", "-emit-module-path", os.path.join(scratch, target["name"] + ".swiftmodule")] + files,
+                            os.path.join(scratch, target["name"] + "-module.log")))
+                    output = os.path.join(scratch, target["name"] + ".sil")
+                    sil.append(pool.submit(
+                        sil_text, target["name"], ["swiftc"] + testing + ["-emit-sil", "-wmo"] + flags + ["-o", output] + files,
+                        os.path.join(scratch, target["name"] + "-sil.log"), output))
+                for job in modules:
+                    job.result()
+                for job in sil:
+                    texts.update([job.result()])
+        except BaseException:
+            pool.shutdown(wait=False, cancel_futures=True)
+            raise
+    return [(target["name"], texts[target["name"]]) for target in order]
 
 
 def sil_edges(text, owner, kinds, module, known=None, plugins=()):
@@ -761,6 +800,7 @@ def self_test(scratch):
     b = {"name": "B", "kind": "target", "dependencies": ["tool"]}
     c = {"name": "C", "kind": "target", "dependencies": ["A"]}
     check.append(library_order([a, b, c]) == [b, a, c])
+    check.append(compile_plan([b, a, c]) == ([[b], [a], [c]], {"A", "B"}))
     try:
         library_order([a, {"name": "B", "kind": "target", "dependencies": ["A"]}])
         circle = "accepted"
@@ -864,7 +904,8 @@ def self_test(scratch):
         raise SystemExit("SELF-TEST FAILED: %s" % check)
     return "SELF-TEST PASSED: %d checks; a SIL block belongs to the directory of its outermost declaration, " \
            "comments and other modules add nothing, a witness table and a member reference count, " \
-           "the library targets of Package.swift are read in dependency order, a written type name counts and a string does not, " \
+           "the library targets of Package.swift are read in dependency order, in waves that compile together and with a module only where another target loads it, " \
+           "a written type name counts and a string does not, " \
            "a new pair rejects, a stale baseline line rejects, a directory outside the order rejects, " \
            "a plugin directory joins the Plugins rank and a plugin that uses a plugin rejects, the default order ranks " \
            "Contract above the data layers and below Engine, so Model uses Contract rejects and Engine uses Contract does not, " \

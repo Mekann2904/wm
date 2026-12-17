@@ -471,8 +471,14 @@ extension SelfTest {
                 requested.contains(id) ? [id: queued] : [:]
             }
 
+            func rewritten() -> Bool {
+                writeLock.lock()
+                defer { writeLock.unlock() }
+                return positionWrites > 1
+            }
             engine.relayout(monitor: monitor, animated: false)
-            Self.settle(laneClock, pids: [pid])
+            SelfTest.drain(pids: [pid])
+            while SelfTest.step(laneClock, pids: [pid]), !rewritten() {}
             writeLock.lock()
             let writes = positionWrites
             writeLock.unlock()

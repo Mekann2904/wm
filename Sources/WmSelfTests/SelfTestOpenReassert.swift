@@ -56,7 +56,11 @@ extension SelfTest {
             "open: an app that restored its own frame is not rewritten before the reassert"
         )
         fixtures.forEach { $0.deadlines.fireAll() }
-        settleOpenReassert(fixtures)
+        let pids = fixtures.map(\.pid)
+        SelfTest.drain(pids: pids)
+        SelfTest.settle(steady.laneClock, pids: pids)
+        while SelfTest.step(drift.laneClock, pids: pids), probe.writes(driftID) == driftFirst {}
+        SelfTest.drain(pids: pids)
         let steadyAfter = probe.writes(steadyID)
         let driftAfter = probe.writes(driftID)
         let steadyProbes = probe.probeCount(steadyID)

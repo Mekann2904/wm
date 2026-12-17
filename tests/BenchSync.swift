@@ -150,4 +150,65 @@ enum BenchSync {
         return found == 3 * iterations * batch && stray == 0 ? 0 : 1
     }
 
+    /// Forgetting one window: the element table is filtered whole and every application's set
+    /// is asked, once per window the engine forgets. The elements are held before the observer
+    /// is asked for them, so no lane walks an application that does not exist, and every lane is
+    /// waited for before the timed loop starts, so none holds the table's lock inside it.
+    static func runForget(_ arguments: [String]) -> Int32 {
+        let iterations = BenchScan.iterations(arguments, default: 2000)
+        guard let elements = count(arguments, "--elements", 300),
+            let applications = count(arguments, "--applications", 40), elements >= applications
+        else {
+            print("forget: --elements must be at least --applications, both above zero")
+            return 1
+        }
+        let observer = WindowObserver()
+        let perApplication = elements / applications
+        let remainder = elements % applications
+        var held: [(id: WindowId, pid: pid_t)] = []
+        var idsByApplication: [pid_t: [WindowId]] = [:]
+        for application in 0..<applications {
+            let pid = pid_t(900_000 + application)
+            let size = perApplication + (application < remainder ? 1 : 0)
+            let ids = (0..<size).map { WindowId(held.count + $0 + 1) }
+            held += ids.map { ($0, pid) }
+            idsByApplication[pid] = ids
+        }
+        func hold(_ id: WindowId, _ pid: pid_t) {
+            WindowElements.shared.remember(AXUIElementCreateApplication(pid), windowID: id, pid: pid)
+        }
+        for (id, pid) in held { hold(id, pid) }
+        for (pid, ids) in idsByApplication.sorted(by: { $0.key < $1.key }) {
+            observer.observeApplication(pid, windowIDs: ids)
+        }
+        let settled = DispatchGroup()
+        for pid in idsByApplication.keys.sorted() {
+            settled.enter()
+            ApplicationLane.of(pid: pid).async { settled.leave() }
+        }
+        settled.wait()
+        var times: [Double] = []
+        var forgotten = 0, stillHeld = 0
+        for index in 0..<iterations {
+            let window = held[index % held.count]
+            let start = BenchScan.now()
+            observer.forget(window: window.id)
+            times.append(BenchScan.micros(start))
+            if WindowElements.shared.cached(windowID: window.id, pid: window.pid) == nil { forgotten += 1 }
+            hold(window.id, window.pid)
+        }
+        for window in held where WindowElements.shared.cached(windowID: window.id, pid: window.pid) != nil {
+            stillHeld += 1
+        }
+        observer.stop()
+        print(
+            String(
+                format: "forget elements=%d applications=%d iterations=%d forget-window p50=%.2fus p99=%.2fus max=%.2fus forgotten=%d held=%d",
+                elements, applications, iterations, BenchScan.median(times), percentile(times, 0.99),
+                times.max() ?? 0, forgotten, stillHeld
+            )
+        )
+        return forgotten == iterations && stillHeld == elements ? 0 : 1
+    }
+
 }

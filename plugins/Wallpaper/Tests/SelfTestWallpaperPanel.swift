@@ -1,4 +1,5 @@
 @testable import Wallpaper
+import AppKit
 import CoreGraphics
 import Foundation
 import WmCore
@@ -12,6 +13,7 @@ extension Feature: PluginSelfTests {
     public static let selfTests: [SelfTestSuite] = [
         { test in wallpaperPanelRules(&test) },
         { test in wallpaperEmptyListingRules(&test) },
+        { test in wallpaperThumbnailStoreRules(&test) },
         { test in wallpaperSettingsRules(&test) },
     ]
 }
@@ -241,6 +243,31 @@ func wallpaperEmptyListingRules(_ test: inout SelfTest) {
         frame.height - Double(WallpaperPanelView.padding * 2) >= 11,
         "an empty listing stores a drawer with an 11 pt label line inside the padding "
             + "(height \(frame.height) pt)"
+    )
+}
+
+func wallpaperThumbnailStoreRules(_ test: inout SelfTest) {
+    // The picker keeps a thumbnail for as long as its file is listed and its listing stands: a
+    // file that left the directory or a directory that changed released nothing (Dec 18).
+    let store = ThumbnailStore()
+    _ = store.beginListing(["/a", "/b"])
+    let first = store.generation
+    let image = NSImage(size: NSSize(width: 2, height: 1))
+    store.keep(.init(modifiedAt: Date(timeIntervalSince1970: 1), image: image), for: "/a", generation: first)
+    store.keep(.init(modifiedAt: Date(timeIntervalSince1970: 2), image: image), for: "/b", generation: first)
+    test.check(Set(store.images.keys) == ["/a", "/b"], "fixture: two thumbnails are kept")
+    _ = store.beginListing(["/a"])
+    test.check(Set(store.images.keys) == ["/a"], "a thumbnail of a file no longer listed is released")
+    let closing = store.generation
+    store.close()
+    test.check(
+        !store.keep(.init(modifiedAt: Date(timeIntervalSince1970: 3), image: image), for: "/a", generation: closing),
+        "a thumbnail decoded for a listing that ended is not kept"
+    )
+    test.check(
+        store.cached("/a", modifiedAt: Date(timeIntervalSince1970: 1)) != nil
+            && store.cached("/a", modifiedAt: Date(timeIntervalSince1970: 9)) == nil,
+        "a thumbnail answers for the modification date it was decoded from"
     )
 }
 

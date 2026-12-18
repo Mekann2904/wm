@@ -39,13 +39,7 @@ final class WallpaperPanelController {
         qos: .userInitiated
     )
 
-    private struct Thumbnail {
-        let modifiedAt: Date?
-        let image: NSImage?
-    }
-
-    private var thumbnails: [String: Thumbnail] = [:]
-    private var decodeGeneration = 0
+    private let thumbnailsStore = ThumbnailStore()
 
     var enabled: Bool { !directory.isEmpty }
 
@@ -131,7 +125,7 @@ final class WallpaperPanelController {
         guard isOpen else { return }
         isOpen = false
         removeDismissMonitors()
-        decodeGeneration += 1
+        thumbnailsStore.close()
         panel?.orderOut(nil)
         wallpaperLog("close")
     }
@@ -292,11 +286,10 @@ final class WallpaperPanelController {
     }
 
     private func decodeThumbnails() {
-        decodeGeneration += 1
-        let generation = decodeGeneration
+        let generation = thumbnailsStore.beginListing(Set(entries.map(\.path)))
         for entry in entries {
             let modifiedAt = (try? FileManager.default.attributesOfItem(atPath: entry.path))?[.modificationDate] as? Date
-            if let cached = thumbnails[entry.path], cached.modifiedAt == modifiedAt {
+            if let cached = thumbnailsStore.cached(entry.path, modifiedAt: modifiedAt) {
                 if let image = cached.image {
                     view()?.setThumbnail(path: entry.path, image: image)
                 }
@@ -306,8 +299,10 @@ final class WallpaperPanelController {
             decodeQueue.async { [weak self] in
                 let image = WallpaperPanelController.decodeThumbnail(url: entry.url, maxPixel: maxPixel)
                 DispatchQueue.main.async {
-                    guard let self, self.isOpen, self.decodeGeneration == generation else { return }
-                    self.thumbnails[entry.path] = Thumbnail(modifiedAt: modifiedAt, image: image)
+                    guard let self, self.isOpen, self.thumbnailsStore.generation == generation else { return }
+                    self.thumbnailsStore.keep(
+                        ThumbnailStore.Thumbnail(modifiedAt: modifiedAt, image: image), for: entry.path, generation: generation
+                    )
                     if let image {
                         self.view()?.setThumbnail(path: entry.path, image: image)
                     }
@@ -603,5 +598,61 @@ final class WallpaperPanelView: NSView {
         clipping.clip()
         line.draw(at: origin)
         NSGraphicsContext.current?.restoreGraphicsState()
+    }
+}
+
+/// What the picker remembers of the thumbnails it decoded, and the listing they belong to.
+final class ThumbnailStore {
+    struct Thumbnail {
+        let modifiedAt: Date?
+        let image: NSImage?
+    }
+
+    private let lock = NSLock()
+    private var stored: [String: Thumbnail] = [:]
+    private var storedGeneration = 0
+
+    /// The listing the decodes run for; a decode made for an earlier one is late.
+    var generation: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return storedGeneration
+    }
+
+    var images: [String: Thumbnail] {
+        lock.lock()
+        defer { lock.unlock() }
+        return stored
+    }
+
+    /// The thumbnail decoded from the file as it stood at `modifiedAt`, when there is one.
+    func cached(_ path: String, modifiedAt: Date?) -> Thumbnail? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let thumbnail = stored[path], thumbnail.modifiedAt == modifiedAt else { return nil }
+        return thumbnail
+    }
+
+    /// The picker closed: the decodes of its listing are late.
+    func close() {
+        lock.lock()
+        defer { lock.unlock() }
+        storedGeneration &+= 1
+    }
+
+    /// A listing of `paths` opens; answers its generation.
+    func beginListing(_ paths: Set<String>) -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        storedGeneration &+= 1
+        return storedGeneration
+    }
+
+    /// Keeps a thumbnail decoded for `generation`; false when that listing ended.
+    func keep(_ thumbnail: Thumbnail, for path: String, generation: Int) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        stored[path] = thumbnail
+        return true
     }
 }

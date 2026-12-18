@@ -163,10 +163,19 @@ package final class FrameApplier {
             let landed = landings
             stateLock.unlock()
             guard !isStopped else { return }
-            let queuedLive = queued.filter { $0.value.item.lifetime.isValid && $0.value.landing == landed[$0.key, default: 0] }
-            let refused = queuedLive.filter { !$0.value.item.isLive }.count
+            // One pass over the queued frames: each frame's liveness was read twice, under a
+            // lock, by the three filters. (Dec 18)
+            var work: [(key: WindowId, value: (item: Item, landing: UInt64))] = []
+            var refused = 0
+            for entry in queued
+            where entry.value.item.lifetime.isValid && entry.value.landing == landed[entry.key, default: 0] {
+                if entry.value.item.isLive {
+                    work.append(entry)
+                } else {
+                    refused += 1
+                }
+            }
             if refused > 0 { Trace.log("transition refused motion frames=\(refused): not live") }
-            let work = queuedLive.filter { $0.value.item.isLive }
             let drainStartedAt = CFAbsoluteTimeGetCurrent()
             defer {
                 if CFAbsoluteTimeGetCurrent() - drainStartedAt > 0.03 {

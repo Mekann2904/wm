@@ -216,6 +216,12 @@ extension SelfTest {
             "sections stack from 14 pt below the title line with 14 pt between them, across the side column's full width"
         )
 
+        let noBody = BarGeometry.sectionFrames(extents: [58], leftColumnWidth: 0, titleBottom: 456).first ?? nil
+        check(
+            noBody?.origin.x == 0 && noBody?.width == 520,
+            "a popup without a body lays its sections out from its edge, a column wide (got \(noBody.map { "\($0)" } ?? "nil"))"
+        )
+
         let atTheLimit = BarGeometry.sectionFrames(extents: [426], leftColumnWidth: 520, titleBottom: 456)
         let pastTheLimit = BarGeometry.sectionFrames(extents: [427], leftColumnWidth: 520, titleBottom: 456)
         check(

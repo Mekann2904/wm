@@ -235,8 +235,10 @@ package final class DarwinPlatform: PlatformPort {
     }
 
     #if DEBUG
-    /// The windows an application shows, in a suite in place of the AX read.
+    /// The windows an application shows, in a suite in place of the AX read, and the Window
+    /// Server's listing in place of its query.
     package nonisolated(unsafe) static var launchWindowsReader: ((AXUIElement) -> [AXUIElement])?
+    package nonisolated(unsafe) static var launchListingReader: (() -> [CGWindowSnapshot]?)?
     #endif
 
     private static func windows(of appElement: AXUIElement) -> (copied: Bool, elements: [AXUIElement]) {

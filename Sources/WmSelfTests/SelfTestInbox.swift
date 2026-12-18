@@ -470,3 +470,102 @@ extension SelfTest {
         #endif
     }
 }
+
+extension SelfTest {
+    mutating func aCreatedWindowIsAskedInOneMessage() {
+        // The classification of a created window read its role, its subrole and its title in three
+        // AX messages, one after the other; one message carries the role and the subrole, and a
+        // window that needs its title reads it in a second (Dec 18: 338 us in three messages
+        // against 235 us in one, measured on this machine's terminal).
+        #if DEBUG
+        var subrole = kAXStandardWindowSubrole as String
+        var asks: [[String]] = []
+        WindowClassification.axReader = { _, attributes in
+            asks.append(attributes)
+            return attributes.map { attribute in
+                switch attribute {
+                case kAXRoleAttribute as String: kAXWindowRole as String
+                case kAXSubroleAttribute as String: subrole
+                case kAXTitleAttribute as String: "a title"
+                default: nil
+                }
+            }
+        }
+        WindowClassification.windowIDReader = { _ in WindowId(77) }
+        defer {
+            WindowClassification.axReader = nil
+            WindowClassification.windowIDReader = nil
+        }
+        func classify() -> WindowClassification.CreatedWindowOutcome {
+            WindowClassification.classifyCreated(
+                AXUIElementCreateApplication(999_999),
+                windowInfo: { _ in
+                    (bounds: Box(x: 0, y: 0, width: 800, height: 600), ownerName: "app", layer: 0, ownerPID: 999_999)
+                }
+            )
+        }
+        guard case .draft(let tiled) = classify() else {
+            check(false, "fixture: a standard window classifies as a draft")
+            return
+        }
+        check(tiled.windowID == 77, "fixture: the draft carries the id")
+        check(asks == [[kAXRoleAttribute as String, kAXSubroleAttribute as String]],
+              "a tiled window's element is asked once, for its role and subrole together (asks \(asks))")
+        asks = []
+        subrole = kAXDialogSubrole as String
+        guard case .draft(let dialog) = classify() else {
+            check(false, "fixture: a dialog classifies as a draft")
+            return
+        }
+        check(dialog.title == "a title" && asks.count == 2 && asks.last == [kAXTitleAttribute as String],
+              "a window that needs its title reads it in a second message (asks \(asks))")
+        #endif
+    }
+
+    mutating func aLaunchProbeAsksTheWindowServerOnce() {
+        // The probe of a launching application asked the Window Server once per window for what
+        // one listing of every window answers (Dec 18: 0.8 to 1 ms a query on this machine).
+        #if DEBUG
+        let pid: pid_t = 999_999
+        var ids: [WindowId] = [77, 78]
+        var listings = 0
+        var asks: [[String]] = []
+        WindowClassification.axReader = { _, attributes in
+            asks.append(attributes)
+            return attributes.map { attribute in
+                switch attribute {
+                case kAXRoleAttribute as String: kAXWindowRole as String
+                case kAXSubroleAttribute as String: kAXStandardWindowSubrole as String
+                default: nil
+                }
+            }
+        }
+        WindowClassification.windowIDReader = { _ in ids.isEmpty ? nil : ids.removeFirst() }
+        DarwinPlatform.launchWindowsReader = { _ in
+            [AXUIElementCreateApplication(pid), AXUIElementCreateApplication(pid)]
+        }
+        DarwinPlatform.launchListingReader = {
+            listings += 1
+            return [77, 78].map { id in
+                CGWindowSnapshot(
+                    id: id, pid: pid, layer: 0, ownerName: "app",
+                    bounds: Box(x: Double(id), y: 10, width: 800, height: 600), onScreen: true
+                )
+            }
+        }
+        defer {
+            WindowClassification.axReader = nil
+            WindowClassification.windowIDReader = nil
+            DarwinPlatform.launchWindowsReader = nil
+            DarwinPlatform.launchListingReader = nil
+        }
+        var drafts: [NewWindowDraft] = []
+        DarwinPlatform().launchedWindows(ofApplication: pid) { result in drafts = result.drafts }
+        Self.pumpRunLoop(5) { !drafts.isEmpty }
+        check(drafts.map(\.windowID) == [77, 78] && drafts.map { $0.frame.x } == [77, 78],
+              "the windows of a launch take their frames from one listing (drafts \(drafts.map { "\($0.windowID)@\($0.frame.x)" }))")
+        check(listings == 1, "the Window Server is asked once for the application's windows (listings \(listings))")
+        check(asks.allSatisfy { $0.count == 2 }, "each window's element is asked once (asks \(asks))")
+        #endif
+    }
+}

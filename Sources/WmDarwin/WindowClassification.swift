@@ -20,7 +20,7 @@ package enum WindowClassification {
         return true
     }
 
-    enum CreatedWindowOutcome {
+    package enum CreatedWindowOutcome {
         case draft(NewWindowDraft)
         case unmanaged
         case warmup
@@ -54,11 +54,37 @@ package enum WindowClassification {
         !role.isEmpty && role != kAXWindowRole as String
     }
 
-    static func classifyCreated(_ element: AXUIElement) -> CreatedWindowOutcome {
+    #if DEBUG
+    /// The attribute reads of a suite in place of the AX messages, and the window id in place of
+    /// the Window Server's; a suite reads what was asked.
+    package nonisolated(unsafe) static var axReader: ((AXUIElement, [String]) -> [String?])?
+    package nonisolated(unsafe) static var windowIDReader: ((AXUIElement) -> WindowId?)?
+    #endif
+
+    /// What the Window Server says of a window: its bounds, owner, layer and owner's pid.
+    package typealias WindowInfo = (bounds: Box, ownerName: String, layer: Int, ownerPID: pid_t)
+
+    /// Strings read from the element, one AX message for the lot.
+    static func read(_ element: AXUIElement, _ attributes: [String]) -> [String?] {
+        #if DEBUG
+        if let reader = axReader { return reader(element, attributes) }
+        #endif
+        return attributes.map { AXKernel.stringValue(element, $0) }
+    }
+
+    /// `windowInfo` answers for a window id; the default asks the Window Server per id.
+    package static func classifyCreated(
+        _ element: AXUIElement,
+        windowInfo: (WindowId) -> WindowInfo? = { AXKernel.windowServerInfo($0) }
+    ) -> CreatedWindowOutcome {
         AXKernel.applyMessagingTimeout(element, seconds: InteractionLatencyPolicy.axMessagingTimeoutSeconds)
-        let role = AXKernel.stringValue(element, kAXRoleAttribute as String) ?? ""
+        let role = read(element, [kAXRoleAttribute as String])[0] ?? ""
         if isNonWindowRole(role) { return .unmanaged }
-        guard let id = AXKernel.windowIDIfWindow(role: role, element) else { return .warmup }
+        var given: WindowId?
+        #if DEBUG
+        given = WindowClassification.windowIDReader?(element)
+        #endif
+        guard let id = given ?? AXKernel.windowIDIfWindow(role: role, element) else { return .warmup }
         var pid: pid_t = 0
         guard AXUIElementGetPid(element, &pid) == .success, pid > 0, pid != getpid() else {
             return .warmup
@@ -66,8 +92,8 @@ package enum WindowClassification {
         if isUnmanagedProcess(pid: pid) {
             return .unmanaged
         }
-        let subrole = AXKernel.stringValue(element, kAXSubroleAttribute as String) ?? ""
-        guard let info = AXKernel.windowServerInfo(id),
+        let subrole = read(element, [kAXSubroleAttribute as String])[0] ?? ""
+        guard let info = windowInfo(id),
             creationReadiness(subrole: subrole, frame: info.bounds)
         else { return .warmup }
         let ownerName = info.ownerName.isEmpty ? "pid \(pid)" : info.ownerName
@@ -94,7 +120,7 @@ package enum WindowClassification {
             "classify id=\(id) pid=\(pid) owner=\(ownerName) subrole=\(subrole) layer=\(info.layer) -> \(classification)"
         )
         guard classification != .unmanaged else { return .unmanaged }
-        let title = AXKernel.stringValue(element, kAXTitleAttribute as String)
+        let title = read(element, [kAXTitleAttribute as String])[0]
         WindowElements.shared.remember(element, windowID: id, pid: pid)
         return .draft(
             NewWindowDraft(

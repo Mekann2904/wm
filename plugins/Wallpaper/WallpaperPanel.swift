@@ -136,19 +136,21 @@ final class WallpaperPanelController {
         wallpaperLog("close")
     }
 
+    /// The monitor objects themselves are kept: `as Any` on the optional result boxed the
+    /// optional, not the monitor, so what `removeMonitor` received was no monitor. (Dec 18)
     private func installDismissMonitors() {
         let mask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
-        clickMonitors.append(
-            NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] _ in
-                self?.dismissForOutsideClick()
-            } as Any
-        )
-        clickMonitors.append(
-            NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
-                self?.dismissForOutsideClick()
-                return event
-            } as Any
-        )
+        if let monitor = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] _ in
+            self?.dismissForOutsideClick()
+        }) {
+            clickMonitors.append(monitor)
+        }
+        if let monitor = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { [weak self] event in
+            self?.dismissForOutsideClick()
+            return event
+        }) {
+            clickMonitors.append(monitor)
+        }
     }
 
     private func removeDismissMonitors() {

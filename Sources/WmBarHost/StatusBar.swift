@@ -357,15 +357,22 @@ package final class BarController {
         closePopupKeepWatch()
     }
 
+    /// The monitor objects themselves are kept: `as Any` on the optional result boxed the
+    /// optional, and `removeMonitor` let a boxed optional through without removing anything, so
+    /// every popup left two monitors behind. (Dec 18)
     private func installClickDismissMonitors() {
         let mask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
-        clickMonitors.append(NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] _ in
+        if let monitor = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] _ in
             self?.dismissPopupsForOutsideClick()
-        } as Any)
-        clickMonitors.append(NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
+        }) {
+            clickMonitors.append(monitor)
+        }
+        if let monitor = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { [weak self] event in
             self?.dismissPopupsForOutsideClick()
             return event
-        } as Any)
+        }) {
+            clickMonitors.append(monitor)
+        }
     }
 
     private func dismissPopupsForOutsideClick() {

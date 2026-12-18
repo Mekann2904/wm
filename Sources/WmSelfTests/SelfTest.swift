@@ -87,6 +87,7 @@ public struct SelfTest {
         test.sessionEventsSuspendAndResume()
         test.inboxWiringAndObservationLifecycle()
         test.inboxRoutesEventsAndAsksWatch()
+        test.aCreatedWindowAsksForItsOwnApplicationOnly()
         test.inboxLaunchProbeRearmsAndTerminationCancels()
         test.inboxAnswersEchoAndDarwinObserverStopsCleanly()
         test.suspendedTickReadsNoWindowList()

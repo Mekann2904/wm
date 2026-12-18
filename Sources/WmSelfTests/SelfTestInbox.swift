@@ -182,6 +182,44 @@ extension SelfTest {
         )
     }
 
+    /// A created window asks the watch for its own application, once; the dead-application prune
+    /// runs once per observe-known pass, not once per application. (Dec 18: every creation
+    /// re-observed every application, and each ask read the running-application list again.)
+    mutating func aCreatedWindowAsksForItsOwnApplicationOnly() {
+        let monitor = Self.isolatedDisplay(913, x: 100_000)
+        var config = Config()
+        config.animationDurationMs = 0
+        let world = CatalogWorld(monitor: monitor, live: [1_913_001, 1_913_002], basePID: 1_913_000)
+        let idA = WindowId(1_913_001), idB = WindowId(1_913_002)
+        let engine = Self.catalogEngine(world)
+        let watch = Self.scriptedWatch(of: engine)
+        defer {
+            engine.focusController.cancelPendingFocus()
+            ApplicationLane.retire(pid: world.pid(for: idA))
+            ApplicationLane.retire(pid: world.pid(for: idB))
+        }
+        watch.deliver(.created(idA, draft: world.draft(idA)))
+        check(
+            watch.observed.count == 1 && watch.observed[0].pid == world.pid(for: idA)
+                && watch.observed[0].windowIDs == [idA],
+            "a created window asks for its own application and itself (asks \(watch.observed))"
+        )
+        let prunesBefore = watch.prunes
+        watch.deliver(.created(idB, draft: world.draft(idB)))
+        check(
+            watch.observed.count == 2 && watch.observed[1].pid == world.pid(for: idB)
+                && watch.observed[1].windowIDs == [idB],
+            "the next created window asks for its own application too, not for every one (asks \(watch.observed))"
+        )
+        check(watch.prunes == prunesBefore, "a creation prunes nothing (prunes \(watch.prunes - prunesBefore))")
+        let prunesAtPass = watch.prunes
+        engine.observeKnownApps()
+        check(
+            watch.prunes == prunesAtPass + 1 && watch.observed.count == 4,
+            "an observe-known pass prunes once for two applications (prunes \(watch.prunes - prunesAtPass), asks \(watch.observed.count - 2))"
+        )
+    }
+
     mutating func inboxLaunchProbeRearmsAndTerminationCancels() {
         let monitor = Self.isolatedDisplay(913, x: 100_000)
         var config = Config()

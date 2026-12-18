@@ -392,7 +392,7 @@ extension Engine {
         target.workspace.floating[record.windowID] = record.frame
     }
 
-    func observeKnownApps() {
+    package func observeKnownApps() {
         var byPID: [pid_t: [WindowRecord]] = [:]
         for record in catalog.records.values {
             byPID[record.pid, default: []].append(record)

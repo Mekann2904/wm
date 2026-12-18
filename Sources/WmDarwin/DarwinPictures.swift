@@ -314,11 +314,15 @@ package final class DarwinPictures: PicturePort {
     private var captures: [WindowId: WindowCapture] = [:]
     private var outputs: [WindowId: StreamOutputBox] = [:]
     private let queue = DispatchQueue(label: "wm.capture", qos: .userInitiated)
-    private let imageQueue = DispatchQueue(
-        label: "wm.windowImage",
-        qos: .userInitiated,
-        attributes: .concurrent
-    )
+    /// The first images go four at a time: each holds a full-resolution picture of its window
+    /// until the downscale, and every card's at once was the peak of an open. (Dec 18)
+    private let imageQueue: OperationQueue = {
+        let queue = OperationQueue()
+        queue.name = "wm.windowImage"
+        queue.qualityOfService = .userInitiated
+        queue.maxConcurrentOperationCount = 4
+        return queue
+    }()
     private var requestedImages: Set<WindowId> = []
     /// The cards of this open whose first image was refused and that no seed or stream frame has
     /// filled since. The kernel hears each once; the capture image trace names it.
@@ -575,7 +579,7 @@ package final class DarwinPictures: PicturePort {
                 )
             }
             guard requestedImages.insert(id).inserted else { continue }
-            imageQueue.async { [weak self] in
+            imageQueue.addOperation { [weak self] in
                 let image = Self.windowImage(for: id, width: size.width, height: size.height)
                 DispatchQueue.main.async {
                     self?.firstImageLanded(id, image: image, open: open, generation: generation)

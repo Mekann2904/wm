@@ -287,6 +287,35 @@ extension SelfTest {
         }
     }
 
+    /// A pinned float of a display that leaves is shown again on the display that stays: its
+    /// pin moves there with the window. (Dec 18: the window was parked on the survivor, and
+    /// nothing laid the survivor out again, so the pin stayed off screen.)
+    mutating func aPinnedFloatOfADisplayThatLeavesIsShownOnTheSurvivor() {
+        let a = Self.isolatedDisplay(901, x: 100_000)
+        let b = Self.isolatedDisplay(902, x: 101_000)
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a, b])
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [a.id: 7, b.id: 8]
+        engine.stateWriter = StateWriter { _ in true }
+        SelfTest.scriptedWriter(of: engine).write = { _, _, _ in true }
+        let pin = Self.isolatedRecord(996_301, on: b, space: 8)
+        pin.offScreen = false
+        pin.tilingMode = .userFloating
+        engine.catalog.register(pin)
+        let frame = Box(x: b.frame.x + 200, y: 200, width: 400, height: 300)
+        engine.pinnedPlacements[pin.windowID] = Engine.PinnedPlacement(monitor: b.id, frame: frame)
+        engine.lastApplied[pin.windowID] = frame
+        SelfTest.scriptedPlatform(of: engine).monitorList = [a]
+        engine.screensChanged()
+        Self.drain(pids: [pin.pid])
+        SelfTest.drainMainQueue()
+        let placement = engine.pinnedPlacements[pin.windowID]
+        let shown = engine.lastApplied[pin.windowID] ?? Box()
+        check(placement?.monitor == a.id && !Parker().isParked(shown, monitors: [a]),
+              "the pin of the display that left is shown on the survivor (placement \(String(describing: placement)), applied \(shown))")
+        engine.focusController.cancelPendingFocus()
+    }
+
     mutating func displayTransferRejectsUnavailableContexts() {
         let a = Self.isolatedDisplay(901, x: 100_000)
         let b = Self.isolatedDisplay(902, x: 101_000)

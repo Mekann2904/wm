@@ -481,6 +481,7 @@ public struct SelfTest {
         test.brandNewMonitorManagesOnlyItsOwnWindows()
         test.originShiftDoesNotParkSurvivingDisplays()
         test.archiveRestoreRetagsStaleSpaces()
+        test.aPinnedFloatOfADisplayThatLeavesIsShownOnTheSurvivor()
         test.displayTransferRejectsUnavailableContexts()
         test.deferredCreationKeepsRequestedDisplay()
         test.pointerRoutesWorkspaceCommandsToPointerDisplay()

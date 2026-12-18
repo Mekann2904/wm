@@ -675,6 +675,10 @@ func slideCacheEligibility(_ test: inout SelfTest) {
             && !WorkspaceSlide.readsDisplayFirst(entry: onScreen, viewport: nil),
         "an on-screen window is cropped from the display's capture, which leaves this process's overlays out"
     )
+    let crop = WorkspaceSlide.croppedSize(onScreen)
+    test.check(crop.width == 400 && crop.height == 600, "a crop is kept at the frame it cut, not at the list's frame of the window")
+    let picture = WorkspaceSlide.capturedSize(pixelsWide: 800, pixelsHigh: 1200, scale: 2)
+    test.check(picture.width == 400 && picture.height == 600, "a capture is kept at the size its picture shows, in points")
 }
 
 /// The cover stacks its pictures in the order the snapshots come back in, and a float must lie

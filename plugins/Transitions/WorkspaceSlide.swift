@@ -243,37 +243,36 @@ final class WorkspaceSlide {
             let cropped = Self.captureFromDisplay(misses, monitor: monitor, image: displayImage)
             let croppedIDs = Set(cropped.map { $0.0.id })
             for (entry, image) in cropped {
-                if let window = misses.first(where: { $0.0.id == entry.id })?.1 {
-                    Self.storeSnapshot(id: entry.id, size: window.frame.size, image: image)
-                }
+                Self.storeSnapshot(id: entry.id, size: Self.croppedSize(entry), image: image)
                 images[entry.id] = image
             }
             misses = misses.filter { !croppedIDs.contains($0.0.id) }
         }
         guard !misses.isEmpty else { return snapshotsInEntryOrder(images: images, entries: entries) }
         let captured = try await withThrowingTaskGroup(
-            of: (Entry, CGImage).self
+            of: (Entry, CGImage, CGSize).self
         ) { group in
             for (entry, window) in misses {
                 group.addTask {
-                    let image = try await Self.captureWindow(window)
-                    return (entry, image)
+                    let (image, size) = try await Self.captureWindow(window)
+                    return (entry, image, size)
                 }
             }
-            var captured: [(Entry, CGImage)] = []
+            var captured: [(Entry, CGImage, CGSize)] = []
             captured.reserveCapacity(misses.count)
-            for try await pair in group { captured.append(pair) }
+            for try await triple in group { captured.append(triple) }
             return captured
         }
-        let missWindows = Dictionary(misses.map { ($0.0.id, $0.1) }, uniquingKeysWith: { first, _ in first })
-        for (entry, image) in captured {
-            Self.storeSnapshot(id: entry.id, size: missWindows[entry.id]?.frame.size, image: image)
+        for (entry, image, size) in captured {
+            Self.storeSnapshot(id: entry.id, size: size, image: image)
             images[entry.id] = image
         }
         return snapshotsInEntryOrder(images: images, entries: entries)
     }
 
-    private static func captureWindow(_ window: SCWindow) async throws -> CGImage {
+    /// The window as it is, with the size the picture shows. The list's frame of the window may
+    /// be a second old, and a picture kept under it would miss the size it was taken at.
+    private static func captureWindow(_ window: SCWindow) async throws -> (CGImage, CGSize) {
         let filter = SCContentFilter(desktopIndependentWindow: window)
         let scale = max(CGFloat(filter.pointPixelScale), 1)
         let configuration = SCStreamConfiguration()
@@ -285,7 +284,18 @@ final class WorkspaceSlide {
             contentFilter: filter,
             configuration: configuration
         )
-        return image
+        return (image, Self.capturedSize(pixelsWide: image.width, pixelsHigh: image.height, scale: scale))
+    }
+
+    /// The size a snapshot is kept at, the key it is found by: a crop is the entry's starting
+    /// frame, the rect it cut from the display, and a capture is the picture's own size.
+    static func croppedSize(_ entry: Entry) -> CGSize {
+        CGSize(width: entry.from.width, height: entry.from.height)
+    }
+
+    static func capturedSize(pixelsWide: Int, pixelsHigh: Int, scale: CGFloat) -> CGSize {
+        let scale = max(scale, 1)
+        return CGSize(width: CGFloat(pixelsWide) / scale, height: CGFloat(pixelsHigh) / scale)
     }
 
     static func cacheEligible(entry: Entry, viewport: Box) -> Bool {

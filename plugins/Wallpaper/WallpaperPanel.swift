@@ -366,6 +366,12 @@ final class WallpaperPanelView: NSView {
 
     private(set) var entries: [WallpaperPanelController.Entry] = []
     private(set) var thumbnails: [String: NSImage] = [:]
+
+    // A thumbnail of an entry the view no longer lists is released with the listing (Dec 18).
+    private func releaseUnlistedThumbnails() {
+        let listed = Set(entries.map(\.path))
+        thumbnails = thumbnails.filter { listed.contains($0.key) }
+    }
     private var currentPath: String?
     private(set) var currentIndex: Int?
     private var border = Config.BorderConfig()
@@ -422,6 +428,7 @@ final class WallpaperPanelView: NSView {
     func update(entries: [WallpaperPanelController.Entry], border config: Config.BorderConfig) {
         self.entries = entries
         self.border = config
+        releaseUnlistedThumbnails()
         scrollOffset = 0
         hoveredIndex = nil
         refreshCurrent()
@@ -451,7 +458,6 @@ final class WallpaperPanelView: NSView {
         thumbnails[path] = image
         needsDisplay = true
     }
-
 
     var listedContentHeight: CGFloat {
         WallpaperPanelView.contentHeight(entryCount: entries.count)

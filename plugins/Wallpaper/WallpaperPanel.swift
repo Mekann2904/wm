@@ -287,19 +287,22 @@ final class WallpaperPanelController {
 
     private func decodeThumbnails() {
         let generation = thumbnailsStore.beginListing(Set(entries.map(\.path)))
+        let maxPixel = WallpaperPanelController.thumbnailMaxPixel
         for entry in entries {
-            let modifiedAt = (try? FileManager.default.attributesOfItem(atPath: entry.path))?[.modificationDate] as? Date
-            if let cached = thumbnailsStore.cached(entry.path, modifiedAt: modifiedAt) {
-                if let image = cached.image {
-                    view()?.setThumbnail(path: entry.path, image: image)
-                }
-                continue
+            // The cached card shows at once; whether its file changed is read off the main thread
+            // (Dec 18: one stat per file on the main thread at every open).
+            if let image = thumbnailsStore.image(for: entry.path) {
+                view()?.setThumbnail(path: entry.path, image: image)
             }
-            let maxPixel = WallpaperPanelController.thumbnailMaxPixel
             decodeQueue.async { [weak self] in
+                // A listing that ended while this decode was queued behind others is not decoded
+                // (Dec 18: the decodes of a panel opened and closed ran to their end).
+                guard let self, self.thumbnailsStore.generation == generation else { return }
+                let modifiedAt = (try? FileManager.default.attributesOfItem(atPath: entry.path))?[.modificationDate] as? Date
+                if self.thumbnailsStore.isCurrent(entry.path, modifiedAt: modifiedAt) { return }
                 let image = WallpaperPanelController.decodeThumbnail(url: entry.url, maxPixel: maxPixel)
                 DispatchQueue.main.async {
-                    guard let self, self.isOpen, self.thumbnailsStore.generation == generation else { return }
+                    guard self.isOpen, self.thumbnailsStore.generation == generation else { return }
                     self.thumbnailsStore.keep(
                         ThumbnailStore.Thumbnail(modifiedAt: modifiedAt, image: image), for: entry.path, generation: generation
                     )
@@ -448,6 +451,7 @@ final class WallpaperPanelView: NSView {
         thumbnails[path] = image
         needsDisplay = true
     }
+
 
     var listedContentHeight: CGFloat {
         WallpaperPanelView.contentHeight(entryCount: entries.count)
@@ -633,6 +637,18 @@ final class ThumbnailStore {
         return thumbnail
     }
 
+    /// The image last decoded for `path`, whatever its file is now: the card shows it at once.
+    func image(for path: String) -> NSImage? {
+        lock.lock()
+        defer { lock.unlock() }
+        return stored[path]?.image
+    }
+
+    /// Whether the file at `path` still is the one its thumbnail was decoded from.
+    func isCurrent(_ path: String, modifiedAt: Date?) -> Bool {
+        cached(path, modifiedAt: modifiedAt) != nil
+    }
+
     /// The picker closed: the decodes of its listing are late.
     func close() {
         lock.lock()
@@ -640,10 +656,12 @@ final class ThumbnailStore {
         storedGeneration &+= 1
     }
 
-    /// A listing of `paths` opens; answers its generation.
+    /// A listing of `paths` opens; answers its generation. A thumbnail of a file the listing no
+    /// longer names is released (Dec 18: a deleted file or another directory kept it for ever).
     func beginListing(_ paths: Set<String>) -> Int {
         lock.lock()
         defer { lock.unlock() }
+        stored = stored.filter { paths.contains($0.key) }
         storedGeneration &+= 1
         return storedGeneration
     }
@@ -652,6 +670,7 @@ final class ThumbnailStore {
     func keep(_ thumbnail: Thumbnail, for path: String, generation: Int) -> Bool {
         lock.lock()
         defer { lock.unlock() }
+        guard storedGeneration == generation else { return false }
         stored[path] = thumbnail
         return true
     }

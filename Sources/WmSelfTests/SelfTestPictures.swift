@@ -124,6 +124,31 @@ extension SelfTest {
         _ = engine.serving("recorder") { engine.release(overview: outlet) }
     }
 
+    /// The overlay is invisible until its content is ready. A focus queued before the open, by the
+    /// pointer crossing a window on its way into the edge zone, would raise and activate that
+    /// window under it; the open forgets it.
+    mutating func overviewOpenForgetsAQueuedFocus() {
+        let (engine, monitor, first, second, _) = Self.picturesEngine()
+        Self.scriptedPlatform(of: engine).runningApplication = { _ in true }
+        let controller = engine.focusController
+        controller.hopQueue.suspend()
+        defer { controller.hopQueue.resume() }
+        _ = engine.requestFocus(second.windowID)
+        let queued = Self.scriptedWriter(of: engine).focuses.count
+        engine.setOverview(open: true, monitorID: monitor.id)
+        controller.hopQueue.resume()
+        controller.hopQueue.sync {}
+        ApplicationLane.of(pid: second.pid).sync {}
+        check(Self.scriptedWriter(of: engine).focuses.count == queued,
+              "an overview open forgets the focus queued before it (focuses \(Self.scriptedWriter(of: engine).focuses.map(\.window)))")
+        engine.setOverview(open: false, monitorID: nil)
+        _ = engine.requestFocus(first.windowID)
+        controller.hopQueue.sync {}
+        ApplicationLane.of(pid: first.pid).sync {}
+        check(Self.scriptedWriter(of: engine).focuses.last?.window == first.windowID,
+              "a focus asked after a close reaches the writer again")
+    }
+
     /// A result for a window the kernel no longer wants a picture of is not news: the overview is
     /// not asked and the refused set does not change, for a window that left the want and after a close.
     mutating func picturesDropWhatTheKernelNoLongerWants() {

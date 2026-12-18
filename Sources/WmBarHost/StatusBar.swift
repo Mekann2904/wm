@@ -697,7 +697,8 @@ package final class PopupView: NSView {
         )
         frames += BarGeometry.sectionFrames(
             extents: sectionItems.map(\.extent),
-            leftColumnWidth: leftColumnWidth,
+            sideColumnX: leftColumnWidth,
+            sideColumnWidth: columnWidth,
             titleBottom: titleBottom
         )
         for (item, frame) in zip(barItems, frames) {

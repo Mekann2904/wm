@@ -105,14 +105,17 @@ package enum BarGeometry {
         }
     }
 
+    /// `sideColumnX` is where the side column starts, past the body's column when there is
+    /// one, and `sideColumnWidth` its width: the two are the same with a body, and not without.
     package static func sectionFrames(
         extents: [CGFloat],
-        leftColumnWidth: CGFloat,
+        sideColumnX: CGFloat,
+        sideColumnWidth: CGFloat,
         titleBottom: CGFloat
     ) -> [NSRect?] {
         let tops = sectionTops(extents: extents, titleBottom: titleBottom)
         return zip(extents, tops).map { extent, top in
-            top.map { NSRect(x: leftColumnWidth, y: $0 - extent, width: leftColumnWidth, height: extent) }
+            top.map { NSRect(x: sideColumnX, y: $0 - extent, width: sideColumnWidth, height: extent) }
         }
     }
 

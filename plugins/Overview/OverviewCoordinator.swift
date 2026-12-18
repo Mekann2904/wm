@@ -202,6 +202,7 @@ final class OverviewCoordinator: OverviewPresenting {
             selection = focused
         }
         redrawAll()
+        lastPlansSignature = plansSignature()
     }
 
     public func refresh() {
@@ -292,6 +293,8 @@ final class OverviewCoordinator: OverviewPresenting {
         ensurePanels()
 
         rebuildPlans()
+        // The panels are shown for these plans and draw them: a refresh finds nothing new.
+        lastPlansSignature = plansSignature()
         for (id, panel) in panels {
             guard id == openMonitorID else {
                 panel.orderOut(nil)

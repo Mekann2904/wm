@@ -138,7 +138,7 @@ extension Engine {
             let target = store.activeWorkspaceIndex(for: monitorID) == workspaceIndex
                 ? frame : parkFrame(for: record, monitor: monitor)
             applyFrame(id, target, on: monitorID)
-            settleOverviewSource(source, destination: (monitorID, workspaceIndex))
+            settleOverviewSource(source, destination: (monitorID, workspaceIndex), landingLaidOut: nil)
             pruneEmptyInactiveWorkspaces(on: monitorID)
             if let source, source.monitor != monitorID {
                 pruneEmptyInactiveWorkspaces(on: source.monitor)
@@ -153,7 +153,9 @@ extension Engine {
             contentPoint: contentPoint
         ) else { return false }
 
-        let source = tiledAssignment(of: id)
+        // Where the window came from, column or float: a float has no column, and its workspace
+        // is laid out or parked as any other's.
+        let source = assignment(of: id)
         let carried = source.flatMap { location -> (provider: any LayoutOverride, pin: LayoutPin)? in
             guard let context = workspaceContext(monitorID: location.monitor, index: location.index),
                 let effective = layoutOverridePin(in: context), effective.pin.window == id
@@ -175,7 +177,7 @@ extension Engine {
         }
 
         relayout(monitor: monitor, animated: false)
-        settleOverviewSource(source, destination: (monitorID, workspaceIndex))
+        settleOverviewSource(source, destination: (monitorID, workspaceIndex), landingLaidOut: monitorID)
         if store.activeWorkspaceIndex(for: monitorID) != workspaceIndex {
             park(monitorID: monitorID, workspaceIndex: workspaceIndex)
         }
@@ -189,15 +191,19 @@ extension Engine {
 
     /// The workspace a dropped window left is laid out again: the shown one where it is, and one
     /// that is not shown where it is parked, so the windows that stay take the size of the layout
-    /// they keep before the switch that shows them.
+    /// they keep before the switch that shows them. `landingLaidOut` is the display the landing
+    /// laid out already, the destination's; a float landing lays out none, and lays out the
+    /// workspace it left where that one is shown, the destination's display too.
     private func settleOverviewSource(
-        _ source: (monitor: MonitorId, index: Int)?, destination: (monitor: MonitorId, index: Int)
+        _ source: (monitor: MonitorId, index: Int)?,
+        destination: (monitor: MonitorId, index: Int),
+        landingLaidOut: MonitorId?
     ) {
         guard let source, source.monitor != destination.monitor || source.index != destination.index,
             let context = workspaceContext(monitorID: source.monitor, index: source.index)
         else { return }
         if store.activeWorkspaceIndex(for: source.monitor) == source.index {
-            if source.monitor != destination.monitor { relayout(monitor: context.monitor, animated: false) }
+            if source.monitor != landingLaidOut { relayout(monitor: context.monitor, animated: false) }
         } else {
             park(monitorID: context.monitor.id, workspaceIndex: source.index)
         }

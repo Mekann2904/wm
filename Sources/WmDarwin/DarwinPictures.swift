@@ -220,6 +220,14 @@ package final class DarwinPictures: PicturePort {
             return latestImage != nil && latestIsSeed
         }
 
+        /// A picture of this open: an image that is neither a seed nor missing. The card an open
+        /// registers before its image lands is not fresh, or the reveal would pass on an empty board.
+        fileprivate var isFresh: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return latestImage != nil && !latestIsSeed
+        }
+
         func noteFrame(at time: CFAbsoluteTime) {
             lock.lock()
             frames += 1
@@ -350,7 +358,7 @@ package final class DarwinPictures: PicturePort {
 
     package func fresh() -> Set<WindowId> {
         Set(captures.compactMap { id, capture in
-            capture.isSeed ? nil : id
+            capture.isFresh ? id : nil
         })
     }
 

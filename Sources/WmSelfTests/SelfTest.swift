@@ -102,6 +102,7 @@ public struct SelfTest {
         test.overviewCaptureDrainWaitsForStopAcknowledgement()
         test.spaceSnapshotMemoRules()
         test.overviewSeedsSnapshotsAtOpen()
+        test.firstImageSupersedesASeed()
         test.picturesAskThePort()
         test.picturesCloseOnReload()
         test.overviewOpenForgetsAQueuedFocus()

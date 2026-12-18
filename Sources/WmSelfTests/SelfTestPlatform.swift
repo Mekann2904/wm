@@ -215,6 +215,32 @@ extension SelfTest {
               "the reveal predicate counts a seeded window as ready")
     }
 
+    /// A seed is a snapshot from an earlier slide. The image this open requested is fresher, so it
+    /// replaces the seed; a stream frame is fresher still, and the first image cannot replace it.
+    mutating func firstImageSupersedesASeed() {
+        let pictures = DarwinPictures()
+        let id = WindowId(991_083)
+        pictures.want(PictureWant(
+            cards: [id: PictureCard(slot: PictureSize(width: 120, height: 80))], order: [id], frameIntervalMs: 33))
+        let seed = DarwinPictures.downscale(Self.plainImage(width: 480, height: 320), toWidth: 120, height: 80)
+        pictures.installSeededSnapshots([(id, seed)])
+        pictures.noteFirstImage(id, Self.plainImage(width: 120, height: 80))
+        check(pictures.picture(id)?.image() !== seed,
+              "the image this open requested replaces the seed")
+        guard let capture = pictures.picture(id) as? DarwinPictures.WindowCapture else {
+            check(false, "the card is the machine's capture")
+            return
+        }
+        capture.store(Self.pixelFrame(width: 120, height: 80, fill: 90))
+        guard let streamed = capture.image() else {
+            check(false, "a stream frame gives the card an image")
+            return
+        }
+        pictures.noteFirstImage(id, Self.plainImage(width: 120, height: 80))
+        check(capture.image() === streamed,
+              "a stream frame is fresher than the first image and keeps the card")
+    }
+
     static func plainImage(width: Int, height: Int) -> CGImage {
         let context = CGContext(
             data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
@@ -377,8 +403,8 @@ extension SelfTest {
         )
     }
 
-    mutating func captureFramePixels() {
-        func frame(width: Int, height: Int, fill: UInt8, rowAlignment: Int = 1) -> CVPixelBuffer {
+    /// A frame of one colour, in the layout the streams deliver.
+    static func pixelFrame(width: Int, height: Int, fill: UInt8, rowAlignment: Int = 1) -> CVPixelBuffer {
             var buffer: CVPixelBuffer?
             let attributes: [CFString: Any] = [
                 kCVPixelBufferIOSurfacePropertiesKey: [:],
@@ -400,7 +426,9 @@ extension SelfTest {
             }
             CVPixelBufferUnlockBaseAddress(pixelBuffer, [])
             return pixelBuffer
-        }
+    }
+
+    mutating func captureFramePixels() {
         func pixel(_ image: CGImage, x: Int, y: Int) -> [UInt8] {
             var data = [UInt8](repeating: 0, count: image.width * image.height * 4)
             let context = CGContext(
@@ -417,20 +445,20 @@ extension SelfTest {
             windowID: 77, pixelWidth: 4, pixelHeight: 2, streamWidth: 4, streamHeight: 2
         )
         check(card.withImage { $0.width } == nil, "a card without a frame has no image")
-        card.store(frame(width: 4, height: 2, fill: 200))
+        card.store(Self.pixelFrame(width: 4, height: 2, fill: 200))
         guard let first = card.image() else {
             check(false, "a frame gives the card an image")
             return
         }
         check(first.width == 4 && first.height == 2, "a frame is stored at the card's size")
         check(pixel(first, x: 1, y: 1) == [200, 200, 200, 255], "the image shows the frame's pixels")
-        card.store(frame(width: 4, height: 2, fill: 40, rowAlignment: 64))
+        card.store(Self.pixelFrame(width: 4, height: 2, fill: 40, rowAlignment: 64))
         check(
             pixel(first, x: 3, y: 0) == [40, 40, 40, 255],
             "the card keeps one buffer: the next frame fills it, rows wider than its pixels included"
         )
         check(card.withImage { $0.width } == 4, "a draw under the card's lock sees the image")
-        card.store(frame(width: 8, height: 4, fill: 90))
+        card.store(Self.pixelFrame(width: 8, height: 4, fill: 90))
         let scaled = card.image()
         check(scaled?.width == 4 && scaled?.height == 2, "a frame of another size is scaled to the card")
         if let scaled, let component = pixel(scaled, x: 2, y: 1).first {

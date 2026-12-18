@@ -105,6 +105,9 @@ extension Engine {
 
     package func assignment(of id: WindowId, in locations: WindowLocations?) -> (monitor: MonitorId, index: Int)? {
         if let locations { return locations[id] }
+        #if DEBUG
+        assignmentWalks += 1
+        #endif
         if let location = store.location(of: id) { return location }
         return pinnedPlacements[id].map { ($0.monitor, -1) }
     }

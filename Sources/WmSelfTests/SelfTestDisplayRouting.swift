@@ -15,6 +15,18 @@ extension SelfTest {
               "forty displays do not fold to the key of one")
     }
 
+    mutating func theDecorationRoutingFoldsEveryDisplayWithoutATrap() {
+        let many = (1...8).map { position in
+            MonitorInfo(id: MonitorId(900 + position),
+                        workArea: Box(x: Double(position) * 4_000, width: 3840, height: 2100),
+                        frame: Box(x: Double(position) * 4_000, width: 3840, height: 2160))
+        }
+        let engine = Self.isolatedEngine(config: Config(), monitors: many)
+        let routing = engine.decorationSnapshot().workspaceRouting
+        check(routing == engine.store.activeWorkspaceIndex(for: many[7].id) + 1,
+              "the decoration snapshot's routing survives eight displays (\(routing))")
+    }
+
     mutating func directionChordThatCannotMoveKeepsTheKeyboardFocus() {
         let internalDisplay = MonitorInfo(
             id: 901, workArea: Box(x: 100_000, y: 56, width: 2560, height: 1608),

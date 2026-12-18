@@ -199,7 +199,6 @@ final class ActiveBorderController {
     }
 
     func tick() {
-        ticker.start()
         let snapshot = observations.snapshot
         let previous = lastSnapshot
         if ticker.isPaused {
@@ -444,7 +443,8 @@ final class ActiveBorderController {
         )
 
         let changedTarget = shownID != id || rect != shownRect
-        if rect != shownRect {
+        let moved = rect != shownRect
+        if moved {
             panel.setFrame(rect, display: false)
             shownRect = rect
         }
@@ -452,6 +452,9 @@ final class ActiveBorderController {
             panel.orderFrontRegardless()
             shownID = id
         }
+        // The panel can cross to another display when it is placed, and a link keeps time with
+        // the screen it was made from: it is told its display here, not at every tick. (Dec 18)
+        if moved { ticker.start() }
         if changedTarget { lastChangeAt = CFAbsoluteTimeGetCurrent() }
         let redraw = ActiveBorderController.redrawNeeded(drawn: drawn, now: appearance)
         if redraw {

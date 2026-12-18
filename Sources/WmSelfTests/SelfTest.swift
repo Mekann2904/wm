@@ -301,6 +301,8 @@ public struct SelfTest {
         test.theGridCommandTakesItsArgumentsThroughTheDaemon()
         test.aWindowMovedToAWorkspaceWhoseGridIsOffFloatsAtItsFrame()
         test.aWindowOpenedWhileTheGridWasOffBecomesAColumnWhenMovedToAWorkspaceWhoseGridIsOn()
+        test.aPinnedFloatDraggedOnItsDisplayKeepsItsPinWhereItLanded()
+        test.aTileDroppedWithNoPointerGoesBackToItsTile()
         test.aTiledWindowDroppedOnADisplayWhoseGridIsOffFloatsWhereItWasDropped()
         test.aFreeWindowDroppedOnADisplayWhoseGridIsOnBecomesAColumn()
         test.aFreeWindowDroppedInsideItsOwnWorkspaceStaysFree()

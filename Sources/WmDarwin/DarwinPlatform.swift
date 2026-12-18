@@ -241,6 +241,21 @@ package final class DarwinPlatform: PlatformPort {
     package nonisolated(unsafe) static var launchListingReader: (() -> [CGWindowSnapshot]?)?
     #endif
 
+    private static func launchWindowInfo(pid: pid_t, listed: Bool) -> [WindowId: WindowClassification.WindowInfo] {
+        guard listed else { return [:] }
+        #if DEBUG
+        let snapshots = DarwinPlatform.launchListingReader?() ?? AXKernel.windowList([.optionAll], kCGNullWindowID, caller: "launchProbe")
+        #else
+        let snapshots = AXKernel.windowList([.optionAll], kCGNullWindowID, caller: "launchProbe")
+        #endif
+        var info: [WindowId: WindowClassification.WindowInfo] = [:]
+        for window in snapshots ?? [] where window.pid == pid {
+            guard let bounds = window.bounds else { continue }
+            info[window.id] = (bounds, window.ownerName ?? "", window.layer, window.pid)
+        }
+        return info
+    }
+
     private static func windows(of appElement: AXUIElement) -> (copied: Bool, elements: [AXUIElement]) {
         #if DEBUG
         if let reader = DarwinPlatform.launchWindowsReader { return (true, reader(appElement)) }
@@ -259,8 +274,11 @@ package final class DarwinPlatform: PlatformPort {
             let (copied, elements) = Self.windows(of: appElement)
             var drafts: [NewWindowDraft] = []
             var hasWarmup = !copied || elements.isEmpty
+            // One listing of every window answers each window's bounds, owner and layer (Dec 18: a
+            // query per window cost 0.8 to 1 ms each on this machine).
+            let info = Self.launchWindowInfo(pid: pid, listed: !elements.isEmpty)
             for element in elements {
-                switch WindowClassification.classifyCreated(element) {
+                switch WindowClassification.classifyCreated(element, windowInfo: { info[$0] }) {
                 case .draft(let draft): drafts.append(draft)
                 case .warmup: hasWarmup = true
                 case .unmanaged: break

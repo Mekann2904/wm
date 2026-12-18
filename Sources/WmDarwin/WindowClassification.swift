@@ -64,12 +64,19 @@ package enum WindowClassification {
     /// What the Window Server says of a window: its bounds, owner, layer and owner's pid.
     package typealias WindowInfo = (bounds: Box, ownerName: String, layer: Int, ownerPID: pid_t)
 
-    /// Strings read from the element, one AX message for the lot.
+    /// Strings read from the element, one AX message for the lot (Dec 18: three attributes in one
+    /// message cost 235 us where three messages cost 338). An attribute the element does not have
+    /// answers nil, as a single read does.
     static func read(_ element: AXUIElement, _ attributes: [String]) -> [String?] {
         #if DEBUG
         if let reader = axReader { return reader(element, attributes) }
         #endif
-        return attributes.map { AXKernel.stringValue(element, $0) }
+        guard attributes.count > 1 else { return attributes.map { AXKernel.stringValue(element, $0) } }
+        var values: CFArray?
+        guard AXUIElementCopyMultipleAttributeValues(element, attributes as CFArray, [], &values) == .success,
+            let list = values as? [AnyObject]
+        else { return attributes.map { _ in nil } }
+        return attributes.indices.map { $0 < list.count ? list[$0] as? String : nil }
     }
 
     /// `windowInfo` answers for a window id; the default asks the Window Server per id.
@@ -78,7 +85,9 @@ package enum WindowClassification {
         windowInfo: (WindowId) -> WindowInfo? = { AXKernel.windowServerInfo($0) }
     ) -> CreatedWindowOutcome {
         AXKernel.applyMessagingTimeout(element, seconds: InteractionLatencyPolicy.axMessagingTimeoutSeconds)
-        let role = read(element, [kAXRoleAttribute as String])[0] ?? ""
+        let answers = read(element, [kAXRoleAttribute as String, kAXSubroleAttribute as String])
+        let role = answers[0] ?? ""
+        let subrole = answers[1] ?? ""
         if isNonWindowRole(role) { return .unmanaged }
         var given: WindowId?
         #if DEBUG
@@ -92,7 +101,6 @@ package enum WindowClassification {
         if isUnmanagedProcess(pid: pid) {
             return .unmanaged
         }
-        let subrole = read(element, [kAXSubroleAttribute as String])[0] ?? ""
         guard let info = windowInfo(id),
             creationReadiness(subrole: subrole, frame: info.bounds)
         else { return .warmup }

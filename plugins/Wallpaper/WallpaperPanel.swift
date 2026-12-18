@@ -369,6 +369,7 @@ final class WallpaperPanelView: NSView {
     private(set) var entries: [WallpaperPanelController.Entry] = []
     private var thumbnails: [String: NSImage] = [:]
     private var currentPath: String?
+    private(set) var currentIndex: Int?
     private var border = Config.BorderConfig()
     private var scrollOffset: CGFloat = 0
     private var hoveredIndex: Int?

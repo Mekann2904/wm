@@ -181,6 +181,29 @@ func wallpaperPanelRules(_ test: inout SelfTest) {
         WallpaperPanelController.sameWallpaper(link, target),
         "symlinked listings resolve to the desktop picture's path"
     )
+    // The current card is found when the entries or the current path change; a draw resolves
+    // no path. (Dec 18: every card resolved both paths on every draw, two realpaths each.)
+    let other = temporary + "/zz-other.png"
+    try? "x".write(toFile: other, atomically: true, encoding: .utf8)
+    let view = WallpaperPanelView(frame: NSRect(x: 0, y: 0, width: 300, height: 600))
+    view.update(
+        entries: [WallpaperPanelController.Entry(url: URL(fileURLWithPath: target), path: target),
+                  WallpaperPanelController.Entry(url: URL(fileURLWithPath: other), path: other)],
+        border: Config.BorderConfig()
+    )
+    view.setCurrent(path: link)
+    test.check(
+        view.currentIndex == 0,
+        "the current card is known from the entries and the current path, symlinks resolved (index \(String(describing: view.currentIndex)))"
+    )
+    view.setCurrent(path: other)
+    test.check(view.currentIndex == 1, "the current card follows a change of the current path")
+    view.setCurrent(path: nil)
+    test.check(view.currentIndex == nil, "no current wallpaper marks no card")
+    view.setCurrent(path: other)
+    view.update(entries: [WallpaperPanelController.Entry(url: URL(fileURLWithPath: other), path: other)],
+                border: Config.BorderConfig())
+    test.check(view.currentIndex == 0, "the current card follows a change of the entries")
 
     let script = WallpaperPanelController.applyScriptArguments(
         path: "/nix/store/x/pond_shed.png"

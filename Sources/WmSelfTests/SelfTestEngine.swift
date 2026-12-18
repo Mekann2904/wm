@@ -2459,8 +2459,14 @@ extension SelfTest {
             )
             check(Parker().isParked(written, monitors: [monitor]), "window \(id) stays parked at the corner")
         }
-        check(Set(Self.transitions(of: engine).prewarmed) == Set(ids),
-              "the windows a park resized warm their slide snapshots: the snapshots are keyed by size")
+        check(Self.transitions(of: engine).prewarmed.isEmpty,
+              "a park warms nothing by itself: the resizes are queued, and a capture now reads the old size")
+        engine.applier.onWriteResults?([engine.catalog.records[ids[0]]!, engine.catalog.records[ids[1]]!], [])
+        check(Set(Self.transitions(of: engine).prewarmed) == [ids[0], ids[1]],
+              "the windows a park resized warm their slide snapshots once their resize is written (warmed \(Self.transitions(of: engine).prewarmed))")
+        engine.applier.onWriteResults?([], [engine.catalog.records[ids[2]]!])
+        check(Set(Self.transitions(of: engine).prewarmed) == [ids[0], ids[1]],
+              "a resize the app refused warms no snapshot (warmed \(Self.transitions(of: engine).prewarmed))")
     }
 
     mutating func shutdownRestoresAParkedFloatToItsSavedFrame() {

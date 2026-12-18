@@ -31,7 +31,9 @@ extension SelfTest {
         engine.focusedWindowID = first.windowID
         let transitions = ScriptedTransitions()
         engine.transitionExtension = transitions
-        transitions.snapshots[first.windowID] = Self.plainImage(width: 480, height: 320)
+        transitions.snapshots[first.windowID] = Self.plainImage(width: 400, height: 400)
+        // A snapshot of `second` at the size a column of two gave it, before the layout changed.
+        transitions.snapshots[second.windowID] = Self.plainImage(width: 190, height: 400)
         return (engine, monitor, first, second, floating)
     }
 
@@ -56,7 +58,9 @@ extension SelfTest {
         check(pictures.opens.count == 1, "an open is one ask")
         if let seeds = pictures.opens.first {
             check(seeds.count == 1 && seeds[first.windowID] != nil,
-                  "the open carries the transition extension's picture of each wanted window as its seed")
+                  "the open carries the transition extension's picture of each wanted window as its seed (\(seeds.keys.sorted()))")
+            check(seeds[second.windowID] == nil,
+                  "a picture of a window at another size than it has is no seed")
         }
         let wanted: Set<WindowId> = [first.windowID, second.windowID, floating.windowID]
         check(!pictures.asked.isEmpty && pictures.asked.allSatisfy { Set($0.cards.keys) == wanted },

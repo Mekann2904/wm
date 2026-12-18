@@ -151,6 +151,15 @@ public protocol TransitionExtension: AnyObject {
     func prewarmSnapshots(of windows: [WindowId])
     /// The snapshot the port holds for `window`, if any.
     func snapshot(of window: WindowId) -> CGImage?
+    /// The snapshot the port holds for `window` at `size`, if any: a snapshot of a window at
+    /// another size is not one of it.
+    func snapshot(of window: WindowId, size: (width: Double, height: Double)) -> CGImage?
+}
+
+extension TransitionExtension {
+    public func snapshot(of window: WindowId, size: (width: Double, height: Double)) -> CGImage? {
+        snapshot(of: window)
+    }
 }
 
 extension TransitionExtension {

@@ -199,6 +199,14 @@ final class ScriptedTransitions: TransitionExtension {
     func snapshot(of window: WindowId) -> CGImage? {
         snapshots[window]
     }
+
+    /// As the slide's cache holds a snapshot: for the size the window had, within two points.
+    func snapshot(of window: WindowId, size: (width: Double, height: Double)) -> CGImage? {
+        guard let image = snapshots[window],
+            abs(Double(image.width) - size.width) < 2, abs(Double(image.height) - size.height) < 2
+        else { return nil }
+        return image
+    }
 }
 
 /// The monotonic clock of a fixture engine, moved by hand.

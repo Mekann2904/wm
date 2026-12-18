@@ -364,6 +364,8 @@ WmCore	Contract	plugin	func	TransitionExtension.publish	func publish(_ publicati
 WmCore	Contract	plugin	func	TransitionExtension.slide	func slide(_ entries: [TransitionEntry], operation: TransitionOperation, settled: @escaping (_ cancelled: Bool) -> Void)
 WmCore	Contract	plugin	var	TransitionExtension.slidesInstant	var slidesInstant: Bool
 WmCore	Contract	plugin	func	TransitionExtension.snapshot	func snapshot(of window: WindowId) -> CGImage?
+WmCore	Contract	plugin	func	TransitionExtension.snapshot	func snapshot(of window: WindowId, size: (width: Double, height: Double)) -> CGImage?
+WmCore	Contract	plugin	func	TransitionExtension.snapshot	public func snapshot(of window: WindowId, size: (width: Double, height: Double)) -> CGImage?
 WmCore	Contract	plugin	extension	TransitionOperation	public extension TransitionOperation
 WmCore	Contract	plugin	type	TransitionOperation	public protocol TransitionOperation: AnyObject
 WmCore	Contract	plugin	func	TransitionOperation.applyFrame	func applyFrame(_ window: WindowId, _ frame: Box)
@@ -1169,6 +1171,7 @@ WmSelfTests	WmSelfTests	suite	func	TransitionKernelFixture.switchWorkspace	publi
 WmSelfTests	WmSelfTests	suite	let	TransitionKernelFixture.windows	public let windows: [WindowId]
 WmSelfTests	WmSelfTests	suite	func	commandParser	public func commandParser(accepting names: [String]) -> ([String]) -> Ipc.Request?
 WmSelfTests	WmSelfTests	suite	func	fixtureWorkspace	public func fixtureWorkspace(id: Int, state: WorkspaceState) -> Workspace
+WmSelfTests	WmSelfTests	suite	func	workspaceAtReusedAddress	public func workspaceAtReusedAddress(_ address: ObjectIdentifier, tries: Int = 10_000, id: Int = 3) -> Workspace?
 WmWidgets	WmWidgets	plugin	type	BorderDrawing	public enum BorderDrawing
 WmWidgets	WmWidgets	plugin	type	BorderDrawing.BorderBand	public struct BorderBand: Equatable
 WmWidgets	WmWidgets	plugin	var	BorderDrawing.BorderBand.end	public var end: CGPoint

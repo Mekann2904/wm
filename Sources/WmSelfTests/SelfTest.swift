@@ -379,6 +379,7 @@ public struct SelfTest {
         test.followMouseAsksTheWindowServerForAPopupOncePerTick()
         test.parkedWindowKeptByThePlatformIsNotDrift()
         test.layoutPinToggleAndGeometry()
+        test.layoutPinCarriesBeforeItsRelease()
         test.layoutPinFocusLock()
         test.layoutPinOverviewBoxes()
         test.nativeFullscreenShapeRules()

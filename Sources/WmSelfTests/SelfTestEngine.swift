@@ -3061,6 +3061,40 @@ extension SelfTest {
             "follow mouse: the daemon's own panel keeps the focus it has")
     }
 
+    /// The frontmost application's focused window becomes the kernel's focus when the kernel
+    /// has none, a float of a workspace without a grid too. (Dec 18: only a column member was
+    /// adopted, and a float or a whole grid-off workspace was never focused.)
+    mutating func theFrontmostAppsFloatBecomesTheFocus() {
+        let a = MonitorInfo(id: 981, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+                            frame: Box(x: 0, y: 0, width: 1000, height: 800))
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a])
+        engine.activeSpaceID = 1
+        engine.spaceOfDisplay = [a.id: 1]
+        engine.stateWriter = StateWriter { _ in true }
+        let record = WindowRecord(windowID: 57, pid: 995_003, ownerName: "frontmost", title: "",
+                                  classification: .tiled, frame: Box(x: 20, y: 60, width: 200, height: 160))
+        record.spaceID = 1
+        record.offScreen = false
+        record.tilingMode = .userFloating
+        engine.catalog.register(record)
+        let workspace = engine.store.activeWorkspace(for: a.id)!
+        workspace.floating[57] = record.frame
+        engine.relayout(monitor: a, animated: false)
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
+            CatalogScan(knownAtScanStart: known, seen: [57], frameUpdates: [:],
+                 discovered: [], observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: [57])
+        }
+        SelfTest.scriptedPlatform(of: engine).frontmost = { 995_003 }
+        SelfTest.scriptedPlatform(of: engine).focusedWindow = { _ in 57 }
+        engine.focusedWindowID = nil
+        engine.fullReconcile()
+        Self.drain(pids: [995_003])
+        SelfTest.drainMainQueue()
+        check(engine.focusedWindowID == 57,
+              "the frontmost app's float becomes the focus (focus \(String(describing: engine.focusedWindowID)))")
+        engine.focusController.cancelPendingFocus()
+    }
+
     mutating func followMouseAsksForTheFrontmostAppOnlyForTheHeldWindow() {
         let a = MonitorInfo(id: 981, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
                             frame: Box(x: 0, y: 0, width: 1000, height: 800))

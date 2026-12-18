@@ -395,6 +395,7 @@ public struct SelfTest {
         test.focusRaisesAPinnedFloat()
         test.followMouseTakesFocusBackFromAnotherApp()
         test.followMouseAsksForTheFrontmostAppOnlyForTheHeldWindow()
+        test.theFrontmostAppsFloatBecomesTheFocus()
         test.pointerPollSkipsStillState()
         test.followMouseAsksTheWindowServerForAPopupOncePerTick()
         test.parkedWindowKeptByThePlatformIsNotDrift()

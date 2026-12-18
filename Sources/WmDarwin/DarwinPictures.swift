@@ -626,10 +626,26 @@ package final class DarwinPictures: PicturePort {
     static let thumbnailLayout = CGBitmapInfo(
         rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
     )
-    static let thumbnailColorSpace = CGColorSpaceCreateDeviceRGB()
+    /// sRGB, the colour space of the overlay panel (Dec 18): a picture in another one is matched
+    /// on every draw into the panel.
+    static let thumbnailColorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+
+    /// Whether a picture already is what a card shows: eight-bit BGRA, premultiplied, in sRGB.
+    static func isInThumbnailFormat(_ image: CGImage) -> Bool {
+        let raw = image.bitmapInfo.rawValue
+        let alpha = CGImageAlphaInfo.premultipliedFirst.rawValue
+        let order = CGBitmapInfo.byteOrder32Little.rawValue
+        let orders = CGBitmapInfo.byteOrderDefault.rawValue | CGBitmapInfo.byteOrder16Little.rawValue
+            | order | CGBitmapInfo.byteOrder16Big.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+        return image.bitsPerComponent == 8 && raw & alpha == alpha && raw & orders == order
+            && !image.bitmapInfo.contains(.floatComponents) && image.colorSpace == thumbnailColorSpace
+    }
 
     package static func downscale(_ image: CGImage, toWidth width: Int, height: Int) -> CGImage {
-        guard width > 0, height > 0, width != image.width || height != image.height else { return image }
+        guard width > 0, height > 0 else { return image }
+        // A picture the size of its slot in another layout is redrawn too (Dec 18): passed through,
+        // it made CoreGraphics keep a converted copy of it for every card that drew it.
+        if image.width == width, image.height == height, isInThumbnailFormat(image) { return image }
         guard
             let bitmap = CGContext(
                 data: nil,
@@ -637,7 +653,7 @@ package final class DarwinPictures: PicturePort {
                 height: height,
                 bitsPerComponent: 8,
                 bytesPerRow: 0,
-                space: image.colorSpace ?? CGColorSpaceCreateDeviceRGB(),
+                space: thumbnailColorSpace,
                 bitmapInfo: thumbnailLayout.rawValue
             )
         else { return image }

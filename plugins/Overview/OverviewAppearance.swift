@@ -7,6 +7,7 @@ import WmCore
 /// The numbers the overview draws with: which thumbnails hold its reveal back, how opaque its
 /// backdrop is, how its backdrop is blitted.
 enum OverviewAppearance {
+    /// `ready` holds the pictures the open took; a seed is none of them.
     static func contentReadyToPresent(
         wanted: Set<WindowId>,
         ready: Set<WindowId>,

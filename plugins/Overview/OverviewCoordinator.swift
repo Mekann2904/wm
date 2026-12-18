@@ -374,6 +374,9 @@ final class OverviewCoordinator: OverviewPresenting {
         guard isOpen, panels.values.contains(where: { $0.alphaValue == 0 }) else { return }
         let wanted = source.captureWanted
         let ready = source.captureReady()
+        // The gate counts the pictures this open took alone: a seed of the shown workspace is
+        // the window as it was, and the overlay comes up over the window as it is.
+        let fresh = source.captureFresh()
         let refused = source.captureRefused.intersection(wanted)
         let gate = OverviewAppearance.revealGateWanted(
             all: wanted,
@@ -381,7 +384,7 @@ final class OverviewCoordinator: OverviewPresenting {
             imageRefused: refused
         )
         guard OverviewAppearance.contentReadyToPresent(
-            wanted: gate, ready: ready, timedOut: timedOut
+            wanted: gate, ready: fresh, timedOut: timedOut
         ) else { return }
 
         presentationTimeout?.cancel()
@@ -402,7 +405,7 @@ final class OverviewCoordinator: OverviewPresenting {
             monitor: openMonitorID ?? 0,
             afterMs: openedAt.map { (CFAbsoluteTimeGetCurrent() - $0) * 1000.0 } ?? 0,
             timedOut: timedOut,
-            activeReady: gate.intersection(ready).count,
+            activeReady: gate.intersection(fresh).count,
             activeTotal: gate.count,
             ready: ready.count,
             wanted: wanted.count

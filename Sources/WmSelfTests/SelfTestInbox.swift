@@ -522,13 +522,13 @@ extension SelfTest {
         #endif
     }
 
-    mutating func aLaunchProbeAsksTheWindowServerOnce() {
-        // The probe of a launching application asked the Window Server once per window for what
-        // one listing of every window answers (Dec 18: 0.8 to 1 ms a query on this machine).
+    mutating func aLaunchProbeAsksEachWindowOnce() {
+        // The probe of a launching application read each window's role and subrole in two messages;
+        // one message carries both. The Window Server stays asked per window: its query costs 110
+        // to 180 us warm, and a listing of every window costs 3.8 to 4.6 ms (Dec 18).
         #if DEBUG
         let pid: pid_t = 999_999
         var ids: [WindowId] = [77, 78]
-        var listings = 0
         var asks: [[String]] = []
         WindowClassification.axReader = { _, attributes in
             asks.append(attributes)
@@ -544,28 +544,18 @@ extension SelfTest {
         DarwinPlatform.launchWindowsReader = { _ in
             [AXUIElementCreateApplication(pid), AXUIElementCreateApplication(pid)]
         }
-        DarwinPlatform.launchListingReader = {
-            listings += 1
-            return [77, 78].map { id in
-                CGWindowSnapshot(
-                    id: id, pid: pid, layer: 0, ownerName: "app",
-                    bounds: Box(x: Double(id), y: 10, width: 800, height: 600), onScreen: true
-                )
-            }
-        }
         defer {
             WindowClassification.axReader = nil
             WindowClassification.windowIDReader = nil
             DarwinPlatform.launchWindowsReader = nil
-            DarwinPlatform.launchListingReader = nil
         }
-        var drafts: [NewWindowDraft] = []
-        DarwinPlatform().launchedWindows(ofApplication: pid) { result in drafts = result.drafts }
-        Self.pumpRunLoop(5) { !drafts.isEmpty }
-        check(drafts.map(\.windowID) == [77, 78] && drafts.map { $0.frame.x } == [77, 78],
-              "the windows of a launch take their frames from one listing (drafts \(drafts.map { "\($0.windowID)@\($0.frame.x)" }))")
-        check(listings == 1, "the Window Server is asked once for the application's windows (listings \(listings))")
-        check(asks.allSatisfy { $0.count == 2 }, "each window's element is asked once (asks \(asks))")
+        var answered = false
+        DarwinPlatform().launchedWindows(ofApplication: pid) { _ in answered = true }
+        Self.pumpRunLoop(5) { answered }
+        check(answered, "the probe answers")
+        check(asks == [[kAXRoleAttribute as String, kAXSubroleAttribute as String],
+                       [kAXRoleAttribute as String, kAXSubroleAttribute as String]],
+              "each window's element is asked once, for its role and subrole together (asks \(asks))")
         #endif
     }
 }

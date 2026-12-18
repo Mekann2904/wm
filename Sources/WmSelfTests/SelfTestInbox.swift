@@ -1,3 +1,4 @@
+import ApplicationServices
 import Foundation
 import WmCore
 import WmDarwin
@@ -443,5 +444,29 @@ extension SelfTest {
         engine.tell(.focusedAppChanged(getpid()))
         check(engine.launchProbes[getpid()] == nil,
               "the daemon's own process gets no probe (probes \(engine.launchProbes.keys.sorted()))")
+    }
+}
+
+extension SelfTest {
+    mutating func createdWindowsAreClassifiedOffTheRunLoop() {
+        // The run loop that reads the AX notifications reads them for every application: a
+        // classification on it waits for the creating application's answers before the next
+        // notification of any application is read.
+        #if DEBUG
+        let observer = WindowObserver()
+        let notifying = Thread.current
+        let classified = DispatchSemaphore(value: 0)
+        var classifyingThread: Thread?
+        WindowObserver.createdUnmanaged = { _ in
+            classifyingThread = Thread.current
+            classified.signal()
+            return true
+        }
+        defer { WindowObserver.createdUnmanaged = nil }
+        observer.handle(appNotification: kAXWindowCreatedNotification, element: AXUIElementCreateApplication(getpid()))
+        check(classified.wait(timeout: .now() + 5) == .success, "a created notification is classified")
+        check(classifyingThread !== notifying, "a created window is classified off the thread that read the notification")
+        observer.stop()
+        #endif
     }
 }

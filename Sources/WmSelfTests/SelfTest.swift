@@ -90,6 +90,7 @@ public struct SelfTest {
         test.aCreatedWindowAsksForItsOwnApplicationOnly()
         test.inboxLaunchProbeRearmsAndTerminationCancels()
         test.inboxAnswersEchoAndDarwinObserverStopsCleanly()
+        test.createdWindowsAreClassifiedOffTheRunLoop()
         test.suspendedTickReadsNoWindowList()
         test.createdNonWindowIsUnmanaged()
         test.minimizeBurstScansTwice()

@@ -574,6 +574,10 @@ package final class WindowObserver: WindowWatch {
         emit(.focusedAppChanged(pid))
     }
 
+    package func handle(appNotification notification: String, element: AXUIElement) {
+        handleAppNotification(element: element, notification: notification as NSString)
+    }
+
     private func handleAppNotification(element: AXUIElement, notification: NSString) {
         let name = notification as String
         if name == kAXWindowCreatedNotification || name == kAXSheetCreatedNotification
@@ -593,9 +597,21 @@ package final class WindowObserver: WindowWatch {
         }
     }
 
+    #if DEBUG
+    /// Asked of a created element in a suite in place of the AX reads; answers that the element is unmanaged.
+    package nonisolated(unsafe) static var createdUnmanaged: ((AXUIElement) -> Bool)?
+    #endif
+
     private func emitCreated(from element: AXUIElement, attempt: Int = 0) {
         let receivedAt = CFAbsoluteTimeGetCurrent()
-        switch WindowClassification.classifyCreated(element) {
+        #if DEBUG
+        let outcome = WindowObserver.createdUnmanaged?(element) == true
+            ? WindowClassification.CreatedWindowOutcome.unmanaged
+            : WindowClassification.classifyCreated(element)
+        #else
+        let outcome = WindowClassification.classifyCreated(element)
+        #endif
+        switch outcome {
         case .draft(let draft):
             Trace.log(
                 "created notify id=\(draft.windowID) pid=\(draft.pid) subrole-classified gate-reads=\(Trace.ms(receivedAt))"

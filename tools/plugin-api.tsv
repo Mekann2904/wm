@@ -796,6 +796,7 @@ WmKernel	WmKernel/Spaces	package	init	WorkspaceStore.init	public init(monitors: 
 WmKernel	WmKernel/Spaces	package	func	WorkspaceStore.install	@discardableResult public func install(workspaces entries: [(id: Int, state: WorkspaceState, floating: [WindowId: Box], keptGrid: WorkspaceState?)], activeID: Int, for monitor: MonitorId) -> Bool
 WmKernel	WmKernel/Spaces	package	func	WorkspaceStore.monitor	public func monitor(at point: Point, inFrame frames: Bool = false) -> MonitorInfo?
 WmKernel	WmKernel/Spaces	package	func	WorkspaceStore.monitor	public func monitor(with id: MonitorId) -> MonitorInfo?
+WmKernel	WmKernel/Spaces	package	var	WorkspaceStore.monitorFrames	public private(set) var monitorFrames: [Box] = []
 WmKernel	WmKernel/Spaces	package	var	WorkspaceStore.monitors	public private(set) var monitors: [MonitorInfo]
 WmKernel	WmKernel/Spaces	package	func	WorkspaceStore.pruneEmptyInactive	public func pruneEmptyInactive(for monitor: MonitorId) -> [Int: Int]
 WmKernel	WmKernel/Spaces	package	func	WorkspaceStore.resetToDefaults	public func resetToDefaults()

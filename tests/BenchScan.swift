@@ -70,8 +70,11 @@ enum BenchScan {
             let intake = WindowScan.layoutSurfaceIntake(windows, ownPID: getpid())
             intakeTime.append((CFAbsoluteTimeGetCurrent() - start) * 1000)
             start = CFAbsoluteTimeGetCurrent()
+            var updates: [WindowId: Box] = [:]
+            var seen: Set<WindowId> = []
             for (_, entries) in intake.byPID {
-                _ = WindowScan.knownFrameUpdates(entries, known: known, frameSnapshot: frames)
+                WindowScan.knownFrameUpdates(
+                    entries, known: known, frameSnapshot: frames, into: &updates, seen: &seen)
             }
             knownTime.append((CFAbsoluteTimeGetCurrent() - start) * 1000)
             start = CFAbsoluteTimeGetCurrent()

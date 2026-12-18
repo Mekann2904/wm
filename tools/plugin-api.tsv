@@ -978,6 +978,7 @@ WmSelfTests	WmSelfTests	suite	let	OverviewKernelFixture.monitor	public let monit
 WmSelfTests	WmSelfTests	suite	let	OverviewKernelFixture.monitors	public let monitors: [MonitorInfo]
 WmSelfTests	WmSelfTests	suite	func	OverviewKernelFixture.mouseDown	public func mouseDown(at point: Point)
 WmSelfTests	WmSelfTests	suite	func	OverviewKernelFixture.newcomer	public func newcomer(_ id: WindowId)
+WmSelfTests	WmSelfTests	suite	func	OverviewKernelFixture.pictureAsks	public func pictureAsks(_ id: WindowId) -> Int
 WmSelfTests	WmSelfTests	suite	func	OverviewKernelFixture.pointerReads	public func pointerReads(_ points: Point...)
 WmSelfTests	WmSelfTests	suite	func	OverviewKernelFixture.pointerTick	public func pointerTick(at point: Point, buttonsDown: Bool = false)
 WmSelfTests	WmSelfTests	suite	func	OverviewKernelFixture.presentCover	public func presentCover(on display: MonitorId? = nil)
@@ -985,6 +986,7 @@ WmSelfTests	WmSelfTests	suite	func	OverviewKernelFixture.publishLayouts	public f
 WmSelfTests	WmSelfTests	suite	func	OverviewKernelFixture.rebuildContext	public func rebuildContext()
 WmSelfTests	WmSelfTests	suite	func	OverviewKernelFixture.reload	public func reload(_ config: Config)
 WmSelfTests	WmSelfTests	suite	func	OverviewKernelFixture.reloadConfiguration	public func reloadConfiguration()
+WmSelfTests	WmSelfTests	suite	func	OverviewKernelFixture.resetPictureAsks	public func resetPictureAsks(_ id: WindowId)
 WmSelfTests	WmSelfTests	suite	func	OverviewKernelFixture.restore	public func restore()
 WmSelfTests	WmSelfTests	suite	func	OverviewKernelFixture.setGrid	public func setGrid(on: Bool)
 WmSelfTests	WmSelfTests	suite	func	OverviewKernelFixture.switchWorkspace	public func switchWorkspace(to id: Int)

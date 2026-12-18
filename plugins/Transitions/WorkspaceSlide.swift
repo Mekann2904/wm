@@ -57,23 +57,15 @@ final class WorkspaceSlide {
         Task(priority: .userInitiated) { [weak self] in
             do {
                 let captured = try await Self.withDeadline(Self.captureDeadline) {
-                    let display = try? await Self.captureDisplay(monitor, rereadList: overlayOpen)
-                    let snapshots = try await Self.captureSnapshots(
-                        entries,
-                        viewport: viewport,
-                        monitor: monitor,
-                        display: display
-                    )
-                    return (display, snapshots)
+                    try await Self.captureSnapshots(
+                        entries, viewport: viewport, monitor: monitor, rereadList: overlayOpen)
                 }
-                let display = captured.0
-                let snapshots = captured.1
                 await MainActor.run { [weak self] in
                     self?.beginPresentation(
                         monitor: monitor,
                         viewport: viewport,
-                        snapshots: snapshots,
-                        wallpaper: self?.desktopImage(monitor) ?? display,
+                        snapshots: captured.snapshots,
+                        wallpaper: self?.desktopImage(monitor) ?? captured.display,
                         duration: duration,
                         token: token
                     )
@@ -118,9 +110,6 @@ final class WorkspaceSlide {
         shareableCache.flatMap { CFAbsoluteTimeGetCurrent() - $0.at < shareableTTL ? $0 : nil }
     }
 
-    private static func shareableWindows() async throws -> [WindowId: SCWindow] {
-        try await shareableContent().windows
-    }
 
     /// Races the operation against the deadline. A task group would wait for
     /// the cancelled operation before the deadline's error got out, and the
@@ -135,15 +124,6 @@ final class WorkspaceSlide {
         return try await race.run(operation, seconds: seconds, timeout: ProxyError.captureDeadline)
     }
 
-    private static func shareableDisplays() async throws -> [SCDisplay] {
-        try await shareableContent().displays
-    }
-
-    private static func ownWindows() async throws -> [SCWindow] {
-        let pid = ProcessInfo.processInfo.processIdentifier
-        return try await shareableWindows().values.filter { $0.owningApplication?.processID == pid }
-    }
-
     /// The display as it is, without this process's windows: the overview's overlay, the active
     /// border, the side panel button and the wallpaper panel stand over it, and a crop of a
     /// window under one of them would hold it. Measured on Dec 18, a panel of this process
@@ -151,12 +131,15 @@ final class WorkspaceSlide {
     /// `rereadList` drops the held list of windows first: a window created since it was read is
     /// in no list but the window server's. Measured on Dec 18, a fresh list costs 29 to 36 ms,
     /// under the overlay that hides the wait.
-    static func captureDisplay(_ monitor: MonitorInfo, rereadList: Bool = false) async throws -> CGImage {
-        if rereadList { shareableLock.withLock { shareableCache = nil } }
-        guard let display = try await shareableDisplays().first(where: { $0.displayID == monitor.id }) else {
+    static func captureDisplay(_ monitor: MonitorInfo) async throws -> CGImage {
+        // One ask for the display and for this process's windows: two asks a second's cache
+        // apart could read the content twice. (Dec 18)
+        let content = try await shareableContent()
+        guard let display = content.displays.first(where: { $0.displayID == monitor.id }) else {
             throw ProxyError.windowUnavailable(WindowId(0))
         }
-        let own = try await Self.ownWindows()
+        let pid = ProcessInfo.processInfo.processIdentifier
+        let own = content.windows.values.filter { $0.owningApplication?.processID == pid }
         let filter = SCContentFilter(display: display, excludingWindows: own)
         let configuration = SCStreamConfiguration()
         configuration.width = display.width
@@ -184,10 +167,15 @@ final class WorkspaceSlide {
                 width: entry.from.width * scale,
                 height: entry.from.height * scale
             ).integral
+            // The rounding may ask for a pixel past the display's edge: that pixel is clipped. A
+            // window that hangs off the display by more than that is left for its own capture.
+            // (Dec 18)
+            let clipped = rect.intersection(
+                CGRect(x: 0, y: 0, width: image.width, height: image.height))
             guard rect.width > 1, rect.height > 1,
                 rect.minX >= 0, rect.minY >= 0,
-                rect.maxX <= Double(image.width), rect.maxY <= Double(image.height),
-                let window = image.cropping(to: rect)
+                !clipped.isNull, rect.maxX - clipped.maxX <= 1, rect.maxY - clipped.maxY <= 1,
+                let window = image.cropping(to: clipped)
             else { continue }
             cropped.append((entry, window))
         }
@@ -210,18 +198,22 @@ final class WorkspaceSlide {
         entries.compactMap { entry in images[entry.id].map { (entry, $0) } }
     }
 
+    /// The snapshots in the entries' order, and the display's capture when one was taken: it
+    /// is the cover's wallpaper where the desktop has none.
     static func captureSnapshots(
         _ entries: [Entry],
         viewport: Box? = nil,
         monitor: MonitorInfo? = nil,
-        display: CGImage? = nil
-    ) async throws -> [(Entry, CGImage)] {
-        var available = try await shareableWindows()
+        rereadList: Bool = false
+    ) async throws -> (snapshots: [(Entry, CGImage)], display: CGImage?) {
+        // A window created since the list was read is in no list but the window server's.
+        if rereadList { shareableLock.withLock { shareableCache = nil } }
+        var available = try await shareableContent().windows
         if entries.contains(where: { available[$0.id] == nil }) {
             // A window the held list has not seen yet, or one it still holds after a close: the
             // list is read again, once, before a window is called unavailable.
             shareableLock.withLock { shareableCache = nil }
-            available = try await shareableWindows()
+            available = try await shareableContent().windows
         }
         var windows: [SCWindow] = []
         for entry in entries {
@@ -242,38 +234,60 @@ final class WorkspaceSlide {
                 misses.append((entry, window))
             }
         }
-        guard !misses.isEmpty else { return snapshotsInEntryOrder(images: images, entries: entries) }
-        var displayImage = display
-        if displayImage == nil, let monitor { displayImage = try? await captureDisplay(monitor) }
-        if let monitor, let displayImage {
-            let cropped = Self.captureFromDisplay(misses.map(\.0), monitor: monitor, image: displayImage)
-            let croppedIDs = Set(cropped.map { $0.0.id })
-            for (entry, image) in cropped {
-                Self.storeSnapshot(id: entry.id, size: Self.croppedSize(entry), image: image)
+        let ordered = { snapshotsInEntryOrder(images: images, entries: entries) }
+        guard !misses.isEmpty else { return (ordered(), nil) }
+        // The shown windows are cropped from the display's capture; a parked window that missed
+        // the cache is captured on its own while the display is captured, not after it, so the
+        // two wait on each other's start and the deadline sees the longer alone. (Dec 18)
+        let shown = misses.filter { Self.readsDisplayFirst(entry: $0.0, viewport: viewport) }
+        let parked = misses.filter { !Self.readsDisplayFirst(entry: $0.0, viewport: viewport) }
+        async let own = Self.captureWindows(parked)
+        async let crops = Self.captureCrops(shown.map(\.0), monitor: monitor)
+        let (ownCaptured, cropped) = try await (own, crops)
+        for (entry, image) in cropped.images {
+            Self.storeSnapshot(id: entry.id, size: Self.croppedSize(entry), image: image)
+            images[entry.id] = image
+        }
+        for (entry, image, size) in ownCaptured {
+            Self.storeSnapshot(id: entry.id, size: size, image: image)
+            images[entry.id] = image
+        }
+        let uncropped = shown.filter { images[$0.0.id] == nil }
+        if !uncropped.isEmpty {
+            for (entry, image, size) in try await Self.captureWindows(uncropped) {
+                Self.storeSnapshot(id: entry.id, size: size, image: image)
                 images[entry.id] = image
             }
-            misses = misses.filter { !croppedIDs.contains($0.0.id) }
         }
-        guard !misses.isEmpty else { return snapshotsInEntryOrder(images: images, entries: entries) }
-        let captured = try await withThrowingTaskGroup(
-            of: (Entry, CGImage, CGSize).self
-        ) { group in
-            for (entry, window) in misses {
+        return (ordered(), cropped.display)
+    }
+
+    /// Each window captured on its own, as they complete.
+    private static func captureWindows(
+        _ entries: [(Entry, SCWindow)]
+    ) async throws -> [(Entry, CGImage, CGSize)] {
+        try await withThrowingTaskGroup(of: (Entry, CGImage, CGSize).self) { group in
+            for (entry, window) in entries {
                 group.addTask {
                     let (image, size) = try await Self.captureWindow(window)
                     return (entry, image, size)
                 }
             }
             var captured: [(Entry, CGImage, CGSize)] = []
-            captured.reserveCapacity(misses.count)
+            captured.reserveCapacity(entries.count)
             for try await triple in group { captured.append(triple) }
             return captured
         }
-        for (entry, image, size) in captured {
-            Self.storeSnapshot(id: entry.id, size: size, image: image)
-            images[entry.id] = image
+    }
+
+    /// The shown windows cropped from the display's capture, and the capture itself.
+    private static func captureCrops(
+        _ entries: [Entry], monitor: MonitorInfo?
+    ) async -> (images: [(Entry, CGImage)], display: CGImage?) {
+        guard let monitor, !entries.isEmpty, let display = try? await captureDisplay(monitor) else {
+            return ([], nil)
         }
-        return snapshotsInEntryOrder(images: images, entries: entries)
+        return (captureFromDisplay(entries, monitor: monitor, image: display), display)
     }
 
     /// The window as it is, with the size the picture shows. The list's frame of the window may
@@ -334,6 +348,11 @@ final class WorkspaceSlide {
         defer { snapshotLock.unlock() }
         if let existing = snapshotCache[id] {
             snapshotBytes -= existing.bytes
+            // Stored again is stored now: the order of eviction is the order of use. (Dec 18)
+            if let index = snapshotOrder.firstIndex(of: id) {
+                snapshotOrder.remove(at: index)
+                snapshotOrder.append(id)
+            }
         } else {
             snapshotOrder.append(id)
         }
@@ -354,9 +373,9 @@ final class WorkspaceSlide {
         guard !windows.isEmpty else { return }
         let blank = Box(x: 0, y: 0, width: 0, height: 0)
         Task(priority: .utility) {
-            shareableLock.withLock { shareableCache = nil }
             _ = try? await withDeadline(0.5) {
-                try await captureSnapshots(windows.map { Entry(id: $0, from: blank, to: blank) })
+                try await captureSnapshots(
+                    windows.map { Entry(id: $0, from: blank, to: blank) }, rereadList: true)
             }
         }
     }

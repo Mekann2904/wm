@@ -1484,22 +1484,42 @@ enum BenchSlideAsk {
                 done.signal()
                 return
             }
+            // A shown window, cropped from the display, and a parked one that missed the cache,
+            // captured on its own while the display is.
+            let parked = content.windows.first {
+                $0.windowID != window.windowID && $0.frame.width >= 400 && $0.frame.height >= 300
+            }
             let entry = TransitionEntry(
                 id: WindowId(window.windowID),
                 from: Box(x: monitor.frame.x + 100, y: monitor.frame.y + 100, width: 400, height: 300),
                 to: Box(x: monitor.frame.x + 500, y: monitor.frame.y + 100, width: 400, height: 300))
+            var entries = [entry]
+            if let parked {
+                entries.append(TransitionEntry(
+                    id: WindowId(parked.windowID),
+                    from: Box(x: monitor.frame.x + 100, y: monitor.frame.y - 3_000, width: 400, height: 300),
+                    to: Box(x: monitor.frame.x + 500, y: monitor.frame.y + 100, width: 400, height: 300)))
+            }
+            // A snapshot of the wrong size makes the parked entry a miss on every run.
+            let stale = CGContext(
+                data: nil, width: 2, height: 2, bitsPerComponent: 8, bytesPerRow: 8,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )!.makeImage()!
+            WorkspaceSlide.storeSnapshot(
+                id: WindowId(parked?.windowID ?? 0), size: CGSize(width: 1, height: 1), image: stale)
             let started = CFAbsoluteTimeGetCurrent()
             let displayImage = try? await WorkspaceSlide.captureDisplay(monitor)
             let displayAt = CFAbsoluteTimeGetCurrent()
             let snapshots = (try? await WorkspaceSlide.captureSnapshots(
-                [entry], viewport: monitor.frame, monitor: monitor, display: displayImage)) ?? []
+                entries, viewport: monitor.frame, monitor: monitor))?.snapshots ?? []
             let ended = CFAbsoluteTimeGetCurrent()
             print(
                 String(
-                    format: "slide-ask display-capture=%.1fms snapshots=%.1fms total=%.1fms snapshots=%d",
-                    (displayAt - started) * 1000, (ended - displayAt) * 1000, (ended - started) * 1000, snapshots.count
+                    format: "slide-ask display-capture=%.1fms snapshots=%.1fms total=%.1fms snapshots=%d parked=%d",
+                    (displayAt - started) * 1000, (ended - displayAt) * 1000, (ended - started) * 1000,
+                    snapshots.count, parked == nil ? 0 : 1
                 ))
-            result.status = snapshots.isEmpty ? 1 : 0
+            result.status = snapshots.count < entries.count ? 1 : 0
             done.signal()
         }
         done.wait()

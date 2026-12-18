@@ -451,8 +451,11 @@ package final class WindowObserver: WindowWatch {
         }
     }
 
-    package func observeApplication(_ pid: pid_t, windowIDs: [WindowId]) {
+    package func pruneDeadApplications() {
         forgetDeadApplications()
+    }
+
+    package func observeApplication(_ pid: pid_t, windowIDs: [WindowId]) {
         guard !windowIDs.isEmpty else { return }
         ensureAppObserved(pid: pid, appElement: WindowElements.applicationElement(pid: pid))
         guard let observer = observers[pid] else { return }

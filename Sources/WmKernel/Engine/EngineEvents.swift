@@ -206,7 +206,7 @@ extension Engine: KernelInbox {
         validateTopologyBeforeMutation()
         guard let observed = admissionTarget(for: record) else {
             spaceLog("foreign or unseen created id=\(record.windowID) owner=\(record.ownerName)")
-            observeKnownApps()
+            observeApp(of: record)
             return
         }
         stampAdmission(record, target: observed)
@@ -218,12 +218,12 @@ extension Engine: KernelInbox {
             break
         case .pending(let grace):
             holdForRegion(record, grace: grace)
-            observeKnownApps()
+            observeApp(of: record)
             refreshCaptureWanted()
             return
         case .claim(let monitor):
             claimForRegion(record, on: monitor)
-            observeKnownApps()
+            observeApp(of: record)
             refreshCaptureWanted()
             return
         }
@@ -231,7 +231,7 @@ extension Engine: KernelInbox {
             if !deferred.adoptions.contains(record.windowID) {
                 deferred.adoptions.append(record.windowID)
             }
-            observeKnownApps()
+            observeApp(of: record)
             refreshCaptureWanted()
             return
         }
@@ -250,7 +250,7 @@ extension Engine: KernelInbox {
                 self.acceptFocusObservation(adoptedWindowID, request: focusRequest, reveal: true)
             }
         }
-        observeKnownApps()
+        observeApp(of: record)
         refreshCaptureWanted()
 
         let adoptedID = record.windowID

@@ -72,7 +72,3 @@ package protocol WindowWatch: AnyObject {
     /// destroy probes. The count rises as applications are observed and reads zero after `stop`.
     var registrationCount: Int { get }
 }
-
-extension WindowWatch {
-    package func pruneDeadApplications() {}
-}

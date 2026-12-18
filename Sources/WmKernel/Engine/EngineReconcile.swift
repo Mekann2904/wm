@@ -393,6 +393,8 @@ extension Engine {
     }
 
     package func observeKnownApps() {
+        // The running-application list is read once per pass, not once per application. (Dec 18)
+        ports.watch.pruneDeadApplications()
         var byPID: [pid_t: [WindowRecord]] = [:]
         for record in catalog.records.values {
             byPID[record.pid, default: []].append(record)
@@ -400,6 +402,12 @@ extension Engine {
         for (pid, records) in byPID {
             ports.watch.observeApplication(pid, windowIDs: records.map(\.windowID))
         }
+    }
+
+    /// A created window needs its own application's notifications; the others are asked for at
+    /// the next reconcile. (Dec 18: a creation asked for every application.)
+    func observeApp(of record: WindowRecord) {
+        ports.watch.observeApplication(record.pid, windowIDs: [record.windowID])
     }
 
     /// What the kernel wants pictures of: the windows, the order their cards start in and each

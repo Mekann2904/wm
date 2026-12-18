@@ -167,6 +167,7 @@ public struct SelfTest {
         test.noFollowMoveOntoActiveWorkspaceKeepsThePageVisible()
         test.transitioningDisplayFramesDoNotHealFight()
         test.closeKeepsCurrentWorkspace()
+        test.closingAPinnedFloatKeepsTheCurrentWorkspace()
         test.closeKeepsViewportPage()
         test.aFocusReportLongAfterACloseIsTaken()
         test.displayDisconnectKeepsWorkspaceOwnership()

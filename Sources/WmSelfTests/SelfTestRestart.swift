@@ -41,6 +41,36 @@ extension SelfTest {
         }
     }
 
+    /// A pinned float belongs to no workspace. Its close took no fallout guard, so the focus the
+    /// system handed a parked window was taken for a selection of that window's workspace.
+    mutating func closingAPinnedFloatKeepsTheCurrentWorkspace() {
+        let monitor = Self.isolatedDisplay(901, x: 100_000)
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [monitor.id: 7]
+        let floating = Self.isolatedRecord(995_811, on: monitor, space: 7)
+        let parked = Self.isolatedRecord(995_812, on: monitor, space: 7)
+        let survivor = Self.isolatedRecord(995_813, on: monitor, space: 7)
+        for record in [floating, parked, survivor] { engine.catalog.register(record) }
+        let background = engine.store.activeWorkspace(for: monitor.id)!
+        background.state = WorkspaceState(columns: [[parked.windowID]], focused: parked.windowID)
+        engine.store.selectWorkspace(id: 2, for: monitor.id)
+        let current = engine.store.activeWorkspace(for: monitor.id)!
+        current.state = WorkspaceState(columns: [[survivor.windowID]], focused: survivor.windowID)
+        floating.offScreen = false
+        engine.pinnedPlacements[floating.windowID] = Engine.PinnedPlacement(
+            monitor: monitor.id, frame: Box(x: 10, y: 10, width: 300, height: 200))
+        defer { engine.focusController.cancelPendingFocus() }
+        engine.focusedWindowID = floating.windowID
+        engine.focusArbiter.beginClose(floating.windowID)
+        engine.windowDestroyedNow(floating.windowID)
+        engine.acknowledgeFocusReport(parked.windowID, acknowledgeWorkspace: true, reveal: false)
+        check(engine.store.activeWorkspace(for: monitor.id) === current,
+              "closing a pinned float stays on the workspace it was shown with")
+        check(engine.focusedWindowID == survivor.windowID,
+              "the focus after a pinned float's close does not stay on a parked window (focused \(String(describing: engine.focusedWindowID)))")
+    }
+
     mutating func closeKeepsViewportPage() {
         let monitor = Self.isolatedDisplay(901, x: 100_000)
         let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])

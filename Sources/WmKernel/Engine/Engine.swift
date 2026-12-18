@@ -434,6 +434,9 @@ package final class Engine {
     public func shutdownRestore() {
         persistStateNow()
         reconcileTimer?.invalidate()
+        spaceChangeConfirmTimer?.invalidate()
+        spaceChangeConfirmTimer = nil
+        pendingSpaceSnapshot = nil
         for work in displayWork.values { work.pan.cancel() }
         changes.stopTracking()
         askOverlay { $0.close(immediate: true) }

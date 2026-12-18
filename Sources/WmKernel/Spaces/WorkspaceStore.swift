@@ -327,6 +327,7 @@ public final class WorkspaceStore {
         activeByMonitor = activeByMonitor.filter { survivors.contains($0.key) }
         nextWorkspaceID = nextWorkspaceID.filter { survivors.contains($0.key) }
         monitors = newMonitors
+        monitorFrames = newMonitors.map(\.frame)
         for monitor in newMonitors where workspacesByMonitor[monitor.id] == nil { installContext(nil, for: monitor.id) }
     }
 

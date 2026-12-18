@@ -134,7 +134,7 @@ package final class InputController: InputExtensionClaiming {
         var mask: CGEventMask = 0
         for eventType: CGEventType in [
             .keyDown, .keyUp, .flagsChanged, .scrollWheel,
-            .leftMouseDown, .leftMouseUp, .leftMouseDragged,
+            .leftMouseDown, .leftMouseDragged,
             .rightMouseDown, .mouseMoved,
         ] {
             mask |= CGEventMask(1) << CGEventMask(eventType.rawValue)
@@ -358,16 +358,15 @@ package final class InputController: InputExtensionClaiming {
             let dragged = event.location
             engine?.notePointerEvent(Point(x: dragged.x, y: dragged.y))
             return true
-        case .leftMouseUp:
-            return true
         case .mouseMoved:
             let location = event.location
             let point = Point(x: location.x, y: location.y)
             engine?.notePointerEvent(point)
             if let engine {
+                // The store keeps the frames; a move maps nothing. (Dec 18)
                 let zone = Self.overviewZoneTransition(
                     point: point,
-                    monitorFrames: engine.store.monitors.map(\.frame),
+                    monitorFrames: engine.store.monitorFrames,
                     armed: overviewZoneArmed,
                     active: !systemGestureOverlayActive
                 )

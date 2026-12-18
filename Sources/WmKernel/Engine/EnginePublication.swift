@@ -295,9 +295,13 @@ extension Engine {
         func size(_ id: WindowId) -> (width: Double, height: Double)? {
             layout[id].map { ($0.width, $0.height) }
         }
+        var resized: [WindowId] = []
         for id in workspace.state.columns.flatMap({ $0 }) {
             guard let record = catalog.records[id] else { continue }
-            applyFrame(id, parkFrame(for: record, monitor: monitor, size: size(id)), on: monitor.id)
+            let frame = parkFrame(for: record, monitor: monitor, size: size(id))
+            let before = lastApplied[id] ?? record.frame
+            if before.width != frame.width || before.height != frame.height { resized.append(id) }
+            applyFrame(id, frame, on: monitor.id)
         }
         for id in Array(workspace.floating.keys) {
             guard let record = catalog.records[id] else { continue }
@@ -309,7 +313,15 @@ extension Engine {
             }
             let landing = id == pinned?.pin.window ? pinned?.frame : workspace.floating[id]
             let floatingSize = landing.map { ($0.width, $0.height) }
-            applyFrame(id, parkFrame(for: record, monitor: monitor, size: floatingSize), on: monitor.id)
+            let frame = parkFrame(for: record, monitor: monitor, size: floatingSize)
+            let before = lastApplied[id] ?? record.frame
+            if before.width != frame.width || before.height != frame.height { resized.append(id) }
+            applyFrame(id, frame, on: monitor.id)
+        }
+        // The slide's snapshots are keyed by size: a window resized here has none until its
+        // workspace's neighbours warm again, and the switch to it would capture the window itself.
+        if !resized.isEmpty, transitionsAnimate, let transitions = transitionExtension {
+            transitions.prewarmSnapshots(of: resized)
         }
     }
 }

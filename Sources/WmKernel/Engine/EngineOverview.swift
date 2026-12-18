@@ -117,8 +117,8 @@ extension Engine {
         else { return false }
 
         if Engine.seat(for: record, in: workspace) == .floating {
-            let source = assignment(of: id)?.monitor
-            prepareUserPlacement(record, target: placement, from: source)
+            let source = assignment(of: id)
+            prepareUserPlacement(record, target: placement, from: source?.monitor)
             let area = tilingArea(for: monitor)
             let geometry = layoutGeometry(workspace.state, monitor: monitor)
             let content = floatingDropContentBox(
@@ -138,12 +138,10 @@ extension Engine {
             let target = store.activeWorkspaceIndex(for: monitorID) == workspaceIndex
                 ? frame : parkFrame(for: record, monitor: monitor)
             applyFrame(id, target, on: monitorID)
-            if let source, source != monitorID, let sourceMonitor = store.monitor(with: source) {
-                relayout(monitor: sourceMonitor, animated: false)
-            }
+            settleOverviewSource(source, destination: (monitorID, workspaceIndex))
             pruneEmptyInactiveWorkspaces(on: monitorID)
-            if let source, source != monitorID {
-                pruneEmptyInactiveWorkspaces(on: source)
+            if let source, source.monitor != monitorID {
+                pruneEmptyInactiveWorkspaces(on: source.monitor)
             }
             refreshCaptureWanted()
             return true
@@ -177,11 +175,7 @@ extension Engine {
         }
 
         relayout(monitor: monitor, animated: false)
-        if let source, source.monitor != monitorID,
-            let sourceMonitor = store.monitor(with: source.monitor)
-        {
-            relayout(monitor: sourceMonitor, animated: false)
-        }
+        settleOverviewSource(source, destination: (monitorID, workspaceIndex))
         if store.activeWorkspaceIndex(for: monitorID) != workspaceIndex {
             park(monitorID: monitorID, workspaceIndex: workspaceIndex)
         }
@@ -191,6 +185,22 @@ extension Engine {
         }
         refreshCaptureWanted()
         return true
+    }
+
+    /// The workspace a dropped window left is laid out again: the shown one where it is, and one
+    /// that is not shown where it is parked, so the windows that stay take the size of the layout
+    /// they keep before the switch that shows them.
+    private func settleOverviewSource(
+        _ source: (monitor: MonitorId, index: Int)?, destination: (monitor: MonitorId, index: Int)
+    ) {
+        guard let source, source.monitor != destination.monitor || source.index != destination.index,
+            let context = workspaceContext(monitorID: source.monitor, index: source.index)
+        else { return }
+        if store.activeWorkspaceIndex(for: source.monitor) == source.index {
+            if source.monitor != destination.monitor { relayout(monitor: context.monitor, animated: false) }
+        } else {
+            park(monitorID: context.monitor.id, workspaceIndex: source.index)
+        }
     }
 
     public func overviewTargets(_ address: WorkspaceAddress) -> [WindowId: Box] {

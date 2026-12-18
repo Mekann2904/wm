@@ -182,9 +182,9 @@ extension SelfTest {
         )
     }
 
-    /// A created window asks the watch for its own application, once; the dead-application prune
-    /// runs once per observe-known pass, not once per application. (Dec 18: every creation
-    /// re-observed every application, and each ask read the running-application list again.)
+    /// A created window asks the watch for its own application, once. (Dec 18: every creation
+    /// re-observed every application, and on the machine each ask read the running-application
+    /// list again.)
     mutating func aCreatedWindowAsksForItsOwnApplicationOnly() {
         let monitor = Self.isolatedDisplay(913, x: 100_000)
         var config = Config()
@@ -204,19 +204,17 @@ extension SelfTest {
                 && watch.observed[0].windowIDs == [idA],
             "a created window asks for its own application and itself (asks \(watch.observed))"
         )
-        let prunesBefore = watch.prunes
         watch.deliver(.created(idB, draft: world.draft(idB)))
         check(
             watch.observed.count == 2 && watch.observed[1].pid == world.pid(for: idB)
                 && watch.observed[1].windowIDs == [idB],
             "the next created window asks for its own application too, not for every one (asks \(watch.observed))"
         )
-        check(watch.prunes == prunesBefore, "a creation prunes nothing (prunes \(watch.prunes - prunesBefore))")
-        let prunesAtPass = watch.prunes
+        let asksBefore = watch.observed.count
         engine.observeKnownApps()
         check(
-            watch.prunes == prunesAtPass + 1 && watch.observed.count == 4,
-            "an observe-known pass prunes once for two applications (prunes \(watch.prunes - prunesAtPass), asks \(watch.observed.count - 2))"
+            watch.observed.count == asksBefore + 2,
+            "an observe-known pass asks once per application (asks \(watch.observed.count - asksBefore))"
         )
     }
 

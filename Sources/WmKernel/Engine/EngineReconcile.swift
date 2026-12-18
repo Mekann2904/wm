@@ -393,8 +393,6 @@ extension Engine {
     }
 
     package func observeKnownApps() {
-        // The running-application list is read once per pass, not once per application. (Dec 18)
-        ports.watch.pruneDeadApplications()
         var byPID: [pid_t: [WindowRecord]] = [:]
         for record in catalog.records.values {
             byPID[record.pid, default: []].append(record)

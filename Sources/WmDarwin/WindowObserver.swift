@@ -451,11 +451,18 @@ package final class WindowObserver: WindowWatch {
         }
     }
 
-    package func pruneDeadApplications() {
-        forgetDeadApplications()
-    }
+    /// Dead applications are forgotten at most this often: an observe-known pass asks once per
+    /// application, and each ask read the running-application list again (0.03 ms a read, 84
+    /// applications here). (Dec 18)
+    private static let pruneInterval: CFTimeInterval = 1
+    private var lastPruneAt: CFTimeInterval = 0
 
     package func observeApplication(_ pid: pid_t, windowIDs: [WindowId]) {
+        let now = CFAbsoluteTimeGetCurrent()
+        if now - lastPruneAt >= Self.pruneInterval {
+            lastPruneAt = now
+            forgetDeadApplications()
+        }
         guard !windowIDs.isEmpty else { return }
         ensureAppObserved(pid: pid, appElement: WindowElements.applicationElement(pid: pid))
         guard let observer = observers[pid] else { return }

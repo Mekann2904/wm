@@ -129,7 +129,6 @@ WindowWatch	observeApplication	AXObserverAddNotification	-
 WindowWatch	observeApplication	AXUIElement\b	the kernel holds no raw AX element type
 WindowWatch	rearmApp	AXObserverRemoveNotification	remove before re-adding during launch probe
 WindowWatch	rearmApp	registrationRetryDelay	registration retry backoff
-WindowWatch	pruneDeadApplications	NSWorkspace\.shared\.runningApplications	the observed applications that are no longer running
 WindowWatch	forget	DispatchSourceTimer	destroy recheck timer cancelled on forget
 PlatformPort	isSystemPrompt	WindowClassification\.isSystemPrompt\(	system prompt check for stacking
 PlatformPort	permissionBrokerPath	PermissionHost\.current	broker app path in status

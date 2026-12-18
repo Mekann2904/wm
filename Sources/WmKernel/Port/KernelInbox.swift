@@ -58,9 +58,6 @@ package protocol WindowWatch: AnyObject {
     /// Ensure notifications are registered for `pid` and its `windowIDs`.
     func observeApplication(_ pid: pid_t, windowIDs: [WindowId])
 
-    /// Forget the observed applications that are no longer running.
-    func pruneDeadApplications()
-
     /// Re-register application notifications for `pid` during launch probing.
     func rearmApp(pid: pid_t)
 

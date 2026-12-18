@@ -1054,7 +1054,10 @@ extension SelfTest {
     /// where it was let go, in no column.)
     mutating func aTileDroppedWithNoPointerGoesBackToItsTile() {
         let a = Self.isolatedDisplay(982, x: 982_000)
-        let engine = Self.engineFixture(monitors: [a])
+        // A move within 150 ms of the engine's own write reads as that write's echo: the engine's
+        // clock runs 200 ms ahead of the lanes', so the move is past that without a wait.
+        let engine = Self.isolatedEngine(
+            config: Config(), monitors: [a], clock: { CFAbsoluteTimeGetCurrent() + 0.2 })
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [a.id: 7]
         var writes: [Box] = []
@@ -1062,7 +1065,7 @@ extension SelfTest {
             writes.append(frame)
             return true
         }
-        let record = Self.isolatedRecord(982_012, on: a, space: 7)
+        let record = Self.isolatedRecord(982_012, on: a, space: 7, createdAt: CFAbsoluteTimeGetCurrent() - 1)
         record.offScreen = false
         engine.catalog.register(record)
         let workspace = engine.store.activeWorkspace(for: a.id)!
@@ -1071,8 +1074,6 @@ extension SelfTest {
         engine.focusedWindowID = record.windowID
         engine.relayout(monitor: a, animated: false)
         Self.drain(pids: [record.pid])
-        // A move within 150 ms of the engine's own write reads as that write's echo.
-        Thread.sleep(forTimeInterval: 0.2)
         let home = engine.lastApplied[record.windowID] ?? Box()
         SelfTest.scriptedPlatform(of: engine).pointer = { nil }
         engine.changes.beginDrag(record.windowID)

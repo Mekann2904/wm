@@ -55,7 +55,7 @@ extension Engine {
                     !changes.isDragging(id), !changes.isResizing(id),
                     clock() - record.createdAt >= DragGate.minimumAge * 2,
                     !frameOnSuspendedDisplay(record.frame),
-                    !applier.classifyOwnWriteInFlight(id, observed: record.frame) else { continue }
+                    !applier.classifyOwnWriteInFlight(id, observed: record.frame, now: clock()) else { continue }
                 if record.offScreen {
                     occlusionSuspects.append((record, index))
                     continue

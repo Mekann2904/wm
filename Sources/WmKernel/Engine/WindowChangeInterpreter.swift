@@ -145,7 +145,7 @@ package final class WindowChangeInterpreter {
         {
             return
         }
-        if engine.applier.classifyOwnWriteInFlight(id, observed: record.frame) {
+        if engine.applier.classifyOwnWriteInFlight(id, observed: record.frame, now: engine.clock()) {
             return
         }
         if engine.isParkedTarget(id, actual: record.frame) {

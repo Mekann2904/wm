@@ -98,7 +98,7 @@ extension Engine {
             }
             guard box.overlaps(area) else { continue }
             if parker.isParked(box, monitors: store.monitors) {
-                if !applier.classifyOwnWriteInFlight(id, observed: record.frame),
+                if !applier.classifyOwnWriteInFlight(id, observed: record.frame, now: clock()),
                     parker.parkedMonitor(of: record.frame, monitors: store.monitors) != monitor.id {
                     applier.invalidate(id)
                     drifted = true
@@ -108,7 +108,7 @@ extension Engine {
             if applier.isConstrained(id, frame: box) {
                 continue
             }
-            if applier.classifyOwnWriteInFlight(id, observed: record.frame) {
+            if applier.classifyOwnWriteInFlight(id, observed: record.frame, now: clock()) {
                 continue
             }
             if abs(record.frame.x - box.x) > 1 || abs(record.frame.y - box.y) > 1

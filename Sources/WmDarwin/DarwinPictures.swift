@@ -44,12 +44,13 @@ final class ThumbnailPixels {
     }
 
     /// Draws an image of another size into the pixels: the rare frame a stream delivers before
-    /// its new configuration lands.
-    func draw(_ image: CGImage) -> CGImage {
+    /// its new configuration lands. Nil when the context is not made: `image` reads a locked
+    /// buffer that is unlocked once the caller returns, and is no picture to keep.
+    func draw(_ image: CGImage) -> CGImage? {
         guard let context = CGContext(
             data: bytes, width: width, height: height, bitsPerComponent: 8, bytesPerRow: rowBytes,
             space: DarwinPictures.thumbnailColorSpace, bitmapInfo: DarwinPictures.thumbnailLayout.rawValue
-        ) else { return image }
+        ) else { return nil }
         context.interpolationQuality = .high
         context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
         return self.image
@@ -165,9 +166,13 @@ package final class DarwinPictures: PicturePort {
                 space: DarwinPictures.thumbnailColorSpace, bitmapInfo: DarwinPictures.thumbnailLayout,
                 provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent
             ) {
-                latestImage = pixels.draw(source)
-                latestIsStream = true
-                latestIsSeed = false
+                // The source reads the frame's buffer, unlocked once this returns: it is kept
+                // only as drawn into the card's own pixels.
+                if let drawn = pixels.draw(source) {
+                    latestImage = drawn
+                    latestIsStream = true
+                    latestIsSeed = false
+                }
             }
         }
 
@@ -965,6 +970,7 @@ package final class DarwinPictures: PicturePort {
                     if error != nil, let self, let capture, capture.stream === stream {
                         capture.stream = nil
                         capture.streamLifetime = nil
+                        self.outputs.removeValue(forKey: id)
                     }
                 }
             }

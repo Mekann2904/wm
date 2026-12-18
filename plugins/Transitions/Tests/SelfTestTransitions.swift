@@ -29,6 +29,7 @@ extension Feature: PluginSelfTests {
         { test in sharedEdgeRules(&test) },
         { test in sharedEdgeCoverRevealRules(&test) },
         { test in slideCacheEligibility(&test) },
+        { test in slideSnapshotOrder(&test) },
         { test in deadlineRaceRules(&test) },
         { test in slideProxyRules(&test) },
     ]
@@ -674,6 +675,29 @@ func slideCacheEligibility(_ test: inout SelfTest) {
             && !WorkspaceSlide.readsDisplayFirst(entry: onScreen, viewport: viewport, overlayOpen: true),
         "an overlay over the display keeps the display out of the snapshots: the crop would hold the overlay"
     )
+}
+
+/// The cover stacks its pictures in the order the snapshots come back in, and a float must lie
+/// over the tiles it covers, as it does on screen.
+private func slideSnapshotOrder(_ test: inout SelfTest) {
+    let tile = TransitionEntry(id: 7, from: Box(x: 0, y: 0, width: 400, height: 600), to: Box())
+    let float = TransitionEntry(id: 8, from: Box(x: 100, y: 100, width: 200, height: 200), to: Box())
+    func image(width: Int, height: Int) -> CGImage {
+        let context = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!
+        return context.makeImage()!
+    }
+    let wide = image(width: 2, height: 2)
+    let narrow = image(width: 1, height: 1)
+    // The float came from the cache first; the tile was captured last.
+    let ordered = WorkspaceSlide.snapshotsInEntryOrder(images: [float.id: narrow, tile.id: wide], entries: [tile, float])
+    test.check(ordered.map(\.0.id) == [tile.id, float.id] && ordered.map(\.1.width) == [2, 1],
+        "the snapshots are stacked in the entries' order, not in the order the captures landed")
+    test.check(WorkspaceSlide.snapshotsInEntryOrder(images: [float.id: narrow], entries: [tile, float]).map(\.0.id)
+        == [float.id],
+        "an entry without a picture takes no place in the stack")
 }
 
 private func sharedEdgeFixture() -> (host: FakePluginHost, controller: TransitionController) {

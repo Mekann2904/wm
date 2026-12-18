@@ -361,6 +361,7 @@ public struct SelfTest {
         test.scanRemovalKeepsAKnownIDRecreatedDuringTheRead()
         test.workspaceSlideFlowsBothWorkspaces()
         test.transitionPortRules()
+        test.coverEntryOrder()
         test.transitionClaimRules()
         test.transitionOperationRules()
         test.drainSwitchRules()

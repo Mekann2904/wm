@@ -191,6 +191,14 @@ final class WorkspaceSlide {
         return !cacheEligible(entry: entry, viewport: viewport)
     }
 
+    /// The cover stacks its pictures in the order the snapshots come back in, so that order is
+    /// the entries', where a float follows the tiles it covers on screen. The captures land in
+    /// their own order: the cache first, the display's crops next, each window's capture as it
+    /// completes.
+    static func snapshotsInEntryOrder(images: [WindowId: CGImage], entries: [Entry]) -> [(Entry, CGImage)] {
+        entries.compactMap { entry in images[entry.id].map { (entry, $0) } }
+    }
+
     /// `overlayOpen` keeps the display out of it: see `animate`.
     static func captureSnapshots(
         _ entries: [Entry],
@@ -199,7 +207,13 @@ final class WorkspaceSlide {
         display: CGImage? = nil,
         overlayOpen: Bool = false
     ) async throws -> [(Entry, CGImage)] {
-        let available = try await shareableWindows()
+        var available = try await shareableWindows()
+        if entries.contains(where: { available[$0.id] == nil }) {
+            // A window the held list has not seen yet, or one it still holds after a close: the
+            // list is read again, once, before a window is called unavailable.
+            shareableLock.withLock { shareableCache = nil }
+            available = try await shareableWindows()
+        }
         var windows: [SCWindow] = []
         for entry in entries {
             guard let window = available[entry.id] else {
@@ -207,19 +221,19 @@ final class WorkspaceSlide {
             }
             windows.append(window)
         }
-        var results: [(Entry, CGImage)] = []
-        results.reserveCapacity(entries.count)
+        var images: [WindowId: CGImage] = [:]
+        images.reserveCapacity(entries.count)
         var misses: [(Entry, SCWindow)] = []
         for (entry, window) in zip(entries, windows) {
             if Self.readsDisplayFirst(entry: entry, viewport: viewport, overlayOpen: overlayOpen) {
                 misses.append((entry, window))
             } else if let image = Self.cachedSnapshot(for: entry.id, current: window.frame.size) {
-                results.append((entry, image))
+                images[entry.id] = image
             } else {
                 misses.append((entry, window))
             }
         }
-        guard !misses.isEmpty else { return results }
+        guard !misses.isEmpty else { return snapshotsInEntryOrder(images: images, entries: entries) }
         var displayImage = overlayOpen ? nil : display
         if displayImage == nil, !overlayOpen, let monitor { displayImage = try? await captureDisplay(monitor) }
         if let monitor, let displayImage {
@@ -229,11 +243,11 @@ final class WorkspaceSlide {
                 if let window = misses.first(where: { $0.0.id == entry.id })?.1 {
                     Self.storeSnapshot(id: entry.id, size: window.frame.size, image: image)
                 }
-                results.append((entry, image))
+                images[entry.id] = image
             }
             misses = misses.filter { !croppedIDs.contains($0.0.id) }
         }
-        guard !misses.isEmpty else { return results }
+        guard !misses.isEmpty else { return snapshotsInEntryOrder(images: images, entries: entries) }
         let captured = try await withThrowingTaskGroup(
             of: (Entry, CGImage).self
         ) { group in
@@ -243,17 +257,17 @@ final class WorkspaceSlide {
                     return (entry, image)
                 }
             }
-            var ordered: [(Entry, CGImage)] = []
-            ordered.reserveCapacity(misses.count)
-            for try await pair in group { ordered.append(pair) }
-            return ordered
+            var captured: [(Entry, CGImage)] = []
+            captured.reserveCapacity(misses.count)
+            for try await pair in group { captured.append(pair) }
+            return captured
         }
         let missWindows = Dictionary(misses.map { ($0.0.id, $0.1) }, uniquingKeysWith: { first, _ in first })
         for (entry, image) in captured {
             Self.storeSnapshot(id: entry.id, size: missWindows[entry.id]?.frame.size, image: image)
-            results.append((entry, image))
+            images[entry.id] = image
         }
-        return results
+        return snapshotsInEntryOrder(images: images, entries: entries)
     }
 
     private static func captureWindow(_ window: SCWindow) async throws -> CGImage {

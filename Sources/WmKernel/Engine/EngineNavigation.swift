@@ -150,8 +150,11 @@ extension Engine {
         let incomingOffset = offsets.incoming
         let outgoingOffset = offsets.outgoing
 
+        // The cover stacks its pictures in this order: tiles, then the floats over them, the
+        // arriving ones over the leaving ones. Each group is ordered by window, since a switch
+        // that stacked the same windows differently each time flickered.
         var entries: [TransitionEntry] = []
-        for (id, box) in incoming {
+        for (id, box) in incoming.sorted(by: { $0.key < $1.key }) {
             guard let record = catalog.records[id] else { continue }
             let staged = lastApplied[id] ?? record.frame
             entries.append(
@@ -165,7 +168,7 @@ extension Engine {
                 )
             )
         }
-        for (id, box) in outgoing {
+        for (id, box) in outgoing.sorted(by: { $0.key < $1.key }) {
             guard let record = catalog.records[id] else { continue }
             let from = lastApplied[id] ?? record.frame
             entries.append(
@@ -180,18 +183,18 @@ extension Engine {
             )
         }
 
-        for (id, saved) in incomingWorkspace.floating {
-            guard let record = catalog.records[id] else { continue }
-            let frame = floatLanding(saved, of: incomingWorkspace, on: monitor)
-            let parked = lastApplied[id] ?? record.frame
-            entries.append(TransitionEntry(id: id, from: parked, to: frame))
-        }
-        for (id, _) in outgoingWorkspace.floating {
+        for (id, _) in outgoingWorkspace.floating.sorted(by: { $0.key < $1.key }) {
             guard let record = catalog.records[id] else { continue }
             let from = lastApplied[id] ?? record.frame
             entries.append(
                 TransitionEntry(id: id, from: from, to: parkFrame(for: record, monitor: monitor))
             )
+        }
+        for (id, saved) in incomingWorkspace.floating.sorted(by: { $0.key < $1.key }) {
+            guard let record = catalog.records[id] else { continue }
+            let frame = floatLanding(saved, of: incomingWorkspace, on: monitor)
+            let parked = lastApplied[id] ?? record.frame
+            entries.append(TransitionEntry(id: id, from: parked, to: frame))
         }
 
         askOverlay { $0.workspaceChanged(monitorID: monitorID) }

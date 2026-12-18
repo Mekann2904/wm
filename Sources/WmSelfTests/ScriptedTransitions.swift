@@ -31,6 +31,7 @@ final class ScriptedTransitions: TransitionExtension {
     private(set) var published: [TransitionPublication] = []
     private(set) var displayChanges: [(keeping: Set<MonitorId>, prewarm: [MonitorInfo])] = []
     private(set) var slides: [[TransitionEntry]] = []
+    private(set) var coverEntries: [[TransitionEntry]] = []
     private(set) var slideSettlements: [Bool] = []
     private(set) var prewarmed: [WindowId] = []
     private(set) var landed: [MonitorId] = []
@@ -129,6 +130,7 @@ final class ScriptedTransitions: TransitionExtension {
         defer { coverLock.unlock() }
         guard covers[monitor.id] == nil else { return false }
         covers[monitor.id] = (reveal, settled)
+        coverEntries.append(entries)
         return true
     }
 

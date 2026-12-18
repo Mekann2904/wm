@@ -199,6 +199,40 @@ extension SelfTest {
         check(engine.focusedWindowID == arriving.windowID, "the switch off an empty workspace lands the focus")
     }
 
+    /// The cover stacks its pictures in the order the kernel lists the entries: tiles first, the
+    /// floats over them, the arriving ones over the leaving ones, each group by window.
+    mutating func coverEntryOrder() {
+        let monitor = Self.isolatedDisplay(902, x: 100_000)
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        engine.stateWriter = StateWriter { _ in true }
+        engine.transitionExtension = ScriptedTransitions()
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [monitor.id: 7]
+        let ids = (1...6).map { WindowId(998_100 + $0) }
+        for id in ids {
+            let record = Self.isolatedRecord(id, on: monitor, space: 7)
+            record.offScreen = false
+            engine.catalog.register(record)
+        }
+        let leaving = engine.store.activeWorkspace(for: monitor.id)!
+        let arriving = engine.store.ensureWorkspace(id: 2, for: monitor.id)!
+        leaving.state = WorkspaceState(columns: [[ids[2]], [ids[0]]], nextGroupId: 1)
+        arriving.state = WorkspaceState(columns: [[ids[1]], [ids[3]]], nextGroupId: 1)
+        leaving.floating[ids[5]] = Box(x: 10, y: 10, width: 300, height: 200)
+        arriving.floating[ids[4]] = Box(x: 20, y: 20, width: 300, height: 200)
+        engine.focusedWindowID = ids[0]
+        leaving.state.focused = ids[0]
+        engine.relayout(monitor: monitor, animated: false)
+        engine.park(monitorID: monitor.id, workspaceIndex: 1)
+        _ = engine.switchWorkspace(monitorID: monitor.id, toIndex: 1)
+        let listed = Self.transitions(of: engine).coverEntries.last?.map(\.id) ?? []
+        check(listed == [ids[1], ids[3], ids[0], ids[2], ids[5], ids[4]],
+              "the cover lists arriving tiles, leaving tiles, leaving floats, arriving floats, each by window (got \(listed))")
+        engine.landCover(on: monitor.id)
+        Self.drainMainQueue()
+        engine.focusController.cancelPendingFocus()
+    }
+
     mutating func transitionClaimRules() {
         let monitor = Self.isolatedDisplay(901, x: 100_000)
         let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])

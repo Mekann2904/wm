@@ -46,18 +46,25 @@ extension Engine {
         }
         store.replaceMonitorsPreservingContexts(monitors)
         let pinSurvivor = monitors[0]
+        var movedPins: [(WindowId, Box)] = []
         for entry in retiredContexts {
             let dx = pinSurvivor.frame.x - entry.frame.x
             let dy = pinSurvivor.frame.y - entry.frame.y
             for (id, placement) in pinnedPlacements where placement.monitor == entry.id {
-                pinnedPlacements[id] = PinnedPlacement(
-                    monitor: pinSurvivor.id,
-                    frame: Box(x: placement.frame.x + dx, y: placement.frame.y + dy,
-                               width: placement.frame.width, height: placement.frame.height)
-                )
+                let frame = Box(x: placement.frame.x + dx, y: placement.frame.y + dy,
+                                width: placement.frame.width, height: placement.frame.height)
+                    .clamped(into: pinSurvivor.frame)
+                pinnedPlacements[id] = PinnedPlacement(monitor: pinSurvivor.id, frame: frame)
+                movedPins.append((id, frame))
             }
         }
-        parkRetiredWindows(relocatedWindowIDs, on: monitors[0])
+        // A pin belongs to no workspace, so no publication of the survivor brings it back: it
+        // is shown at its moved pin here instead of parked. (Dec 18)
+        parkRetiredWindows(
+            relocatedWindowIDs.subtracting(movedPins.map(\.0)), on: pinSurvivor)
+        for (id, frame) in movedPins {
+            writeFrame(id, frame, on: pinSurvivor.id)
+        }
         let survivors = Set(monitors.map(\.id))
         spaceOfDisplay = Dictionary(uniqueKeysWithValues: monitors.compactMap { next in
             oldByIdentity[next.displayIdentity].flatMap { oldSpaces[$0.id] }.map { (next.id, $0) }

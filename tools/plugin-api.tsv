@@ -97,6 +97,7 @@ WmCore	Contract	plugin	var	OverviewReveal.wanted	public var wanted: Int
 WmCore	Contract	plugin	type	OverviewSource	public protocol OverviewSource: AnyObject
 WmCore	Contract	plugin	func	OverviewSource.activeWorkspace	func activeWorkspace(on monitor: MonitorId) -> OverviewWorkspaceState?
 WmCore	Contract	plugin	func	OverviewSource.capture	func capture(of id: WindowId) -> (any OverviewCapture)?
+WmCore	Contract	plugin	func	OverviewSource.captureFresh	func captureFresh() -> Set<WindowId>
 WmCore	Contract	plugin	func	OverviewSource.captureReady	func captureReady() -> Set<WindowId>
 WmCore	Contract	plugin	var	OverviewSource.captureRefused	var captureRefused: Set<WindowId>
 WmCore	Contract	plugin	var	OverviewSource.captureWanted	var captureWanted: Set<WindowId>
@@ -964,6 +965,7 @@ WmSelfTests	WmSelfTests	suite	var	OverviewKernelFixture.configuration	public var
 WmSelfTests	WmSelfTests	suite	func	OverviewKernelFixture.construct	public func construct<T>(_ body: () -> T) -> T
 WmSelfTests	WmSelfTests	suite	func	OverviewKernelFixture.detach	public func detach(_ display: MonitorInfo)
 WmSelfTests	WmSelfTests	suite	func	OverviewKernelFixture.frame	public func frame(of window: WindowId) -> Box?
+WmSelfTests	WmSelfTests	suite	func	OverviewKernelFixture.holdSnapshot	public func holdSnapshot(of window: WindowId)
 WmSelfTests	WmSelfTests	suite	let	OverviewKernelFixture.host	public let host: any PluginHost
 WmSelfTests	WmSelfTests	suite	init	OverviewKernelFixture.init	public convenience init()
 WmSelfTests	WmSelfTests	suite	init	OverviewKernelFixture.init	public init(displays: [(info: MonitorInfo, columns: [[WindowId]])], pointer: Point)

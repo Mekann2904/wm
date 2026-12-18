@@ -95,6 +95,7 @@ package final class DarwinPictures: PicturePort {
         private let lock = NSLock()
         private var latestImage: CGImage?
         private var latestIsStream = false
+        private var latestIsSeed = false
         private var pixels: ThumbnailPixels?
         private var frames = 0
         private var firstFrameAt: CFAbsoluteTime?
@@ -107,10 +108,12 @@ package final class DarwinPictures: PicturePort {
             self.streamHeight = streamHeight
         }
 
+        /// A picture this open took: a first image, as the tests hand one over.
         package func store(_ image: CGImage?) {
             lock.lock()
             latestImage = image
             latestIsStream = false
+            latestIsSeed = false
             lock.unlock()
         }
 
@@ -154,6 +157,7 @@ package final class DarwinPictures: PicturePort {
             if width == pixels.width, height == pixels.height {
                 latestImage = pixels.copy(rows: base, rowBytes: rowBytes)
                 latestIsStream = true
+                latestIsSeed = false
             } else if let provider = CGDataProvider(
                 dataInfo: nil, data: base, size: rowBytes * height, releaseData: { _, _, _ in }
             ), let source = CGImage(
@@ -163,6 +167,7 @@ package final class DarwinPictures: PicturePort {
             ) {
                 latestImage = pixels.draw(source)
                 latestIsStream = true
+                latestIsSeed = false
             }
         }
 
@@ -182,6 +187,7 @@ package final class DarwinPictures: PicturePort {
             guard latestImage == nil else { return false }
             latestImage = image
             latestIsStream = false
+            latestIsSeed = true
             return true
         }
 
@@ -193,6 +199,7 @@ package final class DarwinPictures: PicturePort {
             guard !latestIsStream else { return false }
             latestImage = image
             latestIsStream = false
+            latestIsSeed = false
             return true
         }
 
@@ -200,6 +207,12 @@ package final class DarwinPictures: PicturePort {
             lock.lock()
             defer { lock.unlock() }
             return latestImage
+        }
+
+        fileprivate var isSeed: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return latestImage != nil && latestIsSeed
         }
 
         func noteFrame(at time: CFAbsoluteTime) {
@@ -327,6 +340,12 @@ package final class DarwinPictures: PicturePort {
     package func ready() -> Set<WindowId> {
         Set(captures.compactMap { id, capture in
             capture.image() == nil ? nil : id
+        })
+    }
+
+    package func fresh() -> Set<WindowId> {
+        Set(captures.compactMap { id, capture in
+            capture.isSeed ? nil : id
         })
     }
 
@@ -514,7 +533,7 @@ package final class DarwinPictures: PicturePort {
                 streamWidth: 0,
                 streamHeight: 0
             )
-            created.store(image)
+            _ = created.storeSeed(image)
             captures[id] = created
             imageArrived(id)
         }

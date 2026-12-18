@@ -93,6 +93,10 @@ final class ClaimedOverviewSource: OverviewSource, OverviewClaim {
         engine.captureReady()
     }
 
+    func captureFresh() -> Set<WindowId> {
+        engine.captureFresh()
+    }
+
     func capture(of id: WindowId) -> (any OverviewCapture)? {
         engine.capture(of: id)
     }

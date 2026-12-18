@@ -134,6 +134,9 @@ public protocol OverviewSource: AnyObject {
     var captureRefused: Set<WindowId> { get }
     /// The windows whose capture has delivered a frame.
     func captureReady() -> Set<WindowId>
+    /// The windows whose picture this open took. A seed is a snapshot of an earlier time: the
+    /// cards of the shown workspace would draw the windows as they were.
+    func captureFresh() -> Set<WindowId>
     func capture(of id: WindowId) -> (any OverviewCapture)?
 
     // Asks

@@ -25,6 +25,7 @@ extension Feature: PluginSelfTests {
         { test in backdropCacheRules(&test) },
         { test in dragGestureRules(&test) },
         { test in coverHandoffRules(&test) },
+        { test in revealWaitsForThePicturesOfTheOpen(&test) },
         { test in presenterRules(&test) },
         { test in presentedMonitorRules(&test) },
         { test in presentingDisplayRules(&test) },
@@ -49,6 +50,26 @@ private func display(_ id: MonitorId, x: Double) -> MonitorInfo {
 
 private func named(_ id: WindowId?) -> String {
     id.map(String.init) ?? "nil"
+}
+
+/// A seed is a snapshot of an earlier time, and the cards of the shown workspace start from
+/// one. The reveal waits for the pictures this open took: under the overlay the user just
+/// opened, those are the windows the user was looking at.
+private func revealWaitsForThePicturesOfTheOpen(_ test: inout SelfTest) {
+    let a = display(939, x: 0)
+    let window = WindowId(991_751)
+    let kernel = OverviewKernelFixture(displays: [(a, [[window]])], pointer: Point(x: 500, y: 400))
+    kernel.holdSnapshot(of: window)
+    guard let (feature, c) = overviewOn(kernel, &test) else { return }
+    c.open()
+    SelfTest.drainMainQueue()
+    test.check(c.lastReveal == nil && c.panels.values.allSatisfy { $0.alphaValue == 0 },
+               "a seed alone keeps the overview hidden")
+    kernel.captureFrameArrives(window)
+    test.check(c.lastReveal != nil && c.panels.values.allSatisfy { $0.alphaValue == 1 },
+               "the picture this open took reveals it")
+    c.close()
+    withExtendedLifetime(feature) {}
 }
 
 /// The feature on `kernel`, as the daemon builds it: it claims the overview and owns the

@@ -46,7 +46,7 @@ package final class ScriptedPictures: PicturePort {
             opens.append(seeds)
             refused.removeAll()
             for (id, image) in seeds where cards[id] == nil {
-                cards[id] = ScriptedPicture(image)
+                cards[id] = ScriptedPicture(image, seeded: true)
                 // The machine fits a seed off the main thread and tells the kernel on the main queue.
                 DispatchQueue.main.async { [weak self] in
                     guard let self, self.isOpen, self.cards[id] != nil else { return }
@@ -78,6 +78,10 @@ package final class ScriptedPictures: PicturePort {
 
     package func ready() -> Set<WindowId> {
         Set(cards.filter { $0.value.stored != nil }.keys)
+    }
+
+    package func fresh() -> Set<WindowId> {
+        Set(cards.filter { $0.value.stored != nil && !$0.value.seeded }.keys)
     }
 
     package func picture(_ id: WindowId) -> (any OverviewCapture)? {
@@ -113,9 +117,12 @@ package final class ScriptedPictures: PicturePort {
 /// One card as a suite fills it: an `OverviewCapture` over a stored image.
 package final class ScriptedPicture: OverviewCapture {
     package private(set) var stored: CGImage?
+    /// The card starts from a seed, a snapshot of an earlier time.
+    package let seeded: Bool
 
-    package init(_ image: CGImage?) {
+    package init(_ image: CGImage?, seeded: Bool = false) {
         stored = image
+        self.seeded = seeded
     }
 
     package func store(_ image: CGImage?) {

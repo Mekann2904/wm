@@ -62,6 +62,10 @@ extension SelfTest {
             check(seeds[second.windowID] == nil,
                   "a picture of a window at another size than it has is no seed")
         }
+        SelfTest.drainMainQueue()
+        check(engine.captureReady() == [first.windowID] && engine.captureFresh().isEmpty,
+              "a seed readies its card and is no picture of this open (fresh \(engine.captureFresh().sorted()))")
+        check(outlet.asks.frames == [first.windowID], "the kernel tells its overview a seed landed")
         let wanted: Set<WindowId> = [first.windowID, second.windowID, floating.windowID]
         check(!pictures.asked.isEmpty && pictures.asked.allSatisfy { Set($0.cards.keys) == wanted },
               "every want names each window the layout holds, tiled or floating (\(pictures.asked.map { Set($0.cards.keys) }))")
@@ -81,12 +85,14 @@ extension SelfTest {
         pictures.frameArrives(first.windowID, image)
         check(engine.captureReady() == [first.windowID] && engine.capture(of: first.windowID)?.image() === image,
               "a frame that arrives makes its card ready and readable")
-        check(outlet.asks.frames == [first.windowID], "the kernel tells its overview a frame arrived")
+        check(engine.captureFresh() == [first.windowID],
+              "the picture of this open is fresh, a seed alone was not (fresh \(engine.captureFresh().sorted()))")
+        check(outlet.asks.frames == [first.windowID, first.windowID], "the kernel tells its overview a frame arrived")
         pictures.pictureWasRefused(second.windowID)
         check(engine.captureRefused == [second.windowID] && outlet.asks.refusals == 1,
               "a refused first picture is the kernel's to report")
         pictures.frameArrives(second.windowID, image)
-        check(engine.captureRefused.isEmpty && outlet.asks.frames == [first.windowID, second.windowID],
+        check(engine.captureRefused.isEmpty && outlet.asks.frames == [first.windowID, first.windowID, second.windowID],
               "a frame that arrives takes the card out of the refused set")
         pictures.pictureWasRefused(floating.windowID)
         let opens = pictures.opens.count

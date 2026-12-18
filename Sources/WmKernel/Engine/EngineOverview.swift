@@ -561,6 +561,10 @@ extension Engine: OverviewSource {
         pictures.ready()
     }
 
+    package func captureFresh() -> Set<WindowId> {
+        pictures.fresh()
+    }
+
     package func capture(of id: WindowId) -> (any OverviewCapture)? {
         pictures.picture(id)
     }

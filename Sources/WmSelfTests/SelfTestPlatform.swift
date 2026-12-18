@@ -245,6 +245,9 @@ extension SelfTest {
     /// The first images of an open are taken a few at a time: each holds a full-resolution picture
     /// of its window before the downscale, and every card's at once was the peak of an open.
     mutating func firstImagesAreTakenAFewAtATime() {
+        // The picture taker the suite counts in exists in a debug build alone: a release suite
+        // would wait on it for ever.
+        #if DEBUG
         let pictures = DarwinPictures()
         let ids = (0..<12).map { WindowId(991_100 + $0) }
         pictures.want(PictureWant(
@@ -253,7 +256,6 @@ extension SelfTest {
         let lock = NSLock()
         var inFlight = 0, peak = 0, started = 0
         let entered = DispatchSemaphore(value: 0), release = DispatchSemaphore(value: 0), finished = DispatchSemaphore(value: 0)
-        #if DEBUG
         DarwinPictures.imageTaker = { _, _, _ in
             lock.lock()
             inFlight += 1
@@ -268,12 +270,7 @@ extension SelfTest {
             finished.signal()
             return Self.plainImage(width: 120, height: 80)
         }
-        #endif
-        defer {
-            #if DEBUG
-            DarwinPictures.imageTaker = nil
-            #endif
-        }
+        defer { DarwinPictures.imageTaker = nil }
         pictures.requestFirstImages()
         // The first four begin and hold; one is let go at a time, and the next begins as a slot
         // frees, until every image was asked for.
@@ -289,6 +286,7 @@ extension SelfTest {
         for _ in ids { release.signal() }
         for _ in ids { finished.wait() }
         check(peak <= 4, "the first images are taken four at a time, not every card's at once (peak \(peak))")
+        #endif
     }
 
     /// A seed is a snapshot from an earlier slide. The image this open requested is fresher, so it

@@ -31,6 +31,9 @@ package final class WindowObserver: WindowWatch {
     private var pendingWindowIds: Set<WindowId> = []
     private var systemObserver: AXObserver?
     private var destroyTimers: [WindowId: DispatchSourceTimer] = [:]
+    /// The destroy check under way for each window, by a token: a check that comes back from
+    /// the window server after its window was forgotten or the observer stopped ends there.
+    private var destroyProbes: [WindowId: UUID] = [:]
     private let destroyTimersLock = NSLock()
 
     package enum DestroyProbeOutcome {
@@ -203,6 +206,7 @@ package final class WindowObserver: WindowWatch {
         destroyTimersLock.lock()
         for timer in destroyTimers.values { timer.cancel() }
         destroyTimers.removeAll()
+        destroyProbes.removeAll()
         destroyTimersLock.unlock()
 
         pendingAppPids.removeAll()
@@ -343,10 +347,7 @@ package final class WindowObserver: WindowWatch {
         for id in observedPidWindows.removeValue(forKey: pid) ?? [] {
             pendingWindowIds.remove(id)
             observedWindowKinds[id] = nil
-            destroyTimersLock.lock()
-            destroyTimers[id]?.cancel()
-            destroyTimers[id] = nil
-            destroyTimersLock.unlock()
+            endDestroyProbe(id)
         }
         emit(.applicationTerminated(pid))
         ApplicationLane.retire(pid: pid)
@@ -626,37 +627,58 @@ package final class WindowObserver: WindowWatch {
 
     private func scheduleDestroyCheck(_ id: WindowId, ownerPID: pid_t) {
         Trace.log("destroy notify id=\(id) pid=\(ownerPID)")
+        let token = UUID()
+        destroyTimersLock.lock()
+        destroyTimers[id]?.cancel()
+        destroyTimers[id] = nil
+        destroyProbes[id] = token
+        destroyTimersLock.unlock()
         WindowObserver.probeQueue.async { [weak self] in
-            self?.probeDestroy(id, attempt: 0, ownerPID: ownerPID)
+            self?.probeDestroy(id, attempt: 0, ownerPID: ownerPID, token: token)
         }
     }
 
-    private func probeDestroy(_ id: WindowId, attempt: Int, ownerPID: pid_t) {
+    /// Ends the destroy check of a window: its timer is cancelled and a check in flight ends
+    /// when it comes back.
+    private func endDestroyProbe(_ id: WindowId) {
+        destroyTimersLock.lock()
+        destroyTimers[id]?.cancel()
+        destroyTimers[id] = nil
+        destroyProbes[id] = nil
+        destroyTimersLock.unlock()
+    }
+
+    private func probeDestroy(_ id: WindowId, attempt: Int, ownerPID: pid_t, token: UUID) {
+        destroyTimersLock.lock()
+        let current = destroyProbes[id] == token
+        destroyTimersLock.unlock()
+        guard current else {
+            Trace.log("destroy check ends id=\(id) attempt=\(attempt) (window forgotten or observer stopped)")
+            return
+        }
         let listedOwnerPID = AXKernel.windowServerInfo(id)?.ownerPID
         if Self.destroyProbeOutcome(listedOwnerPID: listedOwnerPID, destroyedOwnerPID: ownerPID) == .confirmedClose {
             let idReused = listedOwnerPID != nil && ownerPID >= 0 && listedOwnerPID != ownerPID
             Trace.log("destroy confirmed id=\(id) attempt=\(attempt) reused=\(idReused)")
-            destroyTimersLock.lock()
-            destroyTimers[id]?.cancel()
-            destroyTimers[id] = nil
-            destroyTimersLock.unlock()
+            endDestroyProbe(id)
             self.emit(.windowGone(id))
             return
         }
         guard let delay = InteractionLatencyPolicy.destroyRecheckDelay(afterAttempt: attempt) else {
             Trace.log("destroy spurious id=\(id) (window alive after ladder)")
-            destroyTimersLock.lock()
-            destroyTimers[id]?.cancel()
-            destroyTimers[id] = nil
-            destroyTimersLock.unlock()
+            endDestroyProbe(id)
             return
         }
         destroyTimersLock.lock()
+        guard destroyProbes[id] == token else {
+            destroyTimersLock.unlock()
+            return
+        }
         destroyTimers[id]?.cancel()
         let timer = DispatchSource.makeTimerSource(queue: WindowObserver.probeQueue)
         timer.schedule(deadline: .now() + delay)
         timer.setEventHandler { [weak self] in
-            self?.probeDestroy(id, attempt: attempt + 1, ownerPID: ownerPID)
+            self?.probeDestroy(id, attempt: attempt + 1, ownerPID: ownerPID, token: token)
         }
         destroyTimers[id] = timer
         destroyTimersLock.unlock()
@@ -670,9 +692,6 @@ package final class WindowObserver: WindowWatch {
         for pid in observedPidWindows.keys {
             observedPidWindows[pid]?.remove(id)
         }
-        destroyTimersLock.lock()
-        destroyTimers[id]?.cancel()
-        destroyTimers[id] = nil
-        destroyTimersLock.unlock()
+        endDestroyProbe(id)
     }
 }

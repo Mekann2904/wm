@@ -384,9 +384,14 @@ package final class DarwinPictures: PicturePort {
         wallpaper(forKey: WallpaperCache.ScreenKey(screen), resolving: { wallpapers.request(for: screen) })
     }
 
+    /// The wallpaper of a screen when it is decoded; nil, and a decode started, when it is not
+    /// (Dec 18). The slide that shows a cover decodes nothing on the main thread: its cover
+    /// falls back to the captured display, and the next slide finds the picture.
     package func wallpaper(forKey key: WallpaperCache.ScreenKey, resolving request: () -> WallpaperCache.Request?) -> CGImage? {
         guard let request = wallpapers.request(key: key, resolving: request) else { return nil }
-        return wallpapers.image(for: request)
+        if let image = wallpapers.cachedImage(for: request) { return image }
+        wallpapers.prewarm(for: request)
+        return nil
     }
 
     /// Enumerating asks replayd for every window on the system and decodes each one; it is only

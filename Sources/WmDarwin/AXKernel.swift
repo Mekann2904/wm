@@ -144,8 +144,11 @@ extension AXKernel {
         var values: [UnsafeRawPointer?] = [
             UnsafeRawPointer(Unmanaged.passUnretained(number as CFTypeRef).toOpaque())
         ]
+        // The array retains its elements: Swift may release `number` after its last use above,
+        // before the window server reads the list.
+        var callbacks = kCFTypeArrayCallBacks
         let list = values.withUnsafeMutableBufferPointer { buffer in
-            CFArrayCreate(nil, buffer.baseAddress, buffer.count, nil)
+            CFArrayCreate(nil, buffer.baseAddress, buffer.count, &callbacks)
         }
         guard
             let list,

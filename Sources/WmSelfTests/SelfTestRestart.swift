@@ -41,6 +41,36 @@ extension SelfTest {
         }
     }
 
+    /// A pinned float belongs to no workspace. Its close took no fallout guard, so the focus the
+    /// system handed a parked window was taken for a selection of that window's workspace.
+    mutating func closingAPinnedFloatKeepsTheCurrentWorkspace() {
+        let monitor = Self.isolatedDisplay(901, x: 100_000)
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [monitor.id: 7]
+        let floating = Self.isolatedRecord(995_811, on: monitor, space: 7)
+        let parked = Self.isolatedRecord(995_812, on: monitor, space: 7)
+        let survivor = Self.isolatedRecord(995_813, on: monitor, space: 7)
+        for record in [floating, parked, survivor] { engine.catalog.register(record) }
+        let background = engine.store.activeWorkspace(for: monitor.id)!
+        background.state = WorkspaceState(columns: [[parked.windowID]], focused: parked.windowID)
+        engine.store.selectWorkspace(id: 2, for: monitor.id)
+        let current = engine.store.activeWorkspace(for: monitor.id)!
+        current.state = WorkspaceState(columns: [[survivor.windowID]], focused: survivor.windowID)
+        floating.offScreen = false
+        engine.pinnedPlacements[floating.windowID] = Engine.PinnedPlacement(
+            monitor: monitor.id, frame: Box(x: 10, y: 10, width: 300, height: 200))
+        defer { engine.focusController.cancelPendingFocus() }
+        engine.focusedWindowID = floating.windowID
+        engine.focusArbiter.beginClose(floating.windowID)
+        engine.windowDestroyedNow(floating.windowID)
+        engine.acknowledgeFocusReport(parked.windowID, acknowledgeWorkspace: true, reveal: false)
+        check(engine.store.activeWorkspace(for: monitor.id) === current,
+              "closing a pinned float stays on the workspace it was shown with")
+        check(engine.focusedWindowID == survivor.windowID,
+              "the focus after a pinned float's close does not stay on a parked window (focused \(String(describing: engine.focusedWindowID)))")
+    }
+
     mutating func closeKeepsViewportPage() {
         let monitor = Self.isolatedDisplay(901, x: 100_000)
         let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
@@ -173,6 +203,56 @@ extension SelfTest {
               && engine.store.workspaces(for: a.id).allSatisfy { $0.graftedFrom == nil },
               "reclaim leaves the survivor with exactly its own workspaces")
         engine.focusController.cancelPendingFocus()
+    }
+
+    /// The survivor follows the focused window onto the graft and shows it. When the graft
+    /// returns to its display, the store makes the survivor's own workspace active again, and
+    /// only a relayout of the survivor shows it.
+    mutating func reclaimShowsTheSurvivorsOwnWorkspace() {
+        let a = MonitorInfo(id: 901, workArea: Box(x: 100_000, width: 1000, height: 800),
+                            frame: Box(x: 100_000, width: 1000, height: 800),
+                            uuid: "00000000-0000-0000-0000-000000000001")
+        let b = MonitorInfo(id: 902, workArea: Box(x: 101_000, width: 1000, height: 800),
+                            frame: Box(x: 101_000, width: 1000, height: 800),
+                            uuid: "00000000-0000-0000-0000-000000000002")
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a, b])
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [a.id: 7, b.id: 8]
+        engine.stateWriter = StateWriter { _ in true }
+        let own = Self.isolatedRecord(995_881, on: a, space: 7)
+        let far = Self.isolatedRecord(995_882, on: b, space: 8)
+        for record in [own, far] {
+            record.offScreen = false
+            engine.catalog.register(record)
+        }
+        let home = engine.store.activeWorkspace(for: a.id)!
+        home.state = WorkspaceState(columns: [[own.windowID]], focused: own.windowID)
+        let away = engine.store.activeWorkspace(for: b.id)!
+        away.state = WorkspaceState(columns: [[far.windowID]], focused: far.windowID)
+        engine.focusedWindowID = far.windowID
+        engine.relayout(monitor: a, animated: false)
+        engine.relayout(monitor: b, animated: false)
+        defer { engine.focusController.cancelPendingFocus() }
+
+        _ = engine.updateDisplayContexts(to: [a])
+        check(engine.store.activeWorkspace(for: a.id)?.graftedFrom == b.uuid,
+              "fixture: the survivor follows the focused window onto the graft")
+        check(engine.lastApplied[own.windowID].map { engine.parker.isParked($0, monitors: [a]) } == true,
+              "fixture: the survivor's own window is parked while it shows the graft")
+
+        let returned = MonitorInfo(id: 903, workArea: b.workArea, frame: b.frame, uuid: b.uuid)
+        _ = engine.updateDisplayContexts(to: [a, returned])
+        engine.commitSpaceSnapshot(.init(displays: [a.id: .init(id: 7, isUserSpace: true),
+                                                    returned.id: .init(id: 8, isUserSpace: true)],
+                                         focusedSpace: 8, separateSpaces: true))
+        check(engine.store.activeWorkspace(for: a.id) === home, "fixture: the survivor's own workspace is active again in the store")
+        let shown = engine.lastApplied[own.windowID] ?? Box()
+        check(shown.x >= a.frame.x && shown.x + shown.width <= a.frame.x + a.frame.width
+                  && !engine.parker.isParked(shown, monitors: [a, returned]),
+              "reclaim shows the survivor's own workspace again (got \(shown))")
+        let back = engine.lastApplied[far.windowID] ?? Box()
+        check(back.x >= returned.frame.x && back.x < returned.frame.x + returned.frame.width,
+              "the grafted window is written onto its returning display (got \(back))")
     }
 
     mutating func stateWriterSkipsIdenticalSnapshots() {

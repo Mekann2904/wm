@@ -29,6 +29,7 @@ extension Feature: PluginSelfTests {
         { test in sharedEdgeRules(&test) },
         { test in sharedEdgeCoverRevealRules(&test) },
         { test in slideCacheEligibility(&test) },
+        { test in slideSnapshotOrder(&test) },
         { test in deadlineRaceRules(&test) },
         { test in slideProxyRules(&test) },
     ]
@@ -668,6 +669,39 @@ func slideCacheEligibility(_ test: inout SelfTest) {
         WorkspaceSlide.cacheEligible(entry: offScreen, viewport: viewport),
         "an off-screen (incoming) window accepts the cached image"
     )
+    test.check(
+        WorkspaceSlide.readsDisplayFirst(entry: onScreen, viewport: viewport)
+            && !WorkspaceSlide.readsDisplayFirst(entry: offScreen, viewport: viewport)
+            && !WorkspaceSlide.readsDisplayFirst(entry: onScreen, viewport: nil),
+        "an on-screen window is cropped from the display's capture, which leaves this process's overlays out"
+    )
+    let crop = WorkspaceSlide.croppedSize(onScreen)
+    test.check(crop.width == 400 && crop.height == 600, "a crop is kept at the frame it cut, not at the list's frame of the window")
+    let picture = WorkspaceSlide.capturedSize(pixelsWide: 800, pixelsHigh: 1200, scale: 2)
+    test.check(picture.width == 400 && picture.height == 600, "a capture is kept at the size its picture shows, in points")
+}
+
+/// The cover stacks its pictures in the order the snapshots come back in, and a float must lie
+/// over the tiles it covers, as it does on screen.
+private func slideSnapshotOrder(_ test: inout SelfTest) {
+    let tile = TransitionEntry(id: 7, from: Box(x: 0, y: 0, width: 400, height: 600), to: Box())
+    let float = TransitionEntry(id: 8, from: Box(x: 100, y: 100, width: 200, height: 200), to: Box())
+    func image(width: Int, height: Int) -> CGImage {
+        let context = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!
+        return context.makeImage()!
+    }
+    let wide = image(width: 2, height: 2)
+    let narrow = image(width: 1, height: 1)
+    // The float came from the cache first; the tile was captured last.
+    let ordered = WorkspaceSlide.snapshotsInEntryOrder(images: [float.id: narrow, tile.id: wide], entries: [tile, float])
+    test.check(ordered.map(\.0.id) == [tile.id, float.id] && ordered.map(\.1.width) == [2, 1],
+        "the snapshots are stacked in the entries' order, not in the order the captures landed")
+    test.check(WorkspaceSlide.snapshotsInEntryOrder(images: [float.id: narrow], entries: [tile, float]).map(\.0.id)
+        == [float.id],
+        "an entry without a picture takes no place in the stack")
 }
 
 private func sharedEdgeFixture() -> (host: FakePluginHost, controller: TransitionController) {
@@ -1245,19 +1279,21 @@ private func slideProxyRules(_ test: inout SelfTest) {
             for _ in 0..<20_000 {
                 _ = proxy.isActive(on: nil)
                 _ = proxy.isActive(on: monitor.id)
+                _ = proxy.isPresenting(on: monitor.id)
             }
             group.leave()
         }
     }
     for _ in 0..<20_000 {
         proxy.animate(
-            monitor: monitor, viewport: monitor.workArea, entries: [], duration: 0.2,
+            monitor: monitor, viewport: monitor.workArea, entries: [], duration: 0.2, overlayOpen: false,
             applyRealFrames: {}, completion: {}
         )
         proxy.prune(keeping: [])
     }
     group.wait()
-    test.check(!proxy.isActive(on: nil), "a slide that starts and ends while other threads ask leaves no slide behind")
+    test.check(!proxy.isActive(on: nil) && !proxy.isPresenting(on: monitor.id),
+        "a slide that starts and ends while other threads ask leaves no slide behind")
 }
 
 private func deadlineRaceRules(_ test: inout SelfTest) {

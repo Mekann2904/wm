@@ -145,7 +145,9 @@ extension SelfTest {
         _ = engine.store.ensureWorkspace(id: 2, for: monitor.id)
         engine.store.selectWorkspace(id: 2, for: monitor.id)
         engine.store.workspace(id: 1, for: monitor.id)!.state.columns = [[stranded.windowID]]
-        let expectedPark = engine.parkFrame(for: stranded, monitor: monitor)
+        let layoutSize = engine.resolveTargetBoxes(monitor: monitor, workspaceIndex: 0)[stranded.windowID]
+            .map { ($0.width, $0.height) }
+        let expectedPark = engine.parkFrame(for: stranded, monitor: monitor, size: layoutSize)
         engine.deferred.parks = [(monitor.id, 1)]
         _ = engine.publishBoxes(monitor: monitor, animated: false)
         check(engine.lastApplied[stranded.windowID] == expectedPark,

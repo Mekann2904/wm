@@ -368,7 +368,16 @@ extension SelfTest {
                 id: 1, firstColumn: 0, columnShares: [0.25, 0.25, 0.25, 0.25],
                 rowShares: [[1], [1], [1], [1]])
         ]
+        var zeroWindow = good
+        zeroWindow.monitors[0].workspaces[0].state.columns = [[0], [11]]
+        zeroWindow.monitors[0].workspaces[0].state.focused = 11
+        let workspaceIDZero = good.monitors[0].workspaces[0].id
         check(!StatePersistence.isValid(emptyColumn), "a workspace with an empty column is rejected")
+        check(
+            StatePersistence.rejection(of: zeroWindow)
+                == "workspace \(workspaceIDZero) has an empty column or a zero id",
+            "a workspace with a zero window id is rejected for that (got \(String(describing: StatePersistence.rejection(of: zeroWindow))))"
+        )
         check(!StatePersistence.isValid(overhangingGroup), "a page group reaching past the last column is rejected")
         let traceDirectory = NSTemporaryDirectory() + "mac-overflow-persist-rejected-\(UUID().uuidString)"
         let previousDestination = Trace.destinationOverride
@@ -907,6 +916,14 @@ extension SelfTest {
         check(
             StatePersistence.rejection(of: emptyColumn) != nil,
             "a kept layout with an empty column is rejected")
+
+        var zeroWindow = valid
+        zeroWindow.monitors[0].workspaces[0].keptGrid?.columns.append([0])
+        check(
+            StatePersistence.rejection(of: zeroWindow)
+                == "workspace \(valid.monitors[0].workspaces[0].id) keeps an empty column or a zero id",
+            "a kept layout with a zero window id is rejected for that (got \(String(describing: StatePersistence.rejection(of: zeroWindow))))"
+        )
 
         let path = NSTemporaryDirectory() + "wm-grid-kept-\(UUID().uuidString).json"
         defer { try? FileManager.default.removeItem(atPath: path) }

@@ -46,6 +46,7 @@ public final class Feature: WmPlugin {
     public func stop() {
         running = false
         button.stop()
+        controller?.stop()
     }
 
     /// A reload reads the section again. The gaps the strip is laid out with are the kernel's,

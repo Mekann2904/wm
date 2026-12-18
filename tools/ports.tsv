@@ -94,6 +94,7 @@ PicturePort	arrivals	SCStreamOutput	the protocol that box conforms to
 PicturePort	arrivals	SCFrameStatus	a frame that is complete
 PicturePort	picture	CVPixelBufferLockBaseAddress	a frame's pixels copied in
 PicturePort	ready	ThumbnailPixels	the buffer a card's image refers to
+PicturePort	fresh	latestIsSeed	the card whose latest picture is a seed, which the open did not take
 PicturePort	status	CMSampleBufferGetSampleAttachmentsArray	a frame's status
 PicturePort	status	CMSampleBufferGetImageBuffer	the frame's pixels
 PicturePort	wallpaper	NSWorkspace\.shared\.desktopImageURL	the screen's picture path

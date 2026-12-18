@@ -97,11 +97,13 @@ WmCore	Contract	plugin	var	OverviewReveal.wanted	public var wanted: Int
 WmCore	Contract	plugin	type	OverviewSource	public protocol OverviewSource: AnyObject
 WmCore	Contract	plugin	func	OverviewSource.activeWorkspace	func activeWorkspace(on monitor: MonitorId) -> OverviewWorkspaceState?
 WmCore	Contract	plugin	func	OverviewSource.capture	func capture(of id: WindowId) -> (any OverviewCapture)?
+WmCore	Contract	plugin	func	OverviewSource.captureFresh	func captureFresh() -> Set<WindowId>
 WmCore	Contract	plugin	func	OverviewSource.captureReady	func captureReady() -> Set<WindowId>
 WmCore	Contract	plugin	var	OverviewSource.captureRefused	var captureRefused: Set<WindowId>
 WmCore	Contract	plugin	var	OverviewSource.captureWanted	var captureWanted: Set<WindowId>
 WmCore	Contract	plugin	func	OverviewSource.commitOverviewSelection	func commitOverviewSelection(_ id: WindowId)
 WmCore	Contract	plugin	func	OverviewSource.cornerRadius	func cornerRadius(for id: WindowId?) -> Double
+WmCore	Contract	plugin	func	OverviewSource.coverPresented	func coverPresented(on monitor: MonitorId) -> Bool
 WmCore	Contract	plugin	func	OverviewSource.floatingDropContentBox	func floatingDropContentBox(of id: WindowId, monitor: MonitorInfo, contentPoint: Point, contentWidth: Double) -> Box?
 WmCore	Contract	plugin	func	OverviewSource.inputMonitorID	func inputMonitorID() -> MonitorId
 WmCore	Contract	plugin	func	OverviewSource.isPinned	func isPinned(_ id: WindowId) -> Bool
@@ -112,6 +114,7 @@ WmCore	Contract	plugin	func	OverviewSource.overviewWorkspaces	func overviewWorks
 WmCore	Contract	plugin	func	OverviewSource.pinnedFrame	func pinnedFrame(monitor: MonitorId, workspaceIndex: Int) -> (pin: LayoutPin, frame: Box)?
 WmCore	Contract	plugin	func	OverviewSource.planOverviewDrop	func planOverviewDrop(id: WindowId, into address: WorkspaceAddress, contentPoint: Point) -> WorkspaceState?
 WmCore	Contract	plugin	func	OverviewSource.setOverview	func setOverview(open: Bool, monitorID: MonitorId?)
+WmCore	Contract	plugin	func	OverviewSource.switchInFlight	func switchInFlight(on monitor: MonitorId) -> Bool
 WmCore	Contract	plugin	func	OverviewSource.switchToWorkspace	func switchToWorkspace(id: Int, monitorID: MonitorId?)
 WmCore	Contract	plugin	func	OverviewSource.tilingArea	func tilingArea(for monitor: MonitorInfo) -> Box
 WmCore	Contract	plugin	func	OverviewSource.workspaceState	func workspaceState(monitor: MonitorId, index: Int) -> WorkspaceState?
@@ -350,6 +353,8 @@ WmCore	Contract	plugin	type	TransitionExtension	public protocol TransitionExtens
 WmCore	Contract	plugin	func	TransitionExtension.cancel	func cancel(on monitor: MonitorId?, except windows: Set<WindowId>)
 WmCore	Contract	plugin	func	TransitionExtension.cover	func cover(monitor: MonitorInfo, viewport: Box, entries: [TransitionEntry], operation: TransitionOperation, reveal: @escaping () -> Void, settled: @escaping () -> Void) -> Bool
 WmCore	Contract	plugin	func	TransitionExtension.coverActive	func coverActive(on monitor: MonitorId?) -> Bool
+WmCore	Contract	plugin	func	TransitionExtension.coverPresented	func coverPresented(on monitor: MonitorId) -> Bool
+WmCore	Contract	plugin	func	TransitionExtension.coverPresented	public func coverPresented(on monitor: MonitorId) -> Bool
 WmCore	Contract	plugin	func	TransitionExtension.displaysChanged	func displaysChanged(keeping monitors: Set<MonitorId>, prewarm monitors: [MonitorInfo])
 WmCore	Contract	plugin	func	TransitionExtension.finishGlides	func finishGlides(on monitor: MonitorId)
 WmCore	Contract	plugin	var	TransitionExtension.glidesInstant	var glidesInstant: Bool
@@ -359,7 +364,7 @@ WmCore	Contract	plugin	func	TransitionExtension.prewarmSnapshots	func prewarmSna
 WmCore	Contract	plugin	func	TransitionExtension.publish	func publish(_ publication: TransitionPublication)
 WmCore	Contract	plugin	func	TransitionExtension.slide	func slide(_ entries: [TransitionEntry], operation: TransitionOperation, settled: @escaping (_ cancelled: Bool) -> Void)
 WmCore	Contract	plugin	var	TransitionExtension.slidesInstant	var slidesInstant: Bool
-WmCore	Contract	plugin	func	TransitionExtension.snapshot	func snapshot(of window: WindowId) -> CGImage?
+WmCore	Contract	plugin	func	TransitionExtension.snapshot	func snapshot(of window: WindowId, size: (width: Double, height: Double)) -> CGImage?
 WmCore	Contract	plugin	extension	TransitionOperation	public extension TransitionOperation
 WmCore	Contract	plugin	type	TransitionOperation	public protocol TransitionOperation: AnyObject
 WmCore	Contract	plugin	func	TransitionOperation.applyFrame	func applyFrame(_ window: WindowId, _ frame: Box)
@@ -960,10 +965,13 @@ WmSelfTests	WmSelfTests	suite	var	OverviewKernelFixture.configuration	public var
 WmSelfTests	WmSelfTests	suite	func	OverviewKernelFixture.construct	public func construct<T>(_ body: () -> T) -> T
 WmSelfTests	WmSelfTests	suite	func	OverviewKernelFixture.detach	public func detach(_ display: MonitorInfo)
 WmSelfTests	WmSelfTests	suite	func	OverviewKernelFixture.frame	public func frame(of window: WindowId) -> Box?
+WmSelfTests	WmSelfTests	suite	func	OverviewKernelFixture.holdSnapshot	public func holdSnapshot(of window: WindowId)
 WmSelfTests	WmSelfTests	suite	let	OverviewKernelFixture.host	public let host: any PluginHost
 WmSelfTests	WmSelfTests	suite	init	OverviewKernelFixture.init	public convenience init()
 WmSelfTests	WmSelfTests	suite	init	OverviewKernelFixture.init	public init(displays: [(info: MonitorInfo, columns: [[WindowId]])], pointer: Point)
 WmSelfTests	WmSelfTests	suite	func	OverviewKernelFixture.installInput	public func installInput()
+WmSelfTests	WmSelfTests	suite	func	OverviewKernelFixture.installScriptedTransitions	public func installScriptedTransitions()
+WmSelfTests	WmSelfTests	suite	func	OverviewKernelFixture.landCover	public func landCover(on display: MonitorId? = nil)
 WmSelfTests	WmSelfTests	suite	func	OverviewKernelFixture.lose	public func lose(_ window: WindowId)
 WmSelfTests	WmSelfTests	suite	let	OverviewKernelFixture.monitor	public let monitor: MonitorInfo
 WmSelfTests	WmSelfTests	suite	let	OverviewKernelFixture.monitors	public let monitors: [MonitorInfo]
@@ -971,6 +979,7 @@ WmSelfTests	WmSelfTests	suite	func	OverviewKernelFixture.mouseDown	public func m
 WmSelfTests	WmSelfTests	suite	func	OverviewKernelFixture.newcomer	public func newcomer(_ id: WindowId)
 WmSelfTests	WmSelfTests	suite	func	OverviewKernelFixture.pointerReads	public func pointerReads(_ points: Point...)
 WmSelfTests	WmSelfTests	suite	func	OverviewKernelFixture.pointerTick	public func pointerTick(at point: Point, buttonsDown: Bool = false)
+WmSelfTests	WmSelfTests	suite	func	OverviewKernelFixture.presentCover	public func presentCover(on display: MonitorId? = nil)
 WmSelfTests	WmSelfTests	suite	func	OverviewKernelFixture.publishLayouts	public func publishLayouts()
 WmSelfTests	WmSelfTests	suite	func	OverviewKernelFixture.rebuildContext	public func rebuildContext()
 WmSelfTests	WmSelfTests	suite	func	OverviewKernelFixture.reload	public func reload(_ config: Config)
@@ -1162,6 +1171,7 @@ WmSelfTests	WmSelfTests	suite	func	TransitionKernelFixture.switchWorkspace	publi
 WmSelfTests	WmSelfTests	suite	let	TransitionKernelFixture.windows	public let windows: [WindowId]
 WmSelfTests	WmSelfTests	suite	func	commandParser	public func commandParser(accepting names: [String]) -> ([String]) -> Ipc.Request?
 WmSelfTests	WmSelfTests	suite	func	fixtureWorkspace	public func fixtureWorkspace(id: Int, state: WorkspaceState) -> Workspace
+WmSelfTests	WmSelfTests	suite	func	workspaceAtReusedAddress	public func workspaceAtReusedAddress(_ address: ObjectIdentifier, tries: Int = 10_000, id: Int = 3) -> Workspace?
 WmWidgets	WmWidgets	plugin	type	BorderDrawing	public enum BorderDrawing
 WmWidgets	WmWidgets	plugin	type	BorderDrawing.BorderBand	public struct BorderBand: Equatable
 WmWidgets	WmWidgets	plugin	var	BorderDrawing.BorderBand.end	public var end: CGPoint

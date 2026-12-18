@@ -34,12 +34,11 @@ final class MaximizePins: LayoutOverride {
     func pin(in workspace: Workspace, monitor: MonitorInfo) -> LayoutPin? {
         let key = ObjectIdentifier(workspace)
         if let entry = entries[key] {
-            guard entry.workspace === workspace else {
-                entries[key] = nil
-                restored.append(entry.record)
-                return nil
-            }
-            return Self.pin(entry.record.window)
+            if entry.workspace === workspace { return Self.pin(entry.record.window) }
+            // The workspace the key was held for is gone and another sits at its address: its
+            // record returns to the restored ones, and this workspace reads its own.
+            entries[key] = nil
+            restored.append(entry.record)
         }
         let identity = Record(display: monitor.displayIdentity, space: host?.spaceID(for: monitor.id),
                               workspace: workspace.id, window: 0)
@@ -78,6 +77,8 @@ final class MaximizePins: LayoutOverride {
         guard let entry = entries[ObjectIdentifier(from)], entry.workspace === from, entry.record.window == pin.window else { return }
         entries[ObjectIdentifier(from)] = nil
         var record = entry.record
+        record.display = monitor.displayIdentity
+        record.space = host?.spaceID(for: monitor.id)
         record.workspace = to.id
         entries[ObjectIdentifier(to)] = Entry(workspace: to, record: record)
         replaceRestored(with: record)

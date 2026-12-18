@@ -40,8 +40,12 @@ package final class FocusArbiter {
 
     package func beginClose(_ id: WindowId) {
         guard let location = engine.assignment(of: id),
-            let workspace = engine.store.activeWorkspace(for: location.monitor),
-            engine.store.activeWorkspaceIndex(for: location.monitor) == location.index else { return }
+            let workspace = engine.store.activeWorkspace(for: location.monitor)
+        else { return }
+        // A pinned float is assigned to no workspace and is shown with every one: its close is
+        // guarded as a close in the shown workspace is.
+        let active = engine.store.activeWorkspaceIndex(for: location.monitor)
+        guard (location.index == -1 ? active : location.index) == active else { return }
         closeContext = CloseContext(
             epoch: engine.contextEpoch(on: location.monitor), workspaceID: workspace.id, windowID: id,
             deadline: engine.clock() + FocusArbiter.intentWindow)
@@ -137,7 +141,10 @@ package final class FocusArbiter {
     private func raiseEligible(_ id: WindowId) -> Bool {
         let location = engine.assignment(of: id)
         let active = location.map { engine.store.activeWorkspaceIndex(for: $0.monitor) }
-        return FocusArbiter.raiseEligible(assignedIndex: location?.index, activeIndex: active)
+        // A pinned float is assigned to no workspace and is shown with every one: it raises as a
+        // window of the shown workspace does.
+        let assigned = location.flatMap { $0.index == -1 ? active : $0.index }
+        return FocusArbiter.raiseEligible(assignedIndex: assigned, activeIndex: active)
     }
 
     package static func raiseEligible(assignedIndex: Int?, activeIndex: Int?) -> Bool {

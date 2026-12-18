@@ -117,8 +117,8 @@ extension Engine {
         else { return false }
 
         if Engine.seat(for: record, in: workspace) == .floating {
-            let source = assignment(of: id)?.monitor
-            prepareUserPlacement(record, target: placement, from: source)
+            let source = assignment(of: id)
+            prepareUserPlacement(record, target: placement, from: source?.monitor)
             let area = tilingArea(for: monitor)
             let geometry = layoutGeometry(workspace.state, monitor: monitor)
             let content = floatingDropContentBox(
@@ -138,12 +138,10 @@ extension Engine {
             let target = store.activeWorkspaceIndex(for: monitorID) == workspaceIndex
                 ? frame : parkFrame(for: record, monitor: monitor)
             applyFrame(id, target, on: monitorID)
-            if let source, source != monitorID, let sourceMonitor = store.monitor(with: source) {
-                relayout(monitor: sourceMonitor, animated: false)
-            }
+            settleOverviewSource(source, destination: (monitorID, workspaceIndex), landingLaidOut: nil)
             pruneEmptyInactiveWorkspaces(on: monitorID)
-            if let source, source != monitorID {
-                pruneEmptyInactiveWorkspaces(on: source)
+            if let source, source.monitor != monitorID {
+                pruneEmptyInactiveWorkspaces(on: source.monitor)
             }
             refreshCaptureWanted()
             return true
@@ -155,34 +153,33 @@ extension Engine {
             contentPoint: contentPoint
         ) else { return false }
 
-        let source = tiledAssignment(of: id)
+        // Where the window came from, column or float: a float has no column, and its workspace
+        // is laid out or parked as any other's.
+        let source = assignment(of: id)
         let carried = source.flatMap { location -> (provider: any LayoutOverride, pin: LayoutPin)? in
             guard let context = workspaceContext(monitorID: location.monitor, index: location.index),
                 let effective = layoutOverridePin(in: context), effective.pin.window == id
             else { return nil }
             return effective
         }
+        // Before the placement's removal: its release of a stale pin would drop the entry a carry moves.
+        if let carried {
+            carried.provider.carry(carried.pin, from: source.flatMap { workspaceContext(monitorID: $0.monitor, index: $0.index)?.workspace } ?? workspace,
+                                   to: workspace, monitor: monitor)
+        }
         prepareUserPlacement(record, target: placement, from: source?.monitor)
         workspace.state = planned
         // The destination's grid is on and its layout takes the window, so it is a column
         // again, whatever grid it floated on.
         record.tilingMode = .tiled
-        if let carried {
-            carried.provider.carry(carried.pin, from: source.flatMap { workspaceContext(monitorID: $0.monitor, index: $0.index)?.workspace } ?? workspace,
-                                   to: workspace, monitor: monitor)
-        }
         if store.activeWorkspaceIndex(for: monitorID) == workspaceIndex, focusedWindowID == id {
             workspace.state.focused = nil
         }
 
         relayout(monitor: monitor, animated: false)
-        if let source, source.monitor != monitorID,
-            let sourceMonitor = store.monitor(with: source.monitor)
-        {
-            relayout(monitor: sourceMonitor, animated: false)
-        }
+        settleOverviewSource(source, destination: (monitorID, workspaceIndex), landingLaidOut: monitorID)
         if store.activeWorkspaceIndex(for: monitorID) != workspaceIndex {
-            applyFrame(id, parkFrame(for: record, monitor: monitor), on: monitorID)
+            park(monitorID: monitorID, workspaceIndex: workspaceIndex)
         }
         pruneEmptyInactiveWorkspaces(on: monitorID)
         if let source, source.monitor != monitorID {
@@ -190,6 +187,26 @@ extension Engine {
         }
         refreshCaptureWanted()
         return true
+    }
+
+    /// The workspace a dropped window left is laid out again: the shown one where it is, and one
+    /// that is not shown where it is parked, so the windows that stay take the size of the layout
+    /// they keep before the switch that shows them. `landingLaidOut` is the display the landing
+    /// laid out already, the destination's; a float landing lays out none, and lays out the
+    /// workspace it left where that one is shown, the destination's display too.
+    private func settleOverviewSource(
+        _ source: (monitor: MonitorId, index: Int)?,
+        destination: (monitor: MonitorId, index: Int),
+        landingLaidOut: MonitorId?
+    ) {
+        guard let source, source.monitor != destination.monitor || source.index != destination.index,
+            let context = workspaceContext(monitorID: source.monitor, index: source.index)
+        else { return }
+        if store.activeWorkspaceIndex(for: source.monitor) == source.index {
+            if source.monitor != landingLaidOut { relayout(monitor: context.monitor, animated: false) }
+        } else {
+            park(monitorID: context.monitor.id, workspaceIndex: source.index)
+        }
     }
 
     public func overviewTargets(_ address: WorkspaceAddress) -> [WindowId: Box] {
@@ -236,7 +253,14 @@ extension Engine {
         let wasPresenting = overviewOpenMonitorID != nil
         overviewOpenMonitorID = open ? (monitorID ?? store.monitors.first?.id) : nil
         if open {
-            if !wasPresenting { refusedPictures.removeAll() }
+            if !wasPresenting {
+                refusedPictures.removeAll()
+                // The overlay is invisible until its content is ready. A focus the pointer queued on
+                // its way to the edge zone would raise a window under it; the open retires that ask
+                // and the intent behind it. It is not noted as input: a switch in flight keeps the
+                // focus its landing asks for.
+                focusArbiter.discardIntent()
+            }
             let demand = pictureDemand()
             askPictures(demand, slots: captureSlots(), stage: .open(seeds: pictureSeeds(for: demand.wanted)))
         } else {
@@ -543,12 +567,25 @@ extension Engine: OverviewSource {
         pictures.ready()
     }
 
+    package func captureFresh() -> Set<WindowId> {
+        pictures.fresh()
+    }
+
     package func capture(of id: WindowId) -> (any OverviewCapture)? {
         pictures.picture(id)
     }
 
     package func switchToWorkspace(id: Int, monitorID: MonitorId?) {
         switchToWorkspace(target: .id(id), monitorID: monitorID)
+    }
+
+    package func switchInFlight(on monitor: MonitorId) -> Bool {
+        !activeTransitions(kind: .cover, on: monitor).isEmpty
+    }
+
+    /// Whether the cover of the switch on `monitor` is on screen, as the provider says.
+    package func coverPresented(on monitor: MonitorId) -> Bool {
+        transitionExtension?.coverPresented(on: monitor) == true
     }
 }
 

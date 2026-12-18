@@ -9,6 +9,8 @@ extension Feature: PluginSelfTests {
         { test in maximizeStateRules(&test) },
         { test in unvisitedSpaceRules(&test) },
         { test in unvisitedCarryReplacesTheDestinationRecord(&test) },
+        { test in deadAddressRules(&test) },
+        { test in carryRules(&test) },
     ]
 }
 
@@ -204,4 +206,53 @@ func unvisitedCarryReplacesTheDestinationRecord(_ test: inout SelfTest) {
     let surfaced = later.pin(in: Workspace(id: 2), monitor: monitor)
     test.check(surfaced == nil,
                "a carried pin replaces the destination's unvisited record instead of letting it resurface after unmaximize (pin \(String(describing: surfaced)))")
+}
+
+/// A workspace object dies with its Space's context and another takes its address. The pin the
+/// provider held under that address is the record of the workspace it stood for, and the
+/// workspace now there reads that record back on its first ask.
+func deadAddressRules(_ test: inout SelfTest) {
+    let uuid = "1A2B3C4D-5E6F-7000-8000-000000000004"
+    let directory = URL(fileURLWithPath: NSTemporaryDirectory() + "mac-overflow-maximize-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    var monitor = FakePluginHost.fixtureMonitor
+    monitor = MonitorInfo(id: monitor.id, workArea: monitor.workArea, frame: monitor.frame, uuid: uuid.lowercased())
+    let host = FakePluginHost()
+    host.monitors = [monitor]
+    host.spaceIDs = [monitor.id: 5]
+    let pins = MaximizePins(state: PluginState(directory: directory), host: host)
+    var dead: Workspace? = Workspace(id: 3)
+    let address = ObjectIdentifier(dead!)
+    _ = pins.maximize(7, in: dead!, monitor: monitor)
+    dead = nil
+    guard let reborn = workspaceAtReusedAddress(address) else {
+        test.check(false, "fixture: a workspace takes the address of the released one")
+        return
+    }
+    let pin = pins.pin(in: reborn, monitor: monitor)
+    test.check(pin == LayoutPin(window: 7, solitary: false, releasedByPan: false),
+               "a workspace at a dead one's address reads its own pin on the first ask (got \(String(describing: pin)))")
+    test.check(pins.records.map(\.window) == [7], "the dead one's record is the reborn one's, written under the same key")
+}
+
+/// A carry to another display writes the destination's display and Space, the key a launch
+/// reads the record back by.
+func carryRules(_ test: inout SelfTest) {
+    let directory = URL(fileURLWithPath: NSTemporaryDirectory() + "mac-overflow-maximize-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    var here = FakePluginHost.fixtureMonitor
+    here = MonitorInfo(id: here.id, workArea: here.workArea, frame: here.frame, uuid: "1a2b3c4d-5e6f-7000-8000-000000000005")
+    let there = MonitorInfo(id: here.id + 1, workArea: here.workArea, frame: here.frame, uuid: "1a2b3c4d-5e6f-7000-8000-000000000006")
+    let host = FakePluginHost()
+    host.monitors = [here, there]
+    host.spaceIDs = [here.id: 5, there.id: 6]
+    let pins = MaximizePins(state: PluginState(directory: directory), host: host)
+    let from = Workspace(id: 1), to = Workspace(id: 2)
+    _ = pins.maximize(1, in: from, monitor: here)
+    pins.carry(LayoutPin(window: 1, solitary: false, releasedByPan: false), from: from, to: to, monitor: there)
+    test.check(pins.records == [MaximizePins.Record(display: there.displayIdentity, space: 6, workspace: 2, window: 1)],
+               "a carried pin is keyed by the destination's display and Space (\(pins.records))")
+    let restarted = MaximizePins(state: PluginState(directory: directory), host: host)
+    test.check(restarted.pin(in: Workspace(id: 2), monitor: there)?.window == 1,
+               "a launch on the destination display reads the carried pin back")
 }

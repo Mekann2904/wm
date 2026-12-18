@@ -27,12 +27,23 @@ final class WorkspaceSlide {
         self.desktopImage = desktopImage
     }
 
+    /// Whether the slide's pictures are on screen on `monitor`: the cover is taken from the
+    /// moment `animate` takes it, and shows nothing until its captures are in.
+    func isPresenting(on monitor: MonitorId) -> Bool {
+        isActive && presentedPanel === panels[monitor]
+    }
+
+    /// The cover is taken under an overlay too, as the overview stands over the display while it
+    /// asks for a switch: the display's capture leaves this process's windows out, the overlay
+    /// among them, so the leaving windows are cropped from it as on any switch. `overlayOpen` says
+    /// one stands: it may be younger than the held list of windows, which is read anew then.
     @discardableResult
     func animate(
         monitor: MonitorInfo,
         viewport: Box,
         entries: [Entry],
         duration: Double,
+        overlayOpen: Bool = false,
         applyRealFrames: @escaping () -> Void,
         completion: @escaping () -> Void
     ) -> Bool {
@@ -46,7 +57,7 @@ final class WorkspaceSlide {
         Task(priority: .userInitiated) { [weak self] in
             do {
                 let captured = try await Self.withDeadline(Self.captureDeadline) {
-                    let display = try? await Self.captureDisplay(monitor)
+                    let display = try? await Self.captureDisplay(monitor, rereadList: overlayOpen)
                     let snapshots = try await Self.captureSnapshots(
                         entries,
                         viewport: viewport,
@@ -128,11 +139,25 @@ final class WorkspaceSlide {
         try await shareableContent().displays
     }
 
-    static func captureDisplay(_ monitor: MonitorInfo) async throws -> CGImage {
+    private static func ownWindows() async throws -> [SCWindow] {
+        let pid = ProcessInfo.processInfo.processIdentifier
+        return try await shareableWindows().values.filter { $0.owningApplication?.processID == pid }
+    }
+
+    /// The display as it is, without this process's windows: the overview's overlay, the active
+    /// border, the side panel button and the wallpaper panel stand over it, and a crop of a
+    /// window under one of them would hold it. Measured on Dec 18, a panel of this process
+    /// covering the display is 99 percent of the capture unasked and none with it excluded.
+    /// `rereadList` drops the held list of windows first: a window created since it was read is
+    /// in no list but the window server's. Measured on Dec 18, a fresh list costs 29 to 36 ms,
+    /// under the overlay that hides the wait.
+    static func captureDisplay(_ monitor: MonitorInfo, rereadList: Bool = false) async throws -> CGImage {
+        if rereadList { shareableLock.withLock { shareableCache = nil } }
         guard let display = try await shareableDisplays().first(where: { $0.displayID == monitor.id }) else {
             throw ProxyError.windowUnavailable(WindowId(0))
         }
-        let filter = SCContentFilter(display: display, excludingWindows: [])
+        let own = try await Self.ownWindows()
+        let filter = SCContentFilter(display: display, excludingWindows: own)
         let configuration = SCStreamConfiguration()
         configuration.width = display.width
         configuration.height = display.height
@@ -169,13 +194,35 @@ final class WorkspaceSlide {
         return cropped
     }
 
+    /// Where an entry's snapshot is read first. The display's capture holds whatever is on
+    /// screen at an entry's starting frame, this process's overlays aside, so an entry that
+    /// starts on screen is cropped from it: that is the window as it is now.
+    static func readsDisplayFirst(entry: Entry, viewport: Box?) -> Bool {
+        guard let viewport else { return false }
+        return !cacheEligible(entry: entry, viewport: viewport)
+    }
+
+    /// The cover stacks its pictures in the order the snapshots come back in, so that order is
+    /// the entries', where a float follows the tiles it covers on screen. The captures land in
+    /// their own order: the cache first, the display's crops next, each window's capture as it
+    /// completes.
+    static func snapshotsInEntryOrder(images: [WindowId: CGImage], entries: [Entry]) -> [(Entry, CGImage)] {
+        entries.compactMap { entry in images[entry.id].map { (entry, $0) } }
+    }
+
     static func captureSnapshots(
         _ entries: [Entry],
         viewport: Box? = nil,
         monitor: MonitorInfo? = nil,
         display: CGImage? = nil
     ) async throws -> [(Entry, CGImage)] {
-        let available = try await shareableWindows()
+        var available = try await shareableWindows()
+        if entries.contains(where: { available[$0.id] == nil }) {
+            // A window the held list has not seen yet, or one it still holds after a close: the
+            // list is read again, once, before a window is called unavailable.
+            shareableLock.withLock { shareableCache = nil }
+            available = try await shareableWindows()
+        }
         var windows: [SCWindow] = []
         for entry in entries {
             guard let window = available[entry.id] else {
@@ -183,56 +230,55 @@ final class WorkspaceSlide {
             }
             windows.append(window)
         }
-        var results: [(Entry, CGImage)] = []
-        results.reserveCapacity(entries.count)
+        var images: [WindowId: CGImage] = [:]
+        images.reserveCapacity(entries.count)
         var misses: [(Entry, SCWindow)] = []
         for (entry, window) in zip(entries, windows) {
-            if let viewport, !Self.cacheEligible(entry: entry, viewport: viewport) {
+            if Self.readsDisplayFirst(entry: entry, viewport: viewport) {
                 misses.append((entry, window))
             } else if let image = Self.cachedSnapshot(for: entry.id, current: window.frame.size) {
-                results.append((entry, image))
+                images[entry.id] = image
             } else {
                 misses.append((entry, window))
             }
         }
-        guard !misses.isEmpty else { return results }
+        guard !misses.isEmpty else { return snapshotsInEntryOrder(images: images, entries: entries) }
         var displayImage = display
         if displayImage == nil, let monitor { displayImage = try? await captureDisplay(monitor) }
         if let monitor, let displayImage {
             let cropped = Self.captureFromDisplay(misses, monitor: monitor, image: displayImage)
             let croppedIDs = Set(cropped.map { $0.0.id })
             for (entry, image) in cropped {
-                if let window = misses.first(where: { $0.0.id == entry.id })?.1 {
-                    Self.storeSnapshot(id: entry.id, size: window.frame.size, image: image)
-                }
-                results.append((entry, image))
+                Self.storeSnapshot(id: entry.id, size: Self.croppedSize(entry), image: image)
+                images[entry.id] = image
             }
             misses = misses.filter { !croppedIDs.contains($0.0.id) }
         }
-        guard !misses.isEmpty else { return results }
+        guard !misses.isEmpty else { return snapshotsInEntryOrder(images: images, entries: entries) }
         let captured = try await withThrowingTaskGroup(
-            of: (Entry, CGImage).self
+            of: (Entry, CGImage, CGSize).self
         ) { group in
             for (entry, window) in misses {
                 group.addTask {
-                    let image = try await Self.captureWindow(window)
-                    return (entry, image)
+                    let (image, size) = try await Self.captureWindow(window)
+                    return (entry, image, size)
                 }
             }
-            var ordered: [(Entry, CGImage)] = []
-            ordered.reserveCapacity(misses.count)
-            for try await pair in group { ordered.append(pair) }
-            return ordered
+            var captured: [(Entry, CGImage, CGSize)] = []
+            captured.reserveCapacity(misses.count)
+            for try await triple in group { captured.append(triple) }
+            return captured
         }
-        let missWindows = Dictionary(misses.map { ($0.0.id, $0.1) }, uniquingKeysWith: { first, _ in first })
-        for (entry, image) in captured {
-            Self.storeSnapshot(id: entry.id, size: missWindows[entry.id]?.frame.size, image: image)
-            results.append((entry, image))
+        for (entry, image, size) in captured {
+            Self.storeSnapshot(id: entry.id, size: size, image: image)
+            images[entry.id] = image
         }
-        return results
+        return snapshotsInEntryOrder(images: images, entries: entries)
     }
 
-    private static func captureWindow(_ window: SCWindow) async throws -> CGImage {
+    /// The window as it is, with the size the picture shows. The list's frame of the window may
+    /// be a second old, and a picture kept under it would miss the size it was taken at.
+    private static func captureWindow(_ window: SCWindow) async throws -> (CGImage, CGSize) {
         let filter = SCContentFilter(desktopIndependentWindow: window)
         let scale = max(CGFloat(filter.pointPixelScale), 1)
         let configuration = SCStreamConfiguration()
@@ -244,7 +290,18 @@ final class WorkspaceSlide {
             contentFilter: filter,
             configuration: configuration
         )
-        return image
+        return (image, Self.capturedSize(pixelsWide: image.width, pixelsHigh: image.height, scale: scale))
+    }
+
+    /// The size a snapshot is kept at, the key it is found by: a crop is the entry's starting
+    /// frame, the rect it cut from the display, and a capture is the picture's own size.
+    static func croppedSize(_ entry: Entry) -> CGSize {
+        CGSize(width: entry.from.width, height: entry.from.height)
+    }
+
+    static func capturedSize(pixelsWide: Int, pixelsHigh: Int, scale: CGFloat) -> CGSize {
+        let scale = max(scale, 1)
+        return CGSize(width: CGFloat(pixelsWide) / scale, height: CGFloat(pixelsHigh) / scale)
     }
 
     static func cacheEligible(entry: Entry, viewport: Box) -> Bool {
@@ -257,7 +314,7 @@ final class WorkspaceSlide {
     private static var snapshotBytes = 0
     private static var snapshotLock = NSLock()
 
-    private static func cachedSnapshot(for id: WindowId, current: CGSize) -> CGImage? {
+    static func cachedSnapshot(for id: WindowId, current: CGSize) -> CGImage? {
         snapshotLock.lock()
         defer { snapshotLock.unlock() }
         guard let entry = snapshotCache[id] else { return nil }
@@ -268,12 +325,6 @@ final class WorkspaceSlide {
             snapshotOrder.append(id)
         }
         return entry.image
-    }
-
-    static func cachedSnapshotImage(for id: WindowId) -> CGImage? {
-        snapshotLock.lock()
-        defer { snapshotLock.unlock() }
-        return snapshotCache[id]?.image
     }
 
     private static func storeSnapshot(id: WindowId, size: CGSize?, image: CGImage) {
@@ -296,10 +347,14 @@ final class WorkspaceSlide {
         }
     }
 
+    /// The warm follows a resize that just landed, and the held list of windows may be a second
+    /// old: it would ask for the size before the resize, and find the snapshot of that size. The
+    /// list is dropped first, so the warm reads the frames the resize wrote.
     static func prewarmSnapshots(of windows: [WindowId]) {
         guard !windows.isEmpty else { return }
         let blank = Box(x: 0, y: 0, width: 0, height: 0)
         Task(priority: .utility) {
+            shareableLock.withLock { shareableCache = nil }
             _ = try? await withDeadline(0.5) {
                 try await captureSnapshots(windows.map { Entry(id: $0, from: blank, to: blank) })
             }

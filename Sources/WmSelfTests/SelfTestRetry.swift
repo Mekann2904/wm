@@ -246,6 +246,88 @@ extension SelfTest {
         )
     }
 
+    /// A lane drains its landings and its glide frames in two blocks. A landing queued after a
+    /// glide frame rides the landing block scheduled first, and the frame block then wrote the old
+    /// frame over the park, for a landing that reads nothing back.
+    mutating func aParkLandingDropsTheGlideFrameQueuedBeforeIt() {
+        let laneClock = ManualLaneClock()
+        let writer = ScriptedWriter()
+        let landed = LandedFrames()
+        let applier = FrameApplier(writer: writer, applyFrame: { record, frame, _, _, _ in
+            landed.append(record.windowID, frame)
+            return true
+        }, clock: laneClock.clock)
+        let pid: pid_t = 998_965
+        func window(_ id: WindowId) -> WindowRecord {
+            WindowRecord(windowID: id, pid: pid, ownerName: "two windows of an app", title: "", classification: .tiled,
+                         frame: Box(x: 0, y: 0, width: 400, height: 300))
+        }
+        let first = window(998_966)
+        let second = window(998_967)
+        defer {
+            applier.forget(pid: pid)
+            ApplicationLane.retire(pid: pid)
+        }
+
+        let home = Box(x: 100, y: 100, width: 400, height: 300)
+        let gliding = Box(x: 300, y: 100, width: 400, height: 300)
+        let parked = Box(x: -5000, y: 100, width: 400, height: 300)
+        // The lane is held while the three are queued, so its blocks run in the order they took.
+        let gate = DispatchSemaphore(value: 0)
+        ApplicationLane.of(pid: pid).async { gate.wait() }
+        applier.enqueue(first, frame: home)
+        applier.stream(second, frame: gliding)
+        applier.enqueue(second, frame: parked, verifiable: false)
+        gate.signal()
+        Self.drain(pids: [pid])
+        check(landed.frames(of: second.windowID) == [parked],
+              "a park landing drops the glide frame queued before it (wrote \(landed.frames(of: second.windowID)))")
+
+        applier.stream(second, frame: gliding)
+        Self.drain(pids: [pid])
+        check(landed.frames(of: second.windowID).last == gliding,
+              "a glide frame queued after the park landing is written")
+    }
+
+    /// `delivery.outstanding` lists a window whose verification is at an end no longer: one whose
+    /// frame cannot be read, and one that spent its rewrites.
+    mutating func aVerificationThatEndedIsNotListedAsOutstanding() {
+        for ending in ["unreadable", "spent"] {
+            let pid: pid_t = 998_970
+            let id: WindowId = 998_971
+            let laneClock = ManualLaneClock()
+            let writer = ScriptedWriter()
+            let observed = Box(x: 40, y: 40, width: 400, height: 300)
+            writer.frames = { asked in asked.reduce(into: [:]) { $0[$1] = observed } }
+            let applier = FrameApplier(writer: writer, applyFrame: { _, _, _, _, _ in true }, clock: laneClock.clock)
+            let record = WindowRecord(
+                windowID: id, pid: pid,
+                ownerName: "ended verification fixture", title: "", classification: .tiled,
+                frame: Box(x: 0, y: 0, width: 400, height: 300)
+            )
+            let mismatches = MismatchCount()
+            applier.onFrameMismatch = { _, _, _ in mismatches.add() }
+            defer {
+                applier.onFrameMismatch = nil
+                applier.forget(pid: pid)
+                ApplicationLane.retire(pid: pid)
+            }
+
+            applier.enqueue(record, frame: Box(x: 100, y: 100, width: 400, height: 300))
+            Self.drain(pids: [pid])
+            while mismatches.count == 0, Self.step(laneClock, pids: [pid]) {}
+            check(mismatches.count >= 1, "\(ending) fixture: one mismatch lands")
+            if ending == "unreadable" {
+                writer.frames = { _ in [:] }
+                _ = Self.step(laneClock, pids: [pid])
+            } else {
+                while Self.step(laneClock, pids: [pid]) {}
+            }
+            check(!applier.unsettledWrites().verifying.contains(id),
+                  "a verification that is \(ending) is not listed as outstanding (verifying \(applier.unsettledWrites().verifying.sorted()))")
+        }
+    }
+
     mutating func glideDropsThePendingVerification() {
         let laneClock = ManualLaneClock()
         let writer = ScriptedWriter()
@@ -641,5 +723,39 @@ private enum FrameApplierGlideFixture {
         serverBox = Box(x: 0, y: 0, width: 0, height: 0)
         written = []
         mismatchCount = 0
+    }
+}
+
+private final class MismatchCount {
+    private let lock = NSLock()
+    private var added = 0
+
+    var count: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return added
+    }
+
+    func add() {
+        lock.lock()
+        defer { lock.unlock() }
+        added += 1
+    }
+}
+
+private final class LandedFrames {
+    private let lock = NSLock()
+    private var landed: [(WindowId, Box)] = []
+
+    func append(_ id: WindowId, _ frame: Box) {
+        lock.lock()
+        defer { lock.unlock() }
+        landed.append((id, frame))
+    }
+
+    func frames(of id: WindowId) -> [Box] {
+        lock.lock()
+        defer { lock.unlock() }
+        return landed.filter { $0.0 == id }.map(\.1)
     }
 }

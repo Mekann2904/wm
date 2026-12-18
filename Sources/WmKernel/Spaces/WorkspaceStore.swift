@@ -271,17 +271,21 @@ public final class WorkspaceStore {
         package let workspaces: [Workspace]
         let survivorActive: Workspace?
         let holderFrame: Box?
+        /// The monitors whose context lost a graft: a holder that showed it is laid out out again.
+        let holders: [MonitorId]
     }
 
     func extractGraftedWorkspaces(originIdentity: String) -> GraftExtraction? {
         var extracted: [Workspace] = []
         var survivorActive: Workspace?
         var holderFrame: Box?
+        var holders: [MonitorId] = []
         for monitor in monitors {
             let list = workspaces(for: monitor.id)
             let isGrafted = list.filter { $0.graftedFrom == originIdentity }
             guard !isGrafted.isEmpty else { continue }
             if holderFrame == nil { holderFrame = monitor.frame }
+            holders.append(monitor.id)
             let active = activeWorkspace(for: monitor.id)
             if let active, active.graftedFrom == originIdentity { survivorActive = active }
             let remaining = list.filter { $0.graftedFrom != originIdentity }
@@ -308,7 +312,9 @@ public final class WorkspaceStore {
         }
         guard !extracted.isEmpty else { return nil }
         extracted.sort { $0.id < $1.id }
-        return GraftExtraction(workspaces: extracted, survivorActive: survivorActive, holderFrame: holderFrame)
+        return GraftExtraction(
+            workspaces: extracted, survivorActive: survivorActive, holderFrame: holderFrame, holders: holders
+        )
     }
 
     package func replaceMonitorsPreservingContexts(_ newMonitors: [MonitorInfo]) {

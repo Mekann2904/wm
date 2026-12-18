@@ -101,6 +101,10 @@ package protocol PicturePort: AnyObject {
     /// The windows whose picture the port holds at this read.
     func ready() -> Set<WindowId>
 
+    /// The windows whose picture this open took, a first image or a frame of the stream. A seed
+    /// is a snapshot of an earlier time and is not one of them.
+    func fresh() -> Set<WindowId>
+
     /// The picture of `id` for the overview to draw; nil when the port holds none.
     func picture(_ id: WindowId) -> (any OverviewCapture)?
 

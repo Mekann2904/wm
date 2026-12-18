@@ -93,6 +93,10 @@ final class ClaimedOverviewSource: OverviewSource, OverviewClaim {
         engine.captureReady()
     }
 
+    func captureFresh() -> Set<WindowId> {
+        engine.captureFresh()
+    }
+
     func capture(of id: WindowId) -> (any OverviewCapture)? {
         engine.capture(of: id)
     }
@@ -107,6 +111,14 @@ final class ClaimedOverviewSource: OverviewSource, OverviewClaim {
 
     func switchToWorkspace(id: Int, monitorID: MonitorId?) {
         ask { $0.switchToWorkspace(id: id, monitorID: monitorID) }
+    }
+
+    func switchInFlight(on monitor: MonitorId) -> Bool {
+        asked(false) { $0.switchInFlight(on: monitor) }
+    }
+
+    func coverPresented(on monitor: MonitorId) -> Bool {
+        asked(false) { $0.coverPresented(on: monitor) }
     }
 
     @discardableResult func overviewDrop(

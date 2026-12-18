@@ -155,15 +155,18 @@ extension OverviewCoordinator {
     }
 
     func commitSelection() {
+        guard coverWait == nil else { return }
         guard let id = selection else {
             close()
             return
         }
+        let monitor = location(of: id)?.monitor ?? openMonitorID
         source.commitOverviewSelection(id)
-        close()
+        closeBehindCover(on: monitor)
     }
 
     func clickCard(at point: Point, monitorID: MonitorId) {
+        guard coverWait == nil else { return }
         guard let slot = resolveSlot(at: point, monitorID: monitorID),
             let plan = plans[slot.owner],
             let card = plan.workspaces.first(where: { $0.address == slot.address })
@@ -174,7 +177,7 @@ extension OverviewCoordinator {
         if card.workspaceID != source.activeWorkspace(on: slot.owner)?.id {
             source.switchToWorkspace(id: card.workspaceID, monitorID: slot.owner)
         }
-        close()
+        closeBehindCover(on: slot.owner)
     }
 
     func moveSelection(left: Bool) {

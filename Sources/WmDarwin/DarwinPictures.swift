@@ -44,12 +44,13 @@ final class ThumbnailPixels {
     }
 
     /// Draws an image of another size into the pixels: the rare frame a stream delivers before
-    /// its new configuration lands.
-    func draw(_ image: CGImage) -> CGImage {
+    /// its new configuration lands. Nil when the context is not made: `image` reads a locked
+    /// buffer that is unlocked once the caller returns, and is no picture to keep.
+    func draw(_ image: CGImage) -> CGImage? {
         guard let context = CGContext(
             data: bytes, width: width, height: height, bitsPerComponent: 8, bytesPerRow: rowBytes,
             space: DarwinPictures.thumbnailColorSpace, bitmapInfo: DarwinPictures.thumbnailLayout.rawValue
-        ) else { return image }
+        ) else { return nil }
         context.interpolationQuality = .high
         context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
         return self.image
@@ -94,6 +95,8 @@ package final class DarwinPictures: PicturePort {
         fileprivate var tracedSurfaceSize: (width: Int, height: Int)?
         private let lock = NSLock()
         private var latestImage: CGImage?
+        private var latestIsStream = false
+        private var latestIsSeed = false
         private var pixels: ThumbnailPixels?
         private var frames = 0
         private var firstFrameAt: CFAbsoluteTime?
@@ -106,9 +109,12 @@ package final class DarwinPictures: PicturePort {
             self.streamHeight = streamHeight
         }
 
+        /// A picture this open took: a first image, as the tests hand one over.
         package func store(_ image: CGImage?) {
             lock.lock()
             latestImage = image
+            latestIsStream = false
+            latestIsSeed = false
             lock.unlock()
         }
 
@@ -151,6 +157,8 @@ package final class DarwinPictures: PicturePort {
             let height = CVPixelBufferGetHeight(frame)
             if width == pixels.width, height == pixels.height {
                 latestImage = pixels.copy(rows: base, rowBytes: rowBytes)
+                latestIsStream = true
+                latestIsSeed = false
             } else if let provider = CGDataProvider(
                 dataInfo: nil, data: base, size: rowBytes * height, releaseData: { _, _, _ in }
             ), let source = CGImage(
@@ -158,7 +166,13 @@ package final class DarwinPictures: PicturePort {
                 space: DarwinPictures.thumbnailColorSpace, bitmapInfo: DarwinPictures.thumbnailLayout,
                 provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent
             ) {
-                latestImage = pixels.draw(source)
+                // The source reads the frame's buffer, unlocked once this returns: it is kept
+                // only as drawn into the card's own pixels.
+                if let drawn = pixels.draw(source) {
+                    latestImage = drawn
+                    latestIsStream = true
+                    latestIsSeed = false
+                }
             }
         }
 
@@ -170,12 +184,27 @@ package final class DarwinPictures: PicturePort {
             return latestImage.map(body)
         }
 
-        /// A streamed frame is fresher than the image the open requested, so the stream wins.
-        func storeIfEmpty(_ image: CGImage) -> Bool {
+        /// A seed is a snapshot from an earlier slide, the oldest of the card's pictures: it fills
+        /// an empty card only.
+        func storeSeed(_ image: CGImage) -> Bool {
             lock.lock()
             defer { lock.unlock() }
             guard latestImage == nil else { return false }
             latestImage = image
+            latestIsStream = false
+            latestIsSeed = true
+            return true
+        }
+
+        /// The image the open requested is fresher than a seed and older than a streamed frame,
+        /// which wins.
+        func storeFirstImage(_ image: CGImage) -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            guard !latestIsStream else { return false }
+            latestImage = image
+            latestIsStream = false
+            latestIsSeed = false
             return true
         }
 
@@ -183,6 +212,20 @@ package final class DarwinPictures: PicturePort {
             lock.lock()
             defer { lock.unlock() }
             return latestImage
+        }
+
+        fileprivate var isSeed: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return latestImage != nil && latestIsSeed
+        }
+
+        /// A picture of this open: an image that is neither a seed nor missing. The card an open
+        /// registers before its image lands is not fresh, or the reveal would pass on an empty board.
+        fileprivate var isFresh: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return latestImage != nil && !latestIsSeed
         }
 
         func noteFrame(at time: CFAbsoluteTime) {
@@ -310,6 +353,12 @@ package final class DarwinPictures: PicturePort {
     package func ready() -> Set<WindowId> {
         Set(captures.compactMap { id, capture in
             capture.image() == nil ? nil : id
+        })
+    }
+
+    package func fresh() -> Set<WindowId> {
+        Set(captures.compactMap { id, capture in
+            capture.isFresh ? id : nil
         })
     }
 
@@ -487,7 +536,7 @@ package final class DarwinPictures: PicturePort {
     package func installSeededSnapshots(_ seeded: [(WindowId, CGImage)]) {
         for (id, image) in seeded {
             if let capture = captures[id] {
-                if capture.storeIfEmpty(image) { imageArrived(id) }
+                if capture.storeSeed(image) { imageArrived(id) }
                 continue
             }
             let created = WindowCapture(
@@ -497,7 +546,7 @@ package final class DarwinPictures: PicturePort {
                 streamWidth: 0,
                 streamHeight: 0
             )
-            created.store(image)
+            _ = created.storeSeed(image)
             captures[id] = created
             imageArrived(id)
         }
@@ -547,7 +596,7 @@ package final class DarwinPictures: PicturePort {
 
     package func noteFirstImage(_ id: WindowId, _ image: CGImage?) {
         if let image {
-            if let capture = captures[id], capture.storeIfEmpty(image) { imageArrived(id) }
+            if let capture = captures[id], capture.storeFirstImage(image) { imageArrived(id) }
         } else if captures[id]?.image() == nil, refusedImages.insert(id).inserted {
             arrivals?.pictureRefused(id)
         }
@@ -722,6 +771,7 @@ package final class DarwinPictures: PicturePort {
         enumeratedNatives = nativeSizes
         enumerationInFlight = true
         let wanted = self.wanted
+        let generation = openGeneration
         let interval = Self.interval(milliseconds: demand.frameIntervalMs)
         Task(priority: .userInitiated) { [weak self] in
             do {
@@ -733,22 +783,24 @@ package final class DarwinPictures: PicturePort {
                     wanted.contains(WindowId(window.windowID))
                 }
                 DispatchQueue.main.async { [weak self] in
-                    self?.finishEnumeration(with: windows, interval: interval)
+                    self?.finishEnumeration(with: windows, interval: interval, generation: generation)
                 }
             } catch {
                 FileHandle.standardError.write(
                     Data("[wm] SCShareableContent failed: \(error)\n".utf8)
                 )
                 DispatchQueue.main.async { [weak self] in
-                    self?.finishEnumeration(with: [], interval: interval)
+                    self?.finishEnumeration(with: [], interval: interval, generation: generation)
                 }
             }
         }
     }
 
-    private func finishEnumeration(with windows: [SCWindow], interval: CMTime) {
+    /// The answer of an enumeration started in `generation`. A close and an open in between
+    /// leave the windows the earlier open asked for: they start nothing, and the open's own
+    /// refresh, held back while this one was in flight, runs from the deferred tail.
+    private func finishEnumeration(with windows: [SCWindow], interval: CMTime, generation: UInt64) {
         enumerationInFlight = false
-        enumerationSatisfied = wanted.isSubset(of: windows.map { WindowId($0.windowID) })
         let pending = enumerationPending
         enumerationPending = false
         defer {
@@ -758,6 +810,8 @@ package final class DarwinPictures: PicturePort {
             stopAllStreams()
             return
         }
+        guard generation == openGeneration else { return }
+        enumerationSatisfied = wanted.isSubset(of: windows.map { WindowId($0.windowID) })
         syncStreams(with: windows, interval: interval)
     }
 
@@ -917,7 +971,16 @@ package final class DarwinPictures: PicturePort {
                 if let error {
                     FileHandle.standardError.write(Data("[wm] stream start failed for \(id): \(error)\n".utf8))
                 }
-                DispatchQueue.main.async { lifetime.didStart(successfully: error == nil) }
+                DispatchQueue.main.async { [weak self, weak capture] in
+                    lifetime.didStart(successfully: error == nil)
+                    // A stream that never started is no stream: left in place it counted as live,
+                    // so no later sync started one and the card kept its first picture alone.
+                    if error != nil, let self, let capture, capture.stream === stream {
+                        capture.stream = nil
+                        capture.streamLifetime = nil
+                        self.outputs.removeValue(forKey: id)
+                    }
+                }
             }
         }
 

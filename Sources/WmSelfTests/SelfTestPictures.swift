@@ -31,7 +31,9 @@ extension SelfTest {
         engine.focusedWindowID = first.windowID
         let transitions = ScriptedTransitions()
         engine.transitionExtension = transitions
-        transitions.snapshots[first.windowID] = Self.plainImage(width: 480, height: 320)
+        transitions.snapshots[first.windowID] = Self.plainImage(width: 400, height: 400)
+        // A snapshot of `second` at the size a column of two gave it, before the layout changed.
+        transitions.snapshots[second.windowID] = Self.plainImage(width: 190, height: 400)
         return (engine, monitor, first, second, floating)
     }
 
@@ -56,8 +58,14 @@ extension SelfTest {
         check(pictures.opens.count == 1, "an open is one ask")
         if let seeds = pictures.opens.first {
             check(seeds.count == 1 && seeds[first.windowID] != nil,
-                  "the open carries the transition extension's picture of each wanted window as its seed")
+                  "the open carries the transition extension's picture of each wanted window as its seed (\(seeds.keys.sorted()))")
+            check(seeds[second.windowID] == nil,
+                  "a picture of a window at another size than it has is no seed")
         }
+        SelfTest.drainMainQueue()
+        check(engine.captureReady() == [first.windowID] && engine.captureFresh().isEmpty,
+              "a seed readies its card and is no picture of this open (fresh \(engine.captureFresh().sorted()))")
+        check(outlet.asks.frames == [first.windowID], "the kernel tells its overview a seed landed")
         let wanted: Set<WindowId> = [first.windowID, second.windowID, floating.windowID]
         check(!pictures.asked.isEmpty && pictures.asked.allSatisfy { Set($0.cards.keys) == wanted },
               "every want names each window the layout holds, tiled or floating (\(pictures.asked.map { Set($0.cards.keys) }))")
@@ -77,12 +85,14 @@ extension SelfTest {
         pictures.frameArrives(first.windowID, image)
         check(engine.captureReady() == [first.windowID] && engine.capture(of: first.windowID)?.image() === image,
               "a frame that arrives makes its card ready and readable")
-        check(outlet.asks.frames == [first.windowID], "the kernel tells its overview a frame arrived")
+        check(engine.captureFresh() == [first.windowID],
+              "the picture of this open is fresh, a seed alone was not (fresh \(engine.captureFresh().sorted()))")
+        check(outlet.asks.frames == [first.windowID, first.windowID], "the kernel tells its overview a frame arrived")
         pictures.pictureWasRefused(second.windowID)
         check(engine.captureRefused == [second.windowID] && outlet.asks.refusals == 1,
               "a refused first picture is the kernel's to report")
         pictures.frameArrives(second.windowID, image)
-        check(engine.captureRefused.isEmpty && outlet.asks.frames == [first.windowID, second.windowID],
+        check(engine.captureRefused.isEmpty && outlet.asks.frames == [first.windowID, first.windowID, second.windowID],
               "a frame that arrives takes the card out of the refused set")
         pictures.pictureWasRefused(floating.windowID)
         let opens = pictures.opens.count
@@ -122,6 +132,30 @@ extension SelfTest {
         let closed = (Self.statusField(engine, "overview") as? [String: Any])?["captures"] as? [[String: Any]]
         check(closed?.isEmpty == true, "a status reply after a close reports no card")
         _ = engine.serving("recorder") { engine.release(overview: outlet) }
+    }
+
+    /// The overlay is invisible until its content is ready. A focus queued before the open, by the
+    /// pointer crossing a window on its way into the edge zone, would raise and activate that
+    /// window under it; the open forgets it.
+    mutating func overviewOpenForgetsAQueuedFocus() {
+        let (engine, monitor, first, second, _) = Self.picturesEngine()
+        Self.scriptedPlatform(of: engine).runningApplication = { _ in true }
+        let controller = engine.focusController
+        controller.hopQueue.suspend()
+        _ = engine.requestFocus(second.windowID)
+        let queued = Self.scriptedWriter(of: engine).focuses.count
+        engine.setOverview(open: true, monitorID: monitor.id)
+        controller.hopQueue.resume()
+        controller.hopQueue.sync {}
+        ApplicationLane.of(pid: second.pid).sync {}
+        check(Self.scriptedWriter(of: engine).focuses.count == queued,
+              "an overview open forgets the focus queued before it (focuses \(Self.scriptedWriter(of: engine).focuses.map(\.window)))")
+        engine.setOverview(open: false, monitorID: nil)
+        _ = engine.requestFocus(first.windowID)
+        controller.hopQueue.sync {}
+        ApplicationLane.of(pid: first.pid).sync {}
+        check(Self.scriptedWriter(of: engine).focuses.last?.window == first.windowID,
+              "a focus asked after a close reaches the writer again")
     }
 
     /// A result for a window the kernel no longer wants a picture of is not news: the overview is

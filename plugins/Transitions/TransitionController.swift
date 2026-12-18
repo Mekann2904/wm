@@ -68,6 +68,10 @@ final class TransitionController: TransitionExtension {
         proxy.isActive(on: monitor)
     }
 
+    func coverPresented(on monitor: MonitorId) -> Bool {
+        proxy.isPresenting(on: monitor)
+    }
+
     func publish(_ publication: TransitionPublication) {
         let monitor = publication.monitor.id
         let operation = publication.operation
@@ -135,8 +139,13 @@ final class TransitionController: TransitionExtension {
         reveal: @escaping () -> Void,
         settled: @escaping () -> Void
     ) -> Bool {
+        // The overview asks for a switch while its overlay stands and leaves once the cover
+        // shows. The display's capture leaves this process's windows out, the overlay among
+        // them, so the cover is made as on any switch; its list of windows is read anew there,
+        // the overlay being younger than the one held.
         proxy.animate(
             monitor: monitor, viewport: viewport, entries: entries, duration: animator.duration,
+            overlayOpen: host.windowDecorations.snapshot.overlayOpen,
             applyRealFrames: reveal, completion: settled
         )
     }
@@ -167,8 +176,8 @@ final class TransitionController: TransitionExtension {
         WorkspaceSlide.prewarmSnapshots(of: windows)
     }
 
-    func snapshot(of window: WindowId) -> CGImage? {
-        WorkspaceSlide.cachedSnapshotImage(for: window)
+    func snapshot(of window: WindowId, size: (width: Double, height: Double)) -> CGImage? {
+        WorkspaceSlide.cachedSnapshot(for: window, current: CGSize(width: size.width, height: size.height))
     }
 
     func reload(duration: Double, easing: BezierCurve, windowsMove: Bool) {

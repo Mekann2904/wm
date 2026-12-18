@@ -458,11 +458,17 @@ extension Engine {
     }
 
     /// The pictures the transition extension already holds of `wanted`: what their cards start from.
+    /// The size a seed is asked at: the frame last written, or the one the window was seen at.
+    /// A snapshot of another size is the window at an old shape.
     package func pictureSeeds(for wanted: Set<WindowId>) -> [WindowId: CGImage] {
         var seeds: [WindowId: CGImage] = [:]
         guard let transitions = transitionExtension else { return seeds }
         for id in wanted {
-            if let image = transitions.snapshot(of: id) { seeds[id] = image }
+            let frame = lastApplied[id] ?? catalog.records[id]?.frame
+            guard let frame,
+                let image = transitions.snapshot(of: id, size: (frame.width, frame.height))
+            else { continue }
+            seeds[id] = image
         }
         return seeds
     }

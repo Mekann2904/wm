@@ -267,33 +267,61 @@ extension Engine {
         )
     }
 
-    public func parkFrame(for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner? = nil) -> Box {
-        let size = lastApplied[record.windowID] ?? record.frame
+    /// The parking corner of `record`, at the size it was last written, or at `size` for a window
+    /// parked ahead of the layout that will show it.
+    public func parkFrame(
+        for record: WindowRecord, monitor: MonitorInfo, corner: ParkCorner? = nil,
+        size: (width: Double, height: Double)? = nil
+    ) -> Box {
+        let frame = lastApplied[record.windowID] ?? record.frame
+        let windowSize = size ?? (frame.width, frame.height)
         return parker.parkedFrame(
-            windowSize: (size.width, size.height),
+            windowSize: windowSize,
             monitor: monitor,
             corner: corner ?? ParkCorner.parkingCorner(for: monitor, monitors: store.monitors)
         )
     }
 
+    /// Parks a workspace that is not shown. Each window takes the size the workspace's layout
+    /// gives it, so the switch that shows it writes positions alone: a resize on that switch
+    /// reached the app after the slide's cover lifted, and the slide staged the window at its
+    /// old size and stretched its snapshot into the new one.
     package func park(monitorID: MonitorId, workspaceIndex: Int) {
-        guard let context = workspaceContext(monitorID: monitorID, index: workspaceIndex) else { return }
-        let monitor = context.monitor
+        guard let monitor = store.monitor(with: monitorID),
+            let context = workspaceContext(monitorID: monitorID, index: workspaceIndex) else { return }
         let workspace = context.workspace
-        let pinned = layoutPin(monitor: monitor.id, workspaceIndex: workspaceIndex)?.window
+        let pinned = pinnedFrame(monitor: monitor.id, workspaceIndex: workspaceIndex)
+        let layout = resolveTargets(monitor: monitor, workspaceIndex: workspaceIndex).boxes
+        func size(_ id: WindowId) -> (width: Double, height: Double)? {
+            layout[id].map { ($0.width, $0.height) }
+        }
+        var resized: [WindowId] = []
         for id in workspace.state.columns.flatMap({ $0 }) {
             guard let record = catalog.records[id] else { continue }
-            applyFrame(id, parkFrame(for: record, monitor: monitor), on: monitor.id)
+            let frame = parkFrame(for: record, monitor: monitor, size: size(id))
+            let before = lastApplied[id] ?? record.frame
+            if before.width != frame.width || before.height != frame.height { resized.append(id) }
+            applyFrame(id, frame, on: monitor.id)
         }
         for id in Array(workspace.floating.keys) {
             guard let record = catalog.records[id] else { continue }
             let current = lastApplied[id] ?? record.frame
             // A pinned free window is written at the pin's frame, not at the one it keeps. Its
             // stored frame is the one the workspace gives back when the pin ends.
-            if !parker.isParked(current, monitors: store.monitors), id != pinned {
+            if !parker.isParked(current, monitors: store.monitors), id != pinned?.pin.window {
                 workspace.floating[id] = current
             }
-            applyFrame(id, parkFrame(for: record, monitor: monitor), on: monitor.id)
+            let landing = id == pinned?.pin.window ? pinned?.frame : workspace.floating[id]
+            let floatingSize = landing.map { ($0.width, $0.height) }
+            let frame = parkFrame(for: record, monitor: monitor, size: floatingSize)
+            let before = lastApplied[id] ?? record.frame
+            if before.width != frame.width || before.height != frame.height { resized.append(id) }
+            applyFrame(id, frame, on: monitor.id)
         }
+        // The slide's snapshots are keyed by size: a window resized here has none until its
+        // workspace's neighbours warm again, and the switch to it would capture the window itself.
+        // The warm waits for the resize to be written; a capture of the queued resize reads the
+        // window at its old size.
+        if transitionsAnimate { snapshotWarms.formUnion(resized) }
     }
 }

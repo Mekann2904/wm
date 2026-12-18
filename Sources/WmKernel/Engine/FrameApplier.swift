@@ -100,10 +100,11 @@ package final class FrameApplier {
                     operation: item.operation
                 )
             }
-            if item.verifiable {
-                landings[id, default: 0] += 1
-                streaming[id] = nil
-            }
+            // Every landing retires the glide frames queued before it, a park's too: its
+            // block would otherwise write the old frame over the park, since the drain of the
+            // landing runs first when one is scheduled.
+            landings[id, default: 0] += 1
+            streaming[id] = nil
             if latest[id]?.frame != item.frame {
                 retryCounts[id] = 0
                 verifyAttempts[id] = nil
@@ -573,9 +574,13 @@ package final class FrameApplier {
             var mismatches: [(WindowId, Item, Box)] = []
             stateLock.lock()
             for (id, item) in comparable {
-                guard item.isLive, latest[id]?.ticket === item.ticket,
-                    let frame = observed[id]
-                else { continue }
+                // A write another one superseded, or one whose frame cannot be read, is verified by
+                // what follows it: its attempts end here, or outstanding would list it for good.
+                guard item.isLive, latest[id]?.ticket === item.ticket, let frame = observed[id] else {
+                    verifyAttempts[id] = nil
+                    settling[id] = nil
+                    continue
+                }
                 let target = item.frame
                 if FrameApplier.verificationMatch(target, frame) {
                     verifyAttempts[id] = nil
@@ -595,10 +600,13 @@ package final class FrameApplier {
                     }
                     settling[id] = nil
                     let attempts = (verifyAttempts[id] ?? 0) + 1
-                    verifyAttempts[id] = attempts
                     if attempts <= InteractionLatencyPolicy.frameVerificationRewrites + 1 {
+                        verifyAttempts[id] = attempts
                         verifyAt[id] = clock.now() + InteractionLatencyPolicy.frameVerificationDelay
                         mismatches.append((id, item, frame))
+                    } else {
+                        // The last rewrite was written: the verification of this write is over.
+                        verifyAttempts[id] = nil
                     }
                 }
             }

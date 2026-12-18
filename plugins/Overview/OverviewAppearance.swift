@@ -7,6 +7,7 @@ import WmCore
 /// The numbers the overview draws with: which thumbnails hold its reveal back, how opaque its
 /// backdrop is, how its backdrop is blitted.
 enum OverviewAppearance {
+    /// `ready` holds the pictures the open took; a seed is none of them.
     static func contentReadyToPresent(
         wanted: Set<WindowId>,
         ready: Set<WindowId>,
@@ -26,6 +27,13 @@ enum OverviewAppearance {
     ) -> Set<WindowId> {
         let gate = activeWorkspace.map { wanted.intersection($0) } ?? wanted
         return gate.subtracting(imageRefused)
+    }
+
+    /// Whether an overlay that asked for a switch may leave. It waits for the switch's cover;
+    /// there is nothing to wait for when no switch is live (it landed at once, was refused or
+    /// cut short), and the wait runs out, so a cover that never shows cannot hold the overlay.
+    static func coverHandoffDone(coverPresented: Bool, transitionLive: Bool, timedOut: Bool) -> Bool {
+        coverPresented || !transitionLive || timedOut
     }
 
     static func backdropOpacity(progress _: Double) -> Double {

@@ -199,6 +199,41 @@ extension SelfTest {
         check(engine.focusedWindowID == arriving.windowID, "the switch off an empty workspace lands the focus")
     }
 
+    /// The cover stacks its pictures in the order the kernel lists the entries, and the last one
+    /// listed is the front one: the leaving tiles, the arriving tiles over them, the leaving
+    /// floats and the arriving floats, each group by window.
+    mutating func coverEntryOrder() {
+        let monitor = Self.isolatedDisplay(902, x: 100_000)
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        engine.stateWriter = StateWriter { _ in true }
+        engine.transitionExtension = ScriptedTransitions()
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [monitor.id: 7]
+        let ids = (1...6).map { WindowId(998_100 + $0) }
+        for id in ids {
+            let record = Self.isolatedRecord(id, on: monitor, space: 7)
+            record.offScreen = false
+            engine.catalog.register(record)
+        }
+        let leaving = engine.store.activeWorkspace(for: monitor.id)!
+        let arriving = engine.store.ensureWorkspace(id: 2, for: monitor.id)!
+        leaving.state = WorkspaceState(columns: [[ids[2]], [ids[0]]], nextGroupId: 1)
+        arriving.state = WorkspaceState(columns: [[ids[1]], [ids[3]]], nextGroupId: 1)
+        leaving.floating[ids[5]] = Box(x: 10, y: 10, width: 300, height: 200)
+        arriving.floating[ids[4]] = Box(x: 20, y: 20, width: 300, height: 200)
+        engine.focusedWindowID = ids[0]
+        leaving.state.focused = ids[0]
+        engine.relayout(monitor: monitor, animated: false)
+        engine.park(monitorID: monitor.id, workspaceIndex: 1)
+        _ = engine.switchWorkspace(monitorID: monitor.id, toIndex: 1)
+        let listed = Self.transitions(of: engine).coverEntries.last?.map(\.id) ?? []
+        check(listed == [ids[0], ids[2], ids[1], ids[3], ids[5], ids[4]],
+              "the cover lists leaving tiles, arriving tiles, leaving floats, arriving floats, each by window (got \(listed))")
+        engine.landCover(on: monitor.id)
+        Self.drainMainQueue()
+        engine.focusController.cancelPendingFocus()
+    }
+
     mutating func transitionClaimRules() {
         let monitor = Self.isolatedDisplay(901, x: 100_000)
         let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
@@ -264,21 +299,25 @@ extension SelfTest {
 
         transitions.refusesCovers = true
         check(engine.switchWorkspace(monitorID: monitor.id, toIndex: 0) == .applied && transitions.slides.count == 1
-                && transitions.slides[0].map(\.id) == [resident.windowID, newcomer.windowID],
-              "a refused cover slides the real windows instead")
+                && Set(transitions.slides[0].map(\.id)) == [resident.windowID, newcomer.windowID],
+              "a refused cover slides the real windows instead (\(transitions.slides[0].map(\.id)))")
         check(engine.slideInFlight(on: monitor.id) && !engine.slideInFlight(on: 1_000_000), "the slide is in flight on its monitor alone")
         engine.stopTransitions()
         check(!engine.slideInFlight(on: monitor.id), "stopTransitions ends the slide at once")
         Self.pumpRunLoop { transitions.slideSettlements.count == 1 }
         check(transitions.slideSettlements == [true], "the stopped slide settles as cancelled")
 
+        let frame = engine.lastApplied[resident.windowID] ?? resident.frame
         let image = CGContext(
-            data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+            data: nil, width: Int(frame.width), height: Int(frame.height), bitsPerComponent: 8, bytesPerRow: 4,
             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         )?.makeImage()
         transitions.snapshots[resident.windowID] = image
         check(engine.pictureSeeds(for: [resident.windowID])[resident.windowID] === image,
-              "the overview's seed asks the transition extension for the window")
+              "the overview's seed asks the transition extension for the window at its size")
+        transitions.snapshots[resident.windowID] = Self.plainImage(width: 1, height: 1)
+        check(engine.pictureSeeds(for: [resident.windowID]).isEmpty,
+              "a snapshot of the window at another size is no seed")
     }
 
     /// The kernel ends a transition itself: by the provider's settle, by a newer operation,

@@ -48,8 +48,12 @@ final class StaticLayoutPins: LayoutOverride {
         released.append(pin.window)
     }
 
+    /// true: a carry moves the pin to the destination, as a maximize's does.
+    var carriesAlong = false
+
     func carry(_ pin: LayoutPin, from: Workspace, to: Workspace, monitor: MonitorInfo) {
         carried.append((pin.window, ObjectIdentifier(to)))
+        if carriesAlong { workspace = to }
     }
 
     func selected(_ window: WindowId, pin: LayoutPin, in workspace: Workspace, monitor: MonitorInfo) -> Bool {
@@ -189,5 +193,43 @@ extension SelfTest {
             height: engine.tilingArea(for: monitor).height
         )
         check(card.tiledBoxes[3] == expected, "the pinned preview box is the visible page area")
+    }
+
+    /// A pinned window that leaves its workspace hands its pin to the provider's `carry` before
+    /// the removal's release asks for it: a maximize carries the pin along, the default releases it.
+    mutating func layoutPinCarriesBeforeItsRelease() {
+        let a = Self.isolatedDisplay(901, x: 100_000)
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a])
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [a.id: 7]
+        let record = Self.isolatedRecord(993_120, on: a, space: 7)
+        engine.catalog.register(record)
+        let source = engine.store.activeWorkspace(for: a.id)!
+        source.state = WorkspaceState(columns: [[record.windowID]], focused: record.windowID)
+        let destination = engine.store.ensureWorkspace(id: 2, for: a.id)!
+        let pins = StaticLayoutPins()
+        pins.carriesAlong = true
+        engine.pins.add(pins)
+        pins.pin = LayoutPin(window: record.windowID, solitary: false, releasedByPan: false)
+        engine.relayout(monitor: a, animated: false)
+        engine.focusedWindowID = record.windowID
+
+        _ = engine.moveNodeToWorkspace(target: .id(2), follow: false)
+        let destinationIndex = engine.store.index(ofWorkspace: destination.id, for: a.id) ?? -1
+        check(pins.carried.map(\.window) == [record.windowID] && pins.released.isEmpty,
+              "moving the pinned window asks the provider to carry the pin, not to release it (carried \(pins.carried.map(\.window)), released \(pins.released))")
+        check(engine.layoutPin(monitor: a.id, workspaceIndex: destinationIndex) == pins.pin
+              && pins.pin?.window == record.windowID,
+              "a carried pin stays the pin of the destination")
+
+        pins.carried = []
+        engine.store.ensureWorkspace(id: source.id, for: a.id)
+        let sourceIndex = engine.store.index(ofWorkspace: source.id, for: a.id) ?? 0
+        check(engine.overviewDrop(id: record.windowID, into: Self.workspaceAddress(engine, a.id, sourceIndex),
+                                  contentPoint: Point(x: 100, y: 100)),
+              "the pinned window drops back onto its first workspace")
+        check(pins.carried.count == 1 && pins.released.isEmpty
+              && engine.layoutPin(monitor: a.id, workspaceIndex: sourceIndex)?.window == record.windowID,
+              "a drop onto another workspace asks the provider to carry the pin too (carried \(pins.carried.count), released \(pins.released))")
     }
 }

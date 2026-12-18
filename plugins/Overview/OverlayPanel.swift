@@ -310,6 +310,8 @@ final class OverlayView: NSView {
         let plannedContentWidth = { (geometry: Geometry) -> Double in
             max(geometry.contentWidth, coordinator.source.tilingArea(for: plan.monitor).width)
         }
+        // Read once per workspace card: it asks for the pointer, and every window box wanted it.
+        let active = coordinator.activePreviewID(for: plan.monitor.id)
 
         func drawBox(_ logical: Box, id: WindowId, contentWidth: Double) {
             let mapped = OverviewModel.mapContentBox(card, height, contentWidth, logical)
@@ -335,7 +337,7 @@ final class OverlayView: NSView {
             }
             BorderDrawing.drawBorder(
                 coordinator.config.border,
-                active: coordinator.activePreviewID(for: plan.monitor.id) == id,
+                active: active == id,
                 radius: coordinator.source.cornerRadius(for: id),
                 scale: logical.width > 0 ? mapped.width / logical.width : 1,
                 in: context,

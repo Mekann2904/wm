@@ -150,22 +150,12 @@ extension Engine {
         let incomingOffset = offsets.incoming
         let outgoingOffset = offsets.outgoing
 
+        // The cover stacks its pictures in this order, and the last picture is the front one:
+        // the leaving tiles, the arriving tiles over them, the leaving floats and the arriving
+        // floats over them. Each group is ordered by window, since a switch that stacked the same
+        // windows differently each time flickered.
         var entries: [TransitionEntry] = []
-        for (id, box) in incoming {
-            guard let record = catalog.records[id] else { continue }
-            let staged = lastApplied[id] ?? record.frame
-            entries.append(
-                TransitionEntry(
-                    id: id,
-                    from: Box(
-                        x: box.x, y: box.y + incomingOffset,
-                        width: staged.width, height: staged.height
-                    ),
-                    to: box
-                )
-            )
-        }
-        for (id, box) in outgoing {
+        for (id, box) in outgoing.sorted(by: { $0.key < $1.key }) {
             guard let record = catalog.records[id] else { continue }
             let from = lastApplied[id] ?? record.frame
             entries.append(
@@ -179,19 +169,32 @@ extension Engine {
                 )
             )
         }
-
-        for (id, saved) in incomingWorkspace.floating {
+        for (id, box) in incoming.sorted(by: { $0.key < $1.key }) {
             guard let record = catalog.records[id] else { continue }
-            let frame = floatLanding(saved, of: incomingWorkspace, on: monitor)
-            let parked = lastApplied[id] ?? record.frame
-            entries.append(TransitionEntry(id: id, from: parked, to: frame))
+            let staged = lastApplied[id] ?? record.frame
+            entries.append(
+                TransitionEntry(
+                    id: id,
+                    from: Box(
+                        x: box.x, y: box.y + incomingOffset,
+                        width: staged.width, height: staged.height
+                    ),
+                    to: box
+                )
+            )
         }
-        for (id, _) in outgoingWorkspace.floating {
+        for (id, _) in outgoingWorkspace.floating.sorted(by: { $0.key < $1.key }) {
             guard let record = catalog.records[id] else { continue }
             let from = lastApplied[id] ?? record.frame
             entries.append(
                 TransitionEntry(id: id, from: from, to: parkFrame(for: record, monitor: monitor))
             )
+        }
+        for (id, saved) in incomingWorkspace.floating.sorted(by: { $0.key < $1.key }) {
+            guard let record = catalog.records[id] else { continue }
+            let frame = floatLanding(saved, of: incomingWorkspace, on: monitor)
+            let parked = lastApplied[id] ?? record.frame
+            entries.append(TransitionEntry(id: id, from: parked, to: frame))
         }
 
         askOverlay { $0.workspaceChanged(monitorID: monitorID) }
@@ -582,6 +585,10 @@ extension Engine {
         let floatingFrame = sourceContext.workspace.floating[focused]
         let frame = floatingFrame ?? lastApplied[focused] ?? record.frame
         let seat = Engine.seat(for: record, in: destination.workspace)
+        // Before the removal: its release of a stale pin would drop the entry a carry moves.
+        if let carried, carried.pin.window == focused, seat == .column {
+            carried.provider.carry(carried.pin, from: sourceContext.workspace, to: destination.workspace, monitor: destination.monitor)
+        }
         cancelWindowTransferWork(id: focused, from: sourceLocation.monitor)
         removeWindow(id: focused)
         if seat == .column {
@@ -596,9 +603,6 @@ extension Engine {
             // The destination decides: its grid is off, so the window joins it as a free window
             // at the frame it had.
             landFree(record, in: destination.workspace, on: destination.monitor, frame: frame)
-        }
-        if let carried, carried.pin.window == focused, seat == .column {
-            carried.provider.carry(carried.pin, from: sourceContext.workspace, to: destination.workspace, monitor: destination.monitor)
         }
 
         if follow {
@@ -677,6 +681,12 @@ extension Engine {
             }
         }
         relayout(monitor: monitor, animated: transitionsAnimate)
+        // The workspaces not shown take the new column count now, not on the switch that shows them.
+        // The publication may have pruned an empty one, so the active index is read again.
+        let shown = store.activeWorkspaceIndex(for: id)
+        for index in store.workspaces(for: id).indices where index != shown {
+            park(monitorID: id, workspaceIndex: index)
+        }
         return commit(.applied)
     }
 

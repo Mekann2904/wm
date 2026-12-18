@@ -201,12 +201,7 @@ package final class InputController: InputExtensionClaiming {
     public func stop() {
         pointerTimer?.invalidate()
         pointerTimer = nil
-        optionTapTimer?.invalidate()
-        optionTapTimer = nil
-        optionWatch = OptionTapWatch()
-        eisuHeld = false
-        eisuPressedAt = nil
-        eisuChordUsed = false
+        forgetChords()
         overviewZoneArmed = true
         systemGestureOverlayActive = false
         if let activationObserver {
@@ -241,6 +236,17 @@ package final class InputController: InputExtensionClaiming {
         return controller.handle(type: type, event: event) ? Unmanaged.passUnretained(event) : nil
     }
 
+    /// The chords the controller follows start over. A stopped controller keeps none, and a tap
+    /// the system disabled lost the events of the gap, the releases included.
+    private func forgetChords() {
+        optionTapTimer?.invalidate()
+        optionTapTimer = nil
+        optionWatch = OptionTapWatch()
+        eisuHeld = false
+        eisuPressedAt = nil
+        eisuChordUsed = false
+    }
+
     /// True passes the event on to the session; false swallows it.
     private func handle(type: CGEventType, event: CGEvent) -> Bool {
         switch type {
@@ -248,9 +254,8 @@ package final class InputController: InputExtensionClaiming {
             FileHandle.standardError.write(
                 Data("[wm] event tap DISABLED (\(type == .tapDisabledByTimeout ? "timeout" : "user input")) — re-enabling\n".utf8)
             )
-            eisuHeld = false
-            eisuPressedAt = nil
-            eisuChordUsed = false
+            // The events of the gap are lost, a release of Option among them.
+            forgetChords()
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             return true
         case .flagsChanged:

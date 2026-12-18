@@ -134,9 +134,18 @@ public final class OverviewKernelFixture {
         engine.shutdownRestore()
     }
 
-    /// A frame of `id`'s capture arrived at the kernel's pictures.
+    /// A frame of `id`'s capture arrived at the kernel's pictures, carrying pixels.
     public func captureFrameArrives(_ id: WindowId) {
-        SelfTest.scriptedPictures(of: engine).frameArrives(id)
+        SelfTest.scriptedPictures(of: engine).frameArrives(id, SelfTest.plainImage(width: 40, height: 30))
+    }
+
+    /// The transition port holds a snapshot of `window` at the size the window has: the kernel
+    /// hands it to the overview as the card's seed.
+    public func holdSnapshot(of window: WindowId) {
+        if scriptedTransitions == nil { installScriptedTransitions() }
+        let frame = engine.lastApplied[window] ?? engine.catalog.records[window]!.frame
+        scriptedTransitions?.snapshots[window] = SelfTest.plainImage(
+            width: Int(frame.width), height: Int(frame.height))
     }
 
     /// Gives this kernel the input controller the daemon installs: a plugin can claim the
@@ -148,6 +157,27 @@ public final class OverviewKernelFixture {
             engine.input = controller
             input = controller
         }
+    }
+
+    /// The kernel's transition provider, as the daemon installs it: switches cover and glides
+    /// animate from then on, and nothing lands until the test says so.
+    public func installScriptedTransitions() {
+        engine.transitionExtension = ScriptedTransitions()
+    }
+
+    /// The cover of the switch on the display is on screen, as a provider's is once it captured
+    /// the display.
+    public func presentCover(on display: MonitorId? = nil) {
+        scriptedTransitions?.presentCover(on: display ?? monitor.id)
+    }
+
+    /// The cover of the switch on the display lands now, as the kernel asks a cover that must end.
+    public func landCover(on display: MonitorId? = nil) {
+        engine.landCover(on: display ?? monitor.id)
+    }
+
+    private var scriptedTransitions: ScriptedTransitions? {
+        engine.transitionExtension as? ScriptedTransitions
     }
 
     /// The kernel published every display's layout at once, as it does while nothing animates.

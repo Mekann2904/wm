@@ -7,7 +7,16 @@ import WmKernel
 let kAXFocusedApplicationChangedNotification = "AXFocusedApplicationChanged" as CFString
 
 package final class WindowObserver: WindowWatch {
-    package weak var inbox: (any KernelInbox)?
+    private weak var storedInbox: (any KernelInbox)?
+    private let inboxLock = NSLock()
+
+    /// The kernel's inbox. The AX observer thread reads it to tell a window notification from
+    /// the echo of a write while the main thread clears it at a stop, so the slot is read and
+    /// written under the lock.
+    package var inbox: (any KernelInbox)? {
+        get { inboxLock.withLock { storedInbox } }
+        set { inboxLock.withLock { storedInbox = newValue } }
+    }
     private var observers: [pid_t: AXObserver] = [:]
     private var observedWindowKinds: [WindowId: Set<String>] = [:]
     private var observedPidWindows: [pid_t: Set<WindowId>] = [:]

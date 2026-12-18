@@ -583,7 +583,10 @@ package final class WindowObserver: WindowWatch {
         if name == kAXWindowCreatedNotification || name == kAXSheetCreatedNotification
             || name == kAXDrawerCreatedNotification
         {
-            emitCreated(from: element)
+            // The run loop reads the notifications of every application (Dec 18): the created
+            // element is classified from the probe queue, where its retries already run, so a
+            // slow application's answers delay its own window alone.
+            WindowObserver.probeQueue.async { [weak self] in self?.emitCreated(from: element) }
             return
         }
         var pid: pid_t = 0

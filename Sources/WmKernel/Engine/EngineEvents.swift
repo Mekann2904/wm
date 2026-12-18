@@ -105,7 +105,13 @@ extension Engine: KernelInbox {
             changes.interpret(id: id, resized: true)
         case .focusedAppChanged(let pid), .appActivated(let pid):
             focusedAppChanged(pid)
-        case .minimized, .deminiaturized, .appHidden, .appShown:
+        case .minimized(let id):
+            minimizedConfirmed.insert(id)
+            fullReconcileAsync()
+        case .deminiaturized(let id):
+            minimizedConfirmed.remove(id)
+            fullReconcileAsync()
+        case .appHidden, .appShown:
             fullReconcileAsync()
         case .appDeactivated:
             break

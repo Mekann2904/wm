@@ -185,6 +185,10 @@ package final class Engine {
 
     }
     package var launchProbes: [pid_t: LaunchProbe] = [:]
+    /// The windows a notification or an answer found minimized. One is off-screen for as long as it
+    /// is minimized, so the inactive workspaces do not ask its application again until it is
+    /// un-minimized or a listing shows it (Dec 18).
+    package var minimizedConfirmed: Set<WindowId> = []
     var nextLaunchProbeGeneration: UInt64 = 1
     private let publicationSequence = LayoutGenerationSequence()
     var publicationCoordinator: LayoutPublicationCoordinator!

@@ -763,7 +763,9 @@ package final class DarwinPictures: PicturePort {
     }
 
     private func refresh() {
-        guard isOpen, Self.authorized, let demand else { return }
+        // The memoized preflight: this runs on every demand change, and the preflight is a
+        // privacy-daemon round trip of 5.7 ms. (Dec 18)
+        guard isOpen, Self.authorizedRecently, let demand else { return }
         if enumerationInFlight {
             enumerationPending = true
             return

@@ -403,8 +403,11 @@ package final class DarwinPictures: PicturePort {
             || slotSizes != enumeratedSlots || nativeSizes != enumeratedNatives
     }
 
+    /// The interval as a time to the microsecond. The config takes any count of milliseconds
+    /// from 8 up: one that does not divide a thousand was cut to the scale below it, and one
+    /// past a second had no scale at all.
     package static func interval(milliseconds: Double) -> CMTime {
-        CMTime(value: 1, timescale: CMTimeScale(1000.0 / milliseconds))
+        CMTime(value: Int64((milliseconds * 1_000).rounded()), timescale: 1_000_000)
     }
 
     package static func outputDimensions(

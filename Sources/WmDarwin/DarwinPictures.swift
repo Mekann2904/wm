@@ -94,6 +94,7 @@ package final class DarwinPictures: PicturePort {
         fileprivate var tracedSurfaceSize: (width: Int, height: Int)?
         private let lock = NSLock()
         private var latestImage: CGImage?
+        private var latestIsStream = false
         private var pixels: ThumbnailPixels?
         private var frames = 0
         private var firstFrameAt: CFAbsoluteTime?
@@ -109,6 +110,7 @@ package final class DarwinPictures: PicturePort {
         package func store(_ image: CGImage?) {
             lock.lock()
             latestImage = image
+            latestIsStream = false
             lock.unlock()
         }
 
@@ -151,6 +153,7 @@ package final class DarwinPictures: PicturePort {
             let height = CVPixelBufferGetHeight(frame)
             if width == pixels.width, height == pixels.height {
                 latestImage = pixels.copy(rows: base, rowBytes: rowBytes)
+                latestIsStream = true
             } else if let provider = CGDataProvider(
                 dataInfo: nil, data: base, size: rowBytes * height, releaseData: { _, _, _ in }
             ), let source = CGImage(
@@ -159,6 +162,7 @@ package final class DarwinPictures: PicturePort {
                 provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent
             ) {
                 latestImage = pixels.draw(source)
+                latestIsStream = true
             }
         }
 
@@ -170,12 +174,25 @@ package final class DarwinPictures: PicturePort {
             return latestImage.map(body)
         }
 
-        /// A streamed frame is fresher than the image the open requested, so the stream wins.
-        func storeIfEmpty(_ image: CGImage) -> Bool {
+        /// A seed is a snapshot from an earlier slide, the oldest of the card's pictures: it fills
+        /// an empty card only.
+        func storeSeed(_ image: CGImage) -> Bool {
             lock.lock()
             defer { lock.unlock() }
             guard latestImage == nil else { return false }
             latestImage = image
+            latestIsStream = false
+            return true
+        }
+
+        /// The image the open requested is fresher than a seed and older than a streamed frame,
+        /// which wins.
+        func storeFirstImage(_ image: CGImage) -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            guard !latestIsStream else { return false }
+            latestImage = image
+            latestIsStream = false
             return true
         }
 
@@ -487,7 +504,7 @@ package final class DarwinPictures: PicturePort {
     package func installSeededSnapshots(_ seeded: [(WindowId, CGImage)]) {
         for (id, image) in seeded {
             if let capture = captures[id] {
-                if capture.storeIfEmpty(image) { imageArrived(id) }
+                if capture.storeSeed(image) { imageArrived(id) }
                 continue
             }
             let created = WindowCapture(
@@ -547,7 +564,7 @@ package final class DarwinPictures: PicturePort {
 
     package func noteFirstImage(_ id: WindowId, _ image: CGImage?) {
         if let image {
-            if let capture = captures[id], capture.storeIfEmpty(image) { imageArrived(id) }
+            if let capture = captures[id], capture.storeFirstImage(image) { imageArrived(id) }
         } else if captures[id]?.image() == nil, refusedImages.insert(id).inserted {
             arrivals?.pictureRefused(id)
         }

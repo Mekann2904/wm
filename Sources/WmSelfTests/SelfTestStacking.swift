@@ -5,6 +5,57 @@ import WmDarwin
 import WmKernel
 
 extension SelfTest {
+    /// One pass serves every window raised in its window: the floaters of the display and the
+    /// system prompts go back once, back to front, and a prompt's owner is asked for once.
+    mutating func floatersOfOnePassAreRaisedOnce() {
+        let monitor = Self.isolatedDisplay(916, x: 0)
+        var now: CFAbsoluteTime = 1000
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor], clock: { now })
+        let pid: pid_t = 1_916_001
+        let promptPID: pid_t = 1_916_777
+        let tiles = (1...3).map { Self.isolatedRecord(WindowId(916_100 + WindowId($0)), on: monitor, space: 0, pid: pid) }
+        let floats = (1...2).map {
+            Self.isolatedRecord(WindowId(916_200 + WindowId($0)), on: monitor, space: 0, classification: .floatingTracked, pid: pid)
+        }
+        for record in tiles + floats { engine.catalog.register(record) }
+        for record in floats { engine.catalog.claimFloating(record.windowID, owner: "test") }
+        let workspace = engine.store.activeWorkspace(for: monitor.id)!
+        workspace.state = WorkspaceState(columns: [tiles.map(\.windowID)], focused: tiles[0].windowID)
+        workspace.floating = Dictionary(uniqueKeysWithValues: floats.map { ($0.windowID, $0.frame) })
+        let platform = Self.scriptedPlatform(of: engine)
+        var promptAsked: [pid_t] = []
+        platform.systemPrompt = { asked in
+            promptAsked.append(asked)
+            return true
+        }
+        let prompts = (1...2).map { CGWindowSnapshot(id: WindowId(916_300 + WindowId($0)), pid: promptPID, layer: 0, ownerName: "Prompt", bounds: monitor.frame, onScreen: true) }
+        platform.onScreen = {
+            prompts + floats.reversed().map { CGWindowSnapshot(id: $0.windowID, pid: pid, layer: 0, ownerName: "App", bounds: monitor.frame, onScreen: true) }
+                + tiles.map { CGWindowSnapshot(id: $0.windowID, pid: pid, layer: 0, ownerName: "App", bounds: monitor.frame, onScreen: true) }
+        }
+        platform.runningApplication = { _ in true }
+        platform.nativeFullscreen = { _ in false }
+        func raise(_ record: WindowRecord) {
+            engine.focusController.focusAsync(record, raise: false)
+            engine.focusController.hopQueue.sync {}
+            Self.scriptedWriter(of: engine).lane(for: pid).sync {}
+            Self.drainMainQueue()
+            StackingPass.queryQueue.sync {}
+            Self.drainMainQueue()
+        }
+        raise(tiles[0])
+        raise(tiles[1])
+        now += 0.07
+        raise(tiles[2])
+        let raised = Self.scriptedWriter(of: engine).raises.map(\.window)
+        check(promptAsked.count == 2,
+              "a pass asks for a prompt's owner once, and two passes ask twice (asks \(promptAsked.count))")
+        check(raised.filter { $0 == prompts[0].id }.count == 2 && raised.filter { $0 == floats[0].windowID }.count == 2,
+              "the second pass raised the two windows in its window in one go: each prompt and floater went back once (prompts \(raised.filter { $0 == prompts[0].id }.count), floaters \(raised.filter { $0 == floats[0].windowID }.count))")
+        check(!raised.contains { id in tiles.contains { $0.windowID == id } }, "a tile is not raised by the pass")
+        ApplicationLane.retire(pid: promptPID)
+    }
+
     mutating func stackingPassRules() {
         func surface(_ id: Int, tiled: Bool?, prompt: Bool = false) -> StackingPass.Surface {
             StackingPass.Surface(id: WindowId(id), pid: 1, tiled: tiled, systemPrompt: prompt)

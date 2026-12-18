@@ -431,6 +431,7 @@ public struct SelfTest {
         test.permissionBrokerRules()
         test.windowListDecodeRules()
         test.stackingPassRules()
+        test.floatersOfOnePassAreRaisedOnce()
         test.decorationEventRules()
         test.decorationFactsWalkThePlacementOnce()
         test.theCascadeRaisesItsStackInSlotOrder()

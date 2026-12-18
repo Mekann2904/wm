@@ -25,12 +25,18 @@ final class ActiveBorderView: NSView {
     /// How many times the gradient and the glow were built (a suite reads it).
     private(set) var styleBuilds = 0
     #endif
-
-    private func countStyleBuild() {
-        #if DEBUG
-        styleBuilds += 1
-        #endif
+    /// The colours the gradient was built from and the glow it was given; a layout builds them
+    /// again only when they changed (Dec 18: a drag laid the ring out for every frame).
+    private struct Colors: Equatable {
+        let active: String
+        let secondary: String
     }
+    private struct Glow: Equatable {
+        let radius: Double
+        let color: String
+    }
+    private var gradientFor: Colors?
+    private var glowFor: Glow?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -121,7 +127,12 @@ final class ActiveBorderView: NSView {
     }
 
     private func applyStyle() {
-        countStyleBuild()
+        let colors = Colors(active: border.activeColor, secondary: border.activeColorSecondary)
+        guard colors != gradientFor else { return }
+        gradientFor = colors
+        #if DEBUG
+        styleBuilds += 1
+        #endif
         if let first = BorderDrawing.color(border.activeColor) {
             let second = BorderDrawing.color(border.activeColorSecondary) ?? first
             let stops = BorderDrawing.gradientStops(from: first, to: second, count: 9)
@@ -131,7 +142,12 @@ final class ActiveBorderView: NSView {
     }
 
     private func applyGlow() {
-        countStyleBuild()
+        let wanted = Glow(radius: glow, color: glowColor)
+        guard wanted != glowFor else { return }
+        glowFor = wanted
+        #if DEBUG
+        styleBuilds += 1
+        #endif
         if glow > 0, let components = Config.rgbaHex(glowColor) {
             fill.shadowColor = CGColor(
                 srgbRed: CGFloat(components.red),

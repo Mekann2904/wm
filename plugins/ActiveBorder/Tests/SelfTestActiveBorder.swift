@@ -1646,10 +1646,10 @@ func styleMemoRules(_ test: inout SelfTest) {
     view.updateLayer()
     view.occluders = [Box(x: 0, y: 0, width: 50, height: 50)]
     view.updateLayer()
-    test.check(view.styleBuilds == 1, "a layout of the same style builds no gradient (builds \(view.styleBuilds))")
+    test.check(view.styleBuilds == 2, "a layout of the same style builds no gradient (builds \(view.styleBuilds), the first layout's two)")
     view.glow = 8
     view.updateLayer()
-    test.check(view.styleBuilds == 2, "a changed style builds it again (builds \(view.styleBuilds))")
+    test.check(view.styleBuilds == 3, "a changed glow builds the glow again, not the gradient (builds \(view.styleBuilds))")
     #endif
 }
 

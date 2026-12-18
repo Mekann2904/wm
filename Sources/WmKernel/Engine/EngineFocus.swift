@@ -619,21 +619,27 @@ extension Engine {
         }
     }
 
+    /// Who is frontmost is AppKit's to say, and AppKit answers on the main thread: the command
+    /// arrives on the socket's queue, so every read of it happens on the main thread. (Dec 18)
     public func closeFocusedWindow() {
-        guard let pid = platform.frontmostPID, pid != getpid() else { return }
         let ports = self.ports
-        ports.writer.lane(for: pid).async { [weak self] in
-            guard let id = ports.platform.focusedWindowID(ofApplication: pid) else { return }
-            DispatchQueue.main.async {
-                guard let self, self.platform.frontmostPID == pid else { return }
-                self.focusArbiter.beginClose(id)
-                self.commit(at: .command)
-                ports.writer.lane(for: pid).async { [weak self] in
-                    guard let self, self.platform.frontmostPID == pid,
-                        ports.writer.pressClose(windowID: id, of: pid)
-                    else {
-                        DispatchQueue.main.async { self?.focusArbiter.cancelClose(id) }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let pid = platform.frontmostPID, pid != getpid() else { return }
+            ports.writer.lane(for: pid).async {
+                guard let id = ports.platform.focusedWindowID(ofApplication: pid) else { return }
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.platform.frontmostPID == pid else { return }
+                    self.focusArbiter.beginClose(id)
+                    self.commit(at: .command)
+                    guard self.platform.frontmostPID == pid else {
+                        self.focusArbiter.cancelClose(id)
                         return
+                    }
+                    ports.writer.lane(for: pid).async {
+                        guard ports.writer.pressClose(windowID: id, of: pid) else {
+                            DispatchQueue.main.async { [weak self] in self?.focusArbiter.cancelClose(id) }
+                            return
+                        }
                     }
                 }
             }

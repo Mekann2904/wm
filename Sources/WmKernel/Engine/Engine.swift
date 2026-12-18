@@ -37,9 +37,13 @@ package final class Engine {
     package lazy var focusArbiter = FocusArbiter(engine: self)
     /// The ports the engine asks: what it reads and what it asks of an application's windows.
     package let ports: KernelPorts
+    /// The hop comes first: the record is the engine's state, and the controller's closure runs
+    /// on the application's lane. (Dec 18)
     package lazy var focusController = FocusController(ports: ports) { [weak self] record in
-        guard record.isTiled else { return }
-        DispatchQueue.main.async { self?.raiseFloatersAboveTiled(after: record) }
+        DispatchQueue.main.async {
+            guard let self, record.isTiled else { return }
+            self.raiseFloatersAboveTiled(after: record)
+        }
     }
     package lazy var changes = WindowChangeInterpreter(engine: self)
     /// Where a dragged window would land, for the plugins that asked to hear it.

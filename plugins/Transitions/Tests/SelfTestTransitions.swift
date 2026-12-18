@@ -670,10 +670,10 @@ func slideCacheEligibility(_ test: inout SelfTest) {
         "an off-screen (incoming) window accepts the cached image"
     )
     test.check(
-        WorkspaceSlide.readsDisplayFirst(entry: onScreen, viewport: viewport, overlayOpen: false)
-            && !WorkspaceSlide.readsDisplayFirst(entry: offScreen, viewport: viewport, overlayOpen: false)
-            && !WorkspaceSlide.readsDisplayFirst(entry: onScreen, viewport: viewport, overlayOpen: true),
-        "an overlay over the display keeps the display out of the snapshots: the crop would hold the overlay"
+        WorkspaceSlide.readsDisplayFirst(entry: onScreen, viewport: viewport)
+            && !WorkspaceSlide.readsDisplayFirst(entry: offScreen, viewport: viewport)
+            && !WorkspaceSlide.readsDisplayFirst(entry: onScreen, viewport: nil),
+        "an on-screen window is cropped from the display's capture, which leaves this process's overlays out"
     )
 }
 
@@ -1282,7 +1282,7 @@ private func slideProxyRules(_ test: inout SelfTest) {
     }
     for _ in 0..<20_000 {
         proxy.animate(
-            monitor: monitor, viewport: monitor.workArea, entries: [], duration: 0.2, overlayOpen: false,
+            monitor: monitor, viewport: monitor.workArea, entries: [], duration: 0.2,
             applyRealFrames: {}, completion: {}
         )
         proxy.prune(keeping: [])

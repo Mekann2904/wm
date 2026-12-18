@@ -33,17 +33,15 @@ final class WorkspaceSlide {
         isActive && presentedPanel === panels[monitor]
     }
 
-    /// `overlayOpen`: an overlay stands over the display, as the overview does for a switch asked
-    /// from one. It stays until this cover shows, and it would be in the display's capture and
-    /// in every crop taken from it, so the display is not captured: the snapshots come from the
-    /// cache and from the windows themselves, and the backdrop from the desktop picture.
+    /// The cover is taken under an overlay too, as the overview stands over the display while it
+    /// asks for a switch: the display's capture leaves this process's windows out, the overlay
+    /// among them, so the leaving windows are cropped from it as on any switch.
     @discardableResult
     func animate(
         monitor: MonitorInfo,
         viewport: Box,
         entries: [Entry],
         duration: Double,
-        overlayOpen: Bool = false,
         applyRealFrames: @escaping () -> Void,
         completion: @escaping () -> Void
     ) -> Bool {
@@ -57,13 +55,12 @@ final class WorkspaceSlide {
         Task(priority: .userInitiated) { [weak self] in
             do {
                 let captured = try await Self.withDeadline(Self.captureDeadline) {
-                    let display = overlayOpen ? nil : try? await Self.captureDisplay(monitor)
+                    let display = try? await Self.captureDisplay(monitor)
                     let snapshots = try await Self.captureSnapshots(
                         entries,
                         viewport: viewport,
                         monitor: monitor,
-                        display: display,
-                        overlayOpen: overlayOpen
+                        display: display
                     )
                     return (display, snapshots)
                 }
@@ -140,11 +137,21 @@ final class WorkspaceSlide {
         try await shareableContent().displays
     }
 
+    private static func ownWindows() async throws -> [SCWindow] {
+        let pid = ProcessInfo.processInfo.processIdentifier
+        return try await shareableWindows().values.filter { $0.owningApplication?.processID == pid }
+    }
+
+    /// The display as it is, without this process's windows: the overview's overlay, the active
+    /// border, the side panel button and the wallpaper panel stand over it, and a crop of a
+    /// window under one of them would hold it. Measured on Dec 18, a panel of this process
+    /// covering the display is 99 percent of the capture unasked and none with it excluded.
     static func captureDisplay(_ monitor: MonitorInfo) async throws -> CGImage {
         guard let display = try await shareableDisplays().first(where: { $0.displayID == monitor.id }) else {
             throw ProxyError.windowUnavailable(WindowId(0))
         }
-        let filter = SCContentFilter(display: display, excludingWindows: [])
+        let own = try await Self.ownWindows()
+        let filter = SCContentFilter(display: display, excludingWindows: own)
         let configuration = SCStreamConfiguration()
         configuration.width = display.width
         configuration.height = display.height
@@ -182,12 +189,10 @@ final class WorkspaceSlide {
     }
 
     /// Where an entry's snapshot is read first. The display's capture holds whatever is on
-    /// screen at an entry's starting frame, so an entry that starts on screen is cropped from it:
-    /// that is the window as it is now. Under an overlay the crop would hold the overlay, so
-    /// every entry goes to the cache there, and to the window itself when the cache has no
-    /// image at the window's size.
-    static func readsDisplayFirst(entry: Entry, viewport: Box?, overlayOpen: Bool) -> Bool {
-        guard let viewport, !overlayOpen else { return false }
+    /// screen at an entry's starting frame, this process's overlays aside, so an entry that
+    /// starts on screen is cropped from it: that is the window as it is now.
+    static func readsDisplayFirst(entry: Entry, viewport: Box?) -> Bool {
+        guard let viewport else { return false }
         return !cacheEligible(entry: entry, viewport: viewport)
     }
 
@@ -199,13 +204,11 @@ final class WorkspaceSlide {
         entries.compactMap { entry in images[entry.id].map { (entry, $0) } }
     }
 
-    /// `overlayOpen` keeps the display out of it: see `animate`.
     static func captureSnapshots(
         _ entries: [Entry],
         viewport: Box? = nil,
         monitor: MonitorInfo? = nil,
-        display: CGImage? = nil,
-        overlayOpen: Bool = false
+        display: CGImage? = nil
     ) async throws -> [(Entry, CGImage)] {
         var available = try await shareableWindows()
         if entries.contains(where: { available[$0.id] == nil }) {
@@ -225,7 +228,7 @@ final class WorkspaceSlide {
         images.reserveCapacity(entries.count)
         var misses: [(Entry, SCWindow)] = []
         for (entry, window) in zip(entries, windows) {
-            if Self.readsDisplayFirst(entry: entry, viewport: viewport, overlayOpen: overlayOpen) {
+            if Self.readsDisplayFirst(entry: entry, viewport: viewport) {
                 misses.append((entry, window))
             } else if let image = Self.cachedSnapshot(for: entry.id, current: window.frame.size) {
                 images[entry.id] = image
@@ -234,8 +237,8 @@ final class WorkspaceSlide {
             }
         }
         guard !misses.isEmpty else { return snapshotsInEntryOrder(images: images, entries: entries) }
-        var displayImage = overlayOpen ? nil : display
-        if displayImage == nil, !overlayOpen, let monitor { displayImage = try? await captureDisplay(monitor) }
+        var displayImage = display
+        if displayImage == nil, let monitor { displayImage = try? await captureDisplay(monitor) }
         if let monitor, let displayImage {
             let cropped = Self.captureFromDisplay(misses, monitor: monitor, image: displayImage)
             let croppedIDs = Set(cropped.map { $0.0.id })

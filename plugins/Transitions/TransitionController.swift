@@ -139,13 +139,11 @@ final class TransitionController: TransitionExtension {
         reveal: @escaping () -> Void,
         settled: @escaping () -> Void
     ) -> Bool {
-        // An overlay over the display is in the display's capture, and in the crops the
-        // snapshots of the leaving windows come from. The overview asks for a switch while its
-        // overlay stands and leaves once the cover shows, so that cover is made without the
-        // display: from the cache, the windows and the desktop picture.
+        // The overview asks for a switch while its overlay stands and leaves once the cover
+        // shows. The display's capture leaves this process's windows out, the overlay among
+        // them, so the cover is made as on any switch.
         proxy.animate(
             monitor: monitor, viewport: viewport, entries: entries, duration: animator.duration,
-            overlayOpen: host.windowDecorations.snapshot.overlayOpen,
             applyRealFrames: reveal, completion: settled
         )
     }

@@ -89,13 +89,8 @@ extension Engine {
             monitor: monitor.id,
             layoutGeneration: layoutGeneration,
             frameEvidence: frameEvidenceVersion,
-            workspaceRouting: {
-                var fold = 0
-                for monitor in store.monitors {
-                    fold = fold * 1_024 + store.activeWorkspaceIndex(for: monitor.id) + 1
-                }
-                return fold
-            }(),
+            workspaceRouting: EngineFocusSupport.workspaceRouting(
+                indices: store.monitors.map { store.activeWorkspaceIndex(for: $0.id) }),
             region: region.regionFocusKey
         )
         if followMouseProbe?.point == point, followMouseProbe?.key == key { return nil }
@@ -163,6 +158,16 @@ extension Engine {
             var frameEvidence: UInt
             var workspaceRouting: Int
             var region: AnyHashable
+        }
+
+        /// Every display's active workspace folded into one number, a thousand and twenty-four
+        /// per display. The fold wraps: a seventh display overflowed the checked product.
+        package static func workspaceRouting(indices: [Int]) -> Int {
+            var fold = 0
+            for index in indices {
+                fold = fold * 1_024 + index + 1
+            }
+            return fold
         }
 
         static func hoverNeedsFocus(

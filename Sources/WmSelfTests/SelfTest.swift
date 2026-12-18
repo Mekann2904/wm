@@ -234,6 +234,7 @@ public struct SelfTest {
         test.overviewFloatingDropFollowsThePannedPage()
         test.overviewCommitSelectionSwitchesWorkspace()
         test.followMouseTargetsSurviveAcrossMonitors()
+        test.workspaceRoutingFoldsEveryDisplayWithoutATrap()
         test.overviewCardsAndEmptyWorkspaceLifecycle()
         test.panKeepsWindowSizeAcrossSlots()
         test.outerGapInsetsTiling()

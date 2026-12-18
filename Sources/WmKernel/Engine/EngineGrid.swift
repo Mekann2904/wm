@@ -208,11 +208,10 @@ extension Engine {
         if !newcomers.isEmpty, let shown = restored.focused,
             let column = restored.columns.firstIndex(where: { $0.contains(shown) }),
             let page = Model.pageForColumn(restored, policy: policy, column: column, direction: 1),
-            let target = selectPage(page, workspace: workspace, monitor: monitor)
+            let selected = selectPage(page, workspace: workspace, monitor: monitor)
         {
-            let geometry = layoutGeometry(workspace.state, monitor: monitor)
             workspace.state.viewport = Model.clampViewport(
-                target, geometry.contentWidth, tilingArea(for: monitor).width)
+                selected.anchor, selected.contentWidth, tilingArea(for: monitor).width)
         }
         if !newcomers.isEmpty, let shown = restored.focused, focusedWindowID != shown {
             _ = requestFocus(shown)

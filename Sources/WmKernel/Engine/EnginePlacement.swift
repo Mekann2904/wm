@@ -212,12 +212,9 @@ extension Engine {
                 column: position.column,
                 direction: opensThePage ? -1 : 1
             )
-            if let pageTarget = selectPage(page, workspace: workspace, monitor: monitor) {
+            if let selected = selectPage(page, workspace: workspace, monitor: monitor) {
                 workspace.state.viewport = Model.clampViewport(
-                    pageTarget,
-                    geometry.contentWidth,
-                    tilingArea(for: monitor).width
-                )
+                    selected.anchor, selected.contentWidth, tilingArea(for: monitor).width)
             }
         }
         relayout(

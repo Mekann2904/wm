@@ -385,6 +385,12 @@ final class OverviewCoordinator: OverviewPresenting {
         for panel in panels.values {
             panel.contentView?.needsDisplay = true
             panel.contentView?.displayIfNeeded()
+        }
+        // The alpha raise fades in whatever the backing holds. A layer-backed view's drawing lands
+        // at the next CoreAnimation commit, so the commit is forced first: the first frame of the
+        // fade holds the cards, not the backing's earlier content.
+        CATransaction.flush()
+        for panel in panels.values {
             panel.alphaValue = 1
             panel.ignoresMouseEvents = false
         }

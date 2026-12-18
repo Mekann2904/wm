@@ -150,24 +150,11 @@ extension Engine {
         let incomingOffset = offsets.incoming
         let outgoingOffset = offsets.outgoing
 
-        // The cover stacks its pictures in this order: tiles, then the floats over them, the
-        // arriving ones over the leaving ones. Each group is ordered by window, since a switch
-        // that stacked the same windows differently each time flickered.
+        // The cover stacks its pictures in this order, and the last picture is the front one:
+        // the leaving tiles, the arriving tiles over them, the leaving floats and the arriving
+        // floats over them. Each group is ordered by window, since a switch that stacked the same
+        // windows differently each time flickered.
         var entries: [TransitionEntry] = []
-        for (id, box) in incoming.sorted(by: { $0.key < $1.key }) {
-            guard let record = catalog.records[id] else { continue }
-            let staged = lastApplied[id] ?? record.frame
-            entries.append(
-                TransitionEntry(
-                    id: id,
-                    from: Box(
-                        x: box.x, y: box.y + incomingOffset,
-                        width: staged.width, height: staged.height
-                    ),
-                    to: box
-                )
-            )
-        }
         for (id, box) in outgoing.sorted(by: { $0.key < $1.key }) {
             guard let record = catalog.records[id] else { continue }
             let from = lastApplied[id] ?? record.frame
@@ -182,7 +169,20 @@ extension Engine {
                 )
             )
         }
-
+        for (id, box) in incoming.sorted(by: { $0.key < $1.key }) {
+            guard let record = catalog.records[id] else { continue }
+            let staged = lastApplied[id] ?? record.frame
+            entries.append(
+                TransitionEntry(
+                    id: id,
+                    from: Box(
+                        x: box.x, y: box.y + incomingOffset,
+                        width: staged.width, height: staged.height
+                    ),
+                    to: box
+                )
+            )
+        }
         for (id, _) in outgoingWorkspace.floating.sorted(by: { $0.key < $1.key }) {
             guard let record = catalog.records[id] else { continue }
             let from = lastApplied[id] ?? record.frame

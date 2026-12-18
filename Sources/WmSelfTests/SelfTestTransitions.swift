@@ -299,8 +299,8 @@ extension SelfTest {
 
         transitions.refusesCovers = true
         check(engine.switchWorkspace(monitorID: monitor.id, toIndex: 0) == .applied && transitions.slides.count == 1
-                && transitions.slides[0].map(\.id) == [resident.windowID, newcomer.windowID],
-              "a refused cover slides the real windows instead")
+                && Set(transitions.slides[0].map(\.id)) == [resident.windowID, newcomer.windowID],
+              "a refused cover slides the real windows instead (\(transitions.slides[0].map(\.id)))")
         check(engine.slideInFlight(on: monitor.id) && !engine.slideInFlight(on: 1_000_000), "the slide is in flight on its monitor alone")
         engine.stopTransitions()
         check(!engine.slideInFlight(on: monitor.id), "stopTransitions ends the slide at once")

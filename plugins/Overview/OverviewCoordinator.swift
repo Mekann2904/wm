@@ -64,7 +64,17 @@ final class OverviewCoordinator: OverviewPresenting {
     }
 
     private var duration: Double { config.animationDurationMs / 1000.0 }
-    private var easing: BezierCurve { config.bezier }
+    /// The transition reads the curve every frame; the configuration is read and the curve baked
+    /// once per configuration. (Dec 18: every frame of a transition read the configuration and
+    /// baked 255 points.)
+    private var easingCache: (config: Config, curve: BezierCurve)?
+    private var easing: BezierCurve {
+        let current = config
+        if let easingCache, easingCache.config == current { return easingCache.curve }
+        let curve = current.bezier
+        easingCache = (current, curve)
+        return curve
+    }
     var maximumScale: Double { config.overviewMaximumScale }
 
     public init(source: any OverviewSource, host: any PluginHost, readConfig: @escaping () -> Config) {

@@ -627,6 +627,9 @@ extension SelfTest {
         let curve = BezierCurve.default()
         check(near(curve.value(0), 0), "bezier starts at 0")
         check(near(curve.value(1), 1), "bezier ends at 1")
+        let firstStep = curve.value(0.000_000_001)
+        check(firstStep >= 0 && firstStep < 0.001,
+              "the curve leaves 0 from 0: a step into it is a step up, not a jump (got \(firstStep))")
         check(curve.value(0.5) > 0.5, "default ease-out curve accelerates early")
 
         var previous = 0.0

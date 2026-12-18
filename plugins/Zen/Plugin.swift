@@ -110,12 +110,11 @@ final class ZenPins: LayoutOverride {
     private func entry(for workspace: Workspace, monitor: MonitorInfo) -> Entry? {
         let key = ObjectIdentifier(workspace)
         if let entry = entries[key] {
-            guard entry.workspace === workspace else {
-                entries[key] = nil
-                restored.append(entry.record)
-                return nil
-            }
-            return entry
+            if entry.workspace === workspace { return entry }
+            // The workspace the key was held for is gone and another sits at its address: its
+            // record returns to the restored ones, and this workspace reads its own.
+            entries[key] = nil
+            restored.append(entry.record)
         }
         let display = monitor.displayIdentity
         let space = host?.spaceID(for: monitor.id)

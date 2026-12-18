@@ -111,6 +111,9 @@ extension SelfTest {
         )
         let inside = Box(x: 100, y: 100, width: 400, height: 300)
         check(inside.hangingInside(display, strip: 24) == inside, "a frame inside the display is not moved")
+        let flush = Box(x: 0, y: 0, width: 10, height: 10)
+        check(flush.hangingInside(display, strip: 24) == flush,
+              "a window narrower than the strip, whole on the display at its edge, is not moved (got \(flush.hangingInside(display, strip: 24)))")
         let sliver = Box(x: -1000, y: -1000, width: 10, height: 10).hangingInside(display, strip: 24)
         check(
             sliver == Box(x: 14, y: 14, width: 10, height: 10),

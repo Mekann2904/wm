@@ -310,7 +310,10 @@ final class Animator {
         let now = self.now()
         guard Animator.tickAllowed(now: now, lastTickAt: lastTickAt) else { return }
         lastTickAt = now
-        for (monitor, animation) in Array(current) {
+        // The dictionary is read in place: the animations that end are removed after the pass,
+        // so a tick copies nothing. Each entry's written frame is asked once a tick. (Dec 18)
+        var ended: [(MonitorId, Animation)] = []
+        for (monitor, animation) in current {
             guard current[monitor] === animation else { continue }
             switch animation.timing {
             case .curve:
@@ -319,18 +322,18 @@ final class Animator {
                 var surviving: [Entry] = []
                 for var entry in animation.entries {
                     let camera = Interpolation.box(entry.from, entry.glideTo, eased)
-                    if progress >= 1 || entry.written?(camera) == nil && entry.written != nil {
+                    let written = entry.written?(camera)
+                    if progress >= 1 || written == nil && entry.written != nil {
                         _ = apply(entry, entry.to, animation.monitor)
                         continue
                     }
-                    if advance(&entry, to: entry.written?(camera) ?? camera, on: animation.monitor) {
+                    if advance(&entry, to: written ?? camera, on: animation.monitor) {
                         surviving.append(entry)
                     }
                 }
                 animation.entries = surviving
-                if progress >= 1, current[monitor] === animation {
-                    current[monitor] = nil
-                    scheduleCompletion(animation)
+                if progress >= 1 {
+                    ended.append((monitor, animation))
                 }
             case .spring:
                 let elapsed = now - animation.startedAt
@@ -343,20 +346,24 @@ final class Animator {
                         continue
                     }
                     let camera = Interpolation.box(entry.from, entry.glideTo, progress)
-                    if entry.written?(camera) == nil && entry.written != nil {
+                    let written = entry.written?(camera)
+                    if written == nil && entry.written != nil {
                         _ = apply(entry, entry.to, animation.monitor)
                         continue
                     }
-                    if advance(&entry, to: entry.written?(camera) ?? camera, on: animation.monitor) {
+                    if advance(&entry, to: written ?? camera, on: animation.monitor) {
                         surviving.append(entry)
                     }
                 }
                 animation.entries = surviving
-                if surviving.isEmpty, current[monitor] === animation {
-                    current[monitor] = nil
-                    scheduleCompletion(animation)
+                if surviving.isEmpty {
+                    ended.append((monitor, animation))
                 }
             }
+        }
+        for (monitor, animation) in ended where current[monitor] === animation {
+            current[monitor] = nil
+            scheduleCompletion(animation)
         }
         if current.isEmpty, running {
             running = false

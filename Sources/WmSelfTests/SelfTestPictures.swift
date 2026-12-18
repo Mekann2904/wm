@@ -132,7 +132,6 @@ extension SelfTest {
         Self.scriptedPlatform(of: engine).runningApplication = { _ in true }
         let controller = engine.focusController
         controller.hopQueue.suspend()
-        defer { controller.hopQueue.resume() }
         _ = engine.requestFocus(second.windowID)
         let queued = Self.scriptedWriter(of: engine).focuses.count
         engine.setOverview(open: true, monitorID: monitor.id)

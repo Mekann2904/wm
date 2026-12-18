@@ -237,7 +237,13 @@ extension Engine {
         let wasPresenting = overviewOpenMonitorID != nil
         overviewOpenMonitorID = open ? (monitorID ?? store.monitors.first?.id) : nil
         if open {
-            if !wasPresenting { refusedPictures.removeAll() }
+            if !wasPresenting {
+                refusedPictures.removeAll()
+                // The overlay is invisible until its content is ready. A focus the pointer queued on
+                // its way to the edge zone would raise a window under it; the open is the user's
+                // newer interaction, and it retires the older ask and its intent.
+                focusArbiter.noteUserInteraction()
+            }
             let demand = pictureDemand()
             askPictures(demand, slots: captureSlots(), stage: .open(seeds: pictureSeeds(for: demand.wanted)))
         } else {

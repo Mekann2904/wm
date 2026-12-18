@@ -320,8 +320,8 @@ extension Engine {
         }
         // The slide's snapshots are keyed by size: a window resized here has none until its
         // workspace's neighbours warm again, and the switch to it would capture the window itself.
-        if !resized.isEmpty, transitionsAnimate, let transitions = transitionExtension {
-            transitions.prewarmSnapshots(of: resized)
-        }
+        // The warm waits for the resize to be written; a capture of the queued resize reads the
+        // window at its old size.
+        if transitionsAnimate { snapshotWarms.formUnion(resized) }
     }
 }

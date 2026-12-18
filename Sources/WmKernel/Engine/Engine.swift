@@ -88,6 +88,10 @@ package final class Engine {
 
     package var gaveUpWrites: Set<WindowId> = []
 
+    /// The windows a park resized whose slide snapshot is due once their resize is written: a
+    /// capture before that reads the window at its old size.
+    package var snapshotWarms: Set<WindowId> = []
+
     package var nativeFullscreenProbes: Set<WindowId> = []
     package var nativeFullscreenBlindPids: Set<pid_t> = []
 
@@ -309,12 +313,18 @@ package final class Engine {
         applier.onWriteResults = { [weak self] succeeded, failed in
             guard let self else { return }
             defer { self.commit(at: .event) }
+            var warmed: [WindowId] = []
             for record in succeeded where self.catalog.records[record.windowID] === record {
                 record.writeFailures = 0
                 self.gaveUpWrites.remove(record.windowID)
+                if self.snapshotWarms.remove(record.windowID) != nil { warmed.append(record.windowID) }
             }
             let identified = failed.filter { self.catalog.records[$0.windowID] === $0 }
             self.gaveUpWrites.formUnion(identified.map(\.windowID))
+            self.snapshotWarms.subtract(identified.map(\.windowID))
+            if !warmed.isEmpty, self.transitionsAnimate, let transitions = self.transitionExtension {
+                transitions.prewarmSnapshots(of: warmed)
+            }
             guard failed.isEmpty || !self.platform.sessionIsBlind else { return }
             if !failed.isEmpty { repairAttentionRequired = true }
             for record in identified {
@@ -698,6 +708,7 @@ package final class Engine {
         let pid = catalog.records[id]?.pid
         catalog.forget(id)
         gaveUpWrites.remove(id)
+        snapshotWarms.remove(id)
         ports.watch.forget(window: id)
         lastApplied[id] = nil
         if let pid, !catalog.records.values.contains(where: { $0.pid == pid }) {

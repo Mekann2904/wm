@@ -56,10 +56,6 @@ package final class StateWriter {
 }
 
 extension Engine {
-    private func pinnedMember(_ window: WindowId?, of workspace: Workspace) -> WindowId? {
-        window.flatMap { pinned in workspace.state.columns.contains { $0.contains(pinned) } ? pinned : nil }
-    }
-
     private func workspaceSnapshot(
         _ workspace: Workspace,
         state: WorkspaceState,

@@ -465,20 +465,6 @@ final class OverviewCoordinator: OverviewPresenting {
         close()
     }
 
-    private func animate(to target: Double) {
-        if duration <= 0 {
-            progress = target
-            transitionStart = nil
-            stopDisplayLink()
-            finishTransition()
-            return
-        }
-        transitionFrom = progress
-        transitionTo = target
-        transitionStart = CFAbsoluteTimeGetCurrent()
-        startDisplayLink()
-    }
-
     private func startDisplayLink() {
         guard displayLink == nil else { return }
         let ticker = makeTicker()

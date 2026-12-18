@@ -114,17 +114,11 @@ package final class BarController {
         let shown = candidates.filter {
             MonitorInfo.showsBar(isBuiltIn: $0.isBuiltIn, anyBuiltInPresent: anyBuiltIn)
         }
-        let topInsets = shown.map { Double($0.screen.safeAreaInsets.top) }
-        let deepest = topInsets.max() ?? 0
         for (index, candidate) in shown.enumerated() {
             let screen = candidate.screen
             let barFrame = BarGeometry.barFrame(screenFrame: screen.frame)
             let panel = Self.makeBarPanel(initialFrame: barFrame)
             let view = BarPanelView(frame: NSRect(origin: .zero, size: barFrame.size))
-            view.notchDepth = BarGeometry.isNotchedScreen(
-                topInset: index < topInsets.count ? topInsets[index] : 0,
-                deepestScreenTopInset: deepest
-            ) ? (topInsets[index]) : 0
             view.notchLeftEdge = screen.auxiliaryTopLeftArea
                 .map { Double($0.maxX - screen.frame.minX) }
             wirePanelView(view, slotIndex: index)
@@ -451,10 +445,6 @@ package struct BarWatch: Equatable {
 package final class BarPanelView: NSView {
     private(set) var leadingItems: [any BarItem] = []
     private(set) var centerItem: (any BarItem)?
-
-    var notchDepth: Double = 0 {
-        didSet { needsDisplay = true }
-    }
 
     var notchLeftEdge: Double? {
         didSet {

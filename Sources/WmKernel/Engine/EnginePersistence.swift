@@ -650,7 +650,7 @@ extension Engine {
         let live = region.shutdownRestore(on: monitor).map { restore in
             RegionRestoration.Display(
                 frame: restore.frame, windows: restore.windows,
-                archived: spaceContexts.values.flatMap { region.archivedWindows(in: $0.region) })
+                archived: archivedRegionWindows(on: monitor))
         }
         if let restore = regionRestoration?.displays[monitor.id] ?? live {
             for id in restore.windows {

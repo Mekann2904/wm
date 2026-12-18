@@ -442,11 +442,20 @@ package final class Engine {
         regionRestoration = restoredRegion()
     }
 
+    /// The windows the owner of the region archived with the Space contexts of `monitor`'s display
+    /// (Dec 18): the contexts of another display keep the windows of that display.
+    func archivedRegionWindows(on monitor: MonitorInfo) -> [WindowId] {
+        spaceContexts
+            .filter { $0.key.display == monitor.display }
+            .values
+            .flatMap { region.archivedWindows(in: $0.region) }
+    }
+
     private func restoredRegion() -> RegionRestoration {
         var displays: [MonitorId: RegionRestoration.Display] = [:]
         for monitor in store.monitors {
             guard let restore = region.shutdownRestore(on: monitor) else { continue }
-            let archived = spaceContexts.values.flatMap { region.archivedWindows(in: $0.region) }
+            let archived = archivedRegionWindows(on: monitor)
             displays[monitor.id] = RegionRestoration.Display(
                 frame: restore.frame, windows: restore.windows, archived: archived)
         }

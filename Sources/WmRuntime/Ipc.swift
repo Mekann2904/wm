@@ -190,6 +190,14 @@ extension Ipc {
     }
 
     public static func send(_ request: Request, timeout: Double = 2.0) throws -> Response {
+        // A timeval of zero is no timeout at all (Dec 18): a caller that names one refuses it by
+        // name instead of waiting on a socket that does not answer.
+        guard timeout > 0, timeout.isFinite else {
+            throw NSError(
+                domain: "ipc", code: 5,
+                userInfo: [NSLocalizedDescriptionKey: "the timeout must be above zero seconds (got \(timeout))"]
+            )
+        }
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else {
             throw NSError(domain: "ipc", code: 1, userInfo: [NSLocalizedDescriptionKey: "socket() failed"])
@@ -228,10 +236,10 @@ extension Ipc {
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeoutTimeval, socklen_t(MemoryLayout<timeval>.size))
         setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeoutTimeval, socklen_t(MemoryLayout<timeval>.size))
 
-        var payload = Data()
-        if let data = try? JSONEncoder().encode(request) {
-            payload = data
+        guard let data = try? JSONEncoder().encode(request) else {
+            throw NSError(domain: "ipc", code: 6, userInfo: [NSLocalizedDescriptionKey: "could not encode the request"])
         }
+        var payload = data
         payload.append(UInt8(ascii: "\n"))
         guard writeAll(payload, to: fd) else {
             throw NSError(domain: "ipc", code: 4, userInfo: [NSLocalizedDescriptionKey: "could not send request to daemon"])

@@ -41,10 +41,12 @@ extension SpaceSight {
     private static let snapshotMemoTTL: CFTimeInterval = 0.05
     private static var snapshotMemoLock = NSLock()
     private static var snapshotMemo: (at: CFTimeInterval, key: String, value: Snapshot?)?
+    private static var snapshotMemoGeneration = 0
 
     package static func invalidateSnapshotMemo() {
         snapshotMemoLock.lock()
         snapshotMemo = nil
+        snapshotMemoGeneration &+= 1
         snapshotMemoLock.unlock()
     }
 
@@ -86,10 +88,15 @@ extension SpaceSight {
             snapshotMemoLock.unlock()
             return value
         }
+        let generation = snapshotMemoGeneration
         snapshotMemoLock.unlock()
         let value = copySnapshot(monitors)
         snapshotMemoLock.lock()
-        snapshotMemo = (CFAbsoluteTimeGetCurrent(), key, value)
+        // A copy that began before an invalidation began before the Space changed (Dec 18): kept
+        // under a fresh time, it would answer the Space that left for the 50 ms of the memo.
+        if snapshotMemoGeneration == generation {
+            snapshotMemo = (CFAbsoluteTimeGetCurrent(), key, value)
+        }
         snapshotMemoLock.unlock()
         return value
     }

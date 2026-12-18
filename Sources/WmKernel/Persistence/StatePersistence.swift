@@ -207,11 +207,9 @@ package enum StatePersistence {
 
             for workspace in monitor.workspaces {
                 let shape = Model.layoutShape(workspace.state)
-                guard
-                    shape.allSatisfy({
-                        $0.invariant == .windowIdZero || $0.invariant == .groupIdZero
-                    })
-                else { return "workspace \(workspace.id) has an empty column or a zero id" }
+                guard shape.isEmpty else {
+                    return "workspace \(workspace.id) has an empty column or a zero id"
+                }
                 let columns = workspace.state.columns
                 let tiled = columns.flatMap { $0 }
                 for id in tiled where !windowIDs.insert(id).inserted {
@@ -224,11 +222,7 @@ package enum StatePersistence {
                     guard columns.isEmpty else {
                         return "workspace \(workspace.id) has a column while its grid is off"
                     }
-                    guard
-                        Model.layoutShape(kept).allSatisfy({
-                            $0.invariant == .windowIdZero || $0.invariant == .groupIdZero
-                        })
-                    else {
+                    guard Model.layoutShape(kept).isEmpty else {
                         return "workspace \(workspace.id) keeps an empty column or a zero id"
                     }
                     let floated = Set(workspace.floating.map(\.id))

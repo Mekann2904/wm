@@ -114,7 +114,12 @@ extension Engine {
                 return
             }
             guard confirmed.displays == snapshot.displays,
-                confirmed.separateSpaces == snapshot.separateSpaces else { return }
+                confirmed.separateSpaces == snapshot.separateSpaces else {
+                // The topology moved on: read it again under the same rule rather than leave the
+                // suspended display to the next notice or command.
+                self.observeSpaceTopology()
+                return
+            }
             self.commitSpaceSnapshot(confirmed)
         }
         RunLoop.main.add(spaceChangeConfirmTimer!, forMode: .common)

@@ -2495,6 +2495,46 @@ extension SelfTest {
         )
     }
 
+    /// A drop out of a workspace that is not shown leaves the windows behind in another layout:
+    /// a column of one where there were two. That layout is laid out where the workspace is,
+    /// parked, or the switch to it writes the resize under the slide.
+    mutating func aDropOutOfAnInactiveWorkspaceParksTheWindowsThatStay() {
+        let monitor = Self.isolatedDisplay(901, x: 100_000)
+        for asFloat in [false, true] {
+            let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+            engine.activeSpaceID = 7
+            engine.spaceOfDisplay = [monitor.id: 7]
+            let moved = Self.isolatedRecord(994_021, on: monitor, space: 7)
+            let staying = Self.isolatedRecord(994_022, on: monitor, space: 7)
+            let host = Self.isolatedRecord(994_023, on: monitor, space: 7)
+            for record in [moved, staying, host] {
+                record.offScreen = false
+                engine.catalog.register(record)
+            }
+            let shown = engine.store.activeWorkspace(for: monitor.id)!
+            shown.state = WorkspaceState(columns: [[host.windowID]], focused: host.windowID)
+            let hidden = engine.store.ensureWorkspace(id: 2, for: monitor.id)!
+            hidden.state = WorkspaceState(columns: [[moved.windowID], [staying.windowID]], focused: moved.windowID)
+            engine.relayout(monitor: monitor, animated: false)
+            let hiddenIndex = engine.store.index(ofWorkspace: hidden.id, for: monitor.id) ?? -1
+            engine.park(monitorID: monitor.id, workspaceIndex: hiddenIndex)
+            let area = engine.tilingArea(for: monitor)
+            guard let half = engine.lastApplied[moved.windowID]?.width else {
+                check(false, "the fixture parks the two columns")
+                continue
+            }
+            check(half > 0 && half < area.width, "fixture: two columns park at less than the area (\(half))")
+            if asFloat { moved.tilingMode = .userFloating }
+            check(engine.overviewDrop(id: moved.windowID, into: Self.workspaceAddress(engine, monitor.id, 0),
+                                      contentPoint: Point(x: 100, y: 100)),
+                  "the drop onto the shown workspace lands (as a float: \(asFloat))")
+            let rest = engine.lastApplied[staying.windowID] ?? Box()
+            check(near(rest.width, area.width) && Parker().isParked(rest, monitors: [monitor]),
+                  "the window left behind takes the size of the layout it keeps, parked (as a float: \(asFloat); got \(rest.width)x\(rest.height), layout \(area.width)x\(area.height))")
+            engine.focusController.cancelPendingFocus()
+        }
+    }
+
     /// A topology that waits for its confirmation holds a timer and a suspended display. The
     /// timer's fire commits a snapshot, writes frames and relayouts, none of which a shut-down
     /// engine may do to windows it just restored.

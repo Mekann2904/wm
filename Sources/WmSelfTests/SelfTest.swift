@@ -375,6 +375,7 @@ public struct SelfTest {
         test.dropTargetRules()
         test.parkUsesEngineWrittenSizeNotScanStaleRecord()
         test.parkingAnInactiveWorkspaceResizesToItsLayout()
+        test.aDropOutOfAnInactiveWorkspaceParksTheWindowsThatStay()
         test.shutdownRestoresAParkedFloatToItsSavedFrame()
         test.shutdownEndsTheSpaceChangeConfirmation()
         test.shutdownUnparksTheWindowsOfOtherSpaces()

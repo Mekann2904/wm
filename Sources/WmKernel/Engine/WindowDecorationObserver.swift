@@ -88,13 +88,12 @@ extension Engine {
     package func decorationFacts(for id: WindowId?) -> WindowDecorationFacts {
         let record = id.flatMap { catalog.records[$0] }
         let location = id.flatMap { assignment(of: $0) }
-        let monitor = record.flatMap { record in
-            location.flatMap { store.monitor(with: $0.monitor) } ?? spaceMonitor(for: record)
-        }
-        let slide = monitor.map { slideInFlight(on: $0.id) } ?? false
+        // The placement names the display; only a window without one is asked where it shows.
+        let monitor = location?.monitor ?? record.flatMap { spaceMonitor(for: $0)?.id }
+        let slide = monitor.map { slideInFlight(on: $0) } ?? false
         return WindowDecorationFacts(
             isManaged: record != nil,
-            overviewOpen: monitor.map { overviewOpen(on: $0.id) } ?? (overlay?.isOpen ?? false),
+            overviewOpen: monitor.map { overviewOpen(on: $0) } ?? (overlay?.isOpen ?? false),
             solitary: location.flatMap { layoutPin(monitor: $0.monitor, workspaceIndex: $0.index) }
                 .map { $0.window == id && $0.solitary } ?? false,
             focusedIsForeign: id.map { isForeignFocus($0) } ?? false,

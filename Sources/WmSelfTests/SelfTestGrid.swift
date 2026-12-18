@@ -116,8 +116,8 @@ extension SelfTest {
               "a window narrower than the strip, whole on the display at its edge, is not moved (got \(flush.hangingInside(display, strip: 24)))")
         let sliver = Box(x: -1000, y: -1000, width: 10, height: 10).hangingInside(display, strip: 24)
         check(
-            sliver == Box(x: 14, y: 14, width: 10, height: 10),
-            "a window narrower than the strip stays on the display whole"
+            sliver == Box(x: 0, y: 0, width: 10, height: 10),
+            "a window narrower than the strip stays on the display whole, up to its edge"
         )
     }
 

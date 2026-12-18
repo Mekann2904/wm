@@ -16,6 +16,8 @@ final class CalendarItem: NSView, BarItem {
     private let timeZone: TimeZone
     // True while the view shows today's month, which each tick may move; the arrows end it.
     private var followsToday = true
+    /// Redraws the second tick asked for.
+    private(set) var refreshRedraws = 0
 
     init(timeZone: TimeZone = .current) {
         month = Self.currentMonth(timeZone: timeZone)

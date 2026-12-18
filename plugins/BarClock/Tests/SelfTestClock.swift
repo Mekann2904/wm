@@ -151,6 +151,19 @@ private func calendarItemRules(_ test: inout SelfTest) {
         rolling.month == chosen,
         "a month chosen with the arrows stays chosen across refreshes (got \(rolling.month), kept \(chosen))"
     )
+    // The calendar's finest reading is a minute: a second inside the same minute redraws it
+    // nothing. (Dec 18: every tick redrew the calendar, three formatters made per draw.)
+    let redrawsBefore = rolling.refreshRedraws
+    rolling.refresh(now: newYear.addingTimeInterval(40 * 86_400 + 1))
+    let sameMinute = rolling.refreshRedraws - redrawsBefore
+    rolling.refresh(now: newYear.addingTimeInterval(40 * 86_400 + 59))
+    let sameMinuteStill = rolling.refreshRedraws - redrawsBefore
+    rolling.refresh(now: newYear.addingTimeInterval(40 * 86_400 + 60))
+    let nextMinute = rolling.refreshRedraws - redrawsBefore
+    test.check(
+        sameMinute == 0 && sameMinuteStill == 0 && nextMinute == 1,
+        "a calendar redraws on a new minute, not on every second (redraws \(sameMinute), \(sameMinuteStill), \(nextMinute))"
+    )
     test.check(
         CalendarItem().popupTitle == PopupTitle(symbol: "calendar.badge.clock", label: "Calendar"),
         "the calendar body titles the popup Calendar"

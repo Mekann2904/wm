@@ -161,11 +161,11 @@ extension Engine {
         }
 
         /// Every display's active workspace folded into one number, a thousand and twenty-four
-        /// per display. The fold wraps: a seventh display overflowed the checked product.
+        /// per display. The fold wraps: with checked arithmetic a seventh display trapped.
         package static func workspaceRouting(indices: [Int]) -> Int {
             var fold = 0
             for index in indices {
-                fold = fold * 1_024 + index + 1
+                fold = fold &* 1_024 &+ index &+ 1
             }
             return fold
         }

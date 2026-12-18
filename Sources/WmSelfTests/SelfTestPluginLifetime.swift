@@ -83,6 +83,7 @@ extension SelfTest {
         pluginClaimWindow()
         pluginClaimFromACallback()
         pluginResignReleasesEveryRegistration()
+        resignHoldsNothingOfThePlugin()
         pluginObservationIsOnePerPlugin()
         daemonStopsPluginsBeforeTheRestore()
     }
@@ -263,6 +264,39 @@ extension SelfTest {
     }
 
     /// A plugin has one drop observation: a second `start` replaces the first body instead of
+    /// `resign()` keeps nothing of the plugin. The host held the extensions it had claimed
+    /// after it released them, and a controller that holds its host closes a cycle through them:
+    /// the plugin's objects lived as long as the daemon. (Dec 18.)
+    mutating func resignHoldsNothingOfThePlugin() {
+        let monitor = Self.isolatedDisplay(943, x: 112_000)
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        engine.transitionExtension = nil
+        weak var claimant: LifetimeClaimant?
+        weak var transitions: ScriptedTransitions?
+        weak var pins: StaticLayoutPins?
+        let host = PluginHostHandle(engine: engine, owner: "lifecycle")
+        do {
+            let plugin = LifetimeClaimant()
+            let controller = ScriptedTransitions()
+            let layoutPins = StaticLayoutPins()
+            _ = engine.serving("lifecycle") {
+                _ = host.claim(layoutExtension: plugin)
+                _ = host.claim(inputExtension: plugin)
+                _ = host.claim(overview: plugin)
+                _ = host.claim(transitionExtension: controller)
+                _ = host.add(layoutOverride: layoutPins)
+            }
+            claimant = plugin
+            transitions = controller
+            pins = layoutPins
+        }
+        check(claimant != nil && transitions != nil && pins != nil,
+              "fixture: the plugin's objects live while it is registered")
+        host.resign()
+        check(claimant == nil && transitions == nil && pins == nil,
+              "resign keeps nothing of the plugin (claimant \(claimant != nil), transitions \(transitions != nil), pins \(pins != nil))")
+    }
+
     /// doubling it, `end()` stops the reports, and `resign()` ends the last one.
     mutating func pluginObservationIsOnePerPlugin() {
         let engine = Self.isolatedEngine(config: Config(), monitors: [])

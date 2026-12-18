@@ -139,6 +139,16 @@ public final class OverviewKernelFixture {
         SelfTest.scriptedPictures(of: engine).frameArrives(id, SelfTest.plainImage(width: 40, height: 30))
     }
 
+    /// Starts counting the asks for `id`'s picture, and answers the count since the start.
+    public func resetPictureAsks(_ id: WindowId) {
+        let picture = SelfTest.scriptedPictures(of: engine).picture(id) as? ScriptedPicture
+        picture?.resetAsks()
+    }
+
+    public func pictureAsks(_ id: WindowId) -> Int {
+        (SelfTest.scriptedPictures(of: engine).picture(id) as? ScriptedPicture)?.asks ?? 0
+    }
+
     /// The transition port holds a snapshot of `window` at the size the window has: the kernel
     /// hands it to the overview as the card's seed.
     public func holdSnapshot(of window: WindowId) {

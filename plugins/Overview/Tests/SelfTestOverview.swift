@@ -30,6 +30,7 @@ extension Feature: PluginSelfTests {
         { test in presentedMonitorRules(&test) },
         { test in presentingDisplayRules(&test) },
         { test in dragEndsAtCloseRules(&test) },
+        { test in cardDrawRules(&test) },
     ]
 
     public static let benches: [PluginBench] = [
@@ -759,6 +760,45 @@ private func presentingDisplayRules(_ test: inout SelfTest) {
 /// A close during a drag ends the drag. (Dec 18: the view kept the window it pressed and the
 /// gesture, so the release after the close, still within the click threshold, selected the
 /// window and committed it: the kernel switched to it after the overview had gone.)
+/// A card takes its picture under one lock: the draw asks `withImage` alone, where it asked
+/// `image` first and `withImage` after, at every card on every frame of the overview.
+private func cardDrawRules(_ test: inout SelfTest) {
+    let kernel = OverviewKernelFixture()
+    let a = kernel.monitor
+    kernel.publishLayouts()
+    kernel.captureFrameArrives(999_601)
+    guard let (feature, c) = overviewOn(kernel, &test) else { return }
+    c.open()
+    guard let panel = c.panels[a.id], let view = panel.contentView else {
+        test.check(false, "fixture: the overview has a panel on the display and a picture for the tile")
+        c.close()
+        withExtendedLifetime(feature) {}
+        return
+    }
+    defer { c.close() }
+    withExtendedLifetime(feature) {}
+    view.frame = NSRect(x: 0, y: 0, width: 1000, height: 800)
+    let side = 1000 * 800 * 4
+    let pixels = UnsafeMutablePointer<UInt8>.allocate(capacity: side)
+    pixels.initialize(repeating: 0, count: side)
+    defer { pixels.deallocate() }
+    guard let context = CGContext(
+        data: pixels, width: 1000, height: 800, bitsPerComponent: 8, bytesPerRow: 1000 * 4,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+    else {
+        test.check(false, "fixture: a context in the panel's backing format builds")
+        return
+    }
+    kernel.resetPictureAsks(999_601)
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+    view.draw(view.bounds)
+    NSGraphicsContext.restoreGraphicsState()
+    let asks = kernel.pictureAsks(999_601)
+    test.check(asks == 1, "a card takes its picture under one lock (asks \(asks))")
+}
+
 private func dragEndsAtCloseRules(_ test: inout SelfTest) {
     let kernel = OverviewKernelFixture()
     let a = kernel.monitor

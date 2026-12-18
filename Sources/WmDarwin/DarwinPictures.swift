@@ -330,6 +330,11 @@ package final class DarwinPictures: PicturePort {
     private let wallpapers: WallpaperCache
     /// The kernel's last want, as it came.
     private var demand: PictureWant?
+    /// The demand's tables, read with it once: what is wanted and the size of each card's slot and
+    /// window. They were built again at every read, three times in a refresh alone. (Dec 18)
+    private var wanted: Set<WindowId> = []
+    private var slotSizes: [WindowId: PictureSize] = [:]
+    private var nativeSizes: [WindowId: PictureSize] = [:]
     private var isOpen = false
     private(set) var openedAt: CFAbsoluteTime?
     /// Counts the opens from closed. Everything the machine answers for an open carries the count it
@@ -378,26 +383,6 @@ package final class DarwinPictures: PicturePort {
     package func wallpaper(for screen: NSScreen) -> CGImage? {
         guard let request = wallpapers.request(for: screen) else { return nil }
         return wallpapers.image(for: request)
-    }
-
-    private var wanted: Set<WindowId> {
-        Set((demand?.cards ?? [:]).keys)
-    }
-
-    private var slotSizes: [WindowId: PictureSize] {
-        var sizes: [WindowId: PictureSize] = [:]
-        for (id, card) in demand?.cards ?? [:] {
-            if let slot = card.slot { sizes[id] = slot }
-        }
-        return sizes
-    }
-
-    private var nativeSizes: [WindowId: PictureSize] {
-        var sizes: [WindowId: PictureSize] = [:]
-        for (id, card) in demand?.cards ?? [:] {
-            if let native = card.native { sizes[id] = native }
-        }
-        return sizes
     }
 
     /// Enumerating asks replayd for every window on the system and decodes each one; it is only
@@ -483,6 +468,13 @@ package final class DarwinPictures: PicturePort {
 
     package func want(_ want: PictureWant) {
         demand = want
+        wanted = Set(want.cards.keys)
+        slotSizes = [:]
+        nativeSizes = [:]
+        for (id, card) in want.cards {
+            if let slot = card.slot { slotSizes[id] = slot }
+            if let native = card.native { nativeSizes[id] = native }
+        }
         switch want.stage {
         case .open(let seeds):
             if !isOpen {

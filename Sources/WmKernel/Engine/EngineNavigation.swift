@@ -678,6 +678,12 @@ extension Engine {
             }
         }
         relayout(monitor: monitor, animated: transitionsAnimate)
+        // The workspaces not shown take the new column count now, not on the switch that shows them.
+        // The publication may have pruned an empty one, so the active index is read again.
+        let shown = store.activeWorkspaceIndex(for: id)
+        for index in store.workspaces(for: id).indices where index != shown {
+            park(monitorID: id, workspaceIndex: index)
+        }
         return commit(.applied)
     }
 

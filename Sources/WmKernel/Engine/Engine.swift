@@ -846,6 +846,15 @@ package final class Engine {
             }
         }
         relayoutAll(animated: false)
+        if columnsChanged {
+            // The workspaces not shown take the new column count now, not on the switch that shows them.
+            for monitor in store.monitors where visibleColumnsByDisplay[monitor.display] == nil {
+                let shown = store.activeWorkspaceIndex(for: monitor.id)
+                for index in store.workspaces(for: monitor.id).indices where index != shown {
+                    park(monitorID: monitor.id, workspaceIndex: index)
+                }
+            }
+        }
     }
 
     package func workspaceContext(

@@ -183,7 +183,7 @@ extension Engine {
             relayout(monitor: sourceMonitor, animated: false)
         }
         if store.activeWorkspaceIndex(for: monitorID) != workspaceIndex {
-            applyFrame(id, parkFrame(for: record, monitor: monitor), on: monitorID)
+            park(monitorID: monitorID, workspaceIndex: workspaceIndex)
         }
         pruneEmptyInactiveWorkspaces(on: monitorID)
         if let source, source.monitor != monitorID {

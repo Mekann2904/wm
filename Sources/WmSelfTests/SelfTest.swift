@@ -172,6 +172,7 @@ public struct SelfTest {
         test.aFocusReportLongAfterACloseIsTaken()
         test.displayDisconnectKeepsWorkspaceOwnership()
         test.retiredDisplayWindowsParkOnSurvivor()
+        test.reclaimShowsTheSurvivorsOwnWorkspace()
         test.emptyGraftDoesNotReturnOnReconnect()
         test.stateWriterSkipsIdenticalSnapshots()
         test.reclaimReturnsPinnedPlacements()

@@ -377,6 +377,7 @@ public struct SelfTest {
         test.raiseOrderContract()
         test.dropJudgingFollowsCursor()
         test.followMouseMemoRebuildRules()
+        test.focusRaisesAPinnedFloat()
         test.followMouseTakesFocusBackFromAnotherApp()
         test.followMouseAsksForTheFrontmostAppOnlyForTheHeldWindow()
         test.pointerPollSkipsStillState()

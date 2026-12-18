@@ -2854,6 +2854,27 @@ extension SelfTest {
         check(engine.followMouseProbe?.key != built?.key, "follow memo: a workspace routing change rebuilds")
     }
 
+    /// A pinned float belongs to no workspace: it is shown with every one, so a focus asked for
+    /// it raises it, as a window of the shown workspace is raised.
+    mutating func focusRaisesAPinnedFloat() {
+        let monitor = Self.isolatedDisplay(953, x: 100_000)
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        Self.scriptedPlatform(of: engine).runningApplication = { _ in true }
+        let id = WindowId(995_201)
+        let record = Self.isolatedRecord(id, on: monitor, space: 7)
+        record.offScreen = false
+        engine.catalog.register(record)
+        engine.pinnedPlacements[id] = Engine.PinnedPlacement(
+            monitor: monitor.id, frame: Box(x: 10, y: 10, width: 300, height: 200))
+        defer { SelfTest.retireFocusLane(for: record.pid) }
+        _ = engine.requestFocus(id)
+        engine.focusController.hopQueue.sync {}
+        ApplicationLane.of(pid: record.pid).sync {}
+        check(Self.scriptedWriter(of: engine).focuses.last?.raise == true
+              && Self.scriptedWriter(of: engine).focuses.last?.window == id,
+              "a pinned float is raised with its focus (got \(String(describing: Self.scriptedWriter(of: engine).focuses.last)))")
+    }
+
     mutating func followMouseTakesFocusBackFromAnotherApp() {
         let a = MonitorInfo(id: 971, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
                             frame: Box(x: 0, y: 0, width: 1000, height: 800))

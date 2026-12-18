@@ -532,9 +532,13 @@ extension SelfTest {
             return Self.fixtureWindowList(known)
         })
         var applied: [Bool] = []
+        // The queue is held while the three are queued, so none starts before the last is asked.
+        let held = DispatchSemaphore(value: 0)
+        WindowScan.scanQueue.async { held.wait() }
         engine.catalog.refreshAsync { applied.append($0) }
         engine.catalog.refreshAsync { applied.append($0) }
         engine.catalog.refreshAsync { applied.append($0) }
+        held.signal()
         WindowScan.scanQueue.sync {}
         Self.drainMainQueue()
         check(scans.value == 1, "of three scans queued at once the first two are superseded and only the last runs (scans \(scans.value))")
@@ -549,18 +553,27 @@ extension SelfTest {
             _ = scans.next()
             return Self.fixtureWindowList(known)
         })
+        // The queue is held while both are queued, so the reconcile's scan cannot start before
+        // the newer one is asked for.
+        let held = DispatchSemaphore(value: 0)
+        WindowScan.scanQueue.async { held.wait() }
         engine.tell(.deminiaturized(WindowId(1)))
         engine.catalog.refreshAsync { _ in }
+        held.signal()
         WindowScan.scanQueue.sync {}
         Self.drainMainQueue()
+        // The reconcile's scan was superseded before it ran and did not: the newer scan and the
+        // reconcile's follow-up are the two that did.
+        WindowScan.scanQueue.sync {}
         check(
-            scans.value == 3,
-            "a reconcile whose scan a newer scan discards scans again instead of stopping"
+            scans.value == 2,
+            "a reconcile whose scan a newer scan discards scans again instead of stopping (scans \(scans.value))"
         )
+        Self.drainMainQueue()
         engine.tell(.deminiaturized(WindowId(2)))
         WindowScan.scanQueue.sync {}
         Self.drainMainQueue()
-        check(scans.value == 4, "the engine still reconciles after a discarded scan")
+        check(scans.value == 3, "the engine still reconciles after a discarded scan (scans \(scans.value))")
     }
 
     mutating func aWindowTheFrontmostApplicationOpensTakesTheFocusFromTheWindowFocusedBefore() {

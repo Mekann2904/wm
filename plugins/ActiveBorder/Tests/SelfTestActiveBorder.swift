@@ -423,6 +423,20 @@ private func ringClipRendering(_ test: inout SelfTest) {
         test.check(false, "the gradient stops carry colour components")
     }
 
+    // A window narrower than its corner diameter gets a ring that is a capsule, not a path
+    // Core Graphics folds over itself. (Dec 18)
+    if let small = BorderDrawing.BorderBand.of(
+        Config.BorderConfig(), radius: 50, scale: 1,
+        rect: CGRect(x: 0, y: 0, width: 20, height: 20)
+    ) {
+        test.check(
+            small.outerRadius <= 10 && small.innerRadius <= Double(20 - 2 * Config.BorderConfig().size) / 2,
+            "a corner radius past half the rect is clamped to it (outer \(small.outerRadius), inner \(small.innerRadius))"
+        )
+    } else {
+        test.check(false, "fixture: a 20 pt window has a ring")
+    }
+
     // The blend a layer draws from these ends reads, at any pixel, where the drawing's does.
     if let band = BorderDrawing.BorderBand.of(
         Config.BorderConfig(), radius: 10, scale: 1,

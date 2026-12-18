@@ -1,4 +1,5 @@
 import AppKit
+import CoreMedia
 import CoreVideo
 import Foundation
 import WmCore
@@ -213,6 +214,16 @@ extension SelfTest {
               "a seeded window exposes its thumbnail without a stream")
         check(pictures.ready().contains(id),
               "the reveal predicate counts a seeded window as ready")
+    }
+
+    /// The frame interval is the config's, and the config takes any count of milliseconds from
+    /// 8 up. (Dec 18: 16 ms came out as 16.13, 33 as 33.33, and 2000 as a time with no scale.)
+    mutating func frameIntervalIsTheConfiguredOne() {
+        for (ms, seconds) in [(16.0, 0.016), (33.0, 0.033), (1000.0, 1.0), (2000.0, 2.0), (2500.0, 2.5)] {
+            let time = DarwinPictures.interval(milliseconds: ms)
+            check(time.isNumeric && abs(CMTimeGetSeconds(time) - seconds) < 0.000_001,
+                  "an interval of \(ms) ms is \(seconds) s (got \(CMTimeGetSeconds(time)))")
+        }
     }
 
     /// The open asks every card's image before the first stream, and registers the card empty

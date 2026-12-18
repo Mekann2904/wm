@@ -403,7 +403,7 @@ package final class DarwinPictures: PicturePort {
             || slotSizes != enumeratedSlots || nativeSizes != enumeratedNatives
     }
 
-    private static func interval(milliseconds: Double) -> CMTime {
+    package static func interval(milliseconds: Double) -> CMTime {
         CMTime(value: 1, timescale: CMTimeScale(1000.0 / milliseconds))
     }
 

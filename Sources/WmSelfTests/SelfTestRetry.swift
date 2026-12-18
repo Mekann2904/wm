@@ -246,6 +246,49 @@ extension SelfTest {
         )
     }
 
+    /// A lane drains its landings and its glide frames in two blocks. A landing queued after a
+    /// glide frame rides the landing block scheduled first, and the frame block then wrote the old
+    /// frame over the park, for a landing that reads nothing back.
+    mutating func aParkLandingDropsTheGlideFrameQueuedBeforeIt() {
+        let laneClock = ManualLaneClock()
+        let writer = ScriptedWriter()
+        let landed = LandedFrames()
+        let applier = FrameApplier(writer: writer, applyFrame: { record, frame, _, _, _ in
+            landed.append(record.windowID, frame)
+            return true
+        }, clock: laneClock.clock)
+        let pid: pid_t = 998_965
+        func window(_ id: WindowId) -> WindowRecord {
+            WindowRecord(windowID: id, pid: pid, ownerName: "two windows of an app", title: "", classification: .tiled,
+                         frame: Box(x: 0, y: 0, width: 400, height: 300))
+        }
+        let first = window(998_966)
+        let second = window(998_967)
+        defer {
+            applier.forget(pid: pid)
+            ApplicationLane.retire(pid: pid)
+        }
+
+        let home = Box(x: 100, y: 100, width: 400, height: 300)
+        let gliding = Box(x: 300, y: 100, width: 400, height: 300)
+        let parked = Box(x: -5000, y: 100, width: 400, height: 300)
+        // The lane is held while the three are queued, so its blocks run in the order they took.
+        let gate = DispatchSemaphore(value: 0)
+        ApplicationLane.of(pid: pid).async { gate.wait() }
+        applier.enqueue(first, frame: home)
+        applier.stream(second, frame: gliding)
+        applier.enqueue(second, frame: parked, verifiable: false)
+        gate.signal()
+        Self.drain(pids: [pid])
+        check(landed.frames(of: second.windowID) == [parked],
+              "a park landing drops the glide frame queued before it (wrote \(landed.frames(of: second.windowID)))")
+
+        applier.stream(second, frame: gliding)
+        Self.drain(pids: [pid])
+        check(landed.frames(of: second.windowID).last == gliding,
+              "a glide frame queued after the park landing is written")
+    }
+
     mutating func glideDropsThePendingVerification() {
         let laneClock = ManualLaneClock()
         let writer = ScriptedWriter()
@@ -641,5 +684,22 @@ private enum FrameApplierGlideFixture {
         serverBox = Box(x: 0, y: 0, width: 0, height: 0)
         written = []
         mismatchCount = 0
+    }
+}
+
+private final class LandedFrames {
+    private let lock = NSLock()
+    private var landed: [(WindowId, Box)] = []
+
+    func append(_ id: WindowId, _ frame: Box) {
+        lock.lock()
+        defer { lock.unlock() }
+        landed.append((id, frame))
+    }
+
+    func frames(of id: WindowId) -> [Box] {
+        lock.lock()
+        defer { lock.unlock() }
+        return landed.filter { $0.0 == id }.map(\.1)
     }
 }

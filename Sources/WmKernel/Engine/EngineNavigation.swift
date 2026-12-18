@@ -582,6 +582,10 @@ extension Engine {
         let floatingFrame = sourceContext.workspace.floating[focused]
         let frame = floatingFrame ?? lastApplied[focused] ?? record.frame
         let seat = Engine.seat(for: record, in: destination.workspace)
+        // Before the removal: its release of a stale pin would drop the entry a carry moves.
+        if let carried, carried.pin.window == focused, seat == .column {
+            carried.provider.carry(carried.pin, from: sourceContext.workspace, to: destination.workspace, monitor: destination.monitor)
+        }
         cancelWindowTransferWork(id: focused, from: sourceLocation.monitor)
         removeWindow(id: focused)
         if seat == .column {
@@ -596,9 +600,6 @@ extension Engine {
             // The destination decides: its grid is off, so the window joins it as a free window
             // at the frame it had.
             landFree(record, in: destination.workspace, on: destination.monitor, frame: frame)
-        }
-        if let carried, carried.pin.window == focused, seat == .column {
-            carried.provider.carry(carried.pin, from: sourceContext.workspace, to: destination.workspace, monitor: destination.monitor)
         }
 
         if follow {

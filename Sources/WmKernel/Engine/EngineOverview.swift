@@ -162,15 +162,16 @@ extension Engine {
             else { return nil }
             return effective
         }
+        // Before the placement's removal: its release of a stale pin would drop the entry a carry moves.
+        if let carried {
+            carried.provider.carry(carried.pin, from: source.flatMap { workspaceContext(monitorID: $0.monitor, index: $0.index)?.workspace } ?? workspace,
+                                   to: workspace, monitor: monitor)
+        }
         prepareUserPlacement(record, target: placement, from: source?.monitor)
         workspace.state = planned
         // The destination's grid is on and its layout takes the window, so it is a column
         // again, whatever grid it floated on.
         record.tilingMode = .tiled
-        if let carried {
-            carried.provider.carry(carried.pin, from: source.flatMap { workspaceContext(monitorID: $0.monitor, index: $0.index)?.workspace } ?? workspace,
-                                   to: workspace, monitor: monitor)
-        }
         if store.activeWorkspaceIndex(for: monitorID) == workspaceIndex, focusedWindowID == id {
             workspace.state.focused = nil
         }

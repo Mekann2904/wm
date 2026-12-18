@@ -100,10 +100,11 @@ package final class FrameApplier {
                     operation: item.operation
                 )
             }
-            if item.verifiable {
-                landings[id, default: 0] += 1
-                streaming[id] = nil
-            }
+            // Every landing retires the glide frames queued before it, a park's too: its
+            // block would otherwise write the old frame over the park, since the drain of the
+            // landing runs first when one is scheduled.
+            landings[id, default: 0] += 1
+            streaming[id] = nil
             if latest[id]?.frame != item.frame {
                 retryCounts[id] = 0
                 verifyAttempts[id] = nil

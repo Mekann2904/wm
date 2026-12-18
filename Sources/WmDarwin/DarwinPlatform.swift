@@ -239,23 +239,22 @@ package final class DarwinPlatform: PlatformPort {
     package nonisolated(unsafe) static var launchWindowsReader: ((AXUIElement) -> [AXUIElement])?
     #endif
 
+    private static func windows(of appElement: AXUIElement) -> (copied: Bool, elements: [AXUIElement]) {
+        #if DEBUG
+        if let reader = DarwinPlatform.launchWindowsReader { return (true, reader(appElement)) }
+        #endif
+        var windowsRef: CFTypeRef?
+        let copied = AXUIElementCopyAttributeValue(
+            appElement, kAXWindowsAttribute as CFString, &windowsRef) == .success
+        return (copied, copied ? (windowsRef as? [AXUIElement] ?? []) : [])
+    }
+
     package func launchedWindows(ofApplication pid: pid_t, then: @escaping (LaunchScanResult) -> Void) {
         let appElement = WindowElements.applicationElement(pid: pid)
-        WindowScan.scanQueue.async {
-            #if DEBUG
-            let elements = DarwinPlatform.launchWindowsReader?(appElement) ?? {
-                var windowsRef: CFTypeRef?
-                return AXUIElementCopyAttributeValue(
-                    appElement, kAXWindowsAttribute as CFString, &windowsRef) == .success
-                    ? (windowsRef as? [AXUIElement] ?? []) : []
-            }()
-            let copied = DarwinPlatform.launchWindowsReader != nil || !elements.isEmpty
-            #else
-            var windowsRef: CFTypeRef?
-            let copied = AXUIElementCopyAttributeValue(
-                appElement, kAXWindowsAttribute as CFString, &windowsRef) == .success
-            let elements = copied ? (windowsRef as? [AXUIElement] ?? []) : []
-            #endif
+        // The scan queue is the periodic scan's alone (Dec 18): a launch probe reads on the
+        // application's lane, so a slow application delays its own windows and no scan.
+        ApplicationLane.of(pid: pid).async {
+            let (copied, elements) = Self.windows(of: appElement)
             var drafts: [NewWindowDraft] = []
             var hasWarmup = !copied || elements.isEmpty
             for element in elements {

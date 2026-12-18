@@ -109,6 +109,14 @@ final class ClaimedOverviewSource: OverviewSource, OverviewClaim {
         ask { $0.switchToWorkspace(id: id, monitorID: monitorID) }
     }
 
+    func switchInFlight(on monitor: MonitorId) -> Bool {
+        asked(false) { $0.switchInFlight(on: monitor) }
+    }
+
+    func coverPresented(on monitor: MonitorId) -> Bool {
+        asked(false) { $0.coverPresented(on: monitor) }
+    }
+
     @discardableResult func overviewDrop(
         id: WindowId, into address: WorkspaceAddress, contentPoint: Point
     ) -> Bool {

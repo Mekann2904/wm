@@ -150,6 +150,27 @@ public final class OverviewKernelFixture {
         }
     }
 
+    /// The kernel's transition provider, as the daemon installs it: switches cover and glides
+    /// animate from then on, and nothing lands until the test says so.
+    public func installScriptedTransitions() {
+        engine.transitionExtension = ScriptedTransitions()
+    }
+
+    /// The cover of the switch on the display is on screen, as a provider's is once it captured
+    /// the display.
+    public func presentCover(on display: MonitorId? = nil) {
+        scriptedTransitions?.presentCover(on: display ?? monitor.id)
+    }
+
+    /// The cover of the switch on the display lands now, as the kernel asks a cover that must end.
+    public func landCover(on display: MonitorId? = nil) {
+        engine.landCover(on: display ?? monitor.id)
+    }
+
+    private var scriptedTransitions: ScriptedTransitions? {
+        engine.transitionExtension as? ScriptedTransitions
+    }
+
     /// The kernel published every display's layout at once, as it does while nothing animates.
     public func publishLayouts() {
         for display in monitors {

@@ -17,6 +17,9 @@ final class OverviewCoordinator: OverviewPresenting {
     private var transitionFrom: Double = 0
     private var transitionTo: Double = 0
     private var presentationTimeout: DispatchWorkItem?
+    /// The switch an open overlay asked for and waits on, with the end of its wait.
+    private(set) var coverWait: (monitor: MonitorId, deadline: CFAbsoluteTime)?
+    var coverWaitLimit: CFTimeInterval = 0.5
     private(set) var progress: Double = 0
     public private(set) var isOpen = false {
         didSet { if isOpen != oldValue { onOpennessChanged?(isOpen) } }
@@ -153,6 +156,7 @@ final class OverviewCoordinator: OverviewPresenting {
         )
         isOpen = false
         openMonitorID = nil
+        coverWait = nil
         presentationTimeout?.cancel()
         presentationTimeout = nil
         selection = nil
@@ -418,6 +422,34 @@ final class OverviewCoordinator: OverviewPresenting {
         return Set(workspace.state.columns.flatMap { $0 }).union(workspace.floating.keys)
     }
 
+    /// Leaves after a selection that may have asked for a switch: at once when no switch is live,
+    /// and once the switch's cover is on screen otherwise. Closed at once, the overlay would show
+    /// the workspace being left for the time the cover captures the display.
+    func closeBehindCover(on monitor: MonitorId?) {
+        guard let monitor, source.switchInFlight(on: monitor) else {
+            close()
+            return
+        }
+        coverWait = (monitor, CFAbsoluteTimeGetCurrent() + coverWaitLimit)
+        startDisplayLink()
+    }
+
+    /// One frame of the wait for a switch's cover; the display link calls it.
+    func coverWaitTick() {
+        guard let wait = coverWait else { return }
+        let presented = source.coverPresented(on: wait.monitor)
+        let live = source.switchInFlight(on: wait.monitor)
+        let timedOut = CFAbsoluteTimeGetCurrent() >= wait.deadline
+        guard OverviewAppearance.coverHandoffDone(
+            coverPresented: presented, transitionLive: live, timedOut: timedOut)
+        else { return }
+        Trace.log(
+            "overview handoff monitor=\(wait.monitor) cover=\(presented) live=\(live) timed_out=\(timedOut)")
+        coverWait = nil
+        stopDisplayLink()
+        close()
+    }
+
     private func animate(to target: Double) {
         if duration <= 0 {
             progress = target
@@ -445,6 +477,10 @@ final class OverviewCoordinator: OverviewPresenting {
     }
 
     fileprivate func transitionTick() {
+        if coverWait != nil {
+            coverWaitTick()
+            return
+        }
         guard let start = transitionStart else {
             stopDisplayLink()
             return

@@ -110,6 +110,9 @@ public protocol TransitionExtension: AnyObject {
     func inFlight(on monitor: MonitorId?) -> Bool
     /// Whether a cover of snapshots stands on a monitor; nil asks for every monitor.
     func coverActive(on monitor: MonitorId?) -> Bool
+    /// Whether the cover of the switch on `monitor` is on screen: taken, and capturing the
+    /// display, or showing its pictures. A cover that is taken shows nothing until it captured.
+    func coverPresented(on monitor: MonitorId) -> Bool
 
     /// Presents a relayout: the windows in `snap` land at once, the others
     /// glide from their last applied frame to their target.
@@ -148,4 +151,9 @@ public protocol TransitionExtension: AnyObject {
     func prewarmSnapshots(of windows: [WindowId])
     /// The snapshot the port holds for `window`, if any.
     func snapshot(of window: WindowId) -> CGImage?
+}
+
+extension TransitionExtension {
+    /// A provider without covers never presents one.
+    public func coverPresented(on monitor: MonitorId) -> Bool { false }
 }

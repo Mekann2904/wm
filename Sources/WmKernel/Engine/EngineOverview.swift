@@ -557,6 +557,15 @@ extension Engine: OverviewSource {
     package func switchToWorkspace(id: Int, monitorID: MonitorId?) {
         switchToWorkspace(target: .id(id), monitorID: monitorID)
     }
+
+    package func switchInFlight(on monitor: MonitorId) -> Bool {
+        !activeTransitions(kind: .cover, on: monitor).isEmpty
+    }
+
+    /// Whether the cover of the switch on `monitor` is on screen, as the provider says.
+    package func coverPresented(on monitor: MonitorId) -> Bool {
+        transitionExtension?.coverPresented(on: monitor) == true
+    }
 }
 
 extension Engine: PictureArrivals {

@@ -141,6 +141,13 @@ public protocol OverviewSource: AnyObject {
     /// stops the captures.
     func setOverview(open: Bool, monitorID: MonitorId?)
     func commitOverviewSelection(_ id: WindowId)
+    // Transitions
+    /// Whether the kernel holds a live workspace switch on the monitor, one whose cover is
+    /// taken or showing.
+    func switchInFlight(on monitor: MonitorId) -> Bool
+    /// Whether the cover of the switch on the monitor is on screen. An overlay that asked for
+    /// the switch leaves once it is: before, it would show the workspace being left.
+    func coverPresented(on monitor: MonitorId) -> Bool
     /// Switches the monitor to the workspace of that id, as a click on its card does.
     func switchToWorkspace(id: Int, monitorID: MonitorId?)
     @discardableResult func overviewDrop(id: WindowId, into address: WorkspaceAddress, contentPoint: Point) -> Bool

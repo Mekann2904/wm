@@ -38,6 +38,8 @@ final class ScriptedTransitions: TransitionExtension {
     private(set) var exceptions: [(monitor: MonitorId?, windows: Set<WindowId>)] = []
     private var motions: [MonitorId: [Motion]] = [:]
     private var covers: [MonitorId: (reveal: () -> Void, settled: () -> Void)] = [:]
+    /// The covers on screen, as a provider's are once it captured the display.
+    private var presented: Set<MonitorId> = []
     // The write lanes ask whether a cover holds their writes while main arms and lands covers.
     private let coverLock = NSLock()
 
@@ -68,6 +70,19 @@ final class ScriptedTransitions: TransitionExtension {
         coverLock.lock()
         defer { coverLock.unlock() }
         return monitor.map { covers[$0] != nil } ?? !covers.isEmpty
+    }
+
+    /// The cover on `monitor` is on screen from now, until it lands or is cancelled.
+    func presentCover(on monitor: MonitorId) {
+        coverLock.lock()
+        presented.insert(monitor)
+        coverLock.unlock()
+    }
+
+    func coverPresented(on monitor: MonitorId) -> Bool {
+        coverLock.lock()
+        defer { coverLock.unlock() }
+        return presented.contains(monitor)
     }
 
     func publish(_ publication: TransitionPublication) {
@@ -135,6 +150,7 @@ final class ScriptedTransitions: TransitionExtension {
         coverLock.unlock()
         guard let cover else { return }
         landed.append(monitor)
+        presented.remove(monitor)
         cover.reveal()
         cover.settled()
     }
@@ -151,6 +167,7 @@ final class ScriptedTransitions: TransitionExtension {
         for id in monitor.map({ [$0] }) ?? Array(covers.keys) {
             covers.removeValue(forKey: id)
         }
+        presented = presented.subtracting(monitor.map { [$0] } ?? [])
         coverLock.unlock()
         finish(on: monitor, where: { _ in true })
     }

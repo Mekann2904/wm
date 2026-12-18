@@ -24,6 +24,7 @@ extension Feature: PluginSelfTests {
         { test in backdropRules(&test) },
         { test in backdropCacheRules(&test) },
         { test in dragGestureRules(&test) },
+        { test in coverHandoffRules(&test) },
         { test in presenterRules(&test) },
         { test in presentedMonitorRules(&test) },
         { test in presentingDisplayRules(&test) },
@@ -615,6 +616,50 @@ private func dragGestureRules(_ test: inout SelfTest) {
 }
 /// Which preview is lit as active: the one hovered, else the presented display's own focus,
 /// never another display's.
+/// A selection that switches workspaces keeps the overlay up until the switch's cover is on
+/// screen: closed at once, it would show the workspace being left for the cover's capture.
+private func coverHandoffRules(_ test: inout SelfTest) {
+    test.check(OverviewAppearance.coverHandoffDone(coverPresented: true, transitionLive: true, timedOut: false)
+        && OverviewAppearance.coverHandoffDone(coverPresented: false, transitionLive: false, timedOut: false)
+        && OverviewAppearance.coverHandoffDone(coverPresented: false, transitionLive: true, timedOut: true),
+        "the overlay leaves once the cover shows, when no switch is live, or when its wait runs out")
+    test.check(!OverviewAppearance.coverHandoffDone(coverPresented: false, transitionLive: true, timedOut: false),
+        "the overlay waits while a live switch has no cover on screen yet")
+
+    let kernel = OverviewKernelFixture()
+    guard let (feature, c) = overviewOn(kernel, &test) else { return }
+    kernel.installScriptedTransitions()
+    let away = WindowId(999_603), home = WindowId(999_601)
+    c.open()
+    c.selection = away
+    c.commitSelection()
+    test.check(c.isOpen && c.coverWait?.monitor == kernel.monitor.id,
+        "a selection that starts a switch keeps the overlay up")
+    test.check(kernel.activeWorkspaceID() == 2, "the switch itself is not held back")
+    c.coverWaitTick()
+    test.check(c.isOpen, "no cover on screen and no timeout: the overlay still waits")
+    kernel.presentCover()
+    c.coverWaitTick()
+    test.check(!c.isOpen && c.coverWait == nil, "the overlay leaves once the cover is on screen")
+    kernel.landCover()
+
+    c.coverWaitLimit = 0
+    c.open()
+    c.selection = home
+    c.commitSelection()
+    test.check(c.isOpen && c.coverWait != nil, "the fixture: the switch back waits for its cover")
+    c.coverWaitTick()
+    test.check(!c.isOpen, "a cover that never shows cannot hold the overlay: the wait runs out")
+    c.coverWaitLimit = 0.5
+    kernel.landCover()
+
+    c.open()
+    c.selection = home
+    c.commitSelection()
+    test.check(!c.isOpen, "a selection inside the shown workspace closes the overlay at once")
+    withExtendedLifetime(feature) {}
+}
+
 private func presenterRules(_ test: inout SelfTest) {
     test.check(
         OverviewCoordinator.activePreviewDecision(

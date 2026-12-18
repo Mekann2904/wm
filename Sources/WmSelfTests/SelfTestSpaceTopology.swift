@@ -216,6 +216,11 @@ extension SelfTest {
         engine.spaceChangeConfirmTimer?.fire()
         check(engine.spaceOfDisplay[b.id] == 9 && engine.suspendedDisplays.contains(b.id),
               "nonmatching confirmation cannot install or write through a flapping topology")
+        check(engine.spaceChangeConfirmTimer != nil,
+              "a refused confirmation re-arms its own check: no display stays suspended until a notice or a command comes (timer \(engine.spaceChangeConfirmTimer == nil ? "nil" : "armed"))")
+        engine.spaceChangeConfirmTimer?.fire()
+        check(engine.spaceOfDisplay[b.id] == 11 && !engine.suspendedDisplays.contains(b.id),
+              "the re-armed confirmation installs the owner that stayed stable")
         engine.sessionSpaceDidChange()
         engine.spaceChangeConfirmTimer?.fire()
         check(engine.spaceOfDisplay[b.id] == 11 && !engine.suspendedDisplays.contains(b.id),

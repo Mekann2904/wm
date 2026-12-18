@@ -44,6 +44,12 @@ extension Engine {
                 relocatedWindowIDs.formUnion(ids)
             }
         }
+        // A box is found by identity, but what reads the key's id (the shutdown restore, the
+        // saved state's inactive Spaces) must name the id the display has now. (Dec 18)
+        for monitor in old where retired.contains(monitor.id) {
+            guard let next = newByIdentity[monitor.displayIdentity], next.id != monitor.id else { continue }
+            retagSpaceContexts(from: monitor.id, to: next)
+        }
         store.replaceMonitorsPreservingContexts(monitors)
         let pinSurvivor = monitors[0]
         var movedPins: [(WindowId, Box)] = []
@@ -119,6 +125,18 @@ extension Engine {
             switchWorkspace(monitorID: survivor.id, toIndex: followIndex, forceInstant: true)
         }
         return affected
+    }
+
+    private func retagSpaceContexts(from previous: MonitorId, to next: MonitorInfo) {
+        var retagged: [SpaceContextKey: SpaceContextBox] = [:]
+        for (key, box) in spaceContexts {
+            if key.monitor == previous {
+                retagged[SpaceContextKey(monitor: next.id, space: key.space, uuid: next.uuid)] = box
+            } else {
+                retagged[key] = box
+            }
+        }
+        spaceContexts = retagged
     }
 
     private func parkRetiredWindows(_ ids: Set<WindowId>, on monitor: MonitorInfo) {

@@ -137,7 +137,10 @@ package final class FocusArbiter {
     private func raiseEligible(_ id: WindowId) -> Bool {
         let location = engine.assignment(of: id)
         let active = location.map { engine.store.activeWorkspaceIndex(for: $0.monitor) }
-        return FocusArbiter.raiseEligible(assignedIndex: location?.index, activeIndex: active)
+        // A pinned float is assigned to no workspace and is shown with every one: it raises as a
+        // window of the shown workspace does.
+        let assigned = location.flatMap { $0.index == -1 ? active : $0.index }
+        return FocusArbiter.raiseEligible(assignedIndex: assigned, activeIndex: active)
     }
 
     package static func raiseEligible(assignedIndex: Int?, activeIndex: Int?) -> Bool {

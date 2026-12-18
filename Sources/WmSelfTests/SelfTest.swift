@@ -94,6 +94,7 @@ public struct SelfTest {
         test.createdNonWindowIsUnmanaged()
         test.minimizeBurstScansTwice()
         test.discardedReconcileScanStillFollowsUp()
+        test.aSupersededScanQueuedBehindAnotherDoesNotRun()
         test.captureThumbnailBudget()
         test.captureFramePixels()
         test.captureStreamOrder()

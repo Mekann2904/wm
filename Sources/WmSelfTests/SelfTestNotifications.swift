@@ -522,6 +522,26 @@ extension SelfTest {
         )
     }
 
+    /// A scan that waited behind another was superseded meanwhile: it does not run. Its
+    /// window-list copy and probes were the whole of a scan, spent on a result dropped at the end.
+    mutating func aSupersededScanQueuedBehindAnotherDoesNotRun() {
+        let monitor = Self.isolatedDisplay(903, x: 100_000)
+        let scans = SelfTestCounter()
+        let engine = Self.engineFixture(monitors: [monitor], windowList: { known in
+            _ = scans.next()
+            return Self.fixtureWindowList(known)
+        })
+        var applied: [Bool] = []
+        engine.catalog.refreshAsync { applied.append($0) }
+        engine.catalog.refreshAsync { applied.append($0) }
+        engine.catalog.refreshAsync { applied.append($0) }
+        WindowScan.scanQueue.sync {}
+        Self.drainMainQueue()
+        check(scans.value == 1, "of three scans queued at once the first two are superseded and only the last runs (scans \(scans.value))")
+        check(applied == [false, false, true],
+              "each scan still answers, the superseded two as not applied (\(applied))")
+    }
+
     mutating func discardedReconcileScanStillFollowsUp() {
         let monitor = Self.isolatedDisplay(903, x: 100_000)
         let scans = SelfTestCounter()

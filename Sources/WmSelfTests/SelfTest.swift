@@ -104,6 +104,7 @@ public struct SelfTest {
         test.picturesLandInTheOpenTheyWereMadeFor()
         test.overviewCaptureDrainWaitsForStopAcknowledgement()
         test.spaceSnapshotMemoRules()
+        test.aThumbnailAlwaysComesInTheThumbnailFormat()
         test.overviewSeedsSnapshotsAtOpen()
         test.anEmptyCardIsNotFresh()
         test.firstImagesAreTakenAFewAtATime()

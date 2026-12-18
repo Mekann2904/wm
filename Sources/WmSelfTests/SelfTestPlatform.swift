@@ -200,6 +200,25 @@ extension SelfTest {
         engine.setOverview(open: false, monitorID: nil)
     }
 
+    mutating func aThumbnailAlwaysComesInTheThumbnailFormat() {
+        // A picture the size of its slot came back as it was captured, in the layout and the colour
+        // space of the capture. Drawn into a card it makes CoreGraphics keep a converted copy.
+        let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
+        let captured = Self.plainImage(width: 120, height: 80)
+        let same = DarwinPictures.downscale(captured, toWidth: 120, height: 80)
+        check(same !== captured, "a capture of the slot size is not passed through in its capture layout")
+        let alpha = CGImageAlphaInfo.premultipliedFirst.rawValue
+        let order = CGBitmapInfo.byteOrder32Little.rawValue
+        let orders = CGBitmapInfo.byteOrderDefault.rawValue | CGBitmapInfo.byteOrder16Little.rawValue
+            | order | CGBitmapInfo.byteOrder16Big.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+        check(same.bitmapInfo.rawValue & alpha == alpha
+                && same.bitmapInfo.rawValue & orders == order
+                && same.colorSpace == sRGB,
+              "a thumbnail is BGRA in sRGB (got \(same.bitmapInfo.rawValue) \(same.colorSpace.map { String(describing: $0) } ?? "nil"))")
+        check(same === DarwinPictures.downscale(same, toWidth: 120, height: 80),
+              "a picture already in the thumbnail format is passed through")
+    }
+
     mutating func overviewSeedsSnapshotsAtOpen() {
         let pictures = DarwinPictures()
         let id = WindowId(991_082)

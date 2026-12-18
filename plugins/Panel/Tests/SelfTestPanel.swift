@@ -27,6 +27,7 @@ extension Feature: PluginSelfTests {
         { test in panelSweepReadsTheWindowServerThroughTheSeam(&test) },
         { test in panelSpuriousDestroyKeepsTheLiveWindow(&test) },
         { test in panelCloseDropsThePendingRefill(&test) },
+        { test in panelStopDropsItsDeadlines(&test) },
         { test in panelRefillFillsTheLostSlot(&test) },
         { test in panelTitleWaitEndsWithTheWindow(&test) },
         { test in panelLaunchThrottleYieldsToRecovery(&test) },
@@ -1423,6 +1424,47 @@ func panelSpuriousDestroyKeepsTheLiveWindow(_ test: inout SelfTest) {
     )
 
     controller.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
+}
+
+/// The plugin's stop ends the dock's deadlines: a refill that fired after it would launch the
+/// slot's app with nobody left to manage its window, and a destroy grace would forget a window
+/// of a dock that is gone.
+func panelStopDropsItsDeadlines(_ test: inout SelfTest) {
+    var config = PanelTestConfig()
+    config.panel.apps = [PanelApp(ownerName: "Vivaldi")]
+    let monitor = SelfTest.isolatedDisplay(962, x: 140_000)
+    let timed = panelTimedFixture(monitors: [monitor], config: config)
+    let fixture = timed.fixture
+    let controller = timed.controller
+    fixture.activeSpaceID = 7
+    fixture.spaceOfDisplay = [monitor.id: 7]
+    controller.panelAppIsRunning = { _ in true }
+    var launched = 0
+    controller.panelLaunch = { _, _ in launched += 1 }
+    let pid: pid_t = 999_710
+    let id: WindowId = 999_711
+    let record = SelfTest.isolatedRecord(id, on: monitor, space: 7, pid: pid)
+    SelfTest.update(record, offScreen: false)
+    fixture.register(record)
+    controller.panel = PanelState(windows: [0: id], selected: 0, open: true)
+    controller.panelLastLaunchAt[0] = CFAbsoluteTimeGetCurrent() + 3600
+    controller.panelRefillDelayOverride = 0
+    defer {
+        fixture.forgetWrites(pid: pid)
+        SelfTest.retireFocusLane(for: pid)
+    }
+
+    controller.panelWindowDestroyed(id)
+    test.check(
+        controller.panelContentSince != nil && controller.panelRefillDeadline != nil,
+        "fixture: the destroyed shown window arms a refill deadline"
+    )
+    controller.panelLastLaunchAt[0] = 0
+    controller.stop()
+    test.check(controller.panelRefillDeadline == nil && controller.panelDestroyGraces.isEmpty,
+        "the stop ends the refill wait and every destroy grace")
+    timed.deadlines.fireAll()
+    test.check(launched == 0, "no deadline of the stopped dock launches an app")
 }
 
 func panelCloseDropsThePendingRefill(_ test: inout SelfTest) {

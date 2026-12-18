@@ -999,6 +999,13 @@ final class PanelController {
         }
     }
 
+    /// The plugin stopped: no deadline of the dock outlives it. A refill that fired after the
+    /// stop would launch the slot's app with nobody left to manage its window.
+    func stop() {
+        endPanelRefill()
+        for id in Array(panelDestroyGraces.keys) { endPanelDestroyGrace(id) }
+    }
+
     func endPanelDestroyGrace(_ id: WindowId) {
         if let grace = panelDestroyGraces.removeValue(forKey: id) {
             source.deadlines.cancel(grace)

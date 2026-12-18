@@ -347,10 +347,14 @@ final class WorkspaceSlide {
         }
     }
 
+    /// The warm follows a resize that just landed, and the held list of windows may be a second
+    /// old: it would ask for the size before the resize, and find the snapshot of that size. The
+    /// list is dropped first, so the warm reads the frames the resize wrote.
     static func prewarmSnapshots(of windows: [WindowId]) {
         guard !windows.isEmpty else { return }
         let blank = Box(x: 0, y: 0, width: 0, height: 0)
         Task(priority: .utility) {
+            shareableLock.withLock { shareableCache = nil }
             _ = try? await withDeadline(0.5) {
                 try await captureSnapshots(windows.map { Entry(id: $0, from: blank, to: blank) })
             }

@@ -162,6 +162,8 @@ final class OverviewCoordinator: OverviewPresenting {
         selection = nil
         centeredWorkspaceID.removeAll()
         clearPlacementPreview()
+        // A press still down outlives the close; its release must find no drag to end. (Dec 18)
+        for panel in panels.values { panel.resetTransientState() }
 
         progress = 0
         transitionStart = nil

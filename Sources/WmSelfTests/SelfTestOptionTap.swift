@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import WmCore
 import WmKernel
@@ -102,6 +103,48 @@ extension SelfTest {
                 && engine.optionTaps.request(count: 2) == double.request,
             "inside engine.serving the tap is registered for that plugin, and no plugin is served afterwards"
         )
+    }
+}
+
+extension SelfTest {
+    /// The system disables a tap whose callback fell behind and the events of that time are
+    /// lost. What the controller remembers of the option chord spans no such gap: a tap before
+    /// it and one after it are not a double tap.
+    mutating func aReenabledTapForgetsTheOptionTapsBeforeIt() {
+        let engine = Self.isolatedEngine(config: Config(), monitors: [])
+        let double = PluginTapSpec(count: 2, request: Ipc.Request(command: "double:tap"), isEnabled: { true })
+        _ = engine.serving("doubler") { engine.add(optionTap: double) }
+        let input = InputController()
+        input.engine = engine
+        var fired: [Ipc.Request] = []
+        input.keyHandler = { fired.append($0) }
+        let userInfo = Unmanaged.passUnretained(input).toOpaque()
+        func option(_ flags: CGEventFlags) {
+            guard let event = CGEvent(keyboardEventSource: nil, virtualKey: 58, keyDown: true) else { return }
+            event.flags = flags
+            _ = InputController.relay(type: .flagsChanged, event: event, userInfo: userInfo)
+        }
+        func tap() {
+            option([.maskAlternate])
+            option([])
+        }
+        tap()
+        tap()
+        check(fired == [double.request], "fixture: two taps in a row fire the double tap (\(fired.map(\.command)))")
+        fired.removeAll()
+
+        tap()
+        let lines = capturedStderr {
+            if let event = CGEvent(source: nil) {
+                _ = InputController.relay(type: .tapDisabledByTimeout, event: event, userInfo: userInfo)
+            }
+        }
+        check(lines.count == 1, "fixture: the re-enabling is announced once (\(lines))")
+        tap()
+        check(fired.isEmpty,
+              "a tap before the gap and one after it do not fire the double tap (\(fired.map(\.command)))")
+        tap()
+        check(fired == [double.request], "two taps after the gap fire the double tap again")
     }
 }
 

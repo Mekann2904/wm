@@ -313,10 +313,14 @@ public func fixtureWorkspace(id: Int, state: WorkspaceState) -> Workspace {
 /// none of the tries landed there. A provider keyed by a workspace's address meets a reused one
 /// as often as a Space is revisited after a restart of the session.
 public func workspaceAtReusedAddress(_ address: ObjectIdentifier, tries: Int = 10_000, id: Int = 3) -> Workspace? {
+    // Each candidate stays alive, so the allocator walks its free blocks until it reaches the one
+    // the released workspace held; a candidate released at once would take the same block again.
+    var alive: [Workspace] = []
+    alive.reserveCapacity(tries)
     for _ in 0..<tries {
-        var candidate: Workspace? = Workspace(id: id)
-        defer { candidate = nil }
-        if ObjectIdentifier(candidate!) == address { return candidate }
+        let candidate = Workspace(id: id)
+        if ObjectIdentifier(candidate) == address { return candidate }
+        alive.append(candidate)
     }
     return nil
 }

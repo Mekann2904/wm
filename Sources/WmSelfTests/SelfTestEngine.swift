@@ -2495,6 +2495,24 @@ extension SelfTest {
         )
     }
 
+    /// A topology that waits for its confirmation holds a timer and a suspended display. The
+    /// timer's fire commits a snapshot, writes frames and relayouts, none of which a shut-down
+    /// engine may do to windows it just restored.
+    mutating func shutdownEndsTheSpaceChangeConfirmation() {
+        let monitor = Self.isolatedDisplay(901, x: 100_000)
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [monitor.id: 7]
+        engine.stateWriter = StateWriter { _ in true }
+        Self.scriptedPlatform(of: engine).spaces = { _ in
+            SpaceSight.Snapshot(displays: [monitor.id: .init(id: 8, isUserSpace: true)], focusedSpace: 8, separateSpaces: true)
+        }
+        engine.sessionSpaceDidChange()
+        check(engine.spaceChangeConfirmTimer?.isValid == true, "fixture: the moved topology waits for its confirmation")
+        engine.shutdownRestore()
+        check(engine.spaceChangeConfirmTimer?.isValid != true, "shutdown ends the timer of the pending confirmation")
+    }
+
     mutating func shutdownUnparksTheWindowsOfOtherSpaces() {
         let monitor = MonitorInfo(
             id: 1,

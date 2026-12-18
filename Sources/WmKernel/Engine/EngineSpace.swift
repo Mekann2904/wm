@@ -378,6 +378,11 @@ extension Engine {
             ownedWindows: []
         ), for: monitor.id)
         relayout(monitor: monitor, animated: false)
+        // A holder that showed a graft has its own workspace active again and nothing on screen:
+        // its windows were parked when it followed the focused one onto the graft.
+        for holder in reclaimed.holders where holder != monitor.id {
+            if let survivor = store.monitor(with: holder) { relayout(monitor: survivor, animated: false) }
+        }
         return true
     }
 
@@ -387,6 +392,7 @@ extension Engine {
         let holderFrame: Box?
         let pins: [WindowId: Box]
         let dispositions: [WindowId: StatePersistence.FloatingDisposition]
+        var holders: [MonitorId] = []
     }
 
     private func graftMembers(_ workspaces: [Workspace]) -> Set<WindowId> {
@@ -411,7 +417,8 @@ extension Engine {
             dispositions: Dictionary(uniqueKeysWithValues: members.map { id in
                 let mode = catalog.records[id]?.tilingMode
                 return (id, mode.flatMap(StatePersistence.FloatingDisposition.init(tilingMode:)) ?? .naturallyFloating)
-            })
+            }),
+            holders: extraction.holders
         )
     }
 

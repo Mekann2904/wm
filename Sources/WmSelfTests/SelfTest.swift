@@ -104,6 +104,7 @@ public struct SelfTest {
         test.spaceSnapshotMemoRules()
         test.overviewSeedsSnapshotsAtOpen()
         test.anEmptyCardIsNotFresh()
+        test.firstImagesAreTakenAFewAtATime()
         test.frameIntervalIsTheConfiguredOne()
         test.firstImageSupersedesASeed()
         test.picturesAskThePort()

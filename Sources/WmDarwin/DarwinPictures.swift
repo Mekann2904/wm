@@ -672,7 +672,15 @@ package final class DarwinPictures: PicturePort {
 
     /// The call captures the window at its native resolution. The card only shows the stored size,
     /// and keeping the full one alive past the downscale costs tens of MB per window.
+    #if DEBUG
+    /// Where a suite takes a window's picture from instead of the window server.
+    package static var imageTaker: ((WindowId, Int, Int) -> CGImage?)?
+    #endif
+
     static func windowImage(for id: WindowId, width: Int, height: Int) -> CGImage? {
+        #if DEBUG
+        if let imageTaker { return imageTaker(id, width, height) }
+        #endif
         guard let windowImageFunction else { return nil }
         guard
             let raw = windowImageFunction(

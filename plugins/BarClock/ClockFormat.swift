@@ -2,16 +2,30 @@ import AppKit
 import Foundation
 
 enum ClockFormat {
-    private static func posixClockFormatter(timeZone: TimeZone) -> DateFormatter {
+    private static let lock = NSLock()
+    private static var formatters: [Key: DateFormatter] = [:]
+    private struct Key: Hashable {
+        let format: String
+        let timeZone: TimeZone
+    }
+
+    /// A formatter is made once per format and time zone: making one is 58 us and using one is
+    /// 2 us, and the clock asked every second. (Dec 18)
+    static func formatter(_ format: String, timeZone: TimeZone) -> DateFormatter {
+        let key = Key(format: format, timeZone: timeZone)
+        lock.lock()
+        defer { lock.unlock() }
+        if let formatter = formatters[key] { return formatter }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = timeZone
-        formatter.dateFormat = "yyyy/MM/dd HH:mm:ss"
+        formatter.dateFormat = format
+        formatters[key] = formatter
         return formatter
     }
 
     static func clock(_ date: Date, timeZone: TimeZone = .current) -> String {
-        posixClockFormatter(timeZone: timeZone).string(from: date)
+        formatter("yyyy/MM/dd HH:mm:ss", timeZone: timeZone).string(from: date)
     }
 }
 

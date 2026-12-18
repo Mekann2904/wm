@@ -234,13 +234,28 @@ package final class DarwinPlatform: PlatformPort {
         AXKernel.focusedWindow(of: WindowElements.applicationElement(pid: pid))
     }
 
+    #if DEBUG
+    /// The windows an application shows, in a suite in place of the AX read.
+    package nonisolated(unsafe) static var launchWindowsReader: ((AXUIElement) -> [AXUIElement])?
+    #endif
+
     package func launchedWindows(ofApplication pid: pid_t, then: @escaping (LaunchScanResult) -> Void) {
         let appElement = WindowElements.applicationElement(pid: pid)
         WindowScan.scanQueue.async {
+            #if DEBUG
+            let elements = DarwinPlatform.launchWindowsReader?(appElement) ?? {
+                var windowsRef: CFTypeRef?
+                return AXUIElementCopyAttributeValue(
+                    appElement, kAXWindowsAttribute as CFString, &windowsRef) == .success
+                    ? (windowsRef as? [AXUIElement] ?? []) : []
+            }()
+            let copied = DarwinPlatform.launchWindowsReader != nil || !elements.isEmpty
+            #else
             var windowsRef: CFTypeRef?
             let copied = AXUIElementCopyAttributeValue(
                 appElement, kAXWindowsAttribute as CFString, &windowsRef) == .success
             let elements = copied ? (windowsRef as? [AXUIElement] ?? []) : []
+            #endif
             var drafts: [NewWindowDraft] = []
             var hasWarmup = !copied || elements.isEmpty
             for element in elements {

@@ -107,6 +107,7 @@ public struct SelfTest {
         test.overviewSeedsSnapshotsAtOpen()
         test.anEmptyCardIsNotFresh()
         test.firstImagesAreTakenAFewAtATime()
+        test.launchProbesDoNotQueueBehindTheScan()
         test.frameIntervalIsTheConfiguredOne()
         test.firstImageSupersedesASeed()
         test.picturesAskThePort()

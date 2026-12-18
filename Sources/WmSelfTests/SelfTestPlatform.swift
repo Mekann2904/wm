@@ -1356,3 +1356,22 @@ extension SelfTest {
         )
     }
 }
+
+extension SelfTest {
+    mutating func launchProbesDoNotQueueBehindTheScan() {
+        // The periodic scan is one serial queue. A launch probe that waits on it waits behind a
+        // scan, and the windows of an application opened now are the last to be placed.
+        #if DEBUG
+        let held = DispatchSemaphore(value: 0), release = DispatchSemaphore(value: 0)
+        WindowScan.scanQueue.async { held.signal(); release.wait() }
+        held.wait()
+        defer { release.signal() }
+        DarwinPlatform.launchWindowsReader = { _ in [] }
+        defer { DarwinPlatform.launchWindowsReader = nil }
+        var answered = false
+        DarwinPlatform().launchedWindows(ofApplication: getpid()) { _ in answered = true }
+        Self.pumpRunLoop(5) { answered }
+        check(answered, "a launch probe answers while a scan holds the scan queue")
+        #endif
+    }
+}

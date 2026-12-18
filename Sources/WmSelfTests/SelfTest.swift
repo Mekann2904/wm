@@ -482,6 +482,7 @@ public struct SelfTest {
         test.originShiftDoesNotParkSurvivingDisplays()
         test.archiveRestoreRetagsStaleSpaces()
         test.aPinnedFloatOfADisplayThatLeavesIsShownOnTheSurvivor()
+        test.boxedSpacesFollowADisplayThatChangesItsId()
         test.displayTransferRejectsUnavailableContexts()
         test.deferredCreationKeepsRequestedDisplay()
         test.pointerRoutesWorkspaceCommandsToPointerDisplay()

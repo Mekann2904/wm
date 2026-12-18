@@ -326,7 +326,9 @@ final class WallpaperPanelController {
             process.arguments = WallpaperPanelController.applyScriptArguments(path: entry.path)
             let stderrPipe = Pipe()
             process.standardError = stderrPipe
-            process.standardOutput = Pipe()
+            // The script's result is not read: a pipe nobody reads fills at 64 KB and blocks
+            // the script. (Dec 18)
+            process.standardOutput = FileHandle.nullDevice
             do {
                 try process.run()
             } catch {

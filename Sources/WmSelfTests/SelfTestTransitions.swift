@@ -199,8 +199,9 @@ extension SelfTest {
         check(engine.focusedWindowID == arriving.windowID, "the switch off an empty workspace lands the focus")
     }
 
-    /// The cover stacks its pictures in the order the kernel lists the entries: tiles first, the
-    /// floats over them, the arriving ones over the leaving ones, each group by window.
+    /// The cover stacks its pictures in the order the kernel lists the entries, and the last one
+    /// listed is the front one: the leaving tiles, the arriving tiles over them, the leaving
+    /// floats and the arriving floats, each group by window.
     mutating func coverEntryOrder() {
         let monitor = Self.isolatedDisplay(902, x: 100_000)
         let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
@@ -226,8 +227,8 @@ extension SelfTest {
         engine.park(monitorID: monitor.id, workspaceIndex: 1)
         _ = engine.switchWorkspace(monitorID: monitor.id, toIndex: 1)
         let listed = Self.transitions(of: engine).coverEntries.last?.map(\.id) ?? []
-        check(listed == [ids[1], ids[3], ids[0], ids[2], ids[5], ids[4]],
-              "the cover lists arriving tiles, leaving tiles, leaving floats, arriving floats, each by window (got \(listed))")
+        check(listed == [ids[0], ids[2], ids[1], ids[3], ids[5], ids[4]],
+              "the cover lists leaving tiles, arriving tiles, leaving floats, arriving floats, each by window (got \(listed))")
         engine.landCover(on: monitor.id)
         Self.drainMainQueue()
         engine.focusController.cancelPendingFocus()

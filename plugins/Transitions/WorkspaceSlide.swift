@@ -169,15 +169,15 @@ final class WorkspaceSlide {
         return image
     }
 
-    private static func captureFromDisplay(
-        _ entries: [(Entry, SCWindow)],
+    static func captureFromDisplay(
+        _ entries: [Entry],
         monitor: MonitorInfo,
         image: CGImage
     ) -> [(Entry, CGImage)] {
         guard monitor.frame.width > 0 else { return [] }
         let scale = Double(image.width) / monitor.frame.width
         var cropped: [(Entry, CGImage)] = []
-        for (entry, _) in entries {
+        for entry in entries {
             let rect = CGRect(
                 x: (entry.from.x - monitor.frame.x) * scale,
                 y: (entry.from.y - monitor.frame.y) * scale,
@@ -246,7 +246,7 @@ final class WorkspaceSlide {
         var displayImage = display
         if displayImage == nil, let monitor { displayImage = try? await captureDisplay(monitor) }
         if let monitor, let displayImage {
-            let cropped = Self.captureFromDisplay(misses, monitor: monitor, image: displayImage)
+            let cropped = Self.captureFromDisplay(misses.map(\.0), monitor: monitor, image: displayImage)
             let croppedIDs = Set(cropped.map { $0.0.id })
             for (entry, image) in cropped {
                 Self.storeSnapshot(id: entry.id, size: Self.croppedSize(entry), image: image)
@@ -308,7 +308,7 @@ final class WorkspaceSlide {
         !entry.from.overlaps(viewport)
     }
 
-    private static let snapshotByteCap = 64 << 20
+    static var snapshotByteCap = 64 << 20
     private static var snapshotCache: [WindowId: (size: CGSize, image: CGImage, bytes: Int)] = [:]
     private static var snapshotOrder: [WindowId] = []
     private static var snapshotBytes = 0
@@ -327,7 +327,7 @@ final class WorkspaceSlide {
         return entry.image
     }
 
-    private static func storeSnapshot(id: WindowId, size: CGSize?, image: CGImage) {
+    static func storeSnapshot(id: WindowId, size: CGSize?, image: CGImage) {
         let bytes = image.bytesPerRow * image.height
         let stored = size ?? CGSize(width: image.width, height: image.height)
         snapshotLock.lock()

@@ -32,6 +32,8 @@ extension Feature: PluginSelfTests {
         { test in slideSnapshotOrder(&test) },
         { test in deadlineRaceRules(&test) },
         { test in slideProxyRules(&test) },
+        { test in slideCropEdgeRules(&test) },
+        { test in slideSnapshotCacheOrder(&test) },
     ]
 }
 
@@ -646,6 +648,62 @@ func edgeLimitRules(_ test: inout SelfTest) {
         docked.snaps.count == 1 && docked.steps.count == 2
             && docked.steps.filter(isExiting).count == 1,
         "pan symmetry: the column entering behind the dock lands without animating"
+    )
+}
+
+/// The crop of a window from the display's capture: a window that ends within a pixel of the
+/// display's edge is cropped (the integral rounding asked for a pixel the image has not), and one
+/// that hangs off the display by more than that is left for its own capture.
+func slideCropEdgeRules(_ test: inout SelfTest) {
+    let monitor = MonitorInfo(
+        id: 77, workArea: Box(x: 1000, y: 0, width: 100, height: 100),
+        frame: Box(x: 1000, y: 0, width: 100, height: 100))
+    let context = CGContext(
+        data: nil, width: 100, height: 100, bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    context.setFillColor(CGColor(red: 0.4, green: 0.6, blue: 0.2, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: 100, height: 100))
+    let image = context.makeImage()!
+    func entry(_ id: WindowId, _ frame: Box) -> TransitionEntry {
+        TransitionEntry(id: id, from: frame, to: frame)
+    }
+    let inside = entry(880_101, Box(x: 1010, y: 10, width: 40, height: 40))
+    let withinAPixel = entry(880_102, Box(x: 1050.6, y: 10, width: 49.5, height: 40))
+    let offTheEdge = entry(880_103, Box(x: 1080, y: 10, width: 40, height: 40))
+    let cropped = WorkspaceSlide.captureFromDisplay(
+        [inside, withinAPixel, offTheEdge], monitor: monitor, image: image)
+    test.check(
+        cropped.map { $0.0.id } == [880_101, 880_102] && cropped.last?.1.width == 50,
+        "a window that ends within a pixel of the display's edge is cropped from the display, and one that hangs off by more is left for its own capture (cropped \(cropped.map { $0.0.id }), width \(cropped.last?.1.width ?? 0))"
+    )
+}
+
+/// The snapshot cache keeps what was stored or read longest ago first: a snapshot stored again
+/// is the newest, where it stayed the oldest and was the first to go.
+func slideSnapshotCacheOrder(_ test: inout SelfTest) {
+    let savedCap = WorkspaceSlide.snapshotByteCap
+    defer {
+        WorkspaceSlide.snapshotByteCap = 0
+        WorkspaceSlide.storeSnapshot(id: WindowId(880_999), size: nil, image: image(2))
+        WorkspaceSlide.snapshotByteCap = savedCap
+    }
+    func image(_ side: Int) -> CGImage {
+        CGContext(
+            data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!.makeImage()!
+    }
+    let a = WindowId(880_201), b = WindowId(880_202), c = WindowId(880_203)
+    let size = CGSize(width: 4, height: 4)
+    WorkspaceSlide.snapshotByteCap = 2 * image(4).bytesPerRow * 4
+    WorkspaceSlide.storeSnapshot(id: a, size: size, image: image(4))
+    WorkspaceSlide.storeSnapshot(id: b, size: size, image: image(4))
+    WorkspaceSlide.storeSnapshot(id: a, size: size, image: image(4))
+    WorkspaceSlide.storeSnapshot(id: c, size: size, image: image(4))
+    test.check(
+        WorkspaceSlide.cachedSnapshot(for: a, current: size) != nil
+            && WorkspaceSlide.cachedSnapshot(for: b, current: size) == nil,
+        "the snapshot stored again is the newest: the one before it goes first (a kept \(WorkspaceSlide.cachedSnapshot(for: a, current: size) != nil), b kept \(WorkspaceSlide.cachedSnapshot(for: b, current: size) != nil))"
     )
 }
 

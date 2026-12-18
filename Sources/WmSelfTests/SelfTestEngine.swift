@@ -1230,21 +1230,24 @@ extension SelfTest {
             intake.ownerPIDs == [10: 500, 11: 500, 12: own, 13: -1, 14: 501],
             "scan intake: every listed id keeps its window-server owner, every layer and the unreadable pid too"
         )
-        let known = WindowScan.knownFrameUpdates(
+        var updates: [WindowId: Box] = [:]
+        var seen: Set<WindowId> = []
+        WindowScan.knownFrameUpdates(
             [snap(20, 500, 0, true, Box(x: 5, y: 0, width: 10, height: 10)),
              snap(21, 500, 0, true, Box(x: 0, y: 0, width: 10, height: 10))],
             known: [20, 21, 22],
             frameSnapshot: [
                 20: Box(x: 0, y: 0, width: 10, height: 10),
                 21: Box(x: 0, y: 0, width: 10, height: 10),
-            ]
+            ],
+            into: &updates, seen: &seen
         )
         check(
-            known.updates.count == 1 && known.updates[20] != nil,
+            updates.count == 1 && updates[20] != nil,
             "scan intake: only a changed frame publishes an update"
         )
         check(
-            known.seen == [20, 21],
+            seen == [20, 21],
             "scan intake: every listed known window counts as seen, changed or not"
         )
     }

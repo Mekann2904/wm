@@ -739,6 +739,7 @@ package final class DarwinPictures: PicturePort {
         enumeratedNatives = nativeSizes
         enumerationInFlight = true
         let wanted = self.wanted
+        let generation = openGeneration
         let interval = Self.interval(milliseconds: demand.frameIntervalMs)
         Task(priority: .userInitiated) { [weak self] in
             do {
@@ -750,22 +751,24 @@ package final class DarwinPictures: PicturePort {
                     wanted.contains(WindowId(window.windowID))
                 }
                 DispatchQueue.main.async { [weak self] in
-                    self?.finishEnumeration(with: windows, interval: interval)
+                    self?.finishEnumeration(with: windows, interval: interval, generation: generation)
                 }
             } catch {
                 FileHandle.standardError.write(
                     Data("[wm] SCShareableContent failed: \(error)\n".utf8)
                 )
                 DispatchQueue.main.async { [weak self] in
-                    self?.finishEnumeration(with: [], interval: interval)
+                    self?.finishEnumeration(with: [], interval: interval, generation: generation)
                 }
             }
         }
     }
 
-    private func finishEnumeration(with windows: [SCWindow], interval: CMTime) {
+    /// The answer of an enumeration started in `generation`. A close and an open in between
+    /// leave the windows the earlier open asked for: they start nothing, and the open's own
+    /// refresh, held back while this one was in flight, runs from the deferred tail.
+    private func finishEnumeration(with windows: [SCWindow], interval: CMTime, generation: UInt64) {
         enumerationInFlight = false
-        enumerationSatisfied = wanted.isSubset(of: windows.map { WindowId($0.windowID) })
         let pending = enumerationPending
         enumerationPending = false
         defer {
@@ -775,6 +778,8 @@ package final class DarwinPictures: PicturePort {
             stopAllStreams()
             return
         }
+        guard generation == openGeneration else { return }
+        enumerationSatisfied = wanted.isSubset(of: windows.map { WindowId($0.windowID) })
         syncStreams(with: windows, interval: interval)
     }
 
@@ -934,7 +939,15 @@ package final class DarwinPictures: PicturePort {
                 if let error {
                     FileHandle.standardError.write(Data("[wm] stream start failed for \(id): \(error)\n".utf8))
                 }
-                DispatchQueue.main.async { lifetime.didStart(successfully: error == nil) }
+                DispatchQueue.main.async { [weak self, weak capture] in
+                    lifetime.didStart(successfully: error == nil)
+                    // A stream that never started is no stream: left in place it counted as live,
+                    // so no later sync started one and the card kept its first picture alone.
+                    if error != nil, let self, let capture, capture.stream === stream {
+                        capture.stream = nil
+                        capture.streamLifetime = nil
+                    }
+                }
             }
         }
 

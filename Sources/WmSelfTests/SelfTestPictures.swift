@@ -2,6 +2,7 @@ import AppKit
 import CoreGraphics
 import Foundation
 import WmCore
+import WmDarwin
 import WmKernel
 
 extension SelfTest {
@@ -208,5 +209,48 @@ extension SelfTest {
               "a reload while closed asks the pictures only to stay closed")
         engine.setOverview(open: false, monitorID: nil)
         check(pictures.closes == 1, "a close of closed pictures changes nothing")
+    }
+}
+
+extension SelfTest {
+    mutating func aWallpaperNotDecodedIsDecodedOffTheCaller() {
+        // The cover of a slide asked its wallpaper and, when none was decoded, decoded it on the
+        // main thread: 129 ms at the median, on the first slide after a start.
+        let lock = NSLock()
+        var decodeThreads: [Thread] = []
+        let decoded = DispatchSemaphore(value: 0)
+        let cache = WallpaperCache(
+            decode: { _, _ in
+                lock.lock()
+                decodeThreads.append(Thread.current)
+                lock.unlock()
+                decoded.signal()
+                return SelfTest.plainImage(width: 64, height: 64)
+            },
+            waitTimeout: { 0 }
+        )
+        let pictures = DarwinPictures(wallpaper: cache)
+        let key = WallpaperCache.ScreenKey(frame: CGRect(x: 0, y: 0, width: 100, height: 80), scale: 2)
+        let request = WallpaperCache.Request(
+            url: URL(fileURLWithPath: "/fixtures/wall.png"), modifiedAt: Date(timeIntervalSince1970: 1),
+            pixelSize: CGSize(width: 200, height: 160)
+        )
+        check(pictures.wallpaper(forKey: key, resolving: { request }) == nil,
+              "a wallpaper not decoded yet answers nil at once")
+        check(decoded.wait(timeout: .now() + 5) == .success, "a wallpaper not decoded has a decode started")
+        lock.lock()
+        let threads = decodeThreads
+        lock.unlock()
+        check(!threads.isEmpty && threads.allSatisfy { $0 !== Thread.current },
+              "the decode runs off the caller's thread (\(threads.count) decodes, \(threads.filter { $0 === Thread.current }.count) on the caller)")
+        var served: CGImage?
+        Self.pumpRunLoop(5) {
+            served = pictures.wallpaper(forKey: key, resolving: { request })
+            return served != nil
+        }
+        lock.lock()
+        let count = decodeThreads.count
+        lock.unlock()
+        check(served != nil && count == 1, "once decoded the wallpaper is served from the cache (decodes \(count))")
     }
 }

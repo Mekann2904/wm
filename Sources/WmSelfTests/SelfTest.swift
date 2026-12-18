@@ -112,6 +112,7 @@ public struct SelfTest {
         test.frameIntervalIsTheConfiguredOne()
         test.firstImageSupersedesASeed()
         test.picturesAskThePort()
+        test.aWallpaperNotDecodedIsDecodedOffTheCaller()
         test.picturesCloseOnReload()
         test.overviewOpenForgetsAQueuedFocus()
         test.picturesDropWhatTheKernelNoLongerWants()

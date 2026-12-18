@@ -381,7 +381,11 @@ package final class DarwinPictures: PicturePort {
     }
 
     package func wallpaper(for screen: NSScreen) -> CGImage? {
-        guard let request = wallpapers.request(for: screen) else { return nil }
+        wallpaper(forKey: WallpaperCache.ScreenKey(screen), resolving: { wallpapers.request(for: screen) })
+    }
+
+    package func wallpaper(forKey key: WallpaperCache.ScreenKey, resolving request: () -> WallpaperCache.Request?) -> CGImage? {
+        guard let request = wallpapers.request(key: key, resolving: request) else { return nil }
         return wallpapers.image(for: request)
     }
 

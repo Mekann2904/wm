@@ -10,6 +10,7 @@ extension Feature: PluginSelfTests {
         { test in zenStateRules(&test) },
         { test in zenUnvisitedSpaceRules(&test) },
         { test in zenDeadAddressRules(&test) },
+        { test in zenReplacesRestoredRules(&test) },
     ]
 }
 
@@ -273,4 +274,33 @@ func zenDeadAddressRules(_ test: inout SelfTest) {
     let pin = pins.pin(in: reborn, monitor: monitor)
     test.check(pin?.window == 7,
                "a workspace at a dead one's address reads its own target on the first ask (got \(String(describing: pin)))")
+}
+
+/// A zen started in a workspace whose restored record was never claimed replaces that record:
+/// ending the zen must not bring the old one back at the next launch. (Dec 18: `start` wrote a
+/// second record for the workspace and left the restored one, which resurfaced once the new
+/// one ended.)
+func zenReplacesRestoredRules(_ test: inout SelfTest) {
+    let monitor = MonitorInfo(
+        id: 1, workArea: Box(x: 0, y: 0, width: 1000, height: 800), frame: Box(x: 0, y: 0, width: 1000, height: 800),
+        uuid: "1A2B3C4D-5E6F-7000-8000-000000000004"
+    )
+    let directory = URL(fileURLWithPath: NSTemporaryDirectory() + "mac-overflow-zen-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let host = FakePluginHost()
+    host.monitors = [monitor]
+    host.spaceIDs = [monitor.id: 5]
+    func launch() -> ZenPins {
+        ZenPins(state: PluginState(directory: directory), host: host, outerGap: 10, widthFraction: 0.6)
+    }
+    let yesterday = launch()
+    let then = Workspace(id: 1)
+    _ = yesterday.start(WindowId(1), in: then, monitor: monitor)
+    let today = launch()
+    let shown = Workspace(id: 1)
+    test.check(today.followsSelection(WindowId(4), into: shown, monitor: monitor),
+               "fixture: a selection starts a zen in the workspace before any layout asked for its pin")
+    test.check(today.end(in: shown, monitor: monitor), "the zen ends")
+    test.check(launch().pin(in: Workspace(id: 1), monitor: monitor) == nil,
+               "the record restored at launch does not come back once the zen that replaced it ends (records \(today.records))")
 }

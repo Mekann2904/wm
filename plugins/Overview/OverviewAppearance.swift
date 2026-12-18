@@ -147,11 +147,15 @@ enum OverviewAppearance {
             let scale = max(key.scale, 1)
             let width = Int((key.size.width * scale).rounded())
             let height = Int((key.size.height * scale).rounded())
-            guard width > 0, height > 0,
+            // The panel's backing format: an sRGB layer holding BGRA. Composed in any other
+            // format, every copy into the panel was a colour conversion of the whole canvas.
+            // (Dec 18)
+            guard width > 0, height > 0, let sRGB = CGColorSpace(name: CGColorSpace.sRGB),
                 let context = CGContext(
                     data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-                    space: CGColorSpaceCreateDeviceRGB(),
-                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+                    space: sRGB,
+                    bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
+                        | CGBitmapInfo.byteOrder32Little.rawValue)
             else { return nil }
             context.scaleBy(x: scale, y: scale)
             OverviewAppearance.drawBackdrop(

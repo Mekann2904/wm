@@ -496,13 +496,14 @@ private func backdropRules(_ test: inout SelfTest) {
 /// a draw or an unchanged update composes nothing, a new picture composes, and a release lets it go.
 private func backdropCacheRules(_ test: inout SelfTest) {
     let side = 64
+    // The panel's backing format, as the view draws into it.
     func canvas() -> (context: CGContext, bytes: UnsafeBufferPointer<UInt8>) {
         let pixels = UnsafeMutablePointer<UInt8>.allocate(capacity: side * side * 4)
         pixels.initialize(repeating: 7, count: side * side * 4)
         let context = CGContext(
             data: pixels, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
-            space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
         )!
         return (context, UnsafeBufferPointer(start: pixels, count: side * side * 4))
     }

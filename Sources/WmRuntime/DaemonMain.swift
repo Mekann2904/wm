@@ -177,7 +177,7 @@ package final class DaemonDelegate: NSObject, NSApplicationDelegate {
         return .terminateLater
     }
 
-    func shutDown(handover: Bool, then finish: @escaping () -> Void) {
+    package func shutDown(handover: Bool, then finish: @escaping () -> Void) {
         guard !shuttingDown else { return }
         shuttingDown = true
         stopServices()

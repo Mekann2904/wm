@@ -48,6 +48,8 @@ final class LifetimePlugin: WmPlugin {
 
     private(set) var pending: [(Ipc.Response) -> Void] = []
     private(set) var closes = 0
+    private(set) var starts = 0
+    private(set) var stops = 0
     let host: any PluginHost
 
     init(context: PluginContext) {
@@ -58,9 +60,9 @@ final class LifetimePlugin: WmPlugin {
         _ = host.claim(overview: self)
     }
 
-    func start() {}
+    func start() { starts += 1 }
 
-    func stop() {}
+    func stop() { stops += 1 }
 }
 
 extension LifetimePlugin: OverviewPresenting {
@@ -86,6 +88,7 @@ extension SelfTest {
         resignHoldsNothingOfThePlugin()
         pluginObservationIsOnePerPlugin()
         daemonStopsPluginsBeforeTheRestore()
+        aDaemonThatNeverStartedShutsDownAsIfItNeverRan()
     }
 
     /// Each of the four claims is refused outside a plugin's construction, by one line that
@@ -348,5 +351,29 @@ extension SelfTest {
               "a late answer of a stopped plugin reaches nobody, by name: \(String(describing: answer?.error))")
         daemon.engine.shutdownRestore()
         check(plugin.closes == 0 && daemon.engine.overlay == nil, "the restore finds no outlet to ask")
+    }
+
+    /// A daemon whose engine never started, for want of accessibility, shuts down as one that
+    /// ran: it saved the state it never restored, an empty one over the user's, stopped plugins
+    /// that never started, and restored windows it never placed. (Dec 18.)
+    mutating func aDaemonThatNeverStartedShutsDownAsIfItNeverRan() {
+        let monitor = Self.isolatedDisplay(944, x: 113_000)
+        let daemon = Self.isolatedDaemon(
+            load: ConfigLoad(), configPath: "", plugins: [("lifetime", LifetimePlugin.self, nil)], monitors: [monitor]
+        )
+        guard let plugin = daemon.plugins.first?.plugin as? LifetimePlugin else {
+            return check(false, "the daemon builds the plugin")
+        }
+        var saves = 0
+        daemon.engine.stateWriter = StateWriter { _ in
+            saves += 1
+            return true
+        }
+        var finished = false
+        daemon.shutDown(handover: false) { finished = true }
+        SelfTest.drainMainQueue()
+        check(finished, "the shutdown finishes")
+        check(saves == 0, "a daemon whose engine never started saves no state (saves \(saves))")
+        check(plugin.stops == 0, "and stops no plugin that never started (stops \(plugin.stops))")
     }
 }

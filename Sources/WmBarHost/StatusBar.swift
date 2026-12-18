@@ -128,9 +128,12 @@ package final class BarController {
             view.notchLeftEdge = screen.auxiliaryTopLeftArea
                 .map { Double($0.maxX - screen.frame.minX) }
             wirePanelView(view, slotIndex: index)
+            // The items are laid out once the view is in its panel: the centre frame is kept in
+            // screen coordinates, which a view without a window has none of, and a panel that
+            // keeps its size lays nothing out again.
+            panel.contentView = view
             view.setCenterItem(firstItem(for: .center))
             view.setLeadingItems(makeItems(for: .leading))
-            panel.contentView = view
             panel.setFrame(barFrame, display: false)
             panel.orderFrontRegardless()
             panels.append((panel, view))

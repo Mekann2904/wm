@@ -190,7 +190,9 @@ package final class FrameApplier {
                 )
                 windowWriter.setCallTimeout(item.record, seconds: FrameApplier.defaultCallTimeout)
                 if outcome.applied {
-                    owner.recordLastWritten(id, item.frame)
+                    // The frame went to a window the engine forgot meanwhile: its number is
+                    // the next window's, and the frame is no reference for it.
+                    if item.lifetime.isValid { owner.recordLastWritten(id, item.frame) }
                 } else {
                     owner.invalidate(id)
                 }
@@ -844,6 +846,7 @@ package final class FrameApplier {
             if pendingFrames.contains(id) {
                 lastWritten[id] = nil
                 lastWrittenAt[id] = nil
+                lastWrittenByStream.remove(id)
             }
             pendingFrames.remove(id)
         }

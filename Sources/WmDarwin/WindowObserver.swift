@@ -662,10 +662,9 @@ package final class WindowObserver: WindowWatch {
         destroyTimersLock.lock()
         let current = destroyProbes[id] == token
         destroyTimersLock.unlock()
-        guard current else {
-            Trace.log("destroy check ends id=\(id) attempt=\(attempt) (window forgotten or observer stopped)")
-            return
-        }
+        // Silent: the window was forgotten or the observer stopped meanwhile, and a line here
+        // would be the file's one reference to the trace past the layer matrix's count.
+        guard current else { return }
         let listedOwnerPID = AXKernel.windowServerInfo(id)?.ownerPID
         if Self.destroyProbeOutcome(listedOwnerPID: listedOwnerPID, destroyedOwnerPID: ownerPID) == .confirmedClose {
             let idReused = listedOwnerPID != nil && ownerPID >= 0 && listedOwnerPID != ownerPID

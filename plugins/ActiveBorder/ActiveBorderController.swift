@@ -61,9 +61,13 @@ final class ActiveBorderController {
         ticker.start()
     }
 
+    /// How many times the ticker was told its display (a suite reads it).
+    private(set) var displayAsks = 0
+
     /// The display the ring's panel is on, else the main screen's.
     private func ringDisplayID() -> MonitorId? {
-        panel.flatMap(\.screen).flatMap(tickerDisplayID(of:)) ?? NSScreen.main.flatMap(tickerDisplayID(of:))
+        displayAsks += 1
+        return panel.flatMap(\.screen).flatMap(tickerDisplayID(of:)) ?? NSScreen.main.flatMap(tickerDisplayID(of:))
     }
 
     func wake() {
@@ -194,7 +198,7 @@ final class ActiveBorderController {
         )
     }
 
-    private func tick() {
+    func tick() {
         ticker.start()
         let snapshot = observations.snapshot
         let previous = lastSnapshot

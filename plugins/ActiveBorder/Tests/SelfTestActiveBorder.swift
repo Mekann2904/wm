@@ -8,6 +8,7 @@ import WmWidgets
 extension Feature: PluginSelfTests {
     public static let selfTests: [SelfTestSuite] = [
         { test in pollRules(&test) },
+        { test in tickerDisplayOnceRules(&test) },
         { test in visibilityRules(&test) },
         { test in hoverMemoRules(&test) },
         { test in ringDecisionRules(&test) },
@@ -79,6 +80,30 @@ private func pauseRules(_ test: inout SelfTest) {
     ticker.stop()
     test.check(!ticker.isPaused, "stop clears a pause")
     _ = fired
+}
+
+/// A tick asks for the display the ticker keeps time with only when the ring's panel was placed:
+/// the panel can cross to another display when it is placed, and every tick read it at the
+/// ticker's rate, 60 to 120 times a second.
+func tickerDisplayOnceRules(_ test: inout SelfTest) {
+    let frame = Box(x: 100, y: 100, width: 400, height: 300)
+    let decorations = FixtureDecorations()
+    decorations.snapshotValue = WindowDecorationSnapshot(
+        monitors: MonitorInfo.all(), focusedWindowID: 42, layoutGeneration: 1, layoutBoxes: [42: frame])
+    decorations.factsValue = WindowDecorationFacts(isManaged: true, cornerRadius: 10, layoutBox: frame)
+    decorations.frames = [42: frame]
+    let controller = ActiveBorderController(
+        observations: decorations, config: Config(), settings: fixtureSettings())
+    controller.start()
+    defer { controller.stop() }
+    controller.tick()
+    let placed = controller.displayAsks
+    controller.tick()
+    controller.tick()
+    test.check(
+        controller.displayAsks == placed,
+        "a tick with the panel in place asks for no display (asks \(controller.displayAsks - placed))"
+    )
 }
 
 func tickerDisplayRules(_ test: inout SelfTest) {

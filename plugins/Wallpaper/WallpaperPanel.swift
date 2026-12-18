@@ -365,7 +365,7 @@ final class WallpaperPanelView: NSView {
     var onPick: ((Int) -> Void)?
 
     private(set) var entries: [WallpaperPanelController.Entry] = []
-    private var thumbnails: [String: NSImage] = [:]
+    private(set) var thumbnails: [String: NSImage] = [:]
     private var currentPath: String?
     private(set) var currentIndex: Int?
     private var border = Config.BorderConfig()

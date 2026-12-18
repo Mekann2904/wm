@@ -194,6 +194,15 @@ func wallpaperPanelRules(_ test: inout SelfTest) {
         border: Config.BorderConfig()
     )
     view.setCurrent(path: link)
+    view.setThumbnail(path: other, image: NSImage(size: NSSize(width: 2, height: 1)))
+    view.update(entries: [WallpaperPanelController.Entry(url: URL(fileURLWithPath: target), path: target)],
+                border: Config.BorderConfig())
+    test.check(view.thumbnails.isEmpty, "the view releases the thumbnail of an entry it no longer lists")
+    view.update(
+        entries: [WallpaperPanelController.Entry(url: URL(fileURLWithPath: target), path: target),
+                  WallpaperPanelController.Entry(url: URL(fileURLWithPath: other), path: other)],
+        border: Config.BorderConfig()
+    )
     test.check(
         view.currentIndex == 0,
         "the current card is known from the entries and the current path, symlinks resolved (index \(String(describing: view.currentIndex)))"

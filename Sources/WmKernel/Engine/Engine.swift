@@ -692,7 +692,16 @@ package final class Engine {
         workspaceIndex: Int,
         pinViewport: Bool = false
     ) -> DropPlanContext {
-        let resolved = resolveTargets(
+        dropPlanContext(monitor: monitor, workspaceIndex: workspaceIndex, pinViewport: pinViewport, resolved: nil)
+    }
+
+    func dropPlanContext(
+        monitor: MonitorInfo,
+        workspaceIndex: Int,
+        pinViewport: Bool,
+        resolved preview: ResolvedTargets?
+    ) -> DropPlanContext {
+        let resolved = preview ?? resolveTargets(
             monitor: monitor,
             workspaceIndex: workspaceIndex,
             pinViewport: pinViewport

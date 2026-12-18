@@ -17,13 +17,13 @@ extension Engine {
             workspace.state = Model.planRemoval(workspace.state, id, policy: modelPolicy(on: monitorID))
         }
 
-        let previewBoxes = resolveTargetBoxes(monitor: monitor, workspaceIndex: workspaceIndex, pinViewport: true)
-        for (wid, box) in previewBoxes where wid != id {
+        let resolved = resolveTargets(monitor: monitor, workspaceIndex: workspaceIndex, pinViewport: true)
+        for (wid, box) in resolved.boxes where wid != id {
             if catalog.records[wid] != nil {
                 applyFrame(wid, box, on: monitor.id)
             }
         }
-        updateDropIndicator(id: id, monitor: monitor)
+        updateDropIndicator(id: id, monitor: monitor, preview: (workspaceIndex, resolved))
     }
 
 
@@ -158,9 +158,12 @@ extension Engine {
         pointerLocation()
     }
 
+    /// `preview`, when given, is the workspace the drag preview just resolved on `monitor`: the
+    /// indicator judges against it instead of laying the same workspace out again (Dec 18).
     private func updateDropIndicator(
         id: WindowId,
-        monitor: MonitorInfo
+        monitor: MonitorInfo,
+        preview: (workspaceIndex: Int, resolved: ResolvedTargets)? = nil
     ) {
         guard let point = dropJudgingPoint(id: id) else {
             clearDropTarget()
@@ -177,7 +180,10 @@ extension Engine {
         let context = dropPlanContext(
             monitor: monitor,
             workspaceIndex: target.workspaceIndex,
-            pinViewport: true
+            pinViewport: true,
+            resolved: preview.flatMap {
+                $0.workspaceIndex == target.workspaceIndex && target.monitor.id == monitor.id ? $0.resolved : nil
+            }
         )
         guard let planned = Model.planMove(
             workspace.state,

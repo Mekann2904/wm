@@ -524,7 +524,10 @@ package final class WindowChangeInterpreter {
         }
 
         if !record.isTiled {
-            if let location = engine.floatingAssignment(of: id),
+            if let placement = engine.pinnedPlacements[id] {
+                // A pinned float's place is its pin: it follows the window it was dragged to.
+                engine.pinnedPlacements[id] = Engine.PinnedPlacement(monitor: placement.monitor, frame: record.frame)
+            } else if let location = engine.floatingAssignment(of: id),
                 let context = engine.workspaceContext(monitorID: location.monitor, index: location.index)
             {
                 context.workspace.floating[id] = record.frame
@@ -537,6 +540,13 @@ package final class WindowChangeInterpreter {
             let dropPoint = engine.dropJudgingPoint(id: id)
         else {
             Trace.log("drop lost id=\(id) reason=no-pointer")
+            // The drop cannot be judged: the window goes back where it came from, as one let
+            // go in the park corner does, instead of staying in no column.
+            if dragOriginState[id] != nil {
+                rollbackDrag(id)
+            } else if let last = engine.lastApplied[id] {
+                engine.applyFrame(id, last)
+            }
             return
         }
         Trace.log("drop id=\(id) pointer=(\(point.x),\(point.y)) judged=(\(dropPoint.x),\(dropPoint.y))")

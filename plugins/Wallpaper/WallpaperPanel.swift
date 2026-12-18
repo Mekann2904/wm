@@ -426,6 +426,7 @@ final class WallpaperPanelView: NSView {
         self.border = config
         scrollOffset = 0
         hoveredIndex = nil
+        refreshCurrent()
         needsDisplay = true
     }
 
@@ -436,7 +437,16 @@ final class WallpaperPanelView: NSView {
 
     func setCurrent(path: String?) {
         currentPath = path
+        refreshCurrent()
         needsDisplay = true
+    }
+
+    /// The current card is found here, when the entries or the path change: a draw resolves no
+    /// path. (Dec 18: every card resolved both paths on every draw.)
+    private func refreshCurrent() {
+        currentIndex = entries.firstIndex {
+            WallpaperPanelController.sameWallpaper($0.path, currentPath)
+        }
     }
 
     func setThumbnail(path: String, image: NSImage) {
@@ -535,7 +545,7 @@ final class WallpaperPanelView: NSView {
                 context.fillPath()
             }
 
-            let current = WallpaperPanelController.sameWallpaper(entry.path, currentPath)
+            let current = index == currentIndex
             if let image = thumbnails[entry.path] {
                 drawThumbnail(image, in: thumbnail, context: context)
             } else {

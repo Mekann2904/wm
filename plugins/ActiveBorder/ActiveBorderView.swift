@@ -21,6 +21,16 @@ final class ActiveBorderView: NSView {
 
     let fill = CAGradientLayer()
     let band = CAShapeLayer()
+    #if DEBUG
+    /// How many times the gradient and the glow were built (a suite reads it).
+    private(set) var styleBuilds = 0
+    #endif
+
+    private func countStyleBuild() {
+        #if DEBUG
+        styleBuilds += 1
+        #endif
+    }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -82,12 +92,7 @@ final class ActiveBorderView: NSView {
         band.fillRule = .evenOdd
         band.fillColor = NSColor.white.cgColor
 
-        if let first = BorderDrawing.color(border.activeColor) {
-            let second = BorderDrawing.color(border.activeColorSecondary) ?? first
-            let stops = BorderDrawing.gradientStops(from: first, to: second, count: 9)
-            fill.colors = stops.map { $0.color }
-            fill.locations = stops.map { NSNumber(value: Double($0.location)) }
-        }
+        applyStyle()
         (fill.startPoint, fill.endPoint) = ring.gradientEnds(in: bounds)
 
         // One mask per occluder, each inside the one before. Every mask is the whole view minus
@@ -112,6 +117,21 @@ final class ActiveBorderView: NSView {
             inner = cover
         }
 
+        applyGlow()
+    }
+
+    private func applyStyle() {
+        countStyleBuild()
+        if let first = BorderDrawing.color(border.activeColor) {
+            let second = BorderDrawing.color(border.activeColorSecondary) ?? first
+            let stops = BorderDrawing.gradientStops(from: first, to: second, count: 9)
+            fill.colors = stops.map { $0.color }
+            fill.locations = stops.map { NSNumber(value: Double($0.location)) }
+        }
+    }
+
+    private func applyGlow() {
+        countStyleBuild()
         if glow > 0, let components = Config.rgbaHex(glowColor) {
             fill.shadowColor = CGColor(
                 srgbRed: CGFloat(components.red),

@@ -28,6 +28,7 @@ extension Feature: PluginSelfTests {
         { test in maskChainRules(&test) },
         { test in pauseRules(&test) },
         { test in tickerDisplayRules(&test) },
+        { test in styleMemoRules(&test) },
         { test in ringReplayRules(&test) },
     ]
 
@@ -37,6 +38,7 @@ extension Feature: PluginSelfTests {
         PluginBench("--bench-ring-grow", BenchRing.run),
         PluginBench("--bench-ring-layers-bitmap", BenchRing.run),
         PluginBench("--bench-ring-layers", BenchRing.run),
+        PluginBench("--bench-border-layout", BenchBorderLayout.run),
     ]
 }
 
@@ -1631,5 +1633,63 @@ extension Feature {
         view.glow = glow
         view.occluders = occluders
         view.render(into: context)
+    }
+}
+
+func styleMemoRules(_ test: inout SelfTest) {
+    // A drag or a resize lays the ring out for every frame; the gradient and the glow were built
+    // each time, though the colours had not changed (Dec 18).
+    #if DEBUG
+    let view = ActiveBorderView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+    view.updateLayer()
+    view.setFrameSize(NSSize(width: 420, height: 300))
+    view.updateLayer()
+    view.occluders = [Box(x: 0, y: 0, width: 50, height: 50)]
+    view.updateLayer()
+    test.check(view.styleBuilds == 1, "a layout of the same style builds no gradient (builds \(view.styleBuilds))")
+    view.glow = 8
+    view.updateLayer()
+    test.check(view.styleBuilds == 2, "a changed style builds it again (builds \(view.styleBuilds))")
+    #endif
+}
+
+/// What one layout of the ring's layer tree costs as a window drags or resizes: the same style
+/// laid out again, a bounds change, and a style change.
+enum BenchBorderLayout {
+    static func run(_ arguments: [String]) -> Int32 {
+        var iterations = 20000
+        if let flag = arguments.firstIndex(of: "--iterations"), arguments.count > flag + 1,
+            let value = Int(arguments[flag + 1]), value > 0
+        {
+            iterations = value
+        }
+        let view = ActiveBorderView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
+        view.glow = 6
+        view.glowColor = "#ff0000aa"
+        view.occluders = [Box(x: 10, y: 10, width: 100, height: 100), Box(x: 500, y: 400, width: 120, height: 80)]
+        func micros(_ body: (Int) -> Void) -> Double {
+            for index in 0..<2000 { body(index) }
+            let started = CFAbsoluteTimeGetCurrent()
+            for index in 0..<iterations { body(index) }
+            return (CFAbsoluteTimeGetCurrent() - started) / Double(iterations) * 1e6
+        }
+        let same = micros { _ in view.updateLayer() }
+        let resized = micros { index in
+            view.setFrameSize(NSSize(width: 800 + index % 7, height: 600))
+            view.updateLayer()
+        }
+        let restyled = micros { index in
+            view.glow = index.isMultiple(of: 2) ? 6 : 8
+            view.updateLayer()
+        }
+        view.setFrameSize(NSSize(width: 800, height: 600))
+        view.glow = 6
+        print(
+            String(
+                format: "border-layout iterations=%d occluders=2 same-style=%.2fus resized=%.2fus style-changed=%.2fus errors=0",
+                iterations, same, resized, restyled
+            )
+        )
+        return 0
     }
 }

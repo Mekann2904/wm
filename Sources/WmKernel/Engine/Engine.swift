@@ -279,6 +279,8 @@ package final class Engine {
     package var assignmentWalks = 0
     /// How many times the floating placements were gathered (a suite reads it).
     package var placementWalks = 0
+    /// How many layouts were computed (a suite reads it).
+    package var layoutWalks = 0
     #endif
 
     package let clock: () -> CFAbsoluteTime
@@ -522,6 +524,9 @@ package final class Engine {
     }
 
     public func layoutGeometry(_ state: WorkspaceState, monitor: MonitorInfo) -> Geometry {
+        #if DEBUG
+        layoutWalks += 1
+        #endif
         let count = state.columns.count
         let visible = visibleColumns(on: monitor.id)
         let pageColumns = count == 0 ? visible : min(count, visible)

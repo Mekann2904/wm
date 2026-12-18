@@ -390,6 +390,7 @@ public struct SelfTest {
         test.drainSwitchRules()
         test.deferredRevealRules()
         test.dragPreviewNeverWritesTheDraggedWindow()
+        test.aDragPreviewLaysItsWorkspaceOutOnce()
         test.dropTargetRules()
         test.parkUsesEngineWrittenSizeNotScanStaleRecord()
         test.parkingAnInactiveWorkspaceResizesToItsLayout()

@@ -3551,3 +3551,32 @@ extension SelfTest {
         check(asks == 2, "an un-minimized window is asked again (asks \(asks))")
     }
 }
+
+extension SelfTest {
+    mutating func aDragPreviewLaysItsWorkspaceOutOnce() {
+        // The preview lays its workspace out for the fill it publishes and once more for the
+        // plan it judges; the drop indicator it updates laid the same workspace out a third time.
+        #if DEBUG
+        let monitor = MonitorInfo(
+            id: 1,
+            workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+            frame: Box(x: 0, y: 0, width: 1000, height: 800)
+        )
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        engine.stateWriter = StateWriter { _ in true }
+        let workspace = engine.store.workspaces(for: monitor.id)[0]
+        for id: WindowId in [1, 2] {
+            Model.insert(&workspace.state, id, nil, policy: LayoutPolicy())
+            engine.catalog.register(
+                WindowRecord(windowID: id, pid: 111, ownerName: "kitty", title: "", classification: .tiled, frame: Box())
+            )
+        }
+        engine.relayout(monitor: monitor, animated: false)
+        SelfTest.scriptedPlatform(of: engine).pointer = { Point(x: 500, y: 400) }
+        engine.layoutWalks = 0
+        engine.dragPreview(id: 1, at: Self.workspaceAddress(engine, monitor.id, 0))
+        check(engine.layoutWalks == 2,
+              "the drag preview lays its workspace out once and its plan once (layouts \(engine.layoutWalks))")
+        #endif
+    }
+}

@@ -55,6 +55,13 @@ package final class PluginHostHandle: PluginHost {
         dropObservation?.end()
         decorations?.detach()
         decorations = nil
+        // The host keeps nothing of the plugin: a controller that holds its host closes a cycle
+        // through these, and the plugin's objects would live as long as the daemon.
+        transitions = nil
+        layout = nil
+        input = nil
+        outlet = nil
+        region = nil
         for window in owned.values { window.end() }
         owned.removeAll()
         engine.releaseFloatingWindows(owner: owner)

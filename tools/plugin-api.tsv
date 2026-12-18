@@ -363,9 +363,7 @@ WmCore	Contract	plugin	func	TransitionExtension.prewarmSnapshots	func prewarmSna
 WmCore	Contract	plugin	func	TransitionExtension.publish	func publish(_ publication: TransitionPublication)
 WmCore	Contract	plugin	func	TransitionExtension.slide	func slide(_ entries: [TransitionEntry], operation: TransitionOperation, settled: @escaping (_ cancelled: Bool) -> Void)
 WmCore	Contract	plugin	var	TransitionExtension.slidesInstant	var slidesInstant: Bool
-WmCore	Contract	plugin	func	TransitionExtension.snapshot	func snapshot(of window: WindowId) -> CGImage?
 WmCore	Contract	plugin	func	TransitionExtension.snapshot	func snapshot(of window: WindowId, size: (width: Double, height: Double)) -> CGImage?
-WmCore	Contract	plugin	func	TransitionExtension.snapshot	public func snapshot(of window: WindowId, size: (width: Double, height: Double)) -> CGImage?
 WmCore	Contract	plugin	extension	TransitionOperation	public extension TransitionOperation
 WmCore	Contract	plugin	type	TransitionOperation	public protocol TransitionOperation: AnyObject
 WmCore	Contract	plugin	func	TransitionOperation.applyFrame	func applyFrame(_ window: WindowId, _ frame: Box)

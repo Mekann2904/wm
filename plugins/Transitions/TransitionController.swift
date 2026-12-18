@@ -176,8 +176,8 @@ final class TransitionController: TransitionExtension {
         WorkspaceSlide.prewarmSnapshots(of: windows)
     }
 
-    func snapshot(of window: WindowId) -> CGImage? {
-        WorkspaceSlide.cachedSnapshotImage(for: window)
+    func snapshot(of window: WindowId, size: (width: Double, height: Double)) -> CGImage? {
+        WorkspaceSlide.cachedSnapshot(for: window, current: CGSize(width: size.width, height: size.height))
     }
 
     func reload(duration: Double, easing: BezierCurve, windowsMove: Bool) {

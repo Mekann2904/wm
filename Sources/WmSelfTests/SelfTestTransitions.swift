@@ -307,13 +307,17 @@ extension SelfTest {
         Self.pumpRunLoop { transitions.slideSettlements.count == 1 }
         check(transitions.slideSettlements == [true], "the stopped slide settles as cancelled")
 
+        let frame = engine.lastApplied[resident.windowID] ?? resident.frame
         let image = CGContext(
-            data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+            data: nil, width: Int(frame.width), height: Int(frame.height), bitsPerComponent: 8, bytesPerRow: 4,
             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         )?.makeImage()
         transitions.snapshots[resident.windowID] = image
         check(engine.pictureSeeds(for: [resident.windowID])[resident.windowID] === image,
-              "the overview's seed asks the transition extension for the window")
+              "the overview's seed asks the transition extension for the window at its size")
+        transitions.snapshots[resident.windowID] = Self.plainImage(width: 1, height: 1)
+        check(engine.pictureSeeds(for: [resident.windowID]).isEmpty,
+              "a snapshot of the window at another size is no seed")
     }
 
     /// The kernel ends a transition itself: by the provider's settle, by a newer operation,

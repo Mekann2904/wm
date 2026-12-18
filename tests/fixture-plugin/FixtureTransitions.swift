@@ -84,5 +84,5 @@ public final class FixtureTransitions: TransitionExtension {
     public func cancel(on monitor: MonitorId?, except windows: Set<WindowId>) { cancellations += 1 }
     public func displaysChanged(keeping monitors: Set<MonitorId>, prewarm changed: [MonitorInfo]) {}
     public func prewarmSnapshots(of windows: [WindowId]) {}
-    public func snapshot(of window: WindowId) -> CGImage? { nil }
+    public func snapshot(of window: WindowId, size: (width: Double, height: Double)) -> CGImage? { nil }
 }

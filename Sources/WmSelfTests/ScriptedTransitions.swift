@@ -196,10 +196,6 @@ final class ScriptedTransitions: TransitionExtension {
         prewarmed += windows
     }
 
-    func snapshot(of window: WindowId) -> CGImage? {
-        snapshots[window]
-    }
-
     /// As the slide's cache holds a snapshot: for the size the window had, within two points.
     func snapshot(of window: WindowId, size: (width: Double, height: Double)) -> CGImage? {
         guard let image = snapshots[window],

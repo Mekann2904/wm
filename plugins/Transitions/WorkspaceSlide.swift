@@ -295,7 +295,7 @@ final class WorkspaceSlide {
     private static var snapshotBytes = 0
     private static var snapshotLock = NSLock()
 
-    private static func cachedSnapshot(for id: WindowId, current: CGSize) -> CGImage? {
+    static func cachedSnapshot(for id: WindowId, current: CGSize) -> CGImage? {
         snapshotLock.lock()
         defer { snapshotLock.unlock() }
         guard let entry = snapshotCache[id] else { return nil }
@@ -306,12 +306,6 @@ final class WorkspaceSlide {
             snapshotOrder.append(id)
         }
         return entry.image
-    }
-
-    static func cachedSnapshotImage(for id: WindowId) -> CGImage? {
-        snapshotLock.lock()
-        defer { snapshotLock.unlock() }
-        return snapshotCache[id]?.image
     }
 
     private static func storeSnapshot(id: WindowId, size: CGSize?, image: CGImage) {

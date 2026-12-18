@@ -366,6 +366,7 @@ public struct SelfTest {
         test.dragPreviewNeverWritesTheDraggedWindow()
         test.dropTargetRules()
         test.parkUsesEngineWrittenSizeNotScanStaleRecord()
+        test.parkingAnInactiveWorkspaceResizesToItsLayout()
         test.shutdownRestoresAParkedFloatToItsSavedFrame()
         test.shutdownUnparksTheWindowsOfOtherSpaces()
         test.shutdownUnparksAMinimizedMember()

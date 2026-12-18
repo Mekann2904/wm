@@ -2413,6 +2413,53 @@ extension SelfTest {
         )
     }
 
+    /// A workspace parked while inactive puts every window at the size its layout gives: the
+    /// switch that shows it then writes positions alone, and its slide stages no stretched snapshot.
+    mutating func parkingAnInactiveWorkspaceResizesToItsLayout() {
+        let monitor = MonitorInfo(
+            id: 1,
+            workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+            frame: Box(x: 0, y: 0, width: 1000, height: 800)
+        )
+        var config = Config()
+        config.visibleColumns = 2
+        let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [monitor.id: 7]
+        let ids = (1...3).map { WindowId(994_000 + $0) }
+        for id in ids {
+            let record = Self.isolatedRecord(id, on: monitor, space: 7)
+            record.offScreen = false
+            engine.catalog.register(record)
+        }
+        let first = engine.store.activeWorkspace(for: monitor.id)!
+        first.state = WorkspaceState(columns: [[ids[0]]], focused: ids[0])
+        let second = engine.store.ensureWorkspace(id: 2, for: monitor.id)!
+        second.state = WorkspaceState(columns: [[ids[1]], [ids[2]]], focused: ids[1])
+        engine.relayout(monitor: monitor, animated: false)
+        let secondIndex = engine.store.index(ofWorkspace: second.id, for: monitor.id) ?? -1
+        engine.park(monitorID: monitor.id, workspaceIndex: secondIndex)
+        guard let alone = engine.lastApplied[ids[0]], let column = engine.lastApplied[ids[1]] else {
+            check(false, "the fixture lays its three windows out")
+            return
+        }
+        check(alone.width > column.width, "the fixture: a window alone is wider than a column of two")
+        engine.focusedWindowID = ids[0]
+        _ = engine.moveNodeToWorkspace(target: .id(2), follow: false)
+        let targets = engine.resolveTargetBoxes(monitor: monitor, workspaceIndex: secondIndex)
+        for id in ids {
+            guard let written = engine.lastApplied[id], let target = targets[id] else {
+                check(false, "window \(id) has a written frame and a target")
+                continue
+            }
+            check(
+                near(written.width, target.width) && near(written.height, target.height),
+                "window \(id) parks at its workspace's layout size (written \(written.width)x\(written.height), layout \(target.width)x\(target.height))"
+            )
+            check(Parker().isParked(written, monitors: [monitor]), "window \(id) stays parked at the corner")
+        }
+    }
+
     mutating func shutdownRestoresAParkedFloatToItsSavedFrame() {
         let monitor = MonitorInfo(
             id: 1,

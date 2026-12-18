@@ -203,6 +203,7 @@ public struct SelfTest {
         test.refusedFrameRetriesOnNextPublication()
         test.giveUpKeepsANewerPublicationInTheCache()
         test.aParkLandingDropsTheGlideFrameQueuedBeforeIt()
+        test.aVerificationThatEndedIsNotListedAsOutstanding()
         test.glideDropsThePendingVerification()
         test.aLandingOnTheLastGlideFrameIsVerifiedAndAForcedSizeIsWritten()
         test.aLandingOnAVerifiedGlideFrameDoesNotProbeAgain()

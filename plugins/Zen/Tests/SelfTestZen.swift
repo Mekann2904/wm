@@ -9,6 +9,7 @@ extension Feature: PluginSelfTests {
         { test in zenSettingsRules(&test) },
         { test in zenStateRules(&test) },
         { test in zenUnvisitedSpaceRules(&test) },
+        { test in zenDeadAddressRules(&test) },
     ]
 }
 
@@ -248,3 +249,28 @@ func zenUnvisitedSpaceRules(_ test: inout SelfTest) {
 }
 
 private func feature(_ made: ZenFixture) -> Feature { made.feature }
+
+/// A workspace object that took a dead one's address reads its own target back on the first ask.
+func zenDeadAddressRules(_ test: inout SelfTest) {
+    let monitor = MonitorInfo(
+        id: 1, workArea: Box(x: 0, y: 0, width: 1000, height: 800), frame: Box(x: 0, y: 0, width: 1000, height: 800),
+        uuid: "1A2B3C4D-5E6F-7000-8000-000000000003"
+    )
+    let directory = URL(fileURLWithPath: NSTemporaryDirectory() + "mac-overflow-zen-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let host = FakePluginHost()
+    host.monitors = [monitor]
+    host.spaceIDs = [monitor.id: 5]
+    let pins = ZenPins(state: PluginState(directory: directory), host: host, outerGap: 10, widthFraction: 0.6)
+    var dead: Workspace? = Workspace(id: 3)
+    let address = ObjectIdentifier(dead!)
+    _ = pins.start(WindowId(7), in: dead!, monitor: monitor)
+    dead = nil
+    guard let reborn = workspaceAtReusedAddress(address) else {
+        test.check(false, "fixture: a workspace takes the address of the released one")
+        return
+    }
+    let pin = pins.pin(in: reborn, monitor: monitor)
+    test.check(pin?.window == 7,
+               "a workspace at a dead one's address reads its own target on the first ask (got \(String(describing: pin)))")
+}

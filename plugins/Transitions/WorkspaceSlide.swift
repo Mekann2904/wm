@@ -35,13 +35,15 @@ final class WorkspaceSlide {
 
     /// The cover is taken under an overlay too, as the overview stands over the display while it
     /// asks for a switch: the display's capture leaves this process's windows out, the overlay
-    /// among them, so the leaving windows are cropped from it as on any switch.
+    /// among them, so the leaving windows are cropped from it as on any switch. `overlayOpen` says
+    /// one stands: it may be younger than the held list of windows, which is read anew then.
     @discardableResult
     func animate(
         monitor: MonitorInfo,
         viewport: Box,
         entries: [Entry],
         duration: Double,
+        overlayOpen: Bool = false,
         applyRealFrames: @escaping () -> Void,
         completion: @escaping () -> Void
     ) -> Bool {
@@ -55,7 +57,7 @@ final class WorkspaceSlide {
         Task(priority: .userInitiated) { [weak self] in
             do {
                 let captured = try await Self.withDeadline(Self.captureDeadline) {
-                    let display = try? await Self.captureDisplay(monitor)
+                    let display = try? await Self.captureDisplay(monitor, rereadList: overlayOpen)
                     let snapshots = try await Self.captureSnapshots(
                         entries,
                         viewport: viewport,
@@ -146,7 +148,11 @@ final class WorkspaceSlide {
     /// border, the side panel button and the wallpaper panel stand over it, and a crop of a
     /// window under one of them would hold it. Measured on Dec 18, a panel of this process
     /// covering the display is 99 percent of the capture unasked and none with it excluded.
-    static func captureDisplay(_ monitor: MonitorInfo) async throws -> CGImage {
+    /// `rereadList` drops the held list of windows first: a window created since it was read is
+    /// in no list but the window server's. Measured on Dec 18, a fresh list costs 29 to 36 ms,
+    /// under the overlay that hides the wait.
+    static func captureDisplay(_ monitor: MonitorInfo, rereadList: Bool = false) async throws -> CGImage {
+        if rereadList { shareableLock.withLock { shareableCache = nil } }
         guard let display = try await shareableDisplays().first(where: { $0.displayID == monitor.id }) else {
             throw ProxyError.windowUnavailable(WindowId(0))
         }

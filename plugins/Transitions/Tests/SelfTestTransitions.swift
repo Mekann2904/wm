@@ -1286,7 +1286,7 @@ private func slideProxyRules(_ test: inout SelfTest) {
     }
     for _ in 0..<20_000 {
         proxy.animate(
-            monitor: monitor, viewport: monitor.workArea, entries: [], duration: 0.2,
+            monitor: monitor, viewport: monitor.workArea, entries: [], duration: 0.2, overlayOpen: false,
             applyRealFrames: {}, completion: {}
         )
         proxy.prune(keeping: [])

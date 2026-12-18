@@ -141,9 +141,11 @@ final class TransitionController: TransitionExtension {
     ) -> Bool {
         // The overview asks for a switch while its overlay stands and leaves once the cover
         // shows. The display's capture leaves this process's windows out, the overlay among
-        // them, so the cover is made as on any switch.
+        // them, so the cover is made as on any switch; its list of windows is read anew there,
+        // the overlay being younger than the one held.
         proxy.animate(
             monitor: monitor, viewport: viewport, entries: entries, duration: animator.duration,
+            overlayOpen: host.windowDecorations.snapshot.overlayOpen,
             applyRealFrames: reveal, completion: settled
         )
     }

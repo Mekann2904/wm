@@ -32,10 +32,11 @@ final class WorkspaceSlideProxy {
     }
 
     @discardableResult
-    func animate(monitor: MonitorInfo, viewport: Box, entries: [Entry], duration: Double,
+    func animate(monitor: MonitorInfo, viewport: Box, entries: [Entry], duration: Double, overlayOpen: Bool,
                  applyRealFrames: @escaping () -> Void, completion: @escaping () -> Void) -> Bool {
         slide(on: monitor.id).animate(monitor: monitor, viewport: viewport, entries: entries,
-            duration: duration, applyRealFrames: applyRealFrames, completion: completion)
+            duration: duration, overlayOpen: overlayOpen, applyRealFrames: applyRealFrames,
+            completion: completion)
     }
 
     private func slides(on monitor: MonitorId?) -> [(id: MonitorId, slide: WorkspaceSlide)] {

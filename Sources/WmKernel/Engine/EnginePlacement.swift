@@ -85,6 +85,9 @@ extension Engine {
     }
 
     package func floatingPlacements() -> WindowLocations {
+        #if DEBUG
+        placementWalks += 1
+        #endif
         var result: WindowLocations = [:]
         for monitor in store.monitors {
             for (index, workspace) in store.workspaces(for: monitor.id).enumerated() {

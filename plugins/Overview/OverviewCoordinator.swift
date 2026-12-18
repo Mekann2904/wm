@@ -310,7 +310,11 @@ final class OverviewCoordinator: OverviewPresenting {
         }
     }
 
+    /// How many times every panel was asked to redraw (a suite reads it).
+    private(set) var redrawCount = 0
+
     func redrawAll() {
+        redrawCount += 1
         for panel in panels.values {
             panel.contentView?.needsDisplay = true
         }

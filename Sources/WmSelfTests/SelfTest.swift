@@ -239,6 +239,7 @@ public struct SelfTest {
         test.workspaceRoutingFoldsEveryDisplayWithoutATrap()
         test.theDecorationRoutingFoldsEveryDisplayWithoutATrap()
         test.overviewCardsAndEmptyWorkspaceLifecycle()
+        test.overviewCardsAndDropWalkOnce()
         test.panKeepsWindowSizeAcrossSlots()
         test.outerGapInsetsTiling()
         test.dropPlanContextMapping()

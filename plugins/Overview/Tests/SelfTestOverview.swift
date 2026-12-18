@@ -31,6 +31,7 @@ extension Feature: PluginSelfTests {
         { test in presentingDisplayRules(&test) },
         { test in dragEndsAtCloseRules(&test) },
         { test in cardDrawRules(&test) },
+        { test in refreshAfterRebuildRules(&test) },
     ]
 
     public static let benches: [PluginBench] = [
@@ -798,6 +799,25 @@ private func cardDrawRules(_ test: inout SelfTest) {
     NSGraphicsContext.restoreGraphicsState()
     let asks = kernel.pictureAsks(999_601)
     test.check(asks == 1, "a card takes its picture under one lock (asks \(asks))")
+}
+
+/// A refresh after the plans were rebuilt for shown panels, or for a workspace change that
+/// redrew them, redraws nothing: the panels were drawn for those plans already.
+private func refreshAfterRebuildRules(_ test: inout SelfTest) {
+    let kernel = OverviewKernelFixture()
+    let a = kernel.monitor
+    kernel.publishLayouts()
+    guard let (feature, c) = overviewOn(kernel, &test) else { return }
+    c.open()
+    defer { c.close() }
+    withExtendedLifetime(feature) {}
+    let drawn = c.redrawCount
+    c.refresh()
+    test.check(c.redrawCount == drawn, "the first refresh after an open redraws nothing (redraws \(c.redrawCount - drawn))")
+    c.workspaceChanged(monitorID: a.id)
+    let changed = c.redrawCount
+    c.refresh()
+    test.check(c.redrawCount == changed, "the refresh after a workspace change redraws nothing (redraws \(c.redrawCount - changed))")
 }
 
 private func dragEndsAtCloseRules(_ test: inout SelfTest) {

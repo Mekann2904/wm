@@ -3356,6 +3356,39 @@ extension SelfTest {
         )
     }
 
+    /// The overview's cards read the floating placements once, and a drop plans against the one
+    /// workspace it targets: neither walks every workspace of the monitor once per workspace.
+    mutating func overviewCardsAndDropWalkOnce() {
+        let monitor = MonitorInfo(
+            id: 1,
+            workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+            frame: Box(x: 0, y: 0, width: 1000, height: 800)
+        )
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        for index in 1..<10 { _ = engine.store.ensureWorkspace(id: index + 1, for: monitor.id) }
+        let tiled = Self.isolatedRecord(997_301, on: monitor, space: 0)
+        let float = Self.isolatedRecord(997_302, on: monitor, space: 0, classification: .floatingTracked)
+        for record in [tiled, float] { engine.catalog.register(record) }
+        engine.catalog.claimFloating(float.windowID, owner: "test")
+        let first = engine.store.workspaces(for: monitor.id)[0]
+        first.state = WorkspaceState(columns: [[tiled.windowID]], focused: tiled.windowID)
+        first.floating = [float.windowID: float.frame]
+        #if DEBUG
+        engine.placementWalks = 0
+        let cards = engine.overviewWorkspaces(monitorID: monitor.id)?.workspaces ?? []
+        check(cards.count == 10 && cards[0].floatingBoxes[float.windowID] != nil,
+              "ten workspaces give ten cards, the first with the float")
+        check(engine.placementWalks <= 1,
+              "the cards read the floating placements once, not once per workspace (walks \(engine.placementWalks))")
+        engine.placementWalks = 0
+        let planned = engine.planOverviewDrop(
+            id: tiled.windowID, into: WorkspaceAddress(monitor: monitor.id, workspaceID: 1),
+            contentPoint: Point(x: 500, y: 400))
+        check(engine.placementWalks == 0 && planned != nil,
+              "a drop into one workspace walks no placement and plans (walks \(engine.placementWalks), planned \(planned != nil))")
+        #endif
+    }
+
     mutating func overviewCardsAndEmptyWorkspaceLifecycle() {
         let monitor = MonitorInfo(
             id: 1,

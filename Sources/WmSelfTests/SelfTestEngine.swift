@@ -2541,6 +2541,80 @@ extension SelfTest {
         }
     }
 
+    /// A tile dropped as a float onto another workspace of the same display leaves the shown
+    /// workspace a column short: it is laid out again where it is, as a landing on another
+    /// display has it. (Dec 18: the float landing laid out no display, and the window that
+    /// stayed kept half the area beside a hole.)
+    mutating func aFloatLandingLaysOutTheActiveWorkspaceItLeft() {
+        let monitor = Self.isolatedDisplay(901, x: 100_000)
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [monitor.id: 7]
+        let moved = Self.isolatedRecord(994_031, on: monitor, space: 7)
+        let host = Self.isolatedRecord(994_032, on: monitor, space: 7)
+        for record in [moved, host] {
+            record.offScreen = false
+            engine.catalog.register(record)
+        }
+        let shown = engine.store.activeWorkspace(for: monitor.id)!
+        shown.state = WorkspaceState(columns: [[host.windowID], [moved.windowID]], focused: moved.windowID)
+        let gridOff = engine.store.ensureWorkspace(id: 2, for: monitor.id)!
+        gridOff.grid = .off(kept: WorkspaceState())
+        engine.relayout(monitor: monitor, animated: false)
+        let hiddenIndex = engine.store.index(ofWorkspace: gridOff.id, for: monitor.id) ?? -1
+        engine.park(monitorID: monitor.id, workspaceIndex: hiddenIndex)
+        let area = engine.tilingArea(for: monitor)
+        guard let half = engine.lastApplied[moved.windowID]?.width else {
+            check(false, "the fixture shows two columns")
+            return
+        }
+        check(half > 0 && half < area.width, "fixture: two columns share the area (\(half))")
+        check(engine.overviewDrop(id: moved.windowID, into: Self.workspaceAddress(engine, monitor.id, hiddenIndex),
+                                  contentPoint: Point(x: 100, y: 100)),
+              "the drop onto the workspace without a grid lands as a float")
+        let rest = engine.lastApplied[host.windowID] ?? Box()
+        check(near(rest.width, area.width) && !Parker().isParked(rest, monitors: [monitor]),
+              "the shown workspace the tile left is laid out again: its window takes the whole area (got \(rest.width), area \(area.width))")
+        engine.focusController.cancelPendingFocus()
+    }
+
+    /// A float dropped from a workspace without a grid onto one with a grid is a column again,
+    /// and the workspace it left is seen to: one left empty and not shown on another display is
+    /// pruned, as after any drop. (Dec 18: the landing looked for the window's column, found
+    /// none, and skipped the display it came from.)
+    mutating func aFloatDroppedIntoAGridPrunesWhereItCameFrom() {
+        let a = Self.isolatedDisplay(901, x: 100_000)
+        let b = Self.isolatedDisplay(902, x: 101_000)
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a, b])
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [a.id: 7, b.id: 8]
+        let moved = Self.isolatedRecord(994_041, on: b, space: 8)
+        let host = Self.isolatedRecord(994_042, on: a, space: 7)
+        for record in [moved, host] {
+            record.offScreen = false
+            engine.catalog.register(record)
+        }
+        let shown = engine.store.activeWorkspace(for: a.id)!
+        shown.state = WorkspaceState(columns: [[host.windowID]], focused: host.windowID)
+        let gridOff = engine.store.ensureWorkspace(id: 2, for: b.id)!
+        gridOff.grid = .off(kept: WorkspaceState())
+        gridOff.floating[moved.windowID] = Box(x: 40, y: 40, width: 400, height: 300)
+        moved.tilingMode = .gridOffFloating
+        engine.relayout(monitor: a, animated: false)
+        engine.relayout(monitor: b, animated: false)
+        let hiddenIndex = engine.store.index(ofWorkspace: gridOff.id, for: b.id) ?? -1
+        check(hiddenIndex >= 0, "fixture: the float sits on a workspace of its display that is not shown")
+        let shownIndex = engine.store.index(ofWorkspace: shown.id, for: a.id) ?? 0
+        check(engine.overviewDrop(id: moved.windowID, into: Self.workspaceAddress(engine, a.id, shownIndex),
+                                  contentPoint: Point(x: 100, y: 100)),
+              "the drop onto the shown workspace with a grid lands")
+        check(shown.state.columns.flatMap { $0 }.contains(moved.windowID),
+              "the float is a column of the destination (columns \(shown.state.columns))")
+        check(engine.store.index(ofWorkspace: gridOff.id, for: b.id) == nil,
+              "the workspace the float left, empty and not shown on its display, is pruned (\(engine.store.workspaces(for: b.id).map { $0.id }))")
+        engine.focusController.cancelPendingFocus()
+    }
+
     /// A topology that waits for its confirmation holds a timer and a suspended display. The
     /// timer's fire commits a snapshot, writes frames and relayouts, none of which a shut-down
     /// engine may do to windows it just restored.

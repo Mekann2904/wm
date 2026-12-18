@@ -215,6 +215,22 @@ extension SelfTest {
               "the reveal predicate counts a seeded window as ready")
     }
 
+    /// The open asks every card's image before the first stream, and registers the card empty
+    /// until the image lands. A card without an image is not fresh, or the reveal gate lets the
+    /// overview show with every card blank. (Dec 18: an empty card counted as fresh.)
+    mutating func anEmptyCardIsNotFresh() {
+        let pictures = DarwinPictures()
+        let id = WindowId(991_085)
+        pictures.want(PictureWant(
+            cards: [id: PictureCard(slot: PictureSize(width: 120, height: 80))], order: [id], frameIntervalMs: 33))
+        pictures.requestFirstImages()
+        check(pictures.picture(id) != nil, "fixture: the open registers the card")
+        check(!pictures.ready().contains(id), "a card without an image is not ready")
+        check(!pictures.fresh().contains(id), "a card without an image is not fresh")
+        pictures.noteFirstImage(id, Self.plainImage(width: 120, height: 80))
+        check(pictures.fresh().contains(id), "the image this open requested makes the card fresh")
+    }
+
     /// A seed is a snapshot from an earlier slide. The image this open requested is fresher, so it
     /// replaces the seed; a stream frame is fresher still, and the first image cannot replace it.
     mutating func firstImageSupersedesASeed() {

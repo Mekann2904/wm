@@ -2424,6 +2424,7 @@ extension SelfTest {
         var config = Config()
         config.visibleColumns = 2
         let engine = Self.isolatedEngine(config: config, monitors: [monitor])
+        engine.transitionExtension = ScriptedTransitions()
         engine.activeSpaceID = 7
         engine.spaceOfDisplay = [monitor.id: 7]
         let ids = (1...3).map { WindowId(994_000 + $0) }
@@ -2458,6 +2459,8 @@ extension SelfTest {
             )
             check(Parker().isParked(written, monitors: [monitor]), "window \(id) stays parked at the corner")
         }
+        check(Set(Self.transitions(of: engine).prewarmed) == Set(ids),
+              "the windows a park resized warm their slide snapshots: the snapshots are keyed by size")
     }
 
     mutating func shutdownRestoresAParkedFloatToItsSavedFrame() {

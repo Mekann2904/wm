@@ -1262,6 +1262,11 @@ extension SelfTest {
         check(store.activeWorkspace(for: 1)?.id == 2, "the transient keeps the active workspace")
         store.replaceMonitorsPreservingContexts([MonitorInfo(id: 9, workArea: Box(), frame: Box())])
         check(store.workspaceIDs(for: 9) == [1], "a display-id change seeds a fresh default context")
+        // The frames the event tap reads on every pointer move are the store's, kept current,
+        // not mapped from the monitors per move. (Dec 18)
+        let moved = MonitorInfo(id: 9, workArea: Box(x: 0, y: 0, width: 10, height: 10), frame: Box(x: 5, y: 6, width: 10, height: 10))
+        store.replaceMonitorsPreservingContexts([moved])
+        check(store.monitorFrames == [moved.frame], "the store's monitor frames follow its monitors (\(store.monitorFrames))")
     }
 
     /// The edge strip's geometry: a component the panel and the wallpaper share, so its

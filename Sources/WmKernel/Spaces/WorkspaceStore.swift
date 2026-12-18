@@ -3,6 +3,8 @@ import WmCore
 
 public final class WorkspaceStore {
     public private(set) var monitors: [MonitorInfo]
+    /// The monitors' frames, kept with them: the event tap reads them on every pointer move.
+    public private(set) var monitorFrames: [Box] = []
     private var workspacesByMonitor: [MonitorId: [Workspace]] = [:]
     private var activeByMonitor: [MonitorId: Int] = [:]
     private var nextWorkspaceID: [MonitorId: Int] = [:]
@@ -10,6 +12,7 @@ public final class WorkspaceStore {
 
     public init(monitors: [MonitorInfo]) {
         self.monitors = monitors
+        monitorFrames = monitors.map(\.frame)
         for monitor in monitors {
             workspacesByMonitor[monitor.id] = (1...initialWorkspaceCount).map { Workspace(id: $0) }
             activeByMonitor[monitor.id] = 0

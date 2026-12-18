@@ -7,11 +7,17 @@ extension SelfTest {
     /// twenty-four per display. The fold wraps: a seventh display overflowed the checked
     /// product, and the hover focus trap on the seventh display. (Dec 18.)
     mutating func workspaceRoutingFoldsEveryDisplayWithoutATrap() {
-        let many = Array(repeating: 1, count: 40)
-        let key = Engine.EngineFocusSupport.workspaceRouting(indices: many)
-        let moved = Engine.EngineFocusSupport.workspaceRouting(indices: many.dropLast() + [2])
-        check(key != moved, "a workspace switch on the fortieth display changes the routing key")
-        check(key != Engine.EngineFocusSupport.workspaceRouting(indices: [1]),
+        let many = (1...40).map { position in
+            MonitorInfo(id: MonitorId(900 + position),
+                        workArea: Box(x: Double(position) * 4_000, width: 3840, height: 2100),
+                        frame: Box(x: Double(position) * 4_000, width: 3840, height: 2160))
+        }
+        let store = WorkspaceStore(monitors: many)
+        for monitor in many { _ = store.ensureWorkspace(id: 2, for: monitor.id) }
+        let key = store.workspaceRouting()
+        store.setActiveWorkspace(index: 1, for: many[39].id)
+        check(key != store.workspaceRouting(), "a workspace switch on the fortieth display changes the routing key")
+        check(key != WorkspaceStore(monitors: [many[0]]).workspaceRouting(),
               "forty displays do not fold to the key of one")
     }
 
@@ -22,9 +28,11 @@ extension SelfTest {
                         frame: Box(x: Double(position) * 4_000, width: 3840, height: 2160))
         }
         let engine = Self.isolatedEngine(config: Config(), monitors: many)
-        let routing = engine.decorationSnapshot().workspaceRouting
-        check(routing == engine.store.activeWorkspaceIndex(for: many[7].id) + 1,
-              "the decoration snapshot's routing survives eight displays (\(routing))")
+        let before = engine.decorationSnapshot().workspaceRouting
+        _ = engine.store.ensureWorkspace(id: 2, for: many[7].id)
+        engine.store.setActiveWorkspace(index: 1, for: many[7].id)
+        check(engine.decorationSnapshot().workspaceRouting != before,
+              "the decoration snapshot's routing survives eight displays and still moves with a switch (\(before))")
     }
 
     mutating func directionChordThatCannotMoveKeepsTheKeyboardFocus() {

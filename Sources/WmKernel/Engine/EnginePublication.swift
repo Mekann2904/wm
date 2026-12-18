@@ -6,12 +6,18 @@ extension Engine {
         guard let context = workspaceContext(monitorID: monitorID, index: workspaceIndex) else { return }
         let workspace = context.workspace
         let allIds = workspace.state.columns.flatMap { $0 }
-        let known = Set(catalog.records.keys).union(catalog.windowServerIDs ?? Set(allIds))
-        let stale = allIds.filter { !known.contains($0) }
+        // Asked per window of the workspace: the union of every known window used to be built
+        // for each relayout. (Dec 18)
+        let listed = catalog.windowServerIDs
+        // Without a window-server list every member counts as known, as the union did.
+        func known(_ id: WindowId) -> Bool {
+            catalog.records[id] != nil || listed?.contains(id) ?? true
+        }
+        let stale = allIds.filter { !known($0) }
         guard !stale.isEmpty else { return }
         if platform.sessionIsBlind { return }
 
-        let present = allIds.filter { known.contains($0) }
+        let present = allIds.filter { known($0) }
         _ = Model.reconcile(
             &workspace.state,
             present,
@@ -120,7 +126,7 @@ extension Engine {
         }
         guard forceSize || Engine.frameIsVisiblyNew(lastApplied[id], frame) else { return true }
         lastApplied[id] = frame
-        let now = CFAbsoluteTimeGetCurrent()
+        let now = clock()
         if let last = lastGlideFrameAt[monitor], now - last > 0.03 {
             Trace.log("glide frame gap \(Trace.ms(last))")
         }

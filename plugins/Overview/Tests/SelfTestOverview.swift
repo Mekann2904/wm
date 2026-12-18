@@ -29,6 +29,7 @@ extension Feature: PluginSelfTests {
         { test in presenterRules(&test) },
         { test in presentedMonitorRules(&test) },
         { test in presentingDisplayRules(&test) },
+        { test in dragEndsAtCloseRules(&test) },
     ]
 
     public static let benches: [PluginBench] = [
@@ -752,6 +753,57 @@ private func presentingDisplayRules(_ test: inout SelfTest) {
     )
     c.close()
     test.check(kernel.click(at: left) == 991_781, "fixture: the closed overview leaves the click free")
+    withExtendedLifetime(feature) {}
+}
+
+/// A close during a drag ends the drag. (Dec 18: the view kept the window it pressed and the
+/// gesture, so the release after the close, still within the click threshold, selected the
+/// window and committed it: the kernel switched to it after the overview had gone.)
+private func dragEndsAtCloseRules(_ test: inout SelfTest) {
+    let kernel = OverviewKernelFixture()
+    let a = kernel.monitor
+    kernel.publishLayouts()
+    guard let (feature, c) = overviewOn(kernel, &test) else { return }
+    c.open()
+    guard let panel = c.panels[a.id], let view = panel.contentView else {
+        test.check(false, "fixture: the overview has a panel on the display")
+        c.close()
+        withExtendedLifetime(feature) {}
+        return
+    }
+    func event(_ type: NSEvent.EventType, _ point: Point) -> NSEvent {
+        NSEvent.mouseEvent(
+            with: type, location: NSPoint(x: point.x, y: point.y),
+            modifierFlags: [], timestamp: 0, windowNumber: panel.windowNumber, context: nil,
+            eventNumber: 0, clickCount: 1, pressure: 1)!
+    }
+    // The second workspace's thumbnail is pressed, not moved; the overview closes meanwhile
+    // (a hotkey); the release at the same place commits nothing.
+    var second: Point?
+    for y in stride(from: 60.0, through: 740.0, by: 20.0) {
+        for x in stride(from: 40.0, through: 960.0, by: 20.0) {
+            let point = Point(x: x, y: y)
+            if second == nil, c.window(at: point, monitorID: a.id) == 999_603 { second = point }
+        }
+    }
+    guard let second else {
+        test.check(false, "fixture: the second workspace's thumbnail is found")
+        c.close()
+        withExtendedLifetime(feature) {}
+        return
+    }
+    let before = kernel.host.assignment(of: 999_603)?.index
+    let focusBefore = kernel.host.focusedWindowID
+    view.mouseDown(with: event(.leftMouseDown, second))
+    c.close()
+    view.mouseUp(with: event(.leftMouseUp, second))
+    let after = kernel.host.assignment(of: 999_603)?.index
+    test.check(
+        before != nil && after == before && c.selection == nil
+            && kernel.host.focusedWindowID == focusBefore,
+        "a close during a press ends it: the release commits nothing (index \(String(describing: before)) then \(String(describing: after)), selection \(String(describing: c.selection)), focus \(String(describing: kernel.host.focusedWindowID)) before \(String(describing: focusBefore)))"
+    )
+    c.close()
     withExtendedLifetime(feature) {}
 }
 

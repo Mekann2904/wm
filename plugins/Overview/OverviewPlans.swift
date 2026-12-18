@@ -202,20 +202,21 @@ extension OverviewCoordinator {
         let origin: (Box) -> Double = horizontalAxis ? { $0.x } : { $0.y }
         let extent: (Box) -> Double = horizontalAxis ? { $0.width } : { $0.height }
 
+        // Every frame is looked up once: the sort's comparator used to look two up per
+        // comparison, each a pass over the plans. (Dec 18)
         let candidates = allSelectableWindows(on: currentMonitor)
             .filter { $0.id != current }
-            .filter { candidate in
-                let frame = frameInOverview(id: candidate.id) ?? Box()
-                return forward
+            .map { candidate in (candidate.id, frameInOverview(id: candidate.id) ?? Box()) }
+            .filter { _, frame in
+                forward
                     ? origin(frame) >= origin(currentFrame) + extent(currentFrame) - 1
                     : origin(frame) + extent(frame) <= origin(currentFrame) + 1
             }
             .sorted { left, right in
-                Self.precedes(frameInOverview(id: left.id) ?? Box(), frameInOverview(id: right.id) ?? Box(),
-                              forward: forward, origin: origin, extent: extent)
+                Self.precedes(left.1, right.1, forward: forward, origin: origin, extent: extent)
             }
         if let nearest = candidates.first {
-            selection = nearest.id
+            selection = nearest.0
             redrawAll()
             return
         }
@@ -223,13 +224,12 @@ extension OverviewCoordinator {
         guard let neighbor = adjacentMonitor(of: currentMonitor, horizontal: horizontal, vertical: vertical)
         else { return }
         let nearest = allSelectableWindows(on: neighbor)
-            .sorted { left, right in
-                Self.precedes(frameInOverview(id: left.id) ?? Box(), frameInOverview(id: right.id) ?? Box(),
-                              forward: forward, origin: origin, extent: extent)
+            .map { candidate in (candidate.id, frameInOverview(id: candidate.id) ?? Box()) }
+            .min { left, right in
+                Self.precedes(left.1, right.1, forward: forward, origin: origin, extent: extent)
             }
-            .first
         if let nearest {
-            selection = nearest.id
+            selection = nearest.0
             redrawAll()
         }
     }
@@ -289,12 +289,10 @@ extension OverviewCoordinator {
     }
 
     func overviewScale(for id: WindowId) -> Double {
-        guard
-            let mapping = contentMapping(for: id),
-            mapping.logical.width > 0,
-            let frame = frameInOverview(id: id),
-            frame.width > 0
-        else { return 1 }
+        // One mapping: frameInOverview would look it up a second time. (Dec 18)
+        guard let mapping = contentMapping(for: id), mapping.logical.width > 0 else { return 1 }
+        let frame = OverviewModel.mapContentBox(mapping.card, mapping.height, mapping.contentWidth, mapping.logical)
+        guard frame.width > 0 else { return 1 }
         return frame.width / mapping.logical.width
     }
 

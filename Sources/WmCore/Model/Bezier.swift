@@ -52,6 +52,11 @@ public struct BezierCurve {
     public func value(_ x: Double) -> Double {
         if x >= 1.0 { return 1.0 }
         if x <= 0.0 { return 0.0 }
+        // The table starts at its first point in, not at the origin: before it, the curve is
+        // the line from (0, 0) to that point.
+        if x < baked[0].x {
+            return baked[0].y * (x / baked[0].x)
+        }
 
         var index = 0
         var below = true

@@ -25,7 +25,7 @@ extension Engine {
 
     @discardableResult
     package func crossWorkspace(monitorID: MonitorId, direction: Int, wheelGap: CFTimeInterval? = nil) -> Bool {
-        let now = CFAbsoluteTimeGetCurrent()
+        let now = clock()
         if let previous = lastCrossWorkspaceAt[monitorID], now - previous < 0.1 {
             return false
         }
@@ -360,7 +360,7 @@ extension Engine {
     @discardableResult
     public func pan(monitorID: MonitorId, direction: Int, steps: Int = 1) -> MutationOutcome {
         validateTopologyBeforeMutation()
-        let panStart = CFAbsoluteTimeGetCurrent()
+        let panStart = clock()
         guard !suspendedDisplays.contains(monitorID) else { return commit(.refusedSuspended(monitorID)) }
         guard let monitor = store.monitor(with: monitorID),
             let workspace = store.activeWorkspace(for: monitorID)
@@ -471,7 +471,7 @@ extension Engine {
         let index = store.activeWorkspaceIndex(for: monitorID)
         parkPending(on: monitorID)
 
-        let panStart = CFAbsoluteTimeGetCurrent()
+        let panStart = clock()
         let boxes = publishBoxes(
             monitor: monitor, animated: true, panDirection: direction
         )
@@ -534,7 +534,7 @@ extension Engine {
     public func moveWindow(direction: FocusDirection) {
         defer { commit(at: .command) }
         alignInputFocusToPointer()
-        let moveStart = CFAbsoluteTimeGetCurrent()
+        let moveStart = clock()
         guard let focused = focusedWindowID, let location = tiledAssignment(of: focused),
             store.workspaces(for: location.monitor).indices.contains(location.index)
         else { return }

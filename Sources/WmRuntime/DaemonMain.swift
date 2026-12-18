@@ -69,6 +69,10 @@ package final class DaemonDelegate: NSObject, NSApplicationDelegate {
     package let input = InputController()
     var handoverRequested = false
     private var shuttingDown = false
+    /// Whether the engine started and the plugins did: a launch that failed before then shuts
+    /// down without the restore, the save and the stops.
+    private var engineStarted = false
+    private var pluginsStarted = false
 
     package final class HandlerBox {
         package var handler: ((Ipc.Request, @escaping (Ipc.Response) -> Void) -> Void)?
@@ -139,11 +143,11 @@ package final class DaemonDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
+        engineStarted = true
         guard server.start() else {
             FileHandle.standardError.write(
                 Data("[wm] cannot listen on \(Ipc.socketPath); exiting\n".utf8)
             )
-            engine.shutdownRestore()
             NSApp.terminate(nil)
             return
         }
@@ -161,6 +165,7 @@ package final class DaemonDelegate: NSObject, NSApplicationDelegate {
         for installed in plugins {
             installed.plugin.start()
         }
+        pluginsStarted = true
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
             guard let self, !self.shuttingDown else { return }
@@ -177,7 +182,7 @@ package final class DaemonDelegate: NSObject, NSApplicationDelegate {
         return .terminateLater
     }
 
-    func shutDown(handover: Bool, then finish: @escaping () -> Void) {
+    package func shutDown(handover: Bool, then finish: @escaping () -> Void) {
         guard !shuttingDown else { return }
         shuttingDown = true
         stopServices()
@@ -190,7 +195,9 @@ package final class DaemonDelegate: NSObject, NSApplicationDelegate {
         if let leak = left.leakLine {
             FileHandle.standardError.write(Data((leak + "\n").utf8))
         }
-        if !handover {
+        // A daemon whose engine never started has no state to save, no window it placed to
+        // restore and no plugin it started to stop: it saves an empty state over the user's.
+        if !handover && engineStarted {
             engine.shutdownRestore()
             engine.waitForWrites()
         }
@@ -205,7 +212,8 @@ package final class DaemonDelegate: NSObject, NSApplicationDelegate {
         engine.captureRegionRestoration()
         input.stop()
         server.stop()
-        stopPlugins()
+        // The plugins that never started have nothing to stop.
+        if pluginsStarted { stopPlugins() }
     }
 
     /// Stops every plugin, the last built first, and ends its registrations: nothing the

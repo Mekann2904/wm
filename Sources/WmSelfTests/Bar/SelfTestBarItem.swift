@@ -210,20 +210,26 @@ extension SelfTest {
             "headings sit in the 44 pt title strip from 20 pt into the side column with 24 pt between them, only when the side column exists"
         )
 
-        let stacked = BarGeometry.sectionFrames(extents: [164, 58], leftColumnWidth: 520, titleBottom: 456)
+        let stacked = BarGeometry.sectionFrames(extents: [164, 58], sideColumnX: 520, sideColumnWidth: 520, titleBottom: 456)
         check(
             stacked == [NSRect(x: 520, y: 278, width: 520, height: 164), NSRect(x: 520, y: 206, width: 520, height: 58)],
             "sections stack from 14 pt below the title line with 14 pt between them, across the side column's full width"
         )
 
-        let atTheLimit = BarGeometry.sectionFrames(extents: [426], leftColumnWidth: 520, titleBottom: 456)
-        let pastTheLimit = BarGeometry.sectionFrames(extents: [427], leftColumnWidth: 520, titleBottom: 456)
+        let noBody = BarGeometry.sectionFrames(extents: [58], sideColumnX: 0, sideColumnWidth: 520, titleBottom: 456).first ?? nil
+        check(
+            noBody?.origin.x == 0 && noBody?.width == 520,
+            "a popup without a body lays its sections out from its edge, a column wide (got \(noBody.map { "\($0)" } ?? "nil"))"
+        )
+
+        let atTheLimit = BarGeometry.sectionFrames(extents: [426], sideColumnX: 520, sideColumnWidth: 520, titleBottom: 456)
+        let pastTheLimit = BarGeometry.sectionFrames(extents: [427], sideColumnX: 520, sideColumnWidth: 520, titleBottom: 456)
         check(
             atTheLimit == [NSRect(x: 520, y: 16, width: 520, height: 426)] && pastTheLimit == [nil],
             "a section stops 16 pt above the popup's bottom: one ending at 16 pt is placed, one ending lower is not"
         )
 
-        let tooTall = BarGeometry.sectionFrames(extents: [164, 427, 58], leftColumnWidth: 520, titleBottom: 456)
+        let tooTall = BarGeometry.sectionFrames(extents: [164, 427, 58], sideColumnX: 520, sideColumnWidth: 520, titleBottom: 456)
         check(
             tooTall[0] == NSRect(x: 520, y: 278, width: 520, height: 164) && tooTall[1] == nil
                 && tooTall[2] == NSRect(x: 520, y: 206, width: 520, height: 58),

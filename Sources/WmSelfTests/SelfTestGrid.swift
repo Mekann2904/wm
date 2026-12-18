@@ -111,10 +111,13 @@ extension SelfTest {
         )
         let inside = Box(x: 100, y: 100, width: 400, height: 300)
         check(inside.hangingInside(display, strip: 24) == inside, "a frame inside the display is not moved")
+        let flush = Box(x: 0, y: 0, width: 10, height: 10)
+        check(flush.hangingInside(display, strip: 24) == flush,
+              "a window narrower than the strip, whole on the display at its edge, is not moved (got \(flush.hangingInside(display, strip: 24)))")
         let sliver = Box(x: -1000, y: -1000, width: 10, height: 10).hangingInside(display, strip: 24)
         check(
-            sliver == Box(x: 14, y: 14, width: 10, height: 10),
-            "a window narrower than the strip stays on the display whole"
+            sliver == Box(x: 0, y: 0, width: 10, height: 10),
+            "a window narrower than the strip stays on the display whole, up to its edge"
         )
     }
 
@@ -1020,6 +1023,70 @@ extension SelfTest {
             "it stops floating because of a grid it left"
         )
         check(source.floating[arrival.windowID] == nil, "and is no float of the workspace it left")
+    }
+
+    /// A pinned float dragged to another place on its own display keeps its pin where it
+    /// landed. (Dec 18: the pin kept the frame it had before the drag, and a display that left
+    /// and came back put the window there.)
+    mutating func aPinnedFloatDraggedOnItsDisplayKeepsItsPinWhereItLanded() {
+        let a = Self.isolatedDisplay(982, x: 982_000)
+        let engine = Self.engineFixture(monitors: [a])
+        SelfTest.scriptedWriter(of: engine).write = { _, _, _ in true }
+        let record = Self.isolatedRecord(982_011, on: a, space: 0)
+        record.offScreen = false
+        record.tilingMode = .userFloating
+        engine.catalog.register(record)
+        let old = Box(x: a.frame.x + 100, y: 100, width: 400, height: 300)
+        engine.pinnedPlacements[record.windowID] = Engine.PinnedPlacement(monitor: a.id, frame: old)
+        engine.applyFrame(record.windowID, old, on: a.id)
+        SelfTest.scriptedPlatform(of: engine).pointer = { Point(x: a.frame.x + 500, y: 400) }
+        engine.changes.beginDrag(record.windowID)
+        let landed = Box(x: a.frame.x + 480, y: 380, width: 400, height: 300)
+        record.frame = landed
+        engine.changes.interpretUserDrag(record.windowID)
+        check(engine.pinnedPlacements[record.windowID]?.frame == landed,
+              "the pin of a dragged pinned float follows it (pin \(String(describing: engine.pinnedPlacements[record.windowID]?.frame)))")
+        engine.focusController.cancelPendingFocus()
+    }
+
+    /// A tile dragged with no pointer to judge the drop by goes back to its tile, as one dropped
+    /// in the park corner does: the drop is lost, not the window. (Dec 18: the window stayed
+    /// where it was let go, in no column.)
+    mutating func aTileDroppedWithNoPointerGoesBackToItsTile() {
+        let a = Self.isolatedDisplay(982, x: 982_000)
+        // A move within 150 ms of the engine's own write reads as that write's echo: the engine's
+        // clock runs 200 ms ahead of the lanes', so the move is past that without a wait.
+        let engine = Self.isolatedEngine(
+            config: Config(), monitors: [a], clock: { CFAbsoluteTimeGetCurrent() + 0.2 })
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [a.id: 7]
+        var writes: [Box] = []
+        SelfTest.scriptedWriter(of: engine).write = { _, _, frame in
+            writes.append(frame)
+            return true
+        }
+        let record = Self.isolatedRecord(982_012, on: a, space: 7, createdAt: CFAbsoluteTimeGetCurrent() - 1)
+        record.offScreen = false
+        engine.catalog.register(record)
+        let workspace = engine.store.activeWorkspace(for: a.id)!
+        Model.insert(&workspace.state, record.windowID, nil, policy: engine.modelPolicy(on: a.id))
+        workspace.state.focused = record.windowID
+        engine.focusedWindowID = record.windowID
+        engine.relayout(monitor: a, animated: false)
+        Self.drain(pids: [record.pid])
+        let home = engine.lastApplied[record.windowID] ?? Box()
+        SelfTest.scriptedPlatform(of: engine).pointer = { nil }
+        engine.changes.beginDrag(record.windowID)
+        record.frame = Box(x: a.frame.x + 700, y: 500, width: 420, height: 320)
+        // The drop comes with the move, or with the gesture's end right after it: under a
+        // loaded machine the inbox may still hold our own write as pending, and the end decides.
+        let before = writes.count
+        engine.tell(.moved(record.windowID))
+        engine.changes.interpretUserDrag(record.windowID)
+        Self.drain(pids: [record.pid])
+        check(writes.dropFirst(before).contains(home),
+              "a tile dropped with no pointer is written back to its tile (writes \(writes.dropFirst(before)), home \(home))")
+        engine.focusController.cancelPendingFocus()
     }
 
     mutating func aTiledWindowDroppedOnADisplayWhoseGridIsOffFloatsWhereItWasDropped() {

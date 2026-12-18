@@ -100,25 +100,8 @@ package enum StatePersistenceMigration {
             )
         }
 
-        if version == 7 || version == 8 || version == 9 {
-            guard var snapshot = try? decoder.decode(StatePersistence.Snapshot.self, from: data) else {
-                return nil
-            }
-            snapshot.version = StatePersistence.currentVersion
-            guard StatePersistence.isValid(snapshot) else { return nil }
-            return snapshot
-        }
-
-        if version == 6 {
-            guard var snapshot = try? decoder.decode(StatePersistence.Snapshot.self, from: data) else {
-                return nil
-            }
-            snapshot.version = StatePersistence.currentVersion
-            guard StatePersistence.isValid(snapshot) else { return nil }
-            return snapshot
-        }
-
-        if version == 5 {
+        // Versions 5 to 9 decode as the current shape: only the version number moved.
+        if (5...9).contains(version) {
             guard var snapshot = try? decoder.decode(StatePersistence.Snapshot.self, from: data) else {
                 return nil
             }

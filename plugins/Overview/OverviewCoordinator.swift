@@ -64,7 +64,17 @@ final class OverviewCoordinator: OverviewPresenting {
     }
 
     private var duration: Double { config.animationDurationMs / 1000.0 }
-    private var easing: BezierCurve { config.bezier }
+    /// The transition reads the curve every frame; the configuration is read and the curve baked
+    /// once per configuration. (Dec 18: every frame of a transition read the configuration and
+    /// baked 255 points.)
+    private var easingCache: (config: Config, curve: BezierCurve)?
+    private var easing: BezierCurve {
+        let current = config
+        if let easingCache, easingCache.config == current { return easingCache.curve }
+        let curve = current.bezier
+        easingCache = (current, curve)
+        return curve
+    }
     var maximumScale: Double { config.overviewMaximumScale }
 
     public init(source: any OverviewSource, host: any PluginHost, readConfig: @escaping () -> Config) {
@@ -162,6 +172,8 @@ final class OverviewCoordinator: OverviewPresenting {
         selection = nil
         centeredWorkspaceID.removeAll()
         clearPlacementPreview()
+        // A press still down outlives the close; its release must find no drag to end. (Dec 18)
+        for panel in panels.values { panel.resetTransientState() }
 
         progress = 0
         transitionStart = nil
@@ -451,20 +463,6 @@ final class OverviewCoordinator: OverviewPresenting {
         coverWait = nil
         stopDisplayLink()
         close()
-    }
-
-    private func animate(to target: Double) {
-        if duration <= 0 {
-            progress = target
-            transitionStart = nil
-            stopDisplayLink()
-            finishTransition()
-            return
-        }
-        transitionFrom = progress
-        transitionTo = target
-        transitionStart = CFAbsoluteTimeGetCurrent()
-        startDisplayLink()
     }
 
     private func startDisplayLink() {

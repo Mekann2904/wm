@@ -39,7 +39,9 @@ package struct OptionTapWatch {
             count = 0
             return .idle
         }
-        count += 1
+        // No handler asks for more than three: a fourth tap is one more, not a count that
+        // ends the sequence with nothing fired. (Dec 18)
+        count = min(count + 1, 3)
         if count == 2, !awaitThird {
             count = 0
             return .fire(2)

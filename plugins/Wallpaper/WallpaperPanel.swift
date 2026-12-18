@@ -136,19 +136,21 @@ final class WallpaperPanelController {
         wallpaperLog("close")
     }
 
+    /// The monitor objects themselves are kept: `as Any` on the optional result boxed the
+    /// optional, not the monitor, so what `removeMonitor` received was no monitor. (Dec 18)
     private func installDismissMonitors() {
         let mask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
-        clickMonitors.append(
-            NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] _ in
-                self?.dismissForOutsideClick()
-            } as Any
-        )
-        clickMonitors.append(
-            NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
-                self?.dismissForOutsideClick()
-                return event
-            } as Any
-        )
+        if let monitor = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] _ in
+            self?.dismissForOutsideClick()
+        }) {
+            clickMonitors.append(monitor)
+        }
+        if let monitor = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { [weak self] event in
+            self?.dismissForOutsideClick()
+            return event
+        }) {
+            clickMonitors.append(monitor)
+        }
     }
 
     private func removeDismissMonitors() {
@@ -324,7 +326,9 @@ final class WallpaperPanelController {
             process.arguments = WallpaperPanelController.applyScriptArguments(path: entry.path)
             let stderrPipe = Pipe()
             process.standardError = stderrPipe
-            process.standardOutput = Pipe()
+            // The script's result is not read: a pipe nobody reads fills at 64 KB and blocks
+            // the script. (Dec 18)
+            process.standardOutput = FileHandle.nullDevice
             do {
                 try process.run()
             } catch {
@@ -365,6 +369,7 @@ final class WallpaperPanelView: NSView {
     private(set) var entries: [WallpaperPanelController.Entry] = []
     private var thumbnails: [String: NSImage] = [:]
     private var currentPath: String?
+    private(set) var currentIndex: Int?
     private var border = Config.BorderConfig()
     private var scrollOffset: CGFloat = 0
     private var hoveredIndex: Int?
@@ -421,6 +426,7 @@ final class WallpaperPanelView: NSView {
         self.border = config
         scrollOffset = 0
         hoveredIndex = nil
+        refreshCurrent()
         needsDisplay = true
     }
 
@@ -431,7 +437,16 @@ final class WallpaperPanelView: NSView {
 
     func setCurrent(path: String?) {
         currentPath = path
+        refreshCurrent()
         needsDisplay = true
+    }
+
+    /// The current card is found here, when the entries or the path change: a draw resolves no
+    /// path. (Dec 18: every card resolved both paths on every draw.)
+    private func refreshCurrent() {
+        currentIndex = entries.firstIndex {
+            WallpaperPanelController.sameWallpaper($0.path, currentPath)
+        }
     }
 
     func setThumbnail(path: String, image: NSImage) {
@@ -530,7 +545,7 @@ final class WallpaperPanelView: NSView {
                 context.fillPath()
             }
 
-            let current = WallpaperPanelController.sameWallpaper(entry.path, currentPath)
+            let current = index == currentIndex
             if let image = thumbnails[entry.path] {
                 drawThumbnail(image, in: thumbnail, context: context)
             } else {

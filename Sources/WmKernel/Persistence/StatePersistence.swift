@@ -261,7 +261,7 @@ package enum StatePersistence {
                 return "window \(placement.id) is pinned and placed"
             }
             if let panelWidth = monitor.panelWidth,
-                !(160...min(4096, 100_000)).contains(panelWidth)
+                !(160...4096).contains(panelWidth)
             {
                 return "monitor \(monitor.monitorID) has panel width \(panelWidth)"
             }

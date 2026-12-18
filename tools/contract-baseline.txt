@@ -2,7 +2,7 @@
 [api]
 plugin rows: 787
 plugin names sha256: 81e2a2034a4aa5eb7ca2158819ee2b063535c5d4fc4eb606b8b9bcd27db00f2e
-WmBarHost package 2; WmCore plugin 764; WmDarwin package 3; WmKernel package 43; WmRuntime cli 2; WmRuntime package 7; WmSelfTests suite 352; WmWidgets plugin 23
+WmBarHost package 2; WmCore plugin 764; WmDarwin package 3; WmKernel package 44; WmRuntime cli 2; WmRuntime package 7; WmSelfTests suite 352; WmWidgets plugin 23
 [bare]
 usage: 0
 usage: wm [--config PATH] [daemon | check-config | <command> ...]

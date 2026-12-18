@@ -523,7 +523,7 @@ extension Engine {
 
     private func overviewStatusOpenMs() -> Double? {
         guard overlay?.isOpen == true, let opened = overlay?.openedAt else { return nil }
-        return (CFAbsoluteTimeGetCurrent() - opened) * 1000.0
+        return (clock() - opened) * 1000.0
     }
 }
 

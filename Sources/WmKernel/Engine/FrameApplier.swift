@@ -44,6 +44,18 @@ package final class FrameApplier {
         /// Whether the write may still run: the ticket was not cancelled and the
         /// transition the frame belongs to, if any, is still live.
         var isLive: Bool { ticket.isValid && operation?.isLive != false }
+
+        /// This write with the strength of `other`: a forced size or a position-first order
+        /// lasts until a write of the frame has happened, whichever write asked for it.
+        func strengthened(by other: Item) -> Item {
+            Item(
+                ticket: ticket, lifetime: lifetime, record: record, frame: frame, observed: observed,
+                verifiable: verifiable, anchoredRight: anchoredRight,
+                forceSize: forceSize || other.forceSize,
+                positionFirst: positionFirst || other.positionFirst, sizeWritten: sizeWritten,
+                operation: operation
+            )
+        }
     }
 
     private final class ApplicationWriter {
@@ -91,14 +103,7 @@ package final class FrameApplier {
             if let waiting = desired[id], waiting.frame == item.frame {
                 // The settle of a glide repeats a landing's frame before the lane
                 // wrote it; the stronger write survives.
-                item = Item(
-                    ticket: item.ticket, lifetime: item.lifetime, record: item.record, frame: item.frame,
-                    observed: item.observed,
-                    verifiable: item.verifiable, anchoredRight: item.anchoredRight,
-                    forceSize: item.forceSize || waiting.forceSize,
-                    positionFirst: item.positionFirst || waiting.positionFirst, sizeWritten: item.sizeWritten,
-                    operation: item.operation
-                )
+                item = item.strengthened(by: waiting)
             }
             // Every landing retires the glide frames queued before it, a park's too: its
             // block would otherwise write the old frame over the park, since the drain of the
@@ -163,10 +168,19 @@ package final class FrameApplier {
             let landed = landings
             stateLock.unlock()
             guard !isStopped else { return }
-            let queuedLive = queued.filter { $0.value.item.lifetime.isValid && $0.value.landing == landed[$0.key, default: 0] }
-            let refused = queuedLive.filter { !$0.value.item.isLive }.count
+            // One pass over the queued frames: each frame's liveness was read twice, under a
+            // lock, by the three filters. (Dec 18)
+            var work: [(key: WindowId, value: (item: Item, landing: UInt64))] = []
+            var refused = 0
+            for entry in queued
+            where entry.value.item.lifetime.isValid && entry.value.landing == landed[entry.key, default: 0] {
+                if entry.value.item.isLive {
+                    work.append(entry)
+                } else {
+                    refused += 1
+                }
+            }
             if refused > 0 { Trace.log("transition refused motion frames=\(refused): not live") }
-            let work = queuedLive.filter { $0.value.item.isLive }
             let drainStartedAt = CFAbsoluteTimeGetCurrent()
             defer {
                 if CFAbsoluteTimeGetCurrent() - drainStartedAt > 0.03 {
@@ -190,7 +204,9 @@ package final class FrameApplier {
                 )
                 windowWriter.setCallTimeout(item.record, seconds: FrameApplier.defaultCallTimeout)
                 if outcome.applied {
-                    owner.recordLastWritten(id, item.frame)
+                    // The frame went to a window the engine forgot meanwhile: its number is
+                    // the next window's, and the frame is no reference for it.
+                    if item.lifetime.isValid { owner.recordLastWritten(id, item.frame) }
                 } else {
                     owner.invalidate(id)
                 }
@@ -305,14 +321,7 @@ package final class FrameApplier {
             stateLock.lock()
             defer { stateLock.unlock() }
             guard var newer = desired[id], FrameApplier.boxesEqual(newer.frame, item.frame) else { return }
-            newer = Item(
-                ticket: newer.ticket, lifetime: newer.lifetime, record: newer.record, frame: newer.frame,
-                observed: newer.observed,
-                verifiable: newer.verifiable, anchoredRight: newer.anchoredRight,
-                forceSize: newer.forceSize || item.forceSize,
-                positionFirst: newer.positionFirst || item.positionFirst, sizeWritten: newer.sizeWritten,
-                operation: newer.operation
-            )
+            newer = newer.strengthened(by: item)
             desired[id] = newer
         }
 
@@ -844,6 +853,7 @@ package final class FrameApplier {
             if pendingFrames.contains(id) {
                 lastWritten[id] = nil
                 lastWrittenAt[id] = nil
+                lastWrittenByStream.remove(id)
             }
             pendingFrames.remove(id)
         }
@@ -1028,7 +1038,9 @@ package final class FrameApplier {
         return constraints
     }
 
-    func classifyOwnWriteInFlight(_ id: WindowId, observed: Box) -> Bool {
+    /// `now` is the engine's clock: the lane stamps a write with the system's time, and a suite
+    /// moves the engine's clock past the 150 ms instead of waiting it out.
+    func classifyOwnWriteInFlight(_ id: WindowId, observed: Box, now: CFAbsoluteTime) -> Bool {
         cacheLock.lock()
         defer { cacheLock.unlock() }
         return Self.ownWriteInFlight(
@@ -1036,7 +1048,7 @@ package final class FrameApplier {
             lastWritten: lastWritten[id],
             writtenAt: lastWrittenAt[id],
             observed: observed,
-            now: CFAbsoluteTimeGetCurrent()
+            now: now
         )
     }
 

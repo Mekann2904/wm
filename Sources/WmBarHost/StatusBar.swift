@@ -114,23 +114,20 @@ package final class BarController {
         let shown = candidates.filter {
             MonitorInfo.showsBar(isBuiltIn: $0.isBuiltIn, anyBuiltInPresent: anyBuiltIn)
         }
-        let topInsets = shown.map { Double($0.screen.safeAreaInsets.top) }
-        let deepest = topInsets.max() ?? 0
         for (index, candidate) in shown.enumerated() {
             let screen = candidate.screen
             let barFrame = BarGeometry.barFrame(screenFrame: screen.frame)
             let panel = Self.makeBarPanel(initialFrame: barFrame)
             let view = BarPanelView(frame: NSRect(origin: .zero, size: barFrame.size))
-            view.notchDepth = BarGeometry.isNotchedScreen(
-                topInset: index < topInsets.count ? topInsets[index] : 0,
-                deepestScreenTopInset: deepest
-            ) ? (topInsets[index]) : 0
             view.notchLeftEdge = screen.auxiliaryTopLeftArea
                 .map { Double($0.maxX - screen.frame.minX) }
             wirePanelView(view, slotIndex: index)
+            // The items are laid out once the view is in its panel: the centre frame is kept in
+            // screen coordinates, which a view without a window has none of, and a panel that
+            // keeps its size lays nothing out again.
+            panel.contentView = view
             view.setCenterItem(firstItem(for: .center))
             view.setLeadingItems(makeItems(for: .leading))
-            panel.contentView = view
             panel.setFrame(barFrame, display: false)
             panel.orderFrontRegardless()
             panels.append((panel, view))
@@ -354,15 +351,22 @@ package final class BarController {
         closePopupKeepWatch()
     }
 
+    /// The monitor objects themselves are kept: `as Any` on the optional result boxed the
+    /// optional, and `removeMonitor` let a boxed optional through without removing anything, so
+    /// every popup left two monitors behind. (Dec 18)
     private func installClickDismissMonitors() {
         let mask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
-        clickMonitors.append(NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] _ in
+        if let monitor = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] _ in
             self?.dismissPopupsForOutsideClick()
-        } as Any)
-        clickMonitors.append(NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
+        }) {
+            clickMonitors.append(monitor)
+        }
+        if let monitor = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { [weak self] event in
             self?.dismissPopupsForOutsideClick()
             return event
-        } as Any)
+        }) {
+            clickMonitors.append(monitor)
+        }
     }
 
     private func dismissPopupsForOutsideClick() {
@@ -441,10 +445,6 @@ package struct BarWatch: Equatable {
 package final class BarPanelView: NSView {
     private(set) var leadingItems: [any BarItem] = []
     private(set) var centerItem: (any BarItem)?
-
-    var notchDepth: Double = 0 {
-        didSet { needsDisplay = true }
-    }
 
     var notchLeftEdge: Double? {
         didSet {
@@ -697,7 +697,8 @@ package final class PopupView: NSView {
         )
         frames += BarGeometry.sectionFrames(
             extents: sectionItems.map(\.extent),
-            leftColumnWidth: leftColumnWidth,
+            sideColumnX: leftColumnWidth,
+            sideColumnWidth: columnWidth,
             titleBottom: titleBottom
         )
         for (item, frame) in zip(barItems, frames) {

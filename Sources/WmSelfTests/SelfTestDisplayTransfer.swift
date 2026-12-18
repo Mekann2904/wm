@@ -287,6 +287,79 @@ extension SelfTest {
         }
     }
 
+    /// A pinned float of a display that leaves is shown again on the display that stays: its
+    /// pin moves there with the window. (Dec 18: the window was parked on the survivor, and
+    /// nothing laid the survivor out again, so the pin stayed off screen.)
+    mutating func aPinnedFloatOfADisplayThatLeavesIsShownOnTheSurvivor() {
+        let a = Self.isolatedDisplay(901, x: 100_000)
+        let b = Self.isolatedDisplay(902, x: 101_000)
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a, b])
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [a.id: 7, b.id: 8]
+        engine.stateWriter = StateWriter { _ in true }
+        SelfTest.scriptedWriter(of: engine).write = { _, _, _ in true }
+        let pin = Self.isolatedRecord(996_301, on: b, space: 8)
+        pin.offScreen = false
+        pin.tilingMode = .userFloating
+        engine.catalog.register(pin)
+        let frame = Box(x: b.frame.x + 200, y: 200, width: 400, height: 300)
+        engine.pinnedPlacements[pin.windowID] = Engine.PinnedPlacement(monitor: b.id, frame: frame)
+        engine.lastApplied[pin.windowID] = frame
+        SelfTest.scriptedPlatform(of: engine).monitorList = [a]
+        engine.screensChanged()
+        Self.drain(pids: [pin.pid])
+        SelfTest.drainMainQueue()
+        let placement = engine.pinnedPlacements[pin.windowID]
+        let shown = engine.lastApplied[pin.windowID] ?? Box()
+        check(placement?.monitor == a.id && !Parker().isParked(shown, monitors: [a]),
+              "the pin of the display that left is shown on the survivor (placement \(String(describing: placement)), applied \(shown))")
+        engine.focusController.cancelPendingFocus()
+    }
+
+    /// A display that keeps its identity but takes another id has its boxed Spaces under the id
+    /// it has now, so the shutdown restore finds them. (Dec 18: a box kept the id it was made
+    /// under in its key, and the restore, matching on that, left the Space's windows parked.)
+    mutating func boxedSpacesFollowADisplayThatChangesItsId() {
+        let uuid = "11111111-2222-3333-4444-555555555555"
+        let area = Box(x: 100_000, y: 0, width: 1000, height: 800)
+        let before = MonitorInfo(id: 901, workArea: area, frame: area, uuid: uuid)
+        let after = MonitorInfo(id: 903, workArea: area, frame: area, uuid: uuid)
+        let engine = Self.isolatedEngine(config: Config(), monitors: [before])
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [before.id: 7]
+        engine.stateWriter = StateWriter { _ in true }
+        SelfTest.scriptedWriter(of: engine).write = { _, _, _ in true }
+        let hidden = Self.isolatedRecord(996_401, on: before, space: 8)
+        hidden.offScreen = true
+        engine.catalog.register(hidden)
+        var state = WorkspaceState()
+        state.columns = [[hidden.windowID]]
+        let workspace = Workspace(id: 1)
+        workspace.state = state
+        engine.spaceContexts[Engine.SpaceContextKey(monitor: before.id, space: 8, uuid: uuid)] =
+            Engine.SpaceContextBox(
+                workspaces: WorkspaceStore.MonitorContext(
+                    workspaces: [workspace], activeIndex: 0, nextID: 1),
+                monitorFrame: before.frame, focusedWindowID: nil, pinnedPlacements: [:],
+                floatingDispositions: [:], region: nil, regionWidth: nil, ownedWindows: [])
+        SelfTest.scriptedPlatform(of: engine).monitorList = [after]
+        engine.screensChanged()
+        let key = engine.spaceContexts.keys.first { $0.monitor == before.id || $0.monitor == after.id }
+        check(key?.monitor == after.id,
+              "the boxed Space is keyed by the id the display has now (\(String(describing: key?.monitor)))")
+        engine.lastApplied[hidden.windowID] = Box(x: 99_600, y: 799, width: 400, height: 400)
+        var restored: [Box] = []
+        SelfTest.scriptedWriter(of: engine).write = { _, record, frame in
+            if record.windowID == hidden.windowID { restored.append(frame) }
+            return true
+        }
+        engine.shutdownRestore()
+        Self.drain(pids: [hidden.pid])
+        check(restored.last?.x ?? 0 >= after.frame.x,
+              "the shutdown restore brings the boxed Space's window back (writes \(restored))")
+        engine.focusController.cancelPendingFocus()
+    }
+
     mutating func displayTransferRejectsUnavailableContexts() {
         let a = Self.isolatedDisplay(901, x: 100_000)
         let b = Self.isolatedDisplay(902, x: 101_000)

@@ -25,7 +25,7 @@ public final class Feature: WmPlugin, OverviewPresenting {
         config = context.config
         guard let source = context.host.claim(overview: self) else { return }
         let coordinator = OverviewCoordinator(
-            source: source, host: context.host, readConfig: { [unowned self] in self.config })
+            source: source, host: context.host, readConfig: { [weak self] in self?.config ?? Config() })
         coordinator.onOpennessChanged = { [weak self] open in self?.setLiveRefresh(open) }
         self.coordinator = coordinator
     }

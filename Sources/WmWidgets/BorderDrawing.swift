@@ -45,7 +45,10 @@ public enum BorderDrawing {
             let inner = rect.insetBy(dx: width, dy: width)
             guard !inner.isEmpty else { return nil }
 
-            let outerRadius = cornerRadius(radius: radius, scale: scale)
+            // Core Graphics folds a rounded rect whose corner passes half a side over itself;
+            // the ring of a window narrower than its corner diameter is a capsule. (Dec 18)
+            let outerRadius = min(
+                cornerRadius(radius: radius, scale: scale), min(rect.width, rect.height) / 2)
             let angle = border.activeAngle * .pi / 180
             let dx = CGFloat(cos(angle))
             let dy = CGFloat(sin(angle))
@@ -54,7 +57,7 @@ public enum BorderDrawing {
                 outer: rect,
                 inner: inner,
                 outerRadius: outerRadius,
-                innerRadius: max(0, outerRadius - width),
+                innerRadius: min(max(0, outerRadius - width), min(inner.width, inner.height) / 2),
                 start: CGPoint(x: rect.midX - reach * dx, y: rect.midY - reach * dy),
                 end: CGPoint(x: rect.midX + reach * dx, y: rect.midY + reach * dy)
             )

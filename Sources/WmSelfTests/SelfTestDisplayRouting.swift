@@ -3,6 +3,18 @@ import WmCore
 import WmKernel
 
 extension SelfTest {
+    /// The routing key folds every display's active workspace into one number, a thousand and
+    /// twenty-four per display. The fold wraps: a seventh display overflowed the checked
+    /// product, and the hover focus trap on the seventh display. (Dec 18.)
+    mutating func workspaceRoutingFoldsEveryDisplayWithoutATrap() {
+        let many = Array(repeating: 1, count: 40)
+        let key = Engine.EngineFocusSupport.workspaceRouting(indices: many)
+        let moved = Engine.EngineFocusSupport.workspaceRouting(indices: many.dropLast() + [2])
+        check(key != moved, "a workspace switch on the fortieth display changes the routing key")
+        check(key != Engine.EngineFocusSupport.workspaceRouting(indices: [1]),
+              "forty displays do not fold to the key of one")
+    }
+
     mutating func directionChordThatCannotMoveKeepsTheKeyboardFocus() {
         let internalDisplay = MonitorInfo(
             id: 901, workArea: Box(x: 100_000, y: 56, width: 2560, height: 1608),

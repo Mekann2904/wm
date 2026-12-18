@@ -44,20 +44,33 @@ extension Engine {
                 relocatedWindowIDs.formUnion(ids)
             }
         }
+        // A box is found by identity, but what reads the key's id (the shutdown restore, the
+        // saved state's inactive Spaces) must name the id the display has now. (Dec 18)
+        for monitor in old where retired.contains(monitor.id) {
+            guard let next = newByIdentity[monitor.displayIdentity], next.id != monitor.id else { continue }
+            retagSpaceContexts(from: monitor.id, to: next)
+        }
         store.replaceMonitorsPreservingContexts(monitors)
         let pinSurvivor = monitors[0]
+        var movedPins: [(WindowId, Box)] = []
         for entry in retiredContexts {
             let dx = pinSurvivor.frame.x - entry.frame.x
             let dy = pinSurvivor.frame.y - entry.frame.y
             for (id, placement) in pinnedPlacements where placement.monitor == entry.id {
-                pinnedPlacements[id] = PinnedPlacement(
-                    monitor: pinSurvivor.id,
-                    frame: Box(x: placement.frame.x + dx, y: placement.frame.y + dy,
-                               width: placement.frame.width, height: placement.frame.height)
-                )
+                let frame = Box(x: placement.frame.x + dx, y: placement.frame.y + dy,
+                                width: placement.frame.width, height: placement.frame.height)
+                    .clamped(into: pinSurvivor.frame)
+                pinnedPlacements[id] = PinnedPlacement(monitor: pinSurvivor.id, frame: frame)
+                movedPins.append((id, frame))
             }
         }
-        parkRetiredWindows(relocatedWindowIDs, on: monitors[0])
+        // A pin belongs to no workspace, so no publication of the survivor brings it back: it
+        // is shown at its moved pin here instead of parked. (Dec 18)
+        parkRetiredWindows(
+            relocatedWindowIDs.subtracting(movedPins.map(\.0)), on: pinSurvivor)
+        for (id, frame) in movedPins {
+            writeFrame(id, frame, on: pinSurvivor.id)
+        }
         let survivors = Set(monitors.map(\.id))
         spaceOfDisplay = Dictionary(uniqueKeysWithValues: monitors.compactMap { next in
             oldByIdentity[next.displayIdentity].flatMap { oldSpaces[$0.id] }.map { (next.id, $0) }
@@ -112,6 +125,18 @@ extension Engine {
             switchWorkspace(monitorID: survivor.id, toIndex: followIndex, forceInstant: true)
         }
         return affected
+    }
+
+    private func retagSpaceContexts(from previous: MonitorId, to next: MonitorInfo) {
+        var retagged: [SpaceContextKey: SpaceContextBox] = [:]
+        for (key, box) in spaceContexts {
+            if key.monitor == previous {
+                retagged[SpaceContextKey(monitor: next.id, space: key.space, uuid: next.uuid)] = box
+            } else {
+                retagged[key] = box
+            }
+        }
+        spaceContexts = retagged
     }
 
     private func parkRetiredWindows(_ ids: Set<WindowId>, on monitor: MonitorInfo) {

@@ -134,7 +134,7 @@ package final class InputController: InputExtensionClaiming {
         var mask: CGEventMask = 0
         for eventType: CGEventType in [
             .keyDown, .keyUp, .flagsChanged, .scrollWheel,
-            .leftMouseDown, .leftMouseUp, .leftMouseDragged,
+            .leftMouseDown, .leftMouseDragged,
             .rightMouseDown, .mouseMoved,
         ] {
             mask |= CGEventMask(1) << CGEventMask(eventType.rawValue)
@@ -263,7 +263,7 @@ package final class InputController: InputExtensionClaiming {
                 handleOptionTap(event: event)
                 return true
             }
-            if UInt16(event.getIntegerValueField(.keyboardEventKeycode)) == Self.capsLockKeyCode {
+            if UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode)) == Self.capsLockKeyCode {
                 let chord = keyMap.request(keyCode: Self.capsLockKeyCode, modifiers: ChordModifiers(flags: event.flags))
                 let caps = Self.capsLockDecision(chord: chord)
                 if caps.consume {
@@ -279,7 +279,7 @@ package final class InputController: InputExtensionClaiming {
             return true
         case .keyUp:
             if let hold = holds.spec,
-                UInt16(event.getIntegerValueField(.keyboardEventKeycode)) == hold.keyCode,
+                UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode)) == hold.keyCode,
                 event.getIntegerValueField(.eventSourceUserData) != Self.eisuResendTag
             {
                 eisuHeld = false
@@ -293,7 +293,7 @@ package final class InputController: InputExtensionClaiming {
             }
             return true
         case .keyDown:
-            let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
+            let keyCode = UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode))
             if event.flags.contains(.maskCommand), !event.flags.contains(.maskAlternate),
                 !event.flags.contains(.maskControl) {
                 if keyCode == 48 {
@@ -358,16 +358,15 @@ package final class InputController: InputExtensionClaiming {
             let dragged = event.location
             engine?.notePointerEvent(Point(x: dragged.x, y: dragged.y))
             return true
-        case .leftMouseUp:
-            return true
         case .mouseMoved:
             let location = event.location
             let point = Point(x: location.x, y: location.y)
             engine?.notePointerEvent(point)
             if let engine {
+                // The store keeps the frames; a move maps nothing. (Dec 18)
                 let zone = Self.overviewZoneTransition(
                     point: point,
-                    monitorFrames: engine.store.monitors.map(\.frame),
+                    monitorFrames: engine.store.monitorFrames,
                     armed: overviewZoneArmed,
                     active: !systemGestureOverlayActive
                 )
@@ -450,7 +449,7 @@ package final class InputController: InputExtensionClaiming {
     }
 
     private func handleOptionTap(event: CGEvent) {
-        let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
+        let keyCode = UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode))
         guard keyCode == 58 || keyCode == 61 else {
             optionWatch.chordUsed()
             return

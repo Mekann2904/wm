@@ -16,6 +16,8 @@ final class CalendarItem: NSView, BarItem {
     private let timeZone: TimeZone
     // True while the view shows today's month, which each tick may move; the arrows end it.
     private var followsToday = true
+    /// Redraws the second tick asked for.
+    private(set) var refreshRedraws = 0
 
     init(timeZone: TimeZone = .current) {
         month = Self.currentMonth(timeZone: timeZone)
@@ -27,15 +29,28 @@ final class CalendarItem: NSView, BarItem {
     required init?(coder: NSCoder) { fatalError("unsupported") }
 
     func refresh(now: Date = Date()) {
+        var monthChanged = false
         if followsToday {
             let current = Self.currentMonth(timeZone: timeZone, now: now)
             if current != month {
                 month = current
                 weeks = BarCalendar.monthGrid(month, timeZone: timeZone)
+                monthChanged = true
             }
         }
-        needsDisplay = true
+        // The finest reading here is a minute: the second's tick redraws nothing inside one.
+        // (Dec 18)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let minute = calendar.component(.hour, from: now) * 60 + calendar.component(.minute, from: now)
+        if monthChanged || minuteDrawn != minute {
+            minuteDrawn = minute
+            refreshRedraws += 1
+            needsDisplay = true
+        }
     }
+
+    private var minuteDrawn: Int?
 
     // The grid, its title and its arrows are Gregorian; the system's calendar does not move them.
     static func currentMonth(timeZone: TimeZone = .current, now: Date = Date()) -> BarCalendarSpec {
@@ -105,11 +120,7 @@ final class CalendarItem: NSView, BarItem {
         ]
 
         let now = Date()
-        let timeFormatter = DateFormatter()
-        timeFormatter.locale = Locale(identifier: "en_US_POSIX")
-        timeFormatter.timeZone = timeZone
-        timeFormatter.dateFormat = "HH:mm"
-        let heroTime = timeFormatter.string(from: now)
+        let heroTime = ClockFormat.formatter("HH:mm", timeZone: timeZone).string(from: now)
         let heroAttributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 62, weight: .regular),
             .foregroundColor: NSColor.white,
@@ -119,11 +130,7 @@ final class CalendarItem: NSView, BarItem {
             at: NSPoint(x: bounds.midX - heroSize.width / 2, y: titleBottom - 76),
             withAttributes: heroAttributes
         )
-        let dateFormatter = DateFormatter()
-        dateFormatter.locale = Locale(identifier: "en_US_POSIX")
-        dateFormatter.timeZone = timeZone
-        dateFormatter.dateFormat = "EEEE, MMMM d, yyyy"
-        let longDate = dateFormatter.string(from: now)
+        let longDate = ClockFormat.formatter("EEEE, MMMM d, yyyy", timeZone: timeZone).string(from: now)
         let dateAttributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 14, weight: .medium),
             .foregroundColor: NSColor.white.withAlphaComponent(0.82),
@@ -142,11 +149,8 @@ final class CalendarItem: NSView, BarItem {
         titleComponents.day = 1
         var titleCalendar = Calendar(identifier: .gregorian)
         titleCalendar.timeZone = timeZone
-        let monthFormatter = DateFormatter()
-        monthFormatter.locale = Locale(identifier: "en_US_POSIX")
-        monthFormatter.timeZone = timeZone
-        monthFormatter.dateFormat = "MMMM yyyy"
-        let title = titleCalendar.date(from: titleComponents).map(monthFormatter.string) ?? BarCalendar.monthTitle(month)
+        let title = titleCalendar.date(from: titleComponents)
+            .map(ClockFormat.formatter("MMMM yyyy", timeZone: timeZone).string) ?? BarCalendar.monthTitle(month)
         (title as NSString).draw(
             at: NSPoint(x: 20, y: headerBottom + 13),
             withAttributes: textAttributes

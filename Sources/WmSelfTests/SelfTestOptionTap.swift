@@ -186,6 +186,18 @@ extension SelfTest {
                 + "fire 3 at 0.80 s"
         )
 
+        // Four taps in a row are three and one more, not a count no handler asks for: the third
+        // command fires at the window's end. (Dec 18: the count went to 4 and nothing fired.)
+        var four = OptionTapWatch()
+        for index in 0..<4 {
+            four.optionPressed(at: Double(index) * 0.2)
+            _ = four.optionReleased(at: Double(index) * 0.2 + 0.1, awaitThird: true)
+        }
+        check(
+            four.timerFired(at: 0.9) == .fire(3),
+            "a fourth tap within the window does not lose the three-tap command: four taps fire 3 at the window's end"
+        )
+
         var straddling = OptionTapWatch()
         straddling.optionPressed(at: 0)
         _ = straddling.optionReleased(at: 0.1, awaitThird: false)

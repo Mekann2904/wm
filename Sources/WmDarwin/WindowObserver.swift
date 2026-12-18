@@ -31,6 +31,9 @@ package final class WindowObserver: WindowWatch {
     private var pendingWindowIds: Set<WindowId> = []
     private var systemObserver: AXObserver?
     private var destroyTimers: [WindowId: DispatchSourceTimer] = [:]
+    /// The destroy check under way for each window, by a token: a check that comes back from
+    /// the window server after its window was forgotten or the observer stopped ends there.
+    private var destroyProbes: [WindowId: UUID] = [:]
     private let destroyTimersLock = NSLock()
 
     package enum DestroyProbeOutcome {
@@ -203,6 +206,7 @@ package final class WindowObserver: WindowWatch {
         destroyTimersLock.lock()
         for timer in destroyTimers.values { timer.cancel() }
         destroyTimers.removeAll()
+        destroyProbes.removeAll()
         destroyTimersLock.unlock()
 
         pendingAppPids.removeAll()
@@ -343,10 +347,7 @@ package final class WindowObserver: WindowWatch {
         for id in observedPidWindows.removeValue(forKey: pid) ?? [] {
             pendingWindowIds.remove(id)
             observedWindowKinds[id] = nil
-            destroyTimersLock.lock()
-            destroyTimers[id]?.cancel()
-            destroyTimers[id] = nil
-            destroyTimersLock.unlock()
+            endDestroyProbe(id)
         }
         emit(.applicationTerminated(pid))
         ApplicationLane.retire(pid: pid)
@@ -450,8 +451,18 @@ package final class WindowObserver: WindowWatch {
         }
     }
 
+    /// Dead applications are forgotten at most this often: an observe-known pass asks once per
+    /// application, and each ask read the running-application list again (0.03 ms a read, 84
+    /// applications here). (Dec 18)
+    private static let pruneInterval: CFTimeInterval = 1
+    private var lastPruneAt: CFTimeInterval = 0
+
     package func observeApplication(_ pid: pid_t, windowIDs: [WindowId]) {
-        forgetDeadApplications()
+        let now = CFAbsoluteTimeGetCurrent()
+        if now - lastPruneAt >= Self.pruneInterval {
+            lastPruneAt = now
+            forgetDeadApplications()
+        }
         guard !windowIDs.isEmpty else { return }
         ensureAppObserved(pid: pid, appElement: WindowElements.applicationElement(pid: pid))
         guard let observer = observers[pid] else { return }
@@ -626,37 +637,57 @@ package final class WindowObserver: WindowWatch {
 
     private func scheduleDestroyCheck(_ id: WindowId, ownerPID: pid_t) {
         Trace.log("destroy notify id=\(id) pid=\(ownerPID)")
+        let token = UUID()
+        destroyTimersLock.lock()
+        destroyTimers[id]?.cancel()
+        destroyTimers[id] = nil
+        destroyProbes[id] = token
+        destroyTimersLock.unlock()
         WindowObserver.probeQueue.async { [weak self] in
-            self?.probeDestroy(id, attempt: 0, ownerPID: ownerPID)
+            self?.probeDestroy(id, attempt: 0, ownerPID: ownerPID, token: token)
         }
     }
 
-    private func probeDestroy(_ id: WindowId, attempt: Int, ownerPID: pid_t) {
+    /// Ends the destroy check of a window: its timer is cancelled and a check in flight ends
+    /// when it comes back.
+    private func endDestroyProbe(_ id: WindowId) {
+        destroyTimersLock.lock()
+        destroyTimers[id]?.cancel()
+        destroyTimers[id] = nil
+        destroyProbes[id] = nil
+        destroyTimersLock.unlock()
+    }
+
+    private func probeDestroy(_ id: WindowId, attempt: Int, ownerPID: pid_t, token: UUID) {
+        destroyTimersLock.lock()
+        let current = destroyProbes[id] == token
+        destroyTimersLock.unlock()
+        // Silent: the window was forgotten or the observer stopped meanwhile, and a line here
+        // would be the file's one reference to the trace past the layer matrix's count.
+        guard current else { return }
         let listedOwnerPID = AXKernel.windowServerInfo(id)?.ownerPID
         if Self.destroyProbeOutcome(listedOwnerPID: listedOwnerPID, destroyedOwnerPID: ownerPID) == .confirmedClose {
             let idReused = listedOwnerPID != nil && ownerPID >= 0 && listedOwnerPID != ownerPID
             Trace.log("destroy confirmed id=\(id) attempt=\(attempt) reused=\(idReused)")
-            destroyTimersLock.lock()
-            destroyTimers[id]?.cancel()
-            destroyTimers[id] = nil
-            destroyTimersLock.unlock()
+            endDestroyProbe(id)
             self.emit(.windowGone(id))
             return
         }
         guard let delay = InteractionLatencyPolicy.destroyRecheckDelay(afterAttempt: attempt) else {
             Trace.log("destroy spurious id=\(id) (window alive after ladder)")
-            destroyTimersLock.lock()
-            destroyTimers[id]?.cancel()
-            destroyTimers[id] = nil
-            destroyTimersLock.unlock()
+            endDestroyProbe(id)
             return
         }
         destroyTimersLock.lock()
+        guard destroyProbes[id] == token else {
+            destroyTimersLock.unlock()
+            return
+        }
         destroyTimers[id]?.cancel()
         let timer = DispatchSource.makeTimerSource(queue: WindowObserver.probeQueue)
         timer.schedule(deadline: .now() + delay)
         timer.setEventHandler { [weak self] in
-            self?.probeDestroy(id, attempt: attempt + 1, ownerPID: ownerPID)
+            self?.probeDestroy(id, attempt: attempt + 1, ownerPID: ownerPID, token: token)
         }
         destroyTimers[id] = timer
         destroyTimersLock.unlock()
@@ -670,9 +701,6 @@ package final class WindowObserver: WindowWatch {
         for pid in observedPidWindows.keys {
             observedPidWindows[pid]?.remove(id)
         }
-        destroyTimersLock.lock()
-        destroyTimers[id]?.cancel()
-        destroyTimers[id] = nil
-        destroyTimersLock.unlock()
+        endDestroyProbe(id)
     }
 }

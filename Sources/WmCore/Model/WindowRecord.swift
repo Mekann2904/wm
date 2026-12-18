@@ -79,7 +79,8 @@ public final class WindowRecord {
         self.title = title
         self.classification = classification
         self.frame = frame
-        self.frameObservedAt = CFAbsoluteTimeGetCurrent()
+        // The frame is the one read before this init, at the time the caller names.
+        self.frameObservedAt = createdAt
         self.isNativeFullscreen = isNativeFullscreen
         self.createdAt = createdAt
     }

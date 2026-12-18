@@ -78,7 +78,7 @@ extension Engine: KernelInbox {
     package func tell(_ event: PlatformEvent) {
         defer { commit(at: .event) }
         if Engine.notesActivity(event) {
-            lastExternalActivityAt = CFAbsoluteTimeGetCurrent()
+            lastExternalActivityAt = clock()
         }
         switch event {
         case .created(let id, let draft):
@@ -206,7 +206,7 @@ extension Engine: KernelInbox {
         validateTopologyBeforeMutation()
         guard let observed = admissionTarget(for: record) else {
             spaceLog("foreign or unseen created id=\(record.windowID) owner=\(record.ownerName)")
-            observeKnownApps()
+            observeApp(of: record)
             return
         }
         stampAdmission(record, target: observed)
@@ -218,12 +218,12 @@ extension Engine: KernelInbox {
             break
         case .pending(let grace):
             holdForRegion(record, grace: grace)
-            observeKnownApps()
+            observeApp(of: record)
             refreshCaptureWanted()
             return
         case .claim(let monitor):
             claimForRegion(record, on: monitor)
-            observeKnownApps()
+            observeApp(of: record)
             refreshCaptureWanted()
             return
         }
@@ -231,7 +231,7 @@ extension Engine: KernelInbox {
             if !deferred.adoptions.contains(record.windowID) {
                 deferred.adoptions.append(record.windowID)
             }
-            observeKnownApps()
+            observeApp(of: record)
             refreshCaptureWanted()
             return
         }
@@ -250,7 +250,7 @@ extension Engine: KernelInbox {
                 self.acceptFocusObservation(adoptedWindowID, request: focusRequest, reveal: true)
             }
         }
-        observeKnownApps()
+        observeApp(of: record)
         refreshCaptureWanted()
 
         let adoptedID = record.windowID
@@ -262,7 +262,7 @@ extension Engine: KernelInbox {
                 let context = self.workspaceContext(monitorID: location.monitor, index: location.index),
                 context.workspace.id == target.workspace.id,
                 let record = self.catalog.records[adoptedID],
-                CFAbsoluteTimeGetCurrent() - record.createdAt < 2.0,
+                clock() - record.createdAt < 2.0,
                 !self.changes.isDragging(adoptedID)
             else { return }
             guard let box = self.singleWindowTarget(
@@ -294,7 +294,7 @@ extension Engine: KernelInbox {
             return
         }
         let forceSize = Engine.mismatchRewriteForcesSize(target: target, observed: observed)
-        if CFAbsoluteTimeGetCurrent() - record.createdAt < Engine.DragGate.minimumAge * 2 {
+        if clock() - record.createdAt < Engine.DragGate.minimumAge * 2 {
             Trace.log("verify young rewrite id=\(id) owner=\(record.ownerName)")
             applier.invalidate(id)
             applier.deferVerification(id)
@@ -320,7 +320,7 @@ extension Engine: KernelInbox {
             let context = workspaceContext(monitorID: location.monitor, index: location.index),
             let record = catalog.records[id],
             record.isTiled,
-            CFAbsoluteTimeGetCurrent() - record.createdAt >= Engine.DragGate.minimumAge,
+            clock() - record.createdAt >= Engine.DragGate.minimumAge,
             let box = singleWindowTarget(id, monitor: context.monitor, workspaceIndex: location.index),
             !applier.isConstrained(id, frame: box)
         else { return }
@@ -393,7 +393,7 @@ extension Engine: KernelInbox {
            catalog.records[id].map({ $0.pid == info.pid }) ?? true {
             return
         }
-        lastExternalActivityAt = CFAbsoluteTimeGetCurrent()
+        lastExternalActivityAt = clock()
         if region.regionWindow(id) {
             region.windowDestroyed(id)
             return

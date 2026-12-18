@@ -54,15 +54,17 @@ package final class WindowElements {
 
     /// Drops the window's element from every application.
     package func forget(window id: WindowId) {
+        // Removed in place: the filter copied the whole table for one closed window, and for
+        // every pid the number was held under. (Dec 18)
         lock.lock()
-        elements = elements.filter { $0.key.windowID != id }
+        for key in elements.keys.filter({ $0.windowID == id }) { elements[key] = nil }
         lock.unlock()
     }
 
     /// Drops every window element of the application `pid`.
     package func forget(pid: pid_t) {
         lock.lock()
-        elements = elements.filter { $0.key.pid != pid }
+        for key in elements.keys.filter({ $0.pid == pid }) { elements[key] = nil }
         lock.unlock()
     }
 

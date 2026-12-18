@@ -89,13 +89,8 @@ extension Engine {
             monitor: monitor.id,
             layoutGeneration: layoutGeneration,
             frameEvidence: frameEvidenceVersion,
-            workspaceRouting: {
-                var fold = 0
-                for monitor in store.monitors {
-                    fold = fold * 1_024 + store.activeWorkspaceIndex(for: monitor.id) + 1
-                }
-                return fold
-            }(),
+            workspaceRouting: EngineFocusSupport.workspaceRouting(
+                indices: store.monitors.map { store.activeWorkspaceIndex(for: $0.id) }),
             region: region.regionFocusKey
         )
         if followMouseProbe?.point == point, followMouseProbe?.key == key { return nil }
@@ -163,6 +158,16 @@ extension Engine {
             var frameEvidence: UInt
             var workspaceRouting: Int
             var region: AnyHashable
+        }
+
+        /// Every display's active workspace folded into one number, a thousand and twenty-four
+        /// per display. The fold wraps: with checked arithmetic a seventh display trapped.
+        package static func workspaceRouting(indices: [Int]) -> Int {
+            var fold = 0
+            for index in indices {
+                fold = fold &* 1_024 &+ index &+ 1
+            }
+            return fold
         }
 
         static func hoverNeedsFocus(
@@ -614,21 +619,27 @@ extension Engine {
         }
     }
 
+    /// Who is frontmost is AppKit's to say, and AppKit answers on the main thread: the command
+    /// arrives on the socket's queue, so every read of it happens on the main thread. (Dec 18)
     public func closeFocusedWindow() {
-        guard let pid = platform.frontmostPID, pid != getpid() else { return }
         let ports = self.ports
-        ports.writer.lane(for: pid).async { [weak self] in
-            guard let id = ports.platform.focusedWindowID(ofApplication: pid) else { return }
-            DispatchQueue.main.async {
-                guard let self, self.platform.frontmostPID == pid else { return }
-                self.focusArbiter.beginClose(id)
-                self.commit(at: .command)
-                ports.writer.lane(for: pid).async { [weak self] in
-                    guard let self, self.platform.frontmostPID == pid,
-                        ports.writer.pressClose(windowID: id, of: pid)
-                    else {
-                        DispatchQueue.main.async { self?.focusArbiter.cancelClose(id) }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let pid = platform.frontmostPID, pid != getpid() else { return }
+            ports.writer.lane(for: pid).async {
+                guard let id = ports.platform.focusedWindowID(ofApplication: pid) else { return }
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.platform.frontmostPID == pid else { return }
+                    self.focusArbiter.beginClose(id)
+                    self.commit(at: .command)
+                    guard self.platform.frontmostPID == pid else {
+                        self.focusArbiter.cancelClose(id)
                         return
+                    }
+                    ports.writer.lane(for: pid).async {
+                        guard ports.writer.pressClose(windowID: id, of: pid) else {
+                            DispatchQueue.main.async { [weak self] in self?.focusArbiter.cancelClose(id) }
+                            return
+                        }
                     }
                 }
             }

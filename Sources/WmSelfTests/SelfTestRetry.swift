@@ -289,6 +289,56 @@ extension SelfTest {
               "a glide frame queued after the park landing is written")
     }
 
+    /// A glide frame in flight when its window was forgotten wrote its frame into the cache
+    /// after the forget had cleared it. The window server hands the number to the next window,
+    /// whose first write then took the old frame as its reference and left its size unwritten.
+    /// (Dec 18.)
+    mutating func aForgottenWindowsGlideFrameDoesNotStayInTheCache() {
+        let laneClock = ManualLaneClock()
+        let writer = ScriptedWriter()
+        // The write holds the lane until the forget has come and gone.
+        let writing = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        var references: [Box?] = []
+        var first = true
+        let applier = FrameApplier(writer: writer, applyFrame: { _, _, reference, _, _ in
+            references.append(reference)
+            if first {
+                first = false
+                writing.signal()
+                release.wait()
+            }
+            return true
+        }, clock: laneClock.clock)
+        let pid: pid_t = 998_975
+        let id: WindowId = 998_976
+        let start = Box(x: 0, y: 0, width: 400, height: 300)
+        let record = WindowRecord(
+            windowID: id, pid: pid, ownerName: "forgotten mid-glide", title: "", classification: .tiled,
+            frame: start
+        )
+        defer {
+            applier.forget(pid: pid)
+            ApplicationLane.retire(pid: pid)
+        }
+        let gliding = Box(x: 300, y: 100, width: 400, height: 300)
+        applier.stream(record, frame: gliding)
+        writing.wait()
+        applier.forget(window: id)
+        release.signal()
+        Self.drain(pids: [pid])
+        check(references.count == 1, "fixture: the glide frame in flight was written (\(references.count) writes)")
+        let newcomer = WindowRecord(
+            windowID: id, pid: pid, ownerName: "the next window, same number", title: "", classification: .tiled,
+            frame: start
+        )
+        applier.enqueue(newcomer, frame: gliding)
+        Self.drain(pids: [pid])
+        let last = references.last ?? nil
+        check(references.count == 2 && last == start,
+              "the next window's first landing is written, with its own frame as the reference (writes \(references.count), last reference \(last.map { "\($0.x),\($0.y) \($0.width)x\($0.height)" } ?? "none"))")
+    }
+
     /// `delivery.outstanding` lists a window whose verification is at an end no longer: one whose
     /// frame cannot be read, and one that spent its rewrites.
     mutating func aVerificationThatEndedIsNotListedAsOutstanding() {

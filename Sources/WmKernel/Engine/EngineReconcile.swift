@@ -98,7 +98,7 @@ extension Engine {
             }
             guard box.overlaps(area) else { continue }
             if parker.isParked(box, monitors: store.monitors) {
-                if !applier.classifyOwnWriteInFlight(id, observed: record.frame),
+                if !applier.classifyOwnWriteInFlight(id, observed: record.frame, now: clock()),
                     parker.parkedMonitor(of: record.frame, monitors: store.monitors) != monitor.id {
                     applier.invalidate(id)
                     drifted = true
@@ -108,7 +108,7 @@ extension Engine {
             if applier.isConstrained(id, frame: box) {
                 continue
             }
-            if applier.classifyOwnWriteInFlight(id, observed: record.frame) {
+            if applier.classifyOwnWriteInFlight(id, observed: record.frame, now: clock()) {
                 continue
             }
             if abs(record.frame.x - box.x) > 1 || abs(record.frame.y - box.y) > 1
@@ -156,7 +156,8 @@ extension Engine {
                     id: id,
                     currentFocus: self.focusedWindowID,
                     known: self.catalog.records[id] != nil,
-                    assigned: self.tiledAssignment(of: id) != nil,
+                    // A float of the shown workspace is the application's window too.
+                    assigned: self.assignment(of: id) != nil,
                     isPanel: self.region.regionWindow(id)
                 )
             else { return }
@@ -205,7 +206,7 @@ extension Engine {
 
     package func reconcileScanTick() {
         defer { commit(at: .event) }
-        let now = CFAbsoluteTimeGetCurrent()
+        let now = clock()
         let quiet = Engine.scanTickIsQuiet(
             scanReportedChange: catalog.lastScanReportedChange,
             repairAttention: repairAttentionRequired,
@@ -391,7 +392,7 @@ extension Engine {
         target.workspace.floating[record.windowID] = record.frame
     }
 
-    func observeKnownApps() {
+    package func observeKnownApps() {
         var byPID: [pid_t: [WindowRecord]] = [:]
         for record in catalog.records.values {
             byPID[record.pid, default: []].append(record)
@@ -399,6 +400,12 @@ extension Engine {
         for (pid, records) in byPID {
             ports.watch.observeApplication(pid, windowIDs: records.map(\.windowID))
         }
+    }
+
+    /// A created window needs its own application's notifications; the others are asked for at
+    /// the next reconcile. (Dec 18: a creation asked for every application.)
+    func observeApp(of record: WindowRecord) {
+        ports.watch.observeApplication(record.pid, windowIDs: [record.windowID])
     }
 
     /// What the kernel wants pictures of: the windows, the order their cards start in and each

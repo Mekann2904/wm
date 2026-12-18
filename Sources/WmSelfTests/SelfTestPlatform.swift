@@ -1375,3 +1375,61 @@ extension SelfTest {
         #endif
     }
 }
+
+extension SelfTest {
+    mutating func aSnapshotCopiedAcrossAnInvalidationIsNotServed() {
+        // A Space switch invalidates the memo while a copy of the Space list may be running. That
+        // copy began before the switch: kept under a fresh time, it would answer the Space that
+        // left for the 50 ms of the memo.
+        #if DEBUG
+        let entered = DispatchSemaphore(value: 0), release = DispatchSemaphore(value: 0)
+        let ended = DispatchSemaphore(value: 0)
+        let lock = NSLock()
+        var copies = 0
+        SpaceSight.snapshotCopier = {
+            lock.lock()
+            copies += 1
+            let first = copies == 1
+            lock.unlock()
+            if first {
+                entered.signal()
+                release.wait()
+            }
+            return nil
+        }
+        defer { SpaceSight.snapshotCopier = nil }
+        SpaceSight.invalidateSnapshotMemo()
+        let monitors = [MonitorInfo(
+            id: 931, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+            frame: Box(x: 0, y: 0, width: 1000, height: 800)
+        )]
+        DispatchQueue.global().async {
+            _ = SpaceSight.snapshot(monitors)
+            ended.signal()
+        }
+        check(entered.wait(timeout: .now() + 5) == .success, "fixture: a copy of the Space list is running")
+        SpaceSight.invalidateSnapshotMemo()
+        release.signal()
+        check(ended.wait(timeout: .now() + 5) == .success, "fixture: the copy ended")
+        _ = SpaceSight.snapshot(monitors)
+        lock.lock()
+        let count = copies
+        lock.unlock()
+        check(count == 2, "a copy that began before an invalidation is not served again (copies \(count))")
+        #endif
+    }
+
+    mutating func ipcRefusesATimeoutThatNeverEnds() {
+        // A timeout of zero or less is a wait without end on a socket that does not answer.
+        for timeout in [0.0, -1] {
+            do {
+                _ = try Ipc.send(Ipc.Request(command: "status", args: []), timeout: timeout)
+                check(false, "a timeout of \(timeout) is refused")
+            } catch {
+                let description = (error as NSError).userInfo[NSLocalizedDescriptionKey] as? String ?? ""
+                check((error as NSError).domain == "ipc" && description.contains("timeout"),
+                      "a timeout of \(timeout) is refused by name (got \(description))")
+            }
+        }
+    }
+}

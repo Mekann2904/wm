@@ -1137,3 +1137,50 @@ private enum LegacySnapshotFixtures {
         ),
     ]
 }
+
+extension SelfTest {
+    mutating func aShutdownRestoreArchivesTheWindowsOfTheOwnersDisplayAlone() {
+        // The Space contexts of every display keep what the owner archived on that display. The
+        // shutdown restore of one display must not write the windows archived on another.
+        let a = MonitorInfo(
+            id: 921, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+            frame: Box(x: 0, y: 0, width: 1000, height: 800)
+        )
+        let b = MonitorInfo(
+            id: 922, workArea: Box(x: 1000, y: 0, width: 1000, height: 800),
+            frame: Box(x: 1000, y: 0, width: 1000, height: 800)
+        )
+        let fixture = RegionKernelFixture(monitors: [a, b])
+        let engine = fixture.engine
+        let regionFrame = Box(x: 700, y: 0, width: 300, height: 800)
+        guard Self.claimScriptedRegion(engine, monitor: a.id, width: 300, windows: [700], frame: regionFrame) != nil else {
+            check(false, "fixture: the region is claimed")
+            return
+        }
+        func archived(_ id: Int, pid: pid_t) -> WindowRecord {
+            let record = WindowRecord(
+                windowID: WindowId(id), pid: pid, ownerName: "archived", title: "", classification: .tiled,
+                frame: Box(x: 10, y: 10, width: 200, height: 200), createdAt: CFAbsoluteTimeGetCurrent() - 10
+            )
+            engine.catalog.register(record)
+            return record
+        }
+        archived(701, pid: 995_001)
+        archived(702, pid: 995_002)
+        func box(_ windows: [WindowId], on monitor: MonitorInfo) -> Engine.SpaceContextBox {
+            Engine.SpaceContextBox(
+                workspaces: engine.store.snapshotContext(for: monitor.id), monitorFrame: monitor.frame,
+                focusedWindowID: nil, pinnedPlacements: [:], floatingDispositions: [:],
+                region: ScriptedRegion.contextState(windows: windows), regionWidth: nil, ownedWindows: []
+            )
+        }
+        engine.spaceContexts[Engine.SpaceContextKey(monitor: a.id, space: 40)] = box([701], on: a)
+        engine.spaceContexts[Engine.SpaceContextKey(monitor: b.id, space: 40)] = box([702], on: b)
+        engine.captureRegionRestoration()
+        engine.shutdownRestore()
+        check(engine.lastApplied[701] == regionFrame,
+              "a window archived on the owner's display takes the region's frame (got \(String(describing: engine.lastApplied[701])))")
+        check(engine.lastApplied[702] == nil,
+              "a window archived on another display is left alone (got \(String(describing: engine.lastApplied[702])))")
+    }
+}

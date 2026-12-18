@@ -42,7 +42,7 @@ extension SpaceSight {
     private static var snapshotMemoLock = NSLock()
     private static var snapshotMemo: (at: CFTimeInterval, key: String, value: Snapshot?)?
 
-    static func invalidateSnapshotMemo() {
+    package static func invalidateSnapshotMemo() {
         snapshotMemoLock.lock()
         snapshotMemo = nil
         snapshotMemoLock.unlock()
@@ -62,7 +62,23 @@ extension SpaceSight {
         return cached.key == key && now - cached.at < snapshotMemoTTL
     }
 
-    static func snapshot(_ monitors: [MonitorInfo]) -> Snapshot? {
+    #if DEBUG
+    /// Copies and decodes the Space list in a suite, in place of the Window Server.
+    package nonisolated(unsafe) static var snapshotCopier: (() -> Snapshot?)?
+    #endif
+
+    private static func copySnapshot(_ monitors: [MonitorInfo]) -> Snapshot? {
+        #if DEBUG
+        if let copier = snapshotCopier { return copier() }
+        #endif
+        guard let connection, let copyManaged,
+            let payload = copyManaged(connection)?.takeRetainedValue() as? [[String: Any]] else { return nil }
+        return decodeSnapshot(payload, monitors: monitors,
+                              separateSpaces: NSScreen.screensHaveSeparateSpaces,
+                              focusedSpace: activeSpaceID())
+    }
+
+    package static func snapshot(_ monitors: [MonitorInfo]) -> Snapshot? {
         let key = memoKey(monitors)
         snapshotMemoLock.lock()
         if memoValid(snapshotMemo, key: key, now: CFAbsoluteTimeGetCurrent()) {
@@ -71,11 +87,7 @@ extension SpaceSight {
             return value
         }
         snapshotMemoLock.unlock()
-        guard let connection, let copyManaged,
-            let payload = copyManaged(connection)?.takeRetainedValue() as? [[String: Any]] else { return nil }
-        let value = decodeSnapshot(payload, monitors: monitors,
-                              separateSpaces: NSScreen.screensHaveSeparateSpaces,
-                              focusedSpace: activeSpaceID())
+        let value = copySnapshot(monitors)
         snapshotMemoLock.lock()
         snapshotMemo = (CFAbsoluteTimeGetCurrent(), key, value)
         snapshotMemoLock.unlock()

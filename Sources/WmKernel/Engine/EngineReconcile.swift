@@ -156,7 +156,8 @@ extension Engine {
                     id: id,
                     currentFocus: self.focusedWindowID,
                     known: self.catalog.records[id] != nil,
-                    assigned: self.tiledAssignment(of: id) != nil,
+                    // A float of the shown workspace is the application's window too.
+                    assigned: self.assignment(of: id) != nil,
                     isPanel: self.region.regionWindow(id)
                 )
             else { return }

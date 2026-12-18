@@ -25,11 +25,18 @@ final class WorkspaceSlideProxy {
         return monitor.map { slides[$0]?.isActive ?? false } ?? slides.values.contains { $0.isActive }
     }
 
+    func isPresenting(on monitor: MonitorId) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return slides[monitor]?.isPresenting(on: monitor) ?? false
+    }
+
     @discardableResult
-    func animate(monitor: MonitorInfo, viewport: Box, entries: [Entry], duration: Double,
+    func animate(monitor: MonitorInfo, viewport: Box, entries: [Entry], duration: Double, overlayOpen: Bool,
                  applyRealFrames: @escaping () -> Void, completion: @escaping () -> Void) -> Bool {
         slide(on: monitor.id).animate(monitor: monitor, viewport: viewport, entries: entries,
-            duration: duration, applyRealFrames: applyRealFrames, completion: completion)
+            duration: duration, overlayOpen: overlayOpen, applyRealFrames: applyRealFrames,
+            completion: completion)
     }
 
     private func slides(on monitor: MonitorId?) -> [(id: MonitorId, slide: WorkspaceSlide)] {

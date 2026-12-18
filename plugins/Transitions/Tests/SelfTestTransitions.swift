@@ -668,6 +668,12 @@ func slideCacheEligibility(_ test: inout SelfTest) {
         WorkspaceSlide.cacheEligible(entry: offScreen, viewport: viewport),
         "an off-screen (incoming) window accepts the cached image"
     )
+    test.check(
+        WorkspaceSlide.readsDisplayFirst(entry: onScreen, viewport: viewport, overlayOpen: false)
+            && !WorkspaceSlide.readsDisplayFirst(entry: offScreen, viewport: viewport, overlayOpen: false)
+            && !WorkspaceSlide.readsDisplayFirst(entry: onScreen, viewport: viewport, overlayOpen: true),
+        "an overlay over the display keeps the display out of the snapshots: the crop would hold the overlay"
+    )
 }
 
 private func sharedEdgeFixture() -> (host: FakePluginHost, controller: TransitionController) {
@@ -1245,19 +1251,21 @@ private func slideProxyRules(_ test: inout SelfTest) {
             for _ in 0..<20_000 {
                 _ = proxy.isActive(on: nil)
                 _ = proxy.isActive(on: monitor.id)
+                _ = proxy.isPresenting(on: monitor.id)
             }
             group.leave()
         }
     }
     for _ in 0..<20_000 {
         proxy.animate(
-            monitor: monitor, viewport: monitor.workArea, entries: [], duration: 0.2,
+            monitor: monitor, viewport: monitor.workArea, entries: [], duration: 0.2, overlayOpen: false,
             applyRealFrames: {}, completion: {}
         )
         proxy.prune(keeping: [])
     }
     group.wait()
-    test.check(!proxy.isActive(on: nil), "a slide that starts and ends while other threads ask leaves no slide behind")
+    test.check(!proxy.isActive(on: nil) && !proxy.isPresenting(on: monitor.id),
+        "a slide that starts and ends while other threads ask leaves no slide behind")
 }
 
 private func deadlineRaceRules(_ test: inout SelfTest) {

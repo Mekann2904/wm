@@ -68,6 +68,10 @@ final class TransitionController: TransitionExtension {
         proxy.isActive(on: monitor)
     }
 
+    func coverPresented(on monitor: MonitorId) -> Bool {
+        proxy.isPresenting(on: monitor)
+    }
+
     func publish(_ publication: TransitionPublication) {
         let monitor = publication.monitor.id
         let operation = publication.operation
@@ -135,8 +139,13 @@ final class TransitionController: TransitionExtension {
         reveal: @escaping () -> Void,
         settled: @escaping () -> Void
     ) -> Bool {
+        // An overlay over the display is in the display's capture, and in the crops the
+        // snapshots of the leaving windows come from. The overview asks for a switch while its
+        // overlay stands and leaves once the cover shows, so that cover is made without the
+        // display: from the cache, the windows and the desktop picture.
         proxy.animate(
             monitor: monitor, viewport: viewport, entries: entries, duration: animator.duration,
+            overlayOpen: host.windowDecorations.snapshot.overlayOpen,
             applyRealFrames: reveal, completion: settled
         )
     }

@@ -27,12 +27,23 @@ final class WorkspaceSlide {
         self.desktopImage = desktopImage
     }
 
+    /// Whether the slide's pictures are on screen on `monitor`: the cover is taken from the
+    /// moment `animate` takes it, and shows nothing until its captures are in.
+    func isPresenting(on monitor: MonitorId) -> Bool {
+        isActive && presentedPanel === panels[monitor]
+    }
+
+    /// `overlayOpen`: an overlay stands over the display, as the overview does for a switch asked
+    /// from one. It stays until this cover shows, and it would be in the display's capture and
+    /// in every crop taken from it, so the display is not captured: the snapshots come from the
+    /// cache and from the windows themselves, and the backdrop from the desktop picture.
     @discardableResult
     func animate(
         monitor: MonitorInfo,
         viewport: Box,
         entries: [Entry],
         duration: Double,
+        overlayOpen: Bool = false,
         applyRealFrames: @escaping () -> Void,
         completion: @escaping () -> Void
     ) -> Bool {
@@ -46,12 +57,13 @@ final class WorkspaceSlide {
         Task(priority: .userInitiated) { [weak self] in
             do {
                 let captured = try await Self.withDeadline(Self.captureDeadline) {
-                    let display = try? await Self.captureDisplay(monitor)
+                    let display = overlayOpen ? nil : try? await Self.captureDisplay(monitor)
                     let snapshots = try await Self.captureSnapshots(
                         entries,
                         viewport: viewport,
                         monitor: monitor,
-                        display: display
+                        display: display,
+                        overlayOpen: overlayOpen
                     )
                     return (display, snapshots)
                 }
@@ -169,11 +181,23 @@ final class WorkspaceSlide {
         return cropped
     }
 
+    /// Where an entry's snapshot is read first. The display's capture holds whatever is on
+    /// screen at an entry's starting frame, so an entry that starts on screen is cropped from it:
+    /// that is the window as it is now. Under an overlay the crop would hold the overlay, so
+    /// every entry goes to the cache there, and to the window itself when the cache has no
+    /// image at the window's size.
+    static func readsDisplayFirst(entry: Entry, viewport: Box?, overlayOpen: Bool) -> Bool {
+        guard let viewport, !overlayOpen else { return false }
+        return !cacheEligible(entry: entry, viewport: viewport)
+    }
+
+    /// `overlayOpen` keeps the display out of it: see `animate`.
     static func captureSnapshots(
         _ entries: [Entry],
         viewport: Box? = nil,
         monitor: MonitorInfo? = nil,
-        display: CGImage? = nil
+        display: CGImage? = nil,
+        overlayOpen: Bool = false
     ) async throws -> [(Entry, CGImage)] {
         let available = try await shareableWindows()
         var windows: [SCWindow] = []
@@ -187,7 +211,7 @@ final class WorkspaceSlide {
         results.reserveCapacity(entries.count)
         var misses: [(Entry, SCWindow)] = []
         for (entry, window) in zip(entries, windows) {
-            if let viewport, !Self.cacheEligible(entry: entry, viewport: viewport) {
+            if Self.readsDisplayFirst(entry: entry, viewport: viewport, overlayOpen: overlayOpen) {
                 misses.append((entry, window))
             } else if let image = Self.cachedSnapshot(for: entry.id, current: window.frame.size) {
                 results.append((entry, image))
@@ -196,8 +220,8 @@ final class WorkspaceSlide {
             }
         }
         guard !misses.isEmpty else { return results }
-        var displayImage = display
-        if displayImage == nil, let monitor { displayImage = try? await captureDisplay(monitor) }
+        var displayImage = overlayOpen ? nil : display
+        if displayImage == nil, !overlayOpen, let monitor { displayImage = try? await captureDisplay(monitor) }
         if let monitor, let displayImage {
             let cropped = Self.captureFromDisplay(misses, monitor: monitor, image: displayImage)
             let croppedIDs = Set(cropped.map { $0.0.id })

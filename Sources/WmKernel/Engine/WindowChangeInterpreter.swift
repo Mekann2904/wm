@@ -67,7 +67,7 @@ package final class WindowChangeInterpreter {
                 id: id,
                 isTiled: record.isTiled,
                 assigned: engine.tiledAssignment(of: id) != nil,
-                windowAge: CFAbsoluteTimeGetCurrent() - record.createdAt,
+                windowAge: engine.clock() - record.createdAt,
                 dragging: engine.changes.isDragging(id)
             )
         else { return }
@@ -136,7 +136,7 @@ package final class WindowChangeInterpreter {
         let previousFrame = record.frame
         if let info = engine.platform.windowServerInfo(id, caller: #function), let bounds = info.bounds {
             record.frame = bounds
-            record.frameObservedAt = CFAbsoluteTimeGetCurrent()
+            record.frameObservedAt = engine.clock()
         }
         if let target = engine.lastApplied[id],
             abs(record.frame.x - target.x) < 0.5, abs(record.frame.y - target.y) < 0.5,
@@ -161,7 +161,7 @@ package final class WindowChangeInterpreter {
             engine.probeNativeFullscreen(id: id)
         }
 
-        if CFAbsoluteTimeGetCurrent() - record.createdAt < Engine.DragGate.minimumAge {
+        if engine.clock() - record.createdAt < Engine.DragGate.minimumAge {
             return
         }
 
@@ -188,7 +188,7 @@ package final class WindowChangeInterpreter {
             }
             armDragTracking()
             if !resizing, dragArmed.contains(id) {
-                let now = CFAbsoluteTimeGetCurrent()
+                let now = engine.clock()
                 if lastPreviewAt[id].map({ now - $0 }) ?? 1 > 0.04 {
                     lastPreviewAt[id] = now
                     Trace.log("drag arm+preview id=\(id) frame=(\(record.frame.x),\(record.frame.y))")
@@ -217,7 +217,7 @@ package final class WindowChangeInterpreter {
                 }
             }
             if resizeArmed.contains(id) {
-                let now = CFAbsoluteTimeGetCurrent()
+                let now = engine.clock()
                 if lastPreviewAt[id].map({ now - $0 }) ?? 1 > InteractionLatencyPolicy.inputBatchInterval {
                     lastPreviewAt[id] = now
                     Trace.log("resize preview id=\(id) frame=(\(record.frame.x),\(record.frame.y),\(record.frame.width)x\(record.frame.height))")

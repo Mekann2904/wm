@@ -243,7 +243,7 @@ extension Engine {
             return present ? id : nil
         }
         return StatePersistence.Snapshot(
-            savedAt: CFAbsoluteTimeGetCurrent(),
+            savedAt: clock(),
             monitors: monitors,
             lastApplied: lastApplied
                 .filter { catalog.records[$0.key] != nil }

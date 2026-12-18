@@ -126,7 +126,7 @@ extension Engine {
         }
         guard forceSize || Engine.frameIsVisiblyNew(lastApplied[id], frame) else { return true }
         lastApplied[id] = frame
-        let now = CFAbsoluteTimeGetCurrent()
+        let now = clock()
         if let last = lastGlideFrameAt[monitor], now - last > 0.03 {
             Trace.log("glide frame gap \(Trace.ms(last))")
         }

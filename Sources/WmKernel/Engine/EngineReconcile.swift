@@ -206,7 +206,7 @@ extension Engine {
 
     package func reconcileScanTick() {
         defer { commit(at: .event) }
-        let now = CFAbsoluteTimeGetCurrent()
+        let now = clock()
         let quiet = Engine.scanTickIsQuiet(
             scanReportedChange: catalog.lastScanReportedChange,
             repairAttention: repairAttentionRequired,

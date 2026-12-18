@@ -15,23 +15,11 @@ package enum SingleInstance {
             return false
         }
 
-        if flock(fd, LOCK_EX | LOCK_NB) == 0 {
-            var pid = getpid()
-            _ = withUnsafeBytes(of: &pid) { buffer in
-                pwrite(fd, buffer.baseAddress, buffer.count, 0)
-            }
-            return true
-        }
+        if takeLock(fd) { return true }
 
         for _ in 0..<40 {
             usleep(50_000)
-            if flock(fd, LOCK_EX | LOCK_NB) == 0 {
-                var pid = getpid()
-                _ = withUnsafeBytes(of: &pid) { buffer in
-                    pwrite(fd, buffer.baseAddress, buffer.count, 0)
-                }
-                return true
-            }
+            if takeLock(fd) { return true }
         }
 
         if getppid() == 1 {
@@ -44,17 +32,21 @@ package enum SingleInstance {
             }
             for _ in 0..<30 {
                 usleep(100_000)
-                if flock(fd, LOCK_EX | LOCK_NB) == 0 {
-                    var pid = getpid()
-                    _ = withUnsafeBytes(of: &pid) { buffer in
-                        pwrite(fd, buffer.baseAddress, buffer.count, 0)
-                    }
-                    return true
-                }
+                if takeLock(fd) { return true }
             }
         }
         close(fd)
         return false
+    }
+
+    /// Takes the lock when it is free and writes this process's id into it.
+    private static func takeLock(_ fd: Int32) -> Bool {
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { return false }
+        var pid = getpid()
+        _ = withUnsafeBytes(of: &pid) { buffer in
+            pwrite(fd, buffer.baseAddress, buffer.count, 0)
+        }
+        return true
     }
 
     private static func holderRunsOwnExecutable(_ pid: pid_t) -> Bool {

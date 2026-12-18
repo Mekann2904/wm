@@ -44,6 +44,18 @@ package final class FrameApplier {
         /// Whether the write may still run: the ticket was not cancelled and the
         /// transition the frame belongs to, if any, is still live.
         var isLive: Bool { ticket.isValid && operation?.isLive != false }
+
+        /// This write with the strength of `other`: a forced size or a position-first order
+        /// lasts until a write of the frame has happened, whichever write asked for it.
+        func strengthened(by other: Item) -> Item {
+            Item(
+                ticket: ticket, lifetime: lifetime, record: record, frame: frame, observed: observed,
+                verifiable: verifiable, anchoredRight: anchoredRight,
+                forceSize: forceSize || other.forceSize,
+                positionFirst: positionFirst || other.positionFirst, sizeWritten: sizeWritten,
+                operation: operation
+            )
+        }
     }
 
     private final class ApplicationWriter {
@@ -91,14 +103,7 @@ package final class FrameApplier {
             if let waiting = desired[id], waiting.frame == item.frame {
                 // The settle of a glide repeats a landing's frame before the lane
                 // wrote it; the stronger write survives.
-                item = Item(
-                    ticket: item.ticket, lifetime: item.lifetime, record: item.record, frame: item.frame,
-                    observed: item.observed,
-                    verifiable: item.verifiable, anchoredRight: item.anchoredRight,
-                    forceSize: item.forceSize || waiting.forceSize,
-                    positionFirst: item.positionFirst || waiting.positionFirst, sizeWritten: item.sizeWritten,
-                    operation: item.operation
-                )
+                item = item.strengthened(by: waiting)
             }
             // Every landing retires the glide frames queued before it, a park's too: its
             // block would otherwise write the old frame over the park, since the drain of the
@@ -316,14 +321,7 @@ package final class FrameApplier {
             stateLock.lock()
             defer { stateLock.unlock() }
             guard var newer = desired[id], FrameApplier.boxesEqual(newer.frame, item.frame) else { return }
-            newer = Item(
-                ticket: newer.ticket, lifetime: newer.lifetime, record: newer.record, frame: newer.frame,
-                observed: newer.observed,
-                verifiable: newer.verifiable, anchoredRight: newer.anchoredRight,
-                forceSize: newer.forceSize || item.forceSize,
-                positionFirst: newer.positionFirst || item.positionFirst, sizeWritten: newer.sizeWritten,
-                operation: newer.operation
-            )
+            newer = newer.strengthened(by: item)
             desired[id] = newer
         }
 

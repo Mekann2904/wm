@@ -240,9 +240,10 @@ extension Engine {
             if !wasPresenting {
                 refusedPictures.removeAll()
                 // The overlay is invisible until its content is ready. A focus the pointer queued on
-                // its way to the edge zone would raise a window under it; the open is the user's
-                // newer interaction, and it retires the older ask and its intent.
-                focusArbiter.noteUserInteraction()
+                // its way to the edge zone would raise a window under it; the open retires that ask
+                // and the intent behind it. It is not noted as input: a switch in flight keeps the
+                // focus its landing asks for.
+                focusArbiter.discardIntent()
             }
             let demand = pictureDemand()
             askPictures(demand, slots: captureSlots(), stage: .open(seeds: pictureSeeds(for: demand.wanted)))

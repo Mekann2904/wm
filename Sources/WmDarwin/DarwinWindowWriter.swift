@@ -28,8 +28,10 @@ package final class DarwinWindowWriter: WindowWriter {
 
     package func pressClose(windowID: WindowId, of pid: pid_t) -> Bool {
         let app = WindowElements.applicationElement(pid: pid)
-        guard AXKernel.focusedWindow(of: app) == windowID,
-            let window = AXKernel.elementValue(app, kAXFocusedWindowAttribute as String),
+        // The focused window is read once, and its button is the one pressed: a second read
+        // could name the window the focus moved to in between.
+        guard let window = AXKernel.elementValue(app, kAXFocusedWindowAttribute as String),
+            AXKernel.windowIDIfWindow(window) == windowID,
             let button = AXKernel.elementValue(window, kAXCloseButtonAttribute as String)
         else { return false }
         return AXUIElementPerformAction(button, kAXPressAction as CFString) == .success

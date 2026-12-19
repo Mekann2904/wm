@@ -110,6 +110,7 @@ extension Engine: KernelInbox {
             fullReconcileAsync()
         case .deminiaturized(let id):
             minimizedConfirmed.remove(id)
+            minimizedNotices[id, default: 0] &+= 1
             fullReconcileAsync()
         case .appHidden, .appShown:
             fullReconcileAsync()

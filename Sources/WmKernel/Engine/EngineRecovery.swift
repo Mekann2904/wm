@@ -49,6 +49,7 @@ extension Engine {
             !hasActiveTransition(on: monitor.id), !work(on: monitor.id).pan.pending else { return }
         let active = store.activeWorkspaceIndex(for: monitor.id)
         minimizedConfirmed = minimizedConfirmed.filter { catalog.records[$0]?.offScreen == true }
+        minimizedNotices = minimizedNotices.filter { catalog.records[$0.key] != nil }
         var occlusionSuspects: [(WindowRecord, Int)] = []
         for (index, workspace) in store.workspaces(for: monitor.id).enumerated() where index != active {
             for id in workspace.state.columns.flatMap({ $0 }) + Array(workspace.floating.keys) {
@@ -75,13 +76,16 @@ extension Engine {
         for (record, workspaceIndex) in suspects where !minimizedConfirmed.contains(record.windowID) {
             let id = record.windowID
             let epoch = contextEpoch(on: monitor.id)
+            minimizedNotices[id, default: 0] &+= 1
+            let asked = minimizedNotices[id]
             platform.isMinimized(record) { [weak self] minimized in
-                guard let self else { return }
-                if minimized { self.minimizedConfirmed.insert(id) }
+                guard let self, let live = self.catalog.records[id], live.offScreen,
+                    self.minimizedNotices[id] == asked else { return }
+                if minimized {
+                    self.minimizedConfirmed.insert(id)
+                    return
+                }
                 guard self.isCurrent(epoch),
-                    let live = self.catalog.records[id],
-                    live.offScreen,
-                    !minimized,
                     self.store.activeWorkspaceIndex(for: monitor.id) != workspaceIndex,
                     self.store.workspaces(for: monitor.id).indices.contains(workspaceIndex),
                     (self.store.workspaces(for: monitor.id)[workspaceIndex].floating[id] != nil

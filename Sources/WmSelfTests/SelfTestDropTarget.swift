@@ -67,6 +67,50 @@ extension SelfTest {
         aBodyAddedDuringAReportWaitsForTheNext()
     }
 
+    /// A drag that began on one display and is judged over another: the indicator judges against
+    /// the display the pointer is over. The interpreter previews the drag on the workspace it began
+    /// on, and that preview's targets were taken for the other display's when both displays showed
+    /// the workspace of the same index: the parameter `monitor` was shadowed before the comparison
+    /// (Dec 19).
+    mutating func aDragFromAnotherDisplayIsJudgedOnTheDisplayItIsOver() {
+        let home = SelfTest.isolatedDisplay(921, x: 105_000)
+        let away = SelfTest.isolatedDisplay(922, x: 106_500)
+        let engine = SelfTest.isolatedEngine(config: Config(), monitors: [home, away])
+        engine.activeSpaceID = 31
+        engine.spaceOfDisplay = [home.id: 31, away.id: 32]
+        engine.stateWriter = StateWriter { _ in true }
+        SelfTest.scriptedWriter(of: engine).write = { _, _, _ in true }
+        let dragged = WindowId(998_601), left = WindowId(998_602), right = WindowId(998_603)
+        for (id, monitor, space, pid) in [(dragged, home, 31, 998_601), (left, away, 32, 998_602),
+                                          (right, away, 32, 998_603)] as [(WindowId, MonitorInfo, Int, pid_t)] {
+            let record = SelfTest.isolatedRecord(id, on: monitor, space: space, pid: pid)
+            record.offScreen = false
+            engine.catalog.register(record)
+        }
+        engine.store.activeWorkspace(for: home.id)!.state =
+            WorkspaceState(columns: [[dragged]], focused: dragged)
+        // The window under the pointer alone on the right of the other display.
+        engine.store.activeWorkspace(for: away.id)!.state =
+            WorkspaceState(columns: [[left], [right]], focused: left)
+        engine.relayout(monitor: home, animated: false)
+        engine.relayout(monitor: away, animated: false)
+        var reports: [DropTarget?] = []
+        engine.dropTargets.add { reports.append($0) }
+        let column = engine.lastApplied[right]!
+        SelfTest.scriptedPlatform(of: engine).pointer = {
+            Point(x: column.x + column.width / 2, y: column.y + column.height / 2)
+        }
+        engine.changes.beginDrag(dragged)
+        engine.dragPreview(id: dragged, at: SelfTest.workspaceAddress(engine, home.id, 0))
+        let target = reports.last ?? nil
+        check(target?.window == dragged && target?.monitor == away.id,
+              "a drag begun on another display reports its window on the display the pointer is over (got \(target.map { "monitor \($0.monitor)" } ?? "nil"))")
+        check(target.map { $0.slot.x == column.x && $0.slot.width == column.width } == true,
+              "the slot lies in the column the pointer is over on that display (got \(target.map { "slot \($0.slot)" } ?? "nil"), column \(column))")
+        engine.changes.cancelContext(on: home.id)
+        engine.changes.cancelContext(on: away.id)
+    }
+
     /// A body that starts a drag inside its own report must not report inside that report.
     private mutating func dropTargetBodiesCannotReenterTheReport() {
         let kernel = DropTargetKernelFixture()

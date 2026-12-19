@@ -189,6 +189,10 @@ package final class Engine {
     /// is minimized, so the inactive workspaces do not ask its application again until it is
     /// un-minimized or a listing shows it (Dec 18).
     package var minimizedConfirmed: Set<WindowId> = []
+    /// The is-minimized asks and the un-minimize notices of a window, counted (Dec 19). An answer
+    /// confirms the window only while the count is the one at its ask: one that lands after the
+    /// window was un-minimized confirms nothing.
+    package var minimizedNotices: [WindowId: UInt64] = [:]
     var nextLaunchProbeGeneration: UInt64 = 1
     private let publicationSequence = LayoutGenerationSequence()
     var publicationCoordinator: LayoutPublicationCoordinator!

@@ -192,12 +192,7 @@ extension Ipc {
     public static func send(_ request: Request, timeout: Double = 2.0) throws -> Response {
         // A timeval of zero is no timeout at all (Dec 18): a caller that names one refuses it by
         // name instead of waiting on a socket that does not answer.
-        guard timeout > 0, timeout.isFinite else {
-            throw NSError(
-                domain: "ipc", code: 5,
-                userInfo: [NSLocalizedDescriptionKey: "the timeout must be above zero seconds (got \(timeout))"]
-            )
-        }
+        var timeoutTimeval = try Ipc.timeoutInterval(for: timeout)
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else {
             throw NSError(domain: "ipc", code: 1, userInfo: [NSLocalizedDescriptionKey: "socket() failed"])
@@ -231,8 +226,6 @@ extension Ipc {
             )
         }
 
-        var timeoutTimeval = timeval(
-            tv_sec: Int(timeout), tv_usec: Int32((timeout - Double(Int(timeout))) * 1_000_000))
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeoutTimeval, socklen_t(MemoryLayout<timeval>.size))
         setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeoutTimeval, socklen_t(MemoryLayout<timeval>.size))
 
@@ -269,5 +262,31 @@ extension Ipc {
             )
         }
         return try JSONDecoder().decode(Response.self, from: buffer[..<newline])
+    }
+
+    /// The timeout as the socket options take it, in whole microseconds (Dec 19): one below a
+    /// microsecond rounds up to one, a timeval of zero being no timeout at all, and one past
+    /// Int.max microseconds is refused by name, since its seconds do not convert.
+    package static func timeoutInterval(for timeout: Double) throws -> timeval {
+        guard timeout > 0, timeout.isFinite else {
+            throw NSError(
+                domain: "ipc", code: 5,
+                userInfo: [NSLocalizedDescriptionKey: "the timeout must be above zero seconds (got \(timeout))"]
+            )
+        }
+        let seconds = timeout.rounded(.down)
+        guard seconds < Double(Int.max) else {
+            throw NSError(
+                domain: "ipc", code: 5,
+                userInfo: [NSLocalizedDescriptionKey: "the timeout does not fit whole microseconds (got \(timeout))"]
+            )
+        }
+        var tv_sec = Int(seconds)
+        var tv_usec = Int32(((timeout - seconds) * 1_000_000).rounded(.up))
+        if tv_usec == 1_000_000 {
+            tv_sec += 1
+            tv_usec = 0
+        }
+        return timeval(tv_sec: tv_sec, tv_usec: tv_usec)
     }
 }

@@ -48,6 +48,7 @@ extension Engine {
         guard !sessionUnavailable, !suspendedDisplays.contains(monitor.id),
             !hasActiveTransition(on: monitor.id), !work(on: monitor.id).pan.pending else { return }
         let active = store.activeWorkspaceIndex(for: monitor.id)
+        minimizedConfirmed = minimizedConfirmed.filter { catalog.records[$0]?.offScreen == true }
         var occlusionSuspects: [(WindowRecord, Int)] = []
         for (index, workspace) in store.workspaces(for: monitor.id).enumerated() where index != active {
             for id in workspace.state.columns.flatMap({ $0 }) + Array(workspace.floating.keys) {
@@ -71,11 +72,13 @@ extension Engine {
     }
 
     private func verifyOcclusionSuspects(_ suspects: [(WindowRecord, Int)], monitor: MonitorInfo) {
-        for (record, workspaceIndex) in suspects {
+        for (record, workspaceIndex) in suspects where !minimizedConfirmed.contains(record.windowID) {
             let id = record.windowID
             let epoch = contextEpoch(on: monitor.id)
             platform.isMinimized(record) { [weak self] minimized in
-                guard let self, self.isCurrent(epoch),
+                guard let self else { return }
+                if minimized { self.minimizedConfirmed.insert(id) }
+                guard self.isCurrent(epoch),
                     let live = self.catalog.records[id],
                     live.offScreen,
                     !minimized,

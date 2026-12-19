@@ -80,6 +80,8 @@ package final class WallpaperCache {
     /// The decodes running, one per picture. A caller that finds one waits for its entry instead
     /// of decoding the same pixels again beside it, which at start cost each picture two decodes.
     private var decoding: [Key: DispatchGroup] = [:]
+    /// The pictures a prewarm queued and has not finished; an ask meanwhile queues no second one.
+    private var prewarming: Set<Key> = []
     private let lock = NSLock()
 
     package init(
@@ -113,8 +115,33 @@ package final class WallpaperCache {
         return request
     }
 
+    /// The picture when it is decoded and covers the request; nil without decoding anything.
+    package func cachedImage(for request: Request) -> CGImage? {
+        let key = Key(request)
+        lock.lock()
+        defer { lock.unlock() }
+        guard let cached = entries[key], cached.modifiedAt == request.modifiedAt,
+            covers(request.pixelSize, cached)
+        else { return nil }
+        uses &+= 1
+        entries[key]?.used = uses
+        return cached.image
+    }
+
     package func prewarm(for request: Request) {
+        let key = Key(request)
+        lock.lock()
+        let needed = !prewarming.contains(key)
+            && !(entries[key].map { $0.modifiedAt == request.modifiedAt && covers(request.pixelSize, $0) } ?? false)
+        if needed { prewarming.insert(key) }
+        lock.unlock()
+        guard needed else { return }
         DispatchQueue.global(qos: .utility).async { [self] in
+            defer {
+                lock.lock()
+                prewarming.remove(key)
+                lock.unlock()
+            }
             _ = image(for: request)
         }
     }

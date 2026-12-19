@@ -234,15 +234,31 @@ package final class DarwinPlatform: PlatformPort {
         AXKernel.focusedWindow(of: WindowElements.applicationElement(pid: pid))
     }
 
+    #if DEBUG
+    /// The windows an application shows, in a suite in place of the AX read.
+    package nonisolated(unsafe) static var launchWindowsReader: ((AXUIElement) -> [AXUIElement])?
+    #endif
+
+    private static func windows(of appElement: AXUIElement) -> (copied: Bool, elements: [AXUIElement]) {
+        #if DEBUG
+        if let reader = DarwinPlatform.launchWindowsReader { return (true, reader(appElement)) }
+        #endif
+        var windowsRef: CFTypeRef?
+        let copied = AXUIElementCopyAttributeValue(
+            appElement, kAXWindowsAttribute as CFString, &windowsRef) == .success
+        return (copied, copied ? (windowsRef as? [AXUIElement] ?? []) : [])
+    }
+
     package func launchedWindows(ofApplication pid: pid_t, then: @escaping (LaunchScanResult) -> Void) {
         let appElement = WindowElements.applicationElement(pid: pid)
-        WindowScan.scanQueue.async {
-            var windowsRef: CFTypeRef?
-            let copied = AXUIElementCopyAttributeValue(
-                appElement, kAXWindowsAttribute as CFString, &windowsRef) == .success
-            let elements = copied ? (windowsRef as? [AXUIElement] ?? []) : []
+        // The scan queue is the periodic scan's alone (Dec 18): a launch probe reads on the
+        // application's lane, so a slow application delays its own windows and no scan.
+        ApplicationLane.of(pid: pid).async {
+            let (copied, elements) = Self.windows(of: appElement)
             var drafts: [NewWindowDraft] = []
             var hasWarmup = !copied || elements.isEmpty
+            // The Window Server is asked per window: a query costs 110 to 180 us warm, and a
+            // listing of every window that would answer them all costs 3.8 to 4.6 ms (Dec 18).
             for element in elements {
                 switch WindowClassification.classifyCreated(element) {
                 case .draft(let draft): drafts.append(draft)

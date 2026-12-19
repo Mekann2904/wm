@@ -185,6 +185,10 @@ package final class Engine {
 
     }
     package var launchProbes: [pid_t: LaunchProbe] = [:]
+    /// The windows a notification or an answer found minimized. One is off-screen for as long as it
+    /// is minimized, so the inactive workspaces do not ask its application again until it is
+    /// un-minimized or a listing shows it (Dec 18).
+    package var minimizedConfirmed: Set<WindowId> = []
     var nextLaunchProbeGeneration: UInt64 = 1
     private let publicationSequence = LayoutGenerationSequence()
     var publicationCoordinator: LayoutPublicationCoordinator!
@@ -275,6 +279,8 @@ package final class Engine {
     package var assignmentWalks = 0
     /// How many times the floating placements were gathered (a suite reads it).
     package var placementWalks = 0
+    /// How many layouts were computed (a suite reads it).
+    package var layoutWalks = 0
     #endif
 
     package let clock: () -> CFAbsoluteTime
@@ -438,11 +444,20 @@ package final class Engine {
         regionRestoration = restoredRegion()
     }
 
+    /// The windows the owner of the region archived with the Space contexts of `monitor`'s display
+    /// (Dec 18): the contexts of another display keep the windows of that display.
+    func archivedRegionWindows(on monitor: MonitorInfo) -> [WindowId] {
+        spaceContexts
+            .filter { $0.key.display == monitor.display }
+            .values
+            .flatMap { region.archivedWindows(in: $0.region) }
+    }
+
     private func restoredRegion() -> RegionRestoration {
         var displays: [MonitorId: RegionRestoration.Display] = [:]
         for monitor in store.monitors {
             guard let restore = region.shutdownRestore(on: monitor) else { continue }
-            let archived = spaceContexts.values.flatMap { region.archivedWindows(in: $0.region) }
+            let archived = archivedRegionWindows(on: monitor)
             displays[monitor.id] = RegionRestoration.Display(
                 frame: restore.frame, windows: restore.windows, archived: archived)
         }
@@ -509,6 +524,9 @@ package final class Engine {
     }
 
     public func layoutGeometry(_ state: WorkspaceState, monitor: MonitorInfo) -> Geometry {
+        #if DEBUG
+        layoutWalks += 1
+        #endif
         let count = state.columns.count
         let visible = visibleColumns(on: monitor.id)
         let pageColumns = count == 0 ? visible : min(count, visible)
@@ -674,7 +692,16 @@ package final class Engine {
         workspaceIndex: Int,
         pinViewport: Bool = false
     ) -> DropPlanContext {
-        let resolved = resolveTargets(
+        dropPlanContext(monitor: monitor, workspaceIndex: workspaceIndex, pinViewport: pinViewport, resolved: nil)
+    }
+
+    func dropPlanContext(
+        monitor: MonitorInfo,
+        workspaceIndex: Int,
+        pinViewport: Bool,
+        resolved preview: ResolvedTargets?
+    ) -> DropPlanContext {
+        let resolved = preview ?? resolveTargets(
             monitor: monitor,
             workspaceIndex: workspaceIndex,
             pinViewport: pinViewport

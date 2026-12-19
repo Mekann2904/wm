@@ -41,10 +41,12 @@ extension SpaceSight {
     private static let snapshotMemoTTL: CFTimeInterval = 0.05
     private static var snapshotMemoLock = NSLock()
     private static var snapshotMemo: (at: CFTimeInterval, key: String, value: Snapshot?)?
+    private static var snapshotMemoGeneration = 0
 
-    static func invalidateSnapshotMemo() {
+    package static func invalidateSnapshotMemo() {
         snapshotMemoLock.lock()
         snapshotMemo = nil
+        snapshotMemoGeneration &+= 1
         snapshotMemoLock.unlock()
     }
 
@@ -62,7 +64,23 @@ extension SpaceSight {
         return cached.key == key && now - cached.at < snapshotMemoTTL
     }
 
-    static func snapshot(_ monitors: [MonitorInfo]) -> Snapshot? {
+    #if DEBUG
+    /// Copies and decodes the Space list in a suite, in place of the Window Server.
+    package nonisolated(unsafe) static var snapshotCopier: (() -> Snapshot?)?
+    #endif
+
+    private static func copySnapshot(_ monitors: [MonitorInfo]) -> Snapshot? {
+        #if DEBUG
+        if let copier = snapshotCopier { return copier() }
+        #endif
+        guard let connection, let copyManaged,
+            let payload = copyManaged(connection)?.takeRetainedValue() as? [[String: Any]] else { return nil }
+        return decodeSnapshot(payload, monitors: monitors,
+                              separateSpaces: NSScreen.screensHaveSeparateSpaces,
+                              focusedSpace: activeSpaceID())
+    }
+
+    package static func snapshot(_ monitors: [MonitorInfo]) -> Snapshot? {
         let key = memoKey(monitors)
         snapshotMemoLock.lock()
         if memoValid(snapshotMemo, key: key, now: CFAbsoluteTimeGetCurrent()) {
@@ -70,14 +88,15 @@ extension SpaceSight {
             snapshotMemoLock.unlock()
             return value
         }
+        let generation = snapshotMemoGeneration
         snapshotMemoLock.unlock()
-        guard let connection, let copyManaged,
-            let payload = copyManaged(connection)?.takeRetainedValue() as? [[String: Any]] else { return nil }
-        let value = decodeSnapshot(payload, monitors: monitors,
-                              separateSpaces: NSScreen.screensHaveSeparateSpaces,
-                              focusedSpace: activeSpaceID())
+        let value = copySnapshot(monitors)
         snapshotMemoLock.lock()
-        snapshotMemo = (CFAbsoluteTimeGetCurrent(), key, value)
+        // A copy that began before an invalidation began before the Space changed (Dec 18): kept
+        // under a fresh time, it would answer the Space that left for the 50 ms of the memo.
+        if snapshotMemoGeneration == generation {
+            snapshotMemo = (CFAbsoluteTimeGetCurrent(), key, value)
+        }
         snapshotMemoLock.unlock()
         return value
     }

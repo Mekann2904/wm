@@ -3508,3 +3508,75 @@ extension SelfTest {
     }
 
 }
+
+extension SelfTest {
+    mutating func aMinimizedWindowIsAskedOnce() {
+        // A window minimized on an inactive workspace is off-screen for as long as it is minimized:
+        // to ask its application at every reconcile is an AX read that repeats for ever.
+        let monitor = MonitorInfo(
+            id: 912, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+            frame: Box(x: 0, y: 0, width: 1000, height: 800)
+        )
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        engine.activeSpaceID = 21
+        engine.spaceOfDisplay = [monitor.id: 21]
+        engine.stateWriter = StateWriter { _ in true }
+        let minimized = WindowRecord(
+            windowID: WindowId(61), pid: 994_001, ownerName: "min", title: "", classification: .tiled,
+            frame: Box(x: 0, y: 0, width: 1000, height: 800), createdAt: CFAbsoluteTimeGetCurrent() - 10
+        )
+        minimized.spaceID = 21
+        minimized.offScreen = true
+        engine.catalog.register(minimized)
+        _ = engine.store.ensureWorkspace(id: 2, for: monitor.id)
+        engine.store.workspaces(for: monitor.id)[1].state =
+            WorkspaceState(columns: [[minimized.windowID]], focused: minimized.windowID)
+        let platform = SelfTest.scriptedPlatform(of: engine)
+        var asks = 0
+        platform.minimized = { _ in asks += 1; return true }
+        let seen: Set<WindowId> = [minimized.windowID]
+        platform.readScan = { known, _ in
+            CatalogScan(knownAtScanStart: known, seen: seen, frameUpdates: [:], discovered: [],
+                        observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [minimized.windowID], listed: seen)
+        }
+        engine.fullReconcile()
+        Self.drain(pids: [minimized.pid])
+        check(asks == 1, "fixture: the off-screen window of the inactive workspace is asked once (asks \(asks))")
+        engine.fullReconcile()
+        Self.drain(pids: [minimized.pid])
+        check(asks == 1, "a window known minimized is not asked again at the next reconcile (asks \(asks))")
+        engine.tell(.deminiaturized(minimized.windowID))
+        engine.fullReconcile()
+        Self.drain(pids: [minimized.pid])
+        check(asks == 2, "an un-minimized window is asked again (asks \(asks))")
+    }
+}
+
+extension SelfTest {
+    mutating func aDragPreviewLaysItsWorkspaceOutOnce() {
+        // The preview lays its workspace out for the fill it publishes and once more for the
+        // plan it judges; the drop indicator it updates laid the same workspace out a third time.
+        #if DEBUG
+        let monitor = MonitorInfo(
+            id: 1,
+            workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+            frame: Box(x: 0, y: 0, width: 1000, height: 800)
+        )
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        engine.stateWriter = StateWriter { _ in true }
+        let workspace = engine.store.workspaces(for: monitor.id)[0]
+        for id: WindowId in [1, 2] {
+            Model.insert(&workspace.state, id, nil, policy: LayoutPolicy())
+            engine.catalog.register(
+                WindowRecord(windowID: id, pid: 111, ownerName: "kitty", title: "", classification: .tiled, frame: Box())
+            )
+        }
+        engine.relayout(monitor: monitor, animated: false)
+        SelfTest.scriptedPlatform(of: engine).pointer = { Point(x: 500, y: 400) }
+        engine.layoutWalks = 0
+        engine.dragPreview(id: 1, at: Self.workspaceAddress(engine, monitor.id, 0))
+        check(engine.layoutWalks == 2,
+              "the drag preview lays its workspace out once and its plan once (layouts \(engine.layoutWalks))")
+        #endif
+    }
+}

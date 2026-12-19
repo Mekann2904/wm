@@ -207,16 +207,52 @@ extension SelfTest {
         let captured = Self.plainImage(width: 120, height: 80)
         let same = DarwinPictures.downscale(captured, toWidth: 120, height: 80)
         check(same !== captured, "a capture of the slot size is not passed through in its capture layout")
-        let alpha = CGImageAlphaInfo.premultipliedFirst.rawValue
-        let order = CGBitmapInfo.byteOrder32Little.rawValue
-        let orders = CGBitmapInfo.byteOrderDefault.rawValue | CGBitmapInfo.byteOrder16Little.rawValue
-            | order | CGBitmapInfo.byteOrder16Big.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
-        check(same.bitmapInfo.rawValue & alpha == alpha
-                && same.bitmapInfo.rawValue & orders == order
-                && same.colorSpace == sRGB,
+        let little = CGBitmapInfo.byteOrder32Little.rawValue
+        check(same.alphaInfo == .premultipliedFirst
+                && same.bitmapInfo.rawValue & CGBitmapInfo.byteOrderMask.rawValue == little
+                && same.bitsPerPixel == 32 && same.colorSpace == sRGB,
               "a thumbnail is BGRA in sRGB (got \(same.bitmapInfo.rawValue) \(same.colorSpace.map { String(describing: $0) } ?? "nil"))")
         check(same === DarwinPictures.downscale(same, toWidth: 120, height: 80),
               "a picture already in the thumbnail format is passed through")
+    }
+
+    /// A picture of one colour in a given layout and colour space; nil for a layout CoreGraphics
+    /// does not draw in.
+    static func bitmapImage(width: Int, height: Int, info: CGBitmapInfo, space: CGColorSpace) -> CGImage? {
+        guard let context = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: space, bitmapInfo: info.rawValue
+        ) else { return nil }
+        context.setFillColor(red: 0.2, green: 0.4, blue: 0.9, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        return context.makeImage()
+    }
+
+    /// The layout test of a thumbnail matched the alpha field of the bitmap info as a flag,
+    /// `raw & alpha == alpha`, and alpha is an enumeration in the low five bits: premultipliedFirst
+    /// (2) is also the low bits of noneSkipFirst (6, the BGRX of an opaque capture) and of last (3).
+    /// A capture of the slot's size in one of those came back as it was, and a card that drew it
+    /// made CoreGraphics keep a converted copy.
+    mutating func aBgrxCaptureIsNotTakenForAThumbnail() {
+        let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
+        let little = CGBitmapInfo.byteOrder32Little.rawValue
+        for alpha in [CGImageAlphaInfo.noneSkipFirst, .last] {
+            guard let captured = Self.bitmapImage(
+                width: 120, height: 80, info: CGBitmapInfo(rawValue: alpha.rawValue | little), space: sRGB) else {
+                continue
+            }
+            check(captured.alphaInfo == alpha, "fixture: the capture keeps its \(alpha) layout (got \(captured.alphaInfo))")
+            let drawn = DarwinPictures.downscale(captured, toWidth: 120, height: 80)
+            check(drawn !== captured && drawn.alphaInfo == .premultipliedFirst && drawn.bitmapInfo.rawValue & CGBitmapInfo.byteOrderMask.rawValue == little,
+                  "a \(alpha) capture of the slot size is redrawn BGRA (got \(drawn === captured ? "passed through" : String(describing: drawn.alphaInfo)))")
+        }
+        guard let bgra = Self.bitmapImage(
+            width: 120, height: 80, info: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue | little), space: sRGB) else {
+            check(false, "fixture: CoreGraphics draws a BGRA picture")
+            return
+        }
+        check(DarwinPictures.downscale(bgra, toWidth: 120, height: 80) === bgra,
+              "a premultiplied BGRA capture of the slot size is passed through")
     }
 
     mutating func overviewSeedsSnapshotsAtOpen() {

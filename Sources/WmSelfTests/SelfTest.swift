@@ -107,6 +107,7 @@ public struct SelfTest {
         test.overviewCaptureDrainWaitsForStopAcknowledgement()
         test.spaceSnapshotMemoRules()
         test.aThumbnailAlwaysComesInTheThumbnailFormat()
+        test.aBgrxCaptureIsNotTakenForAThumbnail()
         test.overviewSeedsSnapshotsAtOpen()
         test.anEmptyCardIsNotFresh()
         test.firstImagesAreTakenAFewAtATime()

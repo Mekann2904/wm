@@ -274,14 +274,19 @@ extension Ipc {
                 userInfo: [NSLocalizedDescriptionKey: "the timeout must be above zero seconds (got \(timeout))"]
             )
         }
-        let microseconds = (timeout * 1_000_000).rounded(.up)
-        guard microseconds < Double(Int.max) else {
+        let seconds = timeout.rounded(.down)
+        guard seconds < Double(Int.max) else {
             throw NSError(
                 domain: "ipc", code: 5,
                 userInfo: [NSLocalizedDescriptionKey: "the timeout does not fit whole microseconds (got \(timeout))"]
             )
         }
-        let seconds = Int(microseconds / 1_000_000)
-        return timeval(tv_sec: seconds, tv_usec: Int32(microseconds - Double(seconds) * 1_000_000))
+        var tv_sec = Int(seconds)
+        var tv_usec = Int32(((timeout - seconds) * 1_000_000).rounded(.up))
+        if tv_usec == 1_000_000 {
+            tv_sec += 1
+            tv_usec = 0
+        }
+        return timeval(tv_sec: tv_sec, tv_usec: tv_usec)
     }
 }

@@ -640,13 +640,14 @@ package final class DarwinPictures: PicturePort {
     static let thumbnailColorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
 
     /// Whether a picture already is what a card shows: eight-bit BGRA, premultiplied, in sRGB.
+    /// Alpha is an enumeration in the low five bits of the bitmap info, not a flag (Dec 19): read
+    /// as one, `raw & alpha == alpha` took noneSkipFirst (the BGRX of an opaque capture), last and
+    /// alphaOnly for premultipliedFirst, and a slot-sized capture came back as it was.
     static func isInThumbnailFormat(_ image: CGImage) -> Bool {
         let raw = image.bitmapInfo.rawValue
-        let alpha = CGImageAlphaInfo.premultipliedFirst.rawValue
-        let order = CGBitmapInfo.byteOrder32Little.rawValue
-        let orders = CGBitmapInfo.byteOrderDefault.rawValue | CGBitmapInfo.byteOrder16Little.rawValue
-            | order | CGBitmapInfo.byteOrder16Big.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
-        return image.bitsPerComponent == 8 && raw & alpha == alpha && raw & orders == order
+        return image.bitsPerComponent == 8 && image.bitsPerPixel == 32
+            && raw & CGBitmapInfo.alphaInfoMask.rawValue == CGImageAlphaInfo.premultipliedFirst.rawValue
+            && raw & CGBitmapInfo.byteOrderMask.rawValue == CGBitmapInfo.byteOrder32Little.rawValue
             && !image.bitmapInfo.contains(.floatComponents) && image.colorSpace == thumbnailColorSpace
     }
 

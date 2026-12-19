@@ -394,6 +394,7 @@ public struct SelfTest {
         test.dragPreviewNeverWritesTheDraggedWindow()
         test.aDragPreviewLaysItsWorkspaceOutOnce()
         test.dropTargetRules()
+        test.aDragFromAnotherDisplayIsJudgedOnTheDisplayItIsOver()
         test.parkUsesEngineWrittenSizeNotScanStaleRecord()
         test.parkingAnInactiveWorkspaceResizesToItsLayout()
         test.aDropOutOfAnInactiveWorkspaceParksTheWindowsThatStay()

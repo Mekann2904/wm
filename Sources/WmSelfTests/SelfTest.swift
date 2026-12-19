@@ -410,6 +410,7 @@ public struct SelfTest {
         test.dropJudgingFollowsCursor()
         test.followMouseMemoRebuildRules()
         test.aMinimizedWindowIsAskedOnce()
+        test.aStaleMinimizedAnswerConfirmsNothing()
         test.focusRaisesAPinnedFloat()
         test.followMouseTakesFocusBackFromAnotherApp()
         test.followMouseAsksForTheFrontmostAppOnlyForTheHeldWindow()

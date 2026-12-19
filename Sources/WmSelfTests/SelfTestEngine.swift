@@ -3553,6 +3553,66 @@ extension SelfTest {
 }
 
 extension SelfTest {
+    mutating func aStaleMinimizedAnswerConfirmsNothing() {
+        // The answer to an is-minimized ask lands on the main queue. A window un-minimized while its
+        // application answered was confirmed by the stale `true`: known minimized, it was never
+        // asked again, and its occlusion flag stood until a listing showed it on screen (Dec 19).
+        let monitor = MonitorInfo(
+            id: 913, workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+            frame: Box(x: 0, y: 0, width: 1000, height: 800)
+        )
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        engine.activeSpaceID = 22
+        engine.spaceOfDisplay = [monitor.id: 22]
+        engine.stateWriter = StateWriter { _ in true }
+        let window = WindowRecord(
+            windowID: WindowId(62), pid: 994_002, ownerName: "min", title: "", classification: .tiled,
+            frame: Box(x: 0, y: 0, width: 1000, height: 800), createdAt: CFAbsoluteTimeGetCurrent() - 10
+        )
+        window.spaceID = 22
+        window.offScreen = true
+        engine.catalog.register(window)
+        _ = engine.store.ensureWorkspace(id: 2, for: monitor.id)
+        engine.store.workspaces(for: monitor.id)[1].state =
+            WorkspaceState(columns: [[window.windowID]], focused: window.windowID)
+        let platform = SelfTest.scriptedPlatform(of: engine)
+        let entered = DispatchSemaphore(value: 0), release = DispatchSemaphore(value: 0)
+        var asks = 0
+        platform.minimized = { _ in
+            // The first answer is slow and already stale: the window was minimized when asked.
+            asks += 1
+            if asks == 1 {
+                entered.signal()
+                release.wait()
+                return true
+            }
+            return false
+        }
+        platform.readScan = { known, _ in
+            CatalogScan(knownAtScanStart: known, seen: [window.windowID], frameUpdates: [:], discovered: [],
+                        observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [window.windowID], listed: [window.windowID])
+        }
+        engine.fullReconcile()
+        check(entered.wait(timeout: .now() + 5) == .success, "fixture: the application is asked")
+        // The reconcile the notice requests waits behind a scan, as one can behind the window list
+        // query of a glide: the stale answer lands first.
+        let scanning = DispatchSemaphore(value: 0), scanned = DispatchSemaphore(value: 0)
+        WindowScan.scanQueue.async { scanning.signal(); scanned.wait() }
+        scanning.wait()
+        defer { scanned.signal() }
+        engine.tell(.deminiaturized(window.windowID))
+        release.signal()
+        Self.drain(pids: [window.pid])
+        check(!engine.minimizedConfirmed.contains(window.windowID),
+              "an answer that lands after the window was un-minimized does not confirm it as minimized")
+        scanned.signal()
+        engine.fullReconcile()
+        Self.drain(pids: [window.pid])
+        check(asks >= 2, "the un-minimized window is asked at the next reconcile (asks \(asks))")
+    }
+}
+
+extension SelfTest {
     mutating func aDragPreviewLaysItsWorkspaceOutOnce() {
         // The preview lays its workspace out for the fill it publishes and once more for the
         // plan it judges; the drop indicator it updates laid the same workspace out a third time.

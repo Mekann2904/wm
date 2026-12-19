@@ -43,19 +43,24 @@ public final class WindowCatalog {
     private(set) var lastScanVerdict = PresencePolicy.Verdict(allowsRemoval: true, streak: 0)
 
     public func refresh() {
-        scanGeneration &+= 1
+        _ = beginScan()
         let ledger = snapshot()
         let scan = WindowScan.scanQueue.sync { platform.scanWindows(known: ledger.known, frames: ledger.frames, floating: ledger.floating) }
         apply(scan)
     }
 
     public func refreshAsync(completion: @escaping (Bool) -> Void) {
-        scanGeneration &+= 1
-        let generation = scanGeneration
+        let generation = beginScan()
         let ledger = snapshot()
         Trace.log("catalog scan")
         WindowScan.scanQueue.async { [weak self] in
             guard let self else { return }
+            // A scan that waited behind another was superseded meanwhile: its window-list copy
+            // and probes were the whole of a scan, spent on a result dropped at the end. (Dec 18)
+            guard self.scanIsCurrent(generation) else {
+                DispatchQueue.main.async { completion(false) }
+                return
+            }
             let scan = self.platform.scanWindows(
                 known: ledger.known, frames: ledger.frames, floating: ledger.floating)
             DispatchQueue.main.async {
@@ -77,7 +82,23 @@ public final class WindowCatalog {
         Ledger(known: Set(records.keys), frames: records.mapValues(\.frame), floating: floatingWindowIDs)
     }
 
+    /// Written on the main thread, read on the scan queue as a queued scan is about to run.
+    private let generationLock = NSLock()
     private var scanGeneration = 0
+
+    private func beginScan() -> Int {
+        generationLock.lock()
+        scanGeneration &+= 1
+        let generation = scanGeneration
+        generationLock.unlock()
+        return generation
+    }
+
+    private func scanIsCurrent(_ generation: Int) -> Bool {
+        generationLock.lock()
+        defer { generationLock.unlock() }
+        return generation == scanGeneration
+    }
 
     package private(set) var lastScanReportedChange = true
 

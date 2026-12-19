@@ -89,8 +89,7 @@ extension Engine {
             monitor: monitor.id,
             layoutGeneration: layoutGeneration,
             frameEvidence: frameEvidenceVersion,
-            workspaceRouting: EngineFocusSupport.workspaceRouting(
-                indices: store.monitors.map { store.activeWorkspaceIndex(for: $0.id) }),
+            workspaceRouting: store.workspaceRouting(),
             region: region.regionFocusKey
         )
         if followMouseProbe?.point == point, followMouseProbe?.key == key { return nil }
@@ -158,16 +157,6 @@ extension Engine {
             var frameEvidence: UInt
             var workspaceRouting: Int
             var region: AnyHashable
-        }
-
-        /// Every display's active workspace folded into one number, a thousand and twenty-four
-        /// per display. The fold wraps: with checked arithmetic a seventh display trapped.
-        package static func workspaceRouting(indices: [Int]) -> Int {
-            var fold = 0
-            for index in indices {
-                fold = fold &* 1_024 &+ index &+ 1
-            }
-            return fold
         }
 
         static func hoverNeedsFocus(
@@ -491,17 +480,21 @@ extension Engine {
         return nil
     }
 
+    /// The viewport the page starts at, and the width of the layout the page was taken from:
+    /// every caller clamped the first by the second, and laid the workspace out again for it.
+    /// (Dec 18)
     package func selectPage(
         _ page: DisplayedPage?,
         workspace: Workspace,
         monitor: MonitorInfo
-    ) -> Double? {
+    ) -> (anchor: Double, contentWidth: Double)? {
         if let index = store.index(ofWorkspace: workspace.id, for: monitor.id) {
             setDisplayedPage(page, on: monitor.id, index: index)
         }
         guard let page = workspace.state.displayedPage else { return nil }
         let geometry = layoutGeometry(workspace.state, monitor: monitor)
-        return geometry.boxes[page.anchorWindow]?.x
+        guard let anchor = geometry.boxes[page.anchorWindow]?.x else { return nil }
+        return (anchor, geometry.contentWidth)
     }
 
     func selectFocusedPage(monitor: MonitorInfo, workspaceIndex: Int) {
@@ -537,13 +530,8 @@ extension Engine {
                 direction: 0
             )
         if page == nil, workspace.state.displayedPage != nil { return }
-        if let target = selectPage(page, workspace: workspace, monitor: monitor) {
-            let selectedGeometry = layoutGeometry(workspace.state, monitor: monitor)
-            workspace.state.viewport = Model.clampViewport(
-                target,
-                selectedGeometry.contentWidth,
-                tilingWidth
-            )
+        if let selected = selectPage(page, workspace: workspace, monitor: monitor) {
+            workspace.state.viewport = Model.clampViewport(selected.anchor, selected.contentWidth, tilingWidth)
         }
     }
 
@@ -572,13 +560,8 @@ extension Engine {
             column: position.column,
             direction: rightOfPage ? 1 : -1
         )
-        guard let pageTarget = selectPage(page, workspace: workspace, monitor: monitor) else { return }
-        let selectedGeometry = layoutGeometry(workspace.state, monitor: monitor)
-        let target = Model.clampViewport(
-            pageTarget,
-            selectedGeometry.contentWidth,
-            tilingWidth
-        )
+        guard let selected = selectPage(page, workspace: workspace, monitor: monitor) else { return }
+        let target = Model.clampViewport(selected.anchor, selected.contentWidth, tilingWidth)
         guard abs(target - workspace.state.viewport) > 0.5 else { return }
         store.workspaces(for: monitorID)[index].state.viewport = target
         relayout(monitor: monitor, animated: transitionsAnimate)

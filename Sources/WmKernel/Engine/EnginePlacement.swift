@@ -85,6 +85,9 @@ extension Engine {
     }
 
     package func floatingPlacements() -> WindowLocations {
+        #if DEBUG
+        placementWalks += 1
+        #endif
         var result: WindowLocations = [:]
         for monitor in store.monitors {
             for (index, workspace) in store.workspaces(for: monitor.id).enumerated() {
@@ -105,6 +108,9 @@ extension Engine {
 
     package func assignment(of id: WindowId, in locations: WindowLocations?) -> (monitor: MonitorId, index: Int)? {
         if let locations { return locations[id] }
+        #if DEBUG
+        assignmentWalks += 1
+        #endif
         if let location = store.location(of: id) { return location }
         return pinnedPlacements[id].map { ($0.monitor, -1) }
     }
@@ -206,12 +212,9 @@ extension Engine {
                 column: position.column,
                 direction: opensThePage ? -1 : 1
             )
-            if let pageTarget = selectPage(page, workspace: workspace, monitor: monitor) {
+            if let selected = selectPage(page, workspace: workspace, monitor: monitor) {
                 workspace.state.viewport = Model.clampViewport(
-                    pageTarget,
-                    geometry.contentWidth,
-                    tilingArea(for: monitor).width
-                )
+                    selected.anchor, selected.contentWidth, tilingArea(for: monitor).width)
             }
         }
         relayout(

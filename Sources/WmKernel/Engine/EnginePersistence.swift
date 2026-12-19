@@ -182,6 +182,9 @@ extension Engine {
         var savedMembers = Set(monitors.flatMap { monitor in
             monitor.pinned.map(\.id) + monitor.workspaces.flatMap { $0.state.columns.flatMap { $0 } + $0.floating.map(\.id) }
         })
+        // What the shown monitors hold; the inactive spaces add to savedMembers below, and the
+        // saved focus may only name a shown window. (Dec 18)
+        let shownMembers = savedMembers
         var inactive: [StatePersistence.MonitorSnapshot] = []
         if platform.nativeSpaceSession != nil {
             let ordered = spaceContexts.sorted {
@@ -232,16 +235,7 @@ extension Engine {
             }
         }
 
-        let savedFocus = focusedWindowID.flatMap { id -> WindowId? in
-            let present = monitors.contains { monitor in
-                monitor.pinned.contains { $0.id == id }
-                    || monitor.workspaces.contains { workspace in
-                        workspace.state.columns.contains { $0.contains(id) }
-                            || workspace.floating.contains { $0.id == id }
-                    }
-            }
-            return present ? id : nil
-        }
+        let savedFocus = focusedWindowID.flatMap { shownMembers.contains($0) ? $0 : nil }
         return StatePersistence.Snapshot(
             savedAt: clock(),
             monitors: monitors,

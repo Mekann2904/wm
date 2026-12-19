@@ -271,6 +271,10 @@ package final class Engine {
     var commitDepth = 0
     package var auditCount = 0
     package static var auditObserver: ((CommitPoint, AuditReport) -> Void)?
+    /// How many times a placement was asked for by a walk over the workspaces (a suite reads it).
+    package var assignmentWalks = 0
+    /// How many times the floating placements were gathered (a suite reads it).
+    package var placementWalks = 0
     #endif
 
     package let clock: () -> CFAbsoluteTime

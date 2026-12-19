@@ -61,9 +61,13 @@ final class ActiveBorderController {
         ticker.start()
     }
 
+    /// How many times the ticker was told its display (a suite reads it).
+    private(set) var displayAsks = 0
+
     /// The display the ring's panel is on, else the main screen's.
     private func ringDisplayID() -> MonitorId? {
-        panel.flatMap(\.screen).flatMap(tickerDisplayID(of:)) ?? NSScreen.main.flatMap(tickerDisplayID(of:))
+        displayAsks += 1
+        return panel.flatMap(\.screen).flatMap(tickerDisplayID(of:)) ?? NSScreen.main.flatMap(tickerDisplayID(of:))
     }
 
     func wake() {
@@ -194,8 +198,7 @@ final class ActiveBorderController {
         )
     }
 
-    private func tick() {
-        ticker.start()
+    func tick() {
         let snapshot = observations.snapshot
         let previous = lastSnapshot
         if ticker.isPaused {
@@ -440,7 +443,8 @@ final class ActiveBorderController {
         )
 
         let changedTarget = shownID != id || rect != shownRect
-        if rect != shownRect {
+        let moved = rect != shownRect
+        if moved {
             panel.setFrame(rect, display: false)
             shownRect = rect
         }
@@ -448,6 +452,9 @@ final class ActiveBorderController {
             panel.orderFrontRegardless()
             shownID = id
         }
+        // The panel can cross to another display when it is placed, and a link keeps time with
+        // the screen it was made from: it is told its display here, not at every tick. (Dec 18)
+        if moved { ticker.start() }
         if changedTarget { lastChangeAt = CFAbsoluteTimeGetCurrent() }
         let redraw = ActiveBorderController.redrawNeeded(drawn: drawn, now: appearance)
         if redraw {

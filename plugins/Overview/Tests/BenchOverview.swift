@@ -241,7 +241,7 @@ extension BenchOverview {
                 )
             )
             let canvas = CGRect(x: 0, y: 0, width: canvasWidth, height: canvasHeight)
-            var direct: [Double] = [], copies: [Double] = []
+            var direct: [Double] = [], copies: [Double] = [], panelCopies: [Double] = []
             var start = now()
             var backdrop = OverviewAppearance.BackdropCache()
             backdrop.update(
@@ -249,6 +249,23 @@ extension BenchOverview {
                     picture: image, size: canvas.size, scale: 1,
                     opacity: OverviewAppearance.backdropOpacity(progress: 1)))
             let composition = micros(start)
+            // What the view copies into: the panel's backing format, an sRGB layer holding BGRA.
+            var panelBacking = [UInt8](repeating: 0, count: canvasWidth * canvasHeight * 4)
+            let panelCopied = panelBacking.withUnsafeMutableBytes { raw -> [Double] in
+                guard let panel = CGContext(
+                    data: raw.baseAddress, width: canvasWidth, height: canvasHeight, bitsPerComponent: 8,
+                    bytesPerRow: canvasWidth * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                    bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+                ) else { return [] }
+                for index in 0..<(iterations + 100) {
+                    start = now()
+                    backdrop.draw(in: canvas, context: panel)
+                    let copied = now()
+                    guard index >= 100 else { continue }
+                    panelCopies.append(Double(copied - start) / 1_000)
+                }
+                return panelCopies
+            }
             for index in 0..<(iterations + 100) {
                 start = now()
                 OverviewAppearance.drawBackdrop(image, in: canvas, backingScale: 1, progress: 1, context: context)
@@ -261,8 +278,9 @@ extension BenchOverview {
             }
             print(
                 String(
-                    format: "overview-backdrop canvas=%dx%d source=%dx%d direct=%.1fus compose=%.1fus copy=%.1fus",
-                    canvasWidth, canvasHeight, width, height, median(direct), composition, median(copies)
+                    format: "overview-backdrop canvas=%dx%d source=%dx%d direct=%.1fus compose=%.1fus copy=%.1fus copy-panel=%.1fus",
+                    canvasWidth, canvasHeight, width, height, median(direct), composition, median(copies),
+                    panelCopied.isEmpty ? -1 : median(panelCopied)
                 )
             )
             return ink >= Int(rect.width * rect.height) ? 0 : 1

@@ -119,6 +119,10 @@ package final class ScriptedPicture: OverviewCapture {
     package private(set) var stored: CGImage?
     /// The card starts from a seed, a snapshot of an earlier time.
     package let seeded: Bool
+    /// How many times the card's picture was asked for (by `image` or `withImage`); a suite reads it.
+    package private(set) var asks = 0
+
+    package func resetAsks() { asks = 0 }
 
     package init(_ image: CGImage?, seeded: Bool = false) {
         stored = image
@@ -130,11 +134,13 @@ package final class ScriptedPicture: OverviewCapture {
     }
 
     package func image() -> CGImage? {
-        stored
+        asks += 1
+        return stored
     }
 
     package func withImage<T>(_ body: (CGImage) -> T) -> T? {
-        stored.map(body)
+        asks += 1
+        return stored.map(body)
     }
 }
 

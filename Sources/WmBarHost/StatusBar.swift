@@ -279,7 +279,9 @@ package final class BarController {
     static func currentNotchWidth(screen: NSScreen) -> Double {
         let screenWidth = Double(screen.frame.width)
         var bandWindows: [(x: Double, width: Double)] = []
-        for window in CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID).map(WindowList.parse) ?? [] {
+        // The menu bar's band windows are on screen when they are measured: the shown list is a
+        // fifth of every window of every Space, and a hidden menu bar is not a notch. (Dec 18)
+        for window in CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID).map(WindowList.parse) ?? [] {
             guard window.layer == 24 || window.layer == 25, let bounds = window.bounds,
                 bounds.height <= 60, bounds.height > 0
             else { continue }

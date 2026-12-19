@@ -30,6 +30,8 @@ extension Feature: PluginSelfTests {
         { test in presentedMonitorRules(&test) },
         { test in presentingDisplayRules(&test) },
         { test in dragEndsAtCloseRules(&test) },
+        { test in cardDrawRules(&test) },
+        { test in refreshAfterRebuildRules(&test) },
     ]
 
     public static let benches: [PluginBench] = [
@@ -495,13 +497,14 @@ private func backdropRules(_ test: inout SelfTest) {
 /// a draw or an unchanged update composes nothing, a new picture composes, and a release lets it go.
 private func backdropCacheRules(_ test: inout SelfTest) {
     let side = 64
+    // The panel's backing format, as the view draws into it.
     func canvas() -> (context: CGContext, bytes: UnsafeBufferPointer<UInt8>) {
         let pixels = UnsafeMutablePointer<UInt8>.allocate(capacity: side * side * 4)
         pixels.initialize(repeating: 7, count: side * side * 4)
         let context = CGContext(
             data: pixels, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
-            space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
         )!
         return (context, UnsafeBufferPointer(start: pixels, count: side * side * 4))
     }
@@ -759,6 +762,64 @@ private func presentingDisplayRules(_ test: inout SelfTest) {
 /// A close during a drag ends the drag. (Dec 18: the view kept the window it pressed and the
 /// gesture, so the release after the close, still within the click threshold, selected the
 /// window and committed it: the kernel switched to it after the overview had gone.)
+/// A card takes its picture under one lock: the draw asks `withImage` alone, where it asked
+/// `image` first and `withImage` after, at every card on every frame of the overview.
+private func cardDrawRules(_ test: inout SelfTest) {
+    let kernel = OverviewKernelFixture()
+    let a = kernel.monitor
+    kernel.publishLayouts()
+    kernel.captureFrameArrives(999_601)
+    guard let (feature, c) = overviewOn(kernel, &test) else { return }
+    c.open()
+    guard let panel = c.panels[a.id], let view = panel.contentView else {
+        test.check(false, "fixture: the overview has a panel on the display and a picture for the tile")
+        c.close()
+        withExtendedLifetime(feature) {}
+        return
+    }
+    defer { c.close() }
+    withExtendedLifetime(feature) {}
+    view.frame = NSRect(x: 0, y: 0, width: 1000, height: 800)
+    let side = 1000 * 800 * 4
+    let pixels = UnsafeMutablePointer<UInt8>.allocate(capacity: side)
+    pixels.initialize(repeating: 0, count: side)
+    defer { pixels.deallocate() }
+    guard let context = CGContext(
+        data: pixels, width: 1000, height: 800, bitsPerComponent: 8, bytesPerRow: 1000 * 4,
+        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+        bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+    else {
+        test.check(false, "fixture: a context in the panel's backing format builds")
+        return
+    }
+    kernel.resetPictureAsks(999_601)
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+    view.draw(view.bounds)
+    NSGraphicsContext.restoreGraphicsState()
+    let asks = kernel.pictureAsks(999_601)
+    test.check(asks == 1, "a card takes its picture under one lock (asks \(asks))")
+}
+
+/// A refresh after the plans were rebuilt for shown panels, or for a workspace change that
+/// redrew them, redraws nothing: the panels were drawn for those plans already.
+private func refreshAfterRebuildRules(_ test: inout SelfTest) {
+    let kernel = OverviewKernelFixture()
+    let a = kernel.monitor
+    kernel.publishLayouts()
+    guard let (feature, c) = overviewOn(kernel, &test) else { return }
+    c.open()
+    defer { c.close() }
+    withExtendedLifetime(feature) {}
+    let drawn = c.redrawCount
+    c.refresh()
+    test.check(c.redrawCount == drawn, "the first refresh after an open redraws nothing (redraws \(c.redrawCount - drawn))")
+    c.workspaceChanged(monitorID: a.id)
+    let changed = c.redrawCount
+    c.refresh()
+    test.check(c.redrawCount == changed, "the refresh after a workspace change redraws nothing (redraws \(c.redrawCount - changed))")
+}
+
 private func dragEndsAtCloseRules(_ test: inout SelfTest) {
     let kernel = OverviewKernelFixture()
     let a = kernel.monitor

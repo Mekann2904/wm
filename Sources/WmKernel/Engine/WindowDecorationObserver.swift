@@ -73,7 +73,7 @@ extension Engine {
             panelMaximized: status?.maximized ?? false,
             layoutGeneration: layoutGeneration,
             layoutBoxes: lastLayoutBoxes,
-            workspaceRouting: decorationWorkspaceRouting(),
+            workspaceRouting: store.workspaceRouting(),
             writesInFlight: applier.hasPendingWork,
             slideInFlight: slideInFlight,
             slideProxyActive: transitionExtension?.coverActive(on: nil) == true,
@@ -83,33 +83,27 @@ extension Engine {
         )
     }
 
+    /// Asked at the ticker's rate for the hovered and the focused window: the placement is
+    /// resolved once here, where the facts used to ask each of their pieces for it anew. (Dec 18)
     package func decorationFacts(for id: WindowId?) -> WindowDecorationFacts {
         let record = id.flatMap { catalog.records[$0] }
-        let overviewOpenOnTarget: Bool
-        if let record, let monitor = spaceMonitor(for: record)?.id {
-            overviewOpenOnTarget = overviewOpen(on: monitor)
-        } else {
-            overviewOpenOnTarget = overlay?.isOpen ?? false
-        }
+        let location = id.flatMap { assignment(of: $0) }
+        // The placement names the display; only a window without one is asked where it shows.
+        let monitor = location?.monitor ?? record.flatMap { spaceMonitor(for: $0)?.id }
+        let slide = monitor.map { slideInFlight(on: $0) } ?? false
         return WindowDecorationFacts(
             isManaged: record != nil,
-            overviewOpen: overviewOpenOnTarget,
-            solitary: id.map { solitaryLayoutPin($0) } ?? false,
+            overviewOpen: monitor.map { overviewOpen(on: $0) } ?? (overlay?.isOpen ?? false),
+            solitary: location.flatMap { layoutPin(monitor: $0.monitor, workspaceIndex: $0.index) }
+                .map { $0.window == id && $0.solitary } ?? false,
             focusedIsForeign: id.map { isForeignFocus($0) } ?? false,
-            overlayRetreated: id.map { isOverlayRetreatActive(for: $0) } ?? false,
+            overlayRetreated: location.flatMap { workspaceContext(monitorID: $0.monitor, index: $0.index) }?
+                .workspace.overlayRetreat ?? false,
             cornerRadius: cornerRadius(for: id),
             layoutBox: id.flatMap { lastLayoutBoxes[$0] },
             lastAppliedFrame: id.flatMap { lastAppliedFrame($0) },
-            inFlightAppliedFrame: id.flatMap { inFlightAppliedFrame($0) },
-            slideInFlight: id.map { slideInFlight(forWindow: $0) } ?? false
+            inFlightAppliedFrame: slide ? id.flatMap { lastApplied[$0] } : nil,
+            slideInFlight: slide
         )
-    }
-
-    private func decorationWorkspaceRouting() -> Int {
-        var fold = 0
-        for monitor in store.monitors {
-            fold = fold * 1_024 + store.activeWorkspaceIndex(for: monitor.id) + 1
-        }
-        return fold
     }
 }

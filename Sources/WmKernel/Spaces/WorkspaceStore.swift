@@ -94,6 +94,18 @@ public final class WorkspaceStore {
         return nil
     }
 
+    /// Every display's active workspace folded into one number, a thousand and twenty-four per
+    /// display, for the keys that must change when a display switches workspace. The fold wraps:
+    /// with checked arithmetic a seventh display trapped. One walk over the displays, nothing
+    /// allocated: the event tap asks on every pointer move. (Dec 18)
+    package func workspaceRouting() -> Int {
+        var fold = 0
+        for monitor in monitors {
+            fold = fold &* 1_024 &+ (activeByMonitor[monitor.id] ?? 0) &+ 1
+        }
+        return fold
+    }
+
     package func tiledLocation(of id: WindowId) -> (monitor: MonitorId, index: Int)? {
         var found: (monitor: MonitorId, index: Int)?
         for monitor in monitors {

@@ -182,21 +182,20 @@ final class OverlayView: NSView {
                 height: size.height
             )
             let dragged = coordinator.source.capture(of: dragWindowID)
-            if let dragged, dragged.image() != nil {
-                dragged.withImage { image in
-                    context.saveGState()
-                    context.clip(to: ghostRect)
-                    context.translateBy(x: ghostRect.minX, y: ghostRect.maxY)
-                    context.scaleBy(x: 1, y: -1)
-                    context.setAlpha(0.7)
-                    context.interpolationQuality = .high
-                    context.draw(
-                        image,
-                        in: CGRect(x: 0, y: 0, width: ghostRect.width, height: ghostRect.height)
-                    )
-                    context.restoreGState()
-                }
-            } else {
+            // One ask, one lock: withImage answers nil for a card that holds no picture. (Dec 18)
+            if dragged?.withImage({ image -> Void in
+                context.saveGState()
+                context.clip(to: ghostRect)
+                context.translateBy(x: ghostRect.minX, y: ghostRect.maxY)
+                context.scaleBy(x: 1, y: -1)
+                context.setAlpha(0.7)
+                context.interpolationQuality = .high
+                context.draw(
+                    image,
+                    in: CGRect(x: 0, y: 0, width: ghostRect.width, height: ghostRect.height)
+                )
+                context.restoreGState()
+            }) == nil {
                 context.setFillColor(NSColor.white.withAlphaComponent(0.2).cgColor)
                 context.fill(ghostRect)
             }
@@ -318,20 +317,19 @@ final class OverlayView: NSView {
             let rect = CGRect(x: mapped.x, y: mapped.y, width: mapped.width, height: mapped.height)
 
             let capture = coordinator.source.capture(of: id)
-            if let capture, capture.image() != nil {
-                capture.withImage { image in
-                    context.saveGState()
-                    context.clip(to: rect)
-                    context.translateBy(x: rect.minX, y: rect.maxY)
-                    context.scaleBy(x: 1, y: -1)
-                    context.interpolationQuality = .high
-                    context.draw(
-                        image,
-                        in: CGRect(x: 0, y: 0, width: rect.width, height: rect.height)
-                    )
-                    context.restoreGState()
-                }
-            } else {
+            // One ask, one lock per card: withImage answers nil for a card that holds no picture. (Dec 18)
+            if capture?.withImage({ image -> Void in
+                context.saveGState()
+                context.clip(to: rect)
+                context.translateBy(x: rect.minX, y: rect.maxY)
+                context.scaleBy(x: 1, y: -1)
+                context.interpolationQuality = .high
+                context.draw(
+                    image,
+                    in: CGRect(x: 0, y: 0, width: rect.width, height: rect.height)
+                )
+                context.restoreGState()
+            }) == nil {
                 context.setFillColor(NSColor(calibratedWhite: 0.75, alpha: 0.15).cgColor)
                 context.fill(rect)
             }

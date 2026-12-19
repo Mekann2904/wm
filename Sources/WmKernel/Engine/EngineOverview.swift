@@ -29,6 +29,9 @@ extension Engine {
         let area = tilingArea(for: monitor)
         let list = store.workspaces(for: monitorID)
         var result: [OverviewWorkspace] = []
+        // Gathered once: the placements span every display's workspaces, and a card per
+        // workspace asked for all of them. (Dec 18)
+        let floatingOnMonitor = floatingPlacements().filter { $0.value.monitor == monitorID }
 
         func contentWidth(tiled: [WindowId: Box], floating: [WindowId: Box]) -> Double {
             let maxTiled = tiled.values.map { $0.x + $0.width }.max() ?? 0
@@ -40,8 +43,8 @@ extension Engine {
             let geometry = layoutGeometry(workspace.state, monitor: monitor)
             let tiled: [WindowId: Box] = geometry.boxes
             var floating: [WindowId: Box] = [:]
-            for (id, location) in floatingPlacements()
-            where location.monitor == monitorID && (location.index == storeIndex || location.index == -1) {
+            for (id, location) in floatingOnMonitor
+            where location.index == storeIndex || location.index == -1 {
                 let frame = workspace.floating[id] ?? lastApplied[id] ?? catalog.records[id]?.frame ?? Box()
                 floating[id] = OverviewModel.contentBox(
                     of: frame, in: area, viewport: workspace.state.viewport)
@@ -88,10 +91,17 @@ extension Engine {
             width: max(geometry.contentWidth, area.width),
             height: area.height
         )
+        // The card's tiled boxes: this workspace's layout with the pin's box in its place. The
+        // cards of every workspace of the monitor were laid out to use one. (Dec 18)
+        var targets = geometry.boxes
+        if let pinned = pinnedFrame(monitor: address.monitor, workspaceIndex: index) {
+            targets[pinned.pin.window] = OverviewModel.contentBox(
+                of: pinned.frame, in: area, viewport: workspace.state.viewport)
+        }
         return Model.planMove(
             workspace.state,
             id,
-            overviewTargets(address),
+            targets,
             contentPoint,
             dropArea: dropArea,
             policy: modelPolicy(on: monitor.id)
@@ -207,13 +217,6 @@ extension Engine {
         } else {
             park(monitorID: context.monitor.id, workspaceIndex: source.index)
         }
-    }
-
-    public func overviewTargets(_ address: WorkspaceAddress) -> [WindowId: Box] {
-        guard let snapshot = overviewWorkspaces(monitorID: address.monitor),
-            let card = snapshot.workspaces.first(where: { $0.address == address })
-        else { return [:] }
-        return card.tiledBoxes
     }
 
     public func commitOverviewSelection(_ id: WindowId) {

@@ -161,9 +161,7 @@ extension Engine {
     }
 
     private func floaterRaiseLanded(_ snapshots: [CGWindowSnapshot], raised: [WindowId: Box]) {
-        if !snapshots.isEmpty {
-            for (id, fallback) in raised { raiseFloaters(snapshots, raised: id, fallback: fallback) }
-        }
+        if !snapshots.isEmpty, !raised.isEmpty { raiseFloaters(snapshots, raised: raised) }
         serveFloaterRaise(floaterRaiseCoalescer.settled(now: clock()))
     }
 
@@ -181,27 +179,46 @@ extension Engine {
         }
     }
 
-    private func raiseFloaters(_ snapshots: [CGWindowSnapshot], raised: WindowId, fallback: Box) {
-        let raisedFrame = snapshots.first { $0.id == raised }?.bounds ?? fallback
-        let monitors = store.monitors.map(\.frame)
+    /// One pass for every window it serves: the floaters and the system prompts of the displays
+    /// the raised windows reach go back once, back to front in the window server's own order,
+    /// and an owner the ledger does not hold is asked whether it is a prompt once per pass. A
+    /// raised window is left where it is by its own raise and lifted by another's. (Dec 18)
+    private func raiseFloaters(_ snapshots: [CGWindowSnapshot], raised: [WindowId: Box]) {
+        let monitors = store.monitorFrames
+        let reached = raised.map { id, fallback in
+            (id: id, frame: snapshots.first { $0.id == id }?.bounds ?? fallback)
+        }
+        var prompts: [pid_t: Bool] = [:]
         var records: [WindowId: WindowRecord] = [:]
         var frontToBack: [StackingPass.Surface] = []
         for snapshot in snapshots {
-            guard snapshot.onScreen, snapshot.layer == 0, snapshot.pid > 0, snapshot.pid != getpid(),
-                StackingPass.sharesDisplay(snapshot.bounds, with: raisedFrame, monitors: monitors)
+            let sharing = reached.filter {
+                StackingPass.sharesDisplay(snapshot.bounds, with: $0.frame, monitors: monitors)
+            }
+            guard !sharing.isEmpty, snapshot.onScreen, snapshot.layer == 0, snapshot.pid > 0,
+                snapshot.pid != getpid()
             else { continue }
             let known = catalog.records[snapshot.id]
             records[snapshot.id] = known
-            frontToBack.append(
-                StackingPass.Surface(
-                    id: snapshot.id,
-                    pid: snapshot.pid,
-                    tiled: known?.isTiled,
-                    systemPrompt: known == nil && platform.isSystemPrompt(pid: snapshot.pid)
-                )
-            )
+            let systemPrompt: Bool
+            if let tiled = known?.isTiled {
+                guard !tiled else { continue }
+                systemPrompt = false
+            } else {
+                if let asked = prompts[snapshot.pid] {
+                    systemPrompt = asked
+                } else {
+                    systemPrompt = platform.isSystemPrompt(pid: snapshot.pid)
+                    prompts[snapshot.pid] = systemPrompt
+                }
+                guard systemPrompt else { continue }
+            }
+            if sharing.contains(where: { $0.id != snapshot.id }) {
+                frontToBack.append(
+                    StackingPass.Surface(id: snapshot.id, pid: snapshot.pid, tiled: false, systemPrompt: systemPrompt))
+            }
         }
-        raise(StackingPass.raises(frontToBack, raised: raised), records: records)
+        raise(frontToBack.reversed(), records: records)
     }
 
     /// Raises the given normal on-screen windows back to front, so their order

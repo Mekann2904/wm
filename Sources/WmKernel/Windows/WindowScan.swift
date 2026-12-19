@@ -78,10 +78,9 @@ package enum WindowScan {
         let intake = layoutSurfaceIntake(snapshots, ownPID: getpid())
         var seen: Set<WindowId> = []
         var frameUpdates: [WindowId: Box] = [:]
+        seen.reserveCapacity(known.count)
         for (_, entries) in intake.byPID {
-            let read = knownFrameUpdates(entries, known: known, frameSnapshot: frames)
-            frameUpdates.merge(read.updates) { _, new in new }
-            seen.formUnion(read.seen)
+            knownFrameUpdates(entries, known: known, frameSnapshot: frames, into: &frameUpdates, seen: &seen)
         }
         let listed = Set(intake.ownerPIDs.keys)
         let delta = surfaceDelta(
@@ -129,6 +128,9 @@ package enum WindowScan {
         var layers: [WindowId: Int] = [:]
         var offScreen: Set<WindowId> = []
         var ownerPIDs: [WindowId: pid_t] = [:]
+        // Two of the three tables take every listed window; growing them by rehash was a third of the intake.
+        layers.reserveCapacity(snapshots.count)
+        ownerPIDs.reserveCapacity(snapshots.count)
         for snapshot in snapshots {
             layers[snapshot.id] = snapshot.layer
             ownerPIDs[snapshot.id] = snapshot.pid
@@ -144,19 +146,21 @@ package enum WindowScan {
         return (byPID, layers, offScreen, ownerPIDs)
     }
 
+    /// Adds to the scan's accumulators what one application's listing says about its known
+    /// windows; the listing asks with the accumulators themselves, not a copy per application.
+    /// (Dec 18)
     package static func knownFrameUpdates(
         _ entries: [CGWindowSnapshot],
         known: Set<WindowId>,
-        frameSnapshot: [WindowId: Box]
-    ) -> (updates: [WindowId: Box], seen: Set<WindowId>) {
-        var updates: [WindowId: Box] = [:]
-        var seen: Set<WindowId> = []
+        frameSnapshot: [WindowId: Box],
+        into updates: inout [WindowId: Box],
+        seen: inout Set<WindowId>
+    ) {
         for entry in entries where known.contains(entry.id) {
             if let frame = entry.bounds, frame != frameSnapshot[entry.id] {
                 updates[entry.id] = frame
             }
             seen.insert(entry.id)
         }
-        return (updates, seen)
     }
 }

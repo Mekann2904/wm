@@ -1487,4 +1487,32 @@ extension SelfTest {
             }
         }
     }
+
+    mutating func ipcTimeoutBoundaries() {
+        // A timeout below a microsecond made a timeval of zero, which is no timeout at all; one
+        // that does not fit its seconds trapped on the conversion (Dec 19).
+        do {
+            let tiny = try Ipc.timeoutInterval(for: 1e-7)
+            check(tiny.tv_sec == 0 && tiny.tv_usec == 1,
+                  "a timeout below a microsecond is one microsecond (got \(tiny.tv_sec) s \(tiny.tv_usec) us)")
+            let edge = try Ipc.timeoutInterval(for: 0.999_999_6)
+            check(edge.tv_sec == 1 && edge.tv_usec == 0,
+                  "a timeout rounds up into the next second (got \(edge.tv_sec) s \(edge.tv_usec) us)")
+            let plain = try Ipc.timeoutInterval(for: 2.5)
+            check(plain.tv_sec == 2 && plain.tv_usec == 500_000,
+                  "a timeout keeps its fraction (got \(plain.tv_sec) s \(plain.tv_usec) us)")
+        } catch {
+            check(false, "a timeout in range converts (got \(error))")
+        }
+        for timeout in [Double(Int.max), 1e19] {
+            do {
+                _ = try Ipc.timeoutInterval(for: timeout)
+                check(false, "a timeout of \(timeout) s is refused")
+            } catch {
+                let description = (error as NSError).userInfo[NSLocalizedDescriptionKey] as? String ?? ""
+                check((error as NSError).domain == "ipc" && description.contains("timeout"),
+                      "a timeout of \(timeout) s is refused by name (got \(description))")
+            }
+        }
+    }
 }

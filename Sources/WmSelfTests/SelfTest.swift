@@ -142,6 +142,7 @@ public struct SelfTest {
         test.ipcMalformedLineAnswered()
         test.ipcOversizedLineRejected()
         test.ipcRefusesATimeoutThatNeverEnds()
+        test.ipcTimeoutBoundaries()
         test.aSnapshotCopiedAcrossAnInvalidationIsNotServed()
         test.sessionSightRules()
         test.blindnessVerdictRules()

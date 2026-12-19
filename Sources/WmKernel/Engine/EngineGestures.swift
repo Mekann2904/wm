@@ -175,10 +175,13 @@ extension Engine {
             clearDropTarget()
             return
         }
-        let monitor = target.monitor
+        // The target's display is named apart from the parameter (Dec 19): a `monitor` of the same
+        // name shadowed the display the preview was resolved on, and a preview of another display's
+        // workspace of the same index was judged for this one.
+        let targetMonitor = target.monitor
         let workspace = target.workspace
         let context = dropPlanContext(
-            monitor: monitor,
+            monitor: targetMonitor,
             workspaceIndex: target.workspaceIndex,
             pinViewport: true,
             resolved: preview.flatMap {
@@ -191,13 +194,13 @@ extension Engine {
             context.targets,
             context.contentPoint(point),
             dropArea: context.dropArea,
-            policy: modelPolicy(on: monitor.id)
+            policy: modelPolicy(on: targetMonitor.id)
         ) else {
             Trace.log("indicator id=\(id) judged=(\(point.x),\(point.y)) → invalid (hidden)")
             clearDropTarget()
             return
         }
-        let geometry = layoutGeometry(planned, monitor: monitor)
+        let geometry = layoutGeometry(planned, monitor: targetMonitor)
         guard let slot = geometry.boxes[id] else {
             clearDropTarget()
             return
@@ -210,11 +213,11 @@ extension Engine {
                 boxes: geometry.boxes,
                 contentWidth: geometry.contentWidth,
                 currentViewport: context.viewport,
-                areaWidth: tilingArea(for: monitor).width,
-                policy: modelPolicy(on: monitor.id)
+                areaWidth: tilingArea(for: targetMonitor).width,
+                policy: modelPolicy(on: targetMonitor.id)
             )
             : context.viewport
-        let area = tilingArea(for: monitor)
+        let area = tilingArea(for: targetMonitor)
         let screenSlot = Box(
             x: slot.x + area.x - viewport,
             y: slot.y + area.y,
@@ -224,7 +227,7 @@ extension Engine {
         Trace.log(
             "indicator id=\(id) judged=(\(point.x),\(point.y)) slot=(\(screenSlot.x),\(screenSlot.y),\(screenSlot.width)x\(screenSlot.height)) viewport=\(viewport)"
         )
-        reportDropTarget(DropTarget(window: id, monitor: monitor.id, slot: screenSlot))
+        reportDropTarget(DropTarget(window: id, monitor: targetMonitor.id, slot: screenSlot))
     }
 
     package static func projectedDropViewport(

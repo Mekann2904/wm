@@ -472,6 +472,57 @@ extension SelfTest {
 }
 
 extension SelfTest {
+    mutating func aCreatedWindowIsClassifiedOnItsApplicationsLane() {
+        // The probe queue is one serial queue for every application and for the destroy probes. A
+        // created window of an application slow to answer was classified behind one of another
+        // application, and held its own there (Dec 19).
+        #if DEBUG
+        let slow: pid_t = 999_991, quick: pid_t = 999_992
+        let held = DispatchSemaphore(value: 0), release = DispatchSemaphore(value: 0)
+        ApplicationLane.of(pid: slow).async { held.signal(); release.wait() }
+        held.wait()
+        defer {
+            release.signal()
+            ApplicationLane.retire(pid: slow)
+            ApplicationLane.retire(pid: quick)
+        }
+        let observer = WindowObserver()
+        defer { observer.stop() }
+        let lock = NSLock()
+        var classified: [pid_t] = []
+        WindowObserver.createdUnmanaged = { element in
+            var pid: pid_t = 0
+            AXUIElementGetPid(element, &pid)
+            lock.lock()
+            classified.append(pid)
+            lock.unlock()
+            return true
+        }
+        defer { WindowObserver.createdUnmanaged = nil }
+        observer.handle(appNotification: kAXWindowCreatedNotification, element: AXUIElementCreateApplication(slow))
+        observer.handle(appNotification: kAXWindowCreatedNotification, element: AXUIElementCreateApplication(quick))
+        Self.pumpRunLoop(5) {
+            lock.lock()
+            let done = classified.contains(quick)
+            lock.unlock()
+            return done
+        }
+        check(classified == [quick],
+              "a created window of another application is classified while one application's lane is held (classified \(classified.map(String.init).joined(separator: ",")))")
+        release.signal()
+        Self.pumpRunLoop(5) {
+            lock.lock()
+            let done = classified.count == 2
+            lock.unlock()
+            return done
+        }
+        check(classified.sorted() == [slow, quick],
+              "the held application's created window is classified once its lane is free (classified \(classified.map(String.init).joined(separator: ",")))")
+        #endif
+    }
+}
+
+extension SelfTest {
     mutating func aCreatedWindowIsAskedInOneMessage() {
         // The classification of a created window read its role, its subrole and its title in three
         // AX messages, one after the other; one message carries the role and the subrole, and a

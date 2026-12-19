@@ -91,6 +91,7 @@ public struct SelfTest {
         test.inboxLaunchProbeRearmsAndTerminationCancels()
         test.inboxAnswersEchoAndDarwinObserverStopsCleanly()
         test.createdWindowsAreClassifiedOffTheRunLoop()
+        test.aCreatedWindowIsClassifiedOnItsApplicationsLane()
         test.aCreatedWindowIsAskedInOneMessage()
         test.aLaunchProbeAsksEachWindowOnce()
         test.suspendedTickReadsNoWindowList()

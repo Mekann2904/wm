@@ -584,9 +584,13 @@ package final class WindowObserver: WindowWatch {
             || name == kAXDrawerCreatedNotification
         {
             // The run loop reads the notifications of every application (Dec 18): the created
-            // element is classified from the probe queue, where its retries already run, so a
-            // slow application's answers delay its own window alone.
-            WindowObserver.probeQueue.async { [weak self] in self?.emitCreated(from: element) }
+            // element is classified on its own application's lane (Dec 19), where its retries run,
+            // so a slow application's answers delay its own window alone. An element that names
+            // no application shares the lane of pid 0.
+            var pid: pid_t = 0
+            AXUIElementGetPid(element, &pid)
+            let lane = ApplicationLane.of(pid: pid)
+            lane.async { [weak self] in self?.emitCreated(from: element, on: lane) }
             return
         }
         var pid: pid_t = 0
@@ -605,7 +609,7 @@ package final class WindowObserver: WindowWatch {
     package nonisolated(unsafe) static var createdUnmanaged: ((AXUIElement) -> Bool)?
     #endif
 
-    private func emitCreated(from element: AXUIElement, attempt: Int = 0) {
+    private func emitCreated(from element: AXUIElement, on lane: ApplicationLane, attempt: Int = 0) {
         let receivedAt = CFAbsoluteTimeGetCurrent()
         #if DEBUG
         let outcome = WindowObserver.createdUnmanaged?(element) == true
@@ -632,9 +636,9 @@ package final class WindowObserver: WindowWatch {
                 emit(.created(id, draft: nil))
                 return
             }
-            WindowObserver.probeQueue.asyncAfter(deadline: .now() + delay) { [weak self] in
-                self?.emitCreated(from: element, attempt: attempt + 1)
-            }
+            lane.asyncAfter(deadline: .now() + delay, execute: DispatchWorkItem { [weak self] in
+                self?.emitCreated(from: element, on: lane, attempt: attempt + 1)
+            })
         }
     }
 

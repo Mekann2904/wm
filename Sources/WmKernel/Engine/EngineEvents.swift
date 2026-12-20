@@ -302,19 +302,13 @@ extension Engine: KernelInbox {
             return
         }
         let forceSize = Engine.mismatchRewriteForcesSize(target: target, observed: observed)
-        if clock() - record.createdAt < Engine.DragGate.minimumAge * 2 {
-            Trace.log("verify young rewrite id=\(id) owner=\(record.ownerName)")
-            applier.invalidate(id)
-            applier.deferVerification(id)
-            applyFrame(id, target, forceSize: forceSize)
-            return
-        }
         if changes.isDragging(id) {
             applier.deferVerification(id)
             return
         }
         guard applier.verificationExhausted(id) else {
-            Trace.log("verify rewrite id=\(id) owner=\(record.ownerName)")
+            let young = clock() - record.createdAt < Engine.DragGate.minimumAge * 2
+            Trace.log("verify \(young ? "young " : "")rewrite id=\(id) owner=\(record.ownerName)")
             applier.invalidate(id)
             applyFrame(id, target, forceSize: forceSize)
             return

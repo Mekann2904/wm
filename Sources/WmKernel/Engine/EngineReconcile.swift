@@ -99,7 +99,10 @@ extension Engine {
             guard box.overlaps(area) else { continue }
             if parker.isParked(box, monitors: store.monitors) {
                 if !applier.classifyOwnWriteInFlight(id, observed: record.frame, now: clock()),
-                    parker.parkedMonitor(of: record.frame, monitors: store.monitors) != monitor.id {
+                    !parker.matchesParkedTarget(
+                        record.frame, target: box, monitors: store.monitors
+                    )
+                {
                     applier.invalidate(id)
                     drifted = true
                 }

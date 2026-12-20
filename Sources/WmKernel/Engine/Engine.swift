@@ -990,7 +990,6 @@ package final class Engine {
 
     func isParkedTarget(_ id: WindowId, actual: Box) -> Bool {
         guard let target = lastApplied[id] else { return false }
-        return parker.isParked(target, monitors: store.monitors)
-            && parker.isParked(actual, monitors: store.monitors)
+        return parker.matchesParkedTarget(actual, target: target, monitors: store.monitors)
     }
 }

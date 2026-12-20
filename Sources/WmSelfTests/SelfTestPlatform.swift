@@ -1054,6 +1054,19 @@ extension SelfTest {
         let titled = Box(x: frame.x, y: 772, width: 400, height: 300)
         check(parker.parkedMonitor(of: titled, monitors: single) == 1,
               "a window whose title bar the platform kept is still parked")
+        let clampedBeyondParkTolerance = Box(x: frame.x, y: frame.y - 51, width: 400, height: 300)
+        check(
+            parker.matchesParkedTarget(clampedBeyondParkTolerance, target: frame, monitors: single),
+            "a parked target still matches a frame the platform clamped 51 points upward"
+        )
+        let movedOffCorner = Box(
+            x: clampedBeyondParkTolerance.x + 100, y: clampedBeyondParkTolerance.y,
+            width: 400, height: 300
+        )
+        check(
+            !parker.matchesParkedTarget(movedOffCorner, target: frame, monitors: single),
+            "a frame that left the parked side does not match the target"
+        )
         check(
             parker.parkedMonitor(of: Box(x: frame.x, y: 740, width: 400, height: 300), monitors: single) == nil,
             "a window 60 points above the corner is not parked"

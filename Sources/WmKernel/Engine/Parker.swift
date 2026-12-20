@@ -34,6 +34,35 @@ package struct Parker {
         parkedMonitor(of: frame, monitors: monitors) != nil
     }
 
+    /// Whether `observed` is still the parked corner of `target` after the platform clamped
+    /// the window, usually upward to keep its title bar reachable. The side the target hangs
+    /// off is what keeps it parked, however far the platform moved it along the other axis.
+    package func matchesParkedTarget(
+        _ observed: Box,
+        target: Box,
+        monitors: [MonitorInfo]
+    ) -> Bool {
+        guard let monitorID = parkedMonitor(of: target, monitors: monitors) else { return false }
+        if parkedMonitor(of: observed, monitors: monitors) == monitorID { return true }
+        // The platform clamps a parked frame upward to keep its title bar reachable, farther
+        // than the 40 points `parkedMonitor` recognizes for an unpaired frame. A frame that
+        // moved 80 points up is on its way back into the workspace, not clamped at the corner.
+        guard observed.y >= target.y - Parker.parkedTargetClampTolerance,
+            observed.y <= target.y + 2
+        else { return false }
+        guard let monitor = monitors.first(where: { $0.id == monitorID }) else { return false }
+        let area = monitor.workArea
+        let left = area.x
+        let right = area.x + area.width
+        if target.x >= right - 2 {
+            return observed.x >= right - 2
+        }
+        if target.x + target.width <= left + 2 {
+            return observed.x + observed.width <= left + 2
+        }
+        return false
+    }
+
     public func parkedMonitor(
         of frame: Box,
         monitors: [MonitorInfo]
@@ -50,6 +79,7 @@ package struct Parker {
 
     // Covers the platform's clamps: 32 points of a borderless window, a titled window's 28-point bar.
     static let parkZoneBottomTolerance: Double = 40
+    static let parkedTargetClampTolerance: Double = 80
 
     private static func cornerDistance(_ frame: Box, monitor: MonitorInfo) -> Double? {
         let left = monitor.workArea.x

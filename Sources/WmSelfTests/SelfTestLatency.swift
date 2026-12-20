@@ -499,6 +499,70 @@ extension SelfTest {
         engine.waitForWrites()
     }
 
+    /// A young window whose application clamps its size cannot hold the verification ladder
+    /// open for its whole entrance: the rewrite budget applies to it as to any other window.
+    mutating func aYoungSizeClampedWindowStopsAfterTheVerificationBudget() {
+        let monitor = Self.isolatedDisplay(920, x: 119_000)
+        var config = Config()
+        config.animationDurationMs = 0
+        let laneClock = ManualLaneClock()
+        let createdAt: CFAbsoluteTime = 1_000
+        let engine = Self.engineFixture(
+            monitors: [monitor], config: config, clock: { createdAt }, laneClock: laneClock.clock)
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [monitor.id: 7]
+        let pid: pid_t = 997_450
+        let id: WindowId = 997_451
+        let record = Self.isolatedRecord(id, on: monitor, space: 7, pid: pid, createdAt: createdAt)
+        record.offScreen = false
+        engine.catalog.register(record)
+        engine.store.activeWorkspace(for: monitor.id)!.state = WorkspaceState(
+            columns: [[id]], focused: id)
+        engine.focusedWindowID = id
+        guard let target = engine.resolveTargetBoxes(monitor: monitor, workspaceIndex: 0)[id] else {
+            return check(false, "young clamped fixture: the window has a tile")
+        }
+        let enforced = Box(
+            x: target.x, y: target.y, width: target.width - 16, height: target.height - 24)
+        let lock = NSLock()
+        var writes = 0
+        SelfTest.scriptedWriter(of: engine).write = { attribute, written, _ in
+            guard written.windowID == id else { return true }
+            if attribute == .size {
+                lock.lock()
+                writes += 1
+                lock.unlock()
+            }
+            return true
+        }
+        SelfTest.scriptedWriter(of: engine).frames = { requested in
+            requested.contains(id) ? [id: enforced] : [:]
+        }
+        defer {
+            SelfTest.scriptedWriter(of: engine).write = { _, _, _ in false }
+            SelfTest.scriptedWriter(of: engine).frames = { _ in [:] }
+            engine.applier.forget(pid: pid)
+            ApplicationLane.retire(pid: pid)
+        }
+        engine.relayout(monitor: monitor, animated: false)
+        SelfTest.drain(pids: [pid])
+        var steps = 0
+        while steps < 12, SelfTest.step(laneClock, pids: [pid]) { steps += 1 }
+        SelfTest.drain(pids: [pid])
+        lock.lock()
+        let writeCount = writes
+        lock.unlock()
+        check(
+            writeCount == InteractionLatencyPolicy.frameVerificationRewrites + 1,
+            "verification: a young window clamped to another size stops after the rewrite budget (writes \(writeCount), steps \(steps))"
+        )
+        check(
+            engine.applier.isConstrained(id, frame: target)
+                && !engine.applier.unsettledWrites().verifying.contains(id),
+            "verification: the clamped young frame is accepted and no probe remains armed"
+        )
+    }
+
     mutating func framePublicationDoesNotExposeStaleSize() {
         let record = WindowRecord(
             windowID: 9_000,

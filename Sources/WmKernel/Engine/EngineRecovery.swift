@@ -62,10 +62,13 @@ extension Engine {
                     occlusionSuspects.append((record, index))
                     continue
                 }
-                guard canPublish(record, to: monitor.id),
-                    parker.parkedMonitor(of: record.frame, monitors: store.monitors) != monitor.id else { continue }
+                guard canPublish(record, to: monitor.id) else { continue }
+                let target = parkFrame(for: record, monitor: monitor)
+                guard !parker.matchesParkedTarget(
+                    record.frame, target: target, monitors: store.monitors
+                ) else { continue }
                 applier.invalidate(id)
-                applyFrame(id, parkFrame(for: record, monitor: monitor), on: monitor.id)
+                applyFrame(id, target, on: monitor.id)
             }
         }
         guard !occlusionSuspects.isEmpty else { return }

@@ -347,6 +347,69 @@ extension SelfTest {
         engine.focusController.cancelPendingFocus()
     }
 
+    mutating func clampedParkedWindowDoesNotRewriteEveryReconcile() {
+        let a = Self.isolatedDisplay(901, x: 100_000)
+        let b = Self.isolatedDisplay(902, x: 101_000)
+        let engine = Self.isolatedEngine(
+            config: Config(), monitors: [a, b], clock: { CFAbsoluteTimeGetCurrent() + 10 })
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [a.id: 7, b.id: 8]
+        engine.stateWriter = StateWriter { _ in true }
+        let pid: pid_t = 997_866
+        let record = Self.isolatedRecord(997_865, on: b, space: 8, pid: pid)
+        record.offScreen = false
+        let source = engine.store.activeWorkspace(for: b.id)!
+        source.state = WorkspaceState(columns: [[record.windowID]], focused: record.windowID)
+        engine.store.selectWorkspace(id: 2, for: b.id)
+        engine.catalog.register(record)
+        let ids: Set<WindowId> = [record.windowID]
+        SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
+            .init(knownAtScanStart: known, seen: ids, frameUpdates: [:], discovered: [],
+                  observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: ids)
+        }
+        let target = engine.parkFrame(for: record, monitor: b)
+        engine.lastApplied[record.windowID] = target
+        record.frame = Box(x: target.x, y: target.y - 51, width: target.width, height: target.height)
+        let lock = NSLock()
+        var writes = 0
+        SelfTest.scriptedWriter(of: engine).write = { _, written, _ in
+            guard written.windowID == record.windowID else { return true }
+            lock.lock()
+            writes += 1
+            lock.unlock()
+            return true
+        }
+        defer {
+            SelfTest.scriptedWriter(of: engine).write = { _, _, _ in false }
+            engine.focusController.cancelPendingFocus()
+            ApplicationLane.retire(pid: pid)
+        }
+
+        engine.fullReconcile()
+        SelfTest.drain(pids: [pid])
+        lock.lock()
+        let clampedWrites = writes
+        lock.unlock()
+        check(
+            clampedWrites == 0,
+            "a parked window the platform clamped past the park tolerance is not rewritten every reconcile (writes \(clampedWrites))"
+        )
+
+        record.frame = Box(
+            x: b.workArea.x + 120, y: b.workArea.y + 120,
+            width: target.width, height: target.height
+        )
+        engine.fullReconcile()
+        SelfTest.drain(pids: [pid])
+        lock.lock()
+        let repairWrites = writes
+        lock.unlock()
+        check(
+            repairWrites > 0,
+            "a parked window that actually escaped its side is still repaired (writes \(repairWrites))"
+        )
+    }
+
     mutating func driftOnTheFirstDisplayKeepsRepairAttentionWhileTheLastIsCalm() {
         let first = Self.isolatedDisplay(901, x: 100_000)
         let second = Self.isolatedDisplay(902, x: 101_000)

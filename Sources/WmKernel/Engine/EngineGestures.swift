@@ -13,9 +13,11 @@ extension Engine {
         let monitor = context.monitor
         let workspace = context.workspace
         let lifted = !engineHasWindow(id, in: workspace.state)
-        if !lifted {
-            workspace.state = Model.planRemoval(workspace.state, id, policy: modelPolicy(on: monitorID))
+        guard !lifted else {
+            updateDropIndicator(id: id, monitor: monitor)
+            return
         }
+        workspace.state = Model.planRemoval(workspace.state, id, policy: modelPolicy(on: monitorID))
 
         let resolved = resolveTargets(monitor: monitor, workspaceIndex: workspaceIndex, pinViewport: true)
         for (wid, box) in resolved.boxes where wid != id {

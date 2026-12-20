@@ -2381,6 +2381,71 @@ extension SelfTest {
         )
     }
 
+    mutating func pointerDragAdvancesTheDropPreview() {
+        let monitor = MonitorInfo(
+            id: 1,
+            workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+            frame: Box(x: 0, y: 0, width: 1000, height: 800)
+        )
+        var now: CFAbsoluteTime = 100
+        let engine = Self.isolatedEngine(
+            config: Config(), monitors: [monitor], clock: { now })
+        engine.stateWriter = StateWriter { _ in true }
+        Self.scriptedWriter(of: engine).write = { _, _, _ in true }
+        let workspace = engine.store.workspaces(for: monitor.id)[0]
+        for id: WindowId in [1, 2, 3] {
+            Model.insert(&workspace.state, id, nil, policy: LayoutPolicy())
+            engine.catalog.register(
+                WindowRecord(
+                    windowID: id, pid: 111,
+                    ownerName: "kitty", title: "", classification: .tiled,
+                    frame: Box()
+                )
+            )
+        }
+        engine.relayout(monitor: monitor, animated: false)
+        var reports: [DropTarget?] = []
+        engine.dropTargets.add { reports.append($0) }
+        let platform = Self.scriptedPlatform(of: engine)
+        let second = engine.lastApplied[WindowId(2)]!
+        var pointer = Point(x: second.x + second.width / 2, y: second.y + second.height / 2)
+        platform.pointer = { pointer }
+
+        engine.changes.pointerDragged()
+        check(reports.isEmpty, "pointer drag: no armed drag reports no drop target")
+
+        engine.changes.beginDrag(1)
+        engine.changes.pointerDragged()
+        let firstReport = reports.last ?? nil
+        check(
+            reports.count == 1 && firstReport?.window == 1,
+            "pointer drag: an armed drag previews on the pointer event alone"
+        )
+
+        let left = engine.lastApplied[WindowId(2)]!
+        pointer = Point(x: left.x + left.width / 2, y: left.y + left.height / 2)
+        now += InteractionLatencyPolicy.inputBatchInterval / 2
+        engine.changes.pointerDragged()
+        check(reports.count == 1, "pointer drag: previews wait for the input batch interval")
+        now += InteractionLatencyPolicy.inputBatchInterval
+        engine.changes.pointerDragged()
+        let secondReport = reports.last ?? nil
+        check(
+            reports.count == 2 && secondReport?.window == 1
+                && firstReport?.slot != secondReport?.slot,
+            "pointer drag: moving the pointer re-judges the drop target without another notification"
+        )
+
+        let lifted = engine.lastApplied
+        now += InteractionLatencyPolicy.inputBatchInterval
+        engine.changes.pointerDragged()
+        check(
+            engine.lastApplied == lifted,
+            "pointer drag: a repeated preview rewrites no neighbour while the window stays lifted"
+        )
+        engine.changes.cancelContext(on: monitor.id)
+    }
+
     mutating func parkUsesEngineWrittenSizeNotScanStaleRecord() {
         let monitor = MonitorInfo(
             id: 1,

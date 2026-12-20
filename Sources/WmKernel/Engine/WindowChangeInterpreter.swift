@@ -116,6 +116,18 @@ package final class WindowChangeInterpreter {
     func interpret(id: WindowId, resized: Bool, retryIfStale: Bool = true) {
         guard let record = engine.catalog.records[id], engine.belongsToActiveSpace(record),
             !engine.slideInFlight else { return }
+        // A fixed-size window cannot have been resized, so a move while the button is down is
+        // a drag: lift it and preview from the notification itself, without waiting for the
+        // frame observation to return (that query can take hundreds of milliseconds).
+        if !resized, record.isFixedSize, mouseButtonDown,
+            engine.clock() - record.createdAt >= Engine.DragGate.minimumAge,
+            engine.tiledAssignment(of: id) != nil,
+            resizeArmed.isEmpty, dragArmed.isSubset(of: [id])
+        {
+            if !dragArmed.contains(id) { beginDrag(id) }
+            armDragTracking()
+            if dragArmed.contains(id) { previewDrag(id) }
+        }
         if let read = frameReads[id] {
             read.trailingResize = resized || read.trailingResize == true
             return
@@ -250,33 +262,7 @@ package final class WindowChangeInterpreter {
             }
             armDragTracking()
             if !resizing, dragArmed.contains(id) {
-                let now = engine.clock()
-                if lastPreviewAt[id].map({ now - $0 }) ?? 1 > 0.04 {
-                    lastPreviewAt[id] = now
-                    Trace.log("drag arm+preview id=\(id) frame=(\(record.frame.x),\(record.frame.y))")
-                    if let origin = dragOriginState[id],
-                        let context = engine.workspaceContext(
-                            monitorID: origin.monitor,
-                            index: engine.store.index(
-                                ofWorkspace: origin.workspaceID, for: origin.monitor) ?? -1
-                        )
-                    {
-                        engine.dragPreview(
-                            id: id,
-                            at: WorkspaceAddress(
-                                monitor: origin.monitor, workspaceID: context.workspace.id)
-                        )
-                    } else if let location = engine.tiledAssignment(of: id),
-                        let context = engine.workspaceContext(
-                            monitorID: location.monitor, index: location.index)
-                    {
-                        engine.dragPreview(
-                            id: id,
-                            at: WorkspaceAddress(
-                                monitor: location.monitor, workspaceID: context.workspace.id)
-                        )
-                    }
-                }
+                previewDrag(id)
             }
             if resizeArmed.contains(id) {
                 let now = engine.clock()
@@ -299,6 +285,45 @@ package final class WindowChangeInterpreter {
         } else {
             engine.saveFloatingFrame(record)
             scheduleReassertIfEligible(id)
+        }
+    }
+
+    /// A pointer event is an independent clock for an armed drag: the application's move
+    /// notifications can arrive at 10 Hz, and a slow frame observation must not hold the
+    /// preview behind it. The preview reads the pointer and the model, never the dragging
+    /// window's frame.
+    package func pointerDragged() {
+        if let id = dragArmed.first { previewDrag(id) }
+    }
+
+    private func previewDrag(_ id: WindowId) {
+        guard let record = engine.catalog.records[id] else { return }
+        let now = engine.clock()
+        guard (lastPreviewAt[id].map { now - $0 } ?? 1) > InteractionLatencyPolicy.inputBatchInterval
+        else { return }
+        lastPreviewAt[id] = now
+        Trace.log("drag arm+preview id=\(id) frame=(\(record.frame.x),\(record.frame.y))")
+        if let origin = dragOriginState[id],
+            let context = engine.workspaceContext(
+                monitorID: origin.monitor,
+                index: engine.store.index(
+                    ofWorkspace: origin.workspaceID, for: origin.monitor) ?? -1
+            )
+        {
+            engine.dragPreview(
+                id: id,
+                at: WorkspaceAddress(
+                    monitor: origin.monitor, workspaceID: context.workspace.id)
+            )
+        } else if let location = engine.tiledAssignment(of: id),
+            let context = engine.workspaceContext(
+                monitorID: location.monitor, index: location.index)
+        {
+            engine.dragPreview(
+                id: id,
+                at: WorkspaceAddress(
+                    monitor: location.monitor, workspaceID: context.workspace.id)
+            )
         }
     }
 
@@ -357,7 +382,9 @@ package final class WindowChangeInterpreter {
 
     private func armDragTracking() {
         guard dragPollTimer == nil else { return }
-        dragPollTimer = Timer.scheduledTimer(withTimeInterval: 0.04, repeats: true) { [weak self] _ in
+        dragPollTimer = Timer.scheduledTimer(
+            withTimeInterval: InteractionLatencyPolicy.inputBatchInterval, repeats: true
+        ) { [weak self] _ in
             guard let self else { return }
             if self.dragArmed.isEmpty && self.resizeArmed.isEmpty {
                 self.stopTracking()

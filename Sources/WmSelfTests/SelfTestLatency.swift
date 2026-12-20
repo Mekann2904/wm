@@ -499,6 +499,70 @@ extension SelfTest {
         engine.waitForWrites()
     }
 
+    /// A fixed-size window cannot resize, so its move arms the drag from the notification
+    /// itself while the slower frame observation is still in flight.
+    mutating func aFixedSizeMovePreviewsBeforeTheFrameReadLands() {
+        let monitor = Self.isolatedDisplay(919, x: 118_000)
+        let engine = Self.engineFixture(monitors: [monitor])
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [monitor.id: 7]
+        let dragged = WindowId(996_201), other = WindowId(996_202)
+        let createdAt = CFAbsoluteTimeGetCurrent() - 2
+        for (id, fixed) in [(dragged, true), (other, false)] {
+            let record = WindowRecord(
+                windowID: id, pid: 996_001, ownerName: "fixed", title: "",
+                classification: .tiled, frame: Box(x: monitor.frame.x + 100, y: 100, width: 300, height: 300),
+                createdAt: createdAt, isFixedSize: fixed)
+            record.offScreen = false
+            record.spaceID = 7
+            engine.catalog.register(record)
+        }
+        engine.store.activeWorkspace(for: monitor.id)!.state = WorkspaceState(
+            columns: [[dragged], [other]])
+        engine.relayout(monitor: monitor, animated: false)
+        var reports: [DropTarget?] = []
+        engine.dropTargets.add { reports.append($0) }
+        let held = engine.lastApplied[other]!
+        let platform = Self.scriptedPlatform(of: engine)
+        platform.mouseDown = { true }
+        platform.pointer = { Point(x: held.x + held.width / 2, y: held.y + held.height / 2) }
+        let started = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        let finished = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        platform.info = { window in
+            defer { if window == dragged { finished.signal() } }
+            if window == dragged {
+                started.signal()
+                release.wait()
+            }
+            return CGWindowSnapshot(
+                id: window, pid: 996_001, layer: 0, ownerName: nil,
+                bounds: engine.catalog.records[window]?.frame, onScreen: true)
+        }
+        engine.tell(.moved(dragged))
+        check(
+            engine.changes.isDragging(dragged),
+            "fixed-size drag: the move arms the drag before the frame observation lands"
+        )
+        check(
+            reports.count == 1 && (reports.last ?? nil)?.window == dragged,
+            "fixed-size drag: the same move previews the drop target"
+        )
+        check(
+            started.wait(timeout: .now() + 2) == .success,
+            "fixed-size drag: the frame observation is still started off the input path"
+        )
+        release.signal()
+        check(
+            finished.wait(timeout: .now() + 2) == .success,
+            "fixed-size drag: the held frame observation returns once released"
+        )
+        engine.changes.cancelContext(on: monitor.id)
+        Self.drainMainQueue()
+        engine.waitForWrites()
+    }
+
     /// A young window whose application clamps its size cannot hold the verification ladder
     /// open for its whole entrance: the rewrite budget applies to it as to any other window.
     mutating func aYoungSizeClampedWindowStopsAfterTheVerificationBudget() {

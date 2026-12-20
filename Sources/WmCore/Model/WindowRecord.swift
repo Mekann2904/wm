@@ -24,6 +24,7 @@ public final class WindowRecord {
     public internal(set) var ownerName: String
     public package(set) var title: String
     public let classification: WindowClass
+    package let isFixedSize: Bool
     public package(set) var tilingMode: TilingMode = .tiled
     public package(set) var frame: Box
     public package(set) var frameObservedAt: CFAbsoluteTime
@@ -71,13 +72,15 @@ public final class WindowRecord {
         classification: WindowClass,
         frame: Box,
         isNativeFullscreen: Bool = false,
-        createdAt: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()
+        createdAt: CFAbsoluteTime = CFAbsoluteTimeGetCurrent(),
+        isFixedSize: Bool = false
     ) {
         self.windowID = windowID
         self.pid = pid
         self.ownerName = ownerName
         self.title = title
         self.classification = classification
+        self.isFixedSize = isFixedSize
         self.frame = frame
         // The frame is the one read before this init, at the time the caller names.
         self.frameObservedAt = createdAt

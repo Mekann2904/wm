@@ -311,7 +311,7 @@ extension SelfTest {
         let lock = NSLock()
         var inFlight = 0, peak = 0, started = 0
         let entered = DispatchSemaphore(value: 0), release = DispatchSemaphore(value: 0), finished = DispatchSemaphore(value: 0)
-        DarwinPictures.imageTaker = { _, _, _ in
+        pictures.imageTaker = { _, _, _ in
             lock.lock()
             inFlight += 1
             started += 1
@@ -325,7 +325,6 @@ extension SelfTest {
             finished.signal()
             return Self.plainImage(width: 120, height: 80)
         }
-        defer { DarwinPictures.imageTaker = nil }
         pictures.requestFirstImages()
         // The first four begin and hold; one is let go at a time, and the next begins as a slot
         // frees, until every image was asked for.
@@ -747,6 +746,10 @@ extension SelfTest {
 
         let linear = BezierCurve(p1x: 0, p1y: 0, p2x: 1, p2y: 1)
         check(near(linear.value(0.25), 0.25), "linear control points stay linear")
+
+        let steep = BezierCurve(p1x: 1, p1y: 0, p2x: 0, p2y: 1)
+        let midpoint = steep.value(0.5)
+        check(near(midpoint, 0.5), "symmetric bezier crosses 0.5 at its midpoint (got \(midpoint))")
 
         let translated = Interpolation.box(
             Box(x: 0, y: 0, width: 843, height: 1058),
@@ -1207,6 +1210,14 @@ extension SelfTest {
         store.setActiveWorkspace(index: 0, for: 7)
         check(store.adjacentWorkspace(for: 7, direction: -1) == nil, "no workspace before the first")
         check(store.adjacentWorkspace(for: 7, direction: 1) == 1, "next existing workspace is 9")
+
+        store.ensureWorkspace(id: 2, for: 7)?.state.columns = [[11]]
+        store.ensureWorkspace(id: 3, for: 7)?.floating[12] = Box(width: 100, height: 100)
+        store.selectWorkspace(id: 9, for: 7)
+        let remap = store.pruneEmptyInactive(for: 7)
+        check(remap == [1: 0, 2: 1, 3: 2] && store.workspaceIDs(for: 7) == [2, 3, 9]
+              && store.activeWorkspace(for: 7)?.id == 9,
+              "pruning preserves tiled, floating and active workspaces in order")
     }
 
     mutating func ipcParsing() {

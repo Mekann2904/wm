@@ -38,11 +38,9 @@ final class CalendarItem: NSView, BarItem {
                 monthChanged = true
             }
         }
-        // The finest reading here is a minute: the second's tick redraws nothing inside one.
-        // (Dec 18)
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
-        let minute = calendar.component(.hour, from: now) * 60 + calendar.component(.minute, from: now)
+        let minute = calendar.ordinality(of: .minute, in: .era, for: now) ?? 0
         if monthChanged || minuteDrawn != minute {
             minuteDrawn = minute
             refreshRedraws += 1

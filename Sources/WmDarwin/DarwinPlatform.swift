@@ -89,7 +89,8 @@ package final class DarwinPlatform: PlatformPort {
                     title: AXKernel.stringValue(element, kAXTitleAttribute as String) ?? "",
                     classification: classification,
                     frame: bounds ?? Box(),
-                    isNativeFullscreen: AXKernel.boolValue(element, kAXFullScreenAttribute as String) == true
+                    isNativeFullscreen: AXKernel.boolValue(element, kAXFullScreenAttribute as String) == true,
+                    isFixedSize: classification == .tiled && WindowClassification.isFixedSize(element)
                 )
                 scan.discovered.append(record)
                 scan.seen.insert(id)

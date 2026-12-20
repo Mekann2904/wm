@@ -40,16 +40,17 @@ func targets(_ name: String, directory: String, under root: String) -> [Target] 
     let folder = URL(fileURLWithPath: root).appendingPathComponent(directory)
     // The widget module is a dependency of each half whose files import it.
     let widgets = imports("WmWidgets", under: folder, excluding: "Tests")
+    let suite = hasSuite(directory, under: URL(fileURLWithPath: root))
     var targets: [Target] = [
         .target(
             name: name,
             dependencies: ["WmCore"] + (widgets ? ["WmWidgets"] : []),
             path: "\(root)/\(directory)",
-            exclude: ["Tests"],
+            exclude: suite ? ["plugin.json", "Tests"] : ["plugin.json"],
             swiftSettings: [.unsafeFlags(["-enable-testing"])]
         )
     ]
-    if hasSuite(directory, under: URL(fileURLWithPath: root)) {
+    if suite {
         targets.append(
             .target(
                 name: "\(name)Tests",
@@ -93,7 +94,7 @@ let package = Package(
         .executableTarget(
             name: "wm-diagnostics",
             dependencies: ["WmCore", "WmKernel", "WmDarwin", "WmSelfTests"]
-                + plugins.flatMap { name in [.target(name: name), .target(name: "\(name)Tests")] }
+                + pluginTargets.map { .target(name: $0.name) }
                 + ["Fixture", "FixtureTests"],
             path: "tests",
             exclude: [

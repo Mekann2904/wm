@@ -300,11 +300,22 @@ extension Engine {
             }
         }
 
+        var touchedMonitors = rehostedDisplays
         if !deferred.tilingModeRestores.isEmpty {
             var applied: [WindowId] = []
             for (id, mode) in deferred.tilingModeRestores {
                 guard let record = catalog.records[id] else { continue }
-                record.tilingMode = mode
+                if mode == .writeFailureFloating, record.isFixedSize, record.classification == .tiled,
+                    let location = locations[id],
+                    let workspace = workspaceContext(monitorID: location.monitor, index: location.index)?.workspace,
+                    workspace.grid.isOn, workspace.floating.removeValue(forKey: id) != nil
+                {
+                    record.tilingMode = .tiled
+                    Model.insert(&workspace.state, id, policy: modelPolicy(on: location.monitor))
+                    touchedMonitors.insert(location.monitor)
+                } else {
+                    record.tilingMode = mode
+                }
                 applied.append(id)
             }
             for id in applied { deferred.tilingModeRestores[id] = nil }
@@ -316,7 +327,6 @@ extension Engine {
         raiseReservedRegionAboveSolitaryPin()
 
         let known = Set(catalog.records.keys).union(catalog.windowServerIDs ?? [])
-        var touchedMonitors = rehostedDisplays
         var driftDetected = false
         let scanQuiet = !benchForceDrift
             && !catalog.lastScanReportedChange && !repairAttentionRequired

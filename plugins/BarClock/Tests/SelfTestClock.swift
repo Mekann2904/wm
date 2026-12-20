@@ -164,6 +164,16 @@ private func calendarItemRules(_ test: inout SelfTest) {
         sameMinute == 0 && sameMinuteStill == 0 && nextMinute == 1,
         "a calendar redraws on a new minute, not on every second (redraws \(sameMinute), \(sameMinuteStill), \(nextMinute))"
     )
+    let day = Date(timeIntervalSince1970: 1_767_225_600)
+    var daily = CalendarItem(timeZone: utc)
+    daily.frame = NSRect(x: 0, y: 0, width: 520, height: 500)
+    daily.refresh(now: day)
+    let beforeNextDay = daily.refreshRedraws
+    daily.refresh(now: day.addingTimeInterval(86_400))
+    test.check(
+        daily.refreshRedraws - beforeNextDay == 1,
+        "a calendar redraws on a new day at the same minute (redraws \(daily.refreshRedraws - beforeNextDay))"
+    )
     test.check(
         CalendarItem().popupTitle == PopupTitle(symbol: "calendar.badge.clock", label: "Calendar"),
         "the calendar body titles the popup Calendar"

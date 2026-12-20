@@ -14,6 +14,17 @@ package enum WindowClassification {
         layer == 0
     }
 
+    package static func isFixedSize(_ element: AXUIElement) -> Bool {
+        var sizeSettable: DarwinBoolean = false
+        guard AXUIElementIsAttributeSettable(element, kAXSizeAttribute as CFString, &sizeSettable) == .success,
+            !sizeSettable.boolValue
+        else { return false }
+        var positionSettable: DarwinBoolean = false
+        guard AXUIElementIsAttributeSettable(element, kAXPositionAttribute as CFString, &positionSettable) == .success
+        else { return false }
+        return positionSettable.boolValue
+    }
+
     package static func creationReadiness(subrole: String, frame: Box?) -> Bool {
         guard !subrole.isEmpty else { return false }
         guard let frame, frame.width > 0, frame.height > 0 else { return false }
@@ -114,7 +125,8 @@ package enum WindowClassification {
                     ownerName: ownerName,
                     title: nil,
                     classification: .tiled,
-                    frame: info.bounds
+                    frame: info.bounds,
+                    isFixedSize: WindowClassification.isFixedSize(element)
                 )
             )
         }
@@ -137,7 +149,8 @@ package enum WindowClassification {
                 ownerName: ownerName,
                 title: title,
                 classification: classification,
-                frame: info.bounds
+                frame: info.bounds,
+                isFixedSize: classification == .tiled && WindowClassification.isFixedSize(element)
             )
         )
     }

@@ -283,8 +283,10 @@ extension SelfTest {
             return check(false, "the daemon builds the plugin")
         }
         var answer: Ipc.Response?
-        daemon.handlerBox.handler?(Ipc.Request(command: "panel", args: [])) { answer = $0 }
-        SelfTest.drainMainQueue()
+        daemon.handlerBox.handler?(Ipc.Request(command: "panel", args: [])) { response in
+            DispatchQueue.main.async { answer = response }
+        }
+        SelfTest.pumpRunLoop(until: { answer != nil })
         check(
             plugin.received == [["toggle"]] && answer?.ok == true,
             "a socket request with no word reaches the plugin as toggle (\(plugin.received), \(String(describing: answer)))"

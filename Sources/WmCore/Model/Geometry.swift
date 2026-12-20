@@ -30,14 +30,14 @@ public struct Box: Equatable, Codable {
 
 extension Box {
     public func overlaps(_ other: Box) -> Bool {
-        x < other.x + other.width
-            && other.x < x + width
+        visibleWithinWidth(of: other)
+            && height > 0 && other.height > 0
             && y < other.y + other.height
             && other.y < y + height
     }
 
     public func visibleWithinWidth(of area: Box) -> Bool {
-        x < area.x + area.width && x + width > area.x
+        width > 0 && area.width > 0 && x < area.x + area.width && x + width > area.x
     }
 
     public func insetBy(_ amount: Double) -> Box {

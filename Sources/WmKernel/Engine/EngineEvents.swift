@@ -179,7 +179,8 @@ extension Engine: KernelInbox {
                         ownerName: draft.ownerName,
                         title: draft.title ?? "",
                         classification: draft.classification,
-                        frame: draft.frame
+                        frame: draft.frame,
+                        isFixedSize: draft.isFixedSize
                     )
                 )
             }

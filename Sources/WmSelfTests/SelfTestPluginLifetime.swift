@@ -334,7 +334,9 @@ extension SelfTest {
             return check(false, "the daemon builds the plugin")
         }
         var answer: Ipc.Response?
-        daemon.handlerBox.handler?(Ipc.Request(command: "lifetime:later", args: [])) { answer = $0 }
+        daemon.handlerBox.handler?(Ipc.Request(command: "lifetime:later", args: [])) { response in
+            DispatchQueue.main.async { answer = response }
+        }
         SelfTest.drainMainQueue()
         check(plugin.pending.count == 1 && answer == nil,
               "the plugin keeps the answer for later (pending \(plugin.pending.count), answer \(String(describing: answer)))")
@@ -346,7 +348,7 @@ extension SelfTest {
             && daemon.engine.chords.entry(for: Chord(modifiers: [], keyCode: 57)) == nil
         check(ended, "the daemon's stop ends the plugin's claim and its chord")
         plugin.pending[0](.success())
-        SelfTest.drainMainQueue()
+        SelfTest.pumpRunLoop(until: { answer != nil })
         check(answer?.error == "lifetime:later: plugin stopped",
               "a late answer of a stopped plugin reaches nobody, by name: \(String(describing: answer?.error))")
         daemon.engine.shutdownRestore()

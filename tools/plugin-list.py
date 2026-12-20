@@ -422,7 +422,7 @@ def package_globs(root):
             or not re.search(r'dependencies:\s*\[%s\]\s*\+\s*plugins\.map \{ \.target\(name: \$0\) \}' % re.escape(linked), tool)):
         raise SystemExit(alone)
     diagnostics = bodies.get("wm-diagnostics")
-    if not diagnostics or 'plugins.flatMap { name in [.target(name: name), .target(name: "\\(name)Tests")] }' not in diagnostics:
+    if not diagnostics or 'pluginTargets.map { .target(name: $0.name) }' not in diagnostics:
         raise SystemExit("Package.swift does not link every plugin and its suite into wm-diagnostics")
 
 
@@ -494,7 +494,7 @@ def write_fixture(base):
           '    .target(name: "WmCore"),\n'
           '    .executableTarget(name: "WmCLI", dependencies: ["WmCore"] + plugins.map { .target(name: $0) }, path: "Sources/CLI"),\n'
           '    .executableTarget(name: "wm-diagnostics", dependencies: ["WmCore", "WmSelfTests"]\n'
-          '        + plugins.flatMap { name in [.target(name: name), .target(name: "\\(name)Tests")] }, path: "tests"),\n'
+          '        + pluginTargets.map { .target(name: $0.name) }, path: "tests"),\n'
           '])\n')
     write(os.path.join(root, RECORD),
           "module\tunit\taudience\tkind\tname\tsignature\n"
@@ -866,7 +866,7 @@ def self_test():
     code_tool, refusal_tool, said = outcome(lambda: check(root, listed, "declared"))
     write(manifest, good.replace('dependencies: ["WmCore"] + plugins.map', 'dependencies: ["WmCore", "WmSelfTests"] + plugins.map'))
     code_kit, refusal_kit, said = outcome(lambda: check(root, listed, "declared"))
-    write(manifest, good.replace('.target(name: "\\(name)Tests")', '.target(name: "\\(name)Suite")'))
+    write(manifest, good.replace('pluginTargets.map { .target(name: $0.name) }', 'plugins.map { .target(name: $0) }'))
     code_suites, refusal_suites, said = outcome(lambda: check(root, listed, "declared"))
     write(manifest, good)
     table = os.path.join(root, layout.MODULE_TABLE)

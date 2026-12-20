@@ -185,6 +185,63 @@ extension SelfTest {
         }
     }
 
+    mutating func frameNotificationsDoNotBlockInput() {
+        let monitor = Self.isolatedDisplay(901, x: 100_000)
+        let engine = Self.engineFixture(monitors: [monitor])
+        let id = WindowId(993_922)
+        let record = Self.isolatedRecord(id, on: monitor, space: 7)
+        engine.activeSpaceID = 7
+        engine.catalog.register(record)
+        let original = record.frame
+        let pid = record.pid
+        let reads = SelfTestCounter()
+        let onMain = SelfTestCounter()
+        let other = Self.isolatedRecord(id + 1, on: monitor, space: 7)
+        engine.catalog.register(other)
+        let started = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        Self.scriptedPlatform(of: engine).info = { window in
+            let n = window == id ? reads.next() : 10
+            if Thread.isMainThread { onMain.next() }
+            if n == 1 {
+                started.signal()
+                if !Thread.isMainThread { release.wait() }
+            }
+            var bounds = original
+            bounds.x += Double(n)
+            return CGWindowSnapshot(id: window, pid: pid, layer: 0, ownerName: nil, bounds: bounds, onScreen: true)
+        }
+        engine.tell(.moved(id))
+        check(started.wait(timeout: .now() + 2) == .success && onMain.value == 0,
+              "a move reads the window server off the input thread (main reads: \(onMain.value))")
+        for _ in 0..<8 { engine.tell(.resized(id)) }
+        check(reads.value == 1 && record.frame == original,
+              "input keeps flowing while one frame read is blocked (reads: \(reads.value))")
+        engine.tell(.moved(other.windowID))
+        Self.pumpRunLoop(until: { other.frame.x == original.x + 10 })
+        check(other.frame.x == original.x + 10, "a blocked window does not stall another window's frame")
+        release.signal()
+        Self.pumpRunLoop(until: { record.frame.x != original.x })
+        check(reads.value == 2 && record.frame.x == original.x + 2,
+              "a burst lands only the latest frame with one trailing read (reads: \(reads.value))")
+
+        engine.tell(.moved(id))
+        record.frameObservedAt += 1
+        Self.pumpRunLoop(until: { record.frame.x == original.x + 4 })
+        check(reads.value == 4 && record.frame.x == original.x + 4,
+              "a scan overtaking the pending read forces a fresh observation")
+
+        let settled = record.frame
+        engine.tell(.moved(id))
+        engine.changes.cancelContext(on: monitor.id, windowIDs: [id])
+        let next = Self.isolatedRecord(id + 2, on: monitor, space: 7)
+        engine.catalog.register(next)
+        engine.tell(.moved(next.windowID))
+        Self.pumpRunLoop(until: { next.frame != original })
+        check(next.frame != original && record.frame == settled,
+              "a frame read cannot land after its display context closes")
+    }
+
     mutating func titleBurstCoalescesToOneReadPerLanding() {
         let monitor = Self.isolatedDisplay(901, x: 100_000)
         let engine = Self.engineFixture(monitors: [monitor])

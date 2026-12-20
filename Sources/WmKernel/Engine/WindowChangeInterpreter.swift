@@ -30,6 +30,25 @@ package final class WindowChangeInterpreter {
     private var reassertTimers: [WindowId: Timer] = [:]
     private var dragPollTimer: Timer?
 
+    private final class FrameRead {
+        let monitor: MonitorId?
+        var trailingResize: Bool?
+
+        init(monitor: MonitorId?) {
+            self.monitor = monitor
+        }
+    }
+
+    private let frameQueue: OperationQueue = {
+        let queue = OperationQueue()
+        queue.name = "wm.frame-observation"
+        queue.qualityOfService = .userInitiated
+        queue.maxConcurrentOperationCount = 4
+        return queue
+    }()
+    private var releaseDeadline: CFAbsoluteTime?
+    private var frameReads: [WindowId: FrameRead] = [:]
+
     package var hasActiveDrags: Bool {
         !dragArmed.isEmpty || !resizeArmed.isEmpty
     }
@@ -94,8 +113,54 @@ package final class WindowChangeInterpreter {
         self.engine = engine
     }
 
-    func interpret(id: WindowId, resized: Bool) {
-        interpretNow(id, resized: resized)
+    func interpret(id: WindowId, resized: Bool, retryIfStale: Bool = true) {
+        guard let record = engine.catalog.records[id], engine.belongsToActiveSpace(record),
+            !engine.slideInFlight else { return }
+        if let read = frameReads[id] {
+            read.trailingResize = resized || read.trailingResize == true
+            return
+        }
+        let monitor = engine.assignment(of: id)?.monitor ?? engine.observedWindowMonitor(record)?.id
+        let read = FrameRead(monitor: monitor)
+        frameReads[id] = read
+        let observedAt = record.frameObservedAt
+        let target = engine.lastApplied[id]
+        let land: (CGWindowSnapshot?) -> Void = { [weak engine] snapshot in
+            guard let engine, engine.changes.frameReads[id] === read else { return }
+            let changes = engine.changes
+            changes.frameReads[id] = nil
+            guard engine.catalog.records[id] === record else { return }
+            if let trailing = read.trailingResize {
+                changes.interpret(id: id, resized: trailing)
+                return
+            }
+            guard engine.belongsToActiveSpace(record), !engine.slideInFlight,
+                let snapshot, snapshot.pid == record.pid, let bounds = snapshot.bounds
+            else { return }
+            if record.frameObservedAt != observedAt || engine.lastApplied[id] != target {
+                if retryIfStale { changes.interpret(id: id, resized: resized, retryIfStale: false) }
+                return
+            }
+            changes.interpretFrame(record, bounds: bounds, resized: resized)
+            engine.commit(at: .event)
+        }
+        let caller = #function
+        frameQueue.addOperation { [platform = engine.platform] in
+            let snapshot = platform.windowServerInfo(id, caller: caller)
+            DispatchQueue.main.async { land(snapshot) }
+        }
+    }
+
+    func cancelFrameReads(on monitor: MonitorId) {
+        frameReads = frameReads.filter { $0.value.monitor != monitor }
+    }
+
+    func shutdown() {
+        frameReads.removeAll()
+        frameQueue.cancelAllOperations()
+        stopTracking()
+        for timer in reassertTimers.values { timer.invalidate() }
+        reassertTimers.removeAll()
     }
 
     package static func mayArmDrag(id: WindowId, dragArmed: Set<WindowId>, resizeArmed: Set<WindowId>) -> Bool {
@@ -130,14 +195,11 @@ package final class WindowChangeInterpreter {
         return true
     }
 
-    func interpretNow(_ id: WindowId, resized: Bool) {
-        guard let record = engine.catalog.records[id], engine.belongsToActiveSpace(record) else { return }
-        guard !engine.slideInFlight else { return }
+    private func interpretFrame(_ record: WindowRecord, bounds: Box, resized: Bool) {
+        let id = record.windowID
         let previousFrame = record.frame
-        if let info = engine.platform.windowServerInfo(id, caller: #function), let bounds = info.bounds {
-            record.frame = bounds
-            record.frameObservedAt = engine.clock()
-        }
+        record.frame = bounds
+        record.frameObservedAt = engine.clock()
         if let target = engine.lastApplied[id],
             abs(record.frame.x - target.x) < 0.5, abs(record.frame.y - target.y) < 0.5,
             abs(record.frame.width - target.width) < 0.5,
@@ -280,6 +342,7 @@ package final class WindowChangeInterpreter {
 
     package func cancelContext(on monitor: MonitorId, windowIDs: Set<WindowId> = []) {
         defer { engine.commit(at: .event) }
+        cancelFrameReads(on: monitor)
         for id in self.windowIDs(on: monitor).union(windowIDs) {
             rollbackDrag(id)
             restoreResizeOrigin(id)
@@ -300,7 +363,15 @@ package final class WindowChangeInterpreter {
                 self.stopTracking()
                 return
             }
-            if !self.mouseButtonDown {
+            if self.mouseButtonDown {
+                self.releaseDeadline = nil
+            } else {
+                if let id = self.armedWindow, self.frameReads[id] != nil {
+                    let now = self.engine.clock()
+                    let deadline = self.releaseDeadline ?? now + InteractionLatencyPolicy.frameSettleLimit
+                    self.releaseDeadline = deadline
+                    if now < deadline { return }
+                }
                 let dragged = self.dragArmed
                 let resized = self.resizeArmed
                 self.dragArmed.removeAll()
@@ -313,12 +384,14 @@ package final class WindowChangeInterpreter {
         RunLoop.main.add(dragPollTimer!, forMode: .common)
     }
 
-    func stopTracking() {
+    private func stopTracking() {
+        releaseDeadline = nil
         dragPollTimer?.invalidate()
         dragPollTimer = nil
     }
 
     package func windowRemoved(_ id: WindowId) {
+        frameReads[id] = nil
         cancelReassert(id)
         dragArmed.remove(id)
         resizeArmed.remove(id)
@@ -456,7 +529,14 @@ package final class WindowChangeInterpreter {
         engine.applyUserResize(id: id, live: true)
     }
 
+    private func finishFrameTracking(_ id: WindowId) {
+        // A release can beat the last observation. The cached write no longer proves
+        // that a rollback to that frame is redundant.
+        if frameReads.removeValue(forKey: id) != nil { engine.applier.invalidate(id) }
+    }
+
     private func interpretUserResize(_ id: WindowId) {
+        finishFrameTracking(id)
         defer {
             resizeOriginState[id] = nil
             lastPreviewAt[id] = nil
@@ -470,6 +550,7 @@ package final class WindowChangeInterpreter {
     }
 
     package func interpretUserDrag(_ id: WindowId) {
+        finishFrameTracking(id)
         dragArmed.remove(id)
         defer {
             dragOriginState[id] = nil

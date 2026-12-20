@@ -24,9 +24,15 @@ public struct BezierCurve {
         }
     }
 
+    private static let defaultCurve = BezierCurve(
+        p1x: defaultControlPoints.0.x,
+        p1y: defaultControlPoints.0.y,
+        p2x: defaultControlPoints.1.x,
+        p2y: defaultControlPoints.1.y
+    )
+
     public static func `default`() -> BezierCurve {
-        let p = defaultControlPoints
-        return BezierCurve(p1x: p.0.x, p1y: p.0.y, p2x: p.1.x, p2y: p.1.y)
+        defaultCurve
     }
 
     private func xForT(_ t: Double) -> Double {
@@ -89,7 +95,7 @@ public struct BezierCurve {
         let lower = baked[lowerIndex]
         let upper = baked[lowerIndex + 1]
         let dx = upper.x - lower.x
-        if dx <= 1e-6 {
+        if dx <= 0 {
             return lower.y
         }
 

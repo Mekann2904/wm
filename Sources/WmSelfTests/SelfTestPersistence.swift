@@ -562,6 +562,14 @@ extension SelfTest {
         let store = WorkspaceStore(
             monitors: [MonitorInfo(id: 7, workArea: Box(), frame: Box())]
         )
+        check(
+            store.install(
+                workspaces: [(1, WorkspaceState(), [:], nil)],
+                activeID: 1,
+                for: 999
+            ) == false && store.workspaceIDs(for: 999).isEmpty,
+            "install rejects a monitor the store does not own and leaves no ghost context"
+        )
         var second = WorkspaceState()
         second.columns = [[20]]
         var third = WorkspaceState()

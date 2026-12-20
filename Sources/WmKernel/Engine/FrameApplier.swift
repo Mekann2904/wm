@@ -410,7 +410,7 @@ package final class FrameApplier {
             let reference = owner?.lastWrittenBox(id) ?? item.observed
             let sizeChanges = reference.width != item.frame.width
                 || reference.height != item.frame.height
-            let writesSize = item.forceSize || (sizeChanges && !item.sizeWritten)
+            let writesSize = !item.record.isFixedSize && (item.forceSize || (sizeChanges && !item.sizeWritten))
             return writesSize ? 2 : 1
         }
 
@@ -591,7 +591,7 @@ package final class FrameApplier {
                     continue
                 }
                 let target = item.frame
-                if FrameApplier.verificationMatch(target, frame) {
+                if FrameApplier.verificationMatch(target, frame, positionOnly: item.record.isFixedSize) {
                     verifyAttempts[id] = nil
                     settling[id] = nil
                     owner?.verified(id)
@@ -1080,10 +1080,9 @@ package final class FrameApplier {
             && abs(left.height - right.height) < 0.5
     }
 
-    package static func verificationMatch(_ target: Box, _ observed: Box) -> Bool {
+    package static func verificationMatch(_ target: Box, _ observed: Box, positionOnly: Bool = false) -> Bool {
         abs(target.x - observed.x) <= 1 && abs(target.y - observed.y) <= 1
-            && abs(target.width - observed.width) <= 1
-            && abs(target.height - observed.height) <= 1
+            && (positionOnly || (abs(target.width - observed.width) <= 1 && abs(target.height - observed.height) <= 1))
     }
 
     package static func frameMoving(_ a: Box, _ b: Box) -> Bool {
@@ -1120,6 +1119,7 @@ package final class FrameApplier {
         let sizeChanges = reference.width != frame.width || reference.height != frame.height
         var sizeAccepted = sizeWritten
         func writeSize() -> Bool {
+            if record.isFixedSize { return true }
             if sizeWritten && !forceSize { return true }
             guard sizeChanges || forceSize else { return true }
             guard setAttribute(.size, frame) else { return false }

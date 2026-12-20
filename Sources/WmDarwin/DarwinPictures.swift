@@ -581,7 +581,7 @@ package final class DarwinPictures: PicturePort {
             }
             guard requestedImages.insert(id).inserted else { continue }
             imageQueue.addOperation { [weak self] in
-                let image = Self.windowImage(for: id, width: size.width, height: size.height)
+                let image = self?.windowImage(for: id, width: size.width, height: size.height)
                 DispatchQueue.main.async {
                     self?.firstImageLanded(id, image: image, open: open, generation: generation)
                 }
@@ -696,14 +696,14 @@ package final class DarwinPictures: PicturePort {
     /// and keeping the full one alive past the downscale costs tens of MB per window.
     #if DEBUG
     /// Where a suite takes a window's picture from instead of the window server.
-    package static var imageTaker: ((WindowId, Int, Int) -> CGImage?)?
+    package var imageTaker: ((WindowId, Int, Int) -> CGImage?)?
     #endif
 
-    static func windowImage(for id: WindowId, width: Int, height: Int) -> CGImage? {
+    private func windowImage(for id: WindowId, width: Int, height: Int) -> CGImage? {
         #if DEBUG
         if let imageTaker { return imageTaker(id, width, height) }
         #endif
-        guard let windowImageFunction else { return nil }
+        guard let windowImageFunction = Self.windowImageFunction else { return nil }
         guard
             let raw = windowImageFunction(
                 .null,
@@ -713,7 +713,7 @@ package final class DarwinPictures: PicturePort {
                     | CGWindowImageOption.bestResolution.rawValue
             )
         else { return nil }
-        return downscale(raw.takeRetainedValue(), toWidth: width, height: height)
+        return Self.downscale(raw.takeRetainedValue(), toWidth: width, height: height)
     }
 
     package var liveStreams: Int {

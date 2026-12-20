@@ -14,7 +14,7 @@ package struct Invocation: Equatable {
         var rest = Array(arguments)
         var configPath = defaultConfigPath
         if rest.first == "--config" {
-            guard rest.count > 1 else { return nil }
+            guard rest.count > 1, rest[1] != "--config" else { return nil }
             configPath = rest[1]
             rest = Array(rest.dropFirst(2))
         }

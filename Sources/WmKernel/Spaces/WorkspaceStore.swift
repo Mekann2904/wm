@@ -191,7 +191,7 @@ public final class WorkspaceStore {
         activeID: Int,
         for monitor: MonitorId
     ) -> Bool {
-        guard !entries.isEmpty else { return false }
+        guard self.monitor(with: monitor) != nil, !entries.isEmpty else { return false }
         let ids = entries.map(\.id)
         guard ids.allSatisfy({ $0 >= 1 }), Set(ids).count == ids.count, ids.contains(activeID) else {
             return false
@@ -229,20 +229,17 @@ public final class WorkspaceStore {
         }
         let active = activeByMonitor[monitor] ?? 0
         let activeID = old.indices.contains(active) ? old[active].id : old[0].id
-        let kept = old.filter { workspace in
-            workspace.id == activeID || !workspace.state.columns.isEmpty || !workspace.floating.isEmpty
-        }
-        guard !kept.isEmpty, kept.count != old.count else {
-            return Dictionary(uniqueKeysWithValues: old.indices.map { ($0, $0) })
-        }
+        var kept: [Workspace] = []
         var mapping: [Int: Int] = [:]
-        for oldIndex in old.indices {
-            if let newIndex = kept.firstIndex(where: { $0 === old[oldIndex] }) {
-                mapping[oldIndex] = newIndex
-            }
+        for (index, workspace) in old.enumerated() {
+            guard workspace.id == activeID || !workspace.state.columns.isEmpty || !workspace.floating.isEmpty
+            else { continue }
+            mapping[index] = kept.count
+            kept.append(workspace)
         }
+        guard kept.count != old.count else { return mapping }
         workspacesByMonitor[monitor] = kept
-        activeByMonitor[monitor] = kept.firstIndex(where: { $0.id == activeID }) ?? 0
+        activeByMonitor[monitor] = mapping[active] ?? 0
         return mapping
     }
 

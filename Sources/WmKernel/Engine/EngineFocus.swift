@@ -389,8 +389,9 @@ extension Engine {
         if let pin = layoutPin(monitor: monitor.id, workspaceIndex: index)?.window { return pin }
         if workspace.overlayRetreat { return nil }
         let members = Set(workspace.state.columns.flatMap { $0 })
+        let area = tilingArea(for: monitor)
         let visibleBoxes = lastLayoutBoxes.filter { id, box in
-            members.contains(id) && box.visibleWithinWidth(of: tilingArea(for: monitor))
+            members.contains(id) && box.visibleWithinWidth(of: area)
         }
         guard
             let id = Engine.window(
@@ -461,13 +462,8 @@ extension Engine {
         floating: [(id: WindowId, frame: Box)],
         boxes: [WindowId: Box]
     ) -> WindowId? {
-        for entry in floating.sorted(by: { $0.id < $1.id }) where entry.frame.contains(point) {
-            return entry.id
-        }
-        for id in boxes.keys.sorted() where boxes[id]!.contains(point) {
-            return id
-        }
-        return nil
+        floating.lazy.filter { $0.frame.contains(point) }.map(\.id).min()
+            ?? boxes.lazy.filter { $0.value.contains(point) }.map(\.key).min()
     }
 
     package static func window(at point: Point, context: EngineFocusSupport.FollowMouseContext) -> WindowId? {

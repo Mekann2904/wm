@@ -140,11 +140,43 @@ extension SelfTest {
             }
         }
         check(lines.count == 1, "fixture: the re-enabling is announced once (\(lines))")
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let timeoutStamp = lines.first?.components(separatedBy: " at ").dropFirst().first?
+            .split(separator: " ").first.map(String.init)
+        check(
+            timeoutStamp.flatMap { formatter.date(from: $0) } != nil,
+            "the timeout line records the time of the timeout (\(lines))"
+        )
         tap()
         check(fired.isEmpty,
               "a tap before the gap and one after it do not fire the double tap (\(fired.map(\.command)))")
         tap()
         check(fired == [double.request], "two taps after the gap fire the double tap again")
+
+        var recovery = TapRecovery()
+        recovery.begin()
+        for attempt in 1..<TapRecovery.maxAttempts {
+            check(
+                recovery.record(enabled: false) == .retry && recovery.isPending,
+                "failed enable \(attempt) keeps a bounded retry pending"
+            )
+        }
+        check(
+            recovery.record(enabled: false) == .failed(attempts: TapRecovery.maxAttempts) && !recovery.isPending,
+            "recovery gives up after \(TapRecovery.maxAttempts) failed attempts instead of retrying forever"
+        )
+        recovery.begin()
+        check(
+            recovery.record(enabled: true) == .recovered(attempts: 1) && !recovery.isPending,
+            "a tap that reports enabled ends recovery on the first attempt"
+        )
+        recovery.begin()
+        recovery.cancel()
+        check(
+            !recovery.isPending && recovery.attempts == 0,
+            "stopping input cancels a pending recovery so a stale tap is not retried"
+        )
     }
 }
 

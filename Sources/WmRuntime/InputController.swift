@@ -16,6 +16,8 @@ package final class InputController: InputExtensionClaiming {
     private var runLoopSource: CFRunLoopSource?
     private var pointerTimer: Timer?
     private var optionTapTimer: Timer?
+    private var tapRecovery = TapRecovery()
+    private var previousTick: DispatchTime?
     private var optionWatch = OptionTapWatch()
     private var eisuHeld = false
     private var eisuPressedAt: CFAbsoluteTime?
@@ -182,8 +184,18 @@ package final class InputController: InputExtensionClaiming {
     @discardableResult
     package func startPointerTracking(engine: Engine) -> Timer {
         pointerTimer?.invalidate()
+        previousTick = nil
         let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self, weak engine] _ in
-            guard let self, let engine,
+            guard let self else { return }
+            let now = DispatchTime.now()
+            if let previous = self.previousTick, now >= previous + .milliseconds(400) {
+                let gap = (now.uptimeNanoseconds - previous.uptimeNanoseconds) / 1_000_000
+                let line = "[wm] input timer gap=\(gap)ms at \(Self.tapTimestamp())\n"
+                FileHandle.standardError.write(Data(line.utf8))
+            }
+            self.previousTick = now
+            self.attemptTapRecovery()
+            guard let engine,
                 !self.systemGestureOverlayActive,
                 !engine.focusArbiter.shouldSuppressPointerTracking(),
                 self.inputExtension?.holdsFocus() != true,
@@ -201,6 +213,7 @@ package final class InputController: InputExtensionClaiming {
     public func stop() {
         pointerTimer?.invalidate()
         pointerTimer = nil
+        tapRecovery.cancel()
         forgetChords()
         overviewZoneArmed = true
         systemGestureOverlayActive = false
@@ -251,12 +264,17 @@ package final class InputController: InputExtensionClaiming {
     private func handle(type: CGEventType, event: CGEvent) -> Bool {
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
+            let reason = type == .tapDisabledByTimeout ? "timeout" : "user input"
+            let now = Date()
             FileHandle.standardError.write(
-                Data("[wm] event tap DISABLED (\(type == .tapDisabledByTimeout ? "timeout" : "user input")) — re-enabling\n".utf8)
+                Data("[wm] event tap DISABLED (\(reason)) at \(Self.tapTimestamp(now)) — re-enabling\n".utf8)
             )
             // The events of the gap are lost, a release of Option among them.
             forgetChords()
-            if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+            if tap != nil {
+                tapRecovery.begin()
+                attemptTapRecovery()
+            }
             return true
         case .flagsChanged:
             if event.getIntegerValueField(.eventSourceUserData) == Self.capsResendTag {
@@ -387,6 +405,25 @@ package final class InputController: InputExtensionClaiming {
         }
     }
 
+    private func attemptTapRecovery() {
+        guard tapRecovery.isPending, let tap else { return }
+        CGEvent.tapEnable(tap: tap, enable: true)
+        switch tapRecovery.record(enabled: CGEvent.tapIsEnabled(tap: tap)) {
+        case .idle, .retry:
+            return
+        case .recovered(let attempts):
+            let line = "[wm] event tap re-enabled at \(Self.tapTimestamp()) attempts=\(attempts)\n"
+            FileHandle.standardError.write(Data(line.utf8))
+        case .failed(let attempts):
+            let line = "[wm] event tap recovery FAILED at \(Self.tapTimestamp()) attempts=\(attempts)\n"
+            FileHandle.standardError.write(Data(line.utf8))
+        }
+    }
+
+    private static func tapTimestamp(_ date: Date = Date()) -> String {
+        date.ISO8601Format(.init(includingFractionalSeconds: true))
+    }
+
     static func resendCapsCorrection() {
         let source = CGEventSource(stateID: .combinedSessionState)
         let event = CGEvent(
@@ -484,4 +521,44 @@ package final class InputController: InputExtensionClaiming {
         }
     }
 
+}
+
+package struct TapRecovery {
+    package init() {}
+
+    package static let maxAttempts = 5
+
+    package enum Outcome: Equatable {
+        case idle
+        case retry
+        case recovered(attempts: Int)
+        case failed(attempts: Int)
+    }
+
+    package private(set) var isPending = false
+    package private(set) var attempts = 0
+
+    package mutating func begin() {
+        attempts = 0
+        isPending = true
+    }
+
+    package mutating func record(enabled: Bool) -> Outcome {
+        guard isPending else { return .idle }
+        attempts += 1
+        if enabled {
+            isPending = false
+            return .recovered(attempts: attempts)
+        }
+        if attempts >= Self.maxAttempts {
+            isPending = false
+            return .failed(attempts: attempts)
+        }
+        return .retry
+    }
+
+    package mutating func cancel() {
+        isPending = false
+        attempts = 0
+    }
 }

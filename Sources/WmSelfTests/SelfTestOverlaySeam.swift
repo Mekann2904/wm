@@ -124,6 +124,14 @@ extension SelfTest {
             !overlayFrame.overlaps(Box(x: 0, y: 0, width: 400, height: 800)),
             "a tile beside the overlay does not overlap it"
         )
+        let collapsed = Box(x: 500, y: 100, width: 20, height: 20).insetBy(10)
+        check(!collapsed.overlaps(overlayFrame) && !overlayFrame.overlaps(collapsed),
+              "a collapsed tile cannot overlap the overlay")
+        let flat = Box(x: 500, y: 100, width: 100, height: 0)
+        check(!flat.overlaps(overlayFrame) && !overlayFrame.overlaps(flat) && flat.visibleWithinWidth(of: overlayFrame),
+              "a zero-height tile has horizontal span but no area")
+        check(!collapsed.visibleWithinWidth(of: overlayFrame) && !overlayFrame.visibleWithinWidth(of: collapsed),
+              "a zero-width tile or viewport has no visible horizontal span")
         engine.layoutExtension = nil
 
         let newcomer = WindowRecord(

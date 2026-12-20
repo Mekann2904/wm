@@ -2910,6 +2910,14 @@ extension SelfTest {
         check(Engine.window(at: Point(x: 100, y: 100), floating: hitFloating, boxes: hitBoxes) == 10, "follow mouse: tiled window matches by containment")
         check(Engine.window(at: Point(x: 4000, y: 4000), floating: hitFloating, boxes: hitBoxes) == nil, "follow mouse: empty space keeps the current focus")
 
+        let overlap = Box(width: 200, height: 200)
+        let point = Point(x: 50, y: 50)
+        let stacked: [WindowId: Box] = [20: overlap, 10: overlap]
+        check(Engine.window(at: point, floating: [], boxes: stacked) == 10,
+              "overlapping tiles resolve to the lowest matching window id")
+        check(Engine.window(at: point, floating: [(99, overlap), (55, overlap)], boxes: stacked) == 55,
+              "the lowest matching floating id wins over all tiles")
+
         let prepared = Engine.EngineFocusSupport.followMouseContext(
             columns: [[10, 20]],
             layoutBoxes: hitBoxes,
@@ -3532,23 +3540,22 @@ extension SelfTest {
         engine.store.workspaces(for: monitor.id)[1].state =
             WorkspaceState(columns: [[minimized.windowID]], focused: minimized.windowID)
         let platform = SelfTest.scriptedPlatform(of: engine)
-        var asks = 0
-        platform.minimized = { _ in asks += 1; return true }
+        let asks = SelfTestCounter()
+        platform.minimized = { _ in asks.next(); return true }
         let seen: Set<WindowId> = [minimized.windowID]
         platform.readScan = { known, _ in
             CatalogScan(knownAtScanStart: known, seen: seen, frameUpdates: [:], discovered: [],
                         observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [minimized.windowID], listed: seen)
         }
         engine.fullReconcile()
-        Self.drain(pids: [minimized.pid])
-        check(asks == 1, "fixture: the off-screen window of the inactive workspace is asked once (asks \(asks))")
+        Self.pumpRunLoop(until: { engine.minimizedConfirmed.contains(minimized.windowID) })
+        check(asks.value == 1, "fixture: the off-screen window of the inactive workspace is asked once (asks \(asks.value))")
         engine.fullReconcile()
-        Self.drain(pids: [minimized.pid])
-        check(asks == 1, "a window known minimized is not asked again at the next reconcile (asks \(asks))")
+        platform.lane.sync {}
+        check(asks.value == 1, "a window known minimized is not asked again at the next reconcile (asks \(asks.value))")
         engine.tell(.deminiaturized(minimized.windowID))
-        engine.fullReconcile()
-        Self.drain(pids: [minimized.pid])
-        check(asks == 2, "an un-minimized window is asked again (asks \(asks))")
+        Self.pumpRunLoop(until: { engine.minimizedConfirmed.contains(minimized.windowID) })
+        check(asks.value == 2, "an un-minimized window is asked again (asks \(asks.value))")
     }
 }
 
@@ -3577,11 +3584,10 @@ extension SelfTest {
             WorkspaceState(columns: [[window.windowID]], focused: window.windowID)
         let platform = SelfTest.scriptedPlatform(of: engine)
         let entered = DispatchSemaphore(value: 0), release = DispatchSemaphore(value: 0)
-        var asks = 0
+        let asks = SelfTestCounter()
         platform.minimized = { _ in
             // The first answer is slow and already stale: the window was minimized when asked.
-            asks += 1
-            if asks == 1 {
+            if asks.next() == 1 {
                 entered.signal()
                 release.wait()
                 return true
@@ -3602,13 +3608,14 @@ extension SelfTest {
         defer { scanned.signal() }
         engine.tell(.deminiaturized(window.windowID))
         release.signal()
-        Self.drain(pids: [window.pid])
+        platform.lane.sync {}
+        Self.drainMainQueue()
         check(!engine.minimizedConfirmed.contains(window.windowID),
               "an answer that lands after the window was un-minimized does not confirm it as minimized")
         scanned.signal()
         engine.fullReconcile()
-        Self.drain(pids: [window.pid])
-        check(asks >= 2, "the un-minimized window is asked at the next reconcile (asks \(asks))")
+        Self.pumpRunLoop(until: { asks.value >= 2 })
+        check(asks.value >= 2, "the un-minimized window is asked at the next reconcile (asks \(asks.value))")
     }
 }
 

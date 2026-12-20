@@ -423,10 +423,9 @@ extension SelfTest {
         }
         defer { engine.focusController.cancelPendingFocus() }
         engine.tell(.focused(missed.windowID, missed.pid))
-        // Lane, main, lane, main: two rounds, each ending when the main queue ran what the lanes
-        // queued; one round lost the second hop on a loaded machine. (Dec 18)
-        Self.drain(pids: [missed.pid])
-        Self.drain(pids: [missed.pid])
+        Self.pumpRunLoop(until: {
+            engine.catalog.records[missed.windowID] != nil && engine.focusedWindowID == missed.windowID
+        })
         check(engine.catalog.records[missed.windowID] != nil,
               "a focus report for a window the kernel holds no record of asks its application for the window and adopts it (record \(engine.catalog.records[missed.windowID] != nil))")
         check(engine.focusedWindowID == missed.windowID,

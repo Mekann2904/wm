@@ -449,6 +449,56 @@ extension SelfTest {
         ApplicationLane.retire(pid: 993_001)
     }
 
+    mutating func fixedSizeWindowsKeepTheirTile() {
+        let area = Box(x: 0, y: 57, width: 2560, height: 1607)
+        let monitor = MonitorInfo(id: 911, workArea: area, frame: Box(width: 2560, height: 1664))
+        var config = Config()
+        config.visibleColumns = 3
+        let engine = Self.engineFixture(monitors: [monitor], config: config)
+        let native = Box(x: 830, y: 531, width: 899, height: 659)
+        let fixed = WindowRecord(windowID: 13, pid: -1, ownerName: "fixed", title: "",
+                                 classification: .tiled, frame: native, isFixedSize: true)
+        engine.catalog.register(fixed)
+        let workspace = engine.store.activeWorkspace(for: monitor.id)!
+        workspace.state = WorkspaceState(columns: [[11], [12], [13]], focused: 13)
+        let boxes = engine.resolveTargetBoxes(monitor: monitor, workspaceIndex: 0)
+        guard let tile = boxes[13], let neighbor = boxes[12] else {
+            return check(false, "a position-only window has a tile")
+        }
+        check(tile.width == native.width && tile.height == native.height && tile != native,
+              "a position-only window moves at its native dimensions (got \(tile))")
+        check(tile.x >= neighbor.x + neighbor.width && tile.x + tile.width <= area.width,
+              "a wider fixed window fits on the page without overlapping its neighbor")
+        workspace.state.columns.insert([10], at: 0)
+        workspace.state.displayedPage = DisplayedPage(anchorWindow: 11, columnCount: 3)
+        let nextPage = engine.resolveTargetBoxes(monitor: monitor, workspaceIndex: 0)
+        check(nextPage[13] == tile, "a column outside the displayed page contributes no width to it")
+        var writes: [WriteAttribute] = []
+        let applied = FrameApplier.applyNow(fixed, tile, previous: native, forceSize: true) { attribute, _ in
+            writes.append(attribute)
+            return attribute == .position
+        }
+        check(applied && writes == [.position], "even a forced landing only moves a fixed window (writes \(writes))")
+        check(!FrameApplier.applyNow(fixed, tile, previous: native) { _, _ in false },
+              "a real position failure still counts as a failed write")
+        let parked = engine.parkFrame(for: fixed, monitor: monitor, size: (1200, 900))
+        check(parked.width == native.width && parked.height == native.height,
+              "a fixed window parks at its own size")
+
+        workspace.state = WorkspaceState()
+        let chosen = WindowRecord(windowID: 14, pid: -1, ownerName: "chosen", title: "",
+                                  classification: .tiled, frame: native, isFixedSize: true)
+        engine.catalog.register(chosen)
+        workspace.floating = [13: native, 14: native]
+        engine.deferred.tilingModeRestores = [13: .writeFailureFloating, 14: .userFloating]
+        engine.fullReconcile()
+        check(fixed.isTiled && workspace.state.columns == [[13]] && workspace.floating[13] == nil,
+              "a fixed window previously floated by a failed size write returns to its column")
+        check(chosen.tilingMode == .userFloating && workspace.floating[14] == native,
+              "a deliberate float survives restoration even for a fixed window")
+        engine.waitForWrites()
+    }
+
     mutating func framePublicationDoesNotExposeStaleSize() {
         let record = WindowRecord(
             windowID: 9_000,

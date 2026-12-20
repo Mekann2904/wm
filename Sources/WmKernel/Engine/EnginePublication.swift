@@ -1,6 +1,20 @@
 import Foundation
 import WmCore
 
+extension WindowRecord {
+    func fittingTile(_ tile: Box) -> Box {
+        guard isFixedSize else { return tile }
+        return Box(x: tile.x + max(0, (tile.width - frame.width) / 2).rounded(),
+                   y: tile.y + max(0, (tile.height - frame.height) / 2).rounded(),
+                   width: frame.width, height: frame.height)
+    }
+
+    fileprivate func writableFrame(_ target: Box) -> Box {
+        guard isFixedSize else { return target }
+        return Box(x: target.x, y: target.y, width: frame.width, height: frame.height)
+    }
+}
+
 extension Engine {
     package func healModel(monitorID: MonitorId, workspaceIndex: Int) {
         guard let context = workspaceContext(monitorID: monitorID, index: workspaceIndex) else { return }
@@ -70,6 +84,7 @@ extension Engine {
     func restoreFrame(_ id: WindowId, _ frame: Box) {
         guard let record = catalog.records[id], !record.isNativeFullscreen else { return }
         if changes.isDragging(id) || changes.isResizing(id) { return }
+        let frame = record.writableFrame(frame)
         lastApplied[id] = frame
         applier.enqueue(record, frame: frame, verifiable: false)
     }
@@ -93,6 +108,7 @@ extension Engine {
             Trace.log("refused write-during-gesture id=\(id) frame=(\(frame.x),\(frame.y))")
             return false
         }
+        let frame = record.writableFrame(frame)
         lastApplied[id] = frame
         let parked = parker.isParked(frame, monitors: store.monitors)
         applier.enqueue(
@@ -124,6 +140,7 @@ extension Engine {
         if frameWriteSuppressed(record, to: monitor) {
             return true
         }
+        let frame = record.writableFrame(frame)
         guard forceSize || Engine.frameIsVisiblyNew(lastApplied[id], frame) else { return true }
         lastApplied[id] = frame
         let now = clock()
@@ -280,7 +297,7 @@ extension Engine {
         size: (width: Double, height: Double)? = nil
     ) -> Box {
         let frame = lastApplied[record.windowID] ?? record.frame
-        let windowSize = size ?? (frame.width, frame.height)
+        let windowSize = record.isFixedSize ? (record.frame.width, record.frame.height) : size ?? (frame.width, frame.height)
         return parker.parkedFrame(
             windowSize: windowSize,
             monitor: monitor,

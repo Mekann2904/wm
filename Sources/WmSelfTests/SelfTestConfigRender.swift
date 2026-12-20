@@ -174,7 +174,9 @@ extension SelfTest {
             Invocation.parse(["status", "--config", "/x"], defaultConfigPath: "/default") == nil
                 && Invocation.parse(["daemon", "--config", "/x"], defaultConfigPath: "/default") == nil
                 && Invocation.parse(["--config", "/a", "--config", "/b", "daemon"], defaultConfigPath: "/default") == nil
-                && Invocation.parse(["--config", "/a", "daemon", "--config"], defaultConfigPath: "/default") == nil,
+                && Invocation.parse(["--config", "/a", "daemon", "--config"], defaultConfigPath: "/default") == nil
+                && Invocation.parse(["--config", "--config", "daemon"], defaultConfigPath: "/default") == nil
+                && Invocation.parse(["--config", "--config"], defaultConfigPath: "/default") == nil,
             "a --config after the command, a second one, or one without a path is refused, wherever it stands"
         )
         check(

@@ -112,6 +112,7 @@ extension Engine {
         guard let selection = store.selectWorkspace(id: context.workspace.id, for: monitorID) else {
             return commit(.unchanged)
         }
+        changes.cancelFrameReads(on: monitorID)
         let monitor = context.monitor
         let previousIndex = selection.previous
         let targetIndex = selection.next
@@ -485,11 +486,10 @@ extension Engine {
         if layoutPin(monitor: monitorID, workspaceIndex: index) != nil {
             return
         }
-        let visibleBoxes = boxes.filter { _, box in
-            box.visibleWithinWidth(of: tilingArea(for: monitor))
-        }
         let pointerTarget = pointerLocation().flatMap { point in
-            Engine.window(
+            let area = tilingArea(for: monitor)
+            let visibleBoxes = boxes.filter { $0.value.visibleWithinWidth(of: area) }
+            return Engine.window(
                 at: point,
                 floating: activeFloating(in: monitor, index: index),
                 boxes: visibleBoxes

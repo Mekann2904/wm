@@ -150,7 +150,7 @@ extension Engine {
         workspace.grid = .off(kept: workspace.state)
         workspace.state = floated
         for (id, box) in landing {
-            workspace.floating[id] = box
+            workspace.floating[id] = catalog.records[id]?.fittingTile(box) ?? box
         }
         relayout(monitor: monitor, animated: false)
         raiseInOrder(order)

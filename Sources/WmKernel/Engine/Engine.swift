@@ -475,7 +475,7 @@ package final class Engine {
         spaceChangeConfirmTimer = nil
         pendingSpaceSnapshot = nil
         for work in displayWork.values { work.pan.cancel() }
-        changes.stopTracking()
+        changes.shutdown()
         askOverlay { $0.close(immediate: true) }
         stopTransitions(settle: false)
 
@@ -542,7 +542,7 @@ package final class Engine {
             : (1.0 - gapFraction * Double(pageColumns - 1)) / Double(pageColumns)
         let policy = LayoutPolicy(visibleColumns: visible)
         let preferred = state.displayedPage.flatMap { Model.profileForPage(state, $0) }
-        let widths = Model.applyGroupColumnWidths(
+        var widths = Model.applyGroupColumnWidths(
             state,
             policy: policy,
             widths: Array(repeating: fraction, count: count),
@@ -551,7 +551,28 @@ package final class Engine {
             ordinaryOnly: preferred == nil
         )
         let rowGapFraction = area.height > 0 ? gap / area.height : 0
-        let heights = Model.groupRowHeights(state, policy: policy, gapFraction: rowGapFraction)
+        var heights = Model.groupRowHeights(state, policy: policy, gapFraction: rowGapFraction)
+        if area.width > 0, area.height > 0 {
+            var minimumWidths: [Int: Double] = [:]
+            for (column, ids) in state.columns.enumerated() {
+                var minimumHeights: [Int: Double] = [:]
+                for (row, id) in ids.enumerated() {
+                    guard let record = catalog.records[id], record.isFixedSize else { continue }
+                    minimumWidths[column] = max(minimumWidths[column] ?? 0, record.frame.width / area.width)
+                    minimumHeights[row] = record.frame.height / area.height
+                }
+                if !minimumHeights.isEmpty {
+                    Self.reserveFixedSizes(&heights[column], minimum: minimumHeights, extent: area.height)
+                }
+            }
+            if !minimumWidths.isEmpty {
+                let first = state.displayedPage.flatMap { page in
+                    state.columns.firstIndex { $0.contains(page.anchorWindow) }
+                } ?? 0
+                let page = first..<min(count, first + pageColumns)
+                Self.reserveFixedSizes(&widths, minimum: minimumWidths, extent: area.width, page: page)
+            }
+        }
         return Model.geometry(
             state,
             Box(x: 0, y: 0, width: area.width, height: area.height),
@@ -560,6 +581,23 @@ package final class Engine {
             columnGap: gap,
             rowGap: gap
         )
+    }
+
+    private static func reserveFixedSizes(
+        _ shares: inout [Double], minimum: [Int: Double], extent: Double, page: Range<Int>? = nil
+    ) {
+        let indices = page ?? shares.indices
+        var deficit = 0.0
+        for (index, required) in minimum where required > shares[index] {
+            if indices.contains(index) { deficit += required - shares[index] }
+            shares[index] = required
+        }
+        guard deficit > 0 else { return }
+        let slack = indices.map { max(0, shares[$0] - (minimum[$0] ?? 1 / extent)) }
+        let available = slack.reduce(0, +)
+        guard available > 0 else { return }
+        let take = min(1, deficit / available)
+        for (index, extra) in zip(indices, slack) { shares[index] -= extra * take }
     }
 
     package static func alignBoxPreservingSize(_ box: Box) -> Box {
@@ -630,10 +668,11 @@ package final class Engine {
                     height: box.height
                 )
             )
-            if screenBox.overlaps(area) {
-                result[id] = screenBox
+            let frame = catalog.records[id]?.fittingTile(screenBox) ?? screenBox
+            if frame.overlaps(area) {
+                result[id] = frame
             } else {
-                park(id, (screenBox.width, screenBox.height))
+                park(id, (frame.width, frame.height))
             }
         }
         // A pinned window takes the provider's frame. On the grid it is one of the columns the
@@ -643,7 +682,7 @@ package final class Engine {
         if let pinned = pinnedFrame(monitor: monitor.id, workspaceIndex: workspaceIndex),
             layoutMembers[pinned.pin.window] != nil
         {
-            result[pinned.pin.window] = pinned.frame
+            result[pinned.pin.window] = catalog.records[pinned.pin.window]?.fittingTile(pinned.frame) ?? pinned.frame
             parked.remove(pinned.pin.window)
             if pinned.pin.solitary {
                 for (id, box) in layoutMembers where id != pinned.pin.window {

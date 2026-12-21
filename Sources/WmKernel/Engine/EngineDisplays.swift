@@ -22,6 +22,7 @@ extension Engine {
         }.map(\.id))
         region.displaysWillChange(from: old, to: monitors, affected: &affected, retired: &retired)
         let oldSpaces = spaceOfDisplay
+        let oldSpaceUUIDs = spaceUUIDOfDisplay
         let oldSuspended = suspendedDisplays
         spaceChangeConfirmTimer?.invalidate()
         spaceChangeConfirmTimer = nil
@@ -74,6 +75,11 @@ extension Engine {
         let survivors = Set(monitors.map(\.id))
         spaceOfDisplay = Dictionary(uniqueKeysWithValues: monitors.compactMap { next in
             oldByIdentity[next.displayIdentity].flatMap { oldSpaces[$0.id] }.map { (next.id, $0) }
+        })
+        // The display's Space UUID follows the display identity across a runtime-id change too;
+        // without it the next ManagedSpaceID reissue is read as a Space switch.
+        spaceUUIDOfDisplay = Dictionary(uniqueKeysWithValues: monitors.compactMap { next in
+            oldByIdentity[next.displayIdentity].flatMap { oldSpaceUUIDs[$0.id] }.map { (next.id, $0) }
         })
         if let marker = activeSpaceID, !visibleSpaceIDs.contains(marker) { activeSpaceID = nil }
         var suspended: [MonitorId: SuspendedDisplays.Cause] = [:]

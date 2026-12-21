@@ -250,6 +250,7 @@ extension Engine {
         guard let oldSpace else {
             activeSpaceID = newID
             spaceOfDisplay[monitor.id] = newID
+            spaceUUIDOfDisplay.removeValue(forKey: monitor.id)
             let key = SpaceContextKey(monitor: monitor.id, space: newID, uuid: monitor.uuid)
             if let box = spaceContexts.removeValue(forKey: key) {
                 installSpaceContext(box, for: monitor.id)
@@ -260,6 +261,9 @@ extension Engine {
         activeSpaceID = newID
         let outgoingIDs = contextWindowIDs(on: monitor.id, space: oldSpace)
         spaceOfDisplay[monitor.id] = newID
+        // A direct switch names a different Space whose UUID this path did not read: keeping the
+        // old UUID would later misread a return to the old Space as a rename of the current one.
+        spaceUUIDOfDisplay.removeValue(forKey: monitor.id)
         closeContextWork(on: monitor.id, windowIDs: outgoingIDs)
         installSpaceChange(on: monitor, from: oldSpace, to: newID)
         finishSpaceChanges()

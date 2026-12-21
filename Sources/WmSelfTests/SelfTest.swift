@@ -540,6 +540,8 @@ public struct SelfTest {
         test.reconnectedDisplayDoesNotRetireUnchangedNeighbour()
         test.managedDisplaySnapshotDecoding()
         test.sameSpaceUUIDKeepsContextAcrossManagedSpaceIDChange()
+        test.aDirectSwitchDropsItsRememberedSpaceUUID()
+        test.aRuntimeDisplayIdChangeKeepsItsSpaceUUIDForRemaps()
         test.visibleStaleContextRejoinsActiveDisplaySpace()
         test.destroyedWindowLeavesArchivedSpaceContext()
         test.unknownTopologyPreservesModelsWithoutAuthorizingWork()

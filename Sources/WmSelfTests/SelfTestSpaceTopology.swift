@@ -122,6 +122,80 @@ extension SelfTest {
               "a different Space UUID hibernates the outgoing context with its tagged windows")
     }
 
+    mutating func aDirectSwitchDropsItsRememberedSpaceUUID() {
+        let monitor = MonitorInfo(
+            id: 901, workArea: Box(x: 100_000, y: 0, width: 1000, height: 800),
+            frame: Box(x: 100_000, y: 0, width: 1000, height: 800),
+            uuid: "00000000-0000-0000-0000-000000000001"
+        )
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        engine.activeSpaceID = 10
+        engine.spaceOfDisplay = [monitor.id: 10]
+        engine.spaceUUIDOfDisplay = [monitor.id: "11111111-2222-3333-4444-555555555555"]
+        engine.stateWriter = StateWriter { _ in true }
+        let resident = Self.isolatedRecord(997_421, on: monitor, space: 10)
+        resident.offScreen = false
+        engine.catalog.register(resident)
+        let first = engine.store.activeWorkspace(for: monitor.id)!
+        first.state = WorkspaceState(columns: [[resident.windowID]], focused: resident.windowID)
+
+        engine.commitSpaceChange(to: 20, on: monitor.id)
+        check(engine.spaceOfDisplay[monitor.id] == 20 && engine.spaceUUIDOfDisplay[monitor.id] == nil,
+              "a direct Space switch forgets the outgoing Space's UUID before any snapshot names the new one")
+
+        engine.commitSpaceSnapshot(.init(
+            displays: [monitor.id: .init(id: 20, isUserSpace: true,
+                uuid: "22222222-3333-4444-5555-666666666666")],
+            focusedSpace: 20, separateSpaces: true))
+        let switched = engine.store.activeWorkspace(for: monitor.id)!
+        let second = Self.isolatedRecord(997_422, on: monitor, space: 20)
+        second.offScreen = false
+        engine.catalog.register(second)
+        switched.state = WorkspaceState(columns: [[second.windowID]], focused: second.windowID)
+
+        engine.commitSpaceSnapshot(.init(
+            displays: [monitor.id: .init(id: 21, isUserSpace: true,
+                uuid: "22222222-3333-4444-5555-666666666666")],
+            focusedSpace: 21, separateSpaces: true))
+        check(engine.store.activeWorkspace(for: monitor.id) === switched
+              && switched.state.columns == [[second.windowID]] && second.spaceID == 21
+              && engine.spaceContexts[Engine.SpaceContextKey(
+                monitor: monitor.id, space: 20, uuid: monitor.uuid)] == nil,
+              "a direct switch does not turn the next same-Space id reissue into another switch")
+    }
+
+    mutating func aRuntimeDisplayIdChangeKeepsItsSpaceUUIDForRemaps() {
+        let uuid = "00000000-0000-0000-0000-000000000001"
+        let spaceUUID = "11111111-2222-3333-4444-555555555555"
+        let monitor = MonitorInfo(
+            id: 901, workArea: Box(x: 100_000, y: 0, width: 1000, height: 800),
+            frame: Box(x: 100_000, y: 0, width: 1000, height: 800), uuid: uuid
+        )
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        engine.activeSpaceID = 35
+        engine.spaceOfDisplay = [monitor.id: 35]
+        engine.spaceUUIDOfDisplay = [monitor.id: spaceUUID]
+        engine.stateWriter = StateWriter { _ in true }
+        let resident = Self.isolatedRecord(997_431, on: monitor, space: 35)
+        resident.offScreen = false
+        engine.catalog.register(resident)
+        let workspace = engine.store.activeWorkspace(for: monitor.id)!
+        workspace.state = WorkspaceState(columns: [[resident.windowID]], focused: resident.windowID)
+        engine.focusedWindowID = resident.windowID
+
+        let moved = MonitorInfo(id: 903, workArea: monitor.workArea, frame: monitor.frame, uuid: uuid)
+        _ = engine.updateDisplayContexts(to: [moved])
+        check(engine.spaceUUIDOfDisplay == [moved.id: spaceUUID],
+              "a runtime display id change carries the Space UUID to the new monitor id")
+        engine.commitSpaceSnapshot(.init(
+            displays: [moved.id: .init(id: 44, isUserSpace: true, uuid: spaceUUID)],
+            focusedSpace: 44, separateSpaces: true))
+        check(engine.store.activeWorkspace(for: moved.id) === workspace
+              && workspace.state.columns == [[resident.windowID]]
+              && resident.spaceID == 44 && engine.spaceContexts.isEmpty,
+              "the carried Space UUID keeps the context across a later ManagedSpaceID reissue")
+    }
+
     mutating func visibleStaleContextRejoinsActiveDisplaySpace() {
         let monitor = MonitorInfo(
             id: 901, workArea: Box(x: 100_000, y: 0, width: 1000, height: 800),

@@ -37,9 +37,11 @@ extension SelfTest {
                             frame: Box(width: 1000, height: 800), uuid: uuidA)
         let b = MonitorInfo(id: 902, workArea: Box(x: 1000, width: 1000, height: 800),
                             frame: Box(x: 1000, width: 1000, height: 800), uuid: uuidB)
-        func display(_ uuid: String, _ id: Int, type: Int = 0) -> [String: Any] {
-            ["Display Identifier": uuid, "Current Space": ["ManagedSpaceID": id],
-             "Spaces": [["ManagedSpaceID": id, "type": type]]]
+        func display(_ uuid: String, _ id: Int, type: Int = 0, spaceUUID: String? = nil) -> [String: Any] {
+            var space: [String: Any] = ["ManagedSpaceID": id, "type": type]
+            if let spaceUUID { space["uuid"] = spaceUUID }
+            return ["Display Identifier": uuid, "Current Space": ["ManagedSpaceID": id],
+                    "Spaces": [space]]
         }
         let high = 4_294_967_297
         let payload = [display(uuidA, high), display(uuidB, 8, type: 4)]
@@ -67,6 +69,170 @@ extension SelfTest {
         malformed["Spaces"] = [["ManagedSpaceID": 8, "type": 0]]
         check(SpaceSight.decodeSnapshot([malformed], monitors: [a], separateSpaces: true, focusedSpace: 7) == nil,
               "current Space must exist exactly once in the managed list")
+        let spaceUUID = "11111111-2222-3333-4444-555555555555"
+        let identified = SpaceSight.decodeSnapshot([display(uuidA, 7, spaceUUID: spaceUUID)],
+            monitors: [a], separateSpaces: true, focusedSpace: 7)
+        check(identified?.displays[a.id]?.uuid == spaceUUID,
+              "managed snapshot keeps the Space UUID that outlives its ManagedSpaceID")
+    }
+
+    mutating func sameSpaceUUIDKeepsContextAcrossManagedSpaceIDChange() {
+        let monitor = MonitorInfo(
+            id: 901, workArea: Box(x: 100_000, y: 0, width: 1000, height: 800),
+            frame: Box(x: 100_000, y: 0, width: 1000, height: 800),
+            uuid: "00000000-0000-0000-0000-000000000001"
+        )
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        engine.activeSpaceID = 35
+        engine.spaceOfDisplay = [monitor.id: 35]
+        engine.spaceUUIDOfDisplay = [monitor.id: "11111111-2222-3333-4444-555555555555"]
+        engine.stateWriter = StateWriter { _ in true }
+        let resident = Self.isolatedRecord(997_401, on: monitor, space: 35)
+        resident.offScreen = false
+        engine.catalog.register(resident)
+        let workspace = engine.store.activeWorkspace(for: monitor.id)!
+        workspace.state = WorkspaceState(columns: [[resident.windowID]], focused: resident.windowID)
+        engine.focusedWindowID = resident.windowID
+
+        engine.commitSpaceSnapshot(.init(
+            displays: [monitor.id: .init(id: 44, isUserSpace: true,
+                uuid: "11111111-2222-3333-4444-555555555555")],
+            focusedSpace: 44, separateSpaces: true))
+        check(engine.spaceOfDisplay[monitor.id] == 44 && engine.activeSpaceID == 44,
+              "a changed ManagedSpaceID with the same Space UUID updates the display and active Space ids")
+        check(engine.store.activeWorkspace(for: monitor.id) === workspace
+              && workspace.state.columns == [[resident.windowID]],
+              "same-Space id reuse keeps the installed workspaces instead of installing an empty context")
+        check(resident.spaceID == 44 && engine.belongsToActiveSpace(resident),
+              "same-Space id reuse retags its windows to the new id")
+        check(engine.spaceContexts.isEmpty,
+              "same-Space id reuse does not archive a hibernated context")
+
+        engine.commitSpaceSnapshot(.init(
+            displays: [monitor.id: .init(id: 55, isUserSpace: true,
+                uuid: "22222222-3333-4444-5555-666666666666")],
+            focusedSpace: 55, separateSpaces: true))
+        let archived = engine.spaceContexts[Engine.SpaceContextKey(
+            monitor: monitor.id, space: 44, uuid: monitor.uuid)]
+        check(engine.spaceOfDisplay[monitor.id] == 55
+              && engine.store.activeWorkspace(for: monitor.id) !== workspace,
+              "a different Space UUID still switches and installs a fresh context")
+        check(archived?.workspaces.workspaces.contains { $0 === workspace } == true
+              && resident.spaceID == 44,
+              "a different Space UUID hibernates the outgoing context with its tagged windows")
+    }
+
+    mutating func visibleStaleContextRejoinsActiveDisplaySpace() {
+        let monitor = MonitorInfo(
+            id: 901, workArea: Box(x: 100_000, y: 0, width: 1000, height: 800),
+            frame: Box(x: 100_000, y: 0, width: 1000, height: 800),
+            uuid: "00000000-0000-0000-0000-000000000001"
+        )
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        engine.activeSpaceID = 44
+        engine.spaceOfDisplay = [monitor.id: 44]
+        engine.stateWriter = StateWriter { _ in true }
+        let fresh = Self.isolatedRecord(997_501, on: monitor, space: 44)
+        fresh.offScreen = false
+        let vivaldi = Self.isolatedRecord(997_502, on: monitor, space: 35)
+        vivaldi.offScreen = false
+        let parked = Self.isolatedRecord(997_503, on: monitor, space: 35)
+        parked.offScreen = false
+        parked.frame = engine.parker.parkedFrame(windowSize: (400, 400), monitor: monitor,
+                                               corner: .bottomRight)
+        let ghost = WindowId(997_504)
+        for record in [fresh, vivaldi, parked] { engine.catalog.register(record) }
+        let active = engine.store.activeWorkspace(for: monitor.id)!
+        active.state = WorkspaceState(columns: [[fresh.windowID]], focused: fresh.windowID)
+        let oldActive = Workspace(id: 4)
+        oldActive.state = WorkspaceState(columns: [[vivaldi.windowID], [ghost]], focused: vivaldi.windowID)
+        let oldParked = Workspace(id: 2)
+        oldParked.state = WorkspaceState(columns: [[parked.windowID]], focused: parked.windowID)
+        let key = Engine.SpaceContextKey(monitor: monitor.id, space: 35, uuid: monitor.uuid)
+        engine.spaceContexts[key] = Engine.SpaceContextBox(
+            workspaces: WorkspaceStore.MonitorContext(
+                workspaces: [oldParked, oldActive], activeIndex: 1, nextID: 4),
+            monitorFrame: monitor.frame,
+            focusedWindowID: vivaldi.windowID,
+            pinnedPlacements: [:],
+            floatingDispositions: [:],
+            region: nil,
+            regionWidth: nil,
+            ownedWindows: []
+        )
+        check(engine.hibernatedWindowIDs.contains(vivaldi.windowID), "fixture: old Space windows start hibernated")
+        engine.reclaimVisibleSpaceContexts()
+        check(engine.spaceContexts[key] == nil,
+              "a stale Space context whose live windows are visible on the active Space is removed")
+        check(vivaldi.spaceID == 44 && parked.spaceID == 44
+              && engine.belongsToActiveSpace(vivaldi) && engine.belongsToActiveSpace(parked),
+              "windows moved into the active Space are retagged and belong to it")
+        check(engine.hibernatedWindowIDs.isEmpty,
+              "reclaimed windows are no longer hibernated; absent members are dropped")
+        check(active.state.columns == [[fresh.windowID], [vivaldi.windowID]],
+              "the stale context's active visible member joins the current active workspace")
+        check(engine.assignment(of: vivaldi.windowID)?.monitor == monitor.id
+              && engine.tiledAssignment(of: vivaldi.windowID)?.index == engine.store.activeWorkspaceIndex(for: monitor.id),
+              "the reclaimed window is assigned to the active display workspace")
+        let kept = engine.store.workspace(id: 2, for: monitor.id)
+        check(kept?.state.columns == [[parked.windowID]],
+              "the stale context's inactive workspace returns with its parked member")
+
+        let hidden = Self.isolatedRecord(997_511, on: monitor, space: 35)
+        hidden.offScreen = true
+        engine.catalog.register(hidden)
+        let hiddenKey = Engine.SpaceContextKey(monitor: monitor.id, space: 35, uuid: monitor.uuid)
+        let hiddenWorkspace = Workspace(id: 3)
+        hiddenWorkspace.state = WorkspaceState(columns: [[hidden.windowID]], focused: hidden.windowID)
+        engine.spaceContexts[hiddenKey] = Engine.SpaceContextBox(
+            workspaces: WorkspaceStore.MonitorContext(
+                workspaces: [hiddenWorkspace], activeIndex: 0, nextID: 3),
+            monitorFrame: monitor.frame,
+            focusedWindowID: hidden.windowID,
+            pinnedPlacements: [:],
+            floatingDispositions: [:],
+            region: nil,
+            regionWidth: nil,
+            ownedWindows: []
+        )
+        engine.reclaimVisibleSpaceContexts()
+        check(engine.spaceContexts[hiddenKey] != nil && hidden.spaceID == 35,
+              "a genuinely hidden archived Space is not reclaimed as visible")
+    }
+
+    mutating func destroyedWindowLeavesArchivedSpaceContext() {
+        let monitor = MonitorInfo(
+            id: 901, workArea: Box(x: 100_000, y: 0, width: 1000, height: 800),
+            frame: Box(x: 100_000, y: 0, width: 1000, height: 800),
+            uuid: "00000000-0000-0000-0000-000000000001"
+        )
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        engine.activeSpaceID = 7
+        engine.spaceOfDisplay = [monitor.id: 7]
+        engine.stateWriter = StateWriter { _ in true }
+        let gone = Self.isolatedRecord(997_601, on: monitor, space: 35)
+        engine.catalog.register(gone)
+        let workspace = Workspace(id: 4)
+        workspace.state = WorkspaceState(columns: [[gone.windowID]], focused: gone.windowID)
+        let key = Engine.SpaceContextKey(monitor: monitor.id, space: 35, uuid: monitor.uuid)
+        engine.spaceContexts[key] = Engine.SpaceContextBox(
+            workspaces: WorkspaceStore.MonitorContext(
+                workspaces: [workspace], activeIndex: 0, nextID: 4),
+            monitorFrame: monitor.frame,
+            focusedWindowID: gone.windowID,
+            pinnedPlacements: [gone.windowID: Engine.PinnedPlacement(monitor: monitor.id, frame: gone.frame)],
+            floatingDispositions: [gone.windowID: .userFloating],
+            region: nil,
+            regionWidth: nil,
+            ownedWindows: [gone.windowID]
+        )
+        engine.forgetWindow(gone.windowID)
+        let box = engine.spaceContexts[key]
+        check(box?.workspaces.workspaces.first?.state.columns.isEmpty == true
+              && workspace.state.focused == nil,
+              "destroying a window removes it from archived Space contexts too")
+        check(!engine.hibernatedWindowIDs.contains(gone.windowID),
+              "an archived context cannot keep a destroyed window hibernated")
     }
 
     mutating func unknownTopologyPreservesModelsWithoutAuthorizingWork() {

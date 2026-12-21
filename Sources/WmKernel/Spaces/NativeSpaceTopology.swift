@@ -6,10 +6,14 @@ extension SpaceSight {
     package struct DisplaySpace: Equatable {
         package let id: Int
         package let isUserSpace: Bool
+        /// The Space's own UUID. macOS can hand the same logical Space a new ManagedSpaceID while
+        /// keeping this UUID; the id is then only the current name of that Space.
+        package let uuid: String?
 
-        package init(id: Int, isUserSpace: Bool) {
+        package init(id: Int, isUserSpace: Bool, uuid: String? = nil) {
             self.id = id
             self.isUserSpace = isUserSpace
+            self.uuid = uuid.flatMap { UUID(uuidString: $0)?.uuidString ?? $0 }
         }
 
     }
@@ -42,7 +46,7 @@ extension SpaceSight {
                 let spaces = display["Spaces"] as? [[String: Any]] else { return nil }
             let matching = spaces.filter { integer($0["ManagedSpaceID"], positive: true) == id }
             guard matching.count == 1, let type = integer(matching[0]["type"]) else { return nil }
-            return DisplaySpace(id: id, isUserSpace: type == 0)
+            return DisplaySpace(id: id, isUserSpace: type == 0, uuid: matching[0]["uuid"] as? String)
         }
         var decoded: [MonitorId: DisplaySpace] = [:]
         var identifiers = Set<String>()

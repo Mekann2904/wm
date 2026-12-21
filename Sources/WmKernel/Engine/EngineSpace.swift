@@ -158,21 +158,52 @@ extension Engine {
             return
         }
         let previousSuspended = suspendedDisplays
-        let changed = store.monitors.compactMap { monitor -> (MonitorInfo, Int, Int, Set<WindowId>)? in
-            guard let old = spaceOfDisplay[monitor.id], let new = snapshot.displays[monitor.id]?.id,
-                old != new else { return nil }
-            return (monitor, old, new, contextWindowIDs(on: monitor.id, space: old))
+        let previousUUIDs = spaceUUIDOfDisplay
+        var changed: [(MonitorInfo, Int, Int, Set<WindowId>)] = []
+        var remaps: [(monitor: MonitorInfo, old: Int, new: Int)] = []
+        for monitor in store.monitors {
+            guard let old = spaceOfDisplay[monitor.id], let display = snapshot.displays[monitor.id],
+                old != display.id else { continue }
+            if let oldUUID = previousUUIDs[monitor.id], oldUUID == display.uuid {
+                remaps.append((monitor, old, display.id))
+            } else {
+                changed.append((monitor, old, display.id, contextWindowIDs(on: monitor.id, space: old)))
+            }
         }
+        var changedIDs = Set(changed.map { $0.0.id })
+        let remappedIDs = Set(remaps.map { $0.monitor.id })
         spaceOfDisplay = snapshot.displays.mapValues(\.id)
-        activeSpaceID = snapshot.focusedSpace
+        spaceUUIDOfDisplay = snapshot.displays.compactMapValues(\.uuid)
+        var focused = snapshot.focusedSpace
+        if let current = focused, let remap = remaps.first(where: { $0.old == current }) {
+            focused = remap.new
+        }
+        activeSpaceID = focused
         var suspended: [MonitorId: SuspendedDisplays.Cause] = [:]
         for (id, display) in snapshot.displays where !display.isUserSpace {
             suspended[id] = .nonUserSpace
         }
         suspendedDisplays.replaceAll(suspended)
         for (monitor, _, _, ids) in changed { closeContextWork(on: monitor.id, windowIDs: ids) }
+        for remap in remaps {
+            for record in catalog.records.values where record.spaceID == remap.old {
+                record.spaceID = remap.new
+            }
+            let keys = spaceContexts.keys.filter {
+                $0.space == remap.old && $0.display == remap.monitor.display
+            }
+            for key in keys {
+                guard let box = spaceContexts.removeValue(forKey: key) else { continue }
+                let moved = SpaceContextKey(
+                    monitor: remap.monitor.id, space: remap.new, uuid: remap.monitor.uuid
+                )
+                spaceContexts[moved] = box
+            }
+            spaceLog("display \(remap.monitor.id) Space id \(remap.old) -> \(remap.new) kept (same uuid)")
+        }
         for (monitor, old, new, _) in changed { installSpaceChange(on: monitor, from: old, to: new) }
-        for monitor in store.monitors where !changed.contains(where: { $0.0.id == monitor.id }) {
+        for monitor in store.monitors
+        where !changedIDs.contains(monitor.id) && !remappedIDs.contains(monitor.id) {
             guard let space = spaceOfDisplay[monitor.id], !suspendedDisplays.contains(monitor.id) else { continue }
             if reclaimGraftedWorkspaces(for: monitor, space: space) { continue }
             if let box = spaceContexts.removeValue(forKey: SpaceContextKey(monitor: monitor.id, space: space, uuid: monitor.uuid)) {
@@ -181,13 +212,13 @@ extension Engine {
             }
         }
         retagGraftedWorkspacesToKnownSpaces()
-        for id in suspendedDisplays.subtracting(previousSuspended).subtracting(Set(changed.map { $0.0.id })) {
+        for id in suspendedDisplays.subtracting(previousSuspended).subtracting(changedIDs) {
             closeContextWork(on: id, windowIDs: contextWindowIDs(on: id, space: spaceOfDisplay[id] ?? -1))
         }
-        for id in previousSuspended.subtracting(suspendedDisplays) where !changed.contains(where: { $0.0.id == id }) {
+        for id in previousSuspended.subtracting(suspendedDisplays) where !changedIDs.contains(id) {
             if let monitor = store.monitor(with: id) { relayout(monitor: monitor, animated: false) }
         }
-        if !changed.isEmpty { finishSpaceChanges() }
+        if !changed.isEmpty || !remaps.isEmpty { finishSpaceChanges() }
     }
 
     package func commitSpaceChange(to newID: Int, on display: MonitorId? = nil) {
@@ -484,6 +515,158 @@ extension Engine {
             pins: pins,
             dispositions: dispositions
         )
+    }
+
+    /// An archived Space context whose live windows are all visible on a connected display is
+    /// no longer a hidden Space: macOS moved its windows into the Space that display shows now
+    /// (for example when a display's Space list was rebuilt). Merge what is visible into the
+    /// active context instead of leaving the windows foreign and hibernated forever.
+    @discardableResult
+    package func reclaimVisibleSpaceContexts() -> Set<MonitorId> {
+        guard activeSpaceID != nil, !spaceContexts.isEmpty else { return [] }
+        var touched = Set<MonitorId>()
+        let ordered = spaceContexts.keys.sorted {
+            ($0.display.value, $0.space) < ($1.display.value, $1.space)
+        }
+        for key in ordered {
+            guard let box = spaceContexts[key],
+                let monitor = store.monitors.first(where: { $0.display == key.display }),
+                let currentSpace = spaceOfDisplay[monitor.id],
+                key.space != currentSpace,
+                !suspendedDisplays.contains(monitor.id)
+            else { continue }
+            let live = box.windowIDs.compactMap { catalog.records[$0] }
+            guard !live.isEmpty,
+                live.allSatisfy({ !$0.offScreen && ($0.spaceID == nil || $0.spaceID == key.space) })
+            else { continue }
+            spaceLog("reclaim context space=\(key.space) -> \(currentSpace) monitor=\(monitor.id) windows=\(live.count)")
+            spaceContexts.removeValue(forKey: key)
+            for record in live { record.spaceID = currentSpace }
+            mergeReclaimedContext(
+                box, into: monitor, space: currentSpace
+            )
+            touched.insert(monitor.id)
+        }
+        return touched
+    }
+
+    private func mergeReclaimedContext(_ box: SpaceContextBox, into monitor: MonitorInfo, space: Int) {
+        let dx = monitor.frame.x - (box.monitorFrame?.x ?? monitor.frame.x)
+        let dy = monitor.frame.y - (box.monitorFrame?.y ?? monitor.frame.y)
+        func translated(_ frame: Box) -> Box {
+            Box(x: frame.x + dx, y: frame.y + dy, width: frame.width, height: frame.height)
+        }
+        var assigned = Set(store.workspaces(for: monitor.id).flatMap {
+            $0.state.columns.flatMap { $0 } + Array($0.floating.keys)
+        })
+        let activeIndex = box.workspaces.activeIndex
+        let archivedActive = box.workspaces.workspaces.indices.contains(activeIndex)
+            ? box.workspaces.workspaces[activeIndex] : nil
+        if let current = store.activeWorkspace(for: monitor.id), let archivedActive {
+            for column in archivedActive.state.columns {
+                let kept = column.filter { catalog.records[$0] != nil && !assigned.contains($0) }
+                guard !kept.isEmpty else { continue }
+                current.state.columns.append(kept)
+                assigned.formUnion(kept)
+            }
+            for (id, frame) in archivedActive.floating
+            where catalog.records[id] != nil && !assigned.contains(id) {
+                current.floating[id] = translated(frame)
+                assigned.insert(id)
+            }
+            if current.state.focused == nil {
+                current.state.focused = current.state.columns.first?.first ?? current.floating.keys.min()
+            }
+            Model.pruneGroups(&current.state, policy: modelPolicy(on: monitor.id))
+        }
+        var incoming: [Workspace] = []
+        for workspace in box.workspaces.workspaces where workspace !== archivedActive {
+            let allowed = workspace.state.columns.flatMap { $0 }.filter {
+                catalog.records[$0] != nil && !assigned.contains($0)
+            }
+            _ = Model.reconcile(&workspace.state, allowed, policy: modelPolicy(on: monitor.id))
+            workspace.floating = workspace.floating.filter {
+                catalog.records[$0.key] != nil && !assigned.contains($0.key)
+            }.mapValues(translated)
+            let members = Set(workspace.state.columns.flatMap { $0 }).union(workspace.floating.keys)
+            if let focused = workspace.state.focused, !members.contains(focused) {
+                workspace.state.focused = workspace.state.columns.first?.first
+            }
+            if case .off(var kept) = workspace.grid {
+                let floated = Set(workspace.floating.keys)
+                _ = Model.reconcile(
+                    &kept,
+                    kept.columns.flatMap { $0 }.filter { floated.contains($0) },
+                    policy: modelPolicy(on: monitor.id)
+                )
+                if let focused = kept.focused, !floated.contains(focused) {
+                    kept.focused = kept.columns.first?.first
+                }
+                workspace.grid = .off(kept: kept)
+            }
+            guard !workspace.state.columns.isEmpty || !workspace.floating.isEmpty else { continue }
+            incoming.append(workspace)
+            assigned.formUnion(members)
+        }
+        if !incoming.isEmpty {
+            store.appendWorkspaces(incoming, for: monitor.id)
+        }
+        for (id, placement) in box.pinnedPlacements
+        where catalog.records[id] != nil && pinnedPlacements[id] == nil {
+            pinnedPlacements[id] = PinnedPlacement(monitor: monitor.id, frame: translated(placement.frame))
+            assigned.insert(id)
+        }
+        for (id, disposition) in box.floatingDispositions {
+            guard let record = catalog.records[id] else { continue }
+            if let mode = disposition.tilingMode { record.tilingMode = mode }
+            if disposition != .naturallyFloating { deferred.floatingRestores[id] = disposition }
+        }
+        for id in box.ownedWindows where catalog.records[id] != nil {
+            catalog.records[id]?.spaceID = space
+        }
+    }
+
+    func forgetWindowFromArchivedContexts(_ id: WindowId) {
+        guard !spaceContexts.isEmpty else { return }
+        let keys = spaceContexts.keys.filter { spaceContexts[$0]?.windowIDs.contains(id) == true }
+        for key in keys {
+            guard let box = spaceContexts[key] else { continue }
+            let policy = modelPolicy(for: key.display)
+            for workspace in box.workspaces.workspaces {
+                if workspace.state.columns.contains(where: { $0.contains(id) }) {
+                    Model.remove(&workspace.state, id, policy: policy)
+                    if workspace.state.focused == id {
+                        workspace.state.focused = workspace.state.columns.first?.first
+                            ?? workspace.floating.keys.min()
+                    }
+                }
+                if workspace.floating.removeValue(forKey: id) != nil {
+                    if case .off(var kept) = workspace.grid {
+                        Model.remove(&kept, id, policy: policy)
+                        if kept.focused == id { kept.focused = kept.columns.first?.first }
+                        workspace.grid = .off(kept: kept)
+                    }
+                    if workspace.state.focused == id {
+                        workspace.state.focused = workspace.state.columns.first?.first
+                            ?? workspace.floating.keys.min()
+                    }
+                }
+            }
+            spaceContexts[key] = SpaceContextBox(
+                workspaces: WorkspaceStore.MonitorContext(
+                    workspaces: box.workspaces.workspaces,
+                    activeIndex: box.workspaces.activeIndex,
+                    nextID: box.workspaces.nextID
+                ),
+                monitorFrame: box.monitorFrame,
+                focusedWindowID: box.focusedWindowID == id ? nil : box.focusedWindowID,
+                pinnedPlacements: box.pinnedPlacements.filter { $0.key != id },
+                floatingDispositions: box.floatingDispositions.filter { $0.key != id },
+                region: box.region,
+                regionWidth: box.regionWidth,
+                ownedWindows: box.ownedWindows.subtracting([id])
+            )
+        }
     }
 
     func retagGraftedWorkspacesToKnownSpaces() {

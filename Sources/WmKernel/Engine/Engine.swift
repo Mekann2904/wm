@@ -9,6 +9,9 @@ package final class Engine {
     package var spaceOfDisplay: [MonitorId: Int] = [:] {
         didSet { visibleSpaceIDs = Set(spaceOfDisplay.values) }
     }
+    /// The managed Space UUID each display last reported, so a changed ManagedSpaceID for the
+    /// same Space is a rename rather than a Space switch.
+    package var spaceUUIDOfDisplay: [MonitorId: String] = [:]
     private(set) var visibleSpaceIDs: Set<Int> = []
     package var spaceContexts: [SpaceContextKey: SpaceContextBox] = [:] {
         didSet {
@@ -784,6 +787,7 @@ package final class Engine {
 
     package func forgetWindowRecord(_ id: WindowId) {
         let pid = catalog.records[id]?.pid
+        forgetWindowFromArchivedContexts(id)
         catalog.forget(id)
         gaveUpWrites.remove(id)
         snapshotWarms.remove(id)

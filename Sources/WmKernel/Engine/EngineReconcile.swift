@@ -288,6 +288,8 @@ extension Engine {
         if spaceTrackingStarted, !topologyFresh { observeSpaceTopology() }
         let rehostedDisplays = graftRelocatedDetachedContexts(
             focusedWindowID: focusedWindowID, sessionUnavailable: sessionUnavailable)
+        var touchedMonitors = rehostedDisplays
+        touchedMonitors.formUnion(reclaimVisibleSpaceContexts())
         let locations = placementSnapshot()
         restampDisplaySpaces(sessionUnavailable: sessionUnavailable, locations: locations)
         observeKnownApps()
@@ -303,7 +305,6 @@ extension Engine {
             }
         }
 
-        var touchedMonitors = rehostedDisplays
         if !deferred.tilingModeRestores.isEmpty {
             var applied: [WindowId] = []
             for (id, mode) in deferred.tilingModeRestores {

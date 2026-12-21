@@ -243,6 +243,31 @@ public final class WorkspaceStore {
         return mapping
     }
 
+    /// Adds workspaces of a context whose windows now belong to this display. A workspace id
+    /// already in use is moved to the next free id; the active workspace object stays active.
+    func appendWorkspaces(_ incoming: [Workspace], for monitor: MonitorId) {
+        guard var list = workspacesByMonitor[monitor], !incoming.isEmpty else { return }
+        let active = activeWorkspace(for: monitor)
+        var seen = Set(list.map(\.id))
+        var reserved = seen.union(incoming.map(\.id))
+        var replacement = 1
+        for workspace in incoming {
+            let original = workspace.id
+            if !seen.insert(original).inserted {
+                while reserved.contains(replacement) { replacement += 1 }
+                workspace.id = replacement
+                reserved.insert(replacement)
+            }
+            list.append(workspace)
+        }
+        list.sort { $0.id < $1.id }
+        workspacesByMonitor[monitor] = list
+        activeByMonitor[monitor] = active.flatMap { workspace in
+            list.firstIndex { $0 === workspace }
+        } ?? 0
+        nextWorkspaceID[monitor] = max(nextWorkspaceID[monitor] ?? 0, list.map(\.id).max() ?? 0)
+    }
+
     @discardableResult
     func graftContext(
         _ context: MonitorContext,

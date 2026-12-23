@@ -5,6 +5,10 @@ package final class StateWriter {
     private let queue = DispatchQueue(label: "wm.state-writer", qos: .utility)
     private let lock = NSLock()
     private var pending: StatePersistence.Snapshot?
+    /// The snapshot a save is writing, from its dequeue to its answer. A snapshot equal to the
+    /// last completed write is skipped only while nothing is in flight: during another save the
+    /// file is about to hold that other snapshot, so the engine's latest is written after it.
+    private var saving: StatePersistence.Snapshot?
     private var lastWritten: StatePersistence.Snapshot?
     private let save: (StatePersistence.Snapshot) -> Bool
 
@@ -16,20 +20,22 @@ package final class StateWriter {
         lock.lock()
         let work = pending
         pending = nil
+        saving = work
         lock.unlock()
         guard let work else { return true }
         let ok = save(work)
+        lock.lock()
+        saving = nil
         if ok {
-            lock.lock()
             lastWritten = work
-            lock.unlock()
         }
+        lock.unlock()
         return ok
     }
 
     package func enqueue(_ snapshot: StatePersistence.Snapshot) {
         lock.lock()
-        if pending == nil, lastWritten == snapshot {
+        if pending == nil, saving == nil, lastWritten == snapshot {
             lock.unlock()
             return
         }
@@ -46,8 +52,12 @@ package final class StateWriter {
         pending = nil
         lock.unlock()
         return queue.sync {
+            self.lock.lock()
+            self.saving = snapshot
+            self.lock.unlock()
             let ok = self.save(snapshot)
             self.lock.lock()
+            self.saving = nil
             if ok { self.lastWritten = snapshot }
             self.lock.unlock()
             return ok

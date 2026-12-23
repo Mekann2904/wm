@@ -98,9 +98,11 @@ extension Engine {
                 snapshot.displays.count == store.monitors.count,
                 snapshot.focusedSpace == activeSpaceID,
                 snapshot.displays.compactMapValues(\.uuid) == spaceUUIDOfDisplay,
+                // A display suspended for an unknown topology has the same membership as one
+                // on a full screen Space; only the cause tells a settled observation apart.
                 store.monitors.allSatisfy({ monitor in
                     guard let display = snapshot.displays[monitor.id] else { return false }
-                    return display.isUserSpace != suspendedDisplays.contains(monitor.id)
+                    return suspendedDisplays.cause(of: monitor.id) == (display.isUserSpace ? nil : .nonUserSpace)
                 }),
                 !store.monitors.contains(where: { monitor in
                     guard let space = spaces[monitor.id], !suspendedDisplays.contains(monitor.id) else {

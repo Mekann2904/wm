@@ -6,6 +6,13 @@ import WmCore
 /// however fast two follow each other: a scan is an observation, not a clock tick.
 public final class WindowCatalog {
     public private(set) var records: [WindowId: WindowRecord] = [:]
+    private let recordsLock = NSLock()
+
+    func record(for id: WindowId) -> WindowRecord? {
+        recordsLock.lock()
+        defer { recordsLock.unlock() }
+        return records[id]
+    }
 
     package private(set) var floatingOwners: [WindowId: Set<String>] = [:]
 
@@ -38,6 +45,7 @@ public final class WindowCatalog {
 
     package private(set) var windowServerIDs: Set<WindowId>?
     private(set) var recycledIDs: Set<WindowId> = []
+    private(set) var removedIDs: Set<WindowId> = []
     private(set) var lastScanFailed = false
     private(set) var verdictStreak = 0
     private(set) var lastScanVerdict = PresencePolicy.Verdict(allowsRemoval: true, streak: 0)
@@ -106,6 +114,7 @@ public final class WindowCatalog {
         windowServerIDs = scan.listed.map { $0.union(scan.seen) }
         lastScanFailed = scan.listed == nil
         recycledIDs = []
+        removedIDs = []
         if scan.listed != nil {
             for (id, listedOwner) in scan.ownerPIDs where scan.knownAtScanStart.contains(id) {
                 guard listedOwner > 0, let record = records[id], record.pid > 0,
@@ -119,10 +128,12 @@ public final class WindowCatalog {
         // that a window the listing reports off-screen (minimized, or on a Space that is not
         // shown) is stored off-screen and is left for the Space that shows it to adopt.
         if scan.listed != nil {
+            recordsLock.lock()
             for record in scan.discovered
             where scan.seen.contains(record.windowID) && records[record.windowID] == nil {
                 records[record.windowID] = record
             }
+            recordsLock.unlock()
         }
         var restoredAny = false
         var minimizedAny = false
@@ -144,11 +155,12 @@ public final class WindowCatalog {
             Trace.log("window minimized id=\(id) owner=\(record.ownerName)")
         }
         let missing = scan.knownAtScanStart.subtracting(scan.seen)
+        let sessionBlind = !missing.isEmpty && platform.sessionIsBlind
         lastScanReportedChange = !scan.frameUpdates.isEmpty
             || !scan.discovered.isEmpty
             || restoredAny || minimizedAny
             || !recycledIDs.isEmpty
-            || (scan.listed != nil && !missing.isEmpty && !platform.sessionIsBlind)
+            || (scan.listed != nil && !missing.isEmpty && !sessionBlind)
         guard scan.listed != nil else {
             lastScanVerdict = PresencePolicy.Verdict(
                 allowsRemoval: false, streak: verdictStreak)
@@ -157,7 +169,7 @@ public final class WindowCatalog {
         let verdict = PresencePolicy.verdict(
             missing: missing.count,
             total: scan.knownAtScanStart.count,
-            sessionUnavailable: platform.sessionIsBlind,
+            sessionUnavailable: sessionBlind,
             streak: verdictStreak
         )
         verdictStreak = verdict.streak
@@ -165,17 +177,24 @@ public final class WindowCatalog {
         guard verdict.allowsRemoval else { return }
         for id in missing {
             guard platform.windowServerInfo(id, caller: #function) == nil else { continue }
+            recordsLock.lock()
             records[id] = nil
+            recordsLock.unlock()
+            removedIDs.insert(id)
         }
     }
 
     public func register(_ record: WindowRecord) {
+        recordsLock.lock()
+        defer { recordsLock.unlock() }
         guard records[record.windowID] == nil else { return }
         records[record.windowID] = record
     }
 
     public func forget(_ id: WindowId) {
+        recordsLock.lock()
         records[id] = nil
+        recordsLock.unlock()
     }
 
     func isRecycled(_ id: WindowId) -> Bool {

@@ -162,6 +162,7 @@ package final class InputController: InputExtensionClaiming {
         }
         tap = port
         guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, port, 0) else {
+            CFMachPortInvalidate(port)
             self.tap = nil
             return false
         }
@@ -208,6 +209,10 @@ package final class InputController: InputExtensionClaiming {
         pointerTimer = timer
         RunLoop.main.add(timer, forMode: .common)
         return timer
+    }
+
+    deinit {
+        stop()
     }
 
     public func stop() {

@@ -193,6 +193,7 @@ public struct SelfTest {
         test.reclaimShowsTheSurvivorsOwnWorkspace()
         test.emptyGraftDoesNotReturnOnReconnect()
         test.stateWriterSkipsIdenticalSnapshots()
+        test.stateWriterWritesTheLatestStateAcrossAnInFlightSave()
         test.reclaimReturnsPinnedPlacements()
         test.retiredWorkspacesRemainUsableOnSurvivor()
         test.restartPreservesInactiveDisplayContexts()

@@ -273,6 +273,43 @@ extension SelfTest {
               "a real change persists immediately")
     }
 
+    /// A state written, another on its way to the file, the first asked for again: the file ends
+    /// at the first, the engine's latest. (The dedupe read the last completed write while a
+    /// different one was in flight, and skipped the latest.)
+    mutating func stateWriterWritesTheLatestStateAcrossAnInFlightSave() {
+        let inFlight = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        let thirdSaveLanded = DispatchSemaphore(value: 0)
+        let lock = NSLock()
+        var saved: [StatePersistence.Snapshot] = []
+        let writer = StateWriter { snapshot in
+            if snapshot.focusedWindowID == 2 {
+                inFlight.signal()
+                release.wait()
+            }
+            lock.lock()
+            saved.append(snapshot)
+            let count = saved.count
+            lock.unlock()
+            if count == 3 { thirdSaveLanded.signal() }
+            return true
+        }
+        let first = StatePersistence.Snapshot(focusedWindowID: 1)
+        let second = StatePersistence.Snapshot(focusedWindowID: 2)
+        writer.flushNow(first)
+        writer.enqueue(second)
+        let started = inFlight.wait(timeout: .now() + 2) == .success
+        writer.enqueue(first)
+        release.signal()
+        let landed = thirdSaveLanded.wait(timeout: .now() + 2) == .success
+        lock.lock()
+        let last = saved.last?.focusedWindowID
+        lock.unlock()
+        check(started, "the second state's save is in flight")
+        check(landed && last == 1,
+              "the state asked for again while another save is in flight is written (last saved: \(last ?? 0))")
+    }
+
     mutating func emptyGraftDoesNotReturnOnReconnect() {
         let a = MonitorInfo(id: 901, workArea: Box(x: 100_000, width: 1000, height: 800),
                             frame: Box(x: 100_000, width: 1000, height: 800),

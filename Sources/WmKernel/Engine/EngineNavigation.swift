@@ -184,14 +184,14 @@ extension Engine {
                 )
             )
         }
-        for (id, _) in outgoingWorkspace.floating.sorted(by: { $0.key < $1.key }) {
+        for (id, _) in outgoingWorkspace.floating.sorted(by: { $0.key < $1.key }) where outgoing[id] == nil {
             guard let record = catalog.records[id] else { continue }
             let from = lastApplied[id] ?? record.frame
             entries.append(
                 TransitionEntry(id: id, from: from, to: parkFrame(for: record, monitor: monitor))
             )
         }
-        for (id, saved) in incomingWorkspace.floating.sorted(by: { $0.key < $1.key }) {
+        for (id, saved) in incomingWorkspace.floating.sorted(by: { $0.key < $1.key }) where incoming[id] == nil {
             guard let record = catalog.records[id] else { continue }
             let frame = floatLanding(saved, of: incomingWorkspace, on: monitor)
             let parked = lastApplied[id] ?? record.frame
@@ -201,7 +201,7 @@ extension Engine {
         askOverlay { $0.workspaceChanged(monitorID: monitorID) }
         if !entries.isEmpty {
             var realIncoming = incoming
-            for (id, saved) in incomingWorkspace.floating {
+            for (id, saved) in incomingWorkspace.floating where realIncoming[id] == nil {
                 realIncoming[id] = floatLanding(saved, of: incomingWorkspace, on: monitor)
             }
             let writeRealFrames = { [weak self] in
@@ -272,7 +272,7 @@ extension Engine {
         askOverlay { $0.workspaceChanged(monitorID: monitorID) }
         var targets = incoming
         var snap = Set(incoming.keys)
-        for (id, saved) in floating.incoming where catalog.records[id] != nil {
+        for (id, saved) in floating.incoming where targets[id] == nil && catalog.records[id] != nil {
             targets[id] = floatLanding(saved, of: workspace, on: monitor)
             snap.insert(id)
         }

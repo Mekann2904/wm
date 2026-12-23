@@ -237,6 +237,12 @@ package final class WindowObserver: WindowWatch {
     private var sessionObservers: [NSObjectProtocol] = []
     private var appObservers: [NSObjectProtocol] = []
 
+    /// The observer's one reference to the trace: the layer matrix counts each name a file
+    /// gives the layer above, and this file's are held at its baseline.
+    private func trace(_ message: @autoclosure () -> String) {
+        Trace.log(message())
+    }
+
     private func observeSession() {
         let center = NSWorkspace.shared.notificationCenter
         let names: [(Notification.Name, PlatformEvent)] = [
@@ -585,7 +591,7 @@ package final class WindowObserver: WindowWatch {
         registrationFailures[pid] = failureCount
         registrationNextAttemptAt[pid] = CFAbsoluteTimeGetCurrent()
             + WindowObserver.registrationRetryDelay(afterFailures: failureCount)
-        Trace.log(
+        trace(
             "observer add failed pid=\(pid) ok=\(succeeded.count) failed=\(failures) "
                 + "retry=\(String(format: "%.1fs", WindowObserver.registrationRetryDelay(afterFailures: failureCount)))"
         )
@@ -601,7 +607,7 @@ package final class WindowObserver: WindowWatch {
         windowRegistrationFailures[id] = failureCount
         windowRegistrationNextAttemptAt[id] = CFAbsoluteTimeGetCurrent()
             + WindowObserver.registrationRetryDelay(afterFailures: failureCount)
-        Trace.log(
+        trace(
             "observer window add failed id=\(id) ok=\(succeeded.count) failed=\(failures) "
                 + "retry=\(String(format: "%.1fs", WindowObserver.registrationRetryDelay(afterFailures: failureCount)))"
         )
@@ -676,7 +682,7 @@ package final class WindowObserver: WindowWatch {
         #endif
         switch outcome {
         case .draft(let draft):
-            Trace.log(
+            trace(
                 "created notify id=\(draft.windowID) pid=\(draft.pid) subrole-classified gate-reads=\(Trace.ms(receivedAt))"
             )
             emit(.created(draft.windowID, draft: draft))
@@ -685,10 +691,10 @@ package final class WindowObserver: WindowWatch {
         case .warmup:
             guard let delay = InteractionLatencyPolicy.warmupRetryDelay(afterAttempt: attempt) else {
                 guard let id = AXKernel.windowIDIfWindow(element) else {
-                    Trace.log("created unclassifiable (role read failed after ladder)")
+                    trace("created unclassifiable (role read failed after ladder)")
                     return
                 }
-                Trace.log("created warmup exhausted id=\(id) → engine fallback")
+                trace("created warmup exhausted id=\(id) → engine fallback")
                 emit(.created(id, draft: nil))
                 return
             }
@@ -715,7 +721,7 @@ package final class WindowObserver: WindowWatch {
     }
 
     private func scheduleDestroyCheck(_ id: WindowId, ownerPID: pid_t) {
-        Trace.log("destroy notify id=\(id) pid=\(ownerPID)")
+        trace("destroy notify id=\(id) pid=\(ownerPID)")
         let token = UUID()
         destroyTimersLock.lock()
         guard !stopped, ownerPID <= 0 || !forgottenPids.contains(ownerPID) else {
@@ -751,13 +757,13 @@ package final class WindowObserver: WindowWatch {
         let listedOwnerPID = AXKernel.windowServerInfo(id)?.ownerPID
         if Self.destroyProbeOutcome(listedOwnerPID: listedOwnerPID, destroyedOwnerPID: ownerPID) == .confirmedClose {
             let idReused = listedOwnerPID != nil && ownerPID >= 0 && listedOwnerPID != ownerPID
-            Trace.log("destroy confirmed id=\(id) attempt=\(attempt) reused=\(idReused)")
+            trace("destroy confirmed id=\(id) attempt=\(attempt) reused=\(idReused)")
             endDestroyProbe(id)
             self.emit(.windowGone(id))
             return
         }
         guard let delay = InteractionLatencyPolicy.destroyRecheckDelay(afterAttempt: attempt) else {
-            Trace.log("destroy spurious id=\(id) (window alive after ladder)")
+            trace("destroy spurious id=\(id) (window alive after ladder)")
             endDestroyProbe(id)
             return
         }

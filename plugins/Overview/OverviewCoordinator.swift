@@ -313,13 +313,18 @@ final class OverviewCoordinator: OverviewPresenting {
         }
     }
 
-    /// How many times every panel was asked to redraw (a suite reads it).
+    /// How many times a redraw was asked: of the presented panel, or of every panel when none is
+    /// presented (a suite reads it).
     private(set) var redrawCount = 0
 
     func redrawAll() {
         redrawCount += 1
-        for panel in panels.values {
+        if let id = openMonitorID, let panel = panels[id] {
             panel.contentView?.needsDisplay = true
+        } else {
+            for panel in panels.values {
+                panel.contentView?.needsDisplay = true
+            }
         }
     }
 
@@ -408,7 +413,13 @@ final class OverviewCoordinator: OverviewPresenting {
 
         presentationTimeout?.cancel()
         presentationTimeout = nil
-        for panel in panels.values {
+        let presentedPanels: [OverlayPanel]
+        if let id = openMonitorID, let panel = panels[id] {
+            presentedPanels = [panel]
+        } else {
+            presentedPanels = Array(panels.values)
+        }
+        for panel in presentedPanels {
             panel.contentView?.needsDisplay = true
             panel.contentView?.displayIfNeeded()
         }
@@ -416,7 +427,7 @@ final class OverviewCoordinator: OverviewPresenting {
         // at the next CoreAnimation commit, so the commit is forced first: the first frame of the
         // fade holds the cards, not the backing's earlier content.
         CATransaction.flush()
-        for panel in panels.values {
+        for panel in presentedPanels {
             panel.alphaValue = 1
             panel.ignoresMouseEvents = false
         }

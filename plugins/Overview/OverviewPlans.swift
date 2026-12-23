@@ -78,10 +78,17 @@ extension OverviewCoordinator {
     func captureFrameArrived(id: WindowId) {
         guard isOpen else { return }
         var marked = false
-        for (monitorID, panel) in panels {
-            for rect in overviewDirtyRects(for: id, on: monitorID) {
+        if let presentedID = openMonitorID, let panel = panels[presentedID] {
+            for rect in overviewDirtyRects(for: id, on: presentedID) {
                 panel.contentView?.setNeedsDisplay(rect)
                 marked = true
+            }
+        } else {
+            for (monitorID, panel) in panels {
+                for rect in overviewDirtyRects(for: id, on: monitorID) {
+                    panel.contentView?.setNeedsDisplay(rect)
+                    marked = true
+                }
             }
         }
         if !marked { redrawAll() }
@@ -132,6 +139,10 @@ extension OverviewCoordinator {
     }
 
     func prefetchDesktopBackgrounds() {
+        if let presentedID = openMonitorID, let screen = panels[presentedID]?.screen {
+            _ = desktopImage(for: screen)
+            return
+        }
         for screen in NSScreen.screens {
             _ = desktopImage(for: screen)
         }
@@ -283,17 +294,19 @@ extension OverviewCoordinator {
         return nil
     }
 
-    func frameInOverview(id: WindowId) -> Box? {
+    func overviewPlacement(for id: WindowId) -> (frame: Box, scale: Double)? {
         guard let mapping = contentMapping(for: id) else { return nil }
-        return OverviewModel.mapContentBox(mapping.card, mapping.height, mapping.contentWidth, mapping.logical)
+        let frame = OverviewModel.mapContentBox(mapping.card, mapping.height, mapping.contentWidth, mapping.logical)
+        let scale = mapping.logical.width > 0 && frame.width > 0 ? frame.width / mapping.logical.width : 1
+        return (frame, scale)
+    }
+
+    func frameInOverview(id: WindowId) -> Box? {
+        overviewPlacement(for: id)?.frame
     }
 
     func overviewScale(for id: WindowId) -> Double {
-        // One mapping: frameInOverview would look it up a second time. (Dec 18)
-        guard let mapping = contentMapping(for: id), mapping.logical.width > 0 else { return 1 }
-        let frame = OverviewModel.mapContentBox(mapping.card, mapping.height, mapping.contentWidth, mapping.logical)
-        guard frame.width > 0 else { return 1 }
-        return frame.width / mapping.logical.width
+        overviewPlacement(for: id)?.scale ?? 1
     }
 
     struct ContentMapping {

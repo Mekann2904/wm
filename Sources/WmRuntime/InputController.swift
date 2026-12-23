@@ -351,7 +351,7 @@ package final class InputController: InputExtensionClaiming {
                 return false
             }
             if eisu.consume { return false }
-            optionWatch.chordUsed()
+            noteOptionChordActivity()
             guard let request = keyMap.request(keyCode: keyCode, modifiers: ChordModifiers(flags: event.flags)) else {
                 return true
             }
@@ -366,10 +366,10 @@ package final class InputController: InputExtensionClaiming {
             keyHandler?(request)
             return false
         case .scrollWheel:
-            optionWatch.chordUsed()
+            noteOptionChordActivity()
             return true
         case .leftMouseDown, .rightMouseDown:
-            optionWatch.chordUsed()
+            noteOptionChordActivity()
             noteClick(at: Point(x: event.location.x, y: event.location.y))
             return true
         case .leftMouseDragged:
@@ -486,10 +486,18 @@ package final class InputController: InputExtensionClaiming {
         inputExtension?.releaseFocusHold()
     }
 
+    private func noteOptionChordActivity() {
+        optionWatch.chordUsed()
+        if !optionWatch.isPressed {
+            optionTapTimer?.invalidate()
+            optionTapTimer = nil
+        }
+    }
+
     private func handleOptionTap(event: CGEvent) {
         let keyCode = UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode))
         guard keyCode == 58 || keyCode == 61 else {
-            optionWatch.chordUsed()
+            noteOptionChordActivity()
             return
         }
         let relevant: CGEventFlags = [.maskCommand, .maskAlternate, .maskControl, .maskShift]

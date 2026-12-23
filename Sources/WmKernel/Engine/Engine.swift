@@ -979,9 +979,12 @@ package final class Engine {
     /// window server sixty times a second.
     private(set) var pointerLocationSeen: Point?
 
-    package func notePointerEvent(_ point: Point) {
+    /// A pointer event the input controller saw: where it put the pointer, and whether a drag
+    /// carried it there, which the change interpreter is told as it was when told apart.
+    package func notePointerEvent(_ point: Point, dragged: Bool = false) {
         pointerLocationSeen = point
         noteDecoration(.changed)
+        if dragged { changes.pointerDragged() }
     }
 
     package func pointerLocation() -> Point? {

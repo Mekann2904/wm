@@ -379,8 +379,7 @@ package final class InputController: InputExtensionClaiming {
             return true
         case .leftMouseDragged:
             let dragged = event.location
-            engine?.notePointerEvent(Point(x: dragged.x, y: dragged.y))
-            engine?.changes.pointerDragged()
+            engine?.notePointerEvent(Point(x: dragged.x, y: dragged.y), dragged: true)
             return true
         case .mouseMoved:
             let location = event.location

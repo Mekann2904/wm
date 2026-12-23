@@ -90,9 +90,33 @@ extension Engine {
         }
         let spaces = snapshot.displays.mapValues(\.id)
         guard spaces != spaceOfDisplay else {
+            let hadPending = pendingSpaceSnapshot != nil || spaceChangeConfirmTimer != nil
             spaceChangeConfirmTimer?.invalidate()
             spaceChangeConfirmTimer = nil
             pendingSpaceSnapshot = nil
+            if !hadPending,
+                snapshot.displays.count == store.monitors.count,
+                snapshot.focusedSpace == activeSpaceID,
+                snapshot.displays.compactMapValues(\.uuid) == spaceUUIDOfDisplay,
+                store.monitors.allSatisfy({ monitor in
+                    guard let display = snapshot.displays[monitor.id] else { return false }
+                    return display.isUserSpace != suspendedDisplays.contains(monitor.id)
+                }),
+                !store.monitors.contains(where: { monitor in
+                    guard let space = spaces[monitor.id], !suspendedDisplays.contains(monitor.id) else {
+                        return false
+                    }
+                    return spaceContexts[SpaceContextKey(monitor: monitor.id, space: space, uuid: monitor.uuid)] != nil
+                }),
+                !store.monitors.contains(where: { monitor in
+                    store.workspaces(for: monitor.id).contains { $0.graftedFrom != nil }
+                }),
+                !spaceContexts.values.contains(where: { box in
+                    box.workspaces.workspaces.contains { $0.graftedFrom != nil }
+                })
+            {
+                return
+            }
             commitSpaceSnapshot(snapshot)
             return
         }

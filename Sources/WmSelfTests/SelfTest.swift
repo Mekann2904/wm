@@ -248,6 +248,7 @@ public struct SelfTest {
         test.deliverySilentVerifyProbeRules()
         test.deliverySecondSilentVerifyProbeRules()
         test.deliveryVerifyWaitsForAnAnimatingFrame()
+        test.deliveryMismatchOnAHiddenWindowEndsUnjudged()
         test.deliverySupersededGiveUpReportsNoFailure()
         test.removalPlanning()
         test.movePlanning()

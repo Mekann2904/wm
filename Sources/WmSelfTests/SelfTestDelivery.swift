@@ -504,6 +504,67 @@ extension SelfTest {
         )
     }
 
+    /// A window the display cannot show, minimized here before its read-back, reports a frame
+    /// that neither confirms nor refuses the target. The verification ends unjudged: no
+    /// constraint, and no probe re-armed every 50 ms for as long as the window stays hidden.
+    mutating func deliveryMismatchOnAHiddenWindowEndsUnjudged() {
+        do {
+            let monitor = Self.isolatedDisplay(931, x: 128_000)
+            var config = Config()
+            config.animationDurationMs = 0
+            let laneClock = ManualLaneClock()
+            let engine = Self.engineFixture(monitors: [monitor], config: config, laneClock: laneClock.clock)
+            engine.activeSpaceID = 7
+            engine.spaceOfDisplay = [monitor.id: 7]
+            let pid: pid_t = 997_500
+            let id: WindowId = 997_501
+            let record = Self.isolatedRecord(id, on: monitor, space: 7, pid: pid)
+            record.offScreen = false
+            engine.catalog.register(record)
+            engine.store.activeWorkspace(for: monitor.id)!.state = WorkspaceState(
+                columns: [[id]], focused: id
+            )
+            engine.focusedWindowID = id
+            let target = engine.resolveTargetBoxes(monitor: monitor, workspaceIndex: 0)[id]!
+            record.frame = Box(
+                x: target.x - 24, y: target.y + 16,
+                width: target.width - 12, height: target.height - 8
+            )
+
+            let writeLock = NSLock()
+            var probes = 0
+            SelfTest.scriptedWriter(of: engine).write = { _, record, _ in record.windowID == id }
+            defer {
+                SelfTest.scriptedWriter(of: engine).write = { _, _, _ in false }
+                SelfTest.scriptedWriter(of: engine).frames = { _ in [:] }
+                engine.applier.forget(pid: pid)
+                ApplicationLane.retire(pid: pid)
+            }
+            SelfTest.scriptedWriter(of: engine).frames = { requested in
+                guard requested.contains(id) else { return [:] }
+                writeLock.lock()
+                probes += 1
+                writeLock.unlock()
+                return [id: Box(x: target.x + 300, y: target.y, width: target.width, height: target.height)]
+            }
+
+            engine.relayout(monitor: monitor, animated: false)
+            Self.drain(pids: [pid])
+            record.offScreen = true
+            Self.settle(laneClock, pids: [pid])
+
+            writeLock.lock()
+            let probeCount = probes
+            writeLock.unlock()
+            let accepted = engine.applier.acceptedConstraints()[id]
+            let verifying = engine.applier.unsettledWrites().verifying.contains(id)
+            check(
+                probeCount == 2 && accepted == nil && !verifying,
+                "a mismatch on a minimized window ends the verification unjudged (probes \(probeCount), accepted \(accepted != nil), verifying \(verifying))"
+            )
+        }
+    }
+
     mutating func deliverySupersededGiveUpReportsNoFailure() {
         let monitor = Self.isolatedDisplay(917, x: 116_000)
         let laneClock = ManualLaneClock()

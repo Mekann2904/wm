@@ -124,6 +124,14 @@ extension Engine: KernelInbox {
             launchProbes[pid] = nil
             focusController.forget(pid: pid)
             applier.forget(pid: pid)
+            let terminated = catalog.records.values.filter { $0.pid == pid }.map(\.windowID)
+            for id in terminated {
+                let wasHibernated = hibernatedWindowIDs.contains(id)
+                if wasHibernated {
+                    forgetWindow(id)
+                    if focusedWindowID == id { focusedWindowID = nil }
+                }
+            }
         case .willSleep, .willPowerOff:
             persistState()
         case .didWake, .screensDidWake, .sessionDidBecomeActive:
@@ -302,7 +310,7 @@ extension Engine: KernelInbox {
             return
         }
         let forceSize = Engine.mismatchRewriteForcesSize(target: target, observed: observed)
-        if changes.isDragging(id) {
+        if changes.isDragging(id) || changes.isResizing(id) || frameWriteSuppressed(record) {
             applier.deferVerification(id)
             return
         }

@@ -6,7 +6,7 @@ Sources/WmDarwin/DarwinWindowWriter.swift	L1	18
 Sources/WmDarwin/WallpaperCache.swift	L1	4
 Sources/WmDarwin/WindowClassification.swift	L1	4
 Sources/WmDarwin/WindowElements.swift	L1	6
-Sources/WmDarwin/WindowObserver.swift	L1	20
+Sources/WmDarwin/WindowObserver.swift	L1	10
 Sources/WmKernel/Engine/EngineEvents.swift	L3	6
 Sources/WmKernel/Engine/EngineFocus.swift	L3	1
 Sources/WmKernel/Engine/EngineFocus.swift	L4	1

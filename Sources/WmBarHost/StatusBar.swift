@@ -482,7 +482,7 @@ package final class BarPanelView: NSView {
             unplace(centerItem)
         }
         centerItem = item
-        item?.onExtentChanged = { [weak self] in self?.layoutCenterItem() }
+        item?.onExtentChanged = { [weak self] in self?.performLayout() }
         performLayout()
     }
 
@@ -551,7 +551,8 @@ package final class BarPanelView: NSView {
             if let frame {
                 item.frame = frame
                 if !item.isPlaced {
-                    addSubview(item, positioned: .below, relativeTo: centerItem)
+                    let anchor = (centerItem?.isPlaced == true) ? centerItem : nil
+                    addSubview(item, positioned: .below, relativeTo: anchor)
                     item.shown()
                 }
             } else {

@@ -118,6 +118,55 @@ extension SelfTest {
         check(StatePersistence.rejection(of: floatedTwice) != nil && !boot().restore(from: floatedTwice),
               "a file that floats one window twice is refused, not read into a dictionary of its frames")
 
+        let groupedState = WorkspaceState(
+            columns: [[10, 20, 30], [40]],
+            focused: 10,
+            pageGroups: [
+                PageGroup(id: 1, firstColumn: 0, columnShares: [0.5, 0.5], rowShares: [[0.2, 0.5, 0.3], [1.0]]),
+            ],
+            nextGroupId: 2
+        )
+        let groupedSnapshot = StatePersistence.Snapshot(
+            savedAt: 1,
+            monitors: [StatePersistence.MonitorSnapshot(
+                monitorID: 1,
+                activeWorkspaceID: 1,
+                workspaces: [StatePersistence.WorkspaceSnapshot(id: 1, state: groupedState)]
+            )],
+            lastApplied: [],
+            focusedWindowID: 10
+        )
+        let filteredMulti = StatePersistence.liveFiltered(groupedSnapshot, liveIds: [10, 30, 40])
+        let multiGroup = filteredMulti.monitors[0].workspaces[0].state.pageGroups.first
+        check(
+            multiGroup?.rowShares.count == 2
+                && multiGroup?.rowShares[0].count == 2
+                && abs((multiGroup?.rowShares[0][0] ?? 0) - 0.2) < 0.001
+                && abs((multiGroup?.rowShares[0][1] ?? 0) - 0.8) < 0.001,
+            "liveFiltered hands a gone stacked window's share to its neighbour, as a removal does at run time"
+        )
+        let singleColState = WorkspaceState(
+            columns: [[10, 20]],
+            focused: 10,
+            pageGroups: [PageGroup(id: 1, firstColumn: 0, columnShares: [1.0], rowShares: [[0.4, 0.6]])],
+            nextGroupId: 2
+        )
+        let singleColSnapshot = StatePersistence.Snapshot(
+            savedAt: 1,
+            monitors: [StatePersistence.MonitorSnapshot(
+                monitorID: 1,
+                activeWorkspaceID: 1,
+                workspaces: [StatePersistence.WorkspaceSnapshot(id: 1, state: singleColState)]
+            )],
+            lastApplied: [],
+            focusedWindowID: 10
+        )
+        let filteredSingle = StatePersistence.liveFiltered(singleColSnapshot, liveIds: [10])
+        check(
+            filteredSingle.monitors[0].workspaces[0].state.pageGroups.isEmpty,
+            "liveFiltered drops a page group that shrinks below two live members"
+        )
+
         var pinnedTwice = saved
         pinnedTwice.monitors[0].workspaces[0].floating = []
         pinnedTwice.monitors[0].pinned = [placement, placement]

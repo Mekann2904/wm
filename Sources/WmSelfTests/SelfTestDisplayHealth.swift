@@ -495,33 +495,50 @@ extension SelfTest {
         engine.stateWriter = StateWriter { _ in true }
         let resident = Self.isolatedRecord(997_861, on: monitor, space: 7)
         resident.offScreen = false
-        let ids: Set<WindowId> = [resident.windowID]
+        let neighbor = Self.isolatedRecord(997_862, on: monitor, space: 7)
+        neighbor.offScreen = false
+        let ids: Set<WindowId> = [resident.windowID, neighbor.windowID]
         var updates: [WindowId: Box] = [resident.windowID: resident.frame]
         engine.catalog.register(resident)
+        engine.catalog.register(neighbor)
         SelfTest.scriptedPlatform(of: engine).readScan = { known, _ in
             .init(knownAtScanStart: known, seen: ids, frameUpdates: updates,
                   discovered: [], observedAt: CFAbsoluteTimeGetCurrent(), offScreen: [], listed: ids)
         }
         let workspace = engine.store.activeWorkspace(for: monitor.id)!
-        workspace.state = WorkspaceState(columns: [[resident.windowID]], focused: resident.windowID)
+        workspace.state = WorkspaceState(columns: [[resident.windowID], [neighbor.windowID]], focused: resident.windowID)
         engine.focusedWindowID = resident.windowID
         engine.fullReconcile()
         engine.applier.cancelPending(windowIDs: ids)
-        guard let target = engine.lastApplied[resident.windowID] else {
+        guard let target = engine.lastApplied[resident.windowID], let other = engine.lastApplied[neighbor.windowID] else {
             check(false, "the first reconcile publishes the resident's target")
             return
         }
-        updates = [resident.windowID: target]
+        updates = [resident.windowID: target, neighbor.windowID: other]
+        neighbor.frame = other
         resident.frame = target
         engine.fullReconcile()
         engine.applier.cancelPending(windowIDs: ids)
         updates = [:]
-        var nudged = target
-        nudged.x += 40
-        resident.frame = nudged
+        let pins = StaticLayoutPins()
+        pins.fillsArea = true
+        engine.pins.add(pins)
+        pins.pin = LayoutPin(window: resident.windowID, solitary: false, releasedByPan: false)
+        let maximized = engine.tilingArea(for: monitor)
+        check(maximized != target, "the maximized frame differs from the tile")
+        engine.applier.forget(window: resident.windowID)
+        engine.fullReconcile()
+        check(engine.lastApplied[resident.windowID] == maximized,
+              "a quiet scan repairs a missed maximize")
+        engine.applier.forget(window: resident.windowID)
+        resident.frame = maximized
+        engine.lastApplied[resident.windowID] = maximized
+        pins.pin = nil
         engine.fullReconcile()
         check(engine.lastApplied[resident.windowID] == target,
-              "a quiet scan with satisfied attention skips the drift pass")
+              "a quiet scan restores a window stuck at its maximized frame")
+        engine.applier.forget(window: resident.windowID)
+        engine.lastApplied[resident.windowID] = nil
         engine.applier.onWriteResults?([], [resident])
         engine.fullReconcile()
         engine.applier.cancelPending(windowIDs: ids)
@@ -602,6 +619,27 @@ extension SelfTest {
                 )
             ) == (ticks: 5, runsScan: false),
             "a quiet engine past the first rung skips the next scan tick")
+
+        pins.pin = LayoutPin(window: resident.windowID, solitary: false, releasedByPan: false)
+        workspace.state.columns = [[resident.windowID]]
+        engine.fullReconcile()
+        check(workspace.state.columns.flatMap { $0 }.filter { $0 == neighbor.windowID }.count == 1
+              && engine.lastApplied[resident.windowID] == maximized,
+              "a quiet scan recovers an unassigned neighbor without releasing maximize")
+        engine.applier.cancelPending(windowIDs: ids)
+
+        let parkedWS = engine.store.ensureWorkspace(id: 2, for: monitor.id)!
+        parkedWS.state = WorkspaceState(columns: [[neighbor.windowID]], focused: neighbor.windowID)
+        workspace.state.columns = [[resident.windowID]]
+        pins.pin = nil
+        neighbor.frame = other
+        engine.applier.forget(window: neighbor.windowID)
+        engine.applyFrame(neighbor.windowID, other, on: monitor.id)
+        Self.pumpRunLoop(until: { !engine.applier.hasPendingWork })
+        engine.fullReconcile()
+        check(engine.parker.isParked(engine.lastApplied[neighbor.windowID] ?? Box(), monitors: engine.store.monitors),
+              "inactive parking is not suppressed by a stale non-parked lastWritten frame")
+        engine.applier.cancelPending(windowIDs: ids)
         engine.focusController.cancelPendingFocus()
     }
 

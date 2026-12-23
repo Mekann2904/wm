@@ -1040,7 +1040,7 @@ package final class FrameApplier {
 
     /// `now` is the engine's clock: the lane stamps a write with the system's time, and a suite
     /// moves the engine's clock past the 150 ms instead of waiting it out.
-    func classifyOwnWriteInFlight(_ id: WindowId, observed: Box, now: CFAbsoluteTime) -> Bool {
+    func classifyOwnWriteInFlight(_ id: WindowId, observed: Box? = nil, now: CFAbsoluteTime) -> Bool {
         cacheLock.lock()
         defer { cacheLock.unlock() }
         return Self.ownWriteInFlight(
@@ -1056,12 +1056,12 @@ package final class FrameApplier {
         pending: Bool,
         lastWritten: Box?,
         writtenAt: CFAbsoluteTime?,
-        observed: Box,
+        observed: Box?,
         now: CFAbsoluteTime
     ) -> Bool {
         if pending { return true }
         guard let lastWritten else { return false }
-        if boxesEqual(lastWritten, observed) { return true }
+        if let observed, boxesEqual(lastWritten, observed) { return true }
         if let writtenAt, now - writtenAt < 0.15 { return true }
         return false
     }

@@ -707,6 +707,13 @@ extension SelfTest {
             ),
             "an app-restored half-width frame becomes healable after the landing grace"
         )
+        check(
+            !FrameApplier.ownWriteInFlight(
+                pending: false, lastWritten: fullWidth, writtenAt: 10,
+                observed: nil, now: 10.2
+            ),
+            "a completed maximize write cannot suppress a later layout repair"
+        )
     }
 
     mutating func frameApplierFlushContract() {

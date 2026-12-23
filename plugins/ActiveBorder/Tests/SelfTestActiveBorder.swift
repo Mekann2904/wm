@@ -82,6 +82,20 @@ private func pauseRules(_ test: inout SelfTest) {
     ticker.stop()
     test.check(!ticker.isPaused, "stop clears a pause")
     _ = fired
+
+    let hiddenDecorations = FixtureDecorations()
+    hiddenDecorations.snapshotValue = WindowDecorationSnapshot(monitors: [], focusedWindowID: nil, layoutGeneration: 1)
+    hiddenDecorations.factsValue = WindowDecorationFacts(isManaged: false)
+    var zeroConfig = Config()
+    zeroConfig.border.size = 0
+    let hiddenController = ActiveBorderController(
+        observations: hiddenDecorations, config: zeroConfig, settings: fixtureSettings())
+    hiddenController.start()
+    defer { hiddenController.stop() }
+    for _ in 0..<605 {
+        hiddenController.tick()
+    }
+    test.check(hiddenController.pauses > 0, "a hidden or disabled border pauses its ticker instead of spinning forever")
 }
 
 /// A tick asks for the display the ticker keeps time with only when the ring's panel was placed:

@@ -29,7 +29,7 @@ package final class WindowDecorationObserver: WindowDecorationObservation {
     /// the daemon that touches the window server waits behind it meanwhile,
     /// the glide's own commits included.
     package func windowFrame(_ id: WindowId) -> Box? {
-        guard let record = engine.catalog.records[id] else { return nil }
+        guard let record = engine.catalog.record(for: id) else { return nil }
         return platform.reportedFrame(of: record)
     }
 

@@ -162,6 +162,7 @@ package final class InputController: InputExtensionClaiming {
         }
         tap = port
         guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, port, 0) else {
+            CFMachPortInvalidate(port)
             self.tap = nil
             return false
         }
@@ -208,6 +209,10 @@ package final class InputController: InputExtensionClaiming {
         pointerTimer = timer
         RunLoop.main.add(timer, forMode: .common)
         return timer
+    }
+
+    deinit {
+        stop()
     }
 
     public func stop() {
@@ -351,7 +356,7 @@ package final class InputController: InputExtensionClaiming {
                 return false
             }
             if eisu.consume { return false }
-            optionWatch.chordUsed()
+            noteOptionChordActivity()
             guard let request = keyMap.request(keyCode: keyCode, modifiers: ChordModifiers(flags: event.flags)) else {
                 return true
             }
@@ -366,16 +371,15 @@ package final class InputController: InputExtensionClaiming {
             keyHandler?(request)
             return false
         case .scrollWheel:
-            optionWatch.chordUsed()
+            noteOptionChordActivity()
             return true
         case .leftMouseDown, .rightMouseDown:
-            optionWatch.chordUsed()
+            noteOptionChordActivity()
             noteClick(at: Point(x: event.location.x, y: event.location.y))
             return true
         case .leftMouseDragged:
             let dragged = event.location
-            engine?.notePointerEvent(Point(x: dragged.x, y: dragged.y))
-            engine?.changes.pointerDragged()
+            engine?.notePointerEvent(Point(x: dragged.x, y: dragged.y), dragged: true)
             return true
         case .mouseMoved:
             let location = event.location
@@ -486,10 +490,18 @@ package final class InputController: InputExtensionClaiming {
         inputExtension?.releaseFocusHold()
     }
 
+    private func noteOptionChordActivity() {
+        optionWatch.chordUsed()
+        if !optionWatch.isPressed {
+            optionTapTimer?.invalidate()
+            optionTapTimer = nil
+        }
+    }
+
     private func handleOptionTap(event: CGEvent) {
         let keyCode = UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode))
         guard keyCode == 58 || keyCode == 61 else {
-            optionWatch.chordUsed()
+            noteOptionChordActivity()
             return
         }
         let relevant: CGEventFlags = [.maskCommand, .maskAlternate, .maskControl, .maskShift]

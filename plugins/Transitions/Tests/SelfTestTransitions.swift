@@ -137,6 +137,16 @@ func animatorTickRules(_ test: inout SelfTest) {
         applied.frames.allSatisfy { abs($0.1.x - 0) > 0.001 || abs($0.1.x - 100) < 0.001 },
         "applied frames stay on the easing path"
     )
+    let sizeOnly = fixtureEntry(
+        8,
+        from: Box(x: 0, y: 0, width: 500, height: 800),
+        to: Box(x: 0, y: 0, width: 250, height: 800)
+    )
+    test.check(
+        sizeOnly.travel == 250
+            && !Animator.Spring.settled(progress: 0, velocity: 0, travel: sizeOnly.travel),
+        "a size-only resize has non-zero spring travel so column 0 glides instead of snapping"
+    )
     test.check(
         Animator.tickAllowed(now: 10.0, lastTickAt: nil),
         "the first fire writes"

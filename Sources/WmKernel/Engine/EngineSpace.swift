@@ -90,9 +90,35 @@ extension Engine {
         }
         let spaces = snapshot.displays.mapValues(\.id)
         guard spaces != spaceOfDisplay else {
+            let hadPending = pendingSpaceSnapshot != nil || spaceChangeConfirmTimer != nil
             spaceChangeConfirmTimer?.invalidate()
             spaceChangeConfirmTimer = nil
             pendingSpaceSnapshot = nil
+            if !hadPending,
+                snapshot.displays.count == store.monitors.count,
+                snapshot.focusedSpace == activeSpaceID,
+                snapshot.displays.compactMapValues(\.uuid) == spaceUUIDOfDisplay,
+                // A display suspended for an unknown topology has the same membership as one
+                // on a full screen Space; only the cause tells a settled observation apart.
+                store.monitors.allSatisfy({ monitor in
+                    guard let display = snapshot.displays[monitor.id] else { return false }
+                    return suspendedDisplays.cause(of: monitor.id) == (display.isUserSpace ? nil : .nonUserSpace)
+                }),
+                !store.monitors.contains(where: { monitor in
+                    guard let space = spaces[monitor.id], !suspendedDisplays.contains(monitor.id) else {
+                        return false
+                    }
+                    return spaceContexts[SpaceContextKey(monitor: monitor.id, space: space, uuid: monitor.uuid)] != nil
+                }),
+                !store.monitors.contains(where: { monitor in
+                    store.workspaces(for: monitor.id).contains { $0.graftedFrom != nil }
+                }),
+                !spaceContexts.values.contains(where: { box in
+                    box.workspaces.workspaces.contains { $0.graftedFrom != nil }
+                })
+            {
+                return
+            }
             commitSpaceSnapshot(snapshot)
             return
         }
@@ -393,6 +419,12 @@ extension Engine {
         guard let reclaimed = liveGrafts(originIdentity: monitor.displayIdentity)
             ?? archivedGrafts(originIdentity: monitor.displayIdentity)
         else { return false }
+        if reclaimed.workspaces.isEmpty {
+            for holder in reclaimed.holders where holder != monitor.id {
+                if let survivor = store.monitor(with: holder) { relayout(monitor: survivor, animated: false) }
+            }
+            return false
+        }
         for id in graftMembers(reclaimed.workspaces) {
             catalog.records[id]?.spaceID = space
         }
@@ -459,6 +491,7 @@ extension Engine {
 
     private func archivedGrafts(originIdentity: String) -> ReclaimedGrafts? {
         var reclaimed: [Workspace] = []
+        var usedIDs = Set<Int>()
         var preferred: Workspace?
         var holderFrame: Box?
         var pins: [WindowId: Box] = [:]
@@ -478,7 +511,19 @@ extension Engine {
                     workspace.graftedOriginID = nil
                     continue
                 }
-                if let origin = workspace.graftedOriginID { workspace.id = origin }
+                if let origin = workspace.graftedOriginID {
+                    if usedIDs.insert(origin).inserted {
+                        workspace.id = origin
+                    } else {
+                        let next = max(usedIDs.max() ?? 0, origin) + 1
+                        usedIDs.insert(next)
+                        workspace.id = next
+                    }
+                } else if !usedIDs.insert(workspace.id).inserted {
+                    let next = (usedIDs.max() ?? 0) + 1
+                    usedIDs.insert(next)
+                    workspace.id = next
+                }
                 workspace.graftedFrom = nil
                 workspace.graftedOriginID = nil
                 taken.append(workspace)
@@ -560,23 +605,61 @@ extension Engine {
         func translated(_ frame: Box) -> Box {
             Box(x: frame.x + dx, y: frame.y + dy, width: frame.width, height: frame.height)
         }
-        var assigned = Set(store.workspaces(for: monitor.id).flatMap {
-            $0.state.columns.flatMap { $0 } + Array($0.floating.keys)
+        var assigned = Set(store.monitors.flatMap { mon in
+            store.workspaces(for: mon.id).flatMap {
+                $0.state.columns.flatMap { $0 } + Array($0.floating.keys)
+            }
         })
+        assigned.formUnion(pinnedPlacements.keys)
+        assigned.formUnion(region.regionWindows)
         let activeIndex = box.workspaces.activeIndex
         let archivedActive = box.workspaces.workspaces.indices.contains(activeIndex)
             ? box.workspaces.workspaces[activeIndex] : nil
+        var promotedToTiled = Set<WindowId>()
         if let current = store.activeWorkspace(for: monitor.id), let archivedActive {
-            for column in archivedActive.state.columns {
-                let kept = column.filter { catalog.records[$0] != nil && !assigned.contains($0) }
-                guard !kept.isEmpty else { continue }
-                current.state.columns.append(kept)
-                assigned.formUnion(kept)
-            }
-            for (id, frame) in archivedActive.floating
-            where catalog.records[id] != nil && !assigned.contains(id) {
-                current.floating[id] = translated(frame)
-                assigned.insert(id)
+            if current.grid.isOn {
+                for column in archivedActive.state.columns {
+                    let kept = column.filter { catalog.records[$0] != nil && !assigned.contains($0) }
+                    guard !kept.isEmpty else { continue }
+                    current.state.columns.append(kept)
+                    assigned.formUnion(kept)
+                }
+                for (id, frame) in archivedActive.floating.sorted(by: { $0.key < $1.key })
+                where catalog.records[id] != nil && !assigned.contains(id) {
+                    let record = catalog.records[id]!
+                    let isGridOffFloat = box.floatingDispositions[id] == .gridOffFloating
+                        || record.tilingMode == .gridOffFloating
+                    if isGridOffFloat && record.classification == .tiled {
+                        record.tilingMode = .tiled
+                        current.state.columns.append([id])
+                        promotedToTiled.insert(id)
+                    } else {
+                        current.floating[id] = translated(frame)
+                    }
+                    assigned.insert(id)
+                }
+            } else {
+                var keptGrid: WorkspaceState?
+                if case .off(let existing) = current.grid { keptGrid = existing }
+                for column in archivedActive.state.columns {
+                    let kept = column.filter { catalog.records[$0] != nil && !assigned.contains($0) }
+                    guard !kept.isEmpty else { continue }
+                    for id in kept {
+                        if let record = catalog.records[id] {
+                            record.tilingMode = .gridOffFloating
+                            current.floating[id] = record.frame
+                            deferred.floatingRestores[id] = .gridOffFloating
+                        }
+                    }
+                    keptGrid?.columns.append(kept)
+                    assigned.formUnion(kept)
+                }
+                if let keptGrid { current.grid = .off(kept: keptGrid) }
+                for (id, frame) in archivedActive.floating
+                where catalog.records[id] != nil && !assigned.contains(id) {
+                    current.floating[id] = translated(frame)
+                    assigned.insert(id)
+                }
             }
             if current.state.focused == nil {
                 current.state.focused = current.state.columns.first?.first ?? current.floating.keys.min()
@@ -616,12 +699,12 @@ extension Engine {
             store.appendWorkspaces(incoming, for: monitor.id)
         }
         for (id, placement) in box.pinnedPlacements
-        where catalog.records[id] != nil && pinnedPlacements[id] == nil {
+        where catalog.records[id] != nil && pinnedPlacements[id] == nil && !assigned.contains(id) {
             pinnedPlacements[id] = PinnedPlacement(monitor: monitor.id, frame: translated(placement.frame))
             assigned.insert(id)
         }
         for (id, disposition) in box.floatingDispositions {
-            guard let record = catalog.records[id] else { continue }
+            guard !promotedToTiled.contains(id), let record = catalog.records[id] else { continue }
             if let mode = disposition.tilingMode { record.tilingMode = mode }
             if disposition != .naturallyFloating { deferred.floatingRestores[id] = disposition }
         }

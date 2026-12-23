@@ -317,6 +317,7 @@ public final class WorkspaceStore {
         var survivorActive: Workspace?
         var holderFrame: Box?
         var holders: [MonitorId] = []
+        var usedIDs = Set<Int>()
         for monitor in monitors {
             let list = workspaces(for: monitor.id)
             let isGrafted = list.filter { $0.graftedFrom == originIdentity }
@@ -332,7 +333,21 @@ public final class WorkspaceStore {
                     workspace.graftedOriginID = nil
                     continue
                 }
-                if let origin = workspace.graftedOriginID { workspace.id = origin }
+                if let origin = workspace.graftedOriginID {
+                    if usedIDs.insert(origin).inserted {
+                        workspace.id = origin
+                    } else {
+                        let next = max(usedIDs.max() ?? 0, origin) + 1
+                        usedIDs.insert(next)
+                        workspace.id = next
+                    }
+                } else {
+                    if !usedIDs.insert(workspace.id).inserted {
+                        let next = (usedIDs.max() ?? 0) + 1
+                        usedIDs.insert(next)
+                        workspace.id = next
+                    }
+                }
                 workspace.graftedFrom = nil
                 workspace.graftedOriginID = nil
                 extracted.append(workspace)
@@ -347,7 +362,7 @@ public final class WorkspaceStore {
                 nextWorkspaceID[monitor.id] = max(nextWorkspaceID[monitor.id] ?? 0, remaining.map(\.id).max() ?? 0)
             }
         }
-        guard !extracted.isEmpty else { return nil }
+        guard !extracted.isEmpty || !holders.isEmpty else { return nil }
         extracted.sort { $0.id < $1.id }
         return GraftExtraction(
             workspaces: extracted, survivorActive: survivorActive, holderFrame: holderFrame, holders: holders

@@ -97,7 +97,7 @@ package final class DarwinPictures: PicturePort {
         private var latestImage: CGImage?
         private var latestIsStream = false
         private var latestIsSeed = false
-        private var pixels: ThumbnailPixels?
+        private var pixelBuffers: [ThumbnailPixels] = []
         private var frames = 0
         private var firstFrameAt: CFAbsoluteTime?
 
@@ -139,16 +139,30 @@ package final class DarwinPictures: PicturePort {
             return (pixelWidth, pixelHeight)
         }
 
-        /// Copies a frame into the card's pixels, or scales it when it came in another size, and
-        /// hands out the image over them. A stream is configured at the card's size, so the
+        /// Acquires a pixel buffer that no live `CGImage` shows: CoreAnimation keeps a handed-out
+        /// image after the draw returns, so a buffer still shown is never written over. An idle
+        /// one is reused, so steady-state streaming allocates nothing.
+        private func acquireWritablePixels() -> ThumbnailPixels? {
+            pixelBuffers.removeAll { $0.width != pixelWidth || $0.height != pixelHeight }
+            for index in pixelBuffers.indices {
+                if isKnownUniquelyReferenced(&pixelBuffers[index]) {
+                    return pixelBuffers[index]
+                }
+            }
+            guard let fresh = ThumbnailPixels(width: pixelWidth, height: pixelHeight) else { return nil }
+            // A buffer dropped here lives as long as the image showing it; only the pool is capped.
+            if pixelBuffers.count >= 4 { pixelBuffers.removeFirst() }
+            pixelBuffers.append(fresh)
+            return fresh
+        }
+
+        /// Copies a frame into a writable pixel buffer, or scales it when it came in another size,
+        /// and hands out the image over it. A stream is configured at the card's size, so the
         /// copy is the common case.
         package func store(_ frame: CVPixelBuffer) {
             lock.lock()
             defer { lock.unlock() }
-            if pixels?.width != pixelWidth || pixels?.height != pixelHeight {
-                pixels = ThumbnailPixels(width: pixelWidth, height: pixelHeight)
-            }
-            guard let pixels else { return }
+            guard let pixels = acquireWritablePixels() else { return }
             CVPixelBufferLockBaseAddress(frame, .readOnly)
             defer { CVPixelBufferUnlockBaseAddress(frame, .readOnly) }
             guard let base = CVPixelBufferGetBaseAddress(frame) else { return }
@@ -349,6 +363,13 @@ package final class DarwinPictures: PicturePort {
     private var enumeratedSlots: [WindowId: PictureSize] = [:]
     private var enumeratedNatives: [WindowId: PictureSize] = [:]
     private var enumerationSatisfied = false
+    /// When an unsatisfied enumeration may run again, and how long its last failure waits. A
+    /// wanted window ScreenCaptureKit does not know, or refuses to stream, fails the same way at
+    /// once, and `refresh` runs on every relayout while the overview presents: without a pause
+    /// the enumeration, which asks replayd for every window, would run back to back for as long
+    /// as the overview shows that window.
+    private var enumerationRetryAt: CFAbsoluteTime = 0
+    private var enumerationRetryDelay: CFTimeInterval = 0
 
     package static let maximumStreamDimension = 4096
 
@@ -397,8 +418,23 @@ package final class DarwinPictures: PicturePort {
     /// Enumerating asks replayd for every window on the system and decodes each one; it is only
     /// worth that when something an enumeration could change has changed since the last one.
     private var needsEnumeration: Bool {
-        !enumerationSatisfied || wanted != enumeratedWanted
-            || slotSizes != enumeratedSlots || nativeSizes != enumeratedNatives
+        if wanted != enumeratedWanted || slotSizes != enumeratedSlots || nativeSizes != enumeratedNatives {
+            return true
+        }
+        return !enumerationSatisfied && CFAbsoluteTimeGetCurrent() >= enumerationRetryAt
+    }
+
+    /// Marks the enumeration unsatisfied and holds the next one back twice as long as the last
+    /// one waited, from a tenth of a second to two: a window that fails every time is asked at a
+    /// pace, one that failed once is asked again soon. The retry is scheduled here because
+    /// nothing else asks while the demand stands still.
+    private func deferEnumeration() {
+        enumerationSatisfied = false
+        enumerationRetryDelay = min(max(enumerationRetryDelay, 0.05) * 2, 2)
+        enumerationRetryAt = CFAbsoluteTimeGetCurrent() + enumerationRetryDelay
+        DispatchQueue.main.asyncAfter(deadline: .now() + enumerationRetryDelay) { [weak self] in
+            self?.refresh()
+        }
     }
 
     /// The interval as a time to the microsecond. The config takes any count of milliseconds
@@ -509,11 +545,13 @@ package final class DarwinPictures: PicturePort {
         seedFromSnapshots(seeds)
         requestFirstImages()
         enumerationSatisfied = false
+        enumerationRetryDelay = 0
         refresh()
     }
 
     private func close() {
         isOpen = false
+        imageQueue.cancelAllOperations()
         stopAllStreams()
     }
 
@@ -580,12 +618,16 @@ package final class DarwinPictures: PicturePort {
                 )
             }
             guard requestedImages.insert(id).inserted else { continue }
-            imageQueue.addOperation { [weak self] in
-                let image = self?.windowImage(for: id, width: size.width, height: size.height)
+            let op = BlockOperation()
+            op.addExecutionBlock { [weak self, weak op] in
+                guard let op, !op.isCancelled, let self else { return }
+                let image = self.windowImage(for: id, width: size.width, height: size.height)
+                guard !op.isCancelled else { return }
                 DispatchQueue.main.async {
-                    self?.firstImageLanded(id, image: image, open: open, generation: generation)
+                    self.firstImageLanded(id, image: image, open: open, generation: generation)
                 }
             }
+            imageQueue.addOperation(op)
         }
     }
 
@@ -847,6 +889,11 @@ package final class DarwinPictures: PicturePort {
         }
         guard generation == openGeneration else { return }
         enumerationSatisfied = wanted.isSubset(of: windows.map { WindowId($0.windowID) })
+        if enumerationSatisfied {
+            enumerationRetryDelay = 0
+        } else {
+            deferEnumeration()
+        }
         syncStreams(with: windows, interval: interval)
     }
 
@@ -980,6 +1027,7 @@ package final class DarwinPictures: PicturePort {
             do {
                 try stream.addStreamOutput(box, type: .screen, sampleHandlerQueue: queue)
             } catch {
+                deferEnumeration()
                 FileHandle.standardError.write(
                     Data("[wm] stream output failed for \(id): \(error)\n".utf8)
                 )
@@ -1014,6 +1062,7 @@ package final class DarwinPictures: PicturePort {
                         capture.stream = nil
                         capture.streamLifetime = nil
                         self.outputs.removeValue(forKey: id)
+                        self.deferEnumeration()
                     }
                 }
             }

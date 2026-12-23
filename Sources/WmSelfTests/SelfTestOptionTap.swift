@@ -266,5 +266,16 @@ extension SelfTest {
             "a chord used while Option is held resets the sequence: the Option press at 0.20 s that became "
                 + "a chord drops the tap before it, and the tap at 0.40 s counts 1"
         )
+
+        var intervening = OptionTapWatch()
+        intervening.optionPressed(at: 0)
+        _ = intervening.optionReleased(at: 0.1, awaitThird: false)
+        intervening.chordUsed()
+        intervening.optionPressed(at: 0.2)
+        let afterIntervening = intervening.optionReleased(at: 0.25, awaitThird: false)
+        check(
+            afterIntervening == .wait(window) && intervening.timerFired(at: 0.6) == .fire(1),
+            "a key press or click between two Option taps resets the tap count instead of firing a double tap"
+        )
     }
 }

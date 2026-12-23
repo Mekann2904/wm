@@ -53,13 +53,26 @@ package final class DarwinPlatform: PlatformPort {
             let owner = entries.first?.ownerName
                 ?? AXKernel.stringValue(appElement, kAXTitleAttribute as String)
                 ?? "pid \(pid)"
+            let scanAttributes: CFArray = [
+                kAXRoleAttribute as CFString,
+                kAXSubroleAttribute as CFString,
+                kAXTitleAttribute as CFString,
+                kAXFullScreenAttribute as CFString,
+            ] as CFArray
             var resolved = Set<WindowId>()
             for element in axWindows {
                 guard let id = AXKernel.windowID(element), ids.contains(id) else { continue }
                 resolved.insert(id)
                 AXKernel.applyMessagingTimeout(element, seconds: InteractionLatencyPolicy.axMessagingTimeoutSeconds)
-                let role = AXKernel.stringValue(element, kAXRoleAttribute as String) ?? ""
-                let subrole = AXKernel.stringValue(element, kAXSubroleAttribute as String) ?? ""
+                var rawValues: CFArray?
+                let values: [AnyObject]? =
+                    AXUIElementCopyMultipleAttributeValues(element, scanAttributes, [], &rawValues) == .success
+                    ? (rawValues as? [AnyObject])
+                    : nil
+                let role = (values.flatMap { $0.count > 0 ? $0[0] as? String : nil }) ?? ""
+                let subrole = (values.flatMap { $0.count > 1 ? $0[1] as? String : nil }) ?? ""
+                let title = (values.flatMap { $0.count > 2 ? $0[2] as? String : nil }) ?? ""
+                let isNativeFullscreen = (values.flatMap { $0.count > 3 ? $0[3] as? Bool : nil }) == true
                 let bounds = boundsFallback[id]
                 guard !WindowClassification.isNonWindowRole(role) else {
                     remember(id, pid: pid, now: observedAt, cause: .nonWindowRole(role))
@@ -86,10 +99,10 @@ package final class DarwinPlatform: PlatformPort {
                     windowID: id,
                     pid: pid,
                     ownerName: owner,
-                    title: AXKernel.stringValue(element, kAXTitleAttribute as String) ?? "",
+                    title: title,
                     classification: classification,
                     frame: bounds ?? Box(),
-                    isNativeFullscreen: AXKernel.boolValue(element, kAXFullScreenAttribute as String) == true,
+                    isNativeFullscreen: isNativeFullscreen,
                     isFixedSize: classification == .tiled && WindowClassification.isFixedSize(element)
                 )
                 scan.discovered.append(record)

@@ -582,8 +582,16 @@ extension SelfTest {
         check(pixel(first, x: 1, y: 1) == [200, 200, 200, 255], "the image shows the frame's pixels")
         card.store(Self.pixelFrame(width: 4, height: 2, fill: 40, rowAlignment: 64))
         check(
-            pixel(first, x: 3, y: 0) == [40, 40, 40, 255],
-            "the card keeps one buffer: the next frame fills it, rows wider than its pixels included"
+            pixel(first, x: 1, y: 1) == [200, 200, 200, 255],
+            "a retained image keeps its pixels while a newer frame lands"
+        )
+        guard let second = card.image() else {
+            check(false, "the next frame produces a fresh image")
+            return
+        }
+        check(
+            pixel(second, x: 3, y: 0) == [40, 40, 40, 255],
+            "the next frame fills its buffer, rows wider than its pixels included"
         )
         check(card.withImage { $0.width } == 4, "a draw under the card's lock sees the image")
         card.store(Self.pixelFrame(width: 8, height: 4, fill: 90))

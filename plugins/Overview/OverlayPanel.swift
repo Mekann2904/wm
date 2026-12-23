@@ -121,6 +121,7 @@ final class OverlayView: NSView {
 
         let progress = CGFloat(coordinator.progress)
         let centeredIndex = coordinator.centeredCardIndex(for: monitorID, in: plan.workspaces)
+        let activePreview = coordinator.activePreviewID(for: monitorID)
 
         for (index, workspace) in plan.workspaces.enumerated() {
             guard currentPlan.workspaceCards.indices.contains(index) else { continue }
@@ -129,7 +130,14 @@ final class OverlayView: NSView {
                 continue
             }
 
-            drawWindows(workspace: workspace, index: index, card: card, plan: plan, context: context)
+            drawWindows(
+                workspace: workspace,
+                index: index,
+                card: card,
+                plan: plan,
+                activePreviewID: activePreview,
+                context: context
+            )
         }
 
         for slice in coordinator.sidebarSlices(for: monitorID) {
@@ -160,13 +168,14 @@ final class OverlayView: NSView {
         }
 
         if let selection = coordinator.selection, dragWindowID == nil,
-            let frame = coordinator.frameInOverview(id: selection)
+            let placement = coordinator.overviewPlacement(for: selection)
         {
+            let frame = placement.frame
             BorderDrawing.drawBorder(
                 coordinator.config.border,
                 active: true,
                 radius: coordinator.source.cornerRadius(for: selection),
-                scale: coordinator.overviewScale(for: selection),
+                scale: placement.scale,
                 in: context,
                 rect: CGRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height)
             )
@@ -174,7 +183,8 @@ final class OverlayView: NSView {
         if let dragWindowID, let dragPoint = dragGesture.currentPoint,
             coordinator.placementPreview == nil
         {
-            let size = coordinator.frameInOverview(id: dragWindowID) ?? Box(width: 120, height: 80)
+            let placement = coordinator.overviewPlacement(for: dragWindowID)
+            let size = placement?.frame ?? Box(width: 120, height: 80)
             let ghostRect = CGRect(
                 x: dragPoint.x - size.width / 2,
                 y: dragPoint.y - size.height / 2,
@@ -203,7 +213,7 @@ final class OverlayView: NSView {
                 coordinator.config.border,
                 active: true,
                 radius: coordinator.source.cornerRadius(for: dragWindowID),
-                scale: coordinator.overviewScale(for: dragWindowID),
+                scale: placement?.scale ?? 1,
                 in: context,
                 rect: ghostRect
             )
@@ -272,6 +282,8 @@ final class OverlayView: NSView {
         guard let plan = coordinator.plan(for: slice.monitor.id),
             let current = coordinator.currentPlan(for: slice.monitor.id)
         else { return }
+        // One read a slice: it asks for the pointer, and every window box wanted it.
+        let activePreviewID = coordinator.activePreviewID(for: slice.monitor.id)
         for (index, card) in current.workspaceCards.enumerated() {
             guard plan.workspaces.indices.contains(index) else { continue }
             let miniCard = OverviewModel.sidebarRectFromLocal(card, slice: slice)
@@ -280,6 +292,7 @@ final class OverlayView: NSView {
                 index: index,
                 card: miniCard,
                 plan: plan,
+                activePreviewID: activePreviewID,
                 context: context
             )
         }
@@ -302,6 +315,7 @@ final class OverlayView: NSView {
         index: Int,
         card: Box,
         plan: OverviewCoordinator.MonitorPlan,
+        activePreviewID active: WindowId?,
         context: CGContext
     ) {
         guard let coordinator else { return }
@@ -309,8 +323,6 @@ final class OverlayView: NSView {
         let plannedContentWidth = { (geometry: Geometry) -> Double in
             max(geometry.contentWidth, coordinator.source.tilingArea(for: plan.monitor).width)
         }
-        // Read once per workspace card: it asks for the pointer, and every window box wanted it.
-        let active = coordinator.activePreviewID(for: plan.monitor.id)
 
         func drawBox(_ logical: Box, id: WindowId, contentWidth: Double) {
             let mapped = OverviewModel.mapContentBox(card, height, contentWidth, logical)
@@ -489,6 +501,7 @@ final class OverlayView: NSView {
         coordinator.clearPlacementPreview()
 
         guard let dragged else { return }
+        needsDisplay = true
         guard shouldDrop else {
             Trace.log("overview click-select id=\(dragged)")
             coordinator.select(dragged)

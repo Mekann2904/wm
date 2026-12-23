@@ -124,6 +124,14 @@ extension Engine: KernelInbox {
             launchProbes[pid] = nil
             focusController.forget(pid: pid)
             applier.forget(pid: pid)
+            let terminated = catalog.records.values.filter { $0.pid == pid }.map(\.windowID)
+            for id in terminated {
+                let wasHibernated = hibernatedWindowIDs.contains(id)
+                if wasHibernated {
+                    forgetWindow(id)
+                    if focusedWindowID == id { focusedWindowID = nil }
+                }
+            }
         case .willSleep, .willPowerOff:
             persistState()
         case .didWake, .screensDidWake, .sessionDidBecomeActive:
@@ -297,15 +305,20 @@ extension Engine: KernelInbox {
             applier.accept(id, infeasible: target, shown: observed)
             return
         }
-        if record.isNativeFullscreen {
+        if changes.isDragging(id) || changes.isResizing(id) {
             applier.deferVerification(id)
+            return
+        }
+        if frameWriteSuppressed(record), !parker.isParked(record.frame, monitors: store.monitors) {
+            // Minimized, on a hidden Space, in its own full screen or held back from publication,
+            // the window shows no frame of its own: the target is neither confirmed nor
+            // refused. A deferred probe would repeat the mismatch every 50 ms for as long as it
+            // stays hidden, so the verification ends unjudged instead. A parked window did take
+            // its write (the platform may have clamped it), so its frame is still judged.
+            applier.cancelVerification(id)
             return
         }
         let forceSize = Engine.mismatchRewriteForcesSize(target: target, observed: observed)
-        if changes.isDragging(id) {
-            applier.deferVerification(id)
-            return
-        }
         guard applier.verificationExhausted(id) else {
             let young = clock() - record.createdAt < Engine.DragGate.minimumAge * 2
             Trace.log("verify \(young ? "young " : "")rewrite id=\(id) owner=\(record.ownerName)")

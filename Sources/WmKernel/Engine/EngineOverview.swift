@@ -52,6 +52,7 @@ extension Engine {
             let pinned = pinnedFrame(monitor: monitorID, workspaceIndex: storeIndex)
             var boxes = tiled
             if let pinned {
+                floating.removeValue(forKey: pinned.pin.window)
                 boxes[pinned.pin.window] = OverviewModel.contentBox(of: pinned.frame, in: area, viewport: workspace.state.viewport)
             }
             result.append(

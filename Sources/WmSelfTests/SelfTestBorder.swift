@@ -114,7 +114,25 @@ extension SelfTest {
             "hover: the solitary target is the only surface under the pointer"
         )
         solitary.pin = nil
+    }
 
+    /// A float moves with no layout change and no frame-evidence bump, so the hover memo, keyed
+    /// on both, must not hold its frame: the target follows the float to where it is now.
+    mutating func borderHoverFollowsAFloatThatMoved() {
+        let a = Self.isolatedDisplay(913, x: 0)
+        let engine = Self.isolatedEngine(config: Config(), monitors: [a])
+        engine.store.activeWorkspace(for: a.id)!.state.columns = [[10]]
+        engine.lastLayoutBoxes = [10: Box(x: 8, y: 8, width: 984, height: 784)]
+        let float = Self.isolatedRecord(993_401, on: a, space: 1)
+        float.frame = Box(x: 100, y: 100, width: 200, height: 150)
+        engine.catalog.register(float)
+        engine.store.activeWorkspace(for: a.id)!.floating[float.windowID] = float.frame
+
+        check(engine.ringHoverTarget(at: Point(x: 150, y: 150)) == float.windowID,
+              "hover: a pointer over a float resolves it")
+        float.frame = Box(x: 600, y: 500, width: 200, height: 150)
+        check(engine.ringHoverTarget(at: Point(x: 650, y: 550)) == float.windowID,
+              "hover: a float that moved with no layout change is found where it is now, not where the memo left it")
     }
 
     mutating func overviewSidebarRules() {

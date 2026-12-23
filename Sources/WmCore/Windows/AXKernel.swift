@@ -74,25 +74,27 @@ public enum AXKernel {
         return value as? [AXUIElement] ?? []
     }
 
+    private static let frameAttributes: CFArray = [
+        kAXPositionAttribute as CFString,
+        kAXSizeAttribute as CFString,
+    ] as CFArray
+
     public static func frame(of element: AXUIElement) -> Box? {
-        guard
-            let position = value(of: element, kAXPositionAttribute as String, AXValueType.cgPoint),
-            let size = value(of: element, kAXSizeAttribute as String, AXValueType.cgSize)
+        var rawValues: CFArray?
+        guard AXUIElementCopyMultipleAttributeValues(element, frameAttributes, [], &rawValues) == .success,
+            let list = rawValues as? [AnyObject],
+            list.count >= 2,
+            CFGetTypeID(list[0]) == AXValueGetTypeID(),
+            CFGetTypeID(list[1]) == AXValueGetTypeID()
         else { return nil }
+        let position = list[0] as! AXValue
+        let size = list[1] as! AXValue
         var point = CGPoint.zero
         var cgSize = CGSize.zero
         guard AXValueGetValue(position, .cgPoint, &point),
             AXValueGetValue(size, .cgSize, &cgSize)
         else { return nil }
         return Box(x: Double(point.x), y: Double(point.y), width: Double(cgSize.width), height: Double(cgSize.height))
-    }
-
-    private static func value(of element: AXUIElement, _ attribute: String, _ type: AXValueType) -> AXValue? {
-        var raw: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &raw) == .success,
-            let raw, CFGetTypeID(raw) == AXValueGetTypeID()
-        else { return nil }
-        return (raw as! AXValue)
     }
 
     /// The window an app reports as focused, by its identifier.

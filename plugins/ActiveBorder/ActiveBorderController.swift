@@ -231,12 +231,14 @@ final class ActiveBorderController {
         }
         guard config.border.size > 0 else {
             hide()
+            stableTicks = ActiveBorderController.nextStableTicks(current: stableTicks, fast: false)
             return
         }
         let target = resolvedTarget(snapshot: snapshot)
         let facts = observations.facts(for: target)
         if target != nil, facts.overlayRetreated {
             hide()
+            stableTicks = ActiveBorderController.nextStableTicks(current: stableTicks, fast: false)
             return
         }
         let targetChanged = target != lastObservedTarget
@@ -251,6 +253,7 @@ final class ActiveBorderController {
         )
         guard tracking else {
             hide()
+            stableTicks = ActiveBorderController.nextStableTicks(current: stableTicks, fast: false)
             return
         }
 

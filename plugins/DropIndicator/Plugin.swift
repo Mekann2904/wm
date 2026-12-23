@@ -33,9 +33,15 @@ final class DropIndicator {
         )
         let panel = self.panel ?? makePanel()
         self.panel = panel
-        panel.setFrame(appKitFrame, display: false)
-        if !panel.isVisible { panel.orderFrontRegardless() }
-        panel.contentView?.needsDisplay = true
+        let wasVisible = panel.isVisible
+        let sizeChanged = panel.frame.size != appKitFrame.size
+        if panel.frame != appKitFrame {
+            panel.setFrame(appKitFrame, display: false)
+        }
+        if !wasVisible { panel.orderFrontRegardless() }
+        if !wasVisible || sizeChanged {
+            panel.contentView?.needsDisplay = true
+        }
     }
 
     func hide() {

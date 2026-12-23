@@ -456,6 +456,11 @@ final class WallpaperPanelView: NSView {
 
     func setThumbnail(path: String, image: NSImage) {
         thumbnails[path] = image
+        guard let index = entries.firstIndex(where: { $0.path == path }) else { return }
+        let thumbnail = WallpaperPanelView.thumbnailRect(index: index, viewWidth: bounds.width)
+        guard thumbnail.maxY >= scrollOffset, thumbnail.minY <= scrollOffset + bounds.height else {
+            return
+        }
         needsDisplay = true
     }
 

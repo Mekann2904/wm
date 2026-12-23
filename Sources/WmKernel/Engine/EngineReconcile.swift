@@ -59,7 +59,11 @@ extension Engine {
         return max(0, (viewport / columnWidth).rounded() * columnWidth)
     }
 
-    private func removalsAllowed(known: Set<WindowId>, locations: WindowLocations) -> Bool {
+    private func removalsAllowed(
+        known: Set<WindowId>,
+        locations: WindowLocations,
+        sessionUnavailable: Bool
+    ) -> Bool {
         guard catalog.windowServerIDs != nil else { return false }
         let totalCount = locations.count
         guard totalCount > 0 else { return true }
@@ -68,7 +72,7 @@ extension Engine {
         let verdict = PresencePolicy.verdict(
             missing: missing,
             total: totalCount,
-            sessionUnavailable: missing > 0 && platform.sessionIsBlind,
+            sessionUnavailable: missing > 0 && sessionUnavailable,
             streak: catalog.lastScanVerdict.streak
         )
         return verdict.allowsRemoval
@@ -98,7 +102,7 @@ extension Engine {
             }
             guard box.overlaps(area) else { continue }
             if parker.isParked(box, monitors: store.monitors) {
-                if !applier.classifyOwnWriteInFlight(id, observed: record.frame, now: clock()),
+                if !applier.classifyOwnWriteInFlight(id, now: clock()),
                     !parker.matchesParkedTarget(
                         record.frame, target: box, monitors: store.monitors
                     )
@@ -108,15 +112,11 @@ extension Engine {
                 }
                 continue
             }
-            if applier.isConstrained(id, frame: box) {
-                continue
-            }
-            if applier.classifyOwnWriteInFlight(id, observed: record.frame, now: clock()) {
-                continue
-            }
             if abs(record.frame.x - box.x) > 1 || abs(record.frame.y - box.y) > 1
                 || abs(record.frame.width - box.width) > 1 || abs(record.frame.height - box.height) > 1
             {
+                guard !applier.isConstrained(id, frame: box),
+                    !applier.classifyOwnWriteInFlight(id, now: clock()) else { continue }
                 Trace.log("drift id=\(id) actual=(\(record.frame.x),\(record.frame.y)) target=(\(box.x),\(box.y))")
                 applier.invalidate(id)
                 drifted = true
@@ -335,13 +335,20 @@ extension Engine {
         let scanQuiet = !benchForceDrift
             && !catalog.lastScanReportedChange && !repairAttentionRequired
 
-        if removalsAllowed(known: known, locations: locations) {
+        if removalsAllowed(known: known, locations: locations, sessionUnavailable: sessionUnavailable) {
             var gone = Set<WindowId>()
             for (id, location) in locations
             where !suspendedDisplays.contains(location.monitor)
                 && (catalog.isRecycled(id) || (!known.contains(id) && platform.windowServerInfo(id, caller: #function) == nil)) {
                 gone.insert(id)
                 touchedMonitors.insert(location.monitor)
+            }
+            if !sessionUnavailable {
+                for id in hibernatedWindowIDs
+                where catalog.isRecycled(id) || catalog.removedIDs.contains(id)
+                {
+                    gone.insert(id)
+                }
             }
             gone.formUnion(
                 deferred.regionHolds.union(deferred.adoptions)
@@ -367,7 +374,8 @@ extension Engine {
             repairInactiveParking(on: monitor, sessionUnavailable: sessionUnavailable)
             let index = store.activeWorkspaceIndex(for: monitor.id)
             guard store.workspaces(for: monitor.id).indices.contains(index) else { continue }
-            if !scanQuiet || touchedMonitors.contains(monitor.id) {
+            let touched = touchedMonitors.contains(monitor.id)
+            if !scanQuiet || touched {
                 let present = store.workspaces(for: monitor.id)[index].state.columns.flatMap { $0 }
                 _ = Model.reconcile(
                     &store.workspaces(for: monitor.id)[index].state,
@@ -375,14 +383,10 @@ extension Engine {
                     policy: modelPolicy(on: monitor.id)
                 )
             }
-            if touchedMonitors.contains(monitor.id)
-                || (!scanQuiet && ({
-                    let found = hasVisibleDrift(monitor: monitor, workspaceIndex: index)
-                    driftDetected = driftDetected || found
-                    return found
-                })())
-            {
-                Trace.log("reconcile relayout monitor=\(monitor.id) touched=\(touchedMonitors.contains(monitor.id)) drift=\(driftDetected)")
+            let drift = !touched && hasVisibleDrift(monitor: monitor, workspaceIndex: index)
+            driftDetected = driftDetected || drift
+            if touched || drift {
+                Trace.log("reconcile relayout monitor=\(monitor.id) touched=\(touched) drift=\(drift)")
                 relayout(monitor: monitor, animated: false)
             }
         }

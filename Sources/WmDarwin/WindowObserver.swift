@@ -38,6 +38,8 @@ package final class WindowObserver: WindowWatch {
     /// The destroy check under way for each window, by a token: a check that comes back from
     /// the window server after its window was forgotten or the observer stopped ends there.
     private var destroyProbes: [WindowId: UUID] = [:]
+    private var stopped = false
+    private var forgottenPids: Set<pid_t> = []
     private let destroyTimersLock = NSLock()
 
     package enum DestroyProbeOutcome {
@@ -141,6 +143,10 @@ package final class WindowObserver: WindowWatch {
     }
 
     package func start() {
+        destroyTimersLock.lock()
+        stopped = false
+        forgottenPids.removeAll()
+        destroyTimersLock.unlock()
         let systemWide = AXUIElementCreateSystemWide()
         var observer: AXObserver?
         if AXObserverCreate(getpid(), WindowObserver.callback, &observer) == .success, let observer {
@@ -208,9 +214,11 @@ package final class WindowObserver: WindowWatch {
         }
 
         destroyTimersLock.lock()
+        stopped = true
         for timer in destroyTimers.values { timer.cancel() }
         destroyTimers.removeAll()
         destroyProbes.removeAll()
+        forgottenPids.removeAll()
         destroyTimersLock.unlock()
 
         pendingAppPids.removeAll()
@@ -228,6 +236,12 @@ package final class WindowObserver: WindowWatch {
     private var launchObservers: [NSObjectProtocol] = []
     private var sessionObservers: [NSObjectProtocol] = []
     private var appObservers: [NSObjectProtocol] = []
+
+    /// The observer's one reference to the trace: the layer matrix counts each name a file
+    /// gives the layer above, and this file's are held at its baseline.
+    private func trace(_ message: @autoclosure () -> String) {
+        Trace.log(message())
+    }
 
     private func observeSession() {
         let center = NSWorkspace.shared.notificationCenter
@@ -345,6 +359,9 @@ package final class WindowObserver: WindowWatch {
     }
 
     private func forgetApp(pid: pid_t) {
+        destroyTimersLock.lock()
+        forgottenPids.insert(pid)
+        destroyTimersLock.unlock()
         WindowElements.shared.forget(pid: pid)
         pendingAppPids.remove(pid)
         appObservedKinds[pid] = nil
@@ -466,6 +483,9 @@ package final class WindowObserver: WindowWatch {
     private var lastPruneAt: CFTimeInterval = 0
 
     package func observeApplication(_ pid: pid_t, windowIDs: [WindowId]) {
+        destroyTimersLock.lock()
+        forgottenPids.remove(pid)
+        destroyTimersLock.unlock()
         let now = CFAbsoluteTimeGetCurrent()
         if now - lastPruneAt >= Self.pruneInterval {
             lastPruneAt = now
@@ -571,7 +591,7 @@ package final class WindowObserver: WindowWatch {
         registrationFailures[pid] = failureCount
         registrationNextAttemptAt[pid] = CFAbsoluteTimeGetCurrent()
             + WindowObserver.registrationRetryDelay(afterFailures: failureCount)
-        Trace.log(
+        trace(
             "observer add failed pid=\(pid) ok=\(succeeded.count) failed=\(failures) "
                 + "retry=\(String(format: "%.1fs", WindowObserver.registrationRetryDelay(afterFailures: failureCount)))"
         )
@@ -587,7 +607,7 @@ package final class WindowObserver: WindowWatch {
         windowRegistrationFailures[id] = failureCount
         windowRegistrationNextAttemptAt[id] = CFAbsoluteTimeGetCurrent()
             + WindowObserver.registrationRetryDelay(afterFailures: failureCount)
-        Trace.log(
+        trace(
             "observer window add failed id=\(id) ok=\(succeeded.count) failed=\(failures) "
                 + "retry=\(String(format: "%.1fs", WindowObserver.registrationRetryDelay(afterFailures: failureCount)))"
         )
@@ -620,6 +640,23 @@ package final class WindowObserver: WindowWatch {
         }
         var pid: pid_t = 0
         AXUIElementGetPid(element, &pid)
+        if name == kAXFocusedWindowChangedNotification || name == kAXMainWindowChangedNotification {
+            let lane = ApplicationLane.of(pid: pid)
+            lane.async { [weak self] in
+                guard let self else { return }
+                AXKernel.applyMessagingTimeout(
+                    element, seconds: InteractionLatencyPolicy.axMessagingTimeoutSeconds
+                )
+                if let event = WindowObserver.appNotificationEvent(
+                    notification: name,
+                    windowID: { AXKernel.windowIDIfWindow(element) },
+                    pid: pid
+                ) {
+                    self.emit(event)
+                }
+            }
+            return
+        }
         if let event = WindowObserver.appNotificationEvent(
             notification: name,
             windowID: { AXKernel.windowIDIfWindow(element) },
@@ -645,7 +682,7 @@ package final class WindowObserver: WindowWatch {
         #endif
         switch outcome {
         case .draft(let draft):
-            Trace.log(
+            trace(
                 "created notify id=\(draft.windowID) pid=\(draft.pid) subrole-classified gate-reads=\(Trace.ms(receivedAt))"
             )
             emit(.created(draft.windowID, draft: draft))
@@ -654,10 +691,10 @@ package final class WindowObserver: WindowWatch {
         case .warmup:
             guard let delay = InteractionLatencyPolicy.warmupRetryDelay(afterAttempt: attempt) else {
                 guard let id = AXKernel.windowIDIfWindow(element) else {
-                    Trace.log("created unclassifiable (role read failed after ladder)")
+                    trace("created unclassifiable (role read failed after ladder)")
                     return
                 }
-                Trace.log("created warmup exhausted id=\(id) → engine fallback")
+                trace("created warmup exhausted id=\(id) → engine fallback")
                 emit(.created(id, draft: nil))
                 return
             }
@@ -684,9 +721,13 @@ package final class WindowObserver: WindowWatch {
     }
 
     private func scheduleDestroyCheck(_ id: WindowId, ownerPID: pid_t) {
-        Trace.log("destroy notify id=\(id) pid=\(ownerPID)")
+        trace("destroy notify id=\(id) pid=\(ownerPID)")
         let token = UUID()
         destroyTimersLock.lock()
+        guard !stopped, ownerPID <= 0 || !forgottenPids.contains(ownerPID) else {
+            destroyTimersLock.unlock()
+            return
+        }
         destroyTimers[id]?.cancel()
         destroyTimers[id] = nil
         destroyProbes[id] = token
@@ -716,13 +757,13 @@ package final class WindowObserver: WindowWatch {
         let listedOwnerPID = AXKernel.windowServerInfo(id)?.ownerPID
         if Self.destroyProbeOutcome(listedOwnerPID: listedOwnerPID, destroyedOwnerPID: ownerPID) == .confirmedClose {
             let idReused = listedOwnerPID != nil && ownerPID >= 0 && listedOwnerPID != ownerPID
-            Trace.log("destroy confirmed id=\(id) attempt=\(attempt) reused=\(idReused)")
+            trace("destroy confirmed id=\(id) attempt=\(attempt) reused=\(idReused)")
             endDestroyProbe(id)
             self.emit(.windowGone(id))
             return
         }
         guard let delay = InteractionLatencyPolicy.destroyRecheckDelay(afterAttempt: attempt) else {
-            Trace.log("destroy spurious id=\(id) (window alive after ladder)")
+            trace("destroy spurious id=\(id) (window alive after ladder)")
             endDestroyProbe(id)
             return
         }

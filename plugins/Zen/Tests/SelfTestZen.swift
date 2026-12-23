@@ -98,7 +98,10 @@ func zenCommandRules(_ test: inout SelfTest) {
                "toggle without zen starts it")
 
     host.setLayoutPinFill(.on, monitor: monitor.id, workspaceIndex: 0)
-    test.check(host.fills.map(\.action) == [.on], "a fill reaches the zen provider")
+    test.check(host.fills.map(\.action) == [.on] && host.relayouts.count == 4,
+               "a fill reaches the zen provider and relayouts the monitor")
+    host.setLayoutPinFill(.on, monitor: monitor.id, workspaceIndex: 0)
+    test.check(host.relayouts.count == 4, "a repeated identical fill relayouts nothing")
 
     let noID = feature.zen(["swap"])
     test.check(!noID.ok && noID.error == "zen swap: expected a window id (`status` lists them)", "swap without an id fails")
@@ -107,16 +110,16 @@ func zenCommandRules(_ test: inout SelfTest) {
                "swap of a window on a workspace without zen fails and changes nothing")
     test.check(feature.zen(["swap", "2"]).ok, "swap of a window of the zen workspace succeeds")
     test.check(host.layoutPin(monitor: monitor.id, workspaceIndex: 0)?.window == 2 && host.focusRequests == [2]
-               && host.fills.map(\.action) == [.on] && host.relayouts.count == 4,
+               && host.fills.map(\.action) == [.on, .on] && host.relayouts.count == 5,
                "swap makes the window the target, unfilled, focused and relayouted")
-    test.check(feature.zen(["swap", "2"]).ok && host.relayouts.count == 4, "swapping the target to itself relayouts nothing")
+    test.check(feature.zen(["swap", "2"]).ok && host.relayouts.count == 5, "swapping the target to itself relayouts nothing")
 
     // zen off ends the target wherever it is.
     host.focusedWindowID = 4
     test.check(feature.zen(["off"]).ok, "zen off from another workspace succeeds")
     test.check(host.layoutPin(monitor: monitor.id, workspaceIndex: 0) == nil && host.solitaryReleases.count == 1,
                "zen off with no target on the focused workspace ends it anywhere")
-    test.check(host.relayouts.count == 4, "the fake records the anywhere relayout on its own; the plugin relayouts nothing")
+    test.check(host.relayouts.count == 5, "the fake records the anywhere relayout on its own; the plugin relayouts nothing")
     let nowhere = feature.zen(["off"])
     test.check(!nowhere.ok && nowhere.error == "zen: no zen target is centered to end", "zen off with no target anywhere fails")
     host.focusedWindowID = nil

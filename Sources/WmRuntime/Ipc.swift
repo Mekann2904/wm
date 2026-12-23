@@ -65,6 +65,7 @@ extension Ipc {
     public final class Server {
         private let stateLock = NSLock()
         private var listeningFD: Int32 = -1
+        private var acceptSource: DispatchSourceRead?
         private var generation = 0
         private let queue = DispatchQueue(label: "wm.ipc")
         private let clientQueue = DispatchQueue(
@@ -76,6 +77,10 @@ extension Ipc {
 
         public init(handler: @escaping (Request, @escaping (Response) -> Void) -> Void) {
             self.handler = handler
+        }
+
+        deinit {
+            stop()
         }
 
         public func start() -> Bool {
@@ -99,31 +104,67 @@ extension Ipc {
                     bind(fd, sockaddrPointer, socklen_t(MemoryLayout<sockaddr_un>.size))
                 }
             }
-            guard bindResult == 0, listen(fd, 8) == 0 else {
+            let flags = fcntl(fd, F_GETFL, 0)
+            guard bindResult == 0, listen(fd, 8) == 0,
+                flags >= 0, fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0
+            else {
                 close(fd)
                 return false
             }
+
+            let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
             stateLock.lock()
+            let previousSource = acceptSource
             listeningFD = fd
+            acceptSource = source
             generation += 1
             let started = generation
             stateLock.unlock()
-            acceptLoop(fd: fd, generation: started)
+            previousSource?.cancel()
+
+            source.setEventHandler { [weak self] in
+                guard let self, self.isListening(fd, generation: started) else { return }
+                while self.isListening(fd, generation: started) {
+                    let client = accept(fd, nil, nil)
+                    if client >= 0 {
+                        let clientFlags = fcntl(client, F_GETFL, 0)
+                        if clientFlags >= 0, (clientFlags & O_NONBLOCK) != 0 {
+                            _ = fcntl(client, F_SETFL, clientFlags & ~O_NONBLOCK)
+                        }
+                        self.clientQueue.async { [weak self] in
+                            guard let self else { close(client); return }
+                            self.serve(client: client)
+                        }
+                    } else {
+                        let err = errno
+                        if err == EINTR { continue }
+                        if err != EAGAIN {
+                            // Out of descriptors, for now: a tight loop would only spin until one frees.
+                            source.suspend()
+                            self.queue.asyncAfter(deadline: .now() + 0.05) { source.resume() }
+                        }
+                        break
+                    }
+                }
+            }
+            source.setCancelHandler {
+                close(fd)
+            }
+            source.resume()
             return true
         }
 
-        /// The listening socket is shut down here, which ends the accept in flight, and closed
-        /// on the accept's own queue once it has: a start that follows before then listens on a
-        /// socket of its own, and the loop of the old one ends on its generation.
+        /// Cancels the non-blocking accept source so its cancel handler closes the listening fd
+        /// promptly on macOS without relying on `shutdown()` waking a blocked `accept()`.
         public func stop() {
             stateLock.lock()
-            let fd = listeningFD
+            let source = acceptSource
+            acceptSource = nil
             listeningFD = -1
             generation += 1
             stateLock.unlock()
-            guard fd >= 0 else { return }
-            shutdown(fd, SHUT_RDWR)
-            queue.async { close(fd) }
+            guard let source else { return }
+            source.cancel()
             unlink(Ipc.socketPath)
         }
 
@@ -131,25 +172,6 @@ extension Ipc {
             stateLock.lock()
             defer { stateLock.unlock() }
             return listeningFD == fd && generation == started
-        }
-
-        private func acceptLoop(fd: Int32, generation started: Int) {
-            queue.async { [weak self] in
-                guard let self, self.isListening(fd, generation: started) else { return }
-                let client = accept(fd, nil, nil)
-                if client >= 0 {
-                    self.clientQueue.async { [weak self] in
-                        guard let self else { close(client); return }
-                        self.serve(client: client)
-                    }
-                    self.acceptLoop(fd: fd, generation: started)
-                } else if self.isListening(fd, generation: started) {
-                    // Out of descriptors, for now: a tight loop would only spin until one frees.
-                    self.queue.asyncAfter(deadline: .now() + 0.05) {
-                        self.acceptLoop(fd: fd, generation: started)
-                    }
-                }
-            }
         }
 
         package func serve(client: Int32) {

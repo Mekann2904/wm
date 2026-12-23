@@ -18,6 +18,7 @@ public final class Feature: WmPlugin {
     ]
 
     private let button = SidePanelButtonController()
+    private var screenObserver: NSObjectProtocol?
     private(set) var controller: PanelController?
     /// Whether `start` ran and `stop` did not since: only a running plugin moves its button.
     private var running = false
@@ -40,11 +41,23 @@ public final class Feature: WmPlugin {
             onToggle: { [weak controller] in controller?.setPanel(.toggle) },
             onScroll: { [weak controller] delta in controller?.cyclePanel(delta) }
         )
+        screenObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            // The engine replaces its monitors on a later pass of this queue; the button follows them.
+            DispatchQueue.main.async { self?.refreshButton() }
+        }
         refreshButton()
     }
 
     public func stop() {
         running = false
+        if let screenObserver {
+            NotificationCenter.default.removeObserver(screenObserver)
+        }
+        screenObserver = nil
         button.stop()
         controller?.stop()
     }

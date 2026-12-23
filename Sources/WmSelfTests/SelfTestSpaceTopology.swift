@@ -274,6 +274,46 @@ extension SelfTest {
               "a genuinely hidden archived Space is not reclaimed as visible")
     }
 
+    /// A grid-on context archived on a display that has since moved merges into a grid-off
+    /// workspace with every member floating where it is: the live frames are already in the
+    /// display's current coordinates, unlike the archived ones.
+    mutating func reclaimedGridOffContextKeepsVisibleFloatsWhereTheyAre() {
+        let monitor = MonitorInfo(
+            id: 921, workArea: Box(x: 100_500, y: 0, width: 1000, height: 800),
+            frame: Box(x: 100_500, y: 0, width: 1000, height: 800),
+            uuid: "00000000-0000-0000-0000-000000000003"
+        )
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        engine.activeSpaceID = 44
+        engine.spaceOfDisplay = [monitor.id: 44]
+        engine.stateWriter = StateWriter { _ in true }
+        let member = Self.isolatedRecord(998_601, on: monitor, space: 35)
+        member.offScreen = false
+        member.frame = Box(x: 100_100, y: 60, width: 400, height: 300)
+        engine.catalog.register(member)
+        let active = engine.store.activeWorkspace(for: monitor.id)!
+        active.grid = .off(kept: WorkspaceState())
+        let archived = Workspace(id: 4)
+        archived.state = WorkspaceState(columns: [[member.windowID]], focused: member.windowID)
+        let key = Engine.SpaceContextKey(monitor: monitor.id, space: 35, uuid: monitor.uuid)
+        engine.spaceContexts[key] = Engine.SpaceContextBox(
+            workspaces: WorkspaceStore.MonitorContext(
+                workspaces: [archived], activeIndex: 0, nextID: 5),
+            monitorFrame: Box(x: 100_000, y: 0, width: 1000, height: 800),
+            focusedWindowID: member.windowID,
+            pinnedPlacements: [:],
+            floatingDispositions: [:],
+            region: nil,
+            regionWidth: nil,
+            ownedWindows: []
+        )
+        engine.reclaimVisibleSpaceContexts()
+        check(engine.spaceContexts[key] == nil,
+              "fixture: the stale context is reclaimed")
+        check(active.floating[member.windowID] == member.frame,
+              "a visible member of a reclaimed grid-on context floats where it is on a grid-off workspace, not shifted by the display's move (floating \(active.floating[member.windowID].map(String.init(describing:)) ?? "nil"), frame \(member.frame))")
+    }
+
     mutating func destroyedWindowLeavesArchivedSpaceContext() {
         let monitor = MonitorInfo(
             id: 901, workArea: Box(x: 100_000, y: 0, width: 1000, height: 800),
@@ -395,6 +435,23 @@ extension SelfTest {
         )
         engine.persistStateNow()
         check(saves.value == 1, "an unknown topology blocks the save")
+
+        // Both displays full screen: the same membership as the unknown topology, so only the
+        // cause tells that the observation is settled now.
+        observed = SpaceSight.Snapshot(displays: [
+            a.id: .init(id: 7, isUserSpace: false),
+            b.id: .init(id: 9, isUserSpace: false),
+        ], focusedSpace: 7, separateSpaces: true)
+        Self.scriptedPlatform(of: engine).spaces = { _ in observed }
+        engine.sessionSpaceDidChange()
+        check(
+            engine.suspendedDisplays.cause(of: a.id) == .nonUserSpace
+                && engine.suspendedDisplays.cause(of: b.id) == .nonUserSpace
+                && !engine.suspendedDisplays.hasUnknownTopology,
+            "a settled observation names the known non-user cause on every display it suspends"
+        )
+        engine.persistStateNow()
+        check(saves.value == 2, "a display whose cause settled saves the state again")
     }
 
     /// A mutation re-reads the topology before it changes anything, from the moment the kernel's

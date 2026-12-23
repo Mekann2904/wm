@@ -219,7 +219,10 @@ package final class Engine {
     var lastPublishedViewport: [MonitorId: Double] = [:]
     private(set) var layoutGeneration: UInt = 0
     package var frameEvidenceVersion: UInt = 0
-    package var followMouseMemo: (key: EngineFocusSupport.FollowMouseKey, context: EngineFocusSupport.FollowMouseContext)?
+    /// The layout boxes of the last follow-mouse probe, rebuilt when its key changes. Only the
+    /// boxes are memoised: a float's frame moves with no layout change and no frame-evidence
+    /// bump, so it is read on every event.
+    package var followMouseMemo: (key: EngineFocusSupport.FollowMouseKey, boxes: [(id: WindowId, box: Box)])?
     package var followMouseProbe: (point: Point, key: EngineFocusSupport.FollowMouseKey)?
     package var followMouseBlocker: (key: EngineFocusSupport.FollowMouseKey, surface: ScreenSurface, at: CFAbsoluteTime)?
     /// How long a popup that blocked follow-mouse is trusted without asking the window server again.
@@ -976,9 +979,12 @@ package final class Engine {
     /// window server sixty times a second.
     private(set) var pointerLocationSeen: Point?
 
-    package func notePointerEvent(_ point: Point) {
+    /// A pointer event the input controller saw: where it put the pointer, and whether a drag
+    /// carried it there, which the change interpreter is told as it was when told apart.
+    package func notePointerEvent(_ point: Point, dragged: Bool = false) {
         pointerLocationSeen = point
         noteDecoration(.changed)
+        if dragged { changes.pointerDragged() }
     }
 
     package func pointerLocation() -> Point? {

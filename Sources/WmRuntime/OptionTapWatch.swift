@@ -26,8 +26,11 @@ package struct OptionTapWatch {
     }
 
     package mutating func chordUsed() {
-        guard isPressed else { return }
-        chordWasUsed = true
+        if isPressed {
+            chordWasUsed = true
+        } else {
+            count = 0
+        }
     }
 
     package mutating func optionReleased(at time: CFAbsoluteTime, awaitThird: Bool) -> Step {

@@ -37,6 +37,7 @@ extension Engine {
         var report: AuditReport = []
         var tiled = Set<WindowId>()
         var floating = Set<WindowId>()
+        let sessionBlind = !pins.providers.isEmpty && platform.sessionIsBlind
         for monitor in store.monitors {
             for workspace in store.workspaces(for: monitor.id) {
                 for finding in workspace.audit(modelPolicy(on: monitor.id)) {
@@ -57,11 +58,13 @@ extension Engine {
                                 window: window))
                     }
                 }
-                for provider in pins.providers where !platform.sessionIsBlind {
-                    if let pin = provider.pin(in: workspace, monitor: monitor),
-                        !isLayoutMember(pin.window, of: workspace)
-                    {
-                        report.append(AuditFinding(.pinNotMember, monitor: monitor.id, workspaceID: workspace.id, window: pin.window))
+                if !sessionBlind {
+                    for provider in pins.providers {
+                        if let pin = provider.pin(in: workspace, monitor: monitor),
+                            !isLayoutMember(pin.window, of: workspace)
+                        {
+                            report.append(AuditFinding(.pinNotMember, monitor: monitor.id, workspaceID: workspace.id, window: pin.window))
+                        }
                     }
                 }
             }

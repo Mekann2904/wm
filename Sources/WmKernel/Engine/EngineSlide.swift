@@ -191,8 +191,8 @@ extension Engine {
         }
         armTransitionDeadline()
         for registration in expired {
-            registration.onEnd(.expired)
             transitionExtension?.cancel(on: registration.operation.monitor, except: [])
+            registration.onEnd(.expired)
         }
     }
 

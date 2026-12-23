@@ -501,7 +501,10 @@ package final class WindowChangeInterpreter {
         if let state = origin.state, let workspace = origin.workspace,
             engine.store.contains(workspace, on: origin.monitor)
         {
-            workspace.state = Self.rebased(state, around: id, as: workspace.state, policy: engine.modelPolicy(on: origin.monitor))
+            workspace.state = Self.rebased(
+                state, around: id, as: workspace.state, floating: Set(workspace.floating.keys),
+                policy: engine.modelPolicy(on: origin.monitor)
+            )
         }
         origin.restoreRegion?()
     }
@@ -509,13 +512,19 @@ package final class WindowChangeInterpreter {
     /// The state a resize began with, carried through what the workspace lived meanwhile: a
     /// window that left stays gone, and a window that joined keeps the column and the place it
     /// joined at. The gestured window stays, since its own preview lifts it out of the columns.
+    /// The focus may name a float, so it moves only when its window is gone from both.
     private static func rebased(
-        _ saved: WorkspaceState, around gestured: WindowId, as live: WorkspaceState, policy: LayoutPolicy
+        _ saved: WorkspaceState, around gestured: WindowId, as live: WorkspaceState,
+        floating: Set<WindowId>, policy: LayoutPolicy
     ) -> WorkspaceState {
         var state = saved
         let savedMembers = Set(saved.columns.flatMap { $0 })
         for left in savedMembers.subtracting(live.columns.flatMap { $0 }) where left != gestured {
             Model.remove(&state, left, policy: policy)
+        }
+        if let focused = state.focused, !floating.contains(focused),
+            !state.columns.contains(where: { $0.contains(focused) }) {
+            state.focused = state.columns.first?.first
         }
         func place(_ id: WindowId) -> (column: Int, slot: Int)? {
             for (column, members) in state.columns.enumerated() {

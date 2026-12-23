@@ -546,6 +546,7 @@ public struct SelfTest {
         test.aDirectSwitchDropsItsRememberedSpaceUUID()
         test.aRuntimeDisplayIdChangeKeepsItsSpaceUUIDForRemaps()
         test.visibleStaleContextRejoinsActiveDisplaySpace()
+        test.reclaimedGridOffContextKeepsVisibleFloatsWhereTheyAre()
         test.destroyedWindowLeavesArchivedSpaceContext()
         test.unknownTopologyPreservesModelsWithoutAuthorizingWork()
         test.aMutationReReadsTheTopologyOnceTrackingHasStarted()

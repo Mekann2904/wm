@@ -128,6 +128,7 @@ public struct SelfTest {
         test.activeBorderMotionRefreshRules()
         test.frameDispatchEconomyRules()
         test.borderHoverTargetRules()
+        test.borderHoverFollowsAFloatThatMoved()
         test.overviewSingleMonitorRules()
         test.overviewSidebarRules()
         test.cornerRadiusResolutionRules()

@@ -528,6 +528,7 @@ package final class DarwinPictures: PicturePort {
 
     private func close() {
         isOpen = false
+        imageQueue.cancelAllOperations()
         stopAllStreams()
     }
 
@@ -594,12 +595,16 @@ package final class DarwinPictures: PicturePort {
                 )
             }
             guard requestedImages.insert(id).inserted else { continue }
-            imageQueue.addOperation { [weak self] in
-                let image = self?.windowImage(for: id, width: size.width, height: size.height)
+            let op = BlockOperation()
+            op.addExecutionBlock { [weak self, weak op] in
+                guard let op, !op.isCancelled, let self else { return }
+                let image = self.windowImage(for: id, width: size.width, height: size.height)
+                guard !op.isCancelled else { return }
                 DispatchQueue.main.async {
-                    self?.firstImageLanded(id, image: image, open: open, generation: generation)
+                    self.firstImageLanded(id, image: image, open: open, generation: generation)
                 }
             }
+            imageQueue.addOperation(op)
         }
     }
 
@@ -994,6 +999,7 @@ package final class DarwinPictures: PicturePort {
             do {
                 try stream.addStreamOutput(box, type: .screen, sampleHandlerQueue: queue)
             } catch {
+                enumerationSatisfied = false
                 FileHandle.standardError.write(
                     Data("[wm] stream output failed for \(id): \(error)\n".utf8)
                 )
@@ -1028,6 +1034,7 @@ package final class DarwinPictures: PicturePort {
                         capture.stream = nil
                         capture.streamLifetime = nil
                         self.outputs.removeValue(forKey: id)
+                        self.enumerationSatisfied = false
                     }
                 }
             }

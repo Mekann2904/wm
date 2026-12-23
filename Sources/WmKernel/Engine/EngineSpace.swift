@@ -645,7 +645,7 @@ extension Engine {
                     for id in kept {
                         if let record = catalog.records[id] {
                             record.tilingMode = .gridOffFloating
-                            current.floating[id] = translated(record.frame)
+                            current.floating[id] = record.frame
                             deferred.floatingRestores[id] = .gridOffFloating
                         }
                     }

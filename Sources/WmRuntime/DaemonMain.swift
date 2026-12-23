@@ -153,12 +153,16 @@ package final class DaemonDelegate: NSObject, NSApplicationDelegate {
         }
 
         input.start(engine: engine) { [weak self] request in
-            guard let self, !self.shuttingDown else { return }
-            let response = self.perform(request)
-            if !response.ok {
-                FileHandle.standardError.write(
-                    Data("[wm] chord \(request.command) \(request.args.joined(separator: " ")) failed: \(response.error ?? "unknown")\n".utf8)
-                )
+            // A command run on the callback holds the event it rode in on, and the system disables
+            // a tap held too long.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !self.shuttingDown else { return }
+                let response = self.perform(request)
+                if !response.ok {
+                    FileHandle.standardError.write(
+                        Data("[wm] chord \(request.command) \(request.args.joined(separator: " ")) failed: \(response.error ?? "unknown")\n".utf8)
+                    )
+                }
             }
         }
 

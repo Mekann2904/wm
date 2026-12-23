@@ -57,8 +57,11 @@ final class ZenPins: LayoutOverride {
         let key = ObjectIdentifier(workspace)
         guard entries[key]?.workspace === workspace else { return }
         let fills = entries[key]!.record.fills
-        entries[key]!.record.fills = action == .on || (action == .toggle && !fills)
+        let next = action == .on || (action == .toggle && !fills)
+        guard next != fills else { return }
+        entries[key]!.record.fills = next
         persist()
+        host?.relayout(monitor: monitor.id)
     }
 
     func release(_ pin: LayoutPin, in workspace: Workspace, monitor: MonitorInfo) {
@@ -156,9 +159,6 @@ public final class Feature: WmPlugin {
     public func reload(context: PluginContext) {
         settings = ZenSettings(context.settings)
         pins.update(outerGap: context.config.outerGap, widthFraction: settings.widthFraction)
-        for monitor in host.monitors {
-            host.relayout(monitor: monitor.id)
-        }
     }
 
     public static let commands: [PluginCommandSpec] = [

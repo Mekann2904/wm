@@ -23,6 +23,10 @@ package final class WindowObserver: WindowWatch {
     private var appObservedKinds: [pid_t: Set<String>] = [:]
     private var registrationFailures: [pid_t: Int] = [:]
     private var registrationNextAttemptAt: [pid_t: CFAbsoluteTime] = [:]
+    /// The same patience for a window's own notifications: an application that cannot answer is
+    /// not asked for each of its windows at every reconcile, only as its backoff allows.
+    private var windowRegistrationFailures: [WindowId: Int] = [:]
+    private var windowRegistrationNextAttemptAt: [WindowId: CFAbsoluteTime] = [:]
     package static func registrationRetryDelay(afterFailures failures: Int) -> CFTimeInterval {
         guard failures > 0 else { return 0 }
         return min(30, 2 * pow(2, Double(failures - 1)))
@@ -216,6 +220,8 @@ package final class WindowObserver: WindowWatch {
         appObservedKinds.removeAll()
         registrationFailures.removeAll()
         registrationNextAttemptAt.removeAll()
+        windowRegistrationFailures.removeAll()
+        windowRegistrationNextAttemptAt.removeAll()
         inbox = nil
     }
 
@@ -347,6 +353,8 @@ package final class WindowObserver: WindowWatch {
         for id in observedPidWindows.removeValue(forKey: pid) ?? [] {
             pendingWindowIds.remove(id)
             observedWindowKinds[id] = nil
+            windowRegistrationFailures[id] = nil
+            windowRegistrationNextAttemptAt[id] = nil
             endDestroyProbe(id)
         }
         emit(.applicationTerminated(pid))
@@ -470,7 +478,8 @@ package final class WindowObserver: WindowWatch {
         for id in windowIDs {
             let registered = observedWindowKinds[id] ?? []
             let missing = Self.windowNotificationNames.filter { !registered.contains($0) }
-            guard !missing.isEmpty, !pendingWindowIds.contains(id) else { continue }
+            guard !missing.isEmpty, !pendingWindowIds.contains(id),
+                CFAbsoluteTimeGetCurrent() >= (windowRegistrationNextAttemptAt[id] ?? 0) else { continue }
             let refcon = UnsafeMutableRawPointer(bitPattern: Int(id))
             pendingWindowIds.insert(id)
             observedPidWindows[pid, default: []].insert(id)
@@ -478,11 +487,10 @@ package final class WindowObserver: WindowWatch {
                 guard let element = WindowElements.shared.element(windowID: id, pid: pid) else {
                     DispatchQueue.main.async {
                         guard let self else { return }
-                        guard self.observers[pid] === observer else {
-                            self.pendingWindowIds.remove(id)
-                            return
-                        }
-                        self.pendingWindowIds.remove(id)
+                        let current = self.observers[pid] === observer
+                        let wasPending = self.pendingWindowIds.remove(id) != nil
+                        guard current, wasPending else { return }
+                        self.commitWindowRegistration(id, succeeded: [], failures: missing.count)
                     }
                     return
                 }
@@ -494,13 +502,14 @@ package final class WindowObserver: WindowWatch {
                 }
                 DispatchQueue.main.async {
                     guard let self else { return }
-                    guard self.observers[pid] === observer else {
-                        self.pendingWindowIds.remove(id)
-                        return
+                    let current = self.observers[pid] === observer
+                    let wasPending = self.pendingWindowIds.remove(id) != nil
+                    guard current, wasPending else { return }
+                    self.commitWindowRegistration(
+                        id, succeeded: succeeded, failures: missing.count - succeeded.count)
+                    if !succeeded.isEmpty {
+                        self.observedWindowKinds[id] = registered.union(succeeded)
                     }
-                    guard self.pendingWindowIds.remove(id) != nil else { return }
-                    guard !succeeded.isEmpty else { return }
-                    self.observedWindowKinds[id] = registered.union(succeeded)
                 }
             }
         }
@@ -564,6 +573,22 @@ package final class WindowObserver: WindowWatch {
             + WindowObserver.registrationRetryDelay(afterFailures: failureCount)
         Trace.log(
             "observer add failed pid=\(pid) ok=\(succeeded.count) failed=\(failures) "
+                + "retry=\(String(format: "%.1fs", WindowObserver.registrationRetryDelay(afterFailures: failureCount)))"
+        )
+    }
+
+    private func commitWindowRegistration(_ id: WindowId, succeeded: Set<String>, failures: Int) {
+        if failures == 0 {
+            windowRegistrationFailures[id] = nil
+            windowRegistrationNextAttemptAt[id] = nil
+            return
+        }
+        let failureCount = (windowRegistrationFailures[id] ?? 0) + 1
+        windowRegistrationFailures[id] = failureCount
+        windowRegistrationNextAttemptAt[id] = CFAbsoluteTimeGetCurrent()
+            + WindowObserver.registrationRetryDelay(afterFailures: failureCount)
+        Trace.log(
+            "observer window add failed id=\(id) ok=\(succeeded.count) failed=\(failures) "
                 + "retry=\(String(format: "%.1fs", WindowObserver.registrationRetryDelay(afterFailures: failureCount)))"
         )
     }
@@ -721,6 +746,8 @@ package final class WindowObserver: WindowWatch {
         WindowElements.shared.forget(window: id)
         pendingWindowIds.remove(id)
         observedWindowKinds[id] = nil
+        windowRegistrationFailures[id] = nil
+        windowRegistrationNextAttemptAt[id] = nil
         for pid in observedPidWindows.keys {
             observedPidWindows[pid]?.remove(id)
         }

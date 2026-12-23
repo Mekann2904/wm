@@ -38,6 +38,8 @@ package final class WindowObserver: WindowWatch {
     /// The destroy check under way for each window, by a token: a check that comes back from
     /// the window server after its window was forgotten or the observer stopped ends there.
     private var destroyProbes: [WindowId: UUID] = [:]
+    private var stopped = false
+    private var forgottenPids: Set<pid_t> = []
     private let destroyTimersLock = NSLock()
 
     package enum DestroyProbeOutcome {
@@ -141,6 +143,10 @@ package final class WindowObserver: WindowWatch {
     }
 
     package func start() {
+        destroyTimersLock.lock()
+        stopped = false
+        forgottenPids.removeAll()
+        destroyTimersLock.unlock()
         let systemWide = AXUIElementCreateSystemWide()
         var observer: AXObserver?
         if AXObserverCreate(getpid(), WindowObserver.callback, &observer) == .success, let observer {
@@ -208,9 +214,11 @@ package final class WindowObserver: WindowWatch {
         }
 
         destroyTimersLock.lock()
+        stopped = true
         for timer in destroyTimers.values { timer.cancel() }
         destroyTimers.removeAll()
         destroyProbes.removeAll()
+        forgottenPids.removeAll()
         destroyTimersLock.unlock()
 
         pendingAppPids.removeAll()
@@ -345,6 +353,9 @@ package final class WindowObserver: WindowWatch {
     }
 
     private func forgetApp(pid: pid_t) {
+        destroyTimersLock.lock()
+        forgottenPids.insert(pid)
+        destroyTimersLock.unlock()
         WindowElements.shared.forget(pid: pid)
         pendingAppPids.remove(pid)
         appObservedKinds[pid] = nil
@@ -466,6 +477,9 @@ package final class WindowObserver: WindowWatch {
     private var lastPruneAt: CFTimeInterval = 0
 
     package func observeApplication(_ pid: pid_t, windowIDs: [WindowId]) {
+        destroyTimersLock.lock()
+        forgottenPids.remove(pid)
+        destroyTimersLock.unlock()
         let now = CFAbsoluteTimeGetCurrent()
         if now - lastPruneAt >= Self.pruneInterval {
             lastPruneAt = now
@@ -620,6 +634,23 @@ package final class WindowObserver: WindowWatch {
         }
         var pid: pid_t = 0
         AXUIElementGetPid(element, &pid)
+        if name == kAXFocusedWindowChangedNotification || name == kAXMainWindowChangedNotification {
+            let lane = ApplicationLane.of(pid: pid)
+            lane.async { [weak self] in
+                guard let self else { return }
+                AXKernel.applyMessagingTimeout(
+                    element, seconds: InteractionLatencyPolicy.axMessagingTimeoutSeconds
+                )
+                if let event = WindowObserver.appNotificationEvent(
+                    notification: name,
+                    windowID: { AXKernel.windowIDIfWindow(element) },
+                    pid: pid
+                ) {
+                    self.emit(event)
+                }
+            }
+            return
+        }
         if let event = WindowObserver.appNotificationEvent(
             notification: name,
             windowID: { AXKernel.windowIDIfWindow(element) },
@@ -687,6 +718,10 @@ package final class WindowObserver: WindowWatch {
         Trace.log("destroy notify id=\(id) pid=\(ownerPID)")
         let token = UUID()
         destroyTimersLock.lock()
+        guard !stopped, ownerPID <= 0 || !forgottenPids.contains(ownerPID) else {
+            destroyTimersLock.unlock()
+            return
+        }
         destroyTimers[id]?.cancel()
         destroyTimers[id] = nil
         destroyProbes[id] = token

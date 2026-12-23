@@ -361,6 +361,7 @@ public struct SelfTest {
         test.borderResizePreviewsNeighboursLive()
         test.aWindowOpenedDuringAResizeKeepsTheColumnItJoined()
         test.aWindowClosedDuringAResizeStaysClosedWhenTheGestureEnds()
+        test.aResizeThatEndsKeepsAFocusedFloatAndForgetsAClosedFocus()
         test.dropRevealViewportRules()
         test.creationReadinessRules()
         test.fastPathGateRules()

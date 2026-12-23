@@ -1116,6 +1116,47 @@ extension SelfTest {
               "a window opened during a resize keeps its place when the gesture ends (columns \(engine.store.workspaces(for: monitor.id)[0].state.columns))")
     }
 
+    mutating func aResizeThatEndsKeepsAFocusedFloatAndForgetsAClosedFocus() {
+        let monitor = MonitorInfo(
+            id: 1,
+            workArea: Box(x: 0, y: 0, width: 1000, height: 800),
+            frame: Box(x: 0, y: 0, width: 1000, height: 800)
+        )
+        let engine = Self.isolatedEngine(config: Config(), monitors: [monitor])
+        let resized = WindowId(1)
+        let closed = WindowId(2)
+        let floater = WindowId(3)
+        for id in [resized, closed, floater] {
+            engine.catalog.register(
+                WindowRecord(
+                    windowID: id,
+                    pid: 111,
+                    ownerName: "kitty",
+                    title: "",
+                    classification: .tiled,
+                    frame: Box()
+                )
+            )
+        }
+        engine.catalog.records[floater]!.tilingMode = .userFloating
+        let workspace = engine.store.workspaces(for: monitor.id)[0]
+        workspace.state = WorkspaceState(columns: [[resized], [closed]], focused: floater)
+        workspace.floating[floater] = Box(x: 40, y: 40, width: 300, height: 200)
+        engine.relayout(monitor: monitor, animated: false)
+
+        engine.changes.beginResize(resized)
+        engine.changes.cancelContext(on: monitor.id)
+        check(workspace.state.focused == floater,
+              "a resize that ends leaves a focused float the focus of its workspace (focused \(String(describing: workspace.state.focused)))")
+
+        workspace.state.focused = closed
+        engine.changes.beginResize(resized)
+        engine.tell(.windowGone(closed))
+        engine.changes.cancelContext(on: monitor.id)
+        check(workspace.state.focused == resized,
+              "a focus on a window closed during a resize is not written back when the gesture ends (focused \(String(describing: workspace.state.focused)))")
+    }
+
     mutating func singleDragArmRules() {
         check(
             WindowChangeInterpreter.mayArmDrag(id: 1, dragArmed: [], resizeArmed: []),

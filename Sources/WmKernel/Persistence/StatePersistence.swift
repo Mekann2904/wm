@@ -280,22 +280,50 @@ package enum StatePersistence {
         var filtered = snapshot
         func filteredState(_ state: WorkspaceState) -> WorkspaceState {
             var updated = state
-            let filteredColumns = state.columns.map { column in
-                column.filter { liveIds.contains($0) }
-            }
+            var keptIndicesByOldColumn: [Int: [Int]] = [:]
             var newIndex: [Int: Int] = [:]
             var surviving: [[WindowId]] = []
-            for (old, column) in filteredColumns.enumerated() where !column.isEmpty {
+            for (old, column) in state.columns.enumerated() {
+                var indices: [Int] = []
+                var kept: [WindowId] = []
+                for (slot, id) in column.enumerated() where liveIds.contains(id) {
+                    indices.append(slot)
+                    kept.append(id)
+                }
+                guard !kept.isEmpty else { continue }
                 newIndex[old] = surviving.count
-                surviving.append(column)
+                keptIndicesByOldColumn[old] = indices
+                surviving.append(kept)
             }
             updated.columns = surviving
             updated.pageGroups = state.pageGroups.compactMap { group in
                 let span = group.firstColumn..<(group.firstColumn + group.columnShares.count)
                 guard span.allSatisfy({ newIndex[$0] != nil }), let first = newIndex[group.firstColumn]
                 else { return nil }
+                var memberCount = 0
+                var newRowShares: [[Double]] = []
+                for (offset, oldColumn) in span.enumerated() {
+                    guard let indices = keptIndicesByOldColumn[oldColumn] else { return nil }
+                    memberCount += indices.count
+                    // A window that left hands its share to its neighbour, as Model.remove does at
+                    // run time, so a stack reads the same whether the daemon saw the window go.
+                    let column = state.columns[oldColumn]
+                    let saved = offset < group.rowShares.count ? group.rowShares[offset] : []
+                    if saved.count == column.count, saved.allSatisfy({ $0.isFinite }), saved.reduce(0, +) > 0 {
+                        var shares = saved
+                        for slot in column.indices.reversed() where !liveIds.contains(column[slot]) {
+                            let left = shares.remove(at: slot)
+                            shares[min(slot, shares.count - 1)] += left
+                        }
+                        newRowShares.append(shares)
+                    } else {
+                        newRowShares.append(Array(repeating: 1.0 / Double(indices.count), count: indices.count))
+                    }
+                }
+                guard memberCount >= 2 else { return nil }
                 var shifted = group
                 shifted.firstColumn = first
+                shifted.rowShares = newRowShares
                 return shifted
             }
             if let focused = updated.focused, !liveIds.contains(focused) {

@@ -987,6 +987,13 @@ package final class FrameApplier {
         writer(for: id)?.deferVerification(id)
     }
 
+    /// Ends the verification of a window without judging its target: nothing the display can
+    /// show was written for it, so its frame confirms or refuses nothing, and a later layout
+    /// asks for the target again.
+    func cancelVerification(_ id: WindowId) {
+        writer(for: id)?.acceptVerification(id)
+    }
+
     package func accept(_ id: WindowId, infeasible target: Box, shown: Box? = nil) {
         Trace.log("frame accepted id=\(id) target=(\(target.x),\(target.y),\(target.width)x\(target.height))")
         cacheLock.lock()

@@ -435,6 +435,23 @@ extension SelfTest {
         )
         engine.persistStateNow()
         check(saves.value == 1, "an unknown topology blocks the save")
+
+        // Both displays full screen: the same membership as the unknown topology, so only the
+        // cause tells that the observation is settled now.
+        observed = SpaceSight.Snapshot(displays: [
+            a.id: .init(id: 7, isUserSpace: false),
+            b.id: .init(id: 9, isUserSpace: false),
+        ], focusedSpace: 7, separateSpaces: true)
+        Self.scriptedPlatform(of: engine).spaces = { _ in observed }
+        engine.sessionSpaceDidChange()
+        check(
+            engine.suspendedDisplays.cause(of: a.id) == .nonUserSpace
+                && engine.suspendedDisplays.cause(of: b.id) == .nonUserSpace
+                && !engine.suspendedDisplays.hasUnknownTopology,
+            "a settled observation names the known non-user cause on every display it suspends"
+        )
+        engine.persistStateNow()
+        check(saves.value == 2, "a display whose cause settled saves the state again")
     }
 
     /// A mutation re-reads the topology before it changes anything, from the moment the kernel's

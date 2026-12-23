@@ -97,7 +97,7 @@ package final class DarwinPictures: PicturePort {
         private var latestImage: CGImage?
         private var latestIsStream = false
         private var latestIsSeed = false
-        private var pixels: ThumbnailPixels?
+        private var pixelBuffers: [ThumbnailPixels] = []
         private var frames = 0
         private var firstFrameAt: CFAbsoluteTime?
 
@@ -139,16 +139,30 @@ package final class DarwinPictures: PicturePort {
             return (pixelWidth, pixelHeight)
         }
 
-        /// Copies a frame into the card's pixels, or scales it when it came in another size, and
-        /// hands out the image over them. A stream is configured at the card's size, so the
+        /// Acquires a pixel buffer that no live `CGImage` shows: CoreAnimation keeps a handed-out
+        /// image after the draw returns, so a buffer still shown is never written over. An idle
+        /// one is reused, so steady-state streaming allocates nothing.
+        private func acquireWritablePixels() -> ThumbnailPixels? {
+            pixelBuffers.removeAll { $0.width != pixelWidth || $0.height != pixelHeight }
+            for index in pixelBuffers.indices {
+                if isKnownUniquelyReferenced(&pixelBuffers[index]) {
+                    return pixelBuffers[index]
+                }
+            }
+            guard let fresh = ThumbnailPixels(width: pixelWidth, height: pixelHeight) else { return nil }
+            // A buffer dropped here lives as long as the image showing it; only the pool is capped.
+            if pixelBuffers.count >= 4 { pixelBuffers.removeFirst() }
+            pixelBuffers.append(fresh)
+            return fresh
+        }
+
+        /// Copies a frame into a writable pixel buffer, or scales it when it came in another size,
+        /// and hands out the image over it. A stream is configured at the card's size, so the
         /// copy is the common case.
         package func store(_ frame: CVPixelBuffer) {
             lock.lock()
             defer { lock.unlock() }
-            if pixels?.width != pixelWidth || pixels?.height != pixelHeight {
-                pixels = ThumbnailPixels(width: pixelWidth, height: pixelHeight)
-            }
-            guard let pixels else { return }
+            guard let pixels = acquireWritablePixels() else { return }
             CVPixelBufferLockBaseAddress(frame, .readOnly)
             defer { CVPixelBufferUnlockBaseAddress(frame, .readOnly) }
             guard let base = CVPixelBufferGetBaseAddress(frame) else { return }

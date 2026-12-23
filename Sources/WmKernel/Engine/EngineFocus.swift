@@ -48,7 +48,6 @@ extension Engine {
 
     @discardableResult
     public func focusWindow(at point: Point) -> WindowId? {
-        let surfaces = platform.onScreenSurfacesFrontToBack
         defer { commit(at: .command) }
         func bail(_ why: String) -> WindowId? {
             if followMouseBails.shouldLog(why, at: clock()) {
@@ -67,7 +66,7 @@ extension Engine {
                 catalog.records[id] != nil
             {
                 guard !Engine.followMouseBlocked(
-                    point: point, target: id, surfaces: surfaces(), ownPID: Int(getpid())
+                    point: point, target: id, surfaces: platform.onScreenSurfacesFrontToBack(), ownPID: Int(getpid())
                 ) else { return nil }
                 _ = requestFocus(id)
             }
@@ -388,18 +387,26 @@ extension Engine {
         guard let workspace = workspaceContext(monitorID: monitor.id, index: index)?.workspace else { return nil }
         if let pin = layoutPin(monitor: monitor.id, workspaceIndex: index)?.window { return pin }
         if workspace.overlayRetreat { return nil }
-        let members = Set(workspace.state.columns.flatMap { $0 })
-        let area = tilingArea(for: monitor)
-        let visibleBoxes = lastLayoutBoxes.filter { id, box in
-            members.contains(id) && box.visibleWithinWidth(of: area)
-        }
-        guard
-            let id = Engine.window(
-                at: point,
-                floating: activeFloating(in: monitor, index: index),
-                boxes: visibleBoxes
+        let key = EngineFocusSupport.FollowMouseKey(
+            monitor: monitor.id,
+            layoutGeneration: layoutGeneration,
+            frameEvidence: frameEvidenceVersion,
+            workspaceRouting: store.workspaceRouting(),
+            region: region.regionFocusKey
+        )
+        let context: EngineFocusSupport.FollowMouseContext
+        if let memo = followMouseMemo, memo.key == key {
+            context = memo.context
+        } else {
+            context = EngineFocusSupport.followMouseContext(
+                columns: workspace.state.columns,
+                layoutBoxes: lastLayoutBoxes,
+                tilingArea: tilingArea(for: monitor),
+                floating: activeFloating(in: monitor, index: index)
             )
-        else { return nil }
+            followMouseMemo = (key, context)
+        }
+        guard let id = Engine.window(at: point, context: context) else { return nil }
         if let box = lastLayoutBoxes[id], parker.isParked(box, monitors: store.monitors) {
             return nil
         }

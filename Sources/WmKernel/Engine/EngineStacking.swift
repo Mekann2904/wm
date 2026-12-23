@@ -243,14 +243,31 @@ extension Engine {
     /// even where the window server had an earlier one above it. The grid cascade stacks the same
     /// windows in the same order, so each one keeps the title bar it was given.
     package func raiseInOrder(_ windows: [WindowId]) {
-        guard !windows.isEmpty, let snapshots = platform.onScreenWindowList() else { return }
+        guard !windows.isEmpty else { return }
+        let ownPID = getpid()
         var records: [WindowId: WindowRecord] = [:]
         var onScreen: [WindowId: pid_t] = [:]
-        for snapshot in snapshots {
-            guard snapshot.onScreen, snapshot.layer == 0, snapshot.pid > 0, snapshot.pid != getpid()
-            else { continue }
-            records[snapshot.id] = catalog.records[snapshot.id]
-            onScreen[snapshot.id] = snapshot.pid
+        var allKnown = true
+        for id in windows {
+            guard let record = catalog.records[id] else {
+                allKnown = false
+                break
+            }
+            records[id] = record
+            if !record.offScreen, record.pid > 0, record.pid != ownPID {
+                onScreen[id] = record.pid
+            }
+        }
+        if !allKnown {
+            guard let snapshots = platform.onScreenWindowList() else { return }
+            records.removeAll(keepingCapacity: true)
+            onScreen.removeAll(keepingCapacity: true)
+            for snapshot in snapshots {
+                guard snapshot.onScreen, snapshot.layer == 0, snapshot.pid > 0, snapshot.pid != ownPID
+                else { continue }
+                records[snapshot.id] = catalog.records[snapshot.id]
+                onScreen[snapshot.id] = snapshot.pid
+            }
         }
         raise(StackingPass.inOrder(windows, onScreen: onScreen), records: records, caller: "cascade")
     }

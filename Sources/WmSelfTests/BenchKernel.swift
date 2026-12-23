@@ -99,7 +99,8 @@ public final class BenchKernel {
                     if columns.isEmpty || columns[columns.count - 1].count >= 3 { columns.append([]) }
                     columns[columns.count - 1].append(rec.windowID)
                 } else {
-                    engine.catalog.claimFloating(rec.windowID, owner: "bench")
+                    // A tracked float of the workspace, as a user's float is. Claiming it too made
+                    // it a plugin's window inside `floating`, which the audit refuses.
                     floating[rec.windowID] = rec.frame
                 }
                 next += 1

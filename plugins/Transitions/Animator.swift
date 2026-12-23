@@ -86,7 +86,14 @@ final class Animator {
             return abs(dx) >= abs(dy) ? dx : dy
         }
 
-        var travel: Double { abs(signedTravel) }
+        var travel: Double {
+            max(
+                abs(glideTo.x - from.x),
+                abs(glideTo.y - from.y),
+                abs(glideTo.width - from.width),
+                abs(glideTo.height - from.height)
+            )
+        }
     }
 
     enum Kind {

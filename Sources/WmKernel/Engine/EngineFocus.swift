@@ -84,26 +84,11 @@ extension Engine {
         if store.workspaces(for: monitor.id)[index].overlayRetreat {
             return bail("zen-or-retreat")
         }
-        let key = EngineFocusSupport.FollowMouseKey(
-            monitor: monitor.id,
-            layoutGeneration: layoutGeneration,
-            frameEvidence: frameEvidenceVersion,
-            workspaceRouting: store.workspaceRouting(),
-            region: region.regionFocusKey
-        )
+        let key = followMouseKey(for: monitor)
         if followMouseProbe?.point == point, followMouseProbe?.key == key { return nil }
-        let context: EngineFocusSupport.FollowMouseContext
-        if let memo = followMouseMemo, memo.key == key {
-            context = memo.context
-        } else {
-            context = EngineFocusSupport.followMouseContext(
-                columns: store.workspaces(for: monitor.id)[index].state.columns,
-                layoutBoxes: lastLayoutBoxes,
-                tilingArea: tilingArea(for: monitor),
-                floating: activeFloating(in: monitor, index: index)
-            )
-            followMouseMemo = (key, context)
-        }
+        let context = followMouseContext(
+            key: key, monitor: monitor, index: index,
+            columns: store.workspaces(for: monitor.id)[index].state.columns)
         let target = Engine.window(at: point, context: context)
         let record = target.flatMap { catalog.records[$0] }
         // Who is frontmost only decides whether the window that already holds the focus
@@ -173,6 +158,12 @@ extension Engine {
         package struct FollowMouseContext {
             let floating: [(id: WindowId, frame: Box)]
             package let boxes: [(id: WindowId, box: Box)]
+
+            init(floating: [(id: WindowId, frame: Box)], boxes: [(id: WindowId, box: Box)]) {
+                // The first containing float wins, so overlapping floats resolve in a fixed order.
+                self.floating = floating.sorted { $0.id < $1.id }
+                self.boxes = boxes
+            }
         }
 
         package static func followMouseContext(
@@ -181,13 +172,56 @@ extension Engine {
             tilingArea: Box,
             floating: [(id: WindowId, frame: Box)]
         ) -> FollowMouseContext {
+            FollowMouseContext(
+                floating: floating,
+                boxes: followMouseBoxes(columns: columns, layoutBoxes: layoutBoxes, tilingArea: tilingArea)
+            )
+        }
+
+        /// The workspace members' boxes that show within the tiling area, lowest id first.
+        package static func followMouseBoxes(
+            columns: [[WindowId]],
+            layoutBoxes: [WindowId: Box],
+            tilingArea: Box
+        ) -> [(id: WindowId, box: Box)] {
             let members = Set(columns.flatMap { $0 })
-            let boxes = layoutBoxes
+            return layoutBoxes
                 .filter { members.contains($0.key) && $0.value.visibleWithinWidth(of: tilingArea) }
                 .map { (id: $0.key, box: $0.value) }
                 .sorted { $0.id < $1.id }
-            return FollowMouseContext(floating: floating.sorted { $0.id < $1.id }, boxes: boxes)
         }
+    }
+
+    func followMouseKey(for monitor: MonitorInfo) -> EngineFocusSupport.FollowMouseKey {
+        EngineFocusSupport.FollowMouseKey(
+            monitor: monitor.id,
+            layoutGeneration: layoutGeneration,
+            frameEvidence: frameEvidenceVersion,
+            workspaceRouting: store.workspaceRouting(),
+            region: region.regionFocusKey
+        )
+    }
+
+    /// The context a pointer event picks its target from. The layout boxes are memoised under
+    /// the probe key; the floating frames are read on every event, because a float moves with
+    /// no layout change and no frame-evidence bump.
+    func followMouseContext(
+        key: EngineFocusSupport.FollowMouseKey,
+        monitor: MonitorInfo,
+        index: Int,
+        columns: [[WindowId]]
+    ) -> EngineFocusSupport.FollowMouseContext {
+        let boxes: [(id: WindowId, box: Box)]
+        if let memo = followMouseMemo, memo.key == key {
+            boxes = memo.boxes
+        } else {
+            boxes = EngineFocusSupport.followMouseBoxes(
+                columns: columns, layoutBoxes: lastLayoutBoxes, tilingArea: tilingArea(for: monitor))
+            followMouseMemo = (key, boxes)
+        }
+        let context = EngineFocusSupport.FollowMouseContext(
+            floating: activeFloating(in: monitor, index: index), boxes: boxes)
+        return context
     }
 
     func alignInputFocusToPointer() {
@@ -387,25 +421,9 @@ extension Engine {
         guard let workspace = workspaceContext(monitorID: monitor.id, index: index)?.workspace else { return nil }
         if let pin = layoutPin(monitor: monitor.id, workspaceIndex: index)?.window { return pin }
         if workspace.overlayRetreat { return nil }
-        let key = EngineFocusSupport.FollowMouseKey(
-            monitor: monitor.id,
-            layoutGeneration: layoutGeneration,
-            frameEvidence: frameEvidenceVersion,
-            workspaceRouting: store.workspaceRouting(),
-            region: region.regionFocusKey
-        )
-        let context: EngineFocusSupport.FollowMouseContext
-        if let memo = followMouseMemo, memo.key == key {
-            context = memo.context
-        } else {
-            context = EngineFocusSupport.followMouseContext(
-                columns: workspace.state.columns,
-                layoutBoxes: lastLayoutBoxes,
-                tilingArea: tilingArea(for: monitor),
-                floating: activeFloating(in: monitor, index: index)
-            )
-            followMouseMemo = (key, context)
-        }
+        let context = followMouseContext(
+            key: followMouseKey(for: monitor), monitor: monitor, index: index,
+            columns: workspace.state.columns)
         guard let id = Engine.window(at: point, context: context) else { return nil }
         if let box = lastLayoutBoxes[id], parker.isParked(box, monitors: store.monitors) {
             return nil

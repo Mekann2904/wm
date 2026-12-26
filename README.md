@@ -1,10 +1,10 @@
 # wm
 
-A tiling window manager for macOS. Keep two columns on screen and pan to the rest instead of squeezing every window into view.
+A tiling window manager for macOS. Keep windows side by side instead of digging through a stack. Give each project its own workspace and switch back without rearranging anything.
 
-![On a laptop, wm pans across windows, expands from two to four columns, stacks windows, and switches workspaces through Overview.](docs/images/wm-demo.gif)
+![Overlapping windows give way to a tiled coding workspace. Overview switches to photo editing, then the original coding layout returns.](docs/images/wm-demo.gif)
 
-[Watch the 25-second demo](docs/images/wm-demo.mp4) · Simulated windows only.
+[Watch the 23-second demo](docs/images/wm-demo.mp4) · Simulated windows, animations enabled.
 
 ## Who is wm for?
 

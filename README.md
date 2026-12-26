@@ -2,9 +2,9 @@
 
 A tiling window manager for macOS. Keep two columns on screen and pan to the rest instead of squeezing every window into view.
 
-![Before wm pan +1, the editor and terminal are visible. Afterward, the terminal and browser are visible. The three columns stay in the same order.](docs/images/pan.png)
+![wm pans from editor and terminal to terminal and browser, then switches workspaces and back.](docs/images/wm-demo.gif)
 
-`wm pan +1` brings the browser into view. `wm pan -1` brings the editor back. The windows stay in the same order.
+[Watch the 18-second demo](docs/images/wm-demo.mp4) · Simulated windows only.
 
 ## Who is wm for?
 

@@ -4,7 +4,7 @@ A tiling window manager for macOS. Keep windows side by side instead of digging 
 
 ![Overlapping windows give way to a tiled coding workspace. Overview switches to photo editing, then the original coding layout returns.](docs/images/wm-en-ja.gif)
 
-**Watch the demo (27s)** · [English](docs/images/wm-en.mp4) · [日本語](docs/images/wm-ja.mp4) · [No captions (23s)](docs/images/project-workspaces.mp4)
+**Watch the demo (23s)** · [English](docs/images/wm-en.mp4) · [日本語](docs/images/wm-ja.mp4) · [No captions](docs/images/project-workspaces.mp4)
 
 Simulated windows, animations enabled.
 

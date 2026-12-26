@@ -2,9 +2,9 @@
 
 A tiling window manager for macOS. Keep two columns on screen and pan to the rest instead of squeezing every window into view.
 
-![wm pans from editor and terminal to terminal and browser, then switches workspaces and back.](docs/images/wm-demo.gif)
+![On a laptop, wm pans across windows, expands from two to four columns, stacks windows, and switches workspaces through Overview.](docs/images/wm-demo.gif)
 
-[Watch the 18-second demo](docs/images/wm-demo.mp4) · Simulated windows only.
+[Watch the 25-second demo](docs/images/wm-demo.mp4) · Simulated windows only.
 
 ## Who is wm for?
 

@@ -2,9 +2,9 @@
 
 A tiling window manager for macOS. Keep windows side by side instead of digging through a stack. Give each project its own workspace and switch back without rearranging anything.
 
-![Overlapping windows give way to a tiled coding workspace. Overview switches to photo editing, then the original coding layout returns.](docs/images/wm-demo.gif)
+![Overlapping windows give way to a tiled coding workspace. Overview switches to photo editing, then the original coding layout returns.](docs/images/project-workspaces.gif)
 
-[Watch the 23-second demo](docs/images/wm-demo.mp4) · Simulated windows, animations enabled.
+[Watch the 23-second demo](docs/images/project-workspaces.mp4) · Simulated windows, animations enabled.
 
 ## Who is wm for?
 

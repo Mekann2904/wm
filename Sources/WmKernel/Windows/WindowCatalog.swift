@@ -6,7 +6,7 @@ import WmCore
 /// however fast two follow each other: a scan is an observation, not a clock tick.
 public final class WindowCatalog {
     public private(set) var records: [WindowId: WindowRecord] = [:]
-    private let recordsLock = NSLock()
+    private let recordsLock = UnfairLock()
 
     func record(for id: WindowId) -> WindowRecord? {
         recordsLock.lock()
@@ -23,7 +23,7 @@ public final class WindowCatalog {
     }
 
     public var floatingWindowIDs: Set<WindowId> {
-        Set(floatingOwners.keys)
+        floatingOwners.isEmpty ? [] : Set(floatingOwners.keys)
     }
 
     package func claimFloating(_ id: WindowId, owner: String) {
@@ -72,7 +72,7 @@ public final class WindowCatalog {
             let scan = self.platform.scanWindows(
                 known: ledger.known, frames: ledger.frames, floating: ledger.floating)
             DispatchQueue.main.async {
-                let applied = generation == self.scanGeneration
+                let applied = self.scanIsCurrent(generation)
                 if applied { self.apply(scan) }
                 completion(applied)
             }
@@ -91,7 +91,7 @@ public final class WindowCatalog {
     }
 
     /// Written on the main thread, read on the scan queue as a queued scan is about to run.
-    private let generationLock = NSLock()
+    private let generationLock = UnfairLock()
     private var scanGeneration = 0
 
     private func beginScan() -> Int {
@@ -175,12 +175,16 @@ public final class WindowCatalog {
         verdictStreak = verdict.streak
         lastScanVerdict = verdict
         guard verdict.allowsRemoval else { return }
+        var toRemove: [WindowId] = []
         for id in missing {
             guard platform.windowServerInfo(id, caller: #function) == nil else { continue }
+            toRemove.append(id)
+        }
+        if !toRemove.isEmpty {
             recordsLock.lock()
-            records[id] = nil
+            for id in toRemove { records[id] = nil }
             recordsLock.unlock()
-            removedIDs.insert(id)
+            removedIDs.formUnion(toRemove)
         }
     }
 

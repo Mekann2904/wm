@@ -75,7 +75,7 @@ package final class Engine {
     /// is vacant until a plugin claims it during its construction.
     package lazy var regionAsks = RegionAsks(engine: self, owner: VacantRegion())
     /// The region's owner, asked through the door.
-    package var region: any RegionExtension { regionAsks }
+    package var region: RegionAsks { regionAsks }
     /// How many answers of the region's owner the kernel is inside.
     package var askingRegion = 0
     /// What the owner asked of the kernel from inside an answer; run once the outermost ends.
@@ -231,17 +231,33 @@ package final class Engine {
     private var lastLayoutBoxOwners: [MonitorId: Set<WindowId>] = [:]
 
     func notePublishedBoxes(_ boxes: [WindowId: Box], for monitor: MonitorInfo) {
-        let published = Set(boxes.keys)
-        for (id, owned) in lastLayoutBoxOwners where id != monitor.id {
-            lastLayoutBoxOwners[id] = owned.subtracting(published)
-        }
-        for id in lastLayoutBoxOwners[monitor.id] ?? [] {
-            lastLayoutBoxes[id] = nil
+        let previous = lastLayoutBoxOwners[monitor.id]
+        let sameKeys = previous.map { prev in
+            prev.count == boxes.count && prev.allSatisfy { boxes[$0] != nil }
+        } ?? false
+        if !sameKeys {
+            let published = Set(boxes.keys)
+            if !published.isEmpty {
+                var overlappingMonitors: [MonitorId] = []
+                for (id, owned) in lastLayoutBoxOwners where id != monitor.id {
+                    if !owned.isEmpty && !owned.isDisjoint(with: published) {
+                        overlappingMonitors.append(id)
+                    }
+                }
+                for id in overlappingMonitors {
+                    lastLayoutBoxOwners[id]?.subtract(published)
+                }
+            }
+            if let previous {
+                for id in previous where boxes[id] == nil {
+                    lastLayoutBoxes[id] = nil
+                }
+            }
+            lastLayoutBoxOwners[monitor.id] = published
         }
         for (id, box) in boxes {
             lastLayoutBoxes[id] = box
         }
-        lastLayoutBoxOwners[monitor.id] = published
         layoutGeneration &+= 1
         noteDecoration(.changed)
     }
@@ -388,7 +404,7 @@ package final class Engine {
         startSpaceTracking()
         restoreOrRebuild()
 
-        reconcileTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: 2.0, repeats: true) { [weak self] _ in
             guard let self else { return }
             self.observeSpaceTopology()
             guard !self.slideInFlight else {
@@ -406,7 +422,8 @@ package final class Engine {
             }
             self.reconcileScanTick()
         }
-        RunLoop.main.add(reconcileTimer!, forMode: .common)
+        reconcileTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
         return true
     }
 
@@ -534,18 +551,63 @@ package final class Engine {
     }
 
     public func layoutGeometry(_ state: WorkspaceState, monitor: MonitorInfo) -> Geometry {
+        layoutGeometry(state, monitor: monitor, area: tilingArea(for: monitor))
+    }
+
+    func layoutGeometry(_ state: WorkspaceState, monitor: MonitorInfo, area: Box) -> Geometry {
         #if DEBUG
         layoutWalks += 1
         #endif
         let count = state.columns.count
+        guard count > 0 else { return Geometry() }
         let visible = visibleColumns(on: monitor.id)
-        let pageColumns = count == 0 ? visible : min(count, visible)
-        let area = tilingArea(for: monitor)
+        let pageColumns = min(count, visible)
         let gap = max(config.innerGap, 0)
         let gapFraction = area.width > 0 ? gap / area.width : 0
         let fraction = pageColumns <= 1
             ? 1.0
             : (1.0 - gapFraction * Double(pageColumns - 1)) / Double(pageColumns)
+        let rowGapFraction = area.height > 0 ? gap / area.height : 0
+        if state.pageGroups.isEmpty {
+            var hasFixedSize = false
+            if area.width > 0, area.height > 0 {
+                outer: for ids in state.columns {
+                    for id in ids {
+                        if catalog.records[id]?.isFixedSize == true {
+                            hasFixedSize = true
+                            break outer
+                        }
+                    }
+                }
+            }
+            if !hasFixedSize {
+                var result = Geometry()
+                var totalWindows = 0
+                for column in state.columns { totalWindows += column.count }
+                result.boxes.reserveCapacity(totalWindows)
+                let colWidth = area.width * fraction
+                let clampedRowGapFraction = max(0, rowGapFraction)
+                var x = 0.0
+                for columnIndex in 0..<count {
+                    if columnIndex > 0 { x += gap }
+                    let column = state.columns[columnIndex]
+                    let rowCount = column.count
+                    if rowCount > 0 {
+                        let available = max(0, 1 - clampedRowGapFraction * Double(rowCount - 1))
+                        let height = area.height * (available / Double(rowCount))
+                        var y = 0.0
+                        for slot in 0..<rowCount {
+                            if slot > 0 { y += gap }
+                            result.boxes[column[slot]] = Box(x: x, y: y, width: colWidth, height: height)
+                            y += height
+                        }
+                    }
+                    x += colWidth
+                }
+                result.contentWidth = x
+                return result
+            }
+        }
         let policy = LayoutPolicy(visibleColumns: visible)
         let preferred = state.displayedPage.flatMap { Model.profileForPage(state, $0) }
         var widths = Model.applyGroupColumnWidths(
@@ -556,7 +618,6 @@ package final class Engine {
             preferredGroup: preferred,
             ordinaryOnly: preferred == nil
         )
-        let rowGapFraction = area.height > 0 ? gap / area.height : 0
         var heights = Model.groupRowHeights(state, policy: policy, gapFraction: rowGapFraction)
         if area.width > 0, area.height > 0 {
             var minimumWidths: [Int: Double] = [:]
@@ -642,19 +703,20 @@ package final class Engine {
         }
         let workspace = context.workspace
         Model.pruneGroups(&workspace.state, policy: modelPolicy(on: monitor.id))
-        let geometry = layoutGeometry(workspace.state, monitor: monitor)
+        let area = tilingArea(for: monitor)
+        let geometry = layoutGeometry(workspace.state, monitor: monitor, area: area)
         if !pinViewport, let page = workspace.state.displayedPage,
             let anchor = geometry.boxes[page.anchorWindow]
         {
             workspace.state.viewport = anchor.x
         }
-        let area = tilingArea(for: monitor)
         workspace.state.viewport = Model.clampViewport(
             workspace.state.viewport,
             geometry.contentWidth,
             area.width
         )
         var result: [WindowId: Box] = [:]
+        result.reserveCapacity(geometry.boxes.count)
         var parked: Set<WindowId> = []
         let corner = ParkCorner.parkingCorner(for: monitor, monitors: store.monitors)
         func park(_ id: WindowId, _ size: (width: Double, height: Double)) {
@@ -813,7 +875,7 @@ package final class Engine {
     /// Whether `id` belongs to the region's owner or to a plugin's floating claim: the windows
     /// the kernel's placement, recovery and adoption leave alone.
     package func isOwned(_ id: WindowId) -> Bool {
-        region.regionWindow(id) || catalog.floatingWindowIDs.contains(id)
+        region.regionWindow(id) || catalog.floatingOwners[id] != nil
     }
 
     package func forgetWindow(_ id: WindowId) {

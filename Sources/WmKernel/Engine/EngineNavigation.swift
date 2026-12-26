@@ -420,7 +420,10 @@ extension Engine {
                 direction: direction
             )
             setDisplayedPage(selectedPage, on: monitorID, index: activeIndex)
-            let targetGeometry = layoutGeometry(workspace.state, monitor: monitor)
+            let needsRecompute = !workspace.state.pageGroups.isEmpty || workspace.state.columns.contains { column in
+                column.contains { catalog.records[$0]?.isFixedSize == true }
+            }
+            let targetGeometry = needsRecompute ? layoutGeometry(workspace.state, monitor: monitor) : geometry
             let selectedViewport = selectedPage.flatMap { targetGeometry.boxes[$0.anchorWindow]?.x }
                 ?? anchorForViewport(targetGeometry, next, tilingWidth)
             workspace.state.viewport = Model.clampViewport(

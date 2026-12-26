@@ -19,7 +19,6 @@ extension Engine {
     package func healModel(monitorID: MonitorId, workspaceIndex: Int) {
         guard let context = workspaceContext(monitorID: monitorID, index: workspaceIndex) else { return }
         let workspace = context.workspace
-        let allIds = workspace.state.columns.flatMap { $0 }
         // Asked per window of the workspace: the union of every known window used to be built
         // for each relayout. (Dec 18)
         let listed = catalog.windowServerIDs
@@ -27,11 +26,25 @@ extension Engine {
         func known(_ id: WindowId) -> Bool {
             catalog.records[id] != nil || listed?.contains(id) ?? true
         }
-        let stale = allIds.filter { !known($0) }
-        guard !stale.isEmpty else { return }
+        var hasStale = false
+        outer: for column in workspace.state.columns {
+            for id in column {
+                if !known(id) {
+                    hasStale = true
+                    break outer
+                }
+            }
+        }
+        guard hasStale else { return }
         if platform.sessionIsBlind { return }
 
-        let present = allIds.filter { known($0) }
+        var stale: [WindowId] = []
+        var present: [WindowId] = []
+        for column in workspace.state.columns {
+            for id in column {
+                if known(id) { present.append(id) } else { stale.append(id) }
+            }
+        }
         _ = Model.reconcile(
             &workspace.state,
             present,
@@ -50,31 +63,18 @@ extension Engine {
     func applyFloating(for monitor: MonitorInfo, workspaceIndex: Int) {
         guard let context = workspaceContext(monitorID: monitor.id, index: workspaceIndex) else { return }
         let workspace = context.workspace
+        guard !workspace.floating.isEmpty || !pinnedPlacements.isEmpty else { return }
         let pin = layoutPin(monitor: monitor.id, workspaceIndex: workspaceIndex)
-        // A pin settles its own free windows here: the pinned one takes the provider's frame and a
-        // solitary pin parks the rest, so the engine wrote both. The free frames stay stored, and
-        // the publication after the pin ends writes them back.
-        let parkedByPin = pin?.solitary == true ? Set(workspace.floating.keys) : []
-        for (id, where_) in floatingPlacements()
-        where where_.monitor == monitor.id && (where_.index == workspaceIndex || where_.index == -1) {
-            guard catalog.records[id] != nil else { continue }
-            if pinnedPlacements[id] != nil { continue }
-            if id == pin?.window || parkedByPin.contains(id) { continue }
-            let frame = floatLanding(
-                workspaceFloatingFrame(id: id, monitor: monitor), of: workspace, on: monitor)
-            applyFrame(id, frame, on: monitor.id)
+        let solitaryPin = pin?.solitary == true
+        if !solitaryPin {
+            for (id, savedFrame) in workspace.floating {
+                if pinnedPlacements[id] != nil { continue }
+                if id == pin?.window { continue }
+                guard catalog.records[id] != nil else { continue }
+                let frame = floatLanding(savedFrame, of: workspace, on: monitor)
+                applyFrame(id, frame, on: monitor.id)
+            }
         }
-    }
-
-    private func workspaceFloatingFrame(id: WindowId, monitor: MonitorInfo) -> Box {
-        let index = store.activeWorkspaceIndex(for: monitor.id)
-        if let workspace = store.workspaces(for: monitor.id).indices.contains(index)
-            ? store.workspaces(for: monitor.id)[index] : nil,
-            let saved = workspace.floating[id]
-        {
-            return saved
-        }
-        return lastApplied[id] ?? catalog.records[id]?.frame ?? monitor.workArea
     }
 
     /// A shutdown restore writes a window wherever it is, on another Space or minimized: with
@@ -198,6 +198,7 @@ extension Engine {
     }
 
     package func drainPendingAdoptions(on monitor: MonitorId? = nil) {
+        guard !deferred.regionClaims.isEmpty || !deferred.adoptions.isEmpty else { return }
         let claims = deferred.regionClaims.filter { id in
             guard let monitor, let record = catalog.records[id] else { return true }
             return spaceMonitor(for: record)?.id == monitor || region.regionMonitor == monitor
@@ -273,6 +274,7 @@ extension Engine {
     }
 
     func parkPending(on display: MonitorId? = nil) {
+        guard !deferred.parks.isEmpty else { return }
         let pending = deferred.parks.filter { display == nil || $0.0 == display }
         deferred.parks.removeAll { display == nil || $0.0 == display }
         for (monitorID, workspaceID) in pending {
@@ -318,13 +320,16 @@ extension Engine {
         func size(_ id: WindowId) -> (width: Double, height: Double)? {
             layout[id].map { ($0.width, $0.height) }
         }
+        let corner = ParkCorner.parkingCorner(for: monitor, monitors: store.monitors)
         var resized: [WindowId] = []
-        for id in workspace.state.columns.flatMap({ $0 }) {
-            guard let record = catalog.records[id] else { continue }
-            let frame = parkFrame(for: record, monitor: monitor, size: size(id))
-            let before = lastApplied[id] ?? record.frame
-            if before.width != frame.width || before.height != frame.height { resized.append(id) }
-            applyFrame(id, frame, on: monitor.id)
+        for column in workspace.state.columns {
+            for id in column {
+                guard let record = catalog.records[id] else { continue }
+                let frame = parkFrame(for: record, monitor: monitor, corner: corner, size: size(id))
+                let before = lastApplied[id] ?? record.frame
+                if before.width != frame.width || before.height != frame.height { resized.append(id) }
+                applyFrame(id, frame, on: monitor.id)
+            }
         }
         for id in Array(workspace.floating.keys) {
             guard let record = catalog.records[id] else { continue }
@@ -336,7 +341,7 @@ extension Engine {
             }
             let landing = id == pinned?.pin.window ? pinned?.frame : workspace.floating[id]
             let floatingSize = landing.map { ($0.width, $0.height) }
-            let frame = parkFrame(for: record, monitor: monitor, size: floatingSize)
+            let frame = parkFrame(for: record, monitor: monitor, corner: corner, size: floatingSize)
             let before = lastApplied[id] ?? record.frame
             if before.width != frame.width || before.height != frame.height { resized.append(id) }
             applyFrame(id, frame, on: monitor.id)

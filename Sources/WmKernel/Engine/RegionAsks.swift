@@ -8,17 +8,21 @@ import WmCore
 package final class RegionAsks: RegionExtension {
     private unowned let engine: Engine
     package private(set) var owner: any RegionExtension
+    private var isVacant: Bool
 
     init(engine: Engine, owner: any RegionExtension) {
         self.engine = engine
         self.owner = owner
+        self.isVacant = owner is VacantRegion
     }
 
     func install(_ owner: any RegionExtension) {
         self.owner = owner
+        self.isVacant = owner is VacantRegion
     }
 
     private func ask<T>(_ body: (any RegionExtension) -> T) -> T {
+        if isVacant { return body(owner) }
         let outermost = engine.askingRegion == 0
         if outermost { engine.regionSource.answerBegins(held: owner.regionWindows) }
         engine.askingRegion += 1
@@ -32,33 +36,42 @@ package final class RegionAsks: RegionExtension {
         return body(owner)
     }
 
+    private static let vacantFocusKey = AnyHashable("vacant")
+
     package var regionMonitor: MonitorId? {
-        ask { $0.regionMonitor }
+        if isVacant { return nil }
+        return ask { $0.regionMonitor }
     }
     /// The owner's reservation; once the owner resigned, the one of the plan the daemon captured.
     package var regionReservation: RegionReservation? {
-        if owner is VacantRegion, let captured = engine.regionRestoration?.reservation {
-            return captured
+        if isVacant {
+            return engine.regionRestoration?.reservation
         }
         return ask { $0.regionReservation }
     }
     package var regionWindows: Set<WindowId> {
-        ask { $0.regionWindows }
+        if isVacant { return [] }
+        return ask { $0.regionWindows }
     }
     package var regionStatus: RegionStatus? {
-        ask { $0.regionStatus }
+        if isVacant { return nil }
+        return ask { $0.regionStatus }
     }
     package var regionFocusKey: AnyHashable {
-        ask { $0.regionFocusKey }
+        if isVacant { return Self.vacantFocusKey }
+        return ask { $0.regionFocusKey }
     }
     package func regionWindow(_ id: WindowId) -> Bool {
-        ask { $0.regionWindow(_: id) }
+        if isVacant { return false }
+        return ask { $0.regionWindow(_: id) }
     }
     package func regionContains(_ point: Point) -> Bool {
-        ask { $0.regionContains(_: point) }
+        if isVacant { return false }
+        return ask { $0.regionContains(_: point) }
     }
     package func regionHoverTarget(at point: Point) -> WindowId? {
-        ask { $0.regionHoverTarget(at: point) }
+        if isVacant { return nil }
+        return ask { $0.regionHoverTarget(at: point) }
     }
     package func disposition(of record: WindowRecord, titleKnown: Bool) -> RegionDisposition {
         ask { $0.disposition(of: record, titleKnown: titleKnown) }

@@ -111,6 +111,7 @@ final class ZenPins: LayoutOverride {
     }
 
     private func entry(for workspace: Workspace, monitor: MonitorInfo) -> Entry? {
+        if entries.isEmpty && restored.isEmpty { return nil }
         let key = ObjectIdentifier(workspace)
         if let entry = entries[key] {
             if entry.workspace === workspace { return entry }
@@ -119,6 +120,7 @@ final class ZenPins: LayoutOverride {
             entries[key] = nil
             restored.append(entry.record)
         }
+        guard !restored.isEmpty else { return nil }
         let display = monitor.displayIdentity
         let space = host?.spaceID(for: monitor.id)
         guard let record = restored.first(where: {

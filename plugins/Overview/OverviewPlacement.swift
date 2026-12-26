@@ -10,16 +10,20 @@ extension OverviewCoordinator {
         let previous = placementPreview
         placementPreview = planPlacementPreview(id: id, at: point, monitorID: monitorID)
         if let placementPreview {
-            let key = "\(placementPreview.destinationMonitor):\(placementPreview.destinationWorkspaceIndex) "
-                + "\(Int(placementPreview.previewBox.x))x\(Int(placementPreview.previewBox.y)) "
-                + "\(Int(placementPreview.previewBox.width))x\(Int(placementPreview.previewBox.height))"
-            let previousKey = previous.map { preview in
-                "\(preview.destinationMonitor):\(preview.destinationWorkspaceIndex) "
-                    + "\(Int(preview.previewBox.x))x\(Int(preview.previewBox.y)) "
-                    + "\(Int(preview.previewBox.width))x\(Int(preview.previewBox.height))"
-            }
-            if previousKey != key {
-                Trace.log("preview plan id=\(id) dest=\(key)")
+            let sameAsPrevious = previous.map { prev in
+                prev.destinationMonitor == placementPreview.destinationMonitor
+                    && prev.destinationWorkspaceIndex == placementPreview.destinationWorkspaceIndex
+                    && Int(prev.previewBox.x) == Int(placementPreview.previewBox.x)
+                    && Int(prev.previewBox.y) == Int(placementPreview.previewBox.y)
+                    && Int(prev.previewBox.width) == Int(placementPreview.previewBox.width)
+                    && Int(prev.previewBox.height) == Int(placementPreview.previewBox.height)
+            } ?? false
+            if !sameAsPrevious {
+                Trace.log(
+                    "preview plan id=\(id) dest=\(placementPreview.destinationMonitor):\(placementPreview.destinationWorkspaceIndex) "
+                        + "\(Int(placementPreview.previewBox.x))x\(Int(placementPreview.previewBox.y)) "
+                        + "\(Int(placementPreview.previewBox.width))x\(Int(placementPreview.previewBox.height))"
+                )
             }
         } else if previous != nil {
             Trace.log("preview plan cleared id=\(id)")

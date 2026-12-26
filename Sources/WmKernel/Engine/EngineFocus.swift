@@ -46,11 +46,13 @@ extension Engine {
         }
     }
 
+    private static let ownPID: pid_t = getpid()
+
     @discardableResult
     public func focusWindow(at point: Point) -> WindowId? {
         defer { commit(at: .command) }
         func bail(_ why: String) -> WindowId? {
-            if followMouseBails.shouldLog(why, at: clock()) {
+            if Trace.quickEnabled(), followMouseBails.shouldLog(why, at: clock()) {
                 Trace.log("follow-mouse bail \(why) point=(\(Int(point.x)),\(Int(point.y)))")
             }
             return nil
@@ -66,30 +68,31 @@ extension Engine {
                 catalog.records[id] != nil
             {
                 guard !Engine.followMouseBlocked(
-                    point: point, target: id, surfaces: platform.onScreenSurfacesFrontToBack(), ownPID: Int(getpid())
+                    point: point, target: id, surfaces: platform.onScreenSurfacesFrontToBack(), ownPID: Int(Self.ownPID)
                 ) else { return nil }
                 _ = requestFocus(id)
             }
             return nil
         }
-        guard store.activeWorkspace(for: monitor.id)?.grid.isOn == true else { return bail("grid-off") }
+        guard let active = store.activeWorkspaceWithIndex(for: monitor.id) else { return nil }
+        let activeWorkspace = active.workspace
+        let index = active.index
+        guard activeWorkspace.grid.isOn else { return bail("grid-off") }
         if let overlayFrame = layoutExtension?.interactionFrame(), overlayFrame.contains(point) {
             return nil
         }
-        let index = store.activeWorkspaceIndex(for: monitor.id)
-        guard store.workspaces(for: monitor.id).indices.contains(index) else { return nil }
         if let pin = layoutPin(monitor: monitor.id, workspaceIndex: index) {
             return bail(pin.solitary ? "zen-or-retreat" : "maximized")
         }
-        if store.workspaces(for: monitor.id)[index].overlayRetreat {
+        if activeWorkspace.overlayRetreat {
             return bail("zen-or-retreat")
         }
         let key = followMouseKey(for: monitor)
         if followMouseProbe?.point == point, followMouseProbe?.key == key { return nil }
-        let context = followMouseContext(
-            key: key, monitor: monitor, index: index,
-            columns: store.workspaces(for: monitor.id)[index].state.columns)
-        let target = Engine.window(at: point, context: context)
+        let boxes = followMouseBoxes(
+            key: key, monitor: monitor, columns: activeWorkspace.state.columns)
+        let target = lowestFloatingWindow(at: point, in: activeWorkspace, monitorID: monitor.id)
+            ?? Engine.window(at: point, boxes: boxes)
         let record = target.flatMap { catalog.records[$0] }
         // Who is frontmost only decides whether the window that already holds the focus
         // takes it back, so a fresh target never pays for the Launch Services read.
@@ -105,11 +108,11 @@ extension Engine {
                 targetPid: record.pid,
                 focused: focusedWindowID,
                 frontmostPid: frontPid,
-                ownPid: getpid()
+                ownPid: Self.ownPID
             )
         else {
             followMouseProbe = (point, key)
-            return bail(context.boxes.isEmpty ? "no-boxes" : "no-target")
+            return bail(boxes.isEmpty ? "no-boxes" : "no-target")
         }
         if followMouseBlocked(point: point, target: target, key: key) { return bail("popup-blocked") }
         Trace.log("follow-mouse focus id=\(target) point=(\(Int(point.x)),\(Int(point.y)))")
@@ -184,11 +187,17 @@ extension Engine {
             layoutBoxes: [WindowId: Box],
             tilingArea: Box
         ) -> [(id: WindowId, box: Box)] {
-            let members = Set(columns.flatMap { $0 })
-            return layoutBoxes
-                .filter { members.contains($0.key) && $0.value.visibleWithinWidth(of: tilingArea) }
-                .map { (id: $0.key, box: $0.value) }
-                .sorted { $0.id < $1.id }
+            var result: [(id: WindowId, box: Box)] = []
+            result.reserveCapacity(layoutBoxes.count)
+            for column in columns {
+                for id in column {
+                    if let box = layoutBoxes[id], box.visibleWithinWidth(of: tilingArea) {
+                        result.append((id: id, box: box))
+                    }
+                }
+            }
+            result.sort { $0.id < $1.id }
+            return result
         }
     }
 
@@ -202,6 +211,46 @@ extension Engine {
         )
     }
 
+    private func followMouseBoxes(
+        key: EngineFocusSupport.FollowMouseKey,
+        monitor: MonitorInfo,
+        columns: [[WindowId]]
+    ) -> [(id: WindowId, box: Box)] {
+        if let memo = followMouseMemo, memo.key == key {
+            return memo.boxes
+        }
+        let boxes = EngineFocusSupport.followMouseBoxes(
+            columns: columns, layoutBoxes: lastLayoutBoxes, tilingArea: tilingArea(for: monitor))
+        followMouseMemo = (key, boxes)
+        return boxes
+    }
+
+    private func lowestFloatingWindow(
+        at point: Point,
+        in workspace: Workspace,
+        monitorID: MonitorId
+    ) -> WindowId? {
+        var best: WindowId?
+        if !workspace.floating.isEmpty {
+            for id in workspace.floating.keys {
+                if pinnedPlacements[id] != nil { continue }
+                if let current = best, id >= current { continue }
+                if let record = catalog.records[id], record.frame.contains(point) {
+                    best = id
+                }
+            }
+        }
+        if !pinnedPlacements.isEmpty {
+            for (id, placement) in pinnedPlacements where placement.monitor == monitorID {
+                if let current = best, id >= current { continue }
+                if let record = catalog.records[id], record.frame.contains(point) {
+                    best = id
+                }
+            }
+        }
+        return best
+    }
+
     /// The context a pointer event picks its target from. The layout boxes are memoised under
     /// the probe key; the floating frames are read on every event, because a float moves with
     /// no layout change and no frame-evidence bump.
@@ -211,17 +260,9 @@ extension Engine {
         index: Int,
         columns: [[WindowId]]
     ) -> EngineFocusSupport.FollowMouseContext {
-        let boxes: [(id: WindowId, box: Box)]
-        if let memo = followMouseMemo, memo.key == key {
-            boxes = memo.boxes
-        } else {
-            boxes = EngineFocusSupport.followMouseBoxes(
-                columns: columns, layoutBoxes: lastLayoutBoxes, tilingArea: tilingArea(for: monitor))
-            followMouseMemo = (key, boxes)
-        }
-        let context = EngineFocusSupport.FollowMouseContext(
+        let boxes = followMouseBoxes(key: key, monitor: monitor, columns: columns)
+        return EngineFocusSupport.FollowMouseContext(
             floating: activeFloating(in: monitor, index: index), boxes: boxes)
-        return context
     }
 
     func alignInputFocusToPointer() {
@@ -359,18 +400,19 @@ extension Engine {
             !((activeSpaceID != nil || !spaceOfDisplay.isEmpty) && record.spaceID == nil && record.offScreen)
         else { return .unchanged }
         if let refusal = publicationRefusal(record) { return commandOutcome(refusal) }
-        let location = assignment(of: target)
+        let location = target == id ? requestedLocation : assignment(of: target)
         if let location, let refusal = windowRefusal(record, on: location.monitor) {
             return commandOutcome(refusal)
         }
         if region.regionWindow(target), let monitor = region.regionReservation?.monitor,
             let refusal = windowRefusal(record, on: monitor) { return commandOutcome(refusal) }
-        if let monitor = spaceMonitor(for: record)?.id { noteInput(on: monitor) }
+        let monitorID = location?.monitor ?? spaceMonitor(for: record)?.id
+        if let monitorID { noteInput(on: monitorID) }
         focusedWindowID = target
         if let location, let context = workspaceContext(monitorID: location.monitor, index: location.index) {
             context.workspace.state.focused = target
         }
-        focusArbiter.focus(record)
+        focusArbiter.focus(record, location: location, monitorID: monitorID)
         return .applied
     }
 
@@ -421,10 +463,11 @@ extension Engine {
         guard let workspace = workspaceContext(monitorID: monitor.id, index: index)?.workspace else { return nil }
         if let pin = layoutPin(monitor: monitor.id, workspaceIndex: index)?.window { return pin }
         if workspace.overlayRetreat { return nil }
-        let context = followMouseContext(
-            key: followMouseKey(for: monitor), monitor: monitor, index: index,
-            columns: workspace.state.columns)
-        guard let id = Engine.window(at: point, context: context) else { return nil }
+        let boxes = followMouseBoxes(
+            key: followMouseKey(for: monitor), monitor: monitor, columns: workspace.state.columns)
+        guard let id = lowestFloatingWindow(at: point, in: workspace, monitorID: monitor.id)
+            ?? Engine.window(at: point, boxes: boxes)
+        else { return nil }
         if let box = lastLayoutBoxes[id], parker.isParked(box, monitors: store.monitors) {
             return nil
         }
@@ -432,12 +475,27 @@ extension Engine {
     }
 
     func activeFloating(in monitor: MonitorInfo, index: Int) -> [(id: WindowId, frame: Box)] {
-        floatingPlacements()
-            .filter { $0.value.monitor == monitor.id && ($0.value.index == index || $0.value.index == -1) }
-            .compactMap { entry in
-                guard let record = catalog.records[entry.key] else { return nil }
-                return (id: entry.key, frame: record.frame)
+        var result: [(id: WindowId, frame: Box)] = []
+        let workspaces = store.workspaces(for: monitor.id)
+        if workspaces.indices.contains(index) {
+            let floating = workspaces[index].floating
+            if !floating.isEmpty {
+                result.reserveCapacity(floating.count + pinnedPlacements.count)
+                for id in floating.keys where pinnedPlacements[id] == nil {
+                    if let record = catalog.records[id] {
+                        result.append((id: id, frame: record.frame))
+                    }
+                }
             }
+        }
+        if !pinnedPlacements.isEmpty {
+            for (id, placement) in pinnedPlacements where placement.monitor == monitor.id {
+                if let record = catalog.records[id] {
+                    result.append((id: id, frame: record.frame))
+                }
+            }
+        }
+        return result
     }
 
     package static func followMouseBlocked(
@@ -495,7 +553,11 @@ extension Engine {
         for entry in context.floating where entry.frame.contains(point) {
             return entry.id
         }
-        for entry in context.boxes where entry.box.contains(point) {
+        return window(at: point, boxes: context.boxes)
+    }
+
+    private static func window(at point: Point, boxes: [(id: WindowId, box: Box)]) -> WindowId? {
+        for entry in boxes where entry.box.contains(point) {
             return entry.id
         }
         return nil
@@ -628,10 +690,10 @@ extension Engine {
     public func closeFocusedWindow() {
         let ports = self.ports
         DispatchQueue.main.async { [weak self] in
-            guard let self, let pid = platform.frontmostPID, pid != getpid() else { return }
-            ports.writer.lane(for: pid).async {
+            guard let self, let pid = platform.frontmostPID, pid != Self.ownPID else { return }
+            ports.writer.lane(for: pid).async { [weak self] in
                 guard let id = ports.platform.focusedWindowID(ofApplication: pid) else { return }
-                DispatchQueue.main.async { [weak self] in
+                DispatchQueue.main.async {
                     guard let self, self.platform.frontmostPID == pid else { return }
                     self.focusArbiter.beginClose(id)
                     self.commit(at: .command)
@@ -639,9 +701,9 @@ extension Engine {
                         self.focusArbiter.cancelClose(id)
                         return
                     }
-                    ports.writer.lane(for: pid).async {
+                    ports.writer.lane(for: pid).async { [weak self] in
                         guard ports.writer.pressClose(windowID: id, of: pid) else {
-                            DispatchQueue.main.async { [weak self] in self?.focusArbiter.cancelClose(id) }
+                            DispatchQueue.main.async { self?.focusArbiter.cancelClose(id) }
                             return
                         }
                     }

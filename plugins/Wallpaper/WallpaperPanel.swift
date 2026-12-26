@@ -190,12 +190,24 @@ final class WallpaperPanelController {
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
+    private static func normalizedPath(_ path: String) -> String {
+        URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path
+    }
+
     static func sameWallpaper(_ listed: String, _ current: String?) -> Bool {
         guard let current, !listed.isEmpty, !current.isEmpty else { return false }
-        func normalized(_ path: String) -> String {
-            URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path
-        }
-        return normalized(listed) == normalized(current)
+        if listed == current { return true }
+        return normalizedPath(listed) == normalizedPath(current)
+    }
+
+    static func sameWallpaper(_ listed: String, normalizedCurrent: String) -> Bool {
+        guard !listed.isEmpty, !normalizedCurrent.isEmpty else { return false }
+        if listed == normalizedCurrent { return true }
+        return normalizedPath(listed) == normalizedCurrent
+    }
+
+    static func normalizePath(_ path: String) -> String {
+        normalizedPath(path)
     }
 
     static func applyScriptArguments(path: String) -> [String] {
@@ -449,8 +461,17 @@ final class WallpaperPanelView: NSView {
     /// The current card is found here, when the entries or the path change: a draw resolves no
     /// path. (Dec 18: every card resolved both paths on every draw.)
     private func refreshCurrent() {
+        guard let currentPath, !currentPath.isEmpty else {
+            currentIndex = nil
+            return
+        }
+        if let exact = entries.firstIndex(where: { $0.path == currentPath }) {
+            currentIndex = exact
+            return
+        }
+        let normalized = WallpaperPanelController.normalizePath(currentPath)
         currentIndex = entries.firstIndex {
-            WallpaperPanelController.sameWallpaper($0.path, currentPath)
+            WallpaperPanelController.sameWallpaper($0.path, normalizedCurrent: normalized)
         }
     }
 

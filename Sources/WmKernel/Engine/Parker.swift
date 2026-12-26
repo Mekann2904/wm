@@ -31,7 +31,15 @@ package struct Parker {
         _ frame: Box,
         monitors: [MonitorInfo]
     ) -> Bool {
-        parkedMonitor(of: frame, monitors: monitors) != nil
+        for monitor in monitors {
+            let area = monitor.workArea
+            if frame.y >= area.y + area.height - Parker.parkZoneBottomTolerance,
+                frame.x + frame.width <= area.x + 2 || frame.x >= area.x + area.width - 2
+            {
+                return true
+            }
+        }
+        return false
     }
 
     /// Whether `observed` is still the parked corner of `target` after the platform clamped

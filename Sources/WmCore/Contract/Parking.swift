@@ -6,6 +6,7 @@ public enum ParkCorner {
         for monitor: MonitorInfo,
         monitors: [MonitorInfo]
     ) -> ParkCorner {
+        guard monitors.count > 1 else { return .bottomLeft }
         let area = monitor.workArea
         let bottom = area.y + area.height
         func spill(_ corner: ParkCorner) -> Double {

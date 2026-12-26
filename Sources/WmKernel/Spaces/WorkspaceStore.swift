@@ -2,12 +2,17 @@ import Foundation
 import WmCore
 
 public final class WorkspaceStore {
-    public private(set) var monitors: [MonitorInfo]
+    public private(set) var monitors: [MonitorInfo] {
+        didSet { updateWorkspaceRouting() }
+    }
     /// The monitors' frames, kept with them: the event tap reads them on every pointer move.
     public private(set) var monitorFrames: [Box] = []
     private var workspacesByMonitor: [MonitorId: [Workspace]] = [:]
-    private var activeByMonitor: [MonitorId: Int] = [:]
+    private var activeByMonitor: [MonitorId: Int] = [:] {
+        didSet { updateWorkspaceRouting() }
+    }
     private var nextWorkspaceID: [MonitorId: Int] = [:]
+    private var cachedWorkspaceRouting: Int = 0
     private let initialWorkspaceCount = 1
 
     public init(monitors: [MonitorInfo]) {
@@ -18,6 +23,15 @@ public final class WorkspaceStore {
             activeByMonitor[monitor.id] = 0
             nextWorkspaceID[monitor.id] = initialWorkspaceCount
         }
+        updateWorkspaceRouting()
+    }
+
+    private func updateWorkspaceRouting() {
+        var fold = 0
+        for monitor in monitors {
+            fold = fold &* 1_024 &+ (activeByMonitor[monitor.id] ?? 0) &+ 1
+        }
+        cachedWorkspaceRouting = fold
     }
 
     public func monitor(with id: MonitorId) -> MonitorInfo? {
@@ -42,11 +56,15 @@ public final class WorkspaceStore {
         activeByMonitor[monitor] ?? 0
     }
 
-    public func activeWorkspace(for monitor: MonitorId) -> Workspace? {
-        let list = workspacesByMonitor[monitor] ?? []
+    package func activeWorkspaceWithIndex(for monitor: MonitorId) -> (workspace: Workspace, index: Int)? {
+        guard let list = workspacesByMonitor[monitor] else { return nil }
         let index = activeByMonitor[monitor] ?? 0
         guard list.indices.contains(index) else { return nil }
-        return list[index]
+        return (list[index], index)
+    }
+
+    public func activeWorkspace(for monitor: MonitorId) -> Workspace? {
+        activeWorkspaceWithIndex(for: monitor)?.workspace
     }
 
     public func workspace(id: Int, for monitor: MonitorId) -> Workspace? {
@@ -99,33 +117,33 @@ public final class WorkspaceStore {
     /// with checked arithmetic a seventh display trapped. One walk over the displays, nothing
     /// allocated: the event tap asks on every pointer move. (Dec 18)
     package func workspaceRouting() -> Int {
-        var fold = 0
-        for monitor in monitors {
-            fold = fold &* 1_024 &+ (activeByMonitor[monitor.id] ?? 0) &+ 1
-        }
-        return fold
+        cachedWorkspaceRouting
     }
 
     package func tiledLocation(of id: WindowId) -> (monitor: MonitorId, index: Int)? {
-        var found: (monitor: MonitorId, index: Int)?
-        for monitor in monitors {
-            for (index, workspace) in workspaces(for: monitor.id).enumerated() {
-                if workspace.state.columns.contains(where: { $0.contains(id) }) {
-                    found = (monitor.id, index)
+        for monitor in monitors.reversed() {
+            let list = workspacesByMonitor[monitor.id] ?? []
+            for index in list.indices.reversed() {
+                for column in list[index].state.columns {
+                    if column.contains(id) {
+                        return (monitor.id, index)
+                    }
                 }
             }
         }
-        return found
+        return nil
     }
 
     package func floatingLocation(of id: WindowId) -> (monitor: MonitorId, index: Int)? {
-        var found: (monitor: MonitorId, index: Int)?
-        for monitor in monitors {
-            for (index, workspace) in workspaces(for: monitor.id).enumerated() {
-                if workspace.floating[id] != nil { found = (monitor.id, index) }
+        for monitor in monitors.reversed() {
+            let list = workspacesByMonitor[monitor.id] ?? []
+            for index in list.indices.reversed() {
+                if list[index].floating[id] != nil {
+                    return (monitor.id, index)
+                }
             }
         }
-        return found
+        return nil
     }
 
     func contains(_ workspace: Workspace, on monitor: MonitorId) -> Bool {

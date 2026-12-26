@@ -7,7 +7,7 @@ import WmCore
 let kAXFullScreenAttribute = "AXFullScreen" as CFString
 
 extension AXKernel {
-    public static let queue = DispatchQueue(label: "wm.ax-coordination")
+    public static let queue = DispatchQueue(label: "wm.ax-coordination", qos: .userInteractive)
 
     static func windowID(_ element: AXUIElement) -> WindowId? {
         windowID(of: element)
@@ -92,13 +92,48 @@ extension AXKernel {
     /// for other apps' windows here, which left frame verification pending.)
     package static func windowServerFrames(_ ids: Set<WindowId>) -> [WindowId: Box] {
         var frames: [WindowId: Box] = [:]
+        frames.reserveCapacity(ids.count)
         let listStartedAt = CFAbsoluteTimeGetCurrent()
         defer { Trace.log("verify probe windows=\(ids.count) \(Trace.ms(listStartedAt))") }
+        let dictTypeID = CFDictionaryGetTypeID()
+        let numberTypeID = CFNumberGetTypeID()
+        let numberKey = Unmanaged.passUnretained(kCGWindowNumber).toOpaque()
+        let boundsKey = Unmanaged.passUnretained(kCGWindowBounds).toOpaque()
         for id in ids {
-            guard let bounds = windowList([.optionIncludingWindow], CGWindowID(truncatingIfNeeded: id))?
-                .first(where: { $0.id == id })?.bounds
+            guard let windowID = CGWindowID(exactly: id),
+                let raw = CGWindowListCopyWindowInfo([.optionIncludingWindow], windowID)
             else { continue }
-            frames[id] = bounds
+            let count = CFArrayGetCount(raw)
+            for index in 0..<count {
+                guard let entryPtr = CFArrayGetValueAtIndex(raw, index) else { continue }
+                let entryRef = Unmanaged<CFTypeRef>.fromOpaque(entryPtr).takeUnretainedValue()
+                guard CFGetTypeID(entryRef) == dictTypeID else { continue }
+                let dict = unsafeBitCast(entryRef, to: CFDictionary.self)
+                guard let idPtr = CFDictionaryGetValue(dict, numberKey) else { continue }
+                let idRef = Unmanaged<CFTypeRef>.fromOpaque(idPtr).takeUnretainedValue()
+                guard CFGetTypeID(idRef) == numberTypeID else { continue }
+                var foundID: Int64 = 0
+                guard CFNumberGetValue(unsafeBitCast(idRef, to: CFNumber.self), .sInt64Type, &foundID),
+                    WindowId(bitPattern: foundID) == id
+                else { continue }
+                if let boundsPtr = CFDictionaryGetValue(dict, boundsKey) {
+                    let boundsRef = Unmanaged<CFTypeRef>.fromOpaque(boundsPtr).takeUnretainedValue()
+                    if CFGetTypeID(boundsRef) == dictTypeID {
+                        var rect = CGRect.zero
+                        if CGRectMakeWithDictionaryRepresentation(
+                            unsafeBitCast(boundsRef, to: CFDictionary.self), &rect
+                        ) {
+                            frames[id] = Box(
+                                x: Double(rect.origin.x),
+                                y: Double(rect.origin.y),
+                                width: Double(rect.size.width),
+                                height: Double(rect.size.height)
+                            )
+                        }
+                    }
+                }
+                break
+            }
         }
         return frames
     }

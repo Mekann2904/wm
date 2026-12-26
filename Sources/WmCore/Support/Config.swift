@@ -313,9 +313,28 @@ public struct Config: Equatable {
         return parsed
     }
 
+    private static let jsonDecoder = JSONDecoder()
+
     static func stringValue(_ text: String) -> String? {
+        let utf8 = text.utf8
+        if utf8.count >= 2, utf8.first == 0x22, utf8.last == 0x22 {
+            var plain = true
+            var index = utf8.index(after: utf8.startIndex)
+            let last = utf8.index(before: utf8.endIndex)
+            while index < last {
+                let byte = utf8[index]
+                if byte == 0x5C || byte == 0x22 || byte < 0x20 {
+                    plain = false
+                    break
+                }
+                utf8.formIndex(after: &index)
+            }
+            if plain {
+                return String(text[text.index(after: text.startIndex)..<text.index(before: text.endIndex)])
+            }
+        }
         guard let data = text.data(using: .utf8),
-            let parsed = try? JSONDecoder().decode(String.self, from: data)
+            let parsed = try? jsonDecoder.decode(String.self, from: data)
         else { return nil }
         return parsed
     }
@@ -326,7 +345,7 @@ public struct Config: Equatable {
 
     static func stringArrayValue(_ text: String) -> [String]? {
         guard let data = text.data(using: .utf8),
-            let parsed = try? JSONDecoder().decode([String].self, from: data)
+            let parsed = try? jsonDecoder.decode([String].self, from: data)
         else { return nil }
         return parsed
     }
@@ -414,18 +433,40 @@ public struct Config: Equatable {
     }
 
     public static func rgbaHex(_ string: String) -> (red: Double, green: Double, blue: Double, alpha: Double)? {
-        var hex = string
-        if hex.hasPrefix("#") { hex.removeFirst() }
-        guard hex.count == 6 || hex.count == 8,
-            hex.allSatisfy({ $0.isHexDigit }),
-            let value = UInt64(hex, radix: 16)
-        else { return nil }
-        func channel(_ shift: UInt64) -> Double {
-            Double((value >> shift) & 0xFF) / 255.0
+        @inline(__always)
+        func hexNibble(_ byte: UInt8) -> UInt32? {
+            if byte >= 48 && byte <= 57 { return UInt32(byte - 48) }
+            if byte >= 97 && byte <= 102 { return UInt32(byte - 87) }
+            if byte >= 65 && byte <= 70 { return UInt32(byte - 55) }
+            return nil
         }
-        if hex.count == 8 {
-            return (channel(24), channel(16), channel(8), channel(0))
+        let utf8 = string.utf8
+        var index = utf8.startIndex
+        let end = utf8.endIndex
+        guard index < end else { return nil }
+        if utf8[index] == 35 { utf8.formIndex(after: &index) }
+        let count = utf8.distance(from: index, to: end)
+        guard count == 6 || count == 8 else { return nil }
+        var value: UInt32 = 0
+        while index < end {
+            guard let nibble = hexNibble(utf8[index]) else { return nil }
+            value = (value << 4) | nibble
+            utf8.formIndex(after: &index)
         }
-        return (channel(16), channel(8), channel(0), 1)
+        let inv255 = 1.0 / 255.0
+        if count == 8 {
+            return (
+                Double((value >> 24) & 0xFF) * inv255,
+                Double((value >> 16) & 0xFF) * inv255,
+                Double((value >> 8) & 0xFF) * inv255,
+                Double(value & 0xFF) * inv255
+            )
+        }
+        return (
+            Double((value >> 16) & 0xFF) * inv255,
+            Double((value >> 8) & 0xFF) * inv255,
+            Double(value & 0xFF) * inv255,
+            1.0
+        )
     }
 }

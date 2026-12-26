@@ -194,6 +194,10 @@ public enum Model {
     }
 
     public static func pruneGroups(_ state: inout WorkspaceState, policy: LayoutPolicy = LayoutPolicy()) {
+        if state.pageGroups.isEmpty {
+            normalizeDisplayedPage(&state, policy: policy)
+            return
+        }
         let snapshot = state
         state.pageGroups = state.pageGroups.filter { group in
             !(policy.visibleColumns <= 0 || group.columnShares.isEmpty
@@ -517,10 +521,23 @@ public enum Model {
         policy: LayoutPolicy = LayoutPolicy()
     ) -> [WindowId] {
         let present = Set(ids)
-        let stale = state.columns.flatMap { $0 }.filter { !present.contains($0) }
+        var stale: [WindowId] = []
+        var known = Set<WindowId>()
+        known.reserveCapacity(present.count)
+        for column in state.columns {
+            for id in column {
+                if present.contains(id) {
+                    known.insert(id)
+                } else {
+                    stale.append(id)
+                }
+            }
+        }
+        if stale.isEmpty && known.count == present.count {
+            return []
+        }
         for id in stale { remove(&state, id, policy: policy) }
 
-        var known = Set(state.columns.flatMap { $0 })
         var added: [WindowId] = []
         for id in ids {
             if known.contains(id) { continue }
@@ -574,6 +591,10 @@ public enum Model {
         var result = Geometry()
         if state.columns.isEmpty { return result }
 
+        var totalWindows = 0
+        for column in state.columns { totalWindows += column.count }
+        result.boxes.reserveCapacity(totalWindows)
+
         let width = max(
             area.width * columnWidth,
             area.width / Double(state.columns.count)
@@ -614,6 +635,9 @@ public enum Model {
         }
         var result = Geometry()
         guard !state.columns.isEmpty else { return result }
+        var totalWindows = 0
+        for column in state.columns { totalWindows += column.count }
+        result.boxes.reserveCapacity(totalWindows)
         let hasRows = rowHeights.count == state.columns.count
         var x = area.x
         for columnIndex in state.columns.indices {
@@ -857,6 +881,7 @@ public enum Model {
         }?.id
     }
 
+    @inlinable
     public static func clampViewport(_ viewport: Double, _ contentWidth: Double, _ areaWidth: Double) -> Double {
         max(0.0, min(viewport, max(0.0, contentWidth - areaWidth)))
     }
@@ -919,6 +944,7 @@ public enum Model {
         return min(focused, lastPossible)
     }
 
+    @inlinable
     public static func alignBoxToPixels(_ box: Box) -> Box {
         let left = box.x.rounded()
         let top = box.y.rounded()
@@ -932,10 +958,12 @@ public enum Model {
         )
     }
 
+    @inlinable
     public static func intersectsViewport(_ box: Box, _ viewport: Double, _ areaWidth: Double) -> Bool {
         box.x + box.width > viewport && box.x < viewport + areaWidth
     }
 
+    @inlinable
     public static func panViewport(
         _ viewport: Double,
         _ maxViewport: Double,

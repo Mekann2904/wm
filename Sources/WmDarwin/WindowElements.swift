@@ -11,8 +11,10 @@ package final class WindowElements {
         let pid: pid_t
     }
 
-    private let lock = NSLock()
+    private let lock = UnfairLock()
     private var elements: [Key: AXUIElement] = [:]
+    private var pidsByWindow: [WindowId: [pid_t]] = [:]
+    private var windowsByPid: [pid_t: Set<WindowId>] = [:]
     private let load: (WindowId, pid_t) -> AXUIElement?
 
     package init(
@@ -33,7 +35,18 @@ package final class WindowElements {
         AXKernel.applyMessagingTimeout(
             element, seconds: InteractionLatencyPolicy.axMessagingTimeoutSeconds)
         lock.lock()
-        elements[Key(windowID: windowID, pid: pid)] = element
+        let key = Key(windowID: windowID, pid: pid)
+        if elements.updateValue(element, forKey: key) == nil {
+            if var pids = pidsByWindow[windowID] {
+                if !pids.contains(pid) {
+                    pids.append(pid)
+                    pidsByWindow[windowID] = pids
+                }
+            } else {
+                pidsByWindow[windowID] = [pid]
+            }
+            windowsByPid[pid, default: []].insert(windowID)
+        }
         lock.unlock()
     }
 
@@ -54,17 +67,31 @@ package final class WindowElements {
 
     /// Drops the window's element from every application.
     package func forget(window id: WindowId) {
-        // Removed in place: the filter copied the whole table for one closed window, and for
-        // every pid the number was held under. (Dec 18)
         lock.lock()
-        for key in elements.keys.filter({ $0.windowID == id }) { elements[key] = nil }
+        if let pids = pidsByWindow.removeValue(forKey: id) {
+            for pid in pids {
+                elements[Key(windowID: id, pid: pid)] = nil
+                if var ids = windowsByPid[pid] {
+                    ids.remove(id)
+                    windowsByPid[pid] = ids.isEmpty ? nil : ids
+                }
+            }
+        }
         lock.unlock()
     }
 
     /// Drops every window element of the application `pid`.
     package func forget(pid: pid_t) {
         lock.lock()
-        for key in elements.keys.filter({ $0.pid == pid }) { elements[key] = nil }
+        if let ids = windowsByPid.removeValue(forKey: pid) {
+            for id in ids {
+                elements[Key(windowID: id, pid: pid)] = nil
+                if var pids = pidsByWindow[id] {
+                    pids.removeAll { $0 == pid }
+                    pidsByWindow[id] = pids.isEmpty ? nil : pids
+                }
+            }
+        }
         lock.unlock()
     }
 

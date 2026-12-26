@@ -326,8 +326,9 @@ final class Animator {
             case .curve:
                 let progress = animation.duration > 0 ? (now - animation.startedAt) / animation.duration : 1
                 let eased = animation.easing.value(min(max(progress, 0), 1))
-                var surviving: [Entry] = []
-                for var entry in animation.entries {
+                var writeIndex = 0
+                for readIndex in 0..<animation.entries.count {
+                    var entry = animation.entries[readIndex]
                     let camera = Interpolation.box(entry.from, entry.glideTo, eased)
                     let written = entry.written?(camera)
                     if progress >= 1 || written == nil && entry.written != nil {
@@ -335,19 +336,25 @@ final class Animator {
                         continue
                     }
                     if advance(&entry, to: written ?? camera, on: animation.monitor) {
-                        surviving.append(entry)
+                        animation.entries[writeIndex] = entry
+                        writeIndex += 1
                     }
                 }
-                animation.entries = surviving
+                if writeIndex < animation.entries.count {
+                    animation.entries.removeLast(animation.entries.count - writeIndex)
+                }
                 if progress >= 1 {
                     ended.append((monitor, animation))
                 }
             case .spring:
-                let elapsed = now - animation.startedAt
-                var surviving: [Entry] = []
-                for var entry in animation.entries {
-                    let progress = Spring.progress(elapsed: elapsed, velocity: entry.velocity)
-                    let velocity = Spring.velocity(elapsed: elapsed, velocity: entry.velocity)
+                let t = max(now - animation.startedAt, 0)
+                let decay = exp(-Spring.omega * t)
+                var writeIndex = 0
+                for readIndex in 0..<animation.entries.count {
+                    var entry = animation.entries[readIndex]
+                    let omegaMinusV = Spring.omega - entry.velocity
+                    let progress = 1 - decay * (1 + omegaMinusV * t)
+                    let velocity = decay * (entry.velocity + Spring.omega * omegaMinusV * t)
                     if Spring.settled(progress: progress, velocity: velocity, travel: entry.travel) {
                         _ = apply(entry, entry.to, animation.monitor)
                         continue
@@ -359,11 +366,14 @@ final class Animator {
                         continue
                     }
                     if advance(&entry, to: written ?? camera, on: animation.monitor) {
-                        surviving.append(entry)
+                        animation.entries[writeIndex] = entry
+                        writeIndex += 1
                     }
                 }
-                animation.entries = surviving
-                if surviving.isEmpty {
+                if writeIndex < animation.entries.count {
+                    animation.entries.removeLast(animation.entries.count - writeIndex)
+                }
+                if animation.entries.isEmpty {
                     ended.append((monitor, animation))
                 }
             }

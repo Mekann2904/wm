@@ -42,6 +42,7 @@ extension Engine {
 
     /// Releases every pin whose window is no longer a live layout member of the workspace.
     package func releaseStaleLayoutPins(in context: (monitor: MonitorInfo, workspace: Workspace)) {
+        guard !pins.providers.isEmpty else { return }
         for provider in pins.providers {
             if let pin = provider.pin(in: context.workspace, monitor: context.monitor),
                 !isLayoutMember(pin.window, of: context.workspace)
@@ -58,6 +59,7 @@ extension Engine {
         in context: (monitor: MonitorInfo, workspace: Workspace)
     ) -> (provider: any LayoutOverride, pin: LayoutPin)? {
         let providers = pins.providers
+        guard !providers.isEmpty else { return nil }
         for (index, provider) in providers.enumerated() {
             guard let pin = provider.pin(in: context.workspace, monitor: context.monitor) else { continue }
             guard isLayoutMember(pin.window, of: context.workspace) else {
@@ -75,7 +77,9 @@ extension Engine {
     }
 
     package func layoutPin(monitor: MonitorId, workspaceIndex: Int) -> LayoutPin? {
-        guard let context = workspaceContext(monitorID: monitor, index: workspaceIndex) else { return nil }
+        guard !pins.providers.isEmpty,
+            let context = workspaceContext(monitorID: monitor, index: workspaceIndex)
+        else { return nil }
         return layoutOverridePin(in: context)?.pin
     }
 
@@ -84,7 +88,8 @@ extension Engine {
         monitor: MonitorId,
         workspaceIndex: Int
     ) -> (pin: LayoutPin, frame: Box)? {
-        guard let context = workspaceContext(monitorID: monitor, index: workspaceIndex),
+        guard !pins.providers.isEmpty,
+            let context = workspaceContext(monitorID: monitor, index: workspaceIndex),
             let effective = layoutOverridePin(in: context)
         else { return nil }
         return (
@@ -96,11 +101,13 @@ extension Engine {
     }
 
     func isLayoutPin(_ id: WindowId) -> Bool {
-        assignment(of: id).flatMap { layoutPin(monitor: $0.monitor, workspaceIndex: $0.index) }?.window == id
+        guard !pins.providers.isEmpty else { return false }
+        return assignment(of: id).flatMap { layoutPin(monitor: $0.monitor, workspaceIndex: $0.index) }?.window == id
     }
 
     func solitaryLayoutPin(_ id: WindowId) -> Bool {
-        assignment(of: id).flatMap { layoutPin(monitor: $0.monitor, workspaceIndex: $0.index) }
+        guard !pins.providers.isEmpty else { return false }
+        return assignment(of: id).flatMap { layoutPin(monitor: $0.monitor, workspaceIndex: $0.index) }
             .map { $0.window == id && $0.solitary } ?? false
     }
 
@@ -110,7 +117,9 @@ extension Engine {
         workspaceIndex: Int,
         except kept: (any LayoutOverride)? = nil
     ) -> Bool {
-        guard let context = workspaceContext(monitorID: monitor, index: workspaceIndex) else { return false }
+        guard !pins.providers.isEmpty,
+            let context = workspaceContext(monitorID: monitor, index: workspaceIndex)
+        else { return false }
         var released = false
         for provider in pins.providers where provider !== kept {
             if let pin = provider.pin(in: context.workspace, monitor: context.monitor) {

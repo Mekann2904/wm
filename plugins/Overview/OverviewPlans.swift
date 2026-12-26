@@ -317,16 +317,13 @@ extension OverviewCoordinator {
     }
 
     private func contentMapping(for id: WindowId) -> ContentMapping? {
-        let ordered = plans.sorted { left, right in
-            left.key == openMonitorID && right.key != openMonitorID
-        }
-        for (monitorID, monitorPlan) in ordered {
+        func mapping(monitorID: MonitorId, monitorPlan: MonitorPlan) -> ContentMapping? {
             guard
                 let currentPlan = currentPlan(for: monitorID),
                 let cardIndex = monitorPlan.workspaces.firstIndex(where: {
                     $0.tiledBoxes[id] != nil || $0.floatingBoxes[id] != nil
                 })
-            else { continue }
+            else { return nil }
             let workspace = monitorPlan.workspaces[cardIndex]
             var card = currentPlan.workspaceCards.indices.contains(cardIndex)
                 ? currentPlan.workspaceCards[cardIndex]
@@ -336,13 +333,23 @@ extension OverviewCoordinator {
             {
                 card = OverviewModel.sidebarRectFromLocal(card, slice: slice)
             }
-            guard let logical = workspace.tiledBoxes[id] ?? workspace.floatingBoxes[id] else { continue }
+            guard let logical = workspace.tiledBoxes[id] ?? workspace.floatingBoxes[id] else { return nil }
             return ContentMapping(
                 card: card,
                 logical: logical,
                 height: source.tilingArea(for: monitorPlan.monitor).height,
                 contentWidth: workspace.contentWidth
             )
+        }
+        if let presented = openMonitorID, let monitorPlan = plans[presented],
+            let found = mapping(monitorID: presented, monitorPlan: monitorPlan)
+        {
+            return found
+        }
+        for (monitorID, monitorPlan) in plans where monitorID != openMonitorID {
+            if let found = mapping(monitorID: monitorID, monitorPlan: monitorPlan) {
+                return found
+            }
         }
         return nil
     }

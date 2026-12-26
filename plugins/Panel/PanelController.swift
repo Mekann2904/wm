@@ -18,7 +18,18 @@ final class PanelController {
     var settings = PanelSettings()
 
     // The panel's state; the engine keeps none of it.
-    var panel: PanelState?
+    var panel: PanelState? {
+        didSet {
+            if oldValue?.windows != panel?.windows {
+                if let windows = panel?.windows, !windows.isEmpty {
+                    cachedRegionWindows = Set(windows.values)
+                } else if !cachedRegionWindows.isEmpty {
+                    cachedRegionWindows = []
+                }
+            }
+        }
+    }
+    private var cachedRegionWindows: Set<WindowId> = []
     var panelMonitorID: MonitorId?
     var panelLaunchPending: Bool = false
     var panelContentSince: CFAbsoluteTime?
@@ -185,7 +196,7 @@ final class PanelController {
     }
 
     func isPanelWindow(_ id: WindowId) -> Bool {
-        panel?.windows.values.contains(id) ?? false
+        cachedRegionWindows.contains(id)
     }
 
     /// The side panel's dock is the build's reserved region: the monitor that
@@ -1063,7 +1074,7 @@ extension PanelController: RegionExtension {
         var recoveryInFlight: Bool
     }
 
-    var regionWindows: Set<WindowId> { Set(panel?.windows.values ?? [:].values) }
+    var regionWindows: Set<WindowId> { cachedRegionWindows }
 
     func regionWindow(_ id: WindowId) -> Bool {
         isPanelWindow(id)

@@ -14,15 +14,19 @@ final class ThumbnailPixels {
     let width: Int
     let height: Int
     private let bytes: UnsafeMutableRawPointer
-    private var rowBytes: Int { width * 4 }
+    private let rowBytes: Int
 
     init?(width: Int, height: Int) {
         guard width > 0, height > 0, width <= Int(Int32.max) / 4, height <= Int(Int32.max) / 4 else {
             return nil
         }
+        let alignedRowBytes = (width * 4 + 63) & ~63
+        let (totalBytes, overflow) = alignedRowBytes.multipliedReportingOverflow(by: height)
+        guard !overflow, totalBytes > 0 else { return nil }
         self.width = width
         self.height = height
-        bytes = .allocate(byteCount: width * 4 * height, alignment: 64)
+        self.rowBytes = alignedRowBytes
+        bytes = .allocate(byteCount: totalBytes, alignment: 64)
     }
 
     deinit {
@@ -30,13 +34,15 @@ final class ThumbnailPixels {
     }
 
     /// Copies BGRA rows in. A frame's rows may be wider than its pixels.
-    func copy(rows source: UnsafeRawPointer, rowBytes sourceRowBytes: Int) -> CGImage {
+    func copy(rows source: UnsafeRawPointer, rowBytes sourceRowBytes: Int) -> CGImage? {
+        let activeRowBytes = width * 4
+        guard sourceRowBytes >= activeRowBytes else { return nil }
         if sourceRowBytes == rowBytes {
             bytes.copyMemory(from: source, byteCount: rowBytes * height)
         } else {
             for row in 0..<height {
                 bytes.advanced(by: row * rowBytes).copyMemory(
-                    from: source.advanced(by: row * sourceRowBytes), byteCount: min(rowBytes, sourceRowBytes)
+                    from: source.advanced(by: row * sourceRowBytes), byteCount: activeRowBytes
                 )
             }
         }
@@ -56,14 +62,19 @@ final class ThumbnailPixels {
         return self.image
     }
 
-    var image: CGImage {
-        let provider = CGDataProvider(
-            dataInfo: Unmanaged.passRetained(self).toOpaque(),
+    var image: CGImage? {
+        let retained = Unmanaged.passRetained(self)
+        guard let provider = CGDataProvider(
+            dataInfo: retained.toOpaque(),
             data: UnsafeRawPointer(bytes),
-            size: rowBytes * height
-        ) { info, _, _ in
-            if let info { Unmanaged<ThumbnailPixels>.fromOpaque(info).release() }
-        }!
+            size: rowBytes * height,
+            releaseData: { info, _, _ in
+                if let info { Unmanaged<ThumbnailPixels>.fromOpaque(info).release() }
+            }
+        ) else {
+            retained.release()
+            return nil
+        }
         return CGImage(
             width: width,
             height: height,
@@ -76,7 +87,7 @@ final class ThumbnailPixels {
             decode: nil,
             shouldInterpolate: true,
             intent: .defaultIntent
-        )!
+        )
     }
 }
 
@@ -93,7 +104,7 @@ package final class DarwinPictures: PicturePort {
         fileprivate var streamWidth: Int
         fileprivate var streamHeight: Int
         fileprivate var tracedSurfaceSize: (width: Int, height: Int)?
-        private let lock = NSLock()
+        private let lock = UnfairLock()
         private var latestImage: CGImage?
         private var latestIsStream = false
         private var latestIsSeed = false
@@ -170,9 +181,11 @@ package final class DarwinPictures: PicturePort {
             let width = CVPixelBufferGetWidth(frame)
             let height = CVPixelBufferGetHeight(frame)
             if width == pixels.width, height == pixels.height {
-                latestImage = pixels.copy(rows: base, rowBytes: rowBytes)
-                latestIsStream = true
-                latestIsSeed = false
+                if let copied = pixels.copy(rows: base, rowBytes: rowBytes) {
+                    latestImage = copied
+                    latestIsStream = true
+                    latestIsSeed = false
+                }
             } else if let provider = CGDataProvider(
                 dataInfo: nil, data: base, size: rowBytes * height, releaseData: { _, _, _ in }
             ), let source = CGImage(
@@ -264,7 +277,7 @@ package final class DarwinPictures: PicturePort {
         CGPreflightScreenCaptureAccess()
     }
 
-    private static let authorizationLock = NSLock()
+    private static let authorizationLock = UnfairLock()
     private static var authorization: (at: CFAbsoluteTime, allowed: Bool)?
     /// How long a status reply may trust an earlier preflight; the permission
     /// only changes in System Settings.
@@ -289,6 +302,7 @@ package final class DarwinPictures: PicturePort {
     package final class StreamLifetime {
         private enum State { case starting, running, retiring, finished }
 
+        private let lock = UnfairLock()
         private var state: State = .starting
         private let activity: DispatchGroup
         private let stop: (@escaping () -> Void) -> Void
@@ -300,27 +314,45 @@ package final class DarwinPictures: PicturePort {
         }
 
         package func didStart(successfully: Bool) {
-            if !successfully {
-                state = .finished
-                activity.leave()
-            } else if state == .retiring {
-                stopRunningStream()
-            } else {
-                state = .running
+            enum Action { case none, leave, stop }
+            let action: Action = lock.withLock {
+                if !successfully {
+                    guard state != .finished else { return .none }
+                    state = .finished
+                    return .leave
+                }
+                if state == .retiring {
+                    state = .finished
+                    return .stop
+                }
+                if state == .starting {
+                    state = .running
+                }
+                return .none
+            }
+            switch action {
+            case .none: break
+            case .leave: activity.leave()
+            case .stop: stop { [activity] in activity.leave() }
             }
         }
 
         package func retire() {
-            switch state {
-            case .starting: state = .retiring
-            case .running: stopRunningStream()
-            case .retiring, .finished: break
+            let shouldStop: Bool = lock.withLock {
+                switch state {
+                case .starting:
+                    state = .retiring
+                    return false
+                case .running:
+                    state = .finished
+                    return true
+                case .retiring, .finished:
+                    return false
+                }
             }
-        }
-
-        private func stopRunningStream() {
-            state = .finished
-            stop { [activity] in activity.leave() }
+            if shouldStop {
+                stop { [activity] in activity.leave() }
+            }
         }
     }
 
@@ -941,15 +973,31 @@ package final class DarwinPictures: PicturePort {
             }
         }
 
+        private static let statusKeyString: CFString = SCStreamFrameInfo.status.rawValue as CFString
+        private static let dictTypeID = CFDictionaryGetTypeID()
+        private static let numberTypeID = CFNumberGetTypeID()
+
         private func frameIsComplete(_ sampleBuffer: CMSampleBuffer) -> Bool {
             guard
                 let attachments = CMSampleBufferGetSampleAttachmentsArray(
                     sampleBuffer,
                     createIfNecessary: false
-                ) as? [[SCStreamFrameInfo: Any]],
-                let status = attachments.first?[.status] as? NSNumber
+                ),
+                CFArrayGetCount(attachments) > 0,
+                let firstPtr = CFArrayGetValueAtIndex(attachments, 0)
             else { return false }
-            return status.intValue == SCFrameStatus.complete.rawValue
+            let firstRef = Unmanaged<CFTypeRef>.fromOpaque(firstPtr).takeUnretainedValue()
+            guard CFGetTypeID(firstRef) == Self.dictTypeID else { return false }
+            let dict = unsafeBitCast(firstRef, to: CFDictionary.self)
+            let keyPtr = Unmanaged.passUnretained(Self.statusKeyString).toOpaque()
+            guard let statusPtr = CFDictionaryGetValue(dict, keyPtr) else { return false }
+            let statusRef = Unmanaged<CFTypeRef>.fromOpaque(statusPtr).takeUnretainedValue()
+            guard CFGetTypeID(statusRef) == Self.numberTypeID else { return false }
+            var statusValue: Int64 = -1
+            guard CFNumberGetValue(unsafeBitCast(statusRef, to: CFNumber.self), .sInt64Type, &statusValue) else {
+                return false
+            }
+            return Int(statusValue) == SCFrameStatus.complete.rawValue
         }
     }
 
@@ -1050,11 +1098,11 @@ package final class DarwinPictures: PicturePort {
                 }
             }
             capture.streamLifetime = lifetime
-            stream.startCapture { error in
+            stream.startCapture { [weak self, weak capture] error in
                 if let error {
                     FileHandle.standardError.write(Data("[wm] stream start failed for \(id): \(error)\n".utf8))
                 }
-                DispatchQueue.main.async { [weak self, weak capture] in
+                DispatchQueue.main.async {
                     lifetime.didStart(successfully: error == nil)
                     // A stream that never started is no stream: left in place it counted as live,
                     // so no later sync started one and the card kept its first picture alone.

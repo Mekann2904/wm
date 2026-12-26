@@ -123,6 +123,50 @@ public enum BorderDrawing {
         }
     }
 
+    private static let deviceRGB = CGColorSpaceCreateDeviceRGB()
+    private static let cacheLock = UnfairLock()
+    private static var cachedGradientKey: (String, String)?
+    private static var cachedGradient: CGGradient?
+    private static var cachedInactiveKey: String?
+    private static var cachedInactiveColor: CGColor?
+
+    private static func activeGradient(firstHex: String, secondHex: String) -> CGGradient? {
+        cacheLock.lock()
+        if let key = cachedGradientKey, key.0 == firstHex, key.1 == secondHex, let gradient = cachedGradient {
+            cacheLock.unlock()
+            return gradient
+        }
+        cacheLock.unlock()
+        guard let first = color(firstHex) else { return nil }
+        let second = color(secondHex) ?? first
+        let colors = [first.cgColor, second.cgColor] as CFArray
+        guard let gradient = CGGradient(
+            colorsSpace: deviceRGB,
+            colors: colors,
+            locations: [0, 1]
+        ) else { return nil }
+        cacheLock.lock()
+        cachedGradientKey = (firstHex, secondHex)
+        cachedGradient = gradient
+        cacheLock.unlock()
+        return gradient
+    }
+
+    private static func inactiveCGColor(_ hex: String) -> CGColor {
+        cacheLock.lock()
+        if cachedInactiveKey == hex, let cached = cachedInactiveColor {
+            cacheLock.unlock()
+            return cached
+        }
+        cacheLock.unlock()
+        let resolved = (color(hex) ?? .black).cgColor
+        cacheLock.lock()
+        cachedInactiveKey = hex
+        cachedInactiveColor = resolved
+        cacheLock.unlock()
+        return resolved
+    }
+
     public static func drawBorder(
         _ border: Config.BorderConfig,
         active: Bool,
@@ -138,18 +182,12 @@ public enum BorderDrawing {
         context.saveGState()
         context.addPath(band.path())
         context.clip(using: .evenOdd)
-        if active, let first = color(border.activeColor) {
-            let second = color(border.activeColorSecondary) ?? first
-            let colors = [first.cgColor, second.cgColor] as CFArray
-            if let gradient = CGGradient(
-                colorsSpace: CGColorSpaceCreateDeviceRGB(),
-                colors: colors,
-                locations: [0, 1]
-            ) {
-                context.drawLinearGradient(gradient, start: band.start, end: band.end, options: [])
-            }
+        if active, let gradient = activeGradient(
+            firstHex: border.activeColor, secondHex: border.activeColorSecondary
+        ) {
+            context.drawLinearGradient(gradient, start: band.start, end: band.end, options: [])
         } else {
-            context.setFillColor((color(border.inactiveColor) ?? .black).cgColor)
+            context.setFillColor(inactiveCGColor(border.inactiveColor))
             context.fill(rect)
         }
         context.restoreGState()

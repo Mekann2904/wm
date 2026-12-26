@@ -332,9 +332,37 @@ final class ActiveBorderController {
     // with the reply itself under a millisecond. The ring is drawn from the window
     // server's geometry, so it reads the same source while a window is armed.
     static func observedFrame(_ id: WindowId) -> Box? {
-        guard let raw = CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(id))
+        guard let windowID = CGWindowID(exactly: id),
+            let raw = CGWindowListCopyWindowInfo([.optionIncludingWindow], windowID)
         else { return nil }
-        return WindowList.parse(raw).first(where: { $0.id == id })?.bounds
+        let count = CFArrayGetCount(raw)
+        guard count > 0 else { return nil }
+        let dictTypeID = CFDictionaryGetTypeID()
+        let numberTypeID = CFNumberGetTypeID()
+        let numberKey = Unmanaged.passUnretained(kCGWindowNumber).toOpaque()
+        let boundsKey = Unmanaged.passUnretained(kCGWindowBounds).toOpaque()
+        for index in 0..<count {
+            guard let entryPtr = CFArrayGetValueAtIndex(raw, index) else { continue }
+            let entryRef = Unmanaged<CFTypeRef>.fromOpaque(entryPtr).takeUnretainedValue()
+            guard CFGetTypeID(entryRef) == dictTypeID else { continue }
+            let dict = unsafeBitCast(entryRef, to: CFDictionary.self)
+            guard let idPtr = CFDictionaryGetValue(dict, numberKey) else { continue }
+            let idRef = Unmanaged<CFTypeRef>.fromOpaque(idPtr).takeUnretainedValue()
+            guard CFGetTypeID(idRef) == numberTypeID else { continue }
+            var foundID: Int64 = 0
+            guard CFNumberGetValue(unsafeBitCast(idRef, to: CFNumber.self), .sInt64Type, &foundID),
+                WindowId(bitPattern: foundID) == id
+            else { continue }
+            guard let boundsPtr = CFDictionaryGetValue(dict, boundsKey) else { return nil }
+            let boundsRef = Unmanaged<CFTypeRef>.fromOpaque(boundsPtr).takeUnretainedValue()
+            guard CFGetTypeID(boundsRef) == dictTypeID else { return nil }
+            var rect = CGRect.zero
+            guard CGRectMakeWithDictionaryRepresentation(
+                unsafeBitCast(boundsRef, to: CFDictionary.self), &rect
+            ) else { return nil }
+            return Box(x: rect.origin.x, y: rect.origin.y, width: rect.size.width, height: rect.size.height)
+        }
+        return nil
     }
 
     private func apply(id: WindowId, frame queriedFrame: Box?, covering: [CoveringWindow]?) {
@@ -509,36 +537,64 @@ final class ActiveBorderController {
     /// streams its frames, so it runs where that wait cannot hold up the main
     /// thread that streams them.
     private static func coveringWindows(above id: WindowId) -> [CoveringWindow]? {
-        guard
-            let raw = CGWindowListCopyWindowInfo(
-                [.optionOnScreenAboveWindow], CGWindowID(truncatingIfNeeded: id)
-            )
+        guard let windowID = CGWindowID(exactly: id),
+            let raw = CGWindowListCopyWindowInfo([.optionOnScreenAboveWindow], windowID)
         else { return nil }
+        let count = CFArrayGetCount(raw)
         var windows: [CoveringWindow] = []
-        for case let entry as NSDictionary in (raw as NSArray) {
-            let bounds: Box?
-            if let rect = entry.object(forKey: kCGWindowBounds) as? NSDictionary,
-                let x = rect.object(forKey: "X") as? NSNumber,
-                let y = rect.object(forKey: "Y") as? NSNumber,
-                let width = rect.object(forKey: "Width") as? NSNumber,
-                let height = rect.object(forKey: "Height") as? NSNumber
-            {
-                bounds = Box(
-                    x: x.doubleValue,
-                    y: y.doubleValue,
-                    width: width.doubleValue,
-                    height: height.doubleValue
-                )
-            } else {
-                bounds = nil
+        windows.reserveCapacity(count)
+        let dictTypeID = CFDictionaryGetTypeID()
+        let numberTypeID = CFNumberGetTypeID()
+        let boundsKey = Unmanaged.passUnretained(kCGWindowBounds).toOpaque()
+        let layerKey = Unmanaged.passUnretained(kCGWindowLayer).toOpaque()
+        let alphaKey = Unmanaged.passUnretained(kCGWindowAlpha).toOpaque()
+        for index in 0..<count {
+            guard let entryPtr = CFArrayGetValueAtIndex(raw, index) else { continue }
+            let entryRef = Unmanaged<CFTypeRef>.fromOpaque(entryPtr).takeUnretainedValue()
+            guard CFGetTypeID(entryRef) == dictTypeID else { continue }
+            let dict = unsafeBitCast(entryRef, to: CFDictionary.self)
+
+            var bounds: Box?
+            if let boundsPtr = CFDictionaryGetValue(dict, boundsKey) {
+                let boundsRef = Unmanaged<CFTypeRef>.fromOpaque(boundsPtr).takeUnretainedValue()
+                if CFGetTypeID(boundsRef) == dictTypeID {
+                    var rect = CGRect.zero
+                    if CGRectMakeWithDictionaryRepresentation(
+                        unsafeBitCast(boundsRef, to: CFDictionary.self), &rect
+                    ) {
+                        bounds = Box(
+                            x: Double(rect.origin.x),
+                            y: Double(rect.origin.y),
+                            width: Double(rect.size.width),
+                            height: Double(rect.size.height)
+                        )
+                    }
+                }
             }
-            windows.append(
-                CoveringWindow(
-                    layer: (entry.object(forKey: kCGWindowLayer) as? NSNumber)?.intValue ?? 0,
-                    alpha: (entry.object(forKey: kCGWindowAlpha) as? NSNumber)?.doubleValue ?? 1,
-                    frame: bounds
-                )
-            )
+
+            var layer = 0
+            if let layerPtr = CFDictionaryGetValue(dict, layerKey) {
+                let layerRef = Unmanaged<CFTypeRef>.fromOpaque(layerPtr).takeUnretainedValue()
+                if CFGetTypeID(layerRef) == numberTypeID {
+                    var value: Int64 = 0
+                    if CFNumberGetValue(unsafeBitCast(layerRef, to: CFNumber.self), .sInt64Type, &value) {
+                        layer = Int(value)
+                    }
+                }
+            }
+
+            var alpha = 1.0
+            if let alphaPtr = CFDictionaryGetValue(dict, alphaKey) {
+                let alphaRef = Unmanaged<CFTypeRef>.fromOpaque(alphaPtr).takeUnretainedValue()
+                if CFGetTypeID(alphaRef) == numberTypeID {
+                    var value = 1.0
+                    if CFNumberGetValue(unsafeBitCast(alphaRef, to: CFNumber.self), .float64Type, &value) {
+                        alpha = value
+                    }
+                }
+            }
+
+            windows.append(CoveringWindow(layer: layer, alpha: alpha, frame: bounds))
         }
         return windows
     }

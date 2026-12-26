@@ -112,17 +112,17 @@ package final class DarwinWindowWriter: WindowWriter {
             forcedMain = true
         }
         let writeEnd = CFAbsoluteTimeGetCurrent()
-        let activateText = activated ? "async" : "skip"
-        let raiseText = raised ? Trace.ms(raiseStart, writeStart) : "skip"
-        let writeText = Trace.ms(writeStart, writeEnd)
-        let reportedText = reported.map(String.init) ?? "nil"
-        Trace.log(
-            "focus apply id=\(record.windowID) pid=\(record.pid) owner=\(record.ownerName)"
+        Trace.log({
+            let activateText = activated ? "async" : "skip"
+            let raiseText = raised ? Trace.ms(raiseStart, writeStart) : "skip"
+            let writeText = Trace.ms(writeStart, writeEnd)
+            let reportedText = reported.map(String.init) ?? "nil"
+            return "focus apply id=\(record.windowID) pid=\(record.pid) owner=\(record.ownerName)"
                 + " activate=\(activateText) raise=\(raiseText) write=\(writeText)"
                 + " reported=\(reportedText) main=\(forcedMain)"
                 + " set=\(Trace.ms(writeStart, readStart)) read=\(Trace.ms(readStart, mainStart))"
                 + " fallback=\(Trace.ms(mainStart, writeEnd))"
-        )
+        }())
     }
 
     /// Chromium apps expose AXFocusedWindow as read-only and answer a write with success, so the app's

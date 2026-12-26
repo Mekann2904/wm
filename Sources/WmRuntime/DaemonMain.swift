@@ -258,12 +258,16 @@ package final class DaemonDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// A reply leaves from a utility queue. A client that reads late holds the socket for the
-    /// send timeout per buffer, and the main thread runs the event tap and every glide.
+    /// A reply leaves from a background concurrent queue. A client that reads late holds the socket
+    /// for the send timeout per buffer, and the main thread runs the event tap and every glide.
+    private static let replyQueue = DispatchQueue(
+        label: "wm.ipc.reply", qos: .userInitiated, attributes: .concurrent
+    )
+
     private static func deliver(
         _ response: Ipc.Response, to respond: @escaping (Ipc.Response) -> Void, then after: @escaping () -> Void = {}
     ) {
-        DispatchQueue.global(qos: .utility).async {
+        replyQueue.async {
             respond(response)
             after()
         }

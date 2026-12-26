@@ -3,7 +3,7 @@ import WmCore
 
 package final class StateWriter {
     private let queue = DispatchQueue(label: "wm.state-writer", qos: .utility)
-    private let lock = NSLock()
+    private let lock = UnfairLock()
     private var pending: StatePersistence.Snapshot?
     /// The snapshot a save is writing, from its dequeue to its answer. A snapshot equal to the
     /// last completed write is skipped only while nothing is in flight: during another save the
@@ -147,32 +147,63 @@ extension Engine {
             return StatePersistence.FloatingPlacement(id: id, disposition: disposition, frame: frame)
         }
 
+        let spaceSession = platform.nativeSpaceSession
         var monitors: [StatePersistence.MonitorSnapshot] = []
+        monitors.reserveCapacity(store.monitors.count)
+        var savedMembers = Set<WindowId>()
+        savedMembers.reserveCapacity(catalog.records.count)
         for monitor in store.monitors {
             if suspendedDisplays.contains(monitor.id), let space = spaceOfDisplay[monitor.id],
                 spaceContexts[SpaceContextKey(monitor: monitor.id, space: space, uuid: monitor.uuid)] != nil { continue }
             let list = store.workspaces(for: monitor.id)
             let active = store.activeWorkspaceIndex(for: monitor.id)
             let activeID = list.indices.contains(active) ? list[active].id : 1
-            let kept = list.enumerated().filter { index, workspace in
-                index == active || !workspace.state.columns.isEmpty || !workspace.floating.isEmpty
-            }
-            let workspaces = kept.map { index, workspace in
-                let floating = workspace.floating.compactMap { id, frame in
-                    floatingPlacement(id: id, frame: frame)
-                }.sorted { $0.id < $1.id }
-                return workspaceSnapshot(
-                    workspace,
-                    state: workspace.state,
-                    floating: floating,
-                    keptGrid: keptGridSnapshot(
-                        of: workspace, floating: floating, on: monitor.id)
+            var workspaces: [StatePersistence.WorkspaceSnapshot] = []
+            workspaces.reserveCapacity(list.count)
+            for (index, workspace) in list.enumerated()
+            where index == active || !workspace.state.columns.isEmpty || !workspace.floating.isEmpty {
+                let floating: [StatePersistence.FloatingPlacement]
+                if workspace.floating.isEmpty {
+                    floating = []
+                } else {
+                    var placed: [StatePersistence.FloatingPlacement] = []
+                    placed.reserveCapacity(workspace.floating.count)
+                    for (id, frame) in workspace.floating {
+                        if let item = floatingPlacement(id: id, frame: frame) {
+                            placed.append(item)
+                            savedMembers.insert(id)
+                        }
+                    }
+                    if placed.count > 1 { placed.sort { $0.id < $1.id } }
+                    floating = placed
+                }
+                for column in workspace.state.columns {
+                    for id in column { savedMembers.insert(id) }
+                }
+                workspaces.append(
+                    workspaceSnapshot(
+                        workspace,
+                        state: workspace.state,
+                        floating: floating,
+                        keptGrid: keptGridSnapshot(
+                            of: workspace, floating: floating, on: monitor.id)
+                    )
                 )
             }
-            let pinned = pinnedPlacements.compactMap { id, placement -> StatePersistence.FloatingPlacement? in
-                guard placement.monitor == monitor.id else { return nil }
-                return floatingPlacement(id: id, frame: placement.frame)
-            }.sorted { $0.id < $1.id }
+            let pinned: [StatePersistence.FloatingPlacement]
+            if pinnedPlacements.isEmpty {
+                pinned = []
+            } else {
+                var placed: [StatePersistence.FloatingPlacement] = []
+                for (id, placement) in pinnedPlacements where placement.monitor == monitor.id {
+                    if let item = floatingPlacement(id: id, frame: placement.frame) {
+                        placed.append(item)
+                        savedMembers.insert(id)
+                    }
+                }
+                if placed.count > 1 { placed.sort { $0.id < $1.id } }
+                pinned = placed
+            }
             monitors.append(
                 StatePersistence.MonitorSnapshot(
                     monitorID: monitor.id,
@@ -182,77 +213,131 @@ extension Engine {
                     panelWidth: regionWidthsByDisplay[monitor.display],
                     displayUUID: monitor.uuid,
                     nativeSpaceID: spaceOfDisplay[monitor.id] ?? (store.monitors.count == 1 ? activeSpaceID : nil),
-                    windowServerSession: platform.nativeSpaceSession,
+                    windowServerSession: spaceSession,
                     monitorFrame: monitor.frame,
                     visibleColumns: visibleColumns(on: monitor.id)
                 )
             )
         }
 
-        var savedMembers = Set(monitors.flatMap { monitor in
-            monitor.pinned.map(\.id) + monitor.workspaces.flatMap { $0.state.columns.flatMap { $0 } + $0.floating.map(\.id) }
-        })
         // What the shown monitors hold; the inactive spaces add to savedMembers below, and the
         // saved focus may only name a shown window. (Dec 18)
-        let shownMembers = savedMembers
+        let savedFocus = focusedWindowID.flatMap { savedMembers.contains($0) ? $0 : nil }
         var inactive: [StatePersistence.MonitorSnapshot] = []
-        if platform.nativeSpaceSession != nil {
+        if spaceSession != nil, !spaceContexts.isEmpty {
             let ordered = spaceContexts.sorted {
                 ($0.key.display.value, $0.key.space)
                     < ($1.key.display.value, $1.key.space)
             }
+            inactive.reserveCapacity(ordered.count)
             for (key, box) in ordered where key.space > 0 {
                 func retained(_ id: WindowId) -> Bool {
                     !savedMembers.contains(id) && (catalog.records[id]?.spaceID.map { $0 == key.space } ?? true)
                 }
-                let workspaces = box.workspaces.workspaces.map { workspace -> StatePersistence.WorkspaceSnapshot in
+                let archivedList = box.workspaces.workspaces
+                let hasValidActive = archivedList.indices.contains(box.workspaces.activeIndex)
+                let dormantActiveID = hasValidActive ? archivedList[box.workspaces.activeIndex].id : 0
+                var keptWorkspaces: [StatePersistence.WorkspaceSnapshot] = []
+                if hasValidActive { keptWorkspaces.reserveCapacity(archivedList.count) }
+                for workspace in archivedList {
                     var state = workspace.state
-                    _ = Model.reconcile(&state, state.columns.flatMap { $0 }.filter(retained), policy: modelPolicy(for: key.display))
-                    let floating = workspace.floating.compactMap { id, frame -> StatePersistence.FloatingPlacement? in
-                        guard retained(id) else { return nil }
-                        return floatingPlacement(id: id, frame: frame, savedDisposition: box.floatingDispositions[id])
-                    }.sorted { $0.id < $1.id }
-                    let tiled = Set(state.columns.flatMap { $0 })
-                    let members = tiled.union(floating.map(\.id))
-                    if let focus = state.focused, !members.contains(focus) { state.focused = state.columns.first?.first }
-                    savedMembers.formUnion(members)
-                    return workspaceSnapshot(
-                        workspace,
-                        state: state,
-                        floating: floating,
-                        keptGrid: keptGridSnapshot(
-                            of: workspace, floating: floating, on: key.monitor)
-                    )
+                    var allRetained = true
+                    outer: for column in state.columns {
+                        for id in column {
+                            if !retained(id) {
+                                allRetained = false
+                                break outer
+                            }
+                        }
+                    }
+                    if !allRetained {
+                        var keptIDs: [WindowId] = []
+                        for column in state.columns {
+                            for id in column where retained(id) { keptIDs.append(id) }
+                        }
+                        _ = Model.reconcile(&state, keptIDs, policy: modelPolicy(for: key.display))
+                    }
+                    let floating: [StatePersistence.FloatingPlacement]
+                    if workspace.floating.isEmpty {
+                        floating = []
+                    } else {
+                        var placed: [StatePersistence.FloatingPlacement] = []
+                        placed.reserveCapacity(workspace.floating.count)
+                        for (id, frame) in workspace.floating where retained(id) {
+                            if let item = floatingPlacement(
+                                id: id, frame: frame, savedDisposition: box.floatingDispositions[id]
+                            ) {
+                                placed.append(item)
+                            }
+                        }
+                        if placed.count > 1 { placed.sort { $0.id < $1.id } }
+                        floating = placed
+                    }
+                    if let focus = state.focused {
+                        let inTiled = state.columns.contains { $0.contains(focus) }
+                        let inFloat = !inTiled && floating.contains { $0.id == focus }
+                        if !inTiled && !inFloat {
+                            state.focused = state.columns.first?.first
+                        }
+                    }
+                    for column in state.columns {
+                        for id in column { savedMembers.insert(id) }
+                    }
+                    for item in floating { savedMembers.insert(item.id) }
+                    if hasValidActive,
+                        workspace.id == dormantActiveID
+                            || !state.columns.isEmpty
+                            || !floating.isEmpty
+                    {
+                        keptWorkspaces.append(
+                            workspaceSnapshot(
+                                workspace,
+                                state: state,
+                                floating: floating,
+                                keptGrid: keptGridSnapshot(
+                                    of: workspace, floating: floating, on: key.monitor)
+                            )
+                        )
+                    }
                 }
-                let pinned = box.pinnedPlacements.compactMap { id, placement -> StatePersistence.FloatingPlacement? in
-                    guard retained(id) else { return nil }
-                    return floatingPlacement(id: id, frame: placement.frame, savedDisposition: box.floatingDispositions[id])
-                }.sorted { $0.id < $1.id }
-                savedMembers.formUnion(pinned.map(\.id))
-                guard box.workspaces.workspaces.indices.contains(box.workspaces.activeIndex) else { continue }
-                let dormantActiveID = box.workspaces.workspaces[box.workspaces.activeIndex].id
-                let keptWorkspaces = workspaces.filter { workspace in
-                    workspace.id == dormantActiveID
-                        || !workspace.state.columns.isEmpty
-                        || !workspace.floating.isEmpty
+                let pinned: [StatePersistence.FloatingPlacement]
+                if box.pinnedPlacements.isEmpty {
+                    pinned = []
+                } else {
+                    var placed: [StatePersistence.FloatingPlacement] = []
+                    placed.reserveCapacity(box.pinnedPlacements.count)
+                    for (id, placement) in box.pinnedPlacements where retained(id) {
+                        if let item = floatingPlacement(
+                            id: id, frame: placement.frame, savedDisposition: box.floatingDispositions[id]
+                        ) {
+                            placed.append(item)
+                            savedMembers.insert(id)
+                        }
+                    }
+                    if placed.count > 1 { placed.sort { $0.id < $1.id } }
+                    pinned = placed
                 }
+                guard hasValidActive else { continue }
                 inactive.append(.init(monitorID: key.monitor,
                     activeWorkspaceID: dormantActiveID,
                     workspaces: keptWorkspaces, pinned: pinned, panelWidth: box.regionWidth,
-                    displayUUID: key.uuid, nativeSpaceID: key.space, windowServerSession: platform.nativeSpaceSession,
+                    displayUUID: key.uuid, nativeSpaceID: key.space, windowServerSession: spaceSession,
                     monitorFrame: box.monitorFrame,
                     visibleColumns: visibleColumns(for: key.display)))
             }
         }
 
-        let savedFocus = focusedWindowID.flatMap { shownMembers.contains($0) ? $0 : nil }
+        var appliedEntries: [StatePersistence.FrameEntry] = []
+        appliedEntries.reserveCapacity(lastApplied.count)
+        for (id, box) in lastApplied where catalog.records[id] != nil {
+            appliedEntries.append(StatePersistence.FrameEntry(id: id, box: box))
+        }
+        if appliedEntries.count > 1 { appliedEntries.sort { $0.id < $1.id } }
+
         return StatePersistence.Snapshot(
             savedAt: clock(),
             monitors: monitors,
-            lastApplied: lastApplied
-                .filter { catalog.records[$0.key] != nil }
-                .map { StatePersistence.FrameEntry(id: $0.key, box: $0.value) }
-                .sorted { $0.id < $1.id },
+            lastApplied: appliedEntries,
             focusedWindowID: savedFocus,
             inactiveMonitors: inactive.isEmpty ? nil : inactive,
             visibleColumnsByDisplay: Self.displayKeyed(visibleColumnsByDisplay),

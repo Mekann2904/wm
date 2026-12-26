@@ -185,6 +185,7 @@ extension Engine {
     /// raised window is left where it is by its own raise and lifted by another's. (Dec 18)
     private func raiseFloaters(_ snapshots: [CGWindowSnapshot], raised: [WindowId: Box]) {
         let monitors = store.monitorFrames
+        let ownPID = getpid()
         let reached = raised.map { id, fallback in
             (id: id, frame: snapshots.first { $0.id == id }?.bounds ?? fallback)
         }
@@ -192,12 +193,12 @@ extension Engine {
         var records: [WindowId: WindowRecord] = [:]
         var frontToBack: [StackingPass.Surface] = []
         for snapshot in snapshots {
-            let sharing = reached.filter {
-                StackingPass.sharesDisplay(snapshot.bounds, with: $0.frame, monitors: monitors)
-            }
-            guard !sharing.isEmpty, snapshot.onScreen, snapshot.layer == 0, snapshot.pid > 0,
-                snapshot.pid != getpid()
+            guard snapshot.onScreen, snapshot.layer == 0, snapshot.pid > 0, snapshot.pid != ownPID
             else { continue }
+            guard reached.contains(where: {
+                $0.id != snapshot.id
+                    && StackingPass.sharesDisplay(snapshot.bounds, with: $0.frame, monitors: monitors)
+            }) else { continue }
             let known = catalog.records[snapshot.id]
             records[snapshot.id] = known
             let systemPrompt: Bool
@@ -213,10 +214,8 @@ extension Engine {
                 }
                 guard systemPrompt else { continue }
             }
-            if sharing.contains(where: { $0.id != snapshot.id }) {
-                frontToBack.append(
-                    StackingPass.Surface(id: snapshot.id, pid: snapshot.pid, tiled: false, systemPrompt: systemPrompt))
-            }
+            frontToBack.append(
+                StackingPass.Surface(id: snapshot.id, pid: snapshot.pid, tiled: false, systemPrompt: systemPrompt))
         }
         raise(frontToBack.reversed(), records: records)
     }

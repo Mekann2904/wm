@@ -65,15 +65,22 @@ enum BarCalendar {
         return BarCalendarSpec(year: components.year ?? 1970, month: components.month ?? 1)
     }
 
+    static func daysInMonth(_ spec: BarCalendarSpec) -> Int {
+        switch spec.month {
+        case 1, 3, 5, 7, 8, 10, 12: return 31
+        case 4, 6, 9, 11: return 30
+        case 2:
+            let y = spec.year
+            return (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0) ? 29 : 28
+        default: return 30
+        }
+    }
+
     static func offset(_ spec: BarCalendarSpec, byMonths delta: Int, timeZone: TimeZone) -> BarCalendarSpec {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
-        guard
-            let anchor = calendar.date(from: DateComponents(year: spec.year, month: spec.month, day: 1)),
-            let shifted = calendar.date(byAdding: .month, value: delta, to: anchor)
-        else { return spec }
-        let components = calendar.dateComponents([.year, .month], from: shifted)
-        return BarCalendarSpec(year: components.year ?? spec.year, month: components.month ?? spec.month)
+        let totalMonths = spec.year * 12 + (spec.month - 1) + delta
+        let year = totalMonths >= 0 ? totalMonths / 12 : (totalMonths - 11) / 12
+        let month = totalMonths - year * 12 + 1
+        return BarCalendarSpec(year: year, month: month)
     }
 }
 

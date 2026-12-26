@@ -1,4 +1,41 @@
 import Foundation
+import os.lock
+
+/// Pointer-stable `os_unfair_lock` wrapper stored inline inside a single `ManagedBuffer`
+/// allocation for Apple Silicon low-overhead synchronization across Xcode and Nix toolchains.
+package final class UnfairLock: @unchecked Sendable {
+    private final class Storage: ManagedBuffer<Void, os_unfair_lock> {
+        deinit {
+            _ = withUnsafeMutablePointerToElements { $0.deinitialize(count: 1) }
+        }
+    }
+
+    private let storage: Storage
+
+    package init() {
+        let buffer = Storage.create(minimumCapacity: 1) { _ in () }
+        buffer.withUnsafeMutablePointerToElements { $0.initialize(to: os_unfair_lock()) }
+        // Storage.create returns ManagedBuffer<Void, os_unfair_lock>, dynamically typed as Storage.
+        storage = unsafeDowncast(buffer, to: Storage.self)
+    }
+
+    @inline(__always)
+    package func lock() {
+        storage.withUnsafeMutablePointerToElements { os_unfair_lock_lock($0) }
+    }
+
+    @inline(__always)
+    package func unlock() {
+        storage.withUnsafeMutablePointerToElements { os_unfair_lock_unlock($0) }
+    }
+
+    @inline(__always)
+    package func withLock<R>(_ body: () throws -> R) rethrows -> R {
+        storage.withUnsafeMutablePointerToElements { os_unfair_lock_lock($0) }
+        defer { storage.withUnsafeMutablePointerToElements { os_unfair_lock_unlock($0) } }
+        return try body()
+    }
+}
 
 public enum Trace {
     package struct Destination {
@@ -25,10 +62,20 @@ public enum Trace {
         directory: NSHomeDirectory() + "/Library/Application Support/mac-overflow-overview"
     )
     package static var destinationOverride: Destination? {
-        didSet { rotationBlocked = false }
+        get { stateLock.withLock { _destinationOverride } }
+        set {
+            stateLock.withLock {
+                _destinationOverride = newValue
+                isFixtureOverride = newValue?.isFixture ?? false
+                rotationBlocked = false
+            }
+        }
     }
-    private static var destination: Destination { destinationOverride ?? live }
+    private static var _destinationOverride: Destination?
+    private static var isFixtureOverride = false
+    private static var destination: Destination { _destinationOverride ?? live }
 
+    private static let stateLock = UnfairLock()
     private static let ioLock = NSRecursiveLock()
     private static var bytesWritten = 0
     private static var seededPath: String?
@@ -42,15 +89,43 @@ public enum Trace {
     private static var cachedEnabled = envTraceEnabled
     private static var lastStatAt = CFAbsoluteTime(0)
 
-    private static func enabled(in destination: Destination) -> Bool {
-        if destination.isFixture { return !rotationBlocked }
-        let now = CFAbsoluteTimeGetCurrent()
-        if now - lastStatAt > 0.5 {
-            lastStatAt = now
-            cachedEnabled = FileManager.default.fileExists(atPath: destination.markerPath) || envTraceEnabled
-            reopenIfReplaced(destination)
+    package static func quickEnabled() -> Bool {
+        stateLock.lock()
+        if isFixtureOverride {
+            let active = !rotationBlocked
+            stateLock.unlock()
+            return active
         }
-        return cachedEnabled && !rotationBlocked
+        let now = CFAbsoluteTimeGetCurrent()
+        if now - lastStatAt <= 0.5 {
+            let active = cachedEnabled && !rotationBlocked
+            stateLock.unlock()
+            return active
+        }
+        stateLock.unlock()
+        return true
+    }
+
+    private static func enabled(in destination: Destination) -> Bool {
+        if destination.isFixture {
+            return stateLock.withLock { !rotationBlocked }
+        }
+        let now = CFAbsoluteTimeGetCurrent()
+        stateLock.lock()
+        let needsRefresh = now - lastStatAt > 0.5
+        if !needsRefresh {
+            let active = cachedEnabled && !rotationBlocked
+            stateLock.unlock()
+            return active
+        }
+        lastStatAt = now
+        stateLock.unlock()
+        let exists = envTraceEnabled || access(destination.markerPath, F_OK) == 0
+        reopenIfReplaced(destination)
+        return stateLock.withLock {
+            cachedEnabled = exists
+            return cachedEnabled && !rotationBlocked
+        }
     }
 
     /// A deleted or replaced trace.log is written again under its new inode, as it
@@ -84,14 +159,39 @@ public enum Trace {
         return true
     }
 
+    private static func formatTimestamp(_ seconds: CFAbsoluteTime) -> String {
+        let totalMillis = Int64((seconds * 1000.0).rounded())
+        let negative = totalMillis < 0
+        let absMillis = negative ? -totalMillis : totalMillis
+        let whole = absMillis / 1000
+        let frac = absMillis % 1000
+        let fracPrefix: String
+        if frac < 10 {
+            fracPrefix = ".00"
+        } else if frac < 100 {
+            fracPrefix = ".0"
+        } else {
+            fracPrefix = "."
+        }
+        return negative ? "-\(whole)\(fracPrefix)\(frac)" : "\(whole)\(fracPrefix)\(frac)"
+    }
+
     /// The file stays open across lines: opening it per line cost two syscalls a
     /// line, and a pointer event traces one line.
     public static func log(_ message: @autoclosure () -> String) {
+        guard quickEnabled() else { return }
         ioLock.lock()
         defer { ioLock.unlock() }
-        let destination = Self.destination
+        let destination = stateLock.withLock { _destinationOverride ?? live }
         guard enabled(in: destination) else { return }
-        var line = "[wm-trace] \(String(format: "%.3f", CFAbsoluteTimeGetCurrent())) \(message())\n"
+        let now = CFAbsoluteTimeGetCurrent()
+        let text = message()
+        var line = "[wm-trace] "
+        line.reserveCapacity(32 + text.utf8.count)
+        line.append(formatTimestamp(now))
+        line.append(" ")
+        line.append(text)
+        line.append("\n")
         line.withUTF8 { buffer in
             if seededPath != destination.logPath {
                 try? FileManager.default.createDirectory(
@@ -120,7 +220,7 @@ public enum Trace {
             do {
                 try manager.moveItem(atPath: source, toPath: destination.generationPath(index))
             } catch {
-                rotationBlocked = true
+                stateLock.withLock { rotationBlocked = true }
                 if openLog(destination) {
                     var note = "[wm-trace] trace rotation failed; stopping\n"
                     note.withUTF8 { _ = write(logFD, $0.baseAddress, $0.count) }
@@ -134,6 +234,11 @@ public enum Trace {
     }
 
     package static func ms(_ from: CFAbsoluteTime, _ to: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()) -> String {
-        String(format: "%.1fms", (to - from) * 1000)
+        let tenths = Int64(((to - from) * 10_000.0).rounded())
+        let negative = tenths < 0
+        let absTenths = negative ? -tenths : tenths
+        let whole = absTenths / 10
+        let frac = absTenths % 10
+        return negative ? "-\(whole).\(frac)ms" : "\(whole).\(frac)ms"
     }
 }

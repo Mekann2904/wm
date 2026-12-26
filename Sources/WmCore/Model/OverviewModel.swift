@@ -225,8 +225,9 @@ public enum OverviewModel {
     ) -> OverviewPlan {
         if finalPlan.workspaceCards.isEmpty { return finalPlan }
 
-        var result = finalPlan
         let amount = min(max(progress, 0.0), 1.0)
+        if amount >= 1.0 { return finalPlan }
+        var result = finalPlan
         let active = min(activeWorkspace, finalPlan.workspaceCards.count - 1)
         for index in result.workspaceCards.indices {
             let initial = Box(

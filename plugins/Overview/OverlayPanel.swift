@@ -105,6 +105,32 @@ final class OverlayView: NSView {
         backdrop.release()
     }
 
+    private static let placeholderFillColor = NSColor(calibratedWhite: 0.75, alpha: 0.15).cgColor
+    private static let ghostFillColor = NSColor.white.withAlphaComponent(0.2).cgColor
+    private static let sidebarStrokeColor = NSColor.white.withAlphaComponent(0.12).cgColor
+    private static let sidebarLabelAttributes: [NSAttributedString.Key: Any] = [
+        .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
+        .foregroundColor: NSColor.labelColor.withAlphaComponent(0.85),
+    ]
+    private var cachedSidebarBg: (hex: String, color: CGColor)?
+
+    private func sidebarBackgroundColor(_ hex: String) -> CGColor {
+        if let cached = cachedSidebarBg, cached.hex == hex { return cached.color }
+        let color: CGColor
+        if let c = Config.rgbaHex(hex) {
+            color = NSColor(
+                srgbRed: CGFloat(c.red),
+                green: CGFloat(c.green),
+                blue: CGFloat(c.blue),
+                alpha: 0.92
+            ).cgColor
+        } else {
+            color = NSColor.black.withAlphaComponent(0.85).cgColor
+        }
+        cachedSidebarBg = (hex, color)
+        return color
+    }
+
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
     override var needsPanelToBecomeKey: Bool { true }
@@ -206,7 +232,7 @@ final class OverlayView: NSView {
                 )
                 context.restoreGState()
             }) == nil {
-                context.setFillColor(NSColor.white.withAlphaComponent(0.2).cgColor)
+                context.setFillColor(Self.ghostFillColor)
                 context.fill(ghostRect)
             }
             BorderDrawing.drawBorder(
@@ -242,41 +268,27 @@ final class OverlayView: NSView {
             width: slice.frame.width, height: slice.frame.height
         )
         let path = CGPath(roundedRect: frame, cornerWidth: 10, cornerHeight: 10, transform: nil)
-        let fill: NSColor
-        if let c = Config.rgbaHex(coordinator.config.overviewSidebarBackground) {
-            fill = NSColor(
-                srgbRed: CGFloat(c.red),
-                green: CGFloat(c.green),
-                blue: CGFloat(c.blue),
-                alpha: 0.92
-            )
-        } else {
-            fill = NSColor.black.withAlphaComponent(0.85)
-        }
+        let fillColor = sidebarBackgroundColor(coordinator.config.overviewSidebarBackground)
         context.saveGState()
         context.addPath(path)
         context.clip()
-        context.setFillColor(fill.cgColor)
+        context.setFillColor(fillColor)
         context.fill(frame)
         context.restoreGState()
-        context.setStrokeColor(NSColor.white.withAlphaComponent(0.12).cgColor)
+        context.setStrokeColor(Self.sidebarStrokeColor)
         context.setLineWidth(1)
         context.addPath(path)
         context.strokePath()
 
         let ordinal = (coordinator.host.monitors.firstIndex { $0.id == slice.monitor.id } ?? 0) + 1
         let label = "Display \(ordinal)" as NSString
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 12, weight: .semibold),
-            .foregroundColor: NSColor.labelColor.withAlphaComponent(0.85),
-        ]
-        let size = label.size(withAttributes: attributes)
+        let size = label.size(withAttributes: Self.sidebarLabelAttributes)
         label.draw(
             at: NSPoint(
                 x: frame.midX - size.width / 2,
                 y: slice.frame.y + (20 - size.height) / 2
             ),
-            withAttributes: attributes
+            withAttributes: Self.sidebarLabelAttributes
         )
 
         guard let plan = coordinator.plan(for: slice.monitor.id),
@@ -319,14 +331,21 @@ final class OverlayView: NSView {
         context: CGContext
     ) {
         guard let coordinator else { return }
-        let height = coordinator.source.tilingArea(for: plan.monitor).height
+        let area = coordinator.source.tilingArea(for: plan.monitor)
+        let height = area.height
+        let borderConfig = coordinator.config.border
         let plannedContentWidth = { (geometry: Geometry) -> Double in
-            max(geometry.contentWidth, coordinator.source.tilingArea(for: plan.monitor).width)
+            max(geometry.contentWidth, area.width)
         }
 
-        func drawBox(_ logical: Box, id: WindowId, contentWidth: Double) {
-            let mapped = OverviewModel.mapContentBox(card, height, contentWidth, logical)
-            let rect = CGRect(x: mapped.x, y: mapped.y, width: mapped.width, height: mapped.height)
+        func drawBox(_ logical: Box, id: WindowId, transform: ContentTransform) {
+            let mappedWidth = logical.width * transform.scale
+            let rect = CGRect(
+                x: transform.left + logical.x * transform.scale,
+                y: transform.top + logical.y * transform.scale,
+                width: mappedWidth,
+                height: logical.height * transform.scale
+            )
 
             let capture = coordinator.source.capture(of: id)
             // One ask, one lock per card: withImage answers nil for a card that holds no picture. (Dec 18)
@@ -342,23 +361,27 @@ final class OverlayView: NSView {
                 )
                 context.restoreGState()
             }) == nil {
-                context.setFillColor(NSColor(calibratedWhite: 0.75, alpha: 0.15).cgColor)
+                context.setFillColor(Self.placeholderFillColor)
                 context.fill(rect)
             }
             BorderDrawing.drawBorder(
-                coordinator.config.border,
+                borderConfig,
                 active: active == id,
                 radius: coordinator.source.cornerRadius(for: id),
-                scale: logical.width > 0 ? mapped.width / logical.width : 1,
+                scale: logical.width > 0 ? mappedWidth / logical.width : 1,
                 in: context,
                 rect: rect
             )
         }
 
-        func drawPreviewFrame(_ logical: Box, contentWidth: Double) {
-            let mapped = OverviewModel.mapContentBox(card, height, contentWidth, logical)
-            let rect = CGRect(x: mapped.x, y: mapped.y, width: mapped.width, height: mapped.height)
-            let accent = BorderDrawing.color(coordinator.config.border.activeColor)
+        func drawPreviewFrame(_ logical: Box, transform: ContentTransform) {
+            let rect = CGRect(
+                x: transform.left + logical.x * transform.scale,
+                y: transform.top + logical.y * transform.scale,
+                width: logical.width * transform.scale,
+                height: logical.height * transform.scale
+            )
+            let accent = BorderDrawing.color(borderConfig.activeColor)
                 ?? .controlAccentColor
             context.setFillColor(accent.withAlphaComponent(0.16).cgColor)
             context.fill(rect)
@@ -367,9 +390,11 @@ final class OverlayView: NSView {
             context.stroke(rect)
         }
 
+        let workspaceTransform = OverviewModel.fitContent(card, height, workspace.contentWidth)
+
         func drawFloating(excluding excluded: WindowId?) {
             for (id, box) in workspace.floatingBoxes where id != excluded {
-                drawBox(box, id: id, contentWidth: workspace.contentWidth)
+                drawBox(box, id: id, transform: workspaceTransform)
             }
         }
 
@@ -378,7 +403,7 @@ final class OverlayView: NSView {
                 pinned != excluded,
                 let box = workspace.tiledBoxes[pinned]
             else { return }
-            drawBox(box, id: pinned, contentWidth: workspace.contentWidth)
+            drawBox(box, id: pinned, transform: workspaceTransform)
         }
 
         func drawPlannedMaximized(
@@ -386,14 +411,13 @@ final class OverlayView: NSView {
             workspaceIndex: Int,
             viewport: Double,
             excluding excluded: WindowId?,
-            contentWidth: Double
+            transform: ContentTransform
         ) {
             guard let pinned = coordinator.source.pinnedFrame(monitor: monitor.id, workspaceIndex: workspaceIndex),
                 pinned.pin.window != excluded
             else { return }
-            let box = OverviewModel.contentBox(
-                of: pinned.frame, in: coordinator.source.tilingArea(for: monitor), viewport: viewport)
-            drawBox(box, id: pinned.pin.window, contentWidth: contentWidth)
+            let box = OverviewModel.contentBox(of: pinned.frame, in: area, viewport: viewport)
+            drawBox(box, id: pinned.pin.window, transform: transform)
         }
 
         if let preview = coordinator.placementPreview {
@@ -406,50 +430,52 @@ final class OverlayView: NSView {
             if isDestination, preview.tiledDrag {
                 let geometry = source.layoutGeometry(preview.destinationState, monitor: plan.monitor)
                 let contentWidth = plannedContentWidth(geometry)
+                let plannedTransform = OverviewModel.fitContent(card, height, contentWidth)
                 let destinationPinned = coordinator.host.layoutPin(
                     monitor: plan.monitor.id,
                     workspaceIndex: workspace.workspaceIndex
                 )?.window
                 for (id, box) in geometry.boxes
                 where id != preview.draggedID && id != destinationPinned {
-                    drawBox(box, id: id, contentWidth: contentWidth)
+                    drawBox(box, id: id, transform: plannedTransform)
                 }
                 drawPlannedMaximized(
                     monitor: plan.monitor,
                     workspaceIndex: workspace.workspaceIndex,
                     viewport: preview.destinationState.viewport,
                     excluding: preview.draggedID,
-                    contentWidth: contentWidth
+                    transform: plannedTransform
                 )
                 drawFloating(excluding: preview.draggedID)
-                drawPreviewFrame(preview.previewBox, contentWidth: contentWidth)
+                drawPreviewFrame(preview.previewBox, transform: plannedTransform)
                 return
             }
             if isDestination, !preview.tiledDrag {
                 for (id, box) in workspace.tiledBoxes where id != workspace.pinned {
-                    drawBox(box, id: id, contentWidth: workspace.contentWidth)
+                    drawBox(box, id: id, transform: workspaceTransform)
                 }
                 drawMaximized(excluding: preview.draggedID)
                 drawFloating(excluding: preview.draggedID)
-                drawPreviewFrame(preview.previewBox, contentWidth: workspace.contentWidth)
+                drawPreviewFrame(preview.previewBox, transform: workspaceTransform)
                 return
             }
             if isSource, preview.tiledDrag {
                 let geometry = source.layoutGeometry(preview.sourceState, monitor: plan.monitor)
                 let contentWidth = plannedContentWidth(geometry)
+                let plannedTransform = OverviewModel.fitContent(card, height, contentWidth)
                 let sourcePinned = coordinator.host.layoutPin(
                     monitor: plan.monitor.id,
                     workspaceIndex: workspace.workspaceIndex
                 )?.window
                 for (id, box) in geometry.boxes where id != sourcePinned {
-                    drawBox(box, id: id, contentWidth: contentWidth)
+                    drawBox(box, id: id, transform: plannedTransform)
                 }
                 drawPlannedMaximized(
                     monitor: plan.monitor,
                     workspaceIndex: workspace.workspaceIndex,
                     viewport: preview.sourceState.viewport,
                     excluding: preview.draggedID,
-                    contentWidth: contentWidth
+                    transform: plannedTransform
                 )
                 drawFloating(excluding: nil)
                 return
@@ -457,7 +483,7 @@ final class OverlayView: NSView {
         }
 
         for (id, box) in workspace.tiledBoxes where id != workspace.pinned {
-            drawBox(box, id: id, contentWidth: workspace.contentWidth)
+            drawBox(box, id: id, transform: workspaceTransform)
         }
         drawMaximized(excluding: nil)
         drawFloating(excluding: nil)

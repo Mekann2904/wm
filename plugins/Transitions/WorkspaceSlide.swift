@@ -87,7 +87,7 @@ final class WorkspaceSlide {
 
     private static let shareableTTL: CFTimeInterval = 1.0
     private static var shareableCache: (at: CFAbsoluteTime, windows: [WindowId: SCWindow], displays: [SCDisplay])?
-    private static var shareableLock = NSLock()
+    private static let shareableLock = NSLock()
 
     /// The windows and the displays of one ask, held for `shareableTTL`.
     private static func shareableContent() async throws -> (windows: [WindowId: SCWindow], displays: [SCDisplay]) {
@@ -224,25 +224,26 @@ final class WorkspaceSlide {
         }
         var images: [WindowId: CGImage] = [:]
         images.reserveCapacity(entries.count)
-        var misses: [(Entry, SCWindow)] = []
+        var shown: [(Entry, SCWindow)] = []
+        var parked: [(Entry, SCWindow)] = []
         for (entry, window) in zip(entries, windows) {
             if Self.readsDisplayFirst(entry: entry, viewport: viewport) {
-                misses.append((entry, window))
+                shown.append((entry, window))
             } else if let image = Self.cachedSnapshot(for: entry.id, current: window.frame.size) {
                 images[entry.id] = image
             } else {
-                misses.append((entry, window))
+                parked.append((entry, window))
             }
         }
         let ordered = { snapshotsInEntryOrder(images: images, entries: entries) }
-        guard !misses.isEmpty else { return (ordered(), nil) }
+        guard !shown.isEmpty || !parked.isEmpty else { return (ordered(), nil) }
+        let shownWindows = shown
+        let parkedWindows = parked
         // The shown windows are cropped from the display's capture; a parked window that missed
         // the cache is captured on its own while the display is captured, not after it, so the
         // two wait on each other's start and the deadline sees the longer alone. (Dec 18)
-        let shown = misses.filter { Self.readsDisplayFirst(entry: $0.0, viewport: viewport) }
-        let parked = misses.filter { !Self.readsDisplayFirst(entry: $0.0, viewport: viewport) }
-        async let own = Self.captureWindows(parked)
-        async let crops = Self.captureCrops(shown.map(\.0), monitor: monitor)
+        async let own = Self.captureWindows(parkedWindows)
+        async let crops = Self.captureCrops(shownWindows.map(\.0), monitor: monitor)
         let (ownCaptured, cropped) = try await (own, crops)
         for (entry, image) in cropped.images {
             Self.storeSnapshot(id: entry.id, size: Self.croppedSize(entry), image: image)
@@ -326,7 +327,7 @@ final class WorkspaceSlide {
     private static var snapshotCache: [WindowId: (size: CGSize, image: CGImage, bytes: Int)] = [:]
     private static var snapshotOrder: [WindowId] = []
     private static var snapshotBytes = 0
-    private static var snapshotLock = NSLock()
+    private static let snapshotLock = NSLock()
 
     static func cachedSnapshot(for id: WindowId, current: CGSize) -> CGImage? {
         snapshotLock.lock()
@@ -483,9 +484,7 @@ final class WorkspaceSlide {
 
             CATransaction.begin()
             CATransaction.setAnimationDuration(duration)
-            CATransaction.setAnimationTimingFunction(
-                CAMediaTimingFunction(controlPoints: 0, 0.75, 0.15, 1)
-            )
+            CATransaction.setAnimationTimingFunction(Self.slideTimingFunction)
             for (layer, target) in self.animatedLayers {
                 layer.frame = self.localRect(target, viewport: viewport)
             }
@@ -500,6 +499,8 @@ final class WorkspaceSlide {
             DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: work)
         }
     }
+
+    private static let slideTimingFunction = CAMediaTimingFunction(controlPoints: 0, 0.75, 0.15, 1)
 
     private func panel(for monitor: MonitorInfo, cover: Box) -> NSPanel {
         let frame = panelFrame(cover: cover)
@@ -587,6 +588,7 @@ final class DeadlineRace<Value: Sendable>: @unchecked Sendable {
     private let lock = NSLock()
     private var continuation: CheckedContinuation<Value, Error>?
     private var operation: Task<Void, Never>?
+    private var timeoutWork: DispatchWorkItem?
 
     func run(
         _ work: @escaping @Sendable () async throws -> Value,
@@ -594,8 +596,12 @@ final class DeadlineRace<Value: Sendable>: @unchecked Sendable {
         timeout: Error
     ) async throws -> Value {
         try await withCheckedThrowingContinuation { continuation in
+            let workItem = DispatchWorkItem { [self] in
+                finish(.failure(timeout))
+            }
             lock.lock()
             self.continuation = continuation
+            self.timeoutWork = workItem
             // Stored under the same lock finish() reads it under: the task may reach finish()
             // on another thread before this closure returns.
             operation = Task(priority: .userInitiated) { [self] in
@@ -606,9 +612,9 @@ final class DeadlineRace<Value: Sendable>: @unchecked Sendable {
                 }
             }
             lock.unlock()
-            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + seconds) { [self] in
-                finish(.failure(timeout))
-            }
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(
+                deadline: .now() + seconds, execute: workItem
+            )
         }
     }
 
@@ -618,7 +624,10 @@ final class DeadlineRace<Value: Sendable>: @unchecked Sendable {
         self.continuation = nil
         let operation = self.operation
         self.operation = nil
+        let timeoutWork = self.timeoutWork
+        self.timeoutWork = nil
         lock.unlock()
+        timeoutWork?.cancel()
         guard let continuation else { return }
         if case .failure = result { operation?.cancel() }
         continuation.resume(with: result)

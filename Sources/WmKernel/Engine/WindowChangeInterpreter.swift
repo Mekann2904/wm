@@ -92,8 +92,8 @@ package final class WindowChangeInterpreter {
         else { return }
         let epoch = engine.assignment(of: id).map { engine.contextEpoch(on: $0.monitor) }
         reassertTimers[id]?.invalidate()
-        reassertTimers[id] = Timer.scheduledTimer(
-            withTimeInterval: InteractionLatencyPolicy.externalReassertDelay,
+        let timer = Timer(
+            timeInterval: InteractionLatencyPolicy.externalReassertDelay,
             repeats: false
         ) { [weak self] _ in
             guard let self else { return }
@@ -101,7 +101,8 @@ package final class WindowChangeInterpreter {
             guard epoch.map({ self.engine.isCurrent($0) }) ?? true else { return }
             self.engine.reassertExternalDrift(id)
         }
-        RunLoop.main.add(reassertTimers[id]!, forMode: .common)
+        reassertTimers[id] = timer
+        RunLoop.main.add(timer, forMode: .common)
     }
 
     private func cancelReassert(_ id: WindowId) {
@@ -122,7 +123,8 @@ package final class WindowChangeInterpreter {
         if !resized, record.isFixedSize, mouseButtonDown,
             engine.clock() - record.createdAt >= Engine.DragGate.minimumAge,
             engine.tiledAssignment(of: id) != nil,
-            resizeArmed.isEmpty, dragArmed.isSubset(of: [id])
+            resizeArmed.isEmpty,
+            dragArmed.isEmpty || (dragArmed.count == 1 && dragArmed.contains(id))
         {
             if !dragArmed.contains(id) { beginDrag(id) }
             armDragTracking()
@@ -382,8 +384,8 @@ package final class WindowChangeInterpreter {
 
     private func armDragTracking() {
         guard dragPollTimer == nil else { return }
-        dragPollTimer = Timer.scheduledTimer(
-            withTimeInterval: InteractionLatencyPolicy.inputBatchInterval, repeats: true
+        let timer = Timer(
+            timeInterval: InteractionLatencyPolicy.inputBatchInterval, repeats: true
         ) { [weak self] _ in
             guard let self else { return }
             if self.dragArmed.isEmpty && self.resizeArmed.isEmpty {
@@ -408,7 +410,8 @@ package final class WindowChangeInterpreter {
                 for id in dragged where !resized.contains(id) { self.interpretUserDrag(id) }
             }
         }
-        RunLoop.main.add(dragPollTimer!, forMode: .common)
+        dragPollTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
     }
 
     private func stopTracking() {
@@ -518,9 +521,16 @@ package final class WindowChangeInterpreter {
         floating: Set<WindowId>, policy: LayoutPolicy
     ) -> WorkspaceState {
         var state = saved
-        let savedMembers = Set(saved.columns.flatMap { $0 })
-        for left in savedMembers.subtracting(live.columns.flatMap { $0 }) where left != gestured {
-            Model.remove(&state, left, policy: policy)
+        var savedMembers = Set<WindowId>()
+        var liveMembers = Set<WindowId>()
+        for column in live.columns { liveMembers.formUnion(column) }
+        for column in saved.columns {
+            for id in column {
+                savedMembers.insert(id)
+                if id != gestured && !liveMembers.contains(id) {
+                    Model.remove(&state, id, policy: policy)
+                }
+            }
         }
         if let focused = state.focused, !floating.contains(focused),
             !state.columns.contains(where: { $0.contains(focused) }) {

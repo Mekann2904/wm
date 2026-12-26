@@ -132,7 +132,7 @@ let
         [ "$dep" = - ] || row_path+=( -I "modules/row/$dep" )
       done
       for entry in "''${row_path[@]}"; do printf '%s\n' "$entry"; done > "row-path-$name.txt"
-      swiftc -O -wmo -parse-as-library -package-name wm -module-name "$name" ''${row_path[@]} \
+      swiftc -O -wmo -cross-module-optimization -parse-as-library -package-name wm -module-name "$name" ''${row_path[@]} \
         -emit-module -emit-module-path "$modules/$name.swiftmodule" -emit-object -o "$name.o" \
         "''${src[@]}" < /dev/null
       in_tree+=( -I "$modules" )
@@ -486,7 +486,7 @@ mapfile -t plugin_path < core-path.txt
 mapfile -t suite_path < suite-path.txt
 mapfile -t product < "lists/$name.product"
 mapfile -t suite < "lists/$name.suite"
-swiftc -O -wmo -enable-testing -parse-as-library -module-name "$name" "''${plugin_path[@]}" \
+swiftc -O -wmo -cross-module-optimization -enable-testing -parse-as-library -module-name "$name" "''${plugin_path[@]}" \
   -emit-module -emit-module-path "modules/plugins/$name.swiftmodule" \
   -emit-object -o "$name.o" \
   "''${product[@]}"

@@ -7,7 +7,7 @@ extension Engine {
     /// Whether the kernel holds a live transition operation, on one monitor or on any. The
     /// kernel owns this state: the provider's own answer only says what it is drawing.
     package func hasActiveTransition(on monitor: MonitorId? = nil) -> Bool {
-        !publicationCoordinator.live(on: monitor).isEmpty
+        publicationCoordinator.hasLive(on: monitor)
     }
 
     /// The live operations, by kind and monitor.

@@ -76,9 +76,13 @@ extension Engine {
 
     package func tiledPlacements() -> WindowLocations {
         var result: WindowLocations = [:]
+        result.reserveCapacity(catalog.records.count)
         for monitor in store.monitors {
-            for (index, workspace) in store.workspaces(for: monitor.id).enumerated() {
-                for id in workspace.state.columns.flatMap({ $0 }) { result[id] = (monitor.id, index) }
+            let monitorID = monitor.id
+            for (index, workspace) in store.workspaces(for: monitorID).enumerated() {
+                for column in workspace.state.columns {
+                    for id in column { result[id] = (monitorID, index) }
+                }
             }
         }
         return result
@@ -89,9 +93,11 @@ extension Engine {
         placementWalks += 1
         #endif
         var result: WindowLocations = [:]
+        if !pinnedPlacements.isEmpty { result.reserveCapacity(pinnedPlacements.count + 4) }
         for monitor in store.monitors {
-            for (index, workspace) in store.workspaces(for: monitor.id).enumerated() {
-                for id in workspace.floating.keys { result[id] = (monitor.id, index) }
+            let monitorID = monitor.id
+            for (index, workspace) in store.workspaces(for: monitorID).enumerated() {
+                for id in workspace.floating.keys { result[id] = (monitorID, index) }
             }
         }
         for (id, placement) in pinnedPlacements { result[id] = (placement.monitor, -1) }
@@ -99,7 +105,24 @@ extension Engine {
     }
 
     func placementSnapshot() -> WindowLocations {
-        tiledPlacements().merging(floatingPlacements()) { tiled, _ in tiled }
+        var result: WindowLocations = [:]
+        result.reserveCapacity(catalog.records.count)
+        for monitor in store.monitors {
+            let monitorID = monitor.id
+            for (index, workspace) in store.workspaces(for: monitorID).enumerated() {
+                for id in workspace.floating.keys { result[id] = (monitorID, index) }
+            }
+        }
+        for (id, placement) in pinnedPlacements { result[id] = (placement.monitor, -1) }
+        for monitor in store.monitors {
+            let monitorID = monitor.id
+            for (index, workspace) in store.workspaces(for: monitorID).enumerated() {
+                for column in workspace.state.columns {
+                    for id in column { result[id] = (monitorID, index) }
+                }
+            }
+        }
+        return result
     }
 
     public func assignment(of id: WindowId) -> (monitor: MonitorId, index: Int)? {

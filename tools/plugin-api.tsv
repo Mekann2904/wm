@@ -451,16 +451,16 @@ WmCore	Model	plugin	let	BezierCurve.bakedPoints	public static let bakedPoints = 
 WmCore	Model	plugin	func	BezierCurve.default	public static func `default`() -> BezierCurve
 WmCore	Model	plugin	let	BezierCurve.defaultControlPoints	public static let defaultControlPoints = ((x: 0.0, y: 0.75), (x: 0.15, y: 1.0))
 WmCore	Model	plugin	init	BezierCurve.init	public init(p1x: Double, p1y: Double, p2x: Double, p2y: Double)
-WmCore	Model	plugin	func	BezierCurve.value	public func value(_ x: Double) -> Double
+WmCore	Model	plugin	func	BezierCurve.value	@inlinable public func value(_ x: Double) -> Double
 WmCore	Model	plugin	type	Box	public struct Box: Equatable, Codable
-WmCore	Model	plugin	func	Box.clamped	public func clamped(into area: Box) -> Box
-WmCore	Model	plugin	func	Box.contains	public func contains(_ point: Point) -> Bool
-WmCore	Model	plugin	func	Box.hangingInside	public func hangingInside(_ area: Box, strip: Double) -> Box
+WmCore	Model	plugin	func	Box.clamped	@inlinable public func clamped(into area: Box) -> Box
+WmCore	Model	plugin	func	Box.contains	@inlinable public func contains(_ point: Point) -> Bool
+WmCore	Model	plugin	func	Box.hangingInside	@inlinable public func hangingInside(_ area: Box, strip: Double) -> Box
 WmCore	Model	plugin	var	Box.height	public var height: Double = 0
-WmCore	Model	plugin	init	Box.init	public init(x: Double = 0, y: Double = 0, width: Double = 0, height: Double = 0)
-WmCore	Model	plugin	func	Box.insetBy	public func insetBy(_ amount: Double) -> Box
-WmCore	Model	plugin	func	Box.overlaps	public func overlaps(_ other: Box) -> Bool
-WmCore	Model	plugin	func	Box.visibleWithinWidth	public func visibleWithinWidth(of area: Box) -> Bool
+WmCore	Model	plugin	init	Box.init	@inlinable public init(x: Double = 0, y: Double = 0, width: Double = 0, height: Double = 0)
+WmCore	Model	plugin	func	Box.insetBy	@inlinable public func insetBy(_ amount: Double) -> Box
+WmCore	Model	plugin	func	Box.overlaps	@inlinable public func overlaps(_ other: Box) -> Bool
+WmCore	Model	plugin	func	Box.visibleWithinWidth	@inlinable public func visibleWithinWidth(of area: Box) -> Bool
 WmCore	Model	plugin	var	Box.width	public var width: Double = 0
 WmCore	Model	plugin	var	Box.x	public var x: Double = 0
 WmCore	Model	plugin	var	Box.y	public var y: Double = 0
@@ -503,16 +503,16 @@ WmCore	Model	plugin	var	Insertion.referenceSlot	public var referenceSlot: Int?
 WmCore	Model	plugin	var	Insertion.slot	public var slot: Int = 0
 WmCore	Model	plugin	var	Insertion.vertical	public var vertical: Bool = false
 WmCore	Model	plugin	type	Interpolation	public enum Interpolation
-WmCore	Model	plugin	func	Interpolation.box	public static func box(_ from: Box, _ to: Box, _ amount: Double) -> Box
-WmCore	Model	plugin	func	Interpolation.lerp	public static func lerp(_ from: Double, _ to: Double, _ amount: Double) -> Double
+WmCore	Model	plugin	func	Interpolation.box	@inlinable public static func box(_ from: Box, _ to: Box, _ amount: Double) -> Box
+WmCore	Model	plugin	func	Interpolation.lerp	@inlinable public static func lerp(_ from: Double, _ to: Double, _ amount: Double) -> Double
 WmCore	Model	plugin	type	Invariant	public enum Invariant: String, CaseIterable, Equatable
 WmCore	Model	plugin	type	LayoutPolicy	public struct LayoutPolicy: Equatable
 WmCore	Model	plugin	init	LayoutPolicy.init	public init(visibleColumns: Int = 2)
 WmCore	Model	plugin	var	LayoutPolicy.visibleColumns	public var visibleColumns: Int
 WmCore	Model	plugin	type	Model	public enum Model
-WmCore	Model	plugin	func	Model.alignBoxToPixels	public static func alignBoxToPixels(_ box: Box) -> Box
+WmCore	Model	plugin	func	Model.alignBoxToPixels	@inlinable public static func alignBoxToPixels(_ box: Box) -> Box
 WmCore	Model	plugin	func	Model.applyGroupColumnWidths	public static func applyGroupColumnWidths(_ state: WorkspaceState, policy: LayoutPolicy, widths: [Double], gapFraction: Double, preferredGroup: GroupId? = nil, ordinaryOnly: Bool = false) -> [Double]
-WmCore	Model	plugin	func	Model.clampViewport	public static func clampViewport(_ viewport: Double, _ contentWidth: Double, _ areaWidth: Double) -> Double
+WmCore	Model	plugin	func	Model.clampViewport	@inlinable public static func clampViewport(_ viewport: Double, _ contentWidth: Double, _ areaWidth: Double) -> Double
 WmCore	Model	plugin	func	Model.displayedPageValid	public static func displayedPageValid(_ state: WorkspaceState, policy: LayoutPolicy = LayoutPolicy()) -> Bool
 WmCore	Model	plugin	func	Model.geometry	public static func geometry(_ state: WorkspaceState, _ area: Box, _ columnWidth: Double, columnGap: Double = 0, rowGap: Double = 0) -> Geometry
 WmCore	Model	plugin	func	Model.geometry	public static func geometry(_ state: WorkspaceState, _ area: Box, columnWidths: [Double], rowHeights: [[Double]] = [], columnGap: Double = 0, rowGap: Double = 0) -> Geometry
@@ -522,13 +522,13 @@ WmCore	Model	plugin	func	Model.groupRowHeights	public static func groupRowHeight
 WmCore	Model	plugin	func	Model.groupVisiblePage	public static func groupVisiblePage(_ state: inout WorkspaceState, policy: LayoutPolicy, geometry: Geometry, viewport: Double, areaWidth: Double) -> GroupId?
 WmCore	Model	plugin	func	Model.groupsValid	public static func groupsValid(_ state: WorkspaceState, policy: LayoutPolicy = LayoutPolicy()) -> Bool
 WmCore	Model	plugin	func	Model.insert	public static func insert(_ state: inout WorkspaceState, _ id: WindowId, _ requestedInsertion: Insertion? = nil, policy: LayoutPolicy = LayoutPolicy())
-WmCore	Model	plugin	func	Model.intersectsViewport	public static func intersectsViewport(_ box: Box, _ viewport: Double, _ areaWidth: Double) -> Bool
+WmCore	Model	plugin	func	Model.intersectsViewport	@inlinable public static func intersectsViewport(_ box: Box, _ viewport: Double, _ areaWidth: Double) -> Bool
 WmCore	Model	plugin	func	Model.layoutShape	public static func layoutShape(_ state: WorkspaceState) -> AuditReport
 WmCore	Model	plugin	func	Model.normalizeDisplayedPage	public static func normalizeDisplayedPage(_ state: inout WorkspaceState, policy: LayoutPolicy = LayoutPolicy())
 WmCore	Model	plugin	func	Model.pageAtViewport	public static func pageAtViewport(_ state: WorkspaceState, policy: LayoutPolicy, geometry: Geometry, viewport: Double, areaWidth: Double, direction: Int) -> DisplayedPage?
 WmCore	Model	plugin	func	Model.pageFirstColumn	public static func pageFirstColumn(_ focusedColumn: Int, _ columnCount: Int, visibleColumns: Int, direction: Int) -> Int
 WmCore	Model	plugin	func	Model.pageForColumn	public static func pageForColumn(_ state: WorkspaceState, policy: LayoutPolicy, column: Int, direction: Int) -> DisplayedPage?
-WmCore	Model	plugin	func	Model.panViewport	public static func panViewport(_ viewport: Double, _ maxViewport: Double, _ areaWidth: Double, _ direction: Int, _ columnWidth: Double, columnGap: Double = 0) -> Double?
+WmCore	Model	plugin	func	Model.panViewport	@inlinable public static func panViewport(_ viewport: Double, _ maxViewport: Double, _ areaWidth: Double, _ direction: Int, _ columnWidth: Double, columnGap: Double = 0) -> Double?
 WmCore	Model	plugin	func	Model.planInsertion	public static func planInsertion(_ state: WorkspaceState, _ targets: [WindowId: Box], _ point: Point, dropArea: Box? = nil) -> Insertion?
 WmCore	Model	plugin	func	Model.planMove	public static func planMove(_ state: WorkspaceState, _ id: WindowId, _ targets: [WindowId: Box], _ point: Point, dropArea: Box? = nil, policy: LayoutPolicy = LayoutPolicy()) -> WorkspaceState?
 WmCore	Model	plugin	func	Model.planRemoval	public static func planRemoval(_ state: WorkspaceState, _ id: WindowId, policy: LayoutPolicy = LayoutPolicy()) -> WorkspaceState
@@ -596,7 +596,7 @@ WmCore	Model	plugin	var	PageGroup.id	public var id: GroupId
 WmCore	Model	plugin	init	PageGroup.init	public init(id: GroupId, firstColumn: Int, columnShares: [Double], rowShares: [[Double]])
 WmCore	Model	plugin	var	PageGroup.rowShares	public var rowShares: [[Double]]
 WmCore	Model	plugin	type	Point	public struct Point: Equatable
-WmCore	Model	plugin	init	Point.init	public init(x: Double = 0, y: Double = 0)
+WmCore	Model	plugin	init	Point.init	@inlinable public init(x: Double = 0, y: Double = 0)
 WmCore	Model	plugin	var	Point.x	public var x: Double = 0
 WmCore	Model	plugin	var	Point.y	public var y: Double = 0
 WmCore	Model	plugin	type	SlotAddress	public struct SlotAddress: Equatable
@@ -765,7 +765,7 @@ WmCore	Windows	plugin	func	AXKernel.windowIDIfWindow	public static func windowID
 WmCore	Windows	plugin	type	OverviewCapture	public protocol OverviewCapture: AnyObject
 WmCore	Windows	plugin	func	OverviewCapture.image	func image() -> CGImage?
 WmCore	Windows	plugin	func	OverviewCapture.withImage	func withImage<T>(_ body: (CGImage) -> T) -> T?
-WmDarwin	WmDarwin	package	let	AXKernel.queue	public static let queue = DispatchQueue(label: "wm.ax-coordination")
+WmDarwin	WmDarwin	package	let	AXKernel.queue	public static let queue = DispatchQueue(label: "wm.ax-coordination", qos: .userInteractive)
 WmDarwin	WmDarwin	package	func	AXKernel.windowCornerRadius	public static func windowCornerRadius(_ id: WindowId) -> Double?
 WmDarwin	WmDarwin	package	func	AXKernel.windowList	public static func windowList() -> [CGWindowSnapshot]?
 WmKernel	WmKernel/Engine	package	type	OverviewStatus	public struct OverviewStatus: Codable

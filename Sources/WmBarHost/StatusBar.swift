@@ -175,11 +175,12 @@ package final class BarController {
 
     private func startWatch() {
         watchTimer?.invalidate()
-        watchTimer = Timer.scheduledTimer(withTimeInterval: Self.watchInterval, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: Self.watchInterval, repeats: true) { [weak self] _ in
             guard let self else { return }
             self.stepWatch()
         }
-        RunLoop.main.add(watchTimer!, forMode: .common)
+        watchTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
     }
 
     /// How many ticks built the press placements.
@@ -561,12 +562,13 @@ package final class BarPanelView: NSView {
         }
     }
 
+    private static let fillColor = NSColor.black
+        .withAlphaComponent(CGFloat(BarBackground.backgroundAlpha)).cgColor
+
     package override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
 
-        context.setFillColor(
-            NSColor.black.withAlphaComponent(CGFloat(BarBackground.backgroundAlpha)).cgColor
-        )
+        context.setFillColor(Self.fillColor)
         context.fill(bounds)
     }
 
@@ -718,31 +720,34 @@ package final class PopupView: NSView {
         }
     }
 
+    private static let symbolConfig = NSImage.SymbolConfiguration(pointSize: 19, weight: .medium)
+        .applying(NSImage.SymbolConfiguration(hierarchicalColor: .white))
+    private static let titleAttributes: [NSAttributedString.Key: Any] = [
+        .font: NSFont.systemFont(ofSize: 17, weight: .semibold),
+        .foregroundColor: NSColor.white,
+    ]
+    private static let dividerColor = NSColor.white.withAlphaComponent(0.12).cgColor
+    private static let backgroundCGColor = NSColor.black.cgColor
+
     package override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let path = BarGeometry.islandBadgePath(in: bounds)
         context.addPath(path)
-        context.setFillColor(NSColor.black.cgColor)
+        context.setFillColor(Self.backgroundCGColor)
         context.fillPath()
 
         let titleBottom = contentTopY - Self.titleHeight
         if let title {
-            let symbolConfig = NSImage.SymbolConfiguration(pointSize: 19, weight: .medium)
-                .applying(NSImage.SymbolConfiguration(hierarchicalColor: .white))
             if let icon = NSImage(systemSymbolName: title.symbol, accessibilityDescription: nil)?
-                .withSymbolConfiguration(symbolConfig) {
+                .withSymbolConfiguration(Self.symbolConfig) {
                 icon.draw(in: NSRect(x: 20, y: titleBottom + 11, width: 22, height: 22))
             }
-            let titleAttributes: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 17, weight: .semibold),
-                .foregroundColor: NSColor.white,
-            ]
             (title.label as NSString).draw(
                 at: NSPoint(x: 50, y: titleBottom + 12),
-                withAttributes: titleAttributes
+                withAttributes: Self.titleAttributes
             )
         }
-        context.setFillColor(NSColor.white.withAlphaComponent(0.12).cgColor)
+        context.setFillColor(Self.dividerColor)
         context.fill(CGRect(x: 0, y: titleBottom, width: bounds.width, height: 1))
     }
 

@@ -7,21 +7,30 @@ public struct BezierCurve {
         (x: 0.15, y: 1.0)
     )
 
-    private var points: [(x: Double, y: Double)] = []
-    private var baked: [(x: Double, y: Double)] = []
+    @usableFromInline
+    internal var baked: ContiguousArray<(x: Double, y: Double)>
 
     public init(p1x: Double, p1y: Double, p2x: Double, p2y: Double) {
-        points = [
-            (0, 0),
-            (p1x, p1y),
-            (p2x, p2y),
-            (1, 1),
-        ]
-        baked.reserveCapacity(Self.bakedPoints)
+        var table = ContiguousArray<(x: Double, y: Double)>()
+        table.reserveCapacity(Self.bakedPoints)
+        let invN = 1.0 / Double(Self.bakedPoints)
+        let c1x = 3.0 * p1x
+        let c1y = 3.0 * p1y
+        let c2x = 3.0 * p2x
+        let c2y = 3.0 * p2y
         for i in 0..<Self.bakedPoints {
-            let t = Double(i + 1) / Double(Self.bakedPoints)
-            baked.append((xForT(t), yForT(t)))
+            let t = Double(i + 1) * invN
+            let t2 = t * t
+            let t3 = t2 * t
+            let u = 1.0 - t
+            let tu2 = t * u * u
+            let t2u = t2 * u
+            table.append((
+                x: tu2 * c1x + t2u * c2x + t3,
+                y: tu2 * c1y + t2u * c2y + t3
+            ))
         }
+        self.baked = table
     }
 
     private static let defaultCurve = BezierCurve(
@@ -35,33 +44,15 @@ public struct BezierCurve {
         defaultCurve
     }
 
-    private func xForT(_ t: Double) -> Double {
-        let t2 = t * t
-        let t3 = t2 * t
-        let u = 1 - t
-        return u * u * u * points[0].x
-            + 3 * t * u * u * points[1].x
-            + 3 * t2 * u * points[2].x
-            + t3 * points[3].x
-    }
-
-    private func yForT(_ t: Double) -> Double {
-        let t2 = t * t
-        let t3 = t2 * t
-        let u = 1 - t
-        return u * u * u * points[0].y
-            + 3 * t * u * u * points[1].y
-            + 3 * t2 * u * points[2].y
-            + t3 * points[3].y
-    }
-
+    @inlinable
     public func value(_ x: Double) -> Double {
         if x >= 1.0 { return 1.0 }
         if x <= 0.0 { return 0.0 }
         // The table starts at its first point in, not at the origin: before it, the curve is
         // the line from (0, 0) to that point.
-        if x < baked[0].x {
-            return baked[0].y * (x / baked[0].x)
+        let first = baked[0]
+        if x < first.x {
+            return first.y * (x / first.x)
         }
 
         var index = 0
@@ -79,7 +70,7 @@ public struct BezierCurve {
                 index = Self.bakedPoints - 1
             }
             below = baked[index].x < x
-            step /= 2
+            step >>= 1
         }
 
         var lowerIndex = index
@@ -108,10 +99,12 @@ public struct BezierCurve {
 }
 
 public enum Interpolation {
+    @inlinable
     public static func lerp(_ from: Double, _ to: Double, _ amount: Double) -> Double {
         from + (to - from) * amount
     }
 
+    @inlinable
     public static func box(_ from: Box, _ to: Box, _ amount: Double) -> Box {
         Box(
             x: lerp(from.x, to.x, amount),

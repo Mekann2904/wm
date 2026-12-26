@@ -29,25 +29,42 @@ extension Engine {
         let area = tilingArea(for: monitor)
         let list = store.workspaces(for: monitorID)
         var result: [OverviewWorkspace] = []
-        // Gathered once: the placements span every display's workspaces, and a card per
-        // workspace asked for all of them. (Dec 18)
-        let floatingOnMonitor = floatingPlacements().filter { $0.value.monitor == monitorID }
+        result.reserveCapacity(list.count)
+        let pinnedOnMonitor: [(id: WindowId, frame: Box)] = pinnedPlacements.isEmpty
+            ? []
+            : pinnedPlacements.compactMap { id, placement in
+                placement.monitor == monitorID ? (id, placement.frame) : nil
+            }
 
         func contentWidth(tiled: [WindowId: Box], floating: [WindowId: Box]) -> Double {
-            let maxTiled = tiled.values.map { $0.x + $0.width }.max() ?? 0
-            let maxFloating = floating.values.map { $0.x + $0.width }.max() ?? 0
-            return max(maxTiled, maxFloating, area.width, 1)
+            var width = max(area.width, 1)
+            for box in tiled.values {
+                let right = box.x + box.width
+                if right > width { width = right }
+            }
+            for box in floating.values {
+                let right = box.x + box.width
+                if right > width { width = right }
+            }
+            return width
         }
 
         for (storeIndex, workspace) in list.enumerated() {
             let geometry = layoutGeometry(workspace.state, monitor: monitor)
             let tiled: [WindowId: Box] = geometry.boxes
             var floating: [WindowId: Box] = [:]
-            for (id, location) in floatingOnMonitor
-            where location.index == storeIndex || location.index == -1 {
-                let frame = workspace.floating[id] ?? lastApplied[id] ?? catalog.records[id]?.frame ?? Box()
-                floating[id] = OverviewModel.contentBox(
-                    of: frame, in: area, viewport: workspace.state.viewport)
+            let floatCount = workspace.floating.count + pinnedOnMonitor.count
+            if floatCount > 0 {
+                floating.reserveCapacity(floatCount)
+                for (id, savedFrame) in workspace.floating where pinnedPlacements[id] == nil {
+                    floating[id] = OverviewModel.contentBox(
+                        of: savedFrame, in: area, viewport: workspace.state.viewport)
+                }
+                for (id, _) in pinnedOnMonitor {
+                    let frame = workspace.floating[id] ?? lastApplied[id] ?? catalog.records[id]?.frame ?? Box()
+                    floating[id] = OverviewModel.contentBox(
+                        of: frame, in: area, viewport: workspace.state.viewport)
+                }
             }
             let pinned = pinnedFrame(monitor: monitorID, workspaceIndex: storeIndex)
             var boxes = tiled
@@ -408,17 +425,21 @@ extension Engine {
         let unsettled = applier.unsettledWrites()
         let constraints = applier.acceptedConstraints()
         var outstanding: [Status.DeliveryStatus.Waiting] = []
-        for id in unsettled.queued.union(unsettled.verifying).sorted() {
-            outstanding.append(
-                Status.DeliveryStatus.Waiting(
-                    id: id,
-                    owner: catalog.records[id]?.ownerName ?? "",
-                    stage: unsettled.queued.contains(id) ? .write : .verify
+        if !unsettled.queued.isEmpty || !unsettled.verifying.isEmpty {
+            let ids = unsettled.queued.union(unsettled.verifying).sorted()
+            outstanding.reserveCapacity(ids.count)
+            for id in ids {
+                outstanding.append(
+                    Status.DeliveryStatus.Waiting(
+                        id: id,
+                        owner: catalog.records[id]?.ownerName ?? "",
+                        stage: unsettled.queued.contains(id) ? .write : .verify
+                    )
                 )
-            )
+            }
         }
         var unplaced: [Status.DeliveryStatus.Unplaced] = []
-        for record in catalog.records.values.sorted(by: { $0.windowID < $1.windowID }) {
+        for record in catalog.records.values {
             let id = record.windowID
             if record.tilingMode == .writeFailureFloating {
                 unplaced.append(
@@ -438,28 +459,53 @@ extension Engine {
                 )
             }
         }
+        if unplaced.count > 1 {
+            unplaced.sort { $0.id < $1.id }
+        }
         return Status.DeliveryStatus(
             settling: slideInFlight || displayWork.values.contains { $0.pan.pending },
             outstanding: outstanding,
             unplaced: unplaced,
-            gaveUp: gaveUpWrites.sorted()
+            gaveUp: gaveUpWrites.isEmpty ? [] : gaveUpWrites.sorted()
         )
     }
 
+    private static let resolvedExecutablePath: String =
+        Bundle.main.executableURL?.resolvingSymlinksInPath().path ?? CommandLine.arguments[0]
+
+    private static let statusEncoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return encoder
+    }()
+
     public func statusJSON(configIssues: ConfigIssueReport? = nil) -> String {
         var monitors: [Status.MonitorStatus] = []
+        monitors.reserveCapacity(store.monitors.count)
         for monitor in store.monitors {
             let active = store.activeWorkspaceIndex(for: monitor.id)
             let workspaces = store.workspaces(for: monitor.id).enumerated().map { index, workspace in
-                let windowIDs = Set(workspace.state.columns.flatMap { $0 })
-                    .union(workspace.floating.keys)
-                let applications = Set(windowIDs.compactMap { catalog.records[$0]?.ownerName }).sorted()
+                let applications: [String]
+                if workspace.state.columns.isEmpty && workspace.floating.isEmpty {
+                    applications = []
+                } else {
+                    var appSet = Set<String>()
+                    for column in workspace.state.columns {
+                        for id in column {
+                            if let owner = catalog.records[id]?.ownerName { appSet.insert(owner) }
+                        }
+                    }
+                    for id in workspace.floating.keys {
+                        if let owner = catalog.records[id]?.ownerName { appSet.insert(owner) }
+                    }
+                    applications = appSet.count <= 1 ? Array(appSet) : appSet.sorted()
+                }
                 return Status.WorkspaceStatus(
                     id: workspace.id,
                     active: index == active,
                     viewport: workspace.state.viewport,
                     columns: workspace.state.columns,
-                    floating: Array(workspace.floating.keys),
+                    floating: workspace.floating.isEmpty ? [] : Array(workspace.floating.keys),
                     applications: applications,
                     focused: workspace.state.focused,
                     pinned: layoutPin(monitor: monitor.id, workspaceIndex: index)?.window,
@@ -478,8 +524,18 @@ extension Engine {
         // millisecond; the status used to make three per reply.
         let captureAuthorized = pictures.authorization()
         let accessibilityGranted = platform.accessibilityTrusted(prompt: false)
+        let missingPermissions: [String]
+        if captureAuthorized && accessibilityGranted {
+            missingPermissions = []
+        } else {
+            missingPermissions = PermissionBroker.Permission.allCases
+                .filter { permission in
+                    permission == .screenRecording ? !captureAuthorized : !accessibilityGranted
+                }
+                .map { platform.permissionMissingLine(for: $0) }
+        }
         let status = Status(
-            executablePath: Bundle.main.executableURL?.resolvingSymlinksInPath().path ?? CommandLine.arguments[0],
+            executablePath: Self.resolvedExecutablePath,
             accessibilityTrusted: accessibilityGranted,
             screenCaptureAuthorized: captureAuthorized,
             space: activeSpaceID,
@@ -510,19 +566,13 @@ extension Engine {
                 brokerApp: platform.permissionBrokerPath,
                 accessibility: accessibilityGranted,
                 screenRecording: captureAuthorized,
-                missing: PermissionBroker.Permission.allCases
-                    .filter { permission in
-                        permission == .screenRecording ? !captureAuthorized : !accessibilityGranted
-                    }
-                    .map { platform.permissionMissingLine(for: $0) }
+                missing: missingPermissions
             ),
             registrations: registrationCounts
         )
 
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        guard let data = try? encoder.encode(status) else { return "{}" }
-        return String(data: data, encoding: .utf8) ?? "{}"
+        guard let data = try? Self.statusEncoder.encode(status) else { return "{}" }
+        return String(decoding: data, as: UTF8.self)
     }
 
     private func overviewStatusOpenMs() -> Double? {

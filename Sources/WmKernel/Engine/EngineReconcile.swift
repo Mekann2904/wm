@@ -60,14 +60,15 @@ extension Engine {
     }
 
     private func removalsAllowed(
-        known: Set<WindowId>,
         locations: WindowLocations,
-        sessionUnavailable: Bool
+        sessionUnavailable: Bool,
+        isKnown: (WindowId) -> Bool
     ) -> Bool {
         guard catalog.windowServerIDs != nil else { return false }
         let totalCount = locations.count
         guard totalCount > 0 else { return true }
-        let missing = locations.keys.filter { !known.contains($0) }.count
+        var missing = 0
+        for id in locations.keys where !isKnown(id) { missing += 1 }
 
         let verdict = PresencePolicy.verdict(
             missing: missing,
@@ -79,32 +80,32 @@ extension Engine {
     }
 
     private func hasVisibleDrift(monitor: MonitorInfo, workspaceIndex: Int) -> Bool {
-        let viewportBefore = workspaceContext(monitorID: monitor.id, index: workspaceIndex)?
-            .workspace.state.viewport
+        let workspace = workspaceContext(monitorID: monitor.id, index: workspaceIndex)?.workspace
+        let viewportBefore = workspace?.state.viewport
         defer {
-            if let viewportBefore,
-                let context = workspaceContext(monitorID: monitor.id, index: workspaceIndex)
-            {
-                context.workspace.state.viewport = viewportBefore
+            if let viewportBefore, let workspace {
+                workspace.state.viewport = viewportBefore
             }
         }
         let boxes = resolveTargetBoxes(monitor: monitor, workspaceIndex: workspaceIndex)
         let area = monitor.workArea
+        let now = clock()
+        let monitors = store.monitors
         var drifted = false
         for (id, box) in boxes {
             guard let record = catalog.records[id], !frameWriteSuppressed(record, to: monitor.id),
                 !frameOnSuspendedDisplay(record.frame) else { continue }
-            if clock() - record.createdAt < DragGate.minimumAge * 2 {
+            if now - record.createdAt < DragGate.minimumAge * 2 {
                 continue
             }
             if changes.isDragging(id) || changes.isResizing(id) {
                 continue
             }
             guard box.overlaps(area) else { continue }
-            if parker.isParked(box, monitors: store.monitors) {
-                if !applier.classifyOwnWriteInFlight(id, now: clock()),
+            if parker.isParked(box, monitors: monitors) {
+                if !applier.classifyOwnWriteInFlight(id, now: now),
                     !parker.matchesParkedTarget(
-                        record.frame, target: box, monitors: store.monitors
+                        record.frame, target: box, monitors: monitors
                     )
                 {
                     applier.invalidate(id)
@@ -116,7 +117,7 @@ extension Engine {
                 || abs(record.frame.width - box.width) > 1 || abs(record.frame.height - box.height) > 1
             {
                 guard !applier.isConstrained(id, frame: box),
-                    !applier.classifyOwnWriteInFlight(id, now: clock()) else { continue }
+                    !applier.classifyOwnWriteInFlight(id, now: now) else { continue }
                 Trace.log("drift id=\(id) actual=(\(record.frame.x),\(record.frame.y)) target=(\(box.x),\(box.y))")
                 applier.invalidate(id)
                 drifted = true
@@ -324,22 +325,27 @@ extension Engine {
             }
             for id in applied { deferred.tilingModeRestores[id] = nil }
         }
-        deferred.floatingRestores = deferred.floatingRestores.filter { catalog.records[$0.key] == nil }
+        if !deferred.floatingRestores.isEmpty {
+            deferred.floatingRestores = deferred.floatingRestores.filter { catalog.records[$0.key] == nil }
+        }
 
         region.settle(now: clock(), changed: true, locations: locations)
 
         raiseReservedRegionAboveSolitaryPin()
 
-        let known = Set(catalog.records.keys).union(catalog.windowServerIDs ?? [])
+        let listedIDs = catalog.windowServerIDs
+        func isKnown(_ id: WindowId) -> Bool {
+            catalog.records[id] != nil || (listedIDs?.contains(id) == true)
+        }
         var driftDetected = false
         let scanQuiet = !benchForceDrift
             && !catalog.lastScanReportedChange && !repairAttentionRequired
 
-        if removalsAllowed(known: known, locations: locations, sessionUnavailable: sessionUnavailable) {
+        if removalsAllowed(locations: locations, sessionUnavailable: sessionUnavailable, isKnown: isKnown) {
             var gone = Set<WindowId>()
             for (id, location) in locations
             where !suspendedDisplays.contains(location.monitor)
-                && (catalog.isRecycled(id) || (!known.contains(id) && platform.windowServerInfo(id, caller: #function) == nil)) {
+                && (catalog.isRecycled(id) || (!isKnown(id) && platform.windowServerInfo(id, caller: #function) == nil)) {
                 gone.insert(id)
                 touchedMonitors.insert(location.monitor)
             }
@@ -350,10 +356,16 @@ extension Engine {
                     gone.insert(id)
                 }
             }
-            gone.formUnion(
-                deferred.regionHolds.union(deferred.adoptions)
-                    .filter { !known.contains($0) || catalog.isRecycled($0) }
-            )
+            if !deferred.regionHolds.isEmpty {
+                for id in deferred.regionHolds where !isKnown(id) || catalog.isRecycled(id) {
+                    gone.insert(id)
+                }
+            }
+            if !deferred.adoptions.isEmpty {
+                for id in deferred.adoptions where !isKnown(id) || catalog.isRecycled(id) {
+                    gone.insert(id)
+                }
+            }
             for id in gone {
                 forgetWindow(id)
                 if focusedWindowID == id {
@@ -411,12 +423,12 @@ extension Engine {
     }
 
     package func observeKnownApps() {
-        var byPID: [pid_t: [WindowRecord]] = [:]
+        var byPID: [pid_t: [WindowId]] = [:]
         for record in catalog.records.values {
-            byPID[record.pid, default: []].append(record)
+            byPID[record.pid, default: []].append(record.windowID)
         }
-        for (pid, records) in byPID {
-            ports.watch.observeApplication(pid, windowIDs: records.map(\.windowID))
+        for (pid, ids) in byPID {
+            ports.watch.observeApplication(pid, windowIDs: ids)
         }
     }
 

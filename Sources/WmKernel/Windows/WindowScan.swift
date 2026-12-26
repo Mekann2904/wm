@@ -107,8 +107,8 @@ package enum WindowScan {
         }
         for (pid, entries) in byPID {
             for entry in entries {
-                let blocked = remembered[entry.id].map { $0.pid == pid && $0.isBlocked(at: now) } ?? false
-                if known.contains(entry.id) || blocked { continue }
+                if known.contains(entry.id) { continue }
+                if let r = remembered[entry.id], r.pid == pid, r.isBlocked(at: now) { continue }
                 delta.added[pid, default: []].append(entry)
             }
         }
@@ -129,6 +129,7 @@ package enum WindowScan {
         var offScreen: Set<WindowId> = []
         var ownerPIDs: [WindowId: pid_t] = [:]
         // Two of the three tables take every listed window; growing them by rehash was a third of the intake.
+        byPID.reserveCapacity(min(snapshots.count, 32))
         layers.reserveCapacity(snapshots.count)
         ownerPIDs.reserveCapacity(snapshots.count)
         for snapshot in snapshots {

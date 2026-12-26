@@ -242,7 +242,10 @@ enum TransitionPlan {
         var sliding: [PanSlidePlan.Step] = []
         var exiting: [PanSlidePlan.Step] = []
         func blocked(_ side: PanSlideSide) -> Bool { dockOnRight && side == .right }
-        let ordered = targets.keys.sorted().map { ($0, targets[$0]!) }
+        var ordered: [(WindowId, Box)] = []
+        ordered.reserveCapacity(targets.count)
+        for (id, box) in targets { ordered.append((id, box)) }
+        ordered.sort { $0.0 < $1.0 }
         var shifts: [PageMotion.Shift] = []
         var leaving: [Box] = []
         for (id, target) in ordered {
@@ -259,10 +262,14 @@ enum TransitionPlan {
         }
         let motion = PageMotion.of(.init(sliding: shifts, leaving: leaving, direction: panDirection, area: area))
         func cover(_ id: WindowId, box: Box, byFrames useTargets: Bool) {
-            plan.covers[id] = Set(ordered.filter { entry in
-                guard entry.0 != id, let frame = useTargets ? entry.1 : current[entry.0] else { return false }
-                return !isParked(frame) && frame.overlaps(box)
-            }.map(\.0))
+            var covered = Set<WindowId>()
+            for entry in ordered {
+                guard entry.0 != id, let frame = useTargets ? entry.1 : current[entry.0] else { continue }
+                if !isParked(frame), frame.overlaps(box) {
+                    covered.insert(entry.0)
+                }
+            }
+            plan.covers[id] = covered
         }
         for (id, target) in ordered {
             guard let from = current[id] else { continue }

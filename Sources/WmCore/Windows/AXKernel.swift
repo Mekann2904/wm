@@ -63,7 +63,7 @@ public enum AXKernel {
             let value
         else { return nil }
         guard CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
-        return (value as! AXUIElement)
+        return unsafeBitCast(value, to: AXUIElement.self)
     }
 
     public static func elementArrayValue(_ element: AXUIElement, _ attribute: String) -> [AXUIElement] {
@@ -79,16 +79,23 @@ public enum AXKernel {
         kAXSizeAttribute as CFString,
     ] as CFArray
 
+    private static let axValueTypeID = AXValueGetTypeID()
+
     public static func frame(of element: AXUIElement) -> Box? {
         var rawValues: CFArray?
         guard AXUIElementCopyMultipleAttributeValues(element, frameAttributes, [], &rawValues) == .success,
-            let list = rawValues as? [AnyObject],
-            list.count >= 2,
-            CFGetTypeID(list[0]) == AXValueGetTypeID(),
-            CFGetTypeID(list[1]) == AXValueGetTypeID()
+            let array = rawValues,
+            CFArrayGetCount(array) >= 2,
+            let posPtr = CFArrayGetValueAtIndex(array, 0),
+            let sizePtr = CFArrayGetValueAtIndex(array, 1)
         else { return nil }
-        let position = list[0] as! AXValue
-        let size = list[1] as! AXValue
+        let posRef = Unmanaged<CFTypeRef>.fromOpaque(posPtr).takeUnretainedValue()
+        let sizeRef = Unmanaged<CFTypeRef>.fromOpaque(sizePtr).takeUnretainedValue()
+        guard CFGetTypeID(posRef) == axValueTypeID,
+            CFGetTypeID(sizeRef) == axValueTypeID
+        else { return nil }
+        let position = unsafeBitCast(posRef, to: AXValue.self)
+        let size = unsafeBitCast(sizeRef, to: AXValue.self)
         var point = CGPoint.zero
         var cgSize = CGSize.zero
         guard AXValueGetValue(position, .cgPoint, &point),

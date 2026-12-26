@@ -14,32 +14,101 @@ final class CalendarItem: NSView, BarItem {
     private(set) var month: BarCalendarSpec
     private var weeks: [[Int?]]
     private let timeZone: TimeZone
+    private let calendar: Calendar
+    private var cachedMonthTitle: NSString = ""
+    private var leadingCount = 0
+    private var currentDayCount = 0
+    private var previousDayCount = 31
     // True while the view shows today's month, which each tick may move; the arrows end it.
     private var followsToday = true
     /// Redraws the second tick asked for.
     private(set) var refreshRedraws = 0
 
+    private static let textAttributes: [NSAttributedString.Key: Any] = [
+        .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
+        .foregroundColor: NSColor.white.withAlphaComponent(0.95),
+    ]
+    private static let mutedAttributes: [NSAttributedString.Key: Any] = [
+        .font: NSFont.systemFont(ofSize: 12, weight: .medium),
+        .foregroundColor: NSColor.white.withAlphaComponent(0.52),
+    ]
+    private static let heroAttributes: [NSAttributedString.Key: Any] = [
+        .font: NSFont.monospacedDigitSystemFont(ofSize: 62, weight: .regular),
+        .foregroundColor: NSColor.white,
+    ]
+    private static let dateAttributes: [NSAttributedString.Key: Any] = [
+        .font: NSFont.systemFont(ofSize: 14, weight: .medium),
+        .foregroundColor: NSColor.white.withAlphaComponent(0.82),
+    ]
+    private static let todayAttributes: [NSAttributedString.Key: Any] = [
+        .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .bold),
+        .foregroundColor: NSColor.black,
+    ]
+    private static let dividerColor = NSColor.white.withAlphaComponent(0.16).cgColor
+    private static let todayCircleColor = NSColor.white.withAlphaComponent(0.92).cgColor
+    private static let weekdays: [NSString] = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"]
+    private static let todayLabel: NSString = "Today"
+    private static let prevLabel: NSString = "‹"
+    private static let nextLabel: NSString = "›"
+    private static let dayLabels: [NSString] = (0...31).map { "\($0)" as NSString }
+    private static let dayTextSizes: [NSSize] = dayLabels.map { $0.size(withAttributes: textAttributes) }
+    private static let dayMutedSizes: [NSSize] = dayLabels.map { $0.size(withAttributes: mutedAttributes) }
+    private static let dayTodaySizes: [NSSize] = dayLabels.map { $0.size(withAttributes: todayAttributes) }
+    private static let weekdaySizes: [NSSize] = weekdays.map { $0.size(withAttributes: mutedAttributes) }
+    private static let todayLabelSize: NSSize = todayLabel.size(withAttributes: mutedAttributes)
+
     init(timeZone: TimeZone = .current) {
-        month = Self.currentMonth(timeZone: timeZone)
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = timeZone
+        self.calendar = cal
         self.timeZone = timeZone
-        weeks = BarCalendar.monthGrid(month, timeZone: timeZone)
+        let initial = Self.currentMonth(timeZone: timeZone)
+        self.month = initial
+        self.weeks = []
         super.init(frame: .zero)
+        loadMonth(initial)
     }
 
     required init?(coder: NSCoder) { fatalError("unsupported") }
+
+    private func loadMonth(_ spec: BarCalendarSpec) {
+        month = spec
+        weeks = BarCalendar.monthGrid(spec, timeZone: timeZone)
+        var leading = 0
+        var foundFirst = false
+        var count = 0
+        for week in weeks {
+            for day in week {
+                if day != nil {
+                    foundFirst = true
+                    count += 1
+                } else if !foundFirst {
+                    leading += 1
+                }
+            }
+        }
+        leadingCount = leading
+        currentDayCount = count
+        let previousMonth = BarCalendar.offset(spec, byMonths: -1, timeZone: timeZone)
+        previousDayCount = BarCalendar.daysInMonth(previousMonth)
+        var titleComponents = DateComponents()
+        titleComponents.year = spec.year
+        titleComponents.month = spec.month
+        titleComponents.day = 1
+        let title = calendar.date(from: titleComponents)
+            .map(ClockFormat.formatter("MMMM yyyy", timeZone: timeZone).string) ?? BarCalendar.monthTitle(spec)
+        cachedMonthTitle = title as NSString
+    }
 
     func refresh(now: Date = Date()) {
         var monthChanged = false
         if followsToday {
             let current = Self.currentMonth(timeZone: timeZone, now: now)
             if current != month {
-                month = current
-                weeks = BarCalendar.monthGrid(month, timeZone: timeZone)
+                loadMonth(current)
                 monthChanged = true
             }
         }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
         let minute = calendar.ordinality(of: .minute, in: .era, for: now) ?? 0
         if monthChanged || minuteDrawn != minute {
             minuteDrawn = minute
@@ -77,141 +146,94 @@ final class CalendarItem: NSView, BarItem {
         (bounds.width - ClockStyle.paddingH * 2) / datesPerRow
     }
 
-    private func cellFrame(row: Int, column: Int) -> NSRect {
-        let width = cellWidth()
-        let weekCount = max(1, CGFloat(weeks.count))
-        let availableHeight = gridTop - ClockStyle.gridBottomPadding
-        let height = min(ClockStyle.rowHeight, availableHeight / weekCount)
-        return NSRect(
-            x: ClockStyle.paddingH + CGFloat(column) * width,
-            y: gridTop - CGFloat(row + 1) * height,
-            width: width,
-            height: height
-        )
-    }
-
-    private func cellHeaderFrame(column: Int) -> NSRect {
-        NSRect(
-            x: ClockStyle.paddingH + CGFloat(column) * cellWidth(),
-            y: gridTop,
-            width: cellWidth(),
-            height: ClockStyle.weekdayHeight
-        )
-    }
-
-    private func isToday(_ day: Int) -> Bool {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
-        let now = calendar.dateComponents([.year, .month, .day], from: Date())
-        return now.year == month.year && now.month == month.month && now.day == day
-    }
-
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        let textAttributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
-            .foregroundColor: NSColor.white.withAlphaComponent(0.95),
-        ]
-        let mutedAttributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 12, weight: .medium),
-            .foregroundColor: NSColor.white.withAlphaComponent(0.52),
-        ]
-
         let now = Date()
-        let heroTime = ClockFormat.formatter("HH:mm", timeZone: timeZone).string(from: now)
-        let heroAttributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 62, weight: .regular),
-            .foregroundColor: NSColor.white,
-        ]
-        let heroSize = (heroTime as NSString).size(withAttributes: heroAttributes)
-        (heroTime as NSString).draw(
+        let nowComponents = calendar.dateComponents([.year, .month, .day], from: now)
+        let todayDay: Int? = (nowComponents.year == month.year && nowComponents.month == month.month)
+            ? nowComponents.day : nil
+
+        let heroTime = ClockFormat.formatter("HH:mm", timeZone: timeZone).string(from: now) as NSString
+        let heroSize = heroTime.size(withAttributes: Self.heroAttributes)
+        heroTime.draw(
             at: NSPoint(x: bounds.midX - heroSize.width / 2, y: titleBottom - 76),
-            withAttributes: heroAttributes
+            withAttributes: Self.heroAttributes
         )
-        let longDate = ClockFormat.formatter("EEEE, MMMM d, yyyy", timeZone: timeZone).string(from: now)
-        let dateAttributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 14, weight: .medium),
-            .foregroundColor: NSColor.white.withAlphaComponent(0.82),
-        ]
-        let dateSize = (longDate as NSString).size(withAttributes: dateAttributes)
-        (longDate as NSString).draw(
+        let longDate = ClockFormat.formatter("EEEE, MMMM d, yyyy", timeZone: timeZone).string(from: now) as NSString
+        let dateSize = longDate.size(withAttributes: Self.dateAttributes)
+        longDate.draw(
             at: NSPoint(x: bounds.midX - dateSize.width / 2, y: titleBottom - 99),
-            withAttributes: dateAttributes
+            withAttributes: Self.dateAttributes
         )
-        context.setFillColor(NSColor.white.withAlphaComponent(0.16).cgColor)
+        context.setFillColor(Self.dividerColor)
         context.fill(CGRect(x: 16, y: calendarTopY, width: bounds.width - 32, height: 1))
 
-        var titleComponents = DateComponents()
-        titleComponents.year = month.year
-        titleComponents.month = month.month
-        titleComponents.day = 1
-        var titleCalendar = Calendar(identifier: .gregorian)
-        titleCalendar.timeZone = timeZone
-        let title = titleCalendar.date(from: titleComponents)
-            .map(ClockFormat.formatter("MMMM yyyy", timeZone: timeZone).string) ?? BarCalendar.monthTitle(month)
-        (title as NSString).draw(
+        cachedMonthTitle.draw(
             at: NSPoint(x: 20, y: headerBottom + 13),
-            withAttributes: textAttributes
+            withAttributes: Self.textAttributes
         )
 
-        let today = "Today"
-        let todaySize = (today as NSString).size(withAttributes: mutedAttributes)
-        (today as NSString).draw(
+        let todaySize = Self.todayLabelSize
+        Self.todayLabel.draw(
             at: NSPoint(x: todayFrame.midX - todaySize.width / 2, y: headerBottom + 14),
-            withAttributes: mutedAttributes
+            withAttributes: Self.mutedAttributes
         )
-        ("‹" as NSString).draw(at: NSPoint(x: bounds.width - 68, y: headerBottom + 14), withAttributes: textAttributes)
-        ("›" as NSString).draw(at: NSPoint(x: bounds.width - 30, y: headerBottom + 14), withAttributes: textAttributes)
+        Self.prevLabel.draw(at: NSPoint(x: bounds.width - 68, y: headerBottom + 14), withAttributes: Self.textAttributes)
+        Self.nextLabel.draw(at: NSPoint(x: bounds.width - 30, y: headerBottom + 14), withAttributes: Self.textAttributes)
 
-        let weekdays = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"]
-        for (column, symbol) in weekdays.enumerated() {
-            let size = (symbol as NSString).size(withAttributes: mutedAttributes)
-            let frame = cellHeaderFrame(column: column)
-            (symbol as NSString).draw(
-                at: NSPoint(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2),
-                withAttributes: mutedAttributes
+        let width = cellWidth()
+        let gridTopY = gridTop
+        for (column, symbol) in Self.weekdays.enumerated() {
+            let size = Self.weekdaySizes[column]
+            let frameX = ClockStyle.paddingH + CGFloat(column) * width
+            symbol.draw(
+                at: NSPoint(
+                    x: frameX + (width - size.width) / 2,
+                    y: gridTopY + (ClockStyle.weekdayHeight - size.height) / 2
+                ),
+                withAttributes: Self.mutedAttributes
             )
         }
 
-        let flatDays = weeks.flatMap { $0 }
-        let leadingCount = flatDays.firstIndex(where: { $0 != nil }) ?? 0
-        let currentDayCount = flatDays.compactMap { $0 }.count
-        let previousMonth = BarCalendar.offset(month, byMonths: -1, timeZone: timeZone)
-        let previousDayCount = BarCalendar.monthGrid(previousMonth, timeZone: timeZone)
-            .flatMap { $0 }.compactMap { $0 }.count
+        let weekCount = max(1, CGFloat(weeks.count))
+        let availableHeight = gridTopY - ClockStyle.gridBottomPadding
+        let rowHeight = min(ClockStyle.rowHeight, availableHeight / weekCount)
 
         for (row, week) in weeks.enumerated() {
+            let cellY = gridTopY - CGFloat(row + 1) * rowHeight
+            let cellMidY = cellY + rowHeight / 2
             for (column, day) in week.enumerated() {
-                let frame = cellFrame(row: row, column: column)
+                let cellMidX = ClockStyle.paddingH + CGFloat(column) * width + width / 2
                 let flatIndex = row * 7 + column
                 guard let day else {
                     let adjacentDay = flatIndex < leadingCount
                         ? previousDayCount - leadingCount + flatIndex + 1
                         : flatIndex - leadingCount - currentDayCount + 1
-                    let label = "\(adjacentDay)"
-                    let size = (label as NSString).size(withAttributes: mutedAttributes)
-                    (label as NSString).draw(
-                        at: NSPoint(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2),
-                        withAttributes: mutedAttributes
+                    let inRange = adjacentDay >= 0 && adjacentDay < Self.dayLabels.count
+                    let label: NSString = inRange ? Self.dayLabels[adjacentDay] : "\(adjacentDay)" as NSString
+                    let size = inRange ? Self.dayMutedSizes[adjacentDay] : label.size(withAttributes: Self.mutedAttributes)
+                    label.draw(
+                        at: NSPoint(x: cellMidX - size.width / 2, y: cellMidY - size.height / 2),
+                        withAttributes: Self.mutedAttributes
                     )
                     continue
                 }
-                let attributes = isToday(day)
-                    ? [
-                        NSAttributedString.Key.font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .bold),
-                        .foregroundColor: NSColor.black,
-                    ] as [NSAttributedString.Key: Any]
-                    : textAttributes
-                let size = ("\(day)" as NSString).size(withAttributes: attributes)
-                if isToday(day) {
-                    let circle = NSBezierPath(
-                        ovalIn: NSRect(x: frame.midX - 11, y: frame.midY - 11, width: 22, height: 22)
-                    )
-                    NSColor.white.withAlphaComponent(0.92).setFill()
-                    circle.fill()
+                let isCurrentDay = todayDay == day
+                let attributes = isCurrentDay ? Self.todayAttributes : Self.textAttributes
+                let inRange = day >= 0 && day < Self.dayLabels.count
+                let label: NSString = inRange ? Self.dayLabels[day] : "\(day)" as NSString
+                let size: NSSize
+                if inRange {
+                    size = isCurrentDay ? Self.dayTodaySizes[day] : Self.dayTextSizes[day]
+                } else {
+                    size = label.size(withAttributes: attributes)
                 }
-                ("\(day)" as NSString).draw(
-                    at: NSPoint(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2),
+                if isCurrentDay {
+                    context.setFillColor(Self.todayCircleColor)
+                    context.fillEllipse(in: CGRect(x: cellMidX - 11, y: cellMidY - 11, width: 22, height: 22))
+                }
+                label.draw(
+                    at: NSPoint(x: cellMidX - size.width / 2, y: cellMidY - size.height / 2),
                     withAttributes: attributes
                 )
             }
@@ -220,19 +242,20 @@ final class CalendarItem: NSView, BarItem {
 
     func press(_ button: BarPress, at point: NSPoint) {
         guard button == .left else { return }
+        let target: BarCalendarSpec
         if todayFrame.contains(point) {
-            month = Self.currentMonth(timeZone: timeZone)
+            target = Self.currentMonth(timeZone: timeZone)
             followsToday = true
         } else if previousFrame.contains(point) {
-            month = BarCalendar.offset(month, byMonths: -1, timeZone: timeZone)
+            target = BarCalendar.offset(month, byMonths: -1, timeZone: timeZone)
             followsToday = false
         } else if nextFrame.contains(point) {
-            month = BarCalendar.offset(month, byMonths: 1, timeZone: timeZone)
+            target = BarCalendar.offset(month, byMonths: 1, timeZone: timeZone)
             followsToday = false
         } else {
             return
         }
-        weeks = BarCalendar.monthGrid(month, timeZone: timeZone)
+        loadMonth(target)
         needsDisplay = true
     }
 }

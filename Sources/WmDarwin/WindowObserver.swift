@@ -8,7 +8,7 @@ let kAXFocusedApplicationChangedNotification = "AXFocusedApplicationChanged" as 
 
 package final class WindowObserver: WindowWatch {
     private weak var storedInbox: (any KernelInbox)?
-    private let inboxLock = NSLock()
+    private let inboxLock = UnfairLock()
 
     /// The kernel's inbox. The AX observer thread reads it to tell a window notification from
     /// the echo of a write while the main thread clears it at a stop, so the slot is read and
@@ -20,6 +20,7 @@ package final class WindowObserver: WindowWatch {
     private var observers: [pid_t: AXObserver] = [:]
     private var observedWindowKinds: [WindowId: Set<String>] = [:]
     private var observedPidWindows: [pid_t: Set<WindowId>] = [:]
+    private var observedWindowPids: [WindowId: [pid_t]] = [:]
     private var appObservedKinds: [pid_t: Set<String>] = [:]
     private var registrationFailures: [pid_t: Int] = [:]
     private var registrationNextAttemptAt: [pid_t: CFAbsoluteTime] = [:]
@@ -40,7 +41,7 @@ package final class WindowObserver: WindowWatch {
     private var destroyProbes: [WindowId: UUID] = [:]
     private var stopped = false
     private var forgottenPids: Set<pid_t> = []
-    private let destroyTimersLock = NSLock()
+    private let destroyTimersLock = UnfairLock()
 
     package enum DestroyProbeOutcome {
         case confirmedClose
@@ -59,7 +60,7 @@ package final class WindowObserver: WindowWatch {
 
     package init() {}
 
-    private static let registryLock = NSLock()
+    private static let registryLock = UnfairLock()
     private static var registry: [UnsafeMutableRawPointer: WindowObserver] = [:]
 
     private static func register(_ instance: WindowObserver, observer: AXObserver) {
@@ -89,13 +90,13 @@ package final class WindowObserver: WindowWatch {
         guard let owner = WindowObserver.lookup(observer) else { return }
         let name = notification as NSString
 
-        if name.isEqual(to: kAXFocusedApplicationChangedNotification as String) {
+        if CFEqual(notification, kAXFocusedApplicationChangedNotification) {
             owner.handleSystemNotification(element: element)
             return
         }
 
         if let refcon {
-            let id = WindowId(Int(bitPattern: refcon))
+            let id = WindowId(UInt(bitPattern: refcon))
             owner.handleWindowNotification(id: id, notification: name, element: element)
         } else {
             owner.handleAppNotification(element: element, notification: name)
@@ -126,6 +127,7 @@ package final class WindowObserver: WindowWatch {
             }
         }
         thread.name = "wm.ax-observer"
+        thread.qualityOfService = .userInteractive
         thread.start()
         _ = ready.wait(timeout: .now() + 2)
         box.lock.lock()
@@ -225,6 +227,7 @@ package final class WindowObserver: WindowWatch {
         pendingWindowIds.removeAll()
         observedWindowKinds.removeAll()
         observedPidWindows.removeAll()
+        observedWindowPids.removeAll()
         appObservedKinds.removeAll()
         registrationFailures.removeAll()
         registrationNextAttemptAt.removeAll()
@@ -370,6 +373,8 @@ package final class WindowObserver: WindowWatch {
         for id in observedPidWindows.removeValue(forKey: pid) ?? [] {
             pendingWindowIds.remove(id)
             observedWindowKinds[id] = nil
+            observedWindowPids[id]?.removeAll { $0 == pid }
+            if observedWindowPids[id]?.isEmpty == true { observedWindowPids[id] = nil }
             windowRegistrationFailures[id] = nil
             windowRegistrationNextAttemptAt[id] = nil
             endDestroyProbe(id)
@@ -497,12 +502,15 @@ package final class WindowObserver: WindowWatch {
 
         for id in windowIDs {
             let registered = observedWindowKinds[id] ?? []
+            if registered.count == Self.windowNotificationNames.count { continue }
             let missing = Self.windowNotificationNames.filter { !registered.contains($0) }
             guard !missing.isEmpty, !pendingWindowIds.contains(id),
-                CFAbsoluteTimeGetCurrent() >= (windowRegistrationNextAttemptAt[id] ?? 0) else { continue }
-            let refcon = UnsafeMutableRawPointer(bitPattern: Int(id))
+                now >= (windowRegistrationNextAttemptAt[id] ?? 0) else { continue }
+            let refcon = UnsafeMutableRawPointer(bitPattern: UInt(truncatingIfNeeded: id))
             pendingWindowIds.insert(id)
-            observedPidWindows[pid, default: []].insert(id)
+            if observedPidWindows[pid, default: []].insert(id).inserted {
+                observedWindowPids[id, default: []].append(pid)
+            }
             ApplicationLane.of(pid: pid).async { [weak self] in
                 guard let element = WindowElements.shared.element(windowID: id, pid: pid) else {
                     DispatchQueue.main.async {
@@ -528,7 +536,7 @@ package final class WindowObserver: WindowWatch {
                     self.commitWindowRegistration(
                         id, succeeded: succeeded, failures: missing.count - succeeded.count)
                     if !succeeded.isEmpty {
-                        self.observedWindowKinds[id] = registered.union(succeeded)
+                        self.observedWindowKinds[id, default: []].formUnion(succeeded)
                     }
                 }
             }
@@ -548,7 +556,9 @@ package final class WindowObserver: WindowWatch {
                 )
             }
         }
-        let missing = Self.missingAppNotifications(registered: appObservedKinds[pid] ?? [])
+        let registeredApp = appObservedKinds[pid] ?? []
+        if registeredApp.count == Self.appNotificationNames.count { return }
+        let missing = Self.missingAppNotifications(registered: registeredApp)
         guard let observer = observers[pid],
             !pendingAppPids.contains(pid),
             CFAbsoluteTimeGetCurrent() >= (registrationNextAttemptAt[pid] ?? 0),
@@ -779,8 +789,8 @@ package final class WindowObserver: WindowWatch {
             self?.probeDestroy(id, attempt: attempt + 1, ownerPID: ownerPID, token: token)
         }
         destroyTimers[id] = timer
-        destroyTimersLock.unlock()
         timer.resume()
+        destroyTimersLock.unlock()
     }
 
     package func forget(window id: WindowId) {
@@ -789,8 +799,10 @@ package final class WindowObserver: WindowWatch {
         observedWindowKinds[id] = nil
         windowRegistrationFailures[id] = nil
         windowRegistrationNextAttemptAt[id] = nil
-        for pid in observedPidWindows.keys {
-            observedPidWindows[pid]?.remove(id)
+        if let pids = observedWindowPids.removeValue(forKey: id) {
+            for pid in pids {
+                observedPidWindows[pid]?.remove(id)
+            }
         }
         endDestroyProbe(id)
     }

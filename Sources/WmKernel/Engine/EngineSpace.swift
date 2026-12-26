@@ -88,40 +88,66 @@ extension Engine {
             handleUnknownSpaceTopology()
             return
         }
-        let spaces = snapshot.displays.mapValues(\.id)
-        guard spaces != spaceOfDisplay else {
+        var spacesMatch = snapshot.displays.count == spaceOfDisplay.count
+        if spacesMatch {
+            for (monitorID, display) in snapshot.displays {
+                if spaceOfDisplay[monitorID] != display.id {
+                    spacesMatch = false
+                    break
+                }
+            }
+        }
+        if spacesMatch {
             let hadPending = pendingSpaceSnapshot != nil || spaceChangeConfirmTimer != nil
             spaceChangeConfirmTimer?.invalidate()
             spaceChangeConfirmTimer = nil
             pendingSpaceSnapshot = nil
+            var uuidsMatch = false
             if !hadPending,
                 snapshot.displays.count == store.monitors.count,
-                snapshot.focusedSpace == activeSpaceID,
-                snapshot.displays.compactMapValues(\.uuid) == spaceUUIDOfDisplay,
+                snapshot.focusedSpace == activeSpaceID
+            {
+                var nonNilUUIDCount = 0
+                uuidsMatch = true
+                for (monitorID, display) in snapshot.displays {
+                    if let uuid = display.uuid {
+                        nonNilUUIDCount += 1
+                        if spaceUUIDOfDisplay[monitorID] != uuid {
+                            uuidsMatch = false
+                            break
+                        }
+                    }
+                }
+                if uuidsMatch && nonNilUUIDCount != spaceUUIDOfDisplay.count {
+                    uuidsMatch = false
+                }
+            }
+            if uuidsMatch,
                 // A display suspended for an unknown topology has the same membership as one
                 // on a full screen Space; only the cause tells a settled observation apart.
                 store.monitors.allSatisfy({ monitor in
                     guard let display = snapshot.displays[monitor.id] else { return false }
                     return suspendedDisplays.cause(of: monitor.id) == (display.isUserSpace ? nil : .nonUserSpace)
                 }),
-                !store.monitors.contains(where: { monitor in
-                    guard let space = spaces[monitor.id], !suspendedDisplays.contains(monitor.id) else {
+                (spaceContexts.isEmpty || !store.monitors.contains(where: { monitor in
+                    guard let space = snapshot.displays[monitor.id]?.id, !suspendedDisplays.contains(monitor.id) else {
                         return false
                     }
                     return spaceContexts[SpaceContextKey(monitor: monitor.id, space: space, uuid: monitor.uuid)] != nil
-                }),
+                })),
                 !store.monitors.contains(where: { monitor in
                     store.workspaces(for: monitor.id).contains { $0.graftedFrom != nil }
                 }),
-                !spaceContexts.values.contains(where: { box in
+                (spaceContexts.isEmpty || !spaceContexts.values.contains(where: { box in
                     box.workspaces.workspaces.contains { $0.graftedFrom != nil }
-                })
+                }))
             {
                 return
             }
             commitSpaceSnapshot(snapshot)
             return
         }
+        let spaces = snapshot.displays.mapValues(\.id)
         if let pending = pendingSpaceSnapshot, spaceChangeConfirmTimer?.isValid == true,
             pending.displays == snapshot.displays, pending.separateSpaces == snapshot.separateSpaces { return }
         spaceChangeConfirmTimer?.invalidate()

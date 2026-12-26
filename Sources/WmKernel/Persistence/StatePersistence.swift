@@ -355,14 +355,18 @@ package enum StatePersistence {
         return filtered
     }
 
+    private static let encoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return encoder
+    }()
+
     @discardableResult
     public static func save(_ snapshot: Snapshot, to path: String = StatePersistence.path) -> Bool {
         if let reason = rejection(of: snapshot) {
             Trace.log("persist rejected: \(reason)")
             return false
         }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         guard let data = try? encoder.encode(snapshot) else { return false }
 
         let directory = (path as NSString).deletingLastPathComponent

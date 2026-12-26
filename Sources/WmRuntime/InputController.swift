@@ -442,8 +442,8 @@ package final class InputController: InputExtensionClaiming {
         event?.post(tap: .cgSessionEventTap)
     }
 
-    private static let capsLatchQueue = DispatchQueue(label: "wm.caps-latch")
-    private static let capsLatchFlagLock = NSLock()
+    private static let capsLatchQueue = DispatchQueue(label: "wm.caps-latch", qos: .userInteractive)
+    private static let capsLatchFlagLock = UnfairLock()
     private static var capsLatchResetWorksStorage = true
 
     static var capsLatchResetWorks: Bool {
@@ -473,9 +473,9 @@ package final class InputController: InputExtensionClaiming {
             return false
         }
         defer { IOServiceClose(connect) }
-        let kr = ioHIDSetModifierLockState(connect, 0x1, false)
-        capsLatchResetWorks = kr == KERN_SUCCESS
-        return capsLatchResetWorks
+        let ok = ioHIDSetModifierLockState(connect, 0x1, false) == KERN_SUCCESS
+        capsLatchResetWorks = ok
+        return ok
     }
 
     private static func scheduleCapsLatchReset() {

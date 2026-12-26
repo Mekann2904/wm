@@ -40,7 +40,7 @@ extension Ipc {
 
     private final class Connection {
         let fd: Int32
-        private let writeLock = NSLock()
+        private let writeLock = UnfairLock()
         private var writeFailed = false
 
         init(fd: Int32) {
@@ -63,14 +63,15 @@ extension Ipc {
     }
 
     public final class Server {
-        private let stateLock = NSLock()
+        private let stateLock = UnfairLock()
         private var listeningFD: Int32 = -1
         private var acceptSource: DispatchSourceRead?
+        private var acceptSuspended = false
         private var generation = 0
-        private let queue = DispatchQueue(label: "wm.ipc")
+        private let queue = DispatchQueue(label: "wm.ipc", qos: .userInteractive)
         private let clientQueue = DispatchQueue(
             label: "wm.ipc.clients",
-            qos: .utility,
+            qos: .userInteractive,
             attributes: .concurrent
         )
         private let handler: (Request, @escaping (Response) -> Void) -> Void
@@ -115,12 +116,17 @@ extension Ipc {
             let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
             stateLock.lock()
             let previousSource = acceptSource
+            let previousSuspended = acceptSuspended
             listeningFD = fd
             acceptSource = source
+            acceptSuspended = false
             generation += 1
             let started = generation
             stateLock.unlock()
-            previousSource?.cancel()
+            if let previousSource {
+                if previousSuspended { previousSource.resume() }
+                previousSource.cancel()
+            }
 
             source.setEventHandler { [weak self] in
                 guard let self, self.isListening(fd, generation: started) else { return }
@@ -140,8 +146,23 @@ extension Ipc {
                         if err == EINTR { continue }
                         if err != EAGAIN {
                             // Out of descriptors, for now: a tight loop would only spin until one frees.
-                            source.suspend()
-                            self.queue.asyncAfter(deadline: .now() + 0.05) { source.resume() }
+                            let suspended: Bool = self.stateLock.withLock {
+                                guard self.acceptSource === source, !self.acceptSuspended else { return false }
+                                self.acceptSuspended = true
+                                source.suspend()
+                                return true
+                            }
+                            if suspended {
+                                self.queue.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                                    guard let self else { return }
+                                    let shouldResume: Bool = self.stateLock.withLock {
+                                        guard self.acceptSource === source, self.acceptSuspended else { return false }
+                                        self.acceptSuspended = false
+                                        return true
+                                    }
+                                    if shouldResume { source.resume() }
+                                }
+                            }
                         }
                         break
                     }
@@ -159,11 +180,14 @@ extension Ipc {
         public func stop() {
             stateLock.lock()
             let source = acceptSource
+            let wasSuspended = acceptSuspended
             acceptSource = nil
+            acceptSuspended = false
             listeningFD = -1
             generation += 1
             stateLock.unlock()
             guard let source else { return }
+            if wasSuspended { source.resume() }
             source.cancel()
             unlink(Ipc.socketPath)
         }
@@ -178,33 +202,43 @@ extension Ipc {
             let connection = Connection(fd: client)
             defer { withExtendedLifetime(connection) {} }
             var buffer = Data()
-            var readBuffer = [UInt8](repeating: 0, count: 4096)
+            buffer.reserveCapacity(512)
+            let decoder = JSONDecoder()
 
-            while true {
-                let count = read(client, &readBuffer, readBuffer.count)
-                if count < 0, errno == EINTR { continue }
-                guard count > 0 else { break }
-                buffer.append(contentsOf: readBuffer[0..<count])
+            withUnsafeTemporaryAllocation(of: UInt8.self, capacity: 4096) { readBuffer in
+                guard let base = readBuffer.baseAddress else { return }
+                while true {
+                    let count = read(client, base, readBuffer.count)
+                    if count < 0, errno == EINTR { continue }
+                    guard count > 0 else { break }
+                    buffer.append(base, count: count)
 
-                if buffer.count > Ipc.maxRequestBytes {
-                    connection.respond(.failure("request line exceeds \(Ipc.maxRequestBytes) bytes"))
-                    break
-                }
-
-                while let newline = buffer.firstIndex(of: UInt8(ascii: "\n")) {
-                    let lineData = buffer[..<newline]
-                    buffer = Data(buffer[buffer.index(after: newline)...])
-
-                    guard
-                        let request = try? JSONDecoder().decode(Request.self, from: Data(lineData))
-                    else {
-                        connection.respond(.failure("malformed request line"))
-                        continue
+                    if buffer.count > Ipc.maxRequestBytes {
+                        connection.respond(.failure("request line exceeds \(Ipc.maxRequestBytes) bytes"))
+                        break
                     }
-                    Trace.log("ipc \(request.command) \(request.args.joined(separator: " "))")
 
-                    self.handler(request) { response in
-                        connection.respond(response)
+                    var start = buffer.startIndex
+                    while let newline = buffer[start...].firstIndex(of: UInt8(ascii: "\n")) {
+                        let lineData = buffer[start..<newline]
+                        start = buffer.index(after: newline)
+
+                        guard let request = try? decoder.decode(Request.self, from: lineData) else {
+                            connection.respond(.failure("malformed request line"))
+                            continue
+                        }
+                        Trace.log("ipc \(request.command) \(request.args.joined(separator: " "))")
+
+                        self.handler(request) { response in
+                            connection.respond(response)
+                        }
+                    }
+                    if start > buffer.startIndex {
+                        if start == buffer.endIndex {
+                            buffer.removeAll(keepingCapacity: true)
+                        } else {
+                            buffer.removeSubrange(buffer.startIndex..<start)
+                        }
                     }
                 }
             }
@@ -261,15 +295,19 @@ extension Ipc {
         }
 
         var buffer = Data()
-        var readBuffer = [UInt8](repeating: 0, count: 4096)
+        buffer.reserveCapacity(512)
         var timedOut = false
-        while true {
-            let count = read(fd, &readBuffer, readBuffer.count)
-            if count < 0, errno == EINTR { continue }
-            if count < 0, errno == EAGAIN || errno == EWOULDBLOCK { timedOut = true }
-            guard count > 0 else { break }
-            buffer.append(contentsOf: readBuffer[0..<count])
-            if buffer.contains(UInt8(ascii: "\n")) { break }
+        withUnsafeTemporaryAllocation(of: UInt8.self, capacity: 4096) { readBuffer in
+            guard let base = readBuffer.baseAddress else { return }
+            while true {
+                let count = read(fd, base, readBuffer.count)
+                if count < 0, errno == EINTR { continue }
+                if count < 0, errno == EAGAIN || errno == EWOULDBLOCK { timedOut = true }
+                guard count > 0 else { break }
+                let hasNewline = memchr(base, Int32(UInt8(ascii: "\n")), count) != nil
+                buffer.append(base, count: count)
+                if hasNewline { break }
+            }
         }
 
         guard let newline = buffer.firstIndex(of: UInt8(ascii: "\n")) else {

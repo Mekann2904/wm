@@ -4,12 +4,12 @@ import WmCore
 /// The focus hop of one engine: the latest ask wins, a hop waits for the application's lane, and an
 /// application that is not running is not asked. The focus itself is the writer's answer.
 package final class FocusController {
-    private let lock = NSLock()
+    private let lock = UnfairLock()
     private let ports: KernelPorts
     private let afterFocus: (WindowRecord) -> Void
     /// The queue a hop is scheduled on. A suite holds it to order an ask against its hop, as it held
     /// the application's lane.
-    package let hopQueue = DispatchQueue(label: "wm.focus")
+    package let hopQueue = DispatchQueue(label: "wm.focus", qos: .userInteractive)
     private var latestFocus: (record: WindowRecord, raise: Bool, generation: UInt64)?
     private var focusGeneration: UInt64 = 0
     private var focusTarget: (id: WindowId, pid: pid_t)?
@@ -60,7 +60,7 @@ package final class FocusController {
     /// Forgets the focus asked for: every pending ask, or the one that names a window in `windowIDs`.
     package func cancelPendingFocus(windowIDs: Set<WindowId>? = nil) {
         lock.lock()
-        if let windowIDs, !windowIDs.contains(focusTarget?.id ?? 0) {
+        if let windowIDs, !(focusTarget.map { windowIDs.contains($0.id) } ?? false) {
             lock.unlock()
             return
         }

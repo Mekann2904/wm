@@ -82,7 +82,7 @@ package final class WallpaperCache {
     private var decoding: [Key: DispatchGroup] = [:]
     /// The pictures a prewarm queued and has not finished; an ask meanwhile queues no second one.
     private var prewarming: Set<Key> = []
-    private let lock = NSLock()
+    private let lock = UnfairLock()
 
     package init(
         decode: @escaping (URL, CGSize) -> CGImage? = WallpaperCache.decode(url:pixelSize:),
@@ -242,9 +242,29 @@ package final class WallpaperCache {
 
     package static func decode(url: URL, pixelSize: CGSize) -> CGImage? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
-        let sourceWidth = (properties?[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0
-        let sourceHeight = (properties?[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 0
+        var sourceWidth = 0
+        var sourceHeight = 0
+        if let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) {
+            let numberTypeID = CFNumberGetTypeID()
+            if let ptr = CFDictionaryGetValue(properties, Unmanaged.passUnretained(kCGImagePropertyPixelWidth).toOpaque()) {
+                let ref = Unmanaged<CFTypeRef>.fromOpaque(ptr).takeUnretainedValue()
+                if CFGetTypeID(ref) == numberTypeID {
+                    var value: Int64 = 0
+                    if CFNumberGetValue(unsafeBitCast(ref, to: CFNumber.self), .sInt64Type, &value) {
+                        sourceWidth = Int(value)
+                    }
+                }
+            }
+            if let ptr = CFDictionaryGetValue(properties, Unmanaged.passUnretained(kCGImagePropertyPixelHeight).toOpaque()) {
+                let ref = Unmanaged<CFTypeRef>.fromOpaque(ptr).takeUnretainedValue()
+                if CFGetTypeID(ref) == numberTypeID {
+                    var value: Int64 = 0
+                    if CFNumberGetValue(unsafeBitCast(ref, to: CFNumber.self), .sInt64Type, &value) {
+                        sourceHeight = Int(value)
+                    }
+                }
+            }
+        }
         let bound = coverBound(sourceWidth: sourceWidth, sourceHeight: sourceHeight, screen: pixelSize)
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,

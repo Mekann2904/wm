@@ -35,8 +35,10 @@ final class ActiveBorderView: NSView {
         let radius: Double
         let color: String
     }
+    private static let whiteCGColor = CGColor(gray: 1, alpha: 1)
     private var gradientFor: Colors?
     private var glowFor: Glow?
+    private var lastOccluderState: (bounds: CGRect, occluders: [Box])?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -96,7 +98,7 @@ final class ActiveBorderView: NSView {
         band.frame = bounds
         band.path = ring.path()
         band.fillRule = .evenOdd
-        band.fillColor = NSColor.white.cgColor
+        band.fillColor = Self.whiteCGColor
 
         applyStyle()
         (fill.startPoint, fill.endPoint) = ring.gradientEnds(in: bounds)
@@ -106,21 +108,27 @@ final class ActiveBorderView: NSView {
         // ring cut once where either covers it.
         // A mask left from the last layout would stay in force: an empty occluder list must clear
         // the chain, not leave the band masked by a window that moved or closed.
-        band.mask = nil
-        var inner: CAShapeLayer = band
-        for occluder in occluders {
-            let cover = CAShapeLayer()
-            let covered = CGMutablePath()
-            covered.addRect(bounds)
-            covered.addRect(
-                CGRect(x: occluder.x, y: occluder.y, width: occluder.width, height: occluder.height)
-            )
-            cover.frame = bounds
-            cover.path = covered
-            cover.fillRule = .evenOdd
-            cover.fillColor = NSColor.white.cgColor
-            inner.mask = cover
-            inner = cover
+        let occludersUnchanged = lastOccluderState.map {
+            $0.bounds == bounds && $0.occluders == occluders
+        } ?? false
+        if !occludersUnchanged {
+            lastOccluderState = (bounds, occluders)
+            band.mask = nil
+            var inner: CAShapeLayer = band
+            for occluder in occluders {
+                let cover = CAShapeLayer()
+                let covered = CGMutablePath()
+                covered.addRect(bounds)
+                covered.addRect(
+                    CGRect(x: occluder.x, y: occluder.y, width: occluder.width, height: occluder.height)
+                )
+                cover.frame = bounds
+                cover.path = covered
+                cover.fillRule = .evenOdd
+                cover.fillColor = Self.whiteCGColor
+                inner.mask = cover
+                inner = cover
+            }
         }
 
         applyGlow()

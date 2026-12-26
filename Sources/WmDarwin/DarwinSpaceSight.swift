@@ -38,9 +38,14 @@ extension SpaceSight {
         return id > 0 ? Int(exactly: id) : nil
     }
 
+    private struct MonitorKey: Equatable {
+        let id: MonitorId
+        let frame: Box
+    }
+
     private static let snapshotMemoTTL: CFTimeInterval = 0.05
-    private static var snapshotMemoLock = NSLock()
-    private static var snapshotMemo: (at: CFTimeInterval, key: String, value: Snapshot?)?
+    private static let snapshotMemoLock = UnfairLock()
+    private static var snapshotMemo: (at: CFTimeInterval, monitors: [MonitorKey], value: Snapshot?)?
     private static var snapshotMemoGeneration = 0
 
     package static func invalidateSnapshotMemo() {
@@ -50,9 +55,14 @@ extension SpaceSight {
         snapshotMemoLock.unlock()
     }
 
-    private static func memoKey(_ monitors: [MonitorInfo]) -> String {
-        monitors.map { "\($0.id):\($0.frame.x),\($0.frame.y),\($0.frame.width),\($0.frame.height)" }
-            .joined(separator: "|")
+    private static func monitorsMatch(_ monitors: [MonitorInfo], _ keys: [MonitorKey]) -> Bool {
+        guard monitors.count == keys.count else { return false }
+        for index in monitors.indices {
+            if monitors[index].id != keys[index].id || monitors[index].frame != keys[index].frame {
+                return false
+            }
+        }
+        return true
     }
 
     package static func memoValid(
@@ -81,21 +91,24 @@ extension SpaceSight {
     }
 
     package static func snapshot(_ monitors: [MonitorInfo]) -> Snapshot? {
-        let key = memoKey(monitors)
+        let now = CFAbsoluteTimeGetCurrent()
         snapshotMemoLock.lock()
-        if memoValid(snapshotMemo, key: key, now: CFAbsoluteTimeGetCurrent()) {
-            let value = snapshotMemo?.value
+        if let cached = snapshotMemo, now - cached.at < snapshotMemoTTL,
+            monitorsMatch(monitors, cached.monitors)
+        {
+            let value = cached.value
             snapshotMemoLock.unlock()
             return value
         }
         let generation = snapshotMemoGeneration
         snapshotMemoLock.unlock()
         let value = copySnapshot(monitors)
+        let keys = monitors.map { MonitorKey(id: $0.id, frame: $0.frame) }
         snapshotMemoLock.lock()
         // A copy that began before an invalidation began before the Space changed (Dec 18): kept
         // under a fresh time, it would answer the Space that left for the 50 ms of the memo.
         if snapshotMemoGeneration == generation {
-            snapshotMemo = (CFAbsoluteTimeGetCurrent(), key, value)
+            snapshotMemo = (CFAbsoluteTimeGetCurrent(), keys, value)
         }
         snapshotMemoLock.unlock()
         return value

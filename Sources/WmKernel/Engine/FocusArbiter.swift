@@ -125,21 +125,29 @@ package final class FocusArbiter {
         self.engine = engine
     }
 
-    func focus(_ record: WindowRecord) {
+    func focus(
+        _ record: WindowRecord,
+        location: (monitor: MonitorId, index: Int)? = nil,
+        monitorID: MonitorId? = nil
+    ) {
         let id = record.windowID
         selection = nil
         repairAttempts = 0
+        let resolvedLocation = location ?? engine.assignment(of: id)
         intent = Intent(
             id: id,
             deadline: engine.clock() + FocusArbiter.intentWindow,
             retries: 2,
-            monitor: engine.spaceMonitor(for: record)?.id
+            monitor: monitorID ?? resolvedLocation?.monitor ?? engine.spaceMonitor(for: record)?.id
         )
-        engine.focusController.focusAsync(record, raise: raiseEligible(id))
+        engine.focusController.focusAsync(record, raise: raiseEligible(location: resolvedLocation))
     }
 
     private func raiseEligible(_ id: WindowId) -> Bool {
-        let location = engine.assignment(of: id)
+        raiseEligible(location: engine.assignment(of: id))
+    }
+
+    private func raiseEligible(location: (monitor: MonitorId, index: Int)?) -> Bool {
         let active = location.map { engine.store.activeWorkspaceIndex(for: $0.monitor) }
         // A pinned float is assigned to no workspace and is shown with every one: it raises as a
         // window of the shown workspace does.

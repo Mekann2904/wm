@@ -1,11 +1,12 @@
 import Dispatch
 import Foundation
+import WmCore
 
 /// One application's serial lane: the machine calls made on it run one at a time, in the order they
 /// were queued. A lane that was closed takes no more work; what it queued still runs. An application
 /// has one lane at a time, kept here until it is retired.
 package final class ApplicationLane {
-    private static let registryLock = NSLock()
+    private static let registryLock = UnfairLock()
     private static var live: [pid_t: ApplicationLane] = [:]
 
     /// The application's lane, made the first time it is asked for.
@@ -37,7 +38,7 @@ package final class ApplicationLane {
 
     let pid: pid_t
     private let dispatchQueue: DispatchQueue
-    private let lifecycleLock = NSLock()
+    private let lifecycleLock = UnfairLock()
     private var acceptingWork = true
 
     init(pid: pid_t) {

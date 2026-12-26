@@ -13,6 +13,13 @@ package final class DarwinPlatform: PlatformPort {
     // whose windows are new, on the caller's thread, and remembers what it could not resolve yet.
     private var surfaces: [WindowId: RememberedSurface] = [:]
 
+    private static let scanAttributes: CFArray = [
+        kAXRoleAttribute as CFString,
+        kAXSubroleAttribute as CFString,
+        kAXTitleAttribute as CFString,
+        kAXFullScreenAttribute as CFString,
+    ] as CFArray
+
     package func scanWindows(
         known: Set<WindowId>, frames: [WindowId: Box], floating: Set<WindowId>
     ) -> CatalogScan {
@@ -53,12 +60,7 @@ package final class DarwinPlatform: PlatformPort {
             let owner = entries.first?.ownerName
                 ?? AXKernel.stringValue(appElement, kAXTitleAttribute as String)
                 ?? "pid \(pid)"
-            let scanAttributes: CFArray = [
-                kAXRoleAttribute as CFString,
-                kAXSubroleAttribute as CFString,
-                kAXTitleAttribute as CFString,
-                kAXFullScreenAttribute as CFString,
-            ] as CFArray
+            let scanAttributes = Self.scanAttributes
             var resolved = Set<WindowId>()
             for element in axWindows {
                 guard let id = AXKernel.windowID(element), ids.contains(id) else { continue }
@@ -132,7 +134,7 @@ package final class DarwinPlatform: PlatformPort {
     }
 
     package var sessionIsBlind: Bool {
-        SessionSight.isUnavailable(sessionDictionary: CGSessionCopyCurrentDictionary() as? [String: Any])
+        SessionSight.isUnavailable(cfDictionary: CGSessionCopyCurrentDictionary())
     }
 
     package var nativeSpaceSession: String? {
@@ -180,11 +182,66 @@ package final class DarwinPlatform: PlatformPort {
     }
 
     package func onScreenSurfacesFrontToBack() -> [ScreenSurface] {
-        guard let snapshots = AXKernel.windowList([.optionOnScreenOnly], kCGNullWindowID) else { return [] }
-        return snapshots.compactMap { snapshot in
-            guard let frame = snapshot.bounds, snapshot.pid >= 0 else { return nil }
-            return ScreenSurface(id: snapshot.id, pid: Int(snapshot.pid), layer: snapshot.layer, frame: frame)
+        guard let raw = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) else { return [] }
+        let count = CFArrayGetCount(raw)
+        var result: [ScreenSurface] = []
+        result.reserveCapacity(count)
+        let dictTypeID = CFDictionaryGetTypeID()
+        let numberTypeID = CFNumberGetTypeID()
+        let numberKey = Unmanaged.passUnretained(kCGWindowNumber).toOpaque()
+        let pidKey = Unmanaged.passUnretained(kCGWindowOwnerPID).toOpaque()
+        let layerKey = Unmanaged.passUnretained(kCGWindowLayer).toOpaque()
+        let boundsKey = Unmanaged.passUnretained(kCGWindowBounds).toOpaque()
+        for index in 0..<count {
+            guard let entryPtr = CFArrayGetValueAtIndex(raw, index) else { continue }
+            let entryRef = Unmanaged<CFTypeRef>.fromOpaque(entryPtr).takeUnretainedValue()
+            guard CFGetTypeID(entryRef) == dictTypeID else { continue }
+            let dict = unsafeBitCast(entryRef, to: CFDictionary.self)
+
+            guard let idPtr = CFDictionaryGetValue(dict, numberKey) else { continue }
+            let idRef = Unmanaged<CFTypeRef>.fromOpaque(idPtr).takeUnretainedValue()
+            guard CFGetTypeID(idRef) == numberTypeID else { continue }
+            var idVal: Int64 = 0
+            guard CFNumberGetValue(unsafeBitCast(idRef, to: CFNumber.self), .sInt64Type, &idVal), idVal > 0 else { continue }
+
+            guard let boundsPtr = CFDictionaryGetValue(dict, boundsKey) else { continue }
+            let boundsRef = Unmanaged<CFTypeRef>.fromOpaque(boundsPtr).takeUnretainedValue()
+            guard CFGetTypeID(boundsRef) == dictTypeID else { continue }
+            var rect = CGRect.zero
+            guard CGRectMakeWithDictionaryRepresentation(unsafeBitCast(boundsRef, to: CFDictionary.self), &rect) else { continue }
+
+            var pidVal: Int32 = 0
+            if let pidPtr = CFDictionaryGetValue(dict, pidKey) {
+                let pidRef = Unmanaged<CFTypeRef>.fromOpaque(pidPtr).takeUnretainedValue()
+                if CFGetTypeID(pidRef) == numberTypeID {
+                    _ = CFNumberGetValue(unsafeBitCast(pidRef, to: CFNumber.self), .sInt32Type, &pidVal)
+                }
+            }
+            guard pidVal >= 0 else { continue }
+
+            var layerVal: Int64 = 0
+            if let layerPtr = CFDictionaryGetValue(dict, layerKey) {
+                let layerRef = Unmanaged<CFTypeRef>.fromOpaque(layerPtr).takeUnretainedValue()
+                if CFGetTypeID(layerRef) == numberTypeID {
+                    _ = CFNumberGetValue(unsafeBitCast(layerRef, to: CFNumber.self), .sInt64Type, &layerVal)
+                }
+            }
+
+            result.append(
+                ScreenSurface(
+                    id: WindowId(idVal),
+                    pid: Int(pidVal),
+                    layer: Int(layerVal),
+                    frame: Box(
+                        x: Double(rect.origin.x),
+                        y: Double(rect.origin.y),
+                        width: Double(rect.size.width),
+                        height: Double(rect.size.height)
+                    )
+                )
+            )
         }
+        return result
     }
 
     package func windowServerInfo(_ id: WindowId, caller: String = #function) -> CGWindowSnapshot? {

@@ -43,7 +43,7 @@ package enum TransitionTermination {
 package final class HeldTransition: TransitionOperation {
     package let id: UInt64
     package let monitor: MonitorId
-    private let lock = NSLock()
+    private let lock = UnfairLock()
     private var live = true
     private let writes: Writes
 
@@ -162,9 +162,17 @@ package final class LayoutPublicationCoordinator {
         return registration
     }
 
+    /// Whether any operation is live on `monitor` (nil: every monitor), without allocating.
+    package func hasLive(on monitor: MonitorId?) -> Bool {
+        guard !registrations.isEmpty else { return false }
+        guard let monitor else { return true }
+        return registrations.values.contains { $0.operation.monitor == monitor }
+    }
+
     /// The live registrations of a monitor (nil: every monitor), oldest first.
     package func live(on monitor: MonitorId?) -> [Registration] {
-        registrations.values
+        guard !registrations.isEmpty else { return [] }
+        return registrations.values
             .filter { monitor == nil || $0.operation.monitor == monitor }
             .sorted { $0.operation.id < $1.operation.id }
     }

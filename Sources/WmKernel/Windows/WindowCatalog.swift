@@ -111,13 +111,22 @@ public final class WindowCatalog {
     package private(set) var lastScanReportedChange = true
 
     private func apply(_ scan: CatalogScan) {
-        windowServerIDs = scan.listed.map { $0.union(scan.seen) }
+        if let listed = scan.listed {
+            if scan.seen.isEmpty || scan.seen.allSatisfy({ listed.contains($0) }) {
+                windowServerIDs = listed
+            } else {
+                windowServerIDs = listed.union(scan.seen)
+            }
+        } else {
+            windowServerIDs = nil
+        }
         lastScanFailed = scan.listed == nil
-        recycledIDs = []
-        removedIDs = []
-        if scan.listed != nil {
-            for (id, listedOwner) in scan.ownerPIDs where scan.knownAtScanStart.contains(id) {
-                guard listedOwner > 0, let record = records[id], record.pid > 0,
+        recycledIDs.removeAll(keepingCapacity: true)
+        removedIDs.removeAll(keepingCapacity: true)
+        if scan.listed != nil, !scan.ownerPIDs.isEmpty {
+            for id in scan.knownAtScanStart {
+                guard let listedOwner = scan.ownerPIDs[id], listedOwner > 0,
+                    let record = records[id], record.pid > 0,
                     listedOwner != record.pid,
                     record.createdAt < scan.observedAt
                 else { continue }
@@ -127,7 +136,7 @@ public final class WindowCatalog {
         // A record this scan discovered is stored before the scan's findings are applied, so
         // that a window the listing reports off-screen (minimized, or on a Space that is not
         // shown) is stored off-screen and is left for the Space that shows it to adopt.
-        if scan.listed != nil {
+        if scan.listed != nil, !scan.discovered.isEmpty {
             recordsLock.lock()
             for record in scan.discovered
             where scan.seen.contains(record.windowID) && records[record.windowID] == nil {
@@ -142,19 +151,25 @@ public final class WindowCatalog {
             record.frame = frame
             record.frameObservedAt = scan.observedAt
         }
-        for id in scan.seen where !scan.offScreen.contains(id) {
-            guard let record = records[id], record.offScreen else { continue }
-            record.offScreen = false
-            restoredAny = true
-            Trace.log("window restored id=\(id) owner=\(record.ownerName)")
+        if !scan.offScreen.isEmpty || !scan.seen.isEmpty {
+            for (id, record) in records {
+                if scan.offScreen.contains(id) {
+                    if !record.offScreen {
+                        record.offScreen = true
+                        minimizedAny = true
+                        Trace.log("window minimized id=\(id) owner=\(record.ownerName)")
+                    }
+                } else if record.offScreen && scan.seen.contains(id) {
+                    record.offScreen = false
+                    restoredAny = true
+                    Trace.log("window restored id=\(id) owner=\(record.ownerName)")
+                }
+            }
         }
-        for id in scan.offScreen {
-            guard let record = records[id], !record.offScreen else { continue }
-            record.offScreen = true
-            minimizedAny = true
-            Trace.log("window minimized id=\(id) owner=\(record.ownerName)")
+        var missing: [WindowId] = []
+        for id in scan.knownAtScanStart where !scan.seen.contains(id) {
+            missing.append(id)
         }
-        let missing = scan.knownAtScanStart.subtracting(scan.seen)
         let sessionBlind = !missing.isEmpty && platform.sessionIsBlind
         lastScanReportedChange = !scan.frameUpdates.isEmpty
             || !scan.discovered.isEmpty

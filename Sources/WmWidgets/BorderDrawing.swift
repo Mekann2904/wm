@@ -179,18 +179,55 @@ public enum BorderDrawing {
             return
         }
 
-        context.saveGState()
-        context.addPath(band.path())
-        context.clip(using: .evenOdd)
         if active, let gradient = activeGradient(
             firstHex: border.activeColor, secondHex: border.activeColorSecondary
         ) {
-            context.drawLinearGradient(gradient, start: band.start, end: band.end, options: [])
+            context.saveGState()
+            context.addPath(band.path())
+            context.clip(using: .evenOdd)
+            let pad: CGFloat = 1
+            let holeMinX = ceil(band.inner.minX + band.innerRadius) + pad
+            let holeMaxX = floor(band.inner.maxX - band.innerRadius) - pad
+            let holeMinY = ceil(band.inner.minY + band.innerRadius) + pad
+            let holeMaxY = floor(band.inner.maxY - band.innerRadius) - pad
+            if holeMaxX > holeMinX && holeMaxY > holeMinY {
+                let outerMinX = rect.minX - pad
+                let outerMaxX = rect.maxX + pad
+                let outerMinY = rect.minY - pad
+                let outerMaxY = rect.maxY + pad
+                let fullW = outerMaxX - outerMinX
+                let midH = holeMaxY - holeMinY
+                let strips = (
+                    CGRect(x: outerMinX, y: outerMinY, width: fullW, height: holeMinY - outerMinY),
+                    CGRect(x: outerMinX, y: holeMaxY, width: fullW, height: outerMaxY - holeMaxY),
+                    CGRect(x: outerMinX, y: holeMinY, width: holeMinX - outerMinX, height: midH),
+                    CGRect(x: holeMaxX, y: holeMinY, width: outerMaxX - holeMaxX, height: midH)
+                )
+                context.saveGState()
+                context.clip(to: strips.0)
+                context.drawLinearGradient(gradient, start: band.start, end: band.end, options: [])
+                context.restoreGState()
+                context.saveGState()
+                context.clip(to: strips.1)
+                context.drawLinearGradient(gradient, start: band.start, end: band.end, options: [])
+                context.restoreGState()
+                context.saveGState()
+                context.clip(to: strips.2)
+                context.drawLinearGradient(gradient, start: band.start, end: band.end, options: [])
+                context.restoreGState()
+                context.saveGState()
+                context.clip(to: strips.3)
+                context.drawLinearGradient(gradient, start: band.start, end: band.end, options: [])
+                context.restoreGState()
+            } else {
+                context.drawLinearGradient(gradient, start: band.start, end: band.end, options: [])
+            }
+            context.restoreGState()
         } else {
             context.setFillColor(inactiveCGColor(border.inactiveColor))
-            context.fill(rect)
+            context.addPath(band.path())
+            context.fillPath(using: .evenOdd)
         }
-        context.restoreGState()
     }
 
 

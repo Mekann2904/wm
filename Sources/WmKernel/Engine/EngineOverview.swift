@@ -50,7 +50,7 @@ extension Engine {
         }
 
         for (storeIndex, workspace) in list.enumerated() {
-            let geometry = layoutGeometry(workspace.state, monitor: monitor)
+            let geometry = layoutGeometry(workspace.state, monitor: monitor, area: area)
             let tiled: [WindowId: Box] = geometry.boxes
             var floating: [WindowId: Box] = [:]
             let floatCount = workspace.floating.count + pinnedOnMonitor.count
@@ -68,9 +68,19 @@ extension Engine {
             }
             let pinned = pinnedFrame(monitor: monitorID, workspaceIndex: storeIndex)
             var boxes = tiled
+            var width = max(area.width, 1, geometry.contentWidth)
             if let pinned {
                 floating.removeValue(forKey: pinned.pin.window)
-                boxes[pinned.pin.window] = OverviewModel.contentBox(of: pinned.frame, in: area, viewport: workspace.state.viewport)
+                let pinnedBox = OverviewModel.contentBox(of: pinned.frame, in: area, viewport: workspace.state.viewport)
+                boxes[pinned.pin.window] = pinnedBox
+                if pinnedBox.x + pinnedBox.width > width { width = pinnedBox.x + pinnedBox.width }
+                // Recompute tiled max if the pinned window previously defined the rightmost edge.
+                width = contentWidth(tiled: boxes, floating: floating)
+            } else if !floating.isEmpty {
+                for box in floating.values {
+                    let right = box.x + box.width
+                    if right > width { width = right }
+                }
             }
             result.append(
                 OverviewWorkspace(
@@ -81,7 +91,7 @@ extension Engine {
                     pinned: pinned?.pin.window,
                     tiledBoxes: boxes,
                     floatingBoxes: floating,
-                    contentWidth: contentWidth(tiled: boxes, floating: floating)
+                    contentWidth: width
                 )
             )
         }
@@ -473,12 +483,6 @@ extension Engine {
     private static let resolvedExecutablePath: String =
         Bundle.main.executableURL?.resolvingSymlinksInPath().path ?? CommandLine.arguments[0]
 
-    private static let statusEncoder: JSONEncoder = {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return encoder
-    }()
-
     public func statusJSON(configIssues: ConfigIssueReport? = nil) -> String {
         var monitors: [Status.MonitorStatus] = []
         monitors.reserveCapacity(store.monitors.count)
@@ -571,8 +575,354 @@ extension Engine {
             registrations: registrationCounts
         )
 
-        guard let data = try? Self.statusEncoder.encode(status) else { return "{}" }
-        return String(decoding: data, as: UTF8.self)
+        return Self.encodeStatusJSON(status)
+    }
+
+    /// Direct pretty-printed, sorted-keys JSON serializer for `Status` matching Foundation's
+    /// `JSONEncoder([.prettyPrinted, .sortedKeys])` output without reflection or ObjC bridging.
+    private static func encodeStatusJSON(_ status: Status) -> String {
+        var out = ContiguousArray<UInt8>()
+        out.reserveCapacity(4096)
+
+        @inline(__always) func put(_ byte: UInt8) { out.append(byte) }
+        @inline(__always) func putASCII(_ text: StaticString) {
+            text.withUTF8Buffer { out.append(contentsOf: $0) }
+        }
+        @inline(__always) func putIndent(_ depth: Int) {
+            switch depth {
+            case 0: break
+            case 1: putASCII("  ")
+            case 2: putASCII("    ")
+            case 3: putASCII("      ")
+            case 4: putASCII("        ")
+            case 5: putASCII("          ")
+            case 6: putASCII("            ")
+            default:
+                for _ in 0..<(depth * 2) { out.append(0x20) }
+            }
+        }
+        func putEscapedString(_ text: String) {
+            out.append(0x22) // '"'
+            var plain = true
+            for byte in text.utf8 {
+                if byte == 0x22 || byte == 0x5C || byte == 0x2F || byte < 0x20 {
+                    plain = false
+                    break
+                }
+            }
+            if plain {
+                out.append(contentsOf: text.utf8)
+                out.append(0x22)
+                return
+            }
+            for byte in text.utf8 {
+                switch byte {
+                case 0x22: putASCII("\\\"")
+                case 0x5C: putASCII("\\\\")
+                case 0x08: putASCII("\\b")
+                case 0x0C: putASCII("\\f")
+                case 0x0A: putASCII("\\n")
+                case 0x0D: putASCII("\\r")
+                case 0x09: putASCII("\\t")
+                case 0x2F: putASCII("\\/")
+                case 0x00..<0x20:
+                    let hex: StaticString = "0123456789abcdef"
+                    putASCII("\\u00")
+                    hex.withUTF8Buffer { h in
+                        out.append(h[Int(byte >> 4)])
+                        out.append(h[Int(byte & 0xF)])
+                    }
+                default:
+                    out.append(byte)
+                }
+            }
+            out.append(0x22)
+        }
+        func putUInt(_ value: UInt64) {
+            if value == 0 { out.append(0x30); return }
+            var digits = (UInt8(0), UInt8(0), UInt8(0), UInt8(0), UInt8(0), UInt8(0), UInt8(0), UInt8(0),
+                          UInt8(0), UInt8(0), UInt8(0), UInt8(0), UInt8(0), UInt8(0), UInt8(0), UInt8(0),
+                          UInt8(0), UInt8(0), UInt8(0), UInt8(0))
+            withUnsafeMutableBytes(of: &digits) { raw in
+                let ptr = raw.baseAddress!.assumingMemoryBound(to: UInt8.self)
+                var v = value
+                var n = 0
+                while v > 0 {
+                    ptr[n] = 0x30 &+ UInt8(v % 10)
+                    v /= 10
+                    n += 1
+                }
+                while n > 0 {
+                    n -= 1
+                    out.append(ptr[n])
+                }
+            }
+        }
+        func putInt(_ value: Int) {
+            if value < 0 {
+                out.append(0x2D)
+                putUInt(UInt64(bitPattern: Int64(value) == Int64.min ? Int64.min : -Int64(value)))
+            } else {
+                putUInt(UInt64(value))
+            }
+        }
+        func putDouble(_ value: Double) {
+            guard value.isFinite else { putASCII("0"); return }
+            if value == 0 { out.append(0x30); return }
+            if value.rounded(.towardZero) == value && abs(value) < 9_007_199_254_740_992 {
+                putInt(Int(value))
+                return
+            }
+            let s = String(value)
+            out.append(contentsOf: s.utf8)
+        }
+        func putBool(_ value: Bool) {
+            if value { putASCII("true") } else { putASCII("false") }
+        }
+        func putKey(_ key: StaticString, depth: Int, first: inout Bool) {
+            if !first { putASCII(",\n") }
+            first = false
+            putIndent(depth)
+            put(0x22); putASCII(key); putASCII("\" : ")
+        }
+        func putBox(_ box: Box, depth: Int) {
+            putASCII("{\n")
+            var f = true
+            putKey("height", depth: depth + 1, first: &f); putDouble(box.height)
+            putKey("width", depth: depth + 1, first: &f); putDouble(box.width)
+            putKey("x", depth: depth + 1, first: &f); putDouble(box.x)
+            putKey("y", depth: depth + 1, first: &f); putDouble(box.y)
+            put(0x0A); putIndent(depth); put(0x7D)
+        }
+        func putStringArray(_ items: [String], depth: Int) {
+            if items.isEmpty { putASCII("[\n\n"); putIndent(depth); put(0x5D); return }
+            putASCII("[\n")
+            for i in 0..<items.count {
+                if i > 0 { putASCII(",\n") }
+                putIndent(depth + 1); putEscapedString(items[i])
+            }
+            put(0x0A); putIndent(depth); put(0x5D)
+        }
+        func putWindowIdArray(_ items: [WindowId], depth: Int) {
+            if items.isEmpty { putASCII("[\n\n"); putIndent(depth); put(0x5D); return }
+            putASCII("[\n")
+            for i in 0..<items.count {
+                if i > 0 { putASCII(",\n") }
+                putIndent(depth + 1); putUInt(items[i])
+            }
+            put(0x0A); putIndent(depth); put(0x5D)
+        }
+
+        // Top-level Status object (keys in exact alphabetical order)
+        putASCII("{\n")
+        var f0 = true
+        putKey("accessibilityTrusted", depth: 1, first: &f0); putBool(status.accessibilityTrusted)
+        putKey("animationDurationMs", depth: 1, first: &f0); putDouble(status.animationDurationMs)
+        if let issues = status.configIssues {
+            putKey("configIssues", depth: 1, first: &f0)
+            putASCII("{\n")
+            var fi = true
+            putKey("count", depth: 2, first: &fi); putInt(issues.count)
+            putKey("lines", depth: 2, first: &fi); putStringArray(issues.lines, depth: 2)
+            put(0x0A); putIndent(1); put(0x7D)
+        }
+        if let delivery = status.delivery {
+            putKey("delivery", depth: 1, first: &f0)
+            putASCII("{\n")
+            var fd = true
+            putKey("gaveUp", depth: 2, first: &fd); putWindowIdArray(delivery.gaveUp, depth: 2)
+            putKey("outstanding", depth: 2, first: &fd)
+            if delivery.outstanding.isEmpty {
+                putASCII("[\n\n"); putIndent(2); put(0x5D)
+            } else {
+                putASCII("[\n")
+                for i in 0..<delivery.outstanding.count {
+                    if i > 0 { putASCII(",\n") }
+                    let w = delivery.outstanding[i]
+                    putIndent(3); putASCII("{\n")
+                    var fw = true
+                    putKey("id", depth: 4, first: &fw); putUInt(w.id)
+                    putKey("owner", depth: 4, first: &fw); putEscapedString(w.owner)
+                    putKey("stage", depth: 4, first: &fw); putEscapedString(w.stage.rawValue)
+                    put(0x0A); putIndent(3); put(0x7D)
+                }
+                put(0x0A); putIndent(2); put(0x5D)
+            }
+            putKey("settling", depth: 2, first: &fd); putBool(delivery.settling)
+            putKey("unplaced", depth: 2, first: &fd)
+            if delivery.unplaced.isEmpty {
+                putASCII("[\n\n"); putIndent(2); put(0x5D)
+            } else {
+                putASCII("[\n")
+                for i in 0..<delivery.unplaced.count {
+                    if i > 0 { putASCII(",\n") }
+                    let u = delivery.unplaced[i]
+                    putIndent(3); putASCII("{\n")
+                    var fu = true
+                    putKey("id", depth: 4, first: &fu); putUInt(u.id)
+                    putKey("owner", depth: 4, first: &fu); putEscapedString(u.owner)
+                    putKey("reason", depth: 4, first: &fu); putEscapedString(u.reason.rawValue)
+                    if let req = u.requested {
+                        putKey("requested", depth: 4, first: &fu); putBox(req, depth: 4)
+                    }
+                    if let shown = u.shown {
+                        putKey("shown", depth: 4, first: &fu); putBox(shown, depth: 4)
+                    }
+                    put(0x0A); putIndent(3); put(0x7D)
+                }
+                put(0x0A); putIndent(2); put(0x5D)
+            }
+            put(0x0A); putIndent(1); put(0x7D)
+        }
+        putKey("executablePath", depth: 1, first: &f0); putEscapedString(status.executablePath)
+        if let focused = status.focusedWindow {
+            putKey("focusedWindow", depth: 1, first: &f0); putUInt(focused)
+        }
+        putKey("innerGap", depth: 1, first: &f0); putDouble(status.innerGap)
+        putKey("monitors", depth: 1, first: &f0)
+        if status.monitors.isEmpty {
+            putASCII("[\n\n"); putIndent(1); put(0x5D)
+        } else {
+            putASCII("[\n")
+            for mi in 0..<status.monitors.count {
+                if mi > 0 { putASCII(",\n") }
+                let m = status.monitors[mi]
+                putIndent(2); putASCII("{\n")
+                var fm = true
+                if let uuid = m.displayUUID {
+                    putKey("displayUUID", depth: 3, first: &fm); putEscapedString(uuid)
+                }
+                putKey("id", depth: 3, first: &fm); putUInt(UInt64(m.id))
+                if let space = m.nativeSpace {
+                    putKey("nativeSpace", depth: 3, first: &fm); putInt(space)
+                }
+                putKey("publicationSuspended", depth: 3, first: &fm); putBool(m.publicationSuspended)
+                putKey("visibleColumns", depth: 3, first: &fm); putInt(m.visibleColumns)
+                putKey("workArea", depth: 3, first: &fm); putBox(m.workArea, depth: 3)
+                putKey("workspaces", depth: 3, first: &fm)
+                if m.workspaces.isEmpty {
+                    putASCII("[\n\n"); putIndent(3); put(0x5D)
+                } else {
+                    putASCII("[\n")
+                    for wi in 0..<m.workspaces.count {
+                        if wi > 0 { putASCII(",\n") }
+                        let ws = m.workspaces[wi]
+                        putIndent(4); putASCII("{\n")
+                        var fw = true
+                        putKey("active", depth: 5, first: &fw); putBool(ws.active)
+                        putKey("applications", depth: 5, first: &fw); putStringArray(ws.applications, depth: 5)
+                        putKey("columns", depth: 5, first: &fw)
+                        if ws.columns.isEmpty {
+                            putASCII("[\n\n"); putIndent(5); put(0x5D)
+                        } else {
+                            putASCII("[\n")
+                            for ci in 0..<ws.columns.count {
+                                if ci > 0 { putASCII(",\n") }
+                                putIndent(6); putWindowIdArray(ws.columns[ci], depth: 6)
+                            }
+                            put(0x0A); putIndent(5); put(0x5D)
+                        }
+                        putKey("floating", depth: 5, first: &fw); putWindowIdArray(ws.floating, depth: 5)
+                        if let focused = ws.focused {
+                            putKey("focused", depth: 5, first: &fw); putUInt(focused)
+                        }
+                        putKey("grid", depth: 5, first: &fw); putEscapedString(ws.grid)
+                        putKey("id", depth: 5, first: &fw); putInt(ws.id)
+                        if let pinned = ws.pinned {
+                            putKey("pinned", depth: 5, first: &fw); putUInt(pinned)
+                        }
+                        putKey("viewport", depth: 5, first: &fw); putDouble(ws.viewport)
+                        put(0x0A); putIndent(4); put(0x7D)
+                    }
+                    put(0x0A); putIndent(3); put(0x5D)
+                }
+                put(0x0A); putIndent(2); put(0x7D)
+            }
+            put(0x0A); putIndent(1); put(0x5D)
+        }
+        putKey("outerGap", depth: 1, first: &f0); putDouble(status.outerGap)
+        if let overview = status.overview {
+            putKey("overview", depth: 1, first: &f0)
+            putASCII("{\n")
+            var fo = true
+            putKey("captures", depth: 2, first: &fo)
+            if overview.captures.isEmpty {
+                putASCII("[\n\n"); putIndent(2); put(0x5D)
+            } else {
+                putASCII("[\n")
+                for ci in 0..<overview.captures.count {
+                    if ci > 0 { putASCII(",\n") }
+                    let c = overview.captures[ci]
+                    putIndent(3); putASCII("{\n")
+                    var fc = true
+                    if let firstMs = c.firstFrameMs {
+                        putKey("firstFrameMs", depth: 4, first: &fc); putDouble(firstMs)
+                    }
+                    putKey("frames", depth: 4, first: &fc); putInt(c.frames)
+                    putKey("id", depth: 4, first: &fc); putUInt(c.id)
+                    put(0x0A); putIndent(3); put(0x7D)
+                }
+                put(0x0A); putIndent(2); put(0x5D)
+            }
+            if let openMs = overview.openMs {
+                putKey("openMs", depth: 2, first: &fo); putDouble(openMs)
+            }
+            if let reveal = overview.reveal {
+                putKey("reveal", depth: 2, first: &fo)
+                putASCII("{\n")
+                var fr = true
+                putKey("activeReady", depth: 3, first: &fr); putInt(reveal.activeReady)
+                putKey("activeTotal", depth: 3, first: &fr); putInt(reveal.activeTotal)
+                putKey("afterMs", depth: 3, first: &fr); putDouble(reveal.afterMs)
+                putKey("monitor", depth: 3, first: &fr); putUInt(UInt64(reveal.monitor))
+                putKey("ready", depth: 3, first: &fr); putInt(reveal.ready)
+                putKey("timedOut", depth: 3, first: &fr); putBool(reveal.timedOut)
+                putKey("wanted", depth: 3, first: &fr); putInt(reveal.wanted)
+                put(0x0A); putIndent(2); put(0x7D)
+            }
+            put(0x0A); putIndent(1); put(0x7D)
+        }
+        putKey("overviewOpen", depth: 1, first: &f0); putBool(status.overviewOpen)
+        if let panel = status.panel {
+            putKey("panel", depth: 1, first: &f0)
+            putASCII("{\n")
+            var fp = true
+            putKey("maximized", depth: 2, first: &fp); putBool(panel.maximized)
+            putKey("open", depth: 2, first: &fp); putBool(panel.open)
+            putKey("reservedWidth", depth: 2, first: &fp); putDouble(panel.reservedWidth)
+            putKey("width", depth: 2, first: &fp); putDouble(panel.width)
+            if let windowId = panel.windowId {
+                putKey("windowId", depth: 2, first: &fp); putUInt(windowId)
+            }
+            put(0x0A); putIndent(1); put(0x7D)
+        }
+        if let permissions = status.permissions {
+            putKey("permissions", depth: 1, first: &f0)
+            putASCII("{\n")
+            var fp = true
+            putKey("accessibility", depth: 2, first: &fp); putBool(permissions.accessibility)
+            if let broker = permissions.brokerApp {
+                putKey("brokerApp", depth: 2, first: &fp); putEscapedString(broker)
+            }
+            putKey("missing", depth: 2, first: &fp); putStringArray(permissions.missing, depth: 2)
+            putKey("screenRecording", depth: 2, first: &fp); putBool(permissions.screenRecording)
+            put(0x0A); putIndent(1); put(0x7D)
+        }
+        if let reg = status.registrations {
+            putKey("registrations", depth: 1, first: &f0)
+            putASCII("{\n")
+            var fr = true
+            putKey("observers", depth: 2, first: &fr); putInt(reg.observers)
+            putKey("streams", depth: 2, first: &fr); putInt(reg.streams)
+            put(0x0A); putIndent(1); put(0x7D)
+        }
+        putKey("screenCaptureAuthorized", depth: 1, first: &f0); putBool(status.screenCaptureAuthorized)
+        if let space = status.space {
+            putKey("space", depth: 1, first: &f0); putInt(space)
+        }
+        putKey("visibleColumns", depth: 1, first: &f0); putInt(status.visibleColumns)
+        putASCII("\n}")
+        return String(decoding: out, as: UTF8.self)
     }
 
     private func overviewStatusOpenMs() -> Double? {

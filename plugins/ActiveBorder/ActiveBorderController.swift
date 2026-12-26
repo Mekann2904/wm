@@ -327,6 +327,9 @@ final class ActiveBorderController {
         }
     }
 
+    private static let dictTypeID = CFDictionaryGetTypeID()
+    private static let numberTypeID = CFNumberGetTypeID()
+
     // During a drag the app answers an AX read with a frame it has not caught up
     // to: measured 11 pt behind the window server at the median and 18 pt at p90,
     // with the reply itself under a millisecond. The ring is drawn from the window
@@ -337,8 +340,8 @@ final class ActiveBorderController {
         else { return nil }
         let count = CFArrayGetCount(raw)
         guard count > 0 else { return nil }
-        let dictTypeID = CFDictionaryGetTypeID()
-        let numberTypeID = CFNumberGetTypeID()
+        let dictTypeID = Self.dictTypeID
+        let numberTypeID = Self.numberTypeID
         let numberKey = Unmanaged.passUnretained(kCGWindowNumber).toOpaque()
         let boundsKey = Unmanaged.passUnretained(kCGWindowBounds).toOpaque()
         for index in 0..<count {
@@ -543,8 +546,8 @@ final class ActiveBorderController {
         let count = CFArrayGetCount(raw)
         var windows: [CoveringWindow] = []
         windows.reserveCapacity(count)
-        let dictTypeID = CFDictionaryGetTypeID()
-        let numberTypeID = CFNumberGetTypeID()
+        let dictTypeID = Self.dictTypeID
+        let numberTypeID = Self.numberTypeID
         let boundsKey = Unmanaged.passUnretained(kCGWindowBounds).toOpaque()
         let layerKey = Unmanaged.passUnretained(kCGWindowLayer).toOpaque()
         let alphaKey = Unmanaged.passUnretained(kCGWindowAlpha).toOpaque()

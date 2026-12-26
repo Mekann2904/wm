@@ -105,6 +105,7 @@ enum OverviewAppearance {
             }
         }
 
+        private static let sRGB = CGColorSpace(name: CGColorSpace.sRGB)
         private let compose: (Key) -> CGImage?
         private(set) var key: Key?
         private var bitmap: CGImage?
@@ -118,6 +119,12 @@ enum OverviewAppearance {
             guard self.key != key else { return }
             self.key = key
             bitmap = compose(key)
+        }
+
+        /// Installs a bitmap composed off the main thread for `key` without composing again.
+        mutating func adopt(key: Key, bitmap: CGImage?) {
+            self.key = key
+            self.bitmap = bitmap
         }
 
         /// Lets the composed bitmap go: a closed overview holds none until it opens again.
@@ -150,7 +157,7 @@ enum OverviewAppearance {
             // The panel's backing format: an sRGB layer holding BGRA. Composed in any other
             // format, every copy into the panel was a colour conversion of the whole canvas.
             // (Dec 18)
-            guard width > 0, height > 0, let sRGB = CGColorSpace(name: CGColorSpace.sRGB),
+            guard width > 0, height > 0, let sRGB,
                 let context = CGContext(
                     data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                     space: sRGB,

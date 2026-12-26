@@ -74,7 +74,22 @@ final class OverlayView: NSView {
     private var dragWindowID: WindowId?
     private var dragGesture = OverviewDragGesture()
     private var drawingHeld = false
+    private final class PendingBackdrop {
+        let key: OverviewAppearance.BackdropCache.Key
+        let group = DispatchGroup()
+        var bitmap: CGImage?
+
+        init(key: OverviewAppearance.BackdropCache.Key) {
+            self.key = key
+        }
+    }
+
+    private static let backdropQueue = DispatchQueue(
+        label: "wm.overview.backdrop",
+        qos: .userInteractive
+    )
     private var backdrop = OverviewAppearance.BackdropCache()
+    private var pendingBackdrop: PendingBackdrop?
 
     init(coordinator: OverviewCoordinator, monitorID: MonitorId) {
         self.coordinator = coordinator
@@ -98,11 +113,40 @@ final class OverlayView: NSView {
     /// nine seconds after a close the last thumbnails still held 7.8 MB and the draw ops 4 MB. One
     /// empty draw right after the close lets them go; the panel is at alpha 0 and goes out at once.
     func forgetDrawing() {
+        pendingBackdrop = nil
         drawingHeld = true
         needsDisplay = true
         displayIfNeeded()
         drawingHeld = false
         backdrop.release()
+    }
+
+    /// Warms the system font and CoreText text metrics off the first open's critical path so
+    /// drawing multi-display sidebar labels does not stall the first reveal.
+    static func prewarmTextMetrics() {
+        _ = ("Display 1" as NSString).size(withAttributes: sidebarLabelAttributes)
+    }
+
+    /// Starts composing the Retina backdrop off the main thread at `open()` so it runs in parallel
+    /// with window captures and is ready to blit by the time the reveal gate passes.
+    func precomposeBackdrop(image: CGImage?, progress: Double) {
+        guard let image, bounds.size.width > 0, bounds.size.height > 0 else { return }
+        let key = OverviewAppearance.BackdropCache.Key(
+            picture: image,
+            size: bounds.size,
+            scale: window?.backingScaleFactor ?? 1,
+            opacity: OverviewAppearance.backdropOpacity(progress: progress)
+        )
+        guard backdrop.key != key, pendingBackdrop?.key != key else { return }
+        let pending = PendingBackdrop(key: key)
+        pending.group.enter()
+        pendingBackdrop = pending
+        Self.backdropQueue.async {
+            pending.bitmap = autoreleasepool {
+                OverviewAppearance.BackdropCache.composeBackdrop(key)
+            }
+            pending.group.leave()
+        }
     }
 
     private static let placeholderFillColor = NSColor(calibratedWhite: 0.75, alpha: 0.15).cgColor
@@ -248,13 +292,22 @@ final class OverlayView: NSView {
 
     private func drawDesktopBackground(context: CGContext, progress: Double) {
         let image = window?.screen.flatMap { coordinator?.desktopImage(for: $0) }
-        backdrop.update(
-            to: OverviewAppearance.BackdropCache.Key(
-                picture: image,
-                size: bounds.size,
-                scale: window?.backingScaleFactor ?? 1,
-                opacity: OverviewAppearance.backdropOpacity(progress: progress)
-            ))
+        let key = OverviewAppearance.BackdropCache.Key(
+            picture: image,
+            size: bounds.size,
+            scale: window?.backingScaleFactor ?? 1,
+            opacity: OverviewAppearance.backdropOpacity(progress: progress)
+        )
+        if backdrop.key != key {
+            if let pending = pendingBackdrop, pending.key == key {
+                pending.group.wait()
+                backdrop.adopt(key: key, bitmap: pending.bitmap)
+                pendingBackdrop = nil
+            } else {
+                pendingBackdrop = nil
+                backdrop.update(to: key)
+            }
+        }
         backdrop.draw(in: bounds, context: context)
     }
 
@@ -334,6 +387,7 @@ final class OverlayView: NSView {
         let area = coordinator.source.tilingArea(for: plan.monitor)
         let height = area.height
         let borderConfig = coordinator.config.border
+        let backingScale = max(window?.backingScaleFactor ?? 1, 1)
         let plannedContentWidth = { (geometry: Geometry) -> Double in
             max(geometry.contentWidth, area.width)
         }
@@ -350,11 +404,13 @@ final class OverlayView: NSView {
             let capture = coordinator.source.capture(of: id)
             // One ask, one lock per card: withImage answers nil for a card that holds no picture. (Dec 18)
             if capture?.withImage({ image -> Void in
+                let pixelW = Int((rect.width * backingScale).rounded())
+                let pixelH = Int((rect.height * backingScale).rounded())
                 context.saveGState()
                 context.clip(to: rect)
                 context.translateBy(x: rect.minX, y: rect.maxY)
                 context.scaleBy(x: 1, y: -1)
-                context.interpolationQuality = .high
+                context.interpolationQuality = (image.width == pixelW && image.height == pixelH) ? .none : .high
                 context.draw(
                     image,
                     in: CGRect(x: 0, y: 0, width: rect.width, height: rect.height)

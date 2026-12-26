@@ -28,12 +28,13 @@ extension OverviewCoordinator {
             let outputWidth = monitor.id == presented
                 ? sidebarLayout.main.width
                 : monitor.frame.width
+            let monitorHeight = source.tilingArea(for: monitor).height
             let contentBounds = snapshot.workspaces.map { workspace in
                 Box(
                     x: 0,
                     y: 0,
                     width: workspace.contentWidth,
-                    height: source.tilingArea(for: monitor).height
+                    height: monitorHeight
                 )
             }
             let active = snapshot.workspaces.firstIndex { $0.active } ?? 0
@@ -77,21 +78,31 @@ extension OverviewCoordinator {
 
     func captureFrameArrived(id: WindowId) {
         guard isOpen else { return }
-        var marked = false
+        // While the presented panel is still hidden waiting for the reveal gate, avoid scheduling
+        // dirty-rect redraws: `revealWhenContentReady` will perform one full draw once ready.
+        let awaitingReveal: Bool
         if let presentedID = openMonitorID, let panel = panels[presentedID] {
-            for rect in overviewDirtyRects(for: id, on: presentedID) {
-                panel.contentView?.setNeedsDisplay(rect)
-                marked = true
-            }
+            awaitingReveal = panel.alphaValue == 0
         } else {
-            for (monitorID, panel) in panels {
-                for rect in overviewDirtyRects(for: id, on: monitorID) {
+            awaitingReveal = panels.values.allSatisfy { $0.alphaValue == 0 }
+        }
+        if !awaitingReveal {
+            var marked = false
+            if let presentedID = openMonitorID, let panel = panels[presentedID] {
+                for rect in overviewDirtyRects(for: id, on: presentedID) {
                     panel.contentView?.setNeedsDisplay(rect)
                     marked = true
                 }
+            } else {
+                for (monitorID, panel) in panels {
+                    for rect in overviewDirtyRects(for: id, on: monitorID) {
+                        panel.contentView?.setNeedsDisplay(rect)
+                        marked = true
+                    }
+                }
             }
+            if !marked { redrawAll() }
         }
-        if !marked { redrawAll() }
         revealWhenContentReady(timedOut: false)
     }
 
@@ -146,6 +157,15 @@ extension OverviewCoordinator {
         for screen in NSScreen.screens {
             _ = desktopImage(for: screen)
         }
+    }
+
+    func precomposeDesktopBackgrounds() {
+        if let presentedID = openMonitorID, let panel = panels[presentedID], let screen = panel.screen {
+            let image = desktopImage(for: screen)
+            (panel.contentView as? OverlayView)?.precomposeBackdrop(image: image, progress: progress)
+            return
+        }
+        prefetchDesktopBackgrounds()
     }
 
     static func centeredSlot(_ stored: Int?, in cards: [OverviewWorkspace]) -> Int {

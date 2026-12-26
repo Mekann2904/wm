@@ -98,7 +98,7 @@ extension Engine {
     /// kernel knows no such window, holds its writes, or a gesture has it.
     @discardableResult func writeFrame(
         _ id: WindowId, _ frame: Box, on monitor: MonitorId?, forceSize: Bool = false,
-        operation: (any TransitionOperation)? = nil
+        operation: (any TransitionOperation)? = nil, knownParked: Bool? = nil
     ) -> Bool {
         guard let record = catalog.records[id] else { return false }
         if frameWriteSuppressed(record, to: monitor) {
@@ -110,7 +110,7 @@ extension Engine {
         }
         let frame = record.writableFrame(frame)
         lastApplied[id] = frame
-        let parked = parker.isParked(frame, monitors: store.monitors)
+        let parked = knownParked ?? parker.isParked(frame, monitors: store.monitors)
         applier.enqueue(
             record,
             frame: frame,

@@ -383,11 +383,87 @@ extension Engine {
             return commit(.applied)
         }
         let magnitude = max(1, steps)
+        let tilingWidth = tilingArea(for: monitor).width
+        let visible = visibleColumns(on: monitorID)
+        let policy = LayoutPolicy(visibleColumns: visible)
+        let columnFraction = 1.0 / Double(visible)
+        let gap = max(config.innerGap, 0)
 
         var moved = false
         for _ in 0..<magnitude {
+            let columns = workspace.state.columns
+            var needsRecompute = !workspace.state.pageGroups.isEmpty
+            if !needsRecompute {
+                outer: for column in columns {
+                    for id in column {
+                        if catalog.records[id]?.isFixedSize == true {
+                            needsRecompute = true
+                            break outer
+                        }
+                    }
+                }
+            }
+            if !needsRecompute, !columns.isEmpty {
+                let count = columns.count
+                let pageColumns = min(count, visible)
+                let gapFraction = tilingWidth > 0 ? gap / tilingWidth : 0
+                let fraction = pageColumns <= 1
+                    ? 1.0
+                    : (1.0 - gapFraction * Double(pageColumns - 1)) / Double(pageColumns)
+                let colWidth = tilingWidth * fraction
+                let stride = colWidth + gap
+                let contentWidth = Double(count) * colWidth + Double(count - 1) * gap
+                let maxViewport = Model.clampViewport(.greatestFiniteMagnitude, contentWidth, tilingWidth)
+                guard let next = Model.panViewport(
+                    workspace.state.viewport, maxViewport, tilingWidth, direction,
+                    columnFraction, columnGap: config.innerGap
+                ) else {
+                    if moved { break }
+                    let crossed = crossWorkspace(
+                        monitorID: monitorID,
+                        direction: direction,
+                        wheelGap: panStart - panState.lastFlushAt
+                    )
+                    return commit(crossed ? .applied : .unchanged)
+                }
+                let epsilon = 1e-6
+                let minEdge = next + epsilon
+                let maxEdge = next + tilingWidth - epsilon
+                var firstHit = -1
+                var lastHit = -1
+                var hitCount = 0
+                for c in 0..<count where !columns[c].isEmpty {
+                    let cx = Double(c) * stride
+                    if cx + colWidth > minEdge && cx < maxEdge {
+                        if hitCount == 0 { firstHit = c }
+                        lastHit = c
+                        hitCount += 1
+                    }
+                }
+                let selectedPage: DisplayedPage?
+                let selectedViewport: Double
+                if hitCount >= visible {
+                    let anchorCol = direction > 0 ? lastHit - visible + 1 : firstHit
+                    selectedPage = DisplayedPage(anchorWindow: columns[anchorCol][0], columnCount: visible)
+                    selectedViewport = Double(anchorCol) * stride
+                } else {
+                    selectedPage = nil
+                    var anchor: Double?
+                    for c in 0..<count where !columns[c].isEmpty {
+                        let cx = Double(c) * stride
+                        if cx + colWidth > next && cx < next + tilingWidth {
+                            anchor = cx
+                            break
+                        }
+                    }
+                    selectedViewport = anchor ?? next
+                }
+                workspace.state.displayedPage = selectedPage
+                workspace.state.viewport = Model.clampViewport(selectedViewport, contentWidth, tilingWidth)
+                moved = true
+                continue
+            }
             let geometry = layoutGeometry(workspace.state, monitor: monitor)
-            let tilingWidth = tilingArea(for: monitor).width
             let maxViewport = Model.clampViewport(
                 .greatestFiniteMagnitude,
                 geometry.contentWidth,
@@ -399,7 +475,7 @@ extension Engine {
                     maxViewport,
                     tilingWidth,
                     direction,
-                    1.0 / Double(visibleColumns(on: monitorID)),
+                    columnFraction,
                     columnGap: config.innerGap
                 )
             else {
@@ -413,17 +489,14 @@ extension Engine {
             }
             let selectedPage = Model.pageAtViewport(
                 workspace.state,
-                policy: modelPolicy(on: monitorID),
+                policy: policy,
                 geometry: geometry,
                 viewport: next,
                 areaWidth: tilingWidth,
                 direction: direction
             )
             setDisplayedPage(selectedPage, on: monitorID, index: activeIndex)
-            let needsRecompute = !workspace.state.pageGroups.isEmpty || workspace.state.columns.contains { column in
-                column.contains { catalog.records[$0]?.isFixedSize == true }
-            }
-            let targetGeometry = needsRecompute ? layoutGeometry(workspace.state, monitor: monitor) : geometry
+            let targetGeometry = layoutGeometry(workspace.state, monitor: monitor)
             let selectedViewport = selectedPage.flatMap { targetGeometry.boxes[$0.anchorWindow]?.x }
                 ?? anchorForViewport(targetGeometry, next, tilingWidth)
             workspace.state.viewport = Model.clampViewport(
@@ -489,14 +562,17 @@ extension Engine {
         if layoutPin(monitor: monitorID, workspaceIndex: index) != nil {
             return
         }
-        let pointerTarget = pointerLocation().flatMap { point in
+        let pointerTarget = pointerLocation().flatMap { point -> WindowId? in
+            if let float = lowestFloatingWindow(at: point, in: workspace, monitorID: monitor.id) {
+                return float
+            }
             let area = tilingArea(for: monitor)
-            let visibleBoxes = boxes.filter { $0.value.visibleWithinWidth(of: area) }
-            return Engine.window(
-                at: point,
-                floating: activeFloating(in: monitor, index: index),
-                boxes: visibleBoxes
-            )
+            var best: WindowId?
+            for (id, box) in boxes where box.visibleWithinWidth(of: area) && box.contains(point) {
+                if let current = best, id >= current { continue }
+                best = id
+            }
+            return best
         }
         let anchorFallback: () -> WindowId? = { [weak self] in
             guard let self else { return nil }

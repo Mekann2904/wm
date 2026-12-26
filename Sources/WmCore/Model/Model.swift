@@ -894,20 +894,46 @@ public enum Model {
         areaWidth: Double,
         direction: Int
     ) -> DisplayedPage? {
+        let slots = policy.visibleColumns
+        guard slots > 0, !state.columns.isEmpty else { return nil }
         let epsilon = 1e-6
-        var intersecting: [Int] = []
+        let minEdge = viewport + epsilon
+        let maxEdge = viewport + areaWidth - epsilon
+        var firstHit = -1
+        var lastHit = -1
+        var hitCount = 0
+        var contiguous = true
+        var fallback: [Int]?
         for column in state.columns.indices {
             guard let id = state.columns[column].first, let box = geometry.boxes[id] else { continue }
-            if box.x + box.width > viewport + epsilon,
-                box.x < viewport + areaWidth - epsilon
-            {
-                intersecting.append(column)
+            if box.x + box.width > minEdge, box.x < maxEdge {
+                if hitCount == 0 {
+                    firstHit = column
+                    lastHit = column
+                } else if contiguous && column == lastHit + 1 {
+                    lastHit = column
+                } else {
+                    if contiguous {
+                        contiguous = false
+                        var list = Array(firstHit...lastHit)
+                        list.append(column)
+                        fallback = list
+                    } else {
+                        fallback?.append(column)
+                    }
+                }
+                hitCount += 1
             }
         }
-        let slots = policy.visibleColumns
-        guard slots > 0, intersecting.count >= slots else { return nil }
-        let selected = direction > 0 ? intersecting.count - slots : 0
-        let first = intersecting[selected]
+        guard hitCount >= slots else { return nil }
+        let first: Int
+        if direction <= 0 {
+            first = firstHit
+        } else if contiguous {
+            first = lastHit - slots + 1
+        } else {
+            first = fallback![hitCount - slots]
+        }
         return DisplayedPage(anchorWindow: state.columns[first][0], columnCount: slots)
     }
 

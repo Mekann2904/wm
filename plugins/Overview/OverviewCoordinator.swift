@@ -119,14 +119,17 @@ final class OverviewCoordinator: OverviewPresenting {
             selection = firstWindow()
         }
         centeredWorkspaceID.removeAll()
-        source.setOverview(open: true, monitorID: openMonitorID)
-        prefetchDesktopBackgrounds()
-
         progress = 1
         transitionStart = nil
         stopDisplayLink()
         openedAt = CFAbsoluteTimeGetCurrent()
-        rebuildPanels(initialAlpha: 0)
+        ensurePanels()
+        // Start composing the Retina backdrop off the main thread immediately so it runs in
+        // parallel with capture setup, window snapshots, and panel ordering.
+        precomposeDesktopBackgrounds()
+        source.setOverview(open: true, monitorID: openMonitorID)
+        rebuildPanels(initialAlpha: 0, ensure: false)
+        precomposeDesktopBackgrounds()
         schedulePresentationTimeout()
         revealWhenContentReady(timedOut: false)
     }
@@ -135,6 +138,7 @@ final class OverviewCoordinator: OverviewPresenting {
         guard !isOpen else { return }
         ensurePanels()
         guard panels.keys.contains(where: { !prewarmedMonitors.contains($0) }) else { return }
+        OverlayView.prewarmTextMetrics()
         rebuildPlans()
         for panel in panels.values {
             panel.alphaValue = 0
@@ -289,8 +293,8 @@ final class OverviewCoordinator: OverviewPresenting {
         }
     }
 
-    private func rebuildPanels(initialAlpha: CGFloat) {
-        ensurePanels()
+    private func rebuildPanels(initialAlpha: CGFloat, ensure: Bool = true) {
+        if ensure { ensurePanels() }
 
         rebuildPlans()
         // The panels are shown for these plans and draw them: a refresh finds nothing new.
@@ -397,7 +401,6 @@ final class OverviewCoordinator: OverviewPresenting {
     func revealWhenContentReady(timedOut: Bool) {
         guard isOpen, panels.values.contains(where: { $0.alphaValue == 0 }) else { return }
         let wanted = source.captureWanted
-        let ready = source.captureReady()
         // The gate counts the pictures this open took alone: a seed of the shown workspace is
         // the window as it was, and the overlay comes up over the window as it is.
         let fresh = source.captureFresh()
@@ -410,6 +413,7 @@ final class OverviewCoordinator: OverviewPresenting {
         guard OverviewAppearance.contentReadyToPresent(
             wanted: gate, ready: fresh, timedOut: timedOut
         ) else { return }
+        let ready = source.captureReady()
 
         presentationTimeout?.cancel()
         presentationTimeout = nil

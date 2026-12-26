@@ -37,13 +37,8 @@ package final class WindowElements {
         lock.lock()
         let key = Key(windowID: windowID, pid: pid)
         if elements.updateValue(element, forKey: key) == nil {
-            if var pids = pidsByWindow[windowID] {
-                if !pids.contains(pid) {
-                    pids.append(pid)
-                    pidsByWindow[windowID] = pids
-                }
-            } else {
-                pidsByWindow[windowID] = [pid]
+            if pidsByWindow[windowID]?.contains(pid) != true {
+                pidsByWindow[windowID, default: []].append(pid)
             }
             windowsByPid[pid, default: []].insert(windowID)
         }
@@ -71,9 +66,11 @@ package final class WindowElements {
         if let pids = pidsByWindow.removeValue(forKey: id) {
             for pid in pids {
                 elements[Key(windowID: id, pid: pid)] = nil
-                if var ids = windowsByPid[pid] {
-                    ids.remove(id)
-                    windowsByPid[pid] = ids.isEmpty ? nil : ids
+                if let idx = windowsByPid.index(forKey: pid) {
+                    windowsByPid.values[idx].remove(id)
+                    if windowsByPid.values[idx].isEmpty {
+                        windowsByPid.remove(at: idx)
+                    }
                 }
             }
         }
@@ -86,9 +83,11 @@ package final class WindowElements {
         if let ids = windowsByPid.removeValue(forKey: pid) {
             for id in ids {
                 elements[Key(windowID: id, pid: pid)] = nil
-                if var pids = pidsByWindow[id] {
-                    pids.removeAll { $0 == pid }
-                    pidsByWindow[id] = pids.isEmpty ? nil : pids
+                if let idx = pidsByWindow.index(forKey: id) {
+                    pidsByWindow.values[idx].removeAll { $0 == pid }
+                    if pidsByWindow.values[idx].isEmpty {
+                        pidsByWindow.remove(at: idx)
+                    }
                 }
             }
         }

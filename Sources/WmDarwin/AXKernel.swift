@@ -64,45 +64,115 @@ extension AXKernel {
         let parsed = WindowList.parse(raw)
         let elapsed = CFAbsoluteTimeGetCurrent() - startedAt
         if elapsed > 0.02 {
-            Trace.log(
-                "window list slow caller=\(caller) windows=\(parsed.count) main=\(Thread.isMainThread) \(Trace.ms(startedAt))"
-            )
+            logSlowWindowList(caller: caller, windows: parsed.count, startedAt: startedAt)
         }
         return parsed
     }
 
+    private static func logSlowWindowList(caller: String, windows: Int, startedAt: CFAbsoluteTime) {
+        Trace.log(
+            "window list slow caller=\(caller) windows=\(windows) main=\(Thread.isMainThread) \(Trace.ms(startedAt))"
+        )
+    }
+
+    private static let dictTypeID = CFDictionaryGetTypeID()
+    private static let numberTypeID = CFNumberGetTypeID()
+    private static let stringTypeID = CFStringGetTypeID()
+
     static func windowServerInfo(
         _ id: WindowId, caller: String = #function
     ) -> (bounds: Box, ownerName: String, layer: Int, ownerPID: pid_t)? {
-        guard
-            let info = windowList([.optionIncludingWindow], CGWindowID(truncatingIfNeeded: id), caller: caller)?
-                .first(where: { $0.id == id }),
-            let bounds = info.bounds
-        else { return nil }
-        return (bounds, info.ownerName ?? "", info.layer, info.pid)
+        guard let windowID = CGWindowID(exactly: id) else { return nil }
+        let startedAt = CFAbsoluteTimeGetCurrent()
+        guard let raw = CGWindowListCopyWindowInfo([.optionIncludingWindow], windowID) else { return nil }
+        let elapsed = CFAbsoluteTimeGetCurrent() - startedAt
+        if elapsed > 0.02 {
+            logSlowWindowList(caller: caller, windows: CFArrayGetCount(raw), startedAt: startedAt)
+        }
+        let count = CFArrayGetCount(raw)
+        let dictTypeID = Self.dictTypeID
+        let numberTypeID = Self.numberTypeID
+        let stringTypeID = Self.stringTypeID
+        let numberKey = Unmanaged.passUnretained(kCGWindowNumber).toOpaque()
+        let boundsKey = Unmanaged.passUnretained(kCGWindowBounds).toOpaque()
+        let pidKey = Unmanaged.passUnretained(kCGWindowOwnerPID).toOpaque()
+        let layerKey = Unmanaged.passUnretained(kCGWindowLayer).toOpaque()
+        let ownerKey = Unmanaged.passUnretained(kCGWindowOwnerName).toOpaque()
+        for index in 0..<count {
+            guard let entryPtr = CFArrayGetValueAtIndex(raw, index) else { continue }
+            let entryRef = Unmanaged<CFTypeRef>.fromOpaque(entryPtr).takeUnretainedValue()
+            guard CFGetTypeID(entryRef) == dictTypeID else { continue }
+            let dict = unsafeBitCast(entryRef, to: CFDictionary.self)
+            guard let idPtr = CFDictionaryGetValue(dict, numberKey) else { continue }
+            let idRef = Unmanaged<CFTypeRef>.fromOpaque(idPtr).takeUnretainedValue()
+            guard CFGetTypeID(idRef) == numberTypeID else { continue }
+            var foundID: Int64 = 0
+            guard CFNumberGetValue(unsafeBitCast(idRef, to: CFNumber.self), .sInt64Type, &foundID),
+                WindowId(bitPattern: foundID) == id
+            else { continue }
+            guard let boundsPtr = CFDictionaryGetValue(dict, boundsKey) else { return nil }
+            let boundsRef = Unmanaged<CFTypeRef>.fromOpaque(boundsPtr).takeUnretainedValue()
+            guard CFGetTypeID(boundsRef) == dictTypeID else { return nil }
+            var rect = CGRect.zero
+            guard CGRectMakeWithDictionaryRepresentation(
+                unsafeBitCast(boundsRef, to: CFDictionary.self), &rect
+            ) else { return nil }
+            var pid: pid_t = -1
+            if let pidPtr = CFDictionaryGetValue(dict, pidKey) {
+                let pidRef = Unmanaged<CFTypeRef>.fromOpaque(pidPtr).takeUnretainedValue()
+                if CFGetTypeID(pidRef) == numberTypeID {
+                    var rawPid: Int32 = -1
+                    if CFNumberGetValue(unsafeBitCast(pidRef, to: CFNumber.self), .sInt32Type, &rawPid) {
+                        pid = rawPid
+                    }
+                }
+            }
+            var layer = 0
+            if let layerPtr = CFDictionaryGetValue(dict, layerKey) {
+                let layerRef = Unmanaged<CFTypeRef>.fromOpaque(layerPtr).takeUnretainedValue()
+                if CFGetTypeID(layerRef) == numberTypeID {
+                    var rawLayer: Int = 0
+                    if CFNumberGetValue(unsafeBitCast(layerRef, to: CFNumber.self), .longType, &rawLayer) {
+                        layer = rawLayer
+                    }
+                }
+            }
+            var ownerName = ""
+            if let ownerPtr = CFDictionaryGetValue(dict, ownerKey) {
+                let ownerRef = Unmanaged<CFTypeRef>.fromOpaque(ownerPtr).takeUnretainedValue()
+                if CFGetTypeID(ownerRef) == stringTypeID {
+                    ownerName = unsafeBitCast(ownerRef, to: CFString.self) as String
+                }
+            }
+            return (
+                Box(x: Double(rect.origin.x), y: Double(rect.origin.y),
+                    width: Double(rect.size.width), height: Double(rect.size.height)),
+                ownerName, layer, pid
+            )
+        }
+        return nil
     }
 
     public static func windowList() -> [CGWindowSnapshot]? {
         windowList([], kCGNullWindowID)
     }
 
-    /// Per-window queries: listing every window costs most of a millisecond on a busy desktop
-    /// (177 descriptions serialized and parsed) to read back a handful of frames.
-    /// (`CGWindowListCreateDescriptionFromArray` looked cheaper still but returned nothing
-    /// for other apps' windows here, which left frame verification pending.)
+    /// Reads the bounds of `ids` from the window server: a single window asks
+    /// `CGWindowListCopyWindowInfo`, and a batch asks `CGWindowListCreateDescriptionFromArray`
+    /// with raw `CGWindowID` values (NULL array callbacks, as CoreGraphics expects) in one IPC
+    /// round trip instead of N.
     package static func windowServerFrames(_ ids: Set<WindowId>) -> [WindowId: Box] {
+        guard !ids.isEmpty else { return [:] }
         var frames: [WindowId: Box] = [:]
         frames.reserveCapacity(ids.count)
         let listStartedAt = CFAbsoluteTimeGetCurrent()
         defer { Trace.log("verify probe windows=\(ids.count) \(Trace.ms(listStartedAt))") }
-        let dictTypeID = CFDictionaryGetTypeID()
-        let numberTypeID = CFNumberGetTypeID()
+        let dictTypeID = Self.dictTypeID
+        let numberTypeID = Self.numberTypeID
         let numberKey = Unmanaged.passUnretained(kCGWindowNumber).toOpaque()
         let boundsKey = Unmanaged.passUnretained(kCGWindowBounds).toOpaque()
-        for id in ids {
-            guard let windowID = CGWindowID(exactly: id),
-                let raw = CGWindowListCopyWindowInfo([.optionIncludingWindow], windowID)
-            else { continue }
+
+        func extractFrames(from raw: CFArray, matching filter: WindowId? = nil) {
             let count = CFArrayGetCount(raw)
             for index in 0..<count {
                 guard let entryPtr = CFArrayGetValueAtIndex(raw, index) else { continue }
@@ -113,9 +183,11 @@ extension AXKernel {
                 let idRef = Unmanaged<CFTypeRef>.fromOpaque(idPtr).takeUnretainedValue()
                 guard CFGetTypeID(idRef) == numberTypeID else { continue }
                 var foundID: Int64 = 0
-                guard CFNumberGetValue(unsafeBitCast(idRef, to: CFNumber.self), .sInt64Type, &foundID),
-                    WindowId(bitPattern: foundID) == id
+                guard CFNumberGetValue(unsafeBitCast(idRef, to: CFNumber.self), .sInt64Type, &foundID)
                 else { continue }
+                let id = WindowId(bitPattern: foundID)
+                if let filter, id != filter { continue }
+                if filter == nil, !ids.contains(id) { continue }
                 if let boundsPtr = CFDictionaryGetValue(dict, boundsKey) {
                     let boundsRef = Unmanaged<CFTypeRef>.fromOpaque(boundsPtr).takeUnretainedValue()
                     if CFGetTypeID(boundsRef) == dictTypeID {
@@ -132,8 +204,41 @@ extension AXKernel {
                         }
                     }
                 }
-                break
+                if filter != nil { break }
             }
+        }
+
+        if ids.count == 1, let id = ids.first {
+            if let windowID = CGWindowID(exactly: id),
+                let raw = CGWindowListCopyWindowInfo([.optionIncludingWindow], windowID)
+            {
+                extractFrames(from: raw, matching: id)
+            }
+            return frames
+        }
+
+        var rawIDs: [UnsafeRawPointer?] = []
+        rawIDs.reserveCapacity(ids.count)
+        for id in ids {
+            if let windowID = CGWindowID(exactly: id), windowID != 0 {
+                rawIDs.append(UnsafeRawPointer(bitPattern: Int(windowID)))
+            }
+        }
+        if !rawIDs.isEmpty,
+            let idArray = rawIDs.withUnsafeMutableBufferPointer({ buffer in
+                CFArrayCreate(nil, buffer.baseAddress, buffer.count, nil)
+            }),
+            let raw = CGWindowListCreateDescriptionFromArray(idArray)
+        {
+            extractFrames(from: raw)
+            return frames
+        }
+
+        for id in ids {
+            guard let windowID = CGWindowID(exactly: id),
+                let raw = CGWindowListCopyWindowInfo([.optionIncludingWindow], windowID)
+            else { continue }
+            extractFrames(from: raw, matching: id)
         }
         return frames
     }

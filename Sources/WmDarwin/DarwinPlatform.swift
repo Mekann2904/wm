@@ -2,6 +2,7 @@ import AppKit
 import ApplicationServices
 import CoreGraphics
 import Foundation
+import os.lock
 import WmCore
 import WmKernel
 
@@ -133,8 +134,49 @@ package final class DarwinPlatform: PlatformPort {
         surfaces[id] = existing.renewed(at: now, for: cause)
     }
 
+    private final class SessionMemoLock {
+        private final class Storage: ManagedBuffer<Void, os_unfair_lock> {
+            deinit { _ = withUnsafeMutablePointerToElements { $0.deinitialize(count: 1) } }
+        }
+        private let storage: Storage
+        init() {
+            let buffer = Storage.create(minimumCapacity: 1) { _ in () }
+            buffer.withUnsafeMutablePointerToElements { $0.initialize(to: os_unfair_lock()) }
+            storage = unsafeDowncast(buffer, to: Storage.self)
+        }
+        @inline(__always) func lock() { storage.withUnsafeMutablePointerToElements { os_unfair_lock_lock($0) } }
+        @inline(__always) func unlock() { storage.withUnsafeMutablePointerToElements { os_unfair_lock_unlock($0) } }
+    }
+
+    private static let sessionMemoTTL: CFTimeInterval = 0.05
+    private static let sessionMemoLock = SessionMemoLock()
+    private static var sessionMemo: (at: CFTimeInterval, blind: Bool)?
+    private static var sessionMemoGeneration = 0
+
+    package static func invalidateSessionMemo() {
+        sessionMemoLock.lock()
+        sessionMemo = nil
+        sessionMemoGeneration &+= 1
+        sessionMemoLock.unlock()
+    }
+
     package var sessionIsBlind: Bool {
-        SessionSight.isUnavailable(cfDictionary: CGSessionCopyCurrentDictionary())
+        let now = CFAbsoluteTimeGetCurrent()
+        Self.sessionMemoLock.lock()
+        if let cached = Self.sessionMemo, now - cached.at < Self.sessionMemoTTL {
+            let blind = cached.blind
+            Self.sessionMemoLock.unlock()
+            return blind
+        }
+        let generation = Self.sessionMemoGeneration
+        Self.sessionMemoLock.unlock()
+        let blind = SessionSight.isUnavailable(cfDictionary: CGSessionCopyCurrentDictionary())
+        Self.sessionMemoLock.lock()
+        if Self.sessionMemoGeneration == generation {
+            Self.sessionMemo = (CFAbsoluteTimeGetCurrent(), blind)
+        }
+        Self.sessionMemoLock.unlock()
+        return blind
     }
 
     package var nativeSpaceSession: String? {
@@ -181,13 +223,16 @@ package final class DarwinPlatform: PlatformPort {
         AXKernel.windowList([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
     }
 
+    private static let dictTypeID = CFDictionaryGetTypeID()
+    private static let numberTypeID = CFNumberGetTypeID()
+
     package func onScreenSurfacesFrontToBack() -> [ScreenSurface] {
         guard let raw = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) else { return [] }
         let count = CFArrayGetCount(raw)
         var result: [ScreenSurface] = []
         result.reserveCapacity(count)
-        let dictTypeID = CFDictionaryGetTypeID()
-        let numberTypeID = CFNumberGetTypeID()
+        let dictTypeID = Self.dictTypeID
+        let numberTypeID = Self.numberTypeID
         let numberKey = Unmanaged.passUnretained(kCGWindowNumber).toOpaque()
         let pidKey = Unmanaged.passUnretained(kCGWindowOwnerPID).toOpaque()
         let layerKey = Unmanaged.passUnretained(kCGWindowLayer).toOpaque()

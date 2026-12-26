@@ -235,9 +235,11 @@ extension Engine {
             parkPending(on: monitor.id)
             drainPendingAdoptions(on: monitor.id)
             supersedePublication(on: monitor.id)
-            let boxes = resolveTargetBoxes(monitor: monitor, workspaceIndex: index)
+            let resolved = resolveTargets(monitor: monitor, workspaceIndex: index)
+            let boxes = resolved.boxes
+            let hasParked = !resolved.parked.isEmpty
             for (id, box) in boxes {
-                applyFrame(id, box, on: monitor.id)
+                _ = writeFrame(id, box, on: monitor.id, knownParked: hasParked && resolved.parked.contains(id))
             }
             applyFloating(for: monitor, workspaceIndex: index)
             notePublishedBoxes(boxes, for: monitor)

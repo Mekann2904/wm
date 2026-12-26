@@ -117,7 +117,11 @@ extension Engine {
         if followMouseBlocked(point: point, target: target, key: key) { return bail("popup-blocked") }
         Trace.log("follow-mouse focus id=\(target) point=(\(Int(point.x)),\(Int(point.y)))")
         followMouseBails.reset()
-        guard requestFocus(target).didApply else { return bail("rejected-focus") }
+        let knownLocation: (monitor: MonitorId, index: Int)? =
+            pinnedPlacements[target] != nil ? (monitor.id, -1) : (monitor.id, index)
+        guard requestFocus(target, knownLocation: knownLocation, knownRecord: record).didApply else {
+            return bail("rejected-focus")
+        }
         return focusedWindowID
     }
 
@@ -143,7 +147,17 @@ extension Engine {
             var layoutGeneration: UInt
             var frameEvidence: UInt
             var workspaceRouting: Int
-            var region: AnyHashable
+            var regionVacant: Bool
+            var region: AnyHashable?
+
+            package static func == (lhs: Self, rhs: Self) -> Bool {
+                lhs.monitor == rhs.monitor
+                    && lhs.layoutGeneration == rhs.layoutGeneration
+                    && lhs.frameEvidence == rhs.frameEvidence
+                    && lhs.workspaceRouting == rhs.workspaceRouting
+                    && lhs.regionVacant == rhs.regionVacant
+                    && (lhs.regionVacant || lhs.region == rhs.region)
+            }
         }
 
         static func hoverNeedsFocus(
@@ -202,12 +216,14 @@ extension Engine {
     }
 
     func followMouseKey(for monitor: MonitorInfo) -> EngineFocusSupport.FollowMouseKey {
-        EngineFocusSupport.FollowMouseKey(
+        let vacant = region.isRegionVacant
+        return EngineFocusSupport.FollowMouseKey(
             monitor: monitor.id,
             layoutGeneration: layoutGeneration,
             frameEvidence: frameEvidenceVersion,
             workspaceRouting: store.workspaceRouting(),
-            region: region.regionFocusKey
+            regionVacant: vacant,
+            region: vacant ? nil : region.regionFocusKey
         )
     }
 
@@ -225,7 +241,7 @@ extension Engine {
         return boxes
     }
 
-    private func lowestFloatingWindow(
+    func lowestFloatingWindow(
         at point: Point,
         in workspace: Workspace,
         monitorID: MonitorId
@@ -390,13 +406,22 @@ extension Engine {
     }
 
     @discardableResult
-    package func requestFocus(_ id: WindowId) -> MutationOutcome {
+    package func requestFocus(
+        _ id: WindowId,
+        knownLocation: (monitor: MonitorId, index: Int)? = nil,
+        knownRecord: WindowRecord? = nil
+    ) -> MutationOutcome {
         validateTopologyBeforeMutation()
-        let requestedLocation = assignment(of: id)
-        let target = requestedLocation.flatMap { location in
-            layoutPin(monitor: location.monitor, workspaceIndex: location.index)?.window
-        } ?? id
-        guard let record = catalog.records[target],
+        let requestedLocation = knownLocation ?? assignment(of: id)
+        let target: WindowId
+        if !pins.providers.isEmpty, let location = requestedLocation,
+            let pinned = layoutPin(monitor: location.monitor, workspaceIndex: location.index)?.window
+        {
+            target = pinned
+        } else {
+            target = id
+        }
+        guard let record = (target == id ? (knownRecord ?? catalog.records[target]) : catalog.records[target]),
             !((activeSpaceID != nil || !spaceOfDisplay.isEmpty) && record.spaceID == nil && record.offScreen)
         else { return .unchanged }
         if let refusal = publicationRefusal(record) { return commandOutcome(refusal) }
@@ -534,7 +559,7 @@ extension Engine {
             return true
         }
         guard let blocker = Engine.followMouseBlocker(
-            point: point, target: target, surfaces: platform.onScreenSurfacesFrontToBack(), ownPID: Int(getpid())
+            point: point, target: target, surfaces: platform.onScreenSurfacesFrontToBack(), ownPID: Int(Self.ownPID)
         ) else { return false }
         followMouseBlocker = (key, blocker, clock())
         return true

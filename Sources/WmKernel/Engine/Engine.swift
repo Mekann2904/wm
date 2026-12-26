@@ -16,9 +16,13 @@ package final class Engine {
     package var spaceContexts: [SpaceContextKey: SpaceContextBox] = [:] {
         didSet {
             hibernatedWindowIDs = spaceContexts.values.reduce(into: []) { $0.formUnion($1.windowIDs) }
+            sortedSpaceContextKeys = spaceContexts.keys.sorted {
+                ($0.display.value, $0.space) < ($1.display.value, $1.space)
+            }
         }
     }
     package private(set) var hibernatedWindowIDs: Set<WindowId> = []
+    private(set) var sortedSpaceContextKeys: [SpaceContextKey] = []
     var contextGenerations: [MonitorId: UInt64] = [:]
     var spaceTrackingStarted = false
     package var spaceChangeConfirmTimer: Timer?
@@ -704,19 +708,7 @@ package final class Engine {
         let workspace = context.workspace
         Model.pruneGroups(&workspace.state, policy: modelPolicy(on: monitor.id))
         let area = tilingArea(for: monitor)
-        let geometry = layoutGeometry(workspace.state, monitor: monitor, area: area)
-        if !pinViewport, let page = workspace.state.displayedPage,
-            let anchor = geometry.boxes[page.anchorWindow]
-        {
-            workspace.state.viewport = anchor.x
-        }
-        workspace.state.viewport = Model.clampViewport(
-            workspace.state.viewport,
-            geometry.contentWidth,
-            area.width
-        )
         var result: [WindowId: Box] = [:]
-        result.reserveCapacity(geometry.boxes.count)
         var parked: Set<WindowId> = []
         let corner = ParkCorner.parkingCorner(for: monitor, monitors: store.monitors)
         func park(_ id: WindowId, _ size: (width: Double, height: Double)) {
@@ -727,20 +719,114 @@ package final class Engine {
             )
             parked.insert(id)
         }
-        for (id, box) in geometry.boxes {
-            let screenBox = Engine.alignBoxPreservingSize(
-                Box(
-                    x: box.x + area.x - workspace.state.viewport,
-                    y: box.y + area.y,
-                    width: box.width,
-                    height: box.height
-                )
-            )
-            let frame = catalog.records[id]?.fittingTile(screenBox) ?? screenBox
-            if frame.overlaps(area) {
-                result[id] = frame
+
+        // Fast fused path: compute screen boxes directly without allocating an intermediate Geometry.boxes dictionary.
+        let columns = workspace.state.columns
+        var usedFastPath = false
+        if workspace.state.pageGroups.isEmpty {
+            if columns.isEmpty {
+                #if DEBUG
+                layoutWalks += 1
+                #endif
+                workspace.state.viewport = Model.clampViewport(workspace.state.viewport, 0, area.width)
+                usedFastPath = true
             } else {
-                park(id, (frame.width, frame.height))
+                var hasFixedSize = false
+                if area.width > 0, area.height > 0 {
+                    outer: for ids in columns {
+                        for id in ids {
+                            if catalog.records[id]?.isFixedSize == true {
+                                hasFixedSize = true
+                                break outer
+                            }
+                        }
+                    }
+                }
+                if !hasFixedSize {
+                    #if DEBUG
+                    layoutWalks += 1
+                    #endif
+                    let count = columns.count
+                    let visible = visibleColumns(on: monitor.id)
+                    let pageColumns = min(count, visible)
+                    let gap = max(config.innerGap, 0)
+                    let gapFraction = area.width > 0 ? gap / area.width : 0
+                    let fraction = pageColumns <= 1
+                        ? 1.0
+                        : (1.0 - gapFraction * Double(pageColumns - 1)) / Double(pageColumns)
+                    let colWidth = area.width * fraction
+                    let rowGapFraction = area.height > 0 ? max(0, gap / area.height) : 0
+                    let contentWidth = Double(count) * colWidth + Double(count - 1) * gap
+                    if !pinViewport, let page = workspace.state.displayedPage {
+                        for c in 0..<count {
+                            if columns[c].contains(page.anchorWindow) {
+                                workspace.state.viewport = Double(c) * (colWidth + gap)
+                                break
+                            }
+                        }
+                    }
+                    let viewport = Model.clampViewport(workspace.state.viewport, contentWidth, area.width)
+                    workspace.state.viewport = viewport
+                    var totalWindows = 0
+                    for column in columns { totalWindows += column.count }
+                    result.reserveCapacity(totalWindows)
+                    var x = 0.0
+                    for columnIndex in 0..<count {
+                        if columnIndex > 0 { x += gap }
+                        let column = columns[columnIndex]
+                        let rowCount = column.count
+                        if rowCount > 0 {
+                            let available = max(0, 1 - rowGapFraction * Double(rowCount - 1))
+                            let height = area.height * (available / Double(rowCount))
+                            var y = 0.0
+                            for slot in 0..<rowCount {
+                                if slot > 0 { y += gap }
+                                let id = column[slot]
+                                let screenBox = Engine.alignBoxPreservingSize(
+                                    Box(x: x + area.x - viewport, y: y + area.y, width: colWidth, height: height)
+                                )
+                                if screenBox.overlaps(area) {
+                                    result[id] = screenBox
+                                } else {
+                                    park(id, (screenBox.width, screenBox.height))
+                                }
+                                y += height
+                            }
+                        }
+                        x += colWidth
+                    }
+                    usedFastPath = true
+                }
+            }
+        }
+        if !usedFastPath {
+            let geometry = layoutGeometry(workspace.state, monitor: monitor, area: area)
+            if !pinViewport, let page = workspace.state.displayedPage,
+                let anchor = geometry.boxes[page.anchorWindow]
+            {
+                workspace.state.viewport = anchor.x
+            }
+            workspace.state.viewport = Model.clampViewport(
+                workspace.state.viewport,
+                geometry.contentWidth,
+                area.width
+            )
+            result.reserveCapacity(geometry.boxes.count)
+            for (id, box) in geometry.boxes {
+                let screenBox = Engine.alignBoxPreservingSize(
+                    Box(
+                        x: box.x + area.x - workspace.state.viewport,
+                        y: box.y + area.y,
+                        width: box.width,
+                        height: box.height
+                    )
+                )
+                let frame = catalog.records[id]?.fittingTile(screenBox) ?? screenBox
+                if frame.overlaps(area) {
+                    result[id] = frame
+                } else {
+                    park(id, (frame.width, frame.height))
+                }
             }
         }
         // A pinned window takes the provider's frame. On the grid it is one of the columns the

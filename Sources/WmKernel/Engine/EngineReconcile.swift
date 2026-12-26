@@ -80,48 +80,124 @@ extension Engine {
     }
 
     private func hasVisibleDrift(monitor: MonitorInfo, workspaceIndex: Int) -> Bool {
-        let workspace = workspaceContext(monitorID: monitor.id, index: workspaceIndex)?.workspace
-        let viewportBefore = workspace?.state.viewport
-        defer {
-            if let viewportBefore, let workspace {
-                workspace.state.viewport = viewportBefore
-            }
+        guard let workspace = workspaceContext(monitorID: monitor.id, index: workspaceIndex)?.workspace else {
+            return false
         }
-        let boxes = resolveTargetBoxes(monitor: monitor, workspaceIndex: workspaceIndex)
-        let area = monitor.workArea
+        let workArea = monitor.workArea
         let now = clock()
         let monitors = store.monitors
-        var drifted = false
-        for (id, box) in boxes {
+
+        @inline(__always)
+        func checkBox(id: WindowId, box: Box, parked: Bool, drifted: inout Bool) {
             guard let record = catalog.records[id], !frameWriteSuppressed(record, to: monitor.id),
-                !frameOnSuspendedDisplay(record.frame) else { continue }
-            if now - record.createdAt < DragGate.minimumAge * 2 {
-                continue
-            }
-            if changes.isDragging(id) || changes.isResizing(id) {
-                continue
-            }
-            guard box.overlaps(area) else { continue }
-            if parker.isParked(box, monitors: monitors) {
+                !frameOnSuspendedDisplay(record.frame) else { return }
+            if now - record.createdAt < DragGate.minimumAge * 2 { return }
+            if changes.isDragging(id) || changes.isResizing(id) { return }
+            guard box.overlaps(workArea) else { return }
+            if parked {
                 if !applier.classifyOwnWriteInFlight(id, now: now),
-                    !parker.matchesParkedTarget(
-                        record.frame, target: box, monitors: monitors
-                    )
+                    !parker.matchesParkedTarget(record.frame, target: box, monitors: monitors)
                 {
                     applier.invalidate(id)
                     drifted = true
                 }
-                continue
+                return
             }
             if abs(record.frame.x - box.x) > 1 || abs(record.frame.y - box.y) > 1
                 || abs(record.frame.width - box.width) > 1 || abs(record.frame.height - box.height) > 1
             {
                 guard !applier.isConstrained(id, frame: box),
-                    !applier.classifyOwnWriteInFlight(id, now: now) else { continue }
+                    !applier.classifyOwnWriteInFlight(id, now: now) else { return }
                 Trace.log("drift id=\(id) actual=(\(record.frame.x),\(record.frame.y)) target=(\(box.x),\(box.y))")
                 applier.invalidate(id)
                 drifted = true
             }
+        }
+
+        // Fast zero-allocation path for ordinary column layouts (no page groups, pins, retreat, or fixed-size).
+        if workspace.state.pageGroups.isEmpty, pins.providers.isEmpty, !workspace.overlayRetreat {
+            let columns = workspace.state.columns
+            if columns.isEmpty {
+                Model.normalizeDisplayedPage(&workspace.state, policy: modelPolicy(on: monitor.id))
+                return false
+            }
+            let area = tilingArea(for: monitor)
+            var hasFixedSize = false
+            if area.width > 0, area.height > 0 {
+                outer: for col in columns {
+                    for id in col {
+                        if catalog.records[id]?.isFixedSize == true {
+                            hasFixedSize = true
+                            break outer
+                        }
+                    }
+                }
+            }
+            if !hasFixedSize {
+                let visible = visibleColumns(on: monitor.id)
+                Model.normalizeDisplayedPage(&workspace.state, policy: LayoutPolicy(visibleColumns: visible))
+                let count = columns.count
+                let pageColumns = min(count, visible)
+                let gap = max(config.innerGap, 0)
+                let gapFraction = area.width > 0 ? gap / area.width : 0
+                let fraction = pageColumns <= 1
+                    ? 1.0
+                    : (1.0 - gapFraction * Double(pageColumns - 1)) / Double(pageColumns)
+                let colWidth = area.width * fraction
+                let rowGapFraction = area.height > 0 ? max(0, gap / area.height) : 0
+                let contentWidth = Double(count) * colWidth + Double(count - 1) * gap
+                var viewport = workspace.state.viewport
+                if let page = workspace.state.displayedPage {
+                    for c in 0..<count {
+                        if columns[c].contains(page.anchorWindow) {
+                            viewport = Double(c) * (colWidth + gap)
+                            break
+                        }
+                    }
+                }
+                viewport = Model.clampViewport(viewport, contentWidth, area.width)
+                let corner = ParkCorner.parkingCorner(for: monitor, monitors: monitors)
+                var drifted = false
+                var x = 0.0
+                for columnIndex in 0..<count {
+                    if columnIndex > 0 { x += gap }
+                    let column = columns[columnIndex]
+                    let rowCount = column.count
+                    if rowCount > 0 {
+                        let available = max(0, 1 - rowGapFraction * Double(rowCount - 1))
+                        let height = area.height * (available / Double(rowCount))
+                        var y = 0.0
+                        for slot in 0..<rowCount {
+                            if slot > 0 { y += gap }
+                            let id = column[slot]
+                            let screenBox = Engine.alignBoxPreservingSize(
+                                Box(x: x + area.x - viewport, y: y + area.y, width: colWidth, height: height)
+                            )
+                            if screenBox.overlaps(area) {
+                                checkBox(id: id, box: screenBox, parked: false, drifted: &drifted)
+                            } else {
+                                let parkedBox = parker.parkedFrame(
+                                    windowSize: (screenBox.width, screenBox.height),
+                                    monitor: monitor,
+                                    corner: corner
+                                )
+                                checkBox(id: id, box: parkedBox, parked: true, drifted: &drifted)
+                            }
+                            y += height
+                        }
+                    }
+                    x += colWidth
+                }
+                return drifted
+            }
+        }
+
+        let viewportBefore = workspace.state.viewport
+        defer { workspace.state.viewport = viewportBefore }
+        let boxes = resolveTargetBoxes(monitor: monitor, workspaceIndex: workspaceIndex)
+        var drifted = false
+        for (id, box) in boxes {
+            checkBox(id: id, box: box, parked: parker.isParked(box, monitors: monitors), drifted: &drifted)
         }
         return drifted
     }
@@ -387,14 +463,6 @@ extension Engine {
             let index = store.activeWorkspaceIndex(for: monitor.id)
             guard store.workspaces(for: monitor.id).indices.contains(index) else { continue }
             let touched = touchedMonitors.contains(monitor.id)
-            if !scanQuiet || touched {
-                let present = store.workspaces(for: monitor.id)[index].state.columns.flatMap { $0 }
-                _ = Model.reconcile(
-                    &store.workspaces(for: monitor.id)[index].state,
-                    present,
-                    policy: modelPolicy(on: monitor.id)
-                )
-            }
             let drift = !touched && hasVisibleDrift(monitor: monitor, workspaceIndex: index)
             driftDetected = driftDetected || drift
             if touched || drift {
@@ -423,7 +491,10 @@ extension Engine {
     }
 
     package func observeKnownApps() {
+        let count = catalog.records.count
+        guard count > 0 else { return }
         var byPID: [pid_t: [WindowId]] = [:]
+        byPID.reserveCapacity(min(count, 16))
         for record in catalog.records.values {
             byPID[record.pid, default: []].append(record.windowID)
         }
@@ -450,7 +521,18 @@ extension Engine {
     func pictureDemand() -> PictureDemand {
         var wanted = Set<WindowId>()
         var ordered: [WindowId] = []
-        for monitor in store.monitors {
+        let monitors: [MonitorInfo]
+        if let presented = overviewOpenMonitorID,
+            let index = store.monitors.firstIndex(where: { $0.id == presented }), index > 0
+        {
+            var reordered = store.monitors
+            let primary = reordered.remove(at: index)
+            reordered.insert(primary, at: 0)
+            monitors = reordered
+        } else {
+            monitors = store.monitors
+        }
+        for monitor in monitors {
             let activeIndex = store.activeWorkspaceIndex(for: monitor.id)
             for (index, workspace) in store.workspaces(for: monitor.id).enumerated() {
                 let ids = workspace.state.columns.flatMap { $0 }

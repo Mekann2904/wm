@@ -279,24 +279,33 @@ package final class DarwinPictures: PicturePort {
 
     private static let authorizationLock = UnfairLock()
     private static var authorization: (at: CFAbsoluteTime, allowed: Bool)?
-    /// How long a status reply may trust an earlier preflight; the permission
-    /// only changes in System Settings.
+    /// How long a denied preflight is cached; granted permission cannot be revoked without
+    /// restarting the process under TCC, so a positive answer stays valid longer.
     static var authorizationMemory: CFAbsoluteTime = 2
+    private static let grantedAuthorizationMemory: CFAbsoluteTime = 60
+
+    private static var cachedAuthorization: Bool? {
+        authorizationLock.lock()
+        defer { authorizationLock.unlock() }
+        guard let authorization else { return nil }
+        let ttl = authorization.allowed ? grantedAuthorizationMemory : authorizationMemory
+        return CFAbsoluteTimeGetCurrent() - authorization.at < ttl ? authorization.allowed : nil
+    }
 
     /// `authorized` is a privacy-daemon round trip, 5.7 ms inside the daemon;
     /// a status reply asks at most this often.
     static var authorizedRecently: Bool {
-        authorizationLock.lock()
-        defer { authorizationLock.unlock() }
-        let now = CFAbsoluteTimeGetCurrent()
-        if let authorization, now - authorization.at < authorizationMemory { return authorization.allowed }
+        if let cached = cachedAuthorization { return cached }
         let allowed = CGPreflightScreenCaptureAccess()
+        let now = CFAbsoluteTimeGetCurrent()
+        authorizationLock.lock()
         authorization = (now, allowed)
+        authorizationLock.unlock()
         return allowed
     }
 
     static func requestAuthorization() -> Bool {
-        authorized || CGRequestScreenCaptureAccess()
+        authorizedRecently || CGRequestScreenCaptureAccess()
     }
 
     package final class StreamLifetime {
@@ -359,17 +368,19 @@ package final class DarwinPictures: PicturePort {
     private let streamActivity = DispatchGroup()
     private var captures: [WindowId: WindowCapture] = [:]
     private var outputs: [WindowId: StreamOutputBox] = [:]
-    private let queue = DispatchQueue(label: "wm.capture", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "wm.capture", qos: .userInteractive)
     /// The first images go four at a time: each holds a full-resolution picture of its window
     /// until the downscale, and every card's at once was the peak of an open. (Dec 18)
     private let imageQueue: OperationQueue = {
         let queue = OperationQueue()
         queue.name = "wm.windowImage"
-        queue.qualityOfService = .userInitiated
+        queue.qualityOfService = .userInteractive
         queue.maxConcurrentOperationCount = 4
         return queue
     }()
     private var requestedImages: Set<WindowId> = []
+    private var pendingPriorityImages: Set<WindowId> = []
+    private var deferredRefresh: DispatchWorkItem?
     /// The cards of this open whose first image was refused and that no seed or stream frame has
     /// filled since. The kernel hears each once; the capture image trace names it.
     private var refusedImages: Set<WindowId> = []
@@ -410,6 +421,13 @@ package final class DarwinPictures: PicturePort {
 
     package init(wallpaper: WallpaperCache = WallpaperCache()) {
         wallpapers = wallpaper
+        // Prewarm the Screen Recording TCC preflight off the main thread so the first overview
+        // open does not stall on cold tccd IPC.
+        if Self.cachedAuthorization == nil {
+            DispatchQueue.global(qos: .utility).async {
+                _ = Self.authorizedRecently
+            }
+        }
     }
 
     package func ready() -> Set<WindowId> {
@@ -574,31 +592,80 @@ package final class DarwinPictures: PicturePort {
         openedAt = CFAbsoluteTimeGetCurrent()
         requestedImages.removeAll()
         refusedImages.removeAll()
+        pendingPriorityImages.removeAll()
+        deferredRefresh?.cancel()
+        deferredRefresh = nil
         seedFromSnapshots(seeds)
         requestFirstImages()
         enumerationSatisfied = false
         enumerationRetryDelay = 0
+        if Self.windowImageFunction != nil, !requestedImages.isEmpty {
+            let priority = Set(demand?.order ?? []).intersection(requestedImages)
+            pendingPriorityImages = priority.isEmpty ? requestedImages : priority
+            let generation = openGeneration
+            let work = DispatchWorkItem { [weak self] in
+                self?.triggerDeferredRefresh(generation: generation)
+            }
+            deferredRefresh = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: work)
+        } else {
+            refresh()
+        }
+    }
+
+    private func triggerDeferredRefresh(generation: UInt64) {
+        guard isOpen, openGeneration == generation else { return }
+        deferredRefresh?.cancel()
+        deferredRefresh = nil
+        pendingPriorityImages.removeAll()
         refresh()
     }
 
     private func close() {
         isOpen = false
+        deferredRefresh?.cancel()
+        deferredRefresh = nil
+        pendingPriorityImages.removeAll()
         imageQueue.cancelAllOperations()
         stopAllStreams()
     }
 
-    /// The seeds are fitted to their cards off the main thread and installed on the main queue,
-    /// in the open they were fitted for; a close and an open in between leaves them out.
+    /// The seeds are fitted to their cards in parallel off the main thread and installed on the
+    /// main queue, in the open they were fitted for; a close and an open in between leaves them out.
     private func seedFromSnapshots(_ seeds: [WindowId: CGImage]) {
         let candidates = seeds.filter { captures[$0.key] == nil }
         guard !candidates.isEmpty else { return }
+        let list = Array(candidates)
         let slots = slotSizes
         let generation = openGeneration
-        queue.async { [weak self] in
-            let seeded = candidates.map { id, image -> (WindowId, CGImage) in
+        DispatchQueue.global(qos: .userInteractive).async { [weak self] in
+            let seeded: [(WindowId, CGImage)]
+            if list.count == 1 {
+                let (id, image) = list[0]
                 let fitted = Self.outputDimensions(nativeWidth: image.width, nativeHeight: image.height)
                 let slot = slots[id] ?? PictureSize(width: fitted.width, height: fitted.height)
-                return (id, Self.downscale(image, toWidth: slot.width, height: slot.height))
+                seeded = [(id, Self.downscale(image, toWidth: slot.width, height: slot.height))]
+            } else {
+                let storage = UnsafeMutablePointer<(WindowId, CGImage)?>.allocate(capacity: list.count)
+                storage.initialize(repeating: nil, count: list.count)
+                defer {
+                    storage.deinitialize(count: list.count)
+                    storage.deallocate()
+                }
+                DispatchQueue.concurrentPerform(iterations: list.count) { index in
+                    autoreleasepool {
+                        let (id, image) = list[index]
+                        let fitted = Self.outputDimensions(nativeWidth: image.width, nativeHeight: image.height)
+                        let slot = slots[id] ?? PictureSize(width: fitted.width, height: fitted.height)
+                        storage[index] = (id, Self.downscale(image, toWidth: slot.width, height: slot.height))
+                    }
+                }
+                var out: [(WindowId, CGImage)] = []
+                out.reserveCapacity(list.count)
+                for index in 0..<list.count {
+                    if let item = storage[index] { out.append(item) }
+                }
+                seeded = out
             }
             DispatchQueue.main.async { [weak self] in
                 self?.seedsLanded(seeded, generation: generation)
@@ -638,8 +705,11 @@ package final class DarwinPictures: PicturePort {
         let open = openedAt
         let generation = openGeneration
         let slots = slotSizes
+        let natives = nativeSizes
+        let priorityIDs = Set(demand?.order ?? [])
         for id in orderedWantedIDs {
             let size = Self.imageRequestSize(slot: slots[id])
+            let native = natives[id]
             if captures[id] == nil {
                 captures[id] = WindowCapture(
                     windowID: id,
@@ -651,9 +721,14 @@ package final class DarwinPictures: PicturePort {
             }
             guard requestedImages.insert(id).inserted else { continue }
             let op = BlockOperation()
+            if priorityIDs.contains(id) {
+                op.queuePriority = .veryHigh
+            }
             op.addExecutionBlock { [weak self, weak op] in
                 guard let op, !op.isCancelled, let self else { return }
-                let image = self.windowImage(for: id, width: size.width, height: size.height)
+                let image = self.windowImage(
+                    for: id, width: size.width, height: size.height, native: native
+                )
                 guard !op.isCancelled else { return }
                 DispatchQueue.main.async {
                     self.firstImageLanded(id, image: image, open: open, generation: generation)
@@ -668,6 +743,11 @@ package final class DarwinPictures: PicturePort {
     ) {
         if isOpen, openGeneration == generation {
             noteFirstImage(id, image)
+            if pendingPriorityImages.remove(id) != nil, pendingPriorityImages.isEmpty, deferredRefresh != nil {
+                DispatchQueue.main.async { [weak self] in
+                    self?.triggerDeferredRefresh(generation: generation)
+                }
+            }
         }
         let after = open.map { Trace.ms($0) } ?? "-"
         Trace.log(
@@ -773,21 +853,34 @@ package final class DarwinPictures: PicturePort {
     package var imageTaker: ((WindowId, Int, Int) -> CGImage?)?
     #endif
 
-    private func windowImage(for id: WindowId, width: Int, height: Int) -> CGImage? {
+    private func windowImage(
+        for id: WindowId, width: Int, height: Int, native: PictureSize? = nil
+    ) -> CGImage? {
         #if DEBUG
         if let imageTaker { return imageTaker(id, width, height) }
         #endif
         guard let windowImageFunction = Self.windowImageFunction else { return nil }
-        guard
-            let raw = windowImageFunction(
-                .null,
-                CGWindowListOption.optionIncludingWindow.rawValue,
-                CGWindowID(truncatingIfNeeded: id),
-                CGWindowImageOption.boundsIgnoreFraming.rawValue
-                    | CGWindowImageOption.bestResolution.rawValue
-            )
-        else { return nil }
-        return Self.downscale(raw.takeRetainedValue(), toWidth: width, height: height)
+        let resolutionOption: CGWindowImageOption
+        if let native, native.width > 0, native.height > 0,
+            width <= native.width, height <= native.height
+        {
+            // When the card's pixel box fits within 1x nominal points, capturing at nominal
+            // transfers and downscales 4x fewer pixels with no quality loss.
+            resolutionOption = .nominalResolution
+        } else {
+            resolutionOption = .bestResolution
+        }
+        return autoreleasepool {
+            guard
+                let raw = windowImageFunction(
+                    .null,
+                    CGWindowListOption.optionIncludingWindow.rawValue,
+                    CGWindowID(truncatingIfNeeded: id),
+                    CGWindowImageOption.boundsIgnoreFraming.rawValue | resolutionOption.rawValue
+                )
+            else { return nil }
+            return Self.downscale(raw.takeRetainedValue(), toWidth: width, height: height)
+        }
     }
 
     package var liveStreams: Int {
@@ -866,10 +959,62 @@ package final class DarwinPictures: PicturePort {
         }
     }
 
+    private struct PreparedStream {
+        let windowID: WindowId
+        let filter: SCContentFilter
+        let nativeWidth: Int
+        let nativeHeight: Int
+    }
+
+    /// Builds `SCContentFilter` and reads window pixel dimensions in parallel off the main thread
+    /// so `syncStreams` performs zero SkyLight queries on main.
+    private static func prepareStreams(for windows: [SCWindow]) -> [PreparedStream] {
+        guard !windows.isEmpty else { return [] }
+        if windows.count == 1 {
+            let scWindow = windows[0]
+            let filter = SCContentFilter(desktopIndependentWindow: scWindow)
+            let scale = max(CGFloat(filter.pointPixelScale), 1)
+            let nativeWidth = max(Int((filter.contentRect.width * scale).rounded()), 1)
+            let nativeHeight = max(Int((filter.contentRect.height * scale).rounded()), 1)
+            return [PreparedStream(
+                windowID: WindowId(scWindow.windowID),
+                filter: filter,
+                nativeWidth: nativeWidth,
+                nativeHeight: nativeHeight
+            )]
+        }
+        let storage = UnsafeMutablePointer<PreparedStream?>.allocate(capacity: windows.count)
+        storage.initialize(repeating: nil, count: windows.count)
+        defer {
+            storage.deinitialize(count: windows.count)
+            storage.deallocate()
+        }
+        DispatchQueue.concurrentPerform(iterations: windows.count) { index in
+            let scWindow = windows[index]
+            let filter = SCContentFilter(desktopIndependentWindow: scWindow)
+            let scale = max(CGFloat(filter.pointPixelScale), 1)
+            let nativeWidth = max(Int((filter.contentRect.width * scale).rounded()), 1)
+            let nativeHeight = max(Int((filter.contentRect.height * scale).rounded()), 1)
+            storage[index] = PreparedStream(
+                windowID: WindowId(scWindow.windowID),
+                filter: filter,
+                nativeWidth: nativeWidth,
+                nativeHeight: nativeHeight
+            )
+        }
+        var result: [PreparedStream] = []
+        result.reserveCapacity(windows.count)
+        for index in 0..<windows.count {
+            if let item = storage[index] { result.append(item) }
+        }
+        return result
+    }
+
     private func refresh() {
-        // The memoized preflight: this runs on every demand change, and the preflight is a
-        // privacy-daemon round trip of 5.7 ms. (Dec 18)
-        guard isOpen, Self.authorizedRecently, let demand else { return }
+        // Never block the main thread on the 5.7 ms TCC preflight: a cached denial returns
+        // immediately, and an uncached/expired check runs inside the background enumeration task.
+        guard isOpen, let demand else { return }
+        if let allowed = Self.cachedAuthorization, !allowed { return }
         if enumerationInFlight {
             enumerationPending = true
             return
@@ -882,7 +1027,13 @@ package final class DarwinPictures: PicturePort {
         let wanted = self.wanted
         let generation = openGeneration
         let interval = Self.interval(milliseconds: demand.frameIntervalMs)
-        Task(priority: .userInitiated) { [weak self] in
+        Task(priority: .utility) { [weak self] in
+            guard Self.authorizedRecently else {
+                DispatchQueue.main.async { [weak self] in
+                    self?.cancelEnumerationUnauthorized()
+                }
+                return
+            }
             do {
                 let content = try await SCShareableContent.excludingDesktopWindows(
                     false,
@@ -891,8 +1042,9 @@ package final class DarwinPictures: PicturePort {
                 let windows = content.windows.filter { window in
                     wanted.contains(WindowId(window.windowID))
                 }
+                let prepared = Self.prepareStreams(for: windows)
                 DispatchQueue.main.async { [weak self] in
-                    self?.finishEnumeration(with: windows, interval: interval, generation: generation)
+                    self?.finishEnumeration(with: prepared, interval: interval, generation: generation)
                 }
             } catch {
                 FileHandle.standardError.write(
@@ -905,10 +1057,20 @@ package final class DarwinPictures: PicturePort {
         }
     }
 
+    private func cancelEnumerationUnauthorized() {
+        enumerationInFlight = false
+        enumeratedWanted.removeAll()
+        enumeratedSlots.removeAll()
+        enumeratedNatives.removeAll()
+        let pending = enumerationPending
+        enumerationPending = false
+        if pending { refresh() }
+    }
+
     /// The answer of an enumeration started in `generation`. A close and an open in between
     /// leave the windows the earlier open asked for: they start nothing, and the open's own
     /// refresh, held back while this one was in flight, runs from the deferred tail.
-    private func finishEnumeration(with windows: [SCWindow], interval: CMTime, generation: UInt64) {
+    private func finishEnumeration(with windows: [PreparedStream], interval: CMTime, generation: UInt64) {
         enumerationInFlight = false
         let pending = enumerationPending
         enumerationPending = false
@@ -920,7 +1082,7 @@ package final class DarwinPictures: PicturePort {
             return
         }
         guard generation == openGeneration else { return }
-        enumerationSatisfied = wanted.isSubset(of: windows.map { WindowId($0.windowID) })
+        enumerationSatisfied = wanted.isSubset(of: windows.map(\.windowID))
         if enumerationSatisfied {
             enumerationRetryDelay = 0
         } else {
@@ -1001,23 +1163,22 @@ package final class DarwinPictures: PicturePort {
         }
     }
 
-    private func syncStreams(with windows: [SCWindow], interval: CMTime) {
+    private func syncStreams(with windows: [PreparedStream], interval: CMTime) {
         guard isOpen else {
             stopAllStreams()
             return
         }
         let available = Dictionary(
-            windows.map { (WindowId($0.windowID), $0) },
+            windows.map { ($0.windowID, $0) },
             uniquingKeysWith: { first, _ in first }
         )
         let slots = slotSizes
 
         for id in orderedWantedIDs {
-            guard let scWindow = available[id] else { continue }
-            let filter = SCContentFilter(desktopIndependentWindow: scWindow)
-            let scale = max(CGFloat(filter.pointPixelScale), 1)
-            let nativeWidth = max(Int((filter.contentRect.width * scale).rounded()), 1)
-            let nativeHeight = max(Int((filter.contentRect.height * scale).rounded()), 1)
+            guard let prepared = available[id] else { continue }
+            let filter = prepared.filter
+            let nativeWidth = prepared.nativeWidth
+            let nativeHeight = prepared.nativeHeight
             let target = Self.outputDimensions(
                 nativeWidth: nativeWidth,
                 nativeHeight: nativeHeight,

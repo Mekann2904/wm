@@ -148,10 +148,13 @@ extension Engine {
         }
 
         let spaceSession = platform.nativeSpaceSession
+        let hasInactive = spaceSession != nil && !spaceContexts.isEmpty
         var monitors: [StatePersistence.MonitorSnapshot] = []
         monitors.reserveCapacity(store.monitors.count)
         var savedMembers = Set<WindowId>()
-        savedMembers.reserveCapacity(catalog.records.count)
+        if hasInactive { savedMembers.reserveCapacity(catalog.records.count) }
+        let wantedFocus = focusedWindowID
+        var focusSaved = false
         for monitor in store.monitors {
             if suspendedDisplays.contains(monitor.id), let space = spaceOfDisplay[monitor.id],
                 spaceContexts[SpaceContextKey(monitor: monitor.id, space: space, uuid: monitor.uuid)] != nil { continue }
@@ -171,14 +174,27 @@ extension Engine {
                     for (id, frame) in workspace.floating {
                         if let item = floatingPlacement(id: id, frame: frame) {
                             placed.append(item)
-                            savedMembers.insert(id)
+                            if hasInactive { savedMembers.insert(id) }
+                            if id == wantedFocus { focusSaved = true }
                         }
                     }
                     if placed.count > 1 { placed.sort { $0.id < $1.id } }
                     floating = placed
                 }
-                for column in workspace.state.columns {
-                    for id in column { savedMembers.insert(id) }
+                if hasInactive {
+                    for column in workspace.state.columns {
+                        for id in column {
+                            savedMembers.insert(id)
+                            if id == wantedFocus { focusSaved = true }
+                        }
+                    }
+                } else if let wantedFocus, !focusSaved {
+                    outer: for column in workspace.state.columns {
+                        if column.contains(wantedFocus) {
+                            focusSaved = true
+                            break outer
+                        }
+                    }
                 }
                 workspaces.append(
                     workspaceSnapshot(
@@ -198,7 +214,8 @@ extension Engine {
                 for (id, placement) in pinnedPlacements where placement.monitor == monitor.id {
                     if let item = floatingPlacement(id: id, frame: placement.frame) {
                         placed.append(item)
-                        savedMembers.insert(id)
+                        if hasInactive { savedMembers.insert(id) }
+                        if id == wantedFocus { focusSaved = true }
                     }
                 }
                 if placed.count > 1 { placed.sort { $0.id < $1.id } }
@@ -222,15 +239,12 @@ extension Engine {
 
         // What the shown monitors hold; the inactive spaces add to savedMembers below, and the
         // saved focus may only name a shown window. (Dec 18)
-        let savedFocus = focusedWindowID.flatMap { savedMembers.contains($0) ? $0 : nil }
+        let savedFocus = focusSaved ? wantedFocus : nil
         var inactive: [StatePersistence.MonitorSnapshot] = []
-        if spaceSession != nil, !spaceContexts.isEmpty {
-            let ordered = spaceContexts.sorted {
-                ($0.key.display.value, $0.key.space)
-                    < ($1.key.display.value, $1.key.space)
-            }
-            inactive.reserveCapacity(ordered.count)
-            for (key, box) in ordered where key.space > 0 {
+        if hasInactive {
+            inactive.reserveCapacity(sortedSpaceContextKeys.count)
+            for key in sortedSpaceContextKeys where key.space > 0 {
+                guard let box = spaceContexts[key] else { continue }
                 func retained(_ id: WindowId) -> Bool {
                     !savedMembers.contains(id) && (catalog.records[id]?.spaceID.map { $0 == key.space } ?? true)
                 }
@@ -241,6 +255,8 @@ extension Engine {
                 if hasValidActive { keptWorkspaces.reserveCapacity(archivedList.count) }
                 for workspace in archivedList {
                     var state = workspace.state
+                    let focus = state.focused
+                    var focusInTiled = false
                     var allRetained = true
                     outer: for column in state.columns {
                         for id in column {
@@ -248,12 +264,17 @@ extension Engine {
                                 allRetained = false
                                 break outer
                             }
+                            if id == focus { focusInTiled = true }
                         }
                     }
                     if !allRetained {
                         var keptIDs: [WindowId] = []
+                        focusInTiled = false
                         for column in state.columns {
-                            for id in column where retained(id) { keptIDs.append(id) }
+                            for id in column where retained(id) {
+                                keptIDs.append(id)
+                                if id == focus { focusInTiled = true }
+                            }
                         }
                         _ = Model.reconcile(&state, keptIDs, policy: modelPolicy(for: key.display))
                     }
@@ -273,10 +294,9 @@ extension Engine {
                         if placed.count > 1 { placed.sort { $0.id < $1.id } }
                         floating = placed
                     }
-                    if let focus = state.focused {
-                        let inTiled = state.columns.contains { $0.contains(focus) }
-                        let inFloat = !inTiled && floating.contains { $0.id == focus }
-                        if !inTiled && !inFloat {
+                    if let focus, !focusInTiled {
+                        let inFloat = floating.contains { $0.id == focus }
+                        if !inFloat {
                             state.focused = state.columns.first?.first
                         }
                     }

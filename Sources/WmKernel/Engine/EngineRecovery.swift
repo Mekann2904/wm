@@ -48,27 +48,47 @@ extension Engine {
         guard !sessionUnavailable, !suspendedDisplays.contains(monitor.id),
             !hasActiveTransition(on: monitor.id), !work(on: monitor.id).pan.pending else { return }
         let active = store.activeWorkspaceIndex(for: monitor.id)
-        minimizedConfirmed = minimizedConfirmed.filter { catalog.records[$0]?.offScreen == true }
-        minimizedNotices = minimizedNotices.filter { catalog.records[$0.key] != nil }
+        if !minimizedConfirmed.isEmpty {
+            minimizedConfirmed = minimizedConfirmed.filter { catalog.records[$0]?.offScreen == true }
+        }
+        if !minimizedNotices.isEmpty {
+            minimizedNotices = minimizedNotices.filter { catalog.records[$0.key] != nil }
+        }
+        let workspaces = store.workspaces(for: monitor.id)
+        guard workspaces.count > 1 else { return }
+        let now = clock()
+        let minAge = DragGate.minimumAge * 2
+        let monitors = store.monitors
+        let corner = ParkCorner.parkingCorner(for: monitor, monitors: monitors)
         var occlusionSuspects: [(WindowRecord, Int)] = []
-        for (index, workspace) in store.workspaces(for: monitor.id).enumerated() where index != active {
-            for id in workspace.state.columns.flatMap({ $0 }) + Array(workspace.floating.keys) {
-                guard let record = catalog.records[id],
-                    !changes.isDragging(id), !changes.isResizing(id),
-                    clock() - record.createdAt >= DragGate.minimumAge * 2,
-                    !frameOnSuspendedDisplay(record.frame),
-                    !applier.classifyOwnWriteInFlight(id, now: clock()) else { continue }
-                if record.offScreen {
-                    occlusionSuspects.append((record, index))
-                    continue
-                }
-                guard canPublish(record, to: monitor.id) else { continue }
-                let target = parkFrame(for: record, monitor: monitor)
-                guard !parker.matchesParkedTarget(
-                    record.frame, target: target, monitors: store.monitors
-                ) else { continue }
-                applier.invalidate(id)
-                applyFrame(id, target, on: monitor.id)
+
+        @inline(__always)
+        func checkMember(_ id: WindowId, workspaceIndex: Int) {
+            guard let record = catalog.records[id],
+                !changes.isDragging(id), !changes.isResizing(id),
+                now - record.createdAt >= minAge,
+                !frameOnSuspendedDisplay(record.frame),
+                !applier.classifyOwnWriteInFlight(id, now: now) else { return }
+            if record.offScreen {
+                occlusionSuspects.append((record, workspaceIndex))
+                return
+            }
+            guard canPublish(record, to: monitor.id) else { return }
+            let target = parkFrame(for: record, monitor: monitor, corner: corner)
+            guard !parker.matchesParkedTarget(
+                record.frame, target: target, monitors: monitors
+            ) else { return }
+            applier.invalidate(id)
+            applyFrame(id, target, on: monitor.id)
+        }
+
+        for index in 0..<workspaces.count where index != active {
+            let workspace = workspaces[index]
+            for column in workspace.state.columns {
+                for id in column { checkMember(id, workspaceIndex: index) }
+            }
+            if !workspace.floating.isEmpty {
+                for id in workspace.floating.keys { checkMember(id, workspaceIndex: index) }
             }
         }
         guard !occlusionSuspects.isEmpty else { return }

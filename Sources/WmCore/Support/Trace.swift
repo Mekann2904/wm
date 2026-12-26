@@ -106,28 +106,6 @@ public enum Trace {
         return true
     }
 
-    private static func enabled(in destination: Destination) -> Bool {
-        if destination.isFixture {
-            return stateLock.withLock { !rotationBlocked }
-        }
-        let now = CFAbsoluteTimeGetCurrent()
-        stateLock.lock()
-        let needsRefresh = now - lastStatAt > 0.5
-        if !needsRefresh {
-            let active = cachedEnabled && !rotationBlocked
-            stateLock.unlock()
-            return active
-        }
-        lastStatAt = now
-        stateLock.unlock()
-        let exists = envTraceEnabled || access(destination.markerPath, F_OK) == 0
-        reopenIfReplaced(destination)
-        return stateLock.withLock {
-            cachedEnabled = exists
-            return cachedEnabled && !rotationBlocked
-        }
-    }
-
     /// A deleted or replaced trace.log is written again under its new inode, as it
     /// was when every line reopened the file.
     private static func reopenIfReplaced(_ destination: Destination) {
@@ -159,54 +137,132 @@ public enum Trace {
         return true
     }
 
-    private static func formatTimestamp(_ seconds: CFAbsoluteTime) -> String {
+    private static func writeTimestamp(_ seconds: CFAbsoluteTime, into buffer: UnsafeMutablePointer<UInt8>) -> Int {
         let totalMillis = Int64((seconds * 1000.0).rounded())
-        let negative = totalMillis < 0
-        let absMillis = negative ? -totalMillis : totalMillis
-        let whole = absMillis / 1000
-        let frac = absMillis % 1000
-        let fracPrefix: String
-        if frac < 10 {
-            fracPrefix = ".00"
-        } else if frac < 100 {
-            fracPrefix = ".0"
+        var pos = 0
+        let absMillis: UInt64
+        if totalMillis < 0 {
+            buffer[pos] = UInt8(ascii: "-")
+            pos += 1
+            absMillis = UInt64(bitPattern: -totalMillis)
         } else {
-            fracPrefix = "."
+            absMillis = UInt64(bitPattern: totalMillis)
         }
-        return negative ? "-\(whole)\(fracPrefix)\(frac)" : "\(whole)\(fracPrefix)\(frac)"
+        var whole = absMillis / 1000
+        let frac = Int(absMillis % 1000)
+        // Write whole digits in reverse into scratch area, then flip into buffer.
+        let digitStart = pos
+        if whole == 0 {
+            buffer[pos] = UInt8(ascii: "0")
+            pos += 1
+        } else {
+            while whole > 0 {
+                buffer[pos] = UInt8(ascii: "0") &+ UInt8(whole % 10)
+                pos += 1
+                whole /= 10
+            }
+            var lo = digitStart
+            var hi = pos - 1
+            while lo < hi {
+                let tmp = buffer[lo]
+                buffer[lo] = buffer[hi]
+                buffer[hi] = tmp
+                lo += 1
+                hi -= 1
+            }
+        }
+        buffer[pos] = UInt8(ascii: ".")
+        buffer[pos + 1] = UInt8(ascii: "0") &+ UInt8(frac / 100)
+        buffer[pos + 2] = UInt8(ascii: "0") &+ UInt8((frac / 10) % 10)
+        buffer[pos + 3] = UInt8(ascii: "0") &+ UInt8(frac % 10)
+        return pos + 4
+    }
+
+    private static func writeBytesLocked(_ pointer: UnsafeRawPointer, count: Int, to destination: Destination) {
+        if seededPath != destination.logPath {
+            try? FileManager.default.createDirectory(
+                atPath: destination.directory, withIntermediateDirectories: true
+            )
+            seededPath = destination.logPath
+            if logFDPath != destination.logPath { closeLog() }
+        }
+        if logFD < 0, !openLog(destination) { return }
+        if bytesWritten >= destination.byteCap {
+            guard rotate(destination), openLog(destination) else { return }
+            var note = "[wm-trace] trace rotated; previous lines are in trace.log.1\n"
+            note.withUTF8 { bytesWritten += max(0, write(logFD, $0.baseAddress, $0.count)) }
+        }
+        bytesWritten += max(0, write(logFD, pointer, count))
     }
 
     /// The file stays open across lines: opening it per line cost two syscalls a
     /// line, and a pointer event traces one line.
     public static func log(_ message: @autoclosure () -> String) {
-        guard quickEnabled() else { return }
+        let now: CFAbsoluteTime
+        let destination: Destination
+        let needsRefresh: Bool
+        stateLock.lock()
+        if isFixtureOverride {
+            if rotationBlocked {
+                stateLock.unlock()
+                return
+            }
+            destination = _destinationOverride ?? live
+            stateLock.unlock()
+            now = CFAbsoluteTimeGetCurrent()
+            needsRefresh = false
+        } else {
+            now = CFAbsoluteTimeGetCurrent()
+            if now - lastStatAt <= 0.5 {
+                if !cachedEnabled || rotationBlocked {
+                    stateLock.unlock()
+                    return
+                }
+                destination = _destinationOverride ?? live
+                stateLock.unlock()
+                needsRefresh = false
+            } else {
+                lastStatAt = now
+                destination = _destinationOverride ?? live
+                stateLock.unlock()
+                needsRefresh = true
+            }
+        }
         ioLock.lock()
         defer { ioLock.unlock() }
-        let destination = stateLock.withLock { _destinationOverride ?? live }
-        guard enabled(in: destination) else { return }
-        let now = CFAbsoluteTimeGetCurrent()
+        if needsRefresh {
+            let exists = envTraceEnabled || access(destination.markerPath, F_OK) == 0
+            reopenIfReplaced(destination)
+            let active: Bool = stateLock.withLock {
+                cachedEnabled = exists
+                return cachedEnabled && !rotationBlocked
+            }
+            guard active else { return }
+        }
         let text = message()
-        var line = "[wm-trace] "
-        line.reserveCapacity(32 + text.utf8.count)
-        line.append(formatTimestamp(now))
-        line.append(" ")
-        line.append(text)
-        line.append("\n")
-        line.withUTF8 { buffer in
-            if seededPath != destination.logPath {
-                try? FileManager.default.createDirectory(
-                    atPath: destination.directory, withIntermediateDirectories: true
-                )
-                seededPath = destination.logPath
-                if logFDPath != destination.logPath { closeLog() }
+        let textCount = text.utf8.count
+        let prefixCount = 11 // "[wm-trace] "
+        let maxHeader = prefixCount + 32 + 1 // prefix + timestamp + space
+        let totalCapacity = maxHeader + textCount + 1
+        withUnsafeTemporaryAllocation(of: UInt8.self, capacity: totalCapacity) { buffer in
+            guard let base = buffer.baseAddress else { return }
+            // "[wm-trace] "
+            base[0] = 0x5B; base[1] = 0x77; base[2] = 0x6D; base[3] = 0x2D
+            base[4] = 0x74; base[5] = 0x72; base[6] = 0x61; base[7] = 0x63
+            base[8] = 0x65; base[9] = 0x5D; base[10] = 0x20
+            var len = prefixCount + writeTimestamp(now, into: base.advanced(by: prefixCount))
+            base[len] = 0x20
+            len += 1
+            var mutableText = text
+            mutableText.withUTF8 { utf8 in
+                if let src = utf8.baseAddress, utf8.count > 0 {
+                    base.advanced(by: len).initialize(from: src, count: utf8.count)
+                    len += utf8.count
+                }
             }
-            if logFD < 0, !openLog(destination) { return }
-            if bytesWritten >= destination.byteCap {
-                guard rotate(destination), openLog(destination) else { return }
-                var note = "[wm-trace] trace rotated; previous lines are in trace.log.1\n"
-                note.withUTF8 { bytesWritten += max(0, write(logFD, $0.baseAddress, $0.count)) }
-            }
-            bytesWritten += max(0, write(logFD, buffer.baseAddress, buffer.count))
+            base[len] = 0x0A
+            len += 1
+            writeBytesLocked(base, count: len, to: destination)
         }
     }
 

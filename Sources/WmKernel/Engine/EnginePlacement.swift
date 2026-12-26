@@ -107,17 +107,38 @@ extension Engine {
     func placementSnapshot() -> WindowLocations {
         var result: WindowLocations = [:]
         result.reserveCapacity(catalog.records.count)
+        if pinnedPlacements.isEmpty {
+            for monitor in store.monitors {
+                let monitorID = monitor.id
+                let workspaces = store.workspaces(for: monitorID)
+                for index in 0..<workspaces.count {
+                    let workspace = workspaces[index]
+                    if !workspace.floating.isEmpty {
+                        for id in workspace.floating.keys { result[id] = (monitorID, index) }
+                    }
+                    for column in workspace.state.columns {
+                        for id in column { result[id] = (monitorID, index) }
+                    }
+                }
+            }
+            return result
+        }
         for monitor in store.monitors {
             let monitorID = monitor.id
-            for (index, workspace) in store.workspaces(for: monitorID).enumerated() {
-                for id in workspace.floating.keys { result[id] = (monitorID, index) }
+            let workspaces = store.workspaces(for: monitorID)
+            for index in 0..<workspaces.count {
+                let floating = workspaces[index].floating
+                if !floating.isEmpty {
+                    for id in floating.keys { result[id] = (monitorID, index) }
+                }
             }
         }
         for (id, placement) in pinnedPlacements { result[id] = (placement.monitor, -1) }
         for monitor in store.monitors {
             let monitorID = monitor.id
-            for (index, workspace) in store.workspaces(for: monitorID).enumerated() {
-                for column in workspace.state.columns {
+            let workspaces = store.workspaces(for: monitorID)
+            for index in 0..<workspaces.count {
+                for column in workspaces[index].state.columns {
                     for id in column { result[id] = (monitorID, index) }
                 }
             }

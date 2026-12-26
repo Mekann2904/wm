@@ -2,64 +2,92 @@ import Foundation
 import WmCore
 
 public final class WorkspaceStore {
+    private struct MonitorEntry {
+        let id: MonitorId
+        var workspaces: [Workspace]
+        var activeIndex: Int
+        var nextID: Int
+    }
+
     public private(set) var monitors: [MonitorInfo] {
         didSet { updateWorkspaceRouting() }
     }
     /// The monitors' frames, kept with them: the event tap reads them on every pointer move.
     public private(set) var monitorFrames: [Box] = []
-    private var workspacesByMonitor: [MonitorId: [Workspace]] = [:]
-    private var activeByMonitor: [MonitorId: Int] = [:] {
-        didSet { updateWorkspaceRouting() }
-    }
-    private var nextWorkspaceID: [MonitorId: Int] = [:]
+    private var entries: [MonitorEntry] = []
     private var cachedWorkspaceRouting: Int = 0
     private let initialWorkspaceCount = 1
 
     public init(monitors: [MonitorInfo]) {
         self.monitors = monitors
         monitorFrames = monitors.map(\.frame)
+        entries.reserveCapacity(monitors.count)
         for monitor in monitors {
-            workspacesByMonitor[monitor.id] = (1...initialWorkspaceCount).map { Workspace(id: $0) }
-            activeByMonitor[monitor.id] = 0
-            nextWorkspaceID[monitor.id] = initialWorkspaceCount
+            entries.append(
+                MonitorEntry(
+                    id: monitor.id,
+                    workspaces: (1...initialWorkspaceCount).map { Workspace(id: $0) },
+                    activeIndex: 0,
+                    nextID: initialWorkspaceCount
+                )
+            )
         }
         updateWorkspaceRouting()
     }
 
+    @inline(__always)
+    private func entryIndex(for monitor: MonitorId) -> Int? {
+        for index in 0..<entries.count {
+            if entries[index].id == monitor { return index }
+        }
+        return nil
+    }
+
     private func updateWorkspaceRouting() {
         var fold = 0
-        for monitor in monitors {
-            fold = fold &* 1_024 &+ (activeByMonitor[monitor.id] ?? 0) &+ 1
+        for index in 0..<entries.count {
+            fold = fold &* 1_024 &+ entries[index].activeIndex &+ 1
         }
         cachedWorkspaceRouting = fold
     }
 
     public func monitor(with id: MonitorId) -> MonitorInfo? {
-        monitors.first { $0.id == id }
+        for monitor in monitors {
+            if monitor.id == id { return monitor }
+        }
+        return nil
     }
 
     public func monitor(at point: Point, inFrame frames: Bool = false) -> MonitorInfo? {
-        monitors.first { monitor in
+        for monitor in monitors {
             let box = frames ? monitor.frame : monitor.workArea
-            return point.x >= box.x && point.x < box.x + box.width
+            if point.x >= box.x && point.x < box.x + box.width
                 && point.y >= box.y && point.y < box.y + box.height
-        } ?? monitors.first { monitor in
-            monitor.frame.contains(point)
+            {
+                return monitor
+            }
         }
+        for monitor in monitors {
+            if monitor.frame.contains(point) { return monitor }
+        }
+        return nil
     }
 
     public func workspaces(for monitor: MonitorId) -> [Workspace] {
-        workspacesByMonitor[monitor] ?? []
+        guard let i = entryIndex(for: monitor) else { return [] }
+        return entries[i].workspaces
     }
 
     public func activeWorkspaceIndex(for monitor: MonitorId) -> Int {
-        activeByMonitor[monitor] ?? 0
+        guard let i = entryIndex(for: monitor) else { return 0 }
+        return entries[i].activeIndex
     }
 
     package func activeWorkspaceWithIndex(for monitor: MonitorId) -> (workspace: Workspace, index: Int)? {
-        guard let list = workspacesByMonitor[monitor] else { return nil }
-        let index = activeByMonitor[monitor] ?? 0
-        guard list.indices.contains(index) else { return nil }
+        guard let i = entryIndex(for: monitor) else { return nil }
+        let list = entries[i].workspaces
+        let index = entries[i].activeIndex
+        guard index >= 0 && index < list.count else { return nil }
         return (list[index], index)
     }
 
@@ -68,7 +96,11 @@ public final class WorkspaceStore {
     }
 
     public func workspace(id: Int, for monitor: MonitorId) -> Workspace? {
-        workspaces(for: monitor).first { $0.id == id }
+        guard let i = entryIndex(for: monitor) else { return nil }
+        for workspace in entries[i].workspaces {
+            if workspace.id == id { return workspace }
+        }
+        return nil
     }
 
     package struct MonitorContext {
@@ -85,27 +117,38 @@ public final class WorkspaceStore {
     }
 
     package func snapshotContext(for monitor: MonitorId) -> MonitorContext {
-        MonitorContext(
-            workspaces: workspaces(for: monitor),
-            activeIndex: activeWorkspaceIndex(for: monitor),
-            nextID: nextWorkspaceID[monitor] ?? initialWorkspaceCount
+        guard let i = entryIndex(for: monitor) else {
+            return MonitorContext(workspaces: [], activeIndex: 0, nextID: initialWorkspaceCount)
+        }
+        return MonitorContext(
+            workspaces: entries[i].workspaces,
+            activeIndex: entries[i].activeIndex,
+            nextID: entries[i].nextID
         )
     }
 
     package func installContext(_ context: MonitorContext?, for monitor: MonitorId) {
-        guard self.monitor(with: monitor) != nil else { return }
-        workspacesByMonitor[monitor] = context?.workspaces ?? [Workspace(id: 1)]
-        activeByMonitor[monitor] = context?.activeIndex ?? 0
-        nextWorkspaceID[monitor] = context?.nextID ?? initialWorkspaceCount
+        guard let i = entryIndex(for: monitor) else { return }
+        entries[i].workspaces = context?.workspaces ?? [Workspace(id: 1)]
+        entries[i].activeIndex = context?.activeIndex ?? 0
+        entries[i].nextID = context?.nextID ?? initialWorkspaceCount
+        updateWorkspaceRouting()
     }
 
     package func location(of id: WindowId) -> (monitor: MonitorId, index: Int)? {
-        for monitor in monitors {
-            for (index, workspace) in workspaces(for: monitor.id).enumerated() {
-                if workspace.state.columns.contains(where: { $0.contains(id) })
-                    || workspace.floating[id] != nil
-                {
-                    return (monitor.id, index)
+        for m in 0..<entries.count {
+            let monitorID = entries[m].id
+            let list = entries[m].workspaces
+            for index in 0..<list.count {
+                let workspace = list[index]
+                let columns = workspace.state.columns
+                for c in 0..<columns.count {
+                    if columns[c].contains(id) {
+                        return (monitorID, index)
+                    }
+                }
+                if !workspace.floating.isEmpty && workspace.floating[id] != nil {
+                    return (monitorID, index)
                 }
             }
         }
@@ -121,72 +164,99 @@ public final class WorkspaceStore {
     }
 
     package func tiledLocation(of id: WindowId) -> (monitor: MonitorId, index: Int)? {
-        for monitor in monitors.reversed() {
-            let list = workspacesByMonitor[monitor.id] ?? []
-            for index in list.indices.reversed() {
-                for column in list[index].state.columns {
-                    if column.contains(id) {
-                        return (monitor.id, index)
+        var m = entries.count - 1
+        while m >= 0 {
+            let monitorID = entries[m].id
+            let list = entries[m].workspaces
+            var index = list.count - 1
+            while index >= 0 {
+                let columns = list[index].state.columns
+                for c in 0..<columns.count {
+                    if columns[c].contains(id) {
+                        return (monitorID, index)
                     }
                 }
+                index -= 1
             }
+            m -= 1
         }
         return nil
     }
 
     package func floatingLocation(of id: WindowId) -> (monitor: MonitorId, index: Int)? {
-        for monitor in monitors.reversed() {
-            let list = workspacesByMonitor[monitor.id] ?? []
-            for index in list.indices.reversed() {
-                if list[index].floating[id] != nil {
-                    return (monitor.id, index)
+        var m = entries.count - 1
+        while m >= 0 {
+            let monitorID = entries[m].id
+            let list = entries[m].workspaces
+            var index = list.count - 1
+            while index >= 0 {
+                let floating = list[index].floating
+                if !floating.isEmpty && floating[id] != nil {
+                    return (monitorID, index)
                 }
+                index -= 1
             }
+            m -= 1
         }
         return nil
     }
 
     func contains(_ workspace: Workspace, on monitor: MonitorId) -> Bool {
-        workspaces(for: monitor).contains { $0 === workspace }
+        guard let i = entryIndex(for: monitor) else { return false }
+        for item in entries[i].workspaces {
+            if item === workspace { return true }
+        }
+        return false
     }
 
     public func setActiveWorkspace(index: Int, for monitor: MonitorId) {
-        let list = workspacesByMonitor[monitor] ?? []
-        guard list.indices.contains(index) else { return }
-        activeByMonitor[monitor] = index
+        guard let i = entryIndex(for: monitor), entries[i].workspaces.indices.contains(index) else { return }
+        entries[i].activeIndex = index
+        updateWorkspaceRouting()
     }
 
     public func index(ofWorkspace id: Int, for monitor: MonitorId) -> Int? {
-        workspacesByMonitor[monitor]?.firstIndex { $0.id == id }
+        guard let i = entryIndex(for: monitor) else { return nil }
+        let list = entries[i].workspaces
+        for index in 0..<list.count {
+            if list[index].id == id { return index }
+        }
+        return nil
     }
 
     @discardableResult
     public func ensureWorkspace(id: Int, for monitor: MonitorId) -> Workspace? {
-        guard id > 0, var list = workspacesByMonitor[monitor] else { return nil }
+        guard id > 0, let i = entryIndex(for: monitor) else { return nil }
+        var list = entries[i].workspaces
         if let existing = list.first(where: { $0.id == id }) { return existing }
-        let activeID = activeWorkspace(for: monitor)?.id
+        let activeIdx = entries[i].activeIndex
+        let activeID = list.indices.contains(activeIdx) ? list[activeIdx].id : nil
         let workspace = Workspace(id: id)
         list.append(workspace)
         list.sort { $0.id < $1.id }
-        workspacesByMonitor[monitor] = list
-        nextWorkspaceID[monitor] = max(nextWorkspaceID[monitor] ?? 0, id)
-        activeByMonitor[monitor] = activeID.flatMap { active in list.firstIndex { $0.id == active } } ?? 0
+        entries[i].workspaces = list
+        entries[i].nextID = max(entries[i].nextID, id)
+        entries[i].activeIndex = activeID.flatMap { active in list.firstIndex { $0.id == active } } ?? 0
+        updateWorkspaceRouting()
         return workspace
     }
 
     @discardableResult
     public func selectWorkspace(id: Int, for monitor: MonitorId) -> (previous: Int, next: Int)? {
         guard ensureWorkspace(id: id, for: monitor) != nil,
-            let next = index(ofWorkspace: id, for: monitor)
+            let i = entryIndex(for: monitor),
+            let next = entries[i].workspaces.firstIndex(where: { $0.id == id })
         else { return nil }
-        let previous = activeWorkspaceIndex(for: monitor)
-        activeByMonitor[monitor] = next
+        let previous = entries[i].activeIndex
+        entries[i].activeIndex = next
+        updateWorkspaceRouting()
         return (previous, next)
     }
 
     public func adjacentWorkspace(for monitor: MonitorId, direction: Int) -> Int? {
-        let list = workspacesByMonitor[monitor] ?? []
-        let index = activeByMonitor[monitor] ?? 0
+        guard let i = entryIndex(for: monitor) else { return nil }
+        let list = entries[i].workspaces
+        let index = entries[i].activeIndex
         guard list.indices.contains(index) else { return nil }
         let next = index + (direction > 0 ? 1 : -1)
         guard list.indices.contains(next) else { return nil }
@@ -194,7 +264,8 @@ public final class WorkspaceStore {
     }
 
     public func adjacentWorkspaceID(beyond id: Int, direction: Int, for monitor: MonitorId) -> Int? {
-        guard let list = workspacesByMonitor[monitor] else { return nil }
+        guard let i = entryIndex(for: monitor) else { return nil }
+        let list = entries[i].workspaces
         if direction > 0 {
             return list.first { $0.id > id }?.id
         }
@@ -209,7 +280,7 @@ public final class WorkspaceStore {
         activeID: Int,
         for monitor: MonitorId
     ) -> Bool {
-        guard self.monitor(with: monitor) != nil, !entries.isEmpty else { return false }
+        guard let i = entryIndex(for: monitor), !entries.isEmpty else { return false }
         let ids = entries.map(\.id)
         guard ids.allSatisfy({ $0 >= 1 }), Set(ids).count == ids.count, ids.contains(activeID) else {
             return false
@@ -223,29 +294,34 @@ public final class WorkspaceStore {
                 workspace.grid = entry.keptGrid.map { .off(kept: $0) } ?? .on
                 return workspace
             }
-        workspacesByMonitor[monitor] = installed
-        activeByMonitor[monitor] = installed.firstIndex { $0.id == activeID }
-        nextWorkspaceID[monitor] = ids.max() ?? 1
+        self.entries[i].workspaces = installed
+        self.entries[i].activeIndex = installed.firstIndex { $0.id == activeID } ?? 0
+        self.entries[i].nextID = ids.max() ?? 1
+        updateWorkspaceRouting()
         return true
     }
 
     public func resetToDefaults() {
-        for monitor in monitors {
-            workspacesByMonitor[monitor.id] = (1...initialWorkspaceCount).map { Workspace(id: $0) }
-            activeByMonitor[monitor.id] = 0
-            nextWorkspaceID[monitor.id] = initialWorkspaceCount
+        for i in 0..<entries.count {
+            entries[i].workspaces = (1...initialWorkspaceCount).map { Workspace(id: $0) }
+            entries[i].activeIndex = 0
+            entries[i].nextID = initialWorkspaceCount
         }
+        updateWorkspaceRouting()
     }
 
     public func workspaceIDs(for monitor: MonitorId) -> [Int] {
-        (workspacesByMonitor[monitor] ?? []).map { $0.id }
+        guard let i = entryIndex(for: monitor) else { return [] }
+        return entries[i].workspaces.map(\.id)
     }
 
     public func pruneEmptyInactive(for monitor: MonitorId) -> [Int: Int] {
-        guard let old = workspacesByMonitor[monitor], old.count > 1 else {
-            return Dictionary(uniqueKeysWithValues: (workspacesByMonitor[monitor] ?? []).indices.map { ($0, $0) })
+        guard let i = entryIndex(for: monitor) else { return [:] }
+        let old = entries[i].workspaces
+        guard old.count > 1 else {
+            return Dictionary(uniqueKeysWithValues: old.indices.map { ($0, $0) })
         }
-        let active = activeByMonitor[monitor] ?? 0
+        let active = entries[i].activeIndex
         let activeID = old.indices.contains(active) ? old[active].id : old[0].id
         var kept: [Workspace] = []
         var mapping: [Int: Int] = [:]
@@ -256,16 +332,19 @@ public final class WorkspaceStore {
             kept.append(workspace)
         }
         guard kept.count != old.count else { return mapping }
-        workspacesByMonitor[monitor] = kept
-        activeByMonitor[monitor] = mapping[active] ?? 0
+        entries[i].workspaces = kept
+        entries[i].activeIndex = mapping[active] ?? 0
+        updateWorkspaceRouting()
         return mapping
     }
 
     /// Adds workspaces of a context whose windows now belong to this display. A workspace id
     /// already in use is moved to the next free id; the active workspace object stays active.
     func appendWorkspaces(_ incoming: [Workspace], for monitor: MonitorId) {
-        guard var list = workspacesByMonitor[monitor], !incoming.isEmpty else { return }
-        let active = activeWorkspace(for: monitor)
+        guard let i = entryIndex(for: monitor), !incoming.isEmpty else { return }
+        var list = entries[i].workspaces
+        let activeIdx = entries[i].activeIndex
+        let active = list.indices.contains(activeIdx) ? list[activeIdx] : nil
         var seen = Set(list.map(\.id))
         var reserved = seen.union(incoming.map(\.id))
         var replacement = 1
@@ -279,11 +358,12 @@ public final class WorkspaceStore {
             list.append(workspace)
         }
         list.sort { $0.id < $1.id }
-        workspacesByMonitor[monitor] = list
-        activeByMonitor[monitor] = active.flatMap { workspace in
+        entries[i].workspaces = list
+        entries[i].activeIndex = active.flatMap { workspace in
             list.firstIndex { $0 === workspace }
         } ?? 0
-        nextWorkspaceID[monitor] = max(nextWorkspaceID[monitor] ?? 0, list.map(\.id).max() ?? 0)
+        entries[i].nextID = max(entries[i].nextID, list.map(\.id).max() ?? 0)
+        updateWorkspaceRouting()
     }
 
     @discardableResult
@@ -292,7 +372,8 @@ public final class WorkspaceStore {
         originIdentity: String,
         into survivor: MonitorId
     ) -> [Workspace] {
-        guard var list = workspacesByMonitor[survivor] else { return [] }
+        guard let i = entryIndex(for: survivor) else { return [] }
+        var list = entries[i].workspaces
         let originActiveID = context.workspaces.indices.contains(context.activeIndex)
             ? context.workspaces[context.activeIndex].id : nil
         let movable = context.workspaces.filter { !$0.state.columns.isEmpty || !$0.floating.isEmpty }
@@ -313,12 +394,14 @@ public final class WorkspaceStore {
             }
             grafted.append(workspace)
         }
-        let active = activeWorkspace(for: survivor)
+        let activeIdx = entries[i].activeIndex
+        let active = list.indices.contains(activeIdx) ? list[activeIdx] : nil
         list.append(contentsOf: grafted)
         list.sort { $0.id < $1.id }
-        workspacesByMonitor[survivor] = list
-        activeByMonitor[survivor] = active.flatMap { ws in list.firstIndex { $0 === ws } } ?? 0
-        nextWorkspaceID[survivor] = max(nextWorkspaceID[survivor] ?? 0, list.map(\.id).max() ?? 0)
+        entries[i].workspaces = list
+        entries[i].activeIndex = active.flatMap { ws in list.firstIndex { $0 === ws } } ?? 0
+        entries[i].nextID = max(entries[i].nextID, list.map(\.id).max() ?? 0)
+        updateWorkspaceRouting()
         return grafted
     }
 
@@ -336,13 +419,15 @@ public final class WorkspaceStore {
         var holderFrame: Box?
         var holders: [MonitorId] = []
         var usedIDs = Set<Int>()
-        for monitor in monitors {
-            let list = workspaces(for: monitor.id)
+        for i in 0..<entries.count {
+            let monitor = monitors[i]
+            let list = entries[i].workspaces
             let isGrafted = list.filter { $0.graftedFrom == originIdentity }
             guard !isGrafted.isEmpty else { continue }
             if holderFrame == nil { holderFrame = monitor.frame }
             holders.append(monitor.id)
-            let active = activeWorkspace(for: monitor.id)
+            let activeIdx = entries[i].activeIndex
+            let active = list.indices.contains(activeIdx) ? list[activeIdx] : nil
             if let active, active.graftedFrom == originIdentity { survivorActive = active }
             let remaining = list.filter { $0.graftedFrom != originIdentity }
             for workspace in isGrafted {
@@ -371,16 +456,17 @@ public final class WorkspaceStore {
                 extracted.append(workspace)
             }
             if remaining.isEmpty {
-                workspacesByMonitor[monitor.id] = [Workspace(id: 1)]
-                activeByMonitor[monitor.id] = 0
-                nextWorkspaceID[monitor.id] = 1
+                entries[i].workspaces = [Workspace(id: 1)]
+                entries[i].activeIndex = 0
+                entries[i].nextID = 1
             } else {
-                workspacesByMonitor[monitor.id] = remaining
-                activeByMonitor[monitor.id] = active.flatMap { ws in remaining.firstIndex { $0 === ws } } ?? 0
-                nextWorkspaceID[monitor.id] = max(nextWorkspaceID[monitor.id] ?? 0, remaining.map(\.id).max() ?? 0)
+                entries[i].workspaces = remaining
+                entries[i].activeIndex = active.flatMap { ws in remaining.firstIndex { $0 === ws } } ?? 0
+                entries[i].nextID = max(entries[i].nextID, remaining.map(\.id).max() ?? 0)
             }
         }
         guard !extracted.isEmpty || !holders.isEmpty else { return nil }
+        updateWorkspaceRouting()
         extracted.sort { $0.id < $1.id }
         return GraftExtraction(
             workspaces: extracted, survivorActive: survivorActive, holderFrame: holderFrame, holders: holders
@@ -389,13 +475,28 @@ public final class WorkspaceStore {
 
     package func replaceMonitorsPreservingContexts(_ newMonitors: [MonitorInfo]) {
         guard !newMonitors.isEmpty else { return }
-        let survivors = Set(newMonitors.map(\.id))
-        workspacesByMonitor = workspacesByMonitor.filter { survivors.contains($0.key) }
-        activeByMonitor = activeByMonitor.filter { survivors.contains($0.key) }
-        nextWorkspaceID = nextWorkspaceID.filter { survivors.contains($0.key) }
-        monitors = newMonitors
+        var preserved: [MonitorId: MonitorEntry] = [:]
+        preserved.reserveCapacity(entries.count)
+        for entry in entries { preserved[entry.id] = entry }
+        var nextEntries: [MonitorEntry] = []
+        nextEntries.reserveCapacity(newMonitors.count)
+        for monitor in newMonitors {
+            if let existing = preserved[monitor.id] {
+                nextEntries.append(existing)
+            } else {
+                nextEntries.append(
+                    MonitorEntry(
+                        id: monitor.id,
+                        workspaces: [Workspace(id: 1)],
+                        activeIndex: 0,
+                        nextID: initialWorkspaceCount
+                    )
+                )
+            }
+        }
+        entries = nextEntries
         monitorFrames = newMonitors.map(\.frame)
-        for monitor in newMonitors where workspacesByMonitor[monitor.id] == nil { installContext(nil, for: monitor.id) }
+        monitors = newMonitors
     }
 
 }

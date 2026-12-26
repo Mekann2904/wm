@@ -38,6 +38,8 @@ package final class RegionAsks: RegionExtension {
 
     private static let vacantFocusKey = AnyHashable("vacant")
 
+    package var isRegionVacant: Bool { isVacant }
+
     package var regionMonitor: MonitorId? {
         if isVacant { return nil }
         return ask { $0.regionMonitor }

@@ -263,6 +263,7 @@ package final class WindowObserver: WindowWatch {
                 object: nil,
                 queue: .main
             ) { [weak self] _ in
+                DarwinPlatform.invalidateSessionMemo()
                 self?.emit(event)
             })
         }
@@ -751,9 +752,12 @@ package final class WindowObserver: WindowWatch {
     /// when it comes back.
     private func endDestroyProbe(_ id: WindowId) {
         destroyTimersLock.lock()
-        destroyTimers[id]?.cancel()
-        destroyTimers[id] = nil
-        destroyProbes[id] = nil
+        if !destroyTimers.isEmpty {
+            destroyTimers.removeValue(forKey: id)?.cancel()
+        }
+        if !destroyProbes.isEmpty {
+            destroyProbes[id] = nil
+        }
         destroyTimersLock.unlock()
     }
 
@@ -795,10 +799,10 @@ package final class WindowObserver: WindowWatch {
 
     package func forget(window id: WindowId) {
         WindowElements.shared.forget(window: id)
-        pendingWindowIds.remove(id)
-        observedWindowKinds[id] = nil
-        windowRegistrationFailures[id] = nil
-        windowRegistrationNextAttemptAt[id] = nil
+        if !pendingWindowIds.isEmpty { pendingWindowIds.remove(id) }
+        if !observedWindowKinds.isEmpty { observedWindowKinds[id] = nil }
+        if !windowRegistrationFailures.isEmpty { windowRegistrationFailures[id] = nil }
+        if !windowRegistrationNextAttemptAt.isEmpty { windowRegistrationNextAttemptAt[id] = nil }
         if let pids = observedWindowPids.removeValue(forKey: id) {
             for pid in pids {
                 observedPidWindows[pid]?.remove(id)

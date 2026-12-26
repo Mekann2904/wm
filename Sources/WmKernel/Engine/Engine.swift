@@ -233,6 +233,7 @@ package final class Engine {
     package static let followMouseBlockerTTL: CFAbsoluteTime = 0.1
     var followMouseBails = FollowMouseBails()
     private var lastLayoutBoxOwners: [MonitorId: Set<WindowId>] = [:]
+    var observeAppsScratch: [pid_t: [WindowId]] = [:]
 
     func notePublishedBoxes(_ boxes: [WindowId: Box], for monitor: MonitorInfo) {
         let previous = lastLayoutBoxOwners[monitor.id]
@@ -259,8 +260,12 @@ package final class Engine {
             }
             lastLayoutBoxOwners[monitor.id] = published
         }
-        for (id, box) in boxes {
-            lastLayoutBoxes[id] = box
+        if sameKeys && lastLayoutBoxOwners.count == 1 && lastLayoutBoxes.count == boxes.count {
+            lastLayoutBoxes = boxes
+        } else {
+            for (id, box) in boxes {
+                lastLayoutBoxes[id] = box
+            }
         }
         layoutGeneration &+= 1
         noteDecoration(.changed)
@@ -547,8 +552,8 @@ package final class Engine {
         }
     }
 
-    func isOverlayRetreatActive(for id: WindowId) -> Bool {
-        guard let location = assignment(of: id),
+    func isOverlayRetreatActive(for id: WindowId, locations: WindowLocations? = nil) -> Bool {
+        guard let location = assignment(of: id, in: locations),
             let context = workspaceContext(monitorID: location.monitor, index: location.index)
         else { return false }
         return context.workspace.overlayRetreat
@@ -574,7 +579,7 @@ package final class Engine {
         let rowGapFraction = area.height > 0 ? gap / area.height : 0
         if state.pageGroups.isEmpty {
             var hasFixedSize = false
-            if area.width > 0, area.height > 0 {
+            if catalog.hasFixedSizeWindows, area.width > 0, area.height > 0 {
                 outer: for ids in state.columns {
                     for id in ids {
                         if catalog.records[id]?.isFixedSize == true {
@@ -732,7 +737,7 @@ package final class Engine {
                 usedFastPath = true
             } else {
                 var hasFixedSize = false
-                if area.width > 0, area.height > 0 {
+                if catalog.hasFixedSizeWindows, area.width > 0, area.height > 0 {
                     outer: for ids in columns {
                         for id in ids {
                             if catalog.records[id]?.isFixedSize == true {

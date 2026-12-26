@@ -120,6 +120,51 @@ package enum StatePersistence {
         public var floatingFrames: [WindowId: Box] {
             Dictionary(uniqueKeysWithValues: floating.map { ($0.id, $0.frame) })
         }
+
+        @inline(__always)
+        private static func sameState(_ lhs: WorkspaceState, _ rhs: WorkspaceState) -> Bool {
+            guard lhs.viewport == rhs.viewport,
+                lhs.focused == rhs.focused,
+                lhs.displayedPage == rhs.displayedPage,
+                lhs.nextGroupId == rhs.nextGroupId
+            else { return false }
+            let lc = lhs.columns
+            let rc = rhs.columns
+            guard lc.count == rc.count else { return false }
+            let sameColumnsBuffer = lc.withUnsafeBufferPointer { a in
+                rc.withUnsafeBufferPointer { b in
+                    a.baseAddress == b.baseAddress
+                }
+            }
+            if !sameColumnsBuffer && lc != rc { return false }
+            let lg = lhs.pageGroups
+            let rg = rhs.pageGroups
+            guard lg.count == rg.count else { return false }
+            if !lg.isEmpty {
+                let sameGroupsBuffer = lg.withUnsafeBufferPointer { a in
+                    rg.withUnsafeBufferPointer { b in
+                        a.baseAddress == b.baseAddress
+                    }
+                }
+                if !sameGroupsBuffer && lg != rg { return false }
+            }
+            return true
+        }
+
+        public static func == (lhs: WorkspaceSnapshot, rhs: WorkspaceSnapshot) -> Bool {
+            guard lhs.id == rhs.id,
+                lhs.graftedFrom == rhs.graftedFrom,
+                lhs.graftedOriginID == rhs.graftedOriginID,
+                lhs.wasActiveOnOrigin == rhs.wasActiveOnOrigin,
+                sameState(lhs.state, rhs.state),
+                lhs.floating == rhs.floating
+            else { return false }
+            switch (lhs.keptGrid, rhs.keptGrid) {
+            case (nil, nil): return true
+            case let (l?, r?): return sameState(l, r)
+            default: return false
+            }
+        }
     }
 
     public enum FloatingDisposition: String, Codable, Equatable {

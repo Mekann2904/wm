@@ -62,11 +62,11 @@ package final class WindowChangeInterpreter {
     }
 
     package func isDragging(_ id: WindowId) -> Bool {
-        dragArmed.contains(id)
+        !dragArmed.isEmpty && dragArmed.contains(id)
     }
 
     func isResizing(_ id: WindowId) -> Bool {
-        resizeArmed.contains(id)
+        !resizeArmed.isEmpty && resizeArmed.contains(id)
     }
 
     package static func shouldScheduleReassert(

@@ -65,6 +65,8 @@ package enum WindowScan {
         package var evicted: [WindowId]
     }
 
+    private static let ownPID: pid_t = getpid()
+
     /// What the window server says before any application is asked: frames read back, windows off
     /// screen, and the windows that are new. A surface remembered for an application is left out
     /// until it gives up.
@@ -75,23 +77,60 @@ package enum WindowScan {
         remembered: [WindowId: RememberedSurface],
         observedAt: CFAbsoluteTime
     ) -> Listing {
-        let intake = layoutSurfaceIntake(snapshots, ownPID: getpid())
+        let ownPID = Self.ownPID
+        var layers: [WindowId: Int] = [:]
+        var offScreen: Set<WindowId> = []
+        var ownerPIDs: [WindowId: pid_t] = [:]
+        var listed: Set<WindowId> = []
         var seen: Set<WindowId> = []
         var frameUpdates: [WindowId: Box] = [:]
+        var added: [pid_t: [CGWindowSnapshot]] = [:]
+        layers.reserveCapacity(snapshots.count)
+        ownerPIDs.reserveCapacity(snapshots.count)
+        listed.reserveCapacity(snapshots.count)
+        offScreen.reserveCapacity(snapshots.count / 2)
         seen.reserveCapacity(known.count)
-        for (_, entries) in intake.byPID {
-            knownFrameUpdates(entries, known: known, frameSnapshot: frames, into: &frameUpdates, seen: &seen)
+        let hasKnown = !known.isEmpty
+        let hasRemembered = !remembered.isEmpty
+
+        for snapshot in snapshots {
+            let id = snapshot.id
+            layers[id] = snapshot.layer
+            ownerPIDs[id] = snapshot.pid
+            listed.insert(id)
+            if !snapshot.onScreen {
+                offScreen.insert(id)
+            }
+            guard snapshot.layer == 0,
+                snapshot.pid != ownPID,
+                snapshot.pid > 0
+            else { continue }
+            if hasKnown && known.contains(id) {
+                if let frame = snapshot.bounds, frame != frames[id] {
+                    frameUpdates[id] = frame
+                }
+                seen.insert(id)
+            } else {
+                if hasRemembered, let r = remembered[id], r.pid == snapshot.pid, r.isBlocked(at: observedAt) {
+                    continue
+                }
+                added[snapshot.pid, default: []].append(snapshot)
+            }
         }
-        let listed = Set(intake.ownerPIDs.keys)
-        let delta = surfaceDelta(
-            byPID: intake.byPID, listed: listed, known: known, remembered: remembered, now: observedAt)
+
+        var evicted: [WindowId] = []
+        if hasRemembered {
+            for id in remembered.keys where !listed.contains(id) {
+                evicted.append(id)
+            }
+        }
         var scan = CatalogScan(knownAtScanStart: known, observedAt: observedAt)
         scan.seen = seen
         scan.frameUpdates = frameUpdates
-        scan.offScreen = intake.offScreen
+        scan.offScreen = offScreen
         scan.listed = listed
-        scan.ownerPIDs = intake.ownerPIDs
-        return Listing(scan: scan, added: delta.added, layers: intake.layers, evicted: delta.evicted)
+        scan.ownerPIDs = ownerPIDs
+        return Listing(scan: scan, added: added, layers: layers, evicted: evicted)
     }
 
     package static func surfaceDelta(
@@ -102,13 +141,17 @@ package enum WindowScan {
         now: CFAbsoluteTime
     ) -> SurfaceDelta {
         var delta = SurfaceDelta()
-        for id in remembered.keys where !listed.contains(id) {
-            delta.evicted.append(id)
+        let hasRemembered = !remembered.isEmpty
+        if hasRemembered {
+            for id in remembered.keys where !listed.contains(id) {
+                delta.evicted.append(id)
+            }
         }
+        let hasKnown = !known.isEmpty
         for (pid, entries) in byPID {
             for entry in entries {
-                if known.contains(entry.id) { continue }
-                if let r = remembered[entry.id], r.pid == pid, r.isBlocked(at: now) { continue }
+                if hasKnown && known.contains(entry.id) { continue }
+                if hasRemembered, let r = remembered[entry.id], r.pid == pid, r.isBlocked(at: now) { continue }
                 delta.added[pid, default: []].append(entry)
             }
         }
@@ -132,6 +175,7 @@ package enum WindowScan {
         byPID.reserveCapacity(min(snapshots.count, 32))
         layers.reserveCapacity(snapshots.count)
         ownerPIDs.reserveCapacity(snapshots.count)
+        offScreen.reserveCapacity(snapshots.count / 2)
         for snapshot in snapshots {
             layers[snapshot.id] = snapshot.layer
             ownerPIDs[snapshot.id] = snapshot.pid
@@ -157,6 +201,7 @@ package enum WindowScan {
         into updates: inout [WindowId: Box],
         seen: inout Set<WindowId>
     ) {
+        guard !known.isEmpty else { return }
         for entry in entries where known.contains(entry.id) {
             if let frame = entry.bounds, frame != frameSnapshot[entry.id] {
                 updates[entry.id] = frame

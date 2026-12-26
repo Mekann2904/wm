@@ -24,6 +24,10 @@ public enum WindowList {
     private static let numberTypeID = CFNumberGetTypeID()
     private static let boolTypeID = CFBooleanGetTypeID()
     private static let stringTypeID = CFStringGetTypeID()
+    private static let boundsKeyX: CFString = "X" as CFString
+    private static let boundsKeyY: CFString = "Y" as CFString
+    private static let boundsKeyW: CFString = "Width" as CFString
+    private static let boundsKeyH: CFString = "Height" as CFString
 
     /// The decode of the window server's list; asking the server stays with the kernel.
     /// Reads CoreFoundation dictionaries directly so no NSArray/NSDictionary bridging or
@@ -46,8 +50,28 @@ public enum WindowList {
         let ownerKey = Unmanaged.passUnretained(kCGWindowOwnerName).toOpaque()
         let onScreenKey = Unmanaged.passUnretained(kCGWindowIsOnscreen).toOpaque()
 
-        var lastOwnerPtr: UnsafeRawPointer?
-        var lastOwnerString: String?
+        let keyX = Unmanaged.passUnretained(Self.boundsKeyX).toOpaque()
+        let keyY = Unmanaged.passUnretained(Self.boundsKeyY).toOpaque()
+        let keyW = Unmanaged.passUnretained(Self.boundsKeyW).toOpaque()
+        let keyH = Unmanaged.passUnretained(Self.boundsKeyH).toOpaque()
+
+        var ownerPtr0: UnsafeRawPointer?
+        var ownerStr0: String?
+        var ownerPtr1: UnsafeRawPointer?
+        var ownerStr1: String?
+        var ownerPtr2: UnsafeRawPointer?
+        var ownerStr2: String?
+        var ownerPtr3: UnsafeRawPointer?
+        var ownerStr3: String?
+
+        @inline(__always)
+        func doubleFromDict(_ dict: CFDictionary, _ key: UnsafeRawPointer) -> Double? {
+            guard let ptr = CFDictionaryGetValue(dict, key) else { return nil }
+            let ref = Unmanaged<CFTypeRef>.fromOpaque(ptr).takeUnretainedValue()
+            guard CFGetTypeID(ref) == numberTypeID else { return nil }
+            var value: Double = 0
+            return CFNumberGetValue(unsafeBitCast(ref, to: CFNumber.self), .doubleType, &value) ? value : nil
+        }
 
         for index in 0..<count {
             guard let entryPtr = CFArrayGetValueAtIndex(raw, index) else { continue }
@@ -67,14 +91,21 @@ public enum WindowList {
             if let boundsPtr = CFDictionaryGetValue(dict, boundsKey) {
                 let boundsRef = Unmanaged<CFTypeRef>.fromOpaque(boundsPtr).takeUnretainedValue()
                 if CFGetTypeID(boundsRef) == dictTypeID {
-                    var rect = CGRect.zero
-                    if CGRectMakeWithDictionaryRepresentation(
-                        unsafeBitCast(boundsRef, to: CFDictionary.self), &rect
-                    ) {
-                        bounds = Box(
-                            x: rect.origin.x, y: rect.origin.y,
-                            width: rect.size.width, height: rect.size.height
-                        )
+                    let bDict = unsafeBitCast(boundsRef, to: CFDictionary.self)
+                    if let bx = doubleFromDict(bDict, keyX),
+                        let by = doubleFromDict(bDict, keyY),
+                        let bw = doubleFromDict(bDict, keyW),
+                        let bh = doubleFromDict(bDict, keyH)
+                    {
+                        bounds = Box(x: bx, y: by, width: bw, height: bh)
+                    } else {
+                        var rect = CGRect.zero
+                        if CGRectMakeWithDictionaryRepresentation(bDict, &rect) {
+                            bounds = Box(
+                                x: rect.origin.x, y: rect.origin.y,
+                                width: rect.size.width, height: rect.size.height
+                            )
+                        }
                     }
                 }
             }
@@ -103,14 +134,22 @@ public enum WindowList {
 
             var ownerName: String?
             if let ownerPtr = CFDictionaryGetValue(dict, ownerKey) {
-                if ownerPtr == lastOwnerPtr {
-                    ownerName = lastOwnerString
+                if ownerPtr == ownerPtr0 {
+                    ownerName = ownerStr0
+                } else if ownerPtr == ownerPtr1 {
+                    ownerName = ownerStr1
+                } else if ownerPtr == ownerPtr2 {
+                    ownerName = ownerStr2
+                } else if ownerPtr == ownerPtr3 {
+                    ownerName = ownerStr3
                 } else {
                     let ownerRef = Unmanaged<CFTypeRef>.fromOpaque(ownerPtr).takeUnretainedValue()
                     if CFGetTypeID(ownerRef) == stringTypeID {
                         let bridged = unsafeBitCast(ownerRef, to: CFString.self) as String
-                        lastOwnerPtr = ownerPtr
-                        lastOwnerString = bridged
+                        ownerPtr3 = ownerPtr2; ownerStr3 = ownerStr2
+                        ownerPtr2 = ownerPtr1; ownerStr2 = ownerStr1
+                        ownerPtr1 = ownerPtr0; ownerStr1 = ownerStr0
+                        ownerPtr0 = ownerPtr; ownerStr0 = bridged
                         ownerName = bridged
                     }
                 }

@@ -330,6 +330,18 @@ private func appearanceRules(_ test: inout SelfTest) {
         OverviewAppearance.revealGateWanted(all: [1, 2, 3], activeWorkspace: nil) == [1, 2, 3],
         "overview's reveal waits for every thumbnail when no monitor is presented"
     )
+    test.check(
+        OverviewAppearance.stagedRevealGateWanted(
+            all: [1, 2, 3], activeWorkspace: [1], imageRefused: [3], waitForAll: true
+        ) == [1, 2],
+        "staged reveal gate waits for every non-refused card during the initial sync window"
+    )
+    test.check(
+        OverviewAppearance.stagedRevealGateWanted(
+            all: [1, 2, 3], activeWorkspace: [1], imageRefused: [3], waitForAll: false
+        ) == [1],
+        "staged reveal gate falls back to the active workspace after the sync window elapses"
+    )
 
     test.check(
         BorderDrawing.borderWidth(size: 2, scale: 0.5) == 2,

@@ -109,12 +109,18 @@ package final class InputController: InputExtensionClaiming {
         margin: Double = 8
     ) -> (armed: Bool, trigger: Bool) {
         guard active else { return (true, false) }
-        let inside = monitorFrames.contains { frame in
+        let halfWidth = width / 2
+        var inside = false
+        for frame in monitorFrames {
             let centerX = frame.x + frame.width / 2
-            return point.x >= centerX - width / 2
-                && point.x < centerX + width / 2
+            if point.x >= centerX - halfWidth
+                && point.x < centerX + halfWidth
                 && point.y >= frame.y + frame.height - margin
                 && point.y < frame.y + frame.height
+            {
+                inside = true
+                break
+            }
         }
         if armed && inside { return (false, true) }
         if !inside { return (true, false) }
@@ -317,8 +323,9 @@ package final class InputController: InputExtensionClaiming {
             return true
         case .keyDown:
             let keyCode = UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode))
-            if event.flags.contains(.maskCommand), !event.flags.contains(.maskAlternate),
-                !event.flags.contains(.maskControl) {
+            let flags = event.flags
+            if flags.contains(.maskCommand), !flags.contains(.maskAlternate),
+                !flags.contains(.maskControl) {
                 if keyCode == 48 {
                     engine?.focusArbiter.noteUserInteraction(selection: .systemPicker)
                 } else if keyCode == 50, let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier {
@@ -327,7 +334,8 @@ package final class InputController: InputExtensionClaiming {
                     engine?.focusArbiter.cancelSelection()
                 }
             }
-            if let hold = holds.spec, keyCode == hold.keyCode,
+            let hold = holds.spec
+            if let hold, keyCode == hold.keyCode,
                 event.getIntegerValueField(.eventSourceUserData) == Self.eisuResendTag
             {
                 return true
@@ -336,16 +344,16 @@ package final class InputController: InputExtensionClaiming {
             let eisu = Self.eisuDecision(
                 keyDown: true,
                 eisuHeld: eisuHeld,
-                flags: event.flags,
+                flags: flags,
                 keyCode: keyCode,
-                spec: holds.spec
+                spec: hold
             )
             eisuHeld = eisu.eisuHeld
-            if let hold = holds.spec, keyCode == hold.keyCode, !wasHeld {
+            if let hold, keyCode == hold.keyCode, !wasHeld {
                 eisuPressedAt = CFAbsoluteTimeGetCurrent()
                 eisuChordUsed = false
             }
-            if eisuHeld, keyCode != holds.spec?.keyCode { eisuChordUsed = true }
+            if eisuHeld, keyCode != hold?.keyCode { eisuChordUsed = true }
             if let request = eisu.request {
                 // A held key repeats; a toggle must fire once per press, or the
                 // repeats would toggle it back.
@@ -357,7 +365,7 @@ package final class InputController: InputExtensionClaiming {
             }
             if eisu.consume { return false }
             noteOptionChordActivity()
-            guard let request = keyMap.request(keyCode: keyCode, modifiers: ChordModifiers(flags: event.flags)) else {
+            guard let request = keyMap.request(keyCode: keyCode, modifiers: ChordModifiers(flags: flags)) else {
                 return true
             }
             // A held key repeats; a chord that toggles fires once per press, or the repeats would

@@ -56,8 +56,9 @@ package final class DarwinWindowWriter: WindowWriter {
     }
 
     package func setCallTimeout(_ record: WindowRecord, seconds: Double) {
-        guard let element = WindowElements.shared.cached(windowID: record.windowID, pid: record.pid) else { return }
-        AXKernel.applyMessagingTimeout(element, seconds: Float(seconds))
+        WindowElements.shared.withCached(windowID: record.windowID, pid: record.pid) { element in
+            AXKernel.applyMessagingTimeout(element, seconds: Float(seconds))
+        }
     }
 
     package func probeFrames(_ ids: Set<WindowId>) -> [WindowId: Box] {

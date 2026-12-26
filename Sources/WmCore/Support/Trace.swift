@@ -102,7 +102,16 @@ public enum Trace {
             stateLock.unlock()
             return active
         }
+        let markerPath = (_destinationOverride ?? live).markerPath
         stateLock.unlock()
+        let exists = envTraceEnabled || access(markerPath, F_OK) == 0
+        if !exists {
+            stateLock.lock()
+            cachedEnabled = false
+            lastStatAt = now
+            stateLock.unlock()
+            return false
+        }
         return true
     }
 

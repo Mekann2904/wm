@@ -839,10 +839,17 @@ extension Engine {
 
     func publicationRefusal(_ record: WindowRecord, to monitor: MonitorId? = nil) -> PublicationRefusal? {
         guard belongsToActiveSpace(record) else { return .foreignSpace }
-        if hibernatedWindowIDs.contains(record.windowID), assignment(of: record.windowID) == nil,
-            !region.regionWindow(record.windowID) { return .hibernated }
-        let destination = monitor
-            ?? (region.regionWindow(record.windowID) ? region.regionMonitor : spaceMonitor(for: record)?.id)
+        if !hibernatedWindowIDs.isEmpty, hibernatedWindowIDs.contains(record.windowID),
+            assignment(of: record.windowID) == nil,
+            !(!region.isRegionVacant && region.regionWindow(record.windowID)) { return .hibernated }
+        let destination: MonitorId?
+        if let monitor {
+            destination = monitor
+        } else if !region.isRegionVacant && region.regionWindow(record.windowID) {
+            destination = region.regionMonitor
+        } else {
+            destination = spaceMonitor(for: record)?.id
+        }
         return destination.flatMap { windowRefusal(record, on: $0) }
     }
 
@@ -869,19 +876,24 @@ extension Engine {
     }
 
     func frameOnSuspendedDisplay(_ frame: Box) -> Bool {
-        store.monitors.contains { monitor in
-            suspendedDisplays.contains(monitor.id)
-                && monitor.frame.contains(Point(x: frame.x + frame.width / 2, y: frame.y + frame.height / 2))
+        guard !suspendedDisplays.isEmpty else { return false }
+        let center = Point(x: frame.x + frame.width / 2, y: frame.y + frame.height / 2)
+        for monitor in store.monitors {
+            if suspendedDisplays.contains(monitor.id) && monitor.frame.contains(center) {
+                return true
+            }
         }
+        return false
     }
 
     package func pruneForeignWindows(locations: WindowLocations? = nil) {
         guard activeSpaceID != nil else { return }
         let membership = locations ?? placementSnapshot()
+        let hasSuspended = !suspendedDisplays.isEmpty
         var touched: Set<MonitorId> = []
         for (id, location) in membership {
             guard let record = catalog.records[id],
-                !suspendedDisplays.contains(location.monitor),
+                (!hasSuspended || !suspendedDisplays.contains(location.monitor)),
                 !windowAllowed(record, on: location.monitor)
             else { continue }
             spaceLog("prune id=\(id) owner=\(record.ownerName)")
@@ -889,8 +901,10 @@ extension Engine {
             touched.insert(location.monitor)
             if focusedWindowID == id { focusedWindowID = nil }
         }
-        for monitor in touched {
-            pruneEmptyInactiveWorkspaces(on: monitor)
+        if !touched.isEmpty {
+            for monitor in touched {
+                pruneEmptyInactiveWorkspaces(on: monitor)
+            }
         }
     }
 }

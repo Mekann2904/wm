@@ -128,10 +128,11 @@ extension Engine {
     }
 
     public func snapshotForPersistence() -> StatePersistence.Snapshot {
+        let hasDeferredFloating = !deferred.floatingRestores.isEmpty
         func floatingPlacement(id: WindowId, frame: Box,
                                savedDisposition: StatePersistence.FloatingDisposition? = nil) -> StatePersistence.FloatingPlacement? {
             var disposition: StatePersistence.FloatingDisposition
-            if let saved = savedDisposition ?? deferred.floatingRestores[id] {
+            if let saved = savedDisposition ?? (hasDeferredFloating ? deferred.floatingRestores[id] : nil) {
                 disposition = saved
             } else {
                 guard let record = catalog.records[id] else { return nil }
@@ -245,8 +246,12 @@ extension Engine {
             inactive.reserveCapacity(sortedSpaceContextKeys.count)
             for key in sortedSpaceContextKeys where key.space > 0 {
                 guard let box = spaceContexts[key] else { continue }
+                let space = key.space
                 func retained(_ id: WindowId) -> Bool {
-                    !savedMembers.contains(id) && (catalog.records[id]?.spaceID.map { $0 == key.space } ?? true)
+                    if let record = catalog.records[id], let recSpace = record.spaceID, recSpace != space {
+                        return false
+                    }
+                    return !savedMembers.contains(id)
                 }
                 let archivedList = box.workspaces.workspaces
                 let hasValidActive = archivedList.indices.contains(box.workspaces.activeIndex)
@@ -258,10 +263,23 @@ extension Engine {
                     let focus = state.focused
                     var focusInTiled = false
                     var allRetained = true
-                    outer: for column in state.columns {
-                        for id in column {
-                            if !retained(id) {
+                    var failCol = 0
+                    var failSlot = 0
+                    let columns = state.columns
+                    outer: for ci in 0..<columns.count {
+                        let column = columns[ci]
+                        for si in 0..<column.count {
+                            let id = column[si]
+                            if let record = catalog.records[id], let recSpace = record.spaceID, recSpace != space {
                                 allRetained = false
+                                failCol = ci
+                                failSlot = si
+                                break outer
+                            }
+                            if !savedMembers.insert(id).inserted {
+                                allRetained = false
+                                failCol = ci
+                                failSlot = si
                                 break outer
                             }
                             if id == focus { focusInTiled = true }
@@ -270,10 +288,24 @@ extension Engine {
                     if !allRetained {
                         var keptIDs: [WindowId] = []
                         focusInTiled = false
-                        for column in state.columns {
-                            for id in column where retained(id) {
-                                keptIDs.append(id)
-                                if id == focus { focusInTiled = true }
+                        for ci in 0..<columns.count {
+                            let column = columns[ci]
+                            for si in 0..<column.count {
+                                let id = column[si]
+                                if ci < failCol || (ci == failCol && si < failSlot) {
+                                    keptIDs.append(id)
+                                    if id == focus { focusInTiled = true }
+                                } else if ci == failCol && si == failSlot {
+                                    continue
+                                } else {
+                                    if let record = catalog.records[id], let recSpace = record.spaceID, recSpace != space {
+                                        continue
+                                    }
+                                    if savedMembers.insert(id).inserted {
+                                        keptIDs.append(id)
+                                        if id == focus { focusInTiled = true }
+                                    }
+                                }
                             }
                         }
                         _ = Model.reconcile(&state, keptIDs, policy: modelPolicy(for: key.display))
@@ -289,6 +321,7 @@ extension Engine {
                                 id: id, frame: frame, savedDisposition: box.floatingDispositions[id]
                             ) {
                                 placed.append(item)
+                                savedMembers.insert(id)
                             }
                         }
                         if placed.count > 1 { placed.sort { $0.id < $1.id } }
@@ -300,10 +333,6 @@ extension Engine {
                             state.focused = state.columns.first?.first
                         }
                     }
-                    for column in state.columns {
-                        for id in column { savedMembers.insert(id) }
-                    }
-                    for item in floating { savedMembers.insert(item.id) }
                     if hasValidActive,
                         workspace.id == dormantActiveID
                             || !state.columns.isEmpty

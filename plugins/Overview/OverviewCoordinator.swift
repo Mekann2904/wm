@@ -17,6 +17,8 @@ final class OverviewCoordinator: OverviewPresenting {
     private var transitionFrom: Double = 0
     private var transitionTo: Double = 0
     private var presentationTimeout: DispatchWorkItem?
+    private var allCardsTimeout: DispatchWorkItem?
+    private var waitForAllCards = false
     /// The switch an open overlay asked for and waits on, with the end of its wait.
     private(set) var coverWait: (monitor: MonitorId, deadline: CFAbsoluteTime)?
     var coverWaitLimit: CFTimeInterval = 0.5
@@ -171,6 +173,9 @@ final class OverviewCoordinator: OverviewPresenting {
         isOpen = false
         openMonitorID = nil
         coverWait = nil
+        allCardsTimeout?.cancel()
+        allCardsTimeout = nil
+        waitForAllCards = false
         presentationTimeout?.cancel()
         presentationTimeout = nil
         selection = nil
@@ -384,9 +389,23 @@ final class OverviewCoordinator: OverviewPresenting {
         )
     }
 
+    private static let allCardsSyncTimeout: TimeInterval = 0.16
     private static let contentPresentationTimeout: TimeInterval = 0.75
 
     private func schedulePresentationTimeout() {
+        allCardsTimeout?.cancel()
+        waitForAllCards = true
+        let soft = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.waitForAllCards = false
+            self.allCardsTimeout = nil
+            self.revealWhenContentReady(timedOut: false)
+        }
+        allCardsTimeout = soft
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + Self.allCardsSyncTimeout,
+            execute: soft
+        )
         presentationTimeout?.cancel()
         let work = DispatchWorkItem { [weak self] in
             self?.revealWhenContentReady(timedOut: true)
@@ -405,16 +424,26 @@ final class OverviewCoordinator: OverviewPresenting {
         // the window as it was, and the overlay comes up over the window as it is.
         let fresh = source.captureFresh()
         let refused = source.captureRefused.intersection(wanted)
-        let gate = OverviewAppearance.revealGateWanted(
+        let activeWorkspace = presentedActiveWorkspace()
+        let activeGate = OverviewAppearance.revealGateWanted(
             all: wanted,
-            activeWorkspace: presentedActiveWorkspace(),
+            activeWorkspace: activeWorkspace,
             imageRefused: refused
+        )
+        let gate = OverviewAppearance.stagedRevealGateWanted(
+            all: wanted,
+            activeWorkspace: activeWorkspace,
+            imageRefused: refused,
+            waitForAll: waitForAllCards && !timedOut
         )
         guard OverviewAppearance.contentReadyToPresent(
             wanted: gate, ready: fresh, timedOut: timedOut
         ) else { return }
         let ready = source.captureReady()
 
+        allCardsTimeout?.cancel()
+        allCardsTimeout = nil
+        waitForAllCards = false
         presentationTimeout?.cancel()
         presentationTimeout = nil
         let presentedPanels: [OverlayPanel]
@@ -439,8 +468,8 @@ final class OverviewCoordinator: OverviewPresenting {
             monitor: openMonitorID ?? 0,
             afterMs: openedAt.map { (CFAbsoluteTimeGetCurrent() - $0) * 1000.0 } ?? 0,
             timedOut: timedOut,
-            activeReady: gate.intersection(fresh).count,
-            activeTotal: gate.count,
+            activeReady: activeGate.intersection(fresh).count,
+            activeTotal: activeGate.count,
             ready: ready.count,
             wanted: wanted.count
         )

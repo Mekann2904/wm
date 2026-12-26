@@ -369,18 +369,22 @@ package final class DarwinPictures: PicturePort {
     private var captures: [WindowId: WindowCapture] = [:]
     private var outputs: [WindowId: StreamOutputBox] = [:]
     private let queue = DispatchQueue(label: "wm.capture", qos: .userInteractive)
-    /// The first images go four at a time: each holds a full-resolution picture of its window
-    /// until the downscale, and every card's at once was the peak of an open. (Dec 18)
+    /// The first images go eight at a time: `.nominalResolution` cuts each raw capture 4x
+    /// compared to Retina, so eight workers finish a 15–25 window open in 2–3 batches while
+    /// keeping transient peak memory bounded.
+    package static let firstImageConcurrency = 8
+
     private let imageQueue: OperationQueue = {
         let queue = OperationQueue()
         queue.name = "wm.windowImage"
         queue.qualityOfService = .userInteractive
-        queue.maxConcurrentOperationCount = 4
+        queue.maxConcurrentOperationCount = firstImageConcurrency
         return queue
     }()
     private var requestedImages: Set<WindowId> = []
-    private var pendingPriorityImages: Set<WindowId> = []
-    private var deferredRefresh: DispatchWorkItem?
+    private var pendingFirstImages: Set<WindowId> = []
+    private var deferredStreamSync: DispatchWorkItem?
+    private var pendingStreamSync: (windows: [PreparedStream], interval: CMTime, generation: UInt64)?
     /// The cards of this open whose first image was refused and that no seed or stream frame has
     /// filled since. The kernel hears each once; the capture image trace names it.
     private var refusedImages: Set<WindowId> = []
@@ -592,40 +596,47 @@ package final class DarwinPictures: PicturePort {
         openedAt = CFAbsoluteTimeGetCurrent()
         requestedImages.removeAll()
         refusedImages.removeAll()
-        pendingPriorityImages.removeAll()
-        deferredRefresh?.cancel()
-        deferredRefresh = nil
+        pendingFirstImages.removeAll()
+        pendingStreamSync = nil
+        deferredStreamSync?.cancel()
+        deferredStreamSync = nil
         seedFromSnapshots(seeds)
         requestFirstImages()
         enumerationSatisfied = false
         enumerationRetryDelay = 0
         if Self.windowImageFunction != nil, !requestedImages.isEmpty {
-            let priority = Set(demand?.order ?? []).intersection(requestedImages)
-            pendingPriorityImages = priority.isEmpty ? requestedImages : priority
+            // Let every card's CGWindowListCreateImage finish before SCStream.startCapture()
+            // hits WindowServer (starting streams early stalls remaining snapshots by ~300 ms).
+            // SCShareableContent metadata enumeration still runs in parallel via refresh() below
+            // and stashes its prepared filters until the first images land or the cap elapses.
+            pendingFirstImages = requestedImages
             let generation = openGeneration
             let work = DispatchWorkItem { [weak self] in
-                self?.triggerDeferredRefresh(generation: generation)
+                self?.triggerDeferredStreamSync(generation: generation)
             }
-            deferredRefresh = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: work)
-        } else {
-            refresh()
+            deferredStreamSync = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
         }
+        refresh()
     }
 
-    private func triggerDeferredRefresh(generation: UInt64) {
+    private func triggerDeferredStreamSync(generation: UInt64) {
         guard isOpen, openGeneration == generation else { return }
-        deferredRefresh?.cancel()
-        deferredRefresh = nil
-        pendingPriorityImages.removeAll()
-        refresh()
+        deferredStreamSync?.cancel()
+        deferredStreamSync = nil
+        pendingFirstImages.removeAll()
+        if let stashed = pendingStreamSync, stashed.generation == generation {
+            pendingStreamSync = nil
+            syncStreams(with: stashed.windows, interval: stashed.interval)
+        }
     }
 
     private func close() {
         isOpen = false
-        deferredRefresh?.cancel()
-        deferredRefresh = nil
-        pendingPriorityImages.removeAll()
+        deferredStreamSync?.cancel()
+        deferredStreamSync = nil
+        pendingFirstImages.removeAll()
+        pendingStreamSync = nil
         imageQueue.cancelAllOperations()
         stopAllStreams()
     }
@@ -743,9 +754,11 @@ package final class DarwinPictures: PicturePort {
     ) {
         if isOpen, openGeneration == generation {
             noteFirstImage(id, image)
-            if pendingPriorityImages.remove(id) != nil, pendingPriorityImages.isEmpty, deferredRefresh != nil {
+            if pendingFirstImages.remove(id) != nil, pendingFirstImages.isEmpty, deferredStreamSync != nil {
+                // Schedule stream startup on the next turn so the overview reveal + CATransaction.flush
+                // triggered by noteFirstImage lands on screen before SCStream creation runs on main.
                 DispatchQueue.main.async { [weak self] in
-                    self?.triggerDeferredRefresh(generation: generation)
+                    self?.triggerDeferredStreamSync(generation: generation)
                 }
             }
         }
@@ -821,7 +834,8 @@ package final class DarwinPictures: PicturePort {
                 bitmapInfo: thumbnailLayout.rawValue
             )
         else { return image }
-        bitmap.interpolationQuality = .high
+        bitmap.setBlendMode(.copy)
+        bitmap.interpolationQuality = .medium
         bitmap.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
         return bitmap.makeImage() ?? image
     }
@@ -1087,6 +1101,10 @@ package final class DarwinPictures: PicturePort {
             enumerationRetryDelay = 0
         } else {
             deferEnumeration()
+        }
+        if !pendingFirstImages.isEmpty, deferredStreamSync != nil {
+            pendingStreamSync = (windows: windows, interval: interval, generation: generation)
+            return
         }
         syncStreams(with: windows, interval: interval)
     }

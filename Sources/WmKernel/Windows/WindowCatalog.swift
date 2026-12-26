@@ -6,6 +6,8 @@ import WmCore
 /// however fast two follow each other: a scan is an observation, not a clock tick.
 public final class WindowCatalog {
     public private(set) var records: [WindowId: WindowRecord] = [:]
+    private var fixedSizeCount = 0
+    var hasFixedSizeWindows: Bool { fixedSizeCount > 0 }
     private let recordsLock = UnfairLock()
 
     func record(for id: WindowId) -> WindowRecord? {
@@ -87,7 +89,9 @@ public final class WindowCatalog {
     }
 
     private func snapshot() -> Ledger {
-        Ledger(known: Set(records.keys), frames: records.mapValues(\.frame), floating: floatingWindowIDs)
+        var known = Set<WindowId>(minimumCapacity: records.count)
+        for id in records.keys { known.insert(id) }
+        return Ledger(known: known, frames: records.mapValues(\.frame), floating: floatingWindowIDs)
     }
 
     /// Written on the main thread, read on the scan queue as a queued scan is about to run.
@@ -141,6 +145,7 @@ public final class WindowCatalog {
             for record in scan.discovered
             where scan.seen.contains(record.windowID) && records[record.windowID] == nil {
                 records[record.windowID] = record
+                if record.isFixedSize { fixedSizeCount += 1 }
             }
             recordsLock.unlock()
         }
@@ -151,9 +156,10 @@ public final class WindowCatalog {
             record.frame = frame
             record.frameObservedAt = scan.observedAt
         }
-        if !scan.offScreen.isEmpty || !scan.seen.isEmpty {
+        let hasOffScreen = !scan.offScreen.isEmpty
+        if hasOffScreen || !scan.seen.isEmpty {
             for (id, record) in records {
-                if scan.offScreen.contains(id) {
+                if hasOffScreen && scan.offScreen.contains(id) {
                     if !record.offScreen {
                         record.offScreen = true
                         minimizedAny = true
@@ -197,7 +203,11 @@ public final class WindowCatalog {
         }
         if !toRemove.isEmpty {
             recordsLock.lock()
-            for id in toRemove { records[id] = nil }
+            for id in toRemove {
+                if let removed = records.removeValue(forKey: id), removed.isFixedSize {
+                    fixedSizeCount -= 1
+                }
+            }
             recordsLock.unlock()
             removedIDs.formUnion(toRemove)
         }
@@ -208,11 +218,14 @@ public final class WindowCatalog {
         defer { recordsLock.unlock() }
         guard records[record.windowID] == nil else { return }
         records[record.windowID] = record
+        if record.isFixedSize { fixedSizeCount += 1 }
     }
 
     public func forget(_ id: WindowId) {
         recordsLock.lock()
-        records[id] = nil
+        if let removed = records.removeValue(forKey: id), removed.isFixedSize {
+            fixedSizeCount -= 1
+        }
         recordsLock.unlock()
     }
 

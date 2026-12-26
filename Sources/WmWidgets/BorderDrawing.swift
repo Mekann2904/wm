@@ -215,10 +215,8 @@ public enum BorderDrawing {
                 context.clip(to: strips.2)
                 context.drawLinearGradient(gradient, start: band.start, end: band.end, options: [])
                 context.restoreGState()
-                context.saveGState()
                 context.clip(to: strips.3)
                 context.drawLinearGradient(gradient, start: band.start, end: band.end, options: [])
-                context.restoreGState()
             } else {
                 context.drawLinearGradient(gradient, start: band.start, end: band.end, options: [])
             }

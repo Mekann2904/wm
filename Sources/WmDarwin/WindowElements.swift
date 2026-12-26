@@ -13,6 +13,7 @@ package final class WindowElements {
 
     private let lock = UnfairLock()
     private var elements: [Key: AXUIElement] = [:]
+    private var lastHit: (key: Key, element: AXUIElement)?
     private var pidsByWindow: [WindowId: [pid_t]] = [:]
     private var windowsByPid: [pid_t: Set<WindowId>] = [:]
     private let load: (WindowId, pid_t) -> AXUIElement?
@@ -42,14 +43,39 @@ package final class WindowElements {
             }
             windowsByPid[pid, default: []].insert(windowID)
         }
+        lastHit = (key, element)
         lock.unlock()
     }
 
     /// The held element alone: the frame path reads this and never walks for one.
     package func cached(windowID: WindowId, pid: pid_t) -> AXUIElement? {
+        let key = Key(windowID: windowID, pid: pid)
         lock.lock()
-        defer { lock.unlock() }
-        return elements[Key(windowID: windowID, pid: pid)]
+        if let hit = lastHit, hit.key == key {
+            let element = hit.element
+            lock.unlock()
+            return element
+        }
+        let element = elements[key]
+        if let element { lastHit = (key, element) }
+        lock.unlock()
+        return element
+    }
+
+    /// Runs a local, non-blocking operation on the held element under the lock without retaining it.
+    func withCached(windowID: WindowId, pid: pid_t, _ body: (AXUIElement) -> Void) {
+        let key = Key(windowID: windowID, pid: pid)
+        lock.lock()
+        if let hit = lastHit, hit.key == key {
+            body(hit.element)
+            lock.unlock()
+            return
+        }
+        if let element = elements[key] {
+            lastHit = (key, element)
+            body(element)
+        }
+        lock.unlock()
     }
 
     /// The held element, or one fresh walk for this key, held for the reads that can wait.
@@ -63,6 +89,7 @@ package final class WindowElements {
     /// Drops the window's element from every application.
     package func forget(window id: WindowId) {
         lock.lock()
+        if lastHit?.key.windowID == id { lastHit = nil }
         if let pids = pidsByWindow.removeValue(forKey: id) {
             for pid in pids {
                 elements[Key(windowID: id, pid: pid)] = nil
@@ -80,6 +107,7 @@ package final class WindowElements {
     /// Drops every window element of the application `pid`.
     package func forget(pid: pid_t) {
         lock.lock()
+        if lastHit?.key.pid == pid { lastHit = nil }
         if let ids = windowsByPid.removeValue(forKey: pid) {
             for id in ids {
                 elements[Key(windowID: id, pid: pid)] = nil

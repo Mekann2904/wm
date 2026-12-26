@@ -92,14 +92,14 @@ package final class FrameApplier {
             self.clock = clock
         }
 
-        func enqueue(_ item: Item) {
+        func enqueue(_ item: Item, isFresh: Bool = false) {
             let id = item.record.windowID
             stateLock.lock()
             guard !stopped else {
                 stateLock.unlock()
                 return
             }
-            guard item.isLive else { stateLock.unlock(); return }
+            guard isFresh ? item.operation?.isLive != false : item.isLive else { stateLock.unlock(); return }
             var item = item
             if let waiting = desired[id], waiting.frame == item.frame {
                 // The settle of a glide repeats a landing's frame before the lane
@@ -110,18 +110,59 @@ package final class FrameApplier {
             // block would otherwise write the old frame over the park, since the drain of the
             // landing runs first when one is scheduled.
             landings[id, default: 0] += 1
-            streaming[id] = nil
+            if !streaming.isEmpty { streaming[id] = nil }
             if latest[id]?.frame != item.frame {
                 retryCounts[id] = 0
-                verifyAttempts[id] = nil
-                verifyAt[id] = nil
+                if !verifyAttempts.isEmpty { verifyAttempts[id] = nil }
+                if !verifyAt.isEmpty { verifyAt[id] = nil }
             }
             latest[id] = item
             desired[id] = item
-            if pendingRetries.removeValue(forKey: id) != nil {
+            if !pendingRetries.isEmpty, pendingRetries.removeValue(forKey: id) != nil {
                 scheduleRetryWakeLocked()
             }
             let shouldSchedule = !drainScheduled
+            if shouldSchedule { drainScheduled = true }
+            stateLock.unlock()
+
+            if shouldSchedule {
+                lane.async { [weak self] in self?.drain() }
+            }
+        }
+
+        func enqueueBatch(_ items: [Item]) {
+            stateLock.lock()
+            guard !stopped else {
+                stateLock.unlock()
+                return
+            }
+            var enqueuedAny = false
+            var removedRetry = false
+            for rawItem in items {
+                guard rawItem.operation?.isLive != false else { continue }
+                let id = rawItem.record.windowID
+                var item = rawItem
+                if let waiting = desired[id], waiting.frame == item.frame {
+                    item = item.strengthened(by: waiting)
+                }
+                landings[id, default: 0] += 1
+                if !streaming.isEmpty { streaming[id] = nil }
+                if latest[id]?.frame != item.frame {
+                    retryCounts[id] = 0
+                    if !verifyAttempts.isEmpty { verifyAttempts[id] = nil }
+                    if !verifyAt.isEmpty { verifyAt[id] = nil }
+                }
+                latest[id] = item
+                desired[id] = item
+                if !pendingRetries.isEmpty, pendingRetries.removeValue(forKey: id) != nil {
+                    removedRetry = true
+                }
+                enqueuedAny = true
+            }
+            if removedRetry {
+                scheduleRetryWakeLocked()
+            }
+            let shouldSchedule = enqueuedAny && !drainScheduled
             if shouldSchedule { drainScheduled = true }
             stateLock.unlock()
 
@@ -820,7 +861,7 @@ package final class FrameApplier {
 
         cacheLock.lock()
         windowPids[record.windowID] = record.pid
-        if let constraint = constraints[record.windowID] {
+        if !constraints.isEmpty, let constraint = constraints[record.windowID] {
             if FrameApplier.verificationMatch(constraint.target, frame) {
                 cacheLock.unlock()
                 return
@@ -841,8 +882,137 @@ package final class FrameApplier {
         cacheLock.unlock()
         registerEcho(record.windowID)
         writer.enqueue(
-            Item(ticket: ticket, lifetime: lifetime, record: record, frame: frame, observed: record.frame, verifiable: verifiable, anchoredRight: anchoredRight, forceSize: forceSize, positionFirst: positionFirst, sizeWritten: false, operation: operation)
+            Item(ticket: ticket, lifetime: lifetime, record: record, frame: frame, observed: record.frame, verifiable: verifiable, anchoredRight: anchoredRight, forceSize: forceSize, positionFirst: positionFirst, sizeWritten: false, operation: operation),
+            isFresh: true
         )
+    }
+
+    struct BatchWrite {
+        let record: WindowRecord
+        let frame: Box
+        let verifiable: Bool
+        let anchoredRight: Bool
+        let forceSize: Bool
+        let positionFirst: Bool
+    }
+
+    func enqueueBatch(_ writes: [BatchWrite]) {
+        guard !writes.isEmpty else { return }
+        if writes.count == 1 {
+            let w = writes[0]
+            enqueue(
+                w.record, frame: w.frame, verifiable: w.verifiable,
+                anchoredRight: w.anchoredRight, forceSize: w.forceSize, positionFirst: w.positionFirst
+            )
+            return
+        }
+
+        // 1. Resolve ApplicationWriter per write under a single lanesLock acquisition.
+        var resolvedWriters: [ApplicationWriter] = []
+        resolvedWriters.reserveCapacity(writes.count)
+        let firstPid = writes[0].record.pid
+        var singlePid = true
+        lanesLock.lock()
+        guard acceptingWrites else {
+            lanesLock.unlock()
+            return
+        }
+        var lastPid = firstPid
+        var lastWriter: ApplicationWriter
+        if let existing = writers[firstPid] {
+            lastWriter = existing
+        } else {
+            lastWriter = ApplicationWriter(owner: self, lane: windowWriter.lane(for: firstPid), writer: windowWriter, clock: clock)
+            writers[firstPid] = lastWriter
+        }
+        for w in writes {
+            let pid = w.record.pid
+            if pid == lastPid {
+                resolvedWriters.append(lastWriter)
+            } else {
+                singlePid = false
+                let writer: ApplicationWriter
+                if let existing = writers[pid] {
+                    writer = existing
+                } else {
+                    writer = ApplicationWriter(owner: self, lane: windowWriter.lane(for: pid), writer: windowWriter, clock: clock)
+                    writers[pid] = writer
+                }
+                lastPid = pid
+                lastWriter = writer
+                resolvedWriters.append(writer)
+            }
+        }
+        lanesLock.unlock()
+
+        // 2. Issue tickets and update caches under a single cacheLock acquisition.
+        var items: [Item] = []
+        var itemWriters: [ApplicationWriter] = []
+        items.reserveCapacity(writes.count)
+        if !singlePid { itemWriters.reserveCapacity(writes.count) }
+        cacheLock.lock()
+        let hasConstraints = !constraints.isEmpty
+        for i in 0..<writes.count {
+            let w = writes[i]
+            let id = w.record.windowID
+            windowPids[id] = w.record.pid
+            if hasConstraints, let constraint = constraints[id] {
+                if FrameApplier.verificationMatch(constraint.target, w.frame) {
+                    continue
+                }
+                constraints[id] = nil
+            }
+            let ticket = WriteTicket(lock: ticketLock)
+            writeTickets[id]?.cancel()
+            writeTickets[id] = ticket
+            pendingFrames.insert(id)
+            let lifetime: WriteTicket
+            if let existing = writeLifetimes[id] {
+                lifetime = existing
+            } else {
+                lifetime = WriteTicket(lock: ticketLock)
+                writeLifetimes[id] = lifetime
+            }
+            items.append(
+                Item(
+                    ticket: ticket, lifetime: lifetime, record: w.record, frame: w.frame,
+                    observed: w.record.frame, verifiable: w.verifiable,
+                    anchoredRight: w.anchoredRight, forceSize: w.forceSize,
+                    positionFirst: w.positionFirst, sizeWritten: false, operation: nil
+                )
+            )
+            if !singlePid { itemWriters.append(resolvedWriters[i]) }
+        }
+        cacheLock.unlock()
+        guard !items.isEmpty else { return }
+
+        // 3. Register echoes under a single echoLock and single timestamp read.
+        let echoDeadline = CFAbsoluteTimeGetCurrent() + echoDuration
+        echoLock.lock()
+        for item in items {
+            pendingEchoes[item.record.windowID] = echoDeadline
+        }
+        echoLock.unlock()
+
+        // 4. Hand off to ApplicationWriter(s).
+        if singlePid {
+            lastWriter.enqueueBatch(items)
+        } else {
+            var grouped: [ObjectIdentifier: (ApplicationWriter, [Item])] = [:]
+            grouped.reserveCapacity(min(items.count, 8))
+            for i in 0..<items.count {
+                let writer = itemWriters[i]
+                let key = ObjectIdentifier(writer)
+                if let idx = grouped.index(forKey: key) {
+                    grouped.values[idx].1.append(items[i])
+                } else {
+                    grouped[key] = (writer, [items[i]])
+                }
+            }
+            for (_, pair) in grouped {
+                pair.0.enqueueBatch(pair.1)
+            }
+        }
     }
 
     /// A glide's frame: written once, newest first, never read back.
@@ -1068,11 +1238,13 @@ package final class FrameApplier {
         let queued = pendingFrames
         cacheLock.unlock()
         lanesLock.lock()
-        let current = Array(writers.values)
+        let current = writers.isEmpty ? [] : Array(writers.values)
         lanesLock.unlock()
+        guard !current.isEmpty else { return (queued, []) }
         var verifying: Set<WindowId> = []
         for writer in current {
-            verifying.formUnion(writer.unsettledVerifications())
+            let pending = writer.unsettledVerifications()
+            if !pending.isEmpty { verifying.formUnion(pending) }
         }
         return (queued, verifying)
     }

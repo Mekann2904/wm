@@ -304,7 +304,8 @@ extension SelfTest {
         // would wait on it for ever.
         #if DEBUG
         let pictures = DarwinPictures()
-        let ids = (0..<12).map { WindowId(991_100 + $0) }
+        let limit = DarwinPictures.firstImageConcurrency
+        let ids = (0..<(limit * 3)).map { WindowId(991_100 + $0) }
         pictures.want(PictureWant(
             cards: Dictionary(uniqueKeysWithValues: ids.map { ($0, PictureCard(slot: PictureSize(width: 120, height: 80))) }),
             order: ids, frameIntervalMs: 33))
@@ -326,9 +327,9 @@ extension SelfTest {
             return Self.plainImage(width: 120, height: 80)
         }
         pictures.requestFirstImages()
-        // The first four begin and hold; one is let go at a time, and the next begins as a slot
+        // The first `limit` begin and hold; one is let go at a time, and the next begins as a slot
         // frees, until every image was asked for.
-        for _ in 0..<4 { entered.wait() }
+        for _ in 0..<limit { entered.wait() }
         for _ in ids {
             release.signal()
             entered.wait()
@@ -339,7 +340,7 @@ extension SelfTest {
         }
         for _ in ids { release.signal() }
         for _ in ids { finished.wait() }
-        check(peak <= 4, "the first images are taken four at a time, not every card's at once (peak \(peak))")
+        check(peak <= limit, "the first images are taken at most \(limit) at a time, not every card's at once (peak \(peak))")
         #endif
     }
 

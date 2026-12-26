@@ -232,15 +232,40 @@ extension Engine {
         lastPublishedViewport[monitor.id] = viewport
         guard animated, transitionsAnimate, let transitions = transitionExtension else {
             supersedePublication(on: monitor.id)
-            parkPending(on: monitor.id)
-            drainPendingAdoptions(on: monitor.id)
-            supersedePublication(on: monitor.id)
+            let hadDeferred = !deferred.parks.isEmpty || !deferred.regionClaims.isEmpty || !deferred.adoptions.isEmpty
+            if hadDeferred {
+                parkPending(on: monitor.id)
+                drainPendingAdoptions(on: monitor.id)
+                supersedePublication(on: monitor.id)
+            }
             let resolved = resolveTargets(monitor: monitor, workspaceIndex: index)
             let boxes = resolved.boxes
             let hasParked = !resolved.parked.isEmpty
+            let regionVacant = region.isRegionVacant
+            var batch: [FrameApplier.BatchWrite] = []
+            batch.reserveCapacity(boxes.count)
             for (id, box) in boxes {
-                _ = writeFrame(id, box, on: monitor.id, knownParked: hasParked && resolved.parked.contains(id))
+                guard let record = catalog.records[id] else { continue }
+                if frameWriteSuppressed(record, to: monitor.id) { continue }
+                if changes.isDragging(id) || changes.isResizing(id) {
+                    Trace.log("refused write-during-gesture id=\(id) frame=(\(box.x),\(box.y))")
+                    continue
+                }
+                let frame = record.writableFrame(box)
+                lastApplied[id] = frame
+                let parked = hasParked && resolved.parked.contains(id)
+                batch.append(
+                    FrameApplier.BatchWrite(
+                        record: record,
+                        frame: frame,
+                        verifiable: !parked,
+                        anchoredRight: !regionVacant && region.regionWindow(id),
+                        forceSize: false,
+                        positionFirst: false
+                    )
+                )
             }
+            applier.enqueueBatch(batch)
             applyFloating(for: monitor, workspaceIndex: index)
             notePublishedBoxes(boxes, for: monitor)
             if deferred.prunes.remove(monitor.id) != nil {

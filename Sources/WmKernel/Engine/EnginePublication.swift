@@ -9,7 +9,7 @@ extension WindowRecord {
                    width: frame.width, height: frame.height)
     }
 
-    fileprivate func writableFrame(_ target: Box) -> Box {
+    func writableFrame(_ target: Box) -> Box {
         guard isFixedSize else { return target }
         return Box(x: target.x, y: target.y, width: frame.width, height: frame.height)
     }

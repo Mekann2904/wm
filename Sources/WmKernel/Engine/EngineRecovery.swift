@@ -4,21 +4,26 @@ import WmCore
 extension Engine {
     package func recoverUnassignedWindows(locations provided: WindowLocations? = nil) -> Set<MonitorId> {
         let locations = provided ?? placementSnapshot()
-        let heldFromAdoption = Set(deferred.adoptions)
-        var touched = Set<MonitorId>()
-        var tiles: [MonitorId: (target: AdmissionTarget, records: [WindowRecord])] = [:]
+        let hasAdoptions = !deferred.adoptions.isEmpty
+        let heldFromAdoption = hasAdoptions ? Set(deferred.adoptions) : []
+        let hasRegionClaims = !deferred.regionClaims.isEmpty
         var orphans: [WindowRecord] = []
         for record in catalog.records.values {
             let id = record.windowID
             guard locations[id] == nil, record.classification != .unmanaged,
                 !isOwned(id),
-                !regionHolds(id), !heldFromAdoption.contains(id),
-                !deferred.regionClaims.contains(id),
+                !regionHolds(id),
+                !(hasAdoptions && heldFromAdoption.contains(id)),
+                !(hasRegionClaims && deferred.regionClaims.contains(id)),
                 layoutExtension?.expectsNewcomer(record) != true,
                 !changes.isDragging(id), !changes.isResizing(id) else { continue }
             orphans.append(record)
         }
-        for record in orphans.sorted(by: { $0.windowID < $1.windowID }) {
+        guard !orphans.isEmpty else { return [] }
+        var touched = Set<MonitorId>()
+        var tiles: [MonitorId: (target: AdmissionTarget, records: [WindowRecord])] = [:]
+        if orphans.count > 1 { orphans.sort { $0.windowID < $1.windowID } }
+        for record in orphans {
             let id = record.windowID
             guard let target = admissionTarget(for: record, locations: locations) else { continue }
             stampAdmission(record, target: target)
@@ -67,9 +72,9 @@ extension Engine {
             guard let record = catalog.records[id],
                 !changes.isDragging(id), !changes.isResizing(id),
                 now - record.createdAt >= minAge,
-                !frameOnSuspendedDisplay(record.frame),
-                !applier.classifyOwnWriteInFlight(id, now: now) else { return }
+                !frameOnSuspendedDisplay(record.frame) else { return }
             if record.offScreen {
+                guard !applier.classifyOwnWriteInFlight(id, now: now) else { return }
                 occlusionSuspects.append((record, workspaceIndex))
                 return
             }
@@ -78,6 +83,7 @@ extension Engine {
             guard !parker.matchesParkedTarget(
                 record.frame, target: target, monitors: monitors
             ) else { return }
+            guard !applier.classifyOwnWriteInFlight(id, now: now) else { return }
             applier.invalidate(id)
             applyFrame(id, target, on: monitor.id)
         }

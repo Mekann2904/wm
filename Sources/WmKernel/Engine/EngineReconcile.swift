@@ -63,10 +63,10 @@ extension Engine {
         locations: WindowLocations,
         sessionUnavailable: Bool,
         isKnown: (WindowId) -> Bool
-    ) -> Bool {
-        guard catalog.windowServerIDs != nil else { return false }
+    ) -> (allowed: Bool, hasMissing: Bool) {
+        guard catalog.windowServerIDs != nil else { return (false, false) }
         let totalCount = locations.count
-        guard totalCount > 0 else { return true }
+        guard totalCount > 0 else { return (true, false) }
         var missing = 0
         for id in locations.keys where !isKnown(id) { missing += 1 }
 
@@ -76,7 +76,7 @@ extension Engine {
             sessionUnavailable: missing > 0 && sessionUnavailable,
             streak: catalog.lastScanVerdict.streak
         )
-        return verdict.allowsRemoval
+        return (verdict.allowsRemoval, missing > 0)
     }
 
     private func hasVisibleDrift(monitor: MonitorInfo, workspaceIndex: Int) -> Bool {
@@ -123,7 +123,7 @@ extension Engine {
             }
             let area = tilingArea(for: monitor)
             var hasFixedSize = false
-            if area.width > 0, area.height > 0 {
+            if catalog.hasFixedSizeWindows, area.width > 0, area.height > 0 {
                 outer: for col in columns {
                     for id in col {
                         if catalog.records[id]?.isFixedSize == true {
@@ -334,20 +334,28 @@ extension Engine {
     ) {
         let sessionUnavailable = sessionUnavailable ?? platform.sessionIsBlind
         guard !spaceOfDisplay.isEmpty, !sessionUnavailable else { return }
+        let hasHibernated = !hibernatedWindowIDs.isEmpty
+        let hasSuspended = !suspendedDisplays.isEmpty
+        let monitors = store.monitors
         var healed = 0
-        for (_, record) in catalog.records {
-            guard !record.offScreen, !hibernatedWindowIDs.contains(record.windowID),
-                !parker.isParked(record.frame, monitors: store.monitors),
-                !isOverlayRetreatActive(for: record.windowID)
+        for (id, record) in catalog.records {
+            guard !record.offScreen else { continue }
+            if let owner = locations?[id], spaceOfDisplay[owner.monitor] == record.spaceID {
+                continue
+            }
+            guard !(hasHibernated && hibernatedWindowIDs.contains(id)),
+                !parker.isParked(record.frame, monitors: monitors),
+                !isOverlayRetreatActive(for: id, locations: locations)
             else { continue }
-            if let owner = assignment(of: record.windowID, in: locations),
+            if locations == nil,
+                let owner = assignment(of: id, in: nil),
                 spaceOfDisplay[owner.monitor] == record.spaceID { continue }
             let center = Point(
                 x: record.frame.x + record.frame.width / 2,
                 y: record.frame.y + record.frame.height / 2
             )
             guard let monitor = store.monitor(at: center, inFrame: true),
-                !suspendedDisplays.contains(monitor.id),
+                !(hasSuspended && suspendedDisplays.contains(monitor.id)),
                 let displaySpace = spaceOfDisplay[monitor.id],
                 displaySpace != record.spaceID
             else { continue }
@@ -417,15 +425,20 @@ extension Engine {
         let scanQuiet = !benchForceDrift
             && !catalog.lastScanReportedChange && !repairAttentionRequired
 
-        if removalsAllowed(locations: locations, sessionUnavailable: sessionUnavailable, isKnown: isKnown) {
+        let removalCheck = removalsAllowed(
+            locations: locations, sessionUnavailable: sessionUnavailable, isKnown: isKnown)
+        if removalCheck.allowed {
             var gone = Set<WindowId>()
-            for (id, location) in locations
-            where !suspendedDisplays.contains(location.monitor)
-                && (catalog.isRecycled(id) || (!isKnown(id) && platform.windowServerInfo(id, caller: #function) == nil)) {
-                gone.insert(id)
-                touchedMonitors.insert(location.monitor)
+            if removalCheck.hasMissing || !catalog.recycledIDs.isEmpty {
+                let hasSuspended = !suspendedDisplays.isEmpty
+                for (id, location) in locations
+                where (!hasSuspended || !suspendedDisplays.contains(location.monitor))
+                    && (catalog.isRecycled(id) || (!isKnown(id) && platform.windowServerInfo(id, caller: #function) == nil)) {
+                    gone.insert(id)
+                    touchedMonitors.insert(location.monitor)
+                }
             }
-            if !sessionUnavailable {
+            if !sessionUnavailable, !hibernatedWindowIDs.isEmpty {
                 for id in hibernatedWindowIDs
                 where catalog.isRecycled(id) || catalog.removedIDs.contains(id)
                 {
@@ -442,10 +455,12 @@ extension Engine {
                     gone.insert(id)
                 }
             }
-            for id in gone {
-                forgetWindow(id)
-                if focusedWindowID == id {
-                    focusedWindowID = nil
+            if !gone.isEmpty {
+                for id in gone {
+                    forgetWindow(id)
+                    if focusedWindowID == id {
+                        focusedWindowID = nil
+                    }
                 }
             }
         }
@@ -493,14 +508,23 @@ extension Engine {
     package func observeKnownApps() {
         let count = catalog.records.count
         guard count > 0 else { return }
-        var byPID: [pid_t: [WindowId]] = [:]
-        byPID.reserveCapacity(min(count, 16))
+        if !observeAppsScratch.isEmpty {
+            for idx in observeAppsScratch.indices {
+                observeAppsScratch.values[idx].removeAll(keepingCapacity: true)
+            }
+        }
         for record in catalog.records.values {
-            byPID[record.pid, default: []].append(record.windowID)
+            observeAppsScratch[record.pid, default: []].append(record.windowID)
         }
-        for (pid, ids) in byPID {
-            ports.watch.observeApplication(pid, windowIDs: ids)
+        var deadPIDs: [pid_t] = []
+        for (pid, ids) in observeAppsScratch {
+            if ids.isEmpty {
+                deadPIDs.append(pid)
+            } else {
+                ports.watch.observeApplication(pid, windowIDs: ids)
+            }
         }
+        for pid in deadPIDs { observeAppsScratch[pid] = nil }
     }
 
     /// A created window needs its own application's notifications; the others are asked for at

@@ -62,7 +62,7 @@ extension Engine {
         guard !hasActiveTransition(on: monitor.id) else { return bail("slide") }
         // The region's hover selection is not follow-mouse over a window: it keeps working
         // while the grid is off, as a click does.
-        if region.regionContains(point) {
+        if !region.isRegionVacant && region.regionContains(point) {
             if let id = region.regionReservation?.selected,
                 id != focusedWindowID,
                 catalog.records[id] != nil
@@ -91,7 +91,9 @@ extension Engine {
         if followMouseProbe?.point == point, followMouseProbe?.key == key { return nil }
         let boxes = followMouseBoxes(
             key: key, monitor: monitor, columns: activeWorkspace.state.columns)
-        let target = lowestFloatingWindow(at: point, in: activeWorkspace, monitorID: monitor.id)
+        let target = (activeWorkspace.floating.isEmpty && pinnedPlacements.isEmpty
+            ? nil
+            : lowestFloatingWindow(at: point, in: activeWorkspace, monitorID: monitor.id))
             ?? Engine.window(at: point, boxes: boxes)
         let record = target.flatMap { catalog.records[$0] }
         // Who is frontmost only decides whether the window that already holds the focus
@@ -247,16 +249,17 @@ extension Engine {
         monitorID: MonitorId
     ) -> WindowId? {
         var best: WindowId?
+        let hasPinned = !pinnedPlacements.isEmpty
         if !workspace.floating.isEmpty {
             for id in workspace.floating.keys {
-                if pinnedPlacements[id] != nil { continue }
+                if hasPinned && pinnedPlacements[id] != nil { continue }
                 if let current = best, id >= current { continue }
                 if let record = catalog.records[id], record.frame.contains(point) {
                     best = id
                 }
             }
         }
-        if !pinnedPlacements.isEmpty {
+        if hasPinned {
             for (id, placement) in pinnedPlacements where placement.monitor == monitorID {
                 if let current = best, id >= current { continue }
                 if let record = catalog.records[id], record.frame.contains(point) {
@@ -424,12 +427,9 @@ extension Engine {
         guard let record = (target == id ? (knownRecord ?? catalog.records[target]) : catalog.records[target]),
             !((activeSpaceID != nil || !spaceOfDisplay.isEmpty) && record.spaceID == nil && record.offScreen)
         else { return .unchanged }
-        if let refusal = publicationRefusal(record) { return commandOutcome(refusal) }
         let location = target == id ? requestedLocation : assignment(of: target)
-        if let location, let refusal = windowRefusal(record, on: location.monitor) {
-            return commandOutcome(refusal)
-        }
-        if region.regionWindow(target), let monitor = region.regionReservation?.monitor,
+        if let refusal = publicationRefusal(record, to: location?.monitor) { return commandOutcome(refusal) }
+        if !region.isRegionVacant, region.regionWindow(target), let monitor = region.regionReservation?.monitor,
             let refusal = windowRefusal(record, on: monitor) { return commandOutcome(refusal) }
         let monitorID = location?.monitor ?? spaceMonitor(for: record)?.id
         if let monitorID { noteInput(on: monitorID) }
@@ -482,7 +482,7 @@ extension Engine {
 
     package func ringHoverTarget(at point: Point?) -> WindowId? {
         guard let point else { return nil }
-        if let id = region.regionHoverTarget(at: point) { return id }
+        if !region.isRegionVacant, let id = region.regionHoverTarget(at: point) { return id }
         guard let monitor = store.monitor(at: point) else { return nil }
         let index = store.activeWorkspaceIndex(for: monitor.id)
         guard let workspace = workspaceContext(monitorID: monitor.id, index: index)?.workspace else { return nil }

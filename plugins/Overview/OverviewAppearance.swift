@@ -29,6 +29,23 @@ enum OverviewAppearance {
         return gate.subtracting(imageRefused)
     }
 
+    /// Two-stage reveal gate: while within the initial sync window (`waitForAll == true`), wait
+    /// for every card so the overview appears populated all at once; once that soft window
+    /// elapses, fall back to the presented monitor's active workspace so a slow background card
+    /// cannot stall the reveal.
+    static func stagedRevealGateWanted(
+        all wanted: Set<WindowId>,
+        activeWorkspace: Set<WindowId>?,
+        imageRefused: Set<WindowId> = [],
+        waitForAll: Bool
+    ) -> Set<WindowId> {
+        revealGateWanted(
+            all: wanted,
+            activeWorkspace: waitForAll ? nil : activeWorkspace,
+            imageRefused: imageRefused
+        )
+    }
+
     /// Whether an overlay that asked for a switch may leave. It waits for the switch's cover;
     /// there is nothing to wait for when no switch is live (it landed at once, was refused or
     /// cut short), and the wait runs out, so a cover that never shows cannot hold the overlay.
@@ -56,6 +73,8 @@ enum OverviewAppearance {
             opacity: backdropOpacity(progress: progress), context: context)
     }
 
+    private static let opaqueBlack = CGColor(gray: 0, alpha: 1)
+
     private static func drawBackdrop(
         _ image: CGImage?,
         in bounds: CGRect,
@@ -63,16 +82,27 @@ enum OverviewAppearance {
         opacity: Double,
         context: CGContext
     ) {
-        context.setFillColor(NSColor.black.withAlphaComponent(CGFloat(opacity)).cgColor)
-        context.fill(bounds)
-        guard let image, image.width > 0, image.height > 0, bounds.width > 0, bounds.height > 0
-        else { return }
+        guard let image, image.width > 0, image.height > 0, bounds.width > 0, bounds.height > 0 else {
+            context.setFillColor(
+                opacity >= 1 ? opaqueBlack : NSColor.black.withAlphaComponent(CGFloat(opacity)).cgColor
+            )
+            context.fill(bounds)
+            return
+        }
         let source = CGSize(width: image.width, height: image.height)
         let scale = max(bounds.width / source.width, bounds.height / source.height)
         let size = CGSize(width: source.width * scale, height: source.height * scale)
         let backing = max(backingScale, 1)
         let originX = ((bounds.midX - size.width / 2) * backing).rounded() / backing
         let originY = ((bounds.midY - size.height / 2) * backing).rounded() / backing
+        let fullyCovered = originX <= bounds.minX && originX + size.width >= bounds.maxX
+            && originY <= bounds.minY && originY + size.height >= bounds.maxY
+        if !fullyCovered {
+            context.setFillColor(
+                opacity >= 1 ? opaqueBlack : NSColor.black.withAlphaComponent(CGFloat(opacity)).cgColor
+            )
+            context.fill(bounds)
+        }
         context.saveGState()
         context.translateBy(x: originX, y: originY + size.height)
         context.scaleBy(x: 1, y: -1)

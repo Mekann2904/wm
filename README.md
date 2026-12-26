@@ -10,7 +10,13 @@ A tiling window manager for macOS. Keep two columns on screen and pan to the res
 
 If you use niri or Hyprland on Linux and miss keyboard-driven tiling on macOS, wm may feel familiar. Its scrolling columns are especially close to niri’s layout.
 
-On a laptop, you can keep a terminal in view as you pan between your editor and browser. The setup below is for Macs managed with Nix and Home Manager.
+## Make it yours
+
+wm is designed for you to tailor with an AI agent. Start with the actions you use every day and the keys you’ll remember. If you only need two shortcuts, define two.
+
+The default shortcuts live in an optional plugin, [InputProfile](plugins/InputProfile/ProfileChords.swift). Ask your agent to use it as a reference, leave it out of your build, and [define your own shortcuts](docs/usage.md#keyboard-shortcuts). For example:
+
+> I only want shortcuts for panning. Use Control + Option + Left and Right, and leave Command + Q to my apps.
 
 ## Use with nix
 

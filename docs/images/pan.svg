@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="426" viewBox="0 0 1120 426" font-family="Helvetica Neue, Arial, sans-serif">
+  <title>Pan one column to the right</title>
+  <desc>Two views of the same workspace. Editor and Terminal are visible first. After wm pan +1, Terminal and Browser are visible.</desc>
+  <defs>
+    <linearGradient id="sky" x2="1" y2="1">
+      <stop stop-color="#38668e"/><stop offset="1" stop-color="#383461"/>
+    </linearGradient>
+    <g id="screen">
+      <rect width="438" height="278" rx="16" fill="url(#sky)" stroke="#7594b7" stroke-width="2"/>
+      <path d="M1 200 Q130 83 245 178 T437 109 V262 Q437 277 422 277 H16 Q1 277 1 262Z" fill="#7566ab"/>
+    </g>
+    <g id="buttons">
+      <circle cx="16" cy="18" r="4" fill="#ff716c"/><circle cx="29" cy="18" r="4" fill="#ffc054"/><circle cx="42" cy="18" r="4" fill="#56d994"/>
+    </g>
+    <g id="editor">
+      <rect width="202" height="254" rx="9" fill="#202940"/>
+      <use href="#buttons"/>
+      <text x="114" y="24" text-anchor="middle" font-size="18" fill="#fff">Editor</text>
+      <path stroke="#384361" d="M0 36H202 M30 36V254"/>
+      <g fill="none" stroke-width="7" stroke-linecap="round">
+        <path stroke="#caadff" d="M46 60h30 M46 156h45 M46 204h28"/>
+        <path stroke="#83c4ff" d="M90 60h58 M62 84h38 M62 132h68 M62 180h45"/>
+        <path stroke="#ffce99" d="M114 84h43 M78 108h94 M121 180h38"/>
+      </g>
+    </g>
+    <g id="terminal">
+      <rect width="202" height="254" rx="9" fill="#0b1822" stroke="#58dfc7" stroke-width="2"/>
+      <use href="#buttons"/>
+      <text x="116" y="24" text-anchor="middle" font-size="18" fill="white">Terminal</text>
+      <path stroke="#2b434b" d="M0 36H202"/>
+      <g font-family="Menlo, monospace" font-size="17" fill="#83efcf">
+        <text x="15" y="69">$ wm status</text>
+        <text x="15" y="146">$</text>
+      </g>
+      <path stroke="#51707a" stroke-linecap="round" stroke-width="6" d="M18 88h144 M18 107h94"/>
+      <rect x="36" y="132" width="10" height="17" fill="#83efcf"/>
+    </g>
+    <g id="browser">
+      <rect width="202" height="254" rx="9" fill="#f2f5ff"/>
+      <use href="#buttons"/>
+      <text x="116" y="24" text-anchor="middle" font-size="18" fill="#19273e">Browser</text>
+      <rect x="14" y="43" width="174" height="20" rx="10" fill="#dce3f3"/>
+      <rect x="14" y="78" width="174" height="85" rx="6" fill="#a9d8fe"/>
+      <circle cx="147" cy="103" r="14" fill="#fff4bd"/>
+      <path d="M14 144L73 96L125 143L152 126L188 151V163H14Z" fill="#487ab2"/>
+      <path stroke="#8597b8" stroke-width="7" stroke-linecap="round" d="M18 185h126 M18 204h159 M18 223h89"/>
+    </g>
+    <g id="strip">
+      <rect width="70" height="24" rx="5" fill="#ba97ef"/>
+      <rect x="78" width="70" height="24" rx="5" fill="#58dfc7"/>
+      <rect x="156" width="70" height="24" rx="5" fill="#94bcff"/>
+    </g>
+  </defs>
+  <rect width="1120" height="426" rx="20" fill="#101929"/>
+  <g fill="#edf4ff" font-size="23" font-weight="bold" text-anchor="middle">
+    <text x="251" y="44">Before</text><text x="869" y="44">After</text>
+  </g>
+  <g transform="translate(32 64)">
+    <use href="#screen"/><use href="#editor" x="12" y="12"/><use href="#terminal" x="224" y="12"/>
+  </g>
+  <g transform="translate(650 64)">
+    <use href="#screen"/><use href="#terminal" x="12" y="12"/><use href="#browser" x="224" y="12"/>
+  </g>
+  <text x="560" y="191" fill="#83efcf" text-anchor="middle" font-family="Menlo, monospace" font-size="22">wm pan +1</text>
+  <path d="M509 218H611 M595 202L611 218L595 234" stroke="#83efcf" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <use href="#strip" x="138" y="371"/><use href="#strip" x="756" y="371"/>
+  <path fill="#101929" opacity=".7" d="M294 371h70v24h-70z M756 371h70v24h-70z"/>
+  <g fill="none" stroke="#fff" stroke-width="2">
+    <rect x="132" y="365" width="160" height="36" rx="9"/><rect x="828" y="365" width="160" height="36" rx="9"/>
+  </g>
+</svg>

@@ -139,3 +139,11 @@ wm = pkgs.callPackage /path/to/wm {
 <!-- /config-keys -->
 
 </details>
+
+## License
+
+wm is licensed under the [Apache License 2.0](LICENSE). You can modify it for personal use without publishing your changes.
+
+If you distribute a modified version, include the license, mark changed files, and preserve applicable notices, including the attribution in [NOTICE](NOTICE). See Section 4 for details.
+
+If you publish a fork, we’d appreciate a link to [the original wm repository](https://github.com/Mekann2904/wm) in your README. This is optional.

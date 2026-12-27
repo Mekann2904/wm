@@ -456,4 +456,131 @@ extension SelfTest {
               "background reconcile never uses the pointer as permission to transfer a window")
         engine.focusController.cancelPendingFocus()
     }
+
+    mutating func createdPlacementFollowsFocusAndSmartSplit() {
+        let a = Self.isolatedDisplay(901, x: 100_000)
+        let b = Self.isolatedDisplay(902, x: 101_000)
+
+        func makeEngine(
+            visibleColumns: Int = 3,
+            pointer: Point?,
+            columnsOnA: [[WindowId]] = [[996_201], [996_202], [996_203]],
+            focused: WindowId? = 996_201
+        ) -> Engine {
+            var config = Config()
+            config.visibleColumns = visibleColumns
+            let engine = Self.isolatedEngine(config: config, monitors: [a, b])
+            engine.activeSpaceID = 7
+            engine.spaceOfDisplay = [a.id: 7, b.id: 8]
+            Self.scriptedPlatform(of: engine).pointer = { pointer }
+            for col in columnsOnA {
+                for id in col {
+                    let rec = Self.isolatedRecord(id, on: a, space: 7, pid: 996_200)
+                    rec.offScreen = false
+                    engine.catalog.register(rec)
+                }
+            }
+            if !columnsOnA.isEmpty {
+                let ws = engine.store.activeWorkspace(for: a.id)!
+                ws.state = WorkspaceState(columns: columnsOnA, focused: focused)
+                engine.focusedWindowID = focused
+                engine.relayout(monitor: a, animated: false)
+            }
+            return engine
+        }
+
+        // 1. Focused monitor beats pointer monitor, and pointer on another monitor falls back
+        //    to opening beside the focused column (not appending to the end of the workspace).
+        do {
+            let engine = makeEngine(pointer: Point(x: b.frame.x + 200, y: 200))
+            let newcomer = Self.isolatedRecord(996_210, on: b, space: 8, pid: 996_299)
+            engine.catalog.register(newcomer)
+            engine.adoptCreatedWindow(newcomer)
+            let colsA = engine.store.activeWorkspace(for: a.id)!.state.columns
+            check(engine.assignment(of: newcomer.windowID)?.monitor == a.id,
+                  "created tiled window prefers the focused window's monitor over the pointer's monitor")
+            check(colsA == [[996_201], [996_210], [996_202], [996_203]],
+                  "pointer on another monitor opens beside the focused column (got \(colsA))")
+            engine.focusController.cancelPendingFocus()
+        }
+
+        // 2. Without a focused window, creation falls back to the pointer's monitor.
+        do {
+            let engine = makeEngine(pointer: Point(x: b.frame.x + 200, y: 200), columnsOnA: [], focused: nil)
+            let newcomer = Self.isolatedRecord(996_211, on: a, space: 7, pid: 996_299)
+            engine.catalog.register(newcomer)
+            engine.adoptCreatedWindow(newcomer)
+            check(engine.assignment(of: newcomer.windowID)?.monitor == b.id,
+                  "without a focused window, created tiled window falls back to the pointer's monitor")
+            engine.focusController.cancelPendingFocus()
+        }
+
+        // 3. Floating window beside its app stays on the app's monitor even when focus is elsewhere.
+        do {
+            let engine = makeEngine(pointer: Point(x: a.frame.x + 200, y: 200))
+            let appOnB = Self.isolatedRecord(996_212, on: b, space: 8, pid: 996_250)
+            appOnB.offScreen = false
+            engine.catalog.register(appOnB)
+            engine.store.activeWorkspace(for: b.id)!.state = WorkspaceState(columns: [[996_212]], focused: 996_212)
+            let popup = Self.isolatedRecord(996_213, on: b, space: 8, classification: .floatingTracked, pid: 996_250)
+            engine.catalog.register(popup)
+            engine.adoptCreatedWindow(popup)
+            check(engine.floatingAssignment(of: popup.windowID)?.monitor == b.id,
+                  "floating window of an app on display B stays beside its app rather than jumping to focused display A")
+            engine.focusController.cancelPendingFocus()
+        }
+
+        // 4. Pointer inside the focused window splits along its normalized X-diagonals
+        //    (left, right, exact center -> right, top, bottom).
+        let cases: [(String, Double, Double, [[WindowId]])] = [
+            ("left",   0.15, 0.50, [[996_220], [996_201], [996_202], [996_203]]),
+            ("right",  0.85, 0.50, [[996_201], [996_220], [996_202], [996_203]]),
+            ("center", 0.50, 0.50, [[996_201], [996_220], [996_202], [996_203]]),
+            ("top",    0.50, 0.15, [[996_220, 996_201], [996_202], [996_203]]),
+            ("bottom", 0.50, 0.85, [[996_201, 996_220], [996_202], [996_203]]),
+        ]
+        for (label, fx, fy, expected) in cases {
+            let engine = makeEngine(pointer: nil)
+            let box = engine.lastApplied[996_201]!
+            Self.scriptedPlatform(of: engine).pointer = {
+                Point(x: box.x + box.width * fx, y: box.y + box.height * fy)
+            }
+            let newcomer = Self.isolatedRecord(996_220, on: a, space: 7, pid: 996_299)
+            engine.catalog.register(newcomer)
+            engine.adoptCreatedWindow(newcomer)
+            let cols = engine.store.activeWorkspace(for: a.id)!.state.columns
+            check(cols == expected,
+                  "smart_split \(label) inside focused window produces \(expected) (got \(cols))")
+            engine.focusController.cancelPendingFocus()
+        }
+
+        // 5. Pointer left behind on another (unfocused) window on the same monitor opens
+        //    beside the focused column instead of splitting the stale pointer window.
+        do {
+            let engine = makeEngine(pointer: nil)
+            let otherBox = engine.lastApplied[996_203]!
+            Self.scriptedPlatform(of: engine).pointer = {
+                Point(x: otherBox.x + otherBox.width * 0.5, y: otherBox.y + otherBox.height * 0.15)
+            }
+            let newcomer = Self.isolatedRecord(996_221, on: a, space: 7, pid: 996_299)
+            engine.catalog.register(newcomer)
+            engine.adoptCreatedWindow(newcomer)
+            let cols = engine.store.activeWorkspace(for: a.id)!.state.columns
+            check(cols == [[996_201], [996_221], [996_202], [996_203]],
+                  "stale pointer on unfocused window opens beside the focused column (got \(cols))")
+            engine.focusController.cancelPendingFocus()
+        }
+
+        // 6. Nil pointer opens beside the focused column instead of appending to the end.
+        do {
+            let engine = makeEngine(pointer: nil)
+            let newcomer = Self.isolatedRecord(996_222, on: a, space: 7, pid: 996_299)
+            engine.catalog.register(newcomer)
+            engine.adoptCreatedWindow(newcomer)
+            let cols = engine.store.activeWorkspace(for: a.id)!.state.columns
+            check(cols == [[996_201], [996_222], [996_202], [996_203]],
+                  "nil pointer opens beside the focused column (got \(cols))")
+            engine.focusController.cancelPendingFocus()
+        }
+    }
 }

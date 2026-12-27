@@ -518,6 +518,7 @@ public struct SelfTest {
         test.boxedSpacesFollowADisplayThatChangesItsId()
         test.displayTransferRejectsUnavailableContexts()
         test.deferredCreationKeepsRequestedDisplay()
+        test.createdPlacementFollowsFocusAndSmartSplit()
         test.pointerRoutesWorkspaceCommandsToPointerDisplay()
         test.directionChordThatCannotMoveKeepsTheKeyboardFocus()
         test.parkingCornerAvoidsNeighbourDisplays()
